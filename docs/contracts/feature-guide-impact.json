@@ -3590,6 +3590,8 @@
     {
       "capability_key": "payouts-timing",
       "paths": [
+        "mingla-business/src/utils/payoutScreen.ts",
+        "supabase/functions/payout-release-sweep/engine.ts",
         "supabase/functions/payout-release-sweep/partnerRelease.ts",
         "supabase/migrations/20281205023645_issue_3645_payout_refund_debt.sql",
         "supabase/migrations/20280407003645_issue_3645_stay_net_excludes_provider_fee.sql",
@@ -3600,6 +3602,7 @@
         "supabase/migrations/20280603003645_issue_3645_ledger_followup_closed_carrier_and_expired_claims.sql",
         "supabase/migrations/20280707424430_issue_4430_gig_money_and_notices.sql",
         "supabase/migrations/20281119003645_issue_3645_payout_claim_snapshots.sql",
+        "supabase/migrations/20281208013645_issue_3645_honest_payout_states.sql",
         "supabase/functions/payout-release-sweep/index.ts"
       ]
     },
@@ -5691,7 +5694,9 @@
         "mingla-business/src/components/analytics/LegacyListingInsightsScreen.tsx",
         "mingla-business/src/components/analytics/ListingInsightsScreen.tsx",
         "mingla-business/src/components/analytics/RegularsSection.tsx",
-        "mingla-business/src/components/analytics/TrafficAnalyticsDashboard.tsx"
+        "mingla-business/src/components/analytics/TrafficAnalyticsDashboard.tsx",
+        "mingla-business/src/services/trafficAnalyticsService.ts",
+        "mingla-business/src/utils/trafficAnalyticsMath.ts"
       ]
     },
     {
