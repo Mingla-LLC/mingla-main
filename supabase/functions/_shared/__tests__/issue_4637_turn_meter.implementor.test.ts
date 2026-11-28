@@ -120,6 +120,13 @@ Deno.test("turn meter records deterministic and failed lanes honestly", () => {
   );
 });
 
+Deno.test("turn meter remembers durable answer-work pacing independently", () => {
+  const meter = new AriTurnMeter();
+  assertEquals(meter.hasPaceAnswerStep(), false);
+  meter.markPaceAnswerStep();
+  assertEquals(meter.hasPaceAnswerStep(), true);
+});
+
 Deno.test("training archive persists every metering field on a failed turn", async () => {
   const inserted: Record<string, unknown> = {};
   const client = {
@@ -204,9 +211,11 @@ Deno.test("agent-chat wires every current answer call through metering and deadl
   const chat = await Deno.readTextFile(
     new URL("../../agent-chat/index.ts", import.meta.url),
   );
-  assertEquals(chat.match(/await meteredAnswerCall\(\{/g)?.length, 6);
-  assertEquals(chat.match(/await callGemini\(\{/g)?.length, 6);
-  assertEquals(chat.match(/\bsignal,\s*\n\s*canRetry,/g)?.length, 6);
+  // #4637 adds one direct-read and one parallel-read answer path. All eight
+  // current answer calls must remain wrapped by the same meter and deadline.
+  assertEquals(chat.match(/await meteredAnswerCall\(\{/g)?.length, 8);
+  assertEquals(chat.match(/await callGemini\(\{/g)?.length, 8);
+  assertEquals(chat.match(/\bsignal,\s*\n\s*canRetry,/g)?.length, 8);
   assertEquals(chat.match(/callGeminiStructured\(\{/g)?.length, 2);
   assertStringIncludes(chat, 'errorCode: "MODEL_TIMEOUT"');
   assertEquals(

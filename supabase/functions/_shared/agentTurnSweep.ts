@@ -141,7 +141,7 @@ export async function loadAriTurnStatus(args: {
   }
   const { data: events, error: eventsError } = await args.userClient
     .from("agent_activity_events")
-    .select("id,attempt_number,sequence,event_type,created_at")
+    .select("id,attempt_number,sequence,event_type,created_at,detail")
     .eq("attempt_id", attempt.id)
     .eq("attempt_number", attempt.attempt_number)
     .order("sequence", { ascending: true });

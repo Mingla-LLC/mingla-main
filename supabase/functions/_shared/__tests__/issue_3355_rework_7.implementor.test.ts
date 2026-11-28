@@ -866,7 +866,7 @@ Deno.test("rework 7 wiring: agent-chat passes the intent source, the previous tu
   );
   assertEquals(
     source.match(/intentFromModel: intentResult\.source === "model"/g)?.length,
-    3,
+    4,
   );
   assertMatch(source, /intentRead: args\.intentFromModel/);
   assertMatch(source, /const previousTurn = previousTurnText\(args\.history\)/);

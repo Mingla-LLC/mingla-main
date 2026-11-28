@@ -455,6 +455,30 @@ function compileProviderSchema(
 
 export function compileGeminiToolDeclarations(
   tools: readonly GeminiToolDef[],
+  options: { stable?: boolean } = {},
+): GeminiFunctionDeclaration[] {
+  const ordered = options.stable
+    ? [...tools].sort((left, right) => left.name.localeCompare(right.name))
+    : [...tools];
+  if (!options.stable) return compileDeclarations(ordered);
+  const cacheKey = ordered.map((tool) =>
+    `${tool.name}\u0000${tool.description}\u0000${
+      JSON.stringify(tool.parameters)
+    }`
+  ).join("\u0001");
+  const cached = declarationCache.get(cacheKey);
+  if (cached) return cached;
+  const compiled = compileDeclarations(ordered);
+  if (declarationCache.size >= GEMINI_DECLARATION_CACHE_MAX) {
+    const oldest = declarationCache.keys().next().value;
+    if (typeof oldest === "string") declarationCache.delete(oldest);
+  }
+  declarationCache.set(cacheKey, compiled);
+  return compiled;
+}
+
+function compileDeclarations(
+  tools: readonly GeminiToolDef[],
 ): GeminiFunctionDeclaration[] {
   return tools.map((tool, index) => {
     const fallbackName = `tools[${index}]`;
@@ -486,6 +510,20 @@ export function compileGeminiToolDeclarations(
   });
 }
 
+// #4637: one isolate compiles a stable declaration set once. The stable name
+// order also makes the system+declarations prefix eligible for provider
+// implicit caching without creating a second source of tool truth.
+const declarationCache = new Map<string, GeminiFunctionDeclaration[]>();
+const GEMINI_DECLARATION_CACHE_MAX = 64;
+
+export function resetGeminiDeclarationCache(): void {
+  declarationCache.clear();
+}
+
+export function geminiDeclarationCacheSize(): number {
+  return declarationCache.size;
+}
+
 export async function callGemini(args: {
   systemPrompt: string;
   contents: GeminiContentMessage[];
@@ -494,6 +532,13 @@ export async function callGemini(args: {
   canRetry?: () => boolean;
   /** Force one of these already-declared functions (mode ANY). */
   allowedFunctionNames?: readonly string[];
+  /** #4637: answer-call routing only; classifiers continue to use minimal. */
+  thinkingLevel?: "minimal" | "low" | "medium";
+  maxOutputTokens?: number;
+  /** Governed runtime-version model override for the deep tier. */
+  runtimeModelId?: string;
+  /** #4637 rollout gate for stable declaration ordering and isolate caching. */
+  stableDeclarations?: boolean;
   /**
    * #3355 evaluation-only override. Runtime callers omit this. A candidate is
    * accepted only when the operator has explicitly listed it in the local
@@ -504,7 +549,9 @@ export async function callGemini(args: {
 }): Promise<GeminiResult> {
   // Compile before secret lookup or network access so provider-contract drift
   // fails locally, deterministically, and without exposing request data.
-  const functionDeclarations = compileGeminiToolDeclarations(args.tools);
+  const functionDeclarations = compileGeminiToolDeclarations(args.tools, {
+    stable: args.stableDeclarations === true,
+  });
   const declaredNames = new Set(functionDeclarations.map((tool) => tool.name));
   const allowedFunctionNames = args.allowedFunctionNames?.filter((name) =>
     declaredNames.has(name)
@@ -516,7 +563,9 @@ export async function callGemini(args: {
   const localModel = localModelConfig();
   if (localModel) {
     if (
-      args.evaluationModelId && args.evaluationModelId !== localModel.modelId
+      (args.evaluationModelId &&
+        args.evaluationModelId !== localModel.modelId) ||
+      (args.runtimeModelId && args.runtimeModelId !== localModel.modelId)
     ) {
       throw makeError(
         "config",
@@ -547,7 +596,12 @@ export async function callGemini(args: {
     );
   }
   let requestUrl = geminiGenerateContentUrl();
-  if (args.evaluationModelId) {
+  if (args.runtimeModelId) {
+    if (!/^gemini-[a-z0-9.-]{1,80}$/i.test(args.runtimeModelId)) {
+      throw makeError("config", "The routed Ari model id is invalid.");
+    }
+    requestUrl = geminiGenerateContentUrl(args.runtimeModelId);
+  } else if (args.evaluationModelId) {
     const allowed = new Set(
       (Deno.env.get("ARI_EVAL_GEMINI_MODEL_ALLOWLIST") ?? "")
         .split(",").map((value) => value.trim()).filter(Boolean),
@@ -590,12 +644,17 @@ export async function callGemini(args: {
       },
     },
     generationConfig: {
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxOutputTokens: Math.max(
+        1,
+        Math.min(3_000, Math.floor(args.maxOutputTokens ?? MAX_OUTPUT_TOKENS)),
+      ),
       temperature: TEMPERATURE,
       // issue #3526 — Gemini 3 removed `thinkingBudget`. Without an explicit
       // thinking_level a 3.x model defaults to `medium` and bills the thinking
       // tokens as OUTPUT. Set it, never inherit it.
-      thinkingConfig: { thinking_level: GEMINI_THINKING_LEVEL_MINIMAL },
+      thinkingConfig: {
+        thinking_level: args.thinkingLevel ?? GEMINI_THINKING_LEVEL_MINIMAL,
+      },
     },
   };
 

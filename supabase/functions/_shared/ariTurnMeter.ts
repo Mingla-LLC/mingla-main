@@ -76,6 +76,8 @@ export class AriTurnMeter {
   private answerReadyMs: number | null = null;
   private firstWordShownMs: number | null = null;
   private paceTier: string | null = null;
+  private paceAnswerStep = false;
+  private routeTier: AriRouteTier = "quick";
   private readonly runtimeKeys = new Set<string>();
 
   constructor(options: AriTurnMeterOptions = {}) {
@@ -135,6 +137,18 @@ export class AriTurnMeter {
     this.paceTier = tier?.trim() || null;
   }
 
+  markPaceAnswerStep(): void {
+    this.paceAnswerStep = true;
+  }
+
+  hasPaceAnswerStep(): boolean {
+    return this.paceAnswerStep;
+  }
+
+  setRouteTier(tier: AriRouteTier): void {
+    this.routeTier = tier;
+  }
+
   markRuntimeKey(key: string | null | undefined): void {
     const normalized = key?.trim();
     if (normalized) this.runtimeKeys.add(normalized);
@@ -175,7 +189,7 @@ export class AriTurnMeter {
       first_progress_ms: this.firstProgressMs,
       first_text_ms: this.firstTextMs,
       complete_ms: this.elapsed(),
-      route_tier: args.routeTier ?? "quick",
+      route_tier: args.routeTier ?? this.routeTier,
       stream_mode: args.streamMode ?? "none",
       runtime_keys: [...runtimeKeys].sort(),
       attempt_status: args.attemptStatus,

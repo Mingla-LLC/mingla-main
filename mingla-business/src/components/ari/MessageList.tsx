@@ -18,7 +18,13 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { Check } from "lucide-react-native";
 
-import { ariThread, color, radius, space, type } from "../../constants/designSystem";
+import {
+  ariThread,
+  color,
+  radius,
+  space,
+  type,
+} from "../../constants/designSystem";
 
 import { AgentMessage } from "../../services/agentChatService";
 import { AriSentAttachments } from "./AriAttachmentCards";
@@ -87,6 +93,11 @@ import type { ConfirmOutcome } from "./toolProposalTypes";
 // sentence #3184 owns, not a second wording of its own.
 import { ARI_CHAT_CONNECTION_COPY } from "../../screens/ari/ariChatErrorCopy";
 import { friendlyWebsiteSetupAnswer } from "./websiteSetupProposalCopy";
+import {
+  AriWorkTrail,
+  ariWorkTrailElapsedMs,
+  parseAriWorkTrail,
+} from "./AriWorkTrail";
 
 /** #3355 — inverted-list tolerance (px) for "still at newest". */
 const NEWEST_PIN_TOLERANCE_PX = 48;
@@ -661,7 +672,12 @@ export const MessageList: React.FC<MessageListProps> = ({
           }
           const m = item.message;
           if (m.role === "tool") {
-            return renderToolResult(m, onSeedMessage, attachedCovers, onOpenRoute);
+            return renderToolResult(
+              m,
+              onSeedMessage,
+              attachedCovers,
+              onOpenRoute,
+            );
           }
           const text = (m.content as any)?.text ?? "";
           const attachments = ((m.content as { attachments?: unknown })
@@ -673,7 +689,30 @@ export const MessageList: React.FC<MessageListProps> = ({
             !earlierFlowCopies.has(m.id)
               ? (renditionsByMessageId.get(m.id) ?? null)
               : null;
-          if (!text && attachments.length === 0 && !rendition) return null;
+          const workTrail =
+            m.role === "assistant"
+              ? parseAriWorkTrail(
+                  (m.content as { structured?: { work_trail?: unknown } })
+                    .structured?.work_trail,
+                )
+              : null;
+          const workTrailOwner = workTrail
+            ? messages.find(
+                (candidate) =>
+                  candidate.role === "user" &&
+                  candidate.client_turn_id === m.client_turn_id,
+              )
+            : null;
+          const workTrailWallElapsedMs = workTrail
+            ? ariWorkTrailElapsedMs({
+                ownerCreatedAt: workTrailOwner?.created_at,
+                assistantCreatedAt: m.created_at,
+                fallbackMs: workTrail.elapsed_ms,
+              })
+            : undefined;
+          if (!text && attachments.length === 0 && !rendition && !workTrail) {
+            return null;
+          }
           const localDelivery = (m.content as { local_delivery?: string })
             .local_delivery;
 
@@ -687,8 +726,7 @@ export const MessageList: React.FC<MessageListProps> = ({
           // control, so the server's current card (not the newest rendition)
           // decides whether it can still be answered.
           const earlyFlow = flowArtefactOf(m);
-          const formFlow =
-            earlyFlow?.answer_mode === "form" ? earlyFlow : null;
+          const formFlow = earlyFlow?.answer_mode === "form" ? earlyFlow : null;
           const formFlowStatus = formFlow
             ? flowCardStatus({
                 artefact: formFlow,
@@ -771,6 +809,12 @@ export const MessageList: React.FC<MessageListProps> = ({
                     }}
                   />
                 </View>
+              ) : null}
+              {workTrail ? (
+                <AriWorkTrail
+                  trail={workTrail}
+                  wallElapsedMs={workTrailWallElapsedMs}
+                />
               ) : null}
               {m.role === "assistant" && onFeedback ? (
                 <View style={styles.feedbackWrap}>
@@ -899,11 +943,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                     accessibilityRole="text"
                     accessibilityLabel="Sent"
                   >
-                    <Check
-                      size={12}
-                      color={color.text3}
-                      strokeWidth={2.25}
-                    />
+                    <Check size={12} color={color.text3} strokeWidth={2.25} />
                     <Text style={styles.deliverySentText}>Sent</Text>
                   </View>
                 )
@@ -1297,13 +1337,22 @@ export function ariHandoffCard(
     requires_owner?: unknown;
     missing?: unknown;
   };
-  const route = typeof r.route === "string" && r.route.startsWith("/") ? r.route : null;
+  const route =
+    typeof r.route === "string" && r.route.startsWith("/") ? r.route : null;
   const C = ARI_SETUP_COPY.a4;
   if (toolName === "start_payments_onboarding") {
-    if (r.requires_owner === true) return { title: C.secureTitle, body: C.owner, cta: C.open, route: null };
+    if (r.requires_owner === true)
+      return { title: C.secureTitle, body: C.owner, cta: C.open, route: null };
     const missing = Array.isArray(r.missing) ? r.missing : [];
-    if (missing[0] === "money.market") return { title: C.countryTitle, body: C.countryBody, cta: C.countryCta, route };
-    if (missing.includes("money.terms_member")) return { title: C.termsTitle, body: C.termsBody, cta: C.termsCta, route };
+    if (missing[0] === "money.market")
+      return {
+        title: C.countryTitle,
+        body: C.countryBody,
+        cta: C.countryCta,
+        route,
+      };
+    if (missing.includes("money.terms_member"))
+      return { title: C.termsTitle, body: C.termsBody, cta: C.termsCta, route };
     return { title: C.secureTitle, body: C.secureBody, cta: C.open, route };
   }
   if (toolName === "start_door_sale" && route !== null) {

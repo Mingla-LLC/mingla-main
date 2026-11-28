@@ -1830,9 +1830,12 @@ Deno.test("bundle 5: both Ari expiry answers re-present first; Hub expiry is unc
     probeBranch,
     /await representExpired\(\);\s*\/\/[^\n]*\n[^\n]*\n\s*return ariProposalExpiredResponse\(\);/,
   );
+  const claimStart = confirmSource.indexOf(
+    'if (claim.answer === "expired") {',
+  );
   const claimBranch = confirmSource.slice(
-    confirmSource.indexOf('if (claim.answer === "expired") {'),
-    confirmSource.indexOf('if (claim.answer !== "claimed") {'),
+    claimStart,
+    confirmSource.indexOf('if (claim.answer !== "claimed") {', claimStart),
   );
   assertMatch(
     claimBranch,
@@ -1843,7 +1846,8 @@ Deno.test("bundle 5: both Ari expiry answers re-present first; Hub expiry is unc
   const swept = confirmSource.indexOf('pending.status === "expired" &&');
   assert(
     swept > 0 &&
-      swept < confirmSource.indexOf("Cannot confirm — current status:"),
+      swept <
+        confirmSource.indexOf("Cannot confirm — current status:", swept),
   );
   assertMatch(
     confirmSource.slice(swept, swept + 900),

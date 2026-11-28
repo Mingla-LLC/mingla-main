@@ -38,6 +38,25 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'M4 routing defaults are missing';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ari_runtime_versions
+    WHERE version_key='ari-4637-w2-activity'
+      AND config#>>'{pace,first_word_floor_ms}'='5700'
+      AND config#>>'{pace,short_floor_ms}'='2000'
+  ) THEN
+    RAISE EXCEPTION 'M4 activity pace defaults are missing';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ari_rollouts r
+    JOIN public.ari_runtime_versions v ON v.id=r.runtime_version_id
+    WHERE v.version_key='ari_pace_legacy_hold'
+      AND v.status='active' AND v.config->>'enabled'='true'
+      AND r.rollout_key='issue-4637-legacy-client-safety'
+      AND r.status='active' AND r.rollout_percent=100
+      AND r.rollback_version_id IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'M4 legacy pace safety rollout is not active/rollbackable';
+  END IF;
 END;
 $initial$;
 

@@ -118,6 +118,10 @@ import {
 } from "../_shared/ariConversationBrief.ts";
 import { readAriRollout } from "../_shared/ariRollout.ts";
 import {
+  ariApprovedActionDetail,
+  safeAriActivityDetail,
+} from "../_shared/ariActivityDetail.ts";
+import {
   ariBatchArgsIssue,
   executeAriBatchItems,
   parseStoredAriBatchItems,
@@ -126,6 +130,7 @@ import {
 } from "../_shared/ariBatch.ts";
 
 const ARI_W1_MEMORY_VERSION_KEY = "ari-4637-w1-memory";
+const ARI_W2_ACTIVITY_VERSION_KEY = "ari-4637-w2-activity";
 
 interface RequestBody {
   action: "confirm" | "cancel";
@@ -203,6 +208,8 @@ async function appendPendingActivity(args: {
   userId: string;
   conversationId: string | null;
   pendingActionId: string;
+  toolName: string;
+  activityDetail: boolean;
   eventType: "approved_action_started" | "finalizing_started";
 }): Promise<void> {
   if (!args.conversationId) return;
@@ -223,13 +230,35 @@ async function appendPendingActivity(args: {
     .eq("client_turn_id", proposal.client_turn_id)
     .maybeSingle();
   if (!attempt) return;
-  const { error } = await args.client.rpc("append_agent_activity_event", {
+  const detail = args.activityDetail
+    ? safeAriActivityDetail(
+      args.eventType === "approved_action_started"
+        ? ariApprovedActionDetail(args.toolName)
+        : {
+          v: 1,
+          step_key: "verify",
+          label_key: "checking_facts",
+          label: "Checking the result",
+        },
+    )
+    : null;
+  const legacyPayload = {
     p_attempt_id: attempt.id,
     p_user_id: args.userId,
     p_attempt_number: attempt.attempt_number,
     p_event_type: args.eventType,
     p_now: new Date().toISOString(),
+  };
+  let { error } = await args.client.rpc("append_agent_activity_event", {
+    ...legacyPayload,
+    ...(detail ? { p_detail: detail } : {}),
   });
+  if (error && detail) {
+    ({ error } = await args.client.rpc(
+      "append_agent_activity_event",
+      legacyPayload,
+    ));
+  }
   if (error) {
     console.error(JSON.stringify({
       event: "ari_activity_write_failed",
@@ -848,6 +877,7 @@ async function confirmAriBatch(args: {
     state: TaskStateV1;
   } | null;
   w1MemoryOn: boolean;
+  w2ActivityOn: boolean;
   answerExpired: () => Promise<Response>;
   answerStaleAmended: () => Promise<Response>;
 }): Promise<Response> {
@@ -981,6 +1011,8 @@ async function confirmAriBatch(args: {
       userId: args.userId,
       conversationId: args.pending.conversation_id,
       pendingActionId: args.pending.id,
+      toolName: args.pending.tool_name,
+      activityDetail: args.w2ActivityOn,
       eventType: "approved_action_started",
     });
   }
@@ -1049,6 +1081,8 @@ async function confirmAriBatch(args: {
       userId: args.userId,
       conversationId: args.pending.conversation_id,
       pendingActionId: args.pending.id,
+      toolName: args.pending.tool_name,
+      activityDetail: args.w2ActivityOn,
       eventType: "finalizing_started",
     });
     const terminalized = await terminalizePending(args.pendingStateClient, {
@@ -1190,11 +1224,22 @@ async function handleConfirmAction(args: {
       "You no longer have access to this conversation's brand.",
     );
   }
-  const w1MemoryOn = (await readAriRollout(
-    pendingStateClient,
-    ARI_W1_MEMORY_VERSION_KEY,
-    conversationTask?.row.brand_id ?? pending.related_brand_id ?? null,
-  )).on;
+  const rolloutBrandId = conversationTask?.row.brand_id ??
+    pending.related_brand_id ?? null;
+  const [w1Memory, w2Activity] = await Promise.all([
+    readAriRollout(
+      pendingStateClient,
+      ARI_W1_MEMORY_VERSION_KEY,
+      rolloutBrandId,
+    ),
+    readAriRollout(
+      pendingStateClient,
+      ARI_W2_ACTIVITY_VERSION_KEY,
+      rolloutBrandId,
+    ),
+  ]);
+  const w1MemoryOn = w1Memory.on;
+  const w2ActivityOn = w2Activity.on;
 
   // #4389 AR-13 — a confirmation card is bound to the brand it was proposed
   // for; confirming it while another brand is selected is refused.
@@ -1517,6 +1562,7 @@ async function handleConfirmAction(args: {
       pending,
       conversationTask,
       w1MemoryOn,
+      w2ActivityOn,
       answerExpired: () =>
         answerClaimExpired({
           source: pending.source,
@@ -1739,6 +1785,8 @@ async function handleConfirmAction(args: {
       userId,
       conversationId: pending.conversation_id,
       pendingActionId: pending.id,
+      toolName: pending.tool_name,
+      activityDetail: w2ActivityOn,
       eventType: "approved_action_started",
     });
     return null;
@@ -1947,6 +1995,8 @@ async function handleConfirmAction(args: {
           userId,
           conversationId: pending.conversation_id,
           pendingActionId: pending.id,
+          toolName: pending.tool_name,
+          activityDetail: w2ActivityOn,
           eventType: "finalizing_started",
         });
         const terminalized = await terminalizePending(pendingStateClient, {
@@ -2061,6 +2111,8 @@ async function handleConfirmAction(args: {
       userId,
       conversationId: pending.conversation_id,
       pendingActionId: pending.id,
+      toolName: pending.tool_name,
+      activityDetail: w2ActivityOn,
       eventType: "finalizing_started",
     });
     const terminalized = await terminalizePending(pendingStateClient, {

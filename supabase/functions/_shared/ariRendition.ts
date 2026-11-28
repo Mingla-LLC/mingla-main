@@ -47,6 +47,9 @@ export interface AriUiCapabilitiesV2 {
   /** #4637 — optional additive client features; unknown/invalid keys drop. */
   features?: {
     batch?: 1;
+    activity_detail?: 1;
+    work_trail?: 1;
+    stream?: 1;
   };
 }
 
@@ -226,6 +229,13 @@ export function parseAriUiCapabilities(
   if (!ARI_RENDITION_BLOCK_TYPES.every((type) => blockTypes.includes(type))) {
     return null;
   }
+  const rawFeatures = record(raw.features);
+  const features: NonNullable<AriUiCapabilitiesV2["features"]> = {
+    ...(rawFeatures?.batch === 1 ? { batch: 1 } : {}),
+    ...(rawFeatures?.activity_detail === 1 ? { activity_detail: 1 } : {}),
+    ...(rawFeatures?.work_trail === 1 ? { work_trail: 1 } : {}),
+    ...(rawFeatures?.stream === 1 ? { stream: 1 } : {}),
+  };
   return {
     protocol_version: 2,
     max_schema_version: 2,
@@ -236,7 +246,7 @@ export function parseAriUiCapabilities(
     platform: raw.platform as AriUiCapabilitiesV2["platform"],
     app_version: appVersion,
     runtime_version: runtimeVersion,
-    ...(record(raw.features)?.batch === 1 ? { features: { batch: 1 } } : {}),
+    ...(Object.keys(features).length > 0 ? { features } : {}),
   };
 }
 

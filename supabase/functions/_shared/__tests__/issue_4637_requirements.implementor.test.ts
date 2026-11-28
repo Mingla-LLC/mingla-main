@@ -203,7 +203,10 @@ Deno.test("agent-chat resolves and reuses canonical scope identity", async () =>
   assertStringIncludes(source, "turnRoute.statedValues.applies_to");
   assertStringIncludes(source, "ariProposalMatchesStatedScope(");
   assertStringIncludes(source, "statedScope: proposalStatedScope");
-  assertStringIncludes(source, "statedScope,");
+  assertStringIncludes(
+    source,
+    "ariProposalMatchesStatedScope(args.toolArgs, proposalStatedScope)",
+  );
 });
 
 Deno.test("an exclusion fails closed instead of reversing its meaning", () => {

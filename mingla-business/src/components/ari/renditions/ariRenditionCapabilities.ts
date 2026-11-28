@@ -27,13 +27,16 @@ export interface AriUiCapabilitiesV2 {
   max_schema_version: 2;
   block_version: 1;
   action_version: 1;
-  block_types: typeof ARI_RENDITION_BLOCK_TYPES[number][];
+  block_types: (typeof ARI_RENDITION_BLOCK_TYPES)[number][];
   graphic_types: AriRenditionGraphicVariant[];
   platform: "ios" | "android" | "web" | "unknown";
   app_version: string;
   runtime_version: string | null;
   features?: {
     batch?: 1;
+    activity_detail?: 1;
+    work_trail?: 1;
+    stream?: 1;
   };
 }
 
@@ -42,9 +45,12 @@ export function buildAriUiCapabilities(input: {
   appVersion: string | null | undefined;
   runtimeVersion: string | null | undefined;
 }): AriUiCapabilitiesV2 {
-  const platform = input.platform === "ios" || input.platform === "android" || input.platform === "web"
-    ? input.platform
-    : "unknown";
+  const platform =
+    input.platform === "ios" ||
+    input.platform === "android" ||
+    input.platform === "web"
+      ? input.platform
+      : "unknown";
   return {
     protocol_version: 2,
     max_schema_version: 2,
@@ -55,6 +61,8 @@ export function buildAriUiCapabilities(input: {
     platform,
     app_version: input.appVersion?.trim() || "unknown",
     runtime_version: input.runtimeVersion?.trim() || null,
-    features: { batch: 1 },
+    // Streaming advertises only after Slice 5 lands. The server therefore
+    // keeps the legacy JSON hold while this client renders the richer steps.
+    features: { batch: 1, activity_detail: 1, work_trail: 1 },
   };
 }

@@ -403,9 +403,9 @@ Deno.test("owner note: the write tool is registered everywhere the registry requ
   const chat = Deno.readTextFileSync(
     new URL("../../agent-chat/index.ts", import.meta.url),
   );
-  // Every proposal path (model loop, legacy model path, flow answer, and
-  // #3355 Wave D's "Ask the Mingla team" offer) binds.
-  assertEquals(chat.match(/await bindOwnerNoteProposal\(/g)?.length, 4);
+  // Every proposal path (model loop, legacy model path, their batch items,
+  // flow answer, and #3355 Wave D's "Ask the Mingla team" offer) binds.
+  assertEquals(chat.match(/await bindOwnerNoteProposal\(/g)?.length, 6);
 });
 
 Deno.test("owner note: the money step's 'Tell them' becomes the same protected proposal", async () => {

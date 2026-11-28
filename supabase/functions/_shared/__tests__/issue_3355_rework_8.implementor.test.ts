@@ -969,7 +969,10 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   const chat = await Deno.readTextFile(
     new URL("../../agent-chat/index.ts", import.meta.url),
   );
-  assertMatch(chat, /const understandFirst = await readAriUnderstandFirst\(/);
+  assertMatch(
+    chat,
+    /const \[understandFirst, w2Activity\] = await Promise\.all\(\[/,
+  );
   assertMatch(chat, /: !understandFirst\s*\? "rollout_off"/);
   assertMatch(
     chat,
@@ -985,7 +988,7 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   );
   assertEquals(
     [...chat.matchAll(/await guardReplyClaims\(\{\s*understandFirst,/g)].length,
-    3,
+    5,
   );
   const post = await Deno.readTextFile(
     new URL("../agentPostApproval.ts", import.meta.url),

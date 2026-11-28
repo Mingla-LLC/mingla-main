@@ -142,6 +142,24 @@ export interface AriBatchPresentation {
   shared: { label: string; value: string }[];
 }
 
+export interface AriPaceV1 {
+  v: 1;
+  tier: string;
+  first_word_floor_ms: number;
+  short_floor_ms: number;
+}
+
+export interface AriWorkTrailV1 {
+  v: 1;
+  steps: {
+    label_key: string;
+    label: string;
+    outcome: "ok" | "empty" | "failed";
+  }[];
+  checked_count: number;
+  elapsed_ms: number;
+}
+
 export type AgentChatResponse =
   | {
       kind: "text";
@@ -158,6 +176,8 @@ export type AgentChatResponse =
       flow_state?: AriFlowState | null;
       /** #4453 Website workspace — Ari's one question with tappable answers. */
       site_question?: AriSiteQuestion;
+      pace?: AriPaceV1;
+      work_trail?: AriWorkTrailV1;
     }
   | {
       // #3355 P3: the answered card was no longer current; nothing changed.
@@ -182,6 +202,8 @@ export type AgentChatResponse =
       client_turn_id: string;
       attempt_status: "completed";
       conversation_title: string;
+      pace?: AriPaceV1;
+      work_trail?: AriWorkTrailV1;
     }
   | {
       kind: "error";

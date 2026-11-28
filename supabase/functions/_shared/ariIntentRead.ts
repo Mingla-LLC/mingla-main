@@ -54,6 +54,11 @@ import {
   ariToolsetsForHints,
   toolBelongsTo,
 } from "./agentToolsets.ts";
+import {
+  ARI_DIFFICULTY_REASONS,
+  type AriDifficultyReason,
+} from "./ariDifficultyRouting.ts";
+import type { AriRouteTier } from "./ariTurnMeter.ts";
 
 // ── Contract ────────────────────────────────────────────────────────────────
 
@@ -135,6 +140,9 @@ export interface AriIntentRead {
   intent: AriIntentKind;
   target: string | null;
   confidence: number;
+  /** #4637 additive fields; older in-process fixtures may omit them. */
+  difficulty?: AriRouteTier;
+  difficulty_reasons?: AriDifficultyReason[];
   stated_values: AriStatedValues;
   hedged_keys?: string[];
   flow_action?: AriFlowAction;
@@ -179,6 +187,15 @@ export const ARI_INTENT_READ_SCHEMA: Readonly<Record<string, unknown>> = Object
       intent: { type: "STRING", enum: [...ARI_INTENT_KINDS] },
       target: { type: "STRING", nullable: true },
       confidence: { type: "NUMBER" },
+      difficulty: {
+        type: "STRING",
+        enum: ["quick", "considered", "deep"],
+      },
+      difficulty_reasons: {
+        type: "ARRAY",
+        maxItems: 7,
+        items: { type: "STRING", enum: [...ARI_DIFFICULTY_REASONS] },
+      },
       stated_values: {
         type: "OBJECT",
         properties: {
@@ -243,11 +260,20 @@ export const ARI_INTENT_READ_SCHEMA: Readonly<Record<string, unknown>> = Object
       },
       amends_pending: { type: "BOOLEAN" },
     },
-    required: ["intent", "target", "confidence", "stated_values"],
+    required: [
+      "intent",
+      "target",
+      "confidence",
+      "difficulty",
+      "difficulty_reasons",
+      "stated_values",
+    ],
     propertyOrdering: [
       "intent",
       "target",
       "confidence",
+      "difficulty",
+      "difficulty_reasons",
       "stated_values",
       "hedged_keys",
       "flow_action",
@@ -364,7 +390,7 @@ export const ARI_INTENT_READ_SYSTEM_PROMPT =
 intent:
 - tool: one action Ari does with a tool (discount or promo codes, ticket tiers, refunds, payouts, campaigns, team, editing, listing, reading data). target = the tool name from TOOLS, or null.
 - flow: start a guided setup that creates something from scratch. target = one of FLOWS. Discount codes, ticket tiers, refunds and payouts are never a flow, even when they mention an event.
-- question: the host asks how / what / why / whether. target = "readiness" when they ask what their brand still needs before it can do something; else null.
+- question: the host asks how / what / why / whether. target = "readiness" for brand-readiness questions; when one read tool can answer from the host's records, target that tool; else null.
 - chat: thanks, greetings, small talk. target null.
 - flow_answer: only when OPEN SETUP is live and the words answer its card. target = the setup's flow key.
 - stop: stop, cancel, never mind. With a live OPEN SETUP set flow_action cancel.
@@ -377,6 +403,8 @@ flow_action, only when OPEN SETUP exists:
 A side question has no flow_action: a quick question you can answer in one reply while the setup stays open, about the card, about how Mingla works, or a quick look at the host's own things (what does this mean? how much does Mingla charge per ticket? is this optional? is FAVY10 active and when does it end? how many tickets have I sold?). Asking about fees, prices, what a field means or the state of something that already exists is never park; only a new task to do parks.
 
 confidence: 0 to 1, how sure you are.
+difficulty: quick for a direct answer/read; considered for money math, comparisons, planning, constraints, multi-part work or a guest-facing draft; deep only for genuinely complex multi-offering planning or repeated/frustrated ambiguity.
+difficulty_reasons: only the matching reason keys from money_math, multi_part, comparison, planning, constraints, guest_draft, ambiguity. Empty for quick.
 stated_values: only values the host actually wrote in their NEWEST message (a code, percent off, an amount off as a plain number, an end or start date as YYYY-MM-DD, use limits, a title, a date, a price, a capacity). "Ten percent" and "10pc" are percent_off 10; "half off" is 50. When the host changes their mind, give only the new value. When the message names two or more codes, put each code's own values in per_code (one entry per code, with its code) and never copy one code's value onto another. Never invent one. Empty object when none.
 hedged_keys: the keys of stated_values the host hedged (maybe, probably, on hold, proposed, not sure, TBC, might). Empty array when none.
 wants_action: true only when the host asks Ari to create, change, end, send, publish, delete or set something; false for a question or status read.
@@ -534,6 +562,8 @@ export function parseAriIntentRead(
     "intent",
     "target",
     "confidence",
+    "difficulty",
+    "difficulty_reasons",
     "stated_values",
     "hedged_keys",
     "flow_action",
@@ -552,6 +582,24 @@ export function parseAriIntentRead(
     !Number.isFinite(record.confidence) || record.confidence < 0 ||
     record.confidence > 1
   ) return null;
+  const difficulty = record.difficulty === undefined
+    ? "quick"
+    : record.difficulty === "quick" || record.difficulty === "considered" ||
+        record.difficulty === "deep"
+    ? record.difficulty
+    : null;
+  if (!difficulty) return null;
+  const difficultyReasons = record.difficulty_reasons === undefined
+    ? []
+    : Array.isArray(record.difficulty_reasons) &&
+        record.difficulty_reasons.length <= 7 &&
+        record.difficulty_reasons.every((reason) =>
+          typeof reason === "string" &&
+          (ARI_DIFFICULTY_REASONS as readonly string[]).includes(reason)
+        )
+    ? [...new Set(record.difficulty_reasons as AriDifficultyReason[])]
+    : null;
+  if (!difficultyReasons) return null;
   let target: string | null = null;
   if (record.target !== undefined && record.target !== null) {
     if (typeof record.target !== "string") return null;
@@ -628,7 +676,10 @@ export function parseAriIntentRead(
     if (!target || !ARI_START_FLOW_KEYS.includes(target)) return null;
   }
   if (intent === "tool" && target && !ctx.toolNames.has(target)) target = null;
-  if (intent === "question" && target && target !== "readiness") target = null;
+  if (
+    intent === "question" && target && target !== "readiness" &&
+    !ctx.toolNames.has(target)
+  ) target = null;
   if (intent === "chat") target = null;
 
   // Flow actions only act on a setup that exists, in the state it is in.
@@ -649,6 +700,8 @@ export function parseAriIntentRead(
     intent,
     target,
     confidence: record.confidence,
+    difficulty,
+    difficulty_reasons: difficultyReasons,
     stated_values: stated,
     ...(record.hedged_keys !== undefined ? { hedged_keys: hedgedKeys } : {}),
     ...(flowAction ? { flow_action: flowAction } : {}),
@@ -669,9 +722,16 @@ export function ariIntentFromHints(
 ): AriIntentRead {
   const base: Pick<
     AriIntentRead,
-    "confidence" | "stated_values" | "requirements" | "amends_pending"
+    | "confidence"
+    | "difficulty"
+    | "difficulty_reasons"
+    | "stated_values"
+    | "requirements"
+    | "amends_pending"
   > = {
     confidence: 0.5,
+    difficulty: "quick",
+    difficulty_reasons: [],
     stated_values: {},
     requirements: [],
     amends_pending: false,

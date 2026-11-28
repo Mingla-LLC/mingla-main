@@ -94,35 +94,84 @@ export function ariRolloutBucket(brandId: string): number {
 }
 
 /** Whether the rollout rows switch the new behaviour on for one brand. */
+export function ariRolloutRowCovers(
+  row: AriRolloutRow,
+  brandId: string | null,
+): boolean {
+  if (!(LIVE_ROLLOUT_STATUSES as readonly string[]).includes(row.status)) {
+    return false;
+  }
+  const audience = row.audience && typeof row.audience === "object" &&
+      !Array.isArray(row.audience)
+    ? row.audience as Record<string, unknown>
+    : {};
+  const percent = typeof row.rollout_percent === "number"
+    ? row.rollout_percent
+    : 0;
+  if (audience.all === true) return true;
+  if (
+    (row.status === "active" || row.status === "completed") && percent >= 100
+  ) return true;
+  if (!brandId) return false;
+  const listed = Array.isArray(audience.brand_ids) &&
+    audience.brand_ids.some((id) =>
+      typeof id === "string" && id.toLowerCase() === brandId.toLowerCase()
+    );
+  if (listed) return true;
+  return percent > 0 && ariRolloutBucket(brandId) < percent;
+}
+
 export function ariRolloutCovers(
   rows: readonly AriRolloutRow[],
   brandId: string | null,
 ): boolean {
-  for (const row of rows) {
-    if (
-      !(LIVE_ROLLOUT_STATUSES as readonly string[]).includes(row.status)
-    ) continue;
-    const audience = row.audience && typeof row.audience === "object" &&
-        !Array.isArray(row.audience)
-      ? row.audience as Record<string, unknown>
-      : {};
-    const percent = typeof row.rollout_percent === "number"
-      ? row.rollout_percent
-      : 0;
-    if (audience.all === true) return true;
-    if (
-      (row.status === "active" || row.status === "completed") &&
-      percent >= 100
-    ) return true;
-    if (!brandId) continue;
-    const listed = Array.isArray(audience.brand_ids) &&
-      audience.brand_ids.some((id) =>
-        typeof id === "string" && id.toLowerCase() === brandId.toLowerCase()
-      );
-    if (listed) return true;
-    if (percent > 0 && ariRolloutBucket(brandId) < percent) return true;
+  return rows.some((row) => ariRolloutRowCovers(row, brandId));
+}
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function mergeAriRolloutConfig(
+  base: Record<string, unknown>,
+  override: Record<string, unknown>,
+  depth = 0,
+): Record<string, unknown> {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    const baseChild = plainRecord(merged[key]);
+    const overrideChild = plainRecord(value);
+    merged[key] = baseChild && overrideChild && depth < 3
+      ? mergeAriRolloutConfig(baseChild, overrideChild, depth + 1)
+      : value;
   }
-  return false;
+  return merged;
+}
+
+/** Runtime config plus any matching audience-scoped override for this brand. */
+export function ariRolloutConfigForBrand(
+  base: Record<string, unknown>,
+  rows: readonly AriRolloutRow[],
+  brandId: string | null,
+): Record<string, unknown> {
+  const covering = rows.filter((row) => ariRolloutRowCovers(row, brandId));
+  // General rollout config is applied first; an explicit brand allow-list is
+  // most specific and therefore wins when both rows cover the same brand.
+  covering.sort((a, b) => {
+    const specific = (row: AriRolloutRow): number => {
+      const audience = plainRecord(row.audience);
+      return Array.isArray(audience?.brand_ids) ? 1 : 0;
+    };
+    return specific(a) - specific(b);
+  });
+  return covering.reduce((config, row) => {
+    const audienceConfig = plainRecord(plainRecord(row.audience)?.config);
+    return audienceConfig
+      ? mergeAriRolloutConfig(config, audienceConfig)
+      : config;
+  }, { ...base });
 }
 
 interface AriRolloutCacheEntry {
@@ -223,7 +272,7 @@ export async function readAriRollout(
   );
   return {
     on: ariRolloutCovers(entry.rows, brandId),
-    config: entry.config,
+    config: ariRolloutConfigForBrand(entry.config, entry.rows, brandId),
   };
 }
 

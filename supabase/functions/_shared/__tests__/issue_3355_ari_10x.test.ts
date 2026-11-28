@@ -1780,7 +1780,7 @@ Deno.test("#3355 terse continuation requests read the durable onboarding plan", 
 });
 
 Deno.test("#3355 onboarding stays on the selected brand and treats future materials as absent", () => {
-  assertEquals(PROMPT_VERSION, "v43"); // #4637 Wave 1 orchestration rules on top of v42
+  assertEquals(PROMPT_VERSION, "v44"); // #4637 stable-prefix runtime on top of v43
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
   for (
     const phrase of [
@@ -2213,10 +2213,10 @@ Deno.test("#3355 every committed assistant reply crosses the diagnostic sanitize
     new URL("../../agent-chat/index.ts", import.meta.url),
   );
   const commitBoundary = source.slice(
-    source.indexOf("async function commitTextTurn"),
+    source.indexOf("async function commitTextTurnBase"),
     source.indexOf(
       "function jsonResponse",
-      source.indexOf("async function commitTextTurn"),
+      source.indexOf("async function commitTextTurnBase"),
     ),
   );
   assertMatch(
@@ -2226,7 +2226,10 @@ Deno.test("#3355 every committed assistant reply crosses the diagnostic sanitize
     // rollout switch's off path skips only the dedupe, never the sanitizer).
     /const publicText = emitOwnerText\(\s*"reply",\s*legacyText\s*\? sanitizeAriUserFacingDiagnostics\(args\.text\)\s*: dedupeReplySentences\(sanitizeAriUserFacingDiagnostics\(args\.text\)\)/,
   );
-  assertMatch(commitBoundary, /const content = \{\s*text: publicText,/);
+  assertMatch(
+    commitBoundary,
+    /const content:[\s\S]{0,100}= \{\s*text: publicText,/,
+  );
   assertMatch(commitBoundary, /assistantText: publicText,/);
   assertMatch(commitBoundary, /kind: "text",\s*text: publicText,/);
   assert(!/text: args\.text/.test(commitBoundary));

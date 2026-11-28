@@ -58,7 +58,7 @@ import {
   activityTurnOf,
   isAriTurnDiscardable,
   isTurnInSelectedConversation,
-  latestLabelledActivityEvent,
+  labelledActivityEvents,
   shouldFollowTurnConversation,
 } from "../services/ariTurnView";
 import {
@@ -85,6 +85,7 @@ export { agentQueryKeys };
  * leaving the composer blocked until the app is foregrounded again.
  */
 export const ARI_ACTIVE_TURN_RECONCILE_MS = 15_000;
+export const ARI_CONFIRMATION_DETAIL_WAIT_MS = 1_500;
 
 export interface PendingActionView {
   pending_action_id: string;
@@ -128,6 +129,8 @@ export interface AriActiveTurn {
   accepted: boolean;
   delivery: "sending" | "sent" | "failed" | "stopped";
   event: AriActivityEvent | null;
+  /** #4637: every real step, so the activity callout can play them in order. */
+  events?: readonly AriActivityEvent[];
   errorCode: string | null;
   errorMessage: string | null;
   reconciling: boolean;
@@ -139,6 +142,8 @@ export interface AriActiveTurn {
   startedAt: number;
   /** D-1: false for a completed attempt (e.g. an approved action), so no Stop is offered. */
   stoppable: boolean;
+  /** Canonical work ended; keep the callout until its durable queue drains. */
+  presentationTerminal?: boolean;
 }
 
 export interface UseAgentChatResult {
@@ -182,6 +187,7 @@ export interface UseAgentChatResult {
   stopTurn: (clientTurnId: string) => Promise<void>;
   beginConfirmedActivity: (pendingActionId: string) => void;
   finishConfirmedActivity: () => void;
+  finishActivityPlayback: (clientTurnId: string) => void;
   reconcileActiveTurns: () => Promise<void>;
   activeTurn: AriActiveTurn | null;
   isSending: boolean;
@@ -229,6 +235,8 @@ interface LocalTurn {
   attemptStatus: AriAttemptStatus | null;
   attemptNumber: number;
   events: AriActivityEvent[];
+  presentationPending?: boolean;
+  presentationCutoffSequence?: number | null;
   errorCode: string | null;
   errorMessage: string | null;
   /**
@@ -254,6 +262,7 @@ interface ConfirmationActivity {
   watermark: AriActivityWatermark;
   events: AriActivityEvent[];
   startedAt: number;
+  terminal: boolean;
 }
 
 function newClientTurnId(): string {
@@ -367,7 +376,9 @@ function mergeEvents(
   );
 }
 
-function clientContextField(): { client_context?: ReturnType<typeof ariClientContextFor> } {
+function clientContextField(): {
+  client_context?: ReturnType<typeof ariClientContextFor>;
+} {
   const context = ariClientContextFor();
   return context ? { client_context: context } : {};
 }
@@ -397,6 +408,10 @@ export function useAgentChat(
     useState<ConfirmationActivity | null>(null);
   const confirmationRef = useRef<ConfirmationActivity | null>(null);
   const confirmationSubscription = useRef<(() => void) | null>(null);
+  const confirmationFallbackTimer = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+  const completedConfirmationTurns = useRef(new Set<string>());
   const subscriptions = useRef(new Map<string, () => void>());
   const sendIntentRef = useRef<AriClientIntentRecord | null>(null);
   const surfaceRef = useRef<AriSurface>("main");
@@ -463,6 +478,11 @@ export function useAgentChat(
     subscriptions.current.clear();
     confirmationSubscription.current?.();
     confirmationSubscription.current = null;
+    if (confirmationFallbackTimer.current) {
+      clearTimeout(confirmationFallbackTimer.current);
+      confirmationFallbackTimer.current = null;
+    }
+    completedConfirmationTurns.current.clear();
     setConfirmation(null);
     sendIntentRef.current = null;
     turnsRef.current = [];
@@ -481,6 +501,10 @@ export function useAgentChat(
       subscriptions.current.clear();
       confirmationSubscription.current?.();
       confirmationSubscription.current = null;
+      if (confirmationFallbackTimer.current) {
+        clearTimeout(confirmationFallbackTimer.current);
+        confirmationFallbackTimer.current = null;
+      }
     },
     [],
   );
@@ -519,6 +543,7 @@ export function useAgentChat(
       }
       if (
         event.event_type === "approved_action_started" &&
+        !completedConfirmationTurns.current.has(clientTurnId) &&
         (currentAttempt === null || event.attempt_number === currentAttempt)
       ) {
         const owner = turnsRef.current.find(
@@ -533,6 +558,7 @@ export function useAgentChat(
           },
           events: [event],
           startedAt: Date.now(),
+          terminal: false,
         });
       }
     },
@@ -581,6 +607,16 @@ export function useAgentChat(
                     : event.event_type === "response_ready"
                       ? "completed"
                       : turn.attemptStatus,
+              presentationPending:
+                event.event_type === "response_ready"
+                  ? labelledActivityEvents(events, event.attempt_number).some(
+                      (item) => !!item.detail,
+                    )
+                  : turn.presentationPending,
+              presentationCutoffSequence:
+                event.event_type === "response_ready"
+                  ? event.sequence
+                  : turn.presentationCutoffSequence,
             };
           }),
         );
@@ -694,12 +730,15 @@ export function useAgentChat(
           const canonicalMessages = await refreshCanonicalMessages(
             canonical.attempt.conversation_id,
           );
-          durableFailure = status === "failed" && canonicalMessages.some(
-            (message) => isAriFailureMessageForTurn(message, clientTurnId),
-          );
+          durableFailure =
+            status === "failed" &&
+            canonicalMessages.some((message) =>
+              isAriFailureMessageForTurn(message, clientTurnId),
+            );
           if (
             !isCurrentAriTurnEpoch(before.epoch, scopeEpoch, brandEpoch.current)
-          ) return;
+          )
+            return;
         }
         const delivery =
           status === "stopped"
@@ -718,6 +757,20 @@ export function useAgentChat(
           attemptStatus: status,
           attemptNumber: canonical.attempt.attempt_number,
           events: mergeEvents(before.events, canonical.events),
+          presentationPending:
+            status === "completed" &&
+            labelledActivityEvents(
+              mergeEvents(before.events, canonical.events),
+              canonical.attempt.attempt_number,
+            ).some((event) => !!event.detail),
+          presentationCutoffSequence:
+            status === "completed"
+              ? (mergeEvents(before.events, canonical.events).find(
+                  (event) =>
+                    event.attempt_number === canonical.attempt.attempt_number &&
+                    event.event_type === "response_ready",
+                )?.sequence ?? null)
+              : null,
           reconciling: false,
           ...(status === "failed"
             ? {
@@ -910,6 +963,9 @@ export function useAgentChat(
         if (response.kind === "text") {
           applyFlowStateFor(targetConversationId, response.flow_state);
         }
+        const responseTurn = turnsRef.current.find(
+          (candidate) => candidate.clientTurnId === clientTurnId,
+        );
         patchTurn(clientTurnId, {
           conversationId: targetConversationId,
           accepted: true,
@@ -918,6 +974,14 @@ export function useAgentChat(
           errorCode: null,
           errorMessage: null,
           reconciling: false,
+          presentationPending:
+            responseTurn?.presentationPending ||
+            (response.attempt_status === "completed" &&
+              !!responseTurn &&
+              labelledActivityEvents(
+                responseTurn.events,
+                responseTurn.attemptNumber,
+              ).some((event) => !!event.detail)),
         });
         if (response.conversation_id !== turn.originConversationId) {
           void qc.invalidateQueries({
@@ -1065,6 +1129,8 @@ export function useAgentChat(
             errorMessage: null,
             retryAt: null,
             reconciling: false,
+            presentationPending: false,
+            presentationCutoffSequence: null,
             startedAt: Date.now(),
           }
         : {
@@ -1084,6 +1150,8 @@ export function useAgentChat(
             errorMessage: null,
             retryAt: null,
             reconciling: false,
+            presentationPending: false,
+            presentationCutoffSequence: null,
             startedAt: Date.now(),
             createdAt: new Date().toISOString(),
             epoch: brandEpoch.current,
@@ -1161,7 +1229,7 @@ export function useAgentChat(
             ? { workflow_context: workflowContextRef.current }
             : {}),
           ...(workflowContextRef.current === "website_workspace" &&
-              siteFocusRef.current
+          siteFocusRef.current
             ? { site_focus: siteFocusRef.current }
             : {}),
           ...(options?.firstRun ? { first_run: options.firstRun } : {}),
@@ -1219,7 +1287,9 @@ export function useAgentChat(
         if (sendIntentRef.current?.stableId === clientTurnId)
           sendIntentRef.current = null;
         replaceTurns((current) =>
-          current.filter((candidate) => candidate.clientTurnId !== clientTurnId),
+          current.filter(
+            (candidate) => candidate.clientTurnId !== clientTurnId,
+          ),
         );
         return sendTurn(turn.displayText, turn.payload, turn.attachments);
       }
@@ -1236,6 +1306,8 @@ export function useAgentChat(
             attemptStatus:
               retried.accepted === false ? null : retried.attempt.status,
             events: [],
+            presentationPending: false,
+            presentationCutoffSequence: null,
             delivery: "sending",
             errorCode: null,
             errorMessage: null,
@@ -1272,9 +1344,12 @@ export function useAgentChat(
   useEffect(() => {
     if (nextRetryAt === null) return undefined;
     const delay = Math.min(nextRetryAt - Date.now() + 250, 2_147_000_000);
-    const timer = setTimeout(() => {
-      replaceTurns((current) => [...current]);
-    }, Math.max(0, delay));
+    const timer = setTimeout(
+      () => {
+        replaceTurns((current) => [...current]);
+      },
+      Math.max(0, delay),
+    );
     return () => clearTimeout(timer);
   }, [nextRetryAt, replaceTurns]);
 
@@ -1396,6 +1471,8 @@ export function useAgentChat(
         reconciling: false,
         errorCode: "TURN_STOPPED",
         errorMessage: "Ari stopped. Your message is still here.",
+        presentationPending: false,
+        presentationCutoffSequence: null,
       });
       captureAriTurnOutcome({
         surface: surfaceRef.current,
@@ -1424,6 +1501,11 @@ export function useAgentChat(
         );
       const clientTurnId = proposal?.client_turn_id ?? null;
       if (!clientTurnId) return;
+      completedConfirmationTurns.current.delete(clientTurnId);
+      if (confirmationFallbackTimer.current) {
+        clearTimeout(confirmationFallbackTimer.current);
+        confirmationFallbackTimer.current = null;
+      }
       const local = turnsRef.current.find(
         (turn) => turn.clientTurnId === clientTurnId,
       );
@@ -1445,6 +1527,7 @@ export function useAgentChat(
         },
         events: [],
         startedAt: Date.now(),
+        terminal: false,
       });
       if (!local && !subscriptions.current.has(clientTurnId)) {
         confirmationSubscription.current?.();
@@ -1460,10 +1543,57 @@ export function useAgentChat(
   );
 
   const finishConfirmedActivity = useCallback((): void => {
-    confirmationSubscription.current?.();
-    confirmationSubscription.current = null;
-    setConfirmation(null);
+    const active = confirmationRef.current;
+    if (!active) return;
+    setConfirmation({ ...active, terminal: true });
+    if (confirmationFallbackTimer.current) {
+      clearTimeout(confirmationFallbackTimer.current);
+    }
+    confirmationFallbackTimer.current = setTimeout(() => {
+      confirmationFallbackTimer.current = null;
+      const terminal = confirmationRef.current;
+      if (
+        !terminal ||
+        terminal.clientTurnId !== active.clientTurnId ||
+        !terminal.terminal
+      ) {
+        return;
+      }
+      const attemptNumber =
+        terminal.events[terminal.events.length - 1]?.attempt_number ??
+        terminal.watermark.attemptNumber;
+      const hasDetailedSteps = labelledActivityEvents(
+        terminal.events,
+        attemptNumber,
+        terminal.watermark,
+      ).some((event) => !!event.detail);
+      if (hasDetailedSteps) return;
+      completedConfirmationTurns.current.add(terminal.clientTurnId);
+      confirmationSubscription.current?.();
+      confirmationSubscription.current = null;
+      setConfirmation(null);
+    }, ARI_CONFIRMATION_DETAIL_WAIT_MS);
   }, [setConfirmation]);
+  const finishActivityPlayback = useCallback(
+    (clientTurnId: string): void => {
+      const active = confirmationRef.current;
+      if (active?.clientTurnId === clientTurnId && active.terminal) {
+        completedConfirmationTurns.current.add(clientTurnId);
+        confirmationSubscription.current?.();
+        confirmationSubscription.current = null;
+        if (confirmationFallbackTimer.current) {
+          clearTimeout(confirmationFallbackTimer.current);
+          confirmationFallbackTimer.current = null;
+        }
+        setConfirmation(null);
+      }
+      patchTurn(clientTurnId, {
+        presentationPending: false,
+        presentationCutoffSequence: null,
+      });
+    },
+    [patchTurn, setConfirmation],
+  );
   const clearErrorMessage = useCallback(() => {
     setErrorMessage(null);
     setErrorCode(null);
@@ -1525,7 +1655,11 @@ export function useAgentChat(
       !serverMessages.some((server) => canonicalIdentityMatch(server, local)),
   );
   const turnById = new Map(turns.map((turn) => [turn.clientTurnId, turn]));
-  const decoratedServerMessages = serverMessages.map((message) => {
+  const visibleServerMessages = serverMessages.filter((message) => {
+    if (message.role !== "assistant" || !message.client_turn_id) return true;
+    return !turnById.get(message.client_turn_id)?.presentationPending;
+  });
+  const decoratedServerMessages = visibleServerMessages.map((message) => {
     if (!message.client_turn_id) return message;
     const turn = turnById.get(message.client_turn_id);
     if (!turn) return message;
@@ -1556,36 +1690,48 @@ export function useAgentChat(
       confirmation &&
       isTurnInSelectedConversation(confirmation.conversationId, conversationId)
     ) {
-      const confirmationEvent = latestLabelledActivityEvent(
+      const confirmationEvents = labelledActivityEvents(
         confirmation.events,
         confirmation.events[confirmation.events.length - 1]?.attempt_number ??
           confirmation.watermark.attemptNumber,
         confirmation.watermark,
       );
+      const presentationEvents = confirmation.terminal
+        ? confirmationEvents.filter((event) => !!event.detail)
+        : confirmationEvents;
+      const confirmationEvent = presentationEvents.at(-1) ?? null;
       if (confirmationEvent) {
         return {
           clientTurnId: confirmation.clientTurnId,
           accepted: true,
           delivery: "sent",
           event: confirmationEvent,
+          events: presentationEvents,
           errorCode: null,
           errorMessage: null,
           reconciling: false,
           startedAt: confirmation.startedAt,
           stoppable: false,
+          presentationTerminal: confirmation.terminal,
         };
       }
     }
     const candidate = activityTurnOf(scopedTurns);
     if (!candidate) return null;
+    const candidateEvents = labelledActivityEvents(
+      candidate.events,
+      candidate.attemptNumber,
+    ).filter(
+      (event) =>
+        candidate.presentationCutoffSequence == null ||
+        event.sequence < candidate.presentationCutoffSequence,
+    );
     return {
       clientTurnId: candidate.clientTurnId,
       accepted: candidate.accepted,
       delivery: candidate.delivery,
-      event: latestLabelledActivityEvent(
-        candidate.events,
-        candidate.attemptNumber,
-      ),
+      event: candidateEvents.at(-1) ?? null,
+      events: candidateEvents,
       errorCode: candidate.errorCode,
       errorMessage: candidate.errorMessage,
       reconciling: candidate.reconciling,
@@ -1595,6 +1741,7 @@ export function useAgentChat(
           candidate.attemptStatus === "accepted"),
       startedAt: candidate.startedAt,
       stoppable: isAriTurnStoppable(candidate),
+      presentationTerminal: candidate.presentationPending === true,
     };
   }, [confirmation, conversationId, currentScope, scopedTurns]);
 
@@ -1605,9 +1752,8 @@ export function useAgentChat(
     sendChoice,
     sendFlowAnswer,
     startWebsiteSetup,
-    flowState: currentScope && conversationId
-      ? flowStates[conversationId]
-      : undefined,
+    flowState:
+      currentScope && conversationId ? flowStates[conversationId] : undefined,
     applyFlowState,
     resumeFlow,
     refreshMessages,
@@ -1618,6 +1764,7 @@ export function useAgentChat(
     stopTurn,
     beginConfirmedActivity,
     finishConfirmedActivity,
+    finishActivityPlayback,
     reconcileActiveTurns,
     activeTurn,
     isSending:
