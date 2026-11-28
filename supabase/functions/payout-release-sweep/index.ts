@@ -26,6 +26,8 @@ import {
   executeStripeRelease,
   executePaystackRelease,
   planOrganiserTransferChunks,
+  resolveStripeClearDate,
+  STRIPE_BALANCE_BELOW_RELEASE,
   type PaystackOrganiserLeg,
   type PaystackReleaseCandidate,
   type StripeBalance,
@@ -38,6 +40,7 @@ import { releasePartnerSplitsForOrganiserRelease } from "./partnerRelease.ts";
 // waiting-for-bank copy, admin pause/resume notices). Organiser-safe by
 // construction: no error_message / attempt_count / OTP / KYC internals.
 import {
+  drainLateNotices,
   drainOutcomeNotices,
   drainPausedNotices,
   payoutWaitingForBankCopy,
@@ -96,6 +99,12 @@ type SweepDeps = {
   drainOutcomeNotices?: (
     admin: AdminClient,
   ) => Promise<{ listed: number; delivered: number }>;
+  // Issue #3645 — injectable late-notice drain (one business.payout_late per
+  // late episode) and the Stripe clear-date read, so both stay unit-testable.
+  drainLateNotices?: (
+    admin: AdminClient,
+  ) => Promise<{ opened: number; resolved: number; listed: number; delivered: number }>;
+  stripeClearDateRead?: () => StripeBalanceTransactionReadClient;
   drainReservationSlotUnavailableAlerts?: (
     admin: AdminClient,
   ) => Promise<void>;
@@ -475,6 +484,12 @@ type StripeAccountOption = { stripeAccount: string };
 
 /** The read-only Stripe calls the fee capture makes (injectable in tests). */
 export type StripeFeeReadClient = {
+  /**
+   * Issue #3645: the clear-date read for a release the provider is still
+   * clearing. Optional so fee-capture-only fakes stay valid; the live client
+   * (stripeWebhook) always has it.
+   */
+  balanceTransactions?: StripeBalanceTransactionReadClient["balanceTransactions"];
   charges: {
     retrieve: (
       id: string,
@@ -493,6 +508,20 @@ export type StripeFeeReadClient = {
         | { balance_transaction: StripeBalanceTransactionRef }
         | null;
     }>;
+  };
+};
+
+/**
+ * Issue #3645: the one balance-transaction read the clear date needs. The
+ * WEBHOOK role carries Balance-transactions read (see stripeRead below).
+ */
+export type StripeBalanceTransactionReadClient = {
+  balanceTransactions: {
+    retrieve: (
+      id: string,
+      params: Record<string, never>,
+      options: StripeAccountOption,
+    ) => Promise<{ available_on?: number | null }>;
   };
 };
 
@@ -927,6 +956,75 @@ async function recordStripeExecution(
   return String(data);
 }
 
+/**
+ * Issue #3645 — after a Stripe release is held because the connected
+ * account's funds are not available yet, read when they will be (the latest
+ * balance_transaction.available_on of its sales) and store it, so the host sees
+ * "Clears {date}". Read-only on Stripe. Every failure is logged with a named
+ * event and swallowed: the host then sees the no-date copy and the due + 7 days
+ * overrun rule applies. Never aborts the release loop.
+ */
+export async function captureStripeClearDate(
+  admin: AdminClient,
+  releaseId: string,
+  readClient: () => StripeBalanceTransactionReadClient,
+): Promise<"recorded" | "not_needed" | "unavailable"> {
+  const logUnavailable = (reason: string): "unavailable" => {
+    console.error(JSON.stringify({
+      event: "payout_release_clear_date_unavailable",
+      function_name: "payout-release-sweep",
+      release_id: releaseId,
+      reason: reason.slice(0, 200),
+    }));
+    return "unavailable";
+  };
+  try {
+    const { data, error } = await admin.rpc(
+      "payout_release_stripe_clear_date_inputs" as never,
+      { p_release_id: releaseId } as never,
+    );
+    if (error) return logUnavailable(`inputs_failed:${error.message}`);
+    const row = (Array.isArray(data) ? data[0] : data) as {
+      needs_date?: boolean;
+      stripe_account_id?: string | null;
+      balance_transaction_ids?: string[] | null;
+    } | null | undefined;
+    if (row?.needs_date !== true) return "not_needed";
+    const stripeAccount = row.stripe_account_id ?? null;
+    if (!stripeAccount) return logUnavailable("stripe_account_missing");
+    const ids = (row.balance_transaction_ids ?? []).filter((id) =>
+      typeof id === "string" && id.startsWith("txn_")
+    );
+    if (ids.length === 0) return logUnavailable("balance_transaction_ids_missing");
+    const client = readClient();
+    const clearsAt = await resolveStripeClearDate(ids, {
+      retrieveAvailableOn: async (id) => {
+        // orch-strict-grep-allow stripe-no-idempotency-key — read-only retrieve (GET; no mutation to dedupe)
+        const transaction = await client.balanceTransactions.retrieve(
+          id,
+          {},
+          { stripeAccount },
+        );
+        return transaction.available_on;
+      },
+    });
+    if (clearsAt === null) return logUnavailable("balance_transaction_ids_missing");
+    const { error: recordError } = await admin.rpc(
+      "record_stripe_provider_available_on" as never,
+      {
+        p_release_id: releaseId,
+        p_available_on: clearsAt.toISOString(),
+      } as never,
+    );
+    if (recordError) return logUnavailable(`record_failed:${recordError.message}`);
+    return "recorded";
+  } catch (readError) {
+    return logUnavailable(
+      readError instanceof Error ? readError.message : String(readError),
+    );
+  }
+}
+
 async function executeClaimedStripeReleases(
   admin: AdminClient,
   deps: SweepDeps,
@@ -1022,6 +1120,16 @@ async function executeClaimedStripeReleases(
     await recordStripeExecution(admin, release, result);
     if (result.outcome === "accepted") counts.accepted++;
     if (result.outcome === "blocked_balance") counts.blockedBalance++;
+    if (
+      result.outcome === "blocked_balance" &&
+      result.message === STRIPE_BALANCE_BELOW_RELEASE
+    ) {
+      await captureStripeClearDate(
+        admin,
+        release.release_id,
+        deps.stripeClearDateRead ?? (() => stripeWebhook()),
+      );
+    }
     if (result.outcome === "blocked_kyc") {
       counts.blockedKyc++;
       try {
@@ -1467,6 +1575,31 @@ export async function handlePayoutReleaseSweep(
             : String(alertError),
         });
       }
+    }
+    // Issue #3645 — one business.payout_late notice per late episode. Runs on
+    // every tick after release execution (including early returns), so a
+    // release that just went late is told the same tick. Non-fatal.
+    try {
+      const late = await (deps.drainLateNotices ??
+        ((a: AdminClient) => drainLateNotices(a as never)))(admin as never);
+      if (late.opened > 0 || late.resolved > 0 || late.listed > 0) {
+        console.info(JSON.stringify({
+          event: "payout_late_notices_drained",
+          function_name: "payout-release-sweep",
+          opened: late.opened,
+          resolved: late.resolved,
+          listed: late.listed,
+          delivered: late.delivered,
+        }));
+      }
+    } catch (lateError) {
+      console.error(JSON.stringify({
+        event: "payout_late_notice_drain_failed",
+        function_name: "payout-release-sweep",
+        reason: (lateError instanceof Error
+          ? lateError.message
+          : String(lateError)).slice(0, 200),
+      }));
     }
     try {
       await (deps.drainReservationSlotUnavailableAlerts ??
