@@ -39,6 +39,10 @@ links_page_cities()
 site_public_content()
 # #4452: one high-entropy, one-hour preview token resolves one page draft (the blog_public_preview pattern); a malformed, unknown or expired token returns NULL and no staff identity.
 site_public_preview(p_token text)
+# #4636: one usemingla.com page's LIVE published block list (or the live nav and footer) and the public URLs of the media it shows; NULL for drafts, unknown keys and unpublished staff pages. The same facts the page renders.
+site_public_page(p_page_key text)
+# #4636: the address, redirect, menu and SEO fields of live and taken-down staff-made pages, for the catch-all route, sitemap and menu; never a draft, a staff id or an unpublished body.
+site_public_custom_index()
 # #4490: the public venue page; verified venues of live brands only; the page's own facts (spaces, hours, switched-on features, live offers and plans with their prices, upcoming public events); no contact, owner or buyer data.
 pg_public_venue_page(p_brand_slug text, p_venue_slug text)
 # #4490: day rows for one live offer of a verified venue of a live brand (open, full or closed, and the price per day); no buyer, booking or hold identity.
