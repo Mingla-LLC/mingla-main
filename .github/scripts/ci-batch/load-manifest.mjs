@@ -549,7 +549,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4636 fix 3: merged origin/main a5729e315b (#4624 used-up codes end rows kept beside the #4636 rows); re-sealed.
 // issue #3645 honest payout states: registered migration 20281208013645 in the #1857, #1931 and #2117 replay inventories and its pg17 suite, re-emit hunk guard and sidecars in the #1931 and #2117 inventories; re-sealed.
 // issue #3645 honest payout states merge of main after #4636: kept main's 20281208004636 rows ahead of 20281208013645 in the three replay inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "4744afda4fd5883839bac1131e4f88ce2165dcc7c3d3647191948bb851165994";
+// issue #3645 independent adversarial gate: registered its pg17 tester suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "65c7af3de90b96224712fd9fb4657508de5dcb9b3995620e3eff0b953e54654e";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

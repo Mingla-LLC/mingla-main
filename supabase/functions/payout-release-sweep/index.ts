@@ -100,11 +100,10 @@ type SweepDeps = {
     admin: AdminClient,
   ) => Promise<{ listed: number; delivered: number }>;
   // Issue #3645 — injectable late-notice drain (one business.payout_late per
-  // late episode) and the Stripe clear-date read, so both stay unit-testable.
+  // late episode, so it stays unit-testable.
   drainLateNotices?: (
     admin: AdminClient,
   ) => Promise<{ opened: number; resolved: number; listed: number; delivered: number }>;
-  stripeClearDateRead?: () => StripeBalanceTransactionReadClient;
   drainReservationSlotUnavailableAlerts?: (
     admin: AdminClient,
   ) => Promise<void>;
@@ -222,6 +221,12 @@ export type FeeCandidate = {
 type FeeSnapshot = {
   provider_fee_cents: number;
   provider_balance_transaction_id: string | null;
+  /**
+   * Issue #3645: populated only by expanded Stripe charge reads. It is used
+   * in-memory for payout clear-date capture and is never written to the fee
+   * snapshot table.
+   */
+  provider_available_on?: number | null;
   // Issue #3872: Stripe only — Mingla's application fee removed from the
   // balance transaction fee. Paystack snapshots leave it unset.
   application_fee_excluded_cents?: number;
@@ -427,6 +432,7 @@ export function stripeFeeSnapshot(
     | {
       id: string;
       fee: number;
+      available_on?: number | null;
       fee_details?: Array<{ type?: string; amount?: number }> | null;
     }
     | string
@@ -461,6 +467,9 @@ export function stripeFeeSnapshot(
     provider_fee_cents: balanceTransaction.fee - applicationFee,
     provider_balance_transaction_id: balanceTransaction.id,
     application_fee_excluded_cents: applicationFee,
+    ...(Object.hasOwn(balanceTransaction, "available_on")
+      ? { provider_available_on: balanceTransaction.available_on ?? null }
+      : {}),
   };
 }
 
@@ -484,12 +493,6 @@ type StripeAccountOption = { stripeAccount: string };
 
 /** The read-only Stripe calls the fee capture makes (injectable in tests). */
 export type StripeFeeReadClient = {
-  /**
-   * Issue #3645: the clear-date read for a release the provider is still
-   * clearing. Optional so fee-capture-only fakes stay valid; the live client
-   * (stripeWebhook) always has it.
-   */
-  balanceTransactions?: StripeBalanceTransactionReadClient["balanceTransactions"];
   charges: {
     retrieve: (
       id: string,
@@ -508,20 +511,6 @@ export type StripeFeeReadClient = {
         | { balance_transaction: StripeBalanceTransactionRef }
         | null;
     }>;
-  };
-};
-
-/**
- * Issue #3645: the one balance-transaction read the clear date needs. The
- * WEBHOOK role carries Balance-transactions read (see stripeRead below).
- */
-export type StripeBalanceTransactionReadClient = {
-  balanceTransactions: {
-    retrieve: (
-      id: string,
-      params: Record<string, never>,
-      options: StripeAccountOption,
-    ) => Promise<{ available_on?: number | null }>;
   };
 };
 
@@ -547,8 +536,9 @@ export type ProviderFeeClients = {
 const defaultProviderFeeClients: ProviderFeeClients = {
   verifyPaystack: (reference) =>
     paystackVerifyTransaction(reference) as Promise<Record<string, unknown>>,
-  // WEBHOOK is the existing least-privilege read role with Charges +
-  // Balance-transactions read. BALANCES lacks Charges read.
+  // WEBHOOK is the existing least-privilege read role with Charges read.
+  // Issue #3645 deliberately reads available_on only through an expanded
+  // charge/PaymentIntent because the live key cannot retrieve txn_ objects.
   stripeRead: () => stripeWebhook(),
   // Issue #3645: TICKET_CHECKOUT is the role that created the hosted session,
   // so it can read it back; only the PaymentIntent id is taken from it.
@@ -967,7 +957,7 @@ async function recordStripeExecution(
 export async function captureStripeClearDate(
   admin: AdminClient,
   releaseId: string,
-  readClient: () => StripeBalanceTransactionReadClient,
+  resolveFee: (candidate: FeeCandidate) => Promise<FeeSnapshot>,
 ): Promise<"recorded" | "not_needed" | "unavailable"> {
   const logUnavailable = (reason: string): "unavailable" => {
     console.error(JSON.stringify({
@@ -984,31 +974,50 @@ export async function captureStripeClearDate(
       { p_release_id: releaseId } as never,
     );
     if (error) return logUnavailable(`inputs_failed:${error.message}`);
-    const row = (Array.isArray(data) ? data[0] : data) as {
+    const rows = (Array.isArray(data) ? data : data ? [data] : []) as Array<{
       needs_date?: boolean;
+      source_type?: FeeCandidate["source_type"] | null;
+      source_id?: string | null;
+      provider?: FeeCandidate["provider"] | null;
+      provider_reference?: string | null;
       stripe_account_id?: string | null;
-      balance_transaction_ids?: string[] | null;
-    } | null | undefined;
-    if (row?.needs_date !== true) return "not_needed";
-    const stripeAccount = row.stripe_account_id ?? null;
-    if (!stripeAccount) return logUnavailable("stripe_account_missing");
-    const ids = (row.balance_transaction_ids ?? []).filter((id) =>
-      typeof id === "string" && id.startsWith("txn_")
+    }>;
+    if (rows.some((row) => row.needs_date === false)) return "not_needed";
+    const candidates = rows.flatMap((row): FeeCandidate[] => {
+      const reference = row.provider_reference ?? null;
+      const sourceType = row.source_type ?? null;
+      const provider = row.provider ?? null;
+      const sourceId = row.source_id ?? null;
+      const stripeAccount = row.stripe_account_id ?? null;
+      if (
+        row.needs_date !== true || provider !== "stripe" || !sourceType ||
+        !sourceId || !stripeAccount || !reference ||
+        !/^(ch_|pi_|cs_)/.test(reference)
+      ) return [];
+      return [{
+        source_type: sourceType,
+        source_id: sourceId,
+        provider,
+        provider_reference: reference,
+        stripe_account_id: stripeAccount,
+      }];
+    });
+    if (candidates.length !== rows.length || candidates.length === 0) {
+      return logUnavailable("provider_references_missing");
+    }
+    const byReference = new Map(
+      candidates.map((candidate) => [candidate.provider_reference, candidate]),
     );
-    if (ids.length === 0) return logUnavailable("balance_transaction_ids_missing");
-    const client = readClient();
-    const clearsAt = await resolveStripeClearDate(ids, {
-      retrieveAvailableOn: async (id) => {
-        // orch-strict-grep-allow stripe-no-idempotency-key — read-only retrieve (GET; no mutation to dedupe)
-        const transaction = await client.balanceTransactions.retrieve(
-          id,
-          {},
-          { stripeAccount },
-        );
-        return transaction.available_on;
+    const references = [...byReference.keys()];
+    const clearsAt = await resolveStripeClearDate(references, {
+      retrieveAvailableOn: async (reference) => {
+        const candidate = byReference.get(reference);
+        if (!candidate) throw new Error("provider_reference_missing");
+        const fee = await resolveFee(candidate);
+        return fee.provider_available_on;
       },
     });
-    if (clearsAt === null) return logUnavailable("balance_transaction_ids_missing");
+    if (clearsAt === null) return logUnavailable("provider_references_missing");
     const { error: recordError } = await admin.rpc(
       "record_stripe_provider_available_on" as never,
       {
@@ -1127,7 +1136,7 @@ async function executeClaimedStripeReleases(
       await captureStripeClearDate(
         admin,
         release.release_id,
-        deps.stripeClearDateRead ?? (() => stripeWebhook()),
+        deps.resolveProviderFee,
       );
     }
     if (result.outcome === "blocked_kyc") {
@@ -1699,7 +1708,11 @@ async function recordFeeCapture(
     .upsert({
       source_type: candidate.source_type,
       source_id: candidate.source_id,
-      ...fee,
+      provider_fee_cents: fee.provider_fee_cents,
+      provider_balance_transaction_id: fee.provider_balance_transaction_id,
+      ...(fee.application_fee_excluded_cents !== undefined
+        ? { application_fee_excluded_cents: fee.application_fee_excluded_cents }
+        : {}),
     }, { onConflict: "source_type,source_id", ignoreDuplicates: true });
   if (error) throw error;
 }

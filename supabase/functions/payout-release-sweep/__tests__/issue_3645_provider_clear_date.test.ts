@@ -1,7 +1,7 @@
 /**
  * issue #3645 honest payout states — payout-release-sweep side:
  *   - resolveStripeClearDate takes the latest available_on, and makes no
- *     provider call when there are no balance-transaction ids;
+ *     provider call when there are no sale references;
  *   - captureStripeClearDate reads only when the release needs a date (not
  *     when one exists, not for a non-marker block, not on Paystack), records
  *     the max, and a read failure is logged and never thrown;
@@ -28,7 +28,7 @@ import {
 import {
   captureStripeClearDate,
   handlePayoutReleaseSweep,
-  type StripeBalanceTransactionReadClient,
+  type FeeCandidate,
 } from "../index.ts";
 import {
   drainLateNotices,
@@ -61,24 +61,44 @@ function captureLogs<T>(
   );
 }
 
-function readClient(
+function feeResolver(
   availableOn: Record<string, number | null>,
   calls: string[],
   fail: string | null = null,
-): () => StripeBalanceTransactionReadClient {
-  return () => ({
-    balanceTransactions: {
-      retrieve: (id, _params, options) => {
-        calls.push(`${id}@${options.stripeAccount}`);
-        if (id === fail) {
-          return Promise.reject(
-            Object.assign(new Error("permission denied"), { statusCode: 403 }),
-          );
-        }
-        return Promise.resolve({ available_on: availableOn[id] ?? null });
-      },
-    },
-  });
+): (candidate: FeeCandidate) => Promise<{
+  provider_fee_cents: number;
+  provider_balance_transaction_id: string;
+  provider_available_on: number | null;
+}> {
+  return (candidate) => {
+    const reference = candidate.provider_reference;
+    calls.push(`${reference}@${candidate.stripe_account_id}`);
+    if (reference === fail) {
+      return Promise.reject(
+        Object.assign(new Error("permission denied"), { statusCode: 403 }),
+      );
+    }
+    return Promise.resolve({
+      provider_fee_cents: 45,
+      provider_balance_transaction_id: `txn_for_${reference}`,
+      provider_available_on: availableOn[reference] ?? null,
+    });
+  };
+}
+
+function clearDateRow(
+  reference: string,
+  sourceId: string,
+  stripeAccount = "acct_77events",
+) {
+  return {
+    needs_date: true,
+    source_type: "order",
+    source_id: sourceId,
+    provider: "stripe",
+    provider_reference: reference,
+    stripe_account_id: stripeAccount,
+  };
 }
 
 function admin(
@@ -104,17 +124,17 @@ const DEC_2 = Date.UTC(2026, 11, 2) / 1000;
 
 Deno.test("#3645 resolveStripeClearDate takes the latest available_on", async () => {
   const seen: string[] = [];
-  const date = await resolveStripeClearDate(["txn_a", "txn_b", "txn_c"], {
-    retrieveAvailableOn: (id) => {
-      seen.push(id);
-      return Promise.resolve(id === "txn_b" ? DEC_2 : DEC_1);
+  const date = await resolveStripeClearDate(["ch_a", "pi_b", "ch_c"], {
+    retrieveAvailableOn: (reference) => {
+      seen.push(reference);
+      return Promise.resolve(reference === "pi_b" ? DEC_2 : DEC_1);
     },
   });
-  assertEquals(seen, ["txn_a", "txn_b", "txn_c"]);
+  assertEquals(seen, ["ch_a", "pi_b", "ch_c"]);
   assertEquals(date?.toISOString(), "2026-12-02T00:00:00.000Z");
 });
 
-Deno.test("#3645 resolveStripeClearDate makes no provider call without ids", async () => {
+Deno.test("#3645 resolveStripeClearDate makes no provider call without references", async () => {
   let calls = 0;
   const date = await resolveStripeClearDate([], {
     retrieveAvailableOn: () => {
@@ -129,12 +149,12 @@ Deno.test("#3645 resolveStripeClearDate makes no provider call without ids", asy
 Deno.test("#3645 resolveStripeClearDate refuses a missing available_on (never a partial answer)", async () => {
   await assertRejects(
     () =>
-      resolveStripeClearDate(["txn_a", "txn_b"], {
-        retrieveAvailableOn: (id) =>
-          Promise.resolve(id === "txn_a" ? DEC_2 : null),
+      resolveStripeClearDate(["ch_a", "pi_b"], {
+        retrieveAvailableOn: (reference) =>
+          Promise.resolve(reference === "ch_a" ? DEC_2 : null),
       }),
     Error,
-    "stripe_available_on_missing:txn_b",
+    "stripe_available_on_missing:pi_b",
   );
 });
 
@@ -142,11 +162,10 @@ Deno.test("#3645 captureStripeClearDate records the max date with the connected 
   const stripeCalls: string[] = [];
   const db = admin({
     payout_release_stripe_clear_date_inputs: () => ({
-      data: [{
-        needs_date: true,
-        stripe_account_id: "acct_77events",
-        balance_transaction_ids: ["txn_one", "txn_two"],
-      }],
+      data: [
+        clearDateRow("ch_one", "source-one"),
+        clearDateRow("pi_two", "source-two"),
+      ],
       error: null,
     }),
     record_stripe_provider_available_on: () => ({ data: true, error: null }),
@@ -154,10 +173,10 @@ Deno.test("#3645 captureStripeClearDate records the max date with the connected 
   const outcome = await captureStripeClearDate(
     db.client as never,
     "release-77",
-    readClient({ txn_one: DEC_1, txn_two: DEC_2 }, stripeCalls),
+    feeResolver({ ch_one: DEC_1, pi_two: DEC_2 }, stripeCalls),
   );
   assertEquals(outcome, "recorded");
-  assertEquals(stripeCalls, ["txn_one@acct_77events", "txn_two@acct_77events"]);
+  assertEquals(stripeCalls, ["ch_one@acct_77events", "pi_two@acct_77events"]);
   assertEquals(db.calls.map((c) => c.name), [
     "payout_release_stripe_clear_date_inputs",
     "record_stripe_provider_available_on",
@@ -177,8 +196,11 @@ Deno.test("#3645 captureStripeClearDate makes no Stripe call when no date is nee
     payout_release_stripe_clear_date_inputs: () => ({
       data: [{
         needs_date: false,
+        source_type: null,
+        source_id: null,
+        provider: null,
+        provider_reference: null,
         stripe_account_id: null,
-        balance_transaction_ids: [],
       }],
       error: null,
     }),
@@ -202,11 +224,10 @@ Deno.test("#3645 a clear-date read failure is logged and never thrown", async ()
   const stripeCalls: string[] = [];
   const db = admin({
     payout_release_stripe_clear_date_inputs: () => ({
-      data: [{
-        needs_date: true,
-        stripe_account_id: "acct_77events",
-        balance_transaction_ids: ["txn_one", "txn_forbidden"],
-      }],
+      data: [
+        clearDateRow("ch_one", "source-one"),
+        clearDateRow("pi_forbidden", "source-two"),
+      ],
       error: null,
     }),
     record_stripe_provider_available_on: () => {
@@ -217,7 +238,7 @@ Deno.test("#3645 a clear-date read failure is logged and never thrown", async ()
     captureStripeClearDate(
       db.client as never,
       "release-77",
-      readClient({ txn_one: DEC_1 }, stripeCalls, "txn_forbidden"),
+      feeResolver({ ch_one: DEC_1 }, stripeCalls, "pi_forbidden"),
     )
   );
   assertEquals(result, "unavailable");
@@ -231,22 +252,24 @@ Deno.test("#3645 a clear-date read failure is logged and never thrown", async ()
   assertStringIncludes(logged.reason, "permission denied");
 });
 
-Deno.test("#3645 missing ids or account are logged as unavailable without a Stripe call", async () => {
+Deno.test("#3645 missing references or account are logged as unavailable without a Stripe call", async () => {
   for (
     const row of [
       {
         needs_date: true,
+        source_type: null,
+        source_id: null,
+        provider: "stripe",
+        provider_reference: null,
         stripe_account_id: "acct_x",
-        balance_transaction_ids: [],
       },
       {
-        needs_date: true,
-        stripe_account_id: null,
-        balance_transaction_ids: ["txn_a"],
+        ...clearDateRow("ch_a", "source-a"),
+        stripe_account_id: null as string | null,
       },
     ]
   ) {
-    let clientBuilt = 0;
+    let providerCalls = 0;
     const db = admin({
       payout_release_stripe_clear_date_inputs: () => ({
         data: [row],
@@ -255,12 +278,12 @@ Deno.test("#3645 missing ids or account are logged as unavailable without a Stri
     });
     const { result, errors } = await captureLogs(() =>
       captureStripeClearDate(db.client as never, "release-x", () => {
-        clientBuilt++;
-        throw new Error("no Stripe client expected");
+        providerCalls++;
+        throw new Error("no Stripe read expected");
       })
     );
     assertEquals(result, "unavailable");
-    assertEquals(clientBuilt, 0);
+    assertEquals(providerCalls, 0);
     assertEquals(
       JSON.parse(errors[0]).event,
       "payout_release_clear_date_unavailable",
@@ -342,11 +365,7 @@ async function runExecuteTick(
           }
           if (name === "payout_release_stripe_clear_date_inputs") {
             return Promise.resolve({
-              data: [{
-                needs_date: true,
-                stripe_account_id: "acct_77events",
-                balance_transaction_ids: ["txn_3UfoXs"],
-              }],
+              data: [clearDateRow("ch_3UfoXs", "source-77")],
               error: null,
             });
           }
@@ -370,14 +389,11 @@ async function runExecuteTick(
           throw new Error("no table reads expected");
         },
       })) as never,
-      resolveProviderFee: () => {
-        throw new Error("no provider-fee candidates expected");
-      },
-      createStripeReleaseClient: () => stripeRelease as never,
-      stripeClearDateRead: readClient(
-        { txn_3UfoXs: DEC_2 },
+      resolveProviderFee: feeResolver(
+        { ch_3UfoXs: DEC_2 },
         stripeClearDateCalls,
       ),
+      createStripeReleaseClient: () => stripeRelease as never,
       drainLateNotices: () =>
         Promise.resolve({ opened: 0, resolved: 0, listed: 0, delivered: 0 }),
       notifyKycBlocked: () => Promise.resolve(),
@@ -402,7 +418,7 @@ Deno.test("#3645 a marker blocked_balance in the loop records the clear date", a
   assertEquals(response.status, 200);
   assertEquals(recorded[0].p_outcome, "blocked_balance");
   assertEquals(recorded[0].p_error_message, STRIPE_BALANCE_BELOW_RELEASE);
-  assertEquals(clearCalls, ["txn_3UfoXs@acct_77events"]);
+  assertEquals(clearCalls, ["ch_3UfoXs@acct_77events"]);
   assert(rpcNames.includes("record_stripe_provider_available_on"));
   assert(
     rpcNames.indexOf("record_stripe_payout_execution") <

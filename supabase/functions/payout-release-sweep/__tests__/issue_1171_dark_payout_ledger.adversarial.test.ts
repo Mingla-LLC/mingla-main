@@ -161,6 +161,7 @@ Deno.test("adversarial bearer variants cannot construct a client and the accepte
             name === "surface_payout_releases_waiting_for_bank" ||
             name === "claim_brand_payout_pause_notices" ||
             name === "claim_brand_payout_outcome_notices" ||
+            name === "claim_brand_payout_late_notices" ||
             // #1345: include reservation slot-unavailable alert claim in empty-RPC stubs.
             name === "claim_reservation_slot_unavailable_alerts"
           ) {
@@ -247,6 +248,8 @@ Deno.test("adversarial bearer variants cannot construct a client and the accepte
     // #3645: stale stay-dispute alerts are raised before the drain delivers.
     "issue_3645_raise_stale_stay_dispute_alerts",
     "claim_payout_release_alerts",
+    "sync_brand_payout_late_episodes",
+    "claim_brand_payout_late_notices",
     // #1345: reservation slot-unavailable alert drain runs after attempt-cap alerts.
     "claim_reservation_slot_unavailable_alerts",
   ]);

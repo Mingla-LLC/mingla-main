@@ -174,6 +174,23 @@ END
 $fx$;
 
 SET LOCAL session_replication_role = replica;
+INSERT INTO public.orders(
+  id, event_id, buyer_email, buyer_phone_e164, total_cents, currency,
+  payment_method, payment_status, source, stripe_payment_intent_id,
+  stripe_charge_id, created_at, confirmed_at
+) VALUES
+  ('3645e000-0000-4000-8000-0000000000d1', '3645e000-0000-4000-8000-0000000000e9',
+   'clear-charge-3645@example.test', '+15550003641', 2090, 'USD', 'online_card',
+   'paid', 'online_checkout', 'pi_3645honestA', 'ch_3645honestA',
+   now() - interval '3 days', now() - interval '3 days'),
+  ('3645e000-0000-4000-8000-0000000000d2', '3645e000-0000-4000-8000-0000000000e9',
+   'clear-pi-3645@example.test', '+15550003642', 2090, 'USD', 'online_card',
+   'paid', 'online_checkout', 'pi_3645honestB', NULL,
+   now() - interval '3 days', now() - interval '3 days'),
+  ('3645e000-0000-4000-8000-0000000000d3', '3645e000-0000-4000-8000-0000000000e9',
+   'clear-invalid-3645@example.test', '+15550003643', 100, 'USD', 'online_card',
+   'paid', 'online_checkout', 'not_a_provider_reference', NULL,
+   now() - interval '3 days', now() - interval '3 days');
 INSERT INTO public.payout_source_fee_snapshots(source_type, source_id, provider_fee_cents, provider_balance_transaction_id)
 VALUES
   ('order', '3645e000-0000-4000-8000-0000000000d1', 75, 'txn_3645honestB'),
@@ -186,14 +203,28 @@ SET LOCAL session_replication_role = origin;
 DO $bc$
 DECLARE
   v_in record;
+  v_needs_date boolean;
+  v_account text;
+  v_refs text[];
+  v_sources uuid[];
+  v_providers text[];
   v_clears constant timestamptz := date_trunc('day', now()) + interval '3 days';
 BEGIN
-  SELECT * INTO v_in FROM public.payout_release_stripe_clear_date_inputs('3645e000-0000-4000-8000-0000000000c1');
-  PERFORM pg_temp.t3645_assert(v_in.needs_date AND v_in.stripe_account_id = 'acct_issue3645honest'
-    AND v_in.balance_transaction_ids = ARRAY['txn_3645honestA', 'txn_3645honestB'],
-    'C a Stripe provider hold with no date needs one, with only its txn_ ids: ' || row_to_json(v_in)::text);
+  SELECT bool_and(needs_date), min(stripe_account_id),
+    array_agg(provider_reference ORDER BY provider_reference),
+    array_agg(source_id ORDER BY provider_reference),
+    array_agg(provider ORDER BY provider_reference)
+  INTO v_needs_date, v_account, v_refs, v_sources, v_providers
+  FROM public.payout_release_stripe_clear_date_inputs('3645e000-0000-4000-8000-0000000000c1');
+  PERFORM pg_temp.t3645_assert(v_needs_date AND v_account = 'acct_issue3645honest'
+    AND v_refs = ARRAY['ch_3645honestA', 'pi_3645honestB']
+    AND v_sources = ARRAY[
+      '3645e000-0000-4000-8000-0000000000d1'::uuid,
+      '3645e000-0000-4000-8000-0000000000d2'::uuid]
+    AND v_providers = ARRAY['stripe', 'stripe'],
+    'C a Stripe provider hold needs only its supported sale references');
   SELECT * INTO v_in FROM public.payout_release_stripe_clear_date_inputs('3645e000-0000-4000-8000-0000000000c2');
-  PERFORM pg_temp.t3645_assert(NOT v_in.needs_date AND v_in.balance_transaction_ids = ARRAY[]::text[], 'C a Paystack hold needs no Stripe date');
+  PERFORM pg_temp.t3645_assert(NOT v_in.needs_date AND v_in.provider_reference IS NULL, 'C a Paystack hold needs no Stripe date');
   SELECT * INTO v_in FROM public.payout_release_stripe_clear_date_inputs('3645e000-0000-4000-8000-0000000000c3');
   PERFORM pg_temp.t3645_assert(NOT v_in.needs_date, 'C a non-marker Stripe block needs no date');
   SELECT * INTO v_in FROM public.payout_release_stripe_clear_date_inputs('3645e000-0000-4000-8000-0000000000c4');

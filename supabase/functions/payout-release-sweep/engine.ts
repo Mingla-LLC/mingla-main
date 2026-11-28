@@ -428,30 +428,30 @@ export const STRIPE_BALANCE_BELOW_RELEASE =
   "stripe_available_balance_below_ledger_release";
 
 export type StripeClearDateDeps = {
-  /** Stripe balance_transaction.available_on (unix seconds) for one id. */
-  retrieveAvailableOn: (balanceTransactionId: string) => Promise<unknown>;
+  /** available_on from an expanded Stripe charge read (unix seconds). */
+  retrieveAvailableOn: (providerReference: string) => Promise<unknown>;
 };
 
 /**
  * Issue #3645 — when the provider makes a held release's funds available: the
- * latest available_on across the release's balance transactions (unix
- * seconds, UTC). No ids → null without a provider call. A failed read or a
+ * latest available_on across the release's provider references (unix seconds,
+ * UTC). No references → null without a provider call. A failed read or a
  * missing/invalid available_on throws, so a partial answer can never
  * understate the date; the caller logs and leaves the date unknown.
  */
 export async function resolveStripeClearDate(
-  balanceTransactionIds: readonly string[],
+  providerReferences: readonly string[],
   deps: StripeClearDateDeps,
 ): Promise<Date | null> {
-  if (balanceTransactionIds.length === 0) return null;
+  if (providerReferences.length === 0) return null;
   let latest: number | null = null;
-  for (const id of balanceTransactionIds) {
-    const availableOn = await deps.retrieveAvailableOn(id);
+  for (const reference of providerReferences) {
+    const availableOn = await deps.retrieveAvailableOn(reference);
     if (
       typeof availableOn !== "number" || !Number.isSafeInteger(availableOn) ||
       availableOn <= 0
     ) {
-      throw new Error(`stripe_available_on_missing:${id}`);
+      throw new Error(`stripe_available_on_missing:${reference}`);
     }
     latest = latest === null ? availableOn : Math.max(latest, availableOn);
   }

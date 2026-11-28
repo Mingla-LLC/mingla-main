@@ -865,8 +865,11 @@ CREATE OR REPLACE FUNCTION public.payout_release_stripe_clear_date_inputs(
   p_release_id uuid
 ) RETURNS TABLE(
   needs_date boolean,
-  stripe_account_id text,
-  balance_transaction_ids text[]
+  source_type text,
+  source_id uuid,
+  provider text,
+  provider_reference text,
+  stripe_account_id text
 )
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -874,6 +877,8 @@ AS $fn$
 #variable_conflict use_column
 DECLARE
   v_release public.brand_payout_releases%ROWTYPE;
+  v_stripe_account_id text;
+  v_returned integer := 0;
 BEGIN
   SELECT * INTO v_release
   FROM public.brand_payout_releases r
@@ -884,32 +889,74 @@ BEGIN
      OR v_release.status IS DISTINCT FROM 'blocked_balance'
      OR v_release.error_message IS DISTINCT FROM 'stripe_available_balance_below_ledger_release'
      OR v_release.provider_available_on IS NOT NULL THEN
-    RETURN QUERY SELECT false, NULL::text, ARRAY[]::text[];
+    RETURN QUERY SELECT false, NULL::text, NULL::uuid, NULL::text,
+      NULL::text, NULL::text;
     RETURN;
   END IF;
 
-  RETURN QUERY SELECT
-    true,
-    (SELECT sca.stripe_account_id
-       FROM public.stripe_connect_accounts sca
-      WHERE sca.brand_id = v_release.brand_id AND sca.detached_at IS NULL
-      ORDER BY sca.created_at DESC, sca.id
-      LIMIT 1),
-    COALESCE((
-      SELECT array_agg(DISTINCT s.provider_balance_transaction_id
-                       ORDER BY s.provider_balance_transaction_id)
-      FROM public.payout_release_items i
-      JOIN public.payout_source_fee_snapshots s
-        ON s.source_type = i.source_type AND s.source_id = i.source_id
-      WHERE i.release_id = p_release_id
-        AND s.provider_balance_transaction_id IS NOT NULL
-        AND left(s.provider_balance_transaction_id, 4) = 'txn_'
-    ), ARRAY[]::text[]);
+  SELECT sca.stripe_account_id INTO v_stripe_account_id
+    FROM public.stripe_connect_accounts sca
+   WHERE sca.brand_id = v_release.brand_id AND sca.detached_at IS NULL
+   ORDER BY sca.created_at DESC, sca.id
+   LIMIT 1;
+
+  -- The live WEBHOOK restricted key cannot retrieve txn_ objects directly.
+  -- Return the sale references already supported by resolveProviderFeeWith;
+  -- its expanded charge/PaymentIntent read yields both the fee and
+  -- balance_transaction.available_on without widening Stripe permissions.
+  RETURN QUERY
+  WITH provider_refs AS (
+    SELECT i.source_type, i.source_id,
+      coalesce(o.stripe_charge_id, o.stripe_payment_intent_id) AS provider_reference
+    FROM public.payout_release_items i
+    JOIN public.orders o ON i.source_type = 'order' AND o.id = i.source_id
+    WHERE i.release_id = p_release_id
+    UNION ALL
+    SELECT i.source_type, i.source_id,
+      coalesce(c.stripe_charge_id, c.stripe_payment_intent_id)
+    FROM public.payout_release_items i
+    JOIN public.event_rsvp_contributions c
+      ON i.source_type = 'rsvp_contribution' AND c.id = i.source_id
+    WHERE i.release_id = p_release_id AND c.provider = 'stripe'
+    UNION ALL
+    SELECT i.source_type, i.source_id, s.stripe_payment_intent_id
+    FROM public.payout_release_items i
+    JOIN public.reservation_checkout_sessions s
+      ON i.source_type = 'venue_reservation' AND s.id = i.source_id
+    WHERE i.release_id = p_release_id
+    UNION ALL
+    SELECT i.source_type, i.source_id,
+      coalesce(vo.stripe_charge_id, vo.stripe_payment_intent_id)
+    FROM public.payout_release_items i
+    JOIN public.venue_orders vo
+      ON i.source_type = 'venue_menu_order' AND vo.id = i.source_id
+    WHERE i.release_id = p_release_id AND vo.provider = 'stripe'
+    UNION ALL
+    SELECT i.source_type, i.source_id,
+      coalesce(oi.stripe_charge_id, oi.stripe_payment_intent_id)
+    FROM public.payout_release_items i
+    JOIN public.order_installments oi
+      ON i.source_type = 'order_installment' AND oi.id = i.source_id
+    WHERE i.release_id = p_release_id AND oi.provider = 'stripe'
+  )
+  SELECT true, p.source_type, p.source_id, 'stripe'::text,
+    p.provider_reference, v_stripe_account_id
+  FROM provider_refs p
+  WHERE p.provider_reference ~ '^(ch_|pi_|cs_)'
+  ORDER BY p.source_type, p.source_id;
+
+  GET DIAGNOSTICS v_returned = ROW_COUNT;
+  IF v_returned = 0 THEN
+    -- Preserve needs_date=true so a missing source reference is observable and
+    -- fail-open, rather than being mistaken for a release that needs no read.
+    RETURN QUERY SELECT true, NULL::text, NULL::uuid, 'stripe'::text,
+      NULL::text, v_stripe_account_id;
+  END IF;
 END;
 $fn$;
 
 COMMENT ON FUNCTION public.payout_release_stripe_clear_date_inputs(uuid) IS
-  'Issue #3645: what payout-release-sweep needs to read a Stripe clear date: needs_date only for a Stripe blocked_balance release on stripe_available_balance_below_ledger_release with no provider_available_on yet; the connected account and the release''s txn_ balance-transaction ids.';
+  'Issue #3645: what payout-release-sweep needs to read a Stripe clear date: needs_date only for a Stripe blocked_balance release on stripe_available_balance_below_ledger_release with no provider_available_on yet; the connected account and each release source''s charge, PaymentIntent, or Checkout Session reference for the existing expanded-charge read path.';
 
 CREATE OR REPLACE FUNCTION public.record_stripe_provider_available_on(
   p_release_id uuid,

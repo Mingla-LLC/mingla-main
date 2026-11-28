@@ -398,15 +398,15 @@ Deno.test("attempt-cap alert survives transport failure and delivers once withou
       }) as never,
     notifyKycBlocked: () => Promise.resolve(),
     notifyAttemptCap: (
-      alertRelease: Pick<
-        StripeReleaseCandidate,
-        "release_id" | "brand_id"
-      >,
+      alertRelease: { release_id: string | null; brand_id: string | null },
       message: string,
     ) => {
       notificationAttempts++;
       if (notificationAttempts === 1) {
         return Promise.reject(new Error("notification transport unavailable"));
+      }
+      if (!alertRelease.release_id) {
+        return Promise.reject(new Error("release id required for this alert"));
       }
       alerts.push({ releaseId: alertRelease.release_id, message });
       return Promise.resolve();
