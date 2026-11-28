@@ -34,6 +34,13 @@ test("#4640 form emails also choose calendars from the scheduler registry", () =
   assert.doesNotMatch(automation, /const DESTS =/);
 });
 
+test("#4640 the builder describes the approved conversational page behaviour", () => {
+  const design = read("src/components/forms/DesignTab.jsx");
+  assert.match(design, /title="Conversational steps"/);
+  assert.match(design, /one question at a time on every screen/);
+  assert.match(design, /Pop-ups and inline forms use steps on phones/);
+});
+
 test("#4640 Demo calls is a view of existing Work cards, not another card model", () => {
   assert.deepEqual(WORK_SHOW.find((option) => option.value === "demo_calls"), {
     value: "demo_calls",
