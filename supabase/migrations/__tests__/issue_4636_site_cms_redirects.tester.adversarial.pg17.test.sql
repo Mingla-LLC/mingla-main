@@ -58,8 +58,15 @@ $a$;
 BEGIN;
 CREATE TEMP TABLE t_fail (label text) ON COMMIT DROP;
 GRANT ALL ON t_fail TO authenticated;
-ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
-ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS raw_user_meta_data jsonb;
+DO $cols$ BEGIN
+  -- Only a bare test database lacks these Supabase auth columns; never ALTER the real auth.users (not ours to own).
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'users' AND column_name = 'email_confirmed_at') THEN
+    ALTER TABLE auth.users ADD COLUMN email_confirmed_at timestamptz;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'users' AND column_name = 'raw_user_meta_data') THEN
+    ALTER TABLE auth.users ADD COLUMN raw_user_meta_data jsonb;
+  END IF;
+END $cols$;
 DO $t$
 DECLARE
   v_web constant uuid := '46360000-0000-4000-b000-000000000001';

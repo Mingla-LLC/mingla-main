@@ -56,9 +56,14 @@ function appFileSegments() {
   return out
 }
 
+// Files the build writes into public/ (gitignored, so absent from a fresh
+// checkout). They are served in production, so they are always reserved and the
+// list never depends on whether a build ran first.
+const GENERATED_PUBLIC = ['site-manifest.json']
+
 function publicSegments() {
   const out = new Set()
-  for (const f of fs.readdirSync(path.join(MARKETING, 'public'))) {
+  for (const f of new Set([...fs.readdirSync(path.join(MARKETING, 'public')), ...GENERATED_PUBLIC])) {
     out.add(f)
     out.add(f.replace(/\..*$/, ''))
   }
