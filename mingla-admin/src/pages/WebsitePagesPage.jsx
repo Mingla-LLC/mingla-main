@@ -30,7 +30,7 @@ import { supabase, SUPABASE_URL } from "../lib/supabase";
 import { siteCms } from "../services/siteCmsService";
 import { SITE_ORIGIN, fetchManifest } from "../services/websitePagesService";
 import { listForms } from "../services/formsService";
-import { BUNDLED_MANIFEST, PAGE_DEFAULTS, REGISTRY, RESERVED_SEGMENTS } from "../lib/siteBlocksRegistry";
+import { BUNDLED_MANIFEST, PAGE_DEFAULTS, REGISTRY, RESERVED_SEGMENTS, STOCK_MEDIA } from "../lib/siteBlocksRegistry";
 import {
   AUTOSAVE_MS, COPY, DEVICE_LABELS, FORMATS, SITE_SETTINGS_KEY, TOKEN_REMINT_MS, acceptPageMessage, blockDef, canAdd, checkSections,
   defaultSections, duplicateSection, frameUrl, insertSection, moveSection, pageRows, removeSection, sectionChanges, serverErrors,
@@ -136,7 +136,7 @@ export function WebsitePagesPage() {
 
   const canEdit = Boolean(doc?.canEdit) && doc?.kind !== "locked" && doc?.kind !== "pattern";
   const sections = useMemo(() => (doc?.kind === "blocks" ? doc.content.sections : []), [doc]);
-  const checks = useMemo(() => (doc?.kind === "blocks" ? checkSections(REGISTRY, sections) : null), [doc, sections]);
+  const checks = useMemo(() => (doc?.kind === "blocks" ? checkSections(REGISTRY, sections, STOCK_MEDIA) : null), [doc, sections]);
   const settingsErrs = useMemo(() => (doc?.kind === "settings" ? settingsProblems(doc.content) : {}), [doc]);
   const errorsFor = (i) => ({ ...(checks?.blocks[i]?.fields || {}), ...(srvErrs.byIndex[i] || {}) });
   const invalidIdx = useMemo(() => new Set([...(checks?.blocks || []).map((b, i) => (b.ok ? -1 : i)), ...Object.keys(srvErrs.byIndex).map(Number)].filter((i) => i >= 0)), [checks, srvErrs]);
@@ -172,7 +172,7 @@ export function WebsitePagesPage() {
   const doSave = async () => {
     if (!doc || !canEdit || savingRef.current) return false;
     const content = contentRef.current;
-    const ok = doc.kind === "blocks" ? checkSections(REGISTRY, content.sections).ok : doc.kind === "settings" ? Object.keys(settingsProblems(content)).length === 0 : true;
+    const ok = doc.kind === "blocks" ? checkSections(REGISTRY, content.sections, STOCK_MEDIA).ok : doc.kind === "settings" ? Object.keys(settingsProblems(content)).length === 0 : true;
     if (!ok) { setSave({ state: "invalid", message: COPY.fixToSave }); return false; }
     savingRef.current = true;
     setSave({ state: "saving" });
@@ -228,7 +228,7 @@ export function WebsitePagesPage() {
     if (!doc) return;
     setFrameY(doc.kind === "spots" ? scrollY.current : 0);
     try {
-      const content = doc.kind === "blocks" && !checkSections(REGISTRY, contentRef.current.sections).ok ? doc.live : contentRef.current;
+      const content = doc.kind === "blocks" && !checkSections(REGISTRY, contentRef.current.sections, STOCK_MEDIA).ok ? doc.live : contentRef.current;
       const t = await cms.previewToken(doc.key, content);
       setToken(t.token); setReady(false); setFrameFailed(false); setFrameKey((k) => k + 1);
     } catch (e) {
@@ -268,7 +268,7 @@ export function WebsitePagesPage() {
   const [previewNote, setPreviewNote] = useState(null);
   useEffect(() => {
     const on = (e) => {
-      const msg = acceptPageMessage(e, siteOrigin);
+      const msg = acceptPageMessage(e, siteOrigin, frameRef.current?.contentWindow);
       if (!msg || !doc || msg.page !== doc.key) return;
       if (msg.type === "editor-ready") { setReady(true); setFrameFailed(false); retried.current = false; }
       if (msg.type === "editor-click" && doc.kind === "blocks") { setSel(msg.index); setFocusField(msg.field || null); setTab("sections"); }
@@ -346,6 +346,7 @@ export function WebsitePagesPage() {
       if (unsaved && !(await doSave())) { addToast({ variant: "error", title: "Save the page before publishing", description: save.message || COPY.fixToSave }); return; }
       await cms.publish(doc.key, doc.liveVersion, note);
       setPublishOpen(false);
+      setRestoredFrom(null);
       if (await refresh(doc.key)) addToast({ variant: "success", title: `Published. Live on usemingla.com${row?.path === "Every page" ? "" : row?.path} within a minute.` });
       await Promise.all([loadList(), loadDoc(row)]);
     } catch (e) {
@@ -359,17 +360,25 @@ export function WebsitePagesPage() {
     setHistory(null);
     try { setHistory(await cms.history(doc.key)); } catch (e) { setHistory({ error: e }); }
   };
+  // #4636 fix 1 (QA P1-3, the approved design): Restore loads that version as a DRAFT (a new draft
+  // revision). Visitors see it only after Publish, which stays its own step with its summary.
+  const [restoredFrom, setRestoredFrom] = useState(null);
   const restore = async (v) => {
     setBusy(`restore-${v}`);
     try {
-      await cms.restore(doc.key, v, doc.liveVersion);
-      await refresh(doc.key);
-      addToast({ variant: "success", title: `Version ${v} is live again as a new version.` });
+      if (unsaved && !(await doSave())) { addToast({ variant: "error", title: "Save your edits before restoring", description: save.message || COPY.fixToSave }); return; }
+      await cms.restoreToDraft(doc.key, v, doc.rev);
       setHistory(undefined);
       await Promise.all([loadList(), loadDoc(row)]);
-    } catch (e) { addToast({ variant: "error", title: "Couldn't restore", description: e.message }); }
-    finally { setBusy(""); }
+      setRestoredFrom(v);
+      addToast({ variant: "success", title: "Earlier version loaded as a draft", description: "Visitors see it only after you publish." });
+    } catch (e) {
+      if (e.code === "page_draft_conflict" || e.code === "PT409") { setHistory(undefined); setSave({ state: "conflict", message: COPY.conflict }); }
+      else if (e.code === "invalid_content") { setSrvErrs(serverErrors(e.detail)); addToast({ variant: "error", title: "That version can't be loaded as it is", description: e.message }); }
+      else addToast({ variant: "error", title: "Couldn't restore", description: e.message });
+    } finally { setBusy(""); }
   };
+  useEffect(() => { setRestoredFrom(null); }, [doc?.key]);
   const [share, setShare] = useState(null);
   const shareLink = async () => {
     try {
@@ -494,6 +503,12 @@ export function WebsitePagesPage() {
         <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--a-line)] bg-[var(--color-error-50)] px-3 py-2 text-sm text-[var(--color-error-700)]" data-save-error="">
           <span className="flex-1">{save.message}</span>
           <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => doSave()}>Retry</Button>
+        </div>
+      ) : null}
+      {restoredFrom !== null && doc?.canEdit ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 border-b border-[var(--a-line)] bg-[var(--a-soft)] px-3 py-2 text-sm text-[var(--a-text2)]" data-restored-draft={restoredFrom}>
+          <span className="flex-1">Earlier version loaded as a draft (version {restoredFrom}). Visitors see it only after you publish.</span>
+          <Button size="sm" onClick={() => setPublishOpen(true)} disabled={save.state === "conflict"}>Review and publish</Button>
         </div>
       ) : null}
       {doc && !doc.canEdit ? <div className="border-b border-[var(--a-line)] bg-[var(--a-soft)] px-3 py-2 text-sm text-[var(--a-text2)]" data-view-only="">{COPY.viewOnly}</div> : null}

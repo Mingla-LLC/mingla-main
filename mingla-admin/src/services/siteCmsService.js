@@ -42,12 +42,15 @@ const MESSAGES = Object.freeze({
   media_not_found: "That file is no longer in the library.",
   bad_size: "That file's size couldn't be read. Try again.",
   bad_duration: "That video's length couldn't be read. Try another MP4.",
-  media_in_use: "A live page uses this file. Remove it from the page first.",
+  media_in_use: "A page uses this file. Remove it from the page first.",
+  media_not_archived: "Archive the file first, then delete it.",
   media_not_uploaded: "The upload didn't finish. Try again.",
   media_too_large: "That file is too large.",
   video_too_long: "Videos can be at most 60 seconds.",
   bad_alt: "Describe the picture in plain words (up to 200 characters).",
   redirect_to_self: "A page can't send visitors to itself.",
+  redirect_loop: "That page already sends visitors back here, so they'd go round in circles. Pick another page.",
+  redirect_chain_too_long: "That page sends visitors on through too many deleted pages. Pick the page they end up on.",
   bad_redirect: "Send visitors to a page on usemingla.com.",
 });
 
@@ -116,7 +119,8 @@ export function siteCms(client) {
     saveDraft: (pageKey, expectedRev, content) => rpc("admin_site_page_save_draft", { p_page_key: pageKey, p_expected_rev: expectedRev, p_content: content }),
     publish: (pageKey, expectedLiveVersion, note = null) => rpc("admin_site_page_publish", { p_page_key: pageKey, p_expected_live_version: expectedLiveVersion, p_note: note }),
     history: (pageKey) => rpc("admin_site_page_history", { p_page_key: pageKey, p_limit: 50 }),
-    restore: (pageKey, version, expectedLiveVersion) => rpc("admin_site_page_restore", { p_page_key: pageKey, p_version: version, p_expected_live_version: expectedLiveVersion }),
+    // #4636 fix 1 (QA P1-3): Restore loads the version into the draft; publishing stays its own step.
+    restoreToDraft: (pageKey, version, expectedRev) => rpc("admin_site_page_restore_to_draft", { p_page_key: pageKey, p_version: version, p_expected_rev: expectedRev }),
     discardDraft: (pageKey) => rpc("admin_site_page_discard_draft", { p_page_key: pageKey }),
     previewToken: (pageKey, content) => rpc("admin_site_page_create_preview_token", { p_page_key: pageKey, p_content: content }),
     // Staff-made pages.
@@ -130,6 +134,27 @@ export function siteCms(client) {
     updateMediaAlt: (id, alt) => rpc("admin_site_media_update", { p_id: id, p_alt: alt }),
     archiveMedia: (id) => rpc("admin_site_media_archive", { p_id: id }),
     mediaUsage: () => rpc("admin_site_media_usage"),
+    // #4636 fix 1 (QA P1-4): delete an archived, unused item for good, then remove its files.
+    mediaOrphans: () => rpc("admin_site_media_orphans"),
+    async deleteMedia(id) {
+      const res = await rpc("admin_site_media_delete", { p_id: id });
+      // The row is gone; a file that fails to go shows up as an unfinished upload (deletable).
+      await this.removeFiles(Array.isArray(res?.objects) ? res.objects : []);
+      return res;
+    },
+    /** Remove library files (an unfinished upload, or a deleted item's files) through the Storage API. */
+    async removeFiles(objects) {
+      const byBucket = new Map();
+      for (const o of objects) {
+        if (!o || !["site-media", "site-video"].includes(o.bucket) || !/^library\/[0-9a-f-]{36}(_thumb|_poster)?\.(jpg|mp4)$/.test(String(o.path))) continue;
+        byBucket.set(o.bucket, [...(byBucket.get(o.bucket) || []), o.path]);
+      }
+      for (const [bucket, paths] of byBucket) {
+        const { error } = await client.storage.from(bucket).remove(paths);
+        if (error) throw new SiteCmsError("remove_failed", "The file couldn't be removed from storage. It is listed as an unfinished upload: try deleting it again.");
+      }
+      return true;
+    },
     /** Upload one library file (no upsert: a library path is written once). */
     async upload(target, blob) {
       const { error } = await client.storage.from(target.bucket).upload(target.path, blob, { contentType: target.contentType, upsert: false });

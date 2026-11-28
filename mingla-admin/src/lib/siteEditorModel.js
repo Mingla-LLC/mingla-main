@@ -203,6 +203,8 @@ export function withIds(sections, rand) {
 
 const MEDIA_RE = /^(v|p):[a-z0-9][a-z0-9-]{0,60}$|^m:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CITY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL_OR_BIDI = /[\u0001-\u001F\u007F\u202A-\u202E\u2066-\u2069]/;
 const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function actionTargetKind(to) {
@@ -220,6 +222,8 @@ function checkText(value, max, em, at, add) {
   if (value.trim() === "") add(at, "Can't be empty.");
   if (value.length > max) add(at, `At most ${max} characters.`);
   if (/[<>]/.test(value)) add(at, "Remove < and >.");
+  // #4636 fix 1: the database rule (site_block_text_errors): no control or text-direction characters.
+  if (CONTROL_OR_BIDI.test(value)) add(at, "Remove the hidden control or text-direction character (paste it as plain text).");
   const stars = (value.match(/\*/g) || []).length;
   if (!em && stars > 0) add(at, "Italic (*…*) isn't allowed here.");
   if (em && stars % 2 !== 0) add(at, "Close the *italic* words with a second *.");
@@ -238,7 +242,7 @@ export function targetLabel(kind) {
   return { internal: "a page on the site", web: "an https:// link", mail: "an email", explorer: "the Mingla app", host: "the Mingla Host app" }[kind] || kind;
 }
 
-function checkField(field, value, at, add) {
+function checkField(field, value, at, add, stock) {
   const required = field.kind === "list" ? field.min > 0 : field.required !== false;
   if (value === undefined || value === null) {
     if (required) add(at, "Required.");
@@ -250,6 +254,9 @@ function checkField(field, value, at, add) {
       if (typeof value !== "string" || !MEDIA_RE.test(value)) return add(at, "Pick a picture or video.");
       if (value.startsWith("v:") && !field.accept.includes("video")) add(at, "A clip isn't allowed here.");
       if (value.startsWith("p:") && !field.accept.includes("photo")) add(at, "A photo isn't allowed here.");
+      // #4636 fix 1: a site clip or photo must exist (site_stock_media(); stock = stock-media.json).
+      if (stock && value.startsWith("v:") && !stock.clips?.includes(value.slice(2))) add(at, "That clip isn't on the site. Pick another.");
+      if (stock && value.startsWith("p:") && !stock.photos?.includes(value.slice(2))) add(at, "That photo isn't on the site. Pick another.");
       return;
     case "action": return checkAction(value, at, add, field.targets);
     case "enum": if (typeof value !== "string" || !field.options.includes(value)) add(at, "Pick one of the options."); return;
@@ -261,15 +268,15 @@ function checkField(field, value, at, add) {
       value.forEach((item, i) => {
         if (field.textItem) return checkText(item, field.textItem.max, field.textItem.em === true, `${at}[${i}]`, add);
         if (!isRecord(item)) return add(`${at}[${i}]`, "Must be a set of fields.");
-        for (const f of field.item) checkField(f, item[f.key], `${at}[${i}].${f.key}`, add);
+        for (const f of field.item) checkField(f, item[f.key], `${at}[${i}].${f.key}`, add, stock);
       });
       return;
     default: add(at, "Unknown field.");
   }
 }
 
-/** { ok, fields: { "<path>": message } } for one block (paths relative to its content). */
-export function checkBlock(registry, block) {
+/** { ok, fields: { "<path>": message } } for one block (paths relative to its content). `stock`: the site's clip / photo names. */
+export function checkBlock(registry, block, stock = null) {
   const fields = {};
   const add = (at, msg) => { if (!fields[at]) fields[at] = msg; };
   const def = blockDef(registry, block?.type);
@@ -278,16 +285,16 @@ export function checkBlock(registry, block) {
   if (!isRecord(block.content)) add("", "Content is missing.");
   else {
     for (const k of Object.keys(block.content)) if (!def.fields.some((f) => f.key === k)) add(k, "Not a field of this section.");
-    for (const f of def.fields) checkField(f, block.content[f.key], f.key, add);
+    for (const f of def.fields) checkField(f, block.content[f.key], f.key, add, stock);
     if (def.key === "form" && !block.content.formId) fields.formId = "Pick a form.";
   }
   if (block.colour !== undefined && !allowedColours(def, block.content?.variant).includes(block.colour)) add("colour", "That colour isn't available for this section.");
   return { ok: Object.keys(fields).length === 0, fields };
 }
 
-/** Every section's problems plus page-level ones (40 at most, maxPerPage). */
-export function checkSections(registry, sections) {
-  const blocks = (sections || []).map((b) => checkBlock(registry, b));
+/** Every section's problems plus page-level ones (40 at most, maxPerPage, one id per section). */
+export function checkSections(registry, sections, stock = null) {
+  const blocks = (sections || []).map((b) => checkBlock(registry, b, stock));
   const page = [];
   if ((sections || []).length > MAX_SECTIONS) page.push(`A page has at most ${MAX_SECTIONS} sections.`);
   const counts = new Map();
@@ -296,6 +303,9 @@ export function checkSections(registry, sections) {
     const def = blockDef(registry, type);
     if (def?.maxPerPage !== undefined && n > def.maxPerPage) page.push(`${def.name}: at most ${def.maxPerPage} per page.`);
   }
+  // #4636 fix 1: the database rule (duplicate_block_id).
+  const ids = (sections || []).flatMap((b) => (typeof b?.id === "string" ? [b.id] : []));
+  if (new Set(ids).size !== ids.length) page.push("Two sections share one id. Undo the last copy, or delete one of them.");
   return { ok: page.length === 0 && blocks.every((b) => b.ok), blocks, page };
 }
 
@@ -377,6 +387,9 @@ export function pageStatus(kind, st) {
   if (st?.custom && !st.custom.ever_published && !st.live) return "draft";
   if (st?.custom?.status === "unpublished") return "deleted";
   if ((st?.draft?.changes ?? 0) > 0) return "changes";
+  // #4636 fix 1 (QA P2-1): a converted page with no published block list: the server leaves its
+  // sections out of the count (coded_baseline); a saved draft there is an edit of the coded page.
+  if (st?.draft?.coded_baseline) return "changes";
   if (st?.live) return "published";
   return "designed";
 }
@@ -423,9 +436,22 @@ export function pathProblem(path, { reserved = [], taken = [] } = {}) {
   return null;
 }
 
+/** An address as the site routes it (the database's site_path_normalise; the site's normalisePath). */
+export function normalisePath(to) {
+  let v = String(to).slice(0, 400).split("?")[0].split("#")[0];
+  try { v = decodeURIComponent(v); } catch { /* a bad escape: compare as written */ }
+  const out = [];
+  for (const seg of v.replace(/\\/g, "/").split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") out.pop(); else out.push(seg);
+  }
+  return `/${out.join("/")}`;
+}
+
 export function redirectProblem(to, selfPath) {
   if (!/^\/[A-Za-z0-9._~/?=&%#-]*$/.test(to || "") || /^\/\//.test(to) || String(to).includes("..")) return "Send visitors to a page on usemingla.com (starting with /).";
-  if (to === selfPath) return "A page can't send visitors to itself.";
+  // #4636 fix 1: /a/, /./a or /%61 are the page itself too (the database also refuses loops through other deleted pages).
+  if (normalisePath(to) === selfPath) return "A page can't send visitors to itself.";
   return null;
 }
 
@@ -554,8 +580,11 @@ const isBox = (v) => isRecord(v) && isIndex(v.index) && typeof v.type === "strin
  * only when well formed (isPageMessage in lib/site-pages/editor-protocol.ts,
  * plus the #4452 spot messages for coded pages).
  */
-export function acceptPageMessage(event, siteOrigin) {
+export function acceptPageMessage(event, siteOrigin, frameWindow) {
+  // #4636 fix 1 (QA P2-3): the protocol checks both the origin AND the sender: only the preview
+  // iframe's own window, never another tab or frame on the site's origin.
   if (!event || event.origin !== siteOrigin) return null;
+  if (!frameWindow || event.source !== frameWindow) return null;
   const d = event.data;
   if (!isRecord(d) || typeof d.page !== "string" || !PAGE_RE.test(d.page)) return null;
   switch (d.type) {

@@ -145,7 +145,7 @@ export function HistoryModal({ open, onClose, title, history, onRetry, onRestore
             ))}
           </ul>
         )}
-        <Hint className="mt-3">Restore makes that version live again as a new version. The current one stays here.</Hint>
+        <Hint className="mt-3">Restoring loads that version as a draft. Visitors see it only after you publish.</Hint>
       </ModalBody>
     </Modal>
   );
