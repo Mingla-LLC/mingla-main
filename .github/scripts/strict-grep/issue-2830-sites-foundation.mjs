@@ -779,8 +779,9 @@ export function violations(files) {
     // #4334: Seth approved unsetting the retired map-vendor token on 2026-11-20 in chat; the declared set is exactly 90 under the unchanged 87/91 ceilings.
     manifest.rollout?.expected_user_managed_count !== 90 ||
     manifest.secrets?.length !== 90 ||
-    manifest.exceptions?.length !== 1 ||
-    manifest.exceptions?.[0]?.issue !== 2830 ||
+    // #1643: the slot-88 dated exception expired; capacity exceptions are retired.
+    !Array.isArray(manifest.exceptions) ||
+    manifest.exceptions.length !== 0 ||
     sitesSecret?.class !== "credential_bundle" ||
     sitesSecret?.issue !== 2830 ||
     sitesSecret?.readers?.length !== 1 ||

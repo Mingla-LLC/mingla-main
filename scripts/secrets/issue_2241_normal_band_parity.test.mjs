@@ -204,8 +204,9 @@ test("#2241 regression: remediation mode still REQUIRES exactly 90", () => {
 // ---------------------------------------------------------------------------
 
 test("#2241 regression: every out-of-scope secret invariant is unchanged", () => {
-  assert.equal(manifest.policy.normal_ceiling, 87);
-  assert.equal(manifest.policy.absolute_ceiling, 91);
+  // [TEST-MOD-APPROVED #1643] one 99-name ceiling replaced 87/91.
+  assert.equal(manifest.policy.normal_ceiling, 99);
+  assert.equal(manifest.policy.absolute_ceiling, 99);
   assert.equal(manifest.secrets.length, 90);
   assert.equal(contract.remediation.allowed_extra_live_names.length, 0);
   assert.equal(contract.remediation.production_ref, projectRef);

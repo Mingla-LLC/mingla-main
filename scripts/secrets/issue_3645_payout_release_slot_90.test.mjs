@@ -99,11 +99,21 @@ test("#3645 adversarial: an undeclared or 92nd live name fails closed", () => {
       error.code === "live_name_set_mismatch" &&
       error.details.includes("unexpected:UNAPPROVED_NINETY_SECOND_NAME"),
   );
+  // [TEST-MOD-APPROVED #1643] undeclared extra names fail parity at any count, and a
+  // 100th live name also breaches the single 99-name ceiling.
+  const extras = ["UNAPPROVED_NINETY_FIRST_NAME", "UNAPPROVED_NINETY_SECOND_NAME"];
   const over = auditSecretBudget({
     manifest,
-    liveNames: [...names, "UNAPPROVED_NINETY_FIRST_NAME", "UNAPPROVED_NINETY_SECOND_NAME"],
+    liveNames: [...names, ...extras],
     nowMs: exceptionWindowNow,
   });
   assert.equal(over.ok, false);
-  assert.match(over.failures.join("\n"), /absolute_ceiling_exceeded/);
+  assert.match(over.failures.join("\n"), /UNAPPROVED_NINETY_SECOND_NAME:unexpected_live_name/);
+  const atLimit = auditSecretBudget({
+    manifest,
+    liveNames: [...names, ...Array.from({ length: 100 - names.length }, (_, i) => `UNAPPROVED_EXTRA_NAME_${i + 1}`)],
+    nowMs: exceptionWindowNow,
+  });
+  assert.equal(atLimit.ok, false);
+  assert.match(atLimit.failures.join("\n"), /count=100:absolute_ceiling_exceeded/);
 });

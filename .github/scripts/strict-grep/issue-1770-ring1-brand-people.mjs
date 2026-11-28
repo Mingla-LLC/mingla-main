@@ -325,7 +325,8 @@ export function violations(files) {
   const pepper = manifest.secrets?.find((entry) => entry.name === "OFFERING_INVITE_TOKEN_PEPPER");
   const conversion = manifest.secrets?.find((entry) => entry.name === "AD_CONVERSION_TOKENS");
   if (
-    manifest.policy?.normal_ceiling !== 87 ||
+    // #1643: one 99-name ceiling replaced the 87/91 pair.
+    manifest.policy?.normal_ceiling !== 99 ||
     manifest.rollout?.expected_user_managed_count !== 90 ||
     manifest.secrets?.length !== 90 ||
     pepper?.class !== "cryptographic_secret" ||
