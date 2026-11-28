@@ -14,7 +14,7 @@
 # INVESTIGATION_ORCH-1392 bucket (definer_privilege_gate_inventory.csv). Format:
 # `proname(identity_args)` exactly as pg_get_function_identity_arguments renders.
 #
-# Signature count: 216 (intended-public 42, internally-gated 108, predicate/read-helper 63, PostGIS 3).
+# Signature count: 218 (intended-public 44, internally-gated 108, predicate/read-helper 63, PostGIS 3).
 # (#1931 recomputed this line from the file itself AFTER its one appended signature, by
 #  counting non-comment, non-blank lines per section. The previous value of 194/25/109/57
 #  was already stale by two against the 192 lines then present; the count is not gate-
@@ -39,10 +39,6 @@ links_page_cities()
 site_public_content()
 # #4452: one high-entropy, one-hour preview token resolves one page draft (the blog_public_preview pattern); a malformed, unknown or expired token returns NULL and no staff identity.
 site_public_preview(p_token text)
-# #4636: one usemingla.com page's LIVE published block list (or the live nav and footer) and the public URLs of the media it shows; NULL for drafts, unknown keys and unpublished staff pages. The same facts the page renders.
-site_public_page(p_page_key text)
-# #4636: the address, redirect, menu and SEO fields of live and taken-down staff-made pages, for the catch-all route, sitemap and menu; never a draft, a staff id or an unpublished body.
-site_public_custom_index()
 # #4490: the public venue page; verified venues of live brands only; the page's own facts (spaces, hours, switched-on features, live offers and plans with their prices, upcoming public events); no contact, owner or buyer data.
 pg_public_venue_page(p_brand_slug text, p_venue_slug text)
 # #4490: day rows for one live offer of a verified venue of a live brand (open, full or closed, and the price per day); no buyer, booking or hold identity.
@@ -55,6 +51,10 @@ pg_venue_hour_day(p_offering_id uuid, p_date date, p_guests integer, p_price_opt
 pg_venue_available_tables(p_venue_id uuid, p_date date, p_party_size integer, p_slot_start timestamp with time zone, p_space_id uuid)
 # #4490 Explorer W3: deck card facts for at most 100 place ids; only verified venues of live, non-internal brands; slugs, names, venue type, switched-on features, live "from" prices the public venue page already lists, and whether an event is on today; no contact, owner, address or buyer data.
 pg_deck_venue_facts(p_place_ids uuid[])
+# #4636: one usemingla.com page's LIVE published block list (or the live nav and footer) and the public URLs of the media it shows; NULL for drafts, unknown keys and unpublished staff pages. The same facts the page renders.
+site_public_page(p_page_key text)
+# #4636: the address, redirect, menu and SEO fields of live and taken-down staff-made pages, for the catch-all route, sitemap and menu; never a draft, a staff id or an unpublished body.
+site_public_custom_index()
 check_username_availability(check_username text)
 is_username_available(p_username text)
 # #1384: static active currency metadata is required before sign-in and carries no user or brand data.

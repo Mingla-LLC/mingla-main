@@ -412,8 +412,55 @@ const expectedAfter4490 = (base) => {
   );
 };
 
+// #4636 — sixteenth binding amendment. Exactly TWO intended-public readers for
+// usemingla.com staff-built pages: one page's live published block list (or the
+// live nav and footer) with its media URLs, and the index of live and taken-down
+// staff-made pages (address, redirect, menu and SEO fields). They sit directly
+// after the #4490 deck reader and advance the intended-public count by two.
+// Applied LAST, like #4490: a base that already carries it is first rewound.
+const I4636_OLD_HEADER = I4490_NEW_HEADER;
+const I4636_NEW_HEADER =
+  "# Signature count: 218 (intended-public 44, internally-gated 108, predicate/read-helper 63, PostGIS 3).";
+const I4636_ANCHOR = I4490_SIGNATURES[5];
+const I4636_SIGNATURES = ["site_public_page(p_page_key text)", "site_public_custom_index()"];
+const I4636_BLOCK = [
+  "# #4636: one usemingla.com page's LIVE published block list (or the live nav and footer) and the public URLs of the media it shows; NULL for drafts, unknown keys and unpublished staff pages. The same facts the page renders.",
+  I4636_SIGNATURES[0],
+  "# #4636: the address, redirect, menu and SEO fields of live and taken-down staff-made pages, for the catch-all route, sitemap and menu; never a draft, a staff id or an unpublished body.",
+  I4636_SIGNATURES[1],
+].join("\n");
+const I4636_NAMES = ["site_public_page(", "site_public_custom_index("];
+const has4636Lookalike = (text) => I4636_NAMES.some((name) => text.includes(name)) || text.includes("# #4636");
+const rewind4636 = (base) => {
+  if (
+    I4636_SIGNATURES.every((signature) => countExactLine(base, signature) === 1) &&
+    base.includes(`${I4636_ANCHOR}\n${I4636_BLOCK}\n`) &&
+    countExactLine(base, I4636_NEW_HEADER) === 1
+  ) {
+    return base
+      .replace(`${I4636_ANCHOR}\n${I4636_BLOCK}\n`, `${I4636_ANCHOR}\n`)
+      .replace(I4636_NEW_HEADER, I4636_OLD_HEADER);
+  }
+  if (has4636Lookalike(base) || countExactLine(base, I4636_NEW_HEADER) !== 0) {
+    throw new Error("base contains a partial or lookalike #4636 staff page reader");
+  }
+  return base;
+};
+const expectedAfter4636 = (base) => {
+  if (has4636Lookalike(base)) throw new Error("base contains a partial or lookalike #4636 staff page reader");
+  if (countExactLine(base, I4636_OLD_HEADER) !== 1) {
+    throw new Error("base #4636 count-header anchor is absent or duplicated");
+  }
+  if (countExactLine(base, I4636_ANCHOR) !== 1) {
+    throw new Error("base #4636 insertion anchor is absent or duplicated");
+  }
+  return base
+    .replace(I4636_OLD_HEADER, I4636_NEW_HEADER)
+    .replace(`${I4636_ANCHOR}\n`, `${I4636_ANCHOR}\n${I4636_BLOCK}\n`);
+};
+
 // The count header every later amendment leaves in place.
-const CURRENT_HEADER = I4490_NEW_HEADER;
+const CURRENT_HEADER = I4636_NEW_HEADER;
 
 const countExactLine = (source, expected) => source.split(/\r?\n/).filter((line) => line.trim() === expected).length;
 
@@ -654,8 +701,8 @@ const expectedAfter4318Cities = (base) => {
 };
 
 export const expectedAllowlist = (input) => {
-  const base = rewind4318Fast(rewind4452(rewind4490(input)));
-  return expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
+  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(input))));
+  return expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
     expectedAfter2829(
       expectedAfter3872Public(
         expectedAfter4111(
@@ -667,7 +714,7 @@ export const expectedAllowlist = (input) => {
         ),
       ),
     ),
-  ))))));
+  )))))));
 };
 
 export const validate = ({ baseAllowlist, currentAllowlist }) => {
@@ -680,7 +727,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
   }
   if (expected && currentAllowlist !== expected) {
     failures.push(
-      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, and the #4490 venue page and deck readers",
+      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers",
     );
   }
   for (const signature of [
@@ -701,6 +748,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
     ...I4452_SIGNATURES,
     ...I4490_SIGNATURES,
     I4490_SLOTS_NEXT,
+    ...I4636_SIGNATURES,
   ]) {
     if (countExactLine(currentAllowlist, signature) !== 1) failures.push(`signature must occur exactly once: ${signature}`);
   }
@@ -908,6 +956,16 @@ const runSelfTest = () => {
     ["#4490 table-slots line dropped", head.replace(`\n${I4490_SLOTS_NEXT}\n`, "\n"), false],
     ["#4490 kept four-argument line dropped", head.replace(`\n${I4490_SLOTS_PRIOR}\n`, "\n"), false],
     ["#4490 kept-line comment substituted", head.replace("# #4490 P5: the same public slot reader", "# #4490 P5: approved somehow"), false],
+    // #4636 — the sixteenth amendment is exactly two readers and their comments.
+    ["#4636 block missing", head.replace(`${I4636_BLOCK}\n`, ""), false],
+    ["#4636 block missing, count kept", head.replace(`${I4636_BLOCK}\n`, "").replace(CURRENT_HEADER, I4636_OLD_HEADER), false],
+    ["#4636 page reader dropped", head.replace(`\n${I4636_SIGNATURES[0]}\n`, "\n"), false],
+    ["#4636 comment substituted", head.replace("# #4636: one usemingla.com page's LIVE", "# #4636: approved somehow"), false],
+    ["#4636 signature changed", head.replace(`\n${I4636_SIGNATURES[0]}\n`, "\nsite_public_page(p_key text)\n"), false],
+    ["#4636 lookalike overload", `${head}site_public_page(p_page_key text, p_draft boolean)\n`, false],
+    ["#4636 moved away from its anchor", head.replace(`${I4636_BLOCK}\n`, "").replace("place_discovery_range_for_viewer(p_place_pool_id uuid)\n", `place_discovery_range_for_viewer(p_place_pool_id uuid)\n${I4636_BLOCK}\n`), false],
+    ["#4636 plus a forged neighbour", head.replace(`${I4636_BLOCK}\n`, `${I4636_BLOCK}\nforged_neighbour_function()\n`), false],
+    ["#4636 count not corrected", head.replace(CURRENT_HEADER, I4636_OLD_HEADER), false],
   ];
   for (const [name, candidate, shouldPass] of cases) {
     const passed = validate({ baseAllowlist: base, currentAllowlist: candidate }).length === 0;
