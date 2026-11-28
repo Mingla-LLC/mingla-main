@@ -71,17 +71,57 @@ export function customIndexFrom(raw: unknown): CustomIndexEntry[] {
   return Array.isArray(raw) ? raw.filter(isEntry) : []
 }
 
-/** What the catch-all answers for these segments. */
+/**
+ * #4636 fix 1 — an internal address as the site routes it (the database's
+ * site_path_normalise): query and fragment dropped, %XX decoded (a bad escape
+ * stays as written), empty and '.' segments dropped, '..' resolved, no
+ * trailing slash. Case is kept: routes are case-sensitive.
+ */
+export function normalisePath(to: string): string {
+  let v = to.slice(0, 400).split('?')[0].split('#')[0]
+  try {
+    v = decodeURIComponent(v)
+  } catch {
+    // a bad escape: compare the address as written
+  }
+  const out: string[] = []
+  for (const seg of v.replace(/\\/g, '/').split('/')) {
+    if (seg === '' || seg === '.') continue
+    if (seg === '..') out.pop()
+    else out.push(seg)
+  }
+  return `/${out.join('/')}`
+}
+
+/** The most redirects the site follows inside its own deleted pages before giving up. */
+export const MAX_REDIRECT_HOPS = 5
+
+/**
+ * What the catch-all answers for these segments.
+ *
+ * #4636 fix 1 (QA P1-1): a deleted page redirects in ONE hop to the end of its
+ * chain (through other deleted pages), comparing addresses as the site routes
+ * them. A chain that comes back to an address already on it, or runs past
+ * MAX_REDIRECT_HOPS, goes to Home instead; a redirect to the page's own address
+ * is a 404. Bad rows in the database can never make an endless 308.
+ */
 export function routeCustom(segments: readonly string[] | undefined, index: readonly CustomIndexEntry[], reserved: readonly string[]): CustomRoute {
   const path = addressFor(segments)
   if (!path || isReservedAddress(path, reserved)) return { kind: 'not-found' }
   const entry = index.find((e) => e.path === path)
   if (!entry) return { kind: 'not-found' }
-  if (entry.status === 'unpublished') {
-    const to = safeRedirect(entry.redirect_to)
-    return to === path ? { kind: 'not-found' } : { kind: 'redirect', to }
+  if (entry.status !== 'unpublished') return { kind: 'page', entry }
+  let to = safeRedirect(entry.redirect_to)
+  if (normalisePath(to) === path) return { kind: 'not-found' }
+  const seen = new Set([path])
+  for (let hop = 0; ; hop++) {
+    const at = normalisePath(to)
+    if (seen.has(at) || hop > MAX_REDIRECT_HOPS) return { kind: 'redirect', to: '/' }
+    seen.add(at)
+    const next = index.find((e) => e.path === at && e.status === 'unpublished')
+    if (!next) return { kind: 'redirect', to }
+    to = safeRedirect(next.redirect_to)
   }
-  return { kind: 'page', entry }
 }
 
 /** The nav and footer surface of a format (host-type pages are Host pages). */

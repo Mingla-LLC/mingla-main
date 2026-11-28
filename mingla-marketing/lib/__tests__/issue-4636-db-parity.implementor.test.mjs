@@ -15,6 +15,7 @@ import path from 'node:path'
 import { after, test } from 'node:test'
 import { loader, MARKETING } from './issue-4452-ts-loader.mjs'
 import { reservedJsonText, RESERVED_JSON, appSegments } from '../../scripts/issue-4636-reserved-paths.mjs'
+import { stockJsonText, STOCK_JSON } from '../../scripts/issue-4636-stock-media.mjs'
 
 const REPO = path.resolve(MARKETING, '..')
 const MIGRATIONS = path.join(REPO, 'supabase/migrations')
@@ -63,6 +64,24 @@ test('site_converted_page_keys() equals lib/site-pages/converted.ts', () => {
   const keys = [...body.slice(0, body.indexOf('$$;', body.indexOf('ARRAY['))).matchAll(/'([a-z-]+)'/g)].map((m) => m[1])
   assert.deepEqual(keys, [...converted.CONVERTED_PAGE_KEYS])
   assert.equal(converted.CONVERTED_PAGE_KEYS.length, 14)
+})
+
+// #4636 fix 1 (QA P3-3, P3-4): the clip / photo names a block may use, and the page keys a draft may use.
+test('site_stock_media() equals lib/site-blocks/stock-media.json, which is current with public/marketing/site', () => {
+  assert.equal(fs.readFileSync(STOCK_JSON, 'utf8'), stockJsonText(), 'run node scripts/issue-4636-stock-media.mjs')
+  const { file, sql } = latestDefinition('site_stock_media')
+  assert.deepEqual(jsonLiteral(sql, 'site_stock_media'), JSON.parse(fs.readFileSync(STOCK_JSON, 'utf8')), `${file} is stale; re-emit site_stock_media()`)
+  // Every stock reference in the coded page defaults is a real file (so no converted page fails its own check).
+  const defaults = fs.readFileSync(path.join(MARKETING, 'lib/site-blocks/page-defaults.json'), 'utf8')
+  const stock = JSON.parse(fs.readFileSync(STOCK_JSON, 'utf8'))
+  for (const [, kind, name] of defaults.matchAll(/"([vp]):([a-z0-9-]+)"/g)) assert.ok((kind === 'v' ? stock.clips : stock.photos).includes(name), `${kind}:${name}`)
+})
+
+test('site_known_page_keys() lists every page of lib/site-pages/registry.json (plus host-template and site-settings)', () => {
+  const { file, sql } = latestDefinition('site_known_page_keys')
+  const site = JSON.parse(fs.readFileSync(path.join(MARKETING, 'lib/site-pages/registry.json'), 'utf8')).pages.map((p) => p.key)
+  assert.deepEqual(jsonLiteral(sql, 'site_known_page_keys').pages, site, `${file} is stale; re-emit site_known_page_keys()`)
+  for (const k of converted.CONVERTED_PAGE_KEYS) assert.ok(site.includes(k), k)
 })
 
 test('I-4636-NO-IMAGE-TRANSFORMS: no /render/image in the site CMS code', () => {

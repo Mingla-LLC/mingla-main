@@ -542,7 +542,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4599 Ari answer truth: registered the unconfirmed-gap migration in all three replay inventories, its pg17 proof in the two proof inventories, and the exact pre-#1931 filtered-replay skip; re-sealed.
 // issue #4636 website CMS: registered migration 20281208004636 in all three replay inventories, its implementor happy and adversarial pg17 proofs (with sidecars) in the two proof inventories, and exact skips on the two historical filtered replays; re-sealed.
 // issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
-export const BOOTSTRAP_SHA256 = "20ec175630b240c918e877b548355ba9690e5749d89a35e5f2e988b1521aaca9";
+// issue #4636 fix 1: re-sealed after registering the fix-1 implementor pg17 suite and sidecar in the two proof inventories.
+export const BOOTSTRAP_SHA256 = "6a00282e897d04268a1449577673b398599dbfb59e680804c641d44e4ee6af18";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

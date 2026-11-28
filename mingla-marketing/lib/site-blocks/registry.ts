@@ -844,6 +844,8 @@ export type BlockCheck = { ok: true } | { ok: false; errors: string[] }
 const MEDIA_RE = /^(v|p):[a-z0-9][a-z0-9-]{0,60}$|^m:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CITY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/
 const TRACK_RE = /^[a-z0-9_]{1,40}$/
+// eslint-disable-next-line no-control-regex
+const CONTROL_OR_BIDI = /[\u0001-\u001F\u007F\u202A-\u202E\u2066-\u2069]/
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -858,6 +860,8 @@ function checkText(value: unknown, max: number, em: boolean, at: string, errors:
   if (value.trim() === '') errors.push(`${at}: is empty`)
   if (value.length > max) errors.push(`${at}: longer than ${max} characters`)
   if (/[<>]/.test(value)) errors.push(`${at}: contains < or >`)
+  // #4636 fix 1: the database rule (site_block_text_errors): no control or text-direction characters.
+  if (CONTROL_OR_BIDI.test(value)) errors.push(`${at}: contains a control or text-direction character`)
   const stars = (value.match(/\*/g) ?? []).length
   if (!em && stars > 0) errors.push(`${at}: italic markup is not allowed here`)
   if (em && stars % 2 !== 0) errors.push(`${at}: unbalanced *italic* markup`)
@@ -997,6 +1001,9 @@ export function validatePage(blocks: unknown): { ok: boolean; results: BlockChec
     const def = blockDef(key)
     if (def?.maxPerPage !== undefined && n > def.maxPerPage) errors.push(`page: ${key} at most ${def.maxPerPage} per page`)
   }
+  // #4636 fix 1: the database rule (site_sections_errors duplicate_block_id).
+  const ids = blocks.flatMap((b) => (isRecord(b) && typeof b.id === 'string' ? [b.id] : []))
+  if (new Set(ids).size !== ids.length) errors.push('page: two sections share one id')
   return { ok: errors.length === 0 && results.every((r) => r.ok), results, errors }
 }
 

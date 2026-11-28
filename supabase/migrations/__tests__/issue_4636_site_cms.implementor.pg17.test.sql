@@ -71,8 +71,11 @@ BEGIN
     jsonb_build_object('type', 'wideClip', 'version', 1, 'content', jsonb_build_object('media', 'v:amb-about')))));
   PERFORM pg_temp.c_assert((v->>'rev')::integer = 2, 'H-2 the next save bumps the rev');
   v := public.admin_site_pages_state();
-  PERFORM pg_temp.c_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(v) x WHERE x->>'page_key' = 'home' AND (x->'draft'->>'changes')::integer = 4),
-    'H-2 the state counts four changed blocks against the empty live page');
+  -- #4636 fix 1 (QA P2-1): with no published block list, home's sections are compared with its CODED
+  -- sections by Admin and the site (page-defaults.json); the database count leaves them out and says so.
+  PERFORM pg_temp.c_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(v) x WHERE x->>'page_key' = 'home'
+                             AND (x->'draft'->>'changes')::integer = 0 AND (x->'draft'->>'coded_baseline')::boolean),
+    'H-2 the state leaves the block list to the coded-sections diff while home has none published');
   v := public.admin_site_page_publish('home', 0, 'first block list');
   PERFORM pg_temp.c_assert((v->>'version')::integer = 1, 'H-2 publish makes version 1');
   PERFORM public.admin_site_page_save_draft('home', 0, jsonb_build_object('sections', v_sections));

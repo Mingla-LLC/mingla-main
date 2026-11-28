@@ -40,7 +40,8 @@
 -- ROLLBACK (manual):
 --   DROP POLICY IF EXISTS issue_4636_site_media_quota ON storage.objects;
 --   DROP POLICY IF EXISTS issue_4636_site_media_library_insert ON storage.objects;
---   DROP POLICY IF EXISTS issue_4636_site_video_public_read ON storage.objects;
+--   DROP POLICY IF EXISTS issue_4636_site_buckets_staff_read ON storage.objects;
+--   Re-create the #4452 issue_4452_site_media_public_read policy (FOR SELECT USING bucket_id = 'site-media').
 --   DROP POLICY IF EXISTS issue_4636_site_video_editor_insert ON storage.objects;
 --   DROP POLICY IF EXISTS issue_4636_site_video_editor_delete ON storage.objects;
 --   DROP FUNCTION IF EXISTS public.site_public_page(text), public.site_public_custom_index(),
@@ -53,7 +54,9 @@
 --     public.site_sections_errors(jsonb), public.site_block_errors(jsonb,jsonb), public.site_block_object_errors(jsonb,jsonb,text),
 --     public.site_block_field_errors(jsonb,jsonb,text), public.site_block_text_errors(jsonb,integer,boolean,text),
 --     public.site_action_target_kind(text), public.site_converted_page_keys(), public.site_reserved_segments(),
---     public.site_block_registry();
+--     public.site_block_registry(), public.site_stock_media(), public.site_known_page_keys(),
+--     public.site_path_normalise(text), public.site_media_uses(uuid), public.admin_site_media_delete(uuid),
+--     public.admin_site_media_orphans(), public.admin_site_page_restore_to_draft(text,integer,integer);
 --   Re-run the #4452 bodies of site_validate_content, site_content_changes, site_page_put_live,
 --   admin_site_pages_state, admin_site_page_get, admin_site_page_history,
 --   admin_site_page_create_preview_token, site_public_preview and site_public_content.
@@ -83,6 +86,63 @@ CREATE FUNCTION public.site_converted_page_keys() RETURNS text[]
 LANGUAGE sql IMMUTABLE SET search_path = ''
 AS $$ SELECT ARRAY['home','host','creators','locals','about','going-out','download',
                    'events','trips','experiences','restaurants','hotels','art','play']::text[] $$;
+
+-- #4636 fix 1 (QA P3-3): the site's own clips and photos (`v:<name>`, `p:<name>`). A block may
+-- name only these. Equals mingla-marketing/lib/site-blocks/stock-media.json, which
+-- scripts/issue-4636-stock-media.mjs builds from public/marketing/site (parity-tested).
+CREATE FUNCTION public.site_stock_media() RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $stock$ SELECT $json${"clips":["a-family","a-friends","a-solo","ab-explorer","ab-host","amapiano","amb-about","amb-locals","bachata","beach","bg-art","bg-events","bg-exp","bg-hotel","bg-play","bg-rest","bg-trips","c-abuja","c-brussels","c-cary","c-dc","c-durham","c-ftl","c-ibadan","c-kaduna","c-kano","c-lagos","c-london","c-nyc","c-paris","c-raleigh","cafe","cozy","crowd","f-arcade","f-museum","f-stage","f-trip","g-culture","g-date","g-family","g-quests","g-solo","g-under","grandplace","h-arcade","h-boat","h-garden","h-music","h-pottery","hc-bowling","hc-gallery","hikers","hostess","lp-art","lp-hotel","nightlife","pottery","sailing","salsa"],"photos":["lagos-quests-gallery"]}$json$::jsonb $stock$;
+
+-- #4636 fix 1 (QA P3-4): every page key the site knows: its pages (equals the keys of
+-- mingla-marketing/lib/site-pages/registry.json, parity-tested), the #4452 'host-template'
+-- (all host pages) and 'site-settings' (nav and footer). Staff-made pages (p-<hex>) are
+-- known while their row exists. Drafts, publishes and preview tokens refuse anything else.
+CREATE FUNCTION public.site_known_page_keys() RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $keys$ SELECT ARRAY(SELECT jsonb_array_elements_text($json${"pages":["home","going-out","cities","city","download","blog","blog-post","blog-category","help","help-video","links","about","creators","locals","support","creator-agreement","local-agreement","organiser-terms","privacy-policy","terms-of-service","sms-terms","delete-account","host","host-download","schedule","schedule-creators","schedule-locals","tools","tools-venues","tools-events","tools-trips","tools-pricing","events","trips","experiences","restaurants","hotels","art","play","apply"]}$json$::jsonb->'pages'))
+                 || ARRAY['host-template', 'site-settings']::text[] $keys$;
+
+-- #4636 fix 1 (QA P1-1): an internal address as the site routes it, for comparing redirect
+-- targets: the query and fragment dropped, %XX escapes decoded (a bad escape stays as
+-- written), empty and '.' segments dropped, '..' resolved, no trailing slash. Case is
+-- kept: the site's routes are case-sensitive and a staff address is lowercase only, so
+-- '/A' never reaches '/a'. NULL for NULL.
+CREATE FUNCTION public.site_path_normalise(p text) RETURNS text
+LANGUAGE plpgsql IMMUTABLE SET search_path = ''
+AS $fn$
+DECLARE
+  v text;
+  v_bytes bytea := ''::bytea;
+  v_i integer := 1;
+  v_seg text;
+  v_out text[] := ARRAY[]::text[];
+BEGIN
+  IF p IS NULL THEN RETURN NULL; END IF;
+  v := split_part(split_part(left(p, 400), '?', 1), '#', 1);
+  WHILE v_i <= length(v) LOOP
+    IF substr(v, v_i, 1) = '%' AND substr(v, v_i + 1, 2) ~ '^[0-9A-Fa-f]{2}$' THEN
+      v_bytes := v_bytes || decode(substr(v, v_i + 1, 2), 'hex');
+      v_i := v_i + 3;
+    ELSE
+      v_bytes := v_bytes || convert_to(substr(v, v_i, 1), 'UTF8');
+      v_i := v_i + 1;
+    END IF;
+  END LOOP;
+  BEGIN
+    v := convert_from(v_bytes, 'UTF8');
+  EXCEPTION WHEN OTHERS THEN
+    NULL;   -- not UTF-8 once decoded: compare the address as written
+  END;
+  v := replace(v, E'\\', '/');
+  FOREACH v_seg IN ARRAY string_to_array(v, '/') LOOP
+    IF v_seg = '' OR v_seg = '.' THEN CONTINUE; END IF;
+    IF v_seg = '..' THEN v_out := v_out[1:GREATEST(cardinality(v_out) - 1, 0)]; CONTINUE; END IF;
+    v_out := v_out || v_seg;
+  END LOOP;
+  RETURN '/' || array_to_string(v_out, '/');
+END;
+$fn$;
 
 -- ---------------------------------------------------------------------------
 -- 2. Tables
@@ -164,6 +224,11 @@ BEGIN
   IF v ~ '^[[:space:]]*$' THEN e := e || to_jsonb(p_at || ': is empty'); END IF;
   IF length(v) > p_max THEN e := e || to_jsonb(format('%s: longer than %s characters', p_at, p_max)); END IF;
   IF v ~ '[<>]' THEN e := e || to_jsonb(p_at || ': contains < or >'); END IF;
+  -- #4636 fix 1 (QA P3-3): no control characters and no bidi overrides or isolates (they
+  -- reorder what visitors read); the same rule as page names and alt text.
+  IF v ~ E'[\\x01-\\x1F\\x7F\\u202A-\\u202E\\u2066-\\u2069]' THEN
+    e := e || to_jsonb(p_at || ': contains a control or text-direction character');
+  END IF;
   v_stars := length(v) - length(replace(v, '*', ''));
   IF NOT p_em AND v_stars > 0 THEN e := e || to_jsonb(p_at || ': italic markup is not allowed here'); END IF;
   IF p_em AND v_stars % 2 <> 0 THEN e := e || to_jsonb(p_at || ': unbalanced *italic* markup'); END IF;
@@ -201,6 +266,9 @@ BEGIN
     END IF;
     IF v LIKE 'v:%' AND NOT (p_field->'accept') ? 'video' THEN e := e || to_jsonb(p_at || ': a clip is not allowed here'); END IF;
     IF v LIKE 'p:%' AND NOT (p_field->'accept') ? 'photo' THEN e := e || to_jsonb(p_at || ': a photo is not allowed here'); END IF;
+    -- #4636 fix 1 (QA P3-3): a site clip or photo must exist (site_stock_media()).
+    IF v LIKE 'v:%' AND NOT (public.site_stock_media()->'clips') ? substr(v, 3) THEN e := e || to_jsonb(p_at || ': not one of the site''s clips'); END IF;
+    IF v LIKE 'p:%' AND NOT (public.site_stock_media()->'photos') ? substr(v, 3) THEN e := e || to_jsonb(p_at || ': not one of the site''s photos'); END IF;
     IF v LIKE 'm:%' THEN
       -- Only the database knows the library: the item must exist and not be archived.
       SELECT m.kind, m.archived_at INTO v_media_kind, v_media_archived FROM public.site_media m WHERE m.id = substr(v, 3)::uuid;
@@ -359,6 +427,12 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
+  -- #4636 fix 1 (QA P3-3): a block id names one section (the editor and the preview map clicks by it).
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_sections) b
+              WHERE jsonb_typeof(b) = 'object' AND jsonb_typeof(b->'id') = 'string'
+              GROUP BY b->>'id' HAVING count(*) > 1) THEN
+    v_err := v_err || jsonb_build_object('path', 'sections', 'code', 'duplicate_block_id', 'message', 'page: two sections share one id');
+  END IF;
   FOR v_row IN
     SELECT b->>'type' AS t, count(*) AS n FROM jsonb_array_elements(p_sections) b
      WHERE jsonb_typeof(b) = 'object' AND jsonb_typeof(b->'type') = 'string' GROUP BY b->>'type'
@@ -501,6 +575,9 @@ BEGIN
   IF p_page_key ~ '^p-' THEN
     v_custom := EXISTS (SELECT 1 FROM public.site_custom_pages c WHERE c.page_key = p_page_key);
     IF NOT v_custom THEN v_err := v_err || jsonb_build_object('path', '', 'code', 'unknown_page'); END IF;
+  -- #4636 fix 1 (QA P3-4): any other key must be a page the site has (no junk rows in site_public_content).
+  ELSIF p_page_key IS NULL OR NOT p_page_key = ANY (public.site_known_page_keys()) THEN
+    v_err := v_err || jsonb_build_object('path', '', 'code', 'unknown_page');
   END IF;
   IF EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k NOT IN ('blocks','hero','sections')) THEN
     v_err := v_err || jsonb_build_object('path', '', 'code', 'unknown_key');
@@ -660,11 +737,23 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE
   v_bytes bigint;
+  v_library bigint;
+  v_archived bigint;
+  v_unfinished bigint;
   v_limit constant bigint := 5368709120;
 BEGIN
   IF NOT public.forms_can_view() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
   v_bytes := public.site_media_usage_bytes();
+  -- #4636 fix 1 (QA P1-4): the meter says what fills it, so it matches the library: items in
+  -- use or on hand, archived items (deletable), unfinished uploads (deletable) and older files
+  -- outside the library (the #4452 page pictures). The four add up to bytes.
+  SELECT COALESCE(sum(m.bytes + m.thumb_bytes) FILTER (WHERE m.archived_at IS NULL), 0),
+         COALESCE(sum(m.bytes + m.thumb_bytes) FILTER (WHERE m.archived_at IS NOT NULL), 0)
+    INTO v_library, v_archived FROM public.site_media m;
+  SELECT COALESCE(sum((o->>'bytes')::bigint), 0) INTO v_unfinished FROM jsonb_array_elements(public.admin_site_media_orphans()) o;
   RETURN jsonb_build_object('bytes', v_bytes, 'limit_bytes', v_limit,
+    'library_bytes', v_library, 'archived_bytes', v_archived, 'unfinished_bytes', v_unfinished,
+    'other_bytes', GREATEST(v_bytes - v_library - v_archived - v_unfinished, 0),
     'warn_bytes', (v_limit * 7) / 10, 'block_bytes', (v_limit * 9) / 10,
     'state', CASE WHEN v_bytes >= (v_limit * 9) / 10 THEN 'blocked' WHEN v_bytes >= (v_limit * 7) / 10 THEN 'warn' ELSE 'ok' END);
 END;
@@ -790,6 +879,72 @@ BEGIN
   END IF;
   UPDATE public.site_media SET archived_at = COALESCE(archived_at, now()) WHERE id = p_id RETURNING * INTO v_row;
   RETURN public.site_media_json(v_row);
+END;
+$fn$;
+
+-- #4636 fix 1 (QA P1-4): where a library item is still needed, so it cannot be deleted for good.
+-- Protected: any page's LIVE content, any page's DRAFT, and a staff page's share picture
+-- (any status). Not protected: older published versions in History (restoring one that used a
+-- deleted file then says "not in the media library" on that field) and preview links (they
+-- expire within an hour). Returns where it is used, [] when free.
+CREATE FUNCTION public.site_media_uses(p_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT COALESCE(jsonb_agg(DISTINCT u.place), '[]'::jsonb) FROM (
+    SELECT jsonb_build_object('page_key', l.page_key, 'where', 'live') AS place
+      FROM public.site_page_live l JOIN public.site_page_versions v ON v.id = l.version_id
+     WHERE strpos(v.content::text, '"m:' || p_id || '"') > 0
+    UNION ALL
+    SELECT jsonb_build_object('page_key', d.page_key, 'where', 'draft')
+      FROM public.site_page_drafts d WHERE strpos(d.content::text, '"m:' || p_id || '"') > 0
+    UNION ALL
+    SELECT jsonb_build_object('page_key', c.page_key, 'where', 'share')
+      FROM public.site_custom_pages c WHERE c.share_media_id = p_id) u
+$$;
+
+-- #4636 fix 1 (QA P1-4): delete an ARCHIVED item for good. Refused with media_in_use (DETAIL
+-- lists the pages) while a live page, a draft or a share picture uses it. The row goes in this
+-- call; the caller then removes the returned storage objects through the Storage API (editors
+-- may delete in both site buckets). An object whose removal fails is left without a row and is
+-- listed by admin_site_media_orphans() as an unfinished upload, so it can always be cleared.
+CREATE FUNCTION public.admin_site_media_delete(p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_row public.site_media;
+  v_uses jsonb;
+BEGIN
+  IF NOT public.forms_can_edit() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO v_row FROM public.site_media WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'media_not_found' USING ERRCODE = 'P0002'; END IF;
+  IF v_row.archived_at IS NULL THEN RAISE EXCEPTION 'media_not_archived' USING ERRCODE = '22023'; END IF;
+  v_uses := public.site_media_uses(p_id);
+  IF jsonb_array_length(v_uses) > 0 THEN
+    RAISE EXCEPTION 'media_in_use' USING ERRCODE = 'PT409', DETAIL = jsonb_build_object('code', 'media_in_use', 'uses', v_uses)::text;
+  END IF;
+  DELETE FROM public.site_media WHERE id = p_id;
+  RETURN jsonb_build_object('id', p_id, 'deleted', true, 'objects', jsonb_build_array(
+    jsonb_build_object('bucket', v_row.bucket, 'path', v_row.path),
+    jsonb_build_object('bucket', 'site-media', 'path', v_row.thumb_path)));
+END;
+$fn$;
+
+-- #4636 fix 1 (QA P1-4): library files with no library row: an upload that stopped before it
+-- was registered, or a delete whose file removal failed. They count against storage, so the
+-- library lists them ("Unfinished upload") and an editor can delete them.
+CREATE FUNCTION public.admin_site_media_orphans() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+BEGIN
+  IF NOT public.forms_can_view() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
+  RETURN COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('bucket', o.bucket_id, 'path', o.name, 'created_at', o.created_at,
+             'bytes', CASE WHEN o.metadata->>'size' ~ '^[0-9]{1,15}$' THEN (o.metadata->>'size')::bigint ELSE 0 END)
+             ORDER BY o.created_at DESC)
+      FROM storage.objects o
+     WHERE o.bucket_id IN ('site-media', 'site-video')
+       AND o.name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_thumb|_poster)?\.(jpg|mp4)$'
+       AND NOT EXISTS (SELECT 1 FROM public.site_media m WHERE m.id = substr(o.name, 9, 36)::uuid)), '[]'::jsonb);
 END;
 $fn$;
 
@@ -941,6 +1096,10 @@ AS $fn$
 DECLARE
   v_row public.site_custom_pages;
   v_to text := COALESCE(p_redirect_to, '/');
+  v_cur text;
+  v_next text;
+  v_seen text[];
+  v_hops integer := 0;
 BEGIN
   IF NOT public.forms_can_edit() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('site_page:' || COALESCE(p_page_key, ''), 0));
@@ -955,7 +1114,23 @@ BEGIN
   IF COALESCE(public.site_action_target_kind(v_to), 'x') <> 'internal' OR length(v_to) > 200 THEN
     RAISE EXCEPTION 'bad_redirect' USING ERRCODE = '22023';
   END IF;
-  IF split_part(split_part(v_to, '?', 1), '#', 1) = v_row.path THEN RAISE EXCEPTION 'redirect_to_self' USING ERRCODE = '22023'; END IF;
+  -- #4636 fix 1 (QA P1-1): compare addresses as the site routes them, and walk the chain of
+  -- deleted pages the redirect leads through: a target that comes back to this page (directly,
+  -- through a spelling like /a/, /./a or %61, or through other deleted pages) would be an endless
+  -- 308 loop. One graph-wide lock so two deletes cannot close a cycle at the same time.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('site_redirect_graph', 0));
+  v_cur := public.site_path_normalise(v_to);
+  IF v_cur = v_row.path THEN RAISE EXCEPTION 'redirect_to_self' USING ERRCODE = '22023'; END IF;
+  v_seen := ARRAY[v_row.path];
+  LOOP
+    IF v_cur = ANY (v_seen) THEN RAISE EXCEPTION 'redirect_loop' USING ERRCODE = '22023'; END IF;
+    v_seen := v_seen || v_cur;
+    SELECT c.redirect_to INTO v_next FROM public.site_custom_pages c WHERE c.path = v_cur AND c.status = 'unpublished';
+    EXIT WHEN NOT FOUND;
+    v_hops := v_hops + 1;
+    IF v_hops > 5 THEN RAISE EXCEPTION 'redirect_chain_too_long' USING ERRCODE = '22023'; END IF;
+    v_cur := public.site_path_normalise(v_next);
+  END LOOP;
   DELETE FROM public.site_page_live WHERE page_key = p_page_key;
   UPDATE public.site_custom_pages SET status = 'unpublished', redirect_to = v_to, updated_by = auth.uid(), updated_at = now()
    WHERE page_key = p_page_key RETURNING * INTO v_row;
@@ -1017,7 +1192,14 @@ BEGIN
         'has_sections', jsonb_typeof(v.content->'sections') = 'array') END,
       'draft', CASE WHEN d.page_key IS NULL THEN NULL ELSE jsonb_build_object(
         'rev', d.rev, 'base_version', d.base_version,
-        'changes', public.site_content_changes(d.content, COALESCE(v.content, '{"blocks":[]}'::jsonb)),
+        -- #4636 fix 1 (QA P2-1): a converted page with no published block list is compared with its
+        -- CODED sections, which only the site and Admin hold (page-defaults.json): the count here leaves
+        -- the block list out and coded_baseline tells the caller to diff it against those defaults.
+        'changes', public.site_content_changes(
+          CASE WHEN k.page_key = ANY (public.site_converted_page_keys()) AND jsonb_typeof(v.content->'sections') IS DISTINCT FROM 'array'
+               THEN d.content - 'sections' ELSE d.content END,
+          COALESCE(v.content, '{"blocks":[]}'::jsonb)),
+        'coded_baseline', k.page_key = ANY (public.site_converted_page_keys()) AND jsonb_typeof(v.content->'sections') IS DISTINCT FROM 'array',
         'updated_at', d.updated_at, 'updated_by_name', public.forms_staff_name(d.updated_by)) END,
       'custom', CASE WHEN c.page_key IS NULL THEN NULL ELSE public.site_custom_page_json(c) END,
       'revalidate_error', l.revalidate_error) ORDER BY k.page_key)
@@ -1078,6 +1260,45 @@ BEGIN
     FROM (SELECT * FROM public.site_page_versions WHERE page_key = p_page_key
            ORDER BY version DESC LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200)) v
     LEFT JOIN public.site_page_live l ON l.page_key = v.page_key), '[]'::jsonb);
+END;
+$fn$;
+
+-- #4636 fix 1 (QA P1-3, the approved design: "Earlier version loaded as a draft"): Restore loads
+-- an earlier version into the page's DRAFT as a new draft revision (PT409 page_draft_conflict
+-- when the draft moved on, like a save). Nothing goes live: publishing stays its own step, with
+-- the usual summary. The #4452 admin_site_page_restore (straight to live) is no longer called.
+-- The version must still pass today's checks (a file deleted from the library since, for
+-- example): 22023 invalid_content names the field, as a save would.
+CREATE FUNCTION public.admin_site_page_restore_to_draft(p_page_key text, p_version integer, p_expected_rev integer)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_content jsonb;
+  v_check jsonb;
+  v_rev integer;
+  v_live integer;
+BEGIN
+  IF NOT public.forms_can_edit() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
+  SELECT content INTO v_content FROM public.site_page_versions WHERE page_key = p_page_key AND version = p_version;
+  IF NOT FOUND THEN RAISE EXCEPTION 'version_not_found' USING ERRCODE = 'P0002'; END IF;
+  v_check := public.site_validate_content(p_page_key, v_content);
+  IF NOT (v_check->>'ok')::boolean THEN
+    RAISE EXCEPTION 'invalid_content' USING ERRCODE = '22023', DETAIL = (v_check->'errors')::text;
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('site_page:' || p_page_key, 0));
+  SELECT version INTO v_live FROM public.site_page_live WHERE page_key = p_page_key;
+  SELECT rev INTO v_rev FROM public.site_page_drafts WHERE page_key = p_page_key FOR UPDATE;
+  IF NOT FOUND THEN
+    IF COALESCE(p_expected_rev, 0) <> 0 THEN RAISE EXCEPTION 'page_draft_conflict' USING ERRCODE = 'PT409'; END IF;
+    INSERT INTO public.site_page_drafts (page_key, content, rev, base_version, updated_by)
+    VALUES (p_page_key, v_content, 1, COALESCE(v_live, 0), auth.uid());
+    RETURN jsonb_build_object('rev', 1, 'restored_from', p_version);
+  END IF;
+  IF v_rev IS DISTINCT FROM p_expected_rev THEN RAISE EXCEPTION 'page_draft_conflict' USING ERRCODE = 'PT409'; END IF;
+  UPDATE public.site_page_drafts SET content = v_content, rev = rev + 1, updated_by = auth.uid(), updated_at = now()
+   WHERE page_key = p_page_key;
+  RETURN jsonb_build_object('rev', v_rev + 1, 'restored_from', p_version);
 END;
 $fn$;
 
@@ -1189,12 +1410,17 @@ AS $fn$
 DECLARE
   v_t public.site_preview_tokens;
   v_c public.site_custom_pages;
+  v_live jsonb;
+  v_coded boolean;
 BEGIN
   IF p_token IS NULL OR p_token !~ '^[A-Za-z0-9_-]{43}$' THEN RETURN NULL; END IF;
   SELECT * INTO v_t FROM public.site_preview_tokens
    WHERE token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex') AND expires_at > now();
   IF NOT FOUND THEN RETURN NULL; END IF;
   SELECT * INTO v_c FROM public.site_custom_pages WHERE page_key = v_t.page_key;
+  v_live := COALESCE((SELECT v.content FROM public.site_page_live l JOIN public.site_page_versions v ON v.id = l.version_id
+                       WHERE l.page_key = v_t.page_key), '{"blocks":[]}'::jsonb);
+  v_coded := v_t.page_key = ANY (public.site_converted_page_keys()) AND jsonb_typeof(v_live->'sections') IS DISTINCT FROM 'array';
   RETURN jsonb_build_object('page_key', v_t.page_key, 'content', v_t.content, 'expires_at', v_t.expires_at,
     -- A draft form in a preview renders from its draft (staff are previewing it).
     'forms', public.site_public_forms() || COALESCE((
@@ -1214,9 +1440,10 @@ BEGIN
     'custom', CASE WHEN v_c.page_key IS NULL THEN NULL ELSE jsonb_build_object(
       'path', v_c.path, 'name', v_c.name, 'format', v_c.format, 'description', v_c.seo_description,
       'hide_from_search', v_c.hide_from_search, 'status', v_c.status) END,
-    'changes', public.site_content_changes(v_t.content, COALESCE((
-      SELECT v.content FROM public.site_page_live l JOIN public.site_page_versions v ON v.id = l.version_id
-       WHERE l.page_key = v_t.page_key), '{"blocks":[]}'::jsonb)));
+    -- #4636 fix 1 (QA P2-1): see admin_site_pages_state; the site diffs the block list against
+    -- the page's coded sections when coded_baseline is true.
+    'changes', public.site_content_changes(CASE WHEN v_coded THEN v_t.content - 'sections' ELSE v_t.content END, v_live),
+    'coded_baseline', v_coded);
 END;
 $fn$;
 
@@ -1235,16 +1462,34 @@ REVOKE ALL ON FUNCTION public.site_block_registry(), public.site_reserved_segmen
   public.admin_site_media_list(text, boolean, integer), public.admin_site_media_update(uuid, text),
   public.admin_site_media_archive(uuid), public.admin_site_page_create(text, text, text, jsonb),
   public.admin_site_page_update_meta(text, jsonb), public.admin_site_page_delete(text, text),
-  public.site_public_page(text), public.site_public_custom_index()
+  public.site_public_page(text), public.site_public_custom_index(),
+  public.site_stock_media(), public.site_known_page_keys(), public.site_path_normalise(text),
+  public.site_media_uses(uuid), public.admin_site_media_delete(uuid), public.admin_site_media_orphans(),
+  public.admin_site_page_restore_to_draft(text, integer, integer)
   FROM PUBLIC, anon;
+-- #4636 fix 1 (QA P3-2): the validators that read the library or the forms were open to every
+-- signed-in user, who could probe whether a media or form id exists. They run inside the
+-- definer RPCs (as their owner) and are not granted to authenticated.
+-- The same for the internal helpers meant for service_role only (a default privilege can grant
+-- new functions to authenticated).
+REVOKE ALL ON FUNCTION public.site_block_field_errors(jsonb, jsonb, text), public.site_block_object_errors(jsonb, jsonb, text),
+  public.site_block_errors(jsonb, jsonb), public.site_sections_errors(jsonb),
+  public.site_media_usage_bytes(), public.site_media_map(jsonb), public.site_media_json(public.site_media),
+  public.site_custom_path_error(text, text), public.site_custom_page_json(public.site_custom_pages) FROM authenticated;
 -- Pure helpers the editor may call to check content before saving.
 GRANT EXECUTE ON FUNCTION public.site_block_registry(), public.site_reserved_segments(), public.site_converted_page_keys(),
   public.site_action_target_kind(text), public.site_block_text_errors(jsonb, integer, boolean, text),
   public.site_settings_link_errors(jsonb, text, integer), public.site_settings_errors(jsonb)
   TO authenticated, service_role;
--- Validators that read the library or forms run inside the definer RPCs (and for the editor's checks).
+-- Validators that read the library or forms run inside the definer RPCs only.
 GRANT EXECUTE ON FUNCTION public.site_block_field_errors(jsonb, jsonb, text), public.site_block_object_errors(jsonb, jsonb, text),
-  public.site_block_errors(jsonb, jsonb), public.site_sections_errors(jsonb) TO authenticated, service_role;
+  public.site_block_errors(jsonb, jsonb), public.site_sections_errors(jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.site_stock_media(), public.site_known_page_keys(), public.site_path_normalise(text)
+  TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.site_media_uses(uuid) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.site_media_uses(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.admin_site_media_delete(uuid), public.admin_site_media_orphans(),
+  public.admin_site_page_restore_to_draft(text, integer, integer) TO authenticated, service_role;
 -- The storage quota policy evaluates this as the uploading editor.
 GRANT EXECUTE ON FUNCTION public.site_media_upload_open() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.site_media_usage_bytes(), public.site_media_map(jsonb), public.site_media_json(public.site_media),
@@ -1300,10 +1545,17 @@ CREATE POLICY issue_4636_site_media_library_insert
     AND name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_thumb|_poster)?\.jpg$'
   );
 
+-- #4636 fix 1 (QA P3-5): nobody lists the site buckets anonymously (that showed the names of
+-- unpublished library files). Both buckets are PUBLIC buckets, so the site's object URLs
+-- (/storage/v1/object/public/<bucket>/<path>) keep working without any SELECT policy; only
+-- staff (forms_can_view) may list, which the Storage API delete also needs (RETURNING).
+-- This replaces the #4452 anonymous read policy on site-media.
+DROP POLICY IF EXISTS issue_4452_site_media_public_read ON storage.objects;
 DROP POLICY IF EXISTS issue_4636_site_video_public_read ON storage.objects;
-CREATE POLICY issue_4636_site_video_public_read
-  ON storage.objects FOR SELECT
-  USING (bucket_id = 'site-video');
+DROP POLICY IF EXISTS issue_4636_site_buckets_staff_read ON storage.objects;
+CREATE POLICY issue_4636_site_buckets_staff_read
+  ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id IN ('site-media', 'site-video') AND public.forms_can_view());
 
 DROP POLICY IF EXISTS issue_4636_site_video_editor_insert ON storage.objects;
 CREATE POLICY issue_4636_site_video_editor_insert

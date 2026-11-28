@@ -106,3 +106,56 @@ test('A-5 a hostile nav / footer stays coded; a bad revalidate page key is refus
   assert.equal(revalidate.revalidatePageKeyFor('{"tag":"pages","page":7}'), null)
   assert.match(read('app/api/blog/revalidate/route.ts'), /if \(page === null\) return Response\.json\(\{ revalidated: false, error: 'unknown_page' \}, \{ status: 400, headers: NO_STORE \}\)/)
 })
+
+// ── #4636 fix 1 (QA comment 7243900592) ──
+// FAILS-ON-REVERT: restoring the one-hop `to === path` check in routeCustom fails A-6 (A -> /b, B -> /a is an
+// endless 308); comparing the raw string instead of normalisePath fails A-6's spellings; dropping
+// codedSectionChanges from the preview bar fails A-7; dropping CONTROL_OR_BIDI / the duplicate-id rule fails A-8.
+const preview = await L.load('site-pages/preview')
+const blocks = await L.load('site-blocks/registry')
+const gone = (path, to) => ({ key: `p-${Buffer.from(path).toString('hex').slice(0, 12).padEnd(12, '0')}`, path, status: 'unpublished', redirect_to: to, name: 'x', description: null, format: 'blank', hide_from_search: false, show_in_menu: false, published_at: null, share: null })
+const page = (path) => ({ ...gone(path, null), status: 'live' })
+
+test('A-6 (QA P1-1) a deleted page can never make an endless 308, whatever the database holds', () => {
+  for (const [to, want] of [['/a/', '/a'], ['/./a', '/a'], ['/a/.', '/a'], ['//a//', '/a'], ['/%61', '/a'], ['/a?x=1#y', '/a'], ['/x/../a', '/a'], ['/a%2Db', '/a-b'], ['/%E0', '/%E0'], ['/A', '/A']]) {
+    assert.equal(custom.normalisePath(to), want, to)
+  }
+  // a self-redirect in any spelling is a 404
+  for (const to of ['/qa', '/qa/', '/./qa', '/qa/.', '/qa//', '/%71a', '/qa?x=1', '/qa#top']) {
+    assert.deepEqual(custom.routeCustom(['qa'], [gone('/qa', to)], reserved), { kind: 'not-found' }, to)
+  }
+  // a two-page loop and a three-page loop go Home instead of bouncing
+  assert.deepEqual(custom.routeCustom(['a'], [gone('/a', '/b'), gone('/b', '/a')], reserved), { kind: 'redirect', to: '/' })
+  assert.deepEqual(custom.routeCustom(['a'], [gone('/a', '/b/'), gone('/b', '/c'), gone('/c', '/%61')], reserved), { kind: 'redirect', to: '/' })
+  // a chain is collapsed to ONE hop to its live end, keeping that redirect's query
+  assert.deepEqual(custom.routeCustom(['a'], [gone('/a', '/b'), gone('/b', '/c?from=b'), page('/c')], reserved), { kind: 'redirect', to: '/c?from=b' })
+  // a chain longer than the hop cap goes Home
+  const long = Array.from({ length: 9 }, (_, i) => gone(`/h${i}`, `/h${i + 1}`))
+  assert.deepEqual(custom.routeCustom(['h0'], long, reserved), { kind: 'redirect', to: '/' })
+  assert.equal(custom.MAX_REDIRECT_HOPS, 5)
+})
+
+test('A-7 (QA P2-1) an untouched converted page previews with 0 unpublished changes', () => {
+  const defaults = JSON.parse(read('lib/site-blocks/page-defaults.json')).pages.about
+  const untouched = defaults.map((s, i) => ({ ...s, id: `s${i}` }))
+  // the database hands the draft back in jsonb key order; the count must not care
+  const reordered = JSON.parse(JSON.stringify(untouched.map((s) => Object.fromEntries(Object.entries(s).reverse()))))
+  assert.equal(preview.codedSectionChanges(defaults, reordered), 0)
+  const edited = structuredClone(untouched)
+  edited[0].content = { ...edited[0].content, title: 'A new *headline*' }
+  assert.equal(preview.codedSectionChanges(defaults, edited), 1)
+  assert.equal(preview.codedSectionChanges(defaults, untouched.slice(1)), defaults.length, 'removing the first section shifts every position')
+  const bar = read('app/site-preview/[token]/page.tsx')
+  assert.match(bar, /preview\.codedBaseline\n    \? preview\.changes \+ codedSectionChanges\(coded,/)
+  assert.match(bar, /\{changes\} unpublished change\{changes === 1 \? '' : 's'\}/)
+})
+
+test('A-8 (QA P3-3) block text refuses control and bidi characters; a page refuses two sections with one id', () => {
+  const answer = (text) => ({ type: 'answer', version: 1, content: { question: 'Q?', answer: text } })
+  for (const bad of ['Bell\u0007', 'Tab\there', 'Pay ‮evil', 'Iso⁦late', 'Del\u007F']) assert.equal(blocks.validateBlock(answer(bad)).ok, false, JSON.stringify(bad))
+  assert.equal(blocks.validateBlock(answer('Plain words, an em dash — and é.')).ok, true)
+  const page = blocks.validatePage([{ ...ok, id: 'x' }, { ...ok, id: 'x' }])
+  assert.equal(page.ok, false)
+  assert.ok(page.errors.includes('page: two sections share one id'))
+  assert.equal(blocks.validatePage([{ ...ok, id: 'x' }, { ...ok, id: 'y' }]).ok, true)
+})

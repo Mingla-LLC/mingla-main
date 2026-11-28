@@ -17,6 +17,8 @@ import { notFound } from 'next/navigation'
 import { previewSlot, sitePreview } from '@/lib/site-pages/content'
 import { editorOrigin } from '@/lib/site-pages/editor'
 import { popupFor } from '@/lib/site-pages/model'
+import { codedSectionChanges } from '@/lib/site-pages/preview'
+import pageDefaults from '@/lib/site-blocks/page-defaults.json'
 import { HOST_ICP_KEYS } from '@/lib/site-pages/registry'
 import { EditorBridge } from '@/components/site-blocks/editor-bridge'
 import { EditorChrome } from '@/components/site-blocks/editor-chrome'
@@ -52,13 +54,19 @@ export default async function SitePreviewPage({ params, searchParams }: { readon
   const popupForm = popup?.form_id ? preview.forms[popup.form_id] : null
   const details = preview.pageKey !== 'schedule' ? 'none' : preview.pages.schedule?.blocks?.some((b) => b.spot === 'details-step') ? 'filled' : 'empty'
   const what = body.mode === 'settings' ? 'the menu and footer' : body.path
+  // #4636 fix 1 (QA P2-1): a converted page with no published block list counts its draft
+  // against its coded sections, so an untouched page says 0, not one per section.
+  const coded = (pageDefaults.pages as Record<string, unknown[] | undefined>)[preview.pageKey] ?? []
+  const changes = preview.codedBaseline
+    ? preview.changes + codedSectionChanges(coded, (preview.pages[preview.pageKey] as unknown as { sections?: unknown } | undefined)?.sections)
+    : preview.changes
   const page = <PreviewScope value={value}>{body.node}</PreviewScope>
   // The previewed pages are drawn in the brand faces (#4339 font contract).
   return (
     <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
       {origin ? <EditorBridge origin={origin} page={preview.pageKey} /> : null}
       <div className="sp-bar" role="status">
-        Preview · Draft of {what} · {preview.changes} unpublished change{preview.changes === 1 ? '' : 's'} · only people with this link see this · expires in 1 hour
+        Preview · Draft of {what} · {changes} unpublished change{changes === 1 ? '' : 's'} · only people with this link see this · expires in 1 hour
       </div>
       {origin ? <EditorChrome page={preview.pageKey} hasPopup={Boolean(popupForm)} details={details} /> : null}
       {!origin && popup && popupForm ? <PreviewPopup form={popupForm as unknown as RendererForm & { name: string }} block={popup} /> : null}

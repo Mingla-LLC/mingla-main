@@ -98,3 +98,22 @@ test('adversarial: the page acts only on its Admin origin, from the parent frame
   assert.doesNotMatch(canvas + read('components/site-blocks/editor-bridge.tsx'), /postMessage\([^)]*'\*'\)/, 'never to every origin')
   assert.match(read('components/site-blocks/editor-bridge.tsx'), /window\.parent\.postMessage\(msg, ORIGIN\)/)
 })
+
+// #4636 fix 1 (QA P3-1): a production build talks to admin.usemingla.com alone, like SITE_PREVIEW_FRAME_ANCESTORS.
+// FAILS-ON-REVERT: listing the localhost patterns in ADMIN_ORIGINS unconditionally fails this test.
+test('adversarial: a production build accepts no localhost editor origin', async () => {
+  const before = process.env.NODE_ENV
+  process.env.NODE_ENV = 'production'
+  try {
+    const P = loader('issue-4636-preview-prod-')
+    const prod = await P.load('site-pages/editor')
+    P.cleanup()
+    assert.equal(prod.ADMIN_ORIGINS.length, 1)
+    assert.equal(prod.editorOrigin('https://admin.usemingla.com'), 'https://admin.usemingla.com')
+    for (const o of ['http://localhost:5173', 'http://127.0.0.1:5173']) assert.equal(prod.editorOrigin(o), null, o)
+  } finally {
+    if (before === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = before
+  }
+  assert.match(read('next.config.ts'), /process\.env\.NODE_ENV === 'production' \? \[\] : \['http:\/\/localhost:\*'/)
+})

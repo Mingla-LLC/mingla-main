@@ -53,6 +53,8 @@ export type PreviewValue = SiteContent & {
   editor?: { origin: string } | null
   media?: Record<string, unknown>
   custom?: Record<string, unknown> | null
+  /** #4636 fix 1: `changes` leaves the block list out; diff it against the page's coded defaults. */
+  codedBaseline?: boolean
 }
 
 /** Per-request preview content (set by the preview route before it renders the page). */
@@ -86,7 +88,7 @@ export async function sitePreview(token: string): Promise<(PreviewValue & { expi
     // #4636: the library items the previewed content uses, and a staff page's address and SEO fields.
     const media = raw.media && typeof raw.media === 'object' ? (raw.media as Record<string, unknown>) : {}
     const custom = raw.custom && typeof raw.custom === 'object' ? (raw.custom as Record<string, unknown>) : null
-    return { ...merged, media, custom }
+    return { ...merged, media, custom, codedBaseline: raw.coded_baseline === true }
   } catch {
     return null
   }
