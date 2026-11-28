@@ -35,6 +35,7 @@ export interface UseConfirmPendingActionResult {
     edited_args?: Record<string, unknown>,
     /** #3355 P3: Website setup asks the server for the next gap after a save. */
     workflow_context?: "website_setup" | "website_workspace",
+    batch_indexes?: number[],
   ) => Promise<AgentConfirmResponse>;
   cancel: (pending_action_id: string) => Promise<AgentConfirmResponse>;
   isExecuting: boolean;
@@ -54,6 +55,7 @@ export function useConfirmPendingAction(
       pending_action_id: string;
       edited_args?: Record<string, unknown>;
       workflow_context?: "website_setup" | "website_workspace";
+      batch_indexes?: number[];
       brand_id?: string;
     }) =>
       confirmAgentAction({ ...args, ari_ui: currentAriUiCapabilities() }),
@@ -144,6 +146,7 @@ export function useConfirmPendingAction(
       pending_action_id: string,
       edited_args?: Record<string, unknown>,
       workflow_context?: "website_setup" | "website_workspace",
+      batch_indexes?: number[],
     ) => {
       const intent = createAriClientIntent({
         intent: "confirm",
@@ -170,6 +173,7 @@ export function useConfirmPendingAction(
         pending_action_id,
         edited_args,
         ...(workflow_context ? { workflow_context } : {}),
+        ...(batch_indexes ? { batch_indexes } : {}),
         ...(brandId ? { brand_id: brandId } : {}),
       });
       if (intentRef.current?.stableId === pending_action_id) {

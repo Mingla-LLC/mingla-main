@@ -22,6 +22,7 @@ import { ariThread, color, radius, space, type } from "../../constants/designSys
 
 import { AgentMessage } from "../../services/agentChatService";
 import { AriSentAttachments } from "./AriAttachmentCards";
+import { ariBatchReceiptCard } from "./ariBatchReceipt";
 import { ChatBubble } from "./ChatBubble";
 import { ToolProposalCard } from "./ToolProposalCard";
 import { ARI_SETUP_COPY } from "./ariSetupCopy";
@@ -118,6 +119,7 @@ export interface MessageListProps {
   onConfirm: (
     editedArgs?: Record<string, unknown>,
     keepPending?: boolean,
+    batchIndexes?: number[],
   ) => Promise<ConfirmOutcome>;
   onCancel: () => void;
   /**
@@ -653,6 +655,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 onAttachDone={onAttachDone}
                 // #3040 B-C14 — the persisted proposal id keys Ari's ad video.
                 proposalId={item.pendingAction.pending_action_id}
+                batch={item.pendingAction.batch}
               />
             );
           }
@@ -1316,6 +1319,7 @@ export function toolResultNeedsThreadRow(toolResults: unknown): boolean {
   if (outcome === "failed") return confirmationFailureSentence(tr) !== null;
   if (outcome === "cancelled") return true;
   if (ariHandoffCard(tr?.tool_name, tr?.result) !== null) return true;
+  if (ariBatchReceiptCard(tr) !== null) return true;
   if (
     (tr?.tool_name === "create_brand" || tr?.tool_name === "update_brand") &&
     tr?.result?.brand?.name
@@ -1369,6 +1373,18 @@ function renderToolResult(
 
   // executed
   const r = tr?.result;
+
+  const batchReceipt = ariBatchReceiptCard(tr);
+  if (batchReceipt) {
+    return (
+      <ResponseCard
+        eyebrow="BATCH RESULT"
+        title={batchReceipt.title}
+        rows={batchReceipt.rows}
+        state="default"
+      />
+    );
+  }
 
   // #4389 A4 — payments and door sale handoffs: a card that opens the screen.
   // Bank and ID details are never taken in chat.

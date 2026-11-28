@@ -134,6 +134,14 @@ export interface AgentChoiceSubmissionV2 {
   free_text?: string;
 }
 
+export interface AriBatchPresentation {
+  items: {
+    index: number;
+    args_summary: { label: string; value: string }[];
+  }[];
+  shared: { label: string; value: string }[];
+}
+
 export type AgentChatResponse =
   | {
       kind: "text";
@@ -167,6 +175,7 @@ export type AgentChatResponse =
       pending_action_id: string;
       tool_name: string;
       tool_args: Record<string, unknown>;
+      batch?: AriBatchPresentation;
       conversation_id: string;
       message_id: string;
       task_state_revision: number;
@@ -280,6 +289,7 @@ export interface AriFirstRunHint {
 export interface ConfirmActionArgs {
   pending_action_id: string;
   edited_args?: Record<string, unknown>;
+  batch_indexes?: number[];
   /** #3355 P3: the server returns the next Website setup gap with the receipt. */
   workflow_context?: AriWorkflowContext;
   ari_ui?: AriUiCapabilitiesV2;
@@ -634,6 +644,7 @@ export interface AgentMessage {
     tool_name: string;
     args: Record<string, unknown>;
     pending_action_id: string;
+    batch?: AriBatchPresentation;
   } | null;
   tool_results: Record<string, unknown> | null;
   created_at: string;

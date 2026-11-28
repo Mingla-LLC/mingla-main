@@ -32,6 +32,9 @@ export interface AriUiCapabilitiesV2 {
   platform: "ios" | "android" | "web" | "unknown";
   app_version: string;
   runtime_version: string | null;
+  features?: {
+    batch?: 1;
+  };
 }
 
 export function buildAriUiCapabilities(input: {
@@ -52,5 +55,6 @@ export function buildAriUiCapabilities(input: {
     platform,
     app_version: input.appVersion?.trim() || "unknown",
     runtime_version: input.runtimeVersion?.trim() || null,
+    features: { batch: 1 },
   };
 }

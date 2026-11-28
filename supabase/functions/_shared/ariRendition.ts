@@ -44,6 +44,10 @@ export interface AriUiCapabilitiesV2 {
   platform: "ios" | "android" | "web" | "unknown";
   app_version: string;
   runtime_version: string | null;
+  /** #4637 — optional additive client features; unknown/invalid keys drop. */
+  features?: {
+    batch?: 1;
+  };
 }
 
 export interface AriRenditionV2 {
@@ -232,6 +236,7 @@ export function parseAriUiCapabilities(
     platform: raw.platform as AriUiCapabilitiesV2["platform"],
     app_version: appVersion,
     runtime_version: runtimeVersion,
+    ...(record(raw.features)?.batch === 1 ? { features: { batch: 1 } } : {}),
   };
 }
 

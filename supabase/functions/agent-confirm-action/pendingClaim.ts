@@ -144,3 +144,30 @@ export async function claimPendingForConfirm(
   }
   return { answer: flipped ? "claimed" : "other", legacy: true };
 }
+
+/**
+ * Claim a batch and preserve its presentation in the assistant message in the
+ * same database transaction. There is deliberately no legacy fallback: a
+ * batch stays unexecuted until its migration is present.
+ */
+export async function claimBatchPendingForConfirm(
+  client: RpcClient,
+  input: {
+    id: string;
+    userId: string;
+    toolArgs: Record<string, unknown>;
+  },
+): Promise<{ answer: PendingClaimAnswer }> {
+  const { data, error } = await client.rpc(
+    "ari_batch_pending_action_claim_for_confirm",
+    {
+      p_pending_action_id: input.id,
+      p_user_id: input.userId,
+      p_tool_args: input.toolArgs,
+    },
+  );
+  if (error) {
+    throw new Error(`batch_claim_failed: ${String(error.message ?? "")}`);
+  }
+  return { answer: normalize(data) };
+}

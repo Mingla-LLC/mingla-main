@@ -1079,6 +1079,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     // itself. In that case we DON'T clear the pending action here; the card
     // clears it via onAttachDone once the cover attach finishes.
     keepPending?: boolean,
+    batchIndexes?: number[],
   ): Promise<ConfirmOutcome> => {
     if (!chat.pendingAction) return { ok: false };
     setLocalError(null);
@@ -1094,6 +1095,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           chat.pendingAction.pending_action_id,
           editedArgs,
           websiteSetup ? "website_setup" : undefined,
+          batchIndexes,
         );
       } catch {
         const message = ariChatErrorCopy("EDGE_ERROR");

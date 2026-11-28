@@ -23,6 +23,7 @@ import {
   type AgentChoiceSubmissionV2,
   type AgentChatResponse,
   type AgentMessage,
+  type AriBatchPresentation,
   type AriFirstRunHint,
   type AriSiteFocus,
   type AriFlowAnswer,
@@ -89,6 +90,7 @@ export interface PendingActionView {
   pending_action_id: string;
   tool_name: string;
   tool_args: Record<string, unknown>;
+  batch?: AriBatchPresentation;
 }
 
 /**
@@ -108,7 +110,8 @@ export function samePendingAction(
   return (
     a.pending_action_id === b.pending_action_id &&
     a.tool_name === b.tool_name &&
-    JSON.stringify(a.tool_args) === JSON.stringify(b.tool_args)
+    JSON.stringify(a.tool_args) === JSON.stringify(b.tool_args) &&
+    JSON.stringify(a.batch) === JSON.stringify(b.batch)
   );
 }
 
@@ -938,6 +941,7 @@ export function useAgentChat(
             pending_action_id: response.pending_action_id,
             tool_name: response.tool_name,
             tool_args: response.tool_args,
+            ...(response.batch ? { batch: response.batch } : {}),
           });
         }
         await refreshCanonicalMessages(targetConversationId);
@@ -1487,6 +1491,7 @@ export function useAgentChat(
           pending_action_id: call.pending_action_id,
           tool_name: call.tool_name,
           tool_args: call.args,
+          ...(call.batch ? { batch: call.batch } : {}),
         };
       }
     }

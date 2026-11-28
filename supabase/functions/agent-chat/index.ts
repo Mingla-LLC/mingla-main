@@ -162,6 +162,15 @@ import {
   parseAriUiCapabilities,
 } from "../_shared/ariRendition.ts";
 import {
+  ARI_BATCH_DECLARATION,
+  ARI_BATCH_TOOL,
+  ariBatchArgsIssue,
+  type AriBatchProposal,
+  ariBatchVirtualCall,
+  buildAriBatchPresentation,
+  parseAriBatchProposal,
+} from "../_shared/ariBatch.ts";
+import {
   type AgentLoopObservation,
   type AgentLoopToolCall,
   ARI_LOCAL_LOOP_BUDGET,
@@ -231,7 +240,10 @@ import {
   reconcileAriRequirements,
   resolveAriStatedScope,
 } from "../_shared/ariRequirements.ts";
-import { proposalOwnerLead } from "../_shared/ariPresentation/registry.ts";
+import {
+  buildProposalPresentation,
+  proposalOwnerLead,
+} from "../_shared/ariPresentation/registry.ts";
 import {
   sweepIdleAriFlowRunsForUser,
   sweepInterruptedAriTurnAttemptsForUser,
@@ -431,6 +443,7 @@ const ARI_W1_TOOL_SELECTION = "ari-4637-w1-tool-selection";
 const ARI_W1_ANSWERS = "ari-4637-w1-answers";
 const ARI_W1_FLOWS = "ari-4637-w1-flows";
 const ARI_W1_MEMORY = "ari-4637-w1-memory";
+const ARI_W1_BATCH = "ari-4637-w1-batch";
 const ARI_W1_INLINE_STATE_TOOLS: ReadonlySet<string> = new Set([
   "remember_note",
   "forget_memory_note",
@@ -687,6 +700,7 @@ type Response_ =
     tool_args: Record<string, unknown>;
     lead_text?: string;
     reconciliation?: AriRequirementReconciliation[];
+    batch?: ReturnType<typeof buildAriBatchPresentation>;
     conversation_id: string;
     message_id: string;
     task_state_revision: number;
@@ -2089,16 +2103,19 @@ async function handle(req: Request): Promise<Response> {
     serviceClient,
     activeBrand?.id ?? null,
   );
-  const [w1ToolSelection, w1Answers, w1Flows, w1Memory] = await Promise.all([
-    readAriRollout(
-      serviceClient,
-      ARI_W1_TOOL_SELECTION,
-      activeBrand?.id ?? null,
-    ),
-    readAriRollout(serviceClient, ARI_W1_ANSWERS, activeBrand?.id ?? null),
-    readAriRollout(serviceClient, ARI_W1_FLOWS, activeBrand?.id ?? null),
-    readAriRollout(serviceClient, ARI_W1_MEMORY, activeBrand?.id ?? null),
-  ]);
+  const [w1ToolSelection, w1Answers, w1Flows, w1Memory, w1Batch] = await Promise
+    .all([
+      readAriRollout(
+        serviceClient,
+        ARI_W1_TOOL_SELECTION,
+        activeBrand?.id ?? null,
+      ),
+      readAriRollout(serviceClient, ARI_W1_ANSWERS, activeBrand?.id ?? null),
+      readAriRollout(serviceClient, ARI_W1_FLOWS, activeBrand?.id ?? null),
+      readAriRollout(serviceClient, ARI_W1_MEMORY, activeBrand?.id ?? null),
+      readAriRollout(serviceClient, ARI_W1_BATCH, activeBrand?.id ?? null),
+    ]);
+  const batchEnabled = w1Batch.on && ariUiCapabilities?.features?.batch === 1;
   const turnPromptVersion = ariPromptVersionFor(understandFirst);
   if (understandFirst) {
     turnMeter.markRuntimeKey("ari-understand-first-3355");
@@ -2109,6 +2126,7 @@ async function handle(req: Request): Promise<Response> {
       [ARI_W1_ANSWERS, w1Answers],
       [ARI_W1_FLOWS, w1Flows],
       [ARI_W1_MEMORY, w1Memory],
+      [ARI_W1_BATCH, w1Batch],
     ] as const
   ) {
     if (decision.on) turnMeter.markRuntimeKey(key);
@@ -4742,6 +4760,10 @@ ${boundedAgentContext}
       try {
         compileGeminiToolDeclarations([
           ...ariTurnToolDeclarations(selectedTools, understandFirst),
+          ...(batchEnabled &&
+              selectedTools.some((tool) => tool.name === "create_discount")
+            ? [ARI_BATCH_DECLARATION]
+            : []),
           ...startFlowDeclarations,
         ]);
       } catch (err: unknown) {
@@ -5101,6 +5123,12 @@ ${boundedAgentContext}
                       selectedTools,
                       understandFirst,
                     ),
+                    ...(batchEnabled &&
+                        selectedTools.some((tool) =>
+                          tool.name === "create_discount"
+                        )
+                      ? [ARI_BATCH_DECLARATION]
+                      : []),
                     ...startFlowDeclarations,
                   ],
                   signal,
@@ -5114,9 +5142,12 @@ ${boundedAgentContext}
             }
             throw modelError;
           }
+          const batch = batchEnabled
+            ? parseAriBatchProposal(model.toolCalls)
+            : null;
           return {
             textResponse: model.textResponse,
-            toolCalls: model.toolCalls,
+            toolCalls: batch ? [ariBatchVirtualCall(batch)] : model.toolCalls,
             usage: model.usage,
           };
         },
@@ -5128,6 +5159,11 @@ ${boundedAgentContext}
               ? "flow"
               : "unknown";
           }
+          if (call.name === ARI_BATCH_TOOL) {
+            return batchEnabled && parseAriBatchProposal([call])
+              ? "write"
+              : "unknown";
+          }
           const tool = findAriTurnTool(call.name, understandFirst);
           if (!tool) return "unknown";
           if (isAriTurnAgentStateCall(call.name, understandFirst)) {
@@ -5137,6 +5173,31 @@ ${boundedAgentContext}
           return "write";
         },
         validateProposal: (call) => {
+          const batch = call.name === ARI_BATCH_TOOL && batchEnabled
+            ? parseAriBatchProposal([call])
+            : null;
+          if (call.name === ARI_BATCH_TOOL && !batch) {
+            return {
+              code: "INVALID_ARGS",
+              message:
+                "A batch needs 2-20 complete discount-code items and cannot contain another action class.",
+            };
+          }
+          if (batch) {
+            for (const item of batch.items) {
+              const issue = proposalScopeIssue({
+                toolName: batch.tool,
+                args: item.args,
+                hostText: proposalScopeText,
+                statedScope: proposalStatedScope,
+                scopeReadFailed: Boolean(
+                  historyRowsError || ownerHistoryRowsError,
+                ),
+              });
+              if (issue) return issue;
+            }
+            return null;
+          }
           const scopeIssue = proposalScopeIssue({
             toolName: call.name,
             args: call.args,
@@ -5520,6 +5581,22 @@ ${boundedAgentContext}
       }
 
       if (loopResult.kind === "proposal") {
+        const loopBatch = batchEnabled
+          ? parseAriBatchProposal([loopResult.toolCall])
+          : null;
+        if (loopResult.toolCall.name === ARI_BATCH_TOOL && !loopBatch) {
+          return errorResponse(
+            400,
+            "INVALID_ARGS",
+            "That batch is not a supported set of discount codes.",
+          );
+        }
+        if (loopBatch) {
+          loopResult.toolCall = {
+            name: loopBatch.tool,
+            args: loopBatch.items[0].args,
+          };
+        }
         if (activeEventPlan && !websiteSetupBoundary) {
           const resumedState = interruptionState.status === "interrupted"
             ? resumeInterruption(interruptionState)
@@ -5553,6 +5630,7 @@ ${boundedAgentContext}
             `Unknown tool: ${loopResult.toolCall.name}`,
           );
         }
+        let preparedBatchItems: AriBatchProposal["items"] | null = null;
         let proposalStage = understandFirst
           ? "bind_discount_target"
           : "canonicalize";
@@ -5572,11 +5650,13 @@ ${boundedAgentContext}
             proposalStage = "canonicalize";
             // #3355 rework 7 (R7-11): the host's own valid code beats a
             // mangled one in the proposal.
-            loopResult.toolCall.args = withHostStatedDiscountCode(
-              tool.name,
-              loopResult.toolCall.args,
-              hostStatedCode(history, tool.name, semanticMessage),
-            );
+            if (!loopBatch) {
+              loopResult.toolCall.args = withHostStatedDiscountCode(
+                tool.name,
+                loopResult.toolCall.args,
+                hostStatedCode(history, tool.name, semanticMessage),
+              );
+            }
           }
           loopResult.toolCall.args = canonicalizeAgentProposalArgs(
             tool.name,
@@ -5685,6 +5765,90 @@ ${boundedAgentContext}
             loopResult.toolCall.args,
             userClient,
           );
+          if (loopBatch) {
+            preparedBatchItems = [{
+              index: 0,
+              args: loopResult.toolCall.args,
+            }];
+            for (const item of loopBatch.items.slice(1)) {
+              let itemArgs = await bindDiscountTargetDefault(
+                tool.name,
+                item.args,
+                userClient,
+                semanticMessage,
+              );
+              itemArgs = canonicalizeAgentProposalArgs(tool.name, itemArgs);
+              itemArgs = await bindAgentProposalState(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              itemArgs = await bindTripStandardPlaceholderProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              itemArgs = await bindProposalTimezone(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              itemArgs = await bindOwnerNoteProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+                userId,
+              );
+              const batchStatedSlots: StatedSlotCheck = !understandFirst
+                ? { kind: "ok", args: itemArgs, bound: [] }
+                : await statedSlotStage({
+                  toolName: tool.name,
+                  toolArgs: itemArgs,
+                  parameters: tool.parameters,
+                  history,
+                  current: semanticMessage,
+                  userClient,
+                  modelStated: turnRoute.statedValues,
+                  modelHedgedKeys: turnRoute.hedgedKeys,
+                });
+              if (batchStatedSlots.kind === "ask") {
+                return await commitTextTurn({
+                  understandFirst,
+                  client: serviceClient,
+                  userId,
+                  conversationId,
+                  clientTurnId: body.client_turn_id,
+                  previousState: taskState,
+                  nextState: taskState,
+                  expectedRevision: taskStateRevision,
+                  previousSummary: conversationSummary,
+                  text: batchStatedSlots.text,
+                  classification: "stated_slot_ask",
+                  startedAt: turnStartedAt,
+                  meter: turnMeter,
+                  ...(flowParked ? { flowState: flowParked.state } : {}),
+                });
+              }
+              itemArgs = batchStatedSlots.args;
+              const batchIssue = ariBatchArgsIssue(tool.name, itemArgs);
+              if (batchIssue) {
+                throw new ToolError("INVALID_ARGS", batchIssue);
+              }
+              await authorizeAgentTool(tool, itemArgs, userClient, userId);
+              await preflightTicketPricingProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              await preflightMoneyProposal(tool.name, itemArgs, userClient);
+              await preflightReadinessProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              preparedBatchItems.push({ index: item.index, args: itemArgs });
+            }
+          }
           proposalStage = "commit_pending";
           return await commitPendingTurn({
             understandFirst,
@@ -5703,6 +5867,7 @@ ${boundedAgentContext}
             previousSummary: conversationSummary,
             toolName: tool.name,
             toolArgs: loopResult.toolCall.args,
+            batchItems: preparedBatchItems,
             scopeText: semanticMessage,
             proposalContext: pricingContext || moneyContext || readinessContext
               ? {
@@ -6264,6 +6429,12 @@ ${boundedAgentContext}
                 singleSelectedTools,
                 understandFirst,
               ),
+              ...(batchEnabled &&
+                  singleSelectedTools.some((tool) =>
+                    tool.name === "create_discount"
+                  )
+                ? [ARI_BATCH_DECLARATION]
+                : []),
               // #3355 Wave E (D3a): the legacy single-call path can start a
               // guided setup too.
               ...(startFlowAllowed ? [ARI_START_FLOW_DECLARATION] : []),
@@ -6506,6 +6677,26 @@ ${boundedAgentContext}
       }
     }
     if (gemini.toolCall) {
+      const returnedBatch = batchEnabled
+        ? parseAriBatchProposal(gemini.toolCalls ?? [gemini.toolCall])
+        : null;
+      if (returnedBatch) gemini.toolCall = ariBatchVirtualCall(returnedBatch);
+      const singleBatch = batchEnabled
+        ? parseAriBatchProposal([gemini.toolCall])
+        : null;
+      if (gemini.toolCall.name === ARI_BATCH_TOOL && !singleBatch) {
+        return errorResponse(
+          400,
+          "INVALID_ARGS",
+          "That batch is not a supported set of discount codes.",
+        );
+      }
+      if (singleBatch) {
+        gemini.toolCall = {
+          name: singleBatch.tool,
+          args: singleBatch.items[0].args,
+        };
+      }
       const modelToolCall = gemini.toolCall;
       let tool = findAriTurnTool(modelToolCall.name, understandFirst);
       if (!tool) {
@@ -7317,6 +7508,7 @@ ${boundedAgentContext}
 
       // #2063: bind canonical optimistic state before authorization/persistence.
       // The proposal, confirmation, and SQL owner all receive the same version.
+      let preparedSingleBatchItems: AriBatchProposal["items"] | null = null;
       try {
         // #3355 ship-prep: as on the loop path, only with the switch on.
         if (understandFirst) {
@@ -7328,11 +7520,13 @@ ${boundedAgentContext}
             semanticMessage,
           );
           // #3355 rework 7 (R7-11): as on the loop path.
-          gemini.toolCall.args = withHostStatedDiscountCode(
-            tool.name,
-            gemini.toolCall.args,
-            hostStatedCode(history, tool.name, semanticMessage),
-          );
+          if (!singleBatch) {
+            gemini.toolCall.args = withHostStatedDiscountCode(
+              tool.name,
+              gemini.toolCall.args,
+              hostStatedCode(history, tool.name, semanticMessage),
+            );
+          }
         }
         gemini.toolCall.args = canonicalizeAgentProposalArgs(
           tool.name,
@@ -7468,6 +7662,90 @@ ${boundedAgentContext}
           gemini.toolCall.args,
           userClient,
         );
+        if (singleBatch) {
+          preparedSingleBatchItems = [{
+            index: 0,
+            args: gemini.toolCall.args,
+          }];
+          for (const item of singleBatch.items.slice(1)) {
+            let itemArgs = await bindDiscountTargetDefault(
+              tool.name,
+              item.args,
+              userClient,
+              semanticMessage,
+            );
+            itemArgs = canonicalizeAgentProposalArgs(tool.name, itemArgs);
+            itemArgs = await bindAgentProposalState(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            itemArgs = await bindTripStandardPlaceholderProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            itemArgs = await bindProposalTimezone(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            itemArgs = await bindOwnerNoteProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+              userId,
+            );
+            const batchStatedSlots: StatedSlotCheck = !understandFirst
+              ? { kind: "ok", args: itemArgs, bound: [] }
+              : await statedSlotStage({
+                toolName: tool.name,
+                toolArgs: itemArgs,
+                parameters: tool.parameters,
+                history,
+                current: semanticMessage,
+                userClient,
+                modelStated: turnRoute.statedValues,
+                modelHedgedKeys: turnRoute.hedgedKeys,
+              });
+            if (batchStatedSlots.kind === "ask") {
+              return await commitTextTurn({
+                understandFirst,
+                client: serviceClient,
+                userId,
+                conversationId,
+                clientTurnId: body.client_turn_id,
+                previousState: taskState,
+                nextState: taskState,
+                expectedRevision: taskStateRevision,
+                previousSummary: conversationSummary,
+                text: batchStatedSlots.text,
+                classification: "stated_slot_ask",
+                startedAt: turnStartedAt,
+                meter: turnMeter,
+              });
+            }
+            itemArgs = batchStatedSlots.args;
+            const batchIssue = ariBatchArgsIssue(tool.name, itemArgs);
+            if (batchIssue) throw new ToolError("INVALID_ARGS", batchIssue);
+            await authorizeAgentTool(tool, itemArgs, userClient, userId);
+            await preflightTicketPricingProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            await preflightMoneyProposal(tool.name, itemArgs, userClient);
+            await preflightReadinessProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            preparedSingleBatchItems.push({
+              index: item.index,
+              args: itemArgs,
+            });
+          }
+        }
         // #4304: pause/resume/end discount cards name the discount.
         const discountContext = await preflightDiscountProposal(
           tool.name,
@@ -7540,6 +7818,7 @@ ${boundedAgentContext}
         previousSummary: conversationSummary,
         toolName: tool.name,
         toolArgs: gemini.toolCall.args,
+        batchItems: preparedSingleBatchItems,
         scopeText: semanticMessage,
         proposalContext,
         classification: "general_write_proposal",
@@ -8144,6 +8423,7 @@ async function commitPendingTurnBase(args: {
   previousSummary: string | null;
   toolName: string;
   toolArgs: Record<string, unknown>;
+  batchItems?: AriBatchProposal["items"] | null;
   proposalContext?: Record<string, unknown> | null;
   /** Owner words used by the deterministic money-scope backstop. */
   scopeText: string;
@@ -8205,13 +8485,18 @@ async function commitPendingTurnBase(args: {
     args.brandId ?? null,
     scopeText,
   );
-  const scopeIssue = proposalScopeIssue({
-    toolName: args.toolName,
-    args: args.toolArgs,
-    hostText: scopeText,
-    statedScope,
-    scopeReadFailed: Boolean(scopeRowsError),
-  });
+  const scopeIssue =
+    (args.batchItems?.length
+      ? args.batchItems
+      : [{ index: 0, args: args.toolArgs }]).map((item) =>
+        proposalScopeIssue({
+          toolName: args.toolName,
+          args: item.args,
+          hostText: scopeText,
+          statedScope,
+          scopeReadFailed: Boolean(scopeRowsError),
+        })
+      ).find((issue) => issue !== null) ?? null;
   if (scopeIssue) {
     return await commitTextTurnBase({
       understandFirst: args.understandFirst,
@@ -8311,14 +8596,39 @@ async function commitPendingTurnBase(args: {
     Object.keys(proposalContext).length > 0 ? proposalContext : null,
     args.toolName,
   );
+  const storedBatchItems = args.batchItems?.length
+    ? await Promise.all(args.batchItems.map(async (item) => {
+      if (item.index === 0) return { index: 0, args: proposalArgs };
+      const itemDisplay = args.understandFirst === false
+        ? null
+        : await brandDisplayContext(args.pendingClient, item.args);
+      return {
+        index: item.index,
+        args: verifiedProposalArgs(
+          item.args,
+          itemDisplay,
+          args.toolName,
+        ),
+      };
+    }))
+    : null;
+  const batchPresentation = storedBatchItems
+    ? buildAriBatchPresentation(
+      storedBatchItems.map((item) =>
+        buildProposalPresentation(args.toolName, item.args).fields
+      ),
+    )
+    : null;
   const baseProposalLead = proposalOwnerLead(args.toolName, proposalArgs);
   const proposalLead = emitOwnerText(
     "reply",
     sanitizeAriUserFacingDiagnostics(
-      ariProposalLeadWithRequirements(
-        baseProposalLead,
-        displayReconciliation,
-      ),
+      storedBatchItems
+        ? `Review ${storedBatchItems.length} discount codes. Untick any you don't want, then confirm once.`
+        : ariProposalLeadWithRequirements(
+          baseProposalLead,
+          displayReconciliation,
+        ),
     ).replace(/[<>]/g, ""),
     { fallback: baseProposalLead, surface: "proposal_lead" },
   );
@@ -8340,6 +8650,7 @@ async function commitPendingTurnBase(args: {
     // card is retained for confirmation-time reconciliation. The confirmer
     // strips it before authorization and execution.
     tool_args: proposalArgs,
+    ...(storedBatchItems ? { batch_items: storedBatchItems } : {}),
     status: "pending",
     server_proposed_at: new Date().toISOString(),
     ...(pendingActionBrandId(args.brandId)
@@ -8353,7 +8664,7 @@ async function commitPendingTurnBase(args: {
       `Failed to create pending action: ${pendingError.message}`,
     );
   }
-  const rendition = buildGenericProposalRendition({
+  const rendition = storedBatchItems ? null : buildGenericProposalRendition({
     toolName: args.toolName,
     toolArgs: proposalArgs,
     pendingActionId,
@@ -8363,6 +8674,7 @@ async function commitPendingTurnBase(args: {
     tool_name: args.toolName,
     args: proposalArgs,
     pending_action_id: pendingActionId,
+    ...(batchPresentation ? { batch: batchPresentation } : {}),
   };
   const { data: currentAttempt } = await args.client.from("agent_turn_attempts")
     .select("id,attempt_number,status")
@@ -8513,6 +8825,7 @@ async function commitPendingTurnBase(args: {
     tool_args: proposalArgs,
     lead_text: proposalLead,
     reconciliation: displayReconciliation,
+    ...(batchPresentation ? { batch: batchPresentation } : {}),
     conversation_id: args.conversationId,
     message_id: assistantMessageId,
     task_state_revision: args.expectedRevision + 1,

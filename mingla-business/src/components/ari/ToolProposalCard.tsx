@@ -74,6 +74,8 @@ import {
 } from "./toolProposalCopy";
 import { BRAND_DELETE_SHARED_COPY } from "../brand/brandDeleteSharedCopy";
 import { SitePagePlanSheet } from "./LazySitePagePlanSheet";
+import { AriBatchProposalCard } from "./AriBatchProposalCard";
+import type { AriBatchPresentation } from "../../services/agentChatService";
 
 // Premium proposal-card metrics — tighter than the default kit values.
 // #4238 W6b — the Host ad lines (goal, visits-for-now apps, media count;
@@ -129,6 +131,7 @@ export interface ToolProposalCardProps {
   onConfirm: (
     editedArgs?: Record<string, unknown>,
     keepPending?: boolean,
+    batchIndexes?: number[],
   ) => Promise<ConfirmOutcome>;
   onCancel: () => void;
   /**
@@ -146,6 +149,8 @@ export interface ToolProposalCardProps {
    * key used to orphan it.
    */
   proposalId?: string | null;
+  /** #4637 — server-built, owner-safe rows for one protected batch. */
+  batch?: AriBatchPresentation;
   /**
    * ORCH-1103 Q7 — called after the create-for-cover commit + cover attach
    * resolves, so the host clears the now-executed pending action and the
@@ -1074,7 +1079,15 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
 }
 
 export const ToolProposalCard: React.FC<ToolProposalCardProps> = (props) =>
-  props.toolName === "propose_site_page" ? (
+  props.batch ? (
+    <AriBatchProposalCard
+      batch={props.batch}
+      toolName={props.toolName}
+      isExecuting={props.isExecuting}
+      onConfirm={props.onConfirm}
+      onCancel={props.onCancel}
+    />
+  ) : props.toolName === "propose_site_page" ? (
     <SitePagePlanCard args={props.args} isExecuting={props.isExecuting} onConfirm={props.onConfirm} onCancel={props.onCancel} />
   ) : (
     <StandardToolProposalCard {...props} />

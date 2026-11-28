@@ -72,6 +72,7 @@ import {
   toolErrorHttpStatus,
 } from "./executionOutcome.ts";
 import {
+  claimBatchPendingForConfirm,
   claimPendingForConfirm,
   probePendingForConfirm,
 } from "./pendingClaim.ts";
@@ -116,6 +117,13 @@ import {
   ariBriefWithWaiting,
 } from "../_shared/ariConversationBrief.ts";
 import { readAriRollout } from "../_shared/ariRollout.ts";
+import {
+  ariBatchArgsIssue,
+  executeAriBatchItems,
+  parseStoredAriBatchItems,
+  readAriBatchSelection,
+  withAriBatchSelection,
+} from "../_shared/ariBatch.ts";
 
 const ARI_W1_MEMORY_VERSION_KEY = "ari-4637-w1-memory";
 
@@ -123,6 +131,8 @@ interface RequestBody {
   action: "confirm" | "cancel";
   pending_action_id: string;
   edited_args?: Record<string, unknown>;
+  /** #4637 — indexes still switched on when the owner confirms a batch. */
+  batch_indexes?: number[];
   ari_ui?: unknown;
   /**
    * #3355 P3: "server" = this Host never authors a continuation message; the
@@ -730,6 +740,16 @@ Deno.serve(async (req) => {
     if (typeof body.pending_action_id !== "string") {
       return errorResponse(400, "BAD_REQUEST", "pending_action_id required");
     }
+    if (
+      body.batch_indexes !== undefined &&
+      (!Array.isArray(body.batch_indexes) || body.batch_indexes.length === 0 ||
+        new Set(body.batch_indexes).size !== body.batch_indexes.length ||
+        body.batch_indexes.some((index) =>
+          !Number.isInteger(index) || index < 0 || index >= 20
+        ))
+    ) {
+      return errorResponse(400, "BAD_REQUEST", "batch_indexes is invalid");
+    }
     if (body.action !== "confirm" && body.action !== "cancel") {
       return errorResponse(
         400,
@@ -780,7 +800,7 @@ Deno.serve(async (req) => {
     const { data: pending, error: pendingErr } = await userClient
       .from("agent_pending_actions")
       .select(
-        "id, conversation_id, tool_name, tool_args, status, failure_reason, expires_at, source, related_brand_id, server_proposed_at, origin_client_turn_id",
+        "id, conversation_id, tool_name, tool_args, batch_items, executed_result, status, failure_reason, expires_at, source, related_brand_id, server_proposed_at, origin_client_turn_id",
       )
       .eq("id", body.pending_action_id)
       .eq("user_id", userId)
@@ -807,6 +827,292 @@ Deno.serve(async (req) => {
   });
 });
 
+async function confirmAriBatch(args: {
+  body: RequestBody;
+  userId: string;
+  userClient: SupabaseClient;
+  pendingStateClient: ReturnType<typeof buildServiceClient>;
+  pending: {
+    id: string;
+    conversation_id: string | null;
+    origin_client_turn_id: string | null;
+    tool_name: string;
+    tool_args: unknown;
+    batch_items?: unknown;
+    executed_result?: unknown;
+    status: string;
+    related_brand_id: string | null;
+  };
+  conversationTask: {
+    row: ConversationTaskRow;
+    state: TaskStateV1;
+  } | null;
+  w1MemoryOn: boolean;
+  answerExpired: () => Promise<Response>;
+  answerStaleAmended: () => Promise<Response>;
+}): Promise<Response> {
+  const items = parseStoredAriBatchItems(args.pending.batch_items);
+  if (!items) {
+    return errorResponse(400, "INVALID_ARGS", "This batch is invalid.");
+  }
+  if (
+    !args.pending.tool_args || typeof args.pending.tool_args !== "object" ||
+    Array.isArray(args.pending.tool_args)
+  ) {
+    return errorResponse(400, "INVALID_ARGS", "This batch is invalid.");
+  }
+  if (args.body.edited_args) {
+    return errorResponse(
+      400,
+      "INVALID_ARGS",
+      "Edit a batch by unticking rows, not by changing its saved values.",
+    );
+  }
+  if (args.pending.status === "executed") {
+    return jsonResponse(200, {
+      kind: "executed",
+      pending_action_id: args.pending.id,
+      tool_name: args.pending.tool_name,
+      result: args.pending.executed_result ?? { batch: { items: [] } },
+    });
+  }
+  if (
+    args.pending.status !== "pending" && args.pending.status !== "executing"
+  ) {
+    return errorResponse(
+      400,
+      "WRONG_STATE",
+      `Cannot confirm — current status: ${args.pending.status}`,
+    );
+  }
+  if (
+    args.pending.status === "pending" &&
+    args.body.batch_indexes?.some((index) => index >= items.length)
+  ) {
+    return errorResponse(400, "BAD_REQUEST", "batch_indexes is invalid");
+  }
+  const batchTool = findTool(args.pending.tool_name);
+  if (!batchTool || ariBatchArgsIssue(batchTool.name, items[0].args)) {
+    return errorResponse(
+      400,
+      "INVALID_ARGS",
+      "That action class cannot be confirmed as a batch.",
+    );
+  }
+  const requestedSelection = args.body.batch_indexes ??
+    items.map((item) => item.index);
+  const selected = args.pending.status === "executing"
+    ? readAriBatchSelection(args.pending.tool_args, items.length)
+    : requestedSelection;
+  if (!selected) {
+    return errorResponse(
+      202,
+      "RECONCILIATION_REQUIRED",
+      "Ari is verifying the saved batch selection.",
+    );
+  }
+  const canonicalItems = items.map((item) => ({
+    ...item,
+    args: args.pending.status === "pending"
+      ? canonicalizeAgentProposalArgs(batchTool.name, item.args)
+      : item.args,
+  }));
+  try {
+    for (const item of canonicalItems) {
+      if (!selected.includes(item.index) || item.status) continue;
+      const issue = ariBatchArgsIssue(batchTool.name, item.args);
+      if (issue) throw new ToolError("INVALID_ARGS", issue);
+      const authorization = authorizeAgentTool(
+        batchTool,
+        item.args,
+        args.userClient,
+        args.userId,
+      );
+      await authorization;
+    }
+  } catch (error) {
+    const code = error instanceof ToolError
+      ? error.code
+      : "ROLE_CHECK_UNAVAILABLE";
+    return errorResponse(
+      code === "ROLE_CHECK_UNAVAILABLE"
+        ? 503
+        : code === "INVALID_ARGS"
+        ? 400
+        : 403,
+      code,
+      code === "ROLE_CHECK_UNAVAILABLE"
+        ? "Ari could not verify permissions right now"
+        : "Your current access does not allow this batch",
+    );
+  }
+
+  if (args.pending.status === "pending") {
+    let claim: Awaited<ReturnType<typeof claimBatchPendingForConfirm>>;
+    try {
+      claim = await claimBatchPendingForConfirm(args.pendingStateClient, {
+        id: args.pending.id,
+        userId: args.userId,
+        toolArgs: withAriBatchSelection(
+          args.pending.tool_args as Record<string, unknown>,
+          selected,
+        ),
+      });
+    } catch {
+      return errorResponse(
+        409,
+        "WRONG_STATE",
+        "Race detected — this action was already handled",
+      );
+    }
+    if (claim.answer === "expired") return await args.answerExpired();
+    if (claim.answer === "stale_amended") {
+      return await args.answerStaleAmended();
+    }
+    if (claim.answer !== "claimed") {
+      return errorResponse(
+        409,
+        "WRONG_STATE",
+        "This batch was already handled. Refresh the chat.",
+      );
+    }
+    await appendPendingActivity({
+      client: args.pendingStateClient,
+      userId: args.userId,
+      conversationId: args.pending.conversation_id,
+      pendingActionId: args.pending.id,
+      eventType: "approved_action_started",
+    });
+  }
+
+  let execution: Awaited<ReturnType<typeof executeAriBatchItems>>;
+  try {
+    execution = await executeAriBatchItems({
+      pendingId: args.pending.id,
+      items: canonicalItems,
+      selectedIndexes: selected,
+      authorize: () => Promise.resolve(),
+      isAmbiguousFailure: (error) => isAmbiguousExecutionFailure(true, error),
+      execute: async (item, operationKey) =>
+        await batchTool.executor(item.args, args.userClient, args.userId, {
+          operationId: operationKey,
+          retry: args.pending.status === "executing",
+        }),
+      onProgress: async (nextItems) => {
+        const { error } = await args.pendingStateClient.from(
+          "agent_pending_actions",
+        ).update({ batch_items: nextItems }).eq("id", args.pending.id).eq(
+          "user_id",
+          args.userId,
+        ).eq("status", "executing");
+        if (error) throw new Error("BATCH_PROGRESS_NOT_DURABLE");
+      },
+    });
+  } catch (error) {
+    return errorResponse(
+      202,
+      "RECONCILIATION_REQUIRED",
+      error instanceof TypeError
+        ? "The selected batch rows are invalid."
+        : "Ari is verifying which batch items completed.",
+    );
+  }
+  const done = execution.receipt.filter((item) => item.status === "done");
+  const failed = execution.receipt.filter((item) =>
+    item.status === "not_done" && item.reason !== "Skipped before confirmation."
+  );
+  const skipped = execution.receipt.length - done.length - failed.length;
+  const result = {
+    batch: {
+      total: execution.receipt.length,
+      succeeded: done.length,
+      failed: failed.length,
+      skipped,
+      items: execution.receipt.map((item) => ({
+        index: item.index,
+        status: item.status,
+        code: typeof canonicalItems[item.index]?.args.code === "string"
+          ? canonicalItems[item.index].args.code
+          : `Item ${item.index + 1}`,
+        ...(item.reason
+          ? {
+            reason: sanitizeAriUserFacingDiagnostics(item.reason).slice(0, 180),
+          }
+          : {}),
+      })),
+    },
+  };
+  let terminalMessageId: string | undefined;
+  try {
+    await appendPendingActivity({
+      client: args.pendingStateClient,
+      userId: args.userId,
+      conversationId: args.pending.conversation_id,
+      pendingActionId: args.pending.id,
+      eventType: "finalizing_started",
+    });
+    const terminalized = await terminalizePending(args.pendingStateClient, {
+      id: args.pending.id,
+      userId: args.userId,
+      expectedStatus: "executing",
+      outcome: "executed",
+      result,
+      requireOperationReceipt: false,
+    });
+    terminalMessageId = terminalized.terminalMessageId;
+  } catch {
+    return errorResponse(
+      202,
+      "RECONCILIATION_REQUIRED",
+      "The batch ran, and Ari is verifying its saved receipt.",
+    );
+  }
+
+  const failureSummary = failed.slice(0, 3).map((item) => {
+    const code = canonicalItems[item.index]?.args.code;
+    const label = typeof code === "string" ? code : `Item ${item.index + 1}`;
+    return `${label}: ${
+      sanitizeAriUserFacingDiagnostics(item.reason ?? "not created")
+    }`;
+  }).join("; ");
+  const receiptText = emitOwnerText(
+    "reply",
+    `Created ${done.length} of ${execution.receipt.length} discount codes.${
+      skipped ? ` Skipped ${skipped}.` : ""
+    }${failed.length ? ` Not created: ${failureSummary}.` : ""}`,
+    {
+      fallback: `Created ${done.length} discount codes.`,
+      surface: "batch_receipt",
+    },
+  );
+  try {
+    await persistTaskOutcome({
+      client: args.pendingStateClient,
+      userId: args.userId,
+      conversation: args.conversationTask,
+      pendingActionId: args.pending.id,
+      outcome: "executed",
+      toolName: batchTool.name,
+      result,
+      assistantMessageId: terminalMessageId,
+      w1Memory: args.w1MemoryOn,
+    });
+  } catch {
+    return errorResponse(
+      409,
+      "TASK_RECOVERY_REQUIRED",
+      "The batch completed once, but Ari needs a refresh to reconcile the plan.",
+    );
+  }
+  return jsonResponse(200, {
+    kind: "executed",
+    pending_action_id: args.pending.id,
+    tool_name: batchTool.name,
+    result,
+    followup_text: receiptText,
+  });
+}
+
 async function handleConfirmAction(args: {
   body: RequestBody;
   ariUiCapabilities: ReturnType<typeof parseAriUiCapabilities>;
@@ -819,6 +1125,8 @@ async function handleConfirmAction(args: {
     origin_client_turn_id: string | null;
     tool_name: string;
     tool_args: unknown;
+    batch_items?: unknown;
+    executed_result?: unknown;
     status: string;
     expires_at: string;
     source: string | null;
@@ -1058,10 +1366,13 @@ async function handleConfirmAction(args: {
     await representExpired();
     return ariProposalExpiredResponse();
   }
+  const hasBatchPayload = pending.batch_items !== null &&
+    pending.batch_items !== undefined;
   if (
     pending.status !== "pending" &&
     !(pending.status === "executing" &&
-      RECEIPT_BACKED_EVENT_TOOL_NAMES.has(pending.tool_name))
+      (RECEIPT_BACKED_EVENT_TOOL_NAMES.has(pending.tool_name) ||
+        hasBatchPayload))
   ) {
     return errorResponse(
       400,
@@ -1177,6 +1488,53 @@ async function handleConfirmAction(args: {
         body:
           "Re-snap your menu or photos and we'll generate a fresh suggestion.",
       },
+    });
+  }
+
+  // Batch confirmation shares the ordinary DB-clock expiry and amendment
+  // preflight above. A non-null malformed payload must never fall through to
+  // the single-item executor.
+  if (hasBatchPayload) {
+    if (!parseStoredAriBatchItems(pending.batch_items)) {
+      return errorResponse(
+        400,
+        "INVALID_ARGS",
+        "This batch is invalid and nothing was changed.",
+      );
+    }
+    if (ariUiCapabilities?.features?.batch !== 1) {
+      return errorResponse(
+        409,
+        "CLIENT_CAPABILITY_REQUIRED",
+        "Update Mingla to review and confirm this batch safely.",
+      );
+    }
+    return await confirmAriBatch({
+      body,
+      userId,
+      userClient,
+      pendingStateClient,
+      pending,
+      conversationTask,
+      w1MemoryOn,
+      answerExpired: () =>
+        answerClaimExpired({
+          source: pending.source,
+          terminalize: () =>
+            terminalizePending(pendingStateClient, {
+              id: pending.id,
+              userId,
+              expectedStatus: "pending",
+              outcome: "expired",
+            }).then((done) => {
+              if (!done.casWon) throw new Error("expired_elsewhere");
+            }),
+          represent: representExpired,
+          hubExpired: () =>
+            errorResponse(409, "EXPIRED", "This suggestion expired."),
+        }),
+      answerStaleAmended: () =>
+        amendedCardError(pendingStateClient, pending, userId),
     });
   }
 

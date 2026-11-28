@@ -3522,7 +3522,7 @@ const createDiscount = writeTool(
     },
   },
   ["brand_id", "kind", "name", "value_type", "scope_kind", "targets"],
-  async (rawArgs, client, userId) => {
+  async (rawArgs, client, userId, context) => {
     // #4304: defense in depth — the proposal was canonicalised already; a
     // direct executor call gets the same one shape the SQL writer accepts.
     const args = canonicalizeCreateDiscountArgs(rawArgs);
@@ -3530,7 +3530,14 @@ const createDiscount = writeTool(
     return await invokeFn(
       client,
       "brand-discount-upsert",
-      buildCreateDiscountRequest(args),
+      buildCreateDiscountRequest(
+        args,
+        undefined,
+        typeof context?.operationId === "string" &&
+          context.operationId.includes(":")
+          ? context.operationId
+          : undefined,
+      ),
       undefined,
       { refusals: DISCOUNT_WRITE_REFUSAL_COPY },
     );
@@ -3541,6 +3548,7 @@ const createDiscount = writeTool(
 export function buildCreateDiscountRequest(
   args: Record<string, unknown>,
   now: () => Date = () => new Date(),
+  operationKey?: string,
 ): Record<string, unknown> {
   const targets = Array.isArray(args.targets)
     ? args.targets.map((value) => {
@@ -3552,6 +3560,7 @@ export function buildCreateDiscountRequest(
     : [];
   return {
     action: "create",
+    ...(operationKey ? { operationKey } : {}),
     payload: {
       brandId: args.brand_id,
       kind: args.kind,

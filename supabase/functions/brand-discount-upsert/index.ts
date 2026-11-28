@@ -25,6 +25,8 @@ const ACTIONS = new Set<Action>([
   "end",
   "delete_draft",
 ]);
+const BATCH_OPERATION_KEY_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:(?:0|[1-9]|1[0-9])$/;
 const DETAILS = new Set([
   "code_taken",
   "version_conflict",
@@ -132,7 +134,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * is refused before SQL as limit_invalid, instead of a decimal surfacing as
  * a bare invalid_input.
  */
-export function endsAfterCountInvalid(payload: Record<string, unknown>): boolean {
+export function endsAfterCountInvalid(
+  payload: Record<string, unknown>,
+): boolean {
   if (!Object.hasOwn(payload, "endsAfterCount")) return false;
   const value = payload.endsAfterCount;
   if (value === null || value === "") return false;
@@ -180,11 +184,26 @@ export function createDiscountUpsertHandler(deps: DiscountUpsertDeps) {
       );
     }
 
-    const result = await deps.rpc("issue_3872_upsert_discount", {
-      p_actor: actor,
-      p_action: body.action,
-      p_payload: body.payload,
-    });
+    const operationKey = typeof body.operationKey === "string"
+      ? body.operationKey
+      : null;
+    if (
+      operationKey &&
+      (body.action !== "create" || !BATCH_OPERATION_KEY_RE.test(operationKey))
+    ) {
+      return json({ error: "invalid_request", detail: "invalid_request" }, 400);
+    }
+    const result = operationKey
+      ? await deps.rpc("ari_create_batch_discount", {
+        p_actor: actor,
+        p_operation_key: operationKey,
+        p_payload: body.payload,
+      })
+      : await deps.rpc("issue_3872_upsert_discount", {
+        p_actor: actor,
+        p_action: body.action,
+        p_payload: body.payload,
+      });
     if (!result.error) return json({ discount: result.data });
 
     const detail = discountWriteDetail(
