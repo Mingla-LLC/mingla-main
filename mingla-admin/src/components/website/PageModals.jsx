@@ -9,6 +9,7 @@ import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
 import { LoadError } from "../ui/LoadError";
 import { formatDateTime } from "../../lib/formatters";
+import { openExternal } from "../../lib/openExternal";
 import { FORMATS, canAdd, pathProblem, pickerGroups, redirectProblem, slugify } from "../../lib/siteEditorModel";
 import { FIELD, FIELD_BAD, Hint, Note, TextField } from "./editorUi";
 
@@ -187,7 +188,7 @@ export function ShareLinkModal({ open, onClose, link, expires, onCopy }) {
         <input readOnly aria-label="Preview link" className={`${FIELD} mt-3 font-mono text-xs`} value={link || ""} onFocus={(e) => e.target.select()} data-share-link="" />
       </ModalBody>
       <ModalFooter>
-        <Button variant="secondary" icon={ExternalLink} onClick={() => window.open(link, "_blank", "noopener,noreferrer")}>Open</Button>
+        <Button variant="secondary" icon={ExternalLink} onClick={() => openExternal(link)}>Open</Button>
         <Button icon={Copy} onClick={onCopy}>Copy link</Button>
       </ModalFooter>
     </Modal>
