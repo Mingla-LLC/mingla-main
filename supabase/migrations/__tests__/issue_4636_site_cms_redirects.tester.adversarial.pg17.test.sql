@@ -165,6 +165,8 @@ $t$;
 --      oracle, and %3F / %23 self-redirects. FAILS at 0d35e7b318: the oracle (site_media_storage_deletable is
 --      granted to authenticated and answers for anyone) and the three %3F / %23 self-redirects (the normaliser
 --      decodes them into the path, so '/a%3Fx' is stored as the self-redirect '/a?x').
+-- T-12 (Retest 3, 6f29d7941f): more ?/# spellings (lowercase hex, double-encoded, NUL, bad UTF-8, ; and \), the
+--      one-shot 10-minute release (a new upload at a released path, an expired release) and view-only probing.
 DO $t2$
 DECLARE
   v_web constant uuid := '46360000-0000-4000-b000-000000000001';
@@ -419,6 +421,69 @@ BEGIN
     v_e := pg_temp.t_err(format($$SELECT public.admin_site_page_delete(%L, %L)$$, v_a, '/t11-q' || length(s) || s));
     PERFORM pg_temp.t_check(v_e->>'state' = '22023', format('T-11 /t11-q%s redirecting to itself as /t11-q%s%s is refused (%s)', length(s), length(s), s, COALESCE(v_e->>'message', 'accepted')));
   END LOOP;
+
+  -- ── T-12 (Retest 3, fix 3 6f29d7941f): more spellings around ? and #, and the one-shot release ──
+  -- self-spellings that must be refused: lowercase hex, encoded ? after an encoded dot segment, backslash and NUL tricks
+  FOREACH s IN ARRAY ARRAY['%3fx', '%3F%3F', '/%2e%3Fx', '%23', '%5C', '%5C%3Fx', '%2F%23a'] LOOP
+    v_a := pg_temp.t_live('/t12-s' || md5(s)::text);
+    v_x := '/t12-s' || md5(s)::text;
+    v_e := pg_temp.t_err(format($$SELECT public.admin_site_page_delete(%L, %L)$$, v_a, v_x || s));
+    PERFORM pg_temp.t_check(v_e->>'state' = '22023', format('T-12 %s redirecting to itself as <self>%s is refused (%s)', v_x, s, COALESCE(v_e->>'message', 'accepted')));
+  END LOOP;
+  -- spellings that are NOT the page (another address in every reading) are accepted, and never stored as the page itself
+  FOREACH s IN ARRAY ARRAY['%253Fx', '%00', '%3F%FF', '%3Bx'] LOOP
+    v_a := pg_temp.t_live('/t12-o' || md5(s)::text);
+    v_x := '/t12-o' || md5(s)::text;
+    v_e := pg_temp.t_err(format($$SELECT public.admin_site_page_delete(%L, %L)$$, v_a, v_x || s));
+    RESET ROLE;
+    SELECT redirect_to INTO v_y FROM public.site_custom_pages WHERE page_key = v_a;
+    SET LOCAL ROLE authenticated; PERFORM pg_temp.t_as(v_web);
+    -- never a stored loop: the stored address is not the page as the DB first reads it. A double-encoded
+    -- %253F is stored decoded once ('%3f'), which a SECOND normalise (the site's guard) reads as the page:
+    -- the site then answers 404 (its self-redirect guard), the same outcome as following '/<self>%253Fx'. INFO only.
+    PERFORM pg_temp.t_check(v_e->>'state' <> 'ok' OR v_y <> v_x, format('T-12 <self>%s is refused or stored as another address (%s, stored %s)', s, COALESCE(v_e->>'message', 'ok'), COALESCE(v_y, '-')));
+    IF v_e->>'state' = 'ok' AND public.site_path_normalise(v_y) = v_x THEN
+      RAISE NOTICE 'INFO  T-12 <self>% is stored as % which normalises AGAIN to the page itself (site: 404, no loop)', s, v_y;
+    END IF;
+  END LOOP;
+  -- the release is one-shot: only THAT object, only for the window
+  v_c := gen_random_uuid()::text;
+  RESET ROLE;
+  INSERT INTO storage.objects (bucket_id, name, owner, metadata, created_at) VALUES
+    ('site-media', 'library/' || v_c || '.jpg', v_web, '{"size":"10","mimetype":"image/jpeg"}', now() - interval '5 minutes'),
+    ('site-media', 'library/' || v_c || '_thumb.jpg', v_web, '{"size":"1","mimetype":"image/jpeg"}', now() - interval '5 minutes');
+  SET LOCAL ROLE authenticated; PERFORM pg_temp.t_as(v_web);
+  PERFORM public.admin_site_media_register(v_c::uuid, 'image', 10, 10, NULL, 'Twelve');
+  PERFORM public.admin_site_media_archive(v_c::uuid);
+  PERFORM public.admin_site_media_delete(v_c::uuid);
+  -- the released object is replaced by a NEW upload at the same path (the old one removed, a new one sent)
+  RESET ROLE;
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = 'library/' || v_c || '.jpg';
+  INSERT INTO storage.objects (bucket_id, name, owner, metadata) VALUES
+    ('site-media', 'library/' || v_c || '.jpg', v_grow, '{"size":"10","mimetype":"image/jpeg"}');
+  SET LOCAL ROLE authenticated; PERFORM pg_temp.t_as(v_web);
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  EXECUTE format($$WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM d$$, 'library/' || v_c || '.jpg') INTO v_i;
+  PERFORM pg_temp.t_check(v_i = 0, format('T-12 a new upload at a just-released path is not released (%s deleted)', v_i));
+  -- the thumb (still the released object) goes at once; after the window it would wait for the grace period
+  RESET ROLE;
+  UPDATE public.site_media_released SET released_at = now() - interval '11 minutes' WHERE path = 'library/' || v_c || '_thumb.jpg';
+  SET LOCAL ROLE authenticated; PERFORM pg_temp.t_as(v_web);
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  EXECUTE format($$WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM d$$, 'library/' || v_c || '_thumb.jpg') INTO v_i;
+  PERFORM pg_temp.t_check(v_i = 0, format('T-12 a release older than the window no longer skips the grace period (%s deleted)', v_i));
+  RESET ROLE;
+  UPDATE public.site_media_released SET released_at = now() WHERE path = 'library/' || v_c || '_thumb.jpg';
+  SET LOCAL ROLE authenticated; PERFORM pg_temp.t_as(v_web);
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  EXECUTE format($$WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM d$$, 'library/' || v_c || '_thumb.jpg') INTO v_i;
+  PERFORM pg_temp.t_check(v_i = 1, format('T-12 control: within the window the released object goes at once (%s deleted)', v_i));
+  -- view-only staff probing the helper get "no" for everything, even an old unregistered file
+  PERFORM pg_temp.t_as(v_grow);
+  PERFORM pg_temp.t_check(NOT public.site_media_storage_deletable('site-media', 'library/' || gen_random_uuid() || '.jpg', now() - interval '1 day')
+                          AND NOT public.site_media_storage_deletable('site-media', v_grow || '/x.jpg', now()),
+    'T-12 view-only staff get the same "no" from the storage helper for any file');
   RESET ROLE;
 
   IF EXISTS (SELECT 1 FROM t_fail) THEN
