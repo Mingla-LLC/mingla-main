@@ -500,11 +500,12 @@ function discountHonoursScope(
   }
   if (stated.kind === "event") {
     if (!namedIds) {
-      return targets.length > 0 && targets.every((target) =>
-        (target.target_kind === "event" ||
-          target.target_kind === "ticket_type") &&
-        typeof target.target_id === "string"
-      );
+      return targets.length > 0 &&
+        targets.every((target) =>
+          (target.target_kind === "event" ||
+            target.target_kind === "ticket_type") &&
+          typeof target.target_id === "string"
+        );
     }
     const primary = stated.primaryTargetId ?? stated.targetIds?.[0] ?? null;
     if (!primary) return false;
@@ -515,12 +516,14 @@ function discountHonoursScope(
       return targets.length === 1 && eventTargets[0].target_id === primary;
     }
     const tierIds = new Set([...namedIds].filter((id) => id !== primary));
-    const proposedTierIds = new Set(targets.flatMap((target) =>
-      target.target_kind === "ticket_type" &&
-        typeof target.target_id === "string"
-        ? [target.target_id]
-        : []
-    ));
+    const proposedTierIds = new Set(
+      targets.flatMap((target) =>
+        target.target_kind === "ticket_type" &&
+          typeof target.target_id === "string"
+          ? [target.target_id]
+          : []
+      ),
+    );
     return tierIds.size > 0 && targets.length === proposedTierIds.size &&
       proposedTierIds.size === tierIds.size &&
       [...proposedTierIds].every((id) => tierIds.has(id));
