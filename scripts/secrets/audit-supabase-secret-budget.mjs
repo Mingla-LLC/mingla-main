@@ -34,6 +34,7 @@ const REQUIRED_RECORD_KEYS = [
   "status",
   "bundle_fields",
 ];
+const SUPABASE_HARD_LIMIT = 100;
 const REQUIRED_MANIFEST_KEYS = [
   "schema_version",
   "policy",
@@ -90,18 +91,6 @@ function parseDate(value) {
   if (typeof value !== "string") return null;
   const millis = Date.parse(value);
   return Number.isFinite(millis) ? millis : null;
-}
-
-function currentException(exceptions, nowMs) {
-  return exceptions.find((exception) =>
-    exception &&
-    typeof exception === "object" &&
-    typeof exception.issue === "number" &&
-    typeof exception.owner === "string" &&
-    typeof exception.approved_by === "string" &&
-    parseDate(exception.expires_at) !== null &&
-    parseDate(exception.expires_at) > nowMs
-  );
 }
 
 function inspectForbiddenKeys(value, path = "manifest", failures = []) {
@@ -205,8 +194,14 @@ export function validateManifest(
   if (!exactKeys(manifest.policy, REQUIRED_POLICY_KEYS)) {
     failures.push("manifest:policy_invalid");
   } else {
-    if (manifest.policy.normal_ceiling !== 87) failures.push("manifest:normal_ceiling");
-    if (manifest.policy.absolute_ceiling !== 91) failures.push("manifest:absolute_ceiling");
+    // #1643: Seth decided 2026-11-28 that any count below Supabase's hard
+    // limit of 100 is fine. One ceiling, read from the manifest, fail closed
+    // unless it is an integer below 100; normal and absolute must agree.
+    const ceiling = manifest.policy.absolute_ceiling;
+    if (!Number.isInteger(ceiling) || ceiling < 1 || ceiling >= SUPABASE_HARD_LIMIT) {
+      failures.push("manifest:absolute_ceiling");
+    }
+    if (manifest.policy.normal_ceiling !== ceiling) failures.push("manifest:normal_ceiling");
     if (manifest.policy.platform_managed_prefix !== "SUPABASE_") {
       failures.push("manifest:platform_prefix");
     }
@@ -241,6 +236,8 @@ export function validateManifest(
     }
   }
   if (!Array.isArray(manifest.exceptions)) failures.push("manifest:exceptions_not_array");
+  // #1643: dated capacity exceptions are retired; the list must stay empty.
+  else if (manifest.exceptions.length !== 0) failures.push("manifest:exceptions_retired");
   if (!Array.isArray(manifest.secrets)) return [...failures, "manifest:secrets_not_array"];
   failures.push(...inspectForbiddenKeys(manifest));
 
@@ -381,29 +378,24 @@ export function auditSecretBudget({
   );
 
   const count = actual.length;
-  const exception = currentException(manifest.exceptions ?? [], nowMs);
   if (liveAudit && manifest.rollout?.live_audit_mode === "transition") {
     if (count !== manifest.rollout.expected_user_managed_count) {
       failures.push(
         `secret_budget_transition_count:expected=${manifest.rollout.expected_user_managed_count}:actual=${count}`,
       );
     }
-  } else if (count <= manifest.policy.normal_ceiling) {
-    // normal state
-  } else if (count <= 91 && exception) {
-    warnings.push(
-      `secret_budget_exception:count=${count}:issue=${exception.issue}:expires_at=${exception.expires_at}`,
-    );
-  } else if (count <= 91) {
-    failures.push(`secret_budget_breach:count=${count}:approved_exception_required`);
-  } else {
+  } else if (
+    !Number.isInteger(manifest.policy?.absolute_ceiling) ||
+    manifest.policy.absolute_ceiling >= SUPABASE_HARD_LIMIT ||
+    count > manifest.policy.absolute_ceiling
+  ) {
     failures.push(`secret_budget_breach:count=${count}:absolute_ceiling_exceeded`);
   }
 
   return {
     ok: failures.length === 0,
     count,
-    freeSlots: Math.max(0, 100 - count),
+    freeSlots: Math.max(0, SUPABASE_HARD_LIMIT - count),
     failures: [...new Set(failures)].sort(),
     warnings: [...new Set(warnings)].sort(),
   };

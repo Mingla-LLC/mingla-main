@@ -124,17 +124,24 @@ test("#3980 adversarial: the preflight rejects an unknown 92nd name", () => {
       ]),
     readinessCode("live_name_set_mismatch", "unexpected:UNKNOWN_NINETY_FIRST_NAME"),
   );
-  // And the budget audit refuses a 92nd name outright.
+  // And the budget audit refuses unknown 91st/92nd names (parity), and a 100th
+  // live name breaches the single 99-name ceiling ([TEST-MOD-APPROVED #1643]).
+  const base = [...live, ...contract.remediation.allowed_extra_live_names];
   const over = auditSecretBudget({
     manifest,
-    liveNames: [
-      ...live,
-      ...contract.remediation.allowed_extra_live_names,
-      "UNKNOWN_NINETY_FIRST_NAME",
-      "UNKNOWN_NINETY_SECOND_NAME",
-    ],
+    liveNames: [...base, "UNKNOWN_NINETY_FIRST_NAME", "UNKNOWN_NINETY_SECOND_NAME"],
     nowMs: exceptionWindowNow,
   });
   assert.equal(over.ok, false);
-  assert.match(over.failures.join("\n"), /absolute_ceiling_exceeded/);
+  assert.match(over.failures.join("\n"), /UNKNOWN_NINETY_SECOND_NAME:unexpected_live_name/);
+  const atLimit = auditSecretBudget({
+    manifest,
+    liveNames: [
+      ...base,
+      ...Array.from({ length: 100 - base.length }, (_, i) => `UNKNOWN_EXTRA_NAME_${i + 1}`),
+    ],
+    nowMs: exceptionWindowNow,
+  });
+  assert.equal(atLimit.ok, false);
+  assert.match(atLimit.failures.join("\n"), /count=100:absolute_ceiling_exceeded/);
 });

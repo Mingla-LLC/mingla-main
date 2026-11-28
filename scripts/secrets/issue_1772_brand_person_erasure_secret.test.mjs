@@ -115,19 +115,8 @@ test("#1772 keeps the exact governed 90-name envelope with no direct erasure sec
     "9256b757848c4c2a5c3f80eddbddfa5178f870553fb67c3646c47f1e65138fcb",
   );
   assert.equal(manifest.rollout.expected_user_managed_count, 90);
-  assert.deepEqual(manifest.exceptions, [
-    {
-      issue: 2830,
-      owner: "Platform Security",
-      approved_by: "Seth Ogieva (@sethogieva)",
-      approved_at: "2026-08-30T03:40:33Z",
-      first_set_not_before: "2026-08-30T03:40:33Z",
-      next_review_at: "2026-09-29T03:40:33Z",
-      expires_at: "2026-11-28T03:40:33Z",
-      primary_owner_ack: "Platform Security, founder-approved",
-      backup_owner_ack: "Platform Engineering, founder-approved",
-    },
-  ]);
+  // [TEST-MOD-APPROVED #1643] the #2830 dated exception expired and the mechanism is retired.
+  assert.deepEqual(manifest.exceptions, []);
   assert.equal(names.includes(FIELD), false);
   assert.equal(manifest.rollout.legacy_names.includes(FIELD), false);
   assert.equal(manifest.rollout.pending_bundle_names.includes(FIELD), false);
