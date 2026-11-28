@@ -216,11 +216,29 @@ BEGIN
     RAISE EXCEPTION '#3645 control: retry_scheduled event missing (%)', v_events;
   END IF;
 
-  -- 5. A person can still re-queue a terminal refund: once Admin retry_terminal
-  --    moves the leg back to queued, the claim hands it out again.
-  UPDATE public.source_refunds SET buyer_state='queued', financial_state='pending',
-    active_buyer_attempt_no=active_buyer_attempt_no+1, next_retry_at=now() - interval '1 second'
-  WHERE id=v_terminal;
+  -- 5. A person can still re-queue a terminal refund: Admin retry_terminal
+  --    moves the leg back to queued, clears the old refund id (the new
+  --    attempt's refund must be able to replace it), and the claim hands it
+  --    out again.
+  UPDATE public.source_refunds SET provider_refund_id='7364599' WHERE id=v_terminal;
+  PERFORM public.admin_request_source_refund_action(
+    v_terminal, 'retry_terminal', 'Paystack balance topped up',
+    '00000000-3645-4000-8000-000000000050', 'refund-3645@example.test');
+  SELECT * INTO v_row FROM public.source_refunds WHERE id=v_terminal;
+  IF v_row.buyer_state <> 'queued' OR v_row.financial_state <> 'pending'
+     OR v_row.provider_refund_id IS NOT NULL THEN
+    RAISE EXCEPTION '#3645 retry_terminal did not re-queue cleanly: % % %',
+      v_row.buyer_state, v_row.financial_state, v_row.provider_refund_id;
+  END IF;
+  UPDATE public.source_refunds SET next_retry_at=now() - interval '1 second' WHERE id=v_terminal;
+  -- A stopped fee leg alone keeps the buyer's refund id (that refund succeeded).
+  UPDATE public.source_refunds SET provider_refund_id='re_issue3645' WHERE id=v_fee;
+  PERFORM public.admin_request_source_refund_action(
+    v_fee, 'retry_terminal', 'Fee refund retried',
+    '00000000-3645-4000-8000-000000000050', 'refund-3645@example.test');
+  IF (SELECT provider_refund_id FROM public.source_refunds WHERE id=v_fee) IS DISTINCT FROM 're_issue3645' THEN
+    RAISE EXCEPTION '#3645 retry_terminal cleared a processed buyer refund id';
+  END IF;
   SELECT array_agg(id) INTO v_claimed
   FROM public.claim_source_refund_operations('issue-3645-after-retry', 25, now());
   IF v_claimed IS NULL OR NOT (v_terminal = ANY(v_claimed)) THEN

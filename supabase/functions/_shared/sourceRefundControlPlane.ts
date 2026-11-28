@@ -304,13 +304,17 @@ function paystackExpectedTransaction(
 /**
  * #3645: a live Paystack refund that an EARLIER attempt of this refund made,
  * found by that attempt's merchant note. A refund Paystack failed or cancelled
- * is not adopted (it moved no money; this attempt may send). A read that
- * fails throws, so nothing is sent on an unknown history.
+ * is not adopted (it moved no money; this attempt may send), unless this
+ * attempt already adopted it (`boundRefundId`): then its failure is this
+ * attempt's outcome, recorded without sending another refund under an identity
+ * the recorder would not take. A read that fails throws, so nothing is sent on
+ * an unknown history.
  */
 async function adoptPriorPaystackAttemptRefund(
   client: ServiceClient,
   operation: SourceRefundOperation,
   attemptNo: number,
+  boundRefundId: string | null,
 ): Promise<{ id: string; amount: number; status: string } | null> {
   if (!(attemptNo > 1)) return null;
   const { data, error } = await client.from("source_refund_attempts")
@@ -332,7 +336,11 @@ async function adoptPriorPaystackAttemptRefund(
       amountSubunits: operation.buyer_refund_requested_cents,
       currency: operation.currency,
     });
-    if (match && paystackRefundOutcomeStatus(match.status) !== "failed") {
+    if (
+      match &&
+      (paystackRefundOutcomeStatus(match.status) !== "failed" ||
+        (boundRefundId !== null && match.id === boundRefundId))
+    ) {
       return { id: match.id, amount: match.amount, status: match.status };
     }
   }
@@ -674,6 +682,7 @@ export async function runSourceRefundOperation(
           client,
           operation,
           attempt.attemptNo,
+          attempt.providerOperationId,
         );
       let refund: { id: string | null; amount: number; status: string };
       if (prior) {

@@ -2,7 +2,7 @@ import type { Reemit } from "./issue_3645_reemit_hunks.ts";
 
 /**
  * #3645 (audit item 5): a source refund that reached failed_terminal stays
- * stopped. The migration re-emits four money functions from their latest
+ * stopped. The migration re-emits five money functions from their latest
  * definitions; these are the only differences.
  */
 export const SOURCE_REFUND_STOP_TARGET =
@@ -50,6 +50,19 @@ export const SOURCE_REFUND_STOP_REEMITS: Reemit[] = [
     RETURN public.issue_1221_source_refund_summary(v);
   END IF;
   SELECT count(*)::integer INTO v_attempts`,
+    }],
+  },
+  {
+    fn: "admin_request_source_refund_action",
+    source: "supabase/migrations/20270131001221_issue_1221_source_refund_control_plane.sql",
+    target: SOURCE_REFUND_STOP_TARGET,
+    hunks: [{
+      name: "retry_terminal clears the old refund id when it re-queues the buyer leg",
+      old: `      active_fee_attempt_no=active_fee_attempt_no+
+        CASE WHEN fee_state='failed_terminal' THEN 1 ELSE 0 END,`,
+      new: `      active_fee_attempt_no=active_fee_attempt_no+
+        CASE WHEN fee_state='failed_terminal' THEN 1 ELSE 0 END,
+      provider_refund_id=CASE WHEN buyer_state='failed_terminal' THEN NULL ELSE provider_refund_id END,`,
     }],
   },
   {

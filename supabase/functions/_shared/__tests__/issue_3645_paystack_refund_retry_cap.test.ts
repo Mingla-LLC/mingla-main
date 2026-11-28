@@ -175,6 +175,8 @@ interface ClientScript {
   recordError?: boolean;
   /** The #3645 migration is not applied (its flag function is missing). */
   flagMissing?: boolean;
+  /** The buyer attempt's saved provider refund id (an earlier adoption). */
+  boundRefundId?: string | null;
 }
 
 function fakeClient(script: ClientScript = {}) {
@@ -265,7 +267,7 @@ function fakeClient(script: ClientScript = {}) {
             merchant_note: buyer
               ? `mingla_source_refund:36450000-0000-4000-8000-000000000001:${attemptNo}`
               : null,
-            provider_operation_id: null,
+            provider_operation_id: buyer ? script.boundRefundId ?? null : null,
             reconcile_only: false,
           },
           error: null,
@@ -732,6 +734,36 @@ Deno.test("#3645 adoption: earlier attempts are read newest first, and an older 
   assertEquals(buyer.p_attempt_no, 4);
   assertEquals(buyer.p_safe_reason_code, "paystack_prior_attempt_reconciled");
   assertEquals(buyer.p_provider_operation_id, "7364509");
+});
+
+Deno.test("#3645 adoption: a refund this attempt already adopted that then FAILS is recorded, not replaced", async () => {
+  const id = operation().id;
+  const result = await run(operation(), {
+    list: [listed(`mingla_source_refund:${id}:1`, "failed", 7364510)],
+  }, {
+    buyerAttemptNo: 2,
+    boundRefundId: "7364510",
+    priorAttempts: [{ attempt_no: 1, merchant_note: `mingla_source_refund:${id}:1` }],
+  });
+  assertEquals(result.error, null);
+  assertEquals(result.posts.length, 0, "no second refund under an identity the recorder would not take");
+  const buyer = result.records().find((r) => r.p_leg_type === "buyer_refund")!;
+  assertEquals(buyer.p_provider_operation_id, "7364510");
+  assertEquals(buyer.p_next_state, "failed_terminal");
+  assertEquals(buyer.p_safe_reason_code, "paystack_prior_attempt_reconciled");
+});
+
+Deno.test("#3645 adoption: a failed earlier refund this attempt did NOT adopt is skipped (the attempt sends)", async () => {
+  const id = operation().id;
+  const result = await run(operation(), {
+    list: [listed(`mingla_source_refund:${id}:1`, "failed", 7364511)],
+  }, {
+    buyerAttemptNo: 2,
+    boundRefundId: "someone-else",
+    priorAttempts: [{ attempt_no: 1, merchant_note: `mingla_source_refund:${id}:1` }],
+  });
+  assertEquals(result.error, null);
+  assertEquals(result.posts.length, 1);
 });
 
 Deno.test("#3645 adoption: a canceled earlier refund is not adopted, so this attempt sends", async () => {

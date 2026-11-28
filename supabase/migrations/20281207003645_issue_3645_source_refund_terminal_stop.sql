@@ -34,6 +34,11 @@
 --    contribution it reverses now reads paid_reversed. Before, its success
 --    branch matched only 'paid_reversal_pending', so the subject kept reading
 --    failed_terminal after the money had gone back.
+-- 7. admin_request_source_refund_action: Admin's Retry refund (retry_terminal)
+--    clears the refund's provider_refund_id when it re-queues the buyer leg.
+--    The failed refund stays on its own attempt row. Before, the new attempt's
+--    refund could never replace it (the recorder keeps the first id), so a
+--    bank-details recovery on the new refund would have read the old one.
 
 -- 1a. Restated from 20270411002079_issue_2079_paystack_late_refund_identity.sql
 --     (the latest definition). The ONLY change is the failed_terminal line.
@@ -253,3 +258,52 @@ REVOKE ALL ON FUNCTION public.record_source_refund_provider_event(
 GRANT EXECUTE ON FUNCTION public.record_source_refund_provider_event(
   uuid,text,integer,text,text,text,text,integer,text,text) TO service_role;
 
+-- 7. Restated from 20270131001221_issue_1221_source_refund_control_plane.sql
+--    (the only definition; its grants are unchanged by CREATE OR REPLACE). The
+--    ONLY change is the provider_refund_id line in the retry_terminal branch.
+CREATE OR REPLACE FUNCTION public.admin_request_source_refund_action(
+  p_refund_id uuid,p_action text,p_reason text,p_actor_user_id uuid,p_actor_email text
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
+DECLARE v public.source_refunds%ROWTYPE; v_before jsonb; v_after jsonb;
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  IF p_action NOT IN ('reconcile_provider','retry_terminal','escalate','resolve_ops') THEN
+    RAISE EXCEPTION 'invalid_action';
+  END IF;
+  IF char_length(btrim(COALESCE(p_reason,''))) NOT BETWEEN 3 AND 500 THEN
+    RAISE EXCEPTION 'reason_required';
+  END IF;
+  SELECT * INTO v FROM public.source_refunds WHERE id=p_refund_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'refund_not_found'; END IF;
+  v_before := public.issue_1221_source_refund_summary(v);
+  IF p_action='retry_terminal' THEN
+    IF v.buyer_state<>'failed_terminal' AND v.fee_state<>'failed_terminal' THEN
+      RAISE EXCEPTION 'retry_not_allowed';
+    END IF;
+    UPDATE public.source_refunds SET
+      active_buyer_attempt_no=active_buyer_attempt_no+
+        CASE WHEN buyer_state='failed_terminal' THEN 1 ELSE 0 END,
+      active_fee_attempt_no=active_fee_attempt_no+
+        CASE WHEN fee_state='failed_terminal' THEN 1 ELSE 0 END,
+      provider_refund_id=CASE WHEN buyer_state='failed_terminal' THEN NULL ELSE provider_refund_id END,
+      buyer_state=CASE WHEN buyer_state='failed_terminal' THEN 'queued' ELSE buyer_state END,
+      fee_state=CASE WHEN fee_state='failed_terminal' THEN 'queued' ELSE fee_state END,
+      financial_state='pending',next_retry_at=now(),ops_note=p_reason,updated_at=now()
+    WHERE id=v.id RETURNING * INTO v;
+  ELSIF p_action='reconcile_provider' THEN
+    UPDATE public.source_refunds SET next_retry_at=now(),ops_note=p_reason,updated_at=now()
+    WHERE id=v.id RETURNING * INTO v;
+  ELSIF p_action='escalate' THEN
+    UPDATE public.source_refunds SET ops_status='escalated',ops_note=p_reason,updated_at=now()
+    WHERE id=v.id RETURNING * INTO v;
+  ELSE
+    UPDATE public.source_refunds SET ops_status='resolved',ops_note=p_reason,updated_at=now()
+    WHERE id=v.id RETURNING * INTO v;
+  END IF;
+  v_after := public.issue_1221_source_refund_summary(v);
+  PERFORM public.admin_write_audit(
+    'source_refund.'||p_action,'source_refund',v.id::text,p_reason,
+    jsonb_build_object('before',v_before,'after',v_after),true,p_actor_email,p_actor_user_id
+  );
+  RETURN v_after;
+END $$;
