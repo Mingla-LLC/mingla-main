@@ -1,5 +1,9 @@
 /** Issue #4637: money-affecting proposals may not widen stated scope. */
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import {
+  ARI_REQUIREMENT_KINDS,
+  type AriIntentRequirement,
+} from "./ariIntentRead.ts";
 
 export type AriStatedScopeKind =
   | "ticket_type"
@@ -12,6 +16,8 @@ export interface AriStatedScope {
   name?: string;
   /** Canonical ids resolved from the owner's named scope. A name alone is not identity proof. */
   targetIds?: readonly string[];
+  /** The named event/listing itself when targetIds also includes its tiers. */
+  primaryTargetId?: string;
   /** Exclusions cannot be represented by today's positive discount targets. */
   mode?: "include" | "exclude";
 }
@@ -24,6 +30,272 @@ export interface AriScopeIssue {
 export interface AriScopeHistoryLine {
   role: "user" | "assistant" | string;
   text: string;
+}
+
+export interface AriRequirementReconciliation extends AriIntentRequirement {
+  status: "satisfied" | "needs_review";
+  matched_fields: string[];
+}
+
+/** Canonical scope is evidence only when the proposal targets exactly it. */
+export function ariProposalMatchesStatedScope(
+  args: Record<string, unknown>,
+  stated: AriStatedScope | null,
+): boolean {
+  const canonical = new Set(
+    (stated?.targetIds ?? []).filter((id) => typeof id === "string" && id),
+  );
+  if (!stated || canonical.size === 0) return false;
+  const allowed = stated.kind === "ticket_type"
+    ? new Set(["ticket_type_id", "tier_id", "target_id"])
+    : new Set([
+      "event_id",
+      "experience_id",
+      "trip_id",
+      "venue_id",
+      "listing_id",
+      "target_id",
+    ]);
+  const proposal = new Set<string>();
+  let hasDirectListingId = false;
+  for (const item of requirementScalars(args)) {
+    const key = item.path.split(".").at(-1)?.replace(/\[\d+\]$/, "") ?? "";
+    if (!allowed.has(key) || !item.value) continue;
+    proposal.add(item.value);
+    if (key !== "target_id") hasDirectListingId = true;
+  }
+  if (proposal.size === 0) return false;
+  if (stated.kind === "event") {
+    const primary = stated.primaryTargetId ?? stated.targetIds?.[0] ?? null;
+    if (!primary) return false;
+    if (hasDirectListingId || proposal.has(primary)) {
+      return proposal.size === 1 && proposal.has(primary);
+    }
+    const tierIds = new Set([...canonical].filter((id) => id !== primary));
+    return tierIds.size > 0 && proposal.size === tierIds.size &&
+      [...proposal].every((id) => tierIds.has(id));
+  }
+  return proposal.size === canonical.size &&
+    [...proposal].every((id) => canonical.has(id));
+}
+
+export function blockingAriRequirement(
+  toolName: string,
+  reconciliation: readonly AriRequirementReconciliation[],
+): AriRequirementReconciliation | null {
+  if (
+    ![
+      "create_discount",
+      "update_discount",
+      "create_referral_offer",
+      "update_referral_offer",
+    ].includes(toolName)
+  ) return null;
+  return reconciliation.find((item) =>
+    item.status === "needs_review" &&
+    (item.kind === "scope" || item.kind === "limit")
+  ) ?? null;
+}
+
+export function ariRequirementClarification(
+  requirement: AriRequirementReconciliation,
+): string {
+  return requirement.kind === "scope"
+    ? `I can't safely map “${requirement.text}” to an exact event, listing, or ticket type yet. Which exact one should this apply to?`
+    : `I can't safely map the limit “${requirement.text}” to this offer yet. What exact limit should I use?`;
+}
+
+export function ariProposalLeadWithRequirements(
+  lead: string,
+  reconciliation: readonly AriRequirementReconciliation[],
+): string {
+  const uncovered = reconciliation.filter((item) =>
+    item.status === "needs_review"
+  ).map((item) => item.text);
+  return uncovered.length > 0
+    ? `${lead} Needs review: ${uncovered.join("; ")}.`
+    : lead;
+}
+
+function requirementScalars(
+  value: unknown,
+  path = "",
+): Array<{ path: string; value: string }> {
+  if (value === null || value === undefined) return [];
+  if (["string", "number", "boolean"].includes(typeof value)) {
+    return [{ path, value: String(value) }];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) =>
+      requirementScalars(item, `${path}[${index}]`)
+    );
+  }
+  if (typeof value !== "object") return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(
+    ([key, item]) =>
+      key === "__proposal_context"
+        ? []
+        : requirementScalars(item, path ? `${path}.${key}` : key),
+  );
+}
+
+function requirementTokens(text: string): string[] {
+  const stop = new Set([
+    "a",
+    "an",
+    "and",
+    "at",
+    "be",
+    "for",
+    "in",
+    "is",
+    "it",
+    "of",
+    "on",
+    "only",
+    "or",
+    "the",
+    "this",
+    "to",
+    "with",
+  ]);
+  return [
+    ...new Set(
+      text.toLocaleLowerCase().match(/[a-z0-9][a-z0-9_-]*/g)?.filter((token) =>
+        token.length > 1 && !stop.has(token)
+      ) ?? [],
+    ),
+  ];
+}
+
+function clockMinutes(value: string): number | null {
+  const match = value.trim().toLocaleLowerCase().match(
+    /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/,
+  );
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2] ?? 0);
+  if (minute > 59 || hour > (match[3] ? 12 : 23)) return null;
+  if (match[3]) {
+    hour %= 12;
+    if (match[3] === "pm") hour += 12;
+  }
+  return hour * 60 + minute;
+}
+
+function directValueMatchesRequirement(
+  value: string,
+  requirementText: string,
+): boolean {
+  const normalizedValue = value.trim().toLocaleLowerCase();
+  const normalizedText = requirementText.toLocaleLowerCase();
+  if (!normalizedValue) return false;
+  if (normalizedValue === "true") {
+    return /\b(?:true|yes|on|enabled|allow(?:ed)?|required)\b/i.test(
+      normalizedText,
+    );
+  }
+  if (normalizedValue === "false") {
+    return /\b(?:false|no|off|disabled|not allowed|not required)\b/i.test(
+      normalizedText,
+    );
+  }
+  if (/^-?\d+(?:\.\d+)?$/.test(normalizedValue)) {
+    return new RegExp(
+      `(^|[^0-9.])${normalizedValue.replace(".", "\\.")}([^0-9.]|$)`,
+    ).test(normalizedText);
+  }
+  if (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(normalizedValue)) {
+    const expected = clockMinutes(normalizedValue);
+    const stated = clockMinutes(normalizedText);
+    return expected !== null && stated === expected;
+  }
+  return normalizedText.includes(normalizedValue);
+}
+
+/**
+ * Map the owner's explicit conditions to the exact proposal arguments. A
+ * condition is never called satisfied merely because a tool was selected;
+ * it needs a named field/value match (including percent basis-point mapping).
+ */
+export function reconcileAriRequirements(
+  requirements: readonly AriIntentRequirement[],
+  toolName: string,
+  args: Record<string, unknown>,
+  evidence: { satisfiedKeys?: readonly string[] } = {},
+): AriRequirementReconciliation[] {
+  const scalars = requirementScalars(args);
+  const satisfiedKeys = new Set(evidence.satisfiedKeys ?? []);
+  const haystack = scalars.map((item) => item.value.toLocaleLowerCase()).join(
+    " ",
+  );
+  return requirements.slice(0, 8).map((requirement) => {
+    const direct = scalars.filter((item) =>
+      (item.path === requirement.key ||
+        item.path.endsWith(`.${requirement.key}`)) &&
+      directValueMatchesRequirement(item.value, requirement.text)
+    );
+    const percent = requirement.text.match(/\b(\d{1,3}(?:\.\d+)?)\s*%/);
+    const percentMatches = percent
+      ? scalars.filter((item) => {
+        const key = item.path.split(".").at(-1);
+        const numeric = Number(item.value);
+        if (!Number.isFinite(numeric)) return false;
+        return key === "value_bps"
+          ? Number(percent[1]) === numeric / 100
+          : key === "percent_off"
+          ? Number(percent[1]) === numeric
+          : false;
+      })
+      : [];
+    const tokens = requirementTokens(requirement.text);
+    const tokenMatch = tokens.length > 0 &&
+      tokens.every((token) => haystack.includes(token));
+    const deliverableMatch = requirement.kind === "deliverable" &&
+      requirementTokens(requirement.text).some((token) =>
+        toolName.toLocaleLowerCase().includes(token)
+      );
+    const matched = [
+      ...direct.map((item) => item.path),
+      ...(satisfiedKeys.has(requirement.key) ? ["server_evidence"] : []),
+      ...percentMatches.map((item) => item.path),
+      ...(tokenMatch ? ["values"] : []),
+      ...(deliverableMatch ? ["tool_name"] : []),
+    ];
+    return {
+      ...requirement,
+      status: matched.length > 0 ? "satisfied" : "needs_review",
+      matched_fields: [...new Set(matched)],
+    };
+  });
+}
+
+/** Read only the bounded owner requirements from server-owned proposal data. */
+export function ariRequirementsFromProposalArgs(
+  args: Record<string, unknown>,
+): AriIntentRequirement[] {
+  const context = args.__proposal_context;
+  if (!context || typeof context !== "object" || Array.isArray(context)) {
+    return [];
+  }
+  const rows = (context as Record<string, unknown>).ari_requirements;
+  if (!Array.isArray(rows)) return [];
+  return rows.slice(0, 8).flatMap((row) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return [];
+    const item = row as Record<string, unknown>;
+    if (
+      typeof item.key !== "string" ||
+      !/^[a-z][a-z0-9_]{0,39}$/i.test(item.key) ||
+      typeof item.text !== "string" || !item.text.trim() ||
+      typeof item.kind !== "string" ||
+      !(ARI_REQUIREMENT_KINDS as readonly string[]).includes(item.kind)
+    ) return [];
+    return [{
+      key: item.key.toLowerCase(),
+      text: item.text.replace(/\s+/g, " ").trim().slice(0, 120),
+      kind: item.kind as AriIntentRequirement["kind"],
+    }];
+  });
 }
 
 const SCOPE_CLARIFICATION = /^(?:Which ticket type|Which event or listing)\b/i;
@@ -57,8 +329,18 @@ export async function resolveAriStatedScope(
   client: SupabaseClient,
   brandId: string | null,
   text: string,
+  structured?: {
+    kind: AriStatedScopeKind;
+    name: string;
+  } | null,
 ): Promise<AriStatedScope | null> {
-  const stated = deterministicStatedScope(text);
+  const stated = deterministicStatedScope(text) ?? (structured?.name.trim()
+    ? {
+      kind: structured.kind,
+      name: structured.name.trim(),
+      mode: "include" as const,
+    }
+    : null);
   if (!stated?.name) return stated;
   if (!brandId) return { ...stated, targetIds: [] };
   const { data: eventRows, error: eventError } = await client.from("events")
@@ -86,6 +368,7 @@ export async function resolveAriStatedScope(
     if (tierError) return { ...stated, targetIds: [] };
     return {
       ...stated,
+      primaryTargetId: matches[0].id,
       targetIds: [
         matches[0].id,
         ...(tiers ?? []).flatMap((row) =>
@@ -216,13 +499,31 @@ function discountHonoursScope(
       );
   }
   if (stated.kind === "event") {
-    return targets.length > 0 &&
-      targets.every((target) =>
+    if (!namedIds) {
+      return targets.length > 0 && targets.every((target) =>
         (target.target_kind === "event" ||
           target.target_kind === "ticket_type") &&
-        typeof target.target_id === "string" &&
-        (!namedIds || namedIds.has(target.target_id))
+        typeof target.target_id === "string"
       );
+    }
+    const primary = stated.primaryTargetId ?? stated.targetIds?.[0] ?? null;
+    if (!primary) return false;
+    const eventTargets = targets.filter((target) =>
+      target.target_kind === "event" && typeof target.target_id === "string"
+    );
+    if (eventTargets.length > 0) {
+      return targets.length === 1 && eventTargets[0].target_id === primary;
+    }
+    const tierIds = new Set([...namedIds].filter((id) => id !== primary));
+    const proposedTierIds = new Set(targets.flatMap((target) =>
+      target.target_kind === "ticket_type" &&
+        typeof target.target_id === "string"
+        ? [target.target_id]
+        : []
+    ));
+    return tierIds.size > 0 && targets.length === proposedTierIds.size &&
+      proposedTierIds.size === tierIds.size &&
+      [...proposedTierIds].every((id) => tierIds.has(id));
   }
   return targets.length > 0 &&
     targets.every((target) =>
@@ -271,7 +572,14 @@ export function proposalScopeIssue(input: {
   statedScope?: AriStatedScope | null;
   scopeReadFailed?: boolean;
 }): AriScopeIssue | null {
-  if (!["create_discount", "create_referral_offer"].includes(input.toolName)) {
+  if (
+    ![
+      "create_discount",
+      "update_discount",
+      "create_referral_offer",
+      "update_referral_offer",
+    ].includes(input.toolName)
+  ) {
     return null;
   }
   if (input.scopeReadFailed) {
@@ -286,7 +594,7 @@ export function proposalScopeIssue(input: {
   if (!stated) return null;
   const safe = stated.mode === "exclude"
     ? false
-    : input.toolName === "create_discount"
+    : ["create_discount", "update_discount"].includes(input.toolName)
     ? discountHonoursScope(input.args, stated)
     : referralHonoursScope(input.args, stated);
   return safe ? null : {

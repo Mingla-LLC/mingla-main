@@ -204,9 +204,9 @@ Deno.test("agent-chat wires every current answer call through metering and deadl
   const chat = await Deno.readTextFile(
     new URL("../../agent-chat/index.ts", import.meta.url),
   );
-  assertEquals(chat.match(/await meteredAnswerCall\(\{/g)?.length, 3);
-  assertEquals(chat.match(/await callGemini\(\{/g)?.length, 3);
-  assertEquals(chat.match(/\bsignal,\s*\n\s*canRetry,/g)?.length, 3);
+  assertEquals(chat.match(/await meteredAnswerCall\(\{/g)?.length, 6);
+  assertEquals(chat.match(/await callGemini\(\{/g)?.length, 6);
+  assertEquals(chat.match(/\bsignal,\s*\n\s*canRetry,/g)?.length, 6);
   assertEquals(chat.match(/callGeminiStructured\(\{/g)?.length, 2);
   assertStringIncludes(chat, 'errorCode: "MODEL_TIMEOUT"');
   assertEquals(

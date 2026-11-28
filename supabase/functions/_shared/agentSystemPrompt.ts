@@ -90,7 +90,7 @@ import { SITE_WORKSPACE_PROMPT_RULES } from "./agentSiteWorkspaceTools.ts";
 // v40 (#4453 Website workspace): get_site_workspace, propose_site_change_set
 // and propose_website_team_request, and the workspace rules a turn sent from
 // the Website workspace carries (one plan, scoped to the selected section).
-export const PROMPT_VERSION = "v42";
+export const PROMPT_VERSION = "v43";
 
 /**
  * #3355 Wave D (D4, D7a) — added to the system instruction when a host has

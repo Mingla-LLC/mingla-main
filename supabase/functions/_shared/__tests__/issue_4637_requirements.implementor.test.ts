@@ -10,6 +10,7 @@ import {
   isBareAriAffirmation,
 } from "../ariAmendment.ts";
 import {
+  ariProposalMatchesStatedScope,
   ariScopeTextForTurn,
   deterministicStatedScope,
   proposalScopeIssue,
@@ -90,6 +91,48 @@ Deno.test("ordinary imperative wording still binds named ticket and event scope"
   );
 });
 
+Deno.test("canonical event scope matches only the named event identity", () => {
+  const eventA = crypto.randomUUID();
+  const eventB = crypto.randomUUID();
+  const tierA = crypto.randomUUID();
+  const tierB = crypto.randomUUID();
+  const stated = {
+    kind: "event" as const,
+    name: "Event A",
+    primaryTargetId: eventA,
+    targetIds: [eventA, tierA, tierB],
+  };
+  assertEquals(
+    ariProposalMatchesStatedScope({ event_id: eventA }, stated),
+    true,
+  );
+  assertEquals(
+    ariProposalMatchesStatedScope({ event_id: eventB }, stated),
+    false,
+  );
+  assertEquals(
+    ariProposalMatchesStatedScope({}, stated),
+    false,
+  );
+  assertExists(proposalScopeIssue({
+    toolName: "create_discount",
+    args: {
+      targets: [{ target_kind: "ticket_type", target_id: tierA }],
+    },
+    statedScope: stated,
+  }));
+  assertEquals(
+    proposalScopeIssue({
+      toolName: "create_discount",
+      args: {
+        targets: [{ target_kind: "event", target_id: eventA }],
+      },
+      statedScope: stated,
+    }),
+    null,
+  );
+});
+
 Deno.test("a scope-history read failure blocks money proposals", () => {
   assertExists(proposalScopeIssue({
     toolName: "create_discount",
@@ -157,6 +200,8 @@ Deno.test("agent-chat resolves and reuses canonical scope identity", async () =>
     source,
     "const proposalStatedScope = await resolveAriStatedScope(",
   );
+  assertStringIncludes(source, "turnRoute.statedValues.applies_to");
+  assertStringIncludes(source, "ariProposalMatchesStatedScope(");
   assertStringIncludes(source, "statedScope: proposalStatedScope");
   assertStringIncludes(source, "statedScope,");
 });

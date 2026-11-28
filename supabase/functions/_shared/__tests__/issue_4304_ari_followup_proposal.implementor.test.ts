@@ -98,15 +98,15 @@ Deno.test("#4304 a second read, an unknown tool, no tool call or a read interrup
 });
 
 Deno.test("#4304 agent-chat's read branch hands a promoted follow-up to the write-proposal path", () => {
+  // [TEST-MOD-APPROVED #4637] The bounded continuation keeps #4304's same
+  // promotion seam but binds the original model call before its second read.
   const readStart = chatSource.indexOf(
-    "if (isReadOnlyAgentToolCall(tool.name, gemini.toolCall.args)) {",
+    "if (isReadOnlyAgentToolCall(tool.name, modelToolCall.args)) {",
   );
   const promote = chatSource.indexOf("promoted = followupProposal(", readStart);
   const leave = chatSource.indexOf("break readTurn;", promote);
-  // #3355 rework 2/3: the follow-up text now passes the claim check
-  // (`const text = followup?.textResponse ? await guardReplyClaims(…) : …`).
   const textFallback = chatSource.indexOf(
-    "const text = followup?.textResponse",
+    "const text = answerText",
     readStart,
   );
   const rebind = chatSource.indexOf(

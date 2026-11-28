@@ -178,7 +178,8 @@ const NOT_AVAILABLE = {
   website_state: "not_available",
   brand_id: BRAND_ID,
   can_create_from_chat: false,
-  reply: "Websites are opening brand by brand, and this brand doesn\u2019t have one yet. We\u2019ve noted that you asked.",
+  reply:
+    "Websites are opening brand by brand, and this brand doesn\u2019t have one yet. We\u2019ve noted that you asked.",
   interest_recorded: true,
   setup_role: null,
   setup_screen: null,
@@ -340,14 +341,15 @@ Deno.test({
 });
 
 Deno.test({
-  name: "#3184 T-I5 prompt carries the no-website rules verbatim (#2829 W9b: Ari builds the draft for granted brands)",
+  name:
+    "#3184 T-I5 prompt carries the no-website rules verbatim (#2829 W9b: Ari builds the draft for granted brands)",
   // Pure prompt read, but Supabase Auth timers started by the fixture tests
   // above (or by an earlier file in the same deno test run) can complete
   // while this test runs, which the op sanitizer would misreport as a leak.
   sanitizeOps: false,
   sanitizeResources: false,
   fn: () => {
-    assertEquals(PROMPT_VERSION, "v42"); // #4599 confirm-before-claim rules on top of v41
+    assertEquals(PROMPT_VERSION, "v43"); // #4637 Wave 1 orchestration rules on top of v42
     const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
     for (
       const line of [
@@ -365,10 +367,17 @@ Deno.test({
     }
     const websiteRules = prompt.slice(prompt.indexOf("WEBSITE RULES:"));
     assert(
-      websiteRules.indexOf('- If get_brand_site returns website_state "not_available"') <
+      websiteRules.indexOf(
+        '- If get_brand_site returns website_state "not_available"',
+      ) <
         websiteRules.indexOf("- Read the current revision before proposing"),
       "no-website rules must sit ahead of the edit rules",
     );
-    assert(!websiteRules.includes("You cannot create, set up, or provision a website"), "the retired no-create rule is back");
+    assert(
+      !websiteRules.includes(
+        "You cannot create, set up, or provision a website",
+      ),
+      "the retired no-create rule is back",
+    );
   },
 });

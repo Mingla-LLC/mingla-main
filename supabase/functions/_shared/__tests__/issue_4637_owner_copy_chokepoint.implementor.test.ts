@@ -13,6 +13,7 @@ import {
 } from "../ariPresentation/registry.ts";
 import { isOwnerSafe } from "../ariOwnerCopy.ts";
 import { buildToolReceiptRendition } from "../ariRendition.ts";
+import { sanitizeAriUserFacingDiagnostics } from "../agentSanitization.ts";
 
 Deno.test("model prose drops pseudo calls, engine prefixes and JSON spans", () => {
   assertEquals(
@@ -84,6 +85,36 @@ Deno.test("proposal titles and flow rows cannot bypass the chokepoint", () => {
   assert(isOwnerSafe(presentation.title, "label"));
   assertEquals(presentation.title.includes("INTERNAL_CODE"), false);
   assertEquals(presentation.fields, [{ label: "Name", value: "WELCOME20" }]);
+});
+
+Deno.test("requirement display text removes engine codes and markup", async () => {
+  const hostile = emitOwnerText(
+    "card_value",
+    sanitizeAriUserFacingDiagnostics(
+      "<strong>VIP</strong> MODEL_AUTH_FAILED <script>alert(1)</script>",
+    ).replace(/[<>]/g, ""),
+    { surface: "test_requirement" },
+  );
+  assertEquals(hostile.includes("MODEL_AUTH_FAILED"), false);
+  assertEquals(/[<>]/.test(hostile), false);
+
+  const chat = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const confirm = await Deno.readTextFile(
+    new URL("../../agent-confirm-action/index.ts", import.meta.url),
+  );
+  assertStringIncludes(chat, 'emitOwnerText(\n      "card_value"');
+  assertStringIncludes(chat, "ari_requirements: requirementReconciliation");
+  assertStringIncludes(
+    chat,
+    "requirement_reconciliation: displayReconciliation",
+  );
+  assertStringIncludes(confirm, '"card_value"');
+  assertStringIncludes(
+    confirm,
+    "requirement_reconciliation: displayRequirementReconciliation",
+  );
 });
 
 Deno.test("receipt result data cannot expose tool names or engine codes", () => {

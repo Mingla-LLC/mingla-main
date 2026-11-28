@@ -123,7 +123,14 @@ function readinessFor(
   action: ReadinessAction | null,
 ): BrandReadiness {
   const items = [
-    item("profile_photo", "Brand logo", "media", ["website_build"], false, action),
+    item(
+      "profile_photo",
+      "Brand logo",
+      "media",
+      ["website_build"],
+      false,
+      action,
+    ),
     item(
       "money.can_sell",
       "Ready to sell paid tickets",
@@ -295,9 +302,10 @@ class MemoryStore implements FlowStore {
     const mine = [...this.runs.values()].filter((r) =>
       r.conversation_id === conversationId
     );
-    const run = mine.find((r) =>
-      !["completed", "cancelled", "expired", "parked"].includes(r.status)
-    ) ?? mine.at(-1);
+    const run =
+      mine.find((r) =>
+        !["completed", "cancelled", "expired", "parked"].includes(r.status)
+      ) ?? mine.at(-1);
     return Promise.resolve(run ? this.view(run) : null);
   }
   getById(runId: string) {
@@ -305,7 +313,6 @@ class MemoryStore implements FlowStore {
     return Promise.resolve(run ? this.view(run) : null);
   }
 }
-
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 async function startRun(store: MemoryStore, text: string): Promise<FlowRun> {
@@ -416,8 +423,16 @@ function tripFrom(args: Record<string, unknown>): FlowTripRow {
     updated_at: "2026-11-02T10:00:00.000000+00:00",
     start_at: `${args.start_date}T00:00:00+00:00`,
     end_at: `${args.end_date}T23:59:59+00:00`,
-    departure: { label: String(dep.label), lat: Number(dep.lat), lng: Number(dep.lng) },
-    destination: { label: String(dest.label), lat: Number(dest.lat), lng: Number(dest.lng) },
+    departure: {
+      label: String(dep.label),
+      lat: Number(dep.lat),
+      lng: Number(dep.lng),
+    },
+    destination: {
+      label: String(dest.label),
+      lat: Number(dest.lat),
+      lng: Number(dest.lng),
+    },
     refund_policy: null,
     day_count: 0,
     packages: [],
@@ -444,7 +459,11 @@ async function toCreateProposal(world: World, store: MemoryStore) {
   // The days came from the request and the zone from the brand's country.
   assertEquals(departure.artefact.step_key, "trip_departure");
   assertEquals(departure.artefact.answer_mode, "form");
-  const destination = await answer(world, store, (r) => form(r, { place: ABUJA }));
+  const destination = await answer(
+    world,
+    store,
+    (r) => form(r, { place: ABUJA }),
+  );
   assert(destination.kind === "artefact");
   assertEquals(destination.artefact.step_key, "trip_destination");
   return await answer(world, store, (r) => form(r, { place: LAGOS }));
@@ -459,7 +478,11 @@ function rowsText(rows: { label: string; value: string }[]): string {
 Deno.test("P8: 'Create a 3-day trip to Lagos from 8 to 10 January' enters the trip flow without the model", () => {
   assertEquals(classifyOfferingIntent(INTENT), "create_trip");
   assertEquals(findFlowDefinition("create_trip")?.version, 2);
-  assertEquals(findFlowDefinition("create_trip", 1)?.version, 1, "older runs finish on v1");
+  assertEquals(
+    findFlowDefinition("create_trip", 1)?.version,
+    1,
+    "older runs finish on v1",
+  );
 });
 
 Deno.test("P8: the Lagos trip becomes one create proposal holding only the owner's facts", async () => {
@@ -580,7 +603,10 @@ Deno.test("P8: a no-currency brand gets the payout-country question before any p
   });
   assert(priced.kind === "artefact");
   assertMatch(priced.text, /prices are in NGN \(₦\)/);
-  assertMatch(priced.artefact.text, /package called, its price, and how many spots/);
+  assertMatch(
+    priced.artefact.text,
+    /package called, its price, and how many spots/,
+  );
 
   // A wrong-currency price is asked about, never saved.
   const wrong = await answer(
@@ -602,7 +628,10 @@ Deno.test("P8: a no-currency brand gets the payout-country question before any p
   assert(gate.kind === "artefact");
   assertEquals(gate.artefact.step_key, "trip_installments_money");
   assertEquals(gate.artefact.title, "Before deposits and instalments");
-  assertMatch(gate.artefact.text, /Deposits and instalments need payouts to reach the bank first/);
+  assertMatch(
+    gate.artefact.text,
+    /Deposits and instalments need payouts to reach the bank first/,
+  );
   const ids = gate.artefact.options.map((o) => o.id);
   assert(ids.includes("no_installments"), "Skip instalments for now");
   assert(!ids.includes("continue"), "no way past payouts for instalments");
@@ -647,7 +676,10 @@ Deno.test("P8: a no-currency brand gets the payout-country question before any p
   const policy = await answer(world, store, (r) => choice(r, "standard"));
   assert(policy.kind === "propose");
   assertEquals(policy.tool_name, "update_trip");
-  assertEquals((policy.tool_args.refund_policy as { kind: string }).kind, "standard");
+  assertEquals(
+    (policy.tool_args.refund_policy as { kind: string }).kind,
+    "standard",
+  );
 
   // Publish-readiness: the Host checks it still misses, in plain words.
   const blocked = await confirm(world, store, "update_trip", () => {
@@ -655,7 +687,10 @@ Deno.test("P8: a no-currency brand gets the payout-country question before any p
   });
   assert(blocked.kind === "artefact");
   assertEquals(blocked.artefact.step_key, "trip_publish");
-  assertMatch(blocked.artefact.text, /Can't publish yet: it needs at least one itinerary day/);
+  assertMatch(
+    blocked.artefact.text,
+    /Can't publish yet: it needs at least one itinerary day/,
+  );
   assert(!blocked.artefact.options.some((o) => o.id === "publish"));
   assertEquals(
     blocked.artefact.options.find((o) => o.id === "open")?.route,
@@ -674,24 +709,39 @@ Deno.test("P8: with payouts on, the owner's deposit and monthly payments ride on
   const world = freshWorld({
     canSell: true,
     canPayout: true,
-    brand: { default_timezone: "Africa/Lagos", country_code: "NG", default_currency: "NGN" },
+    brand: {
+      default_timezone: "Africa/Lagos",
+      country_code: "NG",
+      default_currency: "NGN",
+    },
   });
   const store = new MemoryStore();
   const proposed = await toCreateProposal(world, store);
   assert(proposed.kind === "propose");
-  assertMatch(rowsText(proposed.rows), /Time zone: Lagos time, from your brand$/m);
+  assertMatch(
+    rowsText(proposed.rows),
+    /Time zone: Lagos time, from your brand$/m,
+  );
   await confirm(
     world,
     store,
     "create_trip",
-    () => world.trips.set(TRIP_ID, { ...tripFrom(proposed.tool_args), day_count: 2 }),
+    () =>
+      world.trips.set(TRIP_ID, {
+        ...tripFrom(proposed.tool_args),
+        day_count: 2,
+      }),
     { event: { id: TRIP_ID } },
   );
   await answer(world, store, (r) => choice(r, "yes"));
   const details = await answer(world, store, (r) => choice(r, "paid"));
   assert(details.kind === "artefact");
   assertEquals(details.artefact.step_key, "trip_package_details");
-  await answer(world, store, (r) => form(r, { response: "Shared room, ₦250,000, 12 travellers" }));
+  await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Shared room, ₦250,000, 12 travellers" }),
+  );
   const plan = await answer(world, store, (r) => choice(r, "yes"));
   assert(plan.kind === "artefact");
   assertEquals(plan.artefact.step_key, "trip_installment_plan");
@@ -711,7 +761,10 @@ Deno.test("P8: with payouts on, the owner's deposit and monthly payments ride on
       ],
     },
   });
-  assertMatch(rowsText(save.rows), /Payment: 30% deposit, then 2 monthly payments/);
+  assertMatch(
+    rowsText(save.rows),
+    /Payment: 30% deposit, then 2 monthly payments/,
+  );
   await confirm(world, store, "manage_trip_tiers", () => {
     world.trips.get(TRIP_ID)!.packages.push({
       ticket_type_id: "t1",
@@ -728,7 +781,10 @@ Deno.test("P8: with payouts on, the owner's deposit and monthly payments ride on
   // I-ARI-NEVER-AUTO-PUBLISH: the confirm brings a question, not a publish.
   assert(ready.kind === "artefact");
   assertEquals(ready.artefact.step_key, "trip_publish");
-  assertEquals(ready.artefact.options.map((o) => o.id), ["publish", "later"]);
+  assertEquals(ready.artefact.options.map((o) => o.id), [
+    "publish",
+    "later",
+  ]);
   const publish = await answer(world, store, (r) => choice(r, "publish"));
   assert(publish.kind === "propose");
   assertEquals(publish.tool_name, "publish_trip");
@@ -750,12 +806,22 @@ Deno.test("P8: a past or unreadable range is refused with nothing saved", async 
     brandName: BRAND_NAME,
   });
   assert(dates.kind === "artefact");
-  assertEquals(dates.artefact.step_key, "trip_dates", "curly quotes are a title");
-  assertEquals((await cur(store)).step_states.trip_title.evidence?.observed, "Harmattan Escape");
+  assertEquals(
+    dates.artefact.step_key,
+    "trip_dates",
+    "curly quotes are a title",
+  );
+  assertEquals(
+    (await cur(store)).step_states.trip_title.evidence?.observed,
+    "Harmattan Escape",
+  );
   const past = await answer(
     world,
     store,
-    (r) => form(r, { response: `1 to 2 January ${new Date().getUTCFullYear() - 1}` }),
+    (r) =>
+      form(r, {
+        response: `1 to 2 January ${new Date().getUTCFullYear() - 1}`,
+      }),
   );
   assert(past.kind === "artefact");
   assertEquals(past.artefact.step_key, "trip_dates");
@@ -774,13 +840,18 @@ Deno.test("P8: no package, no UTC and no capacity can come from Ari's side", () 
   };
   assertEquals(createTripArgs(BRAND, facts), null, "no zone, no proposal");
   const args = createTripArgs(BRAND, { ...facts, timezone: "Africa/Lagos" })!;
-  for (const key of ["capacity", "max_guests", "tiers", "packages", "price_cents"]) {
+  for (
+    const key of ["capacity", "max_guests", "tiers", "packages", "price_cents"]
+  ) {
     assertEquals(key in args, false, key);
   }
   // A package needs the owner's name and spots; nothing is filled in.
   assertEquals(parsePackageAnswer("₦250,000, 12 spots", true)?.name, null);
   assertEquals(parsePackageAnswer("Shared room, ₦250,000", true), null);
-  assertEquals(parsePackageAnswer("Shared room, no limit", false)?.capacity, null);
+  assertEquals(
+    parsePackageAnswer("Shared room, no limit", false)?.capacity,
+    null,
+  );
   assertEquals(parseInstallmentPlan("a deposit please"), null);
   assertEquals(
     tripPublishGaps({
@@ -810,19 +881,40 @@ Deno.test("P8: no package, no UTC and no capacity can come from Ari's side", () 
 Deno.test("P8 bug: a price with a thousands separator is the price the owner typed", () => {
   // The event card's own naira example is "₦2,000"; it used to read as ₦2.00
   // and then be refused as below the minimum (or saved 1,000 times too low).
-  assertEquals(parseTicketAnswer("₦2,000, 60 tickets", true)?.price_major, 2000);
-  assertEquals(parseTicketAnswer("£1,250.50, 10 tickets", true)?.price_major, 1250.5);
-  assertEquals(parseTicketAnswer("12,5 euros, 30 tickets", true)?.price_major, 12.5);
-  assertEquals(parsePackageAnswer("Shared room, ₦250,000, 12 spots", true)?.price_major, 250000);
+  assertEquals(
+    parseTicketAnswer("₦2,000, 60 tickets", true)?.price_major,
+    2000,
+  );
+  assertEquals(
+    parseTicketAnswer("£1,250.50, 10 tickets", true)?.price_major,
+    1250.5,
+  );
+  assertEquals(
+    parseTicketAnswer("12,5 euros, 30 tickets", true)?.price_major,
+    12.5,
+  );
+  assertEquals(
+    parsePackageAnswer("Shared room, ₦250,000, 12 spots", true)?.price_major,
+    250000,
+  );
 });
 
 Deno.test("P8: the trip's name is the owner's words, without the dates", () => {
   assertEquals(
-    tripTitleFromIntent("Create a trip called Lagos Weekend from 8 to 10 January"),
+    tripTitleFromIntent(
+      "Create a trip called Lagos Weekend from 8 to 10 January",
+    ),
     "Lagos Weekend",
   );
-  assertEquals(tripTitleFromIntent("Create a trip called “Harmattan Escape”"), "Harmattan Escape");
-  assertEquals(tripTitleFromIntent(INTENT), null, "no name given, none made up");
+  assertEquals(
+    tripTitleFromIntent("Create a trip called “Harmattan Escape”"),
+    "Harmattan Escape",
+  );
+  assertEquals(
+    tripTitleFromIntent(INTENT),
+    null,
+    "no name given, none made up",
+  );
 });
 
 Deno.test("P8: every trip-create refusal is a plain, final 'nothing was saved' (never 'verifying')", () => {

@@ -72,7 +72,7 @@ export function check(sources) {
     '"LEGACY_CONVERSATION_UNSCOPED"', '"BRAND_ACCESS_DENIED"',
     'brand_id: body.brand_id ?? null',
   ]) if (!chat.includes(token)) failures.push(`conversation lifecycle missing ${token}`);
-  if (!/\.select\(\s*"summary,brand_id,title,task_state,task_state_revision"\s*\)[\s\S]{0,160}\.eq\("id", conversationId\)[\s\S]{0,100}\.eq\("user_id", userId\)/.test(chat)) {
+  if (!/\.select\(\s*"summary,brand_id,title,brief,brief_brand_id,brief_revision,task_state,task_state_revision",?\s*\)[\s\S]{0,160}\.eq\("id", conversationId\)[\s\S]{0,100}\.eq\("user_id", userId\)/.test(chat)) {
     failures.push("conversation lifecycle lacks one id/user scoped canonical context chain");
   }
   if (!/\.select\(\s*"role, content, tool_calls, tool_results, prompt_version, created_at",?\s*\)/.test(chat)) {
@@ -82,8 +82,10 @@ export function check(sources) {
     if (!chat.includes(token)) failures.push(`persisted-context provenance boundary missing ${token}`);
   }
   const confirmationWrites = confirm.split("prompt_version: TENANT_CONTEXT_VERSION").length - 1;
-  if (!confirm.includes('import { TENANT_CONTEXT_VERSION }') || confirmationWrites !== 6 || confirm.includes("PROMPT_VERSION")) {
-    failures.push(`confirmation provenance registry incomplete: expected 6 tenant-v1 attestations/writes, found ${confirmationWrites}`);
+  // [TEST-MOD-APPROVED #4637] Atomic failure and edited-card replacement add
+  // two trusted RPC attestations; direct assistant writers remain unchanged.
+  if (!confirm.includes('import { TENANT_CONTEXT_VERSION }') || confirmationWrites !== 8 || confirm.includes("PROMPT_VERSION")) {
+    failures.push(`confirmation provenance registry incomplete: expected 8 tenant-v1 attestations/writes, found ${confirmationWrites}`);
   }
   // [#2438 SC-13] The old three-point count was taken against the historical YAML
   // wrapper that SC-21 deletes; a guard that hard-requires the file the cutover

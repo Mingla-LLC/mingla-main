@@ -107,8 +107,14 @@ Deno.test("E1: strict validation — any bad shape is no read at all", () => {
     confidence: 0.9,
     stated_values: { code: "FAVY10", percent_off: 10, ends_on: "2026-12-19" },
   };
-  assertEquals(parseAriIntentRead(ok, ctx()), ok);
-  assertEquals(parseAriIntentRead(JSON.stringify(ok), ctx()), ok);
+  const parsed = {
+    ...ok,
+    wants_action: true,
+    requirements: [],
+    amends_pending: false,
+  };
+  assertEquals(parseAriIntentRead(ok, ctx()), parsed);
+  assertEquals(parseAriIntentRead(JSON.stringify(ok), ctx()), parsed);
   for (
     const bad of [
       null,
@@ -189,6 +195,9 @@ Deno.test("E1: strict validation — any bad shape is no read at all", () => {
       confidence: 0.9,
       stated_values: {},
       flow_action: "answer",
+      wants_action: false,
+      requirements: [],
+      amends_pending: false,
     },
   );
 });

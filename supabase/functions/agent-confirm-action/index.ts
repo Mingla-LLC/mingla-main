@@ -78,9 +78,12 @@ import {
 import { retypeAriRefusal } from "../_shared/agentToolHelpers.ts";
 import { emitOwnerText } from "../_shared/ariOwnerEmit.ts";
 import {
+  type AriRequirementReconciliation,
+  ariRequirementsFromProposalArgs,
   type AriScopeIssue,
   ariScopeTextForTurn,
   proposalScopeIssue,
+  reconcileAriRequirements,
   resolveAriStatedScope,
 } from "../_shared/ariRequirements.ts";
 import {
@@ -108,6 +111,13 @@ import {
   type AriFailureReply,
   buildAriFailureReply,
 } from "../_shared/ariFailureCopy.ts";
+import {
+  ariBriefAfterOutcome,
+  ariBriefWithWaiting,
+} from "../_shared/ariConversationBrief.ts";
+import { readAriRollout } from "../_shared/ariRollout.ts";
+
+const ARI_W1_MEMORY_VERSION_KEY = "ari-4637-w1-memory";
 
 interface RequestBody {
   action: "confirm" | "cancel";
@@ -135,6 +145,7 @@ type Response_ =
     pending_action_id: string;
     tool_name: string;
     result: unknown;
+    requirement_reconciliation?: AriRequirementReconciliation[];
     followup_text?: string;
     next_pending_action_id?: string;
     task_state_revision?: number;
@@ -528,6 +539,8 @@ export { toolErrorHttpStatus } from "./executionOutcome.ts";
 interface ConversationTaskRow {
   id: string;
   brand_id: string | null;
+  brief: unknown;
+  brief_brand_id: string | null;
   task_state: unknown;
   task_state_revision: number;
   summary: string | null;
@@ -592,7 +605,9 @@ async function loadConversationTask(
 ): Promise<{ row: ConversationTaskRow; state: TaskStateV1 } | null> {
   if (!conversationId) return null;
   const { data, error } = await client.from("agent_conversations")
-    .select("id, brand_id, task_state, task_state_revision, summary")
+    .select(
+      "id, brand_id, brief, brief_brand_id, task_state, task_state_revision, summary",
+    )
     .eq("id", conversationId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -617,6 +632,8 @@ async function persistTaskOutcome(args: {
   errorCode?: string;
   assistantMessageId?: string;
   choices?: AgentChoicesV2;
+  nextWaiting?: { tool: string; title: string } | null;
+  w1Memory: boolean;
 }): Promise<number | undefined> {
   if (
     !args.conversation ||
@@ -647,6 +664,26 @@ async function persistTaskOutcome(args: {
   }
   const expectedRevision = args.conversation.row.task_state_revision;
   const nowIso = new Date().toISOString();
+  const brief = args.w1Memory
+    ? ariBriefAfterOutcome({
+      previous: args.conversation.row.brief,
+      brandId: args.conversation.row.brief_brand_id,
+      outcome: args.outcome,
+      receiptTitle: args.outcome === "executed"
+        ? receiptTitle(args.toolName)
+        : null,
+      ...(resource
+        ? {
+          lastObject: {
+            kind: "event" as const,
+            id: resource.id,
+            title: resource.label,
+          },
+        }
+        : {}),
+      nextWaiting: args.nextWaiting ?? null,
+    })
+    : null;
   const { data, error } = await args.client.rpc("commit_agent_task_outcome", {
     p_user_id: args.userId,
     p_conversation_id: args.conversation.row.id,
@@ -658,6 +695,8 @@ async function persistTaskOutcome(args: {
     ),
     p_summary_through_message_id: args.assistantMessageId ?? null,
     p_now: nowIso,
+    p_brief: brief,
+    p_brief_brand_id: brief ? args.conversation.row.brief_brand_id : null,
   });
   if (error || data !== true) {
     throw new TaskStateError(
@@ -843,6 +882,11 @@ async function handleConfirmAction(args: {
       "You no longer have access to this conversation's brand.",
     );
   }
+  const w1MemoryOn = (await readAriRollout(
+    pendingStateClient,
+    ARI_W1_MEMORY_VERSION_KEY,
+    conversationTask?.row.brand_id ?? pending.related_brand_id ?? null,
+  )).on;
 
   // #4389 AR-13 — a confirmation card is bound to the brand it was proposed
   // for; confirming it while another brand is selected is refused.
@@ -913,6 +957,7 @@ async function handleConfirmAction(args: {
         outcome: "cancelled",
         toolName: pending.tool_name,
         assistantMessageId: terminalMessageId,
+        w1Memory: w1MemoryOn,
       });
     } catch (err: unknown) {
       if (err instanceof TaskStateError) {
@@ -1095,6 +1140,7 @@ async function handleConfirmAction(args: {
           outcome: "expired",
           toolName: pending.tool_name,
           assistantMessageId: terminalMessageId,
+          w1Memory: w1MemoryOn,
         });
       } catch (err: unknown) {
         if (err instanceof TaskStateError) {
@@ -1135,7 +1181,11 @@ async function handleConfirmAction(args: {
   }
 
   // #2019: resolve and authorize final edited scope while still pending.
-  const storedArgs = { ...(pending.tool_args as Record<string, unknown>) };
+  const storedWireArgs = {
+    ...(pending.tool_args as Record<string, unknown>),
+  };
+  const storedRequirements = ariRequirementsFromProposalArgs(storedWireArgs);
+  const storedArgs = { ...storedWireArgs };
   // Proposal context is server-owned presentation data. It is neither editable
   // nor part of any model tool schema, so it must never enter final auth or the
   // domain executor (which both reject undeclared arguments).
@@ -1261,6 +1311,7 @@ async function handleConfirmAction(args: {
           toolName: pending.tool_name,
           errorCode: code,
           assistantMessageId: terminalMessageId,
+          w1Memory: w1MemoryOn,
         });
       } catch {
         return errorResponse(
@@ -1429,6 +1480,14 @@ async function handleConfirmAction(args: {
       args: canonicalArgs,
       pending_action_id: replacementPendingActionId,
     };
+    const replacementBrief = w1MemoryOn
+      ? ariBriefWithWaiting({
+        previous: editedCreateEventTask.row.brief,
+        brandId: editedCreateEventTask.row.brief_brand_id,
+        tool: pending.tool_name,
+        title: proposalOwnerLead(pending.tool_name, canonicalArgs),
+      })
+      : null;
     const { data: committed, error: commitError } = await pendingStateClient
       .rpc(
         "commit_agent_task_assistant_turn",
@@ -1450,6 +1509,10 @@ async function handleConfirmAction(args: {
           p_prompt_version: TENANT_CONTEXT_VERSION,
           p_model_version: ARI_MODEL_VERSION,
           p_now: nowIso,
+          p_brief: replacementBrief,
+          p_brief_brand_id: replacementBrief
+            ? editedCreateEventTask.row.brief_brand_id
+            : null,
         },
       );
     if (commitError || committed !== true) {
@@ -1559,6 +1622,7 @@ async function handleConfirmAction(args: {
             toolName: tool.name,
             errorCode: err instanceof ToolError ? err.code : "EXECUTION_FAILED",
             assistantMessageId: terminalMessageId,
+            w1Memory: w1MemoryOn,
           });
         } catch {
           return errorResponse(
@@ -1628,6 +1692,11 @@ async function handleConfirmAction(args: {
 
   let terminalMessageId: string | undefined;
   let receiptDurable = false;
+  const requirementReconciliation = reconcileAriRequirements(
+    storedRequirements,
+    tool.name,
+    { execution_result: result },
+  );
   try {
     await appendPendingActivity({
       client: pendingStateClient,
@@ -1813,7 +1882,7 @@ async function handleConfirmAction(args: {
   // A weak continuation model must not append an unrelated research or scope
   // error after a successful event write; a genuine next protected proposal
   // is still persisted separately below.
-  const rawFollowupText = tool.name === "create_event" ||
+  const baseFollowupText = tool.name === "create_event" ||
       (liveRun && websiteSetupApprovedWriteFollowup(tool.name))
     ? undefined
     : tool.name === "draft_campaign" ||
@@ -1829,6 +1898,30 @@ async function handleConfirmAction(args: {
     // safely, or were all claims the records do not back, says the server's
     // own receipt line.
     : continuation?.text || buildFollowupText(tool.name, result);
+  const unreconciledRequirements = requirementReconciliation.filter((item) =>
+    item.status === "needs_review"
+  );
+  const displayRequirement = (text: string): string =>
+    emitOwnerText(
+      "card_value",
+      sanitizeAriUserFacingDiagnostics(text).replace(/[<>]/g, ""),
+      { surface: "receipt_requirement" },
+    ) || "A requested condition needs review";
+  const displayRequirementReconciliation = requirementReconciliation.map((
+    requirement,
+  ) => ({ ...requirement, text: displayRequirement(requirement.text) }));
+  const displayUnreconciledRequirements = displayRequirementReconciliation
+    .filter((item) => item.status === "needs_review");
+  const rawFollowupText = unreconciledRequirements.length > 0
+    ? `${
+      baseFollowupText ?? "The action completed."
+    } I couldn't verify these conditions in the saved result: ${
+      displayUnreconciledRequirements.map((item) => item.text).join("; ")
+    }.`
+    : requirementReconciliation.length > 0
+    ? baseFollowupText ??
+      "The action completed, and I verified the requested conditions in the saved result."
+    : baseFollowupText;
   // #4453: a plan that was put back saved nothing, so it gets no "Saved in
   // Mingla" receipt; the follow-up line says which step stopped it.
   const siteChangeSetNotApplied = tool.name === SITE_CHANGE_SET_TOOL &&
@@ -1861,19 +1954,30 @@ async function handleConfirmAction(args: {
   const assistantMessageId = crypto.randomUUID();
   const persistedFollowupText = followupText ??
     (rendition ? `${receiptTitle(tool.name)}.` : undefined);
-  if ((followupText || rendition) && pending.conversation_id) {
-    await pendingStateClient.from("agent_messages").insert({
+  const shouldPersistAssistantReceipt = Boolean(
+    followupText || rendition || requirementReconciliation.length > 0,
+  ) && Boolean(pending.conversation_id);
+  let assistantReceiptPersisted = false;
+  if (shouldPersistAssistantReceipt && pending.conversation_id) {
+    const { error: assistantReceiptError } = await pendingStateClient.from(
+      "agent_messages",
+    ).insert({
       id: assistantMessageId,
       conversation_id: pending.conversation_id,
       user_id: userId,
       role: "assistant",
       content: {
         text: persistedFollowupText ?? "",
-        ...((choices || rendition)
+        ...((choices || rendition || requirementReconciliation.length > 0)
           ? {
             structured: {
               ...(choices ? { choices } : {}),
               ...(rendition ? { rendition } : {}),
+              ...(requirementReconciliation.length > 0
+                ? {
+                  requirement_reconciliation: displayRequirementReconciliation,
+                }
+                : {}),
             },
           }
           : {}),
@@ -1881,36 +1985,13 @@ async function handleConfirmAction(args: {
       prompt_version: TENANT_CONTEXT_VERSION,
       model_version: ARI_MODEL_VERSION,
     });
-  }
-
-  let nextTaskRevision: number | undefined;
-  try {
-    nextTaskRevision = await persistTaskOutcome({
-      client: pendingStateClient,
-      userId,
-      conversation: conversationTask,
-      pendingActionId: pending.id,
-      outcome: "executed",
-      toolName: tool.name,
-      result,
-      assistantMessageId: (followupText || rendition) && pending.conversation_id
-        ? assistantMessageId
-        : terminalMessageId,
-      choices,
-    });
-  } catch (err: unknown) {
-    if (err instanceof TaskStateError) {
-      return errorResponse(
-        409,
-        "TASK_RECOVERY_REQUIRED",
-        "The action completed once, but Ari needs a refresh to reconcile the plan.",
-      );
+    assistantReceiptPersisted = !assistantReceiptError;
+    if (assistantReceiptError) {
+      console.error(JSON.stringify({
+        event: "ari_requirement_receipt_persist_failed",
+        tool_name: tool.name,
+      }));
     }
-    return errorResponse(
-      409,
-      "TASK_RECOVERY_REQUIRED",
-      "The action completed once, but Ari needs a refresh to reconcile the plan.",
-    );
   }
 
   let nextPendingActionId: string | undefined;
@@ -1983,6 +2064,56 @@ async function handleConfirmAction(args: {
     }
   }
 
+  let nextTaskRevision: number | undefined;
+  try {
+    nextTaskRevision = await persistTaskOutcome({
+      client: pendingStateClient,
+      userId,
+      conversation: conversationTask,
+      pendingActionId: pending.id,
+      outcome: "executed",
+      toolName: tool.name,
+      result,
+      assistantMessageId: assistantReceiptPersisted
+        ? assistantMessageId
+        : terminalMessageId,
+      choices,
+      nextWaiting: nextPendingActionId && continuation?.kind === "proposal"
+        ? {
+          tool: continuation.toolName,
+          title: proposalOwnerLead(
+            continuation.toolName,
+            continuation.toolArgs,
+          ),
+        }
+        : null,
+      w1Memory: w1MemoryOn,
+    });
+  } catch (err: unknown) {
+    if (nextPendingActionId) {
+      await pendingStateClient.from("agent_pending_actions")
+        .update({
+          status: "cancelled",
+          failure_reason: "TASK_STATE_CONFLICT",
+        })
+        .eq("id", nextPendingActionId)
+        .eq("status", "pending");
+      nextPendingActionId = undefined;
+    }
+    if (err instanceof TaskStateError) {
+      return errorResponse(
+        409,
+        "TASK_RECOVERY_REQUIRED",
+        "The action completed once, but Ari needs a refresh to reconcile the plan.",
+      );
+    }
+    return errorResponse(
+      409,
+      "TASK_RECOVERY_REQUIRED",
+      "The action completed once, but Ari needs a refresh to reconcile the plan.",
+    );
+  }
+
   // #3355 P3 (3(b).5): the server decides and persists what comes next.
   let next: ConfirmNext | null = null;
   let flowState: FlowStateView | null = null;
@@ -2036,6 +2167,9 @@ async function handleConfirmAction(args: {
     pending_action_id: pending.id,
     tool_name: tool.name,
     result,
+    ...(requirementReconciliation.length > 0
+      ? { requirement_reconciliation: displayRequirementReconciliation }
+      : {}),
     followup_text: followupText,
     next,
     flow_state: flowState,

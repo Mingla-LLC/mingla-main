@@ -1,0 +1,676 @@
+// MINGLA-INVARIANT: I-ARI-W1-BOUNDED-RELEVANT-TOOLS | issue #4637 | Every registered Ari tool belongs to a selectable toolset, and a normal turn offers at most twelve domain tools plus request_tools while preserving the requested target and its required companion reads.
+// MINGLA-INVARIANT: I-ARI-W1-USEFUL-ANSWER | issue #4637 | A successful read may not end in empty or filler-only prose; an action that stopped after a read is repaired or falls back to a specific truthful result.
+// MINGLA-INVARIANT: I-ARI-W1-HEDGES-STAY-HEDGED | issue #4637 | A requirement whose value was marked uncertain is excluded from firm requirements, so words such as probably or proposed cannot become confirmed facts or actions.
+
+import {
+  assert,
+  assertEquals,
+  assertMatch,
+  assertStringIncludes,
+} from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { AGENT_TOOLS } from "../agentTools.ts";
+import { inferAriToolsets, selectAriTools } from "../agentToolsets.ts";
+import {
+  checkAnswerShape,
+  deterministicEventSettingsAnswer,
+  deterministicReadAnswer,
+  eventSettingsInitialRead,
+  eventSettingsReadAfterList,
+  isAriFillerOnly,
+  isEventSettingsRequest,
+  preserveOwnerUncertainty,
+} from "../ariAnswerShape.ts";
+import { runAgentLoop } from "../agentLoop.ts";
+import {
+  composeAriCapabilitiesAnswer,
+  composeAriCapabilityGap,
+} from "../ariCapabilitiesAnswer.ts";
+import {
+  buildAriConversationBrief,
+  selectAriHistoryWindow,
+} from "../ariConversationBrief.ts";
+import { parseAriIntentRead } from "../ariIntentRead.ts";
+import {
+  ariProposalLeadWithRequirements,
+  ariRequirementsFromProposalArgs,
+  blockingAriRequirement,
+  reconcileAriRequirements,
+} from "../ariRequirements.ts";
+import {
+  selectTurnTools,
+  unreachableAriToolNames,
+} from "../ariTurnToolSelection.ts";
+import { classifyFlowText, textChoiceFor } from "../ariFlows/runner.ts";
+import { hoursWords, parseVenueHours } from "../ariFlows/offerings/venue.ts";
+
+Deno.test("#4637 W1 all registered tools are reachable and a turn stays bounded", () => {
+  assertEquals(unreachableAriToolNames(AGENT_TOOLS), []);
+  const selected = selectTurnTools({
+    all: AGENT_TOOLS,
+    toolsets: ["core", "listings"],
+    text: "Show Sunday Rooftop Sessions settings",
+    maxTools: 12,
+    activeBrand: { default_currency: "NGN" },
+    targetToolName: "list_events",
+  });
+  assert(selected.some((tool) => tool.name === "list_events"));
+  assert(selected.some((tool) => tool.name === "get_event_settings"));
+  assertEquals(selected.at(-1)?.name, "request_tools");
+  assert(selected.filter((tool) => tool.name !== "request_tools").length <= 12);
+  assertEquals(
+    new Set(selected.map((tool) => tool.name)).size,
+    selected.length,
+  );
+
+  const crowded = selectTurnTools({
+    all: AGENT_TOOLS,
+    toolsets: ["core", "listings", "marketing"],
+    text: "Create a discount after checking the event settings",
+    maxTools: 12,
+    activeBrand: { default_currency: "NGN" },
+    targetToolName: "create_discount",
+  });
+  for (
+    const required of [
+      "create_discount",
+      "list_events",
+      "get_event_settings",
+      "request_tools",
+    ]
+  ) {
+    assert(crowded.some((tool) => tool.name === required), required);
+  }
+  assert(crowded.filter((tool) => tool.name !== "request_tools").length <= 12);
+
+  for (const neutral of ["Hello", "Show event sales", "Check my website"]) {
+    const names = selectAriTools(
+      AGENT_TOOLS,
+      inferAriToolsets(neutral),
+      12,
+      neutral,
+    ).map((tool) => tool.name);
+    assertEquals(names.includes("request_account_deletion"), false, neutral);
+    assertEquals(names.includes("manage_support_inbox"), false, neutral);
+  }
+  assert(
+    selectAriTools(
+      AGENT_TOOLS,
+      inferAriToolsets("Delete my account"),
+      12,
+      "Delete my account",
+    ).some((tool) => tool.name === "request_account_deletion"),
+  );
+  assert(
+    selectAriTools(
+      AGENT_TOOLS,
+      inferAriToolsets("Open my support ticket"),
+      12,
+      "Open my support ticket",
+    ).some((tool) => tool.name === "manage_support_inbox"),
+  );
+});
+
+Deno.test("#4637 loop selector and expansion are rollout-gated and bounded", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const initial = source.slice(
+    source.indexOf("if (w1ToolSelection.on) {"),
+    source.indexOf(
+      "if (truthReadLane)",
+      source.indexOf("if (w1ToolSelection.on) {"),
+    ),
+  );
+  assertStringIncludes(initial, "selectTurnTools({");
+  assertStringIncludes(initial, "? 16 : 12");
+  const expansion = source.slice(
+    source.indexOf('if (call.name === "request_tools")'),
+    source.indexOf(
+      "append_agent_chat_tool_result",
+      source.indexOf('if (call.name === "request_tools")'),
+    ),
+  );
+  assertStringIncludes(expansion, "w1ToolSelection.on");
+  assertStringIncludes(expansion, "selectTurnTools({");
+  assertStringIncludes(expansion, "? 16 : 12");
+  assertStringIncludes(expansion, "selectAriTools(");
+
+  const expanded = selectTurnTools({
+    all: AGENT_TOOLS,
+    toolsets: ["core", "listings", "marketing", "money"],
+    text: "Show the latest event settings",
+    maxTools: 12,
+    activeBrand: { default_currency: "NGN" },
+  });
+  assert(expanded.some((tool) => tool.name === "list_events"));
+  assert(expanded.some((tool) => tool.name === "get_event_settings"));
+  assert(expanded.filter((tool) => tool.name !== "request_tools").length <= 12);
+});
+
+Deno.test("#4637 production regression: settings reads cannot collapse to filler or empty output", () => {
+  assert(isAriFillerOnly("Here's what I found."));
+  assertEquals(
+    checkAnswerShape({ text: "Here's what I found." }),
+    "FILLER_ONLY",
+  );
+  assertEquals(checkAnswerShape({ text: "" }), "EMPTY_TEXT");
+  assertEquals(
+    checkAnswerShape({
+      text: "I found Sunday Rooftop Sessions.",
+      lastStepWasRead: true,
+      hostAskedAction: true,
+    }),
+    "ACTION_ENDED_ON_READ",
+  );
+  const fallback = deterministicReadAnswer("get_event_settings", {
+    rows: [{ event_id: "event-1" }],
+  });
+  assertMatch(fallback, /event settings/i);
+  assertEquals(isAriFillerOnly(fallback), false);
+});
+
+Deno.test("#4637 production regression: recent and exact-title settings resolve one bounded second read", () => {
+  assert(isEventSettingsRequest("Show Sunday Rooftop Sessions settings"));
+  assert(
+    isEventSettingsRequest(
+      "What are Harmattan Club's most recent event settings?",
+    ),
+  );
+  assertEquals(isEventSettingsRequest("Change my website settings"), false);
+  const events = {
+    events: [{
+      id: "event-new",
+      title: "Sunday Rooftop Sessions",
+      updated_at: "2026-11-27T12:00:00Z",
+    }, {
+      id: "event-old",
+      title: "Friday Supper",
+      updated_at: "2026-11-20T12:00:00Z",
+    }],
+  };
+  assertEquals(
+    eventSettingsReadAfterList(
+      "What are Harmattan Club's most recent event settings?",
+      events,
+    ),
+    {
+      kind: "read",
+      eventId: "event-new",
+      title: "Sunday Rooftop Sessions",
+    },
+  );
+  assertEquals(
+    eventSettingsReadAfterList("Show Sunday Rooftop Sessions settings", events),
+    {
+      kind: "read",
+      eventId: "event-new",
+      title: "Sunday Rooftop Sessions",
+    },
+  );
+  assertEquals(
+    eventSettingsReadAfterList("Show Party Night settings", {
+      events: [{ id: "art", title: "Art" }, {
+        id: "party",
+        title: "Party Night",
+      }],
+    }),
+    { kind: "read", eventId: "party", title: "Party Night" },
+  );
+  assertEquals(
+    eventSettingsReadAfterList("Show the latest event settings", {
+      events: events.events.map((event) => ({
+        ...event,
+        updated_at: "2026-11-27T12:00:00Z",
+      })),
+    })?.kind,
+    "clarify",
+  );
+  const answer = deterministicEventSettingsAnswer({
+    event: {
+      title: "Sunday Rooftop Sessions",
+      starts_at: "2026-12-06T18:00:00Z",
+      ends_at: "2026-12-06T22:00:00Z",
+    },
+    refund_policy_set: true,
+    tiers: [{
+      name: "General",
+      sells_online: true,
+      sells_at_door: true,
+      requires_approval: false,
+      payment_plan: null,
+    }],
+    headcount: {
+      capacity_total: 60,
+      tickets_held: 47,
+      tickets_held_known: true,
+    },
+  });
+  assertMatch(answer, /Sunday Rooftop Sessions/);
+  assertMatch(answer, /door yes/);
+  assertMatch(answer, /Capacity: 60; tickets issued: 47/);
+  assertEquals(isAriFillerOnly(answer), false);
+});
+
+Deno.test("#4637 production settings continuation is always-on in both loop states", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const loopStart = source.indexOf("const loopRun = runAgentLoop({");
+  const loopEnd = source.indexOf("recoverReadsFromPrematureText:", loopStart);
+  assert(loopStart > 0 && loopEnd > loopStart);
+  const loopLane = source.slice(loopStart, loopEnd);
+  assertStringIncludes(loopLane, "completeAfterInitialReads:");
+  assertStringIncludes(loopLane, "completeEventSettingsRead(");
+  assertStringIncludes(loopLane, "expandInitialReads:");
+  assertStringIncludes(loopLane, "requiredEventSettingsRead(");
+  assertEquals(loopLane.includes("w1Answers.on"), false);
+  assertEquals(loopLane.includes("w1Flows.on"), false);
+
+  const singleStart = source.indexOf(
+    "#4637 / #4599 production remediation: one read may reveal",
+  );
+  const singleEnd = source.indexOf(
+    "// #4304: the follow-up's own write",
+    singleStart,
+  );
+  assert(singleStart > 0 && singleEnd > singleStart);
+  const singleLane = source.slice(singleStart, singleEnd);
+  assertStringIncludes(singleLane, "eventSettingsReadAfterList(");
+  assertEquals(singleLane.match(/const secondRead =/g)?.length, 1);
+  assertStringIncludes(singleLane, "await secondTool.executor(");
+  assertEquals(singleLane.includes("w1Answers.on"), false);
+  assertEquals(singleLane.includes("w1Flows.on"), false);
+
+  const deterministicStart = source.indexOf(
+    "if (activeBrand && isEventSettingsRequest(semanticMessage))",
+  );
+  const modelStart = source.indexOf("// Call Gemini", deterministicStart);
+  assert(deterministicStart > 0 && modelStart > deterministicStart);
+  const deterministicLane = source.slice(deterministicStart, modelStart);
+  assertStringIncludes(deterministicLane, 'runSettingsRead("list_events"');
+  assertStringIncludes(
+    deterministicLane,
+    'runSettingsRead("get_event_settings"',
+  );
+  assertStringIncludes(deterministicLane, "return await commitTextTurn({");
+  assertEquals(deterministicLane.includes("w1Answers.on"), false);
+});
+
+Deno.test("#4637 loop-on plus understand-first-off still reads list then settings", async () => {
+  const ownerText = "Show Sunday Rooftop Sessions settings";
+  const initial = eventSettingsInitialRead(ownerText, "brand-1");
+  assert(initial);
+  const calls: string[] = [];
+  const result = await runAgentLoop({
+    initialCalls: [initial],
+    expandInitialReads: (observations) => {
+      const listed = observations.find((item) => item.tool === "list_events");
+      const plan = listed
+        ? eventSettingsReadAfterList(ownerText, listed.result)
+        : null;
+      return plan?.kind === "read"
+        ? [{ name: "get_event_settings", args: { event_id: plan.eventId } }]
+        : [];
+    },
+    completeAfterInitialReads: (observations) => {
+      const settings = observations.find((item) =>
+        item.tool === "get_event_settings" && !item.error
+      );
+      return settings
+        ? deterministicEventSettingsAnswer(settings.result)
+        : null;
+    },
+    callModel: () => {
+      throw new Error("provider prose must not run before settings truth");
+    },
+    classifyTool: () => "read",
+    executeTool: async (call) => {
+      calls.push(call.name);
+      return call.name === "list_events"
+        ? { events: [{ id: "event-1", title: "Sunday Rooftop Sessions" }] }
+        : {
+          event: { title: "Sunday Rooftop Sessions" },
+          refund_policy_set: true,
+          tiers: [],
+          headcount: { capacity_total: 60, tickets_held_known: false },
+        };
+    },
+  });
+  assertEquals(calls, ["list_events", "get_event_settings"]);
+  assertEquals(result.kind, "text");
+  if (result.kind === "text") assertMatch(result.text, /Capacity: 60/);
+});
+
+Deno.test("#4637 hedged outage language never becomes a firm requirement", () => {
+  const parsed = parseAriIntentRead({
+    intent: "tool",
+    target: "draft_guest_update",
+    confidence: 0.96,
+    stated_values: { title: "Power Interruption" },
+    hedged_keys: ["title"],
+    wants_action: true,
+    requirements: [{
+      key: "title",
+      text: "probably unavailable because of a power interruption",
+      kind: "content",
+    }],
+    amends_pending: false,
+  }, {
+    openFlow: null,
+    toolNames: new Set(["draft_guest_update"]),
+  });
+  assert(parsed);
+  assertEquals(parsed.requirements, []);
+  assertEquals(parsed.hedged_keys, ["title"]);
+});
+
+Deno.test("#4637 production regression: guest prose keeps the hedge and strips invented monitoring", () => {
+  const safe = preserveOwnerUncertainty({
+    ownerText:
+      "Draft an update saying power is probably unavailable. Don't promise anything.",
+    answerText:
+      "Power Interruption. We are currently experiencing a power disruption. Our team is monitoring the situation closely.",
+  });
+  assertMatch(safe, /Possible Power Interruption/);
+  assertMatch(safe, /may be experiencing/i);
+  assertEquals(/currently experiencing/i.test(safe), false);
+  assertEquals(/team is monitoring/i.test(safe), false);
+  assertEquals(
+    preserveOwnerUncertainty({
+      ownerText: "The venue is probably flooded.",
+      answerText: "The venue is flooded.",
+    }),
+    "Unconfirmed: The venue is flooded.",
+  );
+  assertEquals(
+    preserveOwnerUncertainty({
+      ownerText: "The event might be cancelled.",
+      answerText: "The event is cancelled.",
+    }),
+    "Unconfirmed: The event is cancelled.",
+  );
+  assertEquals(
+    /monitoring/i.test(preserveOwnerUncertainty({
+      ownerText: "I heard the team is contacting guests — is that true?",
+      answerText: "Our team is monitoring the situation.",
+    })),
+    false,
+  );
+});
+
+Deno.test("#4637 one-question and known-slot repair uses durable canonical values", () => {
+  assertEquals(
+    checkAnswerShape({ text: "What date? What time?" }),
+    "MULTIPLE_SLOT_QUESTIONS",
+  );
+  assertEquals(
+    checkAnswerShape({
+      text: "Which event should I use?",
+      knownSlots: { event: "Sunday Rooftop Sessions" },
+    }),
+    "KNOWN_SLOT_ASKED",
+  );
+  assertEquals(
+    checkAnswerShape({
+      text: "Which bank country should I use?",
+      knownSlots: { payout_country: "NG" },
+    }),
+    "KNOWN_SLOT_ASKED",
+  );
+  assertEquals(
+    checkAnswerShape({
+      text: "Which bank country should I use?",
+      knownSlots: { payout_country: null },
+    }),
+    null,
+  );
+});
+
+Deno.test("#4637 requirements show exact mapped versus review status and survive proposal context", () => {
+  const requirements = [{
+    key: "percent_off",
+    text: "10% off",
+    kind: "value" as const,
+  }, {
+    key: "scope",
+    text: "only VIP tickets",
+    kind: "scope" as const,
+  }];
+  const mapped = reconcileAriRequirements(
+    requirements,
+    "create_discount",
+    { value_bps: 1_000, targets: [{ target_id: "tier-1" }] },
+  );
+  assertEquals(mapped[0].status, "satisfied");
+  assertEquals(mapped[0].matched_fields, ["value_bps"]);
+  assertEquals(mapped[1].status, "needs_review");
+  assertEquals(
+    ariRequirementsFromProposalArgs({
+      __proposal_context: { ari_requirements: mapped },
+    }),
+    requirements,
+  );
+  assertEquals(blockingAriRequirement("create_discount", mapped)?.key, "scope");
+  const canonicallyScoped = reconcileAriRequirements(
+    requirements,
+    "create_discount",
+    { value_bps: 1_000, targets: [{ target_id: "tier-1" }] },
+    { satisfiedKeys: ["scope"] },
+  );
+  assertEquals(canonicallyScoped[1].matched_fields, ["server_evidence"]);
+  assertEquals(
+    blockingAriRequirement("create_discount", canonicallyScoped),
+    null,
+  );
+  assertEquals(blockingAriRequirement("update_event", mapped), null);
+  assertMatch(
+    ariProposalLeadWithRequirements("Confirm this discount.", mapped),
+    /Needs review: only VIP tickets/,
+  );
+});
+
+Deno.test("#4637 money reconciliation blocks before persistence and is additive in cards", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const base = source.indexOf("async function commitPendingTurnBase");
+  const block = source.indexOf("blockingAriRequirement(", base);
+  const insert = source.indexOf('"agent_pending_actions"', base);
+  assert(base > 0 && block > base && insert > block);
+  assertStringIncludes(
+    source.slice(block, insert),
+    "ariRequirementClarification(",
+  );
+  assertStringIncludes(source.slice(base), "lead_text: proposalLead");
+  assertStringIncludes(
+    source.slice(base),
+    "requirement_reconciliation: displayReconciliation",
+  );
+});
+
+Deno.test("#4637 capabilities are account-aware with exactly three next steps and honest gaps", () => {
+  const answer = composeAriCapabilitiesAnswer({
+    hasBrand: true,
+    brandName: "Harmattan Club",
+    eventCount: 2,
+    publishedEventCount: 1,
+    payoutsReady: true,
+    websiteState: "live",
+    canManageEvents: true,
+    canManageMarketing: true,
+    canManageWebsite: true,
+    canReadWebsite: true,
+    canManageMoney: true,
+  });
+  assertMatch(answer.text, /Harmattan Club/);
+  assertEquals(answer.choices.kind, "next_step");
+  assertEquals(answer.choices.options.length, 3);
+  const unknownSite = composeAriCapabilitiesAnswer({
+    hasBrand: true,
+    brandName: "Harmattan Club",
+    eventCount: 2,
+    websiteState: null,
+    payoutsReady: null,
+    publishedEventCount: null,
+  });
+  assertEquals(
+    unknownSite.choices.options.some((option) => option.id === "setup_website"),
+    false,
+  );
+  assertEquals(
+    unknownSite.choices.options.some((option) =>
+      option.id === "create_event" || option.id === "finish_payouts"
+    ),
+    false,
+  );
+  const scanner = composeAriCapabilitiesAnswer({
+    hasBrand: true,
+    brandName: "Harmattan Club",
+    eventCount: 0,
+    publishedEventCount: 1,
+    payoutsReady: false,
+    websiteState: "none",
+    canManageEvents: false,
+    canManageMarketing: false,
+    canManageWebsite: false,
+    canReadWebsite: false,
+    canManageMoney: false,
+  });
+  assertEquals(
+    scanner.choices.options.some((option) =>
+      ["create_event", "make_discount", "setup_website", "finish_payouts"]
+        .includes(option.id)
+    ),
+    false,
+  );
+  const eventManager = composeAriCapabilitiesAnswer({
+    hasBrand: true,
+    brandName: "Harmattan Club",
+    eventCount: 1,
+    publishedEventCount: 0,
+    payoutsReady: false,
+    websiteState: null,
+    canManageEvents: true,
+    canManageMoney: false,
+  });
+  assertEquals(
+    eventManager.choices.options.some((option) =>
+      option.id === "finish_payouts"
+    ),
+    false,
+  );
+  const gap = composeAriCapabilityGap("Please make a QR code for my event");
+  assert(gap);
+  assertMatch(gap.text, /don't have a direct chat action/i);
+  assertEquals(/\bI can(?:not|'t)\b/i.test(gap.text), false);
+  assertEquals(/future update/i.test(gap.text), false);
+  const liveGuide = composeAriCapabilityGap(
+    "Please make a QR code for my event",
+    {
+      results: [{
+        status: "live",
+        how_to: "Open the event, then tap Share and QR code.",
+      }],
+    },
+  );
+  assertEquals(
+    liveGuide?.text,
+    "Open the event, then tap Share and QR code.",
+  );
+  const reviewGuide = composeAriCapabilityGap(
+    "Please make a QR code for my event",
+    {
+      results: [{
+        status: "needs_review",
+        support_wording: "Look for QR code under Share.",
+      }],
+    },
+  );
+  assertMatch(
+    reviewGuide?.text ?? "",
+    /may be available, but it needs review/i,
+  );
+});
+
+Deno.test("#4637 runtime capability reads are canonical and fail-soft", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const start = source.indexOf("composeAriCapabilitiesAnswer({");
+  const end = source.indexOf("}, /^\\s*", start);
+  assert(start > 0 && end > start);
+  const lane = source.slice(start, end);
+  assertStringIncludes(source.slice(start - 2_500, end), 'from("brand_sites")');
+  assertStringIncludes(source.slice(start - 2_500, end), 'count: "exact"');
+  assertStringIncludes(lane, "websiteState,");
+  assertStringIncludes(lane, "payoutsReady: payoutReady");
+  assertStringIncludes(lane, "eventCount: capabilityEventCount");
+  assertStringIncludes(source, "callerPassesMoneyPredicate(");
+  assertStringIncludes(source, '"biz_can_manage_payments_for_brand"');
+  assertEquals(source.includes("canManageMoney: activeRank >= 30"), false);
+  assertStringIncludes(source, 'select("payment_country,payout_country")');
+  assertStringIncludes(source, "persistedBrief?.last_object?.title");
+  assertEquals(lane.includes('websiteState: "none"'), false);
+});
+
+Deno.test("#4637 brief is brand-bound and history keeps eight owner turns within bounds", () => {
+  const brief = buildAriConversationBrief({
+    brand: { id: "brand-1", name: "Harmattan Club" },
+    openRequest: "Check Sunday Rooftop Sessions",
+    requirements: [{ key: "scope", text: "Only VIP tickets", kind: "scope" }],
+  });
+  assertEquals(brief.brand.id, "brand-1");
+  assertEquals(brief.requirements[0].text, "Only VIP tickets");
+  const rows = Array.from({ length: 12 }, (_, index) => [
+    { role: "user", content: { text: `owner ${index}` } },
+    {
+      role: "tool",
+      tool_results: { payload: "x".repeat(2_000) },
+    },
+  ]).flat();
+  const window = selectAriHistoryWindow(rows);
+  assertEquals(window.filter((row) => row.role === "user").length, 8);
+  assert(JSON.stringify(window).length <= 24_000);
+  assert(JSON.stringify(window).includes("summary"));
+});
+
+Deno.test("#4637 free-form setup exits and 24-hour venue hours are deterministic", () => {
+  assertEquals(classifyFlowText("leave this setup"), "other");
+  assertEquals(classifyFlowText("exit the setup"), "other");
+  assertEquals(classifyFlowText("leave this setup", { wave1: true }), "stop");
+  assertEquals(classifyFlowText("exit the setup", { wave1: true }), "stop");
+  assertEquals(classifyFlowText("not now"), "not_now");
+  assert(parseVenueHours("24 hours daily").problem);
+  const parsed = parseVenueHours("24 hours daily", { wave1: true });
+  assertEquals(parsed.problem, null);
+  assertEquals(parsed.missing, []);
+  assertEquals(parsed.rows.length, 7);
+  assert(
+    parsed.rows.every((row) =>
+      row.open_time === "00:00" && row.close_time === "00:00" && !row.is_closed
+    ),
+  );
+  assertMatch(hoursWords(parsed.rows, { wave1: true }), /open 24 hours/i);
+  assertEquals(/open 24 hours/i.test(hoursWords(parsed.rows)), false);
+  assertMatch(hoursWords(parsed.rows), /12am–12am/i);
+  const card = {
+    schema_version: 1 as const,
+    artefact_id: "q:run:question",
+    run_id: "run",
+    step_key: "step",
+    question_id: "question",
+    kind: "question" as const,
+    reuse_key: "step",
+    title: "Choose",
+    text: "Choose one",
+    options: [{ id: "cancel", label: "Cancel this item" }, {
+      id: "leave_setup",
+      label: "Leave setup",
+    }],
+  };
+  assertEquals(textChoiceFor(card, "Cancel this item"), "cancel");
+  assertEquals(
+    textChoiceFor(card, "leave this setup", { wave1: true }),
+    "leave_setup",
+  );
+});

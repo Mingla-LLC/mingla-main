@@ -979,7 +979,10 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   assertMatch(chat, /activeBrand && understandFirst\s*\? getAriBrandSnapshot/);
   assertMatch(chat, /body\.client_context === undefined \|\| !understandFirst/);
   assertMatch(chat, /understandFirst\s*\? readAriMemoryForTurn/);
-  assertMatch(chat, /if \(!args\.understandFirst\) return args\.text;/);
+  assertMatch(
+    chat,
+    /if \(!args\.understandFirst\) return preserveSafety\(args\.text\);/,
+  );
   assertEquals(
     [...chat.matchAll(/await guardReplyClaims\(\{\s*understandFirst,/g)].length,
     3,

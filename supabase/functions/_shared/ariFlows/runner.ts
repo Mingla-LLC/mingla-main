@@ -84,6 +84,8 @@ export interface RunnerInput {
    * at 100% for every brand.
    */
   legacy?: boolean;
+  /** #4637 Wave 1 flow behavior is enabled for this brand. */
+  wave1?: boolean;
 }
 
 export interface RunnerDeps {
@@ -181,6 +183,8 @@ const DONE_CLAIM =
 const NOT_NOW_TEXT =
   /^(?:not\s+now|skip(?:\s+(?:it|them|this|that|those))?|later|maybe later|keep going|carry on|go ahead|no thanks)\b/i;
 const STOP_TEXT = /^(?:stop|cancel|never\s?mind|forget\s+it)\b/i;
+const W1_STOP_TEXT =
+  /^(?:leave(?:\s+(?:this|the))?\s+setup|exit(?:\s+(?:this|the))?\s+setup)\b/i;
 
 /**
  * A real question asked aside ("what's a good description?"). Only these
@@ -195,7 +199,9 @@ const DONE_IN_PASSING =
   /\b(?:i[’']?ve|i have|i)\s+(?:just\s+|now\s+|already\s+)?(?:uploaded|added|approved|saved|finished|done|fixed|connected|accepted)\b/i;
 const SKIP_IN_PASSING = /\b(?:skip|not now|later)\b/i;
 const STOP_IN_PASSING =
-  /\b(?:stop|cancel)(?:\s+(?:this|that|it|here|now|setup|website setup|for now|please))*\s*[.!]*$/i;
+  /\b(?:stop|cancel)(?:\s+(?:this|that|it|here|now|setup|website setup|for now|please|the setup))*\s*[.!]*$/i;
+const W1_STOP_IN_PASSING =
+  /\b(?:leave|exit)(?:\s+(?:this|that|it|here|now|setup|website setup|for now|please|the setup))*\s*[.!]*$/i;
 const NEGATED = /\b(?:don[’']?t|do not|never|no need to)\b/i;
 
 export type FlowTextIntent = "done" | "not_now" | "stop" | "question" | "other";
@@ -204,13 +210,19 @@ export type FlowTextIntent = "done" | "not_now" | "stop" | "question" | "other";
  * #3355 — what a typed reply means while a card is open. Intents come before
  * the question test: "can we skip this?" is a skip, not a side question.
  */
-export function classifyFlowText(text: string | undefined): FlowTextIntent {
+export function classifyFlowText(
+  text: string | undefined,
+  options: { wave1?: boolean } = {},
+): FlowTextIntent {
   const normalized = (text ?? "").replace(/\s+/g, " ").trim();
   if (!normalized) return "other";
   const short = normalized.length <= SHORT_REPLY &&
     !NEGATED.test(normalized);
   if (
-    STOP_TEXT.test(normalized) || (short && STOP_IN_PASSING.test(normalized))
+    STOP_TEXT.test(normalized) || (short && STOP_IN_PASSING.test(normalized)) ||
+    options.wave1 &&
+      (W1_STOP_TEXT.test(normalized) ||
+        (short && W1_STOP_IN_PASSING.test(normalized)))
   ) return "stop";
   if (
     NOT_NOW_TEXT.test(normalized) ||
@@ -227,6 +239,7 @@ export function classifyFlowText(text: string | undefined): FlowTextIntent {
 export function textChoiceFor(
   artefact: FlowArtefact | null,
   text: string | undefined,
+  options: { wave1?: boolean } = {},
 ): string | null {
   if (!artefact || !text) return null;
   const normalized = text.replace(/\s+/g, " ").trim();
@@ -235,7 +248,7 @@ export function textChoiceFor(
     option.label.toLowerCase() === normalized.toLowerCase()
   );
   if (exact) return exact.id;
-  switch (classifyFlowText(normalized)) {
+  switch (classifyFlowText(normalized, options)) {
     case "done":
       return has("check") ? "check" : null;
     case "not_now":
@@ -243,6 +256,10 @@ export function textChoiceFor(
       if (has("continue")) return "continue";
       return null;
     case "stop":
+      if (
+        options.wave1 && has("leave_setup") &&
+        (W1_STOP_TEXT.test(normalized) || W1_STOP_IN_PASSING.test(normalized))
+      ) return "leave_setup";
       return has("cancel") ? "cancel" : null;
     default:
       return null;
@@ -341,8 +358,13 @@ function buildArtefact(
   questionId: string,
   ask: AskSpec,
   fallbackTitle: string,
+  wave1 = false,
 ): FlowArtefact {
   const prefix = ask.kind === "handoff" ? "h" : "q";
+  const options = !wave1 ||
+      ask.options.some((option) => option.id === "leave_setup")
+    ? ask.options
+    : [...ask.options, { id: "leave_setup", label: "Leave setup" }];
   return {
     schema_version: 1,
     artefact_id: `${prefix}:${run.id}:${questionId}`,
@@ -357,7 +379,7 @@ function buildArtefact(
       mode: "label",
     }),
     text: ownerSafe(ask.text, fallbackTitle, "flow_text"),
-    options: ask.options.map((option) => ({
+    options: options.map((option) => ({
       ...option,
       label: assertOwnerCopy(option.label, {
         fallback: "Choose this",
@@ -627,6 +649,7 @@ async function followUpAnswer(
     run: next,
     trigger: "turn",
     brandName: input.brandName,
+    ...(input.wave1 ? { wave1: true } : {}),
   });
 }
 
@@ -663,6 +686,7 @@ async function advanceUnderLease(
     answered,
     ...(input.failed ? { failed: input.failed } : {}),
     ...(input.legacy ? { legacy: true } : {}),
+    ...(input.wave1 ? { wave1: true } : {}),
   });
 
   const commit = async (extra: Record<string, unknown>): Promise<FlowRun> => {
@@ -738,7 +762,7 @@ async function advanceUnderLease(
     if (input.flowAction === "park") {
       return await parkOrPass(readFlowRequest(input.ownerText) ?? "request");
     }
-    choiceId = textChoiceFor(open, input.ownerText);
+    choiceId = textChoiceFor(open, input.ownerText, { wave1: input.wave1 });
     // #3355 Wave A (A2) — a typed request for something else (a discount
     // code, a refund, another kind of offering) is never taken as this form
     // card's answer (the FAVY10 sentence must not become an event's title or
@@ -770,6 +794,18 @@ async function advanceUnderLease(
       : open.options.find((candidate) => candidate.id === choiceId);
     const step = openStep;
     if (!option || !step) return { kind: "stale", artefact: open, run };
+    if (choiceId === "leave_setup") {
+      patch.status = "cancelled";
+      patch.current_artefact = null;
+      patch.current_question_id = null;
+      run = await commit({});
+      return {
+        kind: "cancelled",
+        text:
+          "Okay, I've stopped here. Nothing was changed, and everything you already saved stays saved. You can pick this up again anytime.",
+        run,
+      };
+    }
     // `open:<kind>` — one of several route buttons on the same card (#3355).
     if (choiceId === "open" || choiceId.startsWith("open:")) {
       return {
@@ -985,7 +1021,7 @@ async function advanceUnderLease(
       // the change is waiting (no model round-trip, nothing saved).
       if (
         input.trigger === "turn" && input.ownerText?.trim() &&
-        classifyFlowText(input.ownerText) !== "question"
+        classifyFlowText(input.ownerText, { wave1: input.wave1 }) !== "question"
       ) {
         // #3355 Wave A: a new request while a change waits on its card is
         // served, not refused; the pending card itself stays valid.
@@ -1130,7 +1166,9 @@ async function advanceUnderLease(
         // #3355 — the flow owns this chat. Only a genuine side question
         // goes to the model; anything else gets plain words and the same
         // card back at the bottom, never a model round-trip.
-        const intent = classifyFlowText(input.ownerText);
+        const intent = classifyFlowText(input.ownerText, {
+          wave1: input.wave1,
+        });
         if (intent === "question") return { kind: "pass", run };
         if (intent === "stop") {
           patch.status = "cancelled";
@@ -1193,7 +1231,14 @@ async function advanceUnderLease(
     }
 
     const questionId = newId();
-    const artefact = buildArtefact(run, step.key, questionId, ask, step.title);
+    const artefact = buildArtefact(
+      run,
+      step.key,
+      questionId,
+      ask,
+      step.title,
+      input.wave1,
+    );
     setState(step.key, {
       ...ask.record,
       state: ask.kind === "handoff" ? "human_action" : "asked",

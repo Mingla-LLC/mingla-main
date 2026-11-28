@@ -45,7 +45,7 @@ import {
   type RunnerTrigger,
 } from "./runner.ts";
 import type { FlowRequestHint } from "./requestRead.ts";
-import { readAriUnderstandFirst } from "../ariRollout.ts";
+import { readAriRollout, readAriUnderstandFirst } from "../ariRollout.ts";
 import {
   createFlowStore,
   FlowConflict,
@@ -77,6 +77,7 @@ import { LIVE_FLOW_STATUSES } from "./types.ts";
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ARI_W1_FLOWS_VERSION_KEY = "ari-4637-w1-flows";
 
 /** Validate the Host's structured answer (`flow_answer`). */
 export function parseFlowAnswer(value: unknown): FlowAnswer | null {
@@ -1158,6 +1159,8 @@ export interface FlowTurnArgs {
    * at 100% for every brand.
    */
   legacy?: boolean;
+  /** #4637 Wave 1 flow behavior is enabled for this brand. */
+  wave1?: boolean;
   /**
    * #3355 — this turn's attachments as text (a contact list attached in the
    * chat). Read only when the import flow needs them.
@@ -1273,6 +1276,7 @@ async function importFilesTurn(
       ownerText: read.answer.display_text,
       brandName: args.brand!.name,
       ...(args.legacy ? { legacy: true } : {}),
+      ...(args.wave1 ? { wave1: true } : {}),
     }),
   );
 }
@@ -1370,6 +1374,7 @@ export async function decideFlowTurn(
           ownerText: args.flowAnswer.display_text,
           brandName: args.brand.name,
           ...(args.legacy ? { legacy: true } : {}),
+          ...(args.wave1 ? { wave1: true } : {}),
         }),
       );
     }
@@ -1386,6 +1391,7 @@ export async function decideFlowTurn(
         // #3355 Wave E: the intent read's flow_action is primary.
         ...(route.flowAction ? { flowAction: route.flowAction } : {}),
         ...(args.legacy ? { legacy: true } : {}),
+        ...(args.wave1 ? { wave1: true } : {}),
       });
       const website = live.flow_key === WEBSITE_SETUP_FLOW_KEY;
       // #2830 P4: "Start / continue Website setup" points at the open card.
@@ -1512,6 +1518,7 @@ async function completedRunFollowUp(
       answer,
       ownerText: answer.display_text,
       brandName: args.brand.name,
+      ...(args.wave1 ? { wave1: true } : {}),
     }),
   );
 }
@@ -1544,6 +1551,7 @@ async function legacyTypedStart(
       run: started.run,
       trigger: "turn",
       brandName: args.brand.name,
+      ...(args.wave1 ? { wave1: true } : {}),
       legacy: true,
     });
     // The list attached to the same message is read straight away.
@@ -1577,6 +1585,7 @@ async function legacyTypedStart(
       run: started.run,
       trigger: "turn",
       brandName: args.brand.name,
+      ...(args.wave1 ? { wave1: true } : {}),
       legacy: true,
     }),
   );
@@ -1665,6 +1674,7 @@ export async function startFlowFromTool(
       run: started.run,
       trigger: "turn",
       brandName: args.brand.name,
+      ...(args.wave1 ? { wave1: true } : {}),
     });
     // A contact list attached to the same message is read straight away.
     if (def.key === IMPORT_CONTACTS_FLOW_KEY && first.kind === "artefact") {
@@ -1825,6 +1835,7 @@ async function startWebsiteSetup(
       trigger: "turn",
       brandName: args.brand!.name,
       ...(args.legacy ? { legacy: true } : {}),
+      ...(args.wave1 ? { wave1: true } : {}),
     }),
   );
   if (decision.kind === "reply" && started.created) {
@@ -1944,6 +1955,7 @@ async function resumeParkedRun(
     run,
     trigger: "resume",
     brandName: args.brand!.name,
+    ...(args.wave1 ? { wave1: true } : {}),
   });
   const decision = decisionFromOutcome(outcome);
   if (decision.kind !== "none") return decision;
@@ -2053,6 +2065,8 @@ export async function runFlowForConversation(args: {
    * switch for the run's brand.
    */
   legacy?: boolean;
+  /** Test seam; otherwise read from the #4637 Wave 1 rollout. */
+  wave1?: boolean;
 }): Promise<{ outcome: RunnerOutcome | null; run: FlowRun | null }> {
   const store = args.store ?? createFlowStore(args.service, args.userId);
   try {
@@ -2062,6 +2076,12 @@ export async function runFlowForConversation(args: {
     }
     const legacy = args.legacy ??
       !(await readAriUnderstandFirst(args.service, args.brand.id));
+    const wave1 = args.wave1 ??
+      (await readAriRollout(
+        args.service,
+        ARI_W1_FLOWS_VERSION_KEY,
+        args.brand.id,
+      )).on;
     const outcome = await runFlowStep({
       store,
       probes: args.probes ?? buildFlowProbeDeps(
@@ -2079,6 +2099,7 @@ export async function runFlowForConversation(args: {
       ...(args.requireStatus ? { requireStatus: args.requireStatus } : {}),
       brandName: args.brand.name,
       ...(legacy ? { legacy: true } : {}),
+      ...(wave1 ? { wave1: true } : {}),
     });
     return { outcome, run: outcome.run };
   } catch (error) {

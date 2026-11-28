@@ -134,7 +134,10 @@ function item(
   };
 }
 
-function readinessFor(world: World, action: ReadinessAction | null): BrandReadiness {
+function readinessFor(
+  world: World,
+  action: ReadinessAction | null,
+): BrandReadiness {
   const items = [
     item(
       "money.can_sell",
@@ -305,9 +308,10 @@ class MemoryStore implements FlowStore {
     const mine = [...this.runs.values()].filter((r) =>
       r.conversation_id === conversationId
     );
-    const run = mine.find((r) =>
-      !["completed", "cancelled", "expired", "parked"].includes(r.status)
-    ) ?? mine.at(-1);
+    const run =
+      mine.find((r) =>
+        !["completed", "cancelled", "expired", "parked"].includes(r.status)
+      ) ?? mine.at(-1);
     return Promise.resolve(run ? this.view(run) : null);
   }
   getById(runId: string) {
@@ -315,7 +319,6 @@ class MemoryStore implements FlowStore {
     return Promise.resolve(run ? this.view(run) : null);
   }
 }
-
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 async function startRun(
@@ -487,10 +490,20 @@ async function experienceToProposal(world: World, store: MemoryStore) {
   await startRun(store, "create_experience", INTENT);
   assertEquals(stepOf(await turn(world, store)), "experience_title");
   assertEquals(
-    stepOf(await answer(world, store, (r) => form(r, { response: "Lagos Street Food Trail" }))),
+    stepOf(
+      await answer(
+        world,
+        store,
+        (r) => form(r, { response: "Lagos Street Food Trail" }),
+      ),
+    ),
     "experience_description",
   );
-  const short = await answer(world, store, (r) => form(r, { response: "Food!" }));
+  const short = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Food!" }),
+  );
   assert(short.kind === "artefact");
   assertMatch(short.artefact.text, /10 to 500 characters\. Nothing was saved/);
   const vibe = await answer(
@@ -508,28 +521,53 @@ async function experienceToProposal(world: World, store: MemoryStore) {
     type: string;
     options?: { id: string }[];
   }[]).find((b) => b.type === "choices")!.options!.map((o) => o.id);
-  assertEquals(vibeOptions, ["adventurous", "first-date", "romantic", "group-fun"]);
+  assertEquals(vibeOptions, [
+    "adventurous",
+    "first-date",
+    "romantic",
+    "group-fun",
+  ]);
   assertEquals(
-    stepOf(await answer(world, store, (r) => form(r, { choices: ["Group Fun", "Adventurous"] }))),
+    stepOf(
+      await answer(
+        world,
+        store,
+        (r) => form(r, { choices: ["Group Fun", "Adventurous"] }),
+      ),
+    ),
     "experience_stop_name",
   );
   // Stop 1.
   assertEquals(
-    stepOf(await answer(world, store, (r) => form(r, { response: "Market welcome" }))),
+    stepOf(
+      await answer(
+        world,
+        store,
+        (r) => form(r, { response: "Market welcome" }),
+      ),
+    ),
     "experience_stop_description",
   );
   const place1 = await answer(
     world,
     store,
-    (r) => form(r, { response: "Meet your guide and taste fresh agege bread." }),
+    (r) =>
+      form(r, { response: "Meet your guide and taste fresh agege bread." }),
   );
   assertEquals(stepOf(place1), "experience_stop_place");
   assert(place1.kind === "artefact");
   assertEquals(place1.artefact.answer_mode, "form");
   // Typed words are not a place.
-  const typed = await answer(world, store, (r) => form(r, { response: "Balogun market" }));
+  const typed = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Balogun market" }),
+  );
   assert(typed.kind === "artefact");
-  assertMatch(typed.artefact.text, /Pick the address from the search suggestions/);
+  assertMatch(
+    typed.artefact.text,
+    /Pick the address from the search suggestions/,
+  );
   const more1 = await answer(world, store, (r) => form(r, { place: MARKET }));
   assertEquals(stepOf(more1), "experience_stop_more");
   // Stop 2.
@@ -537,8 +575,16 @@ async function experienceToProposal(world: World, store: MemoryStore) {
     stepOf(await answer(world, store, (r) => choice(r, "another"))),
     "experience_stop_name",
   );
-  await answer(world, store, (r) => form(r, { response: "Suya on the island" }));
-  await answer(world, store, (r) => form(r, { response: "Spicy suya and cold zobo by the water." }));
+  await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Suya on the island" }),
+  );
+  await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Spicy suya and cold zobo by the water." }),
+  );
   const more2 = await answer(world, store, (r) => form(r, { place: SUYA }));
   assertEquals(stepOf(more2), "experience_stop_more");
   // The zone came from the brand, so the date is next.
@@ -547,7 +593,13 @@ async function experienceToProposal(world: World, store: MemoryStore) {
     "experience_start",
   );
   assertEquals(
-    stepOf(await answer(world, store, (r) => form(r, { response: "14 November at 6pm" }))),
+    stepOf(
+      await answer(
+        world,
+        store,
+        (r) => form(r, { response: "14 November at 6pm" }),
+      ),
+    ),
     "experience_end",
   );
   // The price is the owner's choice, asked before the draft.
@@ -587,11 +639,21 @@ function nextNov14Year(): number {
 
 Deno.test("P9: experience, venue and stay requests enter their engine flows without the model", () => {
   assertEquals(classifyOfferingIntent(INTENT), "create_experience");
-  assertEquals(classifyOfferingIntent("Create a venue for my restaurant"), "create_venue");
-  assertEquals(classifyOfferingIntent("Set up a stay for my guesthouse"), "create_stay");
+  assertEquals(
+    classifyOfferingIntent("Create a venue for my restaurant"),
+    "create_venue",
+  );
+  assertEquals(
+    classifyOfferingIntent("Set up a stay for my guesthouse"),
+    "create_stay",
+  );
   for (const key of ["create_experience", "create_venue", "create_stay"]) {
     assertEquals(findFlowDefinition(key)?.version, 2, key);
-    assertEquals(findFlowDefinition(key, 1)?.version, 1, `${key}: older runs finish on v1`);
+    assertEquals(
+      findFlowDefinition(key, 1)?.version,
+      1,
+      `${key}: older runs finish on v1`,
+    );
   }
 });
 
@@ -649,13 +711,18 @@ Deno.test("P9: an experience with two picked stops is one create proposal holdin
   assertMatch(rows, /Time zone: Lagos time, from your brand/);
   assertMatch(rows, /Price: (?:₦|NGN\s)25,000\.00 per person/);
   assertMatch(rows, /Heads-up: You can save a price now/);
-  assertNotMatch(rows, /latitude|longitude|6\.45|3\.38|create_experience|private/i);
+  assertNotMatch(
+    rows,
+    /latitude|longitude|6\.45|3\.38|create_experience|private/i,
+  );
   // The create_experience schema accepts exactly these args.
   const schema = findTool("create_experience")!.parameters as {
     properties: Record<string, unknown>;
     required: string[];
   };
-  for (const key of Object.keys(proposed.tool_args)) assert(schema.properties[key], key);
+  for (const key of Object.keys(proposed.tool_args)) {
+    assert(schema.properties[key], key);
+  }
   for (const key of schema.required) assert(key in proposed.tool_args, key);
 
   // Confirm → read back → the run completes on the draft; publishing is the
@@ -668,13 +735,25 @@ Deno.test("P9: an experience with two picked stops is one create proposal holdin
     { event: { id: EXP_ID } },
   );
   assert(next.kind === "completed", `got ${next.kind}`);
-  assertMatch(next.text, /Saved and checked: "Lagos Street Food Trail" with 2 stops is an unpublished draft/);
+  assertMatch(
+    next.text,
+    /Saved and checked: "Lagos Street Food Trail" with 2 stops is an unpublished draft/,
+  );
   assertEquals(next.artefact.step_key, "experience_publish");
   const run = await cur(store);
   assertEquals(run.status, "completed");
   assertEquals(run.subject_id, EXP_ID);
   for (
-    const key of ["title", "description", "intents", "stops", "start_at", "end_at", "price_kind", "price"]
+    const key of [
+      "title",
+      "description",
+      "intents",
+      "stops",
+      "start_at",
+      "end_at",
+      "price_kind",
+      "price",
+    ]
   ) {
     assertEquals(run.answers[key]?.source, "owner", key);
   }
@@ -683,15 +762,31 @@ Deno.test("P9: an experience with two picked stops is one create proposal holdin
 Deno.test("P9: a free experience is saved free only because the owner said so, and publishes only on the owner's word", async () => {
   const world = freshWorld({ canSell: true });
   const store = new MemoryStore();
-  await startRun(store, "create_experience", "Create an experience called Sunset Walk");
+  await startRun(
+    store,
+    "create_experience",
+    "Create an experience called Sunset Walk",
+  );
   assertEquals(stepOf(await turn(world, store)), "experience_description");
-  await answer(world, store, (r) => form(r, { response: "A slow walk along the lagoon at sunset." }));
+  await answer(
+    world,
+    store,
+    (r) => form(r, { response: "A slow walk along the lagoon at sunset." }),
+  );
   await answer(world, store, (r) => form(r, { choices: ["Romantic"] }));
   await answer(world, store, (r) => form(r, { response: "Lagoon path" }));
-  await answer(world, store, (r) => form(r, { response: "Walk and watch the sun go down." }));
+  await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Walk and watch the sun go down." }),
+  );
   await answer(world, store, (r) => form(r, { place: SUYA }));
   await answer(world, store, (r) => choice(r, "done"));
-  await answer(world, store, (r) => form(r, { response: "14 November at 6pm" }));
+  await answer(
+    world,
+    store,
+    (r) => form(r, { response: "14 November at 6pm" }),
+  );
   assertEquals(
     stepOf(await answer(world, store, (r) => form(r, { response: "8pm" }))),
     "experience_price_kind",
@@ -719,7 +814,11 @@ Deno.test("P9: a free experience is saved free only because the owner said so, a
   assert(ready.kind === "artefact");
   assertEquals(ready.artefact.step_key, "experience_publish");
   assertEquals(ready.artefact.title, "Ready to publish");
-  assertEquals(world.experiences.get(EXP_ID)!.status, "draft", "nothing published by itself");
+  assertEquals(
+    world.experiences.get(EXP_ID)!.status,
+    "draft",
+    "nothing published by itself",
+  );
   const publish = await answer(world, store, (r) => choice(r, "publish"));
   assert(publish.kind === "propose");
   assertEquals(publish.tool_name, "publish_experience");
@@ -738,10 +837,11 @@ Deno.test("P9: a paid experience on a brand that can't sell yet is saved, and pu
     world,
     store,
     "create_experience",
-    () => world.experiences.set(EXP_ID, {
-      ...experienceFrom(proposed.tool_args),
-      whole_price_cents: 2_500_000,
-    }),
+    () =>
+      world.experiences.set(EXP_ID, {
+        ...experienceFrom(proposed.tool_args),
+        whole_price_cents: 2_500_000,
+      }),
     { event: { id: EXP_ID } },
   );
   // #3355 rework 2 (P2-11): the draft completes the run; the follow-up
@@ -749,7 +849,10 @@ Deno.test("P9: a paid experience on a brand that can't sell yet is saved, and pu
   assert(saved.kind === "completed", `got ${saved.kind}`);
   const next = await answer(world, store, (r) => choice(r, "yes"));
   assert(next.kind === "artefact");
-  assertMatch(next.artefact.text, /Can't publish yet: payment setup isn't finished/);
+  assertMatch(
+    next.artefact.text,
+    /Can't publish yet: payment setup isn't finished/,
+  );
   assert(!next.artefact.options.some((o) => o.id === "publish"));
   world.canSell = true;
   const check = await answer(world, store, (r) => choice(r, "check"));
@@ -762,14 +865,30 @@ Deno.test("P9: a paid experience on a brand that can't sell yet is saved, and pu
 Deno.test("P9: an experience is capped at five stops and its description cap matches its message", async () => {
   const world = freshWorld();
   const store = new MemoryStore();
-  await startRun(store, "create_experience", "Create an experience called Five Stop Crawl");
+  await startRun(
+    store,
+    "create_experience",
+    "Create an experience called Five Stop Crawl",
+  );
   assertEquals(stepOf(await turn(world, store)), "experience_description");
-  await answer(world, store, (r) => form(r, { response: "Five stops across the city in one night." }));
+  await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Five stops across the city in one night." }),
+  );
   await answer(world, store, (r) => form(r, { choices: ["Romantic"] }));
   let last: RunnerOutcome | null = null;
   for (let n = 1; n <= 5; n += 1) {
-    await answer(world, store, (r) => form(r, { response: `Stop number ${n}` }));
-    await answer(world, store, (r) => form(r, { response: `What happens at ${n}.` }));
+    await answer(
+      world,
+      store,
+      (r) => form(r, { response: `Stop number ${n}` }),
+    );
+    await answer(
+      world,
+      store,
+      (r) => form(r, { response: `What happens at ${n}.` }),
+    );
     last = await answer(world, store, (r) => form(r, { place: MARKET }));
     if (n < 5) {
       assertEquals(stepOf(last), "experience_stop_more");
@@ -787,7 +906,9 @@ Deno.test("P9: an experience is capped at five stops and its description cap mat
     properties: Record<string, { maxLength?: number }>;
   }).properties.narrative;
   assertEquals(narrative.maxLength, 500);
-  const source = await Deno.readTextFile(new URL("../agentTools.ts", import.meta.url));
+  const source = await Deno.readTextFile(
+    new URL("../agentTools.ts", import.meta.url),
+  );
   assertMatch(source, /"narrative is required \(1-500 chars\)"/);
   assertNotMatch(source, /narrative is required \(1-2000/);
 });
@@ -801,7 +922,13 @@ Deno.test("P9: an experience draft missing a picked place for a stop is not publ
     timezone: "Africa/Lagos",
     description: "A long enough description.",
     intents: ["romantic"],
-    stops: [{ name: "A", description: "B", address: "C", has_point: true, has_place_id: false }],
+    stops: [{
+      name: "A",
+      description: "B",
+      address: "C",
+      has_point: true,
+      has_place_id: false,
+    }],
     is_free: true,
     whole_price_cents: 0,
     ticket_price_cents: 0,
@@ -810,16 +937,24 @@ Deno.test("P9: an experience draft missing a picked place for a stop is not publ
   assertEquals(experiencePublishGaps(row), [
     "a name, a description and a picked address for every stop",
   ]);
-  assertEquals(experiencePublishGaps({ ...row, stops: [{ ...row.stops[0], has_place_id: true }], is_free: false }), [
-    "a price",
-  ]);
+  assertEquals(
+    experiencePublishGaps({
+      ...row,
+      stops: [{ ...row.stops[0], has_place_id: true }],
+      is_free: false,
+    }),
+    [
+      "a price",
+    ],
+  );
 });
 
 // ── Venue ───────────────────────────────────────────────────────────────────
 
 const VI = {
   venue_name: "The Lagoon Room",
-  address: "The Lagoon Room, 3 Ozumba Mbadiwe Ave, Victoria Island, Lagos, Nigeria",
+  address:
+    "The Lagoon Room, 3 Ozumba Mbadiwe Ave, Victoria Island, Lagos, Nigeria",
   city: "Lagos",
   country_code: "NG",
   lat: 6.4338,
@@ -851,29 +986,54 @@ Deno.test("P9: a venue created via the picker is one submit proposal of the owne
   assertEquals(stepOf(name), "venue_name");
   assert(name.kind === "artefact");
   // The named place the owner picked is offered with one tap.
-  assertEquals(name.artefact.options.map((o) => o.label), ["The Lagoon Room"]);
+  assertEquals(name.artefact.options.map((o) => o.label), [
+    "The Lagoon Room",
+  ]);
   const slug = await answer(world, store, (r) => choice(r, "use_place"));
   assertEquals(stepOf(slug), "venue_slug");
   assert(slug.kind === "artefact");
   // Derived from the name, made free among the brand's venues.
   assertMatch(slug.artefact.text, /\/v\/thelagoonroom2\b/);
-  const bad = await answer(world, store, (r) => form(r, { response: "The-Lagoon!" }));
+  const bad = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "The-Lagoon!" }),
+  );
   assert(bad.kind === "artefact");
   assertMatch(bad.artefact.text, /lowercase letters and numbers/);
-  const taken = await answer(world, store, (r) => form(r, { response: "thelagoonroom" }));
+  const taken = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "thelagoonroom" }),
+  );
   assert(taken.kind === "artefact");
   assertMatch(taken.artefact.text, /already uses thelagoonroom/);
-  const category = await answer(world, store, (r) => choice(r, "use_suggested"));
+  const category = await answer(
+    world,
+    store,
+    (r) => choice(r, "use_suggested"),
+  );
   assertEquals(stepOf(category), "venue_category");
   assert(category.kind === "artefact");
   // Stay authoring is off: Stay isn't offered.
-  assertEquals(category.artefact.options.map((o) => o.id), ["restaurant", "play", "creative_and_arts"]);
+  assertEquals(category.artefact.options.map((o) => o.id), [
+    "restaurant",
+    "play",
+    "creative_and_arts",
+  ]);
   const hours = await answer(world, store, (r) => choice(r, "restaurant"));
   assertEquals(stepOf(hours), "venue_hours");
   // Days the owner never mentions are asked, never filled in.
-  const partial = await answer(world, store, (r) => form(r, { response: "Mon-Fri 12pm-11pm" }));
+  const partial = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "Mon-Fri 12pm-11pm" }),
+  );
   assert(partial.kind === "artefact");
-  assertMatch(partial.artefact.text, /I still need the hours for Saturday and Sunday/);
+  assertMatch(
+    partial.artefact.text,
+    /I still need the hours for Saturday and Sunday/,
+  );
   // #3355 — answering only the missing days completes the week; the weekdays
   // already given are kept (this used to loop back to Monday–Friday).
   const contact = await answer(
@@ -918,13 +1078,18 @@ Deno.test("P9: a venue created via the picker is one submit proposal of the owne
   });
   const rows = rowsText(proposed.rows);
   assertMatch(rows, /Hours: Mon–Fri 12pm–11pm · Sat 10am–1am · Sun closed/);
-  assertMatch(rows, /After you submit: Mingla reviews new venues before they go live\./);
+  assertMatch(
+    rows,
+    /After you submit: Mingla reviews new venues before they go live\./,
+  );
   assertNotMatch(rows, /latitude|longitude|6\.43|3\.42/i);
   const schema = findTool("create_venue_listing")!.parameters as {
     properties: Record<string, unknown>;
     required: string[];
   };
-  for (const key of Object.keys(proposed.tool_args)) assert(schema.properties[key], key);
+  for (const key of Object.keys(proposed.tool_args)) {
+    assert(schema.properties[key], key);
+  }
   for (const key of schema.required) assert(key in proposed.tool_args, key);
 
   // biz_create_venue_listing returns the new venue's id itself.
@@ -960,7 +1125,12 @@ Deno.test("P9: a venue created via the picker is one submit proposal of the owne
 Deno.test("P9: venue hours, slug and contact read only what the owner wrote", () => {
   const every = parseVenueHours("9am to 5pm every day");
   assertEquals(every.missing, []);
-  assertEquals(every.rows.every((r) => r.open_time === "09:00" && r.close_time === "17:00"), true);
+  assertEquals(
+    every.rows.every((r) =>
+      r.open_time === "09:00" && r.close_time === "17:00"
+    ),
+    true,
+  );
   assertEquals(parseVenueHours("Tue-Sun 10-2pm, Mon closed").rows[1], {
     weekday: 1,
     open_time: "10:00",
@@ -968,13 +1138,26 @@ Deno.test("P9: venue hours, slug and contact read only what the owner wrote", ()
     is_closed: false,
   });
   assertEquals(parseVenueHours("Sat 9am-5pm").missing, [0, 1, 2, 3, 4, 6]);
-  assertMatch(parseVenueHours("every day 9am-9am").problem ?? "", /can't be the same/);
+  assertMatch(
+    parseVenueHours("every day 9am-9am").problem ?? "",
+    /can't be the same/,
+  );
   assertEquals(slugFromName("Mama's Kitchen & Bar"), "mamaskitchenbar");
   assertEquals(slugFromName("Café Olé"), "cafeole");
   assertEquals(freeSlug("abc", new Set(["abc", "abc2"])), "abc3");
-  assertEquals(parseContact("call +44 20 7946 0000"), { email: null, phone: "+442079460000" });
-  assertEquals(parseContact("07946 000000"), null, "a phone needs its country code");
-  assertEquals(parseContact("bookings@lagoon.ng"), { email: "bookings@lagoon.ng", phone: null });
+  assertEquals(parseContact("call +44 20 7946 0000"), {
+    email: null,
+    phone: "+442079460000",
+  });
+  assertEquals(
+    parseContact("07946 000000"),
+    null,
+    "a phone needs its country code",
+  );
+  assertEquals(parseContact("bookings@lagoon.ng"), {
+    email: "bookings@lagoon.ng",
+    phone: null,
+  });
 });
 
 Deno.test("P9: the venue flow offers Stay only while Stay authoring is on", async () => {
@@ -984,7 +1167,11 @@ Deno.test("P9: the venue flow offers Stay only while Stay authoring is on", asyn
   await turn(world, store);
   await answer(world, store, (r) => form(r, { place: VI }));
   await answer(world, store, (r) => form(r, { response: "Lagoon Guesthouse" }));
-  const category = await answer(world, store, (r) => choice(r, "use_suggested"));
+  const category = await answer(
+    world,
+    store,
+    (r) => choice(r, "use_suggested"),
+  );
   assert(category.kind === "artefact");
   assertEquals(category.artefact.options.map((o) => o.id), [
     "restaurant",
@@ -1026,7 +1213,10 @@ Deno.test("P9: with no approved Stay venue Ari says so plainly and creates nothi
   world.venues = [stayVenue("pending_review")];
   const review = await answer(world, store, (r) => choice(r, "check"));
   assert(review.kind === "artefact");
-  assertMatch(review.artefact.text, /"Lagoon Guesthouse" is still in review — Mingla reviews new venues/);
+  assertMatch(
+    review.artefact.text,
+    /"Lagoon Guesthouse" is still in review — Mingla reviews new venues/,
+  );
 });
 
 Deno.test("P9: a stay offering is created on an approved venue, typed, from the owner's facts only", async () => {
@@ -1044,11 +1234,15 @@ Deno.test("P9: a stay offering is created on an approved venue, typed, from the 
   // The only approved venue is used and named; settings are missing.
   assertEquals(stepOf(summary), "stay_summary");
   assert(summary.kind === "artefact");
-  assertMatch(summary.text, /I'll add it to Lagoon Guesthouse, your approved Stay venue/);
+  assertMatch(
+    summary.text,
+    /I'll add it to Lagoon Guesthouse, your approved Stay venue/,
+  );
   const times = await answer(
     world,
     store,
-    (r) => form(r, { response: "A calm guesthouse a short walk from Bar Beach." }),
+    (r) =>
+      form(r, { response: "A calm guesthouse a short walk from Bar Beach." }),
   );
   // The zone came from the brand.
   assertEquals(stepOf(times), "stay_times");
@@ -1087,15 +1281,32 @@ Deno.test("P9: a stay offering is created on an approved venue, typed, from the 
   assert(kind.kind === "artefact");
   assertMatch(kind.text, /Saved and checked: the stay settings are complete/);
   assertEquals(kind.artefact.step_key, "stay_kind");
-  assertEquals(stepOf(await answer(world, store, (r) => choice(r, "room"))), "stay_name");
   assertEquals(
-    stepOf(await answer(world, store, (r) => form(r, { response: "Sea View Double" }))),
+    stepOf(await answer(world, store, (r) => choice(r, "room"))),
+    "stay_name",
+  );
+  assertEquals(
+    stepOf(
+      await answer(
+        world,
+        store,
+        (r) => form(r, { response: "Sea View Double" }),
+      ),
+    ),
     "stay_size",
   );
-  const missing = await answer(world, store, (r) => form(r, { response: "2 guests" }));
+  const missing = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "2 guests" }),
+  );
   assert(missing.kind === "artefact");
   assertMatch(missing.artefact.text, /I need both numbers/);
-  const price = await answer(world, store, (r) => form(r, { response: "2 guests, 5 rooms" }));
+  const price = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "2 guests, 5 rooms" }),
+  );
   assertEquals(stepOf(price), "stay_price");
   assert(price.kind === "artefact");
   assertMatch(price.artefact.text, /price per night/);
@@ -1106,7 +1317,8 @@ Deno.test("P9: a stay offering is created on an approved venue, typed, from the 
   const proposed = await answer(
     world,
     store,
-    (r) => form(r, { response: "Free cancellation up to 7 days before arrival." }),
+    (r) =>
+      form(r, { response: "Free cancellation up to 7 days before arrival." }),
   );
   assert(proposed.kind === "propose", `got ${proposed.kind}`);
   assertEquals(proposed.tool_name, "manage_stay_inventory");
@@ -1125,7 +1337,9 @@ Deno.test("P9: a stay offering is created on an approved venue, typed, from the 
       maxAdults: 2,
       maxChildren: 0,
       price: { amountMinor: 4_500_000, currencyCode: "NGN" },
-      policy: { cancellationPolicy: "Free cancellation up to 7 days before arrival." },
+      policy: {
+        cancellationPolicy: "Free cancellation up to 7 days before arrival.",
+      },
     },
     expected_version: 1,
   });
@@ -1152,7 +1366,10 @@ Deno.test("P9: a stay offering is created on an approved venue, typed, from the 
   // #3355 rework 2 (P2-11): the draft completes the run; publishing is the
   // completion card's follow-up.
   assert(saved.kind === "completed", `got ${saved.kind}`);
-  assertMatch(saved.text, /Saved and checked: "Sea View Double" is on Lagoon Guesthouse as a draft/);
+  assertMatch(
+    saved.text,
+    /Saved and checked: "Sea View Double" is on Lagoon Guesthouse as a draft/,
+  );
   assertEquals(saved.artefact.step_key, "stay_publish");
   const next = await answer(world, store, (r) => choice(r, "yes"));
   assert(next.kind === "artefact", `got ${next.kind}`);
@@ -1174,12 +1391,23 @@ Deno.test("P9: an untyped stay payload is rejected before the Stay owner is call
       },
     },
   };
-  const base = { brand_id: BRAND, venue_id: STAY_VENUE_ID, action: "create_offering", expected_version: 1 };
+  const base = {
+    brand_id: BRAND,
+    venue_id: STAY_VENUE_ID,
+    action: "create_offering",
+    expected_version: 1,
+  };
   for (
     const payload of [
       { anything: true },
       { kind: "room", name: "Room" },
-      { kind: "room", name: "Room", inventoryBasis: "pooled_units", maxGuests: 2, quantity: 3 },
+      {
+        kind: "room",
+        name: "Room",
+        inventoryBasis: "pooled_units",
+        maxGuests: 2,
+        quantity: 3,
+      },
       {
         kind: "place",
         name: "Cottage",
@@ -1192,24 +1420,35 @@ Deno.test("P9: an untyped stay payload is rejected before the Stay owner is call
     ]
   ) {
     await assertRejects(
-      () => tool.executor({ ...base, payload }, client as never, "u", { operationId: OP } as never),
+      () =>
+        tool.executor(
+          { ...base, payload },
+          client as never,
+          "u",
+          { operationId: OP } as never,
+        ),
       Error,
     );
   }
   assertEquals(invoked, 0, "nothing reached manage-stay-inventory");
   // A typed payload goes through.
-  await tool.executor({
-    ...base,
-    payload: {
-      kind: "place",
-      name: "Cottage",
-      inventoryBasis: "exclusive_units",
-      quantity: 1,
-      minGuests: 1,
-      maxGuests: 4,
-      placePricingBasis: "per_booking",
+  await tool.executor(
+    {
+      ...base,
+      payload: {
+        kind: "place",
+        name: "Cottage",
+        inventoryBasis: "exclusive_units",
+        quantity: 1,
+        minGuests: 1,
+        maxGuests: 4,
+        placePricingBasis: "per_booking",
+      },
     },
-  }, client as never, "u", { operationId: OP } as never);
+    client as never,
+    "u",
+    { operationId: OP } as never,
+  );
   assertEquals(invoked, 1);
 });
 
@@ -1247,19 +1486,42 @@ Deno.test("P9: a new Stay's first settings save needs no version; every other mu
 });
 
 Deno.test("P9: stay words, settings and sizes come only from the owner", () => {
-  assertEquals(parseCheckTimes("check-in 3pm, check-out 11am"), { check_in: "15:00", check_out: "11:00" });
-  assertEquals(parseCheckTimes("check-out 10:30, check-in 14:00"), { check_in: "14:00", check_out: "10:30" });
+  assertEquals(parseCheckTimes("check-in 3pm, check-out 11am"), {
+    check_in: "15:00",
+    check_out: "11:00",
+  });
+  assertEquals(parseCheckTimes("check-out 10:30, check-in 14:00"), {
+    check_in: "14:00",
+    check_out: "10:30",
+  });
   assertEquals(parseCheckTimes("3pm"), null);
-  assertEquals(parseStaySize("sleeps 6, 1 cottage", "place"), { guests: 6, quantity: 1 });
+  assertEquals(parseStaySize("sleeps 6, 1 cottage", "place"), {
+    guests: 6,
+    quantity: 1,
+  });
   assertEquals(parseStaySize("2 guests", "room"), null);
   // A save keeps every stored setting and changes only the owner's facts.
   const kept = staySettingsPayload({
     venue_id: STAY_VENUE_ID,
     settings_version: 4,
-    settings: { summary: "short", timezone: "Africa/Lagos", check_in_time: "15:00:00", check_out_time: "11:00:00" },
-    settings_raw: { default_booking_mode: "instant", house_rules: "No parties", booking_horizon_days: 180 },
+    settings: {
+      summary: "short",
+      timezone: "Africa/Lagos",
+      check_in_time: "15:00:00",
+      check_out_time: "11:00:00",
+    },
+    settings_raw: {
+      default_booking_mode: "instant",
+      house_rules: "No parties",
+      booking_horizon_days: 180,
+    },
     offerings: [],
-  }, { summary: "A much longer summary for guests to read.", timezone: null, check_in: null, check_out: null });
+  }, {
+    summary: "A much longer summary for guests to read.",
+    timezone: null,
+    check_in: null,
+    check_out: null,
+  });
   assertEquals(kept, {
     defaultBookingMode: "instant",
     houseRules: "No parties",
@@ -1273,17 +1535,32 @@ Deno.test("P9: stay words, settings and sizes come only from the owner", () => {
   const run = { answers: {} } as unknown as FlowRun;
   assertEquals(createStayOfferingPayload(run, null), null);
   // The Stay snapshot maps without inventing a version.
-  assertEquals(stayInventoryOf(STAY_VENUE_ID, { settings: null, offerings: [] })?.settings_version, null);
+  assertEquals(
+    stayInventoryOf(STAY_VENUE_ID, { settings: null, offerings: [] })
+      ?.settings_version,
+    null,
+  );
 });
 
 // ── Coordinates, places, windows ────────────────────────────────────────────
 
 Deno.test("P9 (D-21): Ari never emits 'latitude' or 'longitude'", () => {
-  for (const text of ["What's the latitude and longitude?", "Send me the longitude please"]) {
+  for (
+    const text of [
+      "What's the latitude and longitude?",
+      "Send me the longitude please",
+    ]
+  ) {
     assert(ownerCopyViolations(text, "prose").length > 0, text);
     assert(ownerCopyViolations(text, "label").length > 0, text);
   }
-  assertEquals(ownerCopyViolations("Pick the address from the search suggestions.", "prose"), []);
+  assertEquals(
+    ownerCopyViolations(
+      "Pick the address from the search suggestions.",
+      "prose",
+    ),
+    [],
+  );
   assert(SEEN.length > 20, "the flows above produced owner copy");
   for (const text of SEEN) {
     assertNotMatch(text, /latitude|longitude/i);
@@ -1294,24 +1571,31 @@ Deno.test("P9: a picked place carries the address search's own id; anything odd 
   const base = { ...MARKET };
   assertEquals(parseFlowPlace(base)?.place_id, MARKET.place_id);
   const { place_id: _id, ...older } = base;
-  assertEquals(parseFlowPlace(older)?.place_id, undefined, "older Host builds still work");
+  assertEquals(
+    parseFlowPlace(older)?.place_id,
+    undefined,
+    "older Host builds still work",
+  );
   assertEquals(parseFlowPlace({ ...base, place_id: "x y" }), null);
   assertEquals(parseFlowPlace({ ...base, extra: 1 }), null);
 });
 
 Deno.test("P9 (D-22): a host setting up a stay gets its venues listed, not the guest booking tools", () => {
   const text = "Create a stay for my guesthouse";
-  const names = selectAriTools(AGENT_TOOLS, inferAriToolsets(text), 12, text).map((t) => t.name);
+  const names = selectAriTools(AGENT_TOOLS, inferAriToolsets(text), 12, text)
+    .map((t) => t.name);
   assert(names.includes("list_venue_listings"), names.join(","));
-  for (const guest of ["quote_stay", "create_stay_reservation", "transition_stay"]) {
+  for (
+    const guest of ["quote_stay", "create_stay_reservation", "transition_stay"]
+  ) {
     assert(!names.includes(guest), guest);
   }
   // A guest-booking question still gets the booking tools.
   const booking = "Quote a stay booking for a guest";
   assert(
-    selectAriTools(AGENT_TOOLS, inferAriToolsets(booking), 12, booking).some((t) =>
-      t.name === "quote_stay"
-    ),
+    selectAriTools(AGENT_TOOLS, inferAriToolsets(booking), 12, booking).some((
+      t,
+    ) => t.name === "quote_stay"),
   );
 });
 
@@ -1369,21 +1653,28 @@ Deno.test("#3355: a stay's clock follows the venue's country, never the brand's"
     },
   });
   const store = new MemoryStore();
-  const run = await startRun(store, "create_stay", "Create a stay for my guesthouse");
+  const run = await startRun(
+    store,
+    "create_stay",
+    "Create a stay for my guesthouse",
+  );
   await runFlowStep({ store, probes: probesFor(world) }, {
     run,
     trigger: "turn",
     brandName: BRAND_NAME,
   });
-  const next = await answer(world, store, (r) => form(r, {
-    response: "A calm guesthouse a short walk from the beach, with breakfast.",
-  }));
+  const next = await answer(world, store, (r) =>
+    form(r, {
+      response:
+        "A calm guesthouse a short walk from the beach, with breakfast.",
+    }));
   // The venue was named once, above the first question; it is not repeated.
   assert(next.kind === "artefact");
   assert(!next.text.includes("I'll add it to"), next.text);
-  const zone = (await cur(store)).step_states.stay_timezone?.evidence?.observed as
-    | { timezone?: string; source?: string }
-    | undefined;
+  const zone = (await cur(store)).step_states.stay_timezone?.evidence
+    ?.observed as
+      | { timezone?: string; source?: string }
+      | undefined;
   assertEquals(zone?.timezone, "Africa/Lagos");
   assertEquals(zone?.source, "venue_country");
 });
@@ -1395,7 +1686,11 @@ for (
   const [name, row] of [
     [
       "a priced per-stop draft (no whole price) is paid",
-      { whole_price_cents: null, is_free: false, ticket_price_cents: 2_500_000 },
+      {
+        whole_price_cents: null,
+        is_free: false,
+        ticket_price_cents: 2_500_000,
+      },
     ],
     [
       "a free first option beside a paid one is paid",
@@ -1412,14 +1707,21 @@ for (
       world,
       store,
       "create_experience",
-      () => world.experiences.set(EXP_ID, { ...experienceFrom(proposed.tool_args), ...row }),
+      () =>
+        world.experiences.set(EXP_ID, {
+          ...experienceFrom(proposed.tool_args),
+          ...row,
+        }),
       { event: { id: EXP_ID } },
     );
     assert(saved.kind === "completed", `got ${saved.kind}`);
     const next = await answer(world, store, (r) => choice(r, "yes"));
     assert(next.kind === "artefact");
     // Paid: the payments check applies, and it has a price.
-    assertMatch(next.artefact.text, /Can't publish yet: payment setup isn't finished/);
+    assertMatch(
+      next.artefact.text,
+      /Can't publish yet: payment setup isn't finished/,
+    );
     assertNotMatch(next.artefact.text, /a price/);
     world.canSell = true;
     const check = await answer(world, store, (r) => choice(r, "check"));
@@ -1440,11 +1742,19 @@ Deno.test("#3281 bundle 3: experienceIsPaid and experienceHasPrice read every mo
     stops: [],
     when: null,
   };
-  const unpriced = { ...base, is_free: false, whole_price_cents: null, ticket_price_cents: 0 };
+  const unpriced = {
+    ...base,
+    is_free: false,
+    whole_price_cents: null,
+    ticket_price_cents: 0,
+  };
   assertEquals(experienceIsPaid(unpriced), false);
   assertEquals(experienceHasPrice(unpriced), false);
   assertEquals(experienceHasPrice({ ...unpriced, is_free: true }), true);
   assertEquals(experienceIsPaid({ ...unpriced, ticket_price_cents: 1 }), true);
   assertEquals(experienceIsPaid({ ...unpriced, whole_price_cents: 500 }), true);
-  assertEquals(experienceIsPaid({ ...unpriced, is_free: true, ticket_price_cents: 900 }), true);
+  assertEquals(
+    experienceIsPaid({ ...unpriced, is_free: true, ticket_price_cents: 900 }),
+    true,
+  );
 });

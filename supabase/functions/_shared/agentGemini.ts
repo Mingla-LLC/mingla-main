@@ -492,6 +492,8 @@ export async function callGemini(args: {
   tools: GeminiToolDef[];
   signal?: AbortSignal;
   canRetry?: () => boolean;
+  /** Force one of these already-declared functions (mode ANY). */
+  allowedFunctionNames?: readonly string[];
   /**
    * #3355 evaluation-only override. Runtime callers omit this. A candidate is
    * accepted only when the operator has explicitly listed it in the local
@@ -503,6 +505,10 @@ export async function callGemini(args: {
   // Compile before secret lookup or network access so provider-contract drift
   // fails locally, deterministically, and without exposing request data.
   const functionDeclarations = compileGeminiToolDeclarations(args.tools);
+  const declaredNames = new Set(functionDeclarations.map((tool) => tool.name));
+  const allowedFunctionNames = args.allowedFunctionNames?.filter((name) =>
+    declaredNames.has(name)
+  );
 
   // #3355 local verification lane. It is opt-in, accepts only an uncredentialed
   // loopback Ollama endpoint, and never becomes a silent production fallback.
@@ -579,7 +585,8 @@ export async function callGemini(args: {
         // AUTO + allowedFunctionNames returns HTTP 400 "Function declaration
         // validation failed". The set of callable tools is already implicitly
         // restricted by the function_declarations list we passed above.
-        mode: "AUTO",
+        mode: allowedFunctionNames?.length ? "ANY" : "AUTO",
+        ...(allowedFunctionNames?.length ? { allowedFunctionNames } : {}),
       },
     },
     generationConfig: {

@@ -16,10 +16,7 @@ import {
   assertEquals,
   assertRejects,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import {
-  DOMAIN_TOOLS,
-  MONEY_CONFIRM_TOOLS,
-} from "../agentDomainTools.ts";
+import { DOMAIN_TOOLS, MONEY_CONFIRM_TOOLS } from "../agentDomainTools.ts";
 import { AGENT_TOOL_AUTHORIZATION } from "../agentToolAuthorization.ts";
 import { buildSystemPrompt, PROMPT_VERSION } from "../agentSystemPrompt.ts";
 import { ToolError } from "../agentToolHelpers.ts";
@@ -352,7 +349,12 @@ Deno.test("#4382 implementor: create_support_ticket uses the Host create path", 
   const { client, rpcs } = accountClient();
   const operationId = "4382aaaa-0000-4000-8000-000000000001";
   await tool.executor(
-    { subject: "Ari E2E test", message: "Payout shows zero", topic: "payouts", brand_id: BRAND },
+    {
+      subject: "Ari E2E test",
+      message: "Payout shows zero",
+      topic: "payouts",
+      brand_id: BRAND,
+    },
     client,
     USER,
     { operationId } as never,
@@ -393,7 +395,7 @@ Deno.test("#1983 implementor: update_ari_prefs patch keys", async () => {
 });
 
 Deno.test("#1983 implementor: PROMPT_VERSION v22 advertises prefs + business deletion", () => {
-  assertEquals(PROMPT_VERSION, "v42"); // #4599 confirm-before-claim rules on top of v41
+  assertEquals(PROMPT_VERSION, "v43"); // #4637 Wave 1 orchestration rules on top of v42
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
   assert(prompt.includes("push or in_app") || prompt.includes("push|in_app"));
   assert(prompt.includes("business.*"));
