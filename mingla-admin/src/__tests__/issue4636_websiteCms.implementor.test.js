@@ -303,5 +303,6 @@ describe("#4636 fix 1", () => {
     // a never-published converted page with a draft reads "Changes waiting" without a bogus count
     assert.equal(M.pageStatus("blocks", { draft: { changes: 0, coded_baseline: true } }), "changes");
     assert.equal(M.pageStatus("blocks", null), "designed");
+    assert.equal(M.formatBytes(0), "0 KB", "an empty meter part");
   });
 });

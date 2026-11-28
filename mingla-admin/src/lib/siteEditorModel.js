@@ -525,6 +525,7 @@ export function formatBytes(n) {
   const v = Number(n) || 0;
   if (v >= 1073741824) return `${(v / 1073741824).toFixed(2)} GB`;
   if (v >= 1048576) return `${(v / 1048576).toFixed(1)} MB`;
+  if (v <= 0) return "0 KB"; // an empty part of the meter reads as nothing, not "1 KB"
   return `${Math.max(1, Math.round(v / 1024))} KB`;
 }
 
