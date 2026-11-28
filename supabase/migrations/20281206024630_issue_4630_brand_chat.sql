@@ -25,7 +25,9 @@
 -- an RSVP uses the next not-ended date, else the master. Ended means
 -- COALESCE(end, start) < now(). A cancelled or draft listing is never a
 -- booking here, and a cancelled occurrence (event_dates.status) is skipped; an
--- order whose own occurrence was cancelled is dropped (#4630 test P2-1).
+-- order whose own occurrence was cancelled is dropped (#4630 test P2-1). The
+-- JSON field read keeps this additive migration replayable in the historical
+-- pre-#2117 CI template, which intentionally omits the later status column.
 
 -- ── 1. Private helper: my bookings with a brand ────────────────────────────
 CREATE FUNCTION public.issue_4630_brand_bookings(p_brand_id uuid, p_user_id uuid)
@@ -78,18 +80,20 @@ AS $function$
         WHERE t.order_id = o.id AND t.status = 'valid') AS ticket_count
       FROM my_orders o
       LEFT JOIN LATERAL (
-        SELECT d.start_at, d.end_at, d.timezone, d.status FROM public.event_dates d
+        SELECT d.start_at, d.end_at, d.timezone, to_jsonb(d)->>'status' AS status
+          FROM public.event_dates d
          WHERE d.id = o.event_date_id AND d.event_id = o.event_id
       ) od ON true
       LEFT JOIN LATERAL (
         SELECT d.start_at, d.end_at, d.timezone FROM public.event_dates d
          WHERE d.event_id = o.event_id AND COALESCE(d.end_at, d.start_at) >= now()
-           AND d.status IS DISTINCT FROM 'cancelled'
+           AND (to_jsonb(d)->>'status') IS DISTINCT FROM 'cancelled'
          ORDER BY d.start_at ASC LIMIT 1
       ) nd ON true
       LEFT JOIN LATERAL (
         SELECT d.start_at, d.end_at, d.timezone FROM public.event_dates d
-         WHERE d.event_id = o.event_id AND d.status IS DISTINCT FROM 'cancelled'
+         WHERE d.event_id = o.event_id
+           AND (to_jsonb(d)->>'status') IS DISTINCT FROM 'cancelled'
          ORDER BY d.is_master DESC, d.start_at DESC LIMIT 1
       ) md ON true
      WHERE od.status IS DISTINCT FROM 'cancelled'
@@ -103,12 +107,13 @@ AS $function$
       LEFT JOIN LATERAL (
         SELECT d.start_at, d.end_at, d.timezone FROM public.event_dates d
          WHERE d.event_id = r.event_id AND COALESCE(d.end_at, d.start_at) >= now()
-           AND d.status IS DISTINCT FROM 'cancelled'
+           AND (to_jsonb(d)->>'status') IS DISTINCT FROM 'cancelled'
          ORDER BY d.start_at ASC LIMIT 1
       ) nd ON true
       LEFT JOIN LATERAL (
         SELECT d.start_at, d.end_at, d.timezone FROM public.event_dates d
-         WHERE d.event_id = r.event_id AND d.status IS DISTINCT FROM 'cancelled'
+         WHERE d.event_id = r.event_id
+           AND (to_jsonb(d)->>'status') IS DISTINCT FROM 'cancelled'
          ORDER BY d.is_master DESC, d.start_at DESC LIMIT 1
       ) md ON true
   )

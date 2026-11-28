@@ -14,7 +14,8 @@
 --        a non-member and a team member get exactly {"member": false}
 --   H-*  Host regression (A3): the Host RPCs return the same rows with and
 --        without the #4630 functions; the migration redefines nothing
---   P-*  posture: pinned, stable definers; the private helper is server-only
+--   P-*  posture: pinned, stable definers; the private helper is server-only;
+--        the helper does not require event_dates.status at CREATE time
 --
 -- Fails on revert: drop the auth.uid() filter in a source of
 -- my_last_booking_at and A-OTHER fails; drop the history_visible_from bound and
@@ -349,6 +350,11 @@ BEGIN
     pg_temp.u('b1'), pg_temp.u('bo')));
   PERFORM pg_temp.ok('P-HELPER a client cannot call the private helper with someone else''s id',
     v::text LIKE '%42501%');
+  PERFORM pg_temp.ok('P-PRE2117-COMPAT the helper reads occurrence status through jsonb so the historical schema can create it',
+    (SELECT prosrc !~ '(^|[^[:alnum:]_])d[.]status'
+            AND prosrc LIKE '%to_jsonb(d)->>''status''%'
+       FROM pg_proc
+      WHERE oid = 'public.issue_4630_brand_bookings(uuid, uuid)'::regprocedure));
   PERFORM pg_temp.ok('P-SELF-CHECK both are pinned, stable definers (the migration self-check holds)',
     (SELECT bool_and(p.prosecdef AND p.provolatile = 's'
                      AND p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'])
