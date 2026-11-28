@@ -338,12 +338,14 @@ describe("#3802 C-8: titles and role display names", () => {
     assert.equal(pageTitle("nope", admin, NAV_ITEMS), "Dashboard");
   });
 
-  it("the four display names, exactly", () => {
+  it("the display names, exactly", () => {
+    // #4636 fix 1: the #4452 Website editor role signs in (it was refused for lack of a label).
     assert.deepEqual(ROLE_LABELS, {
       owner: "Owner",
       admin: "Admin",
       growth: "Sales and marketing",
       partner: "Founding partner",
+      website: "Website editor",
     });
     assert.deepEqual(INVITABLE_ROLES, ["admin", "growth", "partner"]);
     // #4255: email_drafts (Email tab and sending) is a server area for every teammate.

@@ -64,8 +64,39 @@ function buildFilesystemRoutes(repoRoot) {
     }
   }
   walk(appDir, [])
-  return { patterns, sourceFiles }
+  // Next's router picks the most specific route, never the first one found on
+  // disk: static segments beat dynamic `[x]`, which beat catch-alls. Order the
+  // model the same way so a root catch-all (#4636 staff pages) cannot claim a
+  // path a real landing owns.
+  const order = patterns.map((_, i) => i).sort((a, b) => compareRoutes(patterns[a], patterns[b]) || a - b)
+  return { patterns: order.map((i) => patterns[i]), sourceFiles: order.map((i) => sourceFiles[i]) }
 }
+
+/** Segment kind, most specific first: static, dynamic, catch-all, optional catch-all. */
+function segmentKind(seg) {
+  if (seg.startsWith('[[...')) return 3
+  if (seg.startsWith('[...')) return 2
+  if (seg.startsWith('[')) return 1
+  return 0
+}
+
+/** Compare position by position, as Next does: the first more-specific segment wins. */
+function compareRoutes(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (a[i] === undefined || b[i] === undefined) return a[i] === undefined ? -1 : 1
+    const d = segmentKind(a[i]) - segmentKind(b[i])
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+/**
+ * Data-gated catch-alls: the root `app/[...slug]` page (#4636) serves only a
+ * page staff have published and calls notFound() for every other address. The
+ * file system cannot say which addresses are published, so the model treats a
+ * path reaching only this route as NOT served (the honest default: 404).
+ */
+const DATA_GATED_CATCH_ALLS = new Set(['mingla-marketing/app/[...slug]/page.tsx'])
 
 /** Does one App-Router pattern match a concrete pathname's segments? */
 export function patternMatches(pattern, segments) {
@@ -221,6 +252,9 @@ export function buildApexRouteResolver(repoRoot) {
 
     for (let i = 0; i < routes.patterns.length; i++) {
       if (patternMatches(routes.patterns[i], segments)) {
+        if (DATA_GATED_CATCH_ALLS.has(routes.sourceFiles[i])) {
+          return { resolved: false, via: `${routes.sourceFiles[i]} (published staff pages only; otherwise 404)` }
+        }
         return { resolved: true, via: routes.sourceFiles[i] }
       }
     }

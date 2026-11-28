@@ -192,8 +192,14 @@ BEGIN
   PERFORM pg_temp.s_assert(v IS NOT NULL AND (NOT (v ? 'file_size_limit') OR ((v->>'file_size_limit')::bigint = 5242880
                        AND v->'allowed_mime_types' = '["image/jpeg","image/png","image/webp"]'::jsonb AND (v->>'public')::boolean)),
     'T-1.2f SC-15 the bucket exists; where the columns exist: 5 MiB, JPEG/PNG/WebP only (no GIF, no SVG), public read');
-  PERFORM pg_temp.s_assert((SELECT count(*) FROM pg_policies WHERE tablename = 'objects' AND policyname LIKE 'issue_4452_site_media_%') = 3,
-    'T-1.2f the three site-media policies exist');
+  -- #4636 replaced the anonymous list policy (fix 1, issue_4452_site_media_public_read -> staff-only read; the public
+  -- bucket still serves object URLs) and the any-object delete policy (fix 2, issue_4452_site_media_editor_delete ->
+  -- issue_4636_site_buckets_editor_delete: own-folder form photos and unregistered library files only). Insert stays.
+  PERFORM pg_temp.s_assert(EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'objects' AND policyname = 'issue_4452_site_media_editor_insert')
+                           AND EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'objects' AND policyname = 'issue_4636_site_buckets_editor_delete')
+                           AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'objects' AND policyname IN
+                                            ('issue_4452_site_media_public_read', 'issue_4452_site_media_editor_delete')),
+    'T-1.2f the site-media insert policy exists; deletes and listing follow the #4636 rules');
   SET LOCAL ROLE authenticated;
   PERFORM pg_temp.s_as(v_web);
   v_e := pg_temp.s_err(format($$INSERT INTO storage.objects (bucket_id, name, owner) VALUES ('site-media', %L, %L)$$, v_web || '/a.jpg', v_web));

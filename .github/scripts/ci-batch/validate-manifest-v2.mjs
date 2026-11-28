@@ -799,8 +799,13 @@ export function phase3dContractDigest(manifest) {
 // issue #4624 used-up codes end: registered migration 20281207014624 in the #1857, #1931 and #2117 replay inventories, its implementor pg17 suite with sidecar in the #1931 and #2117 inventories, and an EXACT filtered-replay skip in the #1931 template replay (which skips the #3872 discount schema); MANIFEST.json phase3eContractSha256 matches.
 // issue #4624 tester (used-up codes end): re-sealed after the tester adversarial pg17 suite and its sidecar joined the #1931 and #2117 inventories beside the implementor suite; MANIFEST.json phase3eContractSha256 matches.
 // issue #4624 follow-ups x #4599 merge: both replay skips kept (20281205064599 and 20281207014624); re-sealed.
+// issue #4636 website CMS: registered the migration in all three replay inventories, its two pg17 proofs (implementor happy + adversarial) in the two proof inventories, and exact skips on the two historical filtered replays; MANIFEST.json phase3eContractSha256 matches.
+// issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
+// issue #4636 fix 1: re-sealed after the fix-1 implementor pg17 suite and its sidecar joined the two proof inventories beside the other #4636 suites; MANIFEST.json phase3eContractSha256 matches.
+// issue #4636 fix 3: merged origin/main a5729e315b (#4624 used-up codes end rows kept beside the #4636 rows); re-sealed.
 // issue #3645 honest payout states: registered migration 20281208013645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite, re-emit hunk guard and sidecars in the #1931 and #2117 inventories (the #2492 closure needs no filtered-replay skip); MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "1153796c5de2e3408f42e8ab94e9ef83ff04b6f99928c645e940dafa3e08c4c2";
+// issue #3645 honest payout states merge of main after #4636: kept main's 20281208004636 rows ahead of 20281208013645 in the three replay inventories; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "91a508d9d62dac605e5ba2798f1d6e78c12cc59edd44641daddeebdfaaa43459";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

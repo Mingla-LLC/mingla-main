@@ -28,9 +28,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { pageSource } from './issue-4636-page-source.mjs'
 
 const MARKETING = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const read = (rel) => fs.readFileSync(path.join(MARKETING, rel), 'utf8')
+// #4636: a page's sections moved into block components and content modules;
+// read a page together with the blocks it renders (issue-4636-page-source.mjs).
+const read = (rel) => pageSource(rel)
 const code = (source) => source.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 const BUILT = process.env.ISSUE_4339_BUILT === '1'
 const FACES = /className=\{`\$\{landingSerif\.variable\} \$\{landingSans\.variable\} \$\{landingMono\.variable\}`\}/
@@ -80,14 +83,15 @@ test('blog posts: the new frame around the same story; only the staff preview ke
 test('the four tools and their reports: the new frame, the dark stage and their content untouched', () => {
   const layout = code(read('app/tools/layout.tsx'))
   assert.match(layout, FACES)
-  assert.match(layout, /<RouteFrame bare=\{\['\/tools'\]\} variant="site-tools" header=\{<ToolsBreadcrumb \/>\} footer=\{null\}>/)
+  // #4636: the layout also hands the frame the nav and footer with the published site settings.
+  assert.match(layout, /<RouteFrame\s+bare=\{\['\/tools'\]\}\s+variant="site-tools"\s+header=\{<ToolsBreadcrumb \/>\}\s+footer=\{null\}\s+siteNav=\{<SiteNavLive surface="host" current="tools" \/>\}\s+siteFooter=\{<SiteFooterLive surface="host" \/>\}\s*>/)
   assert.doesNotMatch(layout, /ToolsAudienceMenu|mingla-wordmark\.svg|<Footer\b|<header/, 'no old top bar, audience menu or footer')
   assert.equal(fs.existsSync(path.join(MARKETING, 'components/marketing/tools-audience-menu.tsx')), false, 'the old audience menu is gone (no other user)')
   const frame = code(read('components/site/route-frame.tsx'))
   const block = frame.slice(frame.indexOf("if (variant === 'site-tools')"), frame.indexOf("if (variant === 'tools')"))
-  assert.match(block, /<LandingRoot>\s*<SiteNav surface="host" current="tools" \/>\s*<\/LandingRoot>/)
+  assert.match(block, /<LandingRoot>\s*\{siteNav \?\? <SiteNav surface="host" current="tools" \/>\}\s*<\/LandingRoot>/)
   assert.match(block, /<main id="main" className="tools-stage bg-smoke text-text-primary" data-tools-stage="">\s*\{header\}\s*\{children\}\s*<\/main>/)
-  assert.match(block, /<LandingRoot>\s*<SiteFooter surface="host" \/>\s*<\/LandingRoot>/)
+  assert.match(block, /<LandingRoot>\s*\{siteFooter \?\? <SiteFooter surface="host" \/>\}\s*<\/LandingRoot>/)
   assert.ok(block.indexOf('</LandingRoot>') < block.indexOf('<main'), 'the stage sits outside the brand root (its element resets would override the tools’ Tailwind)')
   const css = code(read('components/site/pages.css'))
   assert.match(css, /\.tools-stage\[data-tools-stage\] \{[^}]*--font-display: var\(--font-landing-serif\)[^}]*--font-sans: var\(--font-landing-sans\)/)
@@ -135,7 +139,10 @@ test('no empty gap: a section the reader jumped past is still revealed', () => {
   assert.match(root, /root\.querySelectorAll<HTMLElement>\('\.reveal:not\(\.in\)'\)\.forEach\(\(el\) => \{\s*if \(el\.getBoundingClientRect\(\)\.top < window\.innerHeight\) \{\s*el\.classList\.add\('in'\)/)
   assert.match(root, /window\.addEventListener\('scroll', onCatchUp, \{ passive: true \}\)/)
   // The city guide band keeps its serif heading in every city, plans or not.
-  assert.match(code(read('components/cities/city-page.tsx')), /<h2 className="h2" id="city-guide-title">\s*More than <em>one mode\.<\/em>\s*<\/h2>/)
+  // #4636: the band is the `cityPlans` block; the page gives it its heading.
+  const cityPage = code(read('components/cities/city-page.tsx'))
+  assert.match(cityPage, /<CityPlansBlock content=\{\{ \.\.\.city, heading: 'More than \*one mode\.\*' \}\}[^>]*blockId="city-guide-title"/)
+  assert.match(cityPage, /<h2 className="h2" id=\{blockId\}>\s*<Em text=\{content\.heading\} \/>\s*<\/h2>/)
 })
 
 test('Cary never shows the cover with drinks in shot (no alcohol, §11); it now uses its picked c-cary loop', () => {
