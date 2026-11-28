@@ -75,7 +75,8 @@ export function customIndexFrom(raw: unknown): CustomIndexEntry[] {
  * #4636 fix 1 — an internal address as the site routes it (the database's
  * site_path_normalise): query and fragment dropped, %XX decoded (a bad escape
  * stays as written), empty and '.' segments dropped, '..' resolved, no
- * trailing slash. Case is kept: routes are case-sensitive.
+ * trailing slash, lowercase (fix 2: every staff address and coded route is
+ * lowercase, so /R-B means /r-b).
  */
 export function normalisePath(to: string): string {
   let v = to.slice(0, 400).split('?')[0].split('#')[0]
@@ -90,7 +91,13 @@ export function normalisePath(to: string): string {
     if (seg === '..') out.pop()
     else out.push(seg)
   }
-  return `/${out.join('/')}`
+  return `/${out.join('/')}`.toLowerCase()
+}
+
+/** The ?query#fragment of a redirect, kept as written ('' when none). */
+function redirectSuffix(to: string): string {
+  const i = to.search(/[?#]/)
+  return i < 0 ? '' : to.slice(i)
 }
 
 /** The most redirects the site follows inside its own deleted pages before giving up. */
@@ -119,7 +126,9 @@ export function routeCustom(segments: readonly string[] | undefined, index: read
     if (seen.has(at) || hop > MAX_REDIRECT_HOPS) return { kind: 'redirect', to: '/' }
     seen.add(at)
     const next = index.find((e) => e.path === at && e.status === 'unpublished')
-    if (!next) return { kind: 'redirect', to }
+    // #4636 fix 2 (Retest 1 P3-B): redirect to the address as the site routes it, so a spelling the
+    // database accepted (/r-b%2F, /R-B) lands on /r-b instead of a 404.
+    if (!next) return { kind: 'redirect', to: /^\/[a-z0-9._~/-]*$/.test(at) ? `${at}${redirectSuffix(to)}` : to }
     to = safeRedirect(next.redirect_to)
   }
 }

@@ -40,6 +40,7 @@ export function StorageMeter({ usage }) {
           <li>In the library: {formatBytes(usage.library_bytes)}</li>
           <li>Archived: {formatBytes(usage.archived_bytes)}</li>
           {Number(usage.unfinished_bytes) > 0 ? <li>Unfinished uploads: {formatBytes(usage.unfinished_bytes)}</li> : null}
+          {Number(usage.uploading_bytes) > 0 ? <li>Uploading now (listed after an hour if it stops): {formatBytes(usage.uploading_bytes)}</li> : null}
           {Number(usage.other_bytes) > 0 ? <li>Older page pictures: {formatBytes(usage.other_bytes)}</li> : null}
         </ul>
       ) : null}
@@ -88,7 +89,9 @@ function Uploader({ cms, usage, accept, onUploaded, canEdit }) {
       } catch (e) {
         // A half-finished upload must not keep using storage: take back what went up.
         let left = "";
-        if (sent.length) await cms.removeFiles(sent).catch(() => { left = " Part of it stayed in storage: it is listed under Unfinished uploads, where you can delete it."; });
+        // (Storage lets a fresh, unregistered file go only after the grace period, so this usually
+        // keeps it; it then shows under Unfinished uploads within the hour.)
+        if (sent.length) await cms.removeFiles(sent).catch(() => { left = " Part of it stayed in storage: within an hour it shows under Unfinished uploads, where you can delete it."; });
         onUploaded(null);
         throw new Error(`${e?.message || "The upload didn't finish. Try again."}${left}`);
       }
@@ -182,7 +185,7 @@ export function MediaLibrary({ open, onClose, cms, supabaseUrl, mode = "manage",
     setBusy(key);
     try {
       if (c.kind === "item") await cms.deleteMedia(c.it.id);
-      else await cms.removeFiles(c.files);
+      else await cms.deleteUnfinished(c.files);
       setConfirm(null);
       await load();
     } catch (e) {
@@ -259,7 +262,7 @@ export function MediaLibrary({ open, onClose, cms, supabaseUrl, mode = "manage",
             {!picking && unfinished.length ? (
               <div className="mt-4" data-media-unfinished="">
                 <b className="text-sm">Unfinished uploads</b>
-                <p className="mt-0.5 text-xs text-[var(--a-dim)]">Files that went up but never reached the library (an upload that stopped half-way). They use storage until you delete them.</p>
+                <p className="mt-0.5 text-xs text-[var(--a-dim)]">Files that went up over an hour ago but never reached the library (an upload that stopped half-way). They use storage until you delete them.</p>
                 <ul className="mt-2 space-y-1.5">
                   {unfinished.map((g) => (
                     <li key={g.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--a-line)] p-2 text-xs" data-media-unfinished-item={g.id}>

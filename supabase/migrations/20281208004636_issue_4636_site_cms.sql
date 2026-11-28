@@ -56,7 +56,11 @@
 --     public.site_action_target_kind(text), public.site_converted_page_keys(), public.site_reserved_segments(),
 --     public.site_block_registry(), public.site_stock_media(), public.site_known_page_keys(),
 --     public.site_path_normalise(text), public.site_media_uses(uuid), public.admin_site_media_delete(uuid),
---     public.admin_site_media_orphans(), public.admin_site_page_restore_to_draft(text,integer,integer);
+--     public.admin_site_media_orphans(boolean), public.admin_site_page_restore_to_draft(text,integer,integer),
+--     public.site_media_orphan_grace(), public.site_media_storage_deletable(text,text,timestamptz);
+--   DROP TABLE IF EXISTS public.site_media_released;
+--   DROP POLICY IF EXISTS issue_4636_site_buckets_editor_delete ON storage.objects; re-create the #4452
+--   issue_4452_site_media_editor_delete policy; GRANT EXECUTE ON public.site_validate_content(text, jsonb) TO authenticated.
 --   Re-run the #4452 bodies of site_validate_content, site_content_changes, site_page_put_live,
 --   admin_site_pages_state, admin_site_page_get, admin_site_page_history,
 --   admin_site_page_create_preview_token, site_public_preview and site_public_content.
@@ -105,9 +109,8 @@ AS $keys$ SELECT ARRAY(SELECT jsonb_array_elements_text($json${"pages":["home","
 
 -- #4636 fix 1 (QA P1-1): an internal address as the site routes it, for comparing redirect
 -- targets: the query and fragment dropped, %XX escapes decoded (a bad escape stays as
--- written), empty and '.' segments dropped, '..' resolved, no trailing slash. Case is
--- kept: the site's routes are case-sensitive and a staff address is lowercase only, so
--- '/A' never reaches '/a'. NULL for NULL.
+-- written), empty and '.' segments dropped, '..' resolved, no trailing slash, lowercase
+-- (fix 2: staff addresses and the site's coded routes are all lowercase). NULL for NULL.
 CREATE FUNCTION public.site_path_normalise(p text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SET search_path = ''
 AS $fn$
@@ -140,7 +143,9 @@ BEGIN
     IF v_seg = '..' THEN v_out := v_out[1:GREATEST(cardinality(v_out) - 1, 0)]; CONTINUE; END IF;
     v_out := v_out || v_seg;
   END LOOP;
-  RETURN '/' || array_to_string(v_out, '/');
+  -- #4636 fix 2 (Retest 1 P3-B): lowercase. Every staff address is lowercase and so is every coded
+  -- route the site answers, so /R-B means /r-b (it would otherwise be accepted and then 404).
+  RETURN lower('/' || array_to_string(v_out, '/'));
 END;
 $fn$;
 
@@ -740,6 +745,7 @@ DECLARE
   v_library bigint;
   v_archived bigint;
   v_unfinished bigint;
+  v_recent bigint;
   v_limit constant bigint := 5368709120;
 BEGIN
   IF NOT public.forms_can_view() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
@@ -750,10 +756,12 @@ BEGIN
   SELECT COALESCE(sum(m.bytes + m.thumb_bytes) FILTER (WHERE m.archived_at IS NULL), 0),
          COALESCE(sum(m.bytes + m.thumb_bytes) FILTER (WHERE m.archived_at IS NOT NULL), 0)
     INTO v_library, v_archived FROM public.site_media m;
-  SELECT COALESCE(sum((o->>'bytes')::bigint), 0) INTO v_unfinished FROM jsonb_array_elements(public.admin_site_media_orphans()) o;
+  SELECT COALESCE(sum((o->>'bytes')::bigint), 0) INTO v_unfinished FROM jsonb_array_elements(public.admin_site_media_orphans(false)) o;
+  SELECT COALESCE(sum((o->>'bytes')::bigint), 0) INTO v_recent FROM jsonb_array_elements(public.admin_site_media_orphans(true)) o;
   RETURN jsonb_build_object('bytes', v_bytes, 'limit_bytes', v_limit,
     'library_bytes', v_library, 'archived_bytes', v_archived, 'unfinished_bytes', v_unfinished,
-    'other_bytes', GREATEST(v_bytes - v_library - v_archived - v_unfinished, 0),
+    'uploading_bytes', v_recent,
+    'other_bytes', GREATEST(v_bytes - v_library - v_archived - v_unfinished - v_recent, 0),
     'warn_bytes', (v_limit * 7) / 10, 'block_bytes', (v_limit * 9) / 10,
     'state', CASE WHEN v_bytes >= (v_limit * 9) / 10 THEN 'blocked' WHEN v_bytes >= (v_limit * 7) / 10 THEN 'warn' ELSE 'ok' END);
 END;
@@ -902,11 +910,51 @@ AS $$
       FROM public.site_custom_pages c WHERE c.share_media_id = p_id) u
 $$;
 
+-- #4636 fix 2 (Retest 1 P1-A): how long a library file with no row is treated as an upload
+-- still in progress. Until then nobody can delete it through Storage and it is not listed as
+-- an unfinished upload (another editor may be about to register it).
+CREATE FUNCTION public.site_media_orphan_grace() RETURNS interval
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT interval '1 hour' $$;
+
+-- #4636 fix 2 (Retest 1 P1-A): files admin_site_media_delete has just released (its row is gone),
+-- which Storage may delete at once instead of after the grace period. Kept a day, then pruned.
+CREATE TABLE public.site_media_released (
+  bucket      text NOT NULL CHECK (bucket IN ('site-media', 'site-video')),
+  path        text NOT NULL,
+  released_by uuid,
+  released_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (bucket, path)
+);
+ALTER TABLE public.site_media_released ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.site_media_released FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.site_media_released TO service_role;
+
+-- #4636 fix 2 (Retest 1 P1-A, P3-D): may the signed-in editor delete this storage object? The
+-- storage DELETE policy for both site buckets asks this (as the definer, so it can read the
+-- library). Yes only for:
+--   * a library file (library/<uuid>.jpg|_thumb.jpg|_poster.jpg in site-media, .mp4 in site-video)
+--     with NO site_media row, that is older than the grace period or was just released by
+--     admin_site_media_delete. A registered item's files can go only through that RPC;
+--   * a #4452 form photo in the editor's OWN folder (<their uid>/...), never someone else's.
+CREATE FUNCTION public.site_media_storage_deletable(p_bucket text, p_name text, p_created_at timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p_bucket = 'site-media' AND p_name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_thumb|_poster)?\.jpg$'
+      OR p_bucket = 'site-video' AND p_name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.mp4$' THEN
+      NOT EXISTS (SELECT 1 FROM public.site_media m WHERE m.id = substr(p_name, 9, 36)::uuid)
+      AND (p_created_at < now() - public.site_media_orphan_grace()
+           OR EXISTS (SELECT 1 FROM public.site_media_released r WHERE r.bucket = p_bucket AND r.path = p_name))
+    WHEN p_bucket = 'site-media' AND auth.uid() IS NOT NULL THEN
+      split_part(p_name, '/', 1) = auth.uid()::text AND p_name !~ '^library/'
+    ELSE false END
+$$;
+
 -- #4636 fix 1 (QA P1-4): delete an ARCHIVED item for good. Refused with media_in_use (DETAIL
 -- lists the pages) while a live page, a draft or a share picture uses it. The row goes in this
--- call; the caller then removes the returned storage objects through the Storage API (editors
--- may delete in both site buckets). An object whose removal fails is left without a row and is
--- listed by admin_site_media_orphans() as an unfinished upload, so it can always be cleared.
+-- call and its files are RELEASED (fix 2: site_media_released), so the caller's Storage API
+-- removal is allowed at once; nothing else can remove a registered item's files. A file whose
+-- removal fails stays without a row and is listed as an unfinished upload after the grace period.
 CREATE FUNCTION public.admin_site_media_delete(p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
 AS $fn$
@@ -923,6 +971,10 @@ BEGIN
     RAISE EXCEPTION 'media_in_use' USING ERRCODE = 'PT409', DETAIL = jsonb_build_object('code', 'media_in_use', 'uses', v_uses)::text;
   END IF;
   DELETE FROM public.site_media WHERE id = p_id;
+  DELETE FROM public.site_media_released WHERE released_at < now() - interval '1 day';
+  INSERT INTO public.site_media_released (bucket, path, released_by)
+  VALUES (v_row.bucket, v_row.path, auth.uid()), ('site-media', v_row.thumb_path, auth.uid())
+  ON CONFLICT (bucket, path) DO UPDATE SET released_at = now(), released_by = EXCLUDED.released_by;
   RETURN jsonb_build_object('id', p_id, 'deleted', true, 'objects', jsonb_build_array(
     jsonb_build_object('bucket', v_row.bucket, 'path', v_row.path),
     jsonb_build_object('bucket', 'site-media', 'path', v_row.thumb_path)));
@@ -931,8 +983,11 @@ $fn$;
 
 -- #4636 fix 1 (QA P1-4): library files with no library row: an upload that stopped before it
 -- was registered, or a delete whose file removal failed. They count against storage, so the
--- library lists them ("Unfinished upload") and an editor can delete them.
-CREATE FUNCTION public.admin_site_media_orphans() RETURNS jsonb
+-- library lists them ("Unfinished upload") and an editor can delete them. Fix 2 (Retest 1 P1-A):
+-- only files older than site_media_orphan_grace() (or just released by a delete) are listed, the
+-- same rule the storage DELETE policy applies; p_recent = true lists the newer ones instead
+-- (uploads that may still be in progress), for the meter only.
+CREATE FUNCTION public.admin_site_media_orphans(p_recent boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
 BEGIN
@@ -944,7 +999,9 @@ BEGIN
       FROM storage.objects o
      WHERE o.bucket_id IN ('site-media', 'site-video')
        AND o.name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_thumb|_poster)?\.(jpg|mp4)$'
-       AND NOT EXISTS (SELECT 1 FROM public.site_media m WHERE m.id = substr(o.name, 9, 36)::uuid)), '[]'::jsonb);
+       AND NOT EXISTS (SELECT 1 FROM public.site_media m WHERE m.id = substr(o.name, 9, 36)::uuid)
+       AND (o.created_at < now() - public.site_media_orphan_grace()
+            OR EXISTS (SELECT 1 FROM public.site_media_released r WHERE r.bucket = o.bucket_id AND r.path = o.name)) <> COALESCE(p_recent, false)), '[]'::jsonb);
 END;
 $fn$;
 
@@ -1100,6 +1157,8 @@ DECLARE
   v_next text;
   v_seen text[];
   v_hops integer := 0;
+  v_final text;
+  v_store text;
 BEGIN
   IF NOT public.forms_can_edit() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('site_page:' || COALESCE(p_page_key, ''), 0));
@@ -1122,6 +1181,7 @@ BEGIN
   v_cur := public.site_path_normalise(v_to);
   IF v_cur = v_row.path THEN RAISE EXCEPTION 'redirect_to_self' USING ERRCODE = '22023'; END IF;
   v_seen := ARRAY[v_row.path];
+  v_final := v_to;
   LOOP
     IF v_cur = ANY (v_seen) THEN RAISE EXCEPTION 'redirect_loop' USING ERRCODE = '22023'; END IF;
     v_seen := v_seen || v_cur;
@@ -1129,11 +1189,22 @@ BEGIN
     EXIT WHEN NOT FOUND;
     v_hops := v_hops + 1;
     IF v_hops > 5 THEN RAISE EXCEPTION 'redirect_chain_too_long' USING ERRCODE = '22023'; END IF;
+    v_final := v_next;
     v_cur := public.site_path_normalise(v_next);
   END LOOP;
+  -- #4636 fix 2 (Retest 1 P3-B, P3-C): store where visitors END UP, spelt the way the site routes it
+  -- (v_cur, plus the last hop's ?query#fragment), so the site redirects in one hop to a real address
+  -- (/r-b%2F and /R-B both become /r-b). Pages already redirecting HERE are pointed at the same end,
+  -- so every deleted page is one hop from a page that answers, whichever order pages are deleted in.
+  v_store := v_cur || COALESCE(substring(v_final FROM '[?#].*$'), '');
+  IF v_store !~ '^/[A-Za-z0-9._~/?=&%#-]*$' OR v_store ~ '^//' OR strpos(v_store, '..') > 0 OR length(v_store) > 200 THEN
+    RAISE EXCEPTION 'bad_redirect' USING ERRCODE = '22023';
+  END IF;
   DELETE FROM public.site_page_live WHERE page_key = p_page_key;
-  UPDATE public.site_custom_pages SET status = 'unpublished', redirect_to = v_to, updated_by = auth.uid(), updated_at = now()
+  UPDATE public.site_custom_pages SET status = 'unpublished', redirect_to = v_store, updated_by = auth.uid(), updated_at = now()
    WHERE page_key = p_page_key RETURNING * INTO v_row;
+  UPDATE public.site_custom_pages c SET redirect_to = v_store, updated_at = now()
+   WHERE c.status = 'unpublished' AND c.page_key <> p_page_key AND public.site_path_normalise(c.redirect_to) = v_row.path;
   RETURN public.site_custom_page_json(v_row);
 END;
 $fn$;
@@ -1464,7 +1535,7 @@ REVOKE ALL ON FUNCTION public.site_block_registry(), public.site_reserved_segmen
   public.admin_site_page_update_meta(text, jsonb), public.admin_site_page_delete(text, text),
   public.site_public_page(text), public.site_public_custom_index(),
   public.site_stock_media(), public.site_known_page_keys(), public.site_path_normalise(text),
-  public.site_media_uses(uuid), public.admin_site_media_delete(uuid), public.admin_site_media_orphans(),
+  public.site_media_uses(uuid), public.admin_site_media_delete(uuid), public.admin_site_media_orphans(boolean),
   public.admin_site_page_restore_to_draft(text, integer, integer)
   FROM PUBLIC, anon;
 -- #4636 fix 1 (QA P3-2): the validators that read the library or the forms were open to every
@@ -1487,8 +1558,16 @@ GRANT EXECUTE ON FUNCTION public.site_block_field_errors(jsonb, jsonb, text), pu
 GRANT EXECUTE ON FUNCTION public.site_stock_media(), public.site_known_page_keys(), public.site_path_normalise(text)
   TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.site_media_uses(uuid) FROM authenticated;
+-- #4636 fix 2 (Retest 1 P3-A): site_validate_content is SECURITY DEFINER (#4452) and was granted
+-- to authenticated, so it ran the library validators for anyone signed in (a "does this media id
+-- exist" probe). Only the definer RPCs call it; nothing in Admin or the site calls it directly.
+REVOKE ALL ON FUNCTION public.site_validate_content(text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.site_validate_content(text, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.site_media_orphan_grace(), public.site_media_storage_deletable(text, text, timestamptz) FROM PUBLIC, anon;
+-- The storage DELETE policy evaluates this as the deleting editor.
+GRANT EXECUTE ON FUNCTION public.site_media_orphan_grace(), public.site_media_storage_deletable(text, text, timestamptz) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.site_media_uses(uuid) TO service_role;
-GRANT EXECUTE ON FUNCTION public.admin_site_media_delete(uuid), public.admin_site_media_orphans(),
+GRANT EXECUTE ON FUNCTION public.admin_site_media_delete(uuid), public.admin_site_media_orphans(boolean),
   public.admin_site_page_restore_to_draft(text, integer, integer) TO authenticated, service_role;
 -- The storage quota policy evaluates this as the uploading editor.
 GRANT EXECUTE ON FUNCTION public.site_media_upload_open() TO authenticated, service_role;
@@ -1566,10 +1645,17 @@ CREATE POLICY issue_4636_site_video_editor_insert
     AND name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.mp4$'
   );
 
+-- #4636 fix 2 (Retest 1 P1-A, P3-D): one DELETE policy for both site buckets, replacing the #4452
+-- site-media one (any object) and the fix-1 site-video one (any object). An editor may delete through
+-- Storage only what site_media_storage_deletable() allows: an unregistered library file past the
+-- grace period or just released by admin_site_media_delete, or a #4452 form photo in their own folder.
+DROP POLICY IF EXISTS issue_4452_site_media_editor_delete ON storage.objects;
 DROP POLICY IF EXISTS issue_4636_site_video_editor_delete ON storage.objects;
-CREATE POLICY issue_4636_site_video_editor_delete
+DROP POLICY IF EXISTS issue_4636_site_buckets_editor_delete ON storage.objects;
+CREATE POLICY issue_4636_site_buckets_editor_delete
   ON storage.objects FOR DELETE TO authenticated
-  USING (bucket_id = 'site-video' AND public.forms_can_edit());
+  USING (bucket_id IN ('site-media', 'site-video') AND public.forms_can_edit()
+         AND public.site_media_storage_deletable(bucket_id, name, created_at));
 
 -- RESTRICTIVE: ANDed with every permissive insert policy, so no path into the two site
 -- buckets (the #4452 <uid>/ folder included) uploads once usage reaches 90 % of 5 GB.

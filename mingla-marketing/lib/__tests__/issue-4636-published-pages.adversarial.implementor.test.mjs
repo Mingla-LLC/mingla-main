@@ -117,7 +117,7 @@ const gone = (path, to) => ({ key: `p-${Buffer.from(path).toString('hex').slice(
 const page = (path) => ({ ...gone(path, null), status: 'live' })
 
 test('A-6 (QA P1-1) a deleted page can never make an endless 308, whatever the database holds', () => {
-  for (const [to, want] of [['/a/', '/a'], ['/./a', '/a'], ['/a/.', '/a'], ['//a//', '/a'], ['/%61', '/a'], ['/a?x=1#y', '/a'], ['/x/../a', '/a'], ['/a%2Db', '/a-b'], ['/%E0', '/%E0'], ['/A', '/A']]) {
+  for (const [to, want] of [['/a/', '/a'], ['/./a', '/a'], ['/a/.', '/a'], ['//a//', '/a'], ['/%61', '/a'], ['/a?x=1#y', '/a'], ['/x/../a', '/a'], ['/a%2Db', '/a-b'], ['/%E0', '/%e0'], ['/A', '/a']]) {
     assert.equal(custom.normalisePath(to), want, to)
   }
   // a self-redirect in any spelling is a 404
@@ -158,4 +158,14 @@ test('A-8 (QA P3-3) block text refuses control and bidi characters; a page refus
   assert.equal(page.ok, false)
   assert.ok(page.errors.includes('page: two sections share one id'))
   assert.equal(blocks.validatePage([{ ...ok, id: 'x' }, { ...ok, id: 'y' }]).ok, true)
+})
+
+// #4636 fix 2 (Retest 1 P3-B). FAILS-ON-REVERT: returning `to` as written in routeCustom fails this test (404s).
+test('A-9 a redirect the database accepted lands on the page however it was spelt', () => {
+  for (const to of ['/r-b%2F', '/R-B', '/r-b/', '/./R-b']) {
+    assert.deepEqual(custom.routeCustom(['a'], [gone('/a', to), page('/r-b')], reserved), { kind: 'redirect', to: '/r-b' }, to)
+  }
+  assert.deepEqual(custom.routeCustom(['a'], [gone('/a', '/R-B?from=a#top'), page('/r-b')], reserved), { kind: 'redirect', to: '/r-b?from=a#top' })
+  // a target that only decodes to something outside a plain address is sent as written, never decoded into the header
+  assert.deepEqual(custom.routeCustom(['a'], [gone('/a', '/x%22y')], reserved), { kind: 'redirect', to: '/x%22y' })
 })

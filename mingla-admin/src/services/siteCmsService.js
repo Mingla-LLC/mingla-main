@@ -135,7 +135,21 @@ export function siteCms(client) {
     archiveMedia: (id) => rpc("admin_site_media_archive", { p_id: id }),
     mediaUsage: () => rpc("admin_site_media_usage"),
     // #4636 fix 1 (QA P1-4): delete an archived, unused item for good, then remove its files.
-    mediaOrphans: () => rpc("admin_site_media_orphans"),
+    mediaOrphans: () => rpc("admin_site_media_orphans", { p_recent: false }),
+    /**
+     * #4636 fix 2 (Retest 1 P1-A): delete an unfinished upload. The list on screen may be stale (the
+     * upload may have been registered since), so ask the server again and remove only files it still
+     * lists; the storage policy enforces the same rule (no library row, past the grace period).
+     */
+    async deleteUnfinished(files) {
+      const now = await rpc("admin_site_media_orphans", { p_recent: false });
+      const still = new Set((Array.isArray(now) ? now : []).map((o) => `${o.bucket}/${o.path}`));
+      const go = (files || []).filter((f) => still.has(`${f.bucket}/${f.path}`));
+      if (go.length !== (files || []).length) {
+        throw new SiteCmsError("media_no_longer_unfinished", "This upload has finished or is still in progress, so it wasn't deleted. Reload the library.");
+      }
+      return this.removeFiles(go);
+    },
     async deleteMedia(id) {
       const res = await rpc("admin_site_media_delete", { p_id: id });
       // The row is gone; a file that fails to go shows up as an unfinished upload (deletable).
@@ -149,11 +163,16 @@ export function siteCms(client) {
         if (!o || !["site-media", "site-video"].includes(o.bucket) || !/^library\/[0-9a-f-]{36}(_thumb|_poster)?\.(jpg|mp4)$/.test(String(o.path))) continue;
         byBucket.set(o.bucket, [...(byBucket.get(o.bucket) || []), o.path]);
       }
+      let removed = 0;
       for (const [bucket, paths] of byBucket) {
-        const { error } = await client.storage.from(bucket).remove(paths);
-        if (error) throw new SiteCmsError("remove_failed", "The file couldn't be removed from storage. It is listed as an unfinished upload: try deleting it again.");
+        const { data, error } = await client.storage.from(bucket).remove(paths);
+        if (error) throw new SiteCmsError("remove_failed", "The file couldn't be removed from storage. It will be listed under Unfinished uploads: try deleting it again there.");
+        // Storage skips (without an error) what its policy refuses: say so instead of claiming success.
+        const n = Array.isArray(data) ? data.length : paths.length;
+        removed += n;
+        if (n < paths.length) throw new SiteCmsError("remove_refused", "Storage kept part of this file (it may still be in use or uploading). It will be listed under Unfinished uploads within an hour if nothing uses it.");
       }
-      return true;
+      return removed;
     },
     /** Upload one library file (no upsert: a library path is written once). */
     async upload(target, blob) {

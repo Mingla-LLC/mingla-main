@@ -185,8 +185,12 @@ BEGIN
                          '/x/%2e%2e' || s, '/%2E%2E' || s, '/%54' || substr(s, 3), replace(s, 't6', '%74%36')])[v_i]);
     v_a := pg_temp.t_live(s);
     v_e := pg_temp.t_err(format($$SELECT public.admin_site_page_delete(%L, %L)$$, v_a, v #>> '{}'));
-    IF v_i = 8 THEN   -- %54 is "T": a different (case-sensitive) address, which the site answers with a 404, never a loop
-      PERFORM pg_temp.t_check(v_e->>'state' = 'ok', format('T-6 control: %s -> %s (capital T) is a different address', s, v #>> '{}'));
+    -- Fix 2 (Retest 1 P3-B, coordinator-directed) changed the case rule this control pinned: addresses are now
+    -- compared and redirected lowercase (every staff address and coded route is lowercase, so /R-B lands on
+    -- /r-b instead of a 404). %54 ("T") is therefore the page itself and is refused like the other spellings.
+    IF v_i = 8 THEN
+      PERFORM pg_temp.t_check(v_e->>'state' = '22023' AND v_e->>'message' = 'redirect_to_self',
+        format('T-6 %s -> %s (capital T) is the page itself since fix 2 (lowercase addresses)', s, v #>> '{}'));
     ELSE
       PERFORM pg_temp.t_check(v_e->>'state' = '22023' AND v_e->>'message' IN ('redirect_to_self', 'bad_redirect'),
         format('T-6 %s redirecting to itself as %s is refused (%s)', s, v #>> '{}', COALESCE(v_e->>'message', 'accepted')));

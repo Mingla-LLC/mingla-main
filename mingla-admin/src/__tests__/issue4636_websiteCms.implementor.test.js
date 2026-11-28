@@ -306,3 +306,36 @@ describe("#4636 fix 1", () => {
     assert.equal(M.formatBytes(0), "0 KB", "an empty meter part");
   });
 });
+
+// ── #4636 fix 2 (Retest 1 comment 7244539252) ──
+// FAILS-ON-REVERT: deleting the server re-check in deleteUnfinished (removing the stale list straight
+// away) fails "an unfinished upload is re-checked"; dropping the lowercase in normalisePath fails "/R-B".
+describe("#4636 fix 2", () => {
+  const ID = "46360000-0000-4000-a000-0000000000c9";
+  const files = [{ bucket: "site-media", path: `library/${ID}.jpg` }, { bucket: "site-media", path: `library/${ID}_thumb.jpg` }];
+  const client = (serverList, removed, refuse = false) => ({
+    rpc: async (n, a) => ({ data: n === "admin_site_media_orphans" && a?.p_recent === false ? serverList : null, error: null }),
+    storage: { from: (bucket) => ({ remove: async (paths) => { removed.push([bucket, paths]); return { data: refuse ? [] : paths.map((name) => ({ name })), error: null }; } }) },
+  });
+
+  it("an unfinished upload is re-checked on the server before its files are removed", async () => {
+    const removed = [];
+    // Registered (or still uploading) since the list was drawn: the server no longer lists it.
+    await assert.rejects(siteCms(client([], removed)).deleteUnfinished(files), (e) => e.code === "media_no_longer_unfinished");
+    assert.deepEqual(removed, [], "nothing is removed from a stale list");
+    // Still unfinished: removed.
+    await siteCms(client(files.map((f) => ({ ...f, bytes: 1 })), removed)).deleteUnfinished(files);
+    assert.deepEqual(removed, [["site-media", files.map((f) => f.path)]]);
+    // Storage refuses (policy): said plainly, not reported as done.
+    await assert.rejects(siteCms(client(files, [], true)).removeFiles(files), (e) => e.code === "remove_refused");
+    const lib = readSrc("components/website/MediaLibrary.jsx");
+    assert.match(lib, /else await cms\.deleteUnfinished\(c\.files\);/);
+    assert.match(lib, /Uploading now \(listed after an hour if it stops\)/);
+  });
+
+  it("/R-B and /r-b%2F are the page /r-b to the redirect picker, like the database and the site", () => {
+    assert.equal(M.normalisePath("/R-B"), "/r-b");
+    assert.equal(M.normalisePath("/r-b%2F"), "/r-b");
+    assert.match(M.redirectProblem("/LAUNCH", "/launch") || "", /itself/);
+  });
+});

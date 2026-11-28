@@ -445,7 +445,7 @@ export function normalisePath(to) {
     if (seg === "" || seg === ".") continue;
     if (seg === "..") out.pop(); else out.push(seg);
   }
-  return `/${out.join("/")}`;
+  return `/${out.join("/")}`.toLowerCase();
 }
 
 export function redirectProblem(to, selfPath) {
