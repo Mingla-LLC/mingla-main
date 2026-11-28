@@ -14,6 +14,8 @@ import { convertedPage, isCustomPageKey, SITE_SETTINGS_KEY } from '@/lib/site-pa
 import { editorOrigin } from '@/lib/site-pages/editor'
 import { settingsErrors } from '@/lib/site-pages/settings'
 import { validatePage } from '@/lib/site-blocks/registry'
+import { completeMediaMap } from '@/lib/site-blocks/media'
+import { libraryRoot } from '@/lib/landing-media-ref'
 import { previewBody, PreviewScope } from './preview-body'
 
 export interface DraftRender {
@@ -24,6 +26,32 @@ export interface DraftRender {
 }
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
+
+// A library item picked after the preview token was saved is not in the token's media map:
+// ask the public bucket which kind it is (plain object URLs only: no image transforms, hold #1643).
+const KIND_CACHE = new Map<string, 'image' | 'video'>()
+const KIND_CACHE_MAX = 500
+
+async function exists(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(3000) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+async function probeLibraryKind(id: string): Promise<'image' | 'video' | null> {
+  const known = KIND_CACHE.get(id)
+  if (known) return known
+  const root = libraryRoot()
+  const kind = (await exists(`${root}/site-video/library/${id}.mp4`)) ? 'video' : (await exists(`${root}/site-media/library/${id}.jpg`)) ? 'image' : null
+  if (kind) {
+    if (KIND_CACHE.size >= KIND_CACHE_MAX) KIND_CACHE.clear()
+    KIND_CACHE.set(id, kind)
+  }
+  return kind
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -54,6 +82,7 @@ export async function renderPreviewDraft(token: string, pageKey: string, content
     pages: { ...preview.pages, [pageKey]: { ...(preview.pages[pageKey] ?? {}), ...content } as PreviewValue['pages'][string] },
     editor: origin ? { origin } : null,
   }
+  value.media = await completeMediaMap(content.sections ?? content, preview.media, probeLibraryKind)
   const body = await previewBody(value, typeof sample === 'string' ? sample : null)
   return { ok: errors.length === 0, errors: errors.slice(0, 20), node: <PreviewScope value={value}>{body.node}</PreviewScope>, sections: body.sections }
 }
