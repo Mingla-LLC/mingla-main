@@ -543,7 +543,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4624 used-up codes end: registered migration 20281207014624 in the #1857, #1931 and #2117 replay inventories, its implementor pg17 suite with sidecar in the #1931 and #2117 inventories, and an EXACT filtered-replay skip in the #1931 template replay; re-sealed.
 // issue #4624 tester (used-up codes end): re-sealed after registering the tester adversarial pg17 suite and sidecar in the #1931 and #2117 inventories.
 // issue #4624 follow-ups x #4599 merge: both replay skips kept (20281205064599 and 20281207014624); re-sealed.
-export const BOOTSTRAP_SHA256 = "466701e6b74c112adb3ad5014d883bf18a94a57468e3fd518a3c2569b9c1f363";
+// issue #3645 honest payout states: registered migration 20281208013645 in the #1857, #1931 and #2117 replay inventories and its pg17 suite, re-emit hunk guard and sidecars in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "111ed5853e739f769e1dd6dc832688c991e2cb5a08b0a7ec6501eceff5070437";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

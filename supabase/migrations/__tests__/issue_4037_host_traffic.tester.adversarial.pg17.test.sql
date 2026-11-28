@@ -316,7 +316,7 @@ $$;
 DO $$
 DECLARE
   v jsonb;
-  v_empty_totals constant jsonb := '{"page_views":0,"visitors":0,"button_taps":0,"checkout_starts":0,"bookings":0,"customers":0,"mingla_customers":0,"mingla_visitors":0,"booking_value":{},"value_mingla_brought":{},"primary_currency":null}';
+  v_empty_totals constant jsonb := '{"page_views":0,"visitors":0,"button_taps":0,"checkout_starts":0,"bookings":0,"paid_bookings":0,"free_claims":0,"customers":0,"mingla_customers":0,"mingla_visitors":0,"booking_value":{},"value_mingla_brought":{},"primary_currency":null}';
   v_member constant text := '40371000-0000-4000-8000-0000000000a2';
   v_stranger constant text := '40371000-0000-4000-8000-0000000000a3';
 BEGIN

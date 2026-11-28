@@ -799,7 +799,8 @@ export function phase3dContractDigest(manifest) {
 // issue #4624 used-up codes end: registered migration 20281207014624 in the #1857, #1931 and #2117 replay inventories, its implementor pg17 suite with sidecar in the #1931 and #2117 inventories, and an EXACT filtered-replay skip in the #1931 template replay (which skips the #3872 discount schema); MANIFEST.json phase3eContractSha256 matches.
 // issue #4624 tester (used-up codes end): re-sealed after the tester adversarial pg17 suite and its sidecar joined the #1931 and #2117 inventories beside the implementor suite; MANIFEST.json phase3eContractSha256 matches.
 // issue #4624 follow-ups x #4599 merge: both replay skips kept (20281205064599 and 20281207014624); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "04811405b3a2728838f615ac87bcbe6051e7612ac77ea12d87599cfd5c0b0edb";
+// issue #3645 honest payout states: registered migration 20281208013645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite, re-emit hunk guard and sidecars in the #1931 and #2117 inventories (the #2492 closure needs no filtered-replay skip); MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "1153796c5de2e3408f42e8ab94e9ef83ff04b6f99928c645e940dafa3e08c4c2";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
