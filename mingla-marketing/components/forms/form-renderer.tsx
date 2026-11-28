@@ -463,10 +463,12 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   // #4452 §8: the fixed properties every forms event carries.
   const ctx = useMemo<FormContext>(() => ({ form_key: form.key, form_version: form.version, label: form.audience, placement, spot: spotKey ?? null }), [form, placement, spotKey])
   const design = useMemo(() => designOf(form.design), [form])
-  // §2.7: one question per screen on phones, when the Design tab says so.
+  // §2.7 / #4640: designed form pages stay conversational at every width.
+  // Inline forms and pop-ups keep the original phone-only step behaviour.
   const [isPhone, setIsPhone] = useState(false)
   const [step, setStep] = useState(0)
   const rootRef = useRef<HTMLFormElement>(null)
+  const focusedStep = useRef(0)
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 859px)')
     const on = () => setIsPhone(mq.matches)
@@ -584,10 +586,11 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
 
   const visibleFields = form.fields.filter((f) => isVisible(f, form.fields, answers.current))
   void structure
-  const stepMode = design.phone_steps && isPhone && visibleFields.length > 1
+  const stepMode = design.phone_steps && (placement === 'form_page' || isPhone) && visibleFields.length > 1
   const at = Math.min(step, Math.max(0, visibleFields.length - 1))
   const shownFields = stepMode ? visibleFields.slice(at, at + 1) : visibleFields
   const lastStep = !stepMode || at >= visibleFields.length - 1
+  const progress = Math.round(((at + 1) / Math.max(visibleFields.length, 1)) * 100)
   const next = () => {
     const f = visibleFields[at]
     const err = f ? validateAnswers(def, answers.current, localToday()).errors.find((e) => e.key === f.key) : null
@@ -598,10 +601,21 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     }
     setShowErrors(false)
     setStep(at + 1)
-    // §2.7 / §8: each Continue in phone step mode logs form_step with the step number.
+    // §2.7 / §8: each Continue in step mode logs form_step with the step number.
     formEvent('form_step', ctx, { step: at + 1, of: visibleFields.length })
     trackFunnel('form_step', { formId: form.id, visitId: visitId.current, placement, step: at + 1 })
   }
+  useEffect(() => {
+    if (!stepMode || focusedStep.current === at) return
+    focusedStep.current = at
+    const frame = window.requestAnimationFrame(() => {
+      const field = visibleFields[at]
+      const target = (field ? document.getElementById(`fk-${field.key}`) : null)
+        ?? rootRef.current?.querySelector<HTMLElement>('.fk-fields .fk-field input, .fk-fields .fk-field textarea, .fk-fields .fk-field button')
+      target?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [at, stepMode, visibleFields])
   if (state === 'done') return null
 
   return (
@@ -622,7 +636,14 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
         <p className="fk-summary" role="alert">{errorCount} answer{errorCount === 1 ? '' : 's'} need{errorCount === 1 ? 's' : ''} a fix below.</p>
       ) : null}
       <div key={structure === 0 ? 'base' : `s${resume ? 'r' : ''}`} className="fk-fields">
-        {stepMode ? <p className="fk-step" aria-live="polite">Question {at + 1} of {visibleFields.length}</p> : null}
+        {stepMode ? (
+          <div className="fk-progress">
+            <p className="fk-step" aria-live="polite"><span>Question {at + 1} of {visibleFields.length}</span><span>A few quick questions</span></p>
+            <div className="fk-progress-track" role="progressbar" aria-label="Form progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+              <span className="fk-progress-fill" style={{ width: `${progress}%` }} />
+            </div>
+          </div>
+        ) : null}
         {shownFields.map((f) => {
           const p: FieldProps = { field: f, def, answers, showErrors, onValue, phoneCountryHint: cityCountry }
           switch (f.type) {

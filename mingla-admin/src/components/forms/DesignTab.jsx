@@ -167,7 +167,7 @@ export function DesignTab({ def, edit, canEdit, form }) {
             <Seg label="Fields on desktop" value={String(d.columns)} disabled={!canEdit} onChange={(v) => set({ columns: Number(v) })} options={[{ id: "1", label: "One column" }, { id: "2", label: "Two columns" }]} />
             <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">Phones always use one column, full width.</p>
           </div>
-          <ToggleRow title="One question per screen on phones" hint="Continue moves to the next question; the last one sends." checked={d.phone_steps} disabled={!canEdit} onChange={(v) => set({ phone_steps: v })} />
+          <ToggleRow title="Conversational steps" hint="On its own page, the form shows one question at a time on every screen. Pop-ups and inline forms use steps on phones." checked={d.phone_steps} disabled={!canEdit} onChange={(v) => set({ phone_steps: v })} />
           <p className="text-xs text-[var(--color-text-tertiary)]">Fonts, colours, corners and spacing are fixed to the brand, so every form looks premium whoever builds it.</p>
         </div>
       </Panel>
