@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 -- #4636 build 2: the website CMS storage, executable PostgreSQL 17 proof (happy path), after the replay.
--- MINGLA-INVARIANT: I-4636-ONE-BLOCK-REGISTRY | issue #4636 | the database validates block lists against site_block_registry(), a parity-tested copy of mingla-marketing/lib/site-blocks/registry.json.
--- MINGLA-INVARIANT: I-4636-NO-ADDRESS-COLLISION | issue #4636 | a staff-made page address never starts with a segment the coded site answers (site_reserved_segments(), parity-tested against the app routes).
+-- Proves I-4636-ONE-BLOCK-REGISTRY (declared in mingla-marketing/lib/__tests__/issue-4636-block-registry.implementor.test.mjs): the database validates block lists against site_block_registry(), a parity-tested copy of mingla-marketing/lib/site-blocks/registry.json.
+-- Proves I-4636-NO-ADDRESS-COLLISION (declared in mingla-marketing/lib/__tests__/issue-4636-db-parity.implementor.test.mjs): a staff-made page address never starts with a segment the coded site answers (site_reserved_segments(), parity-tested against the app routes).
 --
 -- H-1  the registry copy is present (version 1, 41 blocks) and the reserved list covers the coded routes.
 -- H-2  a converted page (home) saves, publishes and restores a block list; the anon read returns one page
