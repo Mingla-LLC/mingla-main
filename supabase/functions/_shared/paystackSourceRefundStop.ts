@@ -11,7 +11,12 @@
 import { PaystackApiError } from "./paystack.ts";
 import { paystackRefundNotSent } from "./paystackRefunds.ts";
 
-/** A partial refund below Paystack's minimum: it can never be sent. */
+/**
+ * A refund below Paystack's minimum: the adapter refuses it before sending,
+ * every time. The source-refund runner always names the amount, so this holds
+ * for a full refund of a small charge too (a sub-NGN 50 charge predates the
+ * provider minimum on charges).
+ */
 export const PAYSTACK_REFUND_BELOW_MINIMUM_CODE = "paystack_refund_below_minimum";
 
 /** Paystack answered the refund POST with a refusal (400, 404 or 422). */
@@ -45,20 +50,17 @@ export type PaystackSourceRefundFailure =
 
 /**
  * What one failed `createPaystackRefund` call means for the runner.
- * `partial` is true only when less than the original charge is refunded: a
- * full refund is never "below the minimum" (#1175), so it keeps today's retry.
  * Anything not named here (a 401/403 key problem, 408/429/5xx, a network
  * error, a failed verify or refund-list read, an identity mismatch) is
  * "other" and keeps today's retry unchanged.
  */
 export function classifyPaystackSourceRefundError(
   error: unknown,
-  partial: boolean,
 ): PaystackSourceRefundFailure {
   if (!(error instanceof PaystackApiError)) return { kind: "other" };
   const notSent = paystackRefundNotSent(error);
   if (
-    partial && notSent && error.status === 422 &&
+    notSent && error.status === 422 &&
     error.message.startsWith("Paystack partial refunds must be")
   ) {
     return { kind: "below_minimum", code: PAYSTACK_REFUND_BELOW_MINIMUM_CODE };

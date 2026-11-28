@@ -18,11 +18,22 @@
 -- 2. schedule_source_refund_retry leaves a row with a failed_terminal leg
 --    exactly as it is.
 -- 3. An index for the runner's retry-history read (refund, event type, time).
---
--- Rows that already loop (leg failed_terminal, financial_state reopened to
--- 'pending') are covered by 1 and 2 because both test the legs, not
--- financial_state. They are not rewritten here: their financial_state is left
--- for ops, so this migration moves no row.
+-- 4. issue_3645_flag_source_refund_stopped: the runner calls it before it
+--    records a stop. It marks the refund for ops review, and it is also the
+--    runner's proof that this migration is applied: edge functions deploy on
+--    merge but migrations are applied by hand, and a stop recorded under the
+--    OLD claim and retry functions would be reopened on the next tick (the
+--    same readiness pattern as planV2SchemaAvailable). No function, no stop.
+-- 5. Rows the old loop already reopened (a failed_terminal leg with
+--    financial_state flipped back to 'pending') are put back to
+--    failed_terminal and marked for review. 1 and 2 already stop them looping;
+--    this keeps them visible, since Admin and the brand card read
+--    financial_state. Nothing else on those rows moves.
+-- 6. record_source_refund_provider_event: when a refund that was stopped is
+--    retried by a person and then succeeds, the ticket session or RSVP
+--    contribution it reverses now reads paid_reversed. Before, its success
+--    branch matched only 'paid_reversal_pending', so the subject kept reading
+--    failed_terminal after the money had gone back.
 
 -- 1a. Restated from 20270411002079_issue_2079_paystack_late_refund_identity.sql
 --     (the latest definition). The ONLY change is the failed_terminal line.
@@ -145,3 +156,100 @@ GRANT EXECUTE ON FUNCTION public.schedule_source_refund_retry(uuid,text,timestam
 --    since its attempt began.
 CREATE INDEX IF NOT EXISTS source_refund_events_issue_3645_retry_history_idx
   ON public.source_refund_events (refund_id, event_type, created_at);
+
+-- 4. New. service_role only.
+CREATE OR REPLACE FUNCTION public.issue_3645_flag_source_refund_stopped(
+  p_refund_id uuid,p_safe_reason_code text
+) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  IF p_safe_reason_code IS NULL OR p_safe_reason_code !~ '^[a-z0-9_]{3,80}$' THEN
+    RAISE EXCEPTION 'invalid_reason_code';
+  END IF;
+  UPDATE public.source_refunds SET
+    ops_status=CASE WHEN ops_status='escalated' THEN ops_status ELSE 'needs_review' END,
+    updated_at=now()
+  WHERE id=p_refund_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'refund_not_found'; END IF;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION public.issue_3645_flag_source_refund_stopped(uuid,text)
+  FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_3645_flag_source_refund_stopped(uuid,text)
+  TO service_role;
+
+-- 5. The repair, narrow by construction: only rows with a failed_terminal leg
+--    whose financial_state the old loop reopened. A function so the pg test
+--    can prove it; run once here. Owner only (no grant).
+CREATE OR REPLACE FUNCTION public.issue_3645_repair_reopened_terminal_source_refunds()
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
+DECLARE v_count integer;
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  UPDATE public.source_refunds SET
+    financial_state='failed_terminal',
+    ops_status=CASE WHEN ops_status='escalated' THEN ops_status ELSE 'needs_review' END,
+    lease_owner=NULL,leased_at=NULL,updated_at=now()
+  WHERE (buyer_state='failed_terminal' OR fee_state='failed_terminal')
+    AND financial_state='pending';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END $$;
+REVOKE ALL ON FUNCTION public.issue_3645_repair_reopened_terminal_source_refunds()
+  FROM PUBLIC,anon,authenticated,service_role;
+SELECT public.issue_3645_repair_reopened_terminal_source_refunds();
+
+-- 6. Restated from 20270403001930_issue_1930_checkout_current_truth.sql (the
+--    latest definition; the base it wraps is unchanged). The ONLY change is
+--    that the two `processed` branches also match a subject left at
+--    failed_terminal (ticket attempt: terminal_failed).
+CREATE OR REPLACE FUNCTION public.record_source_refund_provider_event(
+  p_refund_id uuid,p_leg_type text,p_attempt_no integer,p_event_key text,
+  p_provider_event_type text,p_provider_event_id text,p_next_state text,
+  p_amount_observed_cents integer,p_provider_operation_id text DEFAULT NULL,
+  p_safe_reason_code text DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_refund public.source_refunds%ROWTYPE; v_result jsonb;
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  SELECT * INTO v_refund FROM public.source_refunds WHERE id=p_refund_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'refund_not_found'; END IF;
+  v_result:=public.issue_1930_record_source_refund_provider_event_base(
+    p_refund_id,p_leg_type,p_attempt_no,p_event_key,p_provider_event_type,
+    p_provider_event_id,p_next_state,p_amount_observed_cents,
+    p_provider_operation_id,p_safe_reason_code);
+  IF v_refund.source_type='ticket_checkout_session'
+     AND p_leg_type='buyer_refund' AND p_next_state='processed' THEN
+    UPDATE public.ticket_checkout_sessions SET reversal_state='paid_reversed',
+      reversed_at=COALESCE(reversed_at,now()),updated_at=now()
+    WHERE id=v_refund.subject_id AND reversal_state IN ('paid_reversal_pending','failed_terminal')
+      AND order_id IS NULL;
+    UPDATE public.ticket_checkout_provider_attempts SET state='paid_reversed',
+      reversed_at=COALESCE(reversed_at,now()),updated_at=now()
+    WHERE checkout_session_id=v_refund.subject_id AND state IN ('paid_reversal_pending','terminal_failed');
+  ELSIF v_refund.source_type='ticket_checkout_session'
+     AND p_leg_type='buyer_refund' AND p_next_state='failed_terminal' THEN
+    UPDATE public.ticket_checkout_sessions SET reversal_state='failed_terminal',updated_at=now()
+    WHERE id=v_refund.subject_id AND order_id IS NULL;
+    UPDATE public.ticket_checkout_provider_attempts SET state='terminal_failed',updated_at=now()
+    WHERE checkout_session_id=v_refund.subject_id AND state='paid_reversal_pending';
+  ELSIF v_refund.source_type='rsvp_contribution'
+     AND p_leg_type='buyer_refund' AND p_next_state='processed' THEN
+    UPDATE public.event_rsvp_contributions SET reversal_state='paid_reversed',
+      provider_attempt_state='paid_reversed',updated_at=now()
+    WHERE id=v_refund.subject_id AND reversal_state IN ('paid_reversal_pending','failed_terminal');
+  ELSIF v_refund.source_type='rsvp_contribution'
+     AND p_leg_type='buyer_refund' AND p_next_state='failed_terminal' THEN
+    UPDATE public.event_rsvp_contributions SET reversal_state='failed_terminal',
+      provider_attempt_state='terminal_failed',updated_at=now()
+    WHERE id=v_refund.subject_id;
+  END IF;
+  RETURN v_result;
+END $$;
+REVOKE ALL ON FUNCTION public.record_source_refund_provider_event(
+  uuid,text,integer,text,text,text,text,integer,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.record_source_refund_provider_event(
+  uuid,text,integer,text,text,text,text,integer,text,text) TO service_role;
+

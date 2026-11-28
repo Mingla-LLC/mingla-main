@@ -173,6 +173,8 @@ interface ClientScript {
   firstRetryAt?: string | null;
   retryReadError?: boolean;
   recordError?: boolean;
+  /** The #3645 migration is not applied (its flag function is missing). */
+  flagMissing?: boolean;
 }
 
 function fakeClient(script: ClientScript = {}) {
@@ -269,6 +271,13 @@ function fakeClient(script: ClientScript = {}) {
           error: null,
         });
       }
+      if (fn === "issue_3645_flag_source_refund_stopped") {
+        return Promise.resolve(
+          script.flagMissing
+            ? { data: null, error: { message: "Could not find the function" } }
+            : { data: true, error: null },
+        );
+      }
       if (fn === "record_source_refund_provider_event") {
         return Promise.resolve(
           script.recordError
@@ -340,28 +349,27 @@ async function notSentError(): Promise<unknown> {
   }
 }
 
-Deno.test("#3645 classifier: a partial refund below the minimum stops at once; a full one never does", async () => {
+Deno.test("#3645 classifier: a refund below the minimum (the adapter's own pre-send refusal) stops at once", async () => {
   const belowMinimum = await notSentError();
   assertInstanceOf(belowMinimum, PaystackApiError);
-  assertEquals(classifyPaystackSourceRefundError(belowMinimum, true), {
+  assertEquals(classifyPaystackSourceRefundError(belowMinimum), {
     kind: "below_minimum",
     code: "paystack_refund_below_minimum",
   });
-  assertEquals(classifyPaystackSourceRefundError(belowMinimum, false), { kind: "other" });
   // Same message and status, but not a pre-send error of the adapter.
   const lookalike = new PaystackApiError("Paystack partial refunds must be at least NGN 50", 422);
-  assertEquals(classifyPaystackSourceRefundError(lookalike, true), { kind: "other" });
+  assertEquals(classifyPaystackSourceRefundError(lookalike), { kind: "other" });
 });
 
 Deno.test("#3645 classifier: refusals and both 409 ambiguities are capped; everything else keeps today's retry", () => {
   for (const status of [400, 404, 422]) {
     assertEquals(
-      classifyPaystackSourceRefundError(new PaystackApiError("Paystack refund failed", status), true),
+      classifyPaystackSourceRefundError(new PaystackApiError("Paystack refund failed", status)),
       { kind: "capped", code: "paystack_refund_refused" },
     );
   }
-  for (const code of ["paystack_refund_transaction_state_ambiguous", "paystack_refund_duplicate_ambiguous"]) {
-    assertEquals(classifyPaystackSourceRefundError(new PaystackApiError(code, 409), false), {
+  for (const code of ["paystack_refund_transaction_state_ambiguous", "paystack_refund_duplicate_ambiguous"] as const) {
+    assertEquals(classifyPaystackSourceRefundError(new PaystackApiError(code, 409)), {
       kind: "capped",
       code,
     });
@@ -382,7 +390,7 @@ Deno.test("#3645 classifier: refusals and both 409 ambiguities are capped; every
     "string",
   ];
   for (const error of unchanged) {
-    assertEquals(classifyPaystackSourceRefundError(error, true), { kind: "other" }, String(error));
+    assertEquals(classifyPaystackSourceRefundError(error), { kind: "other" }, String(error));
   }
   assertEquals([...PAYSTACK_REFUND_CAPPED_CODES].sort(), [
     "paystack_refund_duplicate_ambiguous",
@@ -438,14 +446,42 @@ Deno.test("#3645 runner: a partial refund below the minimum goes to support revi
   );
 });
 
-Deno.test("#3645 runner: a full refund below the minimum is not stopped (unchanged retry)", async () => {
-  const result = await run(
-    operation({ original_charge_cents: 4000, buyer_refund_requested_cents: 4000 }),
-    {},
-  );
-  assertInstanceOf(result.error, PaystackApiError);
-  assertStringIncludes((result.error as Error).message, "Paystack partial refunds must be");
-  assertEquals(result.records().length, 0);
+Deno.test("#3645 runner: a FULL refund below the minimum stops too (this runner always names the amount)", async () => {
+  for (const [charge, requested] of [[4000, 4000], [4000, 3999]]) {
+    const result = await run(
+      operation({ original_charge_cents: charge, buyer_refund_requested_cents: requested }),
+      {},
+    );
+    assertEquals(result.error, null, `${requested}/${charge}`);
+    assertEquals(result.calls.length, 0);
+    assertEquals(result.records()[0].p_next_state, "failed_terminal");
+    assertEquals(result.records()[0].p_safe_reason_code, "paystack_refund_below_minimum");
+  }
+});
+
+Deno.test("#3645 runner: a stop marks the refund for ops review BEFORE it is recorded", async () => {
+  const result = await run(operation({ buyer_refund_requested_cents: 4000 }), {});
+  const names = result.rpcs.map((r) => r.fn);
+  const flag = names.indexOf("issue_3645_flag_source_refund_stopped");
+  const record = names.indexOf("record_source_refund_provider_event");
+  assert(flag >= 0 && record > flag, names.join(","));
+  assertEquals(result.rpcs[flag].args, {
+    p_refund_id: operation().id,
+    p_safe_reason_code: "paystack_refund_below_minimum",
+  });
+});
+
+Deno.test("#3645 runner: nothing is stopped until the migration is applied (no flag function)", async () => {
+  const below = await run(operation({ buyer_refund_requested_cents: 4000 }), {}, { flagMissing: true });
+  assertEquals((below.error as Error).message, "source_refund_stop_unavailable");
+  assertEquals(below.records().length, 0);
+  const capped = await run(operation(), { post: refusedPost() }, {
+    flagMissing: true,
+    retryCount: 50,
+    firstRetryAt: LONG_AGO,
+  });
+  assertEquals((capped.error as Error).message, "source_refund_stop_unavailable");
+  assertEquals(capped.records().length, 0);
 });
 
 Deno.test("#3645 runner: a refusal under the cap is rethrown as its code, with no terminal record", async () => {
@@ -490,6 +526,22 @@ Deno.test("#3645 runner: the retry history is read for THIS attempt and all capp
   ]);
   assertEquals(events.ops.find(([op]) => op === "gte")![1], ["created_at", "2028-12-01T09:30:00Z"]);
   assertEquals(events.ops.find(([op]) => op === "order")![1], ["created_at", { ascending: true }]);
+});
+
+Deno.test("#3645 runner: after a retry the history is read for the NEW attempt (the budget starts over)", async () => {
+  const result = await run(operation(), { post: refusedPost() }, {
+    buyerAttemptNo: 2,
+    priorAttempts: [],
+    attemptCreatedAt: "2028-12-07T08:00:00Z",
+    retryCount: 0,
+  });
+  assertEquals((result.error as Error).message, "paystack_refund_refused");
+  const attemptQuery = result.queries.find((q) =>
+    q.table === "source_refund_attempts" && q.ops.some(([op, a]) => op === "eq" && a[0] === "attempt_no")
+  )!;
+  assert(attemptQuery.ops.some(([op, a]) => op === "eq" && a[0] === "attempt_no" && a[1] === 2));
+  const events = result.queries.find((q) => q.table === "source_refund_events")!;
+  assertEquals(events.ops.find(([op]) => op === "gte")![1], ["created_at", "2028-12-07T08:00:00Z"]);
 });
 
 Deno.test("#3645 runner: at the cap (10 retries over 24 h) a refusal goes to support review and the fee leg waits", async () => {
@@ -649,6 +701,64 @@ Deno.test("#3645 runner: an unreadable attempt history sends nothing", async () 
   assertInstanceOf(result.error, Error);
   assertEquals((result.error as Error).message, "source_refund_prior_attempts_unreadable");
   assertEquals(result.calls.length, 0);
+  assertEquals(result.records().length, 0);
+});
+
+function listed(note: string, status: string, id = 7364509) {
+  return { id, amount: 8000, status, merchant_note: note, currency: "NGN", transaction: TRANSACTION_ID };
+}
+
+Deno.test("#3645 adoption: earlier attempts are read newest first, and an older live refund is still found", async () => {
+  const id = operation().id;
+  const result = await run(operation(), {
+    state: "reversal-pending",
+    list: [listed(`mingla_source_refund:${id}:1`, "processing")],
+  }, {
+    buyerAttemptNo: 4,
+    priorAttempts: [
+      { attempt_no: 3, merchant_note: `mingla_source_refund:${id}:3` },
+      { attempt_no: 2, merchant_note: null },
+      { attempt_no: 1, merchant_note: `mingla_source_refund:${id}:1` },
+    ],
+  });
+  assertEquals(result.error, null);
+  assertEquals(result.posts.length, 0);
+  const prior = result.queries.find((q) => q.table === "source_refund_attempts" && q.ops.some(([op]) => op === "lt"))!;
+  assertEquals(prior.ops.find(([op]) => op === "order")![1], ["attempt_no", { ascending: false }]);
+  // attempt 3 was looked up (no match), attempt 2 (no note) was skipped, attempt 1 was adopted
+  const verifies = result.calls.filter((c) => c.url.includes("/transaction/verify/")).length;
+  assertEquals(verifies, 2);
+  const buyer = result.records().find((r) => r.p_leg_type === "buyer_refund")!;
+  assertEquals(buyer.p_attempt_no, 4);
+  assertEquals(buyer.p_safe_reason_code, "paystack_prior_attempt_reconciled");
+  assertEquals(buyer.p_provider_operation_id, "7364509");
+});
+
+Deno.test("#3645 adoption: a canceled earlier refund is not adopted, so this attempt sends", async () => {
+  const id = operation().id;
+  const result = await run(operation(), {
+    list: [listed(`mingla_source_refund:${id}:1`, "canceled")],
+  }, {
+    buyerAttemptNo: 2,
+    priorAttempts: [{ attempt_no: 1, merchant_note: `mingla_source_refund:${id}:1` }],
+  });
+  assertEquals(result.error, null);
+  assertEquals(result.posts.length, 1);
+});
+
+Deno.test("#3645 adoption: a late ticket refund keeps its transaction identity check (#2079)", async () => {
+  const id = operation().id;
+  const result = await run(
+    operation({ source_type: "ticket_checkout_session", paystack_transaction_id: 999 }),
+    { list: [listed(`mingla_source_refund:${id}:1`, "processed")] },
+    {
+      buyerAttemptNo: 2,
+      priorAttempts: [{ attempt_no: 1, merchant_note: `mingla_source_refund:${id}:1` }],
+    },
+  );
+  assertInstanceOf(result.error, PaystackApiError);
+  assertEquals((result.error as Error).message, "Paystack transaction identity mismatch");
+  assertEquals(result.posts.length, 0);
   assertEquals(result.records().length, 0);
 });
 

@@ -378,13 +378,16 @@ async function cappedPaystackRetryHistory(
 
 /**
  * #3645 (audit item 5): a Paystack refund the runner could not make.
- * - Below the minimum (a partial refund only): it can never be sent, so it
- *   goes to support review now.
+ * - Below the minimum: the adapter will never send it, so it goes to
+ *   support review now.
  * - A refusal, or a 409 ambiguity: rethrown as its safe code (the sweep
  *   records it and retries) until the cap, then support review.
  * - Anything else: rethrown unchanged, retried exactly as before.
- * "Support review" is failed_terminal: the buyer and brand are told, Admin
- * lists it, and the claim no longer picks it up (#3645 migration).
+ * "Support review" is failed_terminal and ops_status needs_review: the buyer
+ * and brand are told, Admin lists it with a Retry action, and the claim no
+ * longer picks it up. Nothing is stopped until the #3645 migration is applied:
+ * its flag function is the proof (a stop under the old claim would be
+ * reopened on the next tick).
  */
 async function stopPaystackRefundOrThrow(
   client: ServiceClient,
@@ -392,10 +395,7 @@ async function stopPaystackRefundOrThrow(
   attemptNo: number,
   error: unknown,
 ): Promise<void> {
-  const failure = classifyPaystackSourceRefundError(
-    error,
-    operation.buyer_refund_requested_cents < operation.original_charge_cents,
-  );
+  const failure = classifyPaystackSourceRefundError(error);
   if (failure.kind === "other") throw error;
   if (failure.kind === "capped") {
     let history: { retries: number; firstRetryAt: string | null } | null;
@@ -414,6 +414,13 @@ async function stopPaystackRefundOrThrow(
     ) {
       throw new Error(failure.code, { cause: error });
     }
+  }
+  const { data: flagged, error: flagError } = await client.rpc(
+    "issue_3645_flag_source_refund_stopped",
+    { p_refund_id: operation.id, p_safe_reason_code: failure.code },
+  );
+  if (flagError || flagged !== true) {
+    throw new Error("source_refund_stop_unavailable", { cause: error });
   }
   console.warn("[source-refund] Paystack refund stopped for support review", {
     refund_id: operation.id,
@@ -657,9 +664,9 @@ export async function runSourceRefundOperation(
     } else {
       const merchantNote = attempt.merchantNote ??
         `mingla_source_refund:${operation.id}:${attempt.attemptNo}`;
-      // #3645: a retried attempt (Admin retry_terminal, or the brand's retry)
-      // carries a new merchant note, so the adapter would not see a refund an
-      // earlier attempt already made. Adopt that refund instead of sending a
+      // #3645: a retried attempt (Admin retry_terminal) carries a new
+      // merchant note, so the adapter would not see a refund an earlier
+      // attempt already made. Adopt that refund instead of sending a
       // second one.
       const prior = attempt.reconcileOnly
         ? null

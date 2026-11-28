@@ -83,7 +83,38 @@ INSERT INTO public.source_refunds (
    'paystack', 'NGN', 20000, 20000, 0, 'queued', 0, 0, 'not_required',
    'not_required', 'pending', 20000, 0,
    'issue-3645-single', 'issue-3645-refund-single', 'none', 1,
-   NULL, now() - interval '1 day');
+   NULL, now() - interval '1 day'),
+  -- 65: reopened like 61, but already escalated by ops.
+  ('00000000-3645-4000-8000-000000000065', 'venue_reservation',
+   '00000000-3645-4000-8000-000000000075', '00000000-3645-4000-8000-000000000075',
+   '00000000-3645-4000-8000-000000000051', '00000000-3645-4000-8000-000000000052',
+   'venue_eligible_cancel', 'system', 'Issue 3645 escalated probe',
+   'paystack', 'NGN', 20000, 20000, 0, 'failed_terminal', 0, 0, 'not_required',
+   'not_required', 'pending', 20000, 0,
+   'issue-3645-escalated', 'issue-3645-refund-escalated', 'escalated', 1,
+   'runner_failed', now() - interval '2 days');
+
+-- 64: buyer refunded, only the Stripe fee leg stopped (fee_state alone).
+INSERT INTO public.source_refunds (
+  id, source_type, source_id, subject_id, brand_id, venue_id, refund_kind,
+  requested_by_type, reason, provider, currency, original_charge_cents,
+  original_application_fee_cents,
+  buyer_refund_requested_cents, buyer_refund_processed_cents, buyer_state,
+  fee_reversal_required_cents, fee_reversal_processed_cents, fee_state,
+  fee_leg_kind, financial_state, organizer_refund_liability_cents,
+  platform_fee_absorption_cents, provider_payment_reference, idempotency_key,
+  ops_status, attention_generation, last_error_code, requested_at,
+  provider_account_reference, stripe_application_fee_id
+) VALUES
+  ('00000000-3645-4000-8000-000000000064', 'venue_reservation',
+   '00000000-3645-4000-8000-000000000074', '00000000-3645-4000-8000-000000000074',
+   '00000000-3645-4000-8000-000000000051', '00000000-3645-4000-8000-000000000052',
+   'venue_eligible_cancel', 'system', 'Issue 3645 fee-leg probe',
+   'stripe', 'USD', 2000, 200, 2000, 2000, 'processed', 200, 0, 'failed_terminal',
+   'stripe_application_fee_refund', 'failed_terminal', 1800, 200,
+   'pi_issue3645fee', 'issue-3645-refund-fee', 'none', 1,
+   'stripe_fee_refund_failed', now() - interval '4 days',
+   'acct_issue3645', 'fee_issue3645');
 
 DO $terminal_stop$
 DECLARE
@@ -91,6 +122,9 @@ DECLARE
   v_reopened uuid := '00000000-3645-4000-8000-000000000061';
   v_queued   uuid := '00000000-3645-4000-8000-000000000062';
   v_single   uuid := '00000000-3645-4000-8000-000000000063';
+  v_fee      uuid := '00000000-3645-4000-8000-000000000064';
+  v_escal    uuid := '00000000-3645-4000-8000-000000000065';
+  v_repaired integer;
   v_claimed  uuid[];
   v_row      public.source_refunds%ROWTYPE;
   v_events   integer;
@@ -101,6 +135,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.issue_3391_claim_source_refund_operation(
       v_terminal, 'issue-3645-single', now())) THEN
     RAISE EXCEPTION '#3645 single claim handed out a failed_terminal refund';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.issue_3391_claim_source_refund_operation(
+      v_fee, 'issue-3645-single', now())) THEN
+    RAISE EXCEPTION '#3645 single claim handed out a refund whose fee leg stopped';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.issue_3391_claim_source_refund_operation(
       v_single, 'issue-3645-single', now())) THEN
@@ -118,6 +156,9 @@ BEGIN
   END IF;
   IF v_reopened = ANY(v_claimed) THEN
     RAISE EXCEPTION '#3645 reopened failed_terminal refund was claimed again';
+  END IF;
+  IF v_fee = ANY(v_claimed) THEN
+    RAISE EXCEPTION '#3645 a refund whose fee leg stopped was claimed again';
   END IF;
 
   -- 3. Rescheduling a terminal row moves nothing but the lease.
@@ -150,6 +191,15 @@ BEGIN
     RAISE EXCEPTION '#3645 schedule_source_refund_retry touched a reopened terminal refund';
   END IF;
 
+  -- A stopped fee leg alone also leaves the row as it is.
+  PERFORM public.schedule_source_refund_retry(v_fee, 'runner_failed', now());
+  SELECT * INTO v_row FROM public.source_refunds WHERE id=v_fee;
+  IF v_row.financial_state <> 'failed_terminal' OR v_row.fee_state <> 'failed_terminal'
+     OR v_row.last_error_code IS DISTINCT FROM 'stripe_fee_refund_failed'
+     OR v_row.next_retry_at IS NOT NULL THEN
+    RAISE EXCEPTION '#3645 schedule_source_refund_retry reopened a stopped fee leg';
+  END IF;
+
   -- 4. Control: a non-terminal row is still rescheduled exactly as before.
   PERFORM public.schedule_source_refund_retry(v_queued, 'paystack_refund_refused', now());
   SELECT * INTO v_row FROM public.source_refunds WHERE id=v_queued;
@@ -177,7 +227,54 @@ BEGIN
     RAISE EXCEPTION '#3645 a re-queued refund is no longer claimable';
   END IF;
 
-  -- 6. The retry-history index exists, and the privileges are unchanged.
+  -- 6. The repair puts reopened rows back to failed_terminal for ops review,
+  --    keeps an escalation, and touches nothing else.
+  v_repaired := public.issue_3645_repair_reopened_terminal_source_refunds();
+  IF v_repaired <> 2 THEN
+    RAISE EXCEPTION '#3645 repair touched % rows, expected the 2 reopened ones', v_repaired;
+  END IF;
+  SELECT * INTO v_row FROM public.source_refunds WHERE id=v_reopened;
+  IF v_row.financial_state <> 'failed_terminal' OR v_row.ops_status <> 'needs_review'
+     OR v_row.buyer_state <> 'failed_terminal' THEN
+    RAISE EXCEPTION '#3645 repair did not restore the reopened refund: % %',
+      v_row.financial_state, v_row.ops_status;
+  END IF;
+  SELECT * INTO v_row FROM public.source_refunds WHERE id=v_escal;
+  IF v_row.financial_state <> 'failed_terminal' OR v_row.ops_status <> 'escalated' THEN
+    RAISE EXCEPTION '#3645 repair dropped an escalation';
+  END IF;
+  SELECT * INTO v_row FROM public.source_refunds WHERE id=v_queued;
+  IF v_row.financial_state <> 'pending' OR v_row.ops_status <> 'none' THEN
+    RAISE EXCEPTION '#3645 repair touched a live refund';
+  END IF;
+
+  -- 7. The runner's stop flag: review for ops, an escalation kept, safe codes only.
+  IF public.issue_3645_flag_source_refund_stopped(v_queued, 'paystack_refund_refused') IS NOT TRUE THEN
+    RAISE EXCEPTION '#3645 flag did not answer true';
+  END IF;
+  SELECT * INTO v_row FROM public.source_refunds WHERE id=v_queued;
+  IF v_row.ops_status <> 'needs_review' THEN
+    RAISE EXCEPTION '#3645 flag did not mark the refund for review';
+  END IF;
+  PERFORM public.issue_3645_flag_source_refund_stopped(v_escal, 'paystack_refund_refused');
+  IF (SELECT ops_status FROM public.source_refunds WHERE id=v_escal) <> 'escalated' THEN
+    RAISE EXCEPTION '#3645 flag dropped an escalation';
+  END IF;
+  BEGIN
+    PERFORM public.issue_3645_flag_source_refund_stopped(v_queued, 'Not A Code');
+    RAISE EXCEPTION '#3645 flag accepted an unsafe reason code';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'invalid_reason_code' THEN RAISE; END IF;
+  END;
+
+  -- 8. A stopped refund that a person retries and that then succeeds clears
+  --    its ticket session / RSVP contribution from failed_terminal.
+  IF pg_get_functiondef('public.record_source_refund_provider_event(uuid,text,integer,text,text,text,text,integer,text,text)'::regprocedure)
+     NOT LIKE '%reversal_state IN (''paid_reversal_pending'',''failed_terminal'')%AND order_id IS NULL%state IN (''paid_reversal_pending'',''terminal_failed'')%reversal_state IN (''paid_reversal_pending'',''failed_terminal'')%' THEN
+    RAISE EXCEPTION '#3645 recorder success branches still skip a failed_terminal subject';
+  END IF;
+
+  -- 9. The retry-history index exists, and the privileges are unchanged.
   IF to_regclass('public.source_refund_events_issue_3645_retry_history_idx') IS NULL THEN
     RAISE EXCEPTION '#3645 retry-history index missing';
   END IF;
@@ -192,7 +289,15 @@ BEGIN
      OR NOT has_function_privilege('service_role',
        'public.claim_source_refund_operations(text,integer,timestamptz)', 'EXECUTE')
      OR NOT has_function_privilege('service_role',
-       'public.issue_3391_claim_source_refund_operation(uuid,text,timestamptz)', 'EXECUTE') THEN
+       'public.issue_3391_claim_source_refund_operation(uuid,text,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('authenticated',
+       'public.issue_3645_flag_source_refund_stopped(uuid,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role',
+       'public.issue_3645_flag_source_refund_stopped(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('service_role',
+       'public.issue_3645_repair_reopened_terminal_source_refunds()', 'EXECUTE')
+     OR has_function_privilege('authenticated',
+       'public.record_source_refund_provider_event(uuid,text,integer,text,text,text,text,integer,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION '#3645 source refund function privileges changed';
   END IF;
 END
