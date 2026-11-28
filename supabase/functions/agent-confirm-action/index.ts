@@ -1193,69 +1193,6 @@ async function handleConfirmAction(args: {
     ? conversationTask
     : null;
   let claimEstablished = pending.status === "executing";
-  const ensureFinalClaim = async (): Promise<Response | null> => {
-    if (claimEstablished) return null;
-    let claim: Awaited<ReturnType<typeof claimPendingForConfirm>>;
-    try {
-      claim = await claimPendingForConfirm(pendingStateClient, {
-        id: pending.id,
-        userId,
-        status: "executing",
-        toolArgs: finalArgs,
-      });
-    } catch {
-      return errorResponse(
-        409,
-        "WRONG_STATE",
-        "Race detected — this action was already handled",
-      );
-    }
-    if (claim.answer === "expired") {
-      return await answerClaimExpired({
-        source: pending.source,
-        terminalize: () =>
-          terminalizePending(pendingStateClient, {
-            id: pending.id,
-            userId,
-            expectedStatus: "pending",
-            outcome: "expired",
-          }).then((done) => {
-            if (!done.casWon) throw new Error("expired_elsewhere");
-          }),
-        represent: representExpired,
-        hubExpired: () =>
-          errorResponse(409, "EXPIRED", "This suggestion expired."),
-      });
-    }
-    if (claim.answer === "stale_amended") {
-      return await amendedCardError(pendingStateClient, pending, userId);
-    }
-    if (claim.answer !== "claimed") {
-      return errorResponse(
-        409,
-        "WRONG_STATE",
-        "Race detected — this action was already handled",
-      );
-    }
-    claimEstablished = true;
-    emitAriPhase("execution_claimed", { operationState: "executing" });
-    await appendPendingActivity({
-      client: pendingStateClient,
-      userId,
-      conversationId: pending.conversation_id,
-      pendingActionId: pending.id,
-      eventType: "approved_action_started",
-    });
-    return null;
-  };
-
-  // A normal confirmation acquires the final database claim before any path
-  // can terminalize or execute it. Edited event cards use the atomic
-  // claim-and-replace RPC below instead.
-  if (!editedCreateEventTask) {
-    const claimResponse = await ensureFinalClaim();
-    if (claimResponse) return claimResponse;
-  }
 
   // Find tool + validate
   const tool = findTool(pending.tool_name);
@@ -1340,6 +1277,70 @@ async function handleConfirmAction(args: {
         ? "Ari could not verify permissions right now"
         : "Your current access does not allow this action",
     );
+  }
+
+  async function ensureFinalClaim(): Promise<Response | null> {
+    if (claimEstablished) return null;
+    let claim: Awaited<ReturnType<typeof claimPendingForConfirm>>;
+    try {
+      claim = await claimPendingForConfirm(pendingStateClient, {
+        id: pending.id,
+        userId,
+        status: "executing",
+        toolArgs: finalArgs,
+      });
+    } catch {
+      return errorResponse(
+        409,
+        "WRONG_STATE",
+        "Race detected — this action was already handled",
+      );
+    }
+    if (claim.answer === "expired") {
+      return await answerClaimExpired({
+        source: pending.source,
+        terminalize: () =>
+          terminalizePending(pendingStateClient, {
+            id: pending.id,
+            userId,
+            expectedStatus: "pending",
+            outcome: "expired",
+          }).then((done) => {
+            if (!done.casWon) throw new Error("expired_elsewhere");
+          }),
+        represent: representExpired,
+        hubExpired: () =>
+          errorResponse(409, "EXPIRED", "This suggestion expired."),
+      });
+    }
+    if (claim.answer === "stale_amended") {
+      return await amendedCardError(pendingStateClient, pending, userId);
+    }
+    if (claim.answer !== "claimed") {
+      return errorResponse(
+        409,
+        "WRONG_STATE",
+        "Race detected — this action was already handled",
+      );
+    }
+    claimEstablished = true;
+    emitAriPhase("execution_claimed", { operationState: "executing" });
+    await appendPendingActivity({
+      client: pendingStateClient,
+      userId,
+      conversationId: pending.conversation_id,
+      pendingActionId: pending.id,
+      eventType: "approved_action_started",
+    });
+    return null;
+  }
+
+  // A normal confirmation authorizes the final arguments before acquiring the
+  // database claim that permits execution. Edited event cards instead use the
+  // atomic claim-and-replace RPC below.
+  if (!editedCreateEventTask) {
+    const claimResponse = await ensureFinalClaim();
+    if (claimResponse) return claimResponse;
   }
 
   if (editedCreateEventTask && pending.conversation_id) {

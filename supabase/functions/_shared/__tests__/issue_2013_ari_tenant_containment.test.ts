@@ -63,10 +63,10 @@ Deno.test("#2013 proposal-confirm rows share provenance and replay while v4 stay
   const confirmSource = await Deno.readTextFile("supabase/functions/agent-confirm-action/index.ts");
   assert(confirmSource.includes('import { TENANT_CONTEXT_VERSION }'));
   // [TEST-MOD-APPROVED #1985] #1972 remains the sole terminal-tool writer;
-  // #1985 adds one service-only assistant/state CAS attestation. Six values
-  // are four trusted RPC attestations plus two direct assistant-message
+  // #1985 adds one service-only assistant/state CAS attestation. Eight values
+  // are six trusted RPC attestations plus two direct assistant-message
   // writers, never split terminal Edge inserts.
-  assertEquals(confirmSource.split("prompt_version: TENANT_CONTEXT_VERSION").length - 1, 6);
+  assertEquals(confirmSource.split("prompt_version: TENANT_CONTEXT_VERSION").length - 1, 8);
   assertEquals(confirmSource.includes("PROMPT_VERSION"), false);
 
   const taskStateMigration = await Deno.readTextFile(
