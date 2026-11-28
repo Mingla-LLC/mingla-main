@@ -51,6 +51,8 @@ export interface PayoutScreenReleaseDTO {
   salesCount: number;
   lastSaleAt: string | null;
   bankMask: string | null;
+  /** #3645: when the provider makes held funds available (UTC midnight), or null. */
+  clearsAt: string | null;
   olderPricing: boolean;
   items: PayoutSaleDTO[];
 }
@@ -216,6 +218,7 @@ export function parseBrandPayoutScreen(raw: unknown): BrandPayoutScreenDTO | nul
       salesCount: cents(row.sales_count),
       lastSaleAt: stringOrNull(row.last_sale_at),
       bankMask: stringOrNull(row.bank_mask),
+      clearsAt: stringOrNull(row.clears_at),
       olderPricing: row.older_pricing === true,
       items,
     }];
@@ -230,6 +233,28 @@ export function parseBrandPayoutScreen(raw: unknown): BrandPayoutScreenDTO | nul
     releases,
   };
 }
+
+/**
+ * #3645: the provider is still clearing a new account's funds. The server says
+ * on_its_way (no new state, so installed clients still show the row); the clear
+ * date or the held ledger status tells new clients to show the date copy.
+ */
+export const isProviderHold = (release: PayoutScreenReleaseDTO): boolean =>
+  release.hostState === "on_its_way" &&
+  (release.clearsAt !== null || release.ledgerStatus === "blocked_balance");
+
+/**
+ * #3645: the provider's clear date is midnight UTC, so it is always shown in
+ * UTC (a US device would otherwise show the day before). "row" is weekday, day
+ * and month ("Wed 2 Dec"); "short" is day and month ("2 Dec").
+ */
+export const formatClearDate = (iso: string, style: "row" | "short"): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-GB", style === "row"
+    ? { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }
+    : { day: "numeric", month: "short", timeZone: "UTC" });
+};
 
 export const PAYOUT_STATE_COPY: Record<HostPayoutState, {
   label: string;

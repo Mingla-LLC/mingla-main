@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#3645",
+  "suite": {
+    "id": "issue-3645-honest-payout-states-render",
+    "class": "business-node22-ignore-scripts",
+    "originPaths": [
+      "mingla-business/src/**",
+      "mingla-business/app/**",
+      "mingla-business/jest.orch1118.babel.cjs"
+    ],
+    "steps": [
+      {
+        "name": "Business honest payout states rendered copy",
+        "cwd": "mingla-business",
+        "run": "npx jest --config src/components/brand/__tests__/jest.issue3645.render.cjs --runInBand",
+        "commandId": "assert:issue-3645-honest-payout-states-render:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "npx jest --config src/components/brand/__tests__/jest.issue3645.render.cjs --runInBand"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#3645",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "business-node22-ignore-scripts",
+    "cwd": "mingla-business",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-business/src/components/brand/__tests__/issue_3645_honest_payout_states.render.test.tsx",
+      "mingla-business/src/components/brand/__tests__/jest.issue3645.render.cjs"
+    ],
+    "externalReferenceFiles": [
+      "mingla-business/jest.orch1118.babel.cjs"
+    ],
+    "requiredContext": "CI batch: business-node22-ignore-scripts",
+    "timingSeconds": {
+      "p50": 6,
+      "p95": 20,
+      "evidence": "Local targeted run 2026-11-28"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 180
+  }
+}

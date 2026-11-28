@@ -38,3 +38,34 @@ export const trafficDeltaAccessibilityLabel = (delta: number): string =>
   delta === 0
     ? "No change versus prior period"
     : `${delta > 0 ? "Up" : "Down"} ${Math.abs(delta)} percent versus prior period`;
+
+/**
+ * #3645 — the Home Visits tile counts paid sales only. Free claims (100% codes,
+ * free tickets, going RSVPs) get their own line instead of inflating the rate.
+ * Either count missing (an older server) hides both lines: no made-up number.
+ */
+export interface VisitsConversionLines {
+  boughtLine: string | null;
+  freeLine: string | null;
+}
+
+export const visitsConversionLines = (
+  paidBookings: number | null | undefined,
+  freeClaims: number | null | undefined,
+  pageViews: number,
+): VisitsConversionLines => {
+  if (
+    paidBookings === null || paidBookings === undefined ||
+    freeClaims === null || freeClaims === undefined
+  ) {
+    return { boughtLine: null, freeLine: null };
+  }
+  const rate = visitToPaidRate(paidBookings, pageViews);
+  const boughtLine = paidBookings === 0 && freeClaims > 0
+    ? "No paid sales yet"
+    : `${rate === null ? "—" : rate.toFixed(1)}% bought`;
+  const freeLine = freeClaims > 0
+    ? `${new Intl.NumberFormat("en-GB").format(freeClaims)} free ${freeClaims === 1 ? "ticket" : "tickets"} claimed`
+    : null;
+  return { boughtLine, freeLine };
+};

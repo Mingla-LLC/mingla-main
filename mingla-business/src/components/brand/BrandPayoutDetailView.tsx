@@ -9,7 +9,13 @@ import {
 } from "../../constants/designSystem";
 import { useBrandPayoutScreen } from "../../hooks/useBrandPayoutScreen";
 import { formatCurrency } from "../../utils/currency";
-import { PAYOUT_STATE_COPY, payoutWaterfallMath, type PayoutScreenReleaseDTO } from "../../utils/payoutScreen";
+import {
+  formatClearDate,
+  isProviderHold,
+  PAYOUT_STATE_COPY,
+  payoutWaterfallMath,
+  type PayoutScreenReleaseDTO,
+} from "../../utils/payoutScreen";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { Skeleton } from "../ui/Skeleton";
@@ -40,12 +46,18 @@ const payoutTiming = (release: PayoutScreenReleaseDTO): string => {
         ? PAYOUT_STATE_COPY.paid.detail
         : `Paid ${dateTime(release.releasedAt)}${release.bankMask === null ? "" : ` to ${release.bankMask}`}`;
     case "late_on_us":
-      return `Was due ${dateTime(release.dueAt)}. Nothing for you to do: the hold-up is on Mingla’s side.`;
+      return `Was due ${dateTime(release.dueAt)}. The hold-up is on Mingla’s side, not yours. Your money is safe, and we’ll tell you the moment it leaves.`;
     case "scheduled":
       return `Pays out ${dateTime(release.dueAt)}, about a day after payment.`;
     case "sending_today":
-      return "Due now. It goes out in the next payout run.";
+      return "Due today. It goes out in today’s payout run";
     case "on_its_way":
+      // #3645: the provider is still clearing a new account's funds.
+      if (isProviderHold(release)) {
+        return release.clearsAt === null
+          ? "A new account’s first payout takes a few extra days to clear. It goes out by itself once it clears, then reaches your bank in 1–2 business days. Nothing for you to do."
+          : `A new account’s first payout takes a few extra days to clear. This one clears ${formatClearDate(release.clearsAt, "row")} and goes out by itself, then reaches your bank in 1–2 business days. Nothing for you to do.`;
+      }
       return `Sent${release.bankMask === null ? "" : ` to ${release.bankMask}`}. Usually arrives in minutes, sometimes up to 1 business day.`;
     default:
       return PAYOUT_STATE_COPY[release.hostState].detail;

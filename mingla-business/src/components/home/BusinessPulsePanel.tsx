@@ -56,8 +56,9 @@ import {
   formatTrafficDelta,
   trafficDeltaTone,
   visibleDelta,
-  visitToPaidRate,
+  visitsConversionLines,
 } from "../../utils/trafficAnalyticsMath";
+import { formatClearDate, isProviderHold } from "../../utils/payoutScreen";
 import { tripToLiveEvent } from "../../utils/tripToLiveEvent";
 import { GlassCard } from "../ui/GlassCard";
 import { Skeleton } from "../ui/Skeleton";
@@ -622,14 +623,22 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
     "needs_you",
     "couldnt_send",
   ].includes(nextPayout?.hostState ?? "");
+  // #3645: the provider is still clearing a new account's funds.
+  const providerHoldStatus = nextPayout !== null && isProviderHold(nextPayout)
+    ? nextPayout.clearsAt === null
+      ? "On its way"
+      : `On its way · clears ${formatClearDate(nextPayout.clearsAt, "short")}`
+    : null;
   const payoutStatus = payoutData?.payoutsPaused
     ? "Payouts paused"
     : nextPayout?.hostState === "waiting_for_bank"
       ? "Add a bank to get paid"
       : nextPayout?.hostState === "late_on_us"
-        ? `Late, on us · was due ${payoutDate(nextPayout.dueAt)}`
+        ? "Late, on us"
         : nextPayout?.hostState === "sending_today"
           ? "Sending today"
+          : providerHoldStatus !== null
+            ? providerHoldStatus
           : nextPayout?.hostState === "on_its_way"
             ? "On its way to your bank"
             : nextPayout?.hostState === "needs_you"
@@ -778,10 +787,14 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
     trafficData.prior.pageViews,
     5,
   );
-  const rate = trafficData === undefined ? null : visitToPaidRate(
-    trafficData.totals.bookings,
-    trafficData.totals.pageViews,
-  );
+  // #3645: paid sales only; free claims get their own line.
+  const conversion = trafficData === undefined
+    ? { boughtLine: null, freeLine: null }
+    : visitsConversionLines(
+      trafficData.totals.paidBookings,
+      trafficData.totals.freeClaims,
+      trafficData.totals.pageViews,
+    );
   const visitsZone = visibility.visits && trafficData !== undefined ? (
     <Animated.View
       style={[
@@ -795,7 +808,7 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
       <Pressable
         onPress={() => router.push("/analytics?entry=home_tile" as never)}
         accessibilityRole="button"
-        accessibilityLabel={`${formatCount(trafficData.totals.pageViews)} visits in 30 days. ${rate === null ? "" : `${rate.toFixed(1)} percent became sales.`} Open analytics`}
+        accessibilityLabel={`${formatCount(trafficData.totals.pageViews)} visits in 30 days. ${conversion.boughtLine === null ? "" : `${conversion.boughtLine.replace("% bought", " percent bought")}. `}${conversion.freeLine === null ? "" : `${conversion.freeLine}. `}Open analytics`}
         style={({ pressed }) => [
           styles.zone,
           styles.fillZone,
@@ -832,13 +845,18 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
         </View>
         <TrafficSparkline values={trafficData.daily.map((point) => point.pageViews)} />
         <View style={styles.footerRow}>
-          <Text style={[styles.footer, styles.footerRowText]}>
-            {`${rate === null ? "—" : rate.toFixed(1)}% became sales`}
-          </Text>
+          {conversion.boughtLine !== null ? (
+            <Text style={[styles.footer, styles.footerRowText]}>
+              {conversion.boughtLine}
+            </Text>
+          ) : null}
           {isWideDesktop ? (
             <Text style={styles.footerLink}>Open analytics ›</Text>
           ) : null}
         </View>
+        {conversion.freeLine !== null ? (
+          <Text style={styles.footerSubline}>{conversion.freeLine}</Text>
+        ) : null}
       </Pressable>
     </Animated.View>
   ) : null;
@@ -1060,6 +1078,7 @@ const styles = StyleSheet.create({
     gap: space[2],
   },
   footerRowText: { marginTop: 0, paddingTop: 0 },
+  footerSubline: { ...type.caption, color: color.text2, marginTop: space[1] },
   footerLink: { ...type.caption, color: color.text1, fontWeight: "600" },
   phoneStrip: { flexDirection: "row", alignItems: "stretch", borderTopWidth: 1, borderTopColor: color.line },
   pressed: { opacity: 0.72 },
