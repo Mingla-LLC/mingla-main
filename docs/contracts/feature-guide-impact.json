@@ -154,6 +154,15 @@
       ]
     },
     {
+      "capability_key": "money-provider-refunds",
+      "paths": [
+        "supabase/functions/_shared/sourceRefundControlPlane.ts",
+        "supabase/functions/_shared/paystackSourceRefundStop.ts",
+        "supabase/functions/source-refund-sweep/index.ts",
+        "supabase/migrations/20281207003645_issue_3645_source_refund_terminal_stop.sql"
+      ]
+    },
+    {
       "capability_key": "checkout-claim-ticket",
       "paths": [
         "app-mobile/src/components/OnboardingFlow.tsx",

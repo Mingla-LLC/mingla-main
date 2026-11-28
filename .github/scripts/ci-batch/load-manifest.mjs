@@ -547,7 +547,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
 // issue #4636 fix 1: re-sealed after registering the fix-1 implementor pg17 suite and sidecar in the two proof inventories.
 // issue #4636 fix 3: merged origin/main a5729e315b (#4624 used-up codes end rows kept beside the #4636 rows); re-sealed.
-export const BOOTSTRAP_SHA256 = "6913cc911301be2d074a378f24ac8a9b28bd062dc3468de4241e751e3950ec04";
+// issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed.
+// issue #3645 Paystack refund stop x main merge: merged origin/main 6b1dc559ac (#4624 used-up codes and #4636 site CMS rows kept beside the #3645 rows); re-sealed.
+export const BOOTSTRAP_SHA256 = "fbaf7afe20f260b04edae36759e3e04c6297e47533b1fd4d8215f0ab91a87e97";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

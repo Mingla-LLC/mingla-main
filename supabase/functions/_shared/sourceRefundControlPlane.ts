@@ -2,8 +2,14 @@ import { stripeTicketRefund } from "./stripe.ts";
 import {
   createPaystackRefund,
   paystackRefundCanonicalState,
+  paystackRefundOutcomeStatus,
   reconcilePaystackRefund,
 } from "./paystackRefunds.ts";
+import {
+  classifyPaystackSourceRefundError,
+  PAYSTACK_REFUND_CAPPED_CODES,
+  paystackSourceRefundShouldStop,
+} from "./paystackSourceRefundStop.ts";
 import { enqueueSourceRefundNotifications } from "./sourceRefundNotifications.ts";
 import { resolvePaymentOperationFlagValue } from "./secretBundle.ts";
 
@@ -286,6 +292,161 @@ async function reconcileAdoptedPaystackAttempt(params: {
   };
 }
 
+/** The numeric transaction id late ticket refunds are checked against (#2079). */
+function paystackExpectedTransaction(
+  operation: SourceRefundOperation,
+): number | undefined {
+  return operation.source_type === "ticket_checkout_session"
+    ? Number(operation.paystack_transaction_id)
+    : undefined;
+}
+
+/**
+ * #3645: a live Paystack refund that an EARLIER attempt of this refund made,
+ * found by that attempt's merchant note. A refund Paystack failed or cancelled
+ * is not adopted (it moved no money; this attempt may send), unless this
+ * attempt already adopted it (`boundRefundId`): then its failure is this
+ * attempt's outcome, recorded without sending another refund under an identity
+ * the recorder would not take. A read that fails throws, so nothing is sent on
+ * an unknown history.
+ */
+async function adoptPriorPaystackAttemptRefund(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+  attemptNo: number,
+  boundRefundId: string | null,
+): Promise<{ id: string; amount: number; status: string } | null> {
+  if (!(attemptNo > 1)) return null;
+  const { data, error } = await client.from("source_refund_attempts")
+    .select("attempt_no,merchant_note")
+    .eq("refund_id", operation.id)
+    .eq("leg_type", "buyer_refund")
+    .lt("attempt_no", attemptNo)
+    .order("attempt_no", { ascending: false });
+  if (error || !Array.isArray(data)) {
+    throw new Error("source_refund_prior_attempts_unreadable");
+  }
+  for (const row of data as Array<{ merchant_note?: unknown }>) {
+    const note = typeof row.merchant_note === "string" ? row.merchant_note : "";
+    if (!note) continue;
+    const match = await reconcilePaystackRefund({
+      transaction: operation.provider_payment_reference,
+      expectedTransactionId: paystackExpectedTransaction(operation),
+      merchantNote: note,
+      amountSubunits: operation.buyer_refund_requested_cents,
+      currency: operation.currency,
+    });
+    if (
+      match &&
+      (paystackRefundOutcomeStatus(match.status) !== "failed" ||
+        (boundRefundId !== null && match.id === boundRefundId))
+    ) {
+      return { id: match.id, amount: match.amount, status: match.status };
+    }
+  }
+  return null;
+}
+
+/**
+ * #3645: the capped retries this attempt has already had, and when the first
+ * one was scheduled. Retry events carry no attempt id, so "this attempt" is
+ * everything since the attempt row was created.
+ */
+async function cappedPaystackRetryHistory(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+  attemptNo: number,
+): Promise<{ retries: number; firstRetryAt: string | null }> {
+  const { data: attemptRow, error: attemptError } = await client
+    .from("source_refund_attempts")
+    .select("created_at")
+    .eq("refund_id", operation.id)
+    .eq("leg_type", "buyer_refund")
+    .eq("attempt_no", attemptNo)
+    .maybeSingle();
+  if (attemptError || typeof attemptRow?.created_at !== "string") {
+    throw new Error("source_refund_attempt_history_unreadable");
+  }
+  const { data, count, error } = await client.from("source_refund_events")
+    .select("created_at", { count: "exact" })
+    .eq("refund_id", operation.id)
+    .eq("event_type", "retry_scheduled")
+    .in("safe_reason_code", [...PAYSTACK_REFUND_CAPPED_CODES])
+    .gte("created_at", attemptRow.created_at)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (error || typeof count !== "number") {
+    throw new Error("source_refund_retry_history_unreadable");
+  }
+  const first = Array.isArray(data) && typeof data[0]?.created_at === "string"
+    ? data[0].created_at as string
+    : null;
+  return { retries: count, firstRetryAt: first };
+}
+
+/**
+ * #3645 (audit item 5): a Paystack refund the runner could not make.
+ * - Below the minimum: the adapter will never send it, so it goes to
+ *   support review now.
+ * - A refusal, or a 409 ambiguity: rethrown as its safe code (the sweep
+ *   records it and retries) until the cap, then support review.
+ * - Anything else: rethrown unchanged, retried exactly as before.
+ * "Support review" is failed_terminal and ops_status needs_review: the buyer
+ * and brand are told, Admin lists it with a Retry action, and the claim no
+ * longer picks it up. Nothing is stopped until the #3645 migration is applied:
+ * its flag function is the proof (a stop under the old claim would be
+ * reopened on the next tick).
+ */
+async function stopPaystackRefundOrThrow(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+  attemptNo: number,
+  error: unknown,
+): Promise<void> {
+  const failure = classifyPaystackSourceRefundError(error);
+  if (failure.kind === "other") throw error;
+  if (failure.kind === "capped") {
+    let history: { retries: number; firstRetryAt: string | null } | null;
+    try {
+      history = await cappedPaystackRetryHistory(client, operation, attemptNo);
+    } catch {
+      history = null;
+    }
+    if (
+      history === null ||
+      !paystackSourceRefundShouldStop({
+        priorRetries: history.retries,
+        firstRetryAt: history.firstRetryAt,
+        now: new Date(),
+      })
+    ) {
+      throw new Error(failure.code, { cause: error });
+    }
+  }
+  const { data: flagged, error: flagError } = await client.rpc(
+    "issue_3645_flag_source_refund_stopped",
+    { p_refund_id: operation.id, p_safe_reason_code: failure.code },
+  );
+  if (flagError || flagged !== true) {
+    throw new Error("source_refund_stop_unavailable", { cause: error });
+  }
+  console.warn("[source-refund] Paystack refund stopped for support review", {
+    refund_id: operation.id,
+    source_type: operation.source_type,
+    reason: failure.code,
+  });
+  await record(
+    client,
+    operation,
+    "buyer_refund",
+    attemptNo,
+    "failed_terminal",
+    0,
+    null,
+    failure.code,
+  );
+}
+
 function isStripeFeeIdentityPermissionDenied(error: unknown): boolean {
   const row = error && typeof error === "object"
     ? error as Record<string, unknown>
@@ -511,22 +672,47 @@ export async function runSourceRefundOperation(
     } else {
       const merchantNote = attempt.merchantNote ??
         `mingla_source_refund:${operation.id}:${attempt.attemptNo}`;
-      const refund = attempt.reconcileOnly
-        ? await reconcileAdoptedPaystackAttempt({
+      // #3645: a retried attempt (Admin retry_terminal) carries a new
+      // merchant note, so the adapter would not see a refund an earlier
+      // attempt already made. Adopt that refund instead of sending a
+      // second one.
+      const prior = attempt.reconcileOnly
+        ? null
+        : await adoptPriorPaystackAttemptRefund(
+          client,
+          operation,
+          attempt.attemptNo,
+          attempt.providerOperationId,
+        );
+      let refund: { id: string | null; amount: number; status: string };
+      if (prior) {
+        refund = prior;
+      } else if (attempt.reconcileOnly) {
+        refund = await reconcileAdoptedPaystackAttempt({
           operation,
           merchantNote,
           providerOperationId: attempt.providerOperationId,
-        })
-        : await createPaystackRefund({
-          transaction: operation.provider_payment_reference,
-          expectedTransactionId: operation.source_type ===
-              "ticket_checkout_session"
-            ? Number(operation.paystack_transaction_id)
-            : undefined,
-          merchantNote,
-          amountSubunits: operation.buyer_refund_requested_cents,
-          currency: operation.currency,
         });
+      } else {
+        try {
+          refund = await createPaystackRefund({
+            transaction: operation.provider_payment_reference,
+            expectedTransactionId: paystackExpectedTransaction(operation),
+            merchantNote,
+            amountSubunits: operation.buyer_refund_requested_cents,
+            currency: operation.currency,
+          });
+        } catch (error) {
+          // Throws unless the refund is stopped for support review.
+          await stopPaystackRefundOrThrow(
+            client,
+            operation,
+            attempt.attemptNo,
+            error,
+          );
+          return;
+        }
+      }
       await record(
         client,
         operation,
@@ -535,7 +721,9 @@ export async function runSourceRefundOperation(
         paystackRefundCanonicalState(refund.status),
         Number(refund.amount ?? 0),
         refund.id,
-        attempt.reconcileOnly
+        prior
+          ? "paystack_prior_attempt_reconciled"
+          : attempt.reconcileOnly
           ? "paystack_adopted_attempt_reconciled"
           : "paystack_verified_refund",
       );
