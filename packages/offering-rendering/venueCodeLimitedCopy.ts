@@ -7,7 +7,7 @@
  * #4624 follow-up 3: a ticket-capped code also caps menu items (the engine
  * counts one unit per item on a venue order line). A line with more items
  * than the code has left keeps full price, and the buyer is told why, in the
- * same shape as the ticket copy above. Proposed copy, awaiting Seth's approval:
+ * same shape as the ticket copy above. Copy approved by Seth on #4624 (2026-11-28):
  * - 0 left (earlier lines in the same order took the last ones);
  * - two or more lines and the item is named once in the order: name it;
  * - otherwise the generic sentence.
