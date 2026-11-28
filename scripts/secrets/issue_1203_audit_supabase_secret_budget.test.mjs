@@ -9,7 +9,7 @@ import {
 
 const manifest = JSON.parse(readFileSync(DEFAULT_MANIFEST, "utf8"));
 const targetNames = manifest.secrets.map((record) => record.name);
-const exceptionWindowNow = Date.parse("2026-08-30T04:00:00Z");
+const exceptionWindowNow = Date.parse("2026-11-28T12:00:00Z");
 // [TEST-MOD-APPROVED #1770] Written reason: Seth authorized one standalone
 // invite pepper, moving the exact governed live set from 86 to 87 names.
 // [TEST-MOD-APPROVED #2830] Founder-approved slot 88 is now the bounded Sites
@@ -19,6 +19,10 @@ const exceptionWindowNow = Date.parse("2026-08-30T04:00:00Z");
 // [TEST-MOD-APPROVED #4276] #4276 [secret count 91 approved by Seth]: GOOGLE_SEEDING_API_KEY is the
 // 91st name and the absolute ceiling is 91; the 92nd-name fixture stays fatal.
 // [TEST-MOD-APPROVED #4334] #4334 [secret count 90 approved by Seth]: the retired map-vendor token is unset, so the real manifest is 90; the 87/91 policy is unchanged and the 91/92 boundary fixtures add synthetic names.
+// [TEST-MOD-APPROVED #1643] Seth decided 2026-11-28 in chat that any count below
+// Supabase's hard limit of 100 is fine: one ceiling of 99, no dated exceptions.
+// The boundary fixtures now prove 90 and 99 pass with no exception, 100 fails,
+// and an expired per-secret expires_at still fails.
 
 test("issue #1203 HP-4: target manifest is names-only, complete, and green at 90", () => {
   assert.equal(targetNames.length, 90);
@@ -32,81 +36,94 @@ test("issue #1203 HP-4: target manifest is names-only, complete, and green at 90
   assert.equal(result.count, 90);
   assert.equal(result.freeSlots, 10);
   assert.deepEqual(result.failures, []);
-  assert.equal(result.warnings.length, 1);
-  assert.match(result.warnings[0], /issue=2830/);
+  assert.deepEqual(result.warnings, []);
 });
 
-test("issue #1203: 91 requires a current approved exception and 92 always fails", () => {
-  const extraNames = Array.from(
-    { length: 2 },
-    (_, index) => `SYNTHETIC_TEMPORARY_NAME_${index + 1}`,
-  );
-  const extraRecord = {
-    name: extraNames[0],
+function syntheticRecord(name, expiresAt = null) {
+  return {
+    name,
     class: "temporary",
     owner: "Synthetic Owner",
     backup_owner: "Synthetic Backup",
     readers: ["synthetic/reader"],
     source_type: "synthetic_fixture",
     rotation_or_review_days: 1,
-    expires_at: "2026-08-31T00:00:00Z",
-    issue: 1203,
+    expires_at: expiresAt,
+    issue: 1643,
     status: "temporary",
     bundle_fields: [],
   };
-  const names91 = [...targetNames, extraNames[0]];
-  const manifest91 = {
-    ...manifest,
-    secrets: [...manifest.secrets, { ...extraRecord, name: extraNames[0] }],
-  };
-  assert.equal(names91.length, 91);
-  const withoutException = auditSecretBudget({
-    manifest: { ...manifest91, exceptions: [] },
-    liveNames: names91,
-    nowMs: exceptionWindowNow,
-  });
-  assert.equal(withoutException.ok, false);
-  assert.match(withoutException.failures.join("\n"), /approved_exception_required/);
+}
 
-  const withException = auditSecretBudget({
-    manifest: {
-      ...manifest91,
-      exceptions: [{
-        issue: 1430,
-        owner: "Synthetic Owner",
-        approved_by: "Synthetic Approver",
-        expires_at: "2026-08-31T00:00:00Z",
-      }],
-    },
-    liveNames: names91,
-    nowMs: exceptionWindowNow,
-  });
-  assert.equal(withException.ok, true);
-  assert.equal(withException.warnings.length, 1);
+function manifestWithCount(count) {
+  const extra = Array.from(
+    { length: count - manifest.secrets.length },
+    (_, index) => syntheticRecord(`SYNTHETIC_NAME_${String(index + 1).padStart(2, "0")}`),
+  );
+  const next = { ...manifest, secrets: [...manifest.secrets, ...extra] };
+  return { manifest: next, names: next.secrets.map((record) => record.name) };
+}
 
-  const names92 = [
-    ...names91,
-    extraNames[1],
-  ];
-  assert.equal(names92.length, 92);
-  const manifest92 = {
-    ...manifest,
-    exceptions: [{
-      issue: 1203,
-      owner: "Synthetic Owner",
-      approved_by: "Synthetic Approver",
-      expires_at: "2026-08-31T00:00:00Z",
-    }],
-    secrets: [
-      ...manifest91.secrets,
-      { ...extraRecord, name: extraNames[1] },
-    ],
-  };
+test("issue #1643: 90 and 99 pass with no exception, 100 fails", () => {
+  assert.deepEqual(manifest.exceptions, []);
+  assert.equal(manifest.policy.normal_ceiling, 99);
+  assert.equal(manifest.policy.absolute_ceiling, 99);
+  for (const count of [90, 99]) {
+    const fixture = manifestWithCount(count);
+    assert.equal(fixture.names.length, count);
+    const result = auditSecretBudget({
+      manifest: fixture.manifest,
+      liveNames: fixture.names,
+      nowMs: exceptionWindowNow,
+    });
+    assert.equal(result.ok, true, `count ${count}: ${result.failures.join(",")}`);
+    assert.equal(result.count, count);
+    assert.equal(result.freeSlots, 100 - count);
+    assert.deepEqual(result.warnings, []);
+  }
+  const atLimit = manifestWithCount(100);
   const hardFail = auditSecretBudget({
-    manifest: manifest92,
-    liveNames: names92,
+    manifest: atLimit.manifest,
+    liveNames: atLimit.names,
     nowMs: exceptionWindowNow,
   });
   assert.equal(hardFail.ok, false);
-  assert.match(hardFail.failures.join("\n"), /absolute_ceiling_exceeded/);
+  assert.match(hardFail.failures.join("\n"), /secret_budget_breach:count=100:absolute_ceiling_exceeded/);
+});
+
+test("issue #1643: the ceiling is fail-closed below 100 and exceptions stay retired", () => {
+  for (const bad of [100, 101, 98.5, "99", null, 0]) {
+    const raised = structuredClone(manifest);
+    raised.policy.normal_ceiling = bad;
+    raised.policy.absolute_ceiling = bad;
+    assert.ok(
+      validateManifest(raised, exceptionWindowNow).includes("manifest:absolute_ceiling"),
+      `ceiling ${bad} must be refused`,
+    );
+    const result = auditSecretBudget({
+      manifest: raised,
+      liveNames: targetNames,
+      nowMs: exceptionWindowNow,
+    });
+    assert.equal(result.ok, false);
+  }
+  const split = structuredClone(manifest);
+  split.policy.normal_ceiling = 87;
+  assert.ok(validateManifest(split, exceptionWindowNow).includes("manifest:normal_ceiling"));
+  const revived = structuredClone(manifest);
+  revived.exceptions = [{ issue: 1643, owner: "x", approved_by: "x", expires_at: "2099-01-01T00:00:00Z" }];
+  assert.ok(validateManifest(revived, exceptionWindowNow).includes("manifest:exceptions_retired"));
+});
+
+test("issue #1643: an expired per-secret expires_at still fails", () => {
+  const fixture = manifestWithCount(90);
+  const expired = structuredClone(fixture.manifest);
+  expired.secrets.push(syntheticRecord("SYNTHETIC_EXPIRED", "2026-11-28T03:40:33Z"));
+  const names = expired.secrets.map((record) => record.name);
+  const result = auditSecretBudget({ manifest: expired, liveNames: names, nowMs: exceptionWindowNow });
+  assert.equal(result.ok, false);
+  assert.ok(result.failures.includes("SYNTHETIC_EXPIRED:expired"));
+  const sites = manifest.secrets.find((record) => record.name === "MINGLA_SITES_SECURITY_JSON");
+  assert.equal(sites.expires_at, null);
+  assert.equal(sites.rotation_or_review_days, 30);
 });

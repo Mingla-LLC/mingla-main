@@ -540,10 +540,14 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4624 tester: re-sealed after registering the ticket-limit tester adversarial pg17 suite and sidecar in the #1931 and #2117 inventories.
 // issue #4640 Host demo conversion: registered the migration in all three replay inventories, its pg17 proof in the two proof inventories, and exact skips on the two historical filtered replays; re-sealed.
 // issue #4599 Ari answer truth: registered the unconfirmed-gap migration in all three replay inventories, its pg17 proof in the two proof inventories, and the exact pre-#1931 filtered-replay skip; re-sealed.
+// issue #4624 used-up codes end: registered migration 20281207014624 in the #1857, #1931 and #2117 replay inventories, its implementor pg17 suite with sidecar in the #1931 and #2117 inventories, and an EXACT filtered-replay skip in the #1931 template replay; re-sealed.
+// issue #4624 tester (used-up codes end): re-sealed after registering the tester adversarial pg17 suite and sidecar in the #1931 and #2117 inventories.
+// issue #4624 follow-ups x #4599 merge: both replay skips kept (20281205064599 and 20281207014624); re-sealed.
 // issue #4636 website CMS: registered migration 20281208004636 in all three replay inventories, its implementor happy and adversarial pg17 proofs (with sidecars) in the two proof inventories, and exact skips on the two historical filtered replays; re-sealed.
 // issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
 // issue #4636 fix 1: re-sealed after registering the fix-1 implementor pg17 suite and sidecar in the two proof inventories.
-export const BOOTSTRAP_SHA256 = "6a00282e897d04268a1449577673b398599dbfb59e680804c641d44e4ee6af18";
+// issue #4636 fix 3: merged origin/main a5729e315b (#4624 used-up codes end rows kept beside the #4636 rows); re-sealed.
+export const BOOTSTRAP_SHA256 = "6913cc911301be2d074a378f24ac8a9b28bd062dc3468de4241e751e3950ec04";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -40,13 +40,12 @@ test("issue #1436: final manifest is exactly 90 unique names", () => {
   assert.equal(manifest.rollout.live_audit_mode, "enforced");
   assert.equal(manifest.rollout.transition_stage, "complete");
   assert.equal(manifest.rollout.expected_user_managed_count, 90);
-  assert.equal(manifest.policy.normal_ceiling, 87);
-  assert.equal(manifest.policy.absolute_ceiling, 91);
+  // [TEST-MOD-APPROVED #1643] Seth decided 2026-11-28: one 99-name ceiling, no exceptions.
+  assert.equal(manifest.policy.normal_ceiling, 99);
+  assert.equal(manifest.policy.absolute_ceiling, 99);
   assert.equal(names.length, 90);
   assert.equal(new Set(names).size, 90);
-  assert.equal(manifest.exceptions.length, 1);
-  assert.equal(manifest.exceptions[0].issue, 2830);
-  assert.equal(manifest.exceptions[0].expires_at, "2026-11-28T03:40:33Z");
+  assert.deepEqual(manifest.exceptions, []);
   for (const name of RETIRED_DIRECT_NAMES) {
     assert.equal(names.includes(name), false, `${name} must remain absent`);
   }
@@ -146,6 +145,6 @@ test("issue #1436: exact live-set parity passes and any retired direct-name retu
     });
     assert.equal(restored.ok, false);
     assert.match(restored.failures.join("\n"), /unexpected_live_name/);
-    assert.doesNotMatch(restored.failures.join("\n"), /approved_exception_required/);
+    assert.doesNotMatch(restored.failures.join("\n"), /absolute_ceiling_exceeded/);
   }
 });
