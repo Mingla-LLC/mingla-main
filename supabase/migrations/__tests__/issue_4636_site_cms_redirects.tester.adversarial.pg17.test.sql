@@ -160,6 +160,11 @@ $t$;
 -- FAILS at 8f3f6e5565 (Retest 1): T-9 (site_validate_content is SECURITY DEFINER and granted to authenticated by
 -- #4452, so the P3-2 revoke is bypassed) and T-10 x2 (issue_4452_site_media_editor_delete and
 -- issue_4636_site_video_editor_delete let any editor delete any object in the two buckets). T-6..T-8 pass.
+-- T-11 (Retest 2, 0d35e7b318): the new storage DELETE policy and "released" mark (no forging, no backdating, no
+--      non-editor use, a released path registered again is protected), the policy helper as a registered-id
+--      oracle, and %3F / %23 self-redirects. FAILS at 0d35e7b318: the oracle (site_media_storage_deletable is
+--      granted to authenticated and answers for anyone) and the three %3F / %23 self-redirects (the normaliser
+--      decodes them into the path, so '/a%3Fx' is stored as the self-redirect '/a?x').
 DO $t2$
 DECLARE
   v_web constant uuid := '46360000-0000-4000-b000-000000000001';
@@ -351,6 +356,69 @@ BEGIN
                  v_grow || '/qa-page-picture.jpg') INTO v_i;
   RAISE NOTICE 'INFO  T-10 an editor deleting another staff member''s #4452 page picture (outside library/) through storage: % row(s) (#4452 policy issue_4452_site_media_editor_delete)', v_i;
   RESET ROLE;
+
+  -- ── T-11 (Retest 2, fix 2 0d35e7b318): the new delete policy, the "released" mark and the lowercase normaliser ──
+  RESET ROLE;
+  PERFORM pg_temp.t_check(NOT has_table_privilege('authenticated', 'public.site_media_released', 'SELECT')
+                          AND NOT has_table_privilege('authenticated', 'public.site_media_released', 'INSERT')
+                          AND NOT has_table_privilege('authenticated', 'public.site_media_released', 'UPDATE')
+                          AND NOT has_table_privilege('anon', 'public.site_media_released', 'INSERT'),
+    'T-11 nobody signed in can read or forge a "released" mark');
+  -- an old unregistered library file (past the grace period) and a fresh one (an upload in progress)
+  v_x := 'library/' || gen_random_uuid() || '.jpg';
+  v_y := 'library/' || gen_random_uuid() || '.jpg';
+  INSERT INTO storage.objects (bucket_id, name, owner, metadata, created_at) VALUES
+    ('site-media', v_x, v_grow, '{"size":"10","mimetype":"image/jpeg"}', now() - interval '2 hours'),
+    ('site-media', v_y, v_grow, '{"size":"10","mimetype":"image/jpeg"}', now());
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  FOREACH v_c IN ARRAY ARRAY[v_grow::text, v_str::text] LOOP
+    PERFORM pg_temp.t_as(v_c::uuid);
+    EXECUTE format($$WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM d$$, v_x) INTO v_i;
+    PERFORM pg_temp.t_check(v_i = 0, format('T-11 %s cannot delete even an old unfinished upload (%s deleted)', CASE WHEN v_c = v_grow::text THEN 'view-only staff' ELSE 'a non-staff user' END, v_i));
+  END LOOP;
+  PERFORM pg_temp.t_as(v_web);
+  EXECUTE format($$WITH u AS (UPDATE storage.objects SET created_at = now() - interval '2 hours', metadata = '{"size":"10","mimetype":"image/jpeg","created_at":"2000-01-01"}' WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM u$$, v_y) INTO v_i;
+  PERFORM pg_temp.t_check(v_i = 0, format('T-11 an editor cannot backdate an upload in progress to skip the grace period (%s updated)', v_i));
+  EXECUTE format($$WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM d$$, v_y) INTO v_i;
+  PERFORM pg_temp.t_check(v_i = 0, format('T-11 so the upload in progress still cannot be deleted (%s deleted)', v_i));
+  EXECUTE format($$WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM d$$, v_x) INTO v_i;
+  PERFORM pg_temp.t_check(v_i = 1, format('T-11 control: an editor deletes an unfinished upload past the grace period (%s deleted)', v_i));
+  -- a released mark is not a standing permission: the same id uploaded and registered again is protected
+  RESET ROLE;
+  INSERT INTO storage.objects (bucket_id, name, owner, metadata) VALUES
+    ('site-media', 'library/' || v_img2 || '.jpg', v_web, '{"size":"1000","mimetype":"image/jpeg"}')
+    ON CONFLICT DO NOTHING;
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.t_as(v_web);
+  PERFORM public.admin_site_page_update_meta(v_b, '{"share_media_id": null}'::jsonb);
+  v_e := pg_temp.t_err(format($$SELECT public.admin_site_media_delete(%L)$$, v_img2));
+  RESET ROLE;
+  UPDATE public.site_media SET archived_at = now() WHERE id = v_img2;
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.t_as(v_web);
+  v_e := pg_temp.t_err(format($$SELECT public.admin_site_media_delete(%L)$$, v_img2));
+  PERFORM pg_temp.t_check(v_e->>'state' = 'ok', format('T-11 control: delete for good releases the files (%s)', COALESCE(v_e->>'message', 'ok')));
+  PERFORM public.admin_site_media_register(v_img2, 'image', 100, 100, NULL, 'Registered again');
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  EXECUTE format($$WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = %L RETURNING 1) SELECT count(*) FROM d$$, 'library/' || v_img2 || '.jpg') INTO v_i;
+  PERFORM pg_temp.t_check(v_i = 0, format('T-11 a released path registered again is protected again (%s deleted)', v_i));
+  -- a non-staff user cannot use the policy helper as a "is this library id registered?" oracle
+  PERFORM pg_temp.t_as(v_str);
+  v_e := pg_temp.t_err(format($$SELECT public.site_media_storage_deletable('site-media', %L, now() - interval '1 day')$$, 'library/' || v_img2 || '.jpg'));
+  v := pg_temp.t_err(format($$SELECT public.site_media_storage_deletable('site-media', %L, now() - interval '1 day')$$, 'library/' || gen_random_uuid() || '.jpg'));
+  IF v_e->>'state' = 'ok' THEN
+    EXECUTE format($$SELECT to_jsonb(public.site_media_storage_deletable('site-media', %L, now() - interval '1 day'))$$, 'library/' || v_img2 || '.jpg') INTO v_e;
+    EXECUTE format($$SELECT to_jsonb(public.site_media_storage_deletable('site-media', %L, now() - interval '1 day'))$$, 'library/' || gen_random_uuid() || '.jpg') INTO v;
+  END IF;
+  PERFORM pg_temp.t_check(v_e = v, format('T-11 a non-staff user gets the same storage-helper answer for a registered and a made-up library id (registered: %s, made-up: %s)', v_e, v));
+  -- the lowercase normaliser decodes %3F / %23 into the PATH, then stores it: a self-redirect must still be refused
+  PERFORM pg_temp.t_as(v_web);
+  FOREACH s IN ARRAY ARRAY['%3Fx', '%23top', '%3F'] LOOP
+    v_a := pg_temp.t_live('/t11-q' || length(s));
+    v_e := pg_temp.t_err(format($$SELECT public.admin_site_page_delete(%L, %L)$$, v_a, '/t11-q' || length(s) || s));
+    PERFORM pg_temp.t_check(v_e->>'state' = '22023', format('T-11 /t11-q%s redirecting to itself as /t11-q%s%s is refused (%s)', length(s), length(s), s, COALESCE(v_e->>'message', 'accepted')));
+  END LOOP;
   RESET ROLE;
 
   IF EXISTS (SELECT 1 FROM t_fail) THEN
