@@ -458,6 +458,14 @@ async function sendPaystackRefund(
   const providerCode = typeof json.code === "string" ? json.code : "";
   const replaySignal = `${providerCode} ${message}`.toLowerCase();
   if (!res.ok || json.status !== true) {
+    // #3645 (audit item 5): Paystack's own answer, so ops can tell a low
+    // balance from any other refusal. Its status, code and message only:
+    // never the request, the key or the buyer. The thrown errors are unchanged.
+    console.warn("[paystack-refund] refused", {
+      status: res.status,
+      code: providerCode.slice(0, 80),
+      message: message.slice(0, 200),
+    });
     if (isDuplicateRefundSignal(res.status, providerCode, message)) {
       const duplicateReconciliation = await resolveAndFindExistingRefund(
         params,

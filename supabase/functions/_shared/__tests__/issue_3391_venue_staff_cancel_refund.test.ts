@@ -631,6 +631,37 @@ Deno.test("V6 a runner failure keeps the cancel and hands the refund to the swee
   assertEquals(result.body.runner, "deferred");
 });
 
+Deno.test("V6b #3645: a Paystack refusal reaches the sweep under its own code (the cap counts it)", async () => {
+  for (
+    const [thrown, expected] of [
+      [new Error("paystack_refund_refused", { cause: new Error("Paystack refund failed") }), "paystack_refund_refused"],
+      [new Error("paystack_refund_transaction_state_ambiguous"), "paystack_refund_transaction_state_ambiguous"],
+      [new Error("Paystack refund failed"), "runner_failed"],
+    ] as const
+  ) {
+    const calls: Call[] = [];
+    await handleVenueStaffCancel(
+      { reservationId: RESERVATION_ID },
+      {
+        userRpc: () =>
+          Promise.resolve({ data: preparedSummary("paystack"), error: null }),
+        service: serviceClient({
+          calls,
+          claim: [operationRow("paystack")],
+          finalRow: operationRow("paystack", { buyer_state: "failed_retryable" }),
+        }),
+        postsEnabled: () => true,
+        runOperation: () => Promise.reject(thrown),
+      },
+    );
+    const retry = calls.find((call) => call.name === "schedule_source_refund_retry");
+    assertEquals(
+      (retry?.args as Record<string, unknown>)?.p_safe_reason_code,
+      expected,
+    );
+  }
+});
+
 Deno.test("V7 with refund posts disabled nothing is leased and no provider is called", async () => {
   const calls: Call[] = [];
   let ran = 0;

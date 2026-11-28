@@ -66,3 +66,27 @@ export function resolveLibraryRefs<T>(value: T, media: MediaMap | null | undefin
   }
   return { value: walk(value) as T, missing }
 }
+
+/** The most library ids one preview render probes (the rest stay missing, as before). */
+export const PROBE_CAP = 24
+
+/**
+ * The preview's media map completed for a draft: a library item picked after the preview
+ * token was saved is not in the token's map, so each unknown id is probed (its public file
+ * exists as a clip or a still) and added as `{ kind }`. Ids already in the map are never
+ * re-probed; an id the probe cannot place stays missing (the block is skipped, as live).
+ */
+export async function completeMediaMap(
+  content: unknown,
+  media: Readonly<Record<string, unknown>> | null | undefined,
+  probe: (id: string) => Promise<'image' | 'video' | null>,
+): Promise<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { ...(media ?? {}) }
+  const unknown = [...libraryIds(content)].filter((id) => !(id in merged)).slice(0, PROBE_CAP)
+  const kinds = await Promise.all(unknown.map((id) => probe(id).catch(() => null)))
+  unknown.forEach((id, i) => {
+    const kind = kinds[i]
+    if (kind === 'image' || kind === 'video') merged[id] = { kind }
+  })
+  return merged
+}

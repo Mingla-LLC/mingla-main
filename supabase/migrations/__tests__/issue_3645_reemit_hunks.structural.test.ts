@@ -16,6 +16,10 @@ import {
   PROVIDER_REFUND_TRUTH_REEMITS,
   PROVIDER_REFUND_TRUTH_TARGET,
 } from "./issue_3645_late_refund_debt_reemit_hunks.ts";
+import {
+  SOURCE_REFUND_STOP_REEMITS,
+  SOURCE_REFUND_STOP_TARGET,
+} from "./issue_3645_source_refund_stop_reemit_hunks.ts";
 
 const DIR = "supabase/migrations";
 const FIRST_3645 = "20280201003645";
@@ -38,6 +42,7 @@ const PAYOUT_GAPS_TARGET = "20280809003645_issue_3645_payout_gaps.sql";
 const REFUND_REEMITS = new Map([
   [PROVIDER_REFUND_TRUTH_TARGET, PROVIDER_REFUND_TRUTH_REEMITS],
   [LATE_REFUND_DEBT_TARGET, LATE_REFUND_DEBT_REEMITS],
+  [SOURCE_REFUND_STOP_TARGET, SOURCE_REFUND_STOP_REEMITS],
 ]);
 
 function migrationFiles(): string[] {

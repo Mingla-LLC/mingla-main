@@ -56,6 +56,29 @@ export async function getSourceRefundOperation(
   return data?.item ?? null;
 }
 
+/**
+ * #3645: the operator actions that do something for this refund, in button
+ * order. A stopped refund (a leg at failed_terminal, "needs support review")
+ * is never picked up by the sweep again, so "Reconcile provider" would change
+ * nothing; it offers "Retry refund" (retry_terminal: a new attempt, which
+ * first adopts any refund an earlier attempt already made) instead.
+ */
+export function sourceRefundOperatorActions(summary) {
+  if (!summary) return [];
+  const stopped = summary.buyer_state === "failed_terminal" ||
+    summary.fee_state === "failed_terminal";
+  if (stopped) return ["retry_terminal", "escalate", "resolve_ops"];
+  if (summary.buyer_state === "processed") return [];
+  return ["reconcile_provider", "escalate", "resolve_ops"];
+}
+
+export const SOURCE_REFUND_ACTION_LABELS = {
+  reconcile_provider: "Reconcile provider",
+  retry_terminal: "Retry refund",
+  escalate: "Escalate",
+  resolve_ops: "Resolve Ops",
+};
+
 export async function actOnSourceRefund(
   { refundId, action, reason },
   invoke = invokeAdminFunction,
