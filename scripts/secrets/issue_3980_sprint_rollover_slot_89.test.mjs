@@ -81,8 +81,9 @@ test("#3980 happy: the manifest declares SPRINT_ROLLOVER_TOKEN as the 89th gover
   assert.equal(declared.length, 90);
   assert.equal(new Set(declared).size, 90);
   assert.equal(manifest.rollout.expected_user_managed_count, 90);
-  assert.equal(manifest.policy.normal_ceiling, 87);
-  assert.equal(manifest.policy.absolute_ceiling, 91);
+  // [TEST-MOD-APPROVED #1643] one 99-name ceiling replaced 87/91.
+  assert.equal(manifest.policy.normal_ceiling, 99);
+  assert.equal(manifest.policy.absolute_ceiling, 99);
 
   const record = manifest.secrets.find((entry) => entry.name === NAME);
   assert.deepEqual(record, {

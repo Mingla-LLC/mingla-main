@@ -159,10 +159,10 @@ test("the runbook's stated parity numbers are the derived ones", () => {
     `runbook does not state the exact ${declaredCount}-name manifest target`,
   );
   assert.ok(
-    RUNBOOK.includes(
-      `${manifest.policy.normal_ceiling}/${manifest.policy.absolute_ceiling} ceilings`,
-    ),
-    "runbook does not state the manifest's own capacity ceilings",
+    // #1643: one ceiling (normal == absolute == 99) replaced the 87/91 pair.
+    manifest.policy.normal_ceiling === manifest.policy.absolute_ceiling &&
+      RUNBOOK.includes(`${manifest.policy.absolute_ceiling}-name ceiling`),
+    "runbook does not state the manifest's own capacity ceiling",
   );
 });
 
