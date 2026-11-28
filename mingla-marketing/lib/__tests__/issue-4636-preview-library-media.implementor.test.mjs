@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4636-PREVIEW-DRAFT-MEDIA | issue #4636 | the preview's draft render completes the media map for library items picked after the preview token was saved (completeMediaMap before previewBody), so the section is drawn, not skipped.
+// MINGLA-INVARIANT: I-4636-PREVIEW-EDIT-MEDIA | issue #4636 | the editor preview render completes the media map for library items picked after the preview token was saved (completeMediaMap before previewBody), so the section is drawn, not skipped.
 // Happy: a new library id with a probe answering 'image' resolves with nothing missing.
 // Adversarial: non-uuid strings ignored; a null probe leaves it missing; cap of 24; known ids not re-probed;
 // a throwing probe leaves it missing; actions.tsx must call completeMediaMap before previewBody.
