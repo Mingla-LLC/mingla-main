@@ -337,5 +337,7 @@ describe("#4636 fix 2", () => {
     assert.equal(M.normalisePath("/R-B"), "/r-b");
     assert.equal(M.normalisePath("/r-b%2F"), "/r-b");
     assert.match(M.redirectProblem("/LAUNCH", "/launch") || "", /itself/);
+    // fix 3 (Retest 2 P3-F): %3F / %23 end the path once decoded
+    for (const to of ["/launch%3Fx", "/launch%23top", "/launch%3F"]) assert.match(M.redirectProblem(to, "/launch") || "", /itself/, to);
   });
 });

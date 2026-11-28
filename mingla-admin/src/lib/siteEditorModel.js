@@ -440,6 +440,7 @@ export function pathProblem(path, { reserved = [], taken = [] } = {}) {
 export function normalisePath(to) {
   let v = String(to).slice(0, 400).split("?")[0].split("#")[0];
   try { v = decodeURIComponent(v); } catch { /* a bad escape: compare as written */ }
+  v = v.split("?")[0].split("#")[0]; // #4636 fix 3: a decoded ? or # (%3F / %23) ends the path too
   const out = [];
   for (const seg of v.replace(/\\/g, "/").split("/")) {
     if (seg === "" || seg === ".") continue;

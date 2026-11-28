@@ -15,6 +15,8 @@
 -- F-8  (fix 2, Retest 1 P1-A/P3-D) Storage deletes: never a registered item's file, an upload in its grace
 --      period or another member's #4452 picture; yes for old unregistered files, released files, own pictures.
 --      F-1 now also proves chains never grow (P3-C) and F-6 that site_validate_content is not callable (P3-A).
+-- F-9  (fix 3, Retest 2) the storage helper answers "no" to non-editors (P3-E); %3F / %23 end the path (P3-F);
+--      a release covers only the released file, for ten minutes (P4-B).
 --
 -- FAILS-ON-REVERT: restoring the raw split_part self-check in admin_site_page_delete fails F-1 (/f-self/ accepted);
 -- making admin_site_page_restore_to_draft call site_page_put_live fails F-2 (live moves); removing
@@ -74,6 +76,7 @@ DECLARE
   v_orph   constant uuid := '46360000-0000-4000-f000-0000000000a2';
   v_fresh  constant uuid := '46360000-0000-4000-f000-0000000000a3';
   v_reg    constant uuid := '46360000-0000-4000-f000-0000000000a4';
+  v_rel    constant uuid := '46360000-0000-4000-f000-0000000000a5';
   v_ok     jsonb := '{"type":"answer","version":1,"content":{"question":"Q?","answer":"A."}}'::jsonb;
   v jsonb; v_e jsonb; v_a text; v_b text; v_keys text[] := ARRAY[]::text[]; v_i integer; v_live integer; v_n bigint;
 BEGIN
@@ -292,6 +295,46 @@ BEGIN
   PERFORM pg_temp.f_as(v_growth);
   SELECT count(*) INTO v_n FROM storage.objects WHERE bucket_id IN ('site-media', 'site-video');
   PERFORM pg_temp.f_assert(v_n >= 3, 'F-7 staff still list the library files');
+
+  -- ── F-9 (fix 3, Retest 2 comment 7244991777) ──
+  -- P3-E: the storage helper is no "is this id registered?" oracle for anyone but editors.
+  PERFORM pg_temp.f_assert(NOT public.site_media_storage_deletable('site-media', 'library/' || v_reg || '.jpg', now() - interval '1 day')
+                       AND NOT public.site_media_storage_deletable('site-media', 'library/' || gen_random_uuid() || '.jpg', now() - interval '1 day'),
+    'F-9 view-only staff get the same "no" for a registered and a made-up library id (P3-E)');
+  PERFORM pg_temp.f_as(v_web);
+  PERFORM pg_temp.f_assert(NOT public.site_media_storage_deletable('site-media', 'library/' || v_reg || '.jpg', now() - interval '1 day')
+                       AND public.site_media_storage_deletable('site-media', 'library/' || gen_random_uuid() || '.jpg', now() - interval '1 day'),
+    'F-9 control: for an editor the helper still tells a registered file from an old unregistered one');
+  -- P3-F: a decoded ? or # ends the path, so /x%3Fy is /x.
+  PERFORM pg_temp.f_assert(public.site_path_normalise('/r-q%3Fx') = '/r-q' AND public.site_path_normalise('/r-q%23top') = '/r-q'
+                       AND public.site_path_normalise('/r-q%3F') = '/r-q', 'F-9 %3F and %23 end the path once decoded (P3-F)');
+  v_a := pg_temp.f_live('/f9-q');
+  v_e := pg_temp.f_err(format($$SELECT public.admin_site_page_delete(%L, '/f9-q%%3Fx')$$, v_a));
+  PERFORM pg_temp.f_assert(v_e->>'message' = 'redirect_to_self', 'F-9 /f9-q redirecting to /f9-q%3Fx is refused as a self-redirect (P3-F)');
+  -- P4-B: a release covers the released file for a few minutes, never a file uploaded again to that path.
+  RESET ROLE;
+  INSERT INTO storage.objects (bucket_id, name, owner, metadata, created_at) VALUES
+    ('site-media', 'library/' || v_rel || '.jpg', v_web, '{"size":"10","mimetype":"image/jpeg"}', now() - interval '5 minutes'),
+    ('site-media', 'library/' || v_rel || '_thumb.jpg', v_web, '{"size":"10","mimetype":"image/jpeg"}', now() - interval '5 minutes');
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.f_as(v_web);
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  PERFORM public.admin_site_media_register(v_rel, 'image', 10, 10, NULL, 'Released then re-uploaded');
+  PERFORM public.admin_site_media_archive(v_rel);
+  PERFORM public.admin_site_media_delete(v_rel);
+  RESET ROLE;
+  -- the same path uploaded again (a new object) straight after the release
+  UPDATE storage.objects SET created_at = now() WHERE bucket_id = 'site-media' AND name = 'library/' || v_rel || '.jpg';
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.f_as(v_web);
+  WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = 'library/' || v_rel || '.jpg' RETURNING 1) SELECT count(*) INTO v_n FROM d;
+  PERFORM pg_temp.f_assert(v_n = 0, 'F-9 a file uploaded again to a released path is not instantly deletable (P4-B)');
+  RESET ROLE;
+  UPDATE public.site_media_released SET released_at = now() - interval '11 minutes' WHERE path = 'library/' || v_rel || '_thumb.jpg';
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.f_as(v_web);
+  WITH d AS (DELETE FROM storage.objects WHERE bucket_id = 'site-media' AND name = 'library/' || v_rel || '_thumb.jpg' RETURNING 1) SELECT count(*) INTO v_n FROM d;
+  PERFORM pg_temp.f_assert(v_n = 0, 'F-9 a release expires after its window: the (young) released file then waits for the grace period (P4-B)');
   RESET ROLE;
 END
 $t$;

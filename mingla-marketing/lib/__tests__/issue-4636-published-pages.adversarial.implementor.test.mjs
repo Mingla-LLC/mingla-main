@@ -169,3 +169,12 @@ test('A-9 a redirect the database accepted lands on the page however it was spel
   // a target that only decodes to something outside a plain address is sent as written, never decoded into the header
   assert.deepEqual(custom.routeCustom(['a'], [gone('/a', '/x%22y')], reserved), { kind: 'redirect', to: '/x%22y' })
 })
+
+// #4636 fix 3 (Retest 2 P3-F). FAILS-ON-REVERT: dropping the second ?/# split in normalisePath fails this test.
+test('A-10 %3F and %23 end the path once decoded, so a page never redirects to itself through them', () => {
+  for (const to of ['/r-q%3Fx', '/r-q%23top', '/r-q%3F', '/R-Q%3fx']) {
+    assert.equal(custom.normalisePath(to), '/r-q', to)
+    assert.deepEqual(custom.routeCustom(['r-q'], [gone('/r-q', to)], reserved), { kind: 'not-found' }, to)
+  }
+  assert.deepEqual(custom.routeCustom(['a'], [gone('/a', '/r-q%3Fx'), page('/r-q')], reserved), { kind: 'redirect', to: '/r-q' })
+})

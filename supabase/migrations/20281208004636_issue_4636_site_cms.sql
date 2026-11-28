@@ -57,7 +57,7 @@
 --     public.site_block_registry(), public.site_stock_media(), public.site_known_page_keys(),
 --     public.site_path_normalise(text), public.site_media_uses(uuid), public.admin_site_media_delete(uuid),
 --     public.admin_site_media_orphans(boolean), public.admin_site_page_restore_to_draft(text,integer,integer),
---     public.site_media_orphan_grace(), public.site_media_storage_deletable(text,text,timestamptz);
+--     public.site_media_orphan_grace(), public.site_media_release_window(), public.site_media_storage_deletable(text,text,timestamptz);
 --   DROP TABLE IF EXISTS public.site_media_released;
 --   DROP POLICY IF EXISTS issue_4636_site_buckets_editor_delete ON storage.objects; re-create the #4452
 --   issue_4452_site_media_editor_delete policy; GRANT EXECUTE ON public.site_validate_content(text, jsonb) TO authenticated.
@@ -137,6 +137,9 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     NULL;   -- not UTF-8 once decoded: compare the address as written
   END;
+  -- #4636 fix 3 (Retest 2 P3-F): a decoded ? or # (from %3F / %23) ends the path too, exactly as the site
+  -- reads it, so /r-q%3Fx is /r-q (a self-redirect, refused) and never a stored address that 404s.
+  v := split_part(split_part(v, '?', 1), '#', 1);
   v := replace(v, E'\\', '/');
   FOREACH v_seg IN ARRAY string_to_array(v, '/') LOOP
     IF v_seg = '' OR v_seg = '.' THEN CONTINUE; END IF;
@@ -916,11 +919,18 @@ $$;
 CREATE FUNCTION public.site_media_orphan_grace() RETURNS interval
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT interval '1 hour' $$;
 
+-- #4636 fix 3 (Retest 2 P4-B): how long a delete's release lets Storage remove the released files at once.
+CREATE FUNCTION public.site_media_release_window() RETURNS interval
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT interval '10 minutes' $$;
+
 -- #4636 fix 2 (Retest 1 P1-A): files admin_site_media_delete has just released (its row is gone),
 -- which Storage may delete at once instead of after the grace period. Kept a day, then pruned.
 CREATE TABLE public.site_media_released (
   bucket      text NOT NULL CHECK (bucket IN ('site-media', 'site-video')),
   path        text NOT NULL,
+  -- #4636 fix 3 (Retest 2 P4-B): the release covers THAT file only (its created_at), for a few minutes;
+  -- a file uploaded again to the same path is a new object and is not released.
+  object_created_at timestamptz,
   released_by uuid,
   released_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (bucket, path)
@@ -940,11 +950,15 @@ CREATE FUNCTION public.site_media_storage_deletable(p_bucket text, p_name text, 
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
   SELECT CASE
+    -- #4636 fix 3 (Retest 2 P3-E): answers only for editors (the delete policy asks this only for them),
+    -- so nobody else can use it to learn whether a library id is registered.
+    WHEN NOT public.forms_can_edit() THEN false
     WHEN p_bucket = 'site-media' AND p_name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_thumb|_poster)?\.jpg$'
       OR p_bucket = 'site-video' AND p_name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.mp4$' THEN
       NOT EXISTS (SELECT 1 FROM public.site_media m WHERE m.id = substr(p_name, 9, 36)::uuid)
       AND (p_created_at < now() - public.site_media_orphan_grace()
-           OR EXISTS (SELECT 1 FROM public.site_media_released r WHERE r.bucket = p_bucket AND r.path = p_name))
+           OR EXISTS (SELECT 1 FROM public.site_media_released r WHERE r.bucket = p_bucket AND r.path = p_name
+                       AND r.object_created_at = p_created_at AND r.released_at > now() - public.site_media_release_window()))
     WHEN p_bucket = 'site-media' AND auth.uid() IS NOT NULL THEN
       split_part(p_name, '/', 1) = auth.uid()::text AND p_name !~ '^library/'
     ELSE false END
@@ -971,10 +985,11 @@ BEGIN
     RAISE EXCEPTION 'media_in_use' USING ERRCODE = 'PT409', DETAIL = jsonb_build_object('code', 'media_in_use', 'uses', v_uses)::text;
   END IF;
   DELETE FROM public.site_media WHERE id = p_id;
-  DELETE FROM public.site_media_released WHERE released_at < now() - interval '1 day';
-  INSERT INTO public.site_media_released (bucket, path, released_by)
-  VALUES (v_row.bucket, v_row.path, auth.uid()), ('site-media', v_row.thumb_path, auth.uid())
-  ON CONFLICT (bucket, path) DO UPDATE SET released_at = now(), released_by = EXCLUDED.released_by;
+  DELETE FROM public.site_media_released WHERE released_at < now() - public.site_media_release_window();
+  INSERT INTO public.site_media_released (bucket, path, object_created_at, released_by)
+  SELECT o.bucket_id, o.name, o.created_at, auth.uid() FROM storage.objects o
+   WHERE (o.bucket_id = v_row.bucket AND o.name = v_row.path) OR (o.bucket_id = 'site-media' AND o.name = v_row.thumb_path)
+  ON CONFLICT (bucket, path) DO UPDATE SET object_created_at = EXCLUDED.object_created_at, released_at = now(), released_by = EXCLUDED.released_by;
   RETURN jsonb_build_object('id', p_id, 'deleted', true, 'objects', jsonb_build_array(
     jsonb_build_object('bucket', v_row.bucket, 'path', v_row.path),
     jsonb_build_object('bucket', 'site-media', 'path', v_row.thumb_path)));
@@ -1001,7 +1016,9 @@ BEGIN
        AND o.name ~ '^library/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_thumb|_poster)?\.(jpg|mp4)$'
        AND NOT EXISTS (SELECT 1 FROM public.site_media m WHERE m.id = substr(o.name, 9, 36)::uuid)
        AND (o.created_at < now() - public.site_media_orphan_grace()
-            OR EXISTS (SELECT 1 FROM public.site_media_released r WHERE r.bucket = o.bucket_id AND r.path = o.name)) <> COALESCE(p_recent, false)), '[]'::jsonb);
+            OR EXISTS (SELECT 1 FROM public.site_media_released r WHERE r.bucket = o.bucket_id AND r.path = o.name
+                       AND r.object_created_at = o.created_at AND r.released_at > now() - public.site_media_release_window()))
+           <> COALESCE(p_recent, false)), '[]'::jsonb);
 END;
 $fn$;
 
@@ -1563,9 +1580,9 @@ REVOKE ALL ON FUNCTION public.site_media_uses(uuid) FROM authenticated;
 -- exist" probe). Only the definer RPCs call it; nothing in Admin or the site calls it directly.
 REVOKE ALL ON FUNCTION public.site_validate_content(text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.site_validate_content(text, jsonb) TO service_role;
-REVOKE ALL ON FUNCTION public.site_media_orphan_grace(), public.site_media_storage_deletable(text, text, timestamptz) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.site_media_orphan_grace(), public.site_media_release_window(), public.site_media_storage_deletable(text, text, timestamptz) FROM PUBLIC, anon;
 -- The storage DELETE policy evaluates this as the deleting editor.
-GRANT EXECUTE ON FUNCTION public.site_media_orphan_grace(), public.site_media_storage_deletable(text, text, timestamptz) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.site_media_orphan_grace(), public.site_media_release_window(), public.site_media_storage_deletable(text, text, timestamptz) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.site_media_uses(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.admin_site_media_delete(uuid), public.admin_site_media_orphans(boolean),
   public.admin_site_page_restore_to_draft(text, integer, integer) TO authenticated, service_role;

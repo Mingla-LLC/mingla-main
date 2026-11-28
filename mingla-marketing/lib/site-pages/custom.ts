@@ -85,6 +85,8 @@ export function normalisePath(to: string): string {
   } catch {
     // a bad escape: compare the address as written
   }
+  // #4636 fix 3 (Retest 2 P3-F): a decoded ? or # (%3F / %23) ends the path too.
+  v = v.split('?')[0].split('#')[0]
   const out: string[] = []
   for (const seg of v.replace(/\\/g, '/').split('/')) {
     if (seg === '' || seg === '.') continue
