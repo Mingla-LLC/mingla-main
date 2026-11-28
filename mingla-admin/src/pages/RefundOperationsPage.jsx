@@ -11,6 +11,8 @@ import {
   recoverSourceRefundAttention,
   resolveTripCancelRefund,
   SESSION_EXPIRED_MESSAGE,
+  SOURCE_REFUND_ACTION_LABELS,
+  sourceRefundOperatorActions,
 } from "../services/refundOperationsService";
 import {
   exceptionDetail,
@@ -314,6 +316,8 @@ export function RefundOperationsPage() {
       setBusy(false);
     }
   };
+  // #3645: a stopped refund offers Retry refund instead of Reconcile provider.
+  const operatorActions = sourceRefundOperatorActions(selected?.summary);
   const summaryFields = selected?.summary
     ? [
       ["Operation", selected.summary.refund_id],
@@ -579,7 +583,7 @@ export function RefundOperationsPage() {
               {actionError}
             </div>
           )}
-          {selected.summary?.buyer_state !== "processed" && (
+          {operatorActions.length > 0 && (
             <>
               <Textarea
                 label="Reason (saved on the refund)"
@@ -589,29 +593,21 @@ export function RefundOperationsPage() {
                   setActionReasonError("");
                 }}
                 error={actionReasonError}
-                placeholder="Why you are reconciling, escalating or resolving"
+                placeholder="Why you are retrying, reconciling, escalating or resolving"
                 rows={3}
               />
               <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void act("reconcile_provider")}
-                >
-                  Reconcile provider
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void act("escalate")}
-                >
-                  Escalate
-                </Button>
-                <Button variant="primary" size="sm" disabled={busy} onClick={() => void act("resolve_ops")}>
-                  Resolve Ops
-                </Button>
+                {operatorActions.map((action) => (
+                  <Button
+                    key={action}
+                    variant={action === "resolve_ops" ? "primary" : "secondary"}
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void act(action)}
+                  >
+                    {SOURCE_REFUND_ACTION_LABELS[action]}
+                  </Button>
+                ))}
               </div>
               {selected.summary?.buyer_state === "needs_attention" && (
                 <section className="space-y-2 rounded-lg border border-[var(--gray-200)] p-3 text-sm">

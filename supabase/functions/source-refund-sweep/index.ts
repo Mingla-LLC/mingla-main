@@ -6,6 +6,7 @@ import {
   type SourceRefundOperation,
   sourceRefundPostsEnabled,
 } from "../_shared/sourceRefundControlPlane.ts";
+import { sourceRefundRetryReasonCode } from "../_shared/paystackSourceRefundStop.ts";
 
 serve(async (req) => {
   if (req.method !== "POST") {
@@ -37,9 +38,7 @@ serve(async (req) => {
         runner: "accepted",
       });
     } catch (caught) {
-      const code = caught instanceof Error
-        ? caught.message.split(":")[0]
-        : "runner_failed";
+      const code = sourceRefundRetryReasonCode(caught);
       console.error("source_refund_runner_failed", {
         refund_id: operation.id,
         source_type: operation.source_type,
@@ -50,9 +49,7 @@ serve(async (req) => {
       });
       await client.rpc("schedule_source_refund_retry", {
         p_refund_id: operation.id,
-        p_safe_reason_code: /^[a-z0-9_]{3,80}$/.test(code)
-          ? code
-          : "runner_failed",
+        p_safe_reason_code: code,
         p_now: new Date().toISOString(),
       });
       results.push({ refundId: operation.id, runner: "retry_scheduled" });
