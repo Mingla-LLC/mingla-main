@@ -796,7 +796,8 @@ export function phase3dContractDigest(manifest) {
 // issue #4624 tester: re-sealed after the ticket-limit tester adversarial pg17 suite and its sidecar joined the #1931 and #2117 inventories beside the implementor suite; MANIFEST.json phase3eContractSha256 matches.
 // issue #4640 Host demo conversion: registered the migration in all three replay inventories, its pg17 proof in the two proof inventories, and exact skips on the two historical filtered replays; MANIFEST.json phase3eContractSha256 matches.
 // issue #4599 Ari answer truth: registered the unconfirmed-gap migration in all three replay inventories, its pg17 proof in the two proof inventories, and the exact pre-#1931 filtered-replay skip; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "b126a0c19bc92ee9f4c7f316ef097a4e5263940098167b761e5119c0ede6f834";
+// issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "2145d3fb142d3e78d25985f7f31255973a1b8fd87b260392e8718af218af375b";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
