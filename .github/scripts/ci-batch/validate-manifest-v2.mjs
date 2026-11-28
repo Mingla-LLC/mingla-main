@@ -796,7 +796,8 @@ export function phase3dContractDigest(manifest) {
 // issue #4624 tester: re-sealed after the ticket-limit tester adversarial pg17 suite and its sidecar joined the #1931 and #2117 inventories beside the implementor suite; MANIFEST.json phase3eContractSha256 matches.
 // issue #4640 Host demo conversion: registered the migration in all three replay inventories, its pg17 proof in the two proof inventories, and exact skips on the two historical filtered replays; MANIFEST.json phase3eContractSha256 matches.
 // issue #4636 website CMS: registered the migration in all three replay inventories, its two pg17 proofs (implementor happy + adversarial) in the two proof inventories, and exact skips on the two historical filtered replays; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "08d141f6a84badc322aca4704f0c706766d133fb13cec86dcd03227acd293499";
+// issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "14899e8df294ee12f2b28368c099e8cc91c3b9418b755f1611f22ffbab9a2ac8";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
