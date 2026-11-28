@@ -21,3 +21,29 @@ export function mergePreview(
     expiresAt: String(raw.expires_at ?? ''),
   }
 }
+
+/** Equal as JSON values, whatever the key order (the database returns jsonb's order). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameJson(x, b[i]))
+  const ka = Object.keys(a as Record<string, unknown>)
+  const kb = Object.keys(b as Record<string, unknown>)
+  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
+/**
+ * #4636 fix 1 (QA P2-1) — how many block-list positions a draft changes against a
+ * converted page's CODED sections (page-defaults.json), for a page with no
+ * published block list (the database's coded_baseline). The editor gives the
+ * coded sections the ids s0, s1, … (Admin stableIds), so an untouched page is 0.
+ * The same position rule as site_content_changes.
+ */
+export function codedSectionChanges(coded: readonly unknown[], draft: unknown): number {
+  const base = coded.map((s, i) => (s && typeof s === 'object' && !('id' in s) ? { ...(s as Record<string, unknown>), id: `s${i}` } : s))
+  const list = Array.isArray(draft) ? draft : []
+  let n = 0
+  for (let i = 0; i < Math.max(base.length, list.length); i++) if (!sameJson(base[i], list[i])) n++
+  return n
+}

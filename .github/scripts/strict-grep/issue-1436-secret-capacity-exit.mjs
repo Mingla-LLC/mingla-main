@@ -49,17 +49,6 @@ const sitesFieldNames = [
   "runtime_to_core_previous_key_b64",
   "attribution_pepper_b64",
 ];
-const sitesException = {
-  issue: 2830,
-  owner: "Platform Security",
-  approved_by: "Seth Ogieva (@sethogieva)",
-  approved_at: "2026-08-30T03:40:33Z",
-  first_set_not_before: "2026-08-30T03:40:33Z",
-  next_review_at: "2026-09-29T03:40:33Z",
-  expires_at: "2026-11-28T03:40:33Z",
-  primary_owner_ack: "Platform Security, founder-approved",
-  backup_owner_ack: "Platform Engineering, founder-approved",
-};
 
 function requireToken(source, token, label, failures) {
   if (!source.includes(token)) failures.push(`${label}: missing ${token}`);
@@ -90,19 +79,20 @@ export function violations(files) {
     failures.push("manifest: final enforced 90-name rollout missing");
   }
   if (
-    manifest.policy?.normal_ceiling !== 87 ||
-    manifest.policy?.absolute_ceiling !== 91
+    // #1643: Seth decided 2026-11-28 that any count below Supabase's hard
+    // limit of 100 is fine; one 99-name ceiling, no dated exceptions.
+    manifest.policy?.normal_ceiling !== 99 ||
+    manifest.policy?.absolute_ceiling !== 99
   ) {
-    failures.push("manifest: 87/91 policy changed");
+    failures.push("manifest: 99-name ceiling policy changed");
   }
   if (records.size !== 90 || manifest.secrets?.length !== 90) {
     failures.push("manifest: exactly 90 unique records required");
   }
   if (
-    !Array.isArray(manifest.exceptions) || manifest.exceptions.length !== 1 ||
-    JSON.stringify(manifest.exceptions[0]) !== JSON.stringify(sitesException)
+    !Array.isArray(manifest.exceptions) || manifest.exceptions.length !== 0
   ) {
-    failures.push("manifest: exact founder-approved #2830 slot-88 exception missing");
+    failures.push("manifest: capacity exceptions are retired (#1643) and must stay empty");
   }
   for (const name of retiredDirectNames) {
     if (records.has(name)) {
@@ -165,7 +155,7 @@ export function violations(files) {
     sitesSecurity?.backup_owner !== "Platform Engineering" ||
     sitesSecurity?.source_type !== "secure_vault" ||
     sitesSecurity?.rotation_or_review_days !== 30 ||
-    sitesSecurity?.expires_at !== sitesException.expires_at ||
+    sitesSecurity?.expires_at !== null ||
     sitesSecurity?.issue !== 2830 ||
     JSON.stringify(sitesSecurity?.readers) !== JSON.stringify([
       "supabase/functions/_shared/sitesSecurity.ts",
@@ -327,13 +317,13 @@ function fixtureManifest() {
     bundle_fields: [],
   }));
   return {
-    policy: { normal_ceiling: 87, absolute_ceiling: 91 },
+    policy: { normal_ceiling: 99, absolute_ceiling: 99 },
     rollout: {
       live_audit_mode: "enforced",
       transition_stage: "complete",
       expected_user_managed_count: 90,
     },
-    exceptions: [sitesException],
+    exceptions: [],
     secrets: [
       {
         name: "AD_CONVERSION_TOKENS",
@@ -386,7 +376,7 @@ function fixtureManifest() {
         backup_owner: "Platform Engineering",
         source_type: "secure_vault",
         rotation_or_review_days: 30,
-        expires_at: sitesException.expires_at,
+        expires_at: null,
         issue: 2830,
         readers: ["supabase/functions/_shared/sitesSecurity.ts"],
         bundle_fields: sitesFieldNames.map((name) => ({ name })),
@@ -443,7 +433,7 @@ function selfTest() {
         ...fixtureManifest(),
         exceptions: [{ issue: 1430 }],
       }),
-      expected: "exact founder-approved #2830 slot-88 exception missing",
+      expected: "capacity exceptions are retired (#1643) and must stay empty",
     },
     {
       key: "manifest",
@@ -546,6 +536,6 @@ if (process.argv.includes("--self-test")) {
     process.exit(1);
   }
   console.log(
-    "issue-1436 secret-capacity exit gate PASS (90 names, bundled authority, exact #2830 slot-88 exception)",
+    "issue-1436 secret-capacity exit gate PASS (90 names, bundled authority, 99-name ceiling, no capacity exceptions)",
   );
 }

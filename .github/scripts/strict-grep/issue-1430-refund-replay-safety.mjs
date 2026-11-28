@@ -155,11 +155,13 @@ export function violations(files) {
   if (manifest.rollout?.expected_user_managed_count !== 90) {
     failures.push("manifest: expected user-managed count must be 90");
   }
-  if (manifest.policy?.normal_ceiling !== 87) {
-    failures.push("manifest: normal ceiling must remain 87");
+  // #1643: Seth decided 2026-11-28 that any count below Supabase's hard limit
+  // of 100 is fine; one 99-name ceiling, no dated capacity exceptions.
+  if (manifest.policy?.normal_ceiling !== 99) {
+    failures.push("manifest: normal ceiling must remain 99");
   }
-  if (manifest.policy?.absolute_ceiling !== 91) {
-    failures.push("manifest: absolute ceiling must remain 91");
+  if (manifest.policy?.absolute_ceiling !== 99) {
+    failures.push("manifest: absolute ceiling must remain 99");
   }
   const records = new Map(
     (manifest.secrets ?? []).map((record) => [record.name, record]),
@@ -201,10 +203,9 @@ export function violations(files) {
     );
   }
   if (
-    !Array.isArray(manifest.exceptions) || manifest.exceptions.length !== 1 ||
-    manifest.exceptions[0]?.issue !== 2830
+    !Array.isArray(manifest.exceptions) || manifest.exceptions.length !== 0
   ) {
-    failures.push("manifest: #2830 must be the sole capacity exception");
+    failures.push("manifest: capacity exceptions are retired (#1643)");
   }
 
   const happy = files.happy ?? "";
@@ -453,10 +454,10 @@ function selfTest() {
     {
       key: "manifest",
       value: valid.manifest.replace(
-        '"issue":2830,"owner":"Platform Security"',
-        '"issue":1430,"owner":"Platform Security"',
+        '"exceptions": [],',
+        '"exceptions": [{"issue":1430,"owner":"Platform Security"}],',
       ),
-      expected: "#2830 must be the sole capacity exception",
+      expected: "capacity exceptions are retired (#1643)",
     },
     {
       key: "happy",

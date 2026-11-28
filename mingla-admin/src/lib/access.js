@@ -12,11 +12,21 @@ export const ROLE_LABELS = {
   admin: "Admin",
   growth: "Sales and marketing",
   partner: "Founding partner",
+  // #4636 fix 1 (QA P1-2): the Website editor role (#4452). The server grants it
+  // role_home and website only (admin_team_role_areas); without this label the
+  // app refused the server's answer and sent the person back to sign-in.
+  website: "Website editor",
 };
 
 export const INVITABLE_ROLES = ["admin", "growth", "partner"];
 
 export const ROLE_HOME_TITLES = { growth: "My day", partner: "Company view" };
+
+// #4636 fix 1: a role whose landing page is a work screen instead of the
+// pipelines Home (RoleHomePage reads the CRM, which this role cannot open).
+// Its Home entry is hidden and it lands here; it still opens only the pages
+// its server-sent areas allow (Website pages and Forms through AREA.WEBSITE).
+export const ROLE_LANDING_PAGES = Object.freeze({ website: "website-pages" });
 
 export const AREA = {
   ADMIN_CONSOLE: "admin_console",
@@ -181,6 +191,7 @@ export function areaForPage(pageId) {
  */
 export function canOpenOwnPage(access, pageId) {
   if (!access || access.status !== "active" || !Array.isArray(access.areas)) return false;
+  if (pageId === "home" && Object.hasOwn(ROLE_LANDING_PAGES, access.role)) return false;
   if (access.areas.includes(areaForPage(pageId))) return true;
   const additional =
     typeof pageId === "string" && Object.hasOwn(PAGE_ADDITIONAL_AREAS, pageId)
@@ -199,6 +210,8 @@ export function canOpenPage(access, pageId) {
 /** Where this person lands: their role home, else the dashboard, else nowhere. */
 export function homePageFor(access) {
   if (canOpenPage(access, "home")) return "home";
+  const landing = access && Object.hasOwn(ROLE_LANDING_PAGES, access.role) ? ROLE_LANDING_PAGES[access.role] : null;
+  if (landing && canOpenPage(access, landing)) return landing;
   if (canOpenPage(access, "overview")) return "overview";
   return null;
 }
