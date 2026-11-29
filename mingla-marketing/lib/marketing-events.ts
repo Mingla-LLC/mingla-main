@@ -65,6 +65,8 @@ export const MARKETING_EVENT_NAMES = [
   'form_error',
   'form_submitted',
   'form_submit_failed',
+  // #4640: operational state only; never includes saved answers or contact data.
+  'form_scheduler_problem',
   'popup_closed',
   'success_viewed',
   'next_step',

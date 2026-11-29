@@ -11,6 +11,8 @@ export type GrowthToolsError =
   | 'booking_unconfigured'
   | 'slot_taken'
   | 'calendar_unavailable'
+  | 'booking_in_progress'
+  | 'handoff_expired'
 
 // Default = the public prod functions host from .env.example. NEXT_PUBLIC_*
 // vars are inlined at BUILD time and Vercel preview builds don't carry the
@@ -32,6 +34,8 @@ const KNOWN_ERRORS: readonly GrowthToolsError[] = [
   'booking_unconfigured',
   'slot_taken',
   'calendar_unavailable',
+  'booking_in_progress',
+  'handoff_expired',
 ]
 
 function mapErrorBody(status: number, body: unknown): GrowthToolsError {

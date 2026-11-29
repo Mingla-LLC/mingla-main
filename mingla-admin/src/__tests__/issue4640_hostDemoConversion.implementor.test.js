@@ -20,6 +20,12 @@ test("#4640 the form builder offers the three plain-language next steps", () => 
   }
   assert.match(tab, /schedulers\.filter\(\(x\) => x\.audience === def\.audience\)/);
   assert.match(tab, /Their name, email, phone and answers are carried securely/);
+  assert.match(tab, /Host type for bookings/);
+  assert.match(tab, /Used for the booking so prospects aren't asked again\./);
+  for (const value of ["events", "trips", "experiences", "restaurants", "hotels", "art", "play", "other"]) {
+    assert.match(tab, new RegExp(`value: "${value}"`));
+  }
+  assert.match(tab, /booking_defaults: e\.target\.value \? \{ icp: e\.target\.value \}/);
   assert.match(builder, /const common = \{[^\n]*schedulers,/);
   assert.match(builder, /getSchedulerProfiles\(\)\.catch\(\(\) => \[\]\)/);
   assert.match(builder, /<AfterSendTab \{\.\.\.common\} \/>/);
@@ -39,6 +45,12 @@ test("#4640 the builder describes the approved conversational page behaviour", (
   assert.match(design, /title="Conversational steps"/);
   assert.match(design, /one question at a time on every screen/);
   assert.match(design, /Pop-ups and inline forms use steps on phones/);
+});
+
+test("#4640 Admin preview keeps the production scheduler outside its no-network bundle", () => {
+  const build = read("scripts/build-forms-kit.mjs");
+  assert.match(build, /"@\/components\/forms\/embedded-schedule-island"\s*:/);
+  assert.match(build, /EmbeddedScheduleIsland/);
 });
 
 test("#4640 Demo calls is a view of existing Work cards, not another card model", () => {

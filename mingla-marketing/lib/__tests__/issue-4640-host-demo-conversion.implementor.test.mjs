@@ -9,14 +9,16 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8')
 
-test('#4640 the form redirect carries only a profile key and opaque handoff token', () => {
+test('#4640 the form mounts the canonical scheduler without putting a bearer or PII in the URL', () => {
   const renderer = read('components/forms/form-renderer.tsx')
-  assert.match(renderer, /next\.searchParams\.set\('profile', outcome\.schedulerKey\)/)
-  assert.match(renderer, /next\.searchParams\.set\('handoff', outcome\.handoffToken\)/)
+  assert.match(renderer, /<ScheduleClient\s+[\s\S]*embedded[\s\S]*schedulerKey=\{schedulerHandoff\.scheduler_key\}/)
+  assert.match(renderer, /handoffToken=\{schedulerHandoff\.booked \? undefined : schedulerHandoff\.token\}/)
+  assert.doesNotMatch(renderer, /searchParams\.set\('handoff'/)
+  assert.doesNotMatch(renderer, /searchParams\.set\('profile'/)
   for (const pii of ['name', 'email', 'phone', 'venue', 'answers']) {
     assert.doesNotMatch(renderer, new RegExp(`next\\.searchParams\\.set\\('${pii}'`))
   }
-  assert.match(renderer, /form\.audience === 'creator'[\s\S]*form\.audience === 'local'/)
+  assert.match(renderer, /sessionStorage\.setItem\(`mingla:handoff:\$\{form\.id\}`/)
 });
 
 test('#4640 the scheduler hydrates server-saved answers and requires phone for every audience', () => {
@@ -25,7 +27,7 @@ test('#4640 the scheduler hydrates server-saved answers and requires phone for e
   const handoff = read('lib/booking-handoff.ts')
   assert.match(client, /await import\('\@\/lib\/booking-handoff'\)/)
   assert.doesNotMatch(client, /import \{[^}]*hydrateBookingHandoff[^}]*\} from/)
-  assert.match(client, /hydrateBookingHandoff\(handoffToken, schedulerKey, \[setName, setEmail, setPhone, setIcp, setSocialPlatform, setSocialHandle/)
+  assert.match(client, /hydrateBookingHandoff\(activeHandoffToken, schedulerKey, \[setName, setEmail, setPhone, setIcp, setSocialPlatform, setSocialHandle/)
   for (const setter of ['setName', 'setEmail', 'setPhone', 'setIcp', 'setSocialPlatform', 'setSocialHandle']) {
     assert.match(client, new RegExp(`hydrateBookingHandoff\\([^\\n]*${setter}`))
   }
@@ -70,7 +72,7 @@ test('#4640 the approved Host form is conversational on desktop and mobile', () 
   assert.match(renderer, /Question \{at \+ 1\} of \{visibleFields\.length\}/)
   assert.match(renderer, /role="progressbar"[\s\S]*aria-valuenow=\{progress\}/)
   assert.match(renderer, /requestAnimationFrame[\s\S]*target\?\.focus\(\)/)
-  assert.match(renderer, /lastStep \? sendLabel : 'Continue'/)
+  assert.match(renderer, /lastStep \? \(form\.after_submit\?\.action === 'book_call' \? 'Send and pick a time' : sendLabel\) : 'Continue'/)
   assert.match(renderer, />Back<\/button>/)
   assert.match(css, /\.fk-form\[data-steps\] \.fk-fields \{ grid-template-columns: minmax\(0, 1fr\)/)
   assert.match(css, /\.fk-form\[data-steps\] \.fk-label \{[^}]*font-size: clamp\(25px, 2\.4vw, 32px\)/)

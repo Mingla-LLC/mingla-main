@@ -12,7 +12,7 @@
 
 import { CalendarInput } from '@mingla/calendar-web'
 import '@mingla/calendar-web/calendar.css'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   type FormDefinition,
   type FormField,
@@ -41,6 +41,7 @@ import type { FormContext } from '@/lib/forms/events'
 import { fireMarketingLead } from '@/lib/marketing-pixels'
 import { postGrowthTools } from '@/lib/growth-tools-transport'
 import { visitorRegion } from '@/lib/visitor-region'
+import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
 import './forms.css'
 
 export interface RendererForm {
@@ -56,6 +57,15 @@ export interface RendererForm {
 }
 
 type Answers = Record<string, unknown>
+
+interface StoredSchedulerHandoff {
+  token?: string
+  scheduler_key: string
+  submission_id: string
+  first_name?: string | null
+  expires_at: number
+  booked?: boolean
+}
 
 function localToday(): string {
   const d = new Date()
@@ -447,7 +457,8 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const answers = useRef<Answers>({})
   const [structure, setStructure] = useState(0)
   const [showErrors, setShowErrors] = useState(false)
-  const [state, setState] = useState<'idle' | 'sending' | 'done'>('idle')
+  const [state, setState] = useState<'idle' | 'sending' | 'scheduling' | 'done'>('idle')
+  const [schedulerHandoff, setSchedulerHandoff] = useState<StoredSchedulerHandoff | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [errorCount, setErrorCount] = useState(0)
   const [resume, setResume] = useState<Answers | null>(null)
@@ -504,6 +515,24 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     openedAt.current = Date.now()
     const d = readDraft(form.id, Date.now())
     if (d && Object.keys(d).length) setResume(d)
+    try {
+      const storageKey = `mingla:handoff:${form.id}`
+      const restored = JSON.parse(window.sessionStorage.getItem(storageKey) ?? 'null') as StoredSchedulerHandoff | null
+      if (
+        restored && typeof restored.scheduler_key === 'string' &&
+        typeof restored.submission_id === 'string' &&
+        typeof restored.expires_at === 'number' &&
+        (restored.booked === true || restored.expires_at > Date.now())
+      ) {
+        setSchedulerHandoff(restored)
+        setFirstName(restored.first_name ?? null)
+        setState('scheduling')
+      } else if (restored) {
+        window.sessionStorage.removeItem(storageKey)
+      }
+    } catch {
+      // Tab storage is an enhancement; a fresh submission still works.
+    }
     // §2.7 UTM prefill hint for a city/choice field.
     const campaign = (sessionUtm().campaign ?? '').toLowerCase()
     const prefill = (form as unknown as { prefill?: Array<{ field_key: string; match: string; value: string }> }).prefill ?? []
@@ -558,18 +587,25 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       if (outcome.leadEventId) fireMarketingLead(form.audience, outcome.leadEventId)
       formEvent('form_submitted', ctx, { deduped: outcome.deduped })
       try { window.localStorage.setItem(`mingla:form-done:${form.id}`, String(Date.now())) } catch { /* storage off */ }
-      setState('done')
       const after = form.after_submit
-      if (after?.action === 'book_call' && outcome.handoffToken && outcome.schedulerKey) {
-        // The public route follows the audience; the profile key is data. A new
-        // profile therefore needs no new route or renderer release.
-        const path = form.audience === 'creator' ? '/schedule/creators' : form.audience === 'local' ? '/schedule/locals' : '/schedule'
-        const next = new URL(path, window.location.origin)
-        next.searchParams.set('profile', outcome.schedulerKey)
-        next.searchParams.set('handoff', outcome.handoffToken)
-        window.location.assign(next.toString())
+      if (after?.action === 'book_call') {
+        const next: StoredSchedulerHandoff = {
+          ...(outcome.handoffToken ? { token: outcome.handoffToken } : {}),
+          scheduler_key: outcome.schedulerKey || after.scheduler_key,
+          submission_id: outcome.submissionId,
+          first_name: res.first_name,
+          expires_at: Date.now() + 90 * 60_000,
+        }
+        setSchedulerHandoff(next)
+        setFirstName(res.first_name)
+        setState('scheduling')
+        try { window.sessionStorage.setItem(`mingla:handoff:${form.id}`, JSON.stringify(next)) } catch { /* storage off */ }
+        if (!outcome.handoffToken || !outcome.schedulerKey) {
+          trackFunnel('form_scheduler_problem', { formId: form.id, visitId: visitId.current, placement, props: { reason: 'no_handoff' } })
+        }
         return
       }
+      setState('done')
       if (after?.action === 'link' && after.url) {
         window.location.assign(new URL(after.url, window.location.origin).toString())
         return
@@ -616,6 +652,31 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     })
     return () => window.cancelAnimationFrame(frame)
   }, [at, stepMode, visibleFields])
+  if (state === 'scheduling' && schedulerHandoff) {
+    return (
+      <div className="fk-scheduling" data-form-scheduling="">
+        <Suspense fallback={(
+          <div className="fk-scheduler-loading" role="status">
+            <span className="spin" aria-hidden="true" />
+            <h2>Saving your answers…</h2>
+            <p>Your times are loading here. Nothing else to fill in.</p>
+          </div>
+        )}>
+          <ScheduleClient
+            embedded
+            schedulerKey={schedulerHandoff.scheduler_key}
+            handoffToken={schedulerHandoff.booked ? undefined : schedulerHandoff.token}
+            formSubmissionId={schedulerHandoff.submission_id}
+            onBooked={() => {
+              const booked = { ...schedulerHandoff, token: undefined, booked: true }
+              setSchedulerHandoff(booked)
+              try { window.sessionStorage.setItem(`mingla:handoff:${form.id}`, JSON.stringify(booked)) } catch { /* storage off */ }
+            }}
+          />
+        </Suspense>
+      </div>
+    )
+  }
   if (state === 'done') return null
 
   return (
@@ -675,7 +736,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       <div className="fk-actions">
         {stepMode && at > 0 ? <button type="button" className="fk-link" onClick={() => setStep(at - 1)}>Back</button> : null}
         <button type="submit" className="fk-send" disabled={state === 'sending'} aria-busy={state === 'sending'}>
-          {state === 'sending' ? 'Sending…' : lastStep ? sendLabel : 'Continue'}
+          {state === 'sending' ? 'Sending…' : lastStep ? (form.after_submit?.action === 'book_call' ? 'Send and pick a time' : sendLabel) : 'Continue'}
         </button>
       </div>
     </form>

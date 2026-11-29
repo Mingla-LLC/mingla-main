@@ -18,16 +18,33 @@ interface BookingHandoffPayload {
   first_place?: string
 }
 
+export interface BookingHandoffHydration {
+  status: 'hydrated' | 'expired' | 'failed'
+  filled: string[]
+}
+
 export async function hydrateBookingHandoff(
   handoffToken: string,
   schedulerKey: string,
   setters: Array<(value: string) => void>,
-): Promise<void> {
+): Promise<BookingHandoffHydration> {
   const result = await postGrowthTools('growth-tools-book', { action: 'handoff', handoff_token: handoffToken, scheduler_key: schedulerKey })
-  if (!result.ok) return
+  if (!result.ok) {
+    return { status: result.error === 'handoff_expired' ? 'expired' : 'failed', filled: [] }
+  }
   const body = result.body as { payload?: unknown; scheduler?: { key?: unknown } } | null
-  if (!body?.payload || typeof body.payload !== 'object' || Array.isArray(body.payload) || typeof body.scheduler?.key !== 'string') return
+  if (!body?.payload || typeof body.payload !== 'object' || Array.isArray(body.payload) || typeof body.scheduler?.key !== 'string') {
+    return { status: 'failed', filled: [] }
+  }
   const p = body.payload as BookingHandoffPayload
   const values = [p.name, p.email, p.phone, p.icp, p.social_platform, p.social_handle, p.venue, p.website, p.city, p.makes, p.first_place]
-  values.forEach((value, index) => { if (typeof value === 'string') setters[index]?.(value) })
+  const keys = ['name', 'email', 'phone', 'icp', 'social_platform', 'social_handle', 'venue', 'website', 'city', 'makes', 'first_place']
+  const filled: string[] = []
+  values.forEach((value, index) => {
+    if (typeof value === 'string' && value.trim() !== '') {
+      setters[index]?.(value)
+      filled.push(keys[index])
+    }
+  })
+  return { status: 'hydrated', filled }
 }
