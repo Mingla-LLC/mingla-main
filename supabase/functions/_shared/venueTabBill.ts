@@ -27,16 +27,38 @@ export const REOPEN_UNSENT_TAB_BILL_RPC = "issue_3645_reopen_unsent_tab_bill";
 export const TAB_SEND_BILL_RPC = "issue_3645_tab_send_bill";
 
 /**
- * True when PostgREST says the function is not there yet: PGRST202 from the
- * schema cache, or Postgres 42883 / "does not exist" when the call reaches it.
+ * What may be logged from a database or thrown error: its code and message,
+ * never `details` or `hint`. A CHECK violation's `details` is the failing row,
+ * and on a reprice that row carries the guest's name, email and phone.
  */
-export function isMissingRpcError(error: unknown): boolean {
+export function safeErrorLog(
+  error: unknown,
+): { code: string | null; message: string } {
+  if (error === null || typeof error !== "object") {
+    return { code: null, message: String(error) };
+  }
+  const e = error as { code?: unknown; message?: unknown };
+  return {
+    code: typeof e.code === "string" ? e.code : null,
+    message: typeof e.message === "string" ? e.message : "unknown error",
+  };
+}
+
+/**
+ * True only when the CALLED function is not there yet (the migration is not
+ * applied): PGRST202 from PostgREST's schema cache, or a 42883 / "does not
+ * exist" whose message names `rpcName`. A 42883 raised INSIDE the function for
+ * some other function it calls is a real failure, never a reason to fall back.
+ */
+export function isMissingRpcError(error: unknown, rpcName: string): boolean {
   if (error === null || typeof error !== "object") return false;
   const e = error as { code?: unknown; message?: unknown };
-  if (e.code === "PGRST202" || e.code === "42883") return true;
+  if (e.code === "PGRST202") return true;
   const message = typeof e.message === "string" ? e.message : "";
-  return /could not find the function/i.test(message) ||
-    /function .* does not exist/i.test(message);
+  if (!message.includes(rpcName)) return false;
+  return e.code === "42883" ||
+    /could not find the function/i.test(message) ||
+    /does not exist/i.test(message);
 }
 
 /**
@@ -55,19 +77,22 @@ export async function reopenUnsentTabBill(
     });
     if (error) {
       log(
-        isMissingRpcError(error)
+        isMissingRpcError(error, REOPEN_UNSENT_TAB_BILL_RPC)
           ? "[venue-order-staff] tab reopen skipped: migration not applied"
           : "[venue-order-staff] tab reopen failed",
-        error,
+        safeErrorLog(error),
       );
       return;
     }
     const result = (data ?? {}) as Record<string, unknown>;
     if (result.reopened !== true && result.reason !== "not_settling") {
-      log("[venue-order-staff] tab left settling", result);
+      log("[venue-order-staff] tab left settling", {
+        reopened: result.reopened ?? null,
+        reason: typeof result.reason === "string" ? result.reason : null,
+      });
     }
   } catch (err) {
-    log("[venue-order-staff] tab reopen threw", err);
+    log("[venue-order-staff] tab reopen threw", safeErrorLog(err));
   }
 }
 
@@ -87,7 +112,7 @@ export async function withUnsentTabBillReopen(
   try {
     response = await run();
   } catch (err) {
-    log("[venue-order-staff] tab bill threw", err);
+    log("[venue-order-staff] tab bill threw", safeErrorLog(err));
     response = jsonResponse(
       {
         error: "internal_error",
@@ -102,12 +127,35 @@ export async function withUnsentTabBillReopen(
   return response;
 }
 
+export type VenueOrderRepriceRefusal =
+  | "tab_bill_not_sendable"
+  | "tab_bill_failed"
+  | "transition_not_allowed"
+  | "order_total_invalid";
+
 export type VenueOrderRepriceResult =
   | { ok: true }
-  | {
-    ok: false;
-    code: "tab_bill_not_sendable" | "transition_not_allowed" | "order_total_invalid";
-  };
+  | { ok: false; code: VenueOrderRepriceRefusal };
+
+/**
+ * The staff code for an `issue_3645_tab_send_bill` refusal.
+ *   tab_not_settling, order_busy, order_not_sendable (and anything unknown):
+ *     the tab moved on, refresh and try again.
+ *   order_failed: the tab's last bill failed on the Mingla rail; close it as
+ *     paid at the venue.
+ *   invalid_reprice: this function sent a bad payload (a programming error),
+ *     not a tab that changed.
+ */
+export function tabSendBillRefusalCode(reason: unknown): VenueOrderRepriceRefusal {
+  switch (reason) {
+    case "order_failed":
+      return "tab_bill_failed";
+    case "invalid_reprice":
+      return "order_total_invalid";
+    default:
+      return "tab_bill_not_sendable";
+  }
+}
 
 /**
  * Move a pending order onto the Mingla rail with one write, before any
@@ -115,7 +163,7 @@ export type VenueOrderRepriceResult =
  *
  * Tab path (`sessionId` set): `issue_3645_tab_send_bill` locks the session and
  * the order and writes only while the tab is still `settling`; `ok:false`
- * answers `tab_bill_not_sendable`. Without that RPC (migration not applied),
+ * answers `tabSendBillRefusalCode(reason)`. Without that RPC (migration not applied),
  * and on the single-order path, the PostgREST update must change exactly one
  * row; zero rows answers `tab_bill_not_sendable` on a tab and
  * `transition_not_allowed` on a single order. Any refusal means: do NOT call
@@ -139,11 +187,12 @@ export async function applyVenueOrderReprice(
     if (!error) {
       const result = (data ?? {}) as Record<string, unknown>;
       if (result.ok === true) return { ok: true };
-      log("[venue-order-staff] tab bill not sendable", result);
-      return { ok: false, code: "tab_bill_not_sendable" };
+      const reason = typeof result.reason === "string" ? result.reason : null;
+      log("[venue-order-staff] tab bill not sendable", { reason });
+      return { ok: false, code: tabSendBillRefusalCode(reason) };
     }
-    if (!isMissingRpcError(error)) {
-      log("[venue-order-staff] tab send bill failed", error);
+    if (!isMissingRpcError(error, TAB_SEND_BILL_RPC)) {
+      log("[venue-order-staff] tab send bill failed", safeErrorLog(error));
       return { ok: false, code: "order_total_invalid" };
     }
     log("[venue-order-staff] tab send bill RPC missing; PostgREST fallback");
@@ -156,7 +205,7 @@ export async function applyVenueOrderReprice(
     .eq("payment_status", "pending")
     .select("id");
   if (updateError) {
-    log("[venue-order-staff] reprice failed", updateError);
+    log("[venue-order-staff] reprice failed", safeErrorLog(updateError));
     return { ok: false, code: "order_total_invalid" };
   }
   if (!Array.isArray(rows) || rows.length !== 1) {

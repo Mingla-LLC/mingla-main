@@ -12,6 +12,9 @@ import {
 import {
   applyVenueOrderReprice,
   isMissingRpcError,
+  safeErrorLog,
+  tabSendBillRefusalCode,
+  type VenueOrderRepriceRefusal,
   REOPEN_UNSENT_TAB_BILL_RPC,
   reopenUnsentTabBill,
   TAB_SEND_BILL_RPC,
@@ -224,15 +227,76 @@ Deno.test("#3645 reopen: reopenUnsentTabBill never throws", async () => {
   await reopenUnsentTabBill(client, SESSION, quiet);
 });
 
-Deno.test("#3645 isMissingRpcError: PGRST202, 42883 and their messages, nothing else", () => {
-  assert(isMissingRpcError({ code: "PGRST202", message: "" }));
-  assert(isMissingRpcError({ code: "42883", message: "" }));
-  assert(isMissingRpcError({ message: "Could not find the function public.x(p) in the schema cache" }));
-  assert(isMissingRpcError({ message: "function public.x(uuid) does not exist" }));
-  assert(!isMissingRpcError({ code: "P0001", message: "tab_not_open" }));
-  assert(!isMissingRpcError({ code: "40001", message: "could not serialize access" }));
-  assert(!isMissingRpcError(null));
-  assert(!isMissingRpcError("PGRST202"));
+Deno.test("#3645 isMissingRpcError: PGRST202, or a missing-function error naming the CALLED rpc", () => {
+  const rpc = TAB_SEND_BILL_RPC;
+  assert(isMissingRpcError({ code: "PGRST202", message: "" }, rpc));
+  assert(isMissingRpcError(
+    { code: "42883", message: `function public.${rpc}(uuid, uuid, jsonb) does not exist` },
+    rpc,
+  ));
+  assert(isMissingRpcError(
+    { message: `Could not find the function public.${rpc}(p_order_id, p_reprice, p_session_id) in the schema cache` },
+    rpc,
+  ));
+  assert(isMissingRpcError(
+    { message: `function public.${REOPEN_UNSENT_TAB_BILL_RPC}(uuid) does not exist` },
+    REOPEN_UNSENT_TAB_BILL_RPC,
+  ));
+  // An inner 42883: the RPC exists and calls something that does not. Real
+  // failure, never a fallback.
+  assert(!isMissingRpcError(
+    { code: "42883", message: "function public.pg_venue_order_helper(uuid) does not exist" },
+    rpc,
+  ));
+  assert(!isMissingRpcError({ code: "42883", message: "" }, rpc));
+  assert(!isMissingRpcError(
+    { message: "function public.something_else(uuid) does not exist" },
+    rpc,
+  ));
+  // The OTHER rpc's name does not count for this one.
+  assert(!isMissingRpcError(
+    { code: "42883", message: `function public.${REOPEN_UNSENT_TAB_BILL_RPC}(uuid) does not exist` },
+    rpc,
+  ));
+  // Naming the rpc is not enough without a missing-function signal.
+  assert(!isMissingRpcError({ code: "P0001", message: `${rpc}: tab_not_open` }, rpc));
+  assert(!isMissingRpcError({ code: "40001", message: "could not serialize access" }, rpc));
+  assert(!isMissingRpcError(null, rpc));
+  assert(!isMissingRpcError("PGRST202", rpc));
+});
+
+Deno.test("#3645 send bill: an inner 42883 refuses order_total_invalid and never falls back", async () => {
+  const { client, updates } = fakeClient({
+    rpc: {
+      [TAB_SEND_BILL_RPC]: {
+        error: { code: "42883", message: "function public.pg_venue_order_helper(uuid) does not exist" },
+      },
+    },
+  });
+  const result = await applyVenueOrderReprice(
+    client,
+    { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
+    quiet,
+  );
+  assertEquals(result, { ok: false, code: "order_total_invalid" });
+  assertEquals(updates.length, 0, "no PostgREST fallback write");
+});
+
+Deno.test("#3645 send bill: a 42883 naming the send-bill rpc falls back", async () => {
+  const { client, updates } = fakeClient({
+    rpc: {
+      [TAB_SEND_BILL_RPC]: {
+        error: { code: "42883", message: `function public.${TAB_SEND_BILL_RPC}(uuid, uuid, jsonb) does not exist` },
+      },
+    },
+  });
+  const result = await applyVenueOrderReprice(
+    client,
+    { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
+    quiet,
+  );
+  assertEquals(result, { ok: true });
+  assertEquals(updates.length, 1);
 });
 
 // ---------------------------------------------------------------------------
@@ -263,8 +327,16 @@ Deno.test("#3645 send bill: tab path, RPC ok:true proceeds with the full reprice
   assertEquals(updates.length, 0);
 });
 
-for (const reason of ["tab_not_settling", "order_not_sendable"]) {
-  Deno.test(`#3645 send bill: tab path, ok:false ${reason} refuses tab_bill_not_sendable without a write`, async () => {
+const REASON_CODES: Array<[string, VenueOrderRepriceRefusal]> = [
+  ["tab_not_settling", "tab_bill_not_sendable"],
+  ["order_busy", "tab_bill_not_sendable"],
+  ["order_not_sendable", "tab_bill_not_sendable"],
+  ["order_failed", "tab_bill_failed"],
+  ["invalid_reprice", "order_total_invalid"],
+  ["a_reason_added_later", "tab_bill_not_sendable"],
+];
+for (const [reason, code] of REASON_CODES) {
+  Deno.test(`#3645 send bill: tab path, ok:false ${reason} refuses ${code} without a write`, async () => {
     const { client, updates } = fakeClient({
       rpc: { [TAB_SEND_BILL_RPC]: { data: { ok: false, reason } } },
     });
@@ -273,7 +345,8 @@ for (const reason of ["tab_not_settling", "order_not_sendable"]) {
       { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
       quiet,
     );
-    assertEquals(result, { ok: false, code: "tab_bill_not_sendable" });
+    assertEquals(result, { ok: false, code });
+    assertEquals(tabSendBillRefusalCode(reason), code);
     assertEquals(updates.length, 0, "no fallback write after a refusal");
   });
 }
@@ -382,4 +455,142 @@ Deno.test("#3645 tab_bill_not_sendable: 409, staff-only, says refresh and nothin
     "This tab has changed since you opened it. Pull to refresh and try again. Nothing new has been charged.",
   );
   assertStrictEquals(venueOrderErrorCopy("tab_bill_not_sendable", "guest"), null);
+});
+
+Deno.test("#3645 tab_bill_failed: 409, staff-only, says close it at the venue and nothing new charged", () => {
+  assertStrictEquals(venueOrderErrorStatus("tab_bill_failed"), 409);
+  assertStrictEquals(
+    venueOrderErrorCopy("tab_bill_failed", "staff"),
+    "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Close it as paid at the venue. Nothing new has been charged.",
+  );
+  assertStrictEquals(venueOrderErrorCopy("tab_bill_failed", "guest"), null);
+});
+
+// ---------------------------------------------------------------------------
+// PII: a database error's `details` (a CHECK violation prints the failing row,
+// buyer name, email and phone included) and `hint` never reach the log.
+// ---------------------------------------------------------------------------
+const PII_EMAIL = "guest.person@example.com";
+const PII_PHONE = "+447700900123";
+const PII_NAME = "Ada Guestperson";
+const PII_ERROR = {
+  code: "23514",
+  message: 'new row for relation "venue_orders" violates check constraint "venue_orders_paid_needs_contact"',
+  details: `Failing row contains (${PII_NAME}, ${PII_EMAIL}, ${PII_PHONE}).`,
+  hint: `buyer_email=${PII_EMAIL}`,
+};
+
+function capture() {
+  const lines: unknown[][] = [];
+  return {
+    lines,
+    log: (...args: unknown[]) => {
+      lines.push(args);
+    },
+    text: () => JSON.stringify(lines),
+  };
+}
+
+function assertNoPii(text: string) {
+  for (const secret of [PII_EMAIL, PII_PHONE, PII_NAME, "Failing row", "hint", "details"]) {
+    assertEquals(text.includes(secret), false, `log leaked ${secret}: ${text}`);
+  }
+}
+
+Deno.test("#3645 PII: safeErrorLog keeps only code and message", () => {
+  assertEquals(safeErrorLog(PII_ERROR), { code: "23514", message: PII_ERROR.message });
+  assertEquals(safeErrorLog(new Error("boom")), { code: null, message: "boom" });
+  assertEquals(safeErrorLog(null), { code: null, message: "null" });
+});
+
+Deno.test("#3645 PII: the PostgREST fallback error never logs details or hint", async () => {
+  const c = capture();
+  const { client } = fakeClient({ updateError: PII_ERROR });
+  const result = await applyVenueOrderReprice(
+    client,
+    { orderId: ORDER, sessionId: null, reprice: REPRICE },
+    c.log,
+  );
+  assertEquals(result, { ok: false, code: "order_total_invalid" });
+  assert(c.lines.length >= 1);
+  assert(c.text().includes("23514"), "the code is still logged");
+  assertNoPii(c.text());
+});
+
+Deno.test("#3645 PII: the tab fallback (PGRST202 then a CHECK error) never logs details", async () => {
+  const c = capture();
+  const { client } = fakeClient({
+    rpc: { [TAB_SEND_BILL_RPC]: { error: { code: "PGRST202", message: "", details: PII_EMAIL } } },
+    updateError: PII_ERROR,
+  });
+  await applyVenueOrderReprice(
+    client,
+    { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
+    c.log,
+  );
+  assertNoPii(c.text());
+});
+
+Deno.test("#3645 PII: a send-bill RPC error never logs details or hint", async () => {
+  const c = capture();
+  const { client } = fakeClient({ rpc: { [TAB_SEND_BILL_RPC]: { error: PII_ERROR } } });
+  const result = await applyVenueOrderReprice(
+    client,
+    { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
+    c.log,
+  );
+  assertEquals(result, { ok: false, code: "order_total_invalid" });
+  assert(c.text().includes("23514"));
+  assertNoPii(c.text());
+});
+
+Deno.test("#3645 PII: a send-bill refusal logs only its reason", async () => {
+  const c = capture();
+  const { client } = fakeClient({
+    rpc: { [TAB_SEND_BILL_RPC]: { data: { ok: false, reason: "order_busy", row: { buyer_email: PII_EMAIL } } } },
+  });
+  await applyVenueOrderReprice(
+    client,
+    { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
+    c.log,
+  );
+  assert(c.text().includes("order_busy"));
+  assertNoPii(c.text());
+});
+
+Deno.test("#3645 PII: reopen errors, throws and refusals never log details", async () => {
+  const answers: RpcAnswer[] = [
+    { error: PII_ERROR },
+    { error: { ...PII_ERROR, code: "PGRST202" } },
+    () => {
+      throw Object.assign(new Error("rpc threw"), { details: PII_EMAIL, hint: PII_PHONE });
+    },
+    { data: { reopened: false, reason: "bill_out", buyer_email: PII_EMAIL } },
+  ];
+  for (const answer of answers) {
+    const c = capture();
+    const { client } = fakeClient({ rpc: { [REOPEN_UNSENT_TAB_BILL_RPC]: answer } });
+    await withUnsentTabBillReopen(
+      client,
+      SESSION,
+      () => Promise.resolve(staffFail("buyer_name_required")),
+      c.log,
+    );
+    assert(c.lines.length >= 1);
+    assertNoPii(c.text());
+  }
+});
+
+Deno.test("#3645 PII: a throw from the tab bill logs only code and message", async () => {
+  const c = capture();
+  const { client } = fakeClient();
+  const response = await withUnsentTabBillReopen(
+    client,
+    SESSION,
+    () => Promise.reject(Object.assign(new Error("insert failed"), { details: PII_EMAIL })),
+    c.log,
+  );
+  assertEquals(response.status, 500);
+  assert(c.text().includes("insert failed"));
+  assertNoPii(c.text());
 });

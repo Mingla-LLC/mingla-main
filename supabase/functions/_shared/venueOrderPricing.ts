@@ -203,6 +203,14 @@ export const VENUE_ORDER_ERRORS = {
     staff:
       "This tab has changed since you opened it. Pull to refresh and try again. Nothing new has been charged.",
   },
+  // Issue #3645 — the tab's bill went onto the Mingla rail and failed or was
+  // cancelled, so it is never sent again from the pad; the venue takes it.
+  tab_bill_failed: {
+    status: 409,
+    guest: null,
+    staff:
+      "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Close it as paid at the venue. Nothing new has been charged.",
+  },
   order_total_invalid: {
     status: 422,
     guest: "We couldn't price that order. Nothing has been charged.",

@@ -102,6 +102,7 @@ import {
 import { readBrandPayoutHoldStamp } from "../_shared/payoutHoldStamp.ts";
 import {
   applyVenueOrderReprice,
+  safeErrorLog,
   withUnsentTabBillReopen,
 } from "../_shared/venueTabBill.ts";
 import {
@@ -910,9 +911,9 @@ async function billToPhone(
   // Issue #3645 (18 Nov payments audit, item 7): below the provider's minimum
   // charge (in the currency the provider is charged in), refuse before the
   // order moves to the Mingla path or any provider call. The order stays on
-  // `venue_collected`, and a tab left at `settling` can still close as
-  // `venue_collected` (biz_venue_tab_close cancels a settlement order that
-  // never left that path), which is what the staff copy tells them to do.
+  // `venue_collected`; on a tab close the refusal reopens the tab
+  // (withUnsentTabBillReopen in handleTabClose retires the unsent settlement
+  // order), so the venue can take it at the counter as the staff copy says.
   const refusal = venueOrderProviderFloorRefusal(
     money.totalCents,
     venueOrderChargeCurrency(routing.provider, settlementCurrency),
@@ -1232,9 +1233,10 @@ async function handleTabClose(
         idempotencyKey: `venue_tab_settlement:${sessionId}`,
       });
       if (!existing) {
+        // Code and message only: an insert error's details hold the row.
         console.error(
           "[venue-order-staff] settlement order insert failed",
-          insertError,
+          safeErrorLog(insertError),
         );
         return fail("internal_error");
       }

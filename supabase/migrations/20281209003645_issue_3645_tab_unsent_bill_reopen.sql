@@ -32,17 +32,22 @@
 --    pg_venue_order_finalize_payment would then mark a retired row paid on an
 --    open tab. A provider failure after the reprice keeps today's behaviour
 --    (follow-up on #3645).
+--    On a tab that is already open it retires a stray pending venue_collected
+--    settlement order (a concurrent close inserted it after another close
+--    reopened the tab) and still answers not_settling.
 -- 2. issue_3645_tab_send_bill(session, order, reprice): the one writer that
 --    moves a tab settlement order onto the Mingla rail, or re-prices one
 --    already there while it is still pending (a retried close resumes the SAME
 --    payment, #1792; the provider's idempotency key returns the same intent).
 --    A paid, failed or cancelled order is never re-priced. It takes the session
 --    lock first (the order biz_venue_tab_close and the reopen use), so a reopen
---    and a send can never both win. It writes subtotal_cents with the rest of
+--    and a send can never both win, then the order with NOWAIT, so it never
+--    deadlocks with pg_venue_order_finalize_payment (order, then session). It writes subtotal_cents with the rest of
 --    the reprice, so the generated fee basis always matches the fees.
 -- 3. A one-time repair (issue_3645_repair_unsent_tab_bills, owner only): every
 --    tab stuck 'settling' on bill_to_phone with no bill out, untouched for 30
---    minutes, is reopened through (1).
+--    minutes, is reopened through (1), one savepoint per tab; it reports
+--    reopened and failed counts and never raises for one tab.
 --
 -- Both functions are service_role only (venue-order-staff); the caller checks
 -- the staff member's rank, as it does before biz_venue_tab_close.
@@ -72,6 +77,28 @@ BEGIN
   WHERE id = p_session_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('reopened', false, 'reason', 'not_found');
+  END IF;
+  -- A tab that is already open again can still be handed a stray settlement
+  -- order: close B passed biz_venue_tab_close, close A was refused and reopened
+  -- the tab, then B inserted its venue_collected settlement order. No bill can
+  -- go out on an open tab (issue_3645_tab_send_bill refuses it), so the stray
+  -- row is retired and its key freed.
+  IF v_session.tab_state = 'open' THEN
+    UPDATE public.venue_orders o
+    SET payment_status = 'cancelled',
+        cancelled_at = coalesce(o.cancelled_at, now()),
+        fulfillment_status = 'cancelled',
+        idempotency_key = CASE
+          WHEN o.idempotency_key LIKE '%:retired:%' THEN o.idempotency_key
+          ELSE o.idempotency_key || ':retired:' || o.id::text END
+    WHERE o.session_id = p_session_id
+      AND coalesce(o.metadata->>'tab_settlement', '') = 'true'
+      AND o.money_path = 'venue_collected'
+      AND (o.payment_status = 'pending'
+           OR (o.payment_status = 'cancelled'
+               AND o.idempotency_key = 'venue_tab_settlement:' || p_session_id::text));
+    GET DIAGNOSTICS v_retired = ROW_COUNT;
+    RETURN jsonb_build_object('reopened', false, 'reason', 'not_settling', 'retired', v_retired);
   END IF;
   IF v_session.tab_state IS DISTINCT FROM 'settling'
      OR v_session.settlement_method IS DISTINCT FROM 'bill_to_phone' THEN
@@ -148,7 +175,9 @@ GRANT EXECUTE ON FUNCTION public.issue_3645_reopen_unsent_tab_bill(uuid) TO serv
 COMMENT ON FUNCTION public.issue_3645_reopen_unsent_tab_bill(uuid) IS
   'Issue #3645 D1: a settling bill_to_phone tab whose bill never went out goes '
   'back to open. Returns {reopened:false, reason:not_found|not_settling|bill_out} '
-  'or {reopened:true, retired:<n>}. bill_out: a tab settlement order is on the '
+  'or {reopened:true, retired:<n>}; on a tab that is already open it retires any '
+  'stray pending venue_collected settlement order and returns '
+  '{reopened:false, reason:not_settling, retired:<n>}. bill_out: a tab settlement order is on the '
   'Mingla rail (any status), or is paid, refunded or partial_refund. Its '
   'venue_collected settlement orders (pending, or cancelled but holding the live '
   'key) are cancelled and their idempotency key gets '':retired:<order id>'', so '
@@ -199,11 +228,23 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'tab_not_settling');
   END IF;
 
-  SELECT * INTO v_order FROM public.venue_orders WHERE id = p_order_id FOR UPDATE;
+  -- NOWAIT: pg_venue_order_finalize_payment locks the order, then the session.
+  -- A retried close while the guest is paying that same bill would otherwise
+  -- deadlock; the payment wins and the caller hears order_busy.
+  BEGIN
+    SELECT * INTO v_order FROM public.venue_orders WHERE id = p_order_id FOR UPDATE NOWAIT;
+  EXCEPTION WHEN lock_not_available THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'order_busy');
+  END;
   IF NOT FOUND
      OR v_order.session_id IS DISTINCT FROM p_session_id
-     OR coalesce(v_order.metadata->>'tab_settlement', '') <> 'true'
-     OR v_order.money_path NOT IN ('venue_collected', 'mingla')
+     OR coalesce(v_order.metadata->>'tab_settlement', '') <> 'true' THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'order_not_sendable');
+  END IF;
+  IF v_order.money_path = 'mingla' AND v_order.payment_status IN ('failed', 'cancelled') THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'order_failed');
+  END IF;
+  IF v_order.money_path NOT IN ('venue_collected', 'mingla')
      OR v_order.payment_status IS DISTINCT FROM 'pending' THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'order_not_sendable');
   END IF;
@@ -251,8 +292,8 @@ GRANT EXECUTE ON FUNCTION public.issue_3645_tab_send_bill(uuid, uuid, jsonb) TO 
 COMMENT ON FUNCTION public.issue_3645_tab_send_bill(uuid, uuid, jsonb) IS
   'Issue #3645 D1: the only writer that moves a tab settlement order onto the '
   'Mingla rail; a retried close re-prices the same order while it is pending '
-  '(venue_collected or mingla); paid, failed or cancelled is order_not_sendable. '
-  'Locks the session, then the order. p_reprice keys are column '
+  '(venue_collected or mingla). Locks the session, then the order with NOWAIT '
+  '(a payment finalizing it wins: order_busy). p_reprice keys are column '
   'names: money_path (must be mingla), provider, stripe_account_id, currency, '
   'subtotal_cents, service_charge_cents, tip_cents, effective_take_rate_bps, '
   'service_fee_bps, mingla_fee_cents, platform_service_fee_cents, '
@@ -260,7 +301,10 @@ COMMENT ON FUNCTION public.issue_3645_tab_send_bill(uuid, uuid, jsonb) IS
   'tax_amount_cents, total_cents, pricing_breakdown, buyer_name, buyer_email, '
   'buyer_phone_e164, buyer_status_token_hash, metadata (merged into the row''s). '
   'Returns {ok:true} or {ok:false, reason:invalid_reprice|tab_not_settling|'
-  'order_not_sendable}; a CHECK the reprice breaks raises. service_role only.';
+  'order_busy|order_failed|order_not_sendable}: order_failed is a failed or '
+  'cancelled Mingla bill of the tab; order_not_sendable a missing, foreign, '
+  'non-settlement, paid or otherwise not pending order. A CHECK the reprice '
+  'breaks raises. service_role only.';
 
 -- ---------------------------------------------------------------------------
 -- 3. One-time repair: tabs already stuck. "Untouched for 30 minutes" reads the
@@ -270,7 +314,7 @@ COMMENT ON FUNCTION public.issue_3645_tab_send_bill(uuid, uuid, jsonb) IS
 --    between its insert and its bill is left alone. Owner only; run once below.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.issue_3645_repair_unsent_tab_bills()
-RETURNS integer
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -279,6 +323,7 @@ DECLARE
   v_session_id uuid;
   v_result jsonb;
   v_reopened integer := 0;
+  v_failed integer := 0;
 BEGIN
   FOR v_session_id IN
     SELECT s.id FROM public.venue_order_sessions s
@@ -294,12 +339,19 @@ BEGIN
                OR o.payment_status IN ('paid', 'refunded', 'partial_refund')))
     ORDER BY s.id
   LOOP
-    v_result := public.issue_3645_reopen_unsent_tab_bill(v_session_id);
-    IF coalesce((v_result->>'reopened')::boolean, false) THEN
-      v_reopened := v_reopened + 1;
-    END IF;
+    -- One savepoint per tab: a reopen fires issue_4490_till_adopt_tab, and one
+    -- tab that raises must not roll back the others (or the migration).
+    BEGIN
+      v_result := public.issue_3645_reopen_unsent_tab_bill(v_session_id);
+      IF coalesce((v_result->>'reopened')::boolean, false) THEN
+        v_reopened := v_reopened + 1;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      v_failed := v_failed + 1;
+      RAISE NOTICE 'issue #3645 D1 repair: tab % left settling (% %)', v_session_id, SQLSTATE, SQLERRM;
+    END;
   END LOOP;
-  RETURN v_reopened;
+  RETURN jsonb_build_object('reopened', v_reopened, 'failed', v_failed);
 END;
 $function$;
 
@@ -308,15 +360,17 @@ REVOKE ALL ON FUNCTION public.issue_3645_repair_unsent_tab_bills() FROM PUBLIC, 
 COMMENT ON FUNCTION public.issue_3645_repair_unsent_tab_bills() IS
   'Issue #3645 D1 one-time repair: reopens (issue_3645_reopen_unsent_tab_bill) '
   'every settling bill_to_phone tab with no bill out whose session and '
-  'settlement orders have not changed for 30 minutes. Returns the count. Owner '
-  'only.';
+  'settlement orders have not changed for 30 minutes, one savepoint per tab '
+  '(a tab that raises stays settling and is counted). Returns '
+  '{reopened:<n>, failed:<n>}; never raises for one tab. Owner only.';
 
 DO $repair$
 DECLARE
-  v_reopened integer;
+  v_result jsonb;
 BEGIN
-  v_reopened := public.issue_3645_repair_unsent_tab_bills();
-  RAISE NOTICE 'issue #3645 D1 repair: reopened % stuck tab(s)', v_reopened;
+  v_result := public.issue_3645_repair_unsent_tab_bills();
+  RAISE NOTICE 'issue #3645 D1 repair: reopened % stuck tab(s), % failed',
+    v_result->>'reopened', v_result->>'failed';
 END
 $repair$;
 

@@ -324,7 +324,7 @@ Deno.test("#1792: the shipped error table only GREW", () => {
     "That order has already moved on. Pull to refresh.",
   );
   assert(Object.keys(VENUE_ORDER_ERRORS).length >= 24);
-  // Issue #3645 — the table grew by one staff-only tab code; the older codes
+  // Issue #3645 — the table grew by two staff-only tab codes; the older codes
   // above are unchanged.
   assertStrictEquals(venueOrderErrorStatus("tab_bill_not_sendable"), 409);
   assertStrictEquals(
@@ -332,6 +332,12 @@ Deno.test("#1792: the shipped error table only GREW", () => {
     "This tab has changed since you opened it. Pull to refresh and try again. Nothing new has been charged.",
   );
   assertStrictEquals(venueOrderErrorCopy("tab_bill_not_sendable", "guest"), null);
+  assertStrictEquals(venueOrderErrorStatus("tab_bill_failed"), 409);
+  assertStrictEquals(
+    venueOrderErrorCopy("tab_bill_failed", "staff"),
+    "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Close it as paid at the venue. Nothing new has been charged.",
+  );
+  assertStrictEquals(venueOrderErrorCopy("tab_bill_failed", "guest"), null);
 });
 
 // ---------------------------------------------------------------------------

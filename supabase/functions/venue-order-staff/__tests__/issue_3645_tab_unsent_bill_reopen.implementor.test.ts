@@ -58,6 +58,11 @@ Deno.test("#3645 handleTabClose: the whole bill_to_phone post-close body is wrap
     );
   }
 
+  // PII: an insert error's details hold the row (buyer name included), so the
+  // close logs it through safeErrorLog only.
+  assert(close.includes("safeErrorLog(insertError)"));
+  assertEquals(/,\s*insertError\s*,?\s*\)/.test(close), false, "raw insertError logged");
+
   // The closure is the function's last statement: nothing after it escapes.
   const tail = close.slice(close.lastIndexOf("tabSessionId: sessionId,"));
   assert(/^tabSessionId: sessionId,\s*\}\);\s*\}\);\s*\}\s*$/.test(tail), tail);
@@ -107,9 +112,44 @@ Deno.test("#3645 billToPhone: the bill goes out through applyVenueOrderReprice w
 
 Deno.test("#3645 the helper is imported from _shared, not re-implemented here", () => {
   assert(
-    /import \{\s*applyVenueOrderReprice,\s*withUnsentTabBillReopen,\s*\} from "\.\.\/_shared\/venueTabBill\.ts";/
+    /import \{\s*applyVenueOrderReprice,\s*safeErrorLog,\s*withUnsentTabBillReopen,\s*\} from "\.\.\/_shared\/venueTabBill\.ts";/
       .test(source),
   );
   // Both RPCs are called only by the helper.
   assertEquals(/rpc\(\s*"issue_3645_/.test(source), false);
+});
+
+Deno.test("#3645 parity: the reprice billToPhone sends is exactly issue_3645_tab_send_bill's whitelist", async () => {
+  // The send-bill RPC refuses any key outside v_allowed (invalid_reprice), so
+  // a column added on one side only would refuse every tab bill.
+  const dir = new URL("../../../migrations/", import.meta.url);
+  const candidates: string[] = [];
+  for await (const entry of Deno.readDir(dir)) {
+    if (!entry.isFile || !entry.name.endsWith(".sql")) continue;
+    const sql = await Deno.readTextFile(new URL(entry.name, dir));
+    if (sql.includes("CREATE OR REPLACE FUNCTION public.issue_3645_tab_send_bill(")) {
+      candidates.push(entry.name);
+    }
+  }
+  assert(candidates.length > 0, "the send-bill migration must exist");
+  const latest = candidates.sort().at(-1)!;
+  const sql = await Deno.readTextFile(new URL(latest, dir));
+  const fn = sql.slice(
+    sql.lastIndexOf("CREATE OR REPLACE FUNCTION public.issue_3645_tab_send_bill("),
+  );
+  const allowed = fn.match(/v_allowed\s+constant\s+text\[\]\s*:=\s*ARRAY\[([\s\S]*?)\];/);
+  assert(allowed, `v_allowed not found in ${latest}`);
+  const whitelist = [...allowed[1].matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]).sort();
+
+  const bill = body("billToPhone", "handleTabOpen");
+  const start = bill.indexOf("    reprice: {\n");
+  const end = bill.indexOf("\n    },\n  });", start);
+  assert(start > 0 && end > start, "reprice payload not found");
+  const payload = bill.slice(start, end);
+  // Top-level keys sit at exactly six spaces of indent.
+  const keys = [...payload.matchAll(/^      ([a-z0-9_]+):/gm)].map((m) => m[1]).sort();
+
+  assertEquals(new Set(keys).size, keys.length, "no duplicate keys");
+  assert(keys.length >= 20, `vacuity: ${keys.length} keys`);
+  assertEquals(keys, whitelist);
 });

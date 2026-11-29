@@ -9,13 +9,69 @@
 --    both orders: no deadlock, the second one sees the first one's result.
 -- C4 a reopen while the provider is finalizing the bill (it holds the order,
 --    then asks for the session): bill_out at once, no deadlock.
+-- C5 a send_bill (retried close) on that bill while it is finalizing:
+--    order_busy at once, no deadlock.
 --
 -- FAILS-ON-REVERT: a reopen that skips the session lock and the re-check after
 -- its order locks answers reopened:true in C1 with the bill out; a send_bill
 -- that does not lock the session answers order_not_sendable in C2; a reopen
--- that locks the orders before the session deadlocks in C3.
+-- that locks the orders before the session deadlocks in C3; a send_bill that
+-- waits for the order lock (no NOWAIT) deadlocks with the finalize in C5.
 \set ON_ERROR_STOP on
 \getenv issue3645_d1_pw PGPASSWORD
+-- A lock wait that never ends (a regression that inverts a lock order across
+-- the dblink pair) fails the suite instead of hanging it.
+SET lock_timeout = '15s';
+-- Cleanup first as well, so a run that failed half way can be re-run on the
+-- same database. Suite-owned suites share one database, so nothing of this
+-- suite may outlive it. Triggers are off for the deletes, keyed on this suite's ids.
+BEGIN;
+SET LOCAL session_replication_role = replica;
+CREATE TEMP TABLE cc_ids(col text, id uuid) ON COMMIT DROP;
+INSERT INTO cc_ids SELECT 'brand_id', id FROM public.brands WHERE slug = 'issue-3645-d1cc-brand';
+INSERT INTO cc_ids SELECT 'venue_id', id FROM public.venue_listings
+  WHERE brand_id IN (SELECT id FROM cc_ids WHERE col = 'brand_id');
+INSERT INTO cc_ids SELECT 'session_id', id FROM public.venue_order_sessions
+  WHERE brand_id IN (SELECT id FROM cc_ids WHERE col = 'brand_id');
+INSERT INTO cc_ids SELECT 'venue_order_id', id FROM public.venue_orders
+  WHERE brand_id IN (SELECT id FROM cc_ids WHERE col = 'brand_id');
+INSERT INTO cc_ids SELECT 'sale_id', id FROM public.venue_till_sales
+  WHERE brand_id IN (SELECT id FROM cc_ids WHERE col = 'brand_id');
+INSERT INTO cc_ids SELECT 'source_id', id FROM cc_ids WHERE col = 'venue_order_id';
+INSERT INTO cc_ids SELECT 'account_id', id FROM public.creator_accounts
+  WHERE email = 'issue-3645-d1cc-owner@example.test';
+INSERT INTO cc_ids SELECT 'user_id', id FROM cc_ids WHERE col = 'account_id';
+DO $cleanup$
+DECLARE v record;
+BEGIN
+  FOR v IN
+    SELECT c.table_name, c.column_name
+    FROM information_schema.columns c
+    JOIN information_schema.tables t
+      ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+    WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+      AND c.data_type = 'uuid'
+      AND c.column_name IN (SELECT DISTINCT col FROM cc_ids)
+  LOOP
+    EXECUTE format('DELETE FROM public.%I WHERE %I IN (SELECT id FROM cc_ids WHERE col = %L)',
+      v.table_name, v.column_name, v.column_name);
+  END LOOP;
+  DELETE FROM public.venue_till_sales WHERE id IN (SELECT id FROM cc_ids WHERE col = 'sale_id');
+  DELETE FROM public.venue_orders WHERE id IN (SELECT id FROM cc_ids WHERE col = 'venue_order_id');
+  DELETE FROM public.venue_order_sessions WHERE id IN (SELECT id FROM cc_ids WHERE col = 'session_id');
+  DELETE FROM public.venue_listings WHERE id IN (SELECT id FROM cc_ids WHERE col = 'venue_id');
+  DELETE FROM public.brands WHERE id IN (SELECT id FROM cc_ids WHERE col = 'brand_id');
+  DELETE FROM public.creator_accounts WHERE id IN (SELECT id FROM cc_ids WHERE col = 'account_id');
+  DELETE FROM auth.users WHERE id IN (SELECT id FROM cc_ids WHERE col = 'account_id');
+  IF EXISTS (SELECT 1 FROM public.brands WHERE slug = 'issue-3645-d1cc-brand')
+     OR EXISTS (SELECT 1 FROM public.venue_orders WHERE id IN (SELECT id FROM cc_ids WHERE col = 'venue_order_id'))
+     OR EXISTS (SELECT 1 FROM public.venue_order_sessions WHERE id IN (SELECT id FROM cc_ids WHERE col = 'session_id')) THEN
+    RAISE EXCEPTION 'D1 cc cleanup left rows behind';
+  END IF;
+END
+$cleanup$;
+COMMIT;
+DROP SCHEMA IF EXISTS issue_3645_d1_cc CASCADE;
 CREATE SCHEMA issue_3645_d1_cc;
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA issue_3645_d1_cc;
 SELECT n.nspname AS issue3645_d1_dblink_schema
@@ -23,7 +79,7 @@ FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
 WHERE e.extname = 'dblink' \gset
 SET search_path = public, :"issue3645_d1_dblink_schema";
 CREATE TABLE issue_3645_d1_cc.conn AS
-SELECT format('host=127.0.0.1 port=%s dbname=%I user=%I password=%s',
+SELECT format('host=127.0.0.1 port=%s dbname=%I user=%I password=%s options=''-c lock_timeout=15s''',
   current_setting('port'), current_database(), current_user, :'issue3645_d1_pw') AS conn;
 CREATE TABLE issue_3645_d1_cc.ids(k text PRIMARY KEY, v uuid NOT NULL);
 
@@ -106,7 +162,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
-  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4'] LOOP
+  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5'] LOOP
     INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency)
     VALUES (v_brand, v_venue, v_spot, 'GBP') RETURNING id INTO v_s;
     INSERT INTO public.venue_orders (
@@ -142,14 +198,17 @@ BEGIN
 END
 $fixtures$;
 
--- C4's bill is already out on the guest's phone.
+-- C4's and C5's bills are already out on the guest's phone.
 DO $c4_fixture$
+DECLARE v_k text;
 BEGIN
-  IF public.issue_3645_tab_send_bill(pg_temp.cc('s:c4'), pg_temp.cc('so:c4'), pg_temp.reprice(1000))
-     <> '{"ok": true}'::jsonb THEN
-    RAISE EXCEPTION 'C4 setup: the bill did not go out';
-  END IF;
-  UPDATE public.venue_orders SET stripe_payment_intent_id = 'pi_3645d1cc_c4' WHERE id = pg_temp.cc('so:c4');
+  FOREACH v_k IN ARRAY ARRAY['c4', 'c5'] LOOP
+    IF public.issue_3645_tab_send_bill(pg_temp.cc('s:' || v_k), pg_temp.cc('so:' || v_k), pg_temp.reprice(1000))
+       <> '{"ok": true}'::jsonb THEN
+      RAISE EXCEPTION '% setup: the bill did not go out', v_k;
+    END IF;
+    UPDATE public.venue_orders SET stripe_payment_intent_id = 'pi_3645d1cc_' || v_k WHERE id = pg_temp.cc('so:' || v_k);
+  END LOOP;
 END
 $c4_fixture$;
 
@@ -335,6 +394,53 @@ BEGIN
 END
 $c4b$;
 
+-- C5: a retried close re-sends the same pending Mingla bill while the guest is
+-- paying it. The finalize holds the order (then takes the session); send_bill
+-- holds the session (then the order). With NOWAIT on the order send_bill
+-- answers order_busy at once; without it the two deadlock.
+DO $c5$
+DECLARE
+  v_t0 timestamptz;
+  v jsonb;
+BEGIN
+  PERFORM dblink_connect('issue3645d1_c5', pg_temp.conn());
+  PERFORM dblink_send_query('issue3645d1_c5', format($q$
+    DO $do$ BEGIN
+      PERFORM set_config('role', 'service_role', true);
+      PERFORM 1 FROM public.venue_orders WHERE id = %1$L::uuid FOR UPDATE;
+      PERFORM pg_sleep(2);
+      PERFORM public.pg_venue_order_finalize_payment(%1$L::uuid, 'stripe', 1130, 'GBP', 'pi_3645d1cc_c5');
+    END $do$
+  $q$, pg_temp.cc('so:c5')));
+  PERFORM pg_sleep(0.5);
+  IF dblink_is_busy('issue3645d1_c5') <> 1 THEN
+    RAISE EXCEPTION 'C5 setup: the finalize session finished too early';
+  END IF;
+  v_t0 := clock_timestamp();
+  v := public.issue_3645_tab_send_bill(pg_temp.cc('s:c5'), pg_temp.cc('so:c5'), pg_temp.reprice(1000));
+  PERFORM pg_temp.ok(v = '{"ok": false, "reason": "order_busy"}'::jsonb
+      AND clock_timestamp() - v_t0 < interval '1 second',
+    format('C5 a send_bill on a bill the provider is finalizing answers order_busy at once (%s)', v));
+END
+$c5$;
+
+-- The send's transaction ended above (it held the session), so the finalize
+-- now takes the session and closes the tab: no deadlock.
+DO $c5b$
+DECLARE
+  v_err text;
+BEGIN
+  PERFORM * FROM dblink_get_result('issue3645d1_c5', false) AS t(r text);
+  v_err := nullif(dblink_error_message('issue3645d1_c5'), 'OK');
+  PERFORM dblink_disconnect('issue3645d1_c5');
+  PERFORM pg_temp.ok(v_err IS NULL
+      AND (SELECT tab_state FROM public.venue_order_sessions WHERE id = pg_temp.cc('s:c5')) = 'closed'
+      AND (SELECT payment_status = 'paid' AND total_cents = 1130
+           FROM public.venue_orders WHERE id = pg_temp.cc('so:c5')),
+    format('C5b the finalize then closes the tab with the paid bill, unrepriced (finalize error %s)', v_err));
+END
+$c5b$;
+
 -- Cleanup. Suite-owned suites share one database, so nothing of this suite
 -- may outlive it. Triggers are off for the deletes, keyed on this suite's ids.
 BEGIN;
@@ -386,4 +492,4 @@ COMMIT;
 RESET search_path;
 DROP SCHEMA issue_3645_d1_cc CASCADE;
 
-\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C4)'
+\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C5)'
