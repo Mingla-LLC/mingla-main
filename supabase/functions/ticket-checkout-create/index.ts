@@ -211,6 +211,7 @@ import {
 import {
   CHECKOUT_BELOW_PROVIDER_MINIMUM,
   logTicketFloorRefusal,
+  sessionHasNoProviderLink,
   ticketCreateProviderMinimum,
   ticketFloorChargeCents,
   type TicketFloorPricingRow,
@@ -4112,7 +4113,15 @@ export const createTicketCheckoutCreateHandler = (
           chargeCurrency: floorCurrency,
           serviceFeeBps: MINGLA_SERVICE_FEE_BPS,
         });
-      if (belowFloor !== null) {
+      // A replayed session that already has a provider attempt, a payment
+      // reference or an order (only possible for a checkout opened before
+      // this check shipped) keeps the existing replay and payment-state path:
+      // refusing it would tell a buyer who may have paid that nothing was
+      // charged. An unreadable row is treated the same way (never refuse on a
+      // guess); the provider then answers as it did before.
+      const floorRefusable = belowFloor !== null &&
+        await sessionHasNoProviderLink(supabase, checkoutSessionId);
+      if (belowFloor !== null && floorRefusable) {
         logTicketFloorRefusal({
           eventId,
           provider: floorProvider,

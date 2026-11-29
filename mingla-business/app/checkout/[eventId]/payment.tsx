@@ -482,11 +482,15 @@ function CheckoutPaymentScreenContent({
     async (acceptedQuote?: TicketQuote): Promise<void> => {
       if (processing) return;
       if (eventId === null) return;
-      // #3645 — never start a checkout the provider cannot charge, even from a
-      // review accept (its revised quote shows the sentence on this page).
+      // #3645 — never start a NEW checkout the provider cannot charge, even
+      // from a review accept (its revised quote shows the sentence on this
+      // page). A restored, still-resumable handoff is an existing checkout:
+      // it re-follows its own page below and is never blocked here.
       if (
+        !(acceptedQuote === undefined && resumable &&
+          providerHandoffRef.current !== null) &&
         decodeProviderMinimum((acceptedQuote ?? quote)?.providerMinimum) !==
-        undefined
+          undefined
       )
         return;
       // issue #3281 — an unchanged cart back from a provider cancel re-follows
@@ -1093,7 +1097,7 @@ function CheckoutPaymentScreenContent({
         >
           <Text style={styles.summaryLabel}>ORDER SUMMARY</Text>
           {quote !== null ? <TicketQuoteSummary quote={quote} compact /> : null}
-          {belowProviderMinimum ? (
+          {belowProviderMinimum && !resumable ? (
             <React.Suspense fallback={null}>
               <TicketProviderMinimumNotice quote={quote} style={styles.minimumNotice} />
             </React.Suspense>
@@ -1191,7 +1195,7 @@ function CheckoutPaymentScreenContent({
           // immediately (only blocked while a charge is in flight).
           disabled={
             processing ||
-            belowProviderMinimum ||
+            (belowProviderMinimum && !resumable) ||
             (!resumable && (quoteStatus !== "ready" || quote === null))
           }
           accessibilityLabel={`Pay ${displayAllIn} with card`}

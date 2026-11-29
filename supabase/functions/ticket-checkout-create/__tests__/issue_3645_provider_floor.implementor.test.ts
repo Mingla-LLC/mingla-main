@@ -11,6 +11,7 @@ import {
 import {
   CHECKOUT_BELOW_PROVIDER_MINIMUM,
   logTicketFloorRefusal,
+  sessionHasNoProviderLink,
   ticketCreateProviderMinimum,
   type TicketFloorPricingRow,
   ticketFloorChargeCents,
@@ -296,3 +297,77 @@ Deno.test("#3645 C: the refusal log carries no buyer identity", () => {
     hasDiscount: true,
   });
 });
+
+// Issue #3645 (PR #4652 review) — the floor refuses only a session read and
+// found with no provider link; every failure to read answers false.
+type LinkAnswer = { data: unknown; error: unknown } | "throw" | "reject";
+
+function linkClient(answer: LinkAnswer) {
+  const seen: { table?: string; columns?: string; eq?: [string, unknown] } = {};
+  const client = {
+    from(table: string) {
+      if (answer === "throw") throw new Error("from failed");
+      seen.table = table;
+      const query = {
+        select(columns: string) {
+          seen.columns = columns;
+          return query;
+        },
+        eq(column: string, value: unknown) {
+          seen.eq = [column, value];
+          return query;
+        },
+        maybeSingle() {
+          return answer === "reject"
+            ? Promise.reject(new Error("read failed"))
+            : Promise.resolve(answer);
+        },
+      };
+      return query;
+    },
+  };
+  return { client, seen };
+}
+
+const UNLINKED_ROW = {
+  order_id: null,
+  provider_attempt_id: null,
+  stripe_payment_intent_id: null,
+  stripe_checkout_session_id: null,
+};
+
+Deno.test("#3645 C guard: an unlinked session row answers true, read by id with the four columns", async () => {
+  const { client, seen } = linkClient({ data: UNLINKED_ROW, error: null });
+  assertEquals(await sessionHasNoProviderLink(client, "session-1"), true);
+  assertEquals(seen.table, "ticket_checkout_sessions");
+  assertEquals(
+    seen.columns?.split(",").map((c) => c.trim()).sort(),
+    ["order_id", "provider_attempt_id", "stripe_checkout_session_id", "stripe_payment_intent_id"],
+  );
+  assertEquals(seen.eq, ["id", "session-1"]);
+});
+
+for (const field of Object.keys(UNLINKED_ROW)) {
+  Deno.test(`#3645 C guard: ${field} set answers false`, async () => {
+    const { client } = linkClient({
+      data: { ...UNLINKED_ROW, [field]: "linked-value" },
+      error: null,
+    });
+    assertEquals(await sessionHasNoProviderLink(client, "session-1"), false);
+  });
+}
+
+for (
+  const [label, answer] of [
+    ["a read error", { data: UNLINKED_ROW, error: { message: "down" } }],
+    ["no row", { data: null, error: null }],
+    ["a non-object row", { data: "row", error: null }],
+    ["a client that throws", "throw"],
+    ["a read that rejects", "reject"],
+  ] as Array<[string, LinkAnswer]>
+) {
+  Deno.test(`#3645 C guard: ${label} answers false (never refuse on a guess)`, async () => {
+    const { client } = linkClient(answer);
+    assertEquals(await sessionHasNoProviderLink(client, "session-1"), false);
+  });
+}

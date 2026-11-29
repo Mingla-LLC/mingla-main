@@ -118,13 +118,15 @@ interface Scenario {
 
 class FakeQuery implements PromiseLike<DbResult> {
   private action = "select";
+  private columns = "";
   private payload: Record<string, unknown> | null = null;
   constructor(
     private readonly db: FakeServiceClient,
     private readonly table: string,
   ) {}
-  select(_columns: string, options?: { count?: string; head?: boolean }): this {
+  select(columns: string, options?: { count?: string; head?: boolean }): this {
     this.action = options?.head ? "head" : "select";
+    this.columns = columns;
     return this;
   }
   update(payload: Record<string, unknown>): this {
@@ -145,7 +147,9 @@ class FakeQuery implements PromiseLike<DbResult> {
     return this;
   }
   maybeSingle(): Promise<DbResult> {
-    return Promise.resolve(this.db.execute(this.table, this.action, this.payload, true));
+    return Promise.resolve(
+      this.db.execute(this.table, this.action, this.payload, true, this.columns),
+    );
   }
   then<TResult1 = DbResult, TResult2 = never>(
     onfulfilled?:
@@ -237,6 +241,7 @@ class FakeServiceClient {
     action: string,
     payload: Record<string, unknown> | null,
     single: boolean,
+    columns = "",
   ): DbResult {
     if (table === "event_dates" && action === "head") return { count: 1, error: null };
     if (table === "ticket_checkout_session_event_dates" && action === "head") {
@@ -268,6 +273,21 @@ class FakeServiceClient {
           is_recurring: false,
           multi_date_pricing_mode: "per_day",
           brands: { payout_hold_cutover_at: null, default_currency: "gbp" },
+        },
+        error: null,
+      };
+    }
+    // The floor's provider-link read: an unlinked session.
+    if (
+      table === "ticket_checkout_sessions" && action === "select" && single &&
+      columns.includes("provider_attempt_id")
+    ) {
+      return {
+        data: {
+          order_id: null,
+          provider_attempt_id: null,
+          stripe_payment_intent_id: null,
+          stripe_checkout_session_id: null,
         },
         error: null,
       };

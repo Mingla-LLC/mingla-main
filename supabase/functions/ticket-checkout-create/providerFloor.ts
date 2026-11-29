@@ -121,6 +121,40 @@ export function ticketCreateProviderMinimum(input: {
   );
 }
 
+/** The minimal client surface `sessionHasNoProviderLink` reads with. */
+export interface FloorSessionReadClient {
+  // deno-lint-ignore no-explicit-any
+  from(table: string): any;
+}
+
+/**
+ * True only when the session row was read and has no provider attempt, no
+ * payment reference (card intent or Paystack reference, hosted checkout) and
+ * no order. Any read failure answers false, so the floor never refuses a
+ * session whose payment state it could not see.
+ */
+export async function sessionHasNoProviderLink(
+  client: FloorSessionReadClient,
+  checkoutSessionId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await client
+      .from("ticket_checkout_sessions")
+      .select(
+        "order_id, provider_attempt_id, stripe_payment_intent_id, stripe_checkout_session_id",
+      )
+      .eq("id", checkoutSessionId)
+      .maybeSingle();
+    if (error || data === null || typeof data !== "object") return false;
+    const row = data as Record<string, unknown>;
+    return row.order_id == null && row.provider_attempt_id == null &&
+      row.stripe_payment_intent_id == null &&
+      row.stripe_checkout_session_id == null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The refusal leaves the session released and no provider object, so this
  * structured warning is the trace ops reads. No buyer email, phone or name.

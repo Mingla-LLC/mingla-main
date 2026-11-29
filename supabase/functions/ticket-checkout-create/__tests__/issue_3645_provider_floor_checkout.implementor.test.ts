@@ -99,14 +99,16 @@ const GBP_BASE_AT_FLOOR = floorBase("stripe", 30);
 
 class FakeQuery implements PromiseLike<DbResult> {
   private action = "select";
+  private columns = "";
   private payload: Record<string, unknown> | null = null;
   private readonly filters: Filter[] = [];
   constructor(
     private readonly db: FakeServiceClient,
     private readonly table: string,
   ) {}
-  select(_columns: string, options?: { count?: string; head?: boolean }): this {
+  select(columns: string, options?: { count?: string; head?: boolean }): this {
     this.action = options?.head ? "head" : "select";
+    this.columns = columns;
     return this;
   }
   update(payload: Record<string, unknown>): this {
@@ -148,6 +150,7 @@ class FakeQuery implements PromiseLike<DbResult> {
       this.payload,
       this.filters,
       single,
+      this.columns,
     );
   }
 }
@@ -158,6 +161,17 @@ class FakeServiceClient {
     { table: string; payload: Record<string, unknown>; filters: Filter[] }
   > = [];
   quote: Record<string, unknown> | null = null;
+  /**
+   * What the floor's provider-link read (order_id, provider_attempt_id and
+   * the two payment references) answers. Default: an unlinked session.
+   */
+  linkRow: Record<string, unknown> | null | "error" | "throw" = {
+    order_id: null,
+    provider_attempt_id: null,
+    stripe_payment_intent_id: null,
+    stripe_checkout_session_id: null,
+  };
+  linkReads = 0;
 
   constructor(
     readonly rail: Rail,
@@ -230,6 +244,7 @@ class FakeServiceClient {
     payload: Record<string, unknown> | null,
     filters: Filter[],
     single: boolean,
+    columns = "",
   ): DbResult {
     if (table === "event_dates" && action === "head") {
       return { count: 1, error: null };
@@ -247,6 +262,17 @@ class FakeServiceClient {
         },
         error: null,
       };
+    }
+    if (
+      table === "ticket_checkout_sessions" && action === "select" && single &&
+      columns.includes("provider_attempt_id")
+    ) {
+      this.linkReads++;
+      if (this.linkRow === "throw") throw new Error("link read failed");
+      if (this.linkRow === "error") {
+        return { data: null, error: { message: "down" } };
+      }
+      return { data: this.linkRow, error: null };
     }
     if (table === "ticket_checkout_sessions" && action === "select" && single) {
       return { data: null, error: null };
@@ -557,6 +583,103 @@ for (
   });
 }
 
+// Issue #3645 (PR #4652 review) — the floor refuses only a session it read and
+// found with no provider link. A provider-linked session (a replay of a
+// checkout created before the floor existed) or an unreadable row continues
+// on the existing path, unreleased, so a payment that may still settle is never
+// orphaned by the refusal.
+async function withWebOriginEnv<T>(run: () => Promise<T>): Promise<T> {
+  const previous = Deno.env.get("BUSINESS_WEB_ORIGIN");
+  Deno.env.set("BUSINESS_WEB_ORIGIN", "https://business.example.test");
+  try {
+    return await run();
+  } finally {
+    if (previous === undefined) Deno.env.delete("BUSINESS_WEB_ORIGIN");
+    else Deno.env.set("BUSINESS_WEB_ORIGIN", previous);
+  }
+}
+
+const UNLINKED = {
+  order_id: null,
+  provider_attempt_id: null,
+  stripe_payment_intent_id: null,
+  stripe_checkout_session_id: null,
+};
+
+for (
+  const [field, value] of [
+    ["provider_attempt_id", "70000000-0000-4000-8000-00000003645c"],
+    ["stripe_payment_intent_id", "mingla_30000000-0000-4000-8000-00000003645c"],
+    ["order_id", "80000000-0000-4000-8000-00000003645c"],
+    ["stripe_checkout_session_id", "cs_test_prefloor"],
+  ] as const
+) {
+  Deno.test(`#3645 C guard: Paystack below floor, session has ${field}: no 422, no release, the flow continues`, async () => {
+    const { db, initialized, handler } = harness("paystack", 5_000);
+    db.linkRow = { ...UNLINKED, [field]: value };
+    const response = await handler(createRequest("paystack"));
+    const json = await response.json();
+    assert(json.error !== "checkout_below_provider_minimum", JSON.stringify(json));
+    assertEquals(response.status, 200, JSON.stringify(json));
+    assertEquals(json.kind, "requires_paystack_redirect");
+    assertEquals(db.linkReads, 1);
+    assertEquals(db.releaseUpdates().length, 0);
+    assertEquals(db.updates.some((u) => u.payload.status === "failed"), false);
+    assertEquals(initialized.length, 1);
+  });
+
+  Deno.test(`#3645 C guard: Stripe below floor, session has ${field}: no 422, no release, reaches the claim`, async () => {
+    await withWebOriginEnv(async () => {
+      const { db, handler } = harness("stripe", 20);
+      db.linkRow = { ...UNLINKED, [field]: value };
+      const response = await handler(createRequest("stripe"));
+      const json = await response.json();
+      assert(json.error !== "checkout_below_provider_minimum", JSON.stringify(json));
+      // The fixture's claim answers an error: the arm's own 409.
+      assertEquals(response.status, 409, JSON.stringify(json));
+      assert(db.rpcs.includes("issue_1930_claim_ticket_provider_attempt"));
+      assertEquals(db.linkReads, 1);
+      assertEquals(db.releaseUpdates().length, 0);
+    });
+  });
+}
+
+for (
+  const [label, linkRow] of [
+    ["the read returns an error", "error"],
+    ["the read throws", "throw"],
+    ["no row is found", null],
+  ] as const
+) {
+  Deno.test(`#3645 C guard: below floor and ${label}: no 422, no release, the flow continues`, async () => {
+    const { db, initialized, handler } = harness("paystack", 5_000);
+    db.linkRow = linkRow;
+    const response = await handler(createRequest("paystack"));
+    const json = await response.json();
+    assert(json.error !== "checkout_below_provider_minimum", JSON.stringify(json));
+    assertEquals(response.status, 200, JSON.stringify(json));
+    assertEquals(db.linkReads, 1);
+    assertEquals(db.releaseUpdates().length, 0);
+    assertEquals(initialized.length, 1);
+  });
+}
+
+Deno.test("#3645 C guard: an unlinked session below floor is read once, then refused", async () => {
+  const { db, handler } = harness("paystack", 5_000);
+  const response = await handler(createRequest("paystack"));
+  assertEquals(response.status, 422);
+  assertEquals(db.linkReads, 1);
+  assertEquals(db.releaseUpdates().length, 1);
+});
+
+Deno.test("#3645 C guard: at or above the floor the session is not read for the floor", async () => {
+  const { db, initialized, handler } = harness("paystack", NGN_BASE_AT_FLOOR);
+  const response = await handler(createRequest("paystack"));
+  assertEquals(response.status, 200);
+  assertEquals(db.linkReads, 0);
+  assertEquals(initialized.length, 1);
+});
+
 // Structural: the free path and every later provider-side step stay on the
 // right side of the one create-path check.
 const SRC = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
@@ -604,6 +727,25 @@ Deno.test("#3645 C index.ts: the refusal sits after the free branch and before e
     false,
     "a Stripe client is built between the free branch and the check",
   );
+});
+
+Deno.test("#3645 C index.ts: the provider-link guard decides the refusal, before the release", () => {
+  const checkAt = SRC.indexOf("const belowFloor = paystackRefusesFirst");
+  const guard = /const floorRefusable = belowFloor !== null &&\s*await sessionHasNoProviderLink\(supabase, checkoutSessionId\);/
+    .exec(SRC);
+  assert(guard !== null, "the guard is missing");
+  const guardAt = guard.index;
+  const decideAt = SRC.indexOf("if (belowFloor !== null && floorRefusable) {");
+  const releaseAt = SRC.indexOf("CHECKOUT_BELOW_PROVIDER_MINIMUM,\n        );");
+  const refuseAt = SRC.indexOf("error: CHECKOUT_BELOW_PROVIDER_MINIMUM,");
+  assert(checkAt > 0 && guardAt > checkAt, "the guard must follow the floor check");
+  assert(decideAt > guardAt, "the refusal must be decided by the guard");
+  assert(releaseAt > decideAt && refuseAt > releaseAt, "release and 422 sit inside the guarded decision");
+  // Nothing else releases or refuses between the check and the guarded `if`.
+  const between = SRC.slice(checkAt, decideAt);
+  assertEquals(between.includes("releaseUnpaidSession("), false);
+  assertEquals(between.includes("refuse("), false);
+  assertEquals(SRC.split("sessionHasNoProviderLink(").length - 1, 1);
 });
 
 Deno.test("#3645 C index.ts: the quote field reads the same helper and the same subtotal", () => {
