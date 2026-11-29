@@ -37,6 +37,7 @@
         "packages/offering-rendering/ticketExtrasRefusal.ts",
         "app-mobile/src/test/reactI18next.render.mock.cjs",
         "supabase/functions/ticket-checkout-status/function-policy.issue-4522.patch.json",
+        "app-mobile/src/hooks/queryKeys.ts",
         "packages/offering-rendering/ticketProviderMinimum.ts",
         "packages/offering-rendering/ticketProviderMinimumDecode.ts",
         "supabase/functions/ticket-checkout-create/providerFloor.ts",
@@ -3417,7 +3418,8 @@
         "supabase/migrations/20280806003645_issue_3645_paid_free_choice.sql",
         "mingla-business/src/components/experience/experienceOfferingAdapter.ts",
         "packages/offering-rendering/experienceOfferingTypes.ts",
-        "mingla-business/src/hooks/useExperienceDraftAdapter.ts"
+        "mingla-business/src/hooks/useExperienceDraftAdapter.ts",
+        "app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx"
       ]
     },
     {
@@ -5684,7 +5686,10 @@
         "supabase/migrations/20280805004459_issue_4459_brand_guest_chat.sql",
         "mingla-business/src/utils/brandGuestAudience.ts",
         "supabase/migrations/20281120014420_issue_4420_brand_guest_activity.sql",
-        "supabase/migrations/20281120024420_issue_4420_guest_rooms_start_broadcast.sql"
+        "supabase/migrations/20281120024420_issue_4420_guest_rooms_start_broadcast.sql",
+        "app-mobile/src/components/chat/BrandChatBanner.tsx",
+        "app-mobile/src/components/chat/brandChatBannerModel.ts",
+        "supabase/migrations/20281206024630_issue_4630_brand_chat.sql"
       ]
     },
     {
