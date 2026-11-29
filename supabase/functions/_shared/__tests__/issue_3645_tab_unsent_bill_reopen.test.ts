@@ -116,17 +116,8 @@ function staffFail(code: VenueOrderErrorCode): Response {
 
 const quiet = () => {};
 
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-// The reopen calls, each attempt id checked to be a fresh v4 UUID and then
-// left out so the rest of the arguments compare exactly.
 function reopenCalls(calls: Array<{ name: string; args: Record<string, unknown> }>) {
-  return calls.filter((c) => c.name === REOPEN_UNSENT_TAB_BILL_RPC).map((c) => {
-    if (!("p_attempt_id" in c.args)) return c;
-    const { p_attempt_id, ...rest } = c.args;
-    assert(typeof p_attempt_id === "string" && UUID_V4.test(p_attempt_id), String(p_attempt_id));
-    return { name: c.name, args: rest };
-  });
+  return calls.filter((c) => c.name === REOPEN_UNSENT_TAB_BILL_RPC);
 }
 
 // ---------------------------------------------------------------------------
@@ -169,9 +160,7 @@ for (const [label, make] of REFUSALS) {
         name: REOPEN_UNSENT_TAB_BILL_RPC,
         args: {
           p_session_id: SESSION,
-          p_order_id: null,
-          p_subtotal_cents: null,
-          p_tip_cents: null,
+          p_close_generation: null,
         },
       },
     ]);
@@ -185,7 +174,7 @@ for (const [label, make] of REFUSALS) {
 // A's own order; only the session reopen fallback is skipped, because it
 // would cancel C's unsent bill.
 for (const code of ["tab_bill_not_sendable", "tab_bill_failed"] as const) {
-  Deno.test(`#4490 reopen: ${code} still runs the scoped reopen for this attempt`, async () => {
+  Deno.test(`#4490 reopen: ${code} still runs the generation reopen for this close`, async () => {
     const { client, rpcCalls } = fakeClient({
       rpc: { [REOPEN_UNSENT_TAB_BILL_RPC]: { data: { reopened: false, reason: "superseded" } } },
     });
@@ -195,9 +184,7 @@ for (const code of ["tab_bill_not_sendable", "tab_bill_failed"] as const) {
       client,
       SESSION,
       (attempt) => {
-        attempt.subtotalCents = 2000;
-        attempt.tipCents = 0;
-        attempt.settlementOrderId = ORDER;
+        attempt.closeGeneration = 3;
         return Promise.resolve(original);
       },
       quiet,
@@ -207,11 +194,11 @@ for (const code of ["tab_bill_not_sendable", "tab_bill_failed"] as const) {
     assertEquals(await response.text(), expectedBody, "the body is still readable");
     assertEquals(reopenCalls(rpcCalls), [{
       name: REOPEN_UNSENT_TAB_BILL_RPC,
-      args: { p_session_id: SESSION, p_order_id: ORDER, p_subtotal_cents: 2000, p_tip_cents: 0 },
+      args: { p_session_id: SESSION, p_close_generation: 3 },
     }]);
   });
 
-  Deno.test(`#4490 reopen: ${code} before the scoped migration never falls back to the session reopen`, async () => {
+  Deno.test(`#4490 reopen: ${code} before the generation migration never falls back to the session reopen`, async () => {
     const { client, rpcCalls } = fakeClient({
       rpc: {
         [REOPEN_UNSENT_TAB_BILL_RPC]: {
@@ -224,7 +211,7 @@ for (const code of ["tab_bill_not_sendable", "tab_bill_failed"] as const) {
       client,
       SESSION,
       (attempt) => {
-        attempt.settlementOrderId = ORDER;
+        attempt.closeGeneration = 3;
         return Promise.resolve(staffFail(code));
       },
       (message) => logged.push(message),
@@ -256,9 +243,7 @@ Deno.test("#3645 reopen: an attempt that has its settlement order reopens only t
     client,
     SESSION,
     (attempt) => {
-      attempt.subtotalCents = 2400;
-      attempt.tipCents = 150;
-      attempt.settlementOrderId = ORDER;
+      attempt.closeGeneration = 3;
       return Promise.resolve(staffFail("order_below_provider_minimum"));
     },
     quiet,
@@ -267,12 +252,7 @@ Deno.test("#3645 reopen: an attempt that has its settlement order reopens only t
   assertEquals(reopenCalls(rpcCalls), [
     {
       name: REOPEN_UNSENT_TAB_BILL_RPC,
-      args: {
-        p_session_id: SESSION,
-        p_order_id: ORDER,
-        p_subtotal_cents: 2400,
-        p_tip_cents: 150,
-      },
+      args: { p_session_id: SESSION, p_close_generation: 3 },
     },
   ]);
 });
@@ -285,61 +265,52 @@ Deno.test("#3645 reopen: a throw after the order is known reopens that order", a
     client,
     SESSION,
     (attempt) => {
-      attempt.subtotalCents = 900;
-      attempt.tipCents = 0;
-      attempt.settlementOrderId = ORDER;
+      attempt.closeGeneration = 3;
       return Promise.reject(new Error("provider client exploded"));
     },
     quiet,
   );
   assertEquals(response.status, 500);
-  assertEquals(reopenCalls(rpcCalls)[0].args, {
-    p_session_id: SESSION,
-    p_order_id: ORDER,
-    p_subtotal_cents: 900,
-    p_tip_cents: 0,
-  });
+  assertEquals(reopenCalls(rpcCalls)[0].args, { p_session_id: SESSION, p_close_generation: 3 });
 });
 
-Deno.test("#4490 reopen: every attempt gets its own id, and the same id reaches the reopen", async () => {
-  const seen: string[] = [];
-  for (let i = 0; i < 3; i++) {
-    const { client, rpcCalls } = fakeClient();
-    let fromRun = "";
-    await withUnsentTabBillReopen(
-      client,
-      SESSION,
-      (attempt) => {
-        fromRun = attempt.attemptId;
-        return Promise.resolve(staffFail("buyer_name_required"));
-      },
-      quiet,
-    );
-    assert(UUID_V4.test(fromRun), fromRun);
-    assertEquals(rpcCalls[0].args.p_attempt_id, fromRun, "the id run() stamps is the id the reopen sends");
-    seen.push(fromRun);
-  }
-  assertEquals(new Set(seen).size, 3, "a fresh id per attempt");
+Deno.test("#4490 reopen: the generation run() records is the one the reopen sends", async () => {
+  const { client, rpcCalls } = fakeClient();
+  await withUnsentTabBillReopen(
+    client,
+    SESSION,
+    (attempt) => {
+      beginTabBillAttempt(attempt, { closeGeneration: 12, outstandingSubtotalCents: 500 });
+      return Promise.resolve(staffFail("buyer_name_required"));
+    },
+    quiet,
+  );
+  assertEquals(reopenCalls(rpcCalls).map((c) => c.args), [{ p_session_id: SESSION, p_close_generation: 12 }]);
 });
 
-Deno.test("#4490 beginTabBillAttempt: records the close's subtotal and tip, returns all three sums", () => {
-  const attempt: TabBillAttempt = { attemptId: "a", settlementOrderId: null, subtotalCents: null, tipCents: null };
+Deno.test("#4490 beginTabBillAttempt: records the close's generation, returns all three sums", () => {
+  const attempt: TabBillAttempt = { closeGeneration: null };
   const totals = beginTabBillAttempt(attempt, {
+    closeGeneration: 7,
     outstandingSubtotalCents: 1000,
     outstandingServiceChargeCents: 120,
     outstandingTipCents: 75,
   });
   assertEquals(totals, { subtotal: 1000, serviceCharge: 120, tip: 75 });
-  assertEquals(attempt, { attemptId: "a", settlementOrderId: null, subtotalCents: 1000, tipCents: 75 });
-  const empty: TabBillAttempt = { attemptId: "b", settlementOrderId: null, subtotalCents: null, tipCents: null };
-  assertEquals(beginTabBillAttempt(empty, {}), { subtotal: 0, serviceCharge: 0, tip: 0 });
-  assertEquals([empty.subtotalCents, empty.tipCents], [0, 0], "missing sums read as 0, as the close sends them");
+  assertEquals(attempt, { closeGeneration: 7 });
+  // A close from before 20281211004490 (or a malformed one) has no
+  // generation: null, so the reopen falls back or answers invalid_attempt.
+  for (const bad of [undefined, null, "7", 0, -1, 1.5, Number.NaN, 2 ** 60]) {
+    const a: TabBillAttempt = { closeGeneration: 99 };
+    beginTabBillAttempt(a, { closeGeneration: bad });
+    assertEquals(a.closeGeneration, null, String(bad));
+  }
+  assertEquals(beginTabBillAttempt({ closeGeneration: null }, {}), { subtotal: 0, serviceCharge: 0, tip: 0 });
 });
 
-// Deploy order: the edge ships on merge, migration 20281210004490 later.
-Deno.test("#4490 reopen: before the scoped migration, PGRST202 falls back to the session reopen once", async () => {
+Deno.test("#4490 reopen: before the generation migration, PGRST202 falls back to the session reopen once", async () => {
   const answers: RpcAnswer[] = [
-    { error: { code: "PGRST202", message: "Could not find the function public.issue_3645_reopen_unsent_tab_bill(p_order_id, p_session_id, p_subtotal_cents, p_tip_cents) in the schema cache" } },
+    { error: { code: "PGRST202", message: "Could not find the function public.issue_3645_reopen_unsent_tab_bill(p_close_generation, p_session_id) in the schema cache" } },
     { data: { reopened: true, retired: 1 } },
   ];
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -356,19 +327,16 @@ Deno.test("#4490 reopen: before the scoped migration, PGRST202 falls back to the
     client,
     SESSION,
     (attempt) => {
-      attempt.subtotalCents = 1200;
-      attempt.tipCents = 0;
-      attempt.settlementOrderId = ORDER;
+      attempt.closeGeneration = 3;
       return Promise.resolve(original);
     },
     (message) => logged.push(message),
   );
   assertStrictEquals(response, original);
   assertEquals(rpcCalls.map((c) => c.args), [
-    { p_session_id: SESSION, p_order_id: ORDER, p_subtotal_cents: 1200, p_tip_cents: 0 },
+    { p_session_id: SESSION, p_close_generation: 3 },
     { p_session_id: SESSION },
-  ].map((args, i) => i === 0 ? { ...args, p_attempt_id: rpcCalls[0].args.p_attempt_id } : args));
-  assert(UUID_V4.test(String(rpcCalls[0].args.p_attempt_id)));
+  ]);
   assert(logged.some((m) => m.includes("scoped tab reopen not applied yet")), logged.join("|"));
   assertEquals(logged.some((m) => m.includes("tab left settling")), false, "the fallback reopened");
 });
@@ -499,7 +467,7 @@ Deno.test("#3645 reopen: reopenUnsentTabBill never throws", async () => {
   await reopenUnsentTabBill(
     client,
     SESSION,
-    { attemptId: crypto.randomUUID(), settlementOrderId: ORDER, subtotalCents: 1000, tipCents: 0 },
+    { closeGeneration: 4 },
     quiet,
   );
 });

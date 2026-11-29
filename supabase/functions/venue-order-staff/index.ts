@@ -1198,15 +1198,15 @@ async function handleTabClose(
   // Issue #3645 — from here the tab sits at `settling`. Any refusal or throw
   // before the bill is out reopens it (issue_3645_reopen_unsent_tab_bill), so
   // the table is never stuck on a tab with no bill anywhere. The original
-  // refusal still reaches the pad. The reopen is scoped to THIS attempt
-  // (`attempt`: its totals and settlement order), so a slow close refused
-  // after a newer close began never cancels that newer close's bill.
+  // refusal still reaches the pad. The reopen is scoped to THIS close
+  // (`attempt`: its generation), so a slow close refused after a newer close
+  // began never cancels that newer close's bill.
   return await withUnsentTabBillReopen(supabase, sessionId, async (attempt) => {
     // bill_to_phone — the tab sits at `settling` and ONE settlement order carries
     // the outstanding total onto the normal rail. The three sums arrive SEPARATE
     // so the tip never enters the settlement order's fee basis.
-    // The totals this attempt closed, recorded first: the reopen checks the
-    // tab still sums to them, so a stale attempt never reopens a newer tab.
+    // This close's generation, recorded first: only the latest close may
+    // reopen the tab, so a stale close never reopens a newer one's.
     const { subtotal, serviceCharge, tip } = beginTabBillAttempt(attempt, result);
     if (subtotal + serviceCharge + tip <= 0) return fail("order_total_invalid");
 
@@ -1268,13 +1268,7 @@ async function handleTabClose(
         total_cents: subtotal + serviceCharge + tip,
         payment_status: "pending",
         idempotency_key: `venue_tab_settlement:${sessionId}`,
-        // The attempt id: only the attempt that inserted this order may
-        // reopen the tab with it (a replaying close never owns it).
-        metadata: {
-          tab_settlement: true,
-          settles_session_id: sessionId,
-          close_attempt_id: attempt.attemptId,
-        },
+        metadata: { tab_settlement: true, settles_session_id: sessionId },
       })
       .select("id")
       .single();
@@ -1302,7 +1296,6 @@ async function handleTabClose(
     } else {
       settlementOrderId = String((created as Record<string, unknown>).id);
     }
-    attempt.settlementOrderId = settlementOrderId;
 
     return await billToPhone(supabase, {
       orderId: settlementOrderId,

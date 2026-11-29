@@ -1,7 +1,7 @@
 -- Issue #3645 bundle D1: real two-session PostgreSQL 17 regressions for
--- migration 20281209003645 (the reopen as 20281210004490 scopes it, #4490:
--- every call passes the attempt's settlement order, its attempt id (NULL: the
--- fixtures' orders carry none) and its totals, 1,000 + 0). Fixtures are committed (dblink sessions must see
+-- migration 20281209003645 (the reopen as 20281211004490 scopes it, #4490:
+-- every reopen passes the close generation it was given; pg_temp.gen reads
+-- the tab's current one). Fixtures are committed (dblink sessions must see
 -- them) under brands slugged 'issue-3645-d1cc-' and removed at the end.
 --
 -- C1 send_bill holds the tab first: a reopen waits, then answers bill_out.
@@ -13,6 +13,8 @@
 --    then asks for the session): bill_out at once, no deadlock.
 -- C5 a send_bill (retried close) on that bill while it is finalizing:
 --    order_busy at once, no deadlock.
+-- C7 (#4490) a retried close holds the tab and bumps its generation: a reopen
+--    for the earlier generation waits, then answers superseded.
 -- C6 the one-time repair meets a stuck tab whose session a close holds: it is
 --    skipped at once and left untouched, and the other stuck tab reopens.
 -- C8 (#4490) two pads send the same tab's bill at once: the second waits on
@@ -103,6 +105,9 @@ END
 $f$;
 CREATE FUNCTION pg_temp.cc(p_k text) RETURNS uuid
 LANGUAGE sql STABLE AS $$ SELECT v FROM issue_3645_d1_cc.ids WHERE k = p_k $$;
+-- The tab's current close generation (#4490): what its latest close holds.
+CREATE FUNCTION pg_temp.gen(p_session uuid) RETURNS bigint
+LANGUAGE sql STABLE AS $$ SELECT close_generation FROM public.venue_order_sessions WHERE id = p_session $$;
 CREATE FUNCTION pg_temp.conn() RETURNS text
 LANGUAGE sql STABLE AS $$ SELECT conn FROM issue_3645_d1_cc.conn $$;
 
@@ -173,7 +178,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
-  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b', 'c8', 'c9'] LOOP
+  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b', 'c7', 'c8', 'c9'] LOOP
     INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency)
     VALUES (v_brand, v_venue, v_spot, 'GBP') RETURNING id INTO v_s;
     INSERT INTO public.venue_orders (
@@ -242,7 +247,7 @@ BEGIN
     RAISE EXCEPTION 'C1 setup: the send_bill session finished too early';
   END IF;
   v_t0 := clock_timestamp();
-  v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c1'), pg_temp.cc('so:c1'), NULL, 1000, 0);
+  v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c1'), pg_temp.gen(pg_temp.cc('s:c1')));
   PERFORM * FROM dblink_get_result('issue3645d1_c1', false) AS t(r text);
   v_err := nullif(dblink_error_message('issue3645d1_c1'), 'OK');
   PERFORM dblink_disconnect('issue3645d1_c1');
@@ -266,10 +271,10 @@ BEGIN
   PERFORM dblink_connect('issue3645d1_c2', pg_temp.conn());
   PERFORM dblink_send_query('issue3645d1_c2', format($q$
     DO $do$ BEGIN
-      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid, %L::uuid, NULL, 1000, 0);
+      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid, %s::bigint);
       PERFORM pg_sleep(2);
     END $do$
-  $q$, pg_temp.cc('s:c2'), pg_temp.cc('so:c2')));
+  $q$, pg_temp.cc('s:c2'), pg_temp.gen(pg_temp.cc('s:c2'))));
   PERFORM pg_sleep(0.5);
   IF dblink_is_busy('issue3645d1_c2') <> 1 THEN
     RAISE EXCEPTION 'C2 setup: the reopen session finished too early';
@@ -313,7 +318,7 @@ BEGIN
   -- The reopen's order locks would deadlock with the close's order updates if
   -- it took them before the session.
   BEGIN
-    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c3a'), pg_temp.cc('so:c3a'), NULL, 1000, 0);
+    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c3a'), pg_temp.gen(pg_temp.cc('s:c3a')));
   EXCEPTION WHEN deadlock_detected THEN
     v := jsonb_build_object('error', 'deadlock_detected');
   END;
@@ -329,10 +334,10 @@ BEGIN
   PERFORM dblink_connect('issue3645d1_c3b', pg_temp.conn());
   PERFORM dblink_send_query('issue3645d1_c3b', format($q$
     DO $do$ BEGIN
-      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid, %L::uuid, NULL, 1000, 0);
+      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid, %s::bigint);
       PERFORM pg_sleep(2);
     END $do$
-  $q$, pg_temp.cc('s:c3b'), pg_temp.cc('so:c3b')));
+  $q$, pg_temp.cc('s:c3b'), pg_temp.gen(pg_temp.cc('s:c3b'))));
   PERFORM pg_sleep(0.5);
   IF dblink_is_busy('issue3645d1_c3b') <> 1 THEN
     RAISE EXCEPTION 'C3b setup: the reopen session finished too early';
@@ -379,7 +384,7 @@ BEGIN
   END IF;
   v_t0 := clock_timestamp();
   BEGIN
-    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c4'), pg_temp.cc('so:c4'), NULL, 1000, 0);
+    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c4'), pg_temp.gen(pg_temp.cc('s:c4')));
   EXCEPTION WHEN deadlock_detected THEN
     v := jsonb_build_object('error', 'deadlock_detected');
   END;
@@ -510,6 +515,43 @@ BEGIN
     format('C6b the skipped tab is untouched: still settling, its settlement order pending under the live key (close error %s)', v_err));
 END
 $c6b$;
+
+-- C7 (#4490): a retried close holds the session and bumps the generation; a
+-- reopen for the earlier generation waits, then answers superseded and leaves
+-- the tab and its order alone.
+DO $c7$
+DECLARE
+  v_old bigint := pg_temp.gen(pg_temp.cc('s:c7'));
+  v_t0 timestamptz;
+  v jsonb;
+  v_err text;
+BEGIN
+  PERFORM dblink_connect('issue3645d1_c7', pg_temp.conn());
+  PERFORM dblink_send_query('issue3645d1_c7', format($q$
+    DO $do$ BEGIN
+      PERFORM set_config('request.jwt.claim.sub', %2$L, true);
+      PERFORM public.biz_venue_tab_close(%1$L::uuid, 'bill_to_phone');
+      PERFORM pg_sleep(2);
+    END $do$
+  $q$, pg_temp.cc('s:c7'), '3645d1cc-0000-4000-8000-000000000001'));
+  PERFORM pg_sleep(0.5);
+  IF dblink_is_busy('issue3645d1_c7') <> 1 THEN
+    RAISE EXCEPTION 'C7 setup: the close session finished too early';
+  END IF;
+  v_t0 := clock_timestamp();
+  v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c7'), v_old);
+  PERFORM * FROM dblink_get_result('issue3645d1_c7', false) AS t(r text);
+  v_err := nullif(dblink_error_message('issue3645d1_c7'), 'OK');
+  PERFORM dblink_disconnect('issue3645d1_c7');
+  PERFORM pg_temp.ok(v_err IS NULL AND v = '{"reopened": false, "reason": "superseded"}'::jsonb
+      AND clock_timestamp() - v_t0 >= interval '1 second'
+      AND pg_temp.gen(pg_temp.cc('s:c7')) = v_old + 1
+      AND (SELECT tab_state FROM public.venue_order_sessions WHERE id = pg_temp.cc('s:c7')) = 'settling'
+      AND (SELECT payment_status = 'pending' AND idempotency_key = 'venue_tab_settlement:' || pg_temp.cc('s:c7')
+           FROM public.venue_orders WHERE id = pg_temp.cc('so:c7')),
+    format('C7 a reopen behind a newer close waits, then answers superseded, untouched (%s, close error %s)', v, v_err));
+END
+$c7$;
 
 -- C8: two sends of one bill. The first holds the session; the second waits,
 -- then finds the bill on the rail and answers resume without a write.
@@ -651,4 +693,4 @@ COMMIT;
 RESET search_path;
 DROP SCHEMA issue_3645_d1_cc CASCADE;
 
-\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C6, C8, C9)'
+\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C9)'

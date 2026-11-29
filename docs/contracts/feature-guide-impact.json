@@ -4268,7 +4268,8 @@
         "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql",
         "supabase/functions/_shared/venueBillResume.ts",
         "supabase/functions/_shared/venueOrderPaymentContinuation.ts",
-        "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql"
+        "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql",
+        "supabase/migrations/20281211004490_issue_4490_tab_close_generation.sql"
       ]
     },
     {
