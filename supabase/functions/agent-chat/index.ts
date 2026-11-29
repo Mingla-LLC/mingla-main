@@ -344,6 +344,7 @@ import {
   ariGuideForcedCalls,
   ariGuideInitialCalls,
   ariGuideRecoveryCalls,
+  ariLoopStopRecovery,
 } from "../_shared/ariGuideKnowledge.ts";
 import { isPseudoToolCallText } from "../_shared/agentGeminiContents.ts";
 import {
@@ -5772,6 +5773,11 @@ ${boundedAgentContext}
         semanticMessage,
         activeBrand?.id ?? null,
       );
+      const guideInitialCalls = !understandFirst
+        ? []
+        : escalation.escalate
+        ? ariGuideForcedCalls(semanticMessage)
+        : ariGuideInitialCalls(semanticMessage);
       const initialCalls = settingsInitialCall
         ? [settingsInitialCall]
         : websiteWorkspace && activeBrand
@@ -5781,6 +5787,10 @@ ${boundedAgentContext}
         }]
         : websiteInitialCalls.length > 0
         ? websiteInitialCalls
+        // #4637: a generic how-to question uses the Feature Guide before a
+        // broad truth lane can turn it into repeated event-specific reads.
+        : guideInitialCalls.length > 0
+        ? guideInitialCalls
         : truthReadLane === "team" && activeBrand
         ? [{ name: "list_brand_team", args: { brand_id: activeBrand.id } }]
         : (truthReadLane === "event" || truthReadLane === "event_money" ||
@@ -5850,18 +5860,7 @@ ${boundedAgentContext}
         }]
         : deterministicRead
         ? deterministicRead.calls
-        // #3355 ship-prep (I-ARI-GUIDE-ONLY-WHEN-ON): no guide reads with
-        // the switch off.
-        : !understandFirst
-        ? []
-        // #3355 Wave D (D4): a stuck host's answer comes from the guide
-        // and the App Map, read before the model.
-        : escalation.escalate
-        ? ariGuideForcedCalls(semanticMessage)
-        // #3355 Wave B (B1, I-ARI-KNOWLEDGE-FROM-GUIDE): a how-to or
-        // "can I / I want to" ask reads the Feature Guide first, so steps
-        // and "can't" answers come from the guide, not from memory.
-        : ariGuideInitialCalls(semanticMessage);
+        : [];
       let lastProgressEvent: string | null = null;
       let sideModelFailed = false;
       let loopModelTimedOut = false;
@@ -7006,9 +7005,16 @@ ${boundedAgentContext}
           ? "I couldn't prepare the ticket change for approval, so nothing was saved. I need to verify the matching event and create its review card before you can approve the change."
           : loopResult.kind === "text"
           ? loopResult.text
-          // #3355 P3: honest stop words — the loop only reads, so nothing
-          // changed; a verified refusal is named, nothing else is implied.
-          : honestLoopStopText(loopResult.reason, loopResult.observations));
+          : ariLoopStopRecovery({
+            reason: loopResult.reason,
+            ownerMessage: semanticMessage,
+            targetTool: turnTargetToolName,
+            statedValues: turnRoute.statedValues,
+            observations: loopResult.observations,
+          }) ??
+            // #3355 P3: honest stop words — the loop only reads, so nothing
+            // changed; a verified refusal is named, nothing else is implied.
+            honestLoopStopText(loopResult.reason, loopResult.observations));
       const usedResearch = loopResult.observations.some((observation) =>
         [
           "search_public_web",

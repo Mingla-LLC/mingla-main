@@ -27,6 +27,7 @@ import {
   composeAriCapabilitiesAnswer,
   composeAriCapabilityGap,
 } from "../ariCapabilitiesAnswer.ts";
+import { ariLoopStopRecovery } from "../ariGuideKnowledge.ts";
 import {
   buildAriConversationBrief,
   selectAriHistoryWindow,
@@ -184,6 +185,68 @@ Deno.test("#4637 production regression: settings reads cannot collapse to filler
   });
   assertMatch(fallback, /event settings/i);
   assertEquals(isAriFillerOnly(fallback), false);
+});
+
+Deno.test("#4637 a discount loop cap asks for missing proposal inputs instead of generic failure", () => {
+  const recovery = ariLoopStopRecovery({
+    reason: "budget",
+    ownerMessage:
+      "I want discount codes for influencers to give their followers",
+    targetTool: "create_discount",
+    statedValues: {},
+    observations: [],
+  });
+  assertMatch(recovery ?? "", /nothing was changed/i);
+  assertMatch(recovery ?? "", /event or tickets/i);
+  assertMatch(recovery ?? "", /the code/i);
+  assertMatch(recovery ?? "", /percentage or fixed amount/i);
+  assertEquals(
+    ariLoopStopRecovery({
+      reason: "deadline",
+      ownerMessage: "Make a code",
+      targetTool: "create_discount",
+      statedValues: {},
+      observations: [],
+    }),
+    null,
+  );
+});
+
+Deno.test("#4637 a failed how-to loop keeps the best grounded guide answer", async () => {
+  const answer = ariLoopStopRecovery({
+    reason: "errors",
+    ownerMessage: "How do refunds work for my guests?",
+    targetTool: null,
+    statedValues: {},
+    observations: [{
+      tool: "search_mingla_guide",
+      args: {},
+      result: {
+        results: [{
+          capability_key: "checkout-refund-bank",
+          status: "needs_review",
+          support_wording: "Open the personal bank-details link.",
+        }, {
+          capability_key: "offerings-refund-policy",
+          status: "needs_review",
+          support_wording:
+            "Hosts choose refund terms; event and experience refunds are issued from Orders, while trip buyers use Manage your booking.",
+        }],
+      },
+      elapsedMs: 1,
+    }],
+  });
+  assertMatch(answer ?? "", /needs review/i);
+  assertMatch(answer ?? "", /refunds are issued from Orders/i);
+  assertEquals((answer ?? "").includes("bank-details"), false);
+
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const guideBranch = source.indexOf(": guideInitialCalls.length > 0");
+  const eventTruthBranch = source.indexOf(': truthReadLane === "team"');
+  assert(guideBranch > 0 && guideBranch < eventTruthBranch);
+  assertStringIncludes(source, "ariLoopStopRecovery({");
 });
 
 Deno.test("#4637 production regression: recent and exact-title settings resolve one bounded second read", () => {

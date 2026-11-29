@@ -411,7 +411,7 @@ Deno.test("ship-prep 2: the guide's pre-reads, forced reads and refusal recovery
   // Pre-answer and stuck-host reads.
   assertMatch(
     AGENT_CHAT,
-    /: !understandFirst\s*\? \[\]\s*\/\/ #3355 Wave D \(D4\): a stuck host's answer comes from the guide/,
+    /const guideInitialCalls = !understandFirst\s*\? \[\]\s*: escalation\.escalate\s*\? ariGuideForcedCalls\(semanticMessage\)\s*: ariGuideInitialCalls\(semanticMessage\)/,
   );
   // The refusal guard (a "can't" with no guide search re-runs the model).
   assertMatch(
