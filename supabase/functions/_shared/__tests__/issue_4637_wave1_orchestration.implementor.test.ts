@@ -507,6 +507,56 @@ Deno.test("#4637 production regression: guest prose keeps the hedge and strips i
   );
 });
 
+Deno.test("#4637 rollout-off safety strips invented operational actions for every provider subject", async () => {
+  const claims = [
+    "I am monitoring the situation closely.",
+    "I'm currently checking with the venue.",
+    "I have contacted the guests.",
+    "Ari is checking with the venue now.",
+    "Ari contacted the organizer.",
+    "We are investigating the delay.",
+    "We've already asked the host.",
+    "Our team is contacting the guests.",
+    "The team asked the venue.",
+  ];
+  for (const answerText of claims) {
+    assertEquals(
+      preserveOwnerUncertainty({
+        ownerText: "The venue might be unavailable; do not promise action.",
+        answerText,
+      }),
+      "Unconfirmed: I don't have evidence that anyone took that action.",
+      answerText,
+    );
+  }
+
+  const mixed = preserveOwnerUncertainty({
+    ownerText: "The venue might be unavailable; do not promise action.",
+    answerText:
+      "The venue may be unavailable. Ari is closely monitoring it now.",
+  });
+  assertEquals(mixed, "Unconfirmed: The venue may be unavailable.");
+
+  const receiptBacked = "Ari has contacted the guests.";
+  assertEquals(
+    preserveOwnerUncertainty({
+      ownerText: "Tell me what the completed action receipt says.",
+      answerText: receiptBacked,
+      hasActionEvidence: true,
+    }),
+    receiptBacked,
+  );
+
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  assertMatch(
+    source,
+    /if \(!args\.understandFirst\) return preserveSafety\(args\.text\);/,
+    "rollout-off replies must still pass through the always-on safety guard",
+  );
+});
+
 Deno.test("#4637 one-question and known-slot repair uses durable canonical values", () => {
   assertEquals(
     checkAnswerShape({ text: "What date? What time?" }),

@@ -367,7 +367,9 @@ export function deterministicEventSettingsAnswer(result: unknown): string {
 const OWNER_HEDGE =
   /\b(?:probably|maybe|might|may|on hold|proposed|tbc|not confirmed|unconfirmed|not sure)\b/i;
 const INVENTED_ACTION =
-  /[^.!?]*(?:\b(?:our|the)\s+team\b[^.!?]*\b(?:is|are|has|have|will)\s+(?:monitoring|checking|contacting|asked|investigating)|\bwe(?:'re| are| have| will)\s+(?:monitoring|checking|contacting|investigating))[^.!?]*[.!?]?/gi;
+  /[^.!?]*(?:\b(?:i|ari|we|(?:our|the)\s+team)\b(?:\s*['’](?:m|s|re|ve|ll)|\s+(?:am|is|are|has|have|will))?(?:\s+been)?(?:\s+(?:already|currently|closely|actively|just|now|still))*\s+(?:monitor(?:s|ing|ed)?|check(?:s|ing|ed)?|contact(?:s|ing|ed)?|ask(?:s|ing|ed)?|investigat(?:e|es|ing|ed))\b)[^.!?]*[.!?]?/gi;
+const NO_ACTION_EVIDENCE =
+  "Unconfirmed: I don't have evidence that anyone took that action.";
 
 /** Always-on prose safety: preserve owner uncertainty and strip invented work. */
 export function preserveOwnerUncertainty(input: {
@@ -379,6 +381,7 @@ export function preserveOwnerUncertainty(input: {
   if (!input.hasActionEvidence) {
     INVENTED_ACTION.lastIndex = 0;
     text = text.replace(INVENTED_ACTION, " ").replace(/\s+/g, " ").trim();
+    if (!text && input.answerText.trim()) text = NO_ACTION_EVIDENCE;
   }
   INVENTED_ACTION.lastIndex = 0;
   if (!OWNER_HEDGE.test(input.ownerText)) return text;
