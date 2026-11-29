@@ -816,7 +816,8 @@ export function phase3dContractDigest(manifest) {
 // issue #3645 D1 tab unsent bill reopen: registered migration 20281209003645 in the #1857, #1931 and #2117 replay inventories and its implementor and two-session concurrency pg17 suites with sidecars in the #1931 and #2117 inventories; no filtered-replay skip (it creates plpgsql functions over the #1790/#1792 tab tables those replays apply, and its one-time repair finds no settling tab there, so no #4490 Till object is reached); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #3645 D1 tab bill x main merge: merged origin/main 649feab532 (#4651 rows kept beside the #3645 D1 rows); re-sealed.
 // issue #3645 honest payout states x D1 tab bill merge: kept both migrations, all proof sets and filename order after merging origin/main fe2bdbaf21; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "77cebdb2443e395d4e7c559cb39954e8d418c672492f56cbde41277b856caeb7";
+// issue #4637 fresh-main reconciliation: registered all seven Ari migrations in the three preserved replay inventories and all Ari pg17 proofs in the two proof inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "c587332ca843b7cae796fe96c994176d11746621b84d3d13794840a5de3f18ef";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
