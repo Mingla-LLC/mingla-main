@@ -3,6 +3,7 @@ import {
   FlatList,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -35,6 +36,7 @@ import { ContactImportOutcomeGrid } from "./ContactImportOutcomeGrid";
 import { captureContactImport } from "./contactImportAnalytics";
 import { useShareNetworkState } from "../../components/ui/useShareNetworkState";
 import { useNavigation } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 type Step =
   "file" | "columns" | "preview" | "permission" | "importing" | "result";
 const targets: ContactImportTarget[] = [
@@ -87,14 +89,24 @@ export function ContactImportFlow({
   onReview,
   context = "book",
   onCompleted,
+  bottomInsetMode = "screen",
 }: {
   brandId: string;
   onViewBook: () => void;
   onReview?: () => void;
   context?: "book" | "manual_group";
   onCompleted?: (result: ContactImportResult) => void;
+  /**
+   * #4658 — "screen": the flow sits on a full route, so it clears the home bar
+   * itself. "sheet": SheetMobile already keeps its own bottom inset under the
+   * content, so the flow adds only the fixed gap (no double inset).
+   */
+  bottomInsetMode?: "screen" | "sheet";
 }): React.ReactElement {
   const api = useContactImport();
+  const insets = useSafeAreaInsets();
+  const bottomClearance =
+    (bottomInsetMode === "sheet" ? 0 : insets.bottom) + space[4];
   const navigation = useNavigation();
   const sanctionedExitRef = useRef(false);
   const [step, setStep] = useState<Step>("file"),
@@ -419,16 +431,21 @@ export function ContactImportFlow({
   if (step === "columns" && inspection)
     return (
       <View style={s.host}>
-        <Text accessibilityRole="header" style={s.h2}>
-          Map columns
-        </Text>
-        <Text style={s.body}>
-          {inspection.file.detectedProvider === "generic"
-            ? "Choose what each column means."
-            : `${inspection.file.detectedProvider === "eventbrite" ? "Eventbrite" : "Mailchimp"} columns detected`}
-        </Text>
         <FlatList
           data={inspection.file.headers}
+          contentContainerStyle={{ paddingBottom: bottomClearance }}
+          ListHeaderComponent={
+            <View style={s.columnsHeader}>
+              <Text accessibilityRole="header" style={s.h2}>
+                Map columns
+              </Text>
+              <Text style={s.body}>
+                {inspection.file.detectedProvider === "generic"
+                  ? "Choose what each column means."
+                  : `${inspection.file.detectedProvider === "eventbrite" ? "Eventbrite" : "Mailchimp"} columns detected`}
+              </Text>
+            </View>
+          }
           keyExtractor={(h) => h}
           initialNumToRender={14}
           renderItem={({ item, index }) => (
@@ -489,6 +506,7 @@ export function ContactImportFlow({
     return (
       <FlatList
         style={s.host}
+        contentContainerStyle={{ paddingBottom: bottomClearance }}
         data={preview.rows}
         keyExtractor={(r) => String(r.rowNumber)}
         ListHeaderComponent={
@@ -569,7 +587,7 @@ export function ContactImportFlow({
     );
   if (step === "importing")
     return (
-      <View style={s.center}>
+      <View style={[s.center, { paddingBottom: bottomClearance }]}>
         <Text accessibilityRole="header" style={s.h2}>
           Importing…
         </Text>
@@ -589,6 +607,7 @@ export function ContactImportFlow({
     return (
       <FlatList
         style={s.host}
+        contentContainerStyle={{ paddingBottom: bottomClearance }}
         data={result.resultRows}
         keyExtractor={(row) => String(row.rowNumber)}
         renderItem={({ item }) => (
@@ -645,7 +664,10 @@ export function ContactImportFlow({
       />
     );
   return (
-    <View style={s.section}>
+    <ScrollView
+      contentContainerStyle={[s.section, { paddingBottom: bottomClearance }]}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text accessibilityRole="header" style={s.h2}>
         {context === "manual_group" ? "Upload contacts" : "Import contacts"}
       </Text>
@@ -679,11 +701,11 @@ export function ContactImportFlow({
           disabled={api.inspect.isPending}
           onPress={inspect}
         />
-      )}{" "}
+      )}
       {api.inspect.isPending && (
         <Text style={s.body}>Reading your columns…</Text>
       )}
-    </View>
+    </ScrollView>
   );
 }
 const s = StyleSheet.create({
@@ -721,6 +743,11 @@ const s = StyleSheet.create({
           elevation: 0,
         }
       : null),
+  },
+  columnsHeader: {
+    paddingHorizontal: space[4],
+    paddingTop: space[4],
+    gap: space[2],
   },
   mapRow: {
     padding: space[4],
