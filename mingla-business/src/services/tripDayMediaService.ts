@@ -42,6 +42,7 @@ import {
   verifyBrandCoverPublicUrl,
 } from "../utils/brandCoverRules";
 import type { TripDayMedia } from "./tripsService";
+import { newUuid } from "../lib/secureId";
 
 export const TRIP_DAY_MEDIA_BUCKET = "event_covers";
 
@@ -166,17 +167,7 @@ export const resolveTripDayMediaContentType = (
 
 const isVideoMime = (mime: string): boolean => mime.startsWith("video/");
 
-const newOperationId = (): string => {
-  const cryptoRef = (globalThis as { crypto?: Crypto }).crypto;
-  if (cryptoRef && typeof cryptoRef.randomUUID === "function") {
-    return cryptoRef.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
-    const random = (Math.random() * 16) | 0;
-    const value = char === "x" ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
-};
+const newOperationId = (): string => newUuid();
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));

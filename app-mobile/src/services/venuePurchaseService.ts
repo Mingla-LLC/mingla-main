@@ -26,6 +26,7 @@ import {
   type VenueBooking,
   type VenueMember,
 } from "../components/purchases/venuePurchaseModel";
+import { newUuid } from "../lib/secureId.ts";
 
 export class VenuePurchaseError extends Error {
   readonly code: string;
@@ -42,12 +43,8 @@ export class VenuePurchaseError extends Error {
 
 type Fn = "venue-offers" | "venue-membership-pay-link" | "venue-waitlist";
 
-const randomId = (): string => {
-  const maybeCrypto = (globalThis as { crypto?: Crypto }).crypto;
-  return typeof maybeCrypto?.randomUUID === "function"
-    ? maybeCrypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
-};
+/** #4656 — the key suffix is a strict v4 UUID from the one secure ID owner. */
+const randomId = (): string => newUuid();
 
 /** One idempotency key per user action (a retry of the same tap reuses it). */
 export const venueActionKey = (scope: string): string => `venue-app:${scope}:${randomId()}`;

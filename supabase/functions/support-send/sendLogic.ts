@@ -39,9 +39,11 @@ export function parseSendRequest(
 ): ParseResult {
   if (!body || typeof body !== "object") return bad("bad_request");
   const b = body as Record<string, unknown>;
-  if (typeof b.ticketId !== "string" || !UUID_RE.test(b.ticketId)) {
+  if (typeof b.ticketId !== "string" || b.ticketId.length === 0) {
     return bad("ticketId_required");
   }
+  // #4656 — a present but malformed id is named, never a Postgres 22P02.
+  if (!UUID_RE.test(b.ticketId)) return bad("invalid_ticket_id");
   const content = typeof b.content === "string" ? b.content.trim() : "";
   if (content.length > MAX_CONTENT) return bad("content_too_long");
 

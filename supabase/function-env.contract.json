@@ -829,7 +829,10 @@
     },
     "contact-import": {
       "migration_fallback_top_level": [],
-      "optional_top_level": [],
+      "optional_top_level": [
+        "SENTRY_DSN",
+        "SENTRY_ENVIRONMENT"
+      ],
       "required_bundle_fields": {},
       "required_top_level": []
     },
@@ -1281,7 +1284,10 @@
     },
     "marketing-send": {
       "migration_fallback_top_level": [],
-      "optional_top_level": [],
+      "optional_top_level": [
+        "SENTRY_DSN",
+        "SENTRY_ENVIRONMENT"
+      ],
       "required_bundle_fields": {},
       "required_top_level": [
         "BUSINESS_WEB_ORIGIN",
@@ -2117,7 +2123,10 @@
     },
     "support-send": {
       "migration_fallback_top_level": [],
-      "optional_top_level": [],
+      "optional_top_level": [
+        "SENTRY_DSN",
+        "SENTRY_ENVIRONMENT"
+      ],
       "required_bundle_fields": {},
       "required_top_level": []
     },

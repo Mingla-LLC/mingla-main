@@ -372,8 +372,20 @@ const recorded = (paymentId: string, amountMinor: number, sale: unknown, replaye
 };
 
 const realCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+
+/**
+ * #4656: the Hermes condition. Hermes has no `crypto.randomUUID`; the
+ * `react-native-get-random-values` polyfill (installed at app entry, linked in
+ * every live binary) supplies `getRandomValues` only. A crypto with neither is
+ * not a shipped state: `newUuid()` fails closed with `secure_random_unavailable`.
+ */
+const hermesCrypto = (): { getRandomValues: <T extends ArrayBufferView | null>(array: T) => T } => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { webcrypto } = require("node:crypto") as { webcrypto: { getRandomValues: <T extends ArrayBufferView | null>(array: T) => T } };
+  return { getRandomValues: (array) => webcrypto.getRandomValues(array) };
+};
 const noCrypto = (): void => {
-  Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "crypto", { value: hermesCrypto(), configurable: true, writable: true });
 };
 const reset = (): void => {
   noCrypto();

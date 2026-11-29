@@ -177,6 +177,27 @@ async function auditPage(page: Page, findings: Finding[], where: { page: string;
 }
 
 test.describe("#2331 I-PRIVACY-BAR-NEVER-OCCLUDES on Host web (edge-based)", () => {
+  test("scroll-to-end reclaims the true bottom after late layout growth", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setContent(`
+      <style>html,body{margin:0}#late-growth{height:2000px}</style>
+      <main id="late-growth"></main>
+      <script>
+        addEventListener('scroll', () => {
+          setTimeout(() => { document.querySelector('#late-growth').style.height = '2001px' }, 50)
+        }, { once: true })
+      </script>
+    `);
+
+    await scrollEverythingToEnd(page);
+
+    const remaining = await page.evaluate(() => {
+      const scroller = document.scrollingElement;
+      return scroller === null ? Number.POSITIVE_INFINITY : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    });
+    expect(remaining).toBeLessThanOrEqual(0.5);
+  });
+
   for (const target of PAGES) {
     test(`${target.name}: ${target.full === true ? "every size, rotation" : "each breakpoint"} and state`, async ({ browser }) => {
       test.setTimeout(600_000);

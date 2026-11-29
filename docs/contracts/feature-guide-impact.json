@@ -4264,7 +4264,8 @@
         "mingla-business/src/components/venue/orderPad/VenueTabsCard.tsx",
         "mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx",
         "supabase/functions/_shared/venueTabBill.ts",
-        "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql"
+        "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql",
+        "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql"
       ]
     },
     {
@@ -4978,6 +4979,8 @@
     {
       "capability_key": "web-book-a-call",
       "paths": [
+        "mingla-marketing/app/schedule/EmbeddedScheduleClient.tsx",
+        "mingla-marketing/app/schedule/EmbeddedScheduleState.tsx",
         "mingla-marketing/app/schedule/ProgramCallPage.tsx",
         "mingla-marketing/app/schedule/creators/page.tsx",
         "mingla-marketing/app/schedule/layout.tsx",
@@ -5004,6 +5007,7 @@
         "mingla-marketing/app/apply/[slug]/booked/booked-client.tsx",
         "mingla-marketing/app/apply/[slug]/booked/page.tsx",
         "mingla-marketing/app/schedule/ScheduleClient.tsx",
+        "mingla-marketing/components/forms/embedded-schedule-island.tsx",
         "mingla-marketing/components/site/call-audience.tsx",
         "mingla-marketing/components/site/nav-call-link.tsx",
         "mingla-marketing/lib/cta-destination.ts",
@@ -5012,6 +5016,7 @@
         "supabase/functions/growth-tools-book/bookingConfirmation.ts",
         "supabase/functions/growth-tools-book/index.ts",
         "supabase/migrations/20281206024640_issue_4640_host_demo_conversion.sql",
+        "supabase/migrations/20281208014640_issue_4640_embedded_scheduler.sql",
         "supabase/migrations/20280712034452_issue_4452_lead_labels_and_calls.sql"
       ]
     },
@@ -7194,6 +7199,85 @@
       "capability_key": "venues-go-live-readiness",
       "paths": [
         "mingla-business/src/components/ui/VenueCoverButton.tsx"
+      ]
+    },
+    {
+      "capability_key": "marketing-buyer-blasts",
+      "paths": [
+        "app-mobile/index.js",
+        "app-mobile/index.ts",
+        "app-mobile/src/lib/installRuntimePolyfills.native.ts",
+        "app-mobile/src/lib/installRuntimePolyfills.ts",
+        "app-mobile/src/lib/secureId.ts",
+        "app-mobile/src/lib/secureRandomSafe.ts",
+        "mingla-business/index.js",
+        "mingla-business/src/lib/installSecureRandom.native.ts",
+        "mingla-business/src/lib/installSecureRandom.ts",
+        "mingla-business/src/lib/secureId.ts",
+        "mingla-business/src/lib/secureRandomSafe.ts",
+        "mingla-business/src/utils/randomId.ts"
+      ]
+    },
+    {
+      "capability_key": "marketing-analytics",
+      "paths": [
+        "app-mobile/src/services/offeringEngagementService.ts",
+        "mingla-business/src/services/offeringEngagementSend.ts"
+      ]
+    },
+    {
+      "capability_key": "discover-stays",
+      "paths": [
+        "app-mobile/src/services/stayGuestService.ts"
+      ]
+    },
+    {
+      "capability_key": "venues-insights",
+      "paths": [
+        "app-mobile/src/services/venueOrganicCaptureService.ts"
+      ]
+    },
+    {
+      "capability_key": "marketing-people",
+      "paths": [
+        "mingla-business/src/components/people/peopleRequestId.ts",
+        "mingla-business/src/hooks/marketing/useBrandPersonMaintenance.ts"
+      ]
+    },
+    {
+      "capability_key": "venues-menu",
+      "paths": [
+        "mingla-business/src/components/venue/menuModifierDraftId.ts"
+      ]
+    },
+    {
+      "capability_key": "events-cover-media",
+      "paths": [
+        "mingla-business/src/hooks/useEventCoverVideoUpload.ts"
+      ]
+    },
+    {
+      "capability_key": "brand-profile",
+      "paths": [
+        "mingla-business/src/services/businessRecentService.ts"
+      ]
+    },
+    {
+      "capability_key": "marketing-campaigns",
+      "paths": [
+        "mingla-business/src/services/growthToolsService.ts"
+      ]
+    },
+    {
+      "capability_key": "account-notification-settings",
+      "paths": [
+        "mingla-business/src/services/queueDeviceToken.ts"
+      ]
+    },
+    {
+      "capability_key": "trips-create",
+      "paths": [
+        "mingla-business/src/services/tripDayMediaService.ts"
       ]
     }
   ]

@@ -1,3 +1,4 @@
+import { secureRandomBytes } from "../lib/secureId";
 /**
  * #4490 P2 — where a signed-out guest's booking token lives on this device.
  *
@@ -126,14 +127,7 @@ const base64Url = (bytes: Uint8Array): string => {
 
 /** A random 43-character cart key (the guest's identity before the hold). */
 export function newCartKey(): string {
-  const cryptoApi = (globalThis as { crypto?: Crypto }).crypto;
-  const bytes = new Uint8Array(32);
-  if (cryptoApi?.getRandomValues) {
-    cryptoApi.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return base64Url(bytes);
+  return base64Url(secureRandomBytes(32));
 }
 
 /** This browser's cart key, made once and kept (so a retried hold matches its quote). */

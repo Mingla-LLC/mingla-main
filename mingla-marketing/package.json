@@ -42,7 +42,8 @@
     "test:issue-4339:built": "ISSUE_4339_BUILT=1 node --experimental-websocket --test lib/__tests__/issue-4339-host-landing.implementor.test.mjs lib/__tests__/issue-4339-site-chrome.implementor.test.mjs lib/__tests__/issue-4339-pages.implementor.test.mjs lib/__tests__/issue-4339-schedule.implementor.test.mjs lib/__tests__/issue-4339-calls.implementor.test.mjs lib/__tests__/issue-4339-city-weekend.implementor.test.mjs lib/__tests__/issue-4339-leftovers.implementor.test.mjs lib/__tests__/issue-4339-round-a.implementor.test.mjs lib/__tests__/issue-4339-round-b-seo.implementor.test.mjs lib/__tests__/issue-4339-round-b-tracking.implementor.test.mjs lib/__tests__/issue-4339-round-b-seo-more.implementor.test.mjs lib/__tests__/issue-4339-round-b-anti-copy.implementor.test.mjs lib/__tests__/issue-4339-round-b-speed.implementor.test.mjs lib/__tests__/issue-4339-cta-labels.implementor.test.mjs lib/__tests__/issue-4339-blog-button.implementor.test.mjs",
     "test:issue-4182": "node --experimental-strip-types scripts/issue-4182-local-agreement.implementor.happy.test.mjs",
     "test:issue-4452": "node scripts/issue-4452-site-manifest.check.mjs --self-test && node --test lib/__tests__/issue-4452-cta.implementor.test.mjs lib/__tests__/issue-4452-privacy-bar.implementor.test.mjs lib/__tests__/issue-4452-site-blocks.implementor.test.mjs lib/__tests__/issue-4452-rework-ui.implementor.test.mjs lib/__tests__/issue-4452-main-baseline.implementor.test.mjs",
-    "test:issue-4636": "node scripts/issue-4636-block-registry.mjs --check && node scripts/issue-4636-reserved-paths.mjs --check && node scripts/issue-4636-page-defaults.mjs --check && node --test lib/__tests__/issue-4636-block-registry.implementor.test.mjs lib/__tests__/issue-4636-block-validation.adversarial.implementor.test.mjs lib/__tests__/issue-4636-section-coverage.implementor.test.mjs lib/__tests__/issue-4636-db-parity.implementor.test.mjs lib/__tests__/issue-4636-published-pages.implementor.test.mjs lib/__tests__/issue-4636-published-pages.adversarial.implementor.test.mjs lib/__tests__/issue-4636-preview-editor.implementor.test.mjs lib/__tests__/issue-4636-preview-library-media.implementor.test.mjs"
+    "test:issue-4636": "node scripts/issue-4636-block-registry.mjs --check && node scripts/issue-4636-reserved-paths.mjs --check && node scripts/issue-4636-page-defaults.mjs --check && node --test lib/__tests__/issue-4636-block-registry.implementor.test.mjs lib/__tests__/issue-4636-block-validation.adversarial.implementor.test.mjs lib/__tests__/issue-4636-section-coverage.implementor.test.mjs lib/__tests__/issue-4636-db-parity.implementor.test.mjs lib/__tests__/issue-4636-published-pages.implementor.test.mjs lib/__tests__/issue-4636-published-pages.adversarial.implementor.test.mjs lib/__tests__/issue-4636-preview-editor.implementor.test.mjs lib/__tests__/issue-4636-preview-library-media.implementor.test.mjs",
+    "test:issue-4640": "node --test lib/__tests__/issue-4640-host-demo-conversion.implementor.test.mjs lib/__tests__/issue-4640-embedded-scheduler.render.test.mjs"
   },
   "dependencies": {
     "@mingla/calendar-web": "file:../packages/calendar-web",
@@ -67,6 +68,7 @@
     "eslint": "^9.17.0",
     "eslint-config-next": "^15.1.6",
     "postcss": "^8.5.23",
+    "react-test-renderer": "19.2.5",
     "tailwindcss": "^4.0.0",
     "tw-animate-css": "^1.2.0",
     "typescript": "^5.7.2"

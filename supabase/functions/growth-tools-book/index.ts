@@ -101,11 +101,16 @@ import {
   refreshCalendarAccessToken,
 } from "../_shared/googleCalendarAuth.ts";
 import {
+  bookedBookingHandoff,
+  claimBookingHandoff,
+  handoffConferenceRequestId,
   legacySchedulerProfile,
   loadSchedulerProfile,
   markBookingHandoffUsed,
   mergeBookingHandoff,
+  releaseBookingHandoff,
   resolveBookingHandoff,
+  type SchedulerConfig,
   schedulerKey,
   type SchedulerProfile,
   startBookingLifecycle,
@@ -535,7 +540,24 @@ async function handleBook(
   body: Record<string, unknown>,
   req: Request,
   profile: SchedulerProfile,
+  handoff: {
+    token: string;
+    claimId: string;
+    conferenceRequestId: string;
+    eventExists: boolean;
+  } | null = null,
+  handoffConfig: SchedulerConfig = {},
 ): Promise<Response> {
+  const failBeforeEvent = async (response: Response): Promise<Response> => {
+    if (handoff && !handoff.eventExists) {
+      await releaseBookingHandoff(
+        handoff.token,
+        handoff.claimId,
+        handoffConfig,
+      );
+    }
+    return response;
+  };
   const start = typeof body.start === "string" ? body.start : "";
   // #3601 — sanitizeLine at PARSE TIME, so the event `summary` (which interpolates
   // `venue`) is protected by the same pass as the description, without its format
@@ -559,28 +581,34 @@ async function handleBook(
     !Number.isFinite(startMs) || name.length < 2 || !EMAIL_RE.test(email) ||
     email.length > 254
   ) {
-    return json({ error: "validation" }, 400);
+    return await failBeforeEvent(json({ error: "validation" }, 400));
   }
   // #4339 §6 — what they run and their main social are required; website is
   // optional but must be a real address when given.
   const parsedContext = parseBookingContext(body);
   if (!parsedContext.ok) {
-    return json({ error: "validation", field: parsedContext.field }, 400);
+    return await failBeforeEvent(
+      json({ error: "validation", field: parsedContext.field }, 400),
+    );
   }
   const context = parsedContext.context;
   if (context.audience !== profile.audience) {
-    return json({ error: "validation", field: "audience" }, 400);
+    return await failBeforeEvent(
+      json({ error: "validation", field: "audience" }, 400),
+    );
   }
   // #4452 §4.6: phone (required for Creators and Locals), UTM, click source, form link, consent.
   const parsedExtras = parseBookingExtras(body, context.audience);
   if (!parsedExtras.ok) {
-    return json({ error: "validation", field: parsedExtras.field }, 400);
+    return await failBeforeEvent(
+      json({ error: "validation", field: parsedExtras.field }, 400),
+    );
   }
   const extras = parsedExtras.extras;
   const timeZone = parseTimeZone(body.time_zone);
   // Slot must be in the future (min notice) and land on a valid grid boundary.
   if (startMs < Date.now() + profile.minNoticeMinutes * 60_000) {
-    return json({ error: "validation" }, 400);
+    return await failBeforeEvent(json({ error: "validation" }, 400));
   }
   const endMs = startMs + profile.durationMinutes * 60 * 1000;
 
@@ -591,9 +619,13 @@ async function handleBook(
     new Date(endMs).toISOString(),
     profile.calendarId,
   );
-  if (busy === null) return json({ error: "calendar_unavailable" }, 502);
+  if (busy === null) {
+    return await failBeforeEvent(
+      json({ error: "calendar_unavailable" }, 502),
+    );
+  }
   if (busy.some((b) => startMs < b.end && endMs > b.start)) {
-    return json({ error: "slot_taken" }, 409);
+    return await failBeforeEvent(json({ error: "slot_taken" }, 409));
   }
 
   const res = await fetch(
@@ -623,7 +655,7 @@ async function handleBook(
         attendees: buildAttendees(email, name),
         conferenceData: {
           createRequest: {
-            requestId: crypto.randomUUID(),
+            requestId: handoff?.conferenceRequestId ?? crypto.randomUUID(),
             conferenceSolutionKey: { type: "hangoutsMeet" },
           },
         },
@@ -638,9 +670,12 @@ async function handleBook(
       res.status,
       detail.slice(0, 200),
     );
-    if (res.status === 409) return json({ error: "slot_taken" }, 409);
-    return json({ error: "calendar_unavailable" }, 502);
+    if (res.status === 409) {
+      return await failBeforeEvent(json({ error: "slot_taken" }, 409));
+    }
+    return await failBeforeEvent(json({ error: "calendar_unavailable" }, 502));
   }
+  if (handoff) handoff.eventExists = true;
   const ev = await res.json() as {
     id?: string;
     htmlLink?: string;
@@ -679,6 +714,9 @@ async function handleBook(
     schedulerKey: profile.key,
   });
   const leadWrite = await recordBookingLead(leadRow, leadConfig);
+  if (handoff && leadWrite === "written") {
+    await markBookingHandoffUsed(handoff.token, leadConfig);
+  }
   // #4571 W4: a booking from a host card's own link links itself to that card.
   // Awaited, never fails the booking; the booker is never told either way.
   if (scheduleToken && leadWrite === "written") {
@@ -724,10 +762,6 @@ async function handleBook(
     eventUrl: ev.htmlLink ?? null,
     scheduler: profile,
   });
-  if (body.handoff_token) {
-    await markBookingHandoffUsed(body.handoff_token, leadConfig);
-  }
-
   return json({
     ok: true,
     event_url: ev.htmlLink ?? null,
@@ -779,15 +813,52 @@ export async function handler(req: Request): Promise<Response> {
 
   let bookingBody = body;
   let profile: SchedulerProfile | null = null;
+  let activeHandoff: {
+    token: string;
+    claimId: string;
+    conferenceRequestId: string;
+    eventExists: boolean;
+  } | null = null;
   if (body.action === "book" && body.handoff_token) {
-    const handoff = await resolveBookingHandoff(
+    const handoff = await claimBookingHandoff(
       body.handoff_token,
       requestedKey,
       profileConfig,
     );
-    if (!handoff) return json({ error: "handoff_expired" }, 410);
+    if (!handoff) {
+      const booked = await bookedBookingHandoff(
+        body.handoff_token,
+        profileConfig,
+      );
+      if (booked) {
+        return json({
+          ok: true,
+          start: booked.start,
+          meet_url: booked.meetUrl,
+          replay: true,
+          lead_event_id: null,
+          goal_event_id: null,
+        });
+      }
+      const unresolved = await resolveBookingHandoff(
+        body.handoff_token,
+        requestedKey,
+        profileConfig,
+      );
+      return unresolved
+        ? json({ error: "booking_in_progress" }, 409)
+        : json({ error: "handoff_expired" }, 410);
+    }
     bookingBody = mergeBookingHandoff(body, handoff);
     profile = handoff.scheduler;
+    activeHandoff = {
+      token: String(body.handoff_token),
+      claimId: handoff.claimId,
+      conferenceRequestId: await handoffConferenceRequestId(
+        body.handoff_token,
+      ),
+      eventExists: false,
+    };
   } else {
     profile = await loadSchedulerProfile(requestedKey, profileConfig) ??
       legacySchedulerProfile(requestedKey, profileConfig);
@@ -798,16 +869,37 @@ export async function handler(req: Request): Promise<Response> {
   if (!token) {
     // Keys not configured yet (Seth hasn't minted the refresh token) or refresh
     // failed. The UI hides the picker on this signal.
+    if (activeHandoff) {
+      await releaseBookingHandoff(
+        activeHandoff.token,
+        activeHandoff.claimId,
+        profileConfig,
+      );
+    }
     return json({ error: "booking_unconfigured" }, 503);
   }
 
   try {
     if (body.action === "slots") return await handleSlots(token, profile);
     if (body.action === "book") {
-      return await handleBook(token, bookingBody, req, profile);
+      return await handleBook(
+        token,
+        bookingBody,
+        req,
+        profile,
+        activeHandoff,
+        profileConfig,
+      );
     }
     return json({ error: "validation" }, 400);
   } catch (err) {
+    if (activeHandoff && !activeHandoff.eventExists) {
+      await releaseBookingHandoff(
+        activeHandoff.token,
+        activeHandoff.claimId,
+        profileConfig,
+      );
+    }
     console.error(
       "[growth-tools-book] unexpected error",
       err instanceof Error ? err.message : String(err),

@@ -8,7 +8,7 @@ import {
   type SubmitDb,
 } from "./submit.ts";
 
-Deno.test("#4640 a validated Host form becomes the scheduler's small plain payload", () => {
+Deno.test("#4640 the real seven-question Large events form gets its Host type from form settings", () => {
   const form = {
     id: "46400000-0000-4000-8000-000000000001",
     key: "host-demo",
@@ -30,11 +30,18 @@ Deno.test("#4640 a validated Host form becomes the scheduler's small plain paylo
           required: true,
         },
         {
-          key: "icp",
+          key: "pick_one",
           type: "single",
-          label: "What do you run?",
+          label: "How big is your event?",
           required: true,
-          options: ["Events"],
+          options: ["1,000+ people"],
+        },
+        {
+          key: "pick_one_2",
+          type: "single",
+          label: "How often do you run it?",
+          required: true,
+          options: ["Several times a year"],
         },
         {
           key: "social",
@@ -45,6 +52,11 @@ Deno.test("#4640 a validated Host form becomes the scheduler's small plain paylo
       ],
       ads: { lead_on: true, goal: "call_booked" },
       routing: { card: { on: false } },
+      after_submit: {
+        action: "book_call",
+        scheduler_key: "host-demo",
+        booking_defaults: { icp: "events" },
+      },
     },
   } as LiveForm;
   const payload = bookingHandoffPayload(form, {
@@ -52,7 +64,8 @@ Deno.test("#4640 a validated Host form becomes the scheduler's small plain paylo
     email: "ada@example.com",
     phone: "+2348012345678",
     venue: "Ada Hall",
-    icp: "Events",
+    pick_one: "1,000+ people",
+    pick_one_2: "Several times a year",
     social: { platform: "instagram", url: "https://instagram.com/adahall" },
   }, {
     name: "Ada Host",

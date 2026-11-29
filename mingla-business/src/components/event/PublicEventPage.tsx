@@ -267,6 +267,7 @@ import { useThemeFont } from "../../theme/useThemeFont";
 
 import { ShareModal } from "../ui/ShareModal";
 import { Toast } from "../ui/Toast";
+import { newUuid } from "../../lib/secureId";
 import { themeFontFace } from "@mingla/offering-rendering/themeAccentStyle";
 import { premiumDesktopBarDockStyle } from "@mingla/offering-rendering/offeringFrameMetrics";
 
@@ -1933,7 +1934,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   const handleChipIn = useCallback(
     async ({ amountCents }: { amountCents: number }): Promise<ChipInResult> => {
       const contact = lastRsvpContactRef.current;
-      chipInIdempotencyRef.current ??= crypto.randomUUID();
+      chipInIdempotencyRef.current ??= newUuid();
       const res = await submitRsvpContribution({
         eventId: event.id,
         amountCents,

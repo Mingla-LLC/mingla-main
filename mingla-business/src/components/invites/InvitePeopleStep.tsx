@@ -365,20 +365,23 @@ export function InvitePeopleStep({
         : {}),
     };
     const key = JSON.stringify([plan.selectionRevision, normalized]);
-    if (!exactRetry || pendingReceipt.current?.key !== key) {
-      pendingReceipt.current = {
-        key,
-        id: createWizardInviteRequestId(),
-        selection: normalized,
-        expectedRevision: plan.selectionRevision,
-      };
-    }
-    const receipt = pendingReceipt.current;
-    if (receipt === null) return false;
     if (localDesired !== null) setDesiredIds(sortedUnique(localDesired));
     if (description !== null) setDirtyDescription(description);
     setSaveError(null);
     try {
+      // #4656 — the request id is minted INSIDE the try: with no secure random
+      // source it throws a WizardInvitePlanError that lands in saveError below,
+      // instead of rejecting a `void persistSelection(...)` promise unseen.
+      if (!exactRetry || pendingReceipt.current?.key !== key) {
+        pendingReceipt.current = {
+          key,
+          id: createWizardInviteRequestId(),
+          selection: normalized,
+          expectedRevision: plan.selectionRevision,
+        };
+      }
+      const receipt = pendingReceipt.current;
+      if (receipt === null) return false;
       const next = await model.replace.mutateAsync({
         selection: receipt.selection,
         expectedRevision: receipt.expectedRevision,

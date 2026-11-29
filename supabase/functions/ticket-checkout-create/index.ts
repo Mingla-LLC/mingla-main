@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { wrapEdgeHandler } from "../_shared/structuredLog.ts";
+import { logError, wrapEdgeHandler } from "../_shared/structuredLog.ts";
 import { fireBuyerPurchaseConfirmationPush } from "../_shared/businessNotifyTriggers.ts";
 // ISSUE-865 WP-B — post-finalize ad-conversion hook (idempotent + fail-open).
 // persistAttributionClickId (WP-C, P2-1): the DECOUPLED, fail-open threading
@@ -227,6 +227,23 @@ import {
   BRAND_SETUP_INCOMPLETE,
   vatCountryMissing,
 } from "../_shared/vatCountryGuard.ts";
+
+const CHECKOUT_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * #4656 — a lookup failure is logged with its Postgres code; the raw Postgres
+ * message never reaches the buyer. Response codes are unchanged.
+ */
+function logLookupFailure(
+  message: string,
+  error: { message?: string; code?: string } | null,
+): void {
+  logError(message, String(error?.message ?? "unknown"), {
+    fn: "ticket-checkout-create",
+    pg_code: typeof error?.code === "string" ? error.code : null,
+  });
+}
 
 async function siteAttributionDigest(value: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -1181,6 +1198,13 @@ export const createTicketCheckoutCreateHandler = (
       : lines.map((line) => ({ ...line, addonPaymentMode }));
 
     if (!eventId) return refuse({ error: "event_id_required" }, 400);
+    // #4656 — a malformed id is named before any lookup can raise 22P02.
+    if (
+      !CHECKOUT_UUID_PATTERN.test(eventId) ||
+      (eventDateId !== null && !CHECKOUT_UUID_PATTERN.test(eventDateId))
+    ) {
+      return refuse({ error: "invalid_event_id" }, 400);
+    }
     if (buyerName.length < 2) {
       return refuse({ error: "buyer_name_required" }, 400);
     }
@@ -1245,14 +1269,8 @@ export const createTicketCheckoutCreateHandler = (
       .eq("status", "active")
       .gt("end_at", new Date().toISOString());
     if (futureDateErr !== null) {
-      console.error(
-        "[ticket-checkout-create] event_dates lookup failed",
-        futureDateErr,
-      );
-      return jsonResponse(
-        { error: "event_date_lookup_failed", detail: futureDateErr.message },
-        500,
-      );
+      logLookupFailure("[ticket-checkout-create] event_dates lookup failed", futureDateErr);
+      return jsonResponse({ error: "event_date_lookup_failed" }, 500);
     }
     if ((futureDateCount ?? 0) === 0) {
       // issue #3281 — upcoming dates exist but every one is cancelled: answer
@@ -1266,14 +1284,8 @@ export const createTicketCheckoutCreateHandler = (
           .eq("status", "cancelled")
           .gt("end_at", new Date().toISOString());
       if (cancelledErr !== null) {
-        console.error(
-          "[ticket-checkout-create] cancelled event_dates lookup failed",
-          cancelledErr,
-        );
-        return jsonResponse(
-          { error: "event_date_lookup_failed", detail: cancelledErr.message },
-          500,
-        );
+        logLookupFailure("[ticket-checkout-create] cancelled event_dates lookup failed", cancelledErr);
+        return jsonResponse({ error: "event_date_lookup_failed" }, 500);
       }
       if ((cancelledUpcomingCount ?? 0) > 0) {
         return refuse({ error: "occurrence_not_available" }, 422);
@@ -1296,14 +1308,8 @@ export const createTicketCheckoutCreateHandler = (
         .eq("event_id", eventId)
         .maybeSingle();
       if (occErr !== null) {
-        console.error(
-          "[ticket-checkout-create] occurrence lookup failed",
-          occErr,
-        );
-        return jsonResponse(
-          { error: "occurrence_lookup_failed", detail: occErr.message },
-          500,
-        );
+        logLookupFailure("[ticket-checkout-create] occurrence lookup failed", occErr);
+        return jsonResponse({ error: "occurrence_lookup_failed" }, 500);
       }
       if (occRow === null) {
         // Not an occurrence of THIS event (or deleted) → unbookable.
@@ -1347,14 +1353,8 @@ export const createTicketCheckoutCreateHandler = (
         .eq("id", eventId)
         .maybeSingle();
       if (passRowErr !== null) {
-        console.error(
-          "[ticket-checkout-create] allDaysPass mode lookup failed",
-          passRowErr,
-        );
-        return jsonResponse(
-          { error: "occurrence_lookup_failed", detail: passRowErr.message },
-          500,
-        );
+        logLookupFailure("[ticket-checkout-create] allDaysPass mode lookup failed", passRowErr);
+        return jsonResponse({ error: "occurrence_lookup_failed" }, 500);
       }
       const allDaysPass = passRow !== null &&
         typeof passRow === "object" &&
@@ -1383,14 +1383,8 @@ export const createTicketCheckoutCreateHandler = (
           .gt("end_at", new Date().toISOString())
           .order("start_at", { ascending: true });
         if (passDatesErr !== null) {
-          console.error(
-            "[ticket-checkout-create] allDaysPass dates lookup failed",
-            passDatesErr,
-          );
-          return jsonResponse(
-            { error: "occurrence_lookup_failed", detail: passDatesErr.message },
-            500,
-          );
+          logLookupFailure("[ticket-checkout-create] allDaysPass dates lookup failed", passDatesErr);
+          return jsonResponse({ error: "occurrence_lookup_failed" }, 500);
         }
         const rows = (Array.isArray(passDates) ? passDates : []) as Array<{
           id?: unknown;
@@ -1412,17 +1406,8 @@ export const createTicketCheckoutCreateHandler = (
           .eq("id", eventId)
           .maybeSingle();
         if (passConfirmErr !== null) {
-          console.error(
-            "[ticket-checkout-create] allDaysPass reconfirm failed",
-            passConfirmErr,
-          );
-          return jsonResponse(
-            {
-              error: "occurrence_lookup_failed",
-              detail: passConfirmErr.message,
-            },
-            500,
-          );
+          logLookupFailure("[ticket-checkout-create] allDaysPass reconfirm failed", passConfirmErr);
+          return jsonResponse({ error: "occurrence_lookup_failed" }, 500);
         }
         if (
           (passConfirm as { multi_date_pricing_mode?: unknown } | null)
@@ -1455,14 +1440,8 @@ export const createTicketCheckoutCreateHandler = (
         .in("id", eventDateIds)
         .order("start_at", { ascending: true });
       if (occSetErr !== null) {
-        console.error(
-          "[ticket-checkout-create] occurrence set lookup failed",
-          occSetErr,
-        );
-        return jsonResponse(
-          { error: "occurrence_lookup_failed", detail: occSetErr.message },
-          500,
-        );
+        logLookupFailure("[ticket-checkout-create] occurrence set lookup failed", occSetErr);
+        return jsonResponse({ error: "occurrence_lookup_failed" }, 500);
       }
       const rows = (occRows ?? []) as Array<
         { id: string; end_at: string | null; status?: string | null }
@@ -1517,14 +1496,8 @@ export const createTicketCheckoutCreateHandler = (
       .eq("id", eventId)
       .maybeSingle();
     if (tripGateErr !== null) {
-      console.error(
-        "[ticket-checkout-create] bookings_closed gate lookup failed",
-        tripGateErr,
-      );
-      return jsonResponse(
-        { error: "event_lookup_failed", detail: tripGateErr.message },
-        500,
-      );
+      logLookupFailure("[ticket-checkout-create] bookings_closed gate lookup failed", tripGateErr);
+      return jsonResponse({ error: "event_lookup_failed" }, 500);
     }
     if (
       tripGateRow?.event_type === "trip" &&
@@ -1547,7 +1520,7 @@ export const createTicketCheckoutCreateHandler = (
       .eq("id", eventId)
       .maybeSingle();
     if (referralEventError !== null) {
-      console.error(
+      logLookupFailure(
         "[ticket-checkout-create] referral brand lookup failed",
         referralEventError,
       );
@@ -2095,14 +2068,8 @@ export const createTicketCheckoutCreateHandler = (
           .eq("event_id", eventId)
           .in("ticket_type_id", ticketTypeIds);
         if (schemaErr !== null) {
-          console.error(
-            "[ticket-checkout-create] intake schema lookup failed",
-            schemaErr,
-          );
-          return jsonResponse(
-            { error: "intake_schema_lookup_failed", detail: schemaErr.message },
-            500,
-          );
+          logLookupFailure("[ticket-checkout-create] intake schema lookup failed", schemaErr);
+          return jsonResponse({ error: "intake_schema_lookup_failed" }, 500);
         }
 
         for (const row of schemaRows ?? []) {
@@ -5172,17 +5139,8 @@ export const createTicketCheckoutCreateHandler = (
         })
         .eq("id", checkoutSessionId);
       if (persistWebError) {
-        console.error(
-          "[ticket-checkout-create] checkout session persist failed",
-          persistWebError,
-        );
-        return jsonResponse(
-          {
-            error: "checkout_session_persist_failed",
-            detail: persistWebError.message,
-          },
-          500,
-        );
+        logLookupFailure("[ticket-checkout-create] checkout session persist failed", persistWebError);
+        return jsonResponse({ error: "checkout_session_persist_failed" }, 500);
       }
 
       return jsonResponse({

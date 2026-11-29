@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeContentShareNote } from '@mingla/sharing';
 import { supabase } from './supabase';
+import { newUuid } from '../lib/secureId.ts';
 
 export type ContentShareRecipient = {
   key: string;
@@ -89,17 +90,7 @@ function contentShareDeliveryFlightKey(
   ]);
 }
 
-const createUuid = (): string => {
-  const cryptoValue = (globalThis as { crypto?: Crypto }).crypto;
-  if (typeof cryptoValue?.randomUUID === 'function') return cryptoValue.randomUUID();
-  const bytes = new Uint8Array(16);
-  if (typeof cryptoValue?.getRandomValues === 'function') cryptoValue.getRandomValues(bytes);
-  else throw new Error('secure_random_unavailable');
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-};
+const createUuid = (): string => newUuid();
 
 export async function loadContentShareOperation(shareCode: string, version: number): Promise<PersistedContentShareOperation | null> {
   const key = operationStorageKey(shareCode, version);

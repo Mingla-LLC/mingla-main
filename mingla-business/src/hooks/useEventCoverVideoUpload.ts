@@ -34,6 +34,7 @@ import { businessEventKeys } from "./useBusinessEvents";
 import { publicEventKeys } from "./usePublicEvents";
 import { eventDraftKeys } from "./useServerDraftEvents";
 import { upcomingKeys } from "./upcomingKeys";
+import { newUuid } from "../lib/secureId";
 
 const idleStage: EventCoverVideoUploadStage = { phase: "idle", percent: 0 };
 // Issue #3074 — "Reconnecting to your video…" must be a PHASE, never a resting
@@ -65,10 +66,7 @@ type ExactTarget = {
   serverTarget: "event" | "brand" | "venue" | "venue_draft" | "ad_creative";
   eventId?: string; venueId?: string; draftOwnerKey?: string;
 };
-const newOperationId = (): string => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-  ? crypto.randomUUID()
-  : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) =>
-    (Number(digit) ^ Math.floor(Math.random() * 16) >> Number(digit) / 4).toString(16));
+const newOperationId = (): string => newUuid();
 // #3040 B-C9 [A-9] — "recoverable" means our side or the network failed and the
 // SAME operation can continue. Offline is told apart from server trouble by
 // the device itself (`isDeviceOffline`), never inferred from the error kind.

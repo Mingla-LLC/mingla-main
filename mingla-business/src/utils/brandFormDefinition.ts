@@ -18,6 +18,7 @@ import type {
   IntakeQuestionType,
   IntakeSchema,
 } from "../services/intakeSchemaService";
+import { newUuid } from "../lib/secureId";
 
 export const BRAND_FORM_SCHEMA = "mingla.brand_form.v1" as const;
 
@@ -100,11 +101,7 @@ export const newOptionId = (): string => {
 // Definition <-> builder schema
 // ---------------------------------------------------------------------------
 
-const newSchemaVersionId = (): string => {
-  const g = globalThis as { crypto?: { randomUUID?: () => string } };
-  if (typeof g.crypto?.randomUUID === "function") return g.crypto.randomUUID();
-  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
-};
+const newSchemaVersionId = (): string => newUuid();
 
 const trimOrUndefined = (value: string | null | undefined): string | undefined => {
   if (typeof value !== "string") return undefined;

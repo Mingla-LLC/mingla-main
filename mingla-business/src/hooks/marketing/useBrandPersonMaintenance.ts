@@ -7,7 +7,6 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as React from "react";
 import { useAuth } from "../../context/AuthContext";
-import { ensureSecureRandom } from "../../lib/secureRandomSafe";
 import {
   PeopleServiceError,
 } from "../../services/peopleService";
@@ -28,6 +27,7 @@ import type {
   BrandPersonSplitResult,
 } from "../../types/people";
 import { marketingKeys } from "./marketingKeys";
+import { newUuid } from "../../lib/secureId";
 
 const queryRetry = (count: number, error: Error): boolean =>
   count < 2 && error instanceof PeopleServiceError && error.retryable;
@@ -121,26 +121,7 @@ export function parsePersistedMaintenanceIntents(
 }
 
 export function createMaintenanceRequestId(): string {
-  ensureSecureRandom();
-  const cryptoValue = (globalThis as {
-    crypto?: {
-      randomUUID?: () => string;
-      getRandomValues?: <T extends ArrayBufferView | null>(array: T) => T;
-    };
-  }).crypto;
-  if (typeof cryptoValue?.randomUUID === "function") {
-    return cryptoValue.randomUUID();
-  }
-  if (typeof cryptoValue?.getRandomValues !== "function") {
-    throw new Error("secure_random_unavailable");
-  }
-  const bytes = cryptoValue.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
-  return `${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${
-    hex.slice(6, 8).join("")
-  }-${hex.slice(8, 10).join("")}-${hex.slice(10).join("")}`;
+  return newUuid();
 }
 
 export function stableMaintenanceRequestId(

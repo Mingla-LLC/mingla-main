@@ -193,7 +193,8 @@ test('H12 offline mode keeps Copy/internal independent while fail-closing unread
   assert.match(provider, /if \(!visible\) return undefined;\s*return NetInfo\.addEventListener\(/);
   assert.match(provider, /isConnected === false \|\| state\.isInternetReachable === false/);
   assert.match(provider, /You're offline\. Reconnect to send in Mingla\./);
-  assert.match(provider, /disabled=\{!prepared \|\| selected\.size === 0 \|\| sending \|\| isOffline\}/);
+  // #4656: Send also stays disabled while the note counter has no segmenter (noteState.unavailable).
+  assert.match(provider, /disabled=\{!prepared \|\| selected\.size === 0 \|\| sending \|\| isOffline \|\| noteState\.unavailable\}/);
   const external = provider.slice(provider.indexOf('<Text style={styles.sectionTitle}>Share elsewhere'), provider.indexOf('{externalError ?'));
   assert.match(provider, /readiness === 'offline'/);
   assert.match(external, /disabled=\{!shareReady \|\| sending\}/);
@@ -400,6 +401,8 @@ test('H19 concurrent identical sends single-flight and conflicting notes seriali
       if (specifier === '@react-native-async-storage/async-storage') return { __esModule:true, default:asyncStorage };
       if (specifier === '@mingla/sharing') return sharing;
       if (specifier === './supabase') return { supabase };
+      // #4656: the one secure id owner; Node has crypto.randomUUID.
+      if (specifier === '../lib/secureId.ts') return { newUuid: () => globalThis.crypto.randomUUID() };
       throw new Error(`unexpected test dependency: ${specifier}`);
     };
     vm.runInNewContext(output, {
