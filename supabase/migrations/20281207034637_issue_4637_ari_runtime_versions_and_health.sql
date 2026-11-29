@@ -201,11 +201,11 @@ AS $function$
     UNION ALL
     SELECT attempt.user_id,
            attempt.status,
-           COALESCE(attempt.counted_at, attempt.accepted_at) AS occurred_at
+           attempt.accepted_at AS occurred_at
     FROM public.agent_turn_attempts attempt, bounds
     WHERE attempt.origin = 'owner'
       AND attempt.status <> 'stopped'
-      AND COALESCE(attempt.counted_at, attempt.accepted_at) >= bounds.since
+      AND attempt.accepted_at >= bounds.since
       AND (
         NOT p_outside_hosts
         OR public.ari_health_user_is_outside_host(attempt.user_id)
@@ -264,8 +264,7 @@ AS $function$
     JOIN owner_messages owner_message
       ON owner_message.conversation_id = message.conversation_id
      AND owner_message.client_turn_id = message.client_turn_id
-    WHERE owner_message.attempt_status <> 'stopped'
-      AND message.role = 'assistant'
+    WHERE message.role = 'assistant'
   )
   SELECT jsonb_build_object(
     'completion', jsonb_build_object(

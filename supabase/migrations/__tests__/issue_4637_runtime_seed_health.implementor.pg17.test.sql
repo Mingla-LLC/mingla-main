@@ -1,5 +1,6 @@
 -- MINGLA-INVARIANT: I-ARI-4637-ROLLOUTS-INERT | issue #4637 | Every delivery wave has exactly one candidate runtime and one draft zero-percent rollout; replay is idempotent and never overwrites an operator's runtime or rollout state.
 -- MINGLA-INVARIANT: I-ARI-POST-APPROVAL-FAILURE-CASED | issue #4637 | A failed post-approval continuation opens one high-severity quality case on the exact originating owner turn, including under confirmation replay.
+-- MINGLA-INVARIANT: I-ARI-4637-HEALTH-COHORT-TRUTH | issue #4637 | Completion windows use each owner attempt's accepted time, including in-place retries, while empty-text rates count every durable assistant message including a nonempty stopped prefix.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -83,6 +84,9 @@ BEGIN;
 UPDATE public.agent_turn_attempts
 SET counted_at = now() - interval '200 days',
     accepted_at = now() - interval '200 days';
+UPDATE public.agent_turn_attempt_history
+SET accepted_at = now() - interval '200 days',
+    terminal_at = now() - interval '200 days';
 UPDATE public.ari_training_turns
 SET created_at = now() - interval '200 days';
 UPDATE public.agent_messages
@@ -138,6 +142,7 @@ INSERT INTO public.agent_messages(
   ('46370000-0000-4000-8000-000000000109','46370000-0000-4000-8000-0000000000c2','46370000-0000-4000-8000-0000000000c1','assistant','{"text":"answer"}','46370000-0000-4000-8000-000000000115','v45','fixture',now()-interval '2 days'+interval '1 second'),
   ('46370000-0000-4000-8000-000000000110','46370000-0000-4000-8000-0000000000a2','46370000-0000-4000-8000-0000000000a1','user','{"text":"engine continuation"}','46370000-0000-4000-8000-000000000116','v45','fixture',now()-interval '1 day'),
   ('46370000-0000-4000-8000-000000000120','46370000-0000-4000-8000-0000000000a2','46370000-0000-4000-8000-0000000000a1','user','{"text":"stopped owner"}','46370000-0000-4000-8000-000000000117','v45','fixture',now()-interval '1 day'),
+  ('46370000-0000-4000-8000-000000000122','46370000-0000-4000-8000-0000000000a2','46370000-0000-4000-8000-0000000000a1','assistant','{"text":"Partial answer before stop"}','46370000-0000-4000-8000-000000000117','v45','fixture',now()-interval '1 day'+interval '1 second'),
   ('46370000-0000-4000-8000-000000000121','46370000-0000-4000-8000-0000000000b2','46370000-0000-4000-8000-0000000000b1','user','{"text":"B stopped first day"}','46370000-0000-4000-8000-000000000118','v45','fixture',now()-interval '3 days');
 
 INSERT INTO public.agent_turn_attempts(
@@ -155,9 +160,15 @@ INSERT INTO public.agent_turn_attempts(
   ('46370000-0000-4000-8000-000000000208','46370000-0000-4000-8000-0000000000b1','46370000-0000-4000-8000-0000000000b2','46370000-0000-4000-8000-000000000121','46370000-0000-4000-8000-000000000118',repeat('8',64),repeat('9',64),'stopped','owner',now()-interval '3 days',now()-interval '3 days',now()-interval '3 days'+interval '2 seconds',now());
 
 -- One logical owner turn retried in place: both accepted attempts belong in
--- completion, while the one user message belongs in no-reply only once.
+-- completion, while the one user message belongs in no-reply only once. Its
+-- first claim predates the health windows, so the current retry must be
+-- bucketed by its own accepted_at rather than the immutable counted_at.
 UPDATE public.agent_turn_attempts
-SET attempt_number=2, status='completed', error_code=NULL
+SET attempt_number=2,
+    status='completed',
+    error_code=NULL,
+    counted_at=now()-interval '200 days',
+    accepted_at=now()-interval '1 day'
 WHERE id='46370000-0000-4000-8000-000000000203';
 INSERT INTO public.agent_turn_attempt_history(
   attempt_id,user_id,conversation_id,client_turn_id,attempt_number,origin,
@@ -257,8 +268,8 @@ BEGIN
      OR v_out#>>'{second_day_return,rate}' <> '1.0000'
      OR v_all#>>'{no_reply,rate}' <> '0.2000'
      OR v_out#>>'{no_reply,rate}' <> '0.3333'
-     OR v_all#>>'{empty_text,rate}' <> '0.2500'
-     OR v_out#>>'{empty_text,rate}' <> '0.5000' THEN
+     OR v_all#>>'{empty_text,rate}' <> '0.2000'
+     OR v_out#>>'{empty_text,rate}' <> '0.3333' THEN
     RAISE EXCEPTION 'M4 health rates wrong all=% outside=%', v_all, v_out;
   END IF;
   IF v_out#>>'{timing_ms,first_progress,p50}' <> '100'
