@@ -1219,7 +1219,7 @@ async function handleTabClose(
         total_cents: subtotal + serviceCharge + tip,
         payment_status: "pending",
         idempotency_key: `venue_tab_settlement:${sessionId}`,
-        // close_attempt_id: only the attempt that inserted this order may
+        // The attempt id: only the attempt that inserted this order may
         // reopen the tab with it (a replaying close never owns it).
         metadata: {
           tab_settlement: true,

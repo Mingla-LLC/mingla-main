@@ -24,12 +24,20 @@
 --        `attempt`), or nobody has touched it for 10 minutes (an attempt that
 --        died before it could reopen; edge functions end well before that).
 --        A close that only REPLAYED another attempt's order by its key, such
---        as a double tap or a second pad, or a stale close whose insert
---        landed late, never owns it, even with the same totals;
+--        as a double tap, a second pad, or a stale close whose insert found a
+--        newer close's order, never owns it, even with the same totals;
 --      - the tab's pending rounds still sum to `subtotal` and `tip` (the
 --        totals biz_venue_tab_close gave the attempt), so a tab that changed
 --        under the attempt is not reopened by it either.
---    Anything else answers {reopened:false, reason:superseded}. Only the
+--    Anything else answers {reopened:false, reason:superseded}. Accepted
+--    limits (no money moves in either; staff close again): a stale close B
+--    whose own insert lands late, after another attempt was refused and a
+--    newer close C re-closed with the SAME totals and then replayed B's order,
+--    owns that order, so B's refusal still cancels C's unsent bill (telling
+--    them apart needs a per-close counter set inside biz_venue_tab_close);
+--    and a retry that replays the order of an attempt that died, then is
+--    refused itself, leaves the tab settling until the order is 10 minutes
+--    old (a cash close, or a retry that gets the bill out, works at once). Only the
 --    attempt's own settlement order is cancelled and retired. Every other rule
 --    of 20281209003645 is unchanged: a bill on the Mingla rail or one that
 --    took money keeps the tab settling (bill_out), the session is locked

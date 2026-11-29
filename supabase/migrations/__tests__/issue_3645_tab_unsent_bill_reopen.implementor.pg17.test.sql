@@ -11,7 +11,7 @@
 --
 -- MINGLA-INVARIANT: I-3645-TAB-UNSENT-BILL-REOPENS | issue #3645 | a settling bill_to_phone tab whose settlement orders never reached the Mingla rail (none on money_path mingla in any status, none paid, refunded or partial_refund) can go back to open through issue_3645_reopen_unsent_tab_bill, which cancels its venue_collected settlement orders and retires the live idempotency key, so the next close mints a fresh settlement order; a settlement order on the Mingla rail or one that took money is never touched.
 -- MINGLA-INVARIANT: I-3645-TAB-SEND-BILL-ONE-WRITER | issue #3645 | issue_3645_tab_send_bill is the only writer that moves a tab settlement order onto the Mingla rail: it locks the session before the order, requires the tab settling on bill_to_phone and the order a pending settlement order of that tab (venue_collected, or already mingla when a retried close resumes the same bill), refuses a paid, failed or cancelled one, and writes subtotal_cents with the fees so the generated fee basis matches them.
--- MINGLA-INVARIANT: I-4490-TAB-REOPEN-OWNED-ATTEMPT | issue #4490 | issue_3645_reopen_unsent_tab_bill(session, order, attempt, subtotal, tip) reopens a tab only for the close attempt that still owns it: its settlement order is still the tab's live settlement order (NULL: the tab has none), that order was inserted by this attempt (metadata.close_attempt_id) or untouched for 10 minutes, and the tab's pending rounds still sum to the attempt's subtotal and tip; anything else answers superseded, and only the attempt's own settlement order is ever cancelled, so a stale or replaying close's refusal never cancels another close's unsent bill.
+-- MINGLA-INVARIANT: I-4490-TAB-REOPEN-OWNED-ATTEMPT | issue #4490 | a refused close reopens the tab (issue_3645_reopen_unsent_tab_bill(session, order, attempt, subtotal, tip)) only for the attempt that still owns it: its order is the live settlement order (NULL: none), inserted by this attempt or untouched for 10 minutes, and the pending rounds still sum to its subtotal and tip; anything else answers superseded, and only the attempt's own order is ever cancelled.
 --
 -- FAILS-ON-REVERT: without 20281209003645 the first call fails (the function
 -- does not exist); with a reopen that keeps the old key, R6 fails (the fresh
@@ -26,7 +26,9 @@
 -- 20281210004490), R10a, R10b and R11a fail; with one that does not check
 -- which attempt inserted the live order, R13a, R13b and R14a fail; with one
 -- that sums the rounds differently from biz_venue_tab_close, R16a fails;
--- without the #4654 shim, R12 and R17 fail.
+-- without the #4654 shim, R12 and R17 fail; with a shim that sums every
+-- round status, R17d fails; with an open branch without the 10-minute rule,
+-- R15c fails.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -788,6 +790,17 @@ BEGIN
   PERFORM pg_temp.ok(v = '{"reopened": false, "reason": "not_settling", "retired": 1}'::jsonb
       AND (pg_temp.o(v_stray)).payment_status = 'cancelled',
     'R15b its own attempt retires it: ' || v::text);
+  -- Another attempt's stray nobody touched for 11 minutes (its attempt died).
+  v_stray := pg_temp.insert_settlement(v_s, jsonb_build_object(
+    'outstandingSubtotalCents', 1300, 'outstandingServiceChargeCents', 0, 'outstandingTipCents', 0));
+  UPDATE public.venue_orders SET metadata = metadata || '{"close_attempt_id": "attempt-dead"}'::jsonb WHERE id = v_stray;
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.venue_orders SET updated_at = now() - interval '11 minutes' WHERE id = v_stray;
+  SET LOCAL session_replication_role = origin;
+  v := public.issue_3645_reopen_unsent_tab_bill(v_s, v_stray, 'attempt-a', 1300, 0);
+  PERFORM pg_temp.ok(v = '{"reopened": false, "reason": "not_settling", "retired": 1}'::jsonb
+      AND (pg_temp.o(v_stray)).payment_status = 'cancelled',
+    'R15c another attempt''s stray untouched for 11 minutes is retired: ' || v::text);
 END
 $r15$;
 
@@ -845,6 +858,30 @@ BEGIN
     'R17c an unknown session: not_found');
 END
 $r17$;
+
+-- The shim sums the rounds as biz_venue_tab_close does (pending only).
+DO $r17d$
+DECLARE
+  v_s uuid := pg_temp.mint_session();
+  v_void uuid;
+  v_paid uuid;
+  v_close jsonb;
+  v jsonb;
+BEGIN
+  PERFORM pg_temp.mint_round(v_s, 1500);
+  v_void := pg_temp.mint_round(v_s, 400);
+  v_paid := pg_temp.mint_round(v_s, 300);
+  UPDATE public.venue_orders SET payment_status = 'cancelled', cancelled_at = now() WHERE id = v_void;
+  UPDATE public.venue_orders SET payment_status = 'paid', confirmed_at = now() WHERE id = v_paid;
+  PERFORM pg_temp.act_as_owner();
+  PERFORM public.biz_venue_tab_open(v_s);
+  v_close := public.biz_venue_tab_close(v_s, 'bill_to_phone');
+  PERFORM pg_temp.insert_settlement(v_s, v_close);
+  v := public.issue_3645_reopen_unsent_tab_bill(v_s);
+  PERFORM pg_temp.ok(v = '{"reopened": true, "retired": 1}'::jsonb AND (pg_temp.s(v_s)).tab_state = 'open',
+    'R17d the shim reopens a tab with a cancelled and a paid round: ' || v::text);
+END
+$r17d$;
 
 -- ===========================================================================
 -- S. send_bill.

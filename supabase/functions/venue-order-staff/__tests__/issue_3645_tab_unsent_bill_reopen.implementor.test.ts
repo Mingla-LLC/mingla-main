@@ -79,6 +79,15 @@ Deno.test("#3645 handleTabClose: the whole bill_to_phone post-close body is wrap
   const insertAt = close.indexOf(".insert({");
   const attemptStamp = close.indexOf("close_attempt_id: attempt.attemptId,");
   assert(attemptStamp > insertAt && attemptStamp < close.indexOf(".select(\"id\")", insertAt), "stamped in the insert");
+  // Stamped once, nowhere overridden, and a replayed order is never written
+  // here: a replaying close must not make another attempt's order its own.
+  assertEquals(source.split("close_attempt_id").length, 2, "close_attempt_id appears once in index.ts");
+  const insertBlock = close.slice(insertAt, close.indexOf(".select(\"id\")", insertAt));
+  assert(
+    /metadata: \{\s*tab_settlement: true,\s*settles_session_id: sessionId,\s*close_attempt_id: attempt\.attemptId,\s*\},/.test(insertBlock),
+    "the insert's metadata is exactly the three keys",
+  );
+  assertEquals(/\.update\(/.test(close), false, "handleTabClose never updates an order (a replay re-stamping it)");
 
   // PII: an insert error's details hold the row (buyer name included), so the
   // close logs it through safeErrorLog only.
