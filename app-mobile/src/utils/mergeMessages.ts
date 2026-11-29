@@ -24,6 +24,7 @@
  * Pure and dependency-free (no React Native imports) so it runs under Deno.
  */
 
+import { newUuid } from "../lib/secureId.ts";
 /** The fields the merge reads. `Message` in connectionsService satisfies this. */
 export interface MergeableMessage {
   id: string;
@@ -207,21 +208,9 @@ export function oldestConfirmedTimestamp(messages: readonly MergeableMessage[]):
 }
 
 /**
- * A v4 uuid for `messages.client_id`. Uses the platform's secure random source
- * when present; otherwise falls back to Math.random, which is fine here because
- * the id only has to be unique within one conversation's sends from one phone.
+ * A v4 uuid for `messages.client_id`, from the one secure ID owner (#4656).
+ * Throws `secure_random_unavailable` rather than minting a weak id.
  */
 export function createClientMessageId(): string {
-  const cryptoValue = (globalThis as { crypto?: { randomUUID?: () => string; getRandomValues?: (bytes: Uint8Array) => Uint8Array } }).crypto;
-  if (typeof cryptoValue?.randomUUID === 'function') return cryptoValue.randomUUID();
-  const bytes = new Uint8Array(16);
-  if (typeof cryptoValue?.getRandomValues === 'function') {
-    cryptoValue.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return newUuid();
 }

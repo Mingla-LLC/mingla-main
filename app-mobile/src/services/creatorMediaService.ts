@@ -2,10 +2,11 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase } from './supabase';
 import { programEdge } from './programApi';
 import { ProgramActionError } from './programResult';
+import { newUuid } from '../lib/secureId.ts';
 
 type Purpose='showcase'|'delivery'|'local_review'|'dispute_evidence';
 type Intent={jobId:string;aspectWarning:boolean;upload:{tusEndpoint:string;libraryId:string;videoId:string;authorizationExpire:number;authorizationSignature:string}};
-const uuid=()=>{const c=(globalThis as {crypto?:Crypto}).crypto;if(typeof c?.randomUUID==='function')return c.randomUUID();return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,t=>{const n=Math.floor(Math.random()*16);return(t==='x'?n:(n&3)|8).toString(16);});};
+const uuid=()=>newUuid();
 const base64Ascii=(value:string)=>{const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';let out='';for(let i=0;i<value.length;i+=3){const a=value.charCodeAt(i),b=i+1<value.length?value.charCodeAt(i+1):NaN,c=i+2<value.length?value.charCodeAt(i+2):NaN;out+=chars[a>>2]+chars[((a&3)<<4)|(b>>4)]+(Number.isNaN(b)?'=':chars[((b&15)<<2)|(c>>6)])+(Number.isNaN(c)?'=':chars[c&63]);}return out;};
 const resolveLocation=(base:string,location:string)=>{try{return new URL(location,base).toString();}catch{return location;}};
 
