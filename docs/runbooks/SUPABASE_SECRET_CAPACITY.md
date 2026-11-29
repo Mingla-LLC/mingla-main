@@ -7,12 +7,16 @@ response into GitHub, chat, logs, artifacts, or this file.
 
 ## Capacity policy
 
-- Normal ceiling: 87 user-managed names, leaving 13 slots.
-- Slots 88–91 require a linked issue, named owner, data class, reader list, secure source,
-  review/expiry date, reason an existing store is unsuitable, and explicit approval.
+- Ceiling: 99 user-managed names (#1643, Seth's decision 2026-11-28). Anything below
+  Supabase's hard limit of 100 passes; there are no dated capacity exceptions.
+- Do not add a secret unless it is a true credential and there is no other way. Config or flags
+  that are not credentials go in a database table. Before adding any secret, tell Seth the name,
+  why, and why a table will not do, and wait for his OK in chat (AGENTS.md § Standing holds).
+  Every new name still needs a manifest row with owner, data class, readers, secure source and
+  review interval.
 - A temporary migration name expires within 72 hours unless its issue records a shorter
   approved window.
-- 92 or more user-managed names is an unconditional blocking breach.
+- 100 or more user-managed names is an unconditional blocking breach.
 - Supabase documents seven built-in Edge Function defaults: `SUPABASE_URL`, `SUPABASE_DB_URL`,
   `SUPABASE_PUBLISHABLE_KEYS`, `SUPABASE_SECRET_KEYS`, `SUPABASE_JWKS`, and the legacy
   `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`. With the existing
@@ -32,14 +36,19 @@ authorized credential is missing, the scheduled/manual workflow emits an error a
 green skipped live audit is forbidden.
 
 `supabase/secrets.manifest.json` is in `enforced` / `complete` mode. The live audit accepts only
-the exact 90-name manifest set and applies the 87/91 ceilings. Slot 88 is the sole time-bounded,
-founder-approved issue #2830 exception; its live value remains separately gated. Slot 89 is
-`SPRINT_ROLLOVER_TOKEN` (#3980, see below); it adds no exception record and runs inside the same
-#2830 window. Slot 90 is `STRIPE_RAK_PAYOUT_RELEASE_LIVE` (#3645, see below). Slot 91 is
+the exact 90-name manifest set and applies the 99-name ceiling. Slot 88 is the issue #2830 Sites
+envelope; its live value remains separately gated. Its dated capacity exception expired
+2026-11-28 and #1643 retired the exception mechanism, so the `exceptions` list stays empty and
+the envelope carries no expiry beyond its 30-day review. Slot 89 is
+`SPRINT_ROLLOVER_TOKEN` (#3980, see below). Slot 90 is `STRIPE_RAK_PAYOUT_RELEASE_LIVE` (#3645, see below). Slot 91 is
 `GOOGLE_SEEDING_API_KEY` (#4276, see below). #4334 unset the retired map-vendor token (see
-below), so the declared set is 90 and one slot under the absolute ceiling is unfilled. The historical `transition` /
+below), so the declared set is 90, with nine slots left under the 99-name ceiling. The historical `transition` /
 `pre_rollout` mode remains test-covered solely to prove the original #1203 consolidation math; it
 is not an authorized production state.
+
+The sections below record how the count reached 90 under the earlier 87/90 and 87/91 rules;
+#1643 replaced those rules with the single 99-name ceiling, so their ceiling and exception
+statements are history.
 
 ### #3980 slot 89: `SPRINT_ROLLOVER_TOKEN`
 
@@ -163,7 +172,7 @@ These objects are permitted:
 - `MINGLA_SITES_SECURITY_JSON`: the #2830 slot-88 credential envelope. Only
   `_shared/sitesSecurity.ts` may read the Core environment name, and it returns narrow directional
   projections. The exact field contract, 30-day review, 90-day expiry, 24-hour previous-key
-  overlap, and sole #2830 capacity exception are fail-closed. Never set or distribute it from
+  overlap are fail-closed. Never set or distribute it from
   repository content; live mutation retains its separate production gate.
 
 Do not put provider credentials, RAKs, account IDs, webhook/signing material, origins,
@@ -332,8 +341,8 @@ authorize a secret, provider, or operational-boolean change.
    pre-Sites state is exactly 87 user-managed names. The approved repository target is exactly 90
    names: #4334 unset the retired map-vendor token from the pre-Sites set, then the #2830 slot-88
    exception, #3980 slot 89, #3645 slot 90, and #4276 slot 91 were added. Supabase
-   still reports 10 provider-capacity slots, but repository policy authorizes none above 91; no
-   other missing or unexpected name is allowed.
+   still reports 10 provider-capacity slots; repository policy (#1643) allows up to 99, but each
+   new name needs Seth's go first; no other missing or unexpected name is allowed.
 7. Merge repository truth only after live truth exists and independent testing passes. Removing
    compatibility code requires a separate reviewed issue.
 

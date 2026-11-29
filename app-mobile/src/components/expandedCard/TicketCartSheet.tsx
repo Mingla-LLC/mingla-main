@@ -63,6 +63,12 @@ import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 import { discountReasonCopy } from "@mingla/offering-rendering/discountReasonCopy";
 // Issue #4624 item 1 — sale and ticket-capped code notices (CartDiscountNotices.tsx).
 import { CartDiscountNotices } from "./CartDiscountNotices";
+// Issue #3645 — a charge above zero but below the payment provider's minimum.
+import {
+  decodeProviderMinimum,
+  quoteUsesDiscountCode,
+  ticketProviderMinimumCopy,
+} from "@mingla/offering-rendering/ticketProviderMinimum";
 import {
   checkoutReviewReasonCopy,
   ticketQuoteFeesAndTaxCents,
@@ -890,6 +896,17 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
     quoteLines.length > 0 && (quoteIsDebouncing || quoteQuery.isFetching);
   const quoteIsReady = quote !== null && !quoteIsLoading && !quoteQuery.isError;
   const isFreeQuote = quoteIsReady && quote.buyerTotalCents === 0;
+  // #3645 — the server's floor, read from the CURRENT ready quote only: while a
+  // new quote loads, or when it errors, there is no notice and no stale hold.
+  const quoteProviderMinimum = quoteIsReady
+    ? decodeProviderMinimum(quote.providerMinimum)
+    : undefined;
+  const providerMinimumNotice =
+    quoteIsReady && quoteProviderMinimum !== undefined
+      ? ticketProviderMinimumCopy(quoteProviderMinimum, {
+          withCode: quoteUsesDiscountCode(quote),
+        })
+      : null;
   // #4174 — "Due today" is a pay-over-time line only. The server marks a plan
   // quote with a non-null `installmentSchedule` (Stripe and Paystack) and, on
   // Paystack, also the locked `installmentChargeSchedule`. `dueTodayNetCents`
@@ -1171,6 +1188,9 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
     // ORCH-1025 — no taxPreview gate: the buyer can pay immediately. The cart is
     // unblocked the moment it has lines (and any required intake is valid).
     if (isSubmitting || !quoteIsReady || quote === null) return;
+    // #3645 — the provider cannot charge this little: never start a payment,
+    // whatever the button's state (read from the quote about to be sent).
+    if (decodeProviderMinimum(quote.providerMinimum) !== undefined) return;
     // #3859 P1 — buyer web owns anonymous identity collection. Native waits
     // for the existing root auth flow to restore a signed-in account.
     if (!signedInBuyer) return;
@@ -1352,13 +1372,15 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
     !contactValidation.isValid ||
     !termsAccepted ||
     !quoteIsReady ||
+    providerMinimumNotice !== null ||
     !questionsReady;
   const ctaPressDisabled =
     isSubmitting ||
     !signedInBuyer ||
     dayTruthUnavailable ||
     (!missingRequiredDay && totals.isEmpty) ||
-    !quoteIsReady;
+    !quoteIsReady ||
+    providerMinimumNotice !== null;
 
   // issue #2265 — the pending vocabulary. The old treatment was a bare spinner
   // (and, on the screen's fallback CTA, nothing at all but `disabled`), which is
@@ -1451,6 +1473,20 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
   );
   const reviewQuote =
     terminalOutcome?.outcome === "review" ? terminalOutcome.review.quote : null;
+  // #3645 — a 409 review quote can carry the floor too (the price moved under
+  // the buyer to below what the provider can charge): no accept, say why.
+  const reviewProviderMinimum =
+    reviewQuote === null
+      ? undefined
+      : decodeProviderMinimum(reviewQuote.providerMinimum);
+  const reviewProviderMinimumNotice =
+    reviewQuote !== null && reviewProviderMinimum !== undefined
+      ? ticketProviderMinimumCopy(reviewProviderMinimum, {
+          withCode: quoteUsesDiscountCode(reviewQuote),
+        })
+      : null;
+  const reviewAcceptDisabled =
+    reviewQuote === null || isSubmitting || reviewProviderMinimumNotice !== null;
   const discountAnalyticsRef = React.useRef(new Set<string>());
   useEffect(() => {
     if (quote === null || !quoteIsReady) return;
@@ -1518,6 +1554,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
   }, [terminalOutcome]);
   const handleReviewAccept = useCallback((): void => {
     if (reviewQuote === null || isSubmitting) return;
+    if (decodeProviderMinimum(reviewQuote.providerMinimum) !== undefined) return;
     onCheckout(checkoutPayloadFor(reviewQuote));
   }, [checkoutPayloadFor, isSubmitting, onCheckout, reviewQuote]);
 
@@ -1915,6 +1952,16 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
                     )}
               </Text>
             </View>
+            {reviewProviderMinimumNotice !== null ? (
+              <View
+                style={styles.saleNotice}
+                testID="cart-review-provider-minimum-notice"
+              >
+                <Text style={styles.saleNoticeText} accessibilityRole="alert">
+                  {reviewProviderMinimumNotice}
+                </Text>
+              </View>
+            ) : null}
           </>
         ) : (
           <Text style={styles.terminalMessage}>
@@ -2206,6 +2253,16 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
                 buttonText: styles.saleNoticeButtonText,
               }}
             />
+          ) : null}
+          {providerMinimumNotice !== null ? (
+            <View
+              style={styles.saleNotice}
+              testID="cart-provider-minimum-notice"
+            >
+              <Text style={styles.saleNoticeText} accessibilityRole="alert">
+                {providerMinimumNotice}
+              </Text>
+            </View>
           ) : null}
         </View>
 
@@ -2670,12 +2727,14 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
       <View style={stickyBarStyle}>
         <Pressable
           onPress={handleReviewAccept}
-          disabled={reviewQuote === null || isSubmitting}
+          disabled={reviewAcceptDisabled}
           accessibilityRole="button"
           accessibilityLabel="Accept the new total and pay"
+          accessibilityState={{ disabled: reviewAcceptDisabled }}
+          testID="cart-review-accept"
           style={({ pressed }) => [
             styles.ctaButton,
-            (reviewQuote === null || isSubmitting) && styles.ctaButtonDisabled,
+            reviewAcceptDisabled && styles.ctaButtonDisabled,
             pressed && styles.ctaButtonPressed,
           ]}
         >

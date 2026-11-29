@@ -9,6 +9,8 @@ import { SitePage } from '@/components/site/site-page'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
 import { ApplyClient } from './apply-client'
 import { CallAudienceProvider } from '@/components/site/call-audience'
+import { FormLook } from '@/components/forms/form-look'
+import { designOf } from '@/lib/forms/design'
 import '@/components/forms/forms.css'
 
 const BG: Record<string, string> = { night: '#15171c', moss: '#2f3a2e', clay: '#8c5a3c', paper: '#f5f4f0' }
@@ -37,6 +39,7 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}`)
   const form = r.form
   const own = (form.own_page ?? {}) as { h?: string; em?: string; lead?: string; bg?: string }
+  const design = designOf(form.design)
   const bg = BG[own.bg ?? 'night'] ?? BG.night
   const dark = (own.bg ?? 'night') !== 'paper'
   const terms = TERMS[form.audience]
@@ -46,13 +49,16 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
       <SitePage surface={form.audience === 'host' ? 'host' : 'explorer'}>
         <section className="ap-sec" style={{ background: bg, color: dark ? '#fff' : '#111110' }}>
           <div className="wrap ap-grid">
-            <div className="ap-copy">
-              <h1 className="ap-title">
-                {own.h ?? form.name} {own.em ? <em>{own.em}</em> : null}
-              </h1>
-              {own.lead ? <p className="ap-lead">{own.lead}</p> : null}
+            <div className="ap-look">
+              <FormLook design={design} />
             </div>
             <div className="ap-card">
+              <div className="ap-copy">
+                <h1 className="ap-title">
+                  {own.h ?? form.name} {own.em ? <em>{own.em}</em> : null}
+                </h1>
+                {own.lead ? <p className="ap-lead">{own.lead}</p> : null}
+              </div>
               <ApplyClient form={form} slug={slug} />
               <p className="fk-legal">
                 By sending this you agree to the <a href={terms.href}>{terms.label}</a> and <a href="/privacy-policy">Privacy policy</a>.

@@ -540,7 +540,16 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4624 tester: re-sealed after registering the ticket-limit tester adversarial pg17 suite and sidecar in the #1931 and #2117 inventories.
 // issue #4640 Host demo conversion: registered the migration in all three replay inventories, its pg17 proof in the two proof inventories, and exact skips on the two historical filtered replays; re-sealed.
 // issue #4599 Ari answer truth: registered the unconfirmed-gap migration in all three replay inventories, its pg17 proof in the two proof inventories, and the exact pre-#1931 filtered-replay skip; re-sealed.
-export const BOOTSTRAP_SHA256 = "63141da0edce3e1215479f2e383e485fb320dc5e88ec9f1d5d62763dd0b5273f";
+// issue #4624 used-up codes end: registered migration 20281207014624 in the #1857, #1931 and #2117 replay inventories, its implementor pg17 suite with sidecar in the #1931 and #2117 inventories, and an EXACT filtered-replay skip in the #1931 template replay; re-sealed.
+// issue #4624 tester (used-up codes end): re-sealed after registering the tester adversarial pg17 suite and sidecar in the #1931 and #2117 inventories.
+// issue #4624 follow-ups x #4599 merge: both replay skips kept (20281205064599 and 20281207014624); re-sealed.
+// issue #4636 website CMS: registered migration 20281208004636 in all three replay inventories, its implementor happy and adversarial pg17 proofs (with sidecars) in the two proof inventories, and exact skips on the two historical filtered replays; re-sealed.
+// issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
+// issue #4636 fix 1: re-sealed after registering the fix-1 implementor pg17 suite and sidecar in the two proof inventories.
+// issue #4636 fix 3: merged origin/main a5729e315b (#4624 used-up codes end rows kept beside the #4636 rows); re-sealed.
+// issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed.
+// issue #3645 Paystack refund stop x main merge: merged origin/main 6b1dc559ac (#4624 used-up codes and #4636 site CMS rows kept beside the #3645 rows); re-sealed.
+export const BOOTSTRAP_SHA256 = "fbaf7afe20f260b04edae36759e3e04c6297e47533b1fd4d8215f0ab91a87e97";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

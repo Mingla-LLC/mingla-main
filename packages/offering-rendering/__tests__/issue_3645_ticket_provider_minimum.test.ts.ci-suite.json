@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "packages/offering-rendering/__tests__/issue_3645_ticket_provider_minimum.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-3645-ticket-provider-minimum",
+  "profile": "deno-2-unit"
+}

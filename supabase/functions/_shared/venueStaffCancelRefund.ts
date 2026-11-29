@@ -23,6 +23,7 @@ import {
   type SourceRefundOperation,
   sourceRefundPostsEnabled,
 } from "./sourceRefundControlPlane.ts";
+import { sourceRefundRetryReasonCode } from "./paystackSourceRefundStop.ts";
 
 // deno-lint-ignore no-explicit-any
 type ServiceClient = any;
@@ -184,9 +185,7 @@ export async function handleVenueStaffCancel(
         await runOperation(deps.service, operation);
         runner = "ran";
       } catch (caught) {
-        const code = caught instanceof Error
-          ? caught.message.split(":")[0]
-          : "runner_failed";
+        const code = sourceRefundRetryReasonCode(caught);
         console.warn("venue_staff_cancel_runner_deferred", {
           refund_id: refundId,
           error_code: code,
@@ -194,9 +193,7 @@ export async function handleVenueStaffCancel(
         // Same hand-off the sweep uses: release the lease and back off.
         await deps.service.rpc("schedule_source_refund_retry", {
           p_refund_id: refundId,
-          p_safe_reason_code: /^[a-z0-9_]{3,80}$/.test(code)
-            ? code
-            : "runner_failed",
+          p_safe_reason_code: code,
           p_now: now().toISOString(),
         });
         runner = "deferred";

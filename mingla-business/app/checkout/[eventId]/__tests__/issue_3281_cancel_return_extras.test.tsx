@@ -469,3 +469,92 @@ describe("issue #3281 — a Stripe cancel return keeps the guest's own hold", ()
     await act(async () => tree.unmount());
   });
 });
+
+// issue #3645 (bundle C) — a restored, still-resumable handoff is an EXISTING
+// checkout: its refreshed quote may carry `providerMinimum`, but nothing new is
+// charged here — Pay re-follows the page already handed. Only a NEW checkout
+// is blocked by the provider's minimum.
+//
+// FAILS ON REVERT: drop the `!resumable` exemption from Pay's `disabled`, the
+// notice, or the handlePay guard in app/checkout/[eventId]/payment.tsx.
+describe("issue #3645 — the provider minimum never blocks a restored, resumable checkout", () => {
+  // The floor rides a quote at the SAME total the handoff was priced at, so
+  // the cart is still the resumable one (fingerprint and total unchanged).
+  const FLOOR = { minCents: 20000, currency: "GBP" };
+  const floorQuote = () => ({
+    ...(ticketQuoteFromLines([line]) as NonNullable<ReturnType<typeof ticketQuoteFromLines>>),
+    providerMinimum: FLOOR,
+  });
+  const NOTICE = "smallest amount the payment provider can charge";
+
+  /** The notice is a lazy chunk (#3493): let React.lazy resolve and render. */
+  const flushLazy = async (): Promise<void> => {
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  };
+
+  const RefreshedWithFloor: React.FC = () => {
+    const { lines, setQuoteState } = useCart();
+    React.useEffect(() => {
+      if (lines.length > 0) setQuoteState(floorQuote(), "ready");
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lines.length]);
+    return null;
+  };
+
+  beforeEach(() => {
+    sessionStatus = "awaiting_web_redirect";
+  });
+
+  test("no notice, Pay on, and Pay re-follows the existing page with no new create", async () => {
+    const back = await cancelReturn(RefreshedWithFloor);
+    await flushLazy();
+    expect(createCalls()).toHaveLength(1);
+
+    expect(JSON.stringify(back.toJSON())).not.toContain(NOTICE);
+    expect(typeof payButton(back)?.props.onPress).toBe("function");
+
+    await tap(back);
+    await flushLazy();
+
+    // Status checked, the held page re-followed, nothing created.
+    expect(invoke.mock.calls.some((c) => c[0] === "ticket-checkout-status")).toBe(true);
+    expect(assign).toHaveBeenCalledWith(STRIPE_URL);
+    expect(createCalls()).toHaveLength(1);
+    await act(async () => back.unmount());
+  });
+
+  test("control: the same quote with no handoff to resume stays blocked", async () => {
+    routeInvoke();
+    const SeedFloor: React.FC = () => {
+      const { setLineQuantity, setBuyer, setQuoteState } = useCart();
+      React.useEffect(() => {
+        setLineQuantity(line);
+        setLineQuantity({ ...line, addOns: [{ addOnId: DINNER, quantity: 1 }] });
+        setQuoteState(floorQuote(), "ready");
+        setBuyer(buyerDetails);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return null;
+    };
+    let tree!: Renderer;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <CartProvider>
+          <SeedFloor />
+          <PaymentScreen />
+        </CartProvider>,
+      );
+    });
+    await flushLazy();
+
+    expect(JSON.stringify(tree.toJSON())).toContain(NOTICE);
+    expect(typeof payButton(tree)?.props.onPress).not.toBe("function");
+    expect(createCalls()).toHaveLength(0);
+    expect(assign).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+});

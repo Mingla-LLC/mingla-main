@@ -15,7 +15,11 @@ import { FormLook } from '../form-look'
 import { designOf } from '@/lib/forms/design'
 
 type Device = 'desktop' | 'phone' | 'visitor'
-interface KitMessage { type: 'mingla-forms-kit'; form: RendererForm & { name: string }; device: Device }
+interface PreviewForm extends RendererForm {
+  name: string
+  own_page?: { h?: string; em?: string; lead?: string }
+}
+interface KitMessage { type: 'mingla-forms-kit'; form: PreviewForm; device: Device }
 
 function Stage({ msg }: { msg: KitMessage }) {
   const [done, setDone] = useState<{ id: string; first: string | null } | null>(null)
@@ -23,6 +27,7 @@ function Stage({ msg }: { msg: KitMessage }) {
   const [closed, setClosed] = useState(false)
   const form = { ...msg.form, preview: true }
   const design = designOf(form.design)
+  const own = form.own_page ?? {}
   const phone = msg.device === 'phone'
   useEffect(() => { setDone(null); setClosed(false) }, [msg.device, design.layout])
   if (closed) {
@@ -32,9 +37,13 @@ function Stage({ msg }: { msg: KitMessage }) {
     return (
       <div className={`kit-page kit-${design.layout}${phone ? ' kit-phone' : ''}`}>
         <div className="kit-card">
-          {!phone && design.layout === 'inline' ? <FormLook design={design} /> : null}
+          {design.layout === 'page' || (!phone && design.layout === 'inline') ? <FormLook design={design} compact={phone} /> : null}
           <div className="kit-card-form">
-            <h2 className="pu-title">{design.head} {design.em ? <em>{design.em}</em> : null}</h2>
+            <h2 className="pu-title">
+              {design.layout === 'page' ? own.h ?? form.name : design.head}{' '}
+              {design.layout === 'page' ? (own.em ? <em>{own.em}</em> : null) : (design.em ? <em>{design.em}</em> : null)}
+            </h2>
+            {design.layout === 'page' && own.lead ? <p className="fk-help">{own.lead}</p> : null}
             {done ? <p className="fk-help">Sent (preview: nothing was submitted).</p> : (
               <FormRenderer form={form} placement={design.layout === 'page' ? 'form_page' : 'inline'} sendLabel={design.send}
                 onDone={(o, first) => setDone({ id: o.submissionId, first })} />

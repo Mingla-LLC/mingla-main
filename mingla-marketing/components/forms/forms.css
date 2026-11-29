@@ -52,6 +52,29 @@
 :is([data-landing], :root) .fk-success h2, :is([data-landing], :root) .fk-success h1 { font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: 34px; line-height: 1.05; margin: 8px 0; }
 :is([data-landing], :root) .fk-big-tick { display: inline-flex; width: 44px; height: 44px; border-radius: 999px; background: #eb7825; color: #fff; align-items: center; justify-content: center; font-size: 22px; }
 
+/* #4640 — a designed form page is a conversation at every width. The existing
+   phone_steps data key remains compatible with already-saved form definitions;
+   pop-ups and inline placements still switch to this mode only on phones. */
+:is([data-landing], :root) .fk-form[data-steps] { flex: 1; justify-content: center; gap: 20px; min-width: 0; }
+:is([data-landing], :root) .fk-form[data-steps] .fk-fields { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+:is([data-landing], :root) .fk-form[data-steps] .fk-label { font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-size: clamp(25px, 2.4vw, 32px); font-weight: 400; line-height: 1.05; letter-spacing: -0.01em; }
+:is([data-landing], :root) .fk-form[data-steps] .fk-label .fk-opt { font-family: var(--font-landing-sans, Geist, Helvetica, Arial, sans-serif); font-size: 13px; }
+:is([data-landing], :root) .fk-progress { display: grid; gap: 8px; }
+:is([data-landing], :root) .fk-step { margin: 0; font-size: 13px; font-weight: 600; color: #66625a; }
+:is([data-landing], :root) .fk-form[data-steps] .fk-step { display: flex; justify-content: space-between; gap: 16px; }
+:is([data-landing], :root) .fk-progress-track { height: 5px; overflow: hidden; border-radius: 999px; background: #e7e3da; }
+:is([data-landing], :root) .fk-progress-fill { display: block; height: 100%; border-radius: inherit; background: #eb7825; transition: width 220ms ease; }
+:is([data-landing], :root) .fk-form[data-steps] .fk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:is([data-landing], :root) .fk-form[data-steps] .fk-actions { justify-content: space-between; }
+:is([data-landing], :root) .fk-form[data-steps] .fk-actions .fk-send { margin-left: auto; min-width: 148px; }
+:is([data-landing], :root) .fk-form[data-steps] .fk-actions .fk-link { min-height: 44px; padding: 0 4px; }
+@media (prefers-reduced-motion: reduce) { :is([data-landing], :root) .fk-progress-fill { transition: none; } }
+@media (max-width: 520px) {
+  :is([data-landing], :root) .fk-form[data-steps] .fk-step span:last-child { display: none; }
+  :is([data-landing], :root) .fk-form[data-steps] .fk-cards { grid-template-columns: 1fr; }
+  :is([data-landing], :root) .fk-form[data-steps] .fk-actions .fk-send { flex: 1; }
+}
+
 /* #4452 §2.4 — pop-ups: centre (desktop), side panel (desktop), sheet (phones).
    #2331 (I-PRIVACY-BAR-NEVER-OCCLUDES): every layer ends at the privacy strip's
    top edge; the centre pop-up fits above it and scrolls inside. */
@@ -75,12 +98,18 @@
 @media (prefers-reduced-motion: reduce) { :is([data-landing], :root) .pu { animation: pu-fade 240ms both; } @keyframes pu-fade { from { opacity: 0; } to { opacity: 1; } } }
 
 /* #4452 §2.6 — form pages, in the /schedule layout. */
-:is([data-landing], :root) .ap-sec { padding: 120px 0 80px; }
-:is([data-landing], :root) .ap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: start; }
-@media (max-width: 860px) { :is([data-landing], :root) .ap-grid { grid-template-columns: 1fr; } }
-:is([data-landing], :root) .ap-title { font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: clamp(40px, 5vw, 64px); line-height: 1; margin: 0; }
+:is([data-landing], :root) .ap-sec { padding: clamp(56px, 7vw, 96px) 0; }
+:is([data-landing], :root) .ap-grid { display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: 24px; align-items: stretch; }
+:is([data-landing], :root) .ap-look { min-width: 0; min-height: 680px; display: flex; overflow: hidden; border-radius: 24px; }
+:is([data-landing], :root) .ap-look > .fl-look { flex: 1; min-height: 100%; }
+@media (max-width: 860px) {
+  :is([data-landing], :root) .ap-grid { grid-template-columns: 1fr; }
+  :is([data-landing], :root) .ap-look { min-height: 360px; }
+}
+:is([data-landing], :root) .ap-title { font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: clamp(38px, 4vw, 54px); line-height: 1; margin: 0; }
 :is([data-landing], :root) .ap-lead { font-size: 18px; max-width: 460px; opacity: 0.9; }
-:is([data-landing], :root) .ap-card { background: #fff; color: #111110; border-radius: 24px; padding: 24px; }
+:is([data-landing], :root) .ap-card { background: #fff; color: #111110; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+:is([data-landing], :root) .ap-card .ap-lead { margin-bottom: 0; color: #4d4943; }
 :is([data-landing], :root) .ap-done { max-width: 640px; }
 :is([data-landing], :root) .sp-bar { position: sticky; top: 0; z-index: 99; background: #111110; color: #fff; padding: 10px 16px; font-size: 13px; text-align: center; }
 :is([data-landing], :root) .sp-expired { max-width: 560px; margin: 120px auto; padding: 0 16px; }
@@ -102,7 +131,6 @@
 :is([data-landing], :root) .pu-over-bar { z-index: 100; }
 /* #4452 rework 1 (P2-12, SC-96): Send stays pinned at the bottom of the pop-up's scrolling form pane. */
 :is([data-landing], :root) .pu-body .fk-actions { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px -20px; padding: 12px 20px 20px; background: linear-gradient(to bottom, rgba(255, 255, 255, 0.9), #fff 14px); }
-:is([data-landing], :root) .fk-step { margin: 0; font-size: 13px; font-weight: 600; color: #66625a; }
 /* #4452 §2.8 in-form booking */
 :is([data-landing], :root) .fk-booking { display: grid; gap: 12px; margin-top: 8px; }
 :is([data-landing], :root) .fk-booking h3 { margin: 0; font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: 26px; }

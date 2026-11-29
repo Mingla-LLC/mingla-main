@@ -84,6 +84,8 @@ export interface AriStatedValues {
   starts_on?: string;
   max_total_uses?: number;
   max_uses_per_buyer?: number;
+  /** #4624: a ticket limit ("5 free tickets", "only 5 tickets"). */
+  ends_after_count?: number;
   title?: string;
   date?: string;
   price?: number;
@@ -108,6 +110,7 @@ export interface AriCodeStatedValues {
   starts_on?: string;
   max_total_uses?: number;
   max_uses_per_buyer?: number;
+  ends_after_count?: number;
 }
 
 const PER_CODE_KEYS = new Set([
@@ -118,6 +121,7 @@ const PER_CODE_KEYS = new Set([
   "starts_on",
   "max_total_uses",
   "max_uses_per_buyer",
+  "ends_after_count",
 ]);
 const MAX_PER_CODE = 10;
 
@@ -132,6 +136,7 @@ const STATED_NUMBER = new Set(["percent_off", "amount_off", "price"]);
 const STATED_INTEGER = new Set([
   "max_total_uses",
   "max_uses_per_buyer",
+  "ends_after_count",
   "capacity",
 ]);
 const STATED_DATE = new Set(["ends_on", "starts_on", "date"]);
@@ -206,6 +211,7 @@ export const ARI_INTENT_READ_SCHEMA: Readonly<Record<string, unknown>> = Object
           starts_on: { type: "STRING" },
           max_total_uses: { type: "INTEGER" },
           max_uses_per_buyer: { type: "INTEGER" },
+          ends_after_count: { type: "INTEGER" },
           title: { type: "STRING" },
           date: { type: "STRING" },
           price: { type: "NUMBER" },
@@ -233,6 +239,7 @@ export const ARI_INTENT_READ_SCHEMA: Readonly<Record<string, unknown>> = Object
                 starts_on: { type: "STRING" },
                 max_total_uses: { type: "INTEGER" },
                 max_uses_per_buyer: { type: "INTEGER" },
+                ends_after_count: { type: "INTEGER" },
               },
               required: ["code"],
             },
@@ -405,7 +412,7 @@ A side question has no flow_action: a quick question you can answer in one reply
 confidence: 0 to 1, how sure you are.
 difficulty: quick for a direct answer/read; considered for money math, comparisons, planning, constraints, multi-part work or a guest-facing draft; deep only for genuinely complex multi-offering planning or repeated/frustrated ambiguity.
 difficulty_reasons: only the matching reason keys from money_math, multi_part, comparison, planning, constraints, guest_draft, ambiguity. Empty for quick.
-stated_values: only values the host actually wrote in their NEWEST message (a code, percent off, an amount off as a plain number, an end or start date as YYYY-MM-DD, use limits, a title, a date, a price, a capacity). "Ten percent" and "10pc" are percent_off 10; "half off" is 50. When the host changes their mind, give only the new value. When the message names two or more codes, put each code's own values in per_code (one entry per code, with its code) and never copy one code's value onto another. Never invent one. Empty object when none.
+stated_values: only values the host actually wrote in their NEWEST message (a code, percent off, an amount off as a plain number, an end or start date as YYYY-MM-DD, use limits, a title, a date, a price, a capacity). "Ten percent" and "10pc" are percent_off 10; "half off" is 50. A limit counted in tickets ("5 free tickets", "only 5 tickets", "first 5 tickets", "up to 5 tickets", "5 tickets max") is ends_after_count, never max_total_uses. max_total_uses counts checkouts ("5 uses", "5 times", "5 people can use it"). A limit with no unit ("limit it to 5") is neither: leave both out. When the host changes their mind, give only the new value. When the message names two or more codes, put each code's own values in per_code (one entry per code, with its code) and never copy one code's value onto another. Never invent one. Empty object when none.
 hedged_keys: the keys of stated_values the host hedged (maybe, probably, on hold, proposed, not sure, TBC, might). Empty array when none.
 wants_action: true only when the host asks Ari to create, change, end, send, publish, delete or set something; false for a question or status read.
 requirements: at most 8 conditions from the newest message. Each has a short stable key, the host's own words in text, and kind value, scope, limit, timing, deliverable or content. Do not include a hedged value as a condition.

@@ -204,6 +204,9 @@ module.exports = {
     // issue #4624 tester — sale notices byte-identical to the #3872 cart, code
     // notices never in sale wording when the row or line is missing.
     "**/__tests__/issue_4624_cart_notices.tester.adversarial.render.test.tsx",
+    // issue #4624 follow-up 3 — the Explorer venue order review shows the
+    // code-limit notice on a line the code could not cover.
+    "**/__tests__/issue_4624_venue_code_limited.implementor.render.test.tsx",
     // issue #4490 Explorer W4 — native checkout per offer: the reducer (steps,
     // keys, words), the venue recovery pointer and payment leg, sign-out
     // clearing the pointer, the sheet's pure model and the sheet itself.
@@ -311,5 +314,13 @@ module.exports = {
     // issue #4541 R2.10 — a questions read that keeps failing never blocks
     // a purchase (CHECKOUT_FORM_READ_FAILURE_BLOCKS_PAY).
     "**/__tests__/CheckoutQuestionsReadFailure.issue4541.test.tsx",
+    // issue #3645 (bundle C) — a charge below the payment provider's minimum:
+    // the quote reader keeps only a well-formed floor; the cart shows the
+    // shared sentence and holds Pay (button and handler, review sheet too)
+    // and drops both when the quote changes or errors; the native 422 maps to
+    // a fixed owned constant, or the exact amount when the body carries it.
+    "**/__tests__/issue_3645_ticket_quote_provider_minimum.implementor.test.ts",
+    "**/__tests__/issue_3645_cart_provider_minimum.implementor.render.test.tsx",
+    "**/__tests__/issue_3645_native_provider_minimum.implementor.test.ts",
   ],
 };

@@ -4,11 +4,20 @@
 // clicks to Admin. Messages go ONLY to an allowlisted Admin origin, and the
 // page acts on messages ONLY from it (both sides check). Pure, unit tested.
 
-const ADMIN_ORIGINS: RegExp[] = [
-  /^https:\/\/admin\.usemingla\.com$/,
-  /^https:\/\/mingla-admin(?:-[a-z0-9-]+)?\.vercel\.app$/,
+// #4636 (investigation F-5 / D-2): only origins that may also FRAME the preview
+// (SITE_PREVIEW_FRAME_ANCESTORS in next.config.ts). The vercel.app Admin
+// previews were accepted here but refused by frame-ancestors, so they are gone;
+// a test keeps the two lists in step (lib/__tests__/issue-4636-preview-editor.implementor.test.mjs).
+// #4636 fix 1 (QA P3-1): the local Admin origins only outside production, exactly like
+// SITE_PREVIEW_FRAME_ANCESTORS (same NODE_ENV test), so a production build talks to
+// admin.usemingla.com alone.
+export const LOCAL_ADMIN_ORIGINS: readonly RegExp[] = [
   /^http:\/\/localhost:\d{2,5}$/,
   /^http:\/\/127\.0\.0\.1:\d{2,5}$/,
+]
+export const ADMIN_ORIGINS: readonly RegExp[] = [
+  /^https:\/\/admin\.usemingla\.com$/,
+  ...(process.env.NODE_ENV === 'production' ? [] : LOCAL_ADMIN_ORIGINS),
 ]
 
 /** The Admin origin to talk to, or null when the given one is not an Admin origin. */
