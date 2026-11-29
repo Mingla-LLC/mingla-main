@@ -26,7 +26,8 @@
 -- its lock, M9 and M10 fail. #4490 (20281211004490): with a close that does
 -- not bump the generation, G1a fails; with a close rewritten from the #1792
 -- body (losing the Till's tab_on_till guard), G1c fails; with a reopen that ignores the
--- generation, R7b, G2a, G3a, G4a and G6b fail; with the five-argument reopen
+-- generation, R7b, G2a, G3a, G4a and G6b fail; with an open-tab branch that
+-- cancels Mingla bills, G6c fails; with the five-argument reopen
 -- of 20281210004490 still present, or no shim, R12 and R17 fail.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -705,8 +706,30 @@ BEGIN
   v := public.issue_3645_reopen_unsent_tab_bill(v_s, (v_c->>'closeGeneration')::bigint - 1);
   PERFORM pg_temp.ok(v = '{"reopened": false, "reason": "superseded"}'::jsonb,
     'G6b an older generation on the open tab: superseded: ' || v::text);
+
 END
 $g6$;
+
+-- G6c: a Mingla bill on an open tab (no path opens one today: seeded by
+-- forcing the tab open after its bill went out) is never cancelled by the
+-- open-tab branch.
+DO $g6c$
+DECLARE
+  v_s uuid := pg_temp.settling_tab('g6c', 1200, 0);
+  v_so uuid := pg_temp.fx('so:g6c');
+  v jsonb;
+BEGIN
+  PERFORM public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(1200, 0, 0));
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.venue_order_sessions SET tab_state = 'open', settlement_method = NULL WHERE id = v_s;
+  SET LOCAL session_replication_role = origin;
+  v := public.issue_3645_reopen_unsent_tab_bill(v_s, (pg_temp.s(v_s)).close_generation);
+  PERFORM pg_temp.ok(v = '{"reopened": false, "reason": "not_settling", "retired": 0}'::jsonb
+      AND (pg_temp.o(v_so)).money_path = 'mingla' AND (pg_temp.o(v_so)).payment_status = 'pending'
+      AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s,
+    'G6c the open-tab branch never cancels a Mingla bill: ' || v::text);
+END
+$g6c$;
 
 DO $g7$
 DECLARE

@@ -38,16 +38,23 @@
 --    reopens at the tab's current generation (the #4654 behaviour).
 --
 -- Deploy order: the edge deploys on merge; this is applied after that deploy
--- is READY (after 20281210004490). Until then the close returns no
+-- is READY, in one sitting with 20281210004490 and right after it, never
+-- before it (20281210004490 applied later would recreate its five-argument
+-- reopen and replace the shim with its own). Before applying, check that both
+-- texts this migration patches appear once in the live biz_venue_tab_close
+-- (the release record has the read-only query); a drift stops the migration
+-- here rather than patching the wrong body. Until then the close returns no
 -- closeGeneration, the two-argument function is missing (PGRST202) and the
 -- edge falls back to the shim, except after a refusal that means the tab
 -- moved on. A #4659 edge rolled back onto this migration gets PGRST202 for
 -- its five-argument call and falls back to the shim as well.
 
 BEGIN;
--- The column add takes a brief exclusive lock on the sessions table: never
--- queue behind a long transaction in production.
-SET LOCAL lock_timeout = '5s';
+-- The column add (a constant default: metadata only) takes a brief exclusive
+-- lock on the sessions table, and while it waits every pad read and write on
+-- the table queues behind it. Give up fast instead; the whole migration rolls
+-- back and is simply applied again.
+SET LOCAL lock_timeout = '2s';
 
 ALTER TABLE public.venue_order_sessions
   ADD COLUMN IF NOT EXISTS close_generation bigint NOT NULL DEFAULT 0;
@@ -273,8 +280,10 @@ COMMENT ON FUNCTION public.issue_3645_reopen_unsent_tab_bill(uuid, bigint) IS
 
 -- ---------------------------------------------------------------------------
 -- The one-argument shim: the #4654 and #4659 edges fall back to it, and
--- issue_3645_repair_unsent_tab_bill_one calls it. It reopens at the tab's
--- current generation: the #4654 behaviour.
+-- issue_3645_repair_unsent_tab_bill_one (20281209003645) calls it by name. It
+-- reopens at the tab's current generation: the #4654 behaviour. Dropping it
+-- later needs that repair function changed or dropped in the same migration
+-- (plpgsql resolves the call only when it runs).
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.issue_3645_reopen_unsent_tab_bill(p_session_id uuid)
 RETURNS jsonb
@@ -285,7 +294,9 @@ AS $function$
 DECLARE
   v_generation bigint;
 BEGIN
-  -- Read under the session lock, so no close can bump it before the call.
+  -- Read under the session lock, so the reopen acts at the generation that is
+  -- current while it runs (without it, a racing close would only turn the
+  -- answer into superseded, which is also safe).
   SELECT close_generation INTO v_generation
     FROM public.venue_order_sessions WHERE id = p_session_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -302,7 +313,8 @@ COMMENT ON FUNCTION public.issue_3645_reopen_unsent_tab_bill(uuid) IS
   'Initiative #4490 shim for the #4654 and #4659 edges and the #3645 repair: '
   'reopens a settling bill_to_phone tab with no bill out at the tab''s current '
   'close_generation, through issue_3645_reopen_unsent_tab_bill(uuid, bigint). '
-  'service_role only. To be dropped once the generation edge has a live check.';
+  'service_role only. Dropping it needs issue_3645_repair_unsent_tab_bill_one '
+  'changed in the same migration.';
 
 -- The signature set changed: PostgREST must see it.
 NOTIFY pgrst, 'reload schema';

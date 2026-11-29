@@ -116,6 +116,14 @@ function staffFail(code: VenueOrderErrorCode): Response {
 
 const quiet = () => {};
 
+/** A close whose biz_venue_tab_close answered generation `gen`, then `answer`. */
+function closedAt(gen: number, answer: () => Promise<Response>) {
+  return (attempt: TabBillAttempt) => {
+    beginTabBillAttempt(attempt, { closeGeneration: gen });
+    return answer();
+  };
+}
+
 function reopenCalls(calls: Array<{ name: string; args: Record<string, unknown> }>) {
   return calls.filter((c) => c.name === REOPEN_UNSENT_TAB_BILL_RPC);
 }
@@ -148,20 +156,17 @@ for (const [label, make] of REFUSALS) {
     const response = await withUnsentTabBillReopen(
       client,
       SESSION,
-      () => Promise.resolve(original),
+      closedAt(5, () => Promise.resolve(original)),
       quiet,
     );
     assertStrictEquals(response, original, "the original Response is returned");
     assertEquals(response.status, original.status);
     assertEquals(await response.text(), expectedBody);
-    // Refused before it had a settlement order: the reopen says so (null).
+    // The reopen is for this close's generation.
     assertEquals(reopenCalls(rpcCalls), [
       {
         name: REOPEN_UNSENT_TAB_BILL_RPC,
-        args: {
-          p_session_id: SESSION,
-          p_close_generation: null,
-        },
+        args: { p_session_id: SESSION, p_close_generation: 5 },
       },
     ]);
     assertEquals(rpcCalls.length, 1);
@@ -169,10 +174,10 @@ for (const [label, make] of REFUSALS) {
 }
 
 // The Copilot race on #4654: close A is slow, the tab is reopened and closed
-// again by C, then A's send is refused because the tab moved on. The scoped
-// reopen (20281210004490) decides ownership itself, so it still runs, with
-// A's own order; only the session reopen fallback is skipped, because it
-// would cancel C's unsent bill.
+// again by C, then A's send is refused because the tab moved on. The
+// generation reopen (20281211004490) decides ownership itself, so it still
+// runs, for A's generation; only the session reopen fallback is skipped,
+// because it would cancel C's unsent bill.
 for (const code of ["tab_bill_not_sendable", "tab_bill_failed"] as const) {
   Deno.test(`#4490 reopen: ${code} still runs the generation reopen for this close`, async () => {
     const { client, rpcCalls } = fakeClient({
@@ -235,7 +240,7 @@ Deno.test("#3645 reopen: the moved-on codes are exactly the send-bill refusals t
   assertEquals(TAB_BILL_SUPERSEDED_CODES.has(tabSendBillRefusalCode("invalid_reprice")), false);
 });
 
-Deno.test("#3645 reopen: an attempt that has its settlement order reopens only that order", async () => {
+Deno.test("#4490 reopen: a refusal reopens for the close's own generation", async () => {
   const { client, rpcCalls } = fakeClient({
     rpc: { [REOPEN_UNSENT_TAB_BILL_RPC]: { data: { reopened: true, retired: 1 } } },
   });
@@ -257,7 +262,7 @@ Deno.test("#3645 reopen: an attempt that has its settlement order reopens only t
   ]);
 });
 
-Deno.test("#3645 reopen: a throw after the order is known reopens that order", async () => {
+Deno.test("#4490 reopen: a throw after the close reopens for its generation", async () => {
   const { client, rpcCalls } = fakeClient({
     rpc: { [REOPEN_UNSENT_TAB_BILL_RPC]: { data: { reopened: true, retired: 1 } } },
   });
@@ -337,7 +342,7 @@ Deno.test("#4490 reopen: before the generation migration, PGRST202 falls back to
     { p_session_id: SESSION, p_close_generation: 3 },
     { p_session_id: SESSION },
   ]);
-  assert(logged.some((m) => m.includes("scoped tab reopen not applied yet")), logged.join("|"));
+  assert(logged.some((m) => m.includes("generation tab reopen not applied yet")), logged.join("|"));
   assertEquals(logged.some((m) => m.includes("tab left settling")), false, "the fallback reopened");
 });
 
@@ -349,7 +354,7 @@ Deno.test("#4490 reopen: a scoped reopen that fails for a real reason never fall
   assertEquals(reopenCalls(rpcCalls).length, 1, "no session-wide fallback on a real error");
 });
 
-Deno.test("#4490 reopen: a superseded answer is logged with its reason only", async () => {
+Deno.test("#4490 reopen: a superseded answer is logged as such, with its reason only", async () => {
   const { client } = fakeClient({
     rpc: { [REOPEN_UNSENT_TAB_BILL_RPC]: { data: { reopened: false, reason: "superseded" } } },
   });
@@ -357,11 +362,47 @@ Deno.test("#4490 reopen: a superseded answer is logged with its reason only", as
   await withUnsentTabBillReopen(
     client,
     SESSION,
-    () => Promise.resolve(staffFail("order_below_provider_minimum")),
+    closedAt(2, () => Promise.resolve(staffFail("order_below_provider_minimum"))),
     (message, detail) => logged.push([message, detail]),
   );
-  assertEquals(logged, [["[venue-order-staff] tab left settling", { reopened: false, reason: "superseded" }]]);
+  assertEquals(logged, [["[venue-order-staff] tab reopen superseded by a newer close", { reason: "superseded" }]]);
 });
+
+// A close from before 20281211004490 (or one that straddled its apply) has no
+// generation: the generation reopen cannot judge it, so the one-argument
+// reopen runs directly, as before the migration...
+Deno.test("#4490 reopen: a close with no generation goes straight to the session reopen", async () => {
+  const { client, rpcCalls } = fakeClient({
+    rpc: { [REOPEN_UNSENT_TAB_BILL_RPC]: { data: { reopened: true, retired: 1 } } },
+  });
+  const logged: string[] = [];
+  await withUnsentTabBillReopen(
+    client,
+    SESSION,
+    (attempt) => {
+      beginTabBillAttempt(attempt, { outstandingSubtotalCents: 900 });
+      return Promise.resolve(staffFail("buyer_name_required"));
+    },
+    (message) => logged.push(message),
+  );
+  assertEquals(reopenCalls(rpcCalls).map((c) => c.args), [{ p_session_id: SESSION }]);
+  assert(logged.some((m) => m.includes("the close returned no generation; session reopen")), logged.join("|"));
+});
+
+// ...except after a refusal that means the tab moved on.
+Deno.test("#4490 reopen: a close with no generation and a moved-on refusal reopens nothing", async () => {
+  const { client, rpcCalls } = fakeClient();
+  const logged: string[] = [];
+  await withUnsentTabBillReopen(
+    client,
+    SESSION,
+    () => Promise.resolve(staffFail("tab_bill_not_sendable")),
+    (message) => logged.push(message),
+  );
+  assertEquals(rpcCalls.length, 0);
+  assert(logged.some((m) => m.includes("the close returned no generation; the tab moved on")), logged.join("|"));
+});
+
 
 Deno.test("#3645 reopen: a 4xx whose body is not JSON still reopens", async () => {
   const { client, rpcCalls } = fakeClient();
@@ -440,14 +481,14 @@ for (const [label, answer] of REOPEN_FAILURES) {
     const response = await withUnsentTabBillReopen(
       client,
       SESSION,
-      () => Promise.resolve(original),
+      closedAt(4, () => Promise.resolve(original)),
       (message) => logged.push(message),
     );
     assertStrictEquals(response, original);
     assertEquals(response.status, 400);
     assertEquals((await response.json()).error, "buyer_name_required");
-    // PGRST202 on both calls (neither migration applied): scoped, then the
-    // session fallback; anything else: one call.
+    // PGRST202 on both calls (neither migration applied): generation, then
+    // the session fallback; anything else: one call.
     assertEquals(
       reopenCalls(rpcCalls).length,
       label.startsWith("PGRST202") ? 2 : 1,

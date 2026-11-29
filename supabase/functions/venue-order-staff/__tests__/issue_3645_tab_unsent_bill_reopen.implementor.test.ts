@@ -78,6 +78,13 @@ Deno.test("#3645 handleTabClose: the whole bill_to_phone post-close body is wrap
     "the insert's metadata is exactly the two keys",
   );
   assertEquals(/\.update\(/.test(close), false, "handleTabClose never updates an order");
+  // A bill to the phone whose guest contact can never be sent is refused
+  // before biz_venue_tab_close, so it never takes the tab over (#4490).
+  const contactAt = close.indexOf("const contact = readBuyerContact(");
+  assert(contactAt > 0 && contactAt < rpc, "the contact is checked before the close RPC");
+  assert(close.slice(contactAt, rpc).includes("if (!contact.ok) return contact.response;"), "and refused there");
+  assertEquals(source.split("readBuyerContact(").length, 4, "defined once, called by the close and by billToPhone");
+  assert(source.includes("const contact = readBuyerContact(input.buyer);"), "billToPhone uses the same checks");
 
   // PII: an insert error's details hold the row (buyer name included), so the
   // close logs it through safeErrorLog only.
@@ -188,7 +195,7 @@ Deno.test("#4490 billToPhone: a bill already out is handed back before any check
   const early = bill.indexOf("if (await venueBillAlreadyOut(supabase, input.orderId)) {");
   assert(early > 0, "early resume");
   for (const later of [
-    'fail("buyer_name_required")',
+    "readBuyerContact(input.buyer)",
     '"resolve_brand_pricing_inputs"',
     "venueOrderProviderFloorRefusal(",
     "readBrandPayoutHoldStamp(",
@@ -197,7 +204,7 @@ Deno.test("#4490 billToPhone: a bill already out is handed back before any check
   ]) {
     assert(bill.indexOf(later) > early, `${later} after the early resume`);
   }
-  const earlyCall = bill.slice(early, bill.indexOf('fail("buyer_name_required")'));
+  const earlyCall = bill.slice(early, bill.indexOf("readBuyerContact(input.buyer)"));
   assert(earlyCall.includes("venueBillDepsFor(supabase, null)"), "no Paystack split on the early resume");
   assert(earlyCall.includes("{ sendIfUnbound: false },"), "the early resume never sends");
   // The reprice's own resume answer is honoured (a send racing the read).

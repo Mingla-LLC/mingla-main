@@ -112,8 +112,8 @@ export function beginTabBillAttempt(
  * is always called.
  *
  * Until that migration is applied the two-argument function does not exist
- * (PGRST202) and the one-argument reopen is called instead (the #4654
- * behaviour), except after a refusal that means the tab moved on
+ * (PGRST202), or the close returned no generation, and the one-argument
+ * reopen is called instead (the #4654 behaviour), except after a refusal that means the tab moved on
  * (`movedOn`): that reopen would cancel the bill a newer close is sending, so
  * it is skipped. Never throws: the caller is already answering with a refusal
  * and that answer must reach the pad.
@@ -126,29 +126,42 @@ export async function reopenUnsentTabBill(
   movedOn = false,
 ): Promise<void> {
   try {
-    let { data, error } = await client.rpc(REOPEN_UNSENT_TAB_BILL_RPC, {
-      p_session_id: sessionId,
-      p_close_generation: attempt.closeGeneration,
-    });
+    // A close with no generation ran before 20281211004490 was applied (or
+    // straddled its apply): the generation reopen cannot judge it, so it goes
+    // to the one-argument reopen, as before the migration.
+    const noGeneration = attempt.closeGeneration === null;
+    let data: unknown = null;
+    let error: unknown = null;
+    if (!noGeneration) {
+      ({ data, error } = await client.rpc(REOPEN_UNSENT_TAB_BILL_RPC, {
+        p_session_id: sessionId,
+        p_close_generation: attempt.closeGeneration,
+      }));
+    }
+    const generationReopenMissing = noGeneration ||
+      (error !== null && isMissingRpcError(error, REOPEN_UNSENT_TAB_BILL_RPC));
     let fellBack = false;
-    if (error && isMissingRpcError(error, REOPEN_UNSENT_TAB_BILL_RPC)) {
+    if (generationReopenMissing) {
+      const why = noGeneration
+        ? "the close returned no generation"
+        : "generation tab reopen not applied yet";
       if (movedOn) {
         log(
-          "[venue-order-staff] scoped tab reopen not applied yet; the tab moved on, left as is",
-          safeErrorLog(error),
+          `[venue-order-staff] ${why}; the tab moved on, left as is`,
+          noGeneration ? undefined : safeErrorLog(error),
         );
         return;
       }
       log(
-        "[venue-order-staff] scoped tab reopen not applied yet; session reopen",
-        safeErrorLog(error),
+        `[venue-order-staff] ${why}; session reopen`,
+        noGeneration ? undefined : safeErrorLog(error),
       );
       fellBack = true;
       ({ data, error } = await client.rpc(REOPEN_UNSENT_TAB_BILL_RPC, {
         p_session_id: sessionId,
       }));
     }
-    if (error) {
+    if (error !== null) {
       log(
         !fellBack && isMissingRpcError(error, REOPEN_UNSENT_TAB_BILL_RPC)
           ? "[venue-order-staff] tab reopen skipped: migration not applied"
@@ -160,7 +173,12 @@ export async function reopenUnsentTabBill(
       return;
     }
     const result = (data ?? {}) as Record<string, unknown>;
-    if (result.reopened !== true && result.reason !== "not_settling") {
+    if (result.reason === "superseded") {
+      // A newer close owns the tab now; it decides what happens to it.
+      log("[venue-order-staff] tab reopen superseded by a newer close", {
+        reason: "superseded",
+      });
+    } else if (result.reopened !== true && result.reason !== "not_settling") {
       log("[venue-order-staff] tab left settling", {
         reopened: result.reopened ?? null,
         reason: typeof result.reason === "string" ? result.reason : null,

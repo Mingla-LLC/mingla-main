@@ -137,6 +137,7 @@ import { handleStationAction } from "./stationActions.ts";
 import { fireVenueOrderReady } from "../_shared/venueOrderNotify.ts";
 // Issue #3380 — the guest's phone is read WITH the country the waiter chose.
 import {
+  type BuyerPhoneResolution,
   LEGACY_NANP_REFUSAL,
   legacyNanpGuessAllowed,
   resolveBuyerPhone,
@@ -829,6 +830,37 @@ interface BillToPhoneInput {
   userId: string;
 }
 
+/**
+ * The guest's contact, read and checked without any database read. The
+ * contact triple is not optional for a bill to the phone: the row becomes
+ * payment_status 'paid' on a Mingla path, and venue_orders_paid_needs_contact
+ * makes a paid Mingla order WITHOUT all three literally unwritable.
+ */
+function readBuyerContact(buyer: Record<string, unknown>):
+  | { ok: true; name: string; email: string; phone: BuyerPhoneResolution }
+  | { ok: false; response: Response } {
+  const name = typeof buyer.name === "string" ? buyer.name.trim() : "";
+  const email = typeof buyer.email === "string"
+    ? buyer.email.trim().toLowerCase()
+    : "";
+  // Issue #3380 — `phoneCountryIso` is the country the pad's picker showed. An
+  // E.164 value (every pad before this change) passes through unchanged.
+  const phone = resolveBuyerPhone(buyer.phone, buyer.phoneCountryIso);
+  if (name.length < 2) return { ok: false, response: fail("buyer_name_required") };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, response: fail("buyer_email_invalid") };
+  }
+  if (phone.e164 === null) {
+    return {
+      ok: false,
+      response: phone.message === null
+        ? fail("buyer_phone_required")
+        : failPhone(phone.message),
+    };
+  }
+  return { ok: true, name, email, phone };
+}
+
 async function billToPhone(
   supabase: ServiceClient,
   input: BillToPhoneInput,
@@ -852,31 +884,12 @@ async function billToPhone(
     );
   }
 
-  const buyerName = typeof input.buyer.name === "string"
-    ? input.buyer.name.trim()
-    : "";
-  const buyerEmail = typeof input.buyer.email === "string"
-    ? input.buyer.email.trim().toLowerCase()
-    : "";
-  // Issue #3380 — `phoneCountryIso` is the country the pad's picker showed. An
-  // E.164 value (every pad before this change) passes through unchanged.
-  const phone = resolveBuyerPhone(
-    input.buyer.phone,
-    input.buyer.phoneCountryIso,
-  );
-  const buyerPhone = phone.e164;
-  // The contact triple is not optional here: the row becomes payment_status
-  // 'paid' on a Mingla path, and venue_orders_paid_needs_contact makes a paid
-  // Mingla order WITHOUT all three literally unwritable.
-  if (buyerName.length < 2) return fail("buyer_name_required");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
-    return fail("buyer_email_invalid");
-  }
-  if (buyerPhone === null) {
-    return phone.message === null
-      ? fail("buyer_phone_required")
-      : failPhone(phone.message);
-  }
+  const contact = readBuyerContact(input.buyer);
+  if (!contact.ok) return contact.response;
+  const buyerName = contact.name;
+  const buyerEmail = contact.email;
+  const phone = contact.phone;
+  const buyerPhone = phone.e164 as string;
 
   const { data: pricingRows, error: pricingError } = await supabase.rpc(
     "resolve_brand_pricing_inputs",
@@ -1181,6 +1194,15 @@ async function handleTabClose(
     ? body.settlementMethod
     : null;
   if (sessionId === null || method === null) return fail("invalid_json");
+
+  // #4490 — a bill to the phone with a guest contact it can never send is
+  // refused BEFORE biz_venue_tab_close: a close is the tab's latest (its
+  // generation owns the tab), so a close that was always going to be refused
+  // must not take the tab over from another pad's close that is sending.
+  if (method === "bill_to_phone") {
+    const contact = readBuyerContact((body.buyer ?? {}) as Record<string, unknown>);
+    if (!contact.ok) return contact.response;
+  }
 
   const asUser = userClient(req);
   const { data, error } = await asUser.rpc("biz_venue_tab_close", {
