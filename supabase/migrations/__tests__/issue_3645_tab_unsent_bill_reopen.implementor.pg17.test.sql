@@ -16,7 +16,8 @@
 -- write subtotal_cents, S1 fails on a fee-basis CHECK; with a reopen that lets a
 -- failed Mingla bill reopen, R5, S2c and M5 fail; with a reopen that ignores an
 -- open tab, R7b fails; with a repair without its per-tab savepoint, M fails;
--- with a send_bill that does not check the rounds' totals, R6x fails.
+-- with a send_bill that does not check the rounds' totals, R6x fails; with a
+-- repair that does not re-check a candidate under its lock, M9 and M10 fail.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -743,6 +744,10 @@ BEGIN
              FROM pg_proc WHERE oid = v_fn::regprocedure),
       'P1 ' || v_fn || ': service_role only, SECURITY DEFINER, pinned search_path');
   END LOOP;
+  PERFORM pg_temp.ok(NOT has_function_privilege('service_role', 'public.issue_3645_repair_unsent_tab_bill_one(uuid)', 'EXECUTE')
+      AND NOT has_function_privilege('authenticated', 'public.issue_3645_repair_unsent_tab_bill_one(uuid)', 'EXECUTE')
+      AND NOT has_function_privilege('anon', 'public.issue_3645_repair_unsent_tab_bill_one(uuid)', 'EXECUTE'),
+    'P3 the one-tab repair step is owner only');
   PERFORM pg_temp.ok(NOT has_function_privilege('anon', 'public.issue_3645_repair_unsent_tab_bills()', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.issue_3645_repair_unsent_tab_bills()', 'EXECUTE')
       AND NOT has_function_privilege('service_role', 'public.issue_3645_repair_unsent_tab_bills()', 'EXECUTE'),
@@ -824,6 +829,40 @@ BEGIN
     'M5 an old tab whose Mingla bill failed is left alone');
 END
 $m1$;
+
+-- The repair decides each candidate again under its lock: a tab a waiter
+-- touched after the candidate list was read is skipped, untouched.
+DO $m2$
+DECLARE
+  v_fresh_session uuid := pg_temp.settling_tab('one_session', 1100, 0);
+  v_fresh_order uuid := pg_temp.settling_tab('one_order', 1200, 0);
+  v_still uuid := pg_temp.settling_tab('one_still', 1300, 0);
+  v text;
+BEGIN
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.venue_order_sessions SET updated_at = now() - interval '2 hours'
+   WHERE id IN (v_fresh_session, v_fresh_order, v_still);
+  UPDATE public.venue_orders SET updated_at = now() - interval '2 hours'
+   WHERE id IN (pg_temp.fx('so:one_session'), pg_temp.fx('so:one_order'), pg_temp.fx('so:one_still'));
+  SET LOCAL session_replication_role = origin;
+  -- After the list: a waiter's retry touches the session (its updated_at
+  -- trigger stamps now) and another touches a settlement order.
+  UPDATE public.venue_order_sessions SET last_order_at = now() WHERE id = v_fresh_session;
+  UPDATE public.venue_orders SET buyer_name = 'Retry' WHERE id = pg_temp.fx('so:one_order');
+  v := public.issue_3645_repair_unsent_tab_bill_one(v_fresh_session);
+  PERFORM pg_temp.ok(v = 'skipped' AND (pg_temp.s(v_fresh_session)).tab_state = 'settling'
+      AND (pg_temp.o(pg_temp.fx('so:one_session'))).payment_status = 'pending'
+      AND (pg_temp.o(pg_temp.fx('so:one_session'))).idempotency_key = 'venue_tab_settlement:' || v_fresh_session,
+    'M9 a candidate whose session changed after the list is skipped, untouched (' || v || ')');
+  v := public.issue_3645_repair_unsent_tab_bill_one(v_fresh_order);
+  PERFORM pg_temp.ok(v = 'skipped' AND (pg_temp.s(v_fresh_order)).tab_state = 'settling'
+      AND (pg_temp.o(pg_temp.fx('so:one_order'))).payment_status = 'pending',
+    'M10 a candidate whose settlement order changed after the list is skipped, untouched (' || v || ')');
+  v := public.issue_3645_repair_unsent_tab_bill_one(v_still);
+  PERFORM pg_temp.ok(v = 'reopened' AND (pg_temp.s(v_still)).tab_state = 'open',
+    'M11 a candidate that still qualifies under its lock is reopened (' || v || ')');
+END
+$m2$;
 
 ROLLBACK;
 \echo 'issue #3645 D1 tab unsent bill reopen: implementor suite passed'

@@ -49,8 +49,10 @@
 --    the reprice, so the generated fee basis always matches the fees.
 -- 3. A one-time repair (issue_3645_repair_unsent_tab_bills, owner only): every
 --    tab stuck 'settling' on bill_to_phone with no bill out, untouched for 30
---    minutes, is reopened through (1), one savepoint per tab; it reports
---    reopened and failed counts and never raises for one tab.
+--    minutes, is reopened through (1), one savepoint per tab. Each candidate is
+--    locked with SKIP LOCKED and re-checked under that lock (a tab a waiter
+--    touched after the list was read is skipped). It reports reopened, failed
+--    and skipped counts and never raises for one tab.
 --
 -- Both functions are service_role only (venue-order-staff); the caller checks
 -- the staff member's rank, as it does before biz_venue_tab_close.
@@ -343,6 +345,54 @@ COMMENT ON FUNCTION public.issue_3645_tab_send_bill(uuid, uuid, jsonb) IS
 --    order's updated_at (trg_venue_orders_updated_at), so a close that is still
 --    between its insert and its bill is left alone. Owner only; run once below.
 -- ---------------------------------------------------------------------------
+-- One candidate, re-decided under its own lock. The candidate list is read
+-- before any lock, so a waiter's retry can touch a tab between that read and
+-- the reopen: the session is locked with SKIP LOCKED (a close holding it is
+-- left alone) and the whole predicate is checked again on the locked row.
+CREATE OR REPLACE FUNCTION public.issue_3645_repair_unsent_tab_bill_one(p_session_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_id uuid;
+  v_result jsonb;
+BEGIN
+  SELECT s.id INTO v_id FROM public.venue_order_sessions s
+  WHERE s.id = p_session_id
+  FOR UPDATE SKIP LOCKED;
+  IF v_id IS NULL THEN
+    RETURN 'skipped';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.venue_order_sessions s
+    WHERE s.id = p_session_id
+      AND s.tab_state = 'settling'
+      AND s.settlement_method = 'bill_to_phone'
+      AND s.updated_at < now() - interval '30 minutes'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.venue_orders o
+        WHERE o.session_id = s.id
+          AND coalesce(o.metadata->>'tab_settlement', '') = 'true'
+          AND (o.updated_at >= now() - interval '30 minutes'
+               OR o.money_path = 'mingla'
+               OR o.payment_status IN ('paid', 'refunded', 'partial_refund')))) THEN
+    RETURN 'skipped';
+  END IF;
+  v_result := public.issue_3645_reopen_unsent_tab_bill(p_session_id);
+  RETURN CASE WHEN coalesce((v_result->>'reopened')::boolean, false) THEN 'reopened' ELSE 'skipped' END;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_3645_repair_unsent_tab_bill_one(uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.issue_3645_repair_unsent_tab_bill_one(uuid) IS
+  'Issue #3645 D1 repair, one tab: locks the session with SKIP LOCKED, re-checks '
+  'that it is still settling on bill_to_phone, untouched for 30 minutes, with no '
+  'settlement order changed in 30 minutes and none on the Mingla rail or paid, '
+  'then reopens it. Returns reopened or skipped. Owner only.';
+
 CREATE OR REPLACE FUNCTION public.issue_3645_repair_unsent_tab_bills()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -351,10 +401,12 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_session_id uuid;
-  v_result jsonb;
+  v_outcome text;
   v_reopened integer := 0;
   v_failed integer := 0;
+  v_skipped integer := 0;
 BEGIN
+  -- Candidates (a prefilter; each one is decided again under its lock).
   FOR v_session_id IN
     SELECT s.id FROM public.venue_order_sessions s
     WHERE s.tab_state = 'settling'
@@ -372,16 +424,18 @@ BEGIN
     -- One savepoint per tab: a reopen fires issue_4490_till_adopt_tab, and one
     -- tab that raises must not roll back the others (or the migration).
     BEGIN
-      v_result := public.issue_3645_reopen_unsent_tab_bill(v_session_id);
-      IF coalesce((v_result->>'reopened')::boolean, false) THEN
+      v_outcome := public.issue_3645_repair_unsent_tab_bill_one(v_session_id);
+      IF v_outcome = 'reopened' THEN
         v_reopened := v_reopened + 1;
+      ELSE
+        v_skipped := v_skipped + 1;
       END IF;
     EXCEPTION WHEN OTHERS THEN
       v_failed := v_failed + 1;
       RAISE NOTICE 'issue #3645 D1 repair: tab % left settling (% %)', v_session_id, SQLSTATE, SQLERRM;
     END;
   END LOOP;
-  RETURN jsonb_build_object('reopened', v_reopened, 'failed', v_failed);
+  RETURN jsonb_build_object('reopened', v_reopened, 'failed', v_failed, 'skipped', v_skipped);
 END;
 $function$;
 
@@ -390,17 +444,19 @@ REVOKE ALL ON FUNCTION public.issue_3645_repair_unsent_tab_bills() FROM PUBLIC, 
 COMMENT ON FUNCTION public.issue_3645_repair_unsent_tab_bills() IS
   'Issue #3645 D1 one-time repair: reopens (issue_3645_reopen_unsent_tab_bill) '
   'every settling bill_to_phone tab with no bill out whose session and '
-  'settlement orders have not changed for 30 minutes, one savepoint per tab '
-  '(a tab that raises stays settling and is counted). Returns '
-  '{reopened:<n>, failed:<n>}; never raises for one tab. Owner only.';
+  'settlement orders have not changed for 30 minutes. Each candidate is locked '
+  'with SKIP LOCKED and re-checked under the lock '
+  '(issue_3645_repair_unsent_tab_bill_one), one savepoint per tab. Returns '
+  '{reopened:<n>, failed:<n>, skipped:<n>} (skipped: busy, or changed since it '
+  'was listed); never raises for one tab. Owner only.';
 
 DO $repair$
 DECLARE
   v_result jsonb;
 BEGIN
   v_result := public.issue_3645_repair_unsent_tab_bills();
-  RAISE NOTICE 'issue #3645 D1 repair: reopened % stuck tab(s), % failed',
-    v_result->>'reopened', v_result->>'failed';
+  RAISE NOTICE 'issue #3645 D1 repair: reopened % stuck tab(s), % failed, % skipped',
+    v_result->>'reopened', v_result->>'failed', v_result->>'skipped';
 END
 $repair$;
 

@@ -11,12 +11,15 @@
 --    then asks for the session): bill_out at once, no deadlock.
 -- C5 a send_bill (retried close) on that bill while it is finalizing:
 --    order_busy at once, no deadlock.
+-- C6 the one-time repair meets a stuck tab whose session a close holds: it is
+--    skipped at once and left untouched, and the other stuck tab reopens.
 --
 -- FAILS-ON-REVERT: a reopen that skips the session lock and the re-check after
 -- its order locks answers reopened:true in C1 with the bill out; a send_bill
 -- that does not lock the session answers order_not_sendable in C2; a reopen
 -- that locks the orders before the session deadlocks in C3; a send_bill that
--- waits for the order lock (no NOWAIT) deadlocks with the finalize in C5.
+-- waits for the order lock (no NOWAIT) deadlocks with the finalize in C5; a
+-- repair that waits for a busy candidate (no SKIP LOCKED) fails C6.
 \set ON_ERROR_STOP on
 \getenv issue3645_d1_pw PGPASSWORD
 -- A lock wait that never ends (a regression that inverts a lock order across
@@ -162,7 +165,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
-  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5'] LOOP
+  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b'] LOOP
     INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency)
     VALUES (v_brand, v_venue, v_spot, 'GBP') RETURNING id INTO v_s;
     INSERT INTO public.venue_orders (
@@ -441,6 +444,65 @@ BEGIN
 END
 $c5b$;
 
+-- C6: the repair meets a candidate whose session a close holds (it locked the
+-- tab and is about to retry the phone close). The repair skips it at once
+-- (SKIP LOCKED) instead of waiting and cancelling the bill being sent, and
+-- still reopens the other stuck tab. Both tabs are aged first; the repair runs
+-- in a transaction that is rolled back, so no other suite's rows move.
+DO $c6_age$
+BEGIN
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.venue_order_sessions SET updated_at = now() - interval '2 hours'
+   WHERE id IN (pg_temp.cc('s:c6'), pg_temp.cc('s:c6b'));
+  UPDATE public.venue_orders SET updated_at = now() - interval '2 hours'
+   WHERE session_id IN (pg_temp.cc('s:c6'), pg_temp.cc('s:c6b'));
+END
+$c6_age$;
+
+BEGIN;
+DO $c6$
+DECLARE
+  v_t0 timestamptz;
+  v jsonb;
+BEGIN
+  PERFORM dblink_connect('issue3645d1_c6', pg_temp.conn());
+  PERFORM dblink_send_query('issue3645d1_c6', format($q$
+    DO $do$ BEGIN
+      PERFORM set_config('request.jwt.claim.sub', %2$L, true);
+      PERFORM 1 FROM public.venue_order_sessions WHERE id = %1$L::uuid FOR UPDATE;
+      PERFORM pg_sleep(2);
+      PERFORM public.biz_venue_tab_close(%1$L::uuid, 'bill_to_phone');
+    END $do$
+  $q$, pg_temp.cc('s:c6'), '3645d1cc-0000-4000-8000-000000000001'));
+  PERFORM pg_sleep(0.5);
+  IF dblink_is_busy('issue3645d1_c6') <> 1 THEN
+    RAISE EXCEPTION 'C6 setup: the close session finished too early';
+  END IF;
+  v_t0 := clock_timestamp();
+  v := public.issue_3645_repair_unsent_tab_bills();
+  PERFORM pg_temp.ok((v->>'skipped')::int >= 1 AND (v->>'reopened')::int >= 1
+      AND clock_timestamp() - v_t0 < interval '1 second'
+      AND (SELECT tab_state FROM public.venue_order_sessions WHERE id = pg_temp.cc('s:c6b')) = 'open',
+    format('C6 the repair skips a tab a close holds, at once, and still reopens the other (%s)', v));
+END
+$c6$;
+ROLLBACK;
+
+DO $c6b$
+DECLARE
+  v_err text;
+BEGIN
+  PERFORM * FROM dblink_get_result('issue3645d1_c6', false) AS t(r text);
+  v_err := nullif(dblink_error_message('issue3645d1_c6'), 'OK');
+  PERFORM dblink_disconnect('issue3645d1_c6');
+  PERFORM pg_temp.ok(v_err IS NULL
+      AND (SELECT tab_state FROM public.venue_order_sessions WHERE id = pg_temp.cc('s:c6')) = 'settling'
+      AND (SELECT payment_status = 'pending' AND idempotency_key = 'venue_tab_settlement:' || pg_temp.cc('s:c6')
+           FROM public.venue_orders WHERE id = pg_temp.cc('so:c6')),
+    format('C6b the skipped tab is untouched: still settling, its settlement order pending under the live key (close error %s)', v_err));
+END
+$c6b$;
+
 -- Cleanup. Suite-owned suites share one database, so nothing of this suite
 -- may outlive it. Triggers are off for the deletes, keyed on this suite's ids.
 BEGIN;
@@ -492,4 +554,4 @@ COMMIT;
 RESET search_path;
 DROP SCHEMA issue_3645_d1_cc CASCADE;
 
-\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C5)'
+\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C6)'
