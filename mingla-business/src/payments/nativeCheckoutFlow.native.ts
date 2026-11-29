@@ -906,7 +906,9 @@ export const useNativeCheckoutFlow = (): ((
       );
       const message = nativeCheckoutRefusalMessage(
         refusal,
-        typeof input.discountCode === "string" && input.discountCode.length > 0,
+        // #3645 — a whitespace-only code is no code (matches app-mobile).
+        typeof input.discountCode === "string" &&
+          input.discountCode.trim().length > 0,
       );
       return {
         outcome: "failed",

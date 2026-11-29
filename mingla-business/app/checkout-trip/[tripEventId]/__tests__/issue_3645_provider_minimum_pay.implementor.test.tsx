@@ -389,3 +389,64 @@ describe("#3645 a basket under the provider's minimum cannot be paid", () => {
     expect(text).not.toContain("Edge Function returned a non-2xx");
   });
 });
+
+describe("#3645 a 409 review quote under the floor cannot be accepted into a charge", () => {
+  /** Let the lazy review panel and the deferred review import settle. */
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  };
+  /** The review panel's own "Pay <new total>" control (no Button testID). */
+  const acceptControl = (tree: Renderer) =>
+    tree.root
+      .findAllByProps({ accessibilityRole: "button" })
+      .find(
+        (n) =>
+          n.props.testID === undefined &&
+          String(n.props.accessibilityLabel ?? "").startsWith("Pay ") &&
+          typeof n.props.onPress === "function",
+      );
+
+  test("the page quote is fine, the revised quote is not: accepting creates nothing and says why", async () => {
+    // The server repriced the basket (the code now saves more) to ₦60 against
+    // a ₦100 floor and asked the buyer to review it.
+    invoke.mockResolvedValue({
+      data: null,
+      error: {
+        name: "FunctionsHttpError",
+        message: "Edge Function returned a non-2xx status code",
+        context: {
+          status: 409,
+          json: async (): Promise<unknown> => ({
+            error: "checkout_review_required",
+            detail: "discount_changed",
+            quote: belowFloorQuote(),
+          }),
+        },
+      },
+    });
+    const tree = await mount(payableQuote({ discounts: [codeDiscount] }));
+    expect(rendered(tree)).not.toContain(CODE_COPY);
+
+    await forcePay(tree);
+    await settle();
+    expect(createCalls()).toHaveLength(1);
+
+    const accept = acceptControl(tree);
+    if (accept === undefined) throw new Error("review panel's Pay not rendered");
+    await act(async () => {
+      (accept.props.onPress as () => void)();
+    });
+    await settle();
+
+    // Refused in the handler: no second create for the under-floor total.
+    expect(createCalls()).toHaveLength(1);
+    expect(assign).not.toHaveBeenCalled();
+    // The page now holds the revised quote: it says why, and Pay stays off.
+    expect(rendered(tree)).toContain(CODE_COPY);
+    expect(payIsTappable(tree)).toBe(false);
+  });
+});

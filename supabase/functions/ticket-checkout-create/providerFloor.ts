@@ -15,7 +15,10 @@
  *   - Stripe: the all-in subtotal BEFORE tax. Web Checkout bills it and adds
  *     automatic tax on top; native adds the Stripe Tax calculation on top.
  *     Tax never lowers the charge, so a pre-tax amount at or above the floor
- *     always clears it.
+ *     always clears it. The other direction is deliberately conservative:
+ *     where tax is added on top (US), a basket just under the floor before
+ *     tax is refused even if tax would lift it over. That needs a Stripe Tax
+ *     call the quote does not always make, and it is a few cents wide.
  * An installment plan compares what is charged today.
  *
  * Pure: no client, no fetch.

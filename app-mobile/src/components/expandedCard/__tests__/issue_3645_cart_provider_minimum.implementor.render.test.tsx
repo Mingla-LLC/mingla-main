@@ -123,6 +123,27 @@ const payButton = (renderer: Renderer) => {
   return cta;
 };
 
+/**
+ * Whether the button DRAWS disabled: the sheet adds `ctaButtonDisabled`
+ * (opacity 0.5) from `ctaDisabled`, separately from the press-disabled state.
+ */
+const looksDisabled = (node: { props: { style?: unknown } }): boolean => {
+  const raw =
+    typeof node.props.style === "function"
+      ? (node.props.style as (state: { pressed: boolean }) => unknown)({
+          pressed: false,
+        })
+      : node.props.style;
+  const flat = (value: unknown): unknown[] =>
+    Array.isArray(value) ? value.flatMap(flat) : [value];
+  return flat(raw).some(
+    (entry) =>
+      entry !== null &&
+      typeof entry === "object" &&
+      (entry as { opacity?: unknown }).opacity === 0.5,
+  );
+};
+
 const press = (node: { props: { onPress: () => void } }): void => {
   TestRenderer.act(() => {
     node.props.onPress();
@@ -159,6 +180,8 @@ describe("issue #3645 — cart below the payment provider's minimum", () => {
     const cta = payButton(renderer);
     expect(cta.props.disabled).toBe(true);
     expect(cta.props.accessibilityState.disabled).toBe(true);
+    // ...and it draws disabled, not as a live Pay button.
+    expect(looksDisabled(cta)).toBe(true);
     // The handler itself refuses, not only the button.
     press(cta);
     expect(onCheckout).not.toHaveBeenCalled();
@@ -175,6 +198,8 @@ describe("issue #3645 — cart below the payment provider's minimum", () => {
     expect(hostNodes(renderer, "cart-provider-minimum-notice")).toHaveLength(0);
     const cta = payButton(renderer);
     expect(cta.props.disabled).toBe(false);
+    expect(cta.props.accessibilityState.disabled).toBe(false);
+    expect(looksDisabled(cta)).toBe(false);
     press(cta);
     expect(onCheckout).toHaveBeenCalledTimes(1);
   });
@@ -199,6 +224,8 @@ describe("issue #3645 — cart below the payment provider's minimum", () => {
     const renderer = mountTicketCart(props);
     acceptTerms(renderer);
     expect(hostNodes(renderer, "cart-provider-minimum-notice")).toHaveLength(1);
+    expect(looksDisabled(payButton(renderer))).toBe(true);
+    expect(payButton(renderer).props.accessibilityState.disabled).toBe(true);
 
     // Code removed (or tickets added): the new quote has no floor.
     mockTicketQuote.data = payableQuote();
@@ -210,6 +237,8 @@ describe("issue #3645 — cart below the payment provider's minimum", () => {
     ).toBe(false);
     const cta = payButton(renderer);
     expect(cta.props.disabled).toBe(false);
+    expect(cta.props.accessibilityState.disabled).toBe(false);
+    expect(looksDisabled(cta)).toBe(false);
     press(cta);
     expect(onCheckout).toHaveBeenCalledTimes(1);
   });
@@ -272,6 +301,8 @@ describe("issue #3645 — the 409 review sheet below the floor", () => {
     );
     const [accept] = hostNodes(renderer, "cart-review-accept");
     expect(accept!.props.disabled).toBe(true);
+    expect(accept!.props.accessibilityState.disabled).toBe(true);
+    expect(looksDisabled(accept!)).toBe(true);
     press(accept!);
     expect(onCheckout).not.toHaveBeenCalled();
   });
@@ -292,6 +323,7 @@ describe("issue #3645 — the 409 review sheet below the floor", () => {
     ).toHaveLength(0);
     const [accept] = hostNodes(renderer, "cart-review-accept");
     expect(accept!.props.disabled).toBe(false);
+    expect(looksDisabled(accept!)).toBe(false);
     press(accept!);
     expect(onCheckout).toHaveBeenCalledTimes(1);
   });

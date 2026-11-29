@@ -4092,13 +4092,26 @@ export const createTicketCheckoutCreateHandler = (
       const floorCurrency = floorProvider === "paystack"
         ? (providerRouting.currency || "NGN")
         : String(floorPricing.pricing_currency ?? sessionCurrency);
-      const belowFloor = ticketCreateProviderMinimum({
-        provider: floorProvider,
-        baseCents: totalCents,
-        pricing: floorPricing,
-        chargeCurrency: floorCurrency,
-        serviceFeeBps: MINGLA_SERVICE_FEE_BPS,
-      });
+      // Two Paystack refusals keep winning, as the quote's own order has
+      // them: an old native binary still gets 426 upgrade_required, and a
+      // brand with no VAT country still gets brand_setup_incomplete (its VAT,
+      // and so its floor amount, is not known). Both refuse before any
+      // provider call, in the Paystack arm below.
+      const paystackRefusesFirst = floorProvider === "paystack" &&
+        ((surface === "native" && body.returnContract !== "host_v1") ||
+          vatCountryMissing(
+            providerProbe as unknown as Parameters<typeof vatCountryMissing>[0],
+            "paystack",
+          ));
+      const belowFloor = paystackRefusesFirst
+        ? null
+        : ticketCreateProviderMinimum({
+          provider: floorProvider,
+          baseCents: totalCents,
+          pricing: floorPricing,
+          chargeCurrency: floorCurrency,
+          serviceFeeBps: MINGLA_SERVICE_FEE_BPS,
+        });
       if (belowFloor !== null) {
         logTicketFloorRefusal({
           eventId,

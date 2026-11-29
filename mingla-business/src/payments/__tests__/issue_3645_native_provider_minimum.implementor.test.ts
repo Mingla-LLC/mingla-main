@@ -115,6 +115,45 @@ describe("#3645 native checkout: below the provider's minimum", () => {
   });
 });
 
+describe("#3645 native checkout: only a typed code says to remove it", () => {
+  const noCode = ticketProviderMinimumRefusalCopy(FLOOR, { withCode: false });
+
+  test.each([
+    ["no code field at all", {}],
+    ["a null code", { discountCode: null }],
+    ["an empty code", { discountCode: "" }],
+  ])(
+    "a sale-price basket with %s: add tickets, never remove a code",
+    async (_label, extra) => {
+      // The sale price took the total under the floor; the buyer typed nothing.
+      const message = await failedMessage(
+        oneShotRefusal(422, { error: "checkout_below_provider_minimum", ...FLOOR }),
+        extra,
+      );
+      expect(message).toBe(noCode);
+      expect(message).not.toContain("Remove the code");
+      expect(message).not.toContain("With this code");
+    },
+  );
+
+  test("a whitespace-only code is no code", async () => {
+    const message = await failedMessage(
+      oneShotRefusal(422, { error: "checkout_below_provider_minimum", ...FLOOR }),
+      { discountCode: "   " },
+    );
+    expect(message).toBe(noCode);
+    expect(message).not.toContain("Remove the code");
+  });
+
+  test("a padded real code still counts as a code", async () => {
+    const message = await failedMessage(
+      oneShotRefusal(422, { error: "checkout_below_provider_minimum", ...FLOOR }),
+      { discountCode: "  FRIENDS " },
+    );
+    expect(message).toBe(ticketProviderMinimumRefusalCopy(FLOOR, { withCode: true }));
+  });
+});
+
 describe("#3645 native checkout reads a refusal body once", () => {
   test("a token refusal keeps its own sentence with a one-shot body", async () => {
     const message = await failedMessage(

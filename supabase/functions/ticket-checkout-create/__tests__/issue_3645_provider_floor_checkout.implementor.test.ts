@@ -562,7 +562,7 @@ for (
 const SRC = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
 
 Deno.test("#3645 C index.ts: the refusal sits after the free branch and before every provider step", () => {
-  const checkAt = SRC.indexOf("const belowFloor = ticketCreateProviderMinimum({");
+  const checkAt = SRC.indexOf("const belowFloor = paystackRefusesFirst");
   const refuseAt = SRC.indexOf("error: CHECKOUT_BELOW_PROVIDER_MINIMUM,");
   const releaseAt = SRC.indexOf("CHECKOUT_BELOW_PROVIDER_MINIMUM,\n        );");
   assert(checkAt > 0, "create-path check missing");
