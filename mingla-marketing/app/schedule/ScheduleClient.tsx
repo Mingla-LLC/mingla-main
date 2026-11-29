@@ -29,7 +29,7 @@
 // first place. Its analytics carry `audience` and never fire the Host
 // `generate_lead`; "You're booked." asks them to get the Mingla app.
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { ArrowRight, Check, Mail } from 'lucide-react'
@@ -52,6 +52,7 @@ import {
   type ProgramBookingField,
 } from '@/lib/booking-social'
 import type { ProgramCallCopy } from '@/lib/program-call-copy'
+import type { EmbeddedScheduleStateProps, EmbeddedSummaryData } from './EmbeddedScheduleState'
 
 const CALL_MAILTO = 'mailto:seth@usemingla.com?subject=Book%20a%20call%20with%20Mingla'
 
@@ -74,6 +75,9 @@ const dayWeekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const dayNumberFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric' })
 const dayMonthFmt = new Intl.DateTimeFormat(undefined, { month: 'short' })
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+const compactDayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+const zoneFmt = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
+const longZoneFmt = new Intl.DateTimeFormat(undefined, { timeZoneName: 'long' })
 
 interface Day {
   key: string
@@ -87,6 +91,8 @@ interface Confirmed {
   start: string
   email: string
   meet_url: string | null
+  name?: string
+  phone?: string
 }
 
 const FIELD_ORDER: Readonly<Record<BookingAudience, readonly Field[]>> = {
@@ -107,7 +113,7 @@ const SERVER_MESSAGE: Readonly<Record<Field, string>> = {
   first_place: 'Keep it to one place name.',
 }
 
-interface ScheduleClientProps {
+export interface ScheduleClientProps {
   /** host (/schedule, the default), creator (/schedule/creators) or local (/schedule/locals). */
   audience?: BookingAudience
   /** Program calls: every live Mingla city by name, then "Somewhere else" (read on the server). */
@@ -118,13 +124,37 @@ interface ScheduleClientProps {
   detailsSlot?: ReactNode
   /** Stable registry key; the route is only a friendly alias. */
   schedulerKey?: string
+  /** #4640: render the canonical scheduler inside its parent form card. */
+  embedded?: boolean
+  /** #4640: secure POST-only handoff; props take precedence over legacy query params. */
+  handoffToken?: string
+  /** #4640: preserves attribution without putting an id in the URL. */
+  formSubmissionId?: string
+  /** #4640: lets the form remember the one final confirmation across refresh. */
+  onBooked?: (booking: Confirmed) => void
+  /** @internal #4640 presentation adapter; the canonical scheduler still owns all behaviour. */
+  embeddedState?: ComponentType<EmbeddedScheduleStateProps>
 }
 
-export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], copy, detailsSlot = null, schedulerKey: routeSchedulerKey }: ScheduleClientProps = {}) {
+export function ScheduleClient({
+  audience = 'host',
+  cities = [SOMEWHERE_ELSE],
+  copy,
+  detailsSlot = null,
+  schedulerKey: routeSchedulerKey,
+  embedded = false,
+  handoffToken: handoffTokenProp,
+  formSubmissionId: formSubmissionIdProp,
+  onBooked,
+  embeddedState,
+}: ScheduleClientProps = {}) {
+  const EmbeddedState = embeddedState as ComponentType<EmbeddedScheduleStateProps>
   const params = useSearchParams()
   const isHost = audience === 'host'
-  const schedulerKey = (params.get('profile') || routeSchedulerKey || (audience === 'creator' ? 'creator-call' : audience === 'local' ? 'local-call' : 'host-demo')).slice(0, 48)
-  const handoffToken = (params.get('handoff') || '').slice(0, 80)
+  const schedulerKey = (routeSchedulerKey || params.get('profile') || (audience === 'creator' ? 'creator-call' : audience === 'local' ? 'local-call' : 'host-demo')).slice(0, 48)
+  const initialHandoffToken = (handoffTokenProp ?? params.get('handoff') ?? '').slice(0, 80)
+  const [activeHandoffToken, setActiveHandoffToken] = useState(initialHandoffToken)
+  const formSubmissionId = (formSubmissionIdProp ?? params.get('form_submission_id') ?? '').slice(0, 80) || undefined
   // No live city could be read: "Somewhere else" and a free-text city, so nobody is blocked.
   const cityFallback = !cities.some((c) => c !== SOMEWHERE_ELSE)
   const reportUrl = (params.get('report_url') ?? '').slice(0, 500)
@@ -161,7 +191,11 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
   const [serverField, setServerField] = useState<Field | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null)
+  const [editingDetails, setEditingDetails] = useState(embedded && !initialHandoffToken)
+  const [securityCheck, setSecurityCheck] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
+  const securityRef = useRef<HTMLDivElement>(null)
+  const pickerRef = useRef<HTMLHeadingElement>(null)
   const doneRef = useRef<HTMLHeadingElement>(null)
 
   // Load the availability window. `keep` preserves the current day selection on
@@ -171,6 +205,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
     const res = await fetchBookingSlots(schedulerKey)
     if (!res.ok || res.slots.length === 0) {
       setPhase('unavailable')
+      if (embedded) captureMarketing('form_scheduler_problem', { reason: 'unavailable' })
       return
     }
     setSlots(res.slots)
@@ -181,9 +216,37 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
   useEffect(() => {
     captureMarketing('tool_book_view', { audience, source, venue: venue || undefined, icp: presetIcp || undefined })
     void (async () => {
-      if (handoffToken) {
+      if (embedded && formSubmissionId) {
+        try {
+          const saved = JSON.parse(window.sessionStorage.getItem(`mingla:booking:${formSubmissionId}`) ?? 'null') as Confirmed | null
+          if (saved && typeof saved.start === 'string' && Number.isFinite(Date.parse(saved.start)) && typeof saved.email === 'string') {
+            setName(saved.name ?? '')
+            setEmail(saved.email)
+            setPhone(saved.phone ?? '')
+            setConfirmed(saved)
+            setPhase('done')
+            return
+          }
+        } catch {
+          // Tab storage is an enhancement; the server replay remains authoritative.
+        }
+      }
+      if (activeHandoffToken) {
         const { hydrateBookingHandoff } = await import('@/lib/booking-handoff')
-        await hydrateBookingHandoff(handoffToken, schedulerKey, [setName, setEmail, setPhone, setIcp, setSocialPlatform, setSocialHandle, setVenue, setWebsite, setCity, setMakes, setFirstPlace])
+        const hydrated = await hydrateBookingHandoff(activeHandoffToken, schedulerKey, [setName, setEmail, setPhone, setIcp, setSocialPlatform, setSocialHandle, setVenue, setWebsite, setCity, setMakes, setFirstPlace])
+        if (embedded && hydrated.status !== 'hydrated') {
+          setActiveHandoffToken('')
+          setEditingDetails(true)
+          setSecurityCheck(false)
+          if (hydrated.status === 'expired') {
+            setError('For your security, please confirm your email and phone.')
+          }
+        } else if (embedded) {
+          const required = ['name', 'email', 'phone', 'icp', 'social_handle']
+          if (required.some((key) => !hydrated.filled.includes(key))) setEditingDetails(true)
+        }
+      } else if (embedded) {
+        captureMarketing('form_scheduler_problem', { reason: 'no_handoff' })
       }
       await load()
     })()
@@ -212,6 +275,10 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
     if (phase === 'done') doneRef.current?.focus()
   }, [phase])
 
+  useEffect(() => {
+    if (embedded && phase === 'ready' && !editingDetails) pickerRef.current?.focus()
+  }, [editingDetails, embedded, phase])
+
   const selectedDay = days.find((d) => d.key === selectedDayKey) ?? days[0] ?? null
   // The city a program call books with: the chosen live city, or what they
   // typed when no live city could be read ("Somewhere else" when blank).
@@ -231,27 +298,35 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
   const touch = (field: Field) => setTouched((t) => (t[field] ? t : { ...t, [field]: true }))
   const clearServer = (field: Field) => setServerField((f) => (f === field ? null : f))
   const focusField = (field: Field | 'phone') =>
-    window.requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus())
+    window.requestAnimationFrame(() => (securityRef.current ?? formRef.current)?.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus())
 
-  async function confirm(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function showDetailErrors(): boolean {
+    if (valid) return false
+    setTouched(Object.fromEntries(fieldOrder.map((f) => [f, true])))
+    setPhoneTouched(true)
+    const first = fieldOrder.find((f) => errors[f])
+    if (first) focusField(first)
+    else if (!phoneOk) focusField('phone')
+    return true
+  }
+
+  function saveDetails() {
+    if (showDetailErrors()) return
+    setEditingDetails(false)
+    setSecurityCheck(false)
+    setError(null)
+  }
+
+  async function confirm() {
     if (!selectedSlot || phase === 'confirming') return
-    if (!valid) {
-      setTouched(Object.fromEntries(fieldOrder.map((f) => [f, true])))
-      setPhoneTouched(true)
-      const first = fieldOrder.find((f) => errors[f])
-      if (first) focusField(first)
-      else if (!phoneOk) focusField('phone')
-      return
-    }
+    if (showDetailErrors()) return
     setPhase('confirming')
     setError(null)
     setServerField(null)
     captureMarketing('schedule_details_submitted', isHost ? { audience, icp, source } : { audience, source })
     // #4452 §4.6: every audience sends its ad context (ads-gated inside) and its landing UTM.
     const adContext = marketingAdContext()
-    const formSubmissionId = params.get('form_submission_id') ?? undefined
-    const res = await bookCall({
+    const bookingInput: Parameters<typeof bookCall>[0] = {
       start: selectedSlot,
       name: name.trim(),
       email: email.trim(),
@@ -261,7 +336,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
       time_zone: bookerTimeZone(),
       phone: phone.trim(),
       scheduler_key: schedulerKey,
-      ...(handoffToken ? { handoff_token: handoffToken } : {}),
+      ...(activeHandoffToken ? { handoff_token: activeHandoffToken } : {}),
       utm: sessionUtm(),
       ...(formSubmissionId ? { form_submission_id: formSubmissionId } : {}),
       ...(consent ? { marketing_consent: true, consent_text: 'Send me occasional emails from Mingla. Unsubscribe anytime.' } : {}),
@@ -287,7 +362,12 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
               ? { makes, work_url: workUrl.trim() || undefined }
               : { first_place: firstPlace.trim() || undefined }),
           }),
-    })
+    }
+    let res = await bookCall(bookingInput)
+    if (!res.ok && res.error === 'booking_in_progress' && embedded) {
+      await new Promise((resolve) => window.setTimeout(resolve, 2000))
+      res = await bookCall(bookingInput)
+    }
     if (res.ok) {
       captureMarketing('tool_book_confirmed', {
         audience,
@@ -302,7 +382,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
       // schema (@mingla/search-measurement) has no creator or local audience,
       // so it is recorded in PostHog only (tool_book_confirmed, by audience).
       const leadIcp = isHost ? landingIcp(icp) : null
-      if (leadIcp) {
+      if (leadIcp && !formSubmissionId) {
         captureSearchMeasurement('generate_lead', { audience: 'host', page_family: 'host_pillar', icp: leadIcp, action_state: 'succeeded' })
       }
       // #4238 W3-3 / #4452: the browser twins of the server's labelled Lead and booked call (ads on only).
@@ -311,12 +391,18 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
         const leadId = res.lead_event_id
         const goalId = res.goal_event_id
         void import('@/lib/marketing-pixels').then(({ fireMarketingGoal, fireMarketingLead }) => {
-          if (leadId) fireMarketingLead(audience, leadId)
+          if (leadId && !formSubmissionId) fireMarketingLead(audience, leadId)
           if (goalId) fireMarketingGoal(audience, goalId)
         })
       }
-      setConfirmed({ start: res.start, email: email.trim(), meet_url: res.meet_url })
+      const booked = { start: res.start, email: email.trim(), meet_url: res.meet_url, name: name.trim(), phone: phone.trim() }
+      setConfirmed(booked)
+      setActiveHandoffToken('')
       setPhase('done')
+      if (embedded && formSubmissionId) {
+        try { window.sessionStorage.setItem(`mingla:booking:${formSubmissionId}`, JSON.stringify(booked)) } catch { /* storage off */ }
+      }
+      onBooked?.(booked)
       return
     }
     if (res.error === 'slot_taken') {
@@ -327,6 +413,26 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
     }
     if (res.error === 'booking_unconfigured') {
       setPhase('unavailable')
+      if (embedded) captureMarketing('form_scheduler_problem', { reason: 'unavailable' })
+      return
+    }
+    if (res.error === 'calendar_unavailable' && embedded) {
+      setPhase('unavailable')
+      captureMarketing('form_scheduler_problem', { reason: 'unavailable' })
+      return
+    }
+    if (res.error === 'handoff_expired' && embedded) {
+      setActiveHandoffToken('')
+      const retained = Boolean(name.trim() && email.trim() && phone.trim() && icp && socialHandle.trim())
+      setEditingDetails(!retained)
+      setSecurityCheck(retained)
+      setPhase('ready')
+      setError('For your security, please confirm your email and phone.')
+      return
+    }
+    if (res.error === 'booking_in_progress' && embedded) {
+      setPhase('ready')
+      setError('No connection. Your time is held on this page. Try again.')
       return
     }
     setPhase('ready')
@@ -341,7 +447,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
       focusField(field)
       return
     }
-    setError('That didn’t go through. Try again, or email us.')
+    setError(res.error === 'network' && embedded ? 'No connection. Your time is held on this page. Try again.' : 'That didn’t go through. Try again, or email us.')
   }
 
   const describe = (field: Field) => {
@@ -362,16 +468,30 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
     ) : null
   }
 
+  const firstName = name.trim().split(/\s+/)[0] || 'there'
+  const hostTypeLabel = BOOKING_ICPS.find((option) => option.value === icp)?.label ?? icp
+  const localZone = longZoneFmt.formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? bookerTimeZone() ?? 'your local time'
+  const embeddedSummaryData = (canEdit: boolean, includeSlot = false): EmbeddedSummaryData => ({
+    name,
+    email,
+    phone,
+    business: `${venue || 'Your business'}${hostTypeLabel ? ` · ${hostTypeLabel}` : ''}`,
+    choice: includeSlot && selectedSlot ? `${compactDayFmt.format(new Date(selectedSlot))} · ${timeFmt.format(new Date(selectedSlot))}` : null,
+    canEdit,
+    onEdit: canEdit ? () => { setSecurityCheck(false); setEditingDetails(true) } : undefined,
+  })
+  const embeddedSummary = (canEdit: boolean, includeSlot = false) => <EmbeddedState kind="summary" summary={embeddedSummaryData(canEdit, includeSlot)} />
+
   let panel: ReactNode
   if (phase === 'loading') {
-    panel = (
+    panel = embedded ? <EmbeddedState kind="loading" /> : (
       <div className="sched-state sched-loading" role="status">
         <span className="spin" aria-hidden="true" />
         <p className="muted">Finding open times…</p>
       </div>
     )
   } else if (phase === 'unavailable') {
-    panel = (
+    panel = embedded ? <EmbeddedState kind="unavailable" firstName={firstName} phone={phone} summary={embeddedSummaryData(true)} onRetry={() => void load()} /> : (
       <div className="sched-state">
         <h2 className="h3">Let’s find a time by email.</h2>
         <p className="muted">
@@ -382,9 +502,14 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
         </a>
       </div>
     )
+  } else if (phase === 'confirming' && embedded && selectedSlot) {
+    const when = new Date(selectedSlot)
+    panel = <EmbeddedState kind="confirming" title={`Booking ${compactDayFmt.format(when)} at ${timeFmt.format(when)}…`} summary={embeddedSummaryData(false, true)} />
   } else if (phase === 'done' && confirmed) {
     const when = new Date(confirmed.start)
-    panel = (
+    const zone = (embedded ? longZoneFmt : zoneFmt).formatToParts(when).find((part) => part.type === 'timeZoneName')?.value ?? ''
+    const bookedFirst = (confirmed.name || name).trim().split(/\s+/)[0] || 'there'
+    panel = embedded ? <EmbeddedState kind="done" icon={<Check />} firstName={bookedFirst} when={`${compactDayFmt.format(when)}, ${timeFmt.format(when)} ${zone}`} durationMinutes={durationMinutes} email={confirmed.email} phone={confirmed.phone || phone} headingRef={doneRef} /> : (
       <div className="done" data-schedule-done="">
         <div className="tick" aria-hidden="true">
           <Check />
@@ -424,11 +549,20 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
     )
   } else {
     panel = (
-      <div data-pick="">
-        <h2 className="h6" id={`${ids}-days`}>
-          Pick a day
-        </h2>
-        <div className="days" role="group" aria-labelledby={`${ids}-days`} data-schedule-days="">
+      <div data-pick="" className={embedded ? 'embedded-picker' : undefined}>
+        {embedded ? (
+          <EmbeddedState kind="intro" editing={editingDetails} firstName={firstName} durationMinutes={durationMinutes} headingId={`${ids}-embedded-title`} headingRef={pickerRef} />
+        ) : null}
+        {error ? <p role="alert" className="sched-error">{error}</p> : null}
+        {embedded && !editingDetails && !securityCheck && !selectedSlot ? embeddedSummary(true) : null}
+        {embedded && securityCheck ? (
+          <div ref={securityRef}>
+            <EmbeddedState kind="security" name={name} email={email} phone={phone} onEmail={setEmail} onPhone={(value) => { setPhone(value); setPhoneServer(false) }} />
+          </div>
+        ) : null}
+        <div className="embedded-times" hidden={embedded && editingDetails}>
+          <h2 className="h6" id={`${ids}-days`}>Choose a day</h2>
+          <div className="days" role="group" aria-labelledby={`${ids}-days`} data-schedule-days="">
           {days.map((d) => {
             const active = d.key === selectedDay?.key
             return (
@@ -449,11 +583,10 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
               </button>
             )
           })}
-        </div>
-        <h2 className="h6" id={`${ids}-times`}>
-          {selectedDay ? selectedDay.key : 'Pick a time'} · your time zone · {durationMinutes} min
-        </h2>
-        <div className="slots" role="group" aria-labelledby={`${ids}-times`} data-schedule-slots="">
+          </div>
+          <h2 className="h6" id={`${ids}-times`}>{embedded ? 'Choose a time' : `${selectedDay ? selectedDay.key : 'Pick a time'} · your time zone · ${durationMinutes} min`}</h2>
+          {embedded ? <p className="embedded-zone">Times in your time zone ({localZone}).</p> : null}
+          <div className="slots" role="group" aria-labelledby={`${ids}-times`} data-schedule-slots="">
           {selectedDay?.slots.map((s) => {
             const active = s.start === selectedSlot
             return (
@@ -473,10 +606,12 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
               </button>
             )
           })}
+          </div>
         </div>
+        {embedded && !editingDetails && !securityCheck && selectedSlot ? embeddedSummary(true, true) : null}
 
-        {selectedSlot ? (
-          <form ref={formRef} className="sform on" noValidate onSubmit={confirm} data-schedule-form="">
+        {(embedded ? editingDetails : selectedSlot) ? (
+          <form ref={formRef} className={`sform on${embedded ? ' embedded-details' : ''}`} noValidate onSubmit={(event) => { event.preventDefault(); if (embedded) saveDetails(); else void confirm() }} data-schedule-form="">
             <div className="field">
               <label htmlFor={`${ids}-name`}>
                 Your name <span className="req" aria-hidden="true">*</span>
@@ -532,7 +667,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
               {phoneMessage ? <p className="err" role="alert">{phoneMessage}</p> : null}
             </div>
             {isHost ? (
-              <div className="field full">
+              embedded && icp ? null : <div className="field full">
                 <label htmlFor={`${ids}-icp`}>
                   What do you run? <span className="req" aria-hidden="true">*</span>
                 </label>
@@ -601,7 +736,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
                 {fieldError('city')}
               </div>
             )}
-            <div className="field full">
+            {!embedded || !socialHandle ? <div className="field full">
               <label htmlFor={`${ids}-social`}>
                 Your main social <span className="req" aria-hidden="true">*</span>
               </label>
@@ -639,7 +774,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
               </div>
               {audience === 'creator' ? <small className="hint">We look at your work before the call.</small> : null}
               {fieldError('social')}
-            </div>
+            </div> : null}
             {isHost ? (
               <>
                 <div className="field">
@@ -652,7 +787,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
                     onChange={(e) => setVenue(e.target.value)}
                   />
                 </div>
-                <div className="field">
+                {!embedded ? <div className="field">
                   <label htmlFor={`${ids}-website`}>Website</label>
                   <input
                     id={`${ids}-website`}
@@ -669,7 +804,7 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
                     {...describe('website')}
                   />
                   {fieldError('website')}
-                </div>
+                </div> : null}
               </>
             ) : audience === 'creator' ? (
               <>
@@ -740,24 +875,33 @@ export function ScheduleClient({ audience = 'host', cities = [SOMEWHERE_ELSE], c
               </div>
             )}
             {/* #4452 Q-A1-2: optional, never pre-ticked; the same words the forms use. */}
-            <label className="field full consent-box">
+            {!embedded ? <label className="field full consent-box">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />{' '}
               Send me occasional emails from Mingla. Unsubscribe anytime.
-            </label>
+            </label> : null}
             {/* #4452 §2.2: extra questions from a form go in the details step. */}
             {detailsSlot}
-            <button className="btn ink full" type="submit" disabled={phase === 'confirming'} data-schedule-confirm="">
-              {phase === 'confirming' ? 'Booking…' : `Confirm ${timeFmt.format(new Date(selectedSlot))}`}
-              {phase === 'confirming' ? null : <ArrowRight aria-hidden="true" />}
+            <button className="btn ink full" type="submit" disabled={phase === 'confirming'} data-schedule-save-details={embedded ? '' : undefined} data-schedule-confirm={embedded ? undefined : ''}>
+              {embedded ? 'Save details' : phase === 'confirming' ? 'Booking…' : `Confirm ${timeFmt.format(new Date(selectedSlot as string))}`}
+              {embedded || phase === 'confirming' ? null : <ArrowRight aria-hidden="true" />}
             </button>
           </form>
         ) : null}
 
-        {error ? (
-          <p role="alert" className="sched-error">
-            {error}
-          </p>
+        {embedded && selectedSlot && !editingDetails ? (
+          <button className="btn ink embedded-book" type="button" onClick={() => void confirm()} data-schedule-confirm="">
+            Confirm booking <ArrowRight aria-hidden="true" />
+          </button>
         ) : null}
+
+      </div>
+    )
+  }
+
+  if (embedded) {
+    return (
+      <div className="embedded-scheduler" data-embedded-scheduler="" aria-live="polite" aria-busy={phase === 'loading' || phase === 'confirming'}>
+        <div className="panel">{panel}</div>
       </div>
     )
   }

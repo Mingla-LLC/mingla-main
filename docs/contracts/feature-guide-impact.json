@@ -3597,6 +3597,8 @@
     {
       "capability_key": "payouts-timing",
       "paths": [
+        "mingla-business/src/utils/payoutScreen.ts",
+        "supabase/functions/payout-release-sweep/engine.ts",
         "supabase/functions/payout-release-sweep/partnerRelease.ts",
         "supabase/migrations/20281205023645_issue_3645_payout_refund_debt.sql",
         "supabase/migrations/20280407003645_issue_3645_stay_net_excludes_provider_fee.sql",
@@ -3607,6 +3609,7 @@
         "supabase/migrations/20280603003645_issue_3645_ledger_followup_closed_carrier_and_expired_claims.sql",
         "supabase/migrations/20280707424430_issue_4430_gig_money_and_notices.sql",
         "supabase/migrations/20281119003645_issue_3645_payout_claim_snapshots.sql",
+        "supabase/migrations/20281208013645_issue_3645_honest_payout_states.sql",
         "supabase/functions/payout-release-sweep/index.ts"
       ]
     },
@@ -4261,7 +4264,8 @@
         "mingla-business/src/components/venue/orderPad/VenueTabsCard.tsx",
         "mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx",
         "supabase/functions/_shared/venueTabBill.ts",
-        "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql"
+        "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql",
+        "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql"
       ]
     },
     {
@@ -4975,6 +4979,8 @@
     {
       "capability_key": "web-book-a-call",
       "paths": [
+        "mingla-marketing/app/schedule/EmbeddedScheduleClient.tsx",
+        "mingla-marketing/app/schedule/EmbeddedScheduleState.tsx",
         "mingla-marketing/app/schedule/ProgramCallPage.tsx",
         "mingla-marketing/app/schedule/creators/page.tsx",
         "mingla-marketing/app/schedule/layout.tsx",
@@ -5001,6 +5007,7 @@
         "mingla-marketing/app/apply/[slug]/booked/booked-client.tsx",
         "mingla-marketing/app/apply/[slug]/booked/page.tsx",
         "mingla-marketing/app/schedule/ScheduleClient.tsx",
+        "mingla-marketing/components/forms/embedded-schedule-island.tsx",
         "mingla-marketing/components/site/call-audience.tsx",
         "mingla-marketing/components/site/nav-call-link.tsx",
         "mingla-marketing/lib/cta-destination.ts",
@@ -5009,6 +5016,7 @@
         "supabase/functions/growth-tools-book/bookingConfirmation.ts",
         "supabase/functions/growth-tools-book/index.ts",
         "supabase/migrations/20281206024640_issue_4640_host_demo_conversion.sql",
+        "supabase/migrations/20281208014640_issue_4640_embedded_scheduler.sql",
         "supabase/migrations/20280712034452_issue_4452_lead_labels_and_calls.sql"
       ]
     },
@@ -5703,7 +5711,9 @@
         "mingla-business/src/components/analytics/LegacyListingInsightsScreen.tsx",
         "mingla-business/src/components/analytics/ListingInsightsScreen.tsx",
         "mingla-business/src/components/analytics/RegularsSection.tsx",
-        "mingla-business/src/components/analytics/TrafficAnalyticsDashboard.tsx"
+        "mingla-business/src/components/analytics/TrafficAnalyticsDashboard.tsx",
+        "mingla-business/src/services/trafficAnalyticsService.ts",
+        "mingla-business/src/utils/trafficAnalyticsMath.ts"
       ]
     },
     {

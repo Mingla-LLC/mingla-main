@@ -12,6 +12,7 @@
  *   business.payout_waiting_for_bank   money waiting for a bank (both rails)
  *   business.payouts_paused            admin paused payouts
  *   business.payouts_resumed           admin resumed payouts
+ *   business.payout_late               payout late on Mingla's side (#3645)
  *
  * #1180 law: the copy here is organiser-safe by construction. It is built ONLY
  * from the release's status / currency / delivered cents (and the brand name).
@@ -383,6 +384,108 @@ export async function drainPausedNotices(
     }
   }
   return { listed: rows.length, delivered: delivered.length };
+}
+
+// ---------------------------------------------------------------------------
+// Late payout notices (issue #3645, drained by payout-release-sweep).
+// ---------------------------------------------------------------------------
+
+export type LateNoticeRow = {
+  episode_id: string;
+  brand_id: string;
+  currency: string;
+  late_total_cents: number | string;
+};
+
+/** business.payout_late copy (organiser-safe; matches the app template). */
+export function payoutLateCopy(
+  lateTotalCents: number,
+  currency: string,
+): { type: string; title: string; body: string } {
+  return {
+    type: "business.payout_late",
+    title: "Payout late",
+    body: `Your ${
+      formatMoneyCents(lateTotalCents, currency)
+    } payout is late. That’s on us, and we’re on it. No action needed.`,
+  };
+}
+
+/**
+ * Issue #3645 — one business.payout_late notice per brand and currency late
+ * episode. Syncs the episodes from payout_screen_host_state (the one owner of
+ * what late means), claims the open un-notified ones, notifies brand managers
+ * (idempotent per episode; notify-dispatch dedupes per user) and marks done
+ * only what was delivered. A failed dispatch stays open and retries next tick.
+ */
+export async function drainLateNotices(
+  supabase: SupabaseClient,
+  deps: OrganiserNotifyDeps = defaultOrganiserNotifyDeps,
+  now: () => Date = () => new Date(),
+): Promise<{ opened: number; resolved: number; listed: number; delivered: number }> {
+  const { data: synced, error: syncError } = await supabase.rpc(
+    "sync_brand_payout_late_episodes" as never,
+    { p_now: now().toISOString() } as never,
+  );
+  if (syncError) {
+    throw new Error(`late_episode_sync_failed:${syncError.message}`);
+  }
+  const syncRow = (Array.isArray(synced) ? synced[0] : synced) as
+    | { opened?: number; resolved?: number }
+    | null
+    | undefined;
+  const { data, error } = await supabase.rpc(
+    "claim_brand_payout_late_notices" as never,
+    { p_limit: 50 } as never,
+  );
+  if (error) {
+    throw new Error(`late_notice_claim_failed:${error.message}`);
+  }
+  const rows = (data ?? []) as LateNoticeRow[];
+  const delivered: string[] = [];
+  for (const row of rows) {
+    try {
+      const currency = row.currency.toUpperCase();
+      const lateTotalCents = Number(row.late_total_cents);
+      const copy = payoutLateCopy(lateTotalCents, currency);
+      await deps.notifyBrandManagers(supabase, {
+        brandId: row.brand_id,
+        type: copy.type,
+        title: copy.title,
+        body: copy.body,
+        data: { episodeId: row.episode_id, currency, lateTotalCents },
+        relatedId: row.episode_id,
+        relatedType: "payout_late_episode",
+        idempotencyKey: `${copy.type}:${row.episode_id}`,
+        deepLink: organiserPaymentsDeepLink(row.brand_id),
+      });
+      delivered.push(row.episode_id);
+    } catch (notifyError) {
+      console.error(JSON.stringify({
+        event: "payout_late_notice_dispatch_failed",
+        function_name: "payout-release-sweep",
+        episode_id: row.episode_id,
+        reason: (notifyError instanceof Error
+          ? notifyError.message
+          : String(notifyError)).slice(0, 200),
+      }));
+    }
+  }
+  if (delivered.length > 0) {
+    const { error: doneError } = await supabase.rpc(
+      "complete_brand_payout_late_notices" as never,
+      { p_episode_ids: delivered } as never,
+    );
+    if (doneError) {
+      throw new Error(`late_notice_complete_failed:${doneError.message}`);
+    }
+  }
+  return {
+    opened: Number(syncRow?.opened ?? 0),
+    resolved: Number(syncRow?.resolved ?? 0),
+    listed: rows.length,
+    delivered: delivered.length,
+  };
 }
 
 // ---------------------------------------------------------------------------

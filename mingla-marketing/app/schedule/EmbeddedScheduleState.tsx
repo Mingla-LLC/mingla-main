@@ -1,0 +1,100 @@
+'use client'
+
+import type { ReactNode } from 'react'
+
+export interface EmbeddedSummaryData {
+  name: string
+  email: string
+  phone: string
+  business: string
+  choice?: string | null
+  canEdit: boolean
+  onEdit?: () => void
+}
+
+export type EmbeddedScheduleStateProps =
+  | { kind: 'loading' }
+  | { kind: 'summary'; summary: EmbeddedSummaryData }
+  | { kind: 'intro'; editing: boolean; firstName: string; durationMinutes: number; headingId: string; headingRef: React.RefObject<HTMLHeadingElement | null> }
+  | { kind: 'security'; name: string; email: string; phone: string; onEmail: (value: string) => void; onPhone: (value: string) => void }
+  | { kind: 'unavailable'; firstName: string; phone: string; summary: EmbeddedSummaryData; onRetry: () => void }
+  | { kind: 'confirming'; title: string; summary: EmbeddedSummaryData }
+  | { kind: 'done'; icon: ReactNode; firstName: string; when: string; durationMinutes: number; email: string; phone: string; headingRef: React.RefObject<HTMLHeadingElement | null> }
+
+function Summary({ summary }: { summary: EmbeddedSummaryData }) {
+  return (
+    <div className="embedded-summary">
+      <dl>
+        <div><dt>Name</dt><dd>{summary.name}</dd></div>
+        <div><dt>Email</dt><dd>{summary.email}</dd></div>
+        <div><dt>Phone</dt><dd>{summary.phone}</dd></div>
+        <div><dt>Business</dt><dd>{summary.business}</dd></div>
+      </dl>
+      {summary.canEdit ? <button className="fk-link" type="button" onClick={summary.onEdit}>Edit details</button> : <span className="fk-link" aria-hidden="true">Edit details</span>}
+      {summary.choice ? <p className="embedded-choice">{summary.choice}</p> : null}
+    </div>
+  )
+}
+
+export function EmbeddedScheduleState(props: EmbeddedScheduleStateProps) {
+  if (props.kind === 'loading') {
+    return (
+      <div className="sched-state sched-loading embedded-loading" role="status">
+        <span className="spin" aria-hidden="true" />
+        <h2 className="h3">Saving your answers…</h2>
+        <p className="muted">Your times are loading here. Nothing else to fill in.</p>
+      </div>
+    )
+  }
+  if (props.kind === 'summary') return <Summary summary={props.summary} />
+  if (props.kind === 'intro') {
+    return (
+      <div className="embedded-intro">
+        <h2 className="h3" id={props.headingId} ref={props.headingRef} tabIndex={-1}>{props.editing ? 'Your details' : `Pick a time, ${props.firstName}.`}</h2>
+        <p className="muted">{props.editing ? 'Change anything before you book.' : `A ${props.durationMinutes}-minute video demo with Mingla. You'll get a calendar invite.`}</p>
+      </div>
+    )
+  }
+  if (props.kind === 'security') {
+    return (
+      <form className="embedded-security" data-schedule-security-check="" onSubmit={(event) => event.preventDefault()}>
+        <strong>{props.name}</strong>
+        <label htmlFor="embedded-security-email">Email</label>
+        <input id="embedded-security-email" data-field="email" type="email" inputMode="email" autoComplete="email" value={props.email} onChange={(event) => props.onEmail(event.target.value)} />
+        <label htmlFor="embedded-security-phone">Phone, with country code</label>
+        <input id="embedded-security-phone" data-field="phone" type="tel" inputMode="tel" autoComplete="tel" value={props.phone} onChange={(event) => props.onPhone(event.target.value)} />
+      </form>
+    )
+  }
+  if (props.kind === 'unavailable') {
+    return (
+      <div className="sched-state embedded-problem" data-schedule-unavailable="">
+        <h2 className="h3">Thanks, {props.firstName}. We&apos;ve got your details.</h2>
+        <p className="muted">Our booking calendar isn&apos;t loading right now.</p>
+        <p className="muted">Kunle will call {props.phone} within one working day to find a time that suits you. You don&apos;t need to fill anything in again.</p>
+        <Summary summary={props.summary} />
+        <button className="btn ink" type="button" onClick={props.onRetry}>Try loading times again</button>
+      </div>
+    )
+  }
+  if (props.kind === 'confirming') {
+    return (
+      <div className="sched-state embedded-confirming" role="status">
+        <span className="spin" aria-hidden="true" />
+        <h2 className="h3">{props.title}</h2>
+        <p className="muted">Adding it to the calendar. Keep this page open.</p>
+        <Summary summary={props.summary} />
+        <button className="btn ink" type="button" disabled>Booking…</button>
+      </div>
+    )
+  }
+  return (
+    <div className="done embedded-done" data-schedule-done="">
+      <div className="tick" aria-hidden="true">{props.icon}</div>
+      <h2 className="h3" ref={props.headingRef} tabIndex={-1}>You’re booked, {props.firstName}.</h2>
+      <p className="booked-when">{props.when} · {props.durationMinutes} minutes on Google Meet.</p>
+      <p className="muted">We sent the invite to <b>{props.email}</b>. Kunle will call <b>{props.phone}</b> before the demo to confirm. Reminders arrive a day, two hours and 15 minutes before.</p>
+      <p className="muted">Need another time? Use the link in your invite.</p>
+    </div>
+  )
+}

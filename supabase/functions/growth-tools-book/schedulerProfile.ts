@@ -32,6 +32,15 @@ export interface BookingHandoff {
   payload: Record<string, unknown>;
 }
 
+export interface BookingHandoffClaim extends BookingHandoff {
+  claimId: string;
+}
+
+export interface BookedHandoff {
+  start: string;
+  meetUrl: string | null;
+}
+
 /** Restore saved answers as defaults while preserving the visitor's edits. */
 export function mergeBookingHandoff(
   body: Record<string, unknown>,
@@ -178,6 +187,30 @@ function restHeaders(key: string): Record<string, string> {
   };
 }
 
+const BEARER_RE = /^[A-Za-z0-9_-]{40,60}$/;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function handoffOf(
+  data: Record<string, unknown> | null,
+  config: SchedulerConfig,
+): BookingHandoff | null {
+  const scheduler = profileOf(data?.scheduler, config);
+  const payload = data?.payload;
+  const submissionId = typeof data?.submission_id === "string"
+    ? data.submission_id
+    : "";
+  if (
+    !scheduler || !UUID_RE.test(submissionId) || !payload ||
+    typeof payload !== "object" || Array.isArray(payload)
+  ) return null;
+  return {
+    submissionId,
+    scheduler,
+    payload: payload as Record<string, unknown>,
+  };
+}
+
 export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -216,7 +249,7 @@ export async function resolveBookingHandoff(
   config: SchedulerConfig,
 ): Promise<BookingHandoff | null> {
   const bearer = typeof token === "string" ? token.trim() : "";
-  if (!/^[A-Za-z0-9_-]{40,60}$/.test(bearer)) return null;
+  if (!BEARER_RE.test(bearer)) return null;
   const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
   const serviceKey = config.serviceKey ?? "";
   if (!base || !serviceKey) return null;
@@ -235,20 +268,102 @@ export async function resolveBookingHandoff(
   const data = await res.json().catch(() => null) as
     | Record<string, unknown>
     | null;
-  const scheduler = profileOf(data?.scheduler, config);
-  const payload = data?.payload;
-  const submissionId = typeof data?.submission_id === "string"
-    ? data.submission_id
+  return handoffOf(data, config);
+}
+
+export async function claimBookingHandoff(
+  token: unknown,
+  expectedKey: unknown,
+  config: SchedulerConfig,
+): Promise<BookingHandoffClaim | null> {
+  const bearer = typeof token === "string" ? token.trim() : "";
+  const expected = typeof expectedKey === "string" && KEY_RE.test(expectedKey)
+    ? expectedKey
     : "";
-  if (
-    !scheduler || !submissionId || !payload || typeof payload !== "object" ||
-    Array.isArray(payload)
-  ) return null;
-  return {
-    submissionId,
-    scheduler,
-    payload: payload as Record<string, unknown>,
-  };
+  const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
+  const serviceKey = config.serviceKey ?? "";
+  if (!BEARER_RE.test(bearer) || !expected || !base || !serviceKey) return null;
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/booking_handoff_claim`, {
+      method: "POST",
+      headers: restHeaders(serviceKey),
+      body: JSON.stringify({
+        p_token_sha256: await sha256Hex(bearer),
+        p_scheduler_key: expected,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null) as
+      | Record<string, unknown>
+      | null;
+    const handoff = handoffOf(data, config);
+    const claimId = typeof data?.claim_id === "string" ? data.claim_id : "";
+    return handoff && UUID_RE.test(claimId) ? { ...handoff, claimId } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function releaseBookingHandoff(
+  token: unknown,
+  claimId: unknown,
+  config: SchedulerConfig,
+): Promise<boolean> {
+  const bearer = typeof token === "string" ? token.trim() : "";
+  const claim = typeof claimId === "string" ? claimId : "";
+  const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
+  const serviceKey = config.serviceKey ?? "";
+  if (!BEARER_RE.test(bearer) || !UUID_RE.test(claim) || !base || !serviceKey) {
+    return false;
+  }
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/booking_handoff_release`, {
+      method: "POST",
+      headers: restHeaders(serviceKey),
+      body: JSON.stringify({
+        p_token_sha256: await sha256Hex(bearer),
+        p_claim_id: claim,
+      }),
+    });
+    return res.ok && await res.json().catch(() => false) === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function bookedBookingHandoff(
+  token: unknown,
+  config: SchedulerConfig,
+): Promise<BookedHandoff | null> {
+  const bearer = typeof token === "string" ? token.trim() : "";
+  const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
+  const serviceKey = config.serviceKey ?? "";
+  if (!BEARER_RE.test(bearer) || !base || !serviceKey) return null;
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/booking_handoff_booked`, {
+      method: "POST",
+      headers: restHeaders(serviceKey),
+      body: JSON.stringify({ p_token_sha256: await sha256Hex(bearer) }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null) as
+      | Record<string, unknown>
+      | null;
+    const start = typeof data?.start === "string" ? data.start : "";
+    const meetUrl = typeof data?.meet_url === "string" ? data.meet_url : null;
+    return Number.isFinite(Date.parse(start)) ? { start, meetUrl } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function handoffConferenceRequestId(
+  token: unknown,
+): Promise<string> {
+  const bearer = typeof token === "string" ? token.trim() : "";
+  return BEARER_RE.test(bearer)
+    ? `mingla-${await sha256Hex(bearer)}`
+    : crypto.randomUUID();
 }
 
 export async function startBookingLifecycle(
@@ -277,7 +392,7 @@ export async function markBookingHandoffUsed(
   const bearer = typeof token === "string" ? token.trim() : "";
   const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
   const serviceKey = config.serviceKey ?? "";
-  if (!/^[A-Za-z0-9_-]{40,60}$/.test(bearer) || !base || !serviceKey) {
+  if (!BEARER_RE.test(bearer) || !base || !serviceKey) {
     return false;
   }
   try {

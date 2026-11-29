@@ -245,8 +245,9 @@ export interface VenueTabClosed {
  * A refused `bill_to_phone` close is not a no-op on the server: the tab moved
  * to `settling` while the bill was being sent, and when the bill is refused
  * (bad buyer details, under the provider minimum, an account that is not
- * ready, or `tab_bill_not_sendable`) the server reopens it to `open` and
- * returns the refusal. Refreshing only on success left the card on the stale
+ * ready) the server reopens it to `open` and returns the refusal. A refusal
+ * that means another close owns the tab now (`tab_bill_not_sendable`) leaves
+ * the tab as that close has it, so the card must re-read it either way (#4490). Refreshing only on success left the card on the stale
  * `settling` row ("· bill sent", rounds blocked) for a tab that is open again.
  * The orders list is refreshed for the same reason: a settlement order the
  * refusal touched must not linger in the queue's cache.

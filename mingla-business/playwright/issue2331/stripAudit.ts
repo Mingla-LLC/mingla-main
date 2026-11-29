@@ -257,9 +257,9 @@ export async function auditPinned(page: Page): Promise<StripViolation[]> {
   return violations;
 }
 
-/** Scroll every scroll owner (and the document) to its end; return how many moved. */
+/** Scroll every scroll owner (and the document) to its settled end; return how many moved. */
 export async function scrollEverythingToEnd(page: Page): Promise<number> {
-  const moved = await page.evaluate(() => {
+  const scrollOnce = (): Promise<number> => page.evaluate(() => {
     let count = 0;
     const scroller = document.scrollingElement;
     if (scroller !== null && scroller.scrollHeight > scroller.clientHeight + 1) {
@@ -278,7 +278,13 @@ export async function scrollEverythingToEnd(page: Page): Promise<number> {
     }
     return count;
   });
+  const moved = await scrollOnce();
+  // Responsive fonts and late image/layout work can add a fractional pixel
+  // after the first scroll. Let that work settle, then reclaim the true end;
+  // otherwise the audit can mistake an old scroll position for an overlap.
   await page.waitForTimeout(300);
+  await scrollOnce();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   return moved;
 }
 

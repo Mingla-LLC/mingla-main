@@ -166,7 +166,9 @@ Deno.test("handler remains dark while the execution flag is unset", async () => 
                 name === "claim_brand_payout_pause_notices" ||
                 name === "claim_brand_payout_outcome_notices" ||
                 // Issue #1345: reservation slot-unavailable alert drain.
-                name === "claim_reservation_slot_unavailable_alerts"
+                name === "claim_reservation_slot_unavailable_alerts" ||
+                // #3645 honest payout states: late-notice claim returns rows[].
+                name === "claim_brand_payout_late_notices"
               ? []
               : { dark: true, executed: 0 },
             error: null,
@@ -198,6 +200,10 @@ Deno.test("handler remains dark while the execution flag is unset", async () => 
     // #3645: stale stay-dispute alerts are raised before the drain delivers.
     "issue_3645_raise_stale_stay_dispute_alerts",
     "claim_payout_release_alerts",
+    // #3645 honest payout states: the late-notice stage (sync, then claim)
+    // runs every tick in the authenticated finally, before the #1345 drain.
+    "sync_brand_payout_late_episodes",
+    "claim_brand_payout_late_notices",
     // #1345: reservation slot-unavailable alert drain runs after attempt-cap alerts.
     "claim_reservation_slot_unavailable_alerts",
   ]);
@@ -273,9 +279,15 @@ Deno.test("enabled test path records one accepted payout with exact amount and k
             name === "claim_brand_payout_pause_notices" ||
             name === "claim_brand_payout_outcome_notices" ||
             // #1345: include reservation slot-unavailable alert claim in empty-RPC stubs.
-            name === "claim_reservation_slot_unavailable_alerts"
+            name === "claim_reservation_slot_unavailable_alerts" ||
+            // #3645 honest payout states: late-notice claim returns rows[].
+            name === "claim_brand_payout_late_notices"
           ) {
             return Promise.resolve({ data: [], error: null });
+          }
+          // #3645 honest payout states: the late-episode sync (nothing late here).
+          if (name === "sync_brand_payout_late_episodes") {
+            return Promise.resolve({ data: [{ opened: 0, resolved: 0 }], error: null });
           }
           throw new Error(`unexpected RPC ${name}`);
         },

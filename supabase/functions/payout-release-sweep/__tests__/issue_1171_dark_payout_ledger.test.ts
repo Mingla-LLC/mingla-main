@@ -268,7 +268,9 @@ Deno.test("internal handler fails closed before client creation and exact bearer
             name === "claim_brand_payout_pause_notices" ||
             name === "claim_brand_payout_outcome_notices" ||
             // #1345: include reservation slot-unavailable alert claim in empty-RPC stubs.
-            name === "claim_reservation_slot_unavailable_alerts"
+            name === "claim_reservation_slot_unavailable_alerts" ||
+            // #3645 honest payout states: late-notice claim returns rows[].
+            name === "claim_brand_payout_late_notices"
           ) {
             return Promise.resolve({ data: [], error: null });
           }
@@ -314,7 +316,8 @@ Deno.test("internal handler fails closed before client creation and exact bearer
   assertEquals(ok.status, 200);
   assertEquals(clientCreations, 1);
   // Issue #3645: + list_missing_stay_provider_fees (was 8).
-  assertEquals(rpcCalls, 9);
+  // #3645 honest payout states: + the late-notice sync and claim (was 9).
+  assertEquals(rpcCalls, 11);
   assertEquals(rpcNames, [
     "list_missing_payout_source_fees",
     // Issue #3645: the stay fee-candidate family is read after the others.
@@ -326,6 +329,10 @@ Deno.test("internal handler fails closed before client creation and exact bearer
     // #3645: stale stay-dispute alerts are raised before the drain delivers.
     "issue_3645_raise_stale_stay_dispute_alerts",
     "claim_payout_release_alerts",
+    // #3645 honest payout states: the late-notice stage (sync, then claim)
+    // runs every tick in the authenticated finally, before the #1345 drain.
+    "sync_brand_payout_late_episodes",
+    "claim_brand_payout_late_notices",
     // #1345: reservation slot-unavailable alert drain runs after attempt-cap alerts.
     "claim_reservation_slot_unavailable_alerts",
   ]);

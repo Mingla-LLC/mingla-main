@@ -13,7 +13,7 @@ export function ApplyClient({ form, slug }: { form: PublicForm; slug: string }) 
     <FormRenderer
       form={form as unknown as RendererForm}
       placement="form_page"
-      sendLabel="Send application"
+      sendLabel={form.after_submit?.action === 'book_call' ? 'Send and pick a time' : 'Send application'}
       onDone={(o, first, booking) => {
         // §2.8: the answers for in-form booking stay in memory for the thanks page (never stored, never in the URL).
         setBookingHandoff({ basics: booking ?? null, submissionId: o.submissionId, first, audience: form.audience })

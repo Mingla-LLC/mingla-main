@@ -34,6 +34,7 @@ const release = (
   salesCount: 1,
   lastSaleAt: "2026-10-20T04:00:00.000Z",
   bankMask: "••••9999",
+  clearsAt: null,
   olderPricing: true,
   items: [],
   ...patch,

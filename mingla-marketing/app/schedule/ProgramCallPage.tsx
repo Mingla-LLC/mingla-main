@@ -7,7 +7,7 @@
 
 import { Suspense } from 'react'
 import { connection } from 'next/server'
-import { ScheduleClient } from './ScheduleClient'
+import { LazyScheduleClient as ScheduleClient } from '@/components/site-blocks/lazy-islands'
 import { SitePage } from '@/components/site/site-page'
 import type { ProgramAudience } from '@/lib/booking-social'
 import { liveCityOptions } from '@/lib/schedule-cities'

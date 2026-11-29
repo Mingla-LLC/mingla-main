@@ -359,11 +359,15 @@ export function bookingHandoffPayload(
     ...social,
   };
   if (form.audience === "host") {
+    const configuredIcp = form.definition?.after_submit?.action === "book_call"
+      ? form.definition.after_submit.booking_defaults?.icp
+      : undefined;
     const rawIcp = get(byWords(/(^|\s)(icp|what do you run|run\?)/i));
-    const icp = typeof rawIcp === "string"
-      ? ICP_FROM_WORDS[rawIcp.trim().toLowerCase()] ??
-        rawIcp.trim().toLowerCase()
-      : null;
+    const icp = configuredIcp ??
+      (typeof rawIcp === "string"
+        ? ICP_FROM_WORDS[rawIcp.trim().toLowerCase()] ??
+          rawIcp.trim().toLowerCase()
+        : null);
     payload.icp = icp;
     payload.venue = get(
       byWords(/venue|place.*called|event.*called|brand.*name/i),
