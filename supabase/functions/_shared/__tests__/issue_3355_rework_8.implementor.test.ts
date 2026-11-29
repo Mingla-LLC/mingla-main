@@ -971,7 +971,7 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   );
   assertMatch(
     chat,
-    /const \[understandFirst, w2Activity\] = await Promise\.all\(\[/,
+    /const \[understandFirst, w2Activity, w3Shapes\] = await Promise\.all\(\[/,
   );
   assertMatch(chat, /: !understandFirst\s*\? "rollout_off"/);
   assertMatch(
