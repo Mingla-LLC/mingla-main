@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/venue-order-staff/__tests__/issue_3645_tab_unsent_bill_reopen.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-3645-tab-unsent-bill-reopen-staff-structure",
+  "profile": "deno-1.46-stripe"
+}

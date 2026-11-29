@@ -193,6 +193,16 @@ export const VENUE_ORDER_ERRORS = {
     staff:
       "You've already sent this tab's bill to their phone. Finish that, or wait for it to lapse, before taking cash.",
   },
+  // Issue #3645 — the tab moved on between the close and the bill (another
+  // close, a reopen, a bill already out or paid), so this request sent no bill
+  // and called no provider. "Nothing new": an earlier bill may already be out.
+  // The pad refreshes and the waiter tries again.
+  tab_bill_not_sendable: {
+    status: 409,
+    guest: null,
+    staff:
+      "This tab has changed since you opened it. Pull to refresh and try again. Nothing new has been charged.",
+  },
   order_total_invalid: {
     status: 422,
     guest: "We couldn't price that order. Nothing has been charged.",

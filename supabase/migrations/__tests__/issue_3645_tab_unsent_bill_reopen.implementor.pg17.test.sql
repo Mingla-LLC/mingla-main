@@ -1,0 +1,664 @@
+-- Issue #3645 bundle D1: executable PostgreSQL 17 proof for migration
+-- 20281209003645 (a tab whose bill never went out goes back to open; the bill
+-- a waiter sends is priced from the rows it bills).
+--
+-- Real rows through the real CHECKs and triggers: tabs opened and closed by the
+-- real biz_venue_tab_open / biz_venue_tab_close as a real brand owner, the
+-- settlement order inserted exactly as venue-order-staff inserts it, the Till
+-- adopt trigger left on. One transaction, rolled back.
+--
+-- MINGLA-INVARIANT: I-3645-TAB-UNSENT-BILL-REOPENS | issue #3645 | a settling bill_to_phone tab whose settlement orders never reached the Mingla rail (none on money_path mingla in any status, none paid, refunded or partial_refund) can go back to open through issue_3645_reopen_unsent_tab_bill, which cancels its venue_collected settlement orders and retires the live idempotency key, so the next close mints a fresh settlement order; a settlement order on the Mingla rail or one that took money is never touched.
+-- MINGLA-INVARIANT: I-3645-TAB-SEND-BILL-ONE-WRITER | issue #3645 | issue_3645_tab_send_bill is the only writer that moves a tab settlement order onto the Mingla rail: it locks the session before the order, requires the tab settling on bill_to_phone and the order a pending settlement order of that tab (venue_collected, or already mingla when a retried close resumes the same bill), refuses a paid, failed or cancelled one, and writes subtotal_cents with the fees so the generated fee basis matches them.
+--
+-- FAILS-ON-REVERT: without 20281209003645 the first call fails (the function
+-- does not exist); with a reopen that keeps the old key, R6 fails (the fresh
+-- close cannot insert its settlement order); with a send_bill that does not
+-- write subtotal_cents, S1 fails on a fee-basis CHECK; with a reopen that lets a
+-- failed Mingla bill reopen, R5, S2c and M5 fail.
+\set ON_ERROR_STOP on
+BEGIN;
+
+CREATE FUNCTION pg_temp.ok(p_ok boolean, p_label text) RETURNS void
+LANGUAGE plpgsql AS $f$
+BEGIN
+  IF NOT coalesce(p_ok, false) THEN RAISE EXCEPTION 'T3645D1 FAIL: %', p_label; END IF;
+  RAISE NOTICE 'PASS  %', p_label;
+END
+$f$;
+
+-- The Till is off: the pad's money actions run (biz_venue_tab_close refuses
+-- them while it runs). The adopt trigger fires either way.
+UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'VENUE_TILL';
+
+CREATE TEMP TABLE t3645d1_fx (k text PRIMARY KEY, v uuid);
+
+DO $seed$
+DECLARE
+  v_brand  uuid := '3645d100-0000-4000-8000-000000000002';
+  v_venue  uuid := '3645d100-0000-4000-8000-000000000010';
+  v_table  uuid := '3645d100-0000-4000-8000-000000000020';
+  v_owner  uuid := '3645d100-0000-4000-8000-000000000001';
+  v_spot uuid;
+BEGIN
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  VALUES (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated',
+          'authenticated', 'owner-3645d1@example.test', now(), now());
+  INSERT INTO public.creator_accounts (id, created_at) VALUES (v_owner, now());
+  INSERT INTO public.brands (id, account_id, name, slug, default_currency,
+                             payment_provider, payout_hold_cutover_at, created_at, updated_at)
+  VALUES (v_brand, v_owner, 'Issue 3645 D1 Brand', 'issue-3645-d1-brand', 'GBP',
+          'stripe', now() - interval '365 days', now(), now());
+  INSERT INTO public.venue_listings (id, brand_id, slug, name, lat, lng, venue_category, claim_status)
+  VALUES (v_venue, v_brand, 'issue3645d1bistro', 'The D1 Bistro', 51.50, -0.12, 'restaurant', 'verified');
+  INSERT INTO public.venue_tables (id, brand_id, venue_id, name, capacity, zone, sort_order)
+  VALUES (v_table, v_brand, v_venue, 'Table 7', 4, 'indoor', 1);
+  SELECT id INTO v_spot FROM public.qr_spots WHERE venue_table_id = v_table;
+  IF v_spot IS NULL THEN
+    INSERT INTO public.qr_spots (brand_id, venue_id, kind, venue_table_id, label, serving_venue_id, code)
+    VALUES (v_brand, v_venue, 'table', v_table, 'Table 7', v_venue, 'd1q7m3pd2x')
+    RETURNING id INTO v_spot;
+  END IF;
+  INSERT INTO public.venue_ordering_settings (venue_id, brand_id, ordering_enabled)
+  VALUES (v_venue, v_brand, true)
+  ON CONFLICT (venue_id) DO UPDATE SET ordering_enabled = true;
+  UPDATE public.brand_team_members
+     SET role = 'brand_owner', accepted_at = coalesce(accepted_at, now())
+   WHERE brand_id = v_brand AND user_id = v_owner AND removed_at IS NULL;
+  IF NOT FOUND THEN
+    INSERT INTO public.brand_team_members (brand_id, user_id, role, invited_at, accepted_at)
+    VALUES (v_brand, v_owner, 'brand_owner', now(), now());
+  END IF;
+  INSERT INTO t3645d1_fx VALUES ('brand', v_brand), ('venue', v_venue), ('spot', v_spot), ('owner', v_owner);
+END
+$seed$;
+
+CREATE FUNCTION pg_temp.fx(p_k text) RETURNS uuid
+LANGUAGE sql STABLE AS $$ SELECT v FROM t3645d1_fx WHERE k = p_k $$;
+
+CREATE FUNCTION pg_temp.act_as_owner() RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', pg_temp.fx('owner')::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', pg_temp.fx('owner'), 'role', 'authenticated')::text, true);
+END $$;
+
+CREATE FUNCTION pg_temp.mint_session() RETURNS uuid
+LANGUAGE sql AS $$
+  INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency)
+  VALUES (pg_temp.fx('brand'), pg_temp.fx('venue'), pg_temp.fx('spot'), 'GBP')
+  RETURNING id
+$$;
+
+-- A round exactly as venue-order-staff `create` writes it.
+CREATE FUNCTION pg_temp.mint_round(p_session uuid, p_subtotal int, p_service int DEFAULT 0)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO public.venue_orders (
+    session_id, brand_id, venue_id, qr_spot_id, spot_label_at_order, source, taken_by_user_id,
+    money_path, currency, subtotal_cents, service_charge_bps, service_charge_cents,
+    tip_cents, effective_take_rate_bps, service_fee_bps, mingla_fee_cents,
+    platform_service_fee_cents, pass_mingla_fee, pass_service_fee, pass_tax,
+    buyer_subtotal_cents, tax_amount_cents, total_cents,
+    payment_status, idempotency_key, metadata
+  ) VALUES (
+    p_session, pg_temp.fx('brand'), pg_temp.fx('venue'), pg_temp.fx('spot'), 'Table 7', 'staff',
+    pg_temp.fx('owner'), 'venue_collected', 'GBP', p_subtotal, 0, p_service,
+    0, 0, 0, 0, 0, false, false, false,
+    p_subtotal + p_service, 0, p_subtotal + p_service,
+    'pending', 'idem:3645d1:' || gen_random_uuid()::text, '{"unsettled_staff_order": true}'::jsonb
+  ) RETURNING id
+$$;
+
+-- The settlement order venue-order-staff inserts after a bill_to_phone close:
+-- venue_collected, pending, keyed on the session (no ON CONFLICT: a taken key
+-- raises, which is what R6 checks).
+CREATE FUNCTION pg_temp.insert_settlement(p_session uuid, p_close jsonb)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO public.venue_orders (
+    session_id, brand_id, venue_id, qr_spot_id, source, taken_by_user_id, buyer_name,
+    money_path, currency, subtotal_cents, list_subtotal_cents, discount_cents,
+    service_charge_bps, service_charge_cents, tip_cents, effective_take_rate_bps,
+    service_fee_bps, mingla_fee_cents, platform_service_fee_cents, pass_mingla_fee,
+    pass_service_fee, pass_tax, buyer_subtotal_cents, tax_amount_cents, total_cents,
+    payment_status, idempotency_key, metadata
+  ) VALUES (
+    p_session, pg_temp.fx('brand'), pg_temp.fx('venue'), pg_temp.fx('spot'), 'staff',
+    pg_temp.fx('owner'), NULL, 'venue_collected', 'GBP',
+    (p_close->>'outstandingSubtotalCents')::int, NULL, 0, 0,
+    (p_close->>'outstandingServiceChargeCents')::int, (p_close->>'outstandingTipCents')::int,
+    0, 0, 0, 0, false, false, false,
+    (p_close->>'outstandingSubtotalCents')::int + (p_close->>'outstandingServiceChargeCents')::int, 0,
+    (p_close->>'outstandingSubtotalCents')::int + (p_close->>'outstandingServiceChargeCents')::int
+      + (p_close->>'outstandingTipCents')::int,
+    'pending', 'venue_tab_settlement:' || p_session::text,
+    jsonb_build_object('tab_settlement', true, 'settles_session_id', p_session)
+  ) RETURNING id
+$$;
+
+-- The reprice billToPhone computes (Stripe, 10% take rate, 3% service fee,
+-- both passed to the buyer), keyed by column name.
+CREATE FUNCTION pg_temp.reprice(p_subtotal int, p_service int, p_tip int)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object(
+    'money_path', 'mingla', 'provider', 'stripe', 'stripe_account_id', 'acct_3645d1',
+    'currency', 'GBP', 'subtotal_cents', p_subtotal, 'service_charge_cents', p_service,
+    'tip_cents', p_tip, 'effective_take_rate_bps', 1000, 'service_fee_bps', 300,
+    'mingla_fee_cents', round((p_subtotal + p_service)::numeric * 1000 / 10000)::int,
+    'platform_service_fee_cents', round((p_subtotal + p_service)::numeric * 300 / 10000)::int,
+    'pass_mingla_fee', true, 'pass_service_fee', true, 'pass_tax', false,
+    'buyer_subtotal_cents', (p_subtotal + p_service)
+      + round((p_subtotal + p_service)::numeric * 1000 / 10000)::int
+      + round((p_subtotal + p_service)::numeric * 300 / 10000)::int,
+    'tax_amount_cents', 0,
+    'total_cents', (p_subtotal + p_service)
+      + round((p_subtotal + p_service)::numeric * 1000 / 10000)::int
+      + round((p_subtotal + p_service)::numeric * 300 / 10000)::int + p_tip,
+    'pricing_breakdown', jsonb_build_object('engine', 'test'),
+    'buyer_name', 'Amara', 'buyer_email', 'amara@example.test',
+    'buyer_phone_e164', '+447700900123', 'buyer_status_token_hash', repeat('c', 64),
+    'metadata', jsonb_build_object('settlement_method', 'bill_to_phone'))
+$$;
+
+-- A tab with rounds, opened and closed for the phone by the owner, plus the
+-- settlement order the edge inserts. Returns the session; the order is 'so:<k>'.
+CREATE FUNCTION pg_temp.settling_tab(p_k text, p_subtotal int, p_service int DEFAULT 0)
+RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE
+  v_s uuid := pg_temp.mint_session();
+  v_close jsonb;
+BEGIN
+  PERFORM pg_temp.mint_round(v_s, p_subtotal, p_service);
+  PERFORM pg_temp.act_as_owner();
+  PERFORM public.biz_venue_tab_open(v_s);
+  v_close := public.biz_venue_tab_close(v_s, 'bill_to_phone');
+  INSERT INTO t3645d1_fx VALUES ('s:' || p_k, v_s), ('so:' || p_k, pg_temp.insert_settlement(v_s, v_close));
+  RETURN v_s;
+END $$;
+
+CREATE FUNCTION pg_temp.o(p_id uuid) RETURNS public.venue_orders
+LANGUAGE sql STABLE AS $$ SELECT * FROM public.venue_orders WHERE id = p_id $$;
+CREATE FUNCTION pg_temp.s(p_id uuid) RETURNS public.venue_order_sessions
+LANGUAGE sql STABLE AS $$ SELECT * FROM public.venue_order_sessions WHERE id = p_id $$;
+
+-- ===========================================================================
+-- R. Reopen.
+-- ===========================================================================
+DO $r1$
+DECLARE
+  v_s uuid := pg_temp.settling_tab('r1', 2400, 300);
+  v_so uuid := pg_temp.fx('so:r1');
+  v jsonb;
+  v_again jsonb;
+BEGIN
+  PERFORM pg_temp.ok((pg_temp.s(v_s)).tab_state = 'settling' AND (pg_temp.o(v_so)).money_path = 'venue_collected',
+    'R0 fixture: a bill_to_phone close left the tab settling with one venue_collected settlement order');
+  v := public.issue_3645_reopen_unsent_tab_bill(v_s);
+  PERFORM pg_temp.ok(v = '{"reopened": true, "retired": 1}'::jsonb,
+    'R1 an unsent bill reopens the tab: ' || v::text);
+  PERFORM pg_temp.ok((pg_temp.s(v_s)).tab_state = 'open' AND (pg_temp.s(v_s)).settlement_method IS NULL
+      AND (pg_temp.s(v_s)).closed_at IS NULL AND (pg_temp.s(v_s)).closed_by_user_id IS NULL,
+    'R1b the tab is open with no settlement method and no close stamps');
+  PERFORM pg_temp.ok((pg_temp.o(v_so)).payment_status = 'cancelled'
+      AND (pg_temp.o(v_so)).fulfillment_status = 'cancelled'
+      AND (pg_temp.o(v_so)).cancelled_at IS NOT NULL
+      AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s || ':retired:' || v_so
+      AND (pg_temp.o(v_so)).metadata->>'tab_settlement' = 'true',
+    'R1c the leftover settlement order is cancelled, its key retired, its marker kept');
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.venue_orders
+                      WHERE session_id = v_s AND payment_status = 'pending'
+                        AND coalesce(metadata->>'tab_settlement', '') <> 'true') = 1,
+    'R1d the round stays pending on the open tab');
+  v_again := public.issue_3645_reopen_unsent_tab_bill(v_s);
+  PERFORM pg_temp.ok(v_again = '{"reopened": false, "reason": "not_settling"}'::jsonb
+      AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s || ':retired:' || v_so,
+    'R2 a second call is a no-op: ' || v_again::text);
+END
+$r1$;
+
+DO $r3$
+DECLARE
+  v_none uuid := pg_temp.mint_session();
+  v_open uuid := pg_temp.mint_session();
+  v_closed uuid := pg_temp.mint_session();
+  v_voided uuid := pg_temp.mint_session();
+  v_till uuid;
+  v jsonb;
+BEGIN
+  PERFORM pg_temp.ok(public.issue_3645_reopen_unsent_tab_bill(gen_random_uuid())
+      = '{"reopened": false, "reason": "not_found"}'::jsonb,
+    'R3a an unknown session: not_found');
+  PERFORM pg_temp.ok(public.issue_3645_reopen_unsent_tab_bill(v_none)
+      = '{"reopened": false, "reason": "not_settling"}'::jsonb
+      AND (pg_temp.s(v_none)).tab_state = 'none',
+    'R3b a session with no tab: not_settling, untouched');
+  PERFORM pg_temp.act_as_owner();
+  PERFORM public.biz_venue_tab_open(v_open);
+  PERFORM pg_temp.ok(public.issue_3645_reopen_unsent_tab_bill(v_open)
+      = '{"reopened": false, "reason": "not_settling"}'::jsonb
+      AND (pg_temp.s(v_open)).tab_state = 'open',
+    'R3c an open tab: not_settling, untouched');
+  PERFORM pg_temp.mint_round(v_closed, 1000);
+  PERFORM public.biz_venue_tab_open(v_closed);
+  PERFORM public.biz_venue_tab_close(v_closed, 'venue_collected');
+  PERFORM pg_temp.ok(public.issue_3645_reopen_unsent_tab_bill(v_closed)
+      = '{"reopened": false, "reason": "not_settling"}'::jsonb
+      AND (pg_temp.s(v_closed)).tab_state = 'closed'
+      AND (pg_temp.s(v_closed)).settlement_method = 'venue_collected',
+    'R3d a closed tab: not_settling, untouched');
+  PERFORM public.biz_venue_tab_open(v_voided);
+  UPDATE public.venue_order_sessions
+     SET tab_state = 'voided', closed_at = now(), closed_by_user_id = pg_temp.fx('owner')
+   WHERE id = v_voided;
+  PERFORM pg_temp.ok(public.issue_3645_reopen_unsent_tab_bill(v_voided)
+      = '{"reopened": false, "reason": "not_settling"}'::jsonb
+      AND (pg_temp.s(v_voided)).tab_state = 'voided',
+    'R3e a voided tab: not_settling, untouched');
+  -- Settling, but not on bill_to_phone (a check the Till settled).
+  v_till := pg_temp.settling_tab('till', 1500);
+  UPDATE public.venue_order_sessions SET settlement_method = 'till' WHERE id = v_till;
+  PERFORM pg_temp.ok(public.issue_3645_reopen_unsent_tab_bill(v_till)
+      = '{"reopened": false, "reason": "not_settling"}'::jsonb
+      AND (pg_temp.s(v_till)).tab_state = 'settling'
+      AND (pg_temp.o(pg_temp.fx('so:till'))).payment_status = 'pending'
+      AND (pg_temp.o(pg_temp.fx('so:till'))).idempotency_key = 'venue_tab_settlement:' || v_till,
+    'R3f settling with settlement_method till: not_settling, untouched');
+END
+$r3$;
+
+-- A bill that is out or has taken money never reopens.
+DO $r4$
+DECLARE
+  v_s uuid;
+  v_so uuid;
+  v_status text;
+  v jsonb;
+BEGIN
+  FOREACH v_status IN ARRAY ARRAY['pending', 'paid', 'refunded', 'partial_refund'] LOOP
+    v_s := pg_temp.settling_tab('out_' || v_status, 2000, 200);
+    v_so := pg_temp.fx('so:out_' || v_status);
+    PERFORM public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2000, 200, 0));
+    IF v_status <> 'pending' THEN
+      -- Straight to the status (the finalize path would close the tab; the
+      -- point is a settling tab whose bill already took money).
+      UPDATE public.venue_orders
+         SET payment_status = v_status, confirmed_at = now(),
+             stripe_payment_intent_id = 'pi_3645d1_' || v_status,
+             refunded_amount_cents = CASE v_status WHEN 'refunded' THEN total_cents
+                                                   WHEN 'partial_refund' THEN 100 ELSE 0 END
+       WHERE id = v_so;
+    END IF;
+    v := public.issue_3645_reopen_unsent_tab_bill(v_s);
+    PERFORM pg_temp.ok(v = '{"reopened": false, "reason": "bill_out"}'::jsonb
+        AND (pg_temp.s(v_s)).tab_state = 'settling'
+        AND (pg_temp.s(v_s)).settlement_method = 'bill_to_phone'
+        AND (pg_temp.o(v_so)).payment_status = v_status
+        AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s,
+      'R4 a Mingla bill ' || v_status || ' keeps the tab settling, untouched: ' || v::text);
+  END LOOP;
+END
+$r4$;
+
+-- A Mingla bill that failed or was cancelled is NOT reopened: the provider
+-- intent may still be paid by the guest, and finalize would then mark a
+-- retired row paid on an open tab.
+DO $r5$
+DECLARE
+  v_s uuid;
+  v_so uuid;
+  v_status text;
+  v jsonb;
+BEGIN
+  FOREACH v_status IN ARRAY ARRAY['failed', 'cancelled'] LOOP
+    v_s := pg_temp.settling_tab('mingla_' || v_status, 1800);
+    v_so := pg_temp.fx('so:mingla_' || v_status);
+    PERFORM public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(1800, 0, 0));
+    UPDATE public.venue_orders
+       SET payment_status = v_status,
+           failed_at = CASE WHEN v_status = 'failed' THEN now() END,
+           cancelled_at = CASE WHEN v_status = 'cancelled' THEN now() END,
+           stripe_payment_intent_id = 'pi_3645d1_mingla_' || v_status
+     WHERE id = v_so;
+    v := public.issue_3645_reopen_unsent_tab_bill(v_s);
+    PERFORM pg_temp.ok(v = '{"reopened": false, "reason": "bill_out"}'::jsonb
+        AND (pg_temp.s(v_s)).tab_state = 'settling'
+        AND (pg_temp.s(v_s)).settlement_method = 'bill_to_phone'
+        AND (pg_temp.o(v_so)).payment_status = v_status
+        AND (pg_temp.o(v_so)).money_path = 'mingla'
+        AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s,
+      'R5 a ' || v_status || ' Mingla bill keeps the tab settling, untouched: ' || v::text);
+  END LOOP;
+END
+$r5$;
+
+-- A venue_collected settlement order already cancelled but still holding the
+-- live key is retired too, so the next close can insert its own.
+DO $r5c$
+DECLARE
+  v_s uuid := pg_temp.settling_tab('vc_cancelled', 1700);
+  v_so uuid := pg_temp.fx('so:vc_cancelled');
+  v_close jsonb;
+  v jsonb;
+BEGIN
+  UPDATE public.venue_orders
+     SET payment_status = 'cancelled', cancelled_at = now(), fulfillment_status = 'cancelled'
+   WHERE id = v_so;
+  v := public.issue_3645_reopen_unsent_tab_bill(v_s);
+  PERFORM pg_temp.ok(v = '{"reopened": true, "retired": 1}'::jsonb
+      AND (pg_temp.s(v_s)).tab_state = 'open'
+      AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s || ':retired:' || v_so,
+    'R5c a cancelled venue_collected settlement order holding the live key is retired: ' || v::text);
+  PERFORM pg_temp.act_as_owner();
+  v_close := public.biz_venue_tab_close(v_s, 'bill_to_phone');
+  PERFORM pg_temp.ok(pg_temp.insert_settlement(v_s, v_close) <> v_so,
+    'R5d the next close inserts its own settlement order');
+END
+$r5c$;
+
+-- Settling with no settlement order at all (the edge stopped before its insert).
+DO $r5b$
+DECLARE
+  v_s uuid := pg_temp.mint_session();
+  v jsonb;
+BEGIN
+  PERFORM pg_temp.mint_round(v_s, 900);
+  PERFORM pg_temp.act_as_owner();
+  PERFORM public.biz_venue_tab_open(v_s);
+  PERFORM public.biz_venue_tab_close(v_s, 'bill_to_phone');
+  v := public.issue_3645_reopen_unsent_tab_bill(v_s);
+  PERFORM pg_temp.ok(v = '{"reopened": true, "retired": 0}'::jsonb AND (pg_temp.s(v_s)).tab_state = 'open',
+    'R5b a settling tab with no settlement order reopens: ' || v::text);
+END
+$r5b$;
+
+-- Reopen, add a round, close again: a NEW settlement order with the new
+-- totals, which send_bill moves onto the Mingla rail through every CHECK.
+DO $r6$
+DECLARE
+  v_s uuid := pg_temp.settling_tab('again', 2400, 300);
+  v_old uuid := pg_temp.fx('so:again');
+  v_close jsonb;
+  v_new uuid;
+  v jsonb;
+  v_row public.venue_orders;
+BEGIN
+  PERFORM public.issue_3645_reopen_unsent_tab_bill(v_s);
+  PERFORM pg_temp.mint_round(v_s, 1200, 150);
+  PERFORM pg_temp.act_as_owner();
+  v_close := public.biz_venue_tab_close(v_s, 'bill_to_phone');
+  PERFORM pg_temp.ok((v_close->>'outstandingSubtotalCents')::int = 3600
+      AND (v_close->>'outstandingServiceChargeCents')::int = 450,
+    'R6a the fresh close bills both rounds, not the retired bill: ' || v_close::text);
+  v_new := pg_temp.insert_settlement(v_s, v_close);
+  PERFORM pg_temp.ok(v_new <> v_old AND (pg_temp.o(v_new)).idempotency_key = 'venue_tab_settlement:' || v_s,
+    'R6b the fresh close inserts a NEW settlement order under the freed key');
+  v := public.issue_3645_tab_send_bill(v_s, v_new, pg_temp.reprice(3600, 450, 0));
+  v_row := pg_temp.o(v_new);
+  PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND v_row.money_path = 'mingla' AND v_row.provider = 'stripe'
+      AND v_row.subtotal_cents = 3600 AND v_row.service_charge_cents = 450 AND v_row.fee_basis_cents = 4050
+      AND v_row.mingla_fee_cents = 405 AND v_row.platform_service_fee_cents = 122
+      AND v_row.buyer_subtotal_cents = 4577 AND v_row.total_cents = 4577
+      AND v_row.payment_status = 'pending' AND v_row.buyer_status_token_hash = repeat('c', 64)
+      AND v_row.metadata->>'tab_settlement' = 'true'
+      AND v_row.metadata->>'settles_session_id' = v_s::text
+      AND v_row.metadata->>'settlement_method' = 'bill_to_phone',
+    'R6c send_bill moves the fresh bill onto the Mingla rail with the new totals: ' || v::text);
+  PERFORM pg_temp.ok(public.issue_3645_reopen_unsent_tab_bill(v_s)
+      = '{"reopened": false, "reason": "bill_out"}'::jsonb,
+    'R6d once that bill is out the tab no longer reopens');
+END
+$r6$;
+
+-- ===========================================================================
+-- S. send_bill.
+-- ===========================================================================
+DO $s1$
+DECLARE
+  v_s uuid := pg_temp.settling_tab('send', 2000, 0);
+  v_so uuid := pg_temp.fx('so:send');
+  v_other uuid := pg_temp.settling_tab('send_other', 1000, 0);
+  v_round uuid;
+  v_open uuid := pg_temp.mint_session();
+  v_open_so uuid;
+  v_f uuid;
+  v_fo uuid;
+  v jsonb;
+  v_raised text;
+BEGIN
+  -- The old PostgREST reprice never wrote subtotal_cents: the fees for a new
+  -- basis on an old subtotal break the fee-basis CHECK.
+  BEGIN
+    UPDATE public.venue_orders
+       SET money_path = 'mingla', provider = 'stripe', effective_take_rate_bps = 1000,
+           service_fee_bps = 300, mingla_fee_cents = 250, platform_service_fee_cents = 75,
+           pass_mingla_fee = true, pass_service_fee = true,
+           buyer_subtotal_cents = 2825, total_cents = 2825
+     WHERE id = v_so;
+    v_raised := 'none';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS v_raised = CONSTRAINT_NAME;
+  END;
+  PERFORM pg_temp.ok(v_raised IN ('venue_orders_fee_from_basis', 'venue_orders_buyer_subtotal_shape'),
+    'S0 control: repricing to a new basis without subtotal_cents violates ' || v_raised);
+  v := public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2500, 0, 0));
+  PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND (pg_temp.o(v_so)).subtotal_cents = 2500
+      AND (pg_temp.o(v_so)).fee_basis_cents = 2500 AND (pg_temp.o(v_so)).total_cents = 2825,
+    'S1 send_bill writes subtotal_cents with the fees (basis 2500): ' || v::text);
+  -- A retried close resumes the SAME bill (#1792): a pending Mingla order is
+  -- re-priced in place and stays on the Mingla rail.
+  v := public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2600, 0, 0));
+  PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND (pg_temp.o(v_so)).money_path = 'mingla'
+      AND (pg_temp.o(v_so)).payment_status = 'pending'
+      AND (pg_temp.o(v_so)).subtotal_cents = 2600 AND (pg_temp.o(v_so)).fee_basis_cents = 2600
+      AND (pg_temp.o(v_so)).total_cents = 2938
+      AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s
+      AND (SELECT count(*) FROM public.venue_orders
+           WHERE session_id = v_s AND metadata->>'tab_settlement' = 'true') = 1,
+    'S2 a retried send re-prices the same pending Mingla bill and keeps it on the Mingla rail: ' || v::text);
+  -- Paid, failed or cancelled: never re-priced (a tab of its own).
+  v_f := pg_temp.settling_tab('send_failed', 1900, 0);
+  v_fo := pg_temp.fx('so:send_failed');
+  PERFORM public.issue_3645_tab_send_bill(v_f, v_fo, pg_temp.reprice(1900, 0, 0));
+  UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now() WHERE id = v_fo;
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(v_f, v_fo, pg_temp.reprice(1900, 0, 0))
+      = '{"ok": false, "reason": "order_not_sendable"}'::jsonb
+      AND (pg_temp.o(v_fo)).payment_status = 'failed',
+    'S2b a failed Mingla bill is refused by send_bill: order_not_sendable');
+  v := public.issue_3645_reopen_unsent_tab_bill(v_f);
+  PERFORM pg_temp.ok(v = '{"reopened": false, "reason": "bill_out"}'::jsonb
+      AND (pg_temp.s(v_f)).tab_state = 'settling'
+      AND (pg_temp.o(v_fo)).payment_status = 'failed'
+      AND (pg_temp.o(v_fo)).idempotency_key = 'venue_tab_settlement:' || v_f,
+    'S2c that failed bill is not reopened either: bill_out, untouched');
+  UPDATE public.venue_orders SET payment_status = 'paid', confirmed_at = now() WHERE id = v_so;
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2600, 0, 0))
+      = '{"ok": false, "reason": "order_not_sendable"}'::jsonb
+      AND (pg_temp.o(v_so)).payment_status = 'paid',
+    'S2d a paid bill is refused by send_bill: order_not_sendable');
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(v_s, pg_temp.fx('so:send_other'), pg_temp.reprice(1000, 0, 0))
+      = '{"ok": false, "reason": "order_not_sendable"}'::jsonb
+      AND (pg_temp.o(pg_temp.fx('so:send_other'))).money_path = 'venue_collected',
+    'S3 another tab''s settlement order: order_not_sendable, untouched');
+  SELECT id INTO v_round FROM public.venue_orders
+  WHERE session_id = v_other AND coalesce(metadata->>'tab_settlement', '') <> 'true';
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(v_other, v_round, pg_temp.reprice(1000, 0, 0))
+      = '{"ok": false, "reason": "order_not_sendable"}'::jsonb
+      AND (pg_temp.o(v_round)).money_path = 'venue_collected',
+    'S4 a round (not a settlement order): order_not_sendable, untouched');
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(gen_random_uuid(), v_so, pg_temp.reprice(1000, 0, 0))
+      = '{"ok": false, "reason": "tab_not_settling"}'::jsonb
+      AND public.issue_3645_tab_send_bill(v_other, gen_random_uuid(), pg_temp.reprice(1000, 0, 0))
+      = '{"ok": false, "reason": "order_not_sendable"}'::jsonb,
+    'S5 an unknown session: tab_not_settling; an unknown order: order_not_sendable');
+  -- A tab that is open again (its old bill retired) cannot send one.
+  PERFORM pg_temp.act_as_owner();
+  PERFORM pg_temp.mint_round(v_open, 700);
+  PERFORM public.biz_venue_tab_open(v_open);
+  v_open_so := pg_temp.insert_settlement(v_open, jsonb_build_object(
+    'outstandingSubtotalCents', 700, 'outstandingServiceChargeCents', 0, 'outstandingTipCents', 0));
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(v_open, v_open_so, pg_temp.reprice(700, 0, 0))
+      = '{"ok": false, "reason": "tab_not_settling"}'::jsonb
+      AND (pg_temp.o(v_open_so)).money_path = 'venue_collected',
+    'S6 a tab that is not settling: tab_not_settling, untouched');
+  PERFORM pg_temp.ok(
+    public.issue_3645_tab_send_bill(v_other, pg_temp.fx('so:send_other'),
+      pg_temp.reprice(1000, 0, 0) || '{"money_path": "venue_collected"}') = '{"ok": false, "reason": "invalid_reprice"}'::jsonb
+    AND public.issue_3645_tab_send_bill(v_other, pg_temp.fx('so:send_other'),
+      pg_temp.reprice(1000, 0, 0) || '{"payment_status": "paid"}') = '{"ok": false, "reason": "invalid_reprice"}'::jsonb
+    AND public.issue_3645_tab_send_bill(v_other, pg_temp.fx('so:send_other'),
+      pg_temp.reprice(1000, 0, 0) || '{"metadata": "x"}') = '{"ok": false, "reason": "invalid_reprice"}'::jsonb
+    AND public.issue_3645_tab_send_bill(v_other, pg_temp.fx('so:send_other'), NULL) = '{"ok": false, "reason": "invalid_reprice"}'::jsonb
+    AND (pg_temp.o(pg_temp.fx('so:send_other'))).money_path = 'venue_collected',
+    'S7 a reprice off the Mingla rail, with a column outside the list, or with non-object metadata: invalid_reprice');
+  -- A reprice that breaks a CHECK raises and changes nothing.
+  BEGIN
+    PERFORM public.issue_3645_tab_send_bill(v_other, pg_temp.fx('so:send_other'),
+      pg_temp.reprice(1000, 0, 0) || '{"mingla_fee_cents": 1}');
+    v_raised := 'none';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS v_raised = CONSTRAINT_NAME;
+  END;
+  PERFORM pg_temp.ok(v_raised IN ('venue_orders_fee_from_basis', 'venue_orders_buyer_subtotal_shape')
+      AND (pg_temp.o(pg_temp.fx('so:send_other'))).money_path = 'venue_collected',
+    'S8 a reprice whose fee does not match its basis raises ' || v_raised);
+END
+$s1$;
+
+-- ===========================================================================
+-- V. Reopen, then close for cash.
+-- ===========================================================================
+DO $v1$
+DECLARE
+  v_s uuid := pg_temp.settling_tab('cash', 3000, 0);
+  v_so uuid := pg_temp.fx('so:cash');
+  v jsonb;
+BEGIN
+  PERFORM public.issue_3645_reopen_unsent_tab_bill(v_s);
+  PERFORM pg_temp.act_as_owner();
+  v := public.biz_venue_tab_close(v_s, 'venue_collected');
+  PERFORM pg_temp.ok(v->>'tabState' = 'closed' AND (pg_temp.s(v_s)).tab_state = 'closed'
+      AND (pg_temp.s(v_s)).settlement_method = 'venue_collected'
+      AND (pg_temp.o(v_so)).payment_status = 'cancelled'
+      AND (SELECT bool_and(payment_status = 'paid') FROM public.venue_orders
+           WHERE session_id = v_s AND coalesce(metadata->>'tab_settlement', '') <> 'true'),
+    'V1 a reopened tab closes for cash: rounds paid, the retired bill stays cancelled');
+  PERFORM pg_temp.ok((SELECT state = 'paid' AND settled_outside = 'venue_collected'
+                      FROM public.venue_till_sales WHERE session_id = v_s),
+    'V2 its Till check closes with it (paid outside the Till)');
+END
+$v1$;
+
+-- ===========================================================================
+-- T. The Till adopt trigger and the tab summaries.
+-- ===========================================================================
+DO $t1$
+DECLARE
+  v_s uuid;
+  v_so uuid := gen_random_uuid();
+  v_sale public.venue_till_sales;
+  v_kept uuid := pg_temp.settling_tab('kept_sale', 1100, 0);
+  v_kept_sale uuid;
+  v_tabs jsonb;
+BEGIN
+  -- A tab that went settling before the Till existed: no check yet.
+  INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency,
+    tab_state, opened_by_user_id, settlement_method)
+  VALUES (pg_temp.fx('brand'), pg_temp.fx('venue'), NULL, 'GBP', 'settling', pg_temp.fx('owner'), 'bill_to_phone')
+  RETURNING id INTO v_s;
+  PERFORM pg_temp.mint_round(v_s, 1600, 200);
+  PERFORM pg_temp.mint_round(v_s, 400, 0);
+  v_so := pg_temp.insert_settlement(v_s, jsonb_build_object(
+    'outstandingSubtotalCents', 2000, 'outstandingServiceChargeCents', 200, 'outstandingTipCents', 0));
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.venue_till_sales WHERE session_id = v_s),
+    'T0 fixture: a settling tab with no Till check');
+  PERFORM public.issue_3645_reopen_unsent_tab_bill(v_s);
+  SELECT * INTO v_sale FROM public.venue_till_sales WHERE session_id = v_s;
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.venue_till_sales WHERE session_id = v_s) = 1
+      AND v_sale.state = 'open' AND v_sale.total_due_minor = 2200
+      AND NOT EXISTS (SELECT 1 FROM public.venue_till_lines WHERE sale_id = v_sale.id AND venue_order_id = v_so)
+      AND (SELECT count(*) FROM public.venue_till_lines WHERE sale_id = v_sale.id AND kind = 'menu_round') = 2,
+    'T1 reopening adopts the tab into one Till check, priced from its rounds (2,200), never the settlement order');
+  -- A tab that already has its check keeps that one check.
+  v_kept_sale := (SELECT id FROM public.venue_till_sales WHERE session_id = v_kept);
+  PERFORM public.issue_3645_reopen_unsent_tab_bill(v_kept);
+  PERFORM pg_temp.ok(v_kept_sale IS NOT NULL
+      AND (SELECT array_agg(id) FROM public.venue_till_sales WHERE session_id = v_kept) = ARRAY[v_kept_sale],
+    'T2 a tab with a check keeps exactly that check');
+
+  PERFORM pg_temp.act_as_owner();
+  v_tabs := public.biz_venue_tab_summaries(pg_temp.fx('brand'))->'tabs';
+  PERFORM pg_temp.ok(EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_tabs) t
+      WHERE t->>'sessionId' = v_s::text AND t->>'tabState' = 'open'
+        AND (t->>'roundCount')::int = 2 AND (t->>'outstandingTotalCents')::int = 2200),
+    'T3 the pad reads the reopened tab open, with the rounds-only total (2,200)');
+END
+$t1$;
+
+-- ===========================================================================
+-- P. Privileges.
+-- ===========================================================================
+DO $p1$
+DECLARE
+  v_fn text;
+BEGIN
+  FOREACH v_fn IN ARRAY ARRAY['public.issue_3645_reopen_unsent_tab_bill(uuid)',
+                              'public.issue_3645_tab_send_bill(uuid,uuid,jsonb)'] LOOP
+    PERFORM pg_temp.ok(NOT has_function_privilege('anon', v_fn, 'EXECUTE')
+        AND NOT has_function_privilege('authenticated', v_fn, 'EXECUTE')
+        AND has_function_privilege('service_role', v_fn, 'EXECUTE')
+        AND (SELECT prosecdef AND proconfig @> ARRAY['search_path=public, pg_temp']
+             FROM pg_proc WHERE oid = v_fn::regprocedure),
+      'P1 ' || v_fn || ': service_role only, SECURITY DEFINER, pinned search_path');
+  END LOOP;
+  PERFORM pg_temp.ok(NOT has_function_privilege('anon', 'public.issue_3645_repair_unsent_tab_bills()', 'EXECUTE')
+      AND NOT has_function_privilege('authenticated', 'public.issue_3645_repair_unsent_tab_bills()', 'EXECUTE')
+      AND NOT has_function_privilege('service_role', 'public.issue_3645_repair_unsent_tab_bills()', 'EXECUTE'),
+    'P2 the repair is owner only');
+END
+$p1$;
+
+-- ===========================================================================
+-- M. The one-time repair.
+-- ===========================================================================
+DO $m1$
+DECLARE
+  v_old uuid := pg_temp.settling_tab('repair_old', 1300, 0);
+  v_fresh uuid := pg_temp.settling_tab('repair_fresh', 1400, 0);
+  v_out uuid := pg_temp.settling_tab('repair_out', 1500, 0);
+  v_busy uuid := pg_temp.settling_tab('repair_busy', 1600, 0);
+  v_failed uuid := pg_temp.settling_tab('repair_failed', 1700, 0);
+  v_n integer;
+BEGIN
+  PERFORM public.issue_3645_tab_send_bill(v_out, pg_temp.fx('so:repair_out'), pg_temp.reprice(1500, 0, 0));
+  PERFORM public.issue_3645_tab_send_bill(v_failed, pg_temp.fx('so:repair_failed'), pg_temp.reprice(1700, 0, 0));
+  UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now()
+   WHERE id = pg_temp.fx('so:repair_failed');
+  -- Age the rows (the updated_at triggers would stamp now()).
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.venue_order_sessions SET updated_at = now() - interval '2 hours'
+   WHERE id IN (v_old, v_out, v_busy, v_failed);
+  UPDATE public.venue_orders SET updated_at = now() - interval '2 hours'
+   WHERE id IN (pg_temp.fx('so:repair_old'), pg_temp.fx('so:repair_out'), pg_temp.fx('so:repair_failed'));
+  SET LOCAL session_replication_role = origin;
+  v_n := public.issue_3645_repair_unsent_tab_bills();
+  PERFORM pg_temp.ok(v_n >= 1 AND (pg_temp.s(v_old)).tab_state = 'open'
+      AND (pg_temp.o(pg_temp.fx('so:repair_old'))).payment_status = 'cancelled',
+    'M1 a tab stuck for two hours with no bill out reopens (repair count ' || v_n || ')');
+  PERFORM pg_temp.ok((pg_temp.s(v_fresh)).tab_state = 'settling'
+      AND (pg_temp.o(pg_temp.fx('so:repair_fresh'))).payment_status = 'pending',
+    'M2 a tab that went settling just now is left alone');
+  PERFORM pg_temp.ok((pg_temp.s(v_out)).tab_state = 'settling'
+      AND (pg_temp.o(pg_temp.fx('so:repair_out'))).money_path = 'mingla',
+    'M3 an old tab whose bill is out is left alone');
+  PERFORM pg_temp.ok((pg_temp.s(v_busy)).tab_state = 'settling'
+      AND (pg_temp.o(pg_temp.fx('so:repair_busy'))).payment_status = 'pending',
+    'M4 an old tab whose settlement order changed just now is left alone');
+  PERFORM pg_temp.ok((pg_temp.s(v_failed)).tab_state = 'settling'
+      AND (pg_temp.o(pg_temp.fx('so:repair_failed'))).payment_status = 'failed'
+      AND (pg_temp.o(pg_temp.fx('so:repair_failed'))).idempotency_key = 'venue_tab_settlement:' || v_failed,
+    'M5 an old tab whose Mingla bill failed is left alone');
+END
+$m1$;
+
+ROLLBACK;
+\echo 'issue #3645 D1 tab unsent bill reopen: implementor suite passed'
