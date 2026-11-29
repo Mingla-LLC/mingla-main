@@ -39,6 +39,13 @@ export interface TrafficTotals {
   buttonTaps: number;
   checkoutStarts: number;
   bookings: number;
+  /**
+   * #3645: paid sales after refunds (orders and paid reservation fees). Null
+   * when the server has not sent it yet, so no rate is made up.
+   */
+  paidBookings?: number | null;
+  /** #3645: zero-value orders (100% codes, free tickets) plus going RSVPs. */
+  freeClaims?: number | null;
   customers: number;
   minglaCustomers: number;
   /** Visitors (same rule) whose first source that day was Mingla app, ads or search. */
@@ -148,6 +155,12 @@ const countOrThrow = (value: unknown, rpcName: RpcName): number => {
   return value;
 };
 
+/** #3645: additive counts are optional; absent or malformed reads as null. */
+const optionalCount = (value: unknown): number | null =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+
 const booleanOrThrow = (value: unknown, rpcName: RpcName): boolean => {
   if (typeof value !== "boolean") return contractError(rpcName);
   return value;
@@ -226,6 +239,8 @@ const totalsOrThrow = (value: unknown, rpcName: RpcName): TrafficTotals => {
     buttonTaps: countOrThrow(row.button_taps, rpcName),
     checkoutStarts: countOrThrow(row.checkout_starts, rpcName),
     bookings: countOrThrow(row.bookings, rpcName),
+    paidBookings: optionalCount(row.paid_bookings),
+    freeClaims: optionalCount(row.free_claims),
     customers: countOrThrow(row.customers, rpcName),
     minglaCustomers: countOrThrow(row.mingla_customers, rpcName),
     minglaVisitors: countOrThrow(row.mingla_visitors, rpcName),

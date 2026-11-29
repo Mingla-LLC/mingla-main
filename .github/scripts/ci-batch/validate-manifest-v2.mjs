@@ -809,9 +809,14 @@ export function phase3dContractDigest(manifest) {
 // issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #3645 Paystack refund stop x main merge: merged origin/main 6b1dc559ac (#4624 used-up codes and #4636 site CMS rows kept beside the #3645 rows); re-sealed.
 // issue #4630 x main merge: merged origin/main ea3cc5397e (#3645 refund-stop rows and #4636 preview rows kept beside the #4630 rows); re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// issue #3645 honest payout states: registered migration 20281208013645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite, re-emit hunk guard and sidecars in the #1931 and #2117 inventories (the #2492 closure needs no filtered-replay skip); MANIFEST.json phase3eContractSha256 matches.
+// issue #3645 honest payout states merge of main after #4636: kept main's 20281208004636 rows ahead of 20281208013645 in the three replay inventories; re-sealed.
+// issue #3645 independent adversarial gate: registered its pg17 tester suite and sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
+// issue #3645 honest payout states x #4630 merge: kept both migrations, both proof sets and filename order after merging origin/main 85aa1cc07b; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #3645 D1 tab unsent bill reopen: registered migration 20281209003645 in the #1857, #1931 and #2117 replay inventories and its implementor and two-session concurrency pg17 suites with sidecars in the #1931 and #2117 inventories; no filtered-replay skip (it creates plpgsql functions over the #1790/#1792 tab tables those replays apply, and its one-time repair finds no settling tab there, so no #4490 Till object is reached); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #3645 D1 tab bill x main merge: merged origin/main 649feab532 (#4651 rows kept beside the #3645 D1 rows); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "1dc704958f1f35f070c06bf2f357db503c6727ee8c4b5214f0b3d4f8bc104d90";
+// issue #3645 honest payout states x D1 tab bill merge: kept both migrations, all proof sets and filename order after merging origin/main fe2bdbaf21; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "77cebdb2443e395d4e7c559cb39954e8d418c672492f56cbde41277b856caeb7";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

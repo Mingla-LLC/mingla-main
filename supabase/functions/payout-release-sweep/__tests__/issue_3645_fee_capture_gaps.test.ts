@@ -37,10 +37,15 @@ import {
 
 const ACCOUNT = "acct_brand";
 
-function stripeClients(log: string[], session: { payment_intent?: string | null } = { payment_intent: "pi_cs" }): ProviderFeeClients {
+function stripeClients(
+  log: string[],
+  session: { payment_intent?: string | null } = { payment_intent: "pi_cs" },
+  availableOn?: number,
+): ProviderFeeClients {
   const balance = {
     id: "txn_1",
     fee: 60,
+    ...(availableOn === undefined ? {} : { available_on: availableOn }),
     fee_details: [
       { type: "stripe_fee", amount: 45 },
       { type: "application_fee", amount: 15 },
@@ -101,6 +106,16 @@ Deno.test("#3645 a cs_ chip-in fee is the session PaymentIntent's charge fee, on
     application_fee_excluded_cents: 15,
   });
   assertEquals(log, [`cs:cs_live_abc:${ACCOUNT}`, `pi:pi_cs:${ACCOUNT}`]);
+});
+
+Deno.test("#3645 the existing expanded-charge read also exposes available_on", async () => {
+  const log: string[] = [];
+  const fee = await resolveProviderFeeWith(
+    chipIn("ch_live_clear_date"),
+    stripeClients(log, undefined, 1_796_169_600),
+  );
+  assertEquals(fee.provider_available_on, 1_796_169_600);
+  assertEquals(log, [`charge:ch_live_clear_date:${ACCOUNT}`]);
 });
 
 Deno.test("#3645 an unpaid Checkout Session never yields a fee", async () => {
@@ -189,6 +204,9 @@ async function runSweep(scenario: Scenario) {
         return Promise.resolve({
           provider_fee_cents: 77,
           provider_balance_transaction_id: `txn_${candidate.source_id}`,
+          // Clear-date metadata is in-memory only; recordFeeCapture must not
+          // attempt to write it into payout_source_fee_snapshots.
+          provider_available_on: 1_796_169_600,
         });
       },
     },

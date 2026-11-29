@@ -28,7 +28,7 @@ BEGIN
 
   IF has_function_privilege('anon', 'public.brand_get_payout_screen(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.admin_list_payouts(text,text,uuid,integer,integer)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.payout_screen_host_state(text,text,timestamptz,boolean,timestamptz)', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'public.payout_screen_host_state(text,text,timestamptz,boolean,timestamptz,timestamptz)', 'EXECUTE') THEN
     RAISE EXCEPTION 'payout screen helper/RPC execute privileges are too broad';
   END IF;
 
