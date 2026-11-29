@@ -207,6 +207,15 @@ import {
   NO_DISCOUNT_HOLD,
   sessionHasCappedDiscount,
 } from "./discountHold.ts";
+// Issue #3645 (bundle C) — a discounted charge under the provider minimum.
+import {
+  CHECKOUT_BELOW_PROVIDER_MINIMUM,
+  logTicketFloorRefusal,
+  ticketCreateProviderMinimum,
+  ticketFloorChargeCents,
+  type TicketFloorPricingRow,
+  ticketProviderMinimum,
+} from "./providerFloor.ts";
 import {
   PAYOUT_HOLD_UNREADABLE_ERROR,
   PAYOUT_HOLD_UNREADABLE_STATUS,
@@ -1971,9 +1980,23 @@ export const createTicketCheckoutCreateHandler = (
         }
       }
 
+      // Issue #3645 (bundle C) — the quote still succeeds so the cart shows the
+      // breakdown; a charge under the provider floor carries the floor, and
+      // the cart offers no Pay. Same amount the create path compares.
+      const providerMinimum = ticketProviderMinimum(
+        ticketFloorChargeCents({
+          provider: provider.provider === "paystack" ? "paystack" : "stripe",
+          buyerSubtotalCents: subtotal.buyerSubtotalCents,
+          vatRateBps: pricing.vat_rate_bps ?? null,
+          passTax: switches.pass_tax,
+        }),
+        currency,
+      );
+
       return {
         kind: "quote",
         ...quote,
+        ...(providerMinimum === null ? {} : { providerMinimum }),
         currency,
         feesCents: subtotal.buyerSubtotalCents - dueTodayNetCents,
         taxCents,
@@ -4051,6 +4074,50 @@ export const createTicketCheckoutCreateHandler = (
           ? presentedStatusToken
           : buyerStatusToken,
       });
+    }
+
+    // Issue #3645 (bundle C) — a paid basket whose charge, after its discounts,
+    // is under the provider's minimum is refused here, once for every rail
+    // (web Stripe, native Stripe, Paystack, door pay): before the capped-
+    // discount hold is stretched, before any provider-attempt claim and before
+    // any provider call. The session is released at once (status failed,
+    // expires now), so its seats and any capped-code use come back for the
+    // corrected basket instead of staying held. A current cart never gets
+    // here: its quote carried `providerMinimum` and it offered no Pay.
+    {
+      const floorProvider = providerRouting.provider === "paystack"
+        ? "paystack" as const
+        : "stripe" as const;
+      const floorPricing = providerProbe as unknown as TicketFloorPricingRow;
+      const floorCurrency = floorProvider === "paystack"
+        ? (providerRouting.currency || "NGN")
+        : String(floorPricing.pricing_currency ?? sessionCurrency);
+      const belowFloor = ticketCreateProviderMinimum({
+        provider: floorProvider,
+        baseCents: totalCents,
+        pricing: floorPricing,
+        chargeCurrency: floorCurrency,
+        serviceFeeBps: MINGLA_SERVICE_FEE_BPS,
+      });
+      if (belowFloor !== null) {
+        logTicketFloorRefusal({
+          eventId,
+          provider: floorProvider,
+          baseCents: totalCents,
+          minimum: belowFloor,
+          hasDiscount: checkoutDiscounts.length > 0,
+        });
+        await releaseUnpaidSession(
+          supabase,
+          checkoutSessionId,
+          CHECKOUT_BELOW_PROVIDER_MINIMUM,
+        );
+        return refuse({
+          error: CHECKOUT_BELOW_PROVIDER_MINIMUM,
+          minCents: belowFloor.minCents,
+          currency: belowFloor.currency,
+        }, 422);
+      }
     }
 
     // Issue #4624 item 5a (D-5a) — every paid rail (web Stripe, native Stripe,

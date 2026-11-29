@@ -115,13 +115,26 @@ export class DoorPayCodeError extends Error {
   readonly status: number | null;
   /** The code's status, when a 409 reports why it can't be paid. */
   readonly codeStatus: DoorPayLiveStatus | null;
+  /**
+   * Issue #3645 (bundle C) — a 422 `checkout_below_provider_minimum`: the
+   * provider's floor (minor units) and its currency, as the body sent them.
+   */
+  readonly minCents: number | null;
+  readonly currency: string | null;
 
-  constructor(code: string, status: number | null = null, codeStatus: DoorPayLiveStatus | null = null) {
+  constructor(
+    code: string,
+    status: number | null = null,
+    codeStatus: DoorPayLiveStatus | null = null,
+    floor: { minCents?: number; currency?: string } = {},
+  ) {
     super(code);
     this.name = "DoorPayCodeError";
     this.code = code;
     this.status = status;
     this.codeStatus = codeStatus;
+    this.minCents = floor.minCents ?? null;
+    this.currency = floor.currency ?? null;
   }
 }
 

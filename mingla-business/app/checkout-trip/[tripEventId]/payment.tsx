@@ -101,6 +101,9 @@ import { CheckoutOfferingStrip } from "../../../src/components/checkout/Checkout
 import { useCheckoutWideLayout } from "../../../src/components/checkout/CheckoutOrderSummary";
 import { formatTripCalendarRange } from "../../../src/utils/tripCalendarDates";
 import { CheckoutHeader, CheckoutStatusBanner } from "../../../src/components/checkout/CheckoutHeader";
+import { quoteProviderMinimumBlock } from "../../../src/components/checkout/quoteProviderMinimum";
+import { TicketProviderMinimumNotice } from "../../../src/components/checkout/TicketProviderMinimumNotice";
+import { quoteUsesDiscountCode } from "@mingla/offering-rendering/ticketProviderMinimum";
 import { BUYER_CONNECTION_COPY } from "../../../src/components/buyer/buyerConnectionCopy";
 import { isConnectionFailure } from "../../../src/services/connectionFailure";
 import {
@@ -195,6 +198,10 @@ function CheckoutTripPaymentScreenContent({
     restoreCheckoutAttempt,
   } = useCart();
   const totals = useCartQuoteTotals();
+  // #3645 — the quote held NOW is under the provider's minimum: the sentence
+  // shows and Pay stays off. Read from the cart's current quote, which is null
+  // while a refresh is in flight or failed, so a stale floor never sticks.
+  const belowProviderMinimum = quoteProviderMinimumBlock(quote) !== null;
 
   // #3859 — every eligible selected line owns its own plan choice on web.
   // Business-native deliberately stays on the legacy v1 scalar rail until its
@@ -495,6 +502,9 @@ function CheckoutTripPaymentScreenContent({
         (acceptedQuote === undefined && quoteStatus !== "ready")
       )
         return;
+      // #3645 — never start a checkout the provider cannot charge, even from a
+      // review accept (its revised quote shows the sentence on this page).
+      if (quoteProviderMinimumBlock(activeQuote) !== null) return;
       // ORCH-1192 — fire `checkout_started` ONCE per attempt at the top of
       // handlePay (the `processing` early-return guards re-render/double-tap
       // double-fire), BEFORE the web hosted-redirect or native PaymentSheet opens
@@ -692,7 +702,9 @@ function CheckoutTripPaymentScreenContent({
           // every handled refusal as "Edge Function returned a non-2xx status
           // code"; the mapper is total and turns each bounded case into a
           // sentence that also says whether money moved.
-          const message = paidCheckoutErrorMessage(error);
+          const message = paidCheckoutErrorMessage(error, {
+            withCode: quoteUsesDiscountCode(activeQuote),
+          });
           setPaymentError(message);
           mixpanelService.track("ticket_checkout_failed", {
             surface,
@@ -1109,6 +1121,7 @@ function CheckoutTripPaymentScreenContent({
               totalLabel={isUsingInstallments ? "Total due today" : "Total"}
             />
           ) : null}
+          <TicketProviderMinimumNotice quote={quote} style={styles.minimumNotice} />
         </GlassCard>
 
         {/* #3859 — web edits each eligible package independently. Native keeps
@@ -1347,7 +1360,12 @@ function CheckoutTripPaymentScreenContent({
           }
           // ORCH-1130 Fix #2 — no "Calculate tax" gate; Pay is enabled
           // immediately (only blocked while a charge is in flight).
-          disabled={processing || quoteStatus !== "ready" || quote === null}
+          disabled={
+            processing ||
+            belowProviderMinimum ||
+            quoteStatus !== "ready" ||
+            quote === null
+          }
           accessibilityLabel={
             isPlanActive && quoteStatus !== "ready"
               ? "Working out your payments"
@@ -1376,6 +1394,7 @@ const styles = checkoutStyles(() => StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: space[6], paddingTop: space[4] },
   summary: { marginBottom: space[6] },
+  minimumNotice: { marginTop: space[2] },
   summaryLabel: {
     fontSize: 11,
     fontWeight: "700",

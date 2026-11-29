@@ -286,6 +286,14 @@ export interface CheckoutRefusal {
   detail: string | null;
   /** #3872 only: fresh server quote carried by checkout_review_required. */
   quote?: unknown;
+  /**
+   * Issue #3645 (bundle C) — `checkout_below_provider_minimum` only: the
+   * provider's floor in minor units of `currency`, exactly as the body sent
+   * it. Absent when the body did not carry a number / a string. Validated
+   * (and formatted) by the caller, never rendered raw.
+   */
+  minCents?: number;
+  currency?: string;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
@@ -358,6 +366,14 @@ export const readEdgeRefusal = async (
       ...(bodyRecord !== null && Object.prototype.hasOwnProperty.call(bodyRecord, "quote")
         ? { quote: bodyRecord.quote }
         : {}),
+      // #3645 — the floor a below-minimum refusal names. Kept so the buyer is
+      // told the amount, not only that the total is too small.
+      ...(typeof bodyRecord?.minCents === "number"
+        ? { minCents: bodyRecord.minCents }
+        : {}),
+      ...(typeof bodyRecord?.currency === "string"
+        ? { currency: bodyRecord.currency }
+        : {}),
     };
   } catch {
     // A body that is already consumed / not JSON tells us nothing extra. The
@@ -369,6 +385,25 @@ export const readEdgeRefusal = async (
 // ---------------------------------------------------------------------------
 // THE MAPPER
 // ---------------------------------------------------------------------------
+
+/**
+ * Issue #3645 (bundle C) — a paid basket whose charge after discounts is under
+ * the payment provider's minimum. `ticket-checkout-create` refuses the create
+ * with 422 `{ error, minCents, currency }` before any provider is called.
+ * Byte-identical to `CHECKOUT_BELOW_PROVIDER_MINIMUM` in
+ * `@mingla/offering-rendering/ticketProviderMinimum` (this module imports
+ * nothing; a jest test pins the two together).
+ */
+export const CHECKOUT_BELOW_PROVIDER_MINIMUM_TOKEN =
+  "checkout_below_provider_minimum";
+
+/**
+ * The sentence when the refusal's floor could not be read. Byte-identical to
+ * `ticketProviderMinimumRefusalCopy(undefined, …)` in the shared package
+ * (pinned by the same test). Nothing was charged: the server refuses before any provider call.
+ */
+export const CHECKOUT_BELOW_PROVIDER_MINIMUM_FALLBACK_MESSAGE =
+  "This total is below the smallest amount the payment provider can charge. Remove the code or add more tickets. You have not been charged.";
 
 /**
  * The bounded token `ticket-checkout-create` returns when the guest already

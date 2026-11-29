@@ -60,6 +60,7 @@ import {
 } from "../../../src/constants/purchaseTermsDisclosure";
 import { DOWNLOAD_PAGE_URL } from "../../../src/constants/storeLinks";
 import {
+  doorPayGuestBelowMinimumCopy,
   doorPayGuestEndCopy,
   doorPayGuestLateCopy,
   doorPayGuestReturnSettled,
@@ -424,6 +425,10 @@ const PayForm: React.FC<{ code: string; view: DoorPayCodeView }> = ({ code, view
         } else {
           setSubmitError("This code is still being checked. Try again in a moment.");
         }
+      } else if (error instanceof DoorPayCodeError && error.code === "checkout_below_provider_minimum") {
+        // #3645 — refused before any provider call (nothing charged): the
+        // code's total is under the provider's minimum.
+        setSubmitError(doorPayGuestBelowMinimumCopy(error));
       } else if (error instanceof DoorPayCodeError && error.code === "purchase_terms_required") {
         setTermsAccepted(false);
         setSubmitError("Please agree to the terms to continue.");

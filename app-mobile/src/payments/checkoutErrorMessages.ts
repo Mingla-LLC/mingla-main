@@ -23,6 +23,17 @@
  * Invariant: I-PROPOSED-NATIVE-CHECKOUT-ERRORS-TOTAL-MAPPER.
  */
 
+// issue #3645 — the token is imported, not spelled out: #2229's reverse-drift
+// guard reads every double-quoted token literal in this file and requires the
+// server source to spell it the same way, and the server names it through a
+// constant too.
+import {
+  CHECKOUT_BELOW_PROVIDER_MINIMUM,
+  decodeProviderMinimum,
+  ticketProviderMinimumCopy,
+  TICKET_PROVIDER_MINIMUM_FALLBACK_COPY,
+} from "@mingla/offering-rendering/ticketProviderMinimum";
+
 export const CHECKOUT_IN_PROGRESS_MESSAGE =
   "You already have a payment open for this order. Reopen it to finish, or try again shortly — you have not been charged twice.";
 
@@ -145,6 +156,31 @@ export const nativeCheckoutExtrasRaiseMessage = (
     ? CHECKOUT_EXTRAS_CHANGED_MESSAGE
     : undefined;
 
+/**
+ * issue #3645 — the basket's charge after discounts is above zero but below
+ * the payment provider's minimum, so the create was refused (422) before any
+ * provider was called. The shared fallback sentence, used when the refusal's
+ * own floor could not be read.
+ */
+export const CHECKOUT_BELOW_PROVIDER_MINIMUM_MESSAGE =
+  `${TICKET_PROVIDER_MINIMUM_FALLBACK_COPY} You have not been charged.`;
+
+/**
+ * issue #3645 — the 422 refusal's copy with the server's own floor in it when
+ * the body carries a readable `{ minCents, currency }`; otherwise the fixed
+ * CHECKOUT_BELOW_PROVIDER_MINIMUM_MESSAGE. `withCode` is whether the buyer
+ * sent a discount code (removing it is then a way out).
+ */
+export const nativeCheckoutProviderMinimumMessage = (
+  body: unknown,
+  options: { withCode: boolean },
+): string => {
+  const minimum = decodeProviderMinimum(body);
+  return minimum === undefined
+    ? CHECKOUT_BELOW_PROVIDER_MINIMUM_MESSAGE
+    : `${ticketProviderMinimumCopy(minimum, options)} You have not been charged.`;
+};
+
 // ---------------------------------------------------------------------------
 // issue #2264 — the RETURN LEG. Everything above answers "the server refused to
 // CREATE the checkout"; everything below answers "the buyer came back from
@@ -259,6 +295,7 @@ export const NATIVE_CHECKOUT_MESSAGES: readonly string[] = [
   CHECKOUT_FORM_CHANGED_MESSAGE,
   CHECKOUT_FORM_CHECK_FAILED_MESSAGE,
   CHECKOUT_FORM_STASH_FAILED_MESSAGE,
+  CHECKOUT_BELOW_PROVIDER_MINIMUM_MESSAGE,
 ];
 
 /**
@@ -349,6 +386,10 @@ export const nativeCheckoutErrorMessage = (
   }
   if (token === "free_reservation_already_exists") {
     return CHECKOUT_ALREADY_RESERVED_MESSAGE;
+  }
+  // issue #3645 — refused before any payment existed (422).
+  if (token === CHECKOUT_BELOW_PROVIDER_MINIMUM) {
+    return CHECKOUT_BELOW_PROVIDER_MINIMUM_MESSAGE;
   }
   if (token !== null && Object.prototype.hasOwnProperty.call(
     BOOKED_START_MESSAGE_BY_TOKEN,

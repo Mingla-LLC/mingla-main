@@ -45,7 +45,11 @@ const readDoorPayRefusal = async (error: unknown): Promise<DoorPayCodeError> => 
     try {
       const body: unknown = await (context.json as () => Promise<unknown>).call(context);
       if (isRecord(body) && typeof body.error === "string") {
-        return new DoorPayCodeError(body.error, status, toDoorPayLiveStatus(body.status));
+        return new DoorPayCodeError(body.error, status, toDoorPayLiveStatus(body.status), {
+          // #3645 — a below-minimum refusal names the provider's floor.
+          ...(typeof body.minCents === "number" ? { minCents: body.minCents } : {}),
+          ...(typeof body.currency === "string" ? { currency: body.currency } : {}),
+        });
       }
     } catch {
       // Body already consumed or not JSON: the HTTP status still stands.

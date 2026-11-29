@@ -48,6 +48,7 @@ import type { CheckoutBrandFormAnswers } from "../components/checkout/CartContex
 import {
   checkoutRefusalRaiseMessage,
   readEdgeRefusal,
+  type CheckoutRefusal,
 } from "../services/checkoutErrorCopy";
 import {
   PAID_CHECKOUT_FAILED_MESSAGE,
@@ -670,9 +671,18 @@ const BUSINESS_URL_SCHEME = "com.sethogieva.minglabusiness";
  *   3. everything else goes through the web paid mapper, which is TOTAL and
  *      falls back to a generic "you have not been charged" sentence.
  * The raw token, the raw detail and the framework message are never returned.
+ *
+ * Issue #3645 (bundle C) — takes the refusal ALREADY read by the caller. A
+ * FunctionsHttpError's `context` is the real `Response`, whose body can be read
+ * once: reading it a second time here threw, was swallowed, and left only the
+ * status, so every token-specific sentence was lost on native. The below-
+ * minimum floor (`minCents`/`currency`) travels too, and `withCode` says
+ * whether the buyer's code is what took the total under it.
  */
-async function nativeCheckoutRefusalMessage(err: unknown): Promise<string> {
-  const refusal = await readEdgeRefusal(err);
+function nativeCheckoutRefusalMessage(
+  refusal: CheckoutRefusal,
+  withCode: boolean,
+): string {
   // issue #3281 (bundle 6b) — the shared copy points at "the payment window",
   // which on this app is only true while the page is held. Reaching here means
   // it is not (the app restarted, or the hold expired), so say what is true.
@@ -681,11 +691,16 @@ async function nativeCheckoutRefusalMessage(err: unknown): Promise<string> {
   }
   const raise = checkoutRefusalRaiseMessage(refusal.code, refusal.detail);
   if (raise !== undefined) return raise;
-  return paidCheckoutErrorMessage({
-    status: refusal.status,
-    code: refusal.code,
-    detail: refusal.detail,
-  });
+  return paidCheckoutErrorMessage(
+    {
+      status: refusal.status,
+      code: refusal.code,
+      detail: refusal.detail,
+      ...(refusal.minCents !== undefined ? { minCents: refusal.minCents } : {}),
+      ...(refusal.currency !== undefined ? { currency: refusal.currency } : {}),
+    },
+    { withCode },
+  );
 }
 
 /** issue #3281 — mirror of app-mobile's `normalizedEventDateIds`. */
@@ -889,7 +904,10 @@ export const useNativeCheckoutFlow = (): ((
         },
         null,
       );
-      const message = await nativeCheckoutRefusalMessage(error);
+      const message = nativeCheckoutRefusalMessage(
+        refusal,
+        typeof input.discountCode === "string" && input.discountCode.length > 0,
+      );
       return {
         outcome: "failed",
         message,

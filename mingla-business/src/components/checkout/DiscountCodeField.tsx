@@ -23,6 +23,7 @@ import { radius, space } from "../../constants/designSystem";
 import { checkoutStyles as themedStyles, color } from "./checkoutTheme";
 import { useCart, type TicketQuoteStatus } from "./CartContext";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
+import { TicketProviderMinimumNotice } from "./TicketProviderMinimumNotice";
 
 const DiscountReasonText = React.lazy(() =>
   import("@mingla/offering-rendering/DiscountReasonText").then((module) => ({
@@ -200,23 +201,28 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
   const needsSelection = disabled && normalizedDraft.length > 0;
 
   if (!showField) {
+    // #3645 — a sale price or automatic discount can take the basket under the
+    // provider's minimum with no code typed: the sentence shows here too.
     return (
-      <View style={styles.collapsedRow} testID="discount-code-field">
-        <Text style={styles.collapsedLabel}>Have a code?</Text>
-        <Pressable
-          testID="discount-code-toggle"
-          accessibilityRole="button"
-          accessibilityLabel="Add discount code"
-          hitSlop={8}
-          onPress={() => setExpanded(true)}
-          style={({ pressed }) => [
-            styles.addCodeButton,
-            pressed && styles.buttonPressed,
-          ]}
-        >
-          <Text style={styles.addCodeText}>Add code</Text>
-        </Pressable>
-      </View>
+      <>
+        <View style={styles.collapsedRow} testID="discount-code-field">
+          <Text style={styles.collapsedLabel}>Have a code?</Text>
+          <Pressable
+            testID="discount-code-toggle"
+            accessibilityRole="button"
+            accessibilityLabel="Add discount code"
+            hitSlop={8}
+            onPress={() => setExpanded(true)}
+            style={({ pressed }) => [
+              styles.addCodeButton,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={styles.addCodeText}>Add code</Text>
+          </Pressable>
+        </View>
+        <TicketProviderMinimumNotice quote={quote} />
+      </>
     );
   }
 
@@ -361,6 +367,8 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
           {saleLimitedCopy(saleName, saleNotice.remaining)}
         </Text>
       ) : null}
+      {/* #3645 — under the provider's minimum: say so where the code lives. */}
+      <TicketProviderMinimumNotice quote={quote} />
     </View>
   );
 };
