@@ -561,7 +561,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #3645 D1 tab bill x main merge: merged origin/main 649feab532 (#4651 rows kept beside the #3645 D1 rows); re-sealed.
 // issue #3645 honest payout states x D1 tab bill merge: kept both migrations, all proof sets and filename order after merging origin/main fe2bdbaf21; re-sealed.
 // issue #4637 fresh-main reconciliation: registered all seven Ari migrations in the three preserved replay inventories and all Ari pg17 proofs in the two proof inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "e6644f79f6f82753d388e2198d74d88bf77511561cd2d09bc63cf19b15a13f39";
+// initiative #4490 tab reopen owned attempt: registered migration 20281210004490 in the #1857, #1931 and #2117 replay inventories (it drops and recreates plpgsql functions over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites; re-sealed.
+// issue #4640 embedded scheduler x current main 5beefa9c9e: kept the #4490 owned-attempt migration and proof inventory beside the #4640 migration and proof rows, preserved filename order, and re-sealed.
+export const BOOTSTRAP_SHA256 = "4155280b8d3f101dc22c6ba781f577366711a4161017ec122efeb3fb3ae23610";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

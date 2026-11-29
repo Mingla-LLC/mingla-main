@@ -4264,7 +4264,8 @@
         "mingla-business/src/components/venue/orderPad/VenueTabsCard.tsx",
         "mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx",
         "supabase/functions/_shared/venueTabBill.ts",
-        "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql"
+        "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql",
+        "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql"
       ]
     },
     {
@@ -4978,6 +4979,8 @@
     {
       "capability_key": "web-book-a-call",
       "paths": [
+        "mingla-marketing/app/schedule/EmbeddedScheduleClient.tsx",
+        "mingla-marketing/app/schedule/EmbeddedScheduleState.tsx",
         "mingla-marketing/app/schedule/ProgramCallPage.tsx",
         "mingla-marketing/app/schedule/creators/page.tsx",
         "mingla-marketing/app/schedule/layout.tsx",
@@ -5004,6 +5007,7 @@
         "mingla-marketing/app/apply/[slug]/booked/booked-client.tsx",
         "mingla-marketing/app/apply/[slug]/booked/page.tsx",
         "mingla-marketing/app/schedule/ScheduleClient.tsx",
+        "mingla-marketing/components/forms/embedded-schedule-island.tsx",
         "mingla-marketing/components/site/call-audience.tsx",
         "mingla-marketing/components/site/nav-call-link.tsx",
         "mingla-marketing/lib/cta-destination.ts",
@@ -5012,6 +5016,7 @@
         "supabase/functions/growth-tools-book/bookingConfirmation.ts",
         "supabase/functions/growth-tools-book/index.ts",
         "supabase/migrations/20281206024640_issue_4640_host_demo_conversion.sql",
+        "supabase/migrations/20281208014640_issue_4640_embedded_scheduler.sql",
         "supabase/migrations/20280712034452_issue_4452_lead_labels_and_calls.sql"
       ]
     },

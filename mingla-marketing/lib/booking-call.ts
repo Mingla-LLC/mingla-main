@@ -108,6 +108,8 @@ export async function bookCall(input: BookCallInput & BookCallExtras): Promise<
       lead_event_id: string | null
       /** #4452: `<label>_call:<id>` when the server recorded the booked call. */
       goal_event_id: string | null
+      /** #4640: a safe repeat of an already-confirmed form booking. */
+      replay: boolean
     }
   | { ok: false; error: GrowthToolsError; field?: string }
 > {
@@ -137,6 +139,7 @@ export async function bookCall(input: BookCallInput & BookCallExtras): Promise<
     goal_event_id: typeof (b as { goal_event_id?: unknown }).goal_event_id === 'string'
       ? (b as { goal_event_id: string }).goal_event_id
       : null,
+    replay: (b as { replay?: unknown }).replay === true,
   }
 }
 

@@ -250,11 +250,12 @@ test('the call pages: the design copy, the fields, Get Mingla when booked, and H
   assert.match(client, /audience,\s+city: bookedCity,\s+social_platform: socialPlatform,\s+social_handle: socialHandle\.trim\(\),/)
   assert.match(client, /\{ makes, work_url: workUrl\.trim\(\) \|\| undefined \}/)
   assert.match(client, /\{ first_place: firstPlace\.trim\(\) \|\| undefined \}/)
-  // Analytics: every event carries the audience; generate_lead is Host only.
+  // Analytics: every event carries the audience; standalone Host calls create
+  // the lead, while a form-linked booking reuses the Lead sent by that form.
   for (const event of ['tool_book_view', 'schedule_details_submitted', 'tool_book_confirmed', 'schedule_slot_selected']) {
     assert.match(client, new RegExp(`captureMarketing\\('${event}', [^)]*audience`), `${event} carries audience`)
   }
-  assert.match(client, /const leadIcp = isHost \? landingIcp\(icp\) : null\s+if \(leadIcp\) \{\s+captureSearchMeasurement\('generate_lead', \{ audience: 'host'/)
+  assert.match(client, /const leadIcp = isHost \? landingIcp\(icp\) : null\s+if \(leadIcp && !formSubmissionId\) \{\s+captureSearchMeasurement\('generate_lead', \{ audience: 'host'/)
   assert.equal((client.match(/captureSearchMeasurement\(/g) ?? []).length, 1, 'one GA4 lead call, the Host one')
   // The Host form is unchanged: ICP + social required.
   assert.deepEqual(Object.keys(social.bookingErrors({ name: 'Ada', email: 'a@b.co', icp: '', socialPlatform: 'instagram', socialHandle: '', venue: '', website: '' })), ['icp', 'social'])
