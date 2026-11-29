@@ -139,10 +139,10 @@ export type VenueOrderRepriceResult =
 
 /**
  * The staff code for an `issue_3645_tab_send_bill` refusal.
- *   tab_not_settling, order_busy, order_not_sendable (and anything unknown):
- *     the tab moved on, refresh and try again.
- *   order_failed: the tab's last bill failed on the Mingla rail; close it as
- *     paid at the venue.
+ *   tab_not_settling, order_busy, order_not_sendable, totals_changed (and
+ *     anything unknown): the tab moved on, refresh and try again.
+ *   order_failed: the tab's last bill failed on the Mingla rail; it is not
+ *     sent again, and staff check with the guest before taking payment.
  *   invalid_reprice: this function sent a bad payload (a programming error),
  *     not a tab that changed.
  */
@@ -152,6 +152,11 @@ export function tabSendBillRefusalCode(reason: unknown): VenueOrderRepriceRefusa
       return "tab_bill_failed";
     case "invalid_reprice":
       return "order_total_invalid";
+    case "tab_not_settling":
+    case "order_busy":
+    case "order_not_sendable":
+    case "totals_changed":
+      return "tab_bill_not_sendable";
     default:
       return "tab_bill_not_sendable";
   }

@@ -15,7 +15,8 @@
 -- close cannot insert its settlement order); with a send_bill that does not
 -- write subtotal_cents, S1 fails on a fee-basis CHECK; with a reopen that lets a
 -- failed Mingla bill reopen, R5, S2c and M5 fail; with a reopen that ignores an
--- open tab, R7b fails; with a repair without its per-tab savepoint, M fails.
+-- open tab, R7b fails; with a repair without its per-tab savepoint, M fails;
+-- with a send_bill that does not check the rounds' totals, R6x fails.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -403,6 +404,14 @@ BEGIN
   v_new := pg_temp.insert_settlement(v_s, v_close);
   PERFORM pg_temp.ok(v_new <> v_old AND (pg_temp.o(v_new)).idempotency_key = 'venue_tab_settlement:' || v_s,
     'R6b the fresh close inserts a NEW settlement order under the freed key');
+  -- A slow close A carried the totals from before the reopen (2400 + 300); its
+  -- late insert found this newer settlement order. Its send is refused.
+  v := public.issue_3645_tab_send_bill(v_s, v_new, pg_temp.reprice(2400, 300, 0));
+  PERFORM pg_temp.ok(v = '{"ok": false, "reason": "totals_changed"}'::jsonb
+      AND (pg_temp.o(v_new)).money_path = 'venue_collected'
+      AND (pg_temp.o(v_new)).subtotal_cents = 3600 AND (pg_temp.o(v_new)).payment_status = 'pending'
+      AND (pg_temp.o(v_new)).buyer_status_token_hash IS NULL,
+    'R6x a stale send with the totals from before the reopen (2400) answers totals_changed and writes nothing: ' || v::text);
   v := public.issue_3645_tab_send_bill(v_s, v_new, pg_temp.reprice(3600, 450, 0));
   v_row := pg_temp.o(v_new);
   PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND v_row.money_path = 'mingla' AND v_row.provider = 'stripe'
@@ -546,17 +555,30 @@ BEGIN
   END;
   PERFORM pg_temp.ok(v_raised IN ('venue_orders_fee_from_basis', 'venue_orders_buyer_subtotal_shape'),
     'S0 control: repricing to a new basis without subtotal_cents violates ' || v_raised);
+  -- A settlement order whose own subtotal is stale (1500) while the rounds sum
+  -- to 2000: a reprice for any other subtotal is refused and writes nothing.
+  UPDATE public.venue_orders SET subtotal_cents = 1500, buyer_subtotal_cents = 1500, total_cents = 1500
+   WHERE id = v_so;
   v := public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2500, 0, 0));
-  PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND (pg_temp.o(v_so)).subtotal_cents = 2500
-      AND (pg_temp.o(v_so)).fee_basis_cents = 2500 AND (pg_temp.o(v_so)).total_cents = 2825,
-    'S1 send_bill writes subtotal_cents with the fees (basis 2500): ' || v::text);
+  PERFORM pg_temp.ok(v = '{"ok": false, "reason": "totals_changed"}'::jsonb
+      AND (pg_temp.o(v_so)).money_path = 'venue_collected' AND (pg_temp.o(v_so)).subtotal_cents = 1500,
+    'S1a a reprice whose subtotal is not the rounds'' sum (2500 vs 2000): totals_changed, untouched');
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2000, 0, 75))
+      = '{"ok": false, "reason": "totals_changed"}'::jsonb
+      AND (pg_temp.o(v_so)).money_path = 'venue_collected',
+    'S1b a reprice whose tip is not the rounds'' tip (75 vs 0): totals_changed, untouched');
+  v := public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2000, 0, 0));
+  PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND (pg_temp.o(v_so)).subtotal_cents = 2000
+      AND (pg_temp.o(v_so)).fee_basis_cents = 2000 AND (pg_temp.o(v_so)).total_cents = 2260,
+    'S1 send_bill writes subtotal_cents with the fees (stale 1500 -> basis 2000): ' || v::text);
   -- A retried close resumes the SAME bill (#1792): a pending Mingla order is
   -- re-priced in place and stays on the Mingla rail.
-  v := public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2600, 0, 0));
+  v := public.issue_3645_tab_send_bill(v_s, v_so,
+    pg_temp.reprice(2000, 0, 0) || '{"buyer_name": "Amara Retry"}'::jsonb);
   PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND (pg_temp.o(v_so)).money_path = 'mingla'
       AND (pg_temp.o(v_so)).payment_status = 'pending'
-      AND (pg_temp.o(v_so)).subtotal_cents = 2600 AND (pg_temp.o(v_so)).fee_basis_cents = 2600
-      AND (pg_temp.o(v_so)).total_cents = 2938
+      AND (pg_temp.o(v_so)).buyer_name = 'Amara Retry'
+      AND (pg_temp.o(v_so)).subtotal_cents = 2000 AND (pg_temp.o(v_so)).total_cents = 2260
       AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s
       AND (SELECT count(*) FROM public.venue_orders
            WHERE session_id = v_s AND metadata->>'tab_settlement' = 'true') = 1,

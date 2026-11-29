@@ -42,7 +42,10 @@
 --    A paid, failed or cancelled order is never re-priced. It takes the session
 --    lock first (the order biz_venue_tab_close and the reopen use), so a reopen
 --    and a send can never both win, then the order with NOWAIT, so it never
---    deadlocks with pg_venue_order_finalize_payment (order, then session). It writes subtotal_cents with the rest of
+--    deadlocks with pg_venue_order_finalize_payment (order, then session). It
+--    refuses (totals_changed) a reprice whose subtotal or tip is not what the
+--    tab's pending rounds sum to now, so a slow close can never price a newer
+--    close's bill with old totals. It writes subtotal_cents with the rest of
 --    the reprice, so the generated fee basis always matches the fees.
 -- 3. A one-time repair (issue_3645_repair_unsent_tab_bills, owner only): every
 --    tab stuck 'settling' on bill_to_phone with no bill out, untouched for 30
@@ -203,6 +206,8 @@ DECLARE
   v_session public.venue_order_sessions%ROWTYPE;
   v_order public.venue_orders%ROWTYPE;
   v_new public.venue_orders%ROWTYPE;
+  v_rounds_subtotal integer;
+  v_rounds_tip integer;
   v_allowed constant text[] := ARRAY[
     'money_path', 'provider', 'stripe_account_id', 'currency',
     'subtotal_cents', 'service_charge_cents', 'tip_cents',
@@ -251,6 +256,28 @@ BEGIN
 
   -- The keys are column names; a column the reprice leaves out keeps its value.
   v_new := jsonb_populate_record(v_order, p_reprice - 'metadata');
+
+  -- The bill must be for the tab as it stands now, under this session lock. A
+  -- slow close can carry totals from before a reopen and a new round; its late
+  -- insert then finds the newer close's settlement order, and pricing that
+  -- one with the old totals would under-bill the guest while finalize pays
+  -- every round. The rounds are summed exactly as biz_venue_tab_close's
+  -- bill_to_phone arm sums them. Subtotal and tip are compared; the service
+  -- charge is not: billToPhone prices a tab with serviceChargeBps 0 and no
+  -- override, so computeVenueOrderMoney sends service_charge_cents 0 rather
+  -- than the rounds' service charge, and any change to the rounds moves their
+  -- subtotal anyway.
+  SELECT coalesce(sum(o.subtotal_cents), 0), coalesce(sum(o.tip_cents), 0)
+    INTO v_rounds_subtotal, v_rounds_tip
+    FROM public.venue_orders o
+   WHERE o.session_id = p_session_id
+     AND o.money_path = 'venue_collected'
+     AND o.payment_status = 'pending'
+     AND coalesce(o.metadata->>'tab_settlement', '') <> 'true';
+  IF v_new.subtotal_cents IS DISTINCT FROM v_rounds_subtotal
+     OR v_new.tip_cents IS DISTINCT FROM v_rounds_tip THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'totals_changed');
+  END IF;
 
   -- In ONE update, provider included, so the row is never a Mingla order
   -- without a provider (venue_orders_money_path_shape). subtotal_cents rides
@@ -301,7 +328,10 @@ COMMENT ON FUNCTION public.issue_3645_tab_send_bill(uuid, uuid, jsonb) IS
   'tax_amount_cents, total_cents, pricing_breakdown, buyer_name, buyer_email, '
   'buyer_phone_e164, buyer_status_token_hash, metadata (merged into the row''s). '
   'Returns {ok:true} or {ok:false, reason:invalid_reprice|tab_not_settling|'
-  'order_busy|order_failed|order_not_sendable}: order_failed is a failed or '
+  'order_busy|order_failed|order_not_sendable|totals_changed}: totals_changed '
+  'when the reprice''s subtotal_cents or tip_cents is not what the tab''s '
+  'pending rounds sum to now (biz_venue_tab_close''s bill_to_phone sums); '
+  'order_failed is a failed or '
   'cancelled Mingla bill of the tab; order_not_sendable a missing, foreign, '
   'non-settlement, paid or otherwise not pending order. A CHECK the reprice '
   'breaks raises. service_role only.';

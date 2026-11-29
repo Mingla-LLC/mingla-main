@@ -204,12 +204,15 @@ export const VENUE_ORDER_ERRORS = {
       "This tab has changed since you opened it. Pull to refresh and try again. Nothing new has been charged.",
   },
   // Issue #3645 — the tab's bill went onto the Mingla rail and failed or was
-  // cancelled, so it is never sent again from the pad; the venue takes it.
+  // cancelled, so it is never sent again from the pad. It does NOT say "take
+  // cash": a Stripe intent marked failed by payment_intent.payment_failed can
+  // still be retried and paid from the guest's link, so the staff check with
+  // the guest first (until the provider side is cancelled, a follow-up).
   tab_bill_failed: {
     status: 409,
     guest: null,
     staff:
-      "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Close it as paid at the venue. Nothing new has been charged.",
+      "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. The guest may still be able to pay from that link: check with them before you take payment at the venue. Nothing new has been charged.",
   },
   order_total_invalid: {
     status: 422,

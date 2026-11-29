@@ -330,6 +330,7 @@ Deno.test("#3645 send bill: tab path, RPC ok:true proceeds with the full reprice
 const REASON_CODES: Array<[string, VenueOrderRepriceRefusal]> = [
   ["tab_not_settling", "tab_bill_not_sendable"],
   ["order_busy", "tab_bill_not_sendable"],
+  ["totals_changed", "tab_bill_not_sendable"],
   ["order_not_sendable", "tab_bill_not_sendable"],
   ["order_failed", "tab_bill_failed"],
   ["invalid_reprice", "order_total_invalid"],
@@ -457,11 +458,11 @@ Deno.test("#3645 tab_bill_not_sendable: 409, staff-only, says refresh and nothin
   assertStrictEquals(venueOrderErrorCopy("tab_bill_not_sendable", "guest"), null);
 });
 
-Deno.test("#3645 tab_bill_failed: 409, staff-only, says close it at the venue and nothing new charged", () => {
+Deno.test("#3645 tab_bill_failed: 409, staff-only, says check with the guest before taking payment, nothing new charged", () => {
   assertStrictEquals(venueOrderErrorStatus("tab_bill_failed"), 409);
   assertStrictEquals(
     venueOrderErrorCopy("tab_bill_failed", "staff"),
-    "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Close it as paid at the venue. Nothing new has been charged.",
+    "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. The guest may still be able to pay from that link: check with them before you take payment at the venue. Nothing new has been charged.",
   );
   assertStrictEquals(venueOrderErrorCopy("tab_bill_failed", "guest"), null);
 });
