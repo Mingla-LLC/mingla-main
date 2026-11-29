@@ -214,6 +214,16 @@ export const VENUE_ORDER_ERRORS = {
     staff:
       "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. The guest may still be able to pay from that link: check with them before you take payment at the venue. Nothing new has been charged.",
   },
+  // Issue #4490 — this bill is already out (a retried tab close, a second
+  // "Send bill") and its link could not be handed back to the pad, so nothing
+  // was sent again: a second bill is how a guest got charged without the order
+  // turning paid.
+  bill_already_sent: {
+    status: 409,
+    guest: null,
+    staff:
+      "This bill has already been sent to the guest's phone. Ask them to pay from the link they have. Nothing new has been charged.",
+  },
   order_total_invalid: {
     status: 422,
     guest: "We couldn't price that order. Nothing has been charged.",

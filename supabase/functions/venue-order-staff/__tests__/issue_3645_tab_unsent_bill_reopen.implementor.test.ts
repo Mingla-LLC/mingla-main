@@ -127,11 +127,12 @@ Deno.test("#3645 billToPhone: the bill goes out through applyVenueOrderReprice w
   assert(reprice.includes("metadata: await mergedVenueOrderMetadata("));
   const refuse = bill.indexOf("if (!reprice.ok) return fail(reprice.code);");
   assert(refuse > at, "a refused reprice answers with its own code");
+  // #4490: the provider calls are made by _shared/venueBillResume.ts, reached
+  // only after the reprice refusal.
   for (const provider of [
-    "paystack_reference: reference",
-    "paystackInitializeTransaction({",
-    "stripeTicketCheckout()",
-    "paymentIntents.create(",
+    "await resumeVenueBill(supabase, input.orderId, resumeRefusal, deps)",
+    "await sendVenueBillPaystack(supabase, {",
+    "await sendVenueBillStripe(supabase, {",
   ]) {
     const p = bill.indexOf(provider);
     assert(p > refuse, `${provider} must come after the reprice refusal`);
@@ -183,4 +184,59 @@ Deno.test("#3645 parity: the reprice billToPhone sends is exactly issue_3645_tab
   assertEquals(new Set(keys).size, keys.length, "no duplicate keys");
   assert(keys.length >= 20, `vacuity: ${keys.length} keys`);
   assertEquals(keys, whitelist);
+});
+
+// ---------------------------------------------------------------------------
+// #4490 — a bill-to-phone bill goes to the provider once.
+// ---------------------------------------------------------------------------
+function syncBody(name: string, next: string): string {
+  const start = source.indexOf(`\nfunction ${name}(`);
+  const end = source.indexOf(`function ${next}(`, start + 1);
+  assert(start >= 0 && end > start, `${name} not found`);
+  return source.slice(start, end);
+}
+Deno.test("#4490 billToPhone: a bill already out is handed back before any check or re-price", () => {
+  const bill = body("billToPhone", "venueBillResponse");
+  const early = bill.indexOf("if (await venueBillAlreadyOut(supabase, input.orderId)) {");
+  assert(early > 0, "early resume");
+  for (const later of [
+    'fail("buyer_name_required")',
+    '"resolve_brand_pricing_inputs"',
+    "venueOrderProviderFloorRefusal(",
+    "readBrandPayoutHoldStamp(",
+    'fail("stripe_account_not_ready")',
+    "applyVenueOrderReprice(",
+  ]) {
+    assert(bill.indexOf(later) > early, `${later} after the early resume`);
+  }
+  const earlyCall = bill.slice(early, bill.indexOf('fail("buyer_name_required")'));
+  assert(earlyCall.includes("venueBillDepsFor(supabase, null)"), "no Paystack split on the early resume");
+  assert(earlyCall.includes("{ sendIfUnbound: false },"), "the early resume never sends");
+  // The reprice's own resume answer is honoured (a send racing the read).
+  assert(bill.includes("const sent = reprice.resume"));
+});
+
+Deno.test("#4490 venue-order-staff: no Paystack reference or PaymentIntent id is written here", () => {
+  // Both are bound only by _shared/venueBillResume.ts, conditionally.
+  assertEquals(source.includes("paystack_reference:"), false);
+  assertEquals(source.includes("stripe_payment_intent_id:"), false);
+  assertEquals(source.includes("venueOrderPaystackReference(input.orderId)"), false);
+  // One PaymentIntent create and one Paystack initialize, both in the deps.
+  assertEquals(source.split("paymentIntents.create(").length, 2);
+  assertEquals(source.split("paystackInitializeTransaction({").length, 2);
+  const deps = syncBody("venueBillDepsFor", "handleTabOpen");
+  assert(deps.includes("paymentIntents.create("));
+  assert(deps.includes("idempotencyKey: options.idempotencyKey,"));
+  assert(deps.includes("paystackInitializeTransaction({"));
+  assert(deps.includes('if (split === null) throw new Error("paystack_split_unknown");'));
+  assert(deps.includes("?bst=${encodeURIComponent(bill.buyerStatusToken)}"));
+});
+
+Deno.test("#4490 venue-order-staff: the pad answer carries resumed and the bill's own money", () => {
+  const response = syncBody("venueBillResponse", "venueBillDepsFor");
+  assert(response.includes("if (!sent.ok) return fail(sent.code);"));
+  assertEquals(response.split("resumed: sent.resumed,").length, 3);
+  assertEquals(response.split("totalCents: sent.totalCents,").length, 3);
+  assertEquals(response.split("currency: sent.currency,").length, 3);
+  assertEquals(response.split("buyerStatusToken: sent.buyerStatusToken,").length, 3);
 });

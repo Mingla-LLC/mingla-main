@@ -563,7 +563,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // initiative #4490 tab reopen owned attempt: registered migration 20281210004490 in the #1857, #1931 and #2117 replay inventories (it drops and recreates plpgsql functions over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites; re-sealed.
 // issue #4640 embedded scheduler x current main 5beefa9c9e: kept the #4490 owned-attempt migration and proof inventory beside the #4640 migration and proof rows, preserved filename order, and re-sealed.
 // issue #4640 Host Website booking: registered migration 20281211004640 in the #1857, #1931 and #2117 replay inventories; the existing embedded-scheduler pg17 suite proves the widened booking contract; re-sealed.
-export const BOOTSTRAP_SHA256 = "e7b0f3508f7cf7434dedaed3a49dbc9b2ea3518f54c96f4055a3533ac4624b7c";
+// issue #4490 bill to phone goes to the provider once: registered migration 20281212004490 in the #1857, #1931 and #2117 replay inventories (it replaces issue_3645_tab_send_bill and adds issue_4490_bind_venue_bill_paystack over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed.
+export const BOOTSTRAP_SHA256 = "b4b3b6862813bad458311c950498c76848c6fd6235b612b78e8bef340f29028a";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -4265,7 +4265,10 @@
         "mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx",
         "supabase/functions/_shared/venueTabBill.ts",
         "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql",
-        "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql"
+        "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql",
+        "supabase/functions/_shared/venueBillResume.ts",
+        "supabase/functions/_shared/venueOrderPaymentContinuation.ts",
+        "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql"
       ]
     },
     {

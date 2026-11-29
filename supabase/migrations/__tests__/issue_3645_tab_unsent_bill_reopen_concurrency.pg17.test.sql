@@ -15,6 +15,9 @@
 --    order_busy at once, no deadlock.
 -- C6 the one-time repair meets a stuck tab whose session a close holds: it is
 --    skipped at once and left untouched, and the other stuck tab reopens.
+-- C8 (#4490) two pads send the same tab's bill at once: the second waits on
+--    the session, then answers resume and writes nothing, so the first
+--    send's bill (buyer, status token, price) is the one that stands.
 --
 -- FAILS-ON-REVERT: a reopen that skips the session lock and the re-check after
 -- its order locks answers reopened:true in C1 with the bill out; a send_bill
@@ -167,7 +170,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
-  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b'] LOOP
+  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b', 'c8'] LOOP
     INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency)
     VALUES (v_brand, v_venue, v_spot, 'GBP') RETURNING id INTO v_s;
     INSERT INTO public.venue_orders (
@@ -505,6 +508,44 @@ BEGIN
 END
 $c6b$;
 
+-- C8: two sends of one bill. The first holds the session; the second waits,
+-- then finds the bill on the rail and answers resume without a write.
+DO $c8$
+DECLARE
+  v_t0 timestamptz;
+  v jsonb;
+  v_err text;
+  v_row record;
+BEGIN
+  PERFORM dblink_connect('issue3645d1_c8', pg_temp.conn());
+  PERFORM dblink_send_query('issue3645d1_c8', format($q$
+    DO $do$ BEGIN
+      PERFORM public.issue_3645_tab_send_bill(%L::uuid, %L::uuid, %L::jsonb);
+      PERFORM pg_sleep(2);
+    END $do$
+  $q$, pg_temp.cc('s:c8'), pg_temp.cc('so:c8'),
+    pg_temp.reprice(1000) || '{"buyer_name": "Pad A", "buyer_status_token_hash": "aaaa"}'::jsonb));
+  PERFORM pg_sleep(0.5);
+  IF dblink_is_busy('issue3645d1_c8') <> 1 THEN
+    RAISE EXCEPTION 'C8 setup: the first send finished too early';
+  END IF;
+  v_t0 := clock_timestamp();
+  v := public.issue_3645_tab_send_bill(pg_temp.cc('s:c8'), pg_temp.cc('so:c8'),
+    pg_temp.reprice(1000) || '{"buyer_name": "Pad B", "buyer_status_token_hash": "bbbb"}'::jsonb);
+  PERFORM * FROM dblink_get_result('issue3645d1_c8', false) AS t(r text);
+  v_err := nullif(dblink_error_message('issue3645d1_c8'), 'OK');
+  PERFORM dblink_disconnect('issue3645d1_c8');
+  SELECT money_path, payment_status, buyer_name, buyer_status_token_hash INTO v_row
+    FROM public.venue_orders WHERE id = pg_temp.cc('so:c8');
+  PERFORM pg_temp.ok(v_err IS NULL AND v = '{"ok": true, "resume": true}'::jsonb
+      AND clock_timestamp() - v_t0 >= interval '1 second'
+      AND v_row.money_path = 'mingla' AND v_row.payment_status = 'pending'
+      AND v_row.buyer_name = 'Pad A' AND v_row.buyer_status_token_hash = 'aaaa',
+    format('C8 a second send behind the first waits, then answers resume and writes nothing (%s, %s, first error %s)',
+      v, v_row.buyer_name, v_err));
+END
+$c8$;
+
 -- Cleanup. Suite-owned suites share one database, so nothing of this suite
 -- may outlive it. Triggers are off for the deletes, keyed on this suite's ids.
 BEGIN;
@@ -556,4 +597,4 @@ COMMIT;
 RESET search_path;
 DROP SCHEMA issue_3645_d1_cc CASCADE;
 
-\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C6)'
+\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C6, C8)'
