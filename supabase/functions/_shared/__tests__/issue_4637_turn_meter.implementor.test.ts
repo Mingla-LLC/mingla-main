@@ -12,6 +12,11 @@ import {
   detectAriQualitySignals,
   recordAriTrainingTurn,
 } from "../agentQuality.ts";
+import {
+  currentAriRuntimeQualitySignals,
+  noteAriRuntimeQualitySignal,
+  runWithAriRequest,
+} from "../agentReliabilityHttp.ts";
 
 Deno.test("turn meter sums every model call and prices thinking as output", () => {
   let now = 1_000;
@@ -127,6 +132,74 @@ Deno.test("turn meter remembers durable answer-work pacing independently", () =>
   assertEquals(meter.hasPaceAnswerStep(), true);
 });
 
+Deno.test("runtime repair signals are explicit and request-scoped", async () => {
+  const signals = detectAriQualitySignals({
+    userId: "fixture-user",
+    conversationId: "fixture-conversation",
+    userText: "Please check this",
+    assistantText: "Here is the checked answer.",
+    runtimeSignals: [
+      "stream_correction",
+      "action_continuation_failed",
+      "routing_capped",
+      "answer_shape_repaired",
+    ],
+  });
+  assertEquals(signals, [
+    "stream_correction",
+    "action_continuation_failed",
+    "routing_capped",
+    "answer_shape_repaired",
+  ]);
+
+  const [first, second] = await Promise.all([
+    runWithAriRequest({}, async () => {
+      noteAriRuntimeQualitySignal("routing_capped");
+      await Promise.resolve();
+      return currentAriRuntimeQualitySignals();
+    }),
+    runWithAriRequest({}, async () => {
+      noteAriRuntimeQualitySignal("answer_shape_repaired");
+      await Promise.resolve();
+      return currentAriRuntimeQualitySignals();
+    }),
+  ]);
+  assertEquals(first, ["routing_capped"]);
+  assertEquals(second, ["answer_shape_repaired"]);
+});
+
+Deno.test("routine routing and answer-shape repairs open low-severity cases", async () => {
+  const inserted: Record<string, Record<string, unknown>> = {};
+  const client = {
+    from(table: string) {
+      return {
+        insert(payload: Record<string, unknown>) {
+          inserted[table] = payload;
+          return {
+            select() {
+              return {
+                maybeSingle: () =>
+                  Promise.resolve({
+                    data: { id: `${table}-fixture-id` },
+                    error: null,
+                  }),
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+  await recordAriTrainingTurn(client as never, {
+    userId: "fixture-user",
+    conversationId: "fixture-conversation",
+    userText: "Show the result",
+    assistantText: "Here is the result.",
+    runtimeSignals: ["routing_capped", "answer_shape_repaired"],
+  });
+  assertEquals(inserted.ari_quality_cases.severity, "low");
+});
+
 Deno.test("training archive persists every metering field on a failed turn", async () => {
   const inserted: Record<string, unknown> = {};
   const client = {
@@ -228,6 +301,59 @@ Deno.test("agent-chat wires every current answer call through metering and deadl
     chat,
     'turnMeter.markRuntimeKey(useAgentLoop ? "loop_on" : "loop_off")',
   );
+  for (
+    const signal of [
+      "stream_correction",
+      "action_continuation_failed",
+      "routing_capped",
+      "answer_shape_repaired",
+    ]
+  ) {
+    assertStringIncludes(chat, `"${signal}"`);
+  }
+  assertStringIncludes(chat, "currentAriRuntimeQualitySignals()");
+  assertStringIncludes(chat, "runtimeSignals: [...runtimeSignals]");
+  const loopRepair = chat.slice(
+    chat.indexOf("validateFinalText:"),
+    chat.indexOf(
+      "memoryClaimWithoutSave({",
+      chat.indexOf("validateFinalText:"),
+    ),
+  );
+  assertStringIncludes(
+    loopRepair,
+    'noteAriRuntimeQualitySignal("answer_shape_repaired")',
+  );
+  const singleRepair = chat.slice(
+    chat.indexOf("const shapeIssue = checkAnswerShape"),
+    chat.indexOf(
+      "const answer = await guardReplyClaims",
+      chat.indexOf("const shapeIssue = checkAnswerShape"),
+    ),
+  );
+  assertStringIncludes(
+    singleRepair,
+    'noteAriRuntimeQualitySignal("answer_shape_repaired")',
+  );
+});
+
+Deno.test("post-approval continuation failures persist on the originating turn", async () => {
+  const confirm = await Deno.readTextFile(
+    new URL("../../agent-confirm-action/index.ts", import.meta.url),
+  );
+  const failure = confirm.slice(
+    confirm.indexOf('event: "ari_post_approval_continuation_failed"'),
+    confirm.indexOf(
+      "continuation = null",
+      confirm.indexOf('event: "ari_post_approval_continuation_failed"'),
+    ),
+  );
+  assertStringIncludes(failure, "recordPostApprovalQualitySignal");
+  assertStringIncludes(
+    confirm,
+    'p_signal_code: "action_continuation_failed"',
+  );
+  assertStringIncludes(confirm, '"ari_mark_pending_action_quality_signal"');
 });
 
 Deno.test("post-approval continuations add every model and tool phase to the originating turn", async () => {

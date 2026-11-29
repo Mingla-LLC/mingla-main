@@ -178,7 +178,9 @@ import {
 import {
   ariErrorResponse,
   ariJsonResponse,
+  currentAriRuntimeQualitySignals,
   emitAriPhase,
+  noteAriRuntimeQualitySignal,
   runWithAriRequest,
   updateAriRequest,
 } from "../_shared/agentReliabilityHttp.ts";
@@ -1187,6 +1189,10 @@ async function recordCommittedTraining(args: {
   capabilityIds?: string[];
 }): Promise<void> {
   const stream = currentAriSseSession();
+  const runtimeSignals = new Set(currentAriRuntimeQualitySignals());
+  if (stream?.willReplaceText(args.assistantText)) {
+    runtimeSignals.add("stream_correction");
+  }
   const meter = args.meter.snapshot({
     attemptStatus: args.attemptStatus,
     streamMode: stream?.transportEnabled
@@ -1239,6 +1245,7 @@ async function recordCommittedTraining(args: {
     loopBudgetExhausted: args.loopBudgetExhausted,
     researchExpected: args.researchExpected,
     hasSources: args.hasSources,
+    runtimeSignals: [...runtimeSignals],
   });
 }
 
@@ -3395,6 +3402,7 @@ async function handle(req: Request): Promise<Response> {
       selectedRouteTier = capped.tier;
       answerRouteOptions = ariGeminiRouteOptions(capped.tier, routeConfig);
       if (capped.capped) {
+        noteAriRuntimeQualitySignal("routing_capped");
         console.info(
           "[agent-chat] routing_capped",
           JSON.stringify({
@@ -6186,7 +6194,8 @@ ${boundedAgentContext}
                     event: namedOffering?.title ??
                       persistedBrief?.last_object?.title ?? null,
                   },
-                }) && (answerShapeBounced = true)
+                }) && (answerShapeBounced = true) &&
+                (noteAriRuntimeQualitySignal("answer_shape_repaired"), true)
             ? {
               code: "ANSWER_SHAPE_INVALID",
               message: answerShapeRepairInstruction(
@@ -8669,6 +8678,9 @@ ${boundedAgentContext}
             hostAskedAction: turnRoute.wantsAction ||
               hostAsksForWrite(semanticMessage),
           });
+          if (answerIssue) {
+            noteAriRuntimeQualitySignal("answer_shape_repaired");
+          }
           if (answerIssue === "ACTION_ENDED_ON_READ") {
             const writeTools = singleSelectedTools.filter((candidate) =>
               candidate.name !== "request_tools" &&
@@ -8713,6 +8725,7 @@ ${boundedAgentContext}
                 answerText = actionContinuation.textResponse ?? "";
                 answerIssue = checkAnswerShape({ text: answerText });
               } catch (error) {
+                noteAriRuntimeQualitySignal("action_continuation_failed");
                 console.warn(
                   "[agent-chat] action_continuation_failed",
                   error instanceof Error
@@ -9321,15 +9334,18 @@ ${boundedAgentContext}
       });
       const known = asksForKnown(singleModelText, knownSlots);
       if (shapeIssue === "KNOWN_SLOT_ASKED" && known) {
+        noteAriRuntimeQualitySignal("answer_shape_repaired");
         singleModelText = `${
           confirmKnownSlotSentence(known)
         } What should I do next?`;
       } else if (shapeIssue === "MULTIPLE_SLOT_QUESTIONS") {
+        noteAriRuntimeQualitySignal("answer_shape_repaired");
         singleModelText =
           "Let's take this one detail at a time. What is the first value you want me to use?";
       } else if (
         shapeIssue === "EMPTY_TEXT" || shapeIssue === "FILLER_ONLY"
       ) {
+        noteAriRuntimeQualitySignal("answer_shape_repaired");
         singleModelText = settingsSafety
           ? "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?"
           : hostAsksForWrite(semanticMessage)

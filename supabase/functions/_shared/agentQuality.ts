@@ -16,7 +16,11 @@ export type AriQualitySignal =
   | "negative_feedback"
   | "intent_mismatch"
   | "presentation_defect"
-  | "turn_failed";
+  | "turn_failed"
+  | "stream_correction"
+  | "action_continuation_failed"
+  | "routing_capped"
+  | "answer_shape_repaired";
 
 export interface AriQualityInput {
   userId: string;
@@ -54,6 +58,7 @@ export interface AriQualityInput {
   researchExpected?: boolean;
   hasSources?: boolean;
   previousUserTexts?: string[];
+  runtimeSignals?: readonly AriQualitySignal[];
 }
 
 function normalized(text: string): string {
@@ -65,6 +70,7 @@ export function detectAriQualitySignals(
   input: AriQualityInput,
 ): AriQualitySignal[] {
   const signals = new Set<AriQualitySignal>();
+  for (const signal of input.runtimeSignals ?? []) signals.add(signal);
   const answer = normalized(input.assistantText);
   const request = normalized(input.userText);
   if (
@@ -131,6 +137,10 @@ const SIGNAL_TITLE: Record<AriQualitySignal, string> = {
   intent_mismatch: "Ari pursued the wrong goal",
   presentation_defect: "Ari emitted a presentation defect",
   turn_failed: "Ari failed to finish the turn",
+  stream_correction: "Ari corrected text after streaming began",
+  action_continuation_failed: "Ari's action continuation failed",
+  routing_capped: "Ari's requested route was budget-capped",
+  answer_shape_repaired: "Ari's answer needed a shape repair",
 };
 
 function stableGapHash(value: string): string {
@@ -193,7 +203,9 @@ function severityFor(
     signals.includes("tool_failure") || signals.includes("repeated_request") ||
     signals.includes("loop_budget_exhausted") ||
     signals.includes("turn_failed") ||
-    signals.includes("intent_mismatch")
+    signals.includes("intent_mismatch") ||
+    signals.includes("stream_correction") ||
+    signals.includes("action_continuation_failed")
   ) return "high";
   if (
     signals.includes("generic_error") ||

@@ -1,0 +1,358 @@
+// Issue #4637 — a recorded Ari live eval is source-attested, locally
+// governed and appended only after the Improvement Lab accepts it.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
+
+import { gateRun } from "../gate.mjs";
+import {
+  appendLiveEvidence,
+  LIVE_LAB_SCENARIO_KEY,
+  recordLiveEvaluation,
+} from "../live-evidence.mjs";
+import {
+  assertLocalEvaluationUrl,
+  createGovernedRecorder,
+} from "../run-governed.mjs";
+import {
+  mergeScenarioCatalog,
+  runScenarios,
+  sourceScenarioPayload,
+} from "../run-scenarios.mjs";
+import {
+  configureLocalIssueRollouts,
+  ISSUE_4637_RUNTIME_KEYS,
+  localRuntimeKeys,
+} from "../run-live.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "../../../..");
+const EXPECTED_IDENTITY = {
+  prompt_version: "v45",
+  model_id: "gemini-3.6-flash",
+  tool_registry_digest:
+    "60b36458ec8839c9ffae526300139c2543b4de2bd57d6c9193cefdac464cd99c",
+  tool_count: 200,
+};
+
+function fixtureRun(overrides = {}) {
+  return {
+    run_id: "live-4637-test",
+    ran_at: "2026-11-29T12:00:00Z",
+    revision: { sha: "a".repeat(40), functions_dirty: false },
+    target: "local",
+    loop_enabled: false,
+    model_id: EXPECTED_IDENTITY.model_id,
+    runtime_identity: EXPECTED_IDENTITY,
+    runtime_keys: ["ari-4637-w1-answers"],
+    scores: { replay: 100, flows: 100, overall: 100 },
+    latency: { typed_turn: { n: 1, p50: 12, p95: 12 } },
+    suites: { private_transcript: "secret host words" },
+    ...overrides,
+  };
+}
+
+describe("#4637 runtime identity and release gate", () => {
+  it("derives the exact prompt, model and unique 200-tool registry", () => {
+    const result = spawnSync(
+      "deno",
+      [
+        "run",
+        "--no-lock",
+        "--allow-env",
+        "scripts/ari/eval/runtime-identity.ts",
+      ],
+      { cwd: ROOT, encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), EXPECTED_IDENTITY);
+  });
+
+  it("rejects any mismatch in the required identity triple", () => {
+    const baseline = {
+      required_runtime_identity: EXPECTED_IDENTITY,
+      scores: { replay: 100 },
+    };
+    const good = gateRun(baseline, fixtureRun({ scores: { replay: 100 } }));
+    assert.equal(good.ok, true);
+    for (const field of [
+      "prompt_version",
+      "model_id",
+      "tool_registry_digest",
+    ]) {
+      const run = fixtureRun({ scores: { replay: 100 } });
+      run.runtime_identity = { ...EXPECTED_IDENTITY, [field]: "wrong" };
+      const verdict = gateRun(baseline, run);
+      assert.equal(verdict.ok, false, field);
+      assert.equal(verdict.drops.at(-1).suite, `runtime_identity.${field}`);
+    }
+  });
+});
+
+describe("#4637 effective local runtime attestation", () => {
+  it("attests only effective rollouts and restores the exact prior state", async () => {
+    const versions = [
+      ...ISSUE_4637_RUNTIME_KEYS.map((version_key, index) => ({
+        id: `version-${index}`,
+        version_key,
+      })),
+      { id: "version-legacy", version_key: "ari_pace_legacy_hold" },
+    ];
+    const rollouts = new Map(
+      versions.map((version, index) => [
+        version.id,
+        {
+          id: `rollout-${index}`,
+          status:
+            version.version_key === "ari_pace_legacy_hold" ? "active" : "draft",
+          audience: {},
+          rollout_percent:
+            version.version_key === "ari_pace_legacy_hold" ? 100 : 0,
+        },
+      ]),
+    );
+    const rest = {
+      select(table, query) {
+        if (table === "ari_runtime_versions") {
+          return Promise.resolve(
+            query.includes("ari_pace_legacy_hold")
+              ? versions
+              : versions.filter(
+                  (row) => row.version_key !== "ari_pace_legacy_hold",
+                ),
+          );
+        }
+        const id = /runtime_version_id=eq\.([^&]+)/.exec(query)?.[1];
+        return Promise.resolve(
+          id && rollouts.has(id) ? [rollouts.get(id)] : [],
+        );
+      },
+      update(_table, query, patch) {
+        const id = /id=eq\.([^&]+)/.exec(query)?.[1];
+        const entry = [...rollouts.values()].find((row) => row.id === id);
+        Object.assign(entry, patch);
+        return Promise.resolve([entry]);
+      },
+    };
+    assert.deepEqual(await localRuntimeKeys(rest), ["ari_pace_legacy_hold"]);
+    const configured = await configureLocalIssueRollouts(rest, {
+      settleMs: 0,
+    });
+    assert.deepEqual(
+      configured.runtimeKeys,
+      [...ISSUE_4637_RUNTIME_KEYS, "ari_pace_legacy_hold"].sort(),
+    );
+    assert.ok(
+      [...rollouts.values()]
+        .slice(0, ISSUE_4637_RUNTIME_KEYS.length)
+        .every(
+          (row) =>
+            row.status === "active" &&
+            row.rollout_percent === 100 &&
+            row.audience.all === true,
+        ),
+    );
+    await configured.restore();
+    assert.ok(
+      [...rollouts.values()]
+        .slice(0, ISSUE_4637_RUNTIME_KEYS.length)
+        .every(
+          (row) =>
+            row.status === "draft" &&
+            row.rollout_percent === 0 &&
+            Object.keys(row.audience).length === 0,
+        ),
+    );
+  });
+});
+
+describe("#4637 governed Improvement Lab recording", () => {
+  it("accepts loopback only and starts, finishes, or cancels through RPCs", async () => {
+    assert.equal(
+      assertLocalEvaluationUrl("http://127.0.0.1:54321/"),
+      "http://127.0.0.1:54321",
+    );
+    assert.equal(
+      assertLocalEvaluationUrl("http://[::1]:54321/"),
+      "http://[::1]:54321",
+    );
+    assert.throws(
+      () => assertLocalEvaluationUrl("https://project.supabase.co"),
+      /restricted to a local stack/,
+    );
+
+    const calls = [];
+    const fetchImpl = (url, init) => {
+      const rpc = new URL(url).pathname.split("/").at(-1);
+      calls.push({ rpc, body: JSON.parse(init.body) });
+      if (rpc === "ari_admin_start_evaluation") {
+        return Promise.resolve(Response.json({ id: "lab-run-1" }));
+      }
+      return Promise.resolve(
+        Response.json({ id: "lab-run-1", status: "completed" }),
+      );
+    };
+    const recorder = createGovernedRecorder({
+      supabaseUrl: "http://localhost:54321",
+      anonKey: "anon",
+      adminToken: "admin",
+      fetchImpl,
+    });
+    const finished = await recorder.record({
+      results: [{ scenario_key: "S001", passed: true }],
+    });
+    assert.equal(finished.status, "completed");
+    assert.deepEqual(
+      calls.map((item) => item.rpc),
+      ["ari_admin_start_evaluation", "ari_admin_finish_evaluation"],
+    );
+
+    const cancelled = [];
+    const failing = createGovernedRecorder({
+      supabaseUrl: "http://localhost:54321",
+      anonKey: "anon",
+      adminToken: "admin",
+      fetchImpl: (url) => {
+        const rpc = new URL(url).pathname.split("/").at(-1);
+        cancelled.push(rpc);
+        if (rpc === "ari_admin_start_evaluation") {
+          return Promise.resolve(Response.json({ id: "lab-run-2" }));
+        }
+        if (rpc === "ari_admin_finish_evaluation") {
+          return Promise.resolve(
+            Response.json({ message: "no" }, { status: 500 }),
+          );
+        }
+        return Promise.resolve(
+          Response.json({ id: "lab-run-2", status: "cancelled" }),
+        );
+      },
+    });
+    await assert.rejects(
+      failing.record({ results: [{ scenario_key: "S001" }] }),
+      /ari_admin_finish_evaluation/,
+    );
+    assert.deepEqual(cancelled, [
+      "ari_admin_start_evaluation",
+      "ari_admin_finish_evaluation",
+      "ari_admin_cancel_evaluation",
+    ]);
+  });
+
+  it("writes a sanitized v2 ledger row only after Lab success", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ari-live-evidence-"));
+    const baselinePath = join(dir, "baseline.json");
+    const ledgerPath = join(dir, "ledger.json");
+    writeFileSync(
+      baselinePath,
+      JSON.stringify({
+        required_runtime_identity: EXPECTED_IDENTITY,
+        scores: { replay: 100, flows: 100, overall: 100 },
+      }),
+    );
+    writeFileSync(
+      ledgerPath,
+      JSON.stringify({ schema_version: 1, contract: "test", runs: [] }),
+    );
+    const before = readFileSync(ledgerPath, "utf8");
+    let received;
+    const recorder = {
+      record(input) {
+        assert.equal(readFileSync(ledgerPath, "utf8"), before);
+        received = input;
+        return Promise.resolve({ id: "lab-run-3", status: "completed" });
+      },
+    };
+    const run = fixtureRun();
+    const result = await recordLiveEvaluation({
+      run,
+      baselinePath,
+      ledgerPath,
+      recorder,
+    });
+    assert.equal(result.labRun.id, "lab-run-3");
+    assert.equal(received.results.length, 1);
+    assert.equal(received.results[0].scenario_key, LIVE_LAB_SCENARIO_KEY);
+    assert.equal(received.results[0].trace[0].run_id, run.run_id);
+    const serialized = readFileSync(ledgerPath, "utf8");
+    const ledger = JSON.parse(serialized);
+    assert.equal(ledger.schema_version, 2);
+    assert.equal(ledger.runs[0].lab_status, "completed");
+    assert.deepEqual(ledger.runs[0].runtime_identity, EXPECTED_IDENTITY);
+    assert.doesNotMatch(serialized, /secret host words/);
+  });
+
+  it("appends v2 rows idempotently", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ari-live-append-"));
+    const ledgerPath = join(dir, "ledger.json");
+    writeFileSync(ledgerPath, JSON.stringify({ schema_version: 1, runs: [] }));
+    const run = fixtureRun();
+    appendLiveEvidence(ledgerPath, run, {
+      id: "lab-run-4",
+      status: "completed",
+    });
+    assert.throws(
+      () => appendLiveEvidence(ledgerPath, run, { id: "lab-run-5" }),
+      /already in the evidence ledger/,
+    );
+  });
+});
+
+describe("#4637 source and database scenario catalogue", () => {
+  it("syncs all 171 source scenarios without allowing a DB override", () => {
+    const payload = sourceScenarioPayload();
+    assert.equal(payload.length, 171);
+    assert.ok(payload.every((item) => typeof item.scenario_key === "string"));
+    const merged = mergeScenarioCatalog([
+      {
+        scenario_key: "S001",
+        title: "must not replace source",
+        status: "active",
+      },
+      {
+        scenario_key: "CASE-4637-1",
+        title: "quality case replay",
+        status: "active",
+        mode: "admin_quality",
+        input_fixture: { message: "hello" },
+        expected_fixture: { require_non_empty_reply: true },
+      },
+    ]);
+    assert.equal(merged.length, 172);
+    assert.notEqual(
+      merged.find((item) => item.id === "S001").title,
+      "must not replace source",
+    );
+  });
+
+  it("executes a DB-created quality case on the next deterministic run", async () => {
+    const row = {
+      scenario_key: "CASE-4637-2",
+      title: "empty answer regression",
+      status: "active",
+      mode: "admin_quality",
+      input_fixture: { message: "What changed?" },
+      expected_fixture: { require_non_empty_reply: true },
+      tags: ["quality-case"],
+    };
+    const output = await runScenarios({
+      mode: "deterministic",
+      ids: [row.scenario_key],
+      additionalScenarios: [row],
+      observedTraces: {
+        [row.scenario_key]: {
+          reply: "Here is the verified change.",
+          tool_calls: [],
+        },
+      },
+    });
+    assert.equal(output.executed, 1);
+    assert.equal(output.failed, 0);
+    assert.equal(output.results[0].scenario_key, row.scenario_key);
+  });
+});

@@ -315,6 +315,37 @@ async function recordPostApprovalMetering(args: {
   }
 }
 
+/** Persist a post-approval failure on the exact owner turn that made the card. */
+async function recordPostApprovalQualitySignal(args: {
+  client: SupabaseClient;
+  userId: string;
+  pendingActionId: string;
+}): Promise<void> {
+  try {
+    const { data, error } = await args.client.rpc(
+      "ari_mark_pending_action_quality_signal",
+      {
+        p_pending_action_id: args.pendingActionId,
+        p_user_id: args.userId,
+        p_signal_code: "action_continuation_failed",
+      },
+    );
+    if (error || data !== true) {
+      console.error(JSON.stringify({
+        event: "ari_post_approval_quality_signal_not_applied",
+        pending_action_id: args.pendingActionId,
+        error: error?.message ?? "source_missing_or_already_recorded",
+      }));
+    }
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "ari_post_approval_quality_signal_failed",
+      pending_action_id: args.pendingActionId,
+      error: error instanceof Error ? error.name : "unknown",
+    }));
+  }
+}
+
 // I-ARI-RECEIPT-SET-COMPLETE (#2830): every Ari write whose SQL commits through
 // agent_operation_receipt_begin is in this set. Declared and enforced in
 // __tests__/issue_2830_receipt_set_and_expiry.implementor.test.ts.
@@ -2279,6 +2310,11 @@ async function handleConfirmAction(args: {
           tool_name: tool.name,
           error_code: error instanceof ToolError ? error.code : "UNAVAILABLE",
         }));
+        await recordPostApprovalQualitySignal({
+          client: pendingStateClient,
+          userId,
+          pendingActionId: pending.id,
+        });
         continuation = null;
       }
       await recordPostApprovalMetering({

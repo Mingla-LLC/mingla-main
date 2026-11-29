@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4637",
+  "suite": {
+    "id": "issue-4637-ari-live-evidence",
+    "class": "node22-noinstall",
+    "originPaths": [
+      "scripts/ari/eval/**",
+      "docs/contracts/ari-live-eval-baseline.json",
+      "docs/contracts/ari-live-eval-runs.json"
+    ],
+    "steps": [
+      {
+        "name": "Ari runtime identity, governed recording, and scenario sync",
+        "cwd": "scripts/ari/eval",
+        "run": "node --test __tests__/issue_4637_live_evidence.implementor.test.mjs",
+        "commandId": "assert:issue-4637-ari-live-evidence:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test __tests__/issue_4637_live_evidence.implementor.test.mjs"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4637",
+    "runtime": { "name": "node", "version": "22" },
+    "setupProfile": "node22-noinstall",
+    "cwd": "scripts/ari/eval",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "scripts/ari/eval/__tests__/issue_4637_live_evidence.implementor.test.mjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: node22-noinstall with Deno",
+    "timingSeconds": { "p50": 3, "p95": 8, "evidence": "Local focused run" },
+    "generatedPaths": ["suite-results.json"],
+    "exceptionRationale": "Raw shell preserves the reviewed focused assertion.",
+    "timeoutSeconds": 60
+  }
+}
