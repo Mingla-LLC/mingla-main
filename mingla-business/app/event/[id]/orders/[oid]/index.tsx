@@ -74,6 +74,7 @@ import { deriveActionFlags } from "../../../../../src/utils/orderRefundActions";
 import { LazyDoorRefundSheet } from "../../../../../src/components/door/LazyDoorRefundSheet";
 import { useEventDoorSales } from "../../../../../src/hooks/useEventDoorSales";
 import type { DoorSaleRecord } from "../../../../../src/types/doorSales";
+import { newUuid } from "../../../../../src/lib/secureId";
 
 const loadDiscountService = () =>
   import("../../../../../src/services/discountService");
@@ -188,15 +189,7 @@ const guestListMessage = (
     ? error.message
     : fallback;
 
-const newResendRequestId = (): string => {
-  const cryptoLike = (globalThis as { crypto?: { randomUUID?: () => string } })
-    .crypto;
-  if (cryptoLike?.randomUUID) return cryptoLike.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-  });
-};
+const newResendRequestId = (): string => newUuid();
 
 export default function OrderDetailRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();

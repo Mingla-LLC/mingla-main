@@ -12,6 +12,7 @@ import {
 
 import { supabase } from "./supabase";
 import { getStoredNativeAdClickId } from "./nativeAdAttributionService";
+import { newUuid } from "../lib/secureId.ts";
 
 type StayEnvelope<T> =
   | { kind: "success"; data: T; requestId: string }
@@ -27,12 +28,8 @@ export class StayGuestError extends Error {
   }
 }
 
-const randomId = (): string => {
-  const maybeCrypto = (globalThis as { crypto?: Crypto }).crypto;
-  return typeof maybeCrypto?.randomUUID === "function"
-    ? maybeCrypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
-};
+/** #4656 — the key suffix is a strict v4 UUID from the one secure ID owner. */
+const randomId = (): string => newUuid();
 
 const idempotencyKey = (scope: string): string =>
   `stay:${scope}:${randomId()}`;

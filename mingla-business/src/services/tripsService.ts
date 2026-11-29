@@ -29,6 +29,7 @@ import type { BrandRole } from "../store/currentBrandStore";
 import { withTimeout, DATA_FETCH_TIMEOUT_MS } from "../utils/withTimeout";
 import { orderTripPricingTierRows, sumTripPackageSpots } from "./tripPackages";
 import { asExtraGuestCount } from "../constants/guestListPrivacy";
+import { newUuid } from "../lib/secureId";
 
 // ============================================================================
 // issue #1971 — the canonical trip command boundary.
@@ -100,18 +101,10 @@ export function adoptTripRevision(
 }
 
 export function newTripOperationId(): string {
-  // `crypto.randomUUID` is present on Hermes/RN 0.81, modern browsers and Node
-  // 20. The fallback keeps a v4-shaped id on any runtime that lacks it rather
-  // than throwing inside a money-adjacent write path.
-  const cryptoRef = (globalThis as { crypto?: Crypto }).crypto;
-  if (cryptoRef && typeof cryptoRef.randomUUID === "function") {
-    return cryptoRef.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
-    const random = (Math.random() * 16) | 0;
-    const value = char === "x" ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
+  // Hermes has no `crypto.randomUUID`, so ids come from lib/secureId, which
+  // builds a v4 UUID from the secure random source installed at app entry and
+  // throws `secure_random_unavailable` rather than minting a weak id (#4656).
+  return newUuid();
 }
 
 /**

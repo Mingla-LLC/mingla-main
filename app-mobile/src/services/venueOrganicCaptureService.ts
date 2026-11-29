@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import { useAppStore } from "../store/appStore";
 import { postHogService } from "./postHogService";
 import { supabase } from "./supabase";
+import { newUuid } from "../lib/secureId.ts";
 
 export type VenueOrganicCaptureEvent =
   | "page_view"
@@ -21,11 +22,7 @@ function scopeKey(scope: Scope): string {
 }
 
 function eventId(): string {
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (value) => {
-    const random = Math.floor(Math.random() * 16);
-    const nibble = value === "x" ? random : (random & 0x3) | 0x8;
-    return nibble.toString(16);
-  });
+  return newUuid();
 }
 
 export async function captureVenueOrganicEvent(

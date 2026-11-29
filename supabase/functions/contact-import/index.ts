@@ -13,6 +13,7 @@ import {
   suggestContactImportMapping,
 } from "./importContract.ts";
 import { isUndeliverableEmailDomain } from "../_shared/undeliverableEmail.ts";
+import { logError } from "../_shared/structuredLog.ts";
 
 type Provider = "eventbrite" | "mailchimp" | "generic";
 type Dialect = "comma" | "semicolon" | "tab";
@@ -28,6 +29,9 @@ contactImportCorsHeaders["Access-Control-Allow-Headers"] = [
   "x-mingla-import-action",
   "x-mingla-brand-id",
 ].join(", ");
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class ImportError extends Error {
   constructor(
@@ -431,6 +435,7 @@ export async function handler(req: Request): Promise<Response> {
       retryable: false,
     }, 405);
   }
+  let loggedAction = "unknown";
   try {
     const { userId, service } = await actor(req);
     const contentType = req.headers.get("content-type") ?? "";
@@ -450,6 +455,7 @@ export async function handler(req: Request): Promise<Response> {
       body = await req.json();
       action = action || String(body.action ?? "");
     }
+    loggedAction = action || "unknown";
     const brandId = headerBrandId || String(body.brandId ?? "");
     const newWork = ["inspect", "preview", "execute"].includes(action);
     await authorize(service, brandId, userId, newWork);
@@ -677,6 +683,19 @@ export async function handler(req: Request): Promise<Response> {
       });
     }
     if (action === "execute") {
+      // #4656 — the idempotency key feeds a uuid argument. A malformed key is
+      // the app's bug: refuse it by name before any import RPC, so neither
+      // issue_1775_execute_import nor issue_1775_mark_failed ever sees it.
+      if (
+        typeof body.idempotencyKey !== "string" ||
+        !UUID_PATTERN.test(body.idempotencyKey)
+      ) {
+        throw new ImportError(
+          "INVALID_IDEMPOTENCY_KEY",
+          "This import request was malformed. Nothing was changed.",
+          400,
+        );
+      }
       if (body.accepted !== true) {
         throw new ImportError(
           "INVALID_REQUEST",
@@ -803,6 +822,22 @@ export async function handler(req: Request): Promise<Response> {
       : typeof (error as { message?: unknown })?.message === "string"
       ? String((error as { message: string }).message)
       : "";
+    const pgCodeValue = (error as { code?: unknown } | null)?.code;
+    const pgCode = known === null && typeof pgCodeValue === "string"
+      ? pgCodeValue
+      : null;
+    if (known === null) {
+      // #4656 — log the database failure (action and Postgres code, never
+      // contact data) BEFORE it is mapped to a public code.
+      logError("contact-import failed", rawMessage, {
+        fn: "contact-import",
+        requestId,
+        action: loggedAction,
+        pg_code: pgCode,
+      });
+    }
+    // #4656 — Postgres 22P02 (invalid text representation) is bad input.
+    const invalidInput = pgCode === "22P02";
     const sqlPublic = [
       [
         "idempotency_conflict",
@@ -820,13 +855,17 @@ export async function handler(req: Request): Promise<Response> {
     ] as const;
     const mapped = sqlPublic.find(([sqlCode]) => rawMessage.includes(sqlCode));
     const message = known?.message ?? mapped?.[3] ??
-      (/inspection_stale/.test(rawMessage)
+      (invalidInput
+        ? "This import request was malformed. Nothing was changed."
+        : /inspection_stale/.test(rawMessage)
         ? "This inspection is out of date."
         : /preview_stale/.test(rawMessage)
         ? "This preview is out of date."
         : "We couldn't finish the import.");
     const code = known?.code ?? mapped?.[1] ??
-      (/inspection_stale/.test(rawMessage)
+      (invalidInput
+        ? "INVALID_REQUEST"
+        : /inspection_stale/.test(rawMessage)
         ? "INSPECTION_STALE_OR_TAMPERED"
         : /preview_stale/.test(rawMessage)
         ? "PREVIEW_STALE_OR_TAMPERED"
@@ -835,7 +874,8 @@ export async function handler(req: Request): Promise<Response> {
       code,
       message,
       retryable: known?.retryable ?? false,
-    }, known?.status ?? mapped?.[2] ?? (code.includes("STALE") ? 409 : 500));
+    }, known?.status ?? mapped?.[2] ??
+      (invalidInput ? 400 : code.includes("STALE") ? 409 : 500));
   }
 }
 

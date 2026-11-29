@@ -36,6 +36,7 @@
  *  7. Free (`totalMinor = 0`): `hold` confirms; no payment page.
  */
 
+import { newUuid } from "../lib/secureId.ts";
 export type VenueCheckoutKind = "entry" | "group_package" | "private_hire" | "by_the_hour" | "plan";
 
 /** The server steps that carry an idempotency key. */
@@ -172,22 +173,12 @@ export type VenueConfirmOutcome = "confirmed" | "failed" | "not_paid" | "pending
 // ─── keys ─────────────────────────────────────────────────────────────────
 
 /**
- * A v4 uuid from the platform's secure source (the app's own rule in
- * `utils/mergeMessages`), with a Math.random fallback where none exists.
+ * A v4 uuid from the one secure ID owner (#4656); throws
+ * `secure_random_unavailable` rather than a Math.random fallback.
  * Matches the server's key pattern `^[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$`.
  */
 export function venueCheckoutUuid(): string {
-  const c = (globalThis as {
-    crypto?: { randomUUID?: () => string; getRandomValues?: (b: Uint8Array) => Uint8Array };
-  }).crypto;
-  if (typeof c?.randomUUID === "function") return c.randomUUID();
-  const bytes = new Uint8Array(16);
-  if (typeof c?.getRandomValues === "function") c.getRandomValues(bytes);
-  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return newUuid();
 }
 
 /** The server's cart key pattern is `[A-Za-z0-9_-]{32,64}`: a uuid without dashes. */

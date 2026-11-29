@@ -43,6 +43,7 @@ import {
   type TripBalanceStart,
   viewTripBalanceLink,
 } from "../../../src/services/tripBalancePayService";
+import { newUuid } from "../../../src/lib/secureId";
 
 const StripePayment = React.lazy(() =>
   import("../../../src/components/trip/TripBalanceStripePayment").then((
@@ -55,13 +56,7 @@ const POLL_BUDGET_MS = 30_000;
 const first = (value: string | string[] | undefined): string =>
   typeof value === "string" ? value : "";
 
-const clientKey = (): string => {
-  const cryptoValue = (globalThis as { crypto?: { randomUUID?: () => string } })
-    .crypto?.randomUUID?.();
-  return `balance-${
-    cryptoValue ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  }`;
-};
+const clientKey = (): string => `balance-${newUuid()}`;
 
 const paymentErrorCopy = (
   code: string,

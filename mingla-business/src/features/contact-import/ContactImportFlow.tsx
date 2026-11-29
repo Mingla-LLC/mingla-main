@@ -35,6 +35,10 @@ import { ContactImportOutcomeGrid } from "./ContactImportOutcomeGrid";
 import { captureContactImport } from "./contactImportAnalytics";
 import { useShareNetworkState } from "../../components/ui/useShareNetworkState";
 import { useNavigation } from "expo-router";
+
+/** #4656 D3 — the app made a bad import request; nothing was changed. */
+export const CONTACT_IMPORT_APP_PROBLEM_COPY =
+  "We couldn't start that import because of an app problem. Nothing was changed. Confirm again to retry.";
 type Step =
   "file" | "columns" | "preview" | "permission" | "importing" | "result";
 const targets: ContactImportTarget[] = [
@@ -326,7 +330,16 @@ export function ContactImportFlow({
     setPollArmed(false);
     setError(null);
     captureContactImport("execute_started");
-    const key = idempotencyKey ?? randomId();
+    let key: string;
+    try {
+      key = idempotencyKey ?? randomId();
+    } catch {
+      // #4656 D1 — no secure random source (secure_random_unavailable): say so
+      // instead of sending an id the server would reject.
+      setError(CONTACT_IMPORT_APP_PROBLEM_COPY);
+      setStep("permission");
+      return;
+    }
     setIdempotencyKey(key);
     try {
       const r = await api.execute.mutateAsync({
@@ -347,6 +360,12 @@ export function ContactImportFlow({
       if (e instanceof ContactImportError && e.code === "FORBIDDEN") {
         setError("Your access changed. Ask a brand owner for permission.");
         setAccepted(false);
+        setStep("permission");
+      } else if (e instanceof ContactImportError && e.code === "INVALID_IDEMPOTENCY_KEY") {
+        // #4656 D3 — the server refused the app's key before touching the batch;
+        // drop it so the retry mints a fresh one.
+        setIdempotencyKey(null);
+        setError(CONTACT_IMPORT_APP_PROBLEM_COPY);
         setStep("permission");
       } else {
         setError("Checking import status…");

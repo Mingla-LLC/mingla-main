@@ -69,8 +69,10 @@ const formatTimeInTz = (iso: string, tz: string): string => {
     hour12: false,
     timeZone: tz,
   }).formatToParts(new Date(iso));
-  const get = (type: string): string =>
-    parts.find((p) => p.type === type)?.value ?? "";
+  // #4656 — a missing part is undefined, so Number() gives NaN and the guard
+  // below returns "" (this function's failure contract) — never "12 AM".
+  const get = (type: string): string | undefined =>
+    parts.find((p) => p.type === type)?.value;
   const rawHour = get("hour");
   const minute = get("minute");
   const h = Number(rawHour === "24" ? "0" : rawHour);

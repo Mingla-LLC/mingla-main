@@ -9,8 +9,9 @@
  * `!UUID.test(requestId)`); the column is PostgreSQL uuid. `SERVER_UUID` below
  * is that exact pattern, copied.
  *
- * The suite removes `globalThis.crypto` (the Hermes condition: `randomId()`
- * then returns `<base36>-<base36>-<base36>`), renders the real TillScreen with
+ * The suite replaces `globalThis.crypto` with the Hermes shape (no
+ * `randomUUID`, polyfilled `getRandomValues` only; before #4656 `randomId()`
+ * then returned `<base36>-<base36>-<base36>`), renders the real TillScreen with
  * the real PaymentSheet, takes cash, the venue's own machine and Scan to pay,
  * refunds a payment and refunds a paid line, and reads the request each one
  * would send. Fails on revert: with PaymentSheet or TillScreen back on
@@ -304,12 +305,24 @@ const sentId = (spy: jest.Mock): string => {
 
 const realCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
 
+/**
+ * #4656: the Hermes condition. Hermes has no `crypto.randomUUID`; the
+ * `react-native-get-random-values` polyfill (installed at app entry, linked in
+ * every live binary) supplies `getRandomValues` only. A crypto with neither is
+ * not a shipped state: `newUuid()` fails closed with `secure_random_unavailable`.
+ */
+const hermesCrypto = (): { getRandomValues: <T extends ArrayBufferView | null>(array: T) => T } => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { webcrypto } = require("node:crypto") as { webcrypto: { getRandomValues: <T extends ArrayBufferView | null>(array: T) => T } };
+  return { getRandomValues: (array) => webcrypto.getRandomValues(array) };
+};
+
 describe("O3-S2: with no globalThis.crypto (Hermes) every Till payment and refund id is a UUID venue-till accepts", () => {
   beforeAll(() => {
     Dimensions.set({ window: { width: 375, height: 667, scale: 2, fontScale: 1 }, screen: { width: 375, height: 667, scale: 2, fontScale: 1 } });
   });
   beforeEach(() => {
-    Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "crypto", { value: hermesCrypto(), configurable: true, writable: true });
     mockState.sale = BASE_SALE;
     for (const spy of Object.values(mockCalls)) spy.mockClear();
   });
@@ -317,8 +330,9 @@ describe("O3-S2: with no globalThis.crypto (Hermes) every Till payment and refun
     if (realCrypto !== undefined) Object.defineProperty(globalThis, "crypto", realCrypto);
   });
 
-  test("the condition is real: randomId() is not a UUID here, newTillRequestId() always is", () => {
-    expect(SERVER_UUID.test(randomId())).toBe(false);
+  test("the condition is real: no randomUUID here, yet randomId() and newTillRequestId() are both UUIDs (#4656)", () => {
+    expect((globalThis as { crypto?: { randomUUID?: unknown } }).crypto?.randomUUID).toBeUndefined();
+    for (let i = 0; i < 500; i += 1) expect(randomId()).toMatch(SERVER_UUID);
     for (let i = 0; i < 500; i += 1) expect(newTillRequestId()).toMatch(SERVER_UUID);
   });
 });
@@ -328,7 +342,7 @@ describe.each([
   ["Card machine (pay_own_machine)", "own"],
 ] as const)("O3-S2 %s with no crypto", (_name, method) => {
   beforeEach(() => {
-    Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "crypto", { value: hermesCrypto(), configurable: true, writable: true });
     mockState.sale = BASE_SALE;
     for (const spy of Object.values(mockCalls)) spy.mockClear();
   });
@@ -359,7 +373,7 @@ describe.each([
 
 describe("O3-S2 the rest of the Till's client ids with no crypto", () => {
   beforeEach(() => {
-    Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "crypto", { value: hermesCrypto(), configurable: true, writable: true });
     mockState.sale = BASE_SALE;
     for (const spy of Object.values(mockCalls)) spy.mockClear();
   });

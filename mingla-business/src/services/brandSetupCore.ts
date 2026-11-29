@@ -8,6 +8,7 @@
  */
 // Types only: the readiness parser loads with the first read.
 import type { BrandReadiness } from "./brandReadinessService";
+import { newUuid } from "../lib/secureId";
 
 export type BrandSetupStep = "name" | "country" | "pay" | "done";
 export const BRAND_SETUP_STEPS: readonly BrandSetupStep[] = ["name", "country", "pay", "done"];
@@ -125,15 +126,5 @@ export class BrandSetupError extends Error {
 
 /** RFC 4122 v4, generated once when F1 mounts (R-1 idempotent create). */
 export function newBrandId(): string {
-  const cryptoObj = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (cryptoObj?.randomUUID) return cryptoObj.randomUUID();
-  const hex = "0123456789abcdef";
-  let out = "";
-  for (let i = 0; i < 36; i++) {
-    if (i === 8 || i === 13 || i === 18 || i === 23) out += "-";
-    else if (i === 14) out += "4";
-    else if (i === 19) out += hex[(Math.random() * 4) | 8];
-    else out += hex[(Math.random() * 16) | 0];
-  }
-  return out;
+  return newUuid();
 }

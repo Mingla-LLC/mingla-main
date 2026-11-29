@@ -20,6 +20,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { logError } from "../_shared/structuredLog.ts";
 import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../_shared/businessWebOrigin.ts";
 import { applicationFeeWithReferralShare } from "../_shared/attribution.ts";
 import {
@@ -151,8 +152,23 @@ const KNOWN_REFUSALS: Record<string, number> = {
   balance_not_found: 404,
 };
 
+/**
+ * #4656 — an unknown database failure is logged with its Postgres code (no
+ * buyer or payment data) before the existing 502 mapping. Codes unchanged.
+ */
+function logBalanceRpcError(
+  rpc: string,
+  error: { message?: string; code?: string } | null,
+): void {
+  logError("trip-balance-pay rpc failed", String(error?.message ?? "unknown"), {
+    fn: "trip-balance-pay",
+    rpc,
+    pg_code: typeof error?.code === "string" ? error.code : null,
+  });
+}
+
 function refusalFrom(
-  error: { message?: string; details?: string } | null,
+  error: { message?: string; details?: string; code?: string } | null,
 ): Response | null {
   if (error === null) return null;
   const message = String(error.message ?? "");
@@ -167,6 +183,7 @@ function refusalFrom(
       }, status);
     }
   }
+  logBalanceRpcError("issue_4522_begin_flex_payment", error);
   return jsonResponse({ error: "balance_payment_failed" }, 502);
 }
 
@@ -266,6 +283,7 @@ export async function handleTripBalancePay(
       { p_token_hash: tokenHash },
     );
     if (error !== null) {
+      logBalanceRpcError("issue_4522_resolve_balance_link", error);
       return jsonResponse({ error: "balance_lookup_failed" }, 502);
     }
     const link = (data ?? { state: "invalid" }) as Record<string, unknown>;
@@ -520,6 +538,7 @@ export async function handleTripBalancePay(
     if (
       issueError !== null || (issued as { ok?: boolean } | null)?.ok !== true
     ) {
+      if (issueError !== null) logBalanceRpcError("issue_4522_issue_balance_link", issueError);
       return jsonResponse({ error: "balance_payment_failed" }, 502);
     }
     return jsonResponse({

@@ -1348,9 +1348,12 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 // merging origin/main 886723868d: #4490 expo-asset/expo-audio/expo-screen-orientation kept beside
 // main's @mingla/form-rendering, store-build guard and onesignal autolinking change.
 // [TEST-MOD-APPROVED #4490] Re-banked after merging origin/main 97a75873e2 (#4594): main's @mingla/calendar authority beside the #4490 expo-asset/expo-audio/expo-screen-orientation packages.
+// [TEST-MOD-APPROVED #4656] Re-banked app-mobile/package.json and package-lock.json: Explorer
+// now declares react-native-get-random-values (already linked in every live binary) and the
+// pure-JS @formatjs/intl-segmenter, and boots from index.js. mingla-business files unchanged.
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
-  "app-mobile/package.json": "77f4c9b0a293fceee7befe7c1e88d210499d53285b03aaa0a57a22f47d0fc0fc",
-  "app-mobile/package-lock.json": "f122e88a4cf3ea5b2511a92a31e898bf56571d115def21233e3b830b6199760e",
+  "app-mobile/package.json": "b3d7a8eb3ca27ceef058bdf261a7a174c97d69dca6fe5ff5cf9c5f22f49dd6e1",
+  "app-mobile/package-lock.json": "2273b6bc138effb11cb96ce181e8a9aaff172d499771d0cbaec377fa8316f3b1",
   "mingla-business/package.json": "e8518598af7c216f02fce5e95e64c934f4a82e174dad41d79b3254654696ec24",
   "mingla-business/package-lock.json": "e5f3cbcb077454c96de858374c2b6a15e968f276f1710d4601cc0874ff3d70cf",
 });

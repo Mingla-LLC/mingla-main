@@ -16,16 +16,13 @@ import {
 import { color, radius, space } from "../../constants/designSystem";
 import { Button } from "../ui/Button";
 import { ScrollView } from "../../wrappers/SmartScrollView";
+import { newUuid } from "../../lib/secureId";
 
 const SIGNAL_KINDS = ["question", "account", "bug", "feature", "trust_safety"] as const;
 const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 
 function requestId(): string {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
-    const value = Math.floor(Math.random() * 16);
-    return (character === "x" ? value : (value & 0x3) | 0x8).toString(16);
-  });
+  return newUuid();
 }
 
 interface Props {

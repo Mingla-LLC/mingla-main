@@ -23,6 +23,7 @@ import {
   toBusinessAuthNotReadyError,
 } from "../utils/authReadiness";
 import { coverBasePayload, type ServerDraftCover } from "../utils/draftCoverBase";
+import { newUuid } from "../lib/secureId";
 
 // ORCH-0841: include the post-ORCH-0824 top-level taxonomy + city + geo
 // columns so serverRowToDraft sees them on every fetch / autosave round-trip.
@@ -184,14 +185,7 @@ const rowToDraft = (row: unknown): DraftEvent => {
   return draft;
 };
 
-const createRsvpRequestId = (): string => {
-  const maybeCrypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (typeof maybeCrypto?.randomUUID === "function") return maybeCrypto.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
-    const random = Math.floor(Math.random() * 16);
-    return (character === "x" ? random : (random & 0x3) | 0x8).toString(16);
-  });
-};
+const createRsvpRequestId = (): string => newUuid();
 
 const eventRowFromDraftRpc = (value: unknown, operation: string): unknown => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {

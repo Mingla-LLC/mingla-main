@@ -379,8 +379,20 @@ const recorded = (paymentId: string, amountMinor: number, sale: unknown, replaye
 };
 
 const realCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+
+/**
+ * #4656: the Hermes condition. Hermes has no `crypto.randomUUID`; the
+ * `react-native-get-random-values` polyfill (installed at app entry, linked in
+ * every live binary) supplies `getRandomValues` only. A crypto with neither is
+ * not a shipped state: `newUuid()` fails closed with `secure_random_unavailable`.
+ */
+const hermesCrypto = (): { getRandomValues: <T extends ArrayBufferView | null>(array: T) => T } => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { webcrypto } = require("node:crypto") as { webcrypto: { getRandomValues: <T extends ArrayBufferView | null>(array: T) => T } };
+  return { getRandomValues: (array) => webcrypto.getRandomValues(array) };
+};
 const noCrypto = (): void => {
-  Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "crypto", { value: hermesCrypto(), configurable: true, writable: true });
 };
 const reset = (): void => {
   noCrypto();
@@ -402,7 +414,7 @@ describe("O3-S3: with no globalThis.crypto, each Till payment attempt has its ow
   });
 
   test("part payment, then Pay the rest, then pay: two different UUID ids, the rest's amount, each paid step from the answer", async () => {
-    expect(globalThis.crypto).toBeUndefined();
+    expect((globalThis as { crypto?: { randomUUID?: unknown } }).crypto?.randomUUID).toBeUndefined();
     mockState.pay = [recorded(PAYMENT_1, 100000, PART_SALE), recorded(PAYMENT_2, 340000, { ...PART_SALE, paidMinor: 440000, remainingMinor: 0, state: "paid", version: 4 })];
     const t = await mount();
     await openPay(t);

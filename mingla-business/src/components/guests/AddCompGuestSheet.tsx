@@ -47,6 +47,7 @@ import { Pill } from "../ui/Pill";
 import { usePhoneEntry } from "../ui/PhoneField";
 import { Sheet } from "../ui/Sheet";
 import { postHogService } from "../../services/postHogService";
+import { newUuid } from "../../lib/secureId";
 
 // issue #3827 — the guest-list client loads on first use, so it stays out of
 // the business-web boot chunk (__common ceiling, orch-1083).
@@ -137,15 +138,7 @@ const emptyGuest = (seed?: { name?: string; email?: string; phone?: string; plus
   legacyId: seed?.legacyId ?? null,
 });
 
-const newRequestId = (): string => {
-  const cryptoLike = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (cryptoLike?.randomUUID) return cryptoLike.randomUUID();
-  // RFC 4122 v4 shape from Math.random — only on runtimes without randomUUID.
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-  });
-};
+const newRequestId = (): string => newUuid();
 
 const trimmedEmail = (person: PersonDraft): string =>
   person.contact.includes("@") ? person.contact.trim().toLowerCase() : "";

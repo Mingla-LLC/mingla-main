@@ -8,19 +8,13 @@ import type {
   OfferingEngagementCtaType,
   OfferingEngagementScope,
 } from "./offeringEngagementCapture";
+import { newUuid } from "../lib/secureId";
 
 export type OfferingEngagementEventType =
   "page_view" | "cta_click" | "checkout_start";
 
 function eventId(): string {
-  const maybeCrypto = (globalThis as { crypto?: Crypto }).crypto;
-  if (typeof maybeCrypto?.randomUUID === "function")
-    return maybeCrypto.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (value) => {
-    const random = Math.floor(Math.random() * 16);
-    const nibble = value === "x" ? random : (random & 0x3) | 0x8;
-    return nibble.toString(16);
-  });
+  return newUuid();
 }
 
 export async function sendOfferingEngagement(

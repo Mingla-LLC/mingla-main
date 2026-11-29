@@ -31,6 +31,7 @@ import {
   toGrowthToolsAppError,
 } from "./growthToolsReads";
 import type { GraderReport } from "./growthToolsReads";
+import { newUuid } from "../lib/secureId";
 
 export {
   GrowthToolsAppError,
@@ -108,19 +109,7 @@ export function stableInputHash(input: unknown): string {
 
 /** RN-safe per-attempt client_ref mint — the SERVER requires a UUID shape. */
 export function mintClientRef(): string {
-  const g = globalThis as { crypto?: { randomUUID?: () => string } };
-  if (typeof g.crypto?.randomUUID === "function") {
-    return g.crypto.randomUUID();
-  }
-  // Hermes fallback: RFC4122-v4-shaped from Math.random (the
-  // intakeSchemaService precedent — adequate for a resume ref).
-  const hex = (n: number): string =>
-    Math.floor(Math.random() * 16 ** n)
-      .toString(16)
-      .padStart(n, "0");
-  return `${hex(8)}-${hex(4)}-4${hex(3)}-${
-    ["8", "9", "a", "b"][Math.floor(Math.random() * 4)]
-  }${hex(3)}-${hex(12)}`;
+  return newUuid();
 }
 
 // ── Run (G-7 / P-32) ─────────────────────────────────────────────────────────

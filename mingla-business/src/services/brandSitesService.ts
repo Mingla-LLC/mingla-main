@@ -15,6 +15,7 @@ import type {
 } from "../sites/contracts";
 import type { DesignOptions } from "../../../packages/site-contracts/src/designs.ts";
 import { designOptionsPayload, safeDesignOptions } from "../sites/siteLook";
+import { newUuid } from "../lib/secureId";
 
 interface SitesSuccess<T> {
   ok: true;
@@ -45,16 +46,7 @@ export class BrandSitesError extends Error {
 }
 
 function operationId(): string {
-  const maybeCrypto = (globalThis as { crypto?: Crypto }).crypto;
-  if (typeof maybeCrypto?.randomUUID === "function") {
-    return maybeCrypto.randomUUID();
-  }
-  // UUID v4 shape for the Core idempotency contract on older Hermes.
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (token) => {
-    const random = Math.floor(Math.random() * 16);
-    const value = token === "x" ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
+  return newUuid();
 }
 
 export const PROVISION_POLL_WINDOW_MS = 30_000;

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/contact-import/issue_4656_malformed_idempotency_key.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4656-contact-import-malformed-idempotency-key",
+  "profile": "deno-2-unit"
+}
