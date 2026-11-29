@@ -1780,7 +1780,7 @@ Deno.test("#3355 terse continuation requests read the durable onboarding plan", 
 });
 
 Deno.test("#3355 onboarding stays on the selected brand and treats future materials as absent", () => {
-  assertEquals(PROMPT_VERSION, "v44"); // #4637 stable-prefix runtime on top of v43
+  assertEquals(PROMPT_VERSION, "v45"); // #4637 Wave 3 answer-shape contract
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
   for (
     const phrase of [

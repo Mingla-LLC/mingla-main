@@ -32,8 +32,172 @@ export interface ProposalPresentation {
   fields: PresentationField[];
 }
 
+export interface AriNextStepSuggestion {
+  id: string;
+  label: string;
+  message: string;
+}
+
 const MAX_FIELDS = 12;
 const MAX_VALUE = 220;
+
+const NEXT_STEP_BY_TOPIC: ReadonlyArray<{
+  matches: RegExp;
+  suggestions: readonly AriNextStepSuggestion[];
+}> = [
+  {
+    matches: /\b(?:sale|revenue|order|ticket|check-?in|attendance)\b/i,
+    suggestions: [
+      {
+        id: "promote_event",
+        label: "Promote event",
+        message: "Help me promote this event.",
+      },
+      {
+        id: "compare_period",
+        label: "Compare period",
+        message: "Compare this with the previous period.",
+      },
+      {
+        id: "review_orders",
+        label: "Review orders",
+        message: "Review the recent orders for this event.",
+      },
+    ],
+  },
+  {
+    matches: /\b(?:website|page|site)\b/i,
+    suggestions: [
+      {
+        id: "review_website",
+        label: "Review website",
+        message: "Review my website and tell me what needs attention.",
+      },
+      {
+        id: "check_pages",
+        label: "Check pages",
+        message: "Check which website pages are ready.",
+      },
+    ],
+  },
+  {
+    matches: /\b(?:event|trip|experience|offering)\b/i,
+    suggestions: [
+      {
+        id: "review_details",
+        label: "Review details",
+        message: "Review the offering details for gaps.",
+      },
+      {
+        id: "check_readiness",
+        label: "Check readiness",
+        message: "Check what is still needed before this can go live.",
+      },
+    ],
+  },
+];
+
+/** #4637 Wave 3 — bounded, server-owned prompts after a non-question answer. */
+export function ariNextStepSuggestions(
+  topic: string,
+): AriNextStepSuggestion[] {
+  return (NEXT_STEP_BY_TOPIC.find((entry) => entry.matches.test(topic))
+    ?.suggestions ?? []).slice(0, 3).map((entry) => ({ ...entry }));
+}
+
+/** Buyer-facing proposal preview. Values are already owner-copy-gated. */
+export function buildProposalPreviewBlock(
+  subject: "event" | "ticket" | "page" | "discount",
+  args: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const fields = presentationFields(args).slice(0, 12).map((field, index) => ({
+    id: `field-${index + 1}`,
+    label: field.label,
+    value: field.value,
+  }));
+  return fields.length > 0
+    ? {
+      type: "preview",
+      version: 1,
+      id: "proposal-preview",
+      subject,
+      fields,
+    }
+    : null;
+}
+
+/**
+ * Before/after proposal rows. `before` comes from a caller-scoped same-turn
+ * read; absent fields are shown as "--", never guessed from the model.
+ */
+const DIFF_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string>>> =
+  Object.freeze({
+    update_brand: new Set([
+      "name",
+      "description",
+      "contact_email",
+      "cover_media_url",
+      "cover_media_type",
+      "cover_media_poster_url",
+    ]),
+    update_event: new Set([
+      "title",
+      "start_at",
+      "end_at",
+      "description",
+      "location_text",
+      "is_online",
+      "online_url",
+      "party_types",
+      "visibility",
+      "timezone",
+    ]),
+  });
+
+export function buildProposalDiffBlocks(
+  toolName: string,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): { diff: Record<string, unknown>; fallback: Record<string, unknown> } | null {
+  const allowed = DIFF_FIELDS_BY_TOOL[toolName];
+  const persistedBefore = allowed
+    ? Object.fromEntries(
+      Object.entries(before).filter(([key]) => allowed.has(key)),
+    )
+    : before;
+  const persistedAfter = allowed
+    ? Object.fromEntries(
+      Object.entries(after).filter(([key]) => allowed.has(key)),
+    )
+    : after;
+  const beforeByLabel = new Map(
+    presentationFields(persistedBefore).map((field) => [
+      field.label,
+      field.value,
+    ]),
+  );
+  const rows = presentationFields(persistedAfter).slice(0, 12).map(
+    (field, index) => ({
+      id: `change-${index + 1}`,
+      label: field.label,
+      before: beforeByLabel.get(field.label) ?? "--",
+      after: field.value,
+    }),
+  );
+  if (rows.length === 0) return null;
+  return {
+    diff: { type: "diff", version: 1, id: "proposal-diff", rows },
+    fallback: {
+      type: "key_value",
+      version: 1,
+      id: "proposal-diff-fallback",
+      rows: rows.map((row) => ({
+        label: row.label,
+        value: `${row.before} → ${row.after}`,
+      })),
+    },
+  };
+}
 
 /** Plumbing: never a row, in any tool. */
 const HIDDEN_KEY =

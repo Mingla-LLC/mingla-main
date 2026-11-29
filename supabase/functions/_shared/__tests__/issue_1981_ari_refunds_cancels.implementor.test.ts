@@ -195,7 +195,7 @@ Deno.test("#1981 implementor: money tools finance-gated; discovery read-only", (
 });
 
 Deno.test("#1981 implementor: PROMPT_VERSION v22 advertises discovery + trip-cancel confirm", () => {
-  assertEquals(PROMPT_VERSION, "v43"); // #4637 Wave 1 orchestration rules on top of v42
+  assertEquals(PROMPT_VERSION, "v45"); // #4637 Wave 3 answer-shape contract
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
   assert(prompt.includes("get_order_refund_preview"));
   assert(prompt.includes("list_trip_installments"));

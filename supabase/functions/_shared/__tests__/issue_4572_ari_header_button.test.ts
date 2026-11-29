@@ -134,7 +134,7 @@ Deno.test("#4572 item 17: the tool text tells the menu and the header button apa
     SITE_WORKSPACE_PROMPT_RULES,
     "never rename a menu item for it",
   );
-  assertEquals(PROMPT_VERSION, "v43"); // #4637 Wave 1 orchestration rules on top of v42
+  assertEquals(PROMPT_VERSION, "v45"); // #4637 Wave 3 answer-shape contract
 });
 
 Deno.test("#4572 item 17: the Kolanut plan (menu only) is sent back; the header-button plan passes", () => {

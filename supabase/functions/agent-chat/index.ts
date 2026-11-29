@@ -189,6 +189,7 @@ import {
   runWithAriSseSession,
 } from "../_shared/ariSse.ts";
 import {
+  ariAnswerShapeForRendition,
   type AriUiCapabilitiesV2,
   buildGenericProposalRendition,
   buildToolReadRendition,
@@ -269,12 +270,14 @@ import {
   ariRequirementClarification,
   type AriRequirementReconciliation,
   ariScopeTextForTurn,
+  ariStructuredReconciliation,
   blockingAriRequirement,
   proposalScopeIssue,
   reconcileAriRequirements,
   resolveAriStatedScope,
 } from "../_shared/ariRequirements.ts";
 import {
+  ariNextStepSuggestions,
   buildProposalPresentation,
   proposalOwnerLead,
 } from "../_shared/ariPresentation/registry.ts";
@@ -486,6 +489,7 @@ const ARI_W2_ACTIVITY = "ari-4637-w2-activity";
 const ARI_W2_LATENCY = "ari-4637-w2-latency";
 const ARI_W2_ROUTING = "ari-4637-w2-routing";
 const ARI_W2_STREAM = "ari-4637-w2-stream";
+const ARI_W3_SHAPES = "ari-4637-w3-shapes";
 const ARI_W1_INLINE_STATE_TOOLS: ReadonlySet<string> = new Set([
   "remember_note",
   "forget_memory_note",
@@ -743,7 +747,11 @@ type Response_ =
     tool_name: string;
     tool_args: Record<string, unknown>;
     lead_text?: string;
-    reconciliation?: AriRequirementReconciliation[];
+    reconciliation?:
+      | AriRequirementReconciliation[]
+      | ReturnType<
+        typeof ariStructuredReconciliation
+      >;
     batch?: ReturnType<typeof buildAriBatchPresentation>;
     conversation_id: string;
     message_id: string;
@@ -1467,28 +1475,61 @@ type CommitTextTurnArgs = {
   legacyPaceHold?: boolean;
   clientStreams?: boolean;
   scheduleHousekeeping?: () => void;
+  /** #4637 Wave 3: add bounded server-owned suggestions to finished answers. */
+  shapesEnabled?: boolean;
+  ownerMessage?: string;
 };
 
 async function commitTextTurnBase(
   unguardedArgs: CommitTextTurnArgs,
 ): Promise<Response> {
+  const suggestions = unguardedArgs.shapesEnabled &&
+      !unguardedArgs.choices &&
+      !unguardedArgs.nextState.pending_question &&
+      !unguardedArgs.text.includes("?") &&
+      !/(?:question|clarif|proposal)/i.test(unguardedArgs.classification)
+    ? ariNextStepSuggestions(
+      `${unguardedArgs.ownerMessage ?? ""} ${unguardedArgs.classification}`,
+    )
+    : [];
+  const enrichedArgs: CommitTextTurnArgs = suggestions.length > 0
+    ? {
+      ...unguardedArgs,
+      choices: assertAgentChoicesV2({
+        schema_version: 2,
+        question_id: crypto.randomUUID(),
+        kind: "next_step",
+        prompt: "Try one next",
+        required_slot_keys: [],
+        options: suggestions.slice(0, 3).map((suggestion) => ({
+          id: suggestion.id,
+          label: suggestion.label,
+          payload: {
+            type: "task_command",
+            command: "start_new",
+            replacement_request: suggestion.message,
+          },
+        })),
+      }),
+    }
+    : unguardedArgs;
   // #3355 Wave B (I-ARI-HANDOFF-FIXABLE): every route this reply hands the
   // host must open a Host screen in the App Map; one that does not is
   // dropped and the text says how to get there instead.
   const legacyText = unguardedArgs.understandFirst === false;
   const routeGuard = legacyText
     ? {
-      text: unguardedArgs.text,
-      handoffRoute: unguardedArgs.handoffRoute,
-      choices: unguardedArgs.choices,
-      flowArtefact: unguardedArgs.flowArtefact,
+      text: enrichedArgs.text,
+      handoffRoute: enrichedArgs.handoffRoute,
+      choices: enrichedArgs.choices,
+      flowArtefact: enrichedArgs.flowArtefact,
       dropped: [] as string[],
     }
     : guardAriReplyRoutes({
-      text: unguardedArgs.text,
-      handoffRoute: unguardedArgs.handoffRoute,
-      choices: unguardedArgs.choices,
-      flowArtefact: unguardedArgs.flowArtefact,
+      text: enrichedArgs.text,
+      handoffRoute: enrichedArgs.handoffRoute,
+      choices: enrichedArgs.choices,
+      flowArtefact: enrichedArgs.flowArtefact,
     });
   if (routeGuard.dropped.length > 0) {
     console.warn(
@@ -1497,7 +1538,7 @@ async function commitTextTurnBase(
     );
   }
   const args: CommitTextTurnArgs = {
-    ...unguardedArgs,
+    ...enrichedArgs,
     text: routeGuard.text,
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
@@ -1628,7 +1669,10 @@ async function commitTextTurnBase(
         conversationId: args.conversationId,
         clientTurnId: args.clientTurnId,
         meter: args.meter,
-        promptVersion: ariPromptVersionFor(args.understandFirst !== false),
+        promptVersion: ariPromptVersionFor(
+          args.understandFirst !== false,
+          args.shapesEnabled === true,
+        ),
       },
     });
     args.meter.endPhase("commit");
@@ -1739,7 +1783,10 @@ async function commitTextTurnBase(
     toolTrace: qualityTrace,
     errorCodes,
     meter: args.meter,
-    promptVersion: ariPromptVersionFor(args.understandFirst !== false),
+    promptVersion: ariPromptVersionFor(
+      args.understandFirst !== false,
+      args.shapesEnabled === true,
+    ),
     attemptStatus: "completed",
     loopBudgetExhausted: agentRun?.reason === "budget" ||
       agentRun?.reason === "deadline",
@@ -2159,6 +2206,7 @@ async function handle(req: Request): Promise<Response> {
   let w2LatencyOn = false;
   let w2RoutingOn = false;
   let w2StreamOn = false;
+  let w3ShapesOn = false;
   let commitStoppedStreamPrefixForTurn: () => Promise<boolean> = () =>
     Promise.resolve(false);
   let stoppedStreamFinalizationStarted = false;
@@ -2200,6 +2248,8 @@ async function handle(req: Request): Promise<Response> {
       legacyPaceHold: legacyPaceHoldOn,
       clientStreams: currentAriSseSession()?.transportEnabled === true,
       scheduleHousekeeping: scheduleTurnHousekeeping,
+      shapesEnabled: w3ShapesOn,
+      ownerMessage: args.ownerMessage ?? requestMessage,
     });
     if (response.status === 409) {
       const payload = await response.clone().json().catch(() => null) as {
@@ -2212,10 +2262,11 @@ async function handle(req: Request): Promise<Response> {
     return response;
   };
   const commitPendingTurn = (
-    args: Parameters<typeof commitPendingTurnBase>[0],
+    args: Omit<Parameters<typeof commitPendingTurnBase>[0], "callerClient">,
   ) =>
     commitPendingTurnBase({
       ...args,
+      callerClient: userClient,
       brief: args.brief ?? conversationBriefForCommit,
       briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
       requirements: args.requirements ?? turnRequirements,
@@ -2224,6 +2275,7 @@ async function handle(req: Request): Promise<Response> {
       legacyPaceHold: legacyPaceHoldOn,
       clientStreams: currentAriSseSession()?.transportEnabled === true,
       scheduleHousekeeping: scheduleTurnHousekeeping,
+      shapesEnabled: w3ShapesOn,
     });
   if (body.conversation_id) {
     const { data: convo, error: convoErr } = await userClient
@@ -2487,14 +2539,16 @@ async function handle(req: Request): Promise<Response> {
   // Resolve the runtime identity immediately after the durable claim. A turn
   // that fails before prompt construction still archives the rollout's real
   // prompt version instead of guessing the on-path version.
-  const [understandFirst, w2Activity] = await Promise.all([
+  const [understandFirst, w2Activity, w3Shapes] = await Promise.all([
     readAriUnderstandFirst(serviceClient, activeBrand?.id ?? null),
     readAriRollout(serviceClient, ARI_W2_ACTIVITY, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W3_SHAPES, activeBrand?.id ?? null),
   ]);
   w2ActivityOn = w2Activity.on;
+  w3ShapesOn = w3Shapes.on;
   turnPace = resolveAriPace(w2Activity.config);
   turnMeter.setPaceTier(turnPace.tier);
-  const turnPromptVersion = ariPromptVersionFor(understandFirst);
+  const turnPromptVersion = ariPromptVersionFor(understandFirst, w3ShapesOn);
   const turnTraining = (): AriTrainingContext => ({
     conversationId,
     clientTurnId: body.client_turn_id,
@@ -2503,7 +2557,7 @@ async function handle(req: Request): Promise<Response> {
   });
   let earlyUnderstandingDetailEmitted = false;
   // The first truthful detail belongs on the durable accepted attempt. Write
-  // it after the two runtime reads needed to label it, before every other
+  // it after the three runtime reads needed to label it, before every other
   // rollout, housekeeping task, and context read. A replay never adds another
   // first step; only the claim winner has `created=true`.
   if (w2ActivityOn && claimed.created === true) {
@@ -2585,6 +2639,7 @@ async function handle(req: Request): Promise<Response> {
       [ARI_W2_LATENCY, w2Latency],
       [ARI_W2_ROUTING, w2Routing],
       [ARI_W2_STREAM, w2Stream],
+      [ARI_W3_SHAPES, w3Shapes],
       [ARI_PACE_LEGACY_HOLD_KEY, legacyPaceHold],
     ] as const
   ) {
@@ -3558,7 +3613,7 @@ async function handle(req: Request): Promise<Response> {
         route: turnRoute.label,
         elapsed_ms: intentResult.elapsedMs,
         // #3355 ship-prep: the prompt this turn runs (v30 with the switch off).
-        prompt_version: ariPromptVersionFor(understandFirst),
+        prompt_version: ariPromptVersionFor(understandFirst, w3ShapesOn),
         understand_first: understandFirst,
       }),
     );
@@ -4430,6 +4485,13 @@ async function handle(req: Request): Promise<Response> {
         business,
         websiteWorkspace,
         stablePrefix: w2LatencyOn,
+        answerShapes: w3ShapesOn,
+        includeWebsiteRules: !w3ShapesOn || websiteWorkspace ||
+          /\b(?:website|web ?site|site|webpage|web page)\b/i.test(
+            semanticMessage,
+          ) || turnRoute.toolsetHints.some((hint) =>
+            /(?:site|website)/i.test(String(hint))
+          ),
         // #4304: the hint is advisory; the brand list above stays the truth (a
         // "no_brand" hint on an account that now has brands is ignored).
         firstRun: firstRun &&
@@ -4593,7 +4655,9 @@ async function handle(req: Request): Promise<Response> {
           caller: userClient,
           raw: body.client_context,
           activeBrand,
-        }).catch(() => null),
+        }).catch(() =>
+          null
+        ),
       understandFirst
         ? readAriMemoryForTurn({
           caller: userClient,
@@ -5388,7 +5452,11 @@ async function handle(req: Request): Promise<Response> {
       const loopSystemPrompt = `${systemPrompt}
 
 ARI 10X OPERATING CONTRACT
-- Turn a multi-step goal into a short visible plan before or alongside the work.
+- ${
+        w3ShapesOn
+          ? "Lead with the answer, keep each requested part short and in order, and offer at most one natural next step."
+          : "Turn a multi-step goal into a short visible plan before or alongside the work."
+      }
 - Continue through safe reads and reversible Ari-state updates without asking the user to say “continue”.
 - Batch independent read tools in the same reasoning step whenever their inputs are already known.
 - Use the tools already present before requesting more. Never repeat a tool with the same arguments.
@@ -6929,6 +6997,34 @@ ${boundedAgentContext}
         });
         if (offer.response) return offer.response;
       }
+      const lastSuccessfulObservation = [...loopResult.observations].reverse()
+        .find((observation) =>
+          !observation.error && observation.result !== undefined
+        );
+      const shapedLoopRendition = w3ShapesOn && lastSuccessfulObservation
+        ? buildToolReadRendition({
+          toolName: lastSuccessfulObservation.tool,
+          result: lastSuccessfulObservation.result,
+          capabilities: ariUiCapabilities,
+          checkedAt: new Date().toISOString(),
+          shapesEnabled: true,
+          preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+            .test(semanticMessage),
+          currency: activeBrand?.default_currency ?? null,
+        })
+        : null;
+      const loopRendition = websiteSetupPresentation
+        ? websiteSetupPresentation.rendition
+        : websiteSetupBoundary
+        ? null
+        : w3ShapesOn && !launchPlan
+        ? (shapedLoopRendition?.blocks.length ? shapedLoopRendition : null)
+        : buildAgentRunRendition({
+          renditionId: `run:${body.client_turn_id}`,
+          goal: semanticMessage,
+          result: loopResult,
+          ...(launchPlan ? { plan: launchPlan } : {}),
+        });
       return await commitTextTurn({
         understandFirst,
         client: serviceClient,
@@ -6952,18 +7048,14 @@ ${boundedAgentContext}
         // #3355 Wave A: the parked run's Resume card stays the current one.
         ...(flowParked ? { flowState: flowParked.state } : {}),
         structuredData: {
-          ...(websiteSetupPresentation
-            ? { rendition: websiteSetupPresentation.rendition }
-            : websiteSetupBoundary
-            ? {}
-            : {
-              rendition: buildAgentRunRendition({
-                renditionId: `run:${body.client_turn_id}`,
-                goal: semanticMessage,
-                result: loopResult,
-                ...(launchPlan ? { plan: launchPlan } : {}),
-              }),
-            }),
+          ...(loopRendition ? { rendition: loopRendition } : {}),
+          ...(w3ShapesOn
+            ? {
+              answer_shape: websiteSetupPresentation || launchPlan
+                ? "prose"
+                : ariAnswerShapeForRendition(shapedLoopRendition),
+            }
+            : {}),
           agent_run: {
             status: loopResult.kind,
             reason: loopResult.kind === "stopped" ? loopResult.reason : null,
@@ -7157,6 +7249,16 @@ ${boundedAgentContext}
           meter: turnMeter,
           onVerification: emitTurnVerification,
         });
+        const directRendition = buildToolReadRendition({
+          toolName: directTool.name,
+          result: directResult,
+          capabilities: ariUiCapabilities,
+          checkedAt: new Date().toISOString(),
+          shapesEnabled: w3ShapesOn,
+          preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+            .test(semanticMessage),
+          currency: activeBrand?.default_currency ?? null,
+        });
         return await commitTextTurn({
           understandFirst,
           client: serviceClient,
@@ -7171,12 +7273,10 @@ ${boundedAgentContext}
           classification: "direct_read",
           structuredData: {
             result: directResult,
-            rendition: buildToolReadRendition({
-              toolName: directTool.name,
-              result: directResult,
-              capabilities: ariUiCapabilities,
-              checkedAt: new Date().toISOString(),
-            }),
+            ...(directRendition ? { rendition: directRendition } : {}),
+            ...(w3ShapesOn
+              ? { answer_shape: ariAnswerShapeForRendition(directRendition) }
+              : {}),
           },
           startedAt: turnStartedAt,
           meter: turnMeter,
@@ -7346,6 +7446,10 @@ ${boundedAgentContext}
           result: settings,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
+          shapesEnabled: w3ShapesOn,
+          preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+            .test(semanticMessage),
+          currency: activeBrand?.default_currency ?? null,
         });
         return await commitTextTurn({
           understandFirst,
@@ -7372,6 +7476,9 @@ ${boundedAgentContext}
               ? settings as Record<string, unknown>
               : { result: settings }),
             ...(rendition ? { rendition } : {}),
+            ...(w3ShapesOn
+              ? { answer_shape: ariAnswerShapeForRendition(rendition) }
+              : {}),
           },
           resumed: readInterruption,
         });
@@ -8682,6 +8789,10 @@ ${boundedAgentContext}
                   .test(semanticMessage),
             ),
             checkedAt: new Date().toISOString(),
+            shapesEnabled: w3ShapesOn,
+            preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+              .test(semanticMessage),
+            currency: activeBrand?.default_currency ?? null,
           });
           return await commitTextTurn({
             understandFirst,
@@ -8703,6 +8814,9 @@ ${boundedAgentContext}
             structuredData: {
               ...structuredResult,
               ...(rendition ? { rendition } : {}),
+              ...(w3ShapesOn
+                ? { answer_shape: ariAnswerShapeForRendition(rendition) }
+                : {}),
             },
             resumed: readInterruption,
           });
@@ -9772,9 +9886,61 @@ async function brandDisplayContext(
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** #4637 Wave 3 — caller-scoped truth for a proposal's before column. */
+async function readProposalBeforeState(
+  client: SupabaseClient,
+  toolName: string,
+  toolArgs: Record<string, unknown>,
+  brandId: string | null,
+): Promise<Record<string, unknown> | null> {
+  if (toolName === "update_brand" && brandId) {
+    const { data, error } = await client.from("brands")
+      .select(
+        "name,description,contact_email,cover_media_url,cover_media_type,cover_media_poster_url",
+      )
+      .eq("id", brandId)
+      .maybeSingle();
+    return !error && data && typeof data === "object"
+      ? data as Record<string, unknown>
+      : null;
+  }
+  if (toolName === "update_event" && brandId) {
+    const eventId = typeof toolArgs.event_id === "string"
+      ? toolArgs.event_id
+      : null;
+    if (!eventId) return null;
+    const { data, error } = await client.from("events")
+      .select(
+        "title,description,timezone,location_text,is_online,online_url,visibility,party_types",
+      )
+      .eq("id", eventId)
+      .eq("brand_id", brandId)
+      .maybeSingle();
+    if (error || !data || typeof data !== "object") return null;
+    const { data: eventDate, error: dateError } = await client.from(
+      "event_dates",
+    )
+      .select("start_at,end_at")
+      .eq("event_id", eventId)
+      .order("is_master", { ascending: false })
+      .order("start_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    return {
+      ...(data as Record<string, unknown>),
+      ...(!dateError && eventDate && typeof eventDate === "object"
+        ? eventDate as Record<string, unknown>
+        : {}),
+    };
+  }
+  return null;
+}
+
 async function commitPendingTurnBase(args: {
   client: SupabaseClient;
   pendingClient: SupabaseClient;
+  /** Caller JWT client: proposal previews must obey the same RLS as Host. */
+  callerClient: SupabaseClient;
   userId: string;
   conversationId: string;
   clientTurnId: string;
@@ -9811,6 +9977,7 @@ async function commitPendingTurnBase(args: {
   legacyPaceHold?: boolean;
   clientStreams?: boolean;
   scheduleHousekeeping?: () => void;
+  shapesEnabled?: boolean;
 }): Promise<Response> {
   const pendingActionId = crypto.randomUUID();
   const assistantMessageId = crypto.randomUUID();
@@ -9895,12 +10062,21 @@ async function commitPendingTurnBase(args: {
   const brandDisplay = args.understandFirst === false
     ? null
     : await brandDisplayContext(args.pendingClient, args.toolArgs);
+  const proposalBefore = args.shapesEnabled
+    ? await readProposalBeforeState(
+      args.callerClient,
+      args.toolName,
+      args.toolArgs,
+      args.brandId ?? null,
+    )
+    : null;
   // #3355 P1 (D-5): the card and the rendition read the server's owner words
   // for this change; the presentation rides in server-owned proposal context,
   // which agent-confirm-action strips before authorization and execution.
-  const baseProposalContext = brandDisplay
+  const baseProposalContext: Record<string, unknown> = brandDisplay
     ? { ...(args.proposalContext ?? {}), ...brandDisplay }
     : args.proposalContext ?? {};
+  if (proposalBefore) baseProposalContext.w3_before = proposalBefore;
   const requirementReconciliation = reconcileAriRequirements(
     args.requirements ?? [],
     args.toolName,
@@ -9951,6 +10127,9 @@ async function commitPendingTurnBase(args: {
   const displayReconciliation = requirementReconciliation.map((
     requirement,
   ) => ({ ...requirement, text: displayRequirement(requirement.text) }));
+  const structuredReconciliation = ariStructuredReconciliation(
+    displayReconciliation,
+  );
   const requirementRows = displayReconciliation.map((requirement) => ({
     label: requirement.status === "satisfied" ? "Requirement" : "Needs review",
     value: requirement.text,
@@ -10045,6 +10224,13 @@ async function commitPendingTurnBase(args: {
     toolArgs: proposalArgs,
     pendingActionId,
     capabilities: args.uiCapabilities ?? null,
+    shapesEnabled: args.shapesEnabled,
+    before: args.shapesEnabled &&
+        baseProposalContext.w3_before !== null &&
+        typeof baseProposalContext.w3_before === "object" &&
+        !Array.isArray(baseProposalContext.w3_before)
+      ? baseProposalContext.w3_before as Record<string, unknown>
+      : null,
   });
   const toolCalls = {
     tool_name: args.toolName,
@@ -10108,7 +10294,10 @@ async function commitPendingTurnBase(args: {
         conversationId: args.conversationId,
         clientTurnId: args.clientTurnId,
         meter: args.meter,
-        promptVersion: ariPromptVersionFor(args.understandFirst !== false),
+        promptVersion: ariPromptVersionFor(
+          args.understandFirst !== false,
+          args.shapesEnabled === true,
+        ),
       },
     });
     return errorResponse(
@@ -10166,9 +10355,17 @@ async function commitPendingTurnBase(args: {
           ? {
             structured: {
               ...(rendition ? { rendition } : {}),
+              ...(args.shapesEnabled && rendition
+                ? { answer_shape: ariAnswerShapeForRendition(rendition) }
+                : {}),
               ...(workTrail ? { work_trail: workTrail } : {}),
               ...(requirementReconciliation.length > 0
-                ? { requirement_reconciliation: displayReconciliation }
+                ? {
+                  requirement_reconciliation: displayReconciliation,
+                  ...(args.shapesEnabled
+                    ? { reconciliation: structuredReconciliation }
+                    : {}),
+                }
                 : {}),
             },
           }
@@ -10220,7 +10417,10 @@ async function commitPendingTurnBase(args: {
       outcome: "waiting_for_approval",
     }],
     meter: args.meter,
-    promptVersion: ariPromptVersionFor(args.understandFirst !== false),
+    promptVersion: ariPromptVersionFor(
+      args.understandFirst !== false,
+      args.shapesEnabled === true,
+    ),
     attemptStatus: "completed",
     capabilityIds: [args.toolName],
   });
@@ -10245,7 +10445,11 @@ async function commitPendingTurnBase(args: {
     tool_name: args.toolName,
     tool_args: proposalArgs,
     lead_text: proposalLead,
-    reconciliation: displayReconciliation,
+    ...(args.shapesEnabled
+      ? displayReconciliation.length > 0
+        ? { reconciliation: structuredReconciliation }
+        : {}
+      : { reconciliation: displayReconciliation }),
     ...(batchPresentation ? { batch: batchPresentation } : {}),
     conversation_id: args.conversationId,
     message_id: assistantMessageId,

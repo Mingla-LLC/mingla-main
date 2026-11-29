@@ -12,8 +12,8 @@ import type { AriRenditionGraphicVariant } from "./AriRenditionGraphic";
 import { ARI_RENDITION_BLOCK_TYPES } from "./ariRenditionCapabilities";
 export {
   ARI_RENDITION_BLOCK_TYPES,
-  buildAriUiCapabilities,
   type AriUiCapabilitiesV2,
+  buildAriUiCapabilities,
 } from "./ariRenditionCapabilities";
 
 export type AriRenditionTone = "default" | "warning" | "danger" | "success";
@@ -118,6 +118,27 @@ export interface AriRenditionSourceV2 extends AriRenditionOptionV1 {
   excerpt?: string;
 }
 
+export interface AriMetricDeltaV1 {
+  direction: "up" | "down" | "flat";
+  percent: number;
+  period_label: string;
+  good?: "up" | "down";
+}
+
+export interface AriMetricSeriesV1 {
+  points: number[];
+  period_label: string;
+}
+
+export interface AriRenditionMetricV1 {
+  id: string;
+  label: string;
+  value: string;
+  detail?: string;
+  delta?: AriMetricDeltaV1;
+  series?: AriMetricSeriesV1;
+}
+
 export type AriRenditionBlockV2 =
   | { type: "paragraph"; version: 1; id: string; text: string }
   | {
@@ -133,7 +154,7 @@ export type AriRenditionBlockV2 =
       type: "metrics";
       version: 1;
       id: string;
-      items: { id: string; label: string; value: string; detail?: string }[];
+      items: AriRenditionMetricV1[];
     }
   | {
       type: "table";
@@ -161,6 +182,31 @@ export type AriRenditionBlockV2 =
       tone: AriRenditionTone;
       title?: string;
       body: string;
+    }
+  | {
+      type: "diff";
+      version: 1;
+      id: string;
+      rows: { id: string; label: string; before: string; after: string }[];
+    }
+  | {
+      type: "checklist";
+      version: 1;
+      id: string;
+      items: {
+        id: string;
+        label: string;
+        state: "done" | "todo" | "blocked";
+        detail?: string;
+      }[];
+    }
+  | {
+      type: "preview";
+      version: 1;
+      id: string;
+      subject: "event" | "ticket" | "page" | "discount";
+      fields: { id: string; label: string; value: string }[];
+      media_url?: string;
     };
 
 export interface AriRenditionV2 {
@@ -212,7 +258,12 @@ const GRAPHICS = new Set<AriRenditionGraphicVariant>([
   "research",
   "social",
 ]);
-const BLOCK_TYPES = new Set<string>(ARI_RENDITION_BLOCK_TYPES);
+const BLOCK_TYPES = new Set<string>([
+  ...ARI_RENDITION_BLOCK_TYPES,
+  "diff",
+  "checklist",
+  "preview",
+]);
 const SAFE_ROUTE_PREFIXES = [
   "/ari",
   "/brand/",
@@ -441,17 +492,19 @@ function parseAction(value: unknown): AriRenditionActionV1 | null {
     !actionId ||
     !label ||
     !ACTION_STYLES.has(style as AriRenditionActionStyle)
-  )
+  ) {
     return null;
+  }
 
   let behavior: AriRenditionActionBehaviorV1 | null = null;
   if (behaviorType === "reply" || behaviorType === "submit") {
     const message = text(rawBehavior.message, 1000);
-    if (message)
+    if (message) {
       behavior =
         behaviorType === "reply"
           ? { type: "reply", message }
           : { type: "submit", message };
+    }
   } else if (behaviorType === "route") {
     const route = text(rawBehavior.route, 300);
     if (
@@ -462,26 +515,29 @@ function parseAction(value: unknown): AriRenditionActionV1 | null {
       SAFE_ROUTE_PREFIXES.some(
         (prefix) => route === prefix || route.startsWith(prefix),
       )
-    )
+    ) {
       behavior = { type: "route", route };
+    }
   } else if (behaviorType === "external") {
     const url = text(rawBehavior.url, 1000);
     if (url) {
       try {
         const parsed = new URL(url);
-        if (parsed.protocol === "https:")
+        if (parsed.protocol === "https:") {
           behavior = { type: "external", url: parsed.toString() };
+        }
       } catch {
         behavior = null;
       }
     }
   } else if (behaviorType === "confirm" || behaviorType === "cancel") {
     const pendingActionId = id(rawBehavior.pending_action_id);
-    if (pendingActionId)
+    if (pendingActionId) {
       behavior =
         behaviorType === "confirm"
           ? { type: "confirm", pending_action_id: pendingActionId }
           : { type: "cancel", pending_action_id: pendingActionId };
+    }
   } else if (
     behaviorType === "local" &&
     LOCAL_COMMANDS.has(rawBehavior.command as string)
@@ -525,8 +581,9 @@ function parseAriRenditionV1(value: unknown): AriRenditionV1 | null {
         const valueText = displayText(row?.value, 300);
         return label && valueText ? { label, value: valueText } : null;
       });
-    if (!parsedRows.every((row): row is AriRenditionRowV1 => row !== null))
+    if (!parsedRows.every((row): row is AriRenditionRowV1 => row !== null)) {
       return null;
+    }
     rows = parsedRows;
   }
 
@@ -546,8 +603,11 @@ function parseAriRenditionV1(value: unknown): AriRenditionV1 | null {
         ? { id: stepId, label, detail, state: state as AriRenditionStepState }
         : null;
     });
-    if (!parsedSteps.every((step): step is AriRenditionStepV1 => step !== null))
+    if (
+      !parsedSteps.every((step): step is AriRenditionStepV1 => step !== null)
+    ) {
       return null;
+    }
     steps = parsedSteps;
   }
 
@@ -559,8 +619,9 @@ function parseAriRenditionV1(value: unknown): AriRenditionV1 | null {
       !parsedActions.every(
         (action): action is AriRenditionActionV1 => action !== null,
       )
-    )
+    ) {
       return null;
+    }
     actions = parsedActions;
   }
 
@@ -578,8 +639,9 @@ function parseAriRenditionV1(value: unknown): AriRenditionV1 | null {
     (raw.chips !== undefined && chips === undefined) ||
     (raw.choices !== undefined && choices === undefined) ||
     (raw.sources !== undefined && sources === undefined)
-  )
+  ) {
     return null;
+  }
 
   const tone = raw.tone;
   if (tone !== undefined && !TONES.has(tone as AriRenditionTone)) return null;
@@ -587,8 +649,9 @@ function parseAriRenditionV1(value: unknown): AriRenditionV1 | null {
   if (
     visualState !== undefined &&
     !VISUAL_STATES.has(visualState as AriRenditionVisualState)
-  )
+  ) {
     return null;
+  }
   const progress = raw.progress;
   if (
     progress !== undefined &&
@@ -596,14 +659,16 @@ function parseAriRenditionV1(value: unknown): AriRenditionV1 | null {
       !Number.isFinite(progress) ||
       progress < 0 ||
       progress > 100)
-  )
+  ) {
     return null;
+  }
   const graphic = raw.graphic;
   if (
     graphic !== undefined &&
     !GRAPHICS.has(graphic as AriRenditionGraphicVariant)
-  )
+  ) {
     return null;
+  }
 
   return {
     schema_version: 1,
@@ -703,6 +768,60 @@ function parseSource(value: unknown): AriRenditionSourceV2 | null {
   };
 }
 
+function parseMetricDelta(value: unknown): AriMetricDeltaV1 | null {
+  const raw = record(value);
+  if (!raw) return null;
+  const direction = raw.direction;
+  const percent = raw.percent;
+  const periodLabel = displayText(raw.period_label, 80);
+  const good = raw.good;
+  if (
+    (direction !== "up" && direction !== "down" && direction !== "flat") ||
+    typeof percent !== "number" ||
+    !Number.isFinite(percent) ||
+    percent < 0 ||
+    percent > 1_000_000 ||
+    !periodLabel ||
+    (good !== undefined && good !== "up" && good !== "down")
+  ) {
+    return null;
+  }
+  return {
+    direction,
+    percent,
+    period_label: periodLabel,
+    ...(good ? { good } : {}),
+  };
+}
+
+function parseMetricSeries(value: unknown): AriMetricSeriesV1 | null {
+  const raw = record(value);
+  if (!raw || !Array.isArray(raw.points)) return null;
+  const periodLabel = displayText(raw.period_label, 80);
+  if (
+    !periodLabel ||
+    raw.points.length < 2 ||
+    raw.points.length > 30 ||
+    !raw.points.every(
+      (point) => typeof point === "number" && Number.isFinite(point),
+    )
+  ) {
+    return null;
+  }
+  return { points: raw.points as number[], period_label: periodLabel };
+}
+
+function parseHttpsUrl(value: unknown): string | null {
+  const candidate = text(value, 1000);
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function parseBlock(value: unknown): AriRenditionBlockV2 | null | "unknown" {
   const raw = record(value);
   if (!raw || raw.version !== 1 || typeof raw.type !== "string") return null;
@@ -748,16 +867,27 @@ function parseBlock(value: unknown): AriRenditionBlockV2 | null | "unknown" {
       const itemId = id(item?.id);
       const label = displayText(item?.label, 100);
       const valueText = displayText(item?.value, 120);
-      return itemId && label && valueText
-        ? {
-            id: itemId,
-            label,
-            value: valueText,
-            ...(optionalDisplayText(item?.detail, 200)
-              ? { detail: optionalDisplayText(item?.detail, 200) }
-              : {}),
-          }
-        : null;
+      if (!itemId || !label || !valueText) return null;
+      const delta =
+        item?.delta === undefined ? undefined : parseMetricDelta(item.delta);
+      const series =
+        item?.series === undefined ? undefined : parseMetricSeries(item.series);
+      if (
+        (item?.delta !== undefined && !delta) ||
+        (item?.series !== undefined && !series)
+      ) {
+        return null;
+      }
+      return {
+        id: itemId,
+        label,
+        value: valueText,
+        ...(optionalDisplayText(item?.detail, 200)
+          ? { detail: optionalDisplayText(item?.detail, 200) }
+          : {}),
+        ...(delta ? { delta } : {}),
+        ...(series ? { series } : {}),
+      };
     });
     return items.every(
       (item): item is NonNullable<typeof item> => item !== null,
@@ -772,8 +902,9 @@ function parseBlock(value: unknown): AriRenditionBlockV2 | null | "unknown" {
       raw.columns.length > 6 ||
       !Array.isArray(raw.rows) ||
       raw.rows.length > 20
-    )
+    ) {
       return null;
+    }
     const columns = raw.columns.map((entry) => {
       const column = record(entry);
       const columnId = id(column?.id);
@@ -784,8 +915,9 @@ function parseBlock(value: unknown): AriRenditionBlockV2 | null | "unknown" {
       !columns.every(
         (column): column is NonNullable<typeof column> => column !== null,
       )
-    )
+    ) {
       return null;
+    }
     const columnIds = new Set(columns.map((column) => column.id));
     const rows = raw.rows.map((entry) => {
       const row = record(entry);
@@ -869,6 +1001,88 @@ function parseBlock(value: unknown): AriRenditionBlockV2 | null | "unknown" {
       ? { type: "sources", version: 1, id: blockId, items }
       : null;
   }
+  if (raw.type === "diff") {
+    if (!Array.isArray(raw.rows) || raw.rows.length > 12) return null;
+    const rows = raw.rows.map((entry) => {
+      const row = record(entry);
+      const rowId = id(row?.id);
+      const label = displayText(row?.label, 120);
+      const before = displayText(row?.before, 500);
+      const after = displayText(row?.after, 500);
+      return rowId && label && before && after
+        ? { id: rowId, label, before, after }
+        : null;
+    });
+    return rows.length > 0 &&
+      rows.every((row): row is NonNullable<typeof row> => row !== null)
+      ? { type: "diff", version: 1, id: blockId, rows }
+      : null;
+  }
+  if (raw.type === "checklist") {
+    if (!Array.isArray(raw.items) || raw.items.length > 12) return null;
+    const items = raw.items.map((entry) => {
+      const item = record(entry);
+      const itemId = id(item?.id);
+      const label = displayText(item?.label, 120);
+      const state = item?.state;
+      return itemId &&
+        label &&
+        (state === "done" || state === "todo" || state === "blocked")
+        ? {
+            id: itemId,
+            label,
+            state: state as "done" | "todo" | "blocked",
+            ...(optionalDisplayText(item?.detail, 300)
+              ? { detail: optionalDisplayText(item?.detail, 300) }
+              : {}),
+          }
+        : null;
+    });
+    return items.length > 0 &&
+      items.every((item): item is NonNullable<typeof item> => item !== null)
+      ? { type: "checklist", version: 1, id: blockId, items }
+      : null;
+  }
+  if (raw.type === "preview") {
+    const subject = raw.subject;
+    if (
+      subject !== "event" &&
+      subject !== "ticket" &&
+      subject !== "page" &&
+      subject !== "discount"
+    ) {
+      return null;
+    }
+    if (!Array.isArray(raw.fields) || raw.fields.length > 12) return null;
+    const fields = raw.fields.map((entry) => {
+      const field = record(entry);
+      const fieldId = id(field?.id);
+      const label = displayText(field?.label, 120);
+      const valueText = displayText(field?.value, 500);
+      return fieldId && label && valueText
+        ? { id: fieldId, label, value: valueText }
+        : null;
+    });
+    const mediaUrl =
+      raw.media_url === undefined ? undefined : parseHttpsUrl(raw.media_url);
+    if (
+      fields.length === 0 ||
+      !fields.every(
+        (field): field is NonNullable<typeof field> => field !== null,
+      ) ||
+      (raw.media_url !== undefined && !mediaUrl)
+    ) {
+      return null;
+    }
+    return {
+      type: "preview",
+      version: 1,
+      id: blockId,
+      subject,
+      fields,
+      ...(mediaUrl ? { media_url: mediaUrl } : {}),
+    };
+  }
   const tone = raw.tone;
   const body = displayText(raw.body, 1000);
   return body && TONES.has(tone as AriRenditionTone)
@@ -899,8 +1113,9 @@ function parseAriRenditionV2(value: unknown): AriRenditionV2 | null {
     !body ||
     !Array.isArray(raw.blocks) ||
     raw.blocks.length > 24
-  )
+  ) {
     return null;
+  }
   const parsedBlocks = raw.blocks.map(parseBlock);
   if (parsedBlocks.some((block) => block === null)) return null;
   const blocks = parsedBlocks.filter(
@@ -915,8 +1130,9 @@ function parseAriRenditionV2(value: unknown): AriRenditionV2 | null {
       parsedActions.every(
         (action): action is AriRenditionActionV1 => action !== null,
       )
-    )
+    ) {
       actions = parsedActions;
+    }
   }
   const tone = raw.tone;
   const visualState = raw.state;
@@ -925,13 +1141,15 @@ function parseAriRenditionV2(value: unknown): AriRenditionV2 | null {
   if (
     visualState !== undefined &&
     !VISUAL_STATES.has(visualState as AriRenditionVisualState)
-  )
+  ) {
     return null;
+  }
   if (
     graphic !== undefined &&
     !GRAPHICS.has(graphic as AriRenditionGraphicVariant)
-  )
+  ) {
     return null;
+  }
   return {
     schema_version: 2,
     rendition_id: renditionId,
@@ -1008,7 +1226,8 @@ export function isSupersededRenditionTapAllowed(
 ): boolean {
   return (
     action.behavior.type === "local" &&
-    (action.behavior.command === "dismiss" || action.behavior.command === "copy")
+    (action.behavior.command === "dismiss" ||
+      action.behavior.command === "copy")
   );
 }
 

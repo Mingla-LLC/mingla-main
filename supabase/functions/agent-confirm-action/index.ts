@@ -83,6 +83,7 @@ import {
   ariRequirementsFromProposalArgs,
   type AriScopeIssue,
   ariScopeTextForTurn,
+  ariStructuredReconciliation,
   proposalScopeIssue,
   reconcileAriRequirements,
   resolveAriStatedScope,
@@ -131,6 +132,7 @@ import {
 
 const ARI_W1_MEMORY_VERSION_KEY = "ari-4637-w1-memory";
 const ARI_W2_ACTIVITY_VERSION_KEY = "ari-4637-w2-activity";
+const ARI_W3_SHAPES_VERSION_KEY = "ari-4637-w3-shapes";
 
 interface RequestBody {
   action: "confirm" | "cancel";
@@ -161,6 +163,7 @@ type Response_ =
     tool_name: string;
     result: unknown;
     requirement_reconciliation?: AriRequirementReconciliation[];
+    reconciliation?: ReturnType<typeof ariStructuredReconciliation>;
     followup_text?: string;
     next_pending_action_id?: string;
     task_state_revision?: number;
@@ -1226,7 +1229,7 @@ async function handleConfirmAction(args: {
   }
   const rolloutBrandId = conversationTask?.row.brand_id ??
     pending.related_brand_id ?? null;
-  const [w1Memory, w2Activity] = await Promise.all([
+  const [w1Memory, w2Activity, w3Shapes] = await Promise.all([
     readAriRollout(
       pendingStateClient,
       ARI_W1_MEMORY_VERSION_KEY,
@@ -1237,9 +1240,15 @@ async function handleConfirmAction(args: {
       ARI_W2_ACTIVITY_VERSION_KEY,
       rolloutBrandId,
     ),
+    readAriRollout(
+      pendingStateClient,
+      ARI_W3_SHAPES_VERSION_KEY,
+      rolloutBrandId,
+    ),
   ]);
   const w1MemoryOn = w1Memory.on;
   const w2ActivityOn = w2Activity.on;
+  const w3ShapesOn = w3Shapes.on;
 
   // #4389 AR-13 — a confirmation card is bound to the brand it was proposed
   // for; confirming it while another brand is selected is refused.
@@ -2320,6 +2329,10 @@ async function handleConfirmAction(args: {
   const displayRequirementReconciliation = requirementReconciliation.map((
     requirement,
   ) => ({ ...requirement, text: displayRequirement(requirement.text) }));
+  const structuredReconciliation = ariStructuredReconciliation(
+    displayRequirementReconciliation,
+    { phase: "receipt" },
+  );
   const displayUnreconciledRequirements = displayRequirementReconciliation
     .filter((item) => item.status === "needs_review");
   const rawFollowupText = unreconciledRequirements.length > 0
@@ -2386,6 +2399,9 @@ async function handleConfirmAction(args: {
               ...(requirementReconciliation.length > 0
                 ? {
                   requirement_reconciliation: displayRequirementReconciliation,
+                  ...(w3ShapesOn
+                    ? { reconciliation: structuredReconciliation }
+                    : {}),
                 }
                 : {}),
             },
@@ -2430,6 +2446,7 @@ async function handleConfirmAction(args: {
         toolArgs: continuation.toolArgs,
         pendingActionId: nextPendingActionId,
         capabilities: ariUiCapabilities,
+        shapesEnabled: w3ShapesOn,
       });
       const { error: nextMessageError } = await pendingStateClient.from(
         "agent_messages",
@@ -2578,7 +2595,10 @@ async function handleConfirmAction(args: {
     tool_name: tool.name,
     result,
     ...(requirementReconciliation.length > 0
-      ? { requirement_reconciliation: displayRequirementReconciliation }
+      ? {
+        requirement_reconciliation: displayRequirementReconciliation,
+        ...(w3ShapesOn ? { reconciliation: structuredReconciliation } : {}),
+      }
       : {}),
     followup_text: followupText,
     next,

@@ -37,6 +37,48 @@ export interface AriRequirementReconciliation extends AriIntentRequirement {
   matched_fields: string[];
 }
 
+export interface AriStructuredReconciliationV1 {
+  v: 1;
+  status: "complete" | "partial" | "not_checked";
+  covered: Array<{ text: string }>;
+  not_covered: Array<{
+    text: string;
+    reason: "not_supported" | "needs_value" | "not_saved" | "not_checked";
+    where?: string;
+  }>;
+}
+
+/** #4637 F.6 wire shape. It never upgrades an uncertain match into coverage. */
+export function ariStructuredReconciliation(
+  requirements: readonly AriRequirementReconciliation[],
+  options: { phase?: "proposal" | "receipt" } = {},
+): AriStructuredReconciliationV1 {
+  const phase = options.phase ?? "proposal";
+  const covered = requirements.filter((item) => item.status === "satisfied")
+    .map((item) => ({ text: item.text.slice(0, 120) }));
+  const not_covered = requirements.filter((item) =>
+    item.status === "needs_review"
+  ).map((item) => ({
+    text: item.text.slice(0, 120),
+    reason:
+      (phase === "receipt"
+        ? "not_saved"
+        : item.kind === "scope" || item.kind === "limit"
+        ? "needs_value"
+        : "not_checked") as "not_saved" | "needs_value" | "not_checked",
+  }));
+  return {
+    v: 1,
+    status: not_covered.length === 0
+      ? "complete"
+      : phase === "receipt" || covered.length > 0
+      ? "partial"
+      : "not_checked",
+    covered,
+    not_covered,
+  };
+}
+
 /** Canonical scope is evidence only when the proposal targets exactly it. */
 export function ariProposalMatchesStatedScope(
   args: Record<string, unknown>,

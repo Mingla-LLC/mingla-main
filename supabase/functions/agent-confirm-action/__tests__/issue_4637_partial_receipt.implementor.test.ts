@@ -5,7 +5,10 @@ import {
   assertEquals,
   assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { reconcileAriRequirements } from "../../_shared/ariRequirements.ts";
+import {
+  ariStructuredReconciliation,
+  reconcileAriRequirements,
+} from "../../_shared/ariRequirements.ts";
 
 Deno.test("#4637 receipt reconciliation uses execution result evidence", () => {
   const rows = reconcileAriRequirements(
@@ -29,6 +32,15 @@ Deno.test("#4637 receipt reconciliation uses execution result evidence", () => {
   );
   assertEquals(rows[0].status, "satisfied");
   assertEquals(rows[1].status, "needs_review");
+  assertEquals(ariStructuredReconciliation(rows, { phase: "receipt" }), {
+    v: 1,
+    status: "partial",
+    covered: [{ text: "capacity 60" }],
+    not_covered: [{
+      text: "mention the rooftop entrance",
+      reason: "not_saved",
+    }],
+  });
 
   const capacity = [{
     key: "capacity",

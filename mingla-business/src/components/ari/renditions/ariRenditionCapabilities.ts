@@ -37,6 +37,8 @@ export interface AriUiCapabilitiesV2 {
     activity_detail?: 1;
     work_trail?: 1;
     stream?: 1;
+    extra_blocks?: ("diff" | "checklist" | "preview")[];
+    metric_series?: 1;
   };
 }
 
@@ -61,6 +63,13 @@ export function buildAriUiCapabilities(input: {
     platform,
     app_version: input.appVersion?.trim() || "unknown",
     runtime_version: input.runtimeVersion?.trim() || null,
-    features: { batch: 1, activity_detail: 1, work_trail: 1, stream: 1 },
+    features: {
+      batch: 1,
+      activity_detail: 1,
+      work_trail: 1,
+      stream: 1,
+      extra_blocks: ["diff", "checklist", "preview"],
+      metric_series: 1,
+    },
   };
 }
