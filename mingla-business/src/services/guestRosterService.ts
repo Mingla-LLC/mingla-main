@@ -5,6 +5,7 @@ import type {
   GuestRosterPage,
   GuestRosterSort,
 } from "../types/guestRoster";
+import { newUuid } from "../lib/secureId";
 
 export interface GuestRosterListInput {
   eventId: string;
@@ -31,14 +32,7 @@ export class GuestRosterError extends Error {
 }
 
 export function createGuestRosterRequestId(): string {
-  const maybeCrypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (typeof maybeCrypto?.randomUUID === "function") return maybeCrypto.randomUUID();
-  const template = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx";
-  return template.replace(/[xy]/g, (character) => {
-    const random = Math.floor(Math.random() * 16);
-    const value = character === "x" ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
+  return newUuid();
 }
 
 const asObject = (value: unknown): Record<string, unknown> => {

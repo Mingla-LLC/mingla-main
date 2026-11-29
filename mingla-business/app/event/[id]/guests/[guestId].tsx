@@ -53,6 +53,7 @@ import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Pill } from "../../../../src/components/ui/Pill";
 import { Sheet } from "../../../../src/components/ui/Sheet";
 import { Toast } from "../../../../src/components/ui/Toast";
+import { newUuid } from "../../../../src/lib/secureId";
 
 // ---- Helpers --------------------------------------------------------
 
@@ -151,14 +152,7 @@ const orderStatusPill = (order: OrderRecord): OrderStatusPillSpec => {
   }
 };
 
-const newRequestId = (): string => {
-  const cryptoLike = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (cryptoLike?.randomUUID) return cryptoLike.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-  });
-};
+const newRequestId = (): string => newUuid();
 
 const formatClock = (iso: string): string => {
   const d = new Date(iso);

@@ -7,12 +7,10 @@ import { Button } from "../ui/Button";
 import { IconChrome } from "../ui/IconChrome";
 import { Sheet } from "../ui/Sheet";
 import { formatOccurrenceLine } from "../../utils/eventDateDisplay";
+import { newUuid } from "../../lib/secureId";
 
 const loadLinks = () => import("../../services/ticketLinksService");
-const requestId = () => globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-  const r = (Math.random() * 16) | 0;
-  return (c === "x" ? r : (r & 3) | 8).toString(16);
-});
+const requestId = (): string => newUuid();
 
 export const TicketLinkRequestsSheet: React.FC<{
   visible: boolean;

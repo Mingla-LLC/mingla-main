@@ -29,6 +29,7 @@ import {
   previewMarketingCampaignGroup,
 } from "./marketingBookSendService";
 import { bookPricingErrorCopy, partialSendLine } from "./campaignSendCopy";
+import { newUuid } from "../../lib/secureId";
 
 export type CampaignChannel = "email" | "sms" | "push";
 
@@ -52,9 +53,18 @@ export interface PrepareSiblingInput {
   existingCampaignId: string | null;
 }
 
+/** #4656 — a strict v4 UUID from the one secure ID owner; throws `secure_random_unavailable`. */
 export function newSiblingRequestId(): string {
-  return globalThis.crypto?.randomUUID?.() ??
-    `${Date.now().toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+  return newUuid();
+}
+
+/** #4656 D3 — the app built a bad request ID; nothing was sent or charged. */
+export const BLAST_APP_PROBLEM_COPY =
+  "This send couldn't start because of an app problem. Nothing was sent or charged. Close the review and try again.";
+
+/** #4656 — the error codes that mean the app, not the host, made a bad request. */
+export function isBlastAppProblemCode(code: string): boolean {
+  return code.includes("BOOK_BLAST_INVALID_ID") || code.includes("secure_random_unavailable");
 }
 
 export function siblingErrorMessage(channel: CampaignChannel, error: unknown): string {
@@ -62,6 +72,7 @@ export function siblingErrorMessage(channel: CampaignChannel, error: unknown): s
     ? error.code
     : error instanceof Error ? error.message : "FAILED";
   const label = channel === "push" ? "Push" : channel === "sms" ? "SMS" : "Email";
+  if (isBlastAppProblemCode(code)) return `${label}: ${BLAST_APP_PROBLEM_COPY}`;
   if (code.includes("ZERO_RECIPIENTS")) return `${label}: no one in this audience can receive it.`;
   if (code.includes("MONTHLY_CAP")) return `${label}: this would go over your monthly limit.`;
   if (code.includes("ALL_RECIPIENTS_FAILED")) {

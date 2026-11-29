@@ -58,6 +58,7 @@ import {
   type MenuTextField as MenuTextFieldKind,
   type MenuTextSaveFailure,
 } from "./menuTextValidation";
+import { newUuid } from "../../lib/secureId";
 
 export interface MenuCategorySheetSaveInput {
   id: string;
@@ -997,16 +998,7 @@ const styles = StyleSheet.create({
 });
 
 function createMenuCategoryId(): string {
-  const cryptoValue = (globalThis as { crypto?: { randomUUID?: () => string } })
-    .crypto;
-  if (typeof cryptoValue?.randomUUID === "function") {
-    return cryptoValue.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
-    const random = (Math.random() * 16) | 0;
-    const value = char === "x" ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
+  return newUuid();
 }
 
 export default MenuCategorySheet;

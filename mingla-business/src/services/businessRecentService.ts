@@ -1,5 +1,5 @@
 import { deriveLiveStatus } from "../utils/eventLifecycle";
-import { ensureSecureRandom } from "../lib/secureRandomSafe";
+import { newUuid } from "../lib/secureId";
 import type { LiveEvent } from "../store/liveEventStore";
 import { businessRecentDestination } from "../utils/routeForEventRow";
 import {
@@ -254,19 +254,13 @@ export async function clearBusinessRecentCachedScope(
 let fallbackOperationSequence = 0;
 
 export function newRecentOperationId(): string {
-  ensureSecureRandom();
-  const cryptoRef = (globalThis as { crypto?: Crypto }).crypto;
-  if (cryptoRef !== undefined && typeof cryptoRef.randomUUID === "function") {
-    return cryptoRef.randomUUID();
-  }
-  if (typeof cryptoRef?.getRandomValues === "function") {
-    const bytes = cryptoRef.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = Array.from(bytes, (byte) =>
-      byte.toString(16).padStart(2, "0"),
-    ).join("");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  // #4656 — the secure id comes from the one owner. A Recent write is a
+  // best-effort pointer, so with no secure source it keeps its existing
+  // collision-bounded clock + sequence id (never Math.random).
+  try {
+    return newUuid();
+  } catch {
+    // fall through to the bounded local id below
   }
   fallbackOperationSequence = (fallbackOperationSequence + 1) & 0xffff;
   const clock = Date.now().toString(16).padStart(12, "0").slice(-12);

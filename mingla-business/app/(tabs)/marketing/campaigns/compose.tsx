@@ -206,6 +206,8 @@ import {
   type BlastChannel,
 } from "../../../../src/features/marketing/blastSendModel";
 import {
+  BLAST_APP_PROBLEM_COPY,
+  isBlastAppProblemCode,
   confirmSiblingChannels,
   discardSiblingDrafts,
   campaignPreviewInput,
@@ -218,6 +220,7 @@ import {
   type CampaignChannel,
   type SiblingChannelState,
 } from "../../../../src/services/marketing/campaignChannelGroupService";
+import { newUuid } from "../../../../src/lib/secureId";
 import { listGroupDrafts } from "../../../../src/services/marketing/marketingBookSendService";
 import {
   bookPricingErrorCopy,
@@ -737,6 +740,8 @@ export default function ComposeCampaignRoute(): React.ReactElement {
 
   const bookPreviewFailure = (error: unknown): string => {
     const code = error instanceof Error ? error.message : "BOOK_BLAST_FAILED";
+    // #4656 D3 — a bad request ID (or no secure random source) is an app problem.
+    if (isBlastAppProblemCode(code)) return BLAST_APP_PROBLEM_COPY;
     if (code.includes("PREVIEW_STALE") && isManualAudience)
       return "This group changed after preview. Refresh to get the current recipients and cost.";
     // #4273 P2-a — the same words a method sent alongside this one shows.
@@ -1410,10 +1415,16 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                 `Reach changed from ${bookQuote.reachableCount} to ${next.reachableCount}; cost changed from ${bookQuote.estimatedCostMinor ?? "not metered"} to ${next.estimatedCostMinor ?? "not metered"}.`,
               );
               setBookQuote(next);
-              setBookRequestId(
-                globalThis.crypto?.randomUUID?.() ??
-                  `${Date.now().toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`,
-              );
+              let retryRequestId: string;
+              try {
+                retryRequestId = newUuid();
+              } catch {
+                // #4656 D1 — no secure random source (secure_random_unavailable):
+                // say so instead of minting a weak id.
+                setErrorBanner(BLAST_APP_PROBLEM_COPY);
+                return;
+              }
+              setBookRequestId(retryRequestId);
               setBookStaleWarning(true);
               return;
             }
@@ -1543,9 +1554,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
     setBookQuote(null);
     setGroupFigures(null);
     setShowReview(true);
-    const newRequestId = (): string =>
-      globalThis.crypto?.randomUUID?.() ??
-        `${Date.now().toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+    const newRequestId = (): string => newUuid();
     try {
       if (sealedAudienceKind === "combined_sources" && accountId !== null && brandId !== null && audienceId !== null) {
         setSiblingsPending(true);

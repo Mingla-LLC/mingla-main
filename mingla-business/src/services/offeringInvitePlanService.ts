@@ -10,6 +10,7 @@ import type { BookCursor, BrandPeopleBookPage } from "../types/people";
 import type { ManualGroupSummary } from "../types/marketing";
 import { listBrandPeople } from "./peopleService";
 import { supabase } from "./supabase";
+import { newUuid } from "../lib/secureId";
 
 export type WizardOfferingType = "event" | "rsvp" | "experience" | "trip";
 export type WizardInvitePlanState = "draft" | "locked";
@@ -205,17 +206,13 @@ async function rpc<T>(name: string, args: Record<string, unknown>, parse: (value
   return parse(data);
 }
 
+/** #4656 — from the one secure ID owner; no source maps into the typed error. */
 export const createWizardInviteRequestId = (): string => {
-  const cryptoValue = globalThis.crypto;
-  if (typeof cryptoValue?.randomUUID === "function") return cryptoValue.randomUUID();
-  if (typeof cryptoValue?.getRandomValues !== "function") {
+  try {
+    return newUuid();
+  } catch {
     throw new WizardInvitePlanError("wizard_invite_secure_random_unavailable", false);
   }
-  const bytes = cryptoValue.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const value = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
 };
 
 export const getWizardInvitePlan = (eventId: string): Promise<WizardInvitePlan> =>

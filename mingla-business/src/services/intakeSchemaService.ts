@@ -39,6 +39,7 @@ import {
   type TripRevisionCursor,
 } from "./tripsService";
 import { createCheckoutAttemptId } from "@mingla/offering-rendering/ticketCheckoutContract";
+import { newUuid } from "../lib/secureId";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -1009,22 +1010,7 @@ export function createBlankQuestion(
   return base;
 }
 
-/**
- * Generate a v4 UUID. RN doesn't have `crypto.randomUUID()` everywhere; this
- * fallback uses `Math.random` only when crypto is unavailable. Adequate for
- * client-side IDs that get DB-validated.
- */
+/** A v4 UUID from the one secure ID owner (#4656). */
 function cryptoRandomUuidV4(): string {
-  // Prefer native crypto.randomUUID when available (RN 0.81+ / modern Web)
-  const g = globalThis as { crypto?: { randomUUID?: () => string } };
-  if (g.crypto?.randomUUID) {
-    return g.crypto.randomUUID();
-  }
-  // Fallback: RFC4122 v4 from Math.random (sufficient for client-mint IDs;
-  // DB checks length only and trusts client-uniqueness within a small schema)
-  const rand = (n: number): string =>
-    Math.floor(Math.random() * (1 << n))
-      .toString(16)
-      .padStart(Math.ceil(n / 4), "0");
-  return `${rand(16)}${rand(16)}-${rand(16)}-4${rand(12)}-${["8", "9", "a", "b"][Math.floor(Math.random() * 4)]}${rand(12)}-${rand(16)}${rand(16)}${rand(16)}`;
+  return newUuid();
 }

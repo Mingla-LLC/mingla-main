@@ -84,6 +84,7 @@ import {
   tabRoundsLabel,
   type OrderPadVenueRef,
 } from "./venueOrderPad";
+import { newUuid } from "../../../lib/secureId";
 
 type PadStep = "where" | "build" | "sent";
 
@@ -1155,14 +1156,11 @@ export function VenueOrderPadSheet({
 }
 
 /**
- * One key per SEND gesture. `crypto.randomUUID` is not present on every RN
- * runtime this app boots on, so the fallback is a real one rather than a
- * throw — a pad that cannot mint a key is a pad that cannot take an order.
+ * One key per SEND gesture, from the one secure ID owner (#4656). Every
+ * supported binary installs the secure random source at app entry.
  */
 function newSubmitKey(): string {
-  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (c?.randomUUID !== undefined) return `pad:${c.randomUUID()}`;
-  return `pad:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 12)}`;
+  return `pad:${newUuid()}`;
 }
 
 const styles = StyleSheet.create({
