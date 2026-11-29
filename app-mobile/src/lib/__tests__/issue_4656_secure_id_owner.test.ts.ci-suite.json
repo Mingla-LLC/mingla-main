@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/lib/__tests__/issue_4656_secure_id_owner.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4656-explorer-secure-id-owner",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

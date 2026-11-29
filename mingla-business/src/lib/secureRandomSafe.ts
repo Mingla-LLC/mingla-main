@@ -27,6 +27,7 @@
  */
 
 let installed = false;
+let warned = false;
 
 export function ensureSecureRandom(): boolean {
   if (installed) return true;
@@ -40,6 +41,8 @@ export function ensureSecureRandom(): boolean {
   } catch (err) {
     // Expected on every binary built before 2026-08-13. NOT silent: one
     // boot-time warn keeps the degrade diagnosable without crashing eval.
+    if (warned) return false;
+    warned = true;
     console.warn(
       "[secureRandomSafe] RNGetRandomValues native module unavailable — secure id generation will fail until the next native build ships it.",
       err,

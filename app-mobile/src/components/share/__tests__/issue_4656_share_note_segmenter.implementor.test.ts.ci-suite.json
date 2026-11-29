@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/components/share/__tests__/issue_4656_share_note_segmenter.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4656-explorer-share-note-segmenter",
+  "profile": "deno-2-unit",
+  "permissions": ["read", "net"]
+}

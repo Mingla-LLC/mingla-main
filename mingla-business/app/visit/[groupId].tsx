@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LazyVisitBooking } from "../../src/components/venue/guest/LazyVenueGuestScreens";
 import { useWebDocumentTitle } from "../../src/hooks/useWebDocumentTitle";
+import { ROUTE_PLACEHOLDER_UUID } from "../../src/lib/secureId";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,7 +25,7 @@ export default function VisitBookingRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ groupId?: string | string[]; paid?: string | string[] }>();
   const raw = one(params.groupId);
-  const groupId = raw !== null && UUID.test(raw) ? raw.toLowerCase() : "00000000-0000-4000-8000-000000000000";
+  const groupId = raw !== null && UUID.test(raw) ? raw.toLowerCase() : ROUTE_PLACEHOLDER_UUID;
   // #4490 fix 3 (N109) — the tab said "Mingla Host" after a fresh load.
   useWebDocumentTitle("Your booking · Mingla");
   return (

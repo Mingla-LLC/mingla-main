@@ -208,6 +208,8 @@ function loadDeliveryHarness() {
     if (specifier === '@react-native-async-storage/async-storage') return { __esModule:true, default:asyncStorage };
     if (specifier === '@mingla/sharing') return require(path.join(ROOT, 'packages/sharing'));
     if (specifier === './supabase') return { supabase };
+    // #4656: the one secure id owner; Node has crypto.randomUUID.
+    if (specifier === '../lib/secureId.ts') return { newUuid: () => globalThis.crypto.randomUUID() };
     throw new Error(`unexpected dependency: ${specifier}`);
   };
   vm.runInNewContext(output, {

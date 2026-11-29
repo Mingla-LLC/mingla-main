@@ -10,14 +10,14 @@
  * release ships handlers for kind:"queued" / kind:"waitlist_offered" (SPEC Q3).
  */
 
+import { secureRandomBytes } from "../lib/secureId";
+
 const STORAGE_PREFIX = "mingla.queueDeviceToken.v1:";
 
 const HEX_64 = /^[0-9a-f]{64}$/;
 
 export function mintQueueDeviceToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes)
+  return Array.from(secureRandomBytes(32))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }

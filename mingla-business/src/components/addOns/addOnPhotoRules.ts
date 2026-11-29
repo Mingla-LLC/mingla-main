@@ -5,6 +5,8 @@
  * Supabase image transformation (standing hold #1643).
  */
 
+import { newUuid } from "../../lib/secureId";
+
 export const ADD_ON_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 export const ADD_ON_PHOTO_FULL_EDGE = 1080;
 export const ADD_ON_PHOTO_FULL_QUALITY = 0.8;
@@ -39,17 +41,7 @@ export const fitLongEdge = (
 };
 
 /** A fresh v4-shaped id for the storage file name. */
-export const newAddOnPhotoId = (): string => {
-  const cryptoRef = (globalThis as { crypto?: Crypto }).crypto;
-  if (cryptoRef !== undefined && typeof cryptoRef.randomUUID === "function") {
-    return cryptoRef.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
-    const random = (Math.random() * 16) | 0;
-    const value = char === "x" ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
-};
+export const newAddOnPhotoId = (): string => newUuid();
 
 export interface PreparedAddOnPhoto {
   full: Uint8Array | Blob;

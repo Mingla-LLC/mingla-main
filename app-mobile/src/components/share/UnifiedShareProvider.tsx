@@ -717,8 +717,11 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     if (!visible || (listPhase !== 'list' && listPhase !== 'empty')) return;
     markShareRecipientsRendered(recipientsReady ? 'network' : 'cache');
   }, [listPhase, recipientsReady, visible]);
+  // #4656 — with no grapheme segmenter (Hermes without the Intl.Segmenter
+  // polyfill) the note is kept as typed, the sheet says notes can't be added,
+  // and sending with a note stays off. Never a silent dropped keystroke.
   const noteState = useMemo(() => {
-    try { return normalizeContentShareNote(note); } catch { return { note: null, graphemeCount: 0 }; }
+    try { return { ...normalizeContentShareNote(note), unavailable: false }; } catch { return { note: null, graphemeCount: 0, unavailable: true }; }
   }, [note]);
   const failedCount = Object.values(deliveryState).filter((state) => state === 'failed').length;
   const sendLabel = sending ? `Sending to ${selected.size}…` : failedCount > 0 ? `Retry ${selected.size}` : selected.size === 0 ? 'Select someone in Mingla' : `Send to ${selected.size} ${selected.size === 1 ? 'chat' : 'chats'}`;
@@ -736,8 +739,8 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
   const header = useMemo(() => <View style={styles.header}><Text ref={shareHeadingRef} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail" style={styles.heading}>{shareHeading}</Text><Pressable style={styles.closeTarget} accessibilityRole="button" accessibilityLabel="Close share" disabled={sending} onPress={outcome.kind === 'success' ? finishSuccess : close}><Text style={styles.close}>×</Text></Pressable></View>, [close, finishSuccess, outcome.kind, sending, shareHeading, styles]);
   const footer = useMemo(() => (outcome.kind === 'success'
     ? <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}><Pressable accessibilityRole="button" onPress={finishSuccess} style={styles.sendButton}><Text style={styles.sendText}>Done</Text></Pressable></View>
-    : <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>{prepared && isOffline ? <Text accessibilityLiveRegion="polite" style={styles.offlineCopy}>{"You're offline. Reconnect to send in Mingla."}</Text> : null}<Pressable accessibilityRole="button" disabled={!prepared || selected.size === 0 || sending || isOffline} onPress={() => void send()} style={[styles.sendButton, (!prepared || selected.size === 0 || sending || isOffline) && styles.disabled]}><Text style={styles.sendText}>{sendLabel}</Text></Pressable></View>
-  ), [finishSuccess, insets.bottom, isOffline, outcome.kind, prepared, selected.size, send, sendLabel, sending, styles]);
+    : <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>{prepared && isOffline ? <Text accessibilityLiveRegion="polite" style={styles.offlineCopy}>{"You're offline. Reconnect to send in Mingla."}</Text> : null}<Pressable accessibilityRole="button" disabled={!prepared || selected.size === 0 || sending || isOffline || noteState.unavailable} onPress={() => void send()} style={[styles.sendButton, (!prepared || selected.size === 0 || sending || isOffline || noteState.unavailable) && styles.disabled]}><Text style={styles.sendText}>{sendLabel}</Text></Pressable></View>
+  ), [finishSuccess, insets.bottom, isOffline, noteState.unavailable, outcome.kind, prepared, selected.size, send, sendLabel, sending, styles]);
 
   const onListHeaderLayout = useCallback((event: LayoutChangeEvent): void => {
     listHeaderHeight.current = event.nativeEvent.layout.height;
@@ -797,8 +800,8 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
 
   const listFooter = useMemo(() => {
     if (outcome.kind === 'success') return null;
-    return <View style={styles.listFooter}>{!noteExpanded ? <Pressable accessibilityRole="button" onPress={() => setNoteExpanded(true)} style={styles.noteCollapsed}><Text style={styles.noteLabel}>Add a note (optional)</Text></Pressable> : <View><BottomSheetTextInput editable={!sending && Object.keys(deliveryState).length === 0} value={note} onChangeText={(value) => { try { setNote(normalizeContentShareNote(value).note ?? ''); } catch { /* unsupported engine: preserve prior note */ } }} multiline maxLength={480} placeholder="Add a note for the people you chose" placeholderTextColor="#6B7280" style={styles.note} />{noteState.graphemeCount >= 100 ? <Text accessibilityLiveRegion="polite" style={styles.counter}>{noteState.graphemeCount}/120</Text> : null}</View>}</View>;
-  }, [deliveryState, note, noteExpanded, noteState.graphemeCount, outcome.kind, sending, styles]);
+    return <View style={styles.listFooter}>{!noteExpanded ? <Pressable accessibilityRole="button" onPress={() => setNoteExpanded(true)} style={styles.noteCollapsed}><Text style={styles.noteLabel}>Add a note (optional)</Text></Pressable> : <View><BottomSheetTextInput editable={!sending && Object.keys(deliveryState).length === 0} value={note} onChangeText={(value) => { try { setNote(normalizeContentShareNote(value).note ?? ''); } catch { warnShareNoteSegmenterUnavailable(); setNote(value); } }} multiline maxLength={480} placeholder="Add a note for the people you chose" placeholderTextColor="#6B7280" style={styles.note} />{noteState.unavailable ? <Text accessibilityLiveRegion="polite" style={styles.noteUnavailable}>{SHARE_NOTE_UNAVAILABLE_COPY}</Text> : null}{noteState.graphemeCount >= 100 ? <Text accessibilityLiveRegion="polite" style={styles.counter}>{noteState.graphemeCount}/120</Text> : null}</View>}</View>;
+  }, [deliveryState, note, noteExpanded, noteState.graphemeCount, noteState.unavailable, outcome.kind, sending, styles]);
 
   const renderRecipient = useCallback<ListRenderItem<ShareRecipientRow>>(({ item }) => <RecipientRow
     recipient={item}
@@ -839,6 +842,17 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
   </UnifiedShareContext.Provider>;
 }
 
+/** #4656 — shown when this device cannot count a note the way the server does. */
+export const SHARE_NOTE_UNAVAILABLE_COPY = "Notes can't be added on this device yet. You can still send without one.";
+
+let shareNoteSegmenterWarned = false;
+/** #4656 — one log per app session, never a silent catch. */
+function warnShareNoteSegmenterUnavailable(): void {
+  if (shareNoteSegmenterWarned) return;
+  shareNoteSegmenterWarned = true;
+  console.warn('[share-note] grapheme_segmenter_unavailable');
+}
+
 const createStyles = (dark: boolean) => {
   const sheet = dark ? '#0C0E12' : '#FFFFFF';
   const surface = dark ? '#17191F' : '#F9FAFB';
@@ -854,7 +868,7 @@ const createStyles = (dark: boolean) => {
     actionRow:{height:52,flexDirection:'row',gap:8},action:{flex:1,minHeight:52,borderRadius:16,backgroundColor:surface,borderWidth:1,borderColor:border,alignItems:'center',justifyContent:'center'},copyAction:{width:52,height:52,borderRadius:16,backgroundColor:surface,borderWidth:1,borderColor:border,alignItems:'center',justifyContent:'center'},actionText:{fontSize:16,fontWeight:'700',color:primary},disabled:{opacity:.45},readinessRow:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},readinessStatus:{flex:1,flexDirection:'row',alignItems:'center',gap:8},readinessText:{flex:1,fontSize:13,lineHeight:18,fontWeight:'500',color:secondary},readinessError:{color:error},readinessRetry:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},sectionHeading:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},sectionTitle:{fontSize:16,lineHeight:24,fontWeight:'600',color:primary},helper:{fontSize:12,lineHeight:16,fontWeight:'500',color:secondary},searchWrap:{minHeight:48,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:12,backgroundColor:surface,flexDirection:'row',alignItems:'center',gap:8},search:{flex:1,minHeight:46,paddingHorizontal:0,color:primary,backgroundColor:'transparent'},
     sharerControl:{minHeight:72,flexDirection:'row',alignItems:'center',gap:12,padding:12,borderRadius:14,borderWidth:1,borderColor:border,backgroundColor:surface},sharerCopy:{flex:1,gap:3},sharerTitle:{fontSize:14,lineHeight:19,fontWeight:'700',color:primary},sharerBody:{fontSize:12,lineHeight:17,fontWeight:'500',color:secondary},
     recipient:{minHeight:60,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:8,paddingVertical:8,borderRadius:12,borderWidth:1,borderColor:'transparent'},recipientFixed:{height:60,minHeight:60,paddingVertical:0},recipientSelected:{backgroundColor:selected,borderColor:colors.primary},placeholderRow:{height:60,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:8},placeholderAvatar:{width:44,height:44,borderRadius:22,backgroundColor:dark?'rgba(255,255,255,.07)':'#F3F4F6'},placeholderBar:{height:12,borderRadius:6,backgroundColor:dark?'rgba(255,255,255,.07)':'#F3F4F6'},avatar:{width:44,height:44,borderRadius:22},avatarFallback:{width:44,height:44,borderRadius:22,backgroundColor:dark?'#342A24':'#ece4dc',alignItems:'center',justifyContent:'center'},avatarText:{fontWeight:'700',color:dark?'#F7C49D':'#5f4939'},recipientCopy:{flex:1},recipientName:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},recipientMeta:{fontSize:12,lineHeight:16,fontWeight:'500',color:secondary,marginTop:2},check:{width:24,height:24,borderRadius:12,borderWidth:1.5,borderColor:dark?'rgba(255,255,255,.5)':'#9CA3AF',alignItems:'center',justifyContent:'center'},checkActive:{backgroundColor:colors.primary,borderColor:colors.primary},checkText:{fontSize:15,fontWeight:'800',color:'#0C0E12'},sentLabel:{fontSize:12,fontWeight:'700',color:success},
-    noteCollapsed:{minHeight:48,borderRadius:12,borderWidth:1,borderColor:border,justifyContent:'center',paddingHorizontal:14},noteLabel:{fontSize:15,color:primary},note:{minHeight:64,maxHeight:96,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:14,paddingVertical:10,color:primary,backgroundColor:surface},counter:{alignSelf:'flex-end',fontSize:12,color:secondary,marginTop:4},
+    noteCollapsed:{minHeight:48,borderRadius:12,borderWidth:1,borderColor:border,justifyContent:'center',paddingHorizontal:14},noteLabel:{fontSize:15,color:primary},note:{minHeight:64,maxHeight:96,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:14,paddingVertical:10,color:primary,backgroundColor:surface},counter:{alignSelf:'flex-end',fontSize:12,color:secondary,marginTop:4},noteUnavailable:{fontSize:13,lineHeight:18,color:secondary,marginTop:4},
     footer:{paddingTop:12,paddingHorizontal:16,paddingBottom:12,backgroundColor:sheet,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:border,gap:8},offlineCopy:{fontSize:13,lineHeight:18,textAlign:'center',color:secondary},sendButton:{height:52,borderRadius:16,backgroundColor:colors.primary,alignItems:'center',justifyContent:'center'},sendText:{fontSize:17,fontWeight:'800',color:'#0C0E12'},errorRow:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},errorText:{color:error},retry:{fontWeight:'700',color:dark?'#F7A15F':'#9A470A'},emptyWrap:{paddingVertical:8,gap:4},emptyTitle:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},empty:{fontSize:13,lineHeight:18,fontWeight:'500',color:secondary},noResults:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},resultBanner:{color:success,backgroundColor:dark?'#12321F':'#F0FDF4',padding:12,borderRadius:12},errorBanner:{color:error,backgroundColor:dark?'#351719':'#FEF2F2',padding:12,borderRadius:12},successState:{minHeight:260,alignItems:'center',justifyContent:'center',gap:16},successCheck:{width:64,height:64,borderRadius:32,backgroundColor:colors.primary,alignItems:'center',justifyContent:'center'},successCheckText:{fontSize:32,fontWeight:'800',color:'#0C0E12'},successTitle:{fontSize:20,lineHeight:28,fontWeight:'700',color:primary},
   });
 };

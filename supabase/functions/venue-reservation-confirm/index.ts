@@ -32,7 +32,7 @@
 // ===========================================================================
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { wrapEdgeHandler } from "../_shared/structuredLog.ts";
+import { logError, wrapEdgeHandler } from "../_shared/structuredLog.ts";
 // ISSUE-865 WP-B — post-finalize ad-conversion hook (idempotent + fail-open).
 import { fireAdConversion } from "../_shared/adConversionFire.ts";
 // ISSUE-1326 — Paystack (NG) fast-path verify + the SHARED reservation finalize
@@ -100,6 +100,9 @@ interface SessionRow {
   attribution_click_id: string | null;
 }
 
+const RESERVATION_DRAFT_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 serve(wrapEdgeHandler("venue-reservation-confirm", async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: ticketCorsHeaders });
@@ -123,6 +126,10 @@ serve(wrapEdgeHandler("venue-reservation-confirm", async (req) => {
   if (!sessionId || !buyerStatusToken) {
     return jsonResponse({ error: "invalid_input" }, 400);
   }
+  // #4656 — a malformed draft id is named before Postgres can raise 22P02.
+  if (!RESERVATION_DRAFT_ID_PATTERN.test(sessionId)) {
+    return jsonResponse({ error: "invalid_input" }, 400);
+  }
 
   const supabase = serviceClient();
   const { data: sessionRow, error: sessionErr } = await supabase
@@ -131,10 +138,12 @@ serve(wrapEdgeHandler("venue-reservation-confirm", async (req) => {
     .eq("id", sessionId)
     .maybeSingle();
   if (sessionErr !== null) {
-    return jsonResponse({
-      error: "session_lookup_failed",
-      detail: sessionErr.message,
-    }, 500);
+    // #4656 — the raw Postgres message is logged, never returned.
+    logError("venue-reservation-confirm session lookup failed", sessionErr.message, {
+      fn: "venue-reservation-confirm",
+      pg_code: typeof sessionErr.code === "string" ? sessionErr.code : null,
+    });
+    return jsonResponse({ error: "session_lookup_failed" }, 500);
   }
   if (sessionRow === null) {
     return jsonResponse({ error: "session_not_found" }, 404);

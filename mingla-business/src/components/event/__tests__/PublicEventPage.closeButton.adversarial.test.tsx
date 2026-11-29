@@ -613,6 +613,11 @@ const renderPublicEventPage = (
             forEvent: (eventId: string) => ["brand-forms", "public-rsvp", eventId],
           },
         };
+      // #4656 Harness registration only — ADDITION, no assertion changed. The
+      // chip-in request id comes from the one secure id owner; outside the
+      // close-callback contract.
+      case "../../lib/secureId":
+        return { newUuid: () => "00000000-0000-4000-8000-000000000000" };
       default:
         throw new Error(`Unexpected PublicEventPage dependency: ${request}`);
     }

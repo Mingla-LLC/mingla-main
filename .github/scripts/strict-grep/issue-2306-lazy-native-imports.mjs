@@ -32,6 +32,13 @@ const GUARDED = [
     roots: ["mingla-business/src", "mingla-business/app"],
   },
   {
+    // #4656 — the Explorer app now installs the polyfill itself (at app entry,
+    // through this owner) instead of relying on Mixpanel's side effect.
+    pkg: "react-native-get-random-values",
+    owner: "app-mobile/src/lib/secureRandomSafe.ts",
+    roots: ["app-mobile/src", "app-mobile/app"],
+  },
+  {
     // #1758's original guard, folded in so all three share one contract.
     pkg: "@react-native-community/netinfo",
     owner: "mingla-business/src/lib/netinfoSafe.ts",

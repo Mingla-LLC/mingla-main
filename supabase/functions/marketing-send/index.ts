@@ -27,6 +27,7 @@
 //   - Phase A schema: supabase/migrations/20260602000003_orch_0815_marketing_hub_phase_a.sql
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { logError } from "../_shared/structuredLog.ts";
 import {
   jsonResponse,
   serviceClient,
@@ -633,6 +634,9 @@ export async function handleMarketingSendRequest(
         (body.scheduledFor !== null && body.scheduledFor !== undefined &&
           typeof body.scheduledFor !== "string")
       ) return jsonResponse({ error: "BOOK_BLAST_PREVIEW_STALE" }, 409);
+      // #4656 — a malformed id is the app's bug: name it, before any RPC.
+      const invalidId = invalidConfirmIdField(body.campaign_id, body.client_request_id);
+      if (invalidId !== null) return invalidConfirmIdResponse(invalidId);
       try {
         const existing = await findExistingBookSend(
           supabase,
@@ -652,9 +656,7 @@ export async function handleMarketingSendRequest(
           );
         }
       } catch (error) {
-        return bookRpcErrorResponse(
-          error instanceof Error ? error.message : String(error),
-        );
+        return bookRpcErrorResponse(error, "biz_marketing_book_existing_result_v1");
       }
     }
     const candidates = await supabase.rpc(
@@ -668,7 +670,7 @@ export async function handleMarketingSendRequest(
       { p_actor_id: actor.user.id, p_campaign_id: body.campaign_id },
     );
     if (candidates.error) {
-      return bookRpcErrorResponse(candidates.error.message);
+      return bookRpcErrorResponse(candidates.error, "quote_candidates");
     }
     const publicPeopleQuote = (
       value: Awaited<ReturnType<typeof buildMarketingBookQuote>>,
@@ -789,7 +791,7 @@ export async function handleMarketingSendRequest(
       },
     );
     if (confirmed.error) {
-      return bookRpcErrorResponse(confirmed.error.message);
+      return bookRpcErrorResponse(confirmed.error, "confirm_send");
     }
     if ((confirmed.data as { replay?: boolean } | null)?.replay === true) {
       try {
@@ -810,9 +812,7 @@ export async function handleMarketingSendRequest(
           existingBookSendResponse(existing),
         );
       } catch (error) {
-        return bookRpcErrorResponse(
-          error instanceof Error ? error.message : String(error),
-        );
+        return bookRpcErrorResponse(error, "biz_marketing_book_existing_result_v1");
       }
     }
     // A null schedule is the direct-send contract: atomically confirmed SQL
@@ -902,12 +902,17 @@ export async function handlePushCampaignAction(
   body: PushActionBody,
   dispatch?: PushDispatch,
 ): Promise<Response> {
+  if (body.action === "confirm_push_v1") {
+    // #4656 — a malformed id is the app's bug: name it, before any RPC.
+    const invalidId = invalidConfirmIdField(body.campaign_id, body.client_request_id);
+    if (invalidId !== null) return invalidConfirmIdResponse(invalidId);
+  }
   const candidates = await supabase.rpc(
     "biz_marketing_push_quote_candidates_v1",
     { p_actor_id: actorId, p_campaign_id: body.campaign_id },
   );
   if (candidates.error) {
-    return bookRpcErrorResponse(candidates.error.message);
+    return bookRpcErrorResponse(candidates.error, "biz_marketing_push_quote_candidates_v1");
   }
   const envelope = candidates.data as PushCandidatesEnvelope;
   const confirming = body.action === "confirm_push_v1";
@@ -955,7 +960,9 @@ export async function handlePushCampaignAction(
     p_quote_snapshot: quote,
     p_scheduled_for: body.scheduledFor ?? null,
   });
-  if (confirmed.error) return bookRpcErrorResponse(confirmed.error.message);
+  if (confirmed.error) {
+    return bookRpcErrorResponse(confirmed.error, "biz_confirm_marketing_push_send_v1");
+  }
   const result = confirmed.data as Record<string, unknown>;
   if (result.replay === true || body.scheduledFor != null) {
     return jsonResponse({
@@ -1046,15 +1053,56 @@ export async function handleGroupPreview(
     }
     return jsonResponse(preview);
   } catch (error) {
-    return bookRpcErrorResponse(
-      error instanceof Error ? error.message : String(error),
-    );
+    return bookRpcErrorResponse(error, "campaign_group_preview");
   }
 }
 
-function bookRpcErrorResponse(message: string): Response {
-  const envelope = bookRpcErrorEnvelope(message);
+/**
+ * #4656 — every Book/push RPC failure is logged (function, Postgres code, RPC;
+ * never recipients or message text) BEFORE it is mapped, so an error the host
+ * sees as "unavailable" is never invisible in the logs again.
+ */
+export function bookRpcErrorResponse(error: unknown, rpc: string): Response {
+  const message = error instanceof Error
+    ? error.message
+    : typeof (error as { message?: unknown } | null)?.message === "string"
+    ? (error as { message: string }).message
+    : String(error);
+  const pgCode = rpcErrorCode(error);
+  logError("marketing-send rpc failed", message, {
+    fn: "marketing-send",
+    pg_code: pgCode,
+    rpc,
+  });
+  const envelope = bookRpcErrorEnvelope(message, pgCode);
   return jsonResponse({ error: envelope.error }, envelope.status);
+}
+
+/** The Postgres SQLSTATE a PostgREST error carries, when it has one. */
+function rpcErrorCode(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code.length > 0 ? code : null;
+}
+
+/**
+ * #4656 — confirm ids must be UUIDs. The Host phone app once sent
+ * `<11 hex>-0000-4000-8000-000000000000`; Postgres raised 22P02 and the host
+ * saw a generic "unavailable". A malformed id is now a named 400 before any
+ * RPC. A missing (non-string) request id keeps its existing STALE answer.
+ */
+export function invalidConfirmIdField(
+  campaignId: unknown,
+  clientRequestId: unknown,
+): "campaign_id" | "client_request_id" | null {
+  if (typeof campaignId !== "string" || !UUID_PATTERN.test(campaignId)) return "campaign_id";
+  if (typeof clientRequestId === "string" && !UUID_PATTERN.test(clientRequestId)) {
+    return "client_request_id";
+  }
+  return null;
+}
+
+function invalidConfirmIdResponse(field: "campaign_id" | "client_request_id"): Response {
+  return jsonResponse({ error: "BOOK_BLAST_INVALID_ID", field }, 400);
 }
 
 /**
@@ -1068,7 +1116,13 @@ function bookRpcErrorResponse(message: string): Response {
  */
 export function knownBookRpcError(
   message: string,
+  pgCode: string | null = null,
 ): { error: string; status: number } | null {
+  // #4656 — Postgres 22P02 (invalid text representation, e.g. a non-UUID
+  // passed to a uuid argument) is bad client input, not an outage.
+  if (pgCode === "22P02" || message.includes("invalid input syntax for type uuid")) {
+    return { error: "BOOK_BLAST_INVALID_ID", status: 400 };
+  }
   if (
     message.includes("book_blast_preview_stale") ||
     message.includes("manual_group_preview_stale") ||
@@ -1109,8 +1163,9 @@ export function knownBookRpcError(
 /** Unknown is UNAVAILABLE, never STALE (I-4273-STALE-MEANS-STALE). */
 export function bookRpcErrorEnvelope(
   message: string,
+  pgCode: string | null = null,
 ): { error: string; status: number } {
-  return knownBookRpcError(message) ??
+  return knownBookRpcError(message, pgCode) ??
     { error: "BOOK_BLAST_PREVIEW_UNAVAILABLE", status: 503 };
 }
 
@@ -1131,6 +1186,7 @@ const KNOWN_GROUP_STATUS: Record<string, number> = {
   BOOK_BLAST_ZERO_RECIPIENTS: 409,
   BOOK_BLAST_MONTHLY_CAP_EXCEEDED: 409,
   BOOK_BLAST_MMS_NOT_SUPPORTED: 409,
+  BOOK_BLAST_INVALID_ID: 400,
 };
 
 /** Status when every group method was refused: the first method's own. */
@@ -1827,7 +1883,8 @@ async function findExistingBookSend(
       p_scheduled_for: scheduledFor,
     },
   );
-  if (error) throw new Error(error.message);
+  // #4656 — keep the SQLSTATE so the caller can log and map it.
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
   const existing = data as ExistingBookResult | null;
   if (existing === null || !combined) return existing;
   // #4273 — the replay answer hides the same difference the first answer did.

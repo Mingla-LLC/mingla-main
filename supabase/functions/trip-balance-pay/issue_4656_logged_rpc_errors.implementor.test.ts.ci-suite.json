@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/trip-balance-pay/issue_4656_logged_rpc_errors.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4656-logged-rpc-errors-implementor",
+  "profile": "deno-2-unit",
+  "permissions": [
+    "read",
+    "net"
+  ]
+}

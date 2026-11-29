@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/rsvp-contribution-create/issue_4656_named_invalid_ids.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4656-named-invalid-ids-implementor",
+  "profile": "deno-2-unit",
+  "permissions": [
+    "read",
+    "net"
+  ]
+}

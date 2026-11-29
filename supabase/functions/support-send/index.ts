@@ -24,6 +24,7 @@ import {
   staffOnlyViolation,
   TICKET_CLOSED_MESSAGE,
 } from "./sendLogic.ts";
+import { logError } from "../_shared/structuredLog.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -68,7 +69,14 @@ serve(async (req) => {
       .select("id, requester_user_id, visibility, brand_id, status")
       .eq("id", ticketId)
       .maybeSingle();
-    if (tErr) return json({ error: tErr.message }, 500);
+    if (tErr) {
+      // #4656 — log the database error; never return raw Postgres text.
+      logError("support-send ticket lookup failed", tErr.message, {
+        fn: "support-send",
+        pg_code: typeof tErr.code === "string" ? tErr.code : null,
+      });
+      return json({ error: "ticket_lookup_failed" }, 500);
+    }
     if (!ticket) return json({ error: "ticket_not_found" }, 404);
 
     // Authorize: requester (own ticket), active brand member of a brand
@@ -202,7 +210,12 @@ serve(async (req) => {
       reopened: result.reopened === true,
     });
   } catch (e) {
-    console.error("[support-send]", e);
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    logError("support-send failed", e, {
+      fn: "support-send",
+      pg_code: typeof (e as { code?: unknown } | null)?.code === "string"
+        ? (e as { code: string }).code
+        : null,
+    });
+    return json({ error: "internal_error" }, 500);
   }
 });

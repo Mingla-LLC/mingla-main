@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TillReceiptPage } from "../../../src/components/venue/receipt/TillReceiptPage";
 import { TILL_RECEIPT_PAGE_COPY } from "../../../src/components/venue/receipt/tillReceiptModel";
 import { useWebDocumentTitle } from "../../../src/hooks/useWebDocumentTitle";
+import { ROUTE_PLACEHOLDER_UUID } from "../../../src/lib/secureId";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,7 +27,7 @@ export default function TillReceiptRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ paymentId?: string | string[] }>();
   const raw = one(params.paymentId);
-  const paymentId = raw !== null && UUID.test(raw) ? raw.toLowerCase() : "00000000-0000-4000-8000-000000000000";
+  const paymentId = raw !== null && UUID.test(raw) ? raw.toLowerCase() : ROUTE_PLACEHOLDER_UUID;
   useWebDocumentTitle(TILL_RECEIPT_PAGE_COPY.tabTitle);
   return (
     <>
