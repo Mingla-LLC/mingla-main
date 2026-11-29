@@ -1,4 +1,4 @@
-// Invariant: I-4658-IMPORT-CLEARS-TAB-BAR-AND-HOME-BAR — every contact-import step reserves bottomClearance and /people/import hides the tab bar via isFocusedRouteWithoutTabBar.
+// MINGLA-INVARIANT: I-4658-IMPORT-CLEARS-TAB-BAR-AND-HOME-BAR | issue #4658 | Every contact-import step reserves bottom clearance above the home indicator, and /people/import hides the floating tab bar on phones.
 import fs from "node:fs";
 import path from "node:path";
 
