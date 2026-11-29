@@ -58,6 +58,11 @@ export interface PublicForm {
   design?: Record<string, unknown>
   own_page?: Record<string, unknown>
   ads?: { lead_on: boolean; goal: string }
+  after_submit?: {
+    action: 'thank_you' | 'book_call' | 'link'
+    scheduler_key?: string
+    url?: string
+  }
   preview?: boolean
 }
 

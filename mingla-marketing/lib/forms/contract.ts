@@ -29,9 +29,18 @@ export type Placement = typeof PLACEMENTS[number];
 export const AFTER_SUBMIT_ACTIONS = ["thank_you", "book_call", "link"] as const;
 export type AfterSubmitAction = typeof AFTER_SUBMIT_ACTIONS[number];
 
+export const BOOKING_ICP_VALUES = [
+  "events", "trips", "experiences", "restaurants", "hotels", "art", "play", "other",
+] as const;
+export type BookingIcp = typeof BOOKING_ICP_VALUES[number];
+
 export type AfterSubmit =
   | { action: "thank_you" }
-  | { action: "book_call"; scheduler_key: string }
+  | {
+      action: "book_call";
+      scheduler_key: string;
+      booking_defaults?: { icp: BookingIcp };
+    }
   | { action: "link"; url: string };
 
 export const SOCIAL_PLATFORMS = ["instagram", "tiktok", "youtube", "website"] as const;
@@ -318,6 +327,17 @@ export function validateDefinition(def: unknown): ContractError[] {
     } else if (after.action === "link") {
       if (!isStr(after.url) || cpLength(after.url) > 500 || !SAFE_AFTER_LINK_RE.test(after.url)) {
         push("after_submit.url", "bad_after_submit");
+      }
+    }
+    const defaults = isObj(after)
+      ? (after as Record<string, unknown>).booking_defaults
+      : undefined;
+    if (defaults !== undefined && defaults !== null) {
+      if (
+        !isObj(defaults) || Object.keys(defaults).length !== 1 ||
+        !BOOKING_ICP_VALUES.includes(defaults.icp as BookingIcp)
+      ) {
+        push("after_submit.booking_defaults.icp", "bad_after_submit");
       }
     }
   }

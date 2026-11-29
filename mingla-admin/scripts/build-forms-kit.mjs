@@ -19,6 +19,12 @@ const OUT = path.join(ADMIN, "public", "forms-kit");
 const NM = path.join(ADMIN, "node_modules");
 
 const STUBS = {
+  // #4640: FormRenderer owns the production scheduler transition, but Admin's
+  // sandbox is preview-only (send exits before that state). Keep the canonical
+  // lazy island out of this no-network bundle instead of pulling its Next.js
+  // route and analytics graph into Admin.
+  "@/components/site-blocks/lazy-islands": "export function LazyScheduleClient() { return null }",
+  "@/components/forms/embedded-schedule-island": "export function EmbeddedScheduleIsland() { return null }",
   "@/components/marketing/marketing-capture": "export function captureMarketing() {} export function isMarketingAnalyticsOn() { return false } export function isMarketingAdsOn() { return false }",
   "@/lib/marketing-pixels": "export function fireMarketingLead() {}",
   "@/lib/growth-tools-transport": "export async function postGrowthTools() { throw new Error('preview') }",

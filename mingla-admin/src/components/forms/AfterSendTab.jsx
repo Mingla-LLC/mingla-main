@@ -10,6 +10,17 @@ const CHOICES = [
   { id: "link", label: "Send them to a link", detail: "Open another page after the form is sent.", icon: <ExternalLink aria-hidden="true" className="h-4.5 w-4.5" /> },
 ];
 
+const HOST_TYPES = [
+  { value: "events", label: "Events" },
+  { value: "trips", label: "Trips" },
+  { value: "experiences", label: "Experiences or classes" },
+  { value: "restaurants", label: "Restaurants, cafés or diners" },
+  { value: "hotels", label: "Hotels or resorts" },
+  { value: "art", label: "Galleries, museums or art spaces" },
+  { value: "play", label: "Play spaces, bowling or arcades" },
+  { value: "other", label: "Something else" },
+];
+
 export function AfterSendTab({ def, edit, canEdit, schedulers = [] }) {
   const after = def.after_submit || { action: "thank_you" };
   const set = (patch) => edit({ ...def, after_submit: { ...after, ...patch } });
@@ -24,7 +35,7 @@ export function AfterSendTab({ def, edit, canEdit, schedulers = [] }) {
             const active = after.action === id;
             return (
               <button key={id} type="button" role="radio" aria-checked={active} disabled={!canEdit}
-                onClick={() => set(id === "book_call" ? { action: id, scheduler_key: selected || undefined, url: undefined } : id === "link" ? { action: id, url: after.url || "", scheduler_key: undefined } : { action: id, scheduler_key: undefined, url: undefined })}
+                onClick={() => set(id === "book_call" ? { action: id, scheduler_key: selected || undefined, url: undefined } : id === "link" ? { action: id, url: after.url || "", scheduler_key: undefined, booking_defaults: undefined } : { action: id, scheduler_key: undefined, url: undefined, booking_defaults: undefined })}
                 className={`flex min-h-20 items-start gap-3 rounded-2xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${active ? "border-[var(--a-text)] bg-[var(--a-soft)] shadow-[0_0_0_3px_rgba(235,120,37,.16)]" : "border-[var(--a-line)] bg-[var(--color-background-primary)] hover:border-[var(--a-dim)]"}`}>
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--a-chip)] text-[var(--a-chip-ink)]">{icon}</span>
                 <span><strong className="block text-sm text-[var(--color-text-primary)]">{label}</strong><span className="mt-0.5 block text-xs text-[var(--color-text-tertiary)]">{detail}</span></span>
@@ -40,6 +51,13 @@ export function AfterSendTab({ def, edit, canEdit, schedulers = [] }) {
               onChange={(e) => set({ action: "book_call", scheduler_key: e.target.value, url: undefined })}
               placeholder={choices.length ? "Choose a calendar" : "No calendar is available"}
               options={choices.map((x) => ({ value: x.key, label: `${x.name} · ${x.duration_minutes} min` }))} />
+            {def.audience === "host" ? (
+              <Select label="Host type for bookings" value={after.booking_defaults?.icp || ""} disabled={!canEdit}
+                onChange={(e) => set({ action: "book_call", scheduler_key: selected || undefined, url: undefined, booking_defaults: e.target.value ? { icp: e.target.value } : undefined })}
+                placeholder="Choose a Host type"
+                helper="Used for the booking so prospects aren't asked again."
+                options={HOST_TYPES} />
+            ) : null}
             <p className="text-xs text-[var(--color-text-tertiary)]">Their name, email, phone and answers are carried securely to the calendar. They can still correct anything before booking.</p>
           </div>
         ) : after.action === "link" ? (
