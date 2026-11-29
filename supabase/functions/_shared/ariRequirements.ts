@@ -290,6 +290,44 @@ export function reconcileAriRequirements(
           : false;
       })
       : [];
+    const discountTool = ["create_discount", "update_discount"].includes(
+      toolName,
+    );
+    const codeMatches = discountTool && requirement.kind === "value" &&
+        /\b(?:code|promo|coupon|voucher)\b/i.test(requirement.text)
+      ? scalars.filter((item) =>
+        item.path.split(".").at(-1) === "code" &&
+        directValueMatchesRequirement(item.value, requirement.text)
+      )
+      : [];
+    const limitNumber = requirement.kind === "limit"
+      ? requirement.text.match(/\b(\d+)\b/)?.[1]
+      : undefined;
+    const perBuyer =
+      /\b(?:per|each)\s+(?:buyer|customer|person)|\bper\s+user\b/i.test(
+        requirement.text,
+      );
+    const ticketCount = /\btickets?\b/i.test(requirement.text);
+    const totalUses =
+      /\b(?:uses?|times|checkouts?|people\s+can\s+use|persons?\s+can\s+use)\b/i
+        .test(requirement.text);
+    const limitField = !discountTool || !limitNumber
+      ? null
+      : perBuyer && ticketCount
+      ? null
+      : perBuyer
+      ? "max_uses_per_buyer"
+      : ticketCount
+      ? "ends_after_count"
+      : totalUses
+      ? "max_total_uses"
+      : null;
+    const limitMatches = limitField
+      ? scalars.filter((item) =>
+        item.path.split(".").at(-1) === limitField &&
+        Number(item.value) === Number(limitNumber)
+      )
+      : [];
     const tokens = requirementTokens(requirement.text);
     const tokenMatch = tokens.length > 0 &&
       tokens.every((token) => haystack.includes(token));
@@ -301,6 +339,8 @@ export function reconcileAriRequirements(
       ...direct.map((item) => item.path),
       ...(satisfiedKeys.has(requirement.key) ? ["server_evidence"] : []),
       ...percentMatches.map((item) => item.path),
+      ...codeMatches.map((item) => item.path),
+      ...limitMatches.map((item) => item.path),
       ...(tokenMatch ? ["values"] : []),
       ...(deliverableMatch ? ["tool_name"] : []),
     ];
@@ -364,6 +404,43 @@ export function ariScopeTextForTurn(
 
 function normalizedName(value: string): string {
   return value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * A ticket count is a limit, not the name of a ticket type. Keep real names
+ * such as "Regular", "Early Bird" and "VIP10", but discard captures made
+ * only from discount/count words ("100% off, 5 free", "first 20", "30").
+ */
+function ticketScopeName(value: string | undefined): string | undefined {
+  const name = value?.trim().replace(/^(?:all|every|only|just)\s+/i, "");
+  if (!name) return undefined;
+  const noise = new Set([
+    "all",
+    "each",
+    "every",
+    "first",
+    "free",
+    "just",
+    "last",
+    "limit",
+    "limited",
+    "max",
+    "maximum",
+    "min",
+    "minimum",
+    "off",
+    "only",
+    "per",
+    "person",
+    "people",
+    "the",
+    "to",
+    "up",
+  ]);
+  const meaningful = name.toLocaleLowerCase().match(/[a-z0-9]+/g)?.some(
+    (token) => !/^\d+$/.test(token) && !noise.has(token),
+  );
+  return meaningful ? name : undefined;
 }
 
 /** Resolve a named owner scope against canonical rows; ambiguity fails closed. */
@@ -473,10 +550,12 @@ export function deterministicStatedScope(text: string): AriStatedScope | null {
           "i",
         ),
       )?.[1];
-      const name = (preposition ?? imperative)?.trim().replace(
-        /^(?:all|every|only|just)\s+/i,
-        "",
-      );
+      const name = noun === "ticket"
+        ? ticketScopeName(preposition ?? imperative)
+        : (preposition ?? imperative)?.trim().replace(
+          /^(?:all|every|only|just)\s+/i,
+          "",
+        );
       return name &&
           !/^(?:a|an|the|this|that|my|our|all|every)$/i.test(name)
         ? name
@@ -506,9 +585,16 @@ export function deterministicStatedScope(text: string): AriStatedScope | null {
       mode,
     };
   }
-  const named = sentence.match(
-    /(?:only|just|except|limited to)(?:\s+for)?\s+(?:the\s+)?(.{1,60}?)\s+(?:tickets?|tiers?)\b/i,
-  )?.[1]?.trim();
+  const named = ticketScopeName(
+    sentence.match(
+      /(?:only|just|except|limited to)(?:\s+for)?\s+(?:the\s+)?(.{1,60}?)\s+(?:tickets?|tiers?)\b/i,
+    )?.[1],
+  );
+  if (
+    !named &&
+    /\b(?:only|just|limited to)\s+(?:(?:the\s+)?first\s+|up\s+to\s+|(?:a\s+)?max(?:imum)?\s+(?:of\s+)?)?\d+\s+(?:free\s+)?tickets?\b/i
+      .test(sentence)
+  ) return null;
   return {
     kind: "ticket_type",
     ...(named ? { name: named } : {}),

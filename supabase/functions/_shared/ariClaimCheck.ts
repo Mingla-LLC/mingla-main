@@ -4255,7 +4255,7 @@ function addShownArithmetic(sentence: string, supported: Set<number>): void {
 }
 
 const OWNER_UNDECIDED =
-  /\b(?:undecided|unconfirmed|unknown|tbc|to be (?:decided|confirmed)|not (?:yet )?(?:decided|chosen|confirmed)|have not (?:yet )?(?:decided|chosen|confirmed)|haven['’]t (?:yet )?(?:decided|chosen|confirmed))\b/i;
+  /\b(?:undecided|unconfirmed|unknown|tbc|to be (?:decided|confirmed)|do not (?:yet )?know|don['’]t (?:yet )?know|not (?:yet )?(?:known|decided|chosen|confirmed)|have not (?:yet )?(?:decided|chosen|confirmed)|haven['’]t (?:yet )?(?:decided|chosen|confirmed))\b/i;
 
 function ownerMarksUndecided(
   ownerTexts: readonly string[],
@@ -4361,6 +4361,22 @@ export function verifyAriTruthClaims(args: {
     args.ownerTexts,
     /\b(?:tickets? (?:stay|remain) valid|ticket validity|validity)\b/i,
   );
+  const capacityLimit =
+    /\b(?:room limit|capacity)\s+(?:is\s+)?(\d[\d,]*)[^.\n]{0,80}\bincluding\b[^.\n]{0,50}\bstaff\b[^.\n]{0,50}\bperformers?\b/i
+      .exec(ownerWords)?.[1]?.replace(/,/g, "") ?? null;
+  const ticketsHeld =
+    /\b(\d[\d,]*)\s+tickets?\s+(?:are\s+)?held\b/i.exec(ownerWords)?.[1]
+      ?.replace(/,/g, "") ?? null;
+  const unresolvedPeopleCapacity = capacityLimit !== null &&
+    ticketsHeld !== null &&
+    ownerMarksUndecided(args.ownerTexts, /\b(?:staff|performers?)\b/i);
+  const unresolvedAmountOwed = /\b(?:actually\s+)?owed?\b/i.test(ownerWords) &&
+    (ownerMarksUndecided(
+      args.ownerTexts,
+      /\b(?:refunds?|performer fees?|amount owed|money owed)\b/i,
+    ) ||
+      /\b(?:deposit[^.\n]{0,30}pending|pending[^.\n]{0,30}deposit)\b/i
+        .test(ownerWords));
   const out: string[] = [];
   for (const sentence of truthSentences(args.text)) {
     let next = sentence;
@@ -4384,6 +4400,32 @@ export function verifyAriTruthClaims(args: {
       next =
         "I can't recommend increasing ad spend without an ad-attribution report.";
       reason = "ad_spend_without_attribution";
+    } else if (
+      unresolvedPeopleCapacity &&
+      /\b(?:can|could|may|able to)\b[^.\n]{0,30}\bsell\b|\b(?:sellable|remaining)\b[^.\n]{0,20}\b(?:tickets?|places?|capacity)\b/i
+        .test(next)
+    ) {
+      next =
+        `Sellable capacity is unconfirmed: ${capacityLimit} − ${ticketsHeld} − staff − performers. I still need the staff and performer headcounts.`;
+      reason = "capacity_missing_people";
+    } else if (
+      unresolvedAmountOwed && /\bowed?\b/i.test(next) &&
+      MONEY_OR_PERCENT.test(next)
+    ) {
+      MONEY_OR_PERCENT.lastIndex = 0;
+      const figures = [...next.matchAll(MONEY_OR_PERCENT)].flatMap((match) => {
+        const value = parsedFigure(match[0]);
+        return value === null
+          ? []
+          : [{ raw: match[0].trim().replace(/[,.]+$/, ""), value }];
+      });
+      const paidValue = /\bpaid[- ]ticket\b/i.test(next)
+        ? figures.sort((a, b) => b.value - a.value)[0]?.raw ?? null
+        : null;
+      next = `${
+        paidValue ? `Paid-ticket gross value: ${paidValue}. ` : ""
+      }The amount actually owed is unconfirmed until the unresolved obligations are reconciled.`;
+      reason = "paid_value_not_owed";
     } else if (
       EVENT_CAPABILITY_CLAIM.test(next) && POSITIVE_CAPABILITY.test(next)
     ) {

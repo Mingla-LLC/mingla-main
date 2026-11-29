@@ -172,6 +172,26 @@ Deno.test("#4637 brief keeps prior requirements across a clarification turn", ()
   assertEquals(terminal?.requirements, []);
 });
 
+Deno.test("#4637 a fresh request for the same tool replaces old requirements", () => {
+  const first = buildAriConversationBrief({
+    brand: BRAND,
+    requirementTask: "create_discount",
+    requirements: [{ key: "code", text: "FREE5", kind: "value" }],
+  });
+  const second = buildAriConversationBrief({
+    previous: first,
+    brand: BRAND,
+    requirementTask: "create_discount",
+    requirements: [{ key: "code", text: "EARLY20", kind: "value" }],
+    replaceRequirements: true,
+  });
+  assertEquals(second.requirements, [{
+    key: "code",
+    text: "EARLY20",
+    kind: "value",
+  }]);
+});
+
 Deno.test("#4637 brief clears requirements when the owner starts another task", () => {
   const discount = buildAriConversationBrief({
     brand: BRAND,

@@ -63,9 +63,24 @@ export function selectTurnTools(
     if (tool) unique.set(name, tool);
   }
 
-  const domain = [...unique.values()].filter((tool) =>
-    tool.name !== "request_tools"
-  );
+  const requestedTarget = input.targetToolName
+    ? byName(input.targetToolName)
+    : undefined;
+  const staleDiscovery = new Set([
+    "search_capabilities",
+    "search_mingla_guide",
+    "get_capability_inventory",
+  ]);
+  // A registered target in this process is more current than discovery data.
+  // Put it first and do not let a stale guide claim it is unavailable.
+  const domain = [
+    ...(requestedTarget ? [requestedTarget] : []),
+    ...[...unique.values()].filter((tool) =>
+      tool.name !== "request_tools" &&
+      tool.name !== requestedTarget?.name &&
+      (!requestedTarget || !staleDiscovery.has(tool.name))
+    ),
+  ];
   const window = domain.slice(0, input.maxTools);
   for (const name of pinnedNames) {
     if (name === "request_tools" || window.some((tool) => tool.name === name)) {

@@ -38,6 +38,8 @@ export function buildAriConversationBrief(input: {
   waiting?: AriConversationBrief["waiting"] | null;
   requirements?: readonly AriIntentRequirement[] | null;
   requirementTask?: string | null;
+  /** A fresh request for the same tool replaces prior request conditions. */
+  replaceRequirements?: boolean;
 }): AriConversationBrief {
   const candidate = input.previous && typeof input.previous === "object" &&
       !Array.isArray(input.previous)
@@ -62,7 +64,8 @@ export function buildAriConversationBrief(input: {
     requirementTask && priorRequirementTask &&
       requirementTask !== priorRequirementTask,
   );
-  const priorRequirements = !taskChanged && Array.isArray(previous.requirements)
+  const priorRequirements = !taskChanged && !input.replaceRequirements &&
+      Array.isArray(previous.requirements)
     ? previous.requirements
     : [];
   const requirementInput = input.requirements === null

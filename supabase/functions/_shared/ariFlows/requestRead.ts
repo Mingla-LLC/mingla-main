@@ -34,7 +34,7 @@ export type FlowRequestHint =
 const TOOL_NOUNS: ReadonlyArray<[FlowRequestHint, RegExp]> = [
   [
     "create_discount",
-    /\b(?:discounts?|(?:discount|promo|coupon|voucher|access)\s+codes?|promo(?:tion)?s?|coupons?|vouchers?|\d{1,2}\s?%\s*off|percent\s+off)\b/i,
+    /\b(?:discounts?|(?:discount|promo|coupon|voucher|access)\s+codes?|promo(?:tion)?s?|coupons?|vouchers?|\d{1,3}\s?%\s*off|percent\s+off)\b/i,
   ],
   ["ticket_tiers", /\b(?:ticket\s+(?:tiers?|types?|prices?)|tiers?)\b/i],
   ["refund", /\brefunds?\b/i],

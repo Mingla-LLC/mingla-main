@@ -195,6 +195,18 @@ export function isEventSettingsRequest(text: string): boolean {
     ) || /\b[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)+\s+settings\b/.test(text);
 }
 
+const COMPOUND_EVENT_WORK =
+  /\b(?:calculate|compare|create|draft|make|prepare|publish|repl(?:y|ies)|reschedul\w*|update|work\s+out|write)\b|\b(?:guest|holding|public)\s+(?:notice|post|repl(?:y|ies))\b/i;
+
+/**
+ * A direct settings question may finish from the deterministic settings read.
+ * Compound host work still gets that read as evidence, then returns to Ari so
+ * calculations, drafts and every other requested part are completed.
+ */
+export function isDirectEventSettingsRequest(text: string): boolean {
+  return isEventSettingsRequest(text) && !COMPOUND_EVENT_WORK.test(text);
+}
+
 /** Always-on first read for settings truth, independent of prompt rollout. */
 export function eventSettingsInitialRead(
   ownerText: string,

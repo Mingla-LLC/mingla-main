@@ -384,6 +384,7 @@ import {
   deterministicReadAnswer,
   eventSettingsInitialRead,
   eventSettingsReadAfterList,
+  isDirectEventSettingsRequest,
   isEventSettingsRequest,
   preserveOwnerUncertainty,
 } from "../_shared/ariAnswerShape.ts";
@@ -404,6 +405,7 @@ import {
 } from "../_shared/ariConversationBrief.ts";
 import {
   announcesWriteWithoutCall,
+  checkStatedSlots,
   claimEvidenceFromHistory,
   extractStatedSlots,
   type ModelStatedValues,
@@ -513,7 +515,6 @@ type AriTruthReadLane =
  * out of setup/market lanes until the host resolves its unknowns.
  */
 function ariTruthReadLane(text: string): AriTruthReadLane | null {
-  if (isEventSettingsRequest(text)) return "event";
   if (
     /\b(?:who can scan|scan(?:ner|ning)? (?:access|invite)|scan tickets?|pending (?:scanner )?invite)\b/i
       .test(text)
@@ -533,6 +534,7 @@ function ariTruthReadLane(text: string): AriTruthReadLane | null {
     /\b(?:paid[- ]ticket value|refundable|orders?|paid,? pending|pending and comp)\b/i
       .test(text)
   ) return "event_money";
+  if (isEventSettingsRequest(text)) return "event";
   if (
     /\b(?:tentative|probably|proposed|on hold|not sure|tbc|door sales?|transfers?|refunds?|capacity|places? (?:left|available)|tickets? held|instalments?|installments?|payment plan|bank transfer|comp tickets?|sponsor tickets?|reschedul)\b/i
       .test(text)
@@ -3597,6 +3599,8 @@ async function handle(req: Request): Promise<Response> {
         openRequest: semanticMessage,
         requirements: turnRoute.requirements,
         requirementTask,
+        replaceRequirements: turnRoute.wantsAction &&
+          !turnRoute.amendsPending,
       });
     }
     turnRequirements = w1Answers.on || w1Flows.on
@@ -4760,6 +4764,14 @@ async function handle(req: Request): Promise<Response> {
       );
     }
 
+    // #4599 / #4637: classify compound truth work before the event planner or
+    // a guided setup can claim the turn. A request such as "prepare the page"
+    // may still primarily ask Ari to reconcile tentative facts, conflicts and
+    // saved settings; that must read and answer, never become a write card.
+    const truthReadLane = understandFirst && !websiteWorkspace
+      ? ariTruthReadLane(semanticMessage)
+      : null;
+
     const plannerContext: PlannerContext | null = activeBrand
       ? {
         now: requestNow,
@@ -4944,6 +4956,7 @@ async function handle(req: Request): Promise<Response> {
       : isCreateEventPlanningRequest(semanticMessage);
     if (
       plannerContext && !websiteSetupBoundary && !websiteWorkspace &&
+      !truthReadLane &&
       !readInterruption && !questionInterruption &&
       // #3355 Wave E (D3a): a NEW event request reaches the slot planner only
       // when the intent route sends it (engine off); with the engine on the
@@ -5405,12 +5418,74 @@ async function handle(req: Request): Promise<Response> {
       });
     }
 
+    const requestToolHint = readFlowRequest(semanticMessage);
+    const discountLimitClarification = w1Answers.on &&
+        requestToolHint === "create_discount" &&
+        (streamStated.unclear_limit !== undefined ||
+          streamStated.per_buyer_tickets !== undefined)
+      ? checkStatedSlots({
+        toolName: "create_discount",
+        toolArgs: {
+          kind: "code",
+          ...(streamStated.code ? { code: streamStated.code } : {}),
+        },
+        schemaKeys: new Set([
+          "ends_after_count",
+          "max_total_uses",
+          "max_uses_per_buyer",
+        ]),
+        stated: streamStated,
+        timezone: null,
+      })
+      : null;
+    if (discountLimitClarification?.kind === "ask") {
+      return await commitTextTurn({
+        understandFirst,
+        client: serviceClient,
+        userId,
+        conversationId,
+        clientTurnId: body.client_turn_id,
+        previousState: taskState,
+        nextState: taskState,
+        expectedRevision: taskStateRevision,
+        previousSummary: conversationSummary,
+        brief: conversationBriefForCommit,
+        briefBrandId: activeBrand?.id ?? null,
+        text: discountLimitClarification.text,
+        classification: "discount_limit_clarification",
+        startedAt: turnStartedAt,
+        meter: turnMeter,
+      });
+    }
+    const hintedRegisteredTool = w1ToolSelection.on && requestToolHint
+      ? findAriTurnTool(requestToolHint, understandFirst)
+      : undefined;
+    const turnTargetToolName = turnRoute.targetTool ??
+      hintedRegisteredTool?.name ?? null;
+
+    // Wave 1 treats the structured intent model's explicit setup selection
+    // as its start_flow decision. Keyword hints alone still enter the loop
+    // and require a model decision; they never start a setup directly.
+    const modelSelectedFlow = truthReadLane === null &&
+      intentResult.source === "model" &&
+      turnRoute.startFlowHint !== null &&
+      (intentResult.read.intent === "flow" ||
+        intentResult.read.intent === "tool" &&
+          turnRoute.targetTool !== null);
+    if (w1Flows.on && startFlowAllowed && modelSelectedFlow) {
+      return await commitModelFlowStart({
+        flow_key: turnRoute.startFlowHint,
+        intent_text: semanticMessage,
+      });
+    }
     // Issue #3355 — the bounded multi-step loop is dark by default. The
     // legacy single-read path below remains byte-for-byte reachable whenever
     // the governed flag is disabled or unavailable.
     const { data: agentLoopFlag, error: agentLoopFlagError } = await userClient
       .rpc("ari_agent_loop_enabled");
     const useAgentLoop = websiteSetupBoundary || websiteWorkspace ||
+      (w1Flows.on && turnRoute.startFlowHint !== null) ||
+      (w1Answers.on && truthReadLane !== null) ||
       (!agentLoopFlagError && agentLoopFlag === true);
     turnMeter.markRuntimeKey(useAgentLoop ? "loop_on" : "loop_off");
     if (useAgentLoop) {
@@ -5454,9 +5529,6 @@ async function handle(req: Request): Promise<Response> {
           onboarding_plan: onboardingPlan ?? null,
         },
       ).slice(0, 16_000);
-      const truthReadLane = understandFirst && !websiteWorkspace
-        ? ariTruthReadLane(semanticMessage)
-        : null;
       const loopSystemPrompt = `${systemPrompt}
 
 ARI 10X OPERATING CONTRACT
@@ -5486,6 +5558,9 @@ TRUTH TURN RESPONSE
 - Keep confirmed facts, unconfirmed reports, and proposals visibly distinct.
 - Never invent a booking, reservation, refund, transfer, or capacity rule that is absent from the host's text and tool results.
 - Do not add a brand-readiness checklist, setup plan, or unrelated advice.
+- Cover every requested calculation, conflict, verification question and draft; a read is evidence, not the end of a compound request.
+- Calculate and label every alternative the host supplied. Never relabel paid-ticket value as money owed, refundable or received.
+- Keep unresolved capacity, venue, date, transport and accessibility conflicts explicit and ask the precise question needed to resolve each one.
 - Show every calculation the host requested. For comparisons, use the supplied figures and name missing inputs without reconstructing every event from scratch.
 - Finish any draft, reply, or decision question the host requested.`
           : ""
@@ -5593,7 +5668,7 @@ ${boundedAgentContext}
           text: semanticMessage,
           maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
           activeBrand,
-          targetToolName: turnRoute.targetTool,
+          targetToolName: turnTargetToolName,
           selected: selectedTools,
         });
       }
@@ -5825,7 +5900,9 @@ ${boundedAgentContext}
             claimCheck: true,
           }),
         initialCalls,
-        completeAfterInitialReads: isEventSettingsRequest(semanticMessage)
+        completeAfterInitialReads: isDirectEventSettingsRequest(
+            semanticMessage,
+          )
           ? (observations) =>
             completeEventSettingsRead(semanticMessage, observations)
           : websiteSetupIntent
@@ -6038,6 +6115,13 @@ ${boundedAgentContext}
               ? "write"
               : "unknown";
           }
+          // The declaration set is an execution boundary too. A provider may
+          // emit a remembered function name that was not offered this turn;
+          // truth lanes in particular expose reads only and must never accept
+          // such a hidden write as a proposal.
+          if (!selectedTools.some((tool) => tool.name === call.name)) {
+            return "unknown";
+          }
           const tool = findAriTurnTool(call.name, understandFirst);
           if (!tool) return "unknown";
           if (isAriTurnAgentStateCall(call.name, understandFirst)) {
@@ -6185,8 +6269,9 @@ ${boundedAgentContext}
                   lastStepWasRead: loopObservations.some((item) =>
                     !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
                   ),
-                  hostAskedAction: turnRoute.wantsAction ||
-                    hostAsksForWrite(semanticMessage),
+                  hostAskedAction: !truthReadLane &&
+                    (turnRoute.wantsAction ||
+                      hostAsksForWrite(semanticMessage)),
                   knownSlots: {
                     brand: activeBrand?.name ?? null,
                     payout_country: payoutCountry,
@@ -6204,8 +6289,9 @@ ${boundedAgentContext}
                   lastStepWasRead: loopObservations.some((item) =>
                     !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
                   ),
-                  hostAskedAction: turnRoute.wantsAction ||
-                    hostAsksForWrite(semanticMessage),
+                  hostAskedAction: !truthReadLane &&
+                    (turnRoute.wantsAction ||
+                      hostAsksForWrite(semanticMessage)),
                   knownSlots: {
                     brand: activeBrand?.name ?? null,
                     payout_country: payoutCountry,
@@ -6314,7 +6400,7 @@ ${boundedAgentContext}
                   text: semanticMessage,
                   maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
                   activeBrand,
-                  targetToolName: turnRoute.targetTool,
+                  targetToolName: turnTargetToolName,
                 })
                 : selectAriTools(
                   turnTools,
@@ -7105,7 +7191,7 @@ ${boundedAgentContext}
         text: semanticMessage,
         maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
         activeBrand,
-        targetToolName: turnRoute.targetTool,
+        targetToolName: turnTargetToolName,
       })
       : singleTurnTools;
     const singleOfferedToolNames = new Set(
@@ -7297,7 +7383,7 @@ ${boundedAgentContext}
     // path too. Run the same bounded list -> settings chain before Gemini can
     // answer with prose; both reads use the caller client and durable tool
     // receipts. Ambiguity asks one precise question and a read failure says so.
-    if (activeBrand && isEventSettingsRequest(semanticMessage)) {
+    if (activeBrand && isDirectEventSettingsRequest(semanticMessage)) {
       const settingsActivity = readToolActivity("list_events");
       if (
         !await appendActivity({
@@ -7785,7 +7871,8 @@ ${boundedAgentContext}
           text: `${semanticMessage} ${registered?.name ?? ""}`,
           maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
           activeBrand,
-          targetToolName: registered?.name ?? null,
+          targetToolName: turnTargetToolName ??
+            (registered?.name === "request_tools" ? null : registered?.name),
         });
         const reselectionContents: GeminiContentMessage[] = [
           ...contents,

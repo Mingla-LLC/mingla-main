@@ -120,9 +120,11 @@ export function readRuntimeIdentity() {
   );
   if (result.status !== 0) {
     throw new Error(
-      `could not derive Ari runtime identity: ${String(
-        result.stderr ?? "",
-      ).slice(-500)}`,
+      `could not derive Ari runtime identity: ${
+        String(
+          result.stderr ?? "",
+        ).slice(-500)
+      }`,
     );
   }
   const identity = JSON.parse(String(result.stdout).trim());
@@ -162,10 +164,12 @@ const LIVE_ROLLOUT_STATUSES = new Set([
 export async function localRuntimeKeys(rest) {
   const versions = await rest.select(
     "ari_runtime_versions",
-    `select=id,version_key&version_key=in.(${[
-      ...ISSUE_4637_RUNTIME_KEYS,
-      "ari_pace_legacy_hold",
-    ].join(",")})&limit=20`,
+    `select=id,version_key&version_key=in.(${
+      [
+        ...ISSUE_4637_RUNTIME_KEYS,
+        "ari_pace_legacy_hold",
+      ].join(",")
+    })&limit=20`,
   );
   const effective = [];
   for (const version of versions) {
@@ -175,10 +179,9 @@ export async function localRuntimeKeys(rest) {
     );
     const onForEveryFixture = rollouts.some((rollout) => {
       if (!LIVE_ROLLOUT_STATUSES.has(rollout.status)) return false;
-      const audience =
-        rollout.audience && typeof rollout.audience === "object"
-          ? rollout.audience
-          : {};
+      const audience = rollout.audience && typeof rollout.audience === "object"
+        ? rollout.audience
+        : {};
       return (
         audience.all === true ||
         (["active", "completed"].includes(rollout.status) &&
@@ -197,7 +200,9 @@ export async function configureLocalIssueRollouts(
 ) {
   const versions = await rest.select(
     "ari_runtime_versions",
-    `select=id,version_key&version_key=in.(${ISSUE_4637_RUNTIME_KEYS.join(",")})&limit=20`,
+    `select=id,version_key&version_key=in.(${
+      ISSUE_4637_RUNTIME_KEYS.join(",")
+    })&limit=20`,
   );
   if (versions.length !== ISSUE_4637_RUNTIME_KEYS.length) {
     throw new Error("local stack is missing a #4637 runtime version");
@@ -214,8 +219,9 @@ export async function configureLocalIssueRollouts(
       });
     }
     restored = true;
-    if (settleMs > 0)
+    if (settleMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, settleMs));
+    }
   };
   try {
     for (const version of versions) {
@@ -248,8 +254,9 @@ export async function configureLocalIssueRollouts(
         );
       }
     }
-    if (settleMs > 0)
+    if (settleMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, settleMs));
+    }
     const runtimeKeys = await localRuntimeKeys(rest);
     for (const key of ISSUE_4637_RUNTIME_KEYS) {
       if (!runtimeKeys.includes(key)) {
@@ -345,7 +352,7 @@ export async function configureLocalLoop(
           failure = error;
           if (attempt < restoreRetryDelays.length) {
             await new Promise((resolve) =>
-              setTimeout(resolve, restoreRetryDelays[attempt]),
+              setTimeout(resolve, restoreRetryDelays[attempt])
             );
           }
         }
@@ -358,18 +365,92 @@ export async function configureLocalLoop(
   };
 }
 
+/**
+ * Enable the local guided-flow engine for this eval and restore the exact
+ * prior value. The edge runtime caches this flag for 15 seconds, so both the
+ * activation and restoration wait past that boundary before returning.
+ */
+export async function configureLocalFlowEngine(
+  rest,
+  { settleMs = 16_000, restoreRetryDelays = [500, 1_500] } = {},
+) {
+  const rows = await rest.select(
+    "feature_flags",
+    "select=flag_key,is_enabled&flag_key=eq.ari_flow_engine&limit=1",
+  );
+  if (rows.length !== 1 || typeof rows[0].is_enabled !== "boolean") {
+    throw new Error("local feature flag ari_flow_engine is missing");
+  }
+  const previous = rows[0].is_enabled;
+  if (!previous) {
+    const updated = await rest.update(
+      "feature_flags",
+      "flag_key=eq.ari_flow_engine",
+      { is_enabled: true },
+    );
+    if (updated.length !== 1 || updated[0].is_enabled !== true) {
+      throw new Error("could not enable local ari_flow_engine for the eval");
+    }
+  }
+  if (settleMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+  }
+  let restored = false;
+  return {
+    enabled: true,
+    previous,
+    async restore() {
+      if (restored || previous) return;
+      let failure;
+      for (
+        let attempt = 0;
+        attempt <= restoreRetryDelays.length;
+        attempt += 1
+      ) {
+        try {
+          const updated = await rest.update(
+            "feature_flags",
+            "flag_key=eq.ari_flow_engine",
+            { is_enabled: previous },
+          );
+          if (updated.length !== 1 || updated[0].is_enabled !== previous) {
+            throw new Error("local feature flag update was not confirmed");
+          }
+          restored = true;
+          if (settleMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, settleMs));
+          }
+          return;
+        } catch (error) {
+          failure = error;
+          if (attempt < restoreRetryDelays.length) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, restoreRetryDelays[attempt])
+            );
+          }
+        }
+      }
+      throw new Error(
+        "could not restore local ari_flow_engine after the eval",
+        {
+          cause: failure,
+        },
+      );
+    },
+  };
+}
+
 function revision() {
   try {
     const sha = execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: ROOT,
       encoding: "utf8",
     }).trim();
-    const dirty =
-      execFileSync(
-        "git",
-        ["status", "--porcelain", "--", "supabase/functions"],
-        { cwd: ROOT, encoding: "utf8" },
-      ).trim().length > 0;
+    const dirty = execFileSync(
+      "git",
+      ["status", "--porcelain", "--", "supabase/functions"],
+      { cwd: ROOT, encoding: "utf8" },
+    ).trim().length > 0;
     return { sha, functions_dirty: dirty };
   } catch {
     return { sha: null, functions_dirty: null };
@@ -407,16 +488,15 @@ function observe(data, runsBefore, runsAfter, ms) {
   const cardRun = artefact
     ? runsAfter.find((run) => run.id === artefact.run_id)
     : null;
-  const route =
-    data.kind === "pending_action"
-      ? `proposal:${data.tool_name}`
-      : data.kind === "error"
-        ? "error"
-        : artefact?.reuse_key === "parked"
-          ? "parked"
-          : artefact
-            ? `flow_card:${cardRun?.flow_key ?? "unknown"}`
-            : "text";
+  const route = data.kind === "pending_action"
+    ? `proposal:${data.tool_name}`
+    : data.kind === "error"
+    ? "error"
+    : artefact?.reuse_key === "parked"
+    ? "parked"
+    : artefact
+    ? `flow_card:${cardRun?.flow_key ?? "unknown"}`
+    : "text";
   const text = [
     data.text ?? data.message ?? "",
     artefact?.text && !String(data.text ?? "").includes(artefact.text)
@@ -531,9 +611,7 @@ function runDenoSuite(functionsEnv, script, suiteName) {
             "ARI_LOCAL_MODEL_BASE_URL",
             "ARI_LOCAL_MODEL_ID",
           ].flatMap((name) =>
-            functionsEnv[name] !== undefined
-              ? [[name, functionsEnv[name]]]
-              : [],
+            functionsEnv[name] !== undefined ? [[name, functionsEnv[name]]] : []
           ),
         ),
       },
@@ -618,9 +696,11 @@ function markdown(run) {
     for (const turn of item.turns) {
       for (const failed of turn.facts.filter((entry) => !entry.passed)) {
         lines.push(
-          `- "${turn.say.slice(0, 70)}" → ${failed.fact}: expected ${JSON.stringify(
-            failed.expected,
-          )}, got ${JSON.stringify(failed.actual)}`,
+          `- "${turn.say.slice(0, 70)}" → ${failed.fact}: expected ${
+            JSON.stringify(
+              failed.expected,
+            )
+          }, got ${JSON.stringify(failed.actual)}`,
         );
       }
     }
@@ -644,9 +724,11 @@ function markdown(run) {
       .filter((f) => !f.passed)
       .map(
         (f) =>
-          `${f.fact}: expected ${JSON.stringify(f.expected)}, saved ${JSON.stringify(
-            f.actual,
-          )}`,
+          `${f.fact}: expected ${JSON.stringify(f.expected)}, saved ${
+            JSON.stringify(
+              f.actual,
+            )
+          }`,
       );
     lines.push(`- ${item.id}: ${item.error ?? diffs.join("; ")}`.slice(0, 600));
   }
@@ -655,18 +737,22 @@ function markdown(run) {
     "",
     "## Route table (live model)",
     "",
-    `${table.misroutes}/${table.total} misroutes (${round(
-      table.misroute_rate * 100,
-    )}%), ${table.model_reads} model reads; read latency p50 ${table.latency_ms.p50} ms, p95 ${table.latency_ms.p95} ms.`,
+    `${table.misroutes}/${table.total} misroutes (${
+      round(
+        table.misroute_rate * 100,
+      )
+    }%), ${table.model_reads} model reads; read latency p50 ${table.latency_ms.p50} ms, p95 ${table.latency_ms.p95} ms.`,
     "",
     ...table.rows
       .filter((row) => !row.passed)
       .map(
         (row) =>
-          `- ${row.open} | ${row.text.slice(
-            0,
-            80,
-          )} → ${row.got} (want ${row.expect}; ${row.source}${
+          `- ${row.open} | ${
+            row.text.slice(
+              0,
+              80,
+            )
+          } → ${row.got} (want ${row.expect}; ${row.source}${
             row.reason ? `/${row.reason}` : ""
           })`,
       ),
@@ -687,11 +773,15 @@ function markdown(run) {
         .filter((f) => !f.passed)
         .map(
           (f) =>
-            `- ${item.id}: ${f.fact}: expected ${JSON.stringify(f.expected)}, got ${JSON.stringify(
-              f.actual,
-            ).slice(0, 300)}`,
+            `- ${item.id}: ${f.fact}: expected ${
+              JSON.stringify(f.expected)
+            }, got ${
+              JSON.stringify(
+                f.actual,
+              ).slice(0, 300)
+            }`,
         )
-        .concat(item.error ? [`- ${item.id}: error ${item.error}`] : []),
+        .concat(item.error ? [`- ${item.id}: error ${item.error}`] : [])
     ),
     "",
     "## Claim check on the live model (#3355 rework 3)",
@@ -704,9 +794,11 @@ function markdown(run) {
       .filter((row) => !row.passed)
       .map(
         (row) =>
-          `- ${row.group}: ${JSON.stringify(row.reply)} → ${JSON.stringify(
-            row.text,
-          )}`,
+          `- ${row.group}: ${JSON.stringify(row.reply)} → ${
+            JSON.stringify(
+              row.text,
+            )
+          }`,
       ),
     "",
     "## Kunle truth suite (#4599)",
@@ -715,10 +807,10 @@ function markdown(run) {
     "|---|---|---|---|",
     ...(run.suites.kunle ?? []).map((item) => {
       const hard = (item.facts ?? []).filter((fact) =>
-        fact.fact.startsWith("hard:"),
+        fact.fact.startsWith("hard:")
       );
       const judge = (item.facts ?? []).filter((fact) =>
-        fact.fact.startsWith("judge:"),
+        fact.fact.startsWith("judge:")
       );
       return `| ${item.id} | ${item.verdict} | ${
         hard.filter((fact) => fact.passed).length
@@ -732,11 +824,13 @@ function markdown(run) {
         .filter((fact) => !fact.passed)
         .map(
           (fact) =>
-            `- ${item.id}: ${fact.fact}: expected ${JSON.stringify(
-              fact.expected,
-            )}, got ${JSON.stringify(fact.actual).slice(0, 300)}`,
+            `- ${item.id}: ${fact.fact}: expected ${
+              JSON.stringify(
+                fact.expected,
+              )
+            }, got ${JSON.stringify(fact.actual).slice(0, 300)}`,
         )
-        .concat(item.error ? [`- ${item.id}: error ${item.error}`] : []),
+        .concat(item.error ? [`- ${item.id}: error ${item.error}`] : [])
     ),
     "",
     "## Latency (per turn, ms)",
@@ -765,7 +859,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       "ARI_LOCAL_MODEL_BASE_URL",
       "ARI_LOCAL_MODEL_ID",
     ].flatMap((name) =>
-      process.env[name] === undefined ? [] : [[name, process.env[name]]],
+      process.env[name] === undefined ? [] : [[name, process.env[name]]]
     ),
   );
   const functionsEnv = {
@@ -802,17 +896,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const config = localConfig();
   const rest = serviceRest(config);
   const loop = await configureLocalLoop(rest, option("loop"));
+  let flowEngine = null;
   let issueRollouts = null;
   try {
+    flowEngine = await configureLocalFlowEngine(rest);
     issueRollouts = await configureLocalIssueRollouts(rest);
     const runtimeKeys = issueRollouts.runtimeKeys;
     const { brands, users } = await seedFlowBrands(config);
     const seeded = { brands, users };
     await resetTurnWindow(rest, Object.values(users));
-    const runId = `live-${new Date()
-      .toISOString()
-      .replace(/[-:]/g, "")
-      .slice(0, 15)}Z-${randomUUID().slice(0, 8)}`;
+    const runId = `live-${
+      new Date()
+        .toISOString()
+        .replace(/[-:]/g, "")
+        .slice(0, 15)
+    }Z-${randomUUID().slice(0, 8)}`;
     const suites = {
       replay: [],
       flows: [],
@@ -912,6 +1010,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       revision: revision(),
       target: "local",
       loop_enabled: loop.enabled,
+      flow_engine_enabled: flowEngine.enabled,
       model: model.label,
       model_local: model.local,
       model_id: model.id,
@@ -961,9 +1060,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       );
       if (missingSuites.length > 0) {
         throw new Error(
-          `--record=lab requires the complete suite; missing ${missingSuites.join(
-            ", ",
-          )}`,
+          `--record=lab requires the complete suite; missing ${
+            missingSuites.join(
+              ", ",
+            )
+          }`,
         );
       }
       const admin = await localLabAdminAuth(config);
@@ -974,10 +1075,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       });
       const recorded = await recordLiveEvaluation({ run, recorder });
       console.log(
-        `recorded ${run.run_id} in Improvement Lab run ${recorded.labRun.id} and ${join(
-          ROOT,
-          "docs/contracts/ari-live-eval-runs.json",
-        )}`,
+        `recorded ${run.run_id} in Improvement Lab run ${recorded.labRun.id} and ${
+          join(
+            ROOT,
+            "docs/contracts/ari-live-eval-runs.json",
+          )
+        }`,
       );
     }
     console.log(markdown(run));
@@ -986,7 +1089,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     try {
       await issueRollouts?.restore();
     } finally {
-      await loop.restore();
+      try {
+        await flowEngine?.restore();
+      } finally {
+        await loop.restore();
+      }
     }
   }
 }

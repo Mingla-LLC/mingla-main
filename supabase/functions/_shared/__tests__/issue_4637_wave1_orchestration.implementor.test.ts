@@ -1,6 +1,7 @@
 // MINGLA-INVARIANT: I-ARI-W1-BOUNDED-RELEVANT-TOOLS | issue #4637 | Every registered Ari tool belongs to a selectable toolset, and a normal turn offers at most twelve domain tools plus request_tools while preserving the requested target and its required companion reads.
 // MINGLA-INVARIANT: I-ARI-W1-USEFUL-ANSWER | issue #4637 | A successful read may not end in empty or filler-only prose; an action that stopped after a read is repaired or falls back to a specific truthful result.
 // MINGLA-INVARIANT: I-ARI-W1-HEDGES-STAY-HEDGED | issue #4637 | A requirement whose value was marked uncertain is excluded from firm requirements, so words such as probably or proposed cannot become confirmed facts or actions.
+// MINGLA-INVARIANT: I-ARI-W1-MODEL-SELECTED-FLOW | issue #4637 | A structured intent-model decision naming a registered setup starts that setup directly; keyword hints alone never start one and instead require the bounded model loop.
 
 import {
   assert,
@@ -17,6 +18,7 @@ import {
   eventSettingsInitialRead,
   eventSettingsReadAfterList,
   isAriFillerOnly,
+  isDirectEventSettingsRequest,
   isEventSettingsRequest,
   preserveOwnerUncertainty,
 } from "../ariAnswerShape.ts";
@@ -29,7 +31,11 @@ import {
   buildAriConversationBrief,
   selectAriHistoryWindow,
 } from "../ariConversationBrief.ts";
-import { parseAriIntentRead } from "../ariIntentRead.ts";
+import {
+  collectAriIntentHints,
+  parseAriIntentRead,
+  routeAriTurn,
+} from "../ariIntentRead.ts";
 import {
   ariProposalLeadWithRequirements,
   ariRequirementsFromProposalArgs,
@@ -41,6 +47,7 @@ import {
   unreachableAriToolNames,
 } from "../ariTurnToolSelection.ts";
 import { classifyFlowText, textChoiceFor } from "../ariFlows/runner.ts";
+import { readFlowRequest } from "../ariFlows/requestRead.ts";
 import { hoursWords, parseVenueHours } from "../ariFlows/offerings/venue.ts";
 
 Deno.test("#4637 W1 all registered tools are reachable and a turn stays bounded", () => {
@@ -79,6 +86,16 @@ Deno.test("#4637 W1 all registered tools are reachable and a turn stays bounded"
     ]
   ) {
     assert(crowded.some((tool) => tool.name === required), required);
+  }
+  assertEquals(crowded[0].name, "create_discount");
+  for (
+    const stale of [
+      "search_capabilities",
+      "search_mingla_guide",
+      "get_capability_inventory",
+    ]
+  ) {
+    assertEquals(crowded.some((tool) => tool.name === stale), false, stale);
   }
   assert(crowded.filter((tool) => tool.name !== "request_tools").length <= 12);
 
@@ -177,6 +194,19 @@ Deno.test("#4637 production regression: recent and exact-title settings resolve 
     ),
   );
   assertEquals(isEventSettingsRequest("Change my website settings"), false);
+  assert(isDirectEventSettingsRequest("Show Sunday Rooftop Sessions settings"));
+  assertEquals(
+    isDirectEventSettingsRequest(
+      "Check the event capacity and door-sale settings, work out what remains, and draft the guest post.",
+    ),
+    false,
+  );
+  assertEquals(
+    isDirectEventSettingsRequest(
+      "Do instalments work on this trip, and what safe reply should I send now?",
+    ),
+    false,
+  );
   const events = {
     events: [{
       id: "event-new",
@@ -282,7 +312,7 @@ Deno.test("#4637 production settings continuation is always-on in both loop stat
   assertEquals(singleLane.includes("w1Flows.on"), false);
 
   const deterministicStart = source.indexOf(
-    "if (activeBrand && isEventSettingsRequest(semanticMessage))",
+    "if (activeBrand && isDirectEventSettingsRequest(semanticMessage))",
   );
   const modelStart = source.indexOf("// Call Gemini", deterministicStart);
   assert(deterministicStart > 0 && modelStart > deterministicStart);
@@ -294,6 +324,85 @@ Deno.test("#4637 production settings continuation is always-on in both loop stat
   );
   assertStringIncludes(deterministicLane, "return await commitTextTurn({");
   assertEquals(deterministicLane.includes("w1Answers.on"), false);
+});
+
+Deno.test("#4637 explicit setup hints survive a mistaken model route and use the bounded loop", async () => {
+  const message = "Create an event called Lantern Supper next Friday";
+  const read = parseAriIntentRead({
+    intent: "chat",
+    target: null,
+    confidence: 0.95,
+    stated_values: {},
+  }, { openFlow: null, toolNames: new Set(["create_event"]) });
+  assert(read);
+  const route = routeAriTurn({
+    result: { source: "model", read, elapsedMs: 10, modelCalls: 1 },
+    hints: collectAriIntentHints(message, null),
+    openFlow: null,
+    engineOn: true,
+    message,
+    safetyReply: false,
+  });
+  assertEquals(route.startFlowHint, "create_event");
+
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  assertStringIncludes(
+    source,
+    "(w1Flows.on && turnRoute.startFlowHint !== null)",
+  );
+  assertStringIncludes(source, "const modelSelectedFlow =");
+  assertStringIncludes(source, "return await commitModelFlowStart({");
+  assertStringIncludes(
+    source,
+    "if (!selectedTools.some((tool) => tool.name === call.name))",
+  );
+  assertStringIncludes(source, "hostAskedAction: !truthReadLane &&");
+});
+
+Deno.test("#4637 a recognized readiness question outranks a model detour", () => {
+  const message = "What's missing before I can get paid out to my bank?";
+  const read = parseAriIntentRead({
+    intent: "question",
+    target: "get_payout_status",
+    confidence: 0.95,
+    stated_values: {},
+  }, { openFlow: null, toolNames: new Set(["get_payout_status"]) });
+  assert(read);
+  const route = routeAriTurn({
+    result: { source: "model", read, elapsedMs: 10, modelCalls: 1 },
+    hints: collectAriIntentHints(message, null),
+    openFlow: null,
+    engineOn: true,
+    message,
+    safetyReply: false,
+  });
+  assertEquals(route.label, "readiness");
+  assertEquals(route.flow.readiness, "publish_paid");
+});
+
+Deno.test("#4637 100-percent discount wording pins create_discount", () => {
+  assertEquals(
+    readFlowRequest("Create a code FREE5 for 100% off, 5 free tickets"),
+    "create_discount",
+  );
+});
+
+Deno.test("#4637 ambiguous discount limits use the deterministic one-question guard", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  assertStringIncludes(source, 'requestToolHint === "create_discount"');
+  assertStringIncludes(source, "streamStated.unclear_limit !== undefined");
+  assertStringIncludes(
+    source,
+    "streamStated.per_buyer_tickets !== undefined",
+  );
+  assertStringIncludes(
+    source,
+    'classification: "discount_limit_clarification"',
+  );
 });
 
 Deno.test("#4637 loop-on plus understand-first-off still reads list then settings", async () => {
@@ -466,6 +575,44 @@ Deno.test("#4637 requirements show exact mapped versus review status and survive
   assertMatch(
     ariProposalLeadWithRequirements("Confirm this discount.", mapped),
     /Needs review: only VIP tickets/,
+  );
+
+  const discount = reconcileAriRequirements(
+    [{
+      key: "discount_code",
+      text: "code FREE5",
+      kind: "value",
+    }, {
+      key: "ticket_limit",
+      text: "5 free tickets",
+      kind: "limit",
+    }, {
+      key: "usage_limit",
+      text: "5 people can use it",
+      kind: "limit",
+    }],
+    "create_discount",
+    { code: "FREE5", ends_after_count: 5, max_total_uses: 5 },
+  );
+  assertEquals(
+    discount.map((item) => [item.status, item.matched_fields]),
+    [
+      ["satisfied", ["code"]],
+      ["satisfied", ["ends_after_count"]],
+      ["satisfied", ["max_total_uses"]],
+    ],
+  );
+  assertEquals(
+    reconcileAriRequirements(
+      [{
+        key: "per_buyer_tickets",
+        text: "max 5 tickets per person",
+        kind: "limit",
+      }],
+      "create_discount",
+      { max_uses_per_buyer: 5 },
+    )[0].status,
+    "needs_review",
   );
 });
 

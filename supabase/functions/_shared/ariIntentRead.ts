@@ -1028,9 +1028,11 @@ export function routeAriTurn(args: {
   const resumeParked = fromModel && parked && read.flow_action === "resume" &&
     !args.safetyReply;
 
-  const readiness = !args.safetyReply && !live &&
-      read.intent === "question" && read.target === "readiness"
-    ? (hints.readiness ?? classifyReadinessQuestion(args.message) ?? "all")
+  const readiness = !args.safetyReply && !live && hints.readiness
+    ? hints.readiness
+    : !args.safetyReply && !live && read.intent === "question" &&
+        read.target === "readiness"
+    ? (classifyReadinessQuestion(args.message) ?? "all")
     : null;
 
   // #3355 Wave F (live eval): Flash sometimes reads "Create an event called
@@ -1043,12 +1045,22 @@ export function routeAriTurn(args: {
       tool === read.target
     )?.[0] ?? null
     : null;
+  const hintedSetup = !args.safetyReply && !live &&
+      (!fromModel || read.target === null)
+    ? [
+      hints.request,
+      hints.offering,
+      hints.website_setup ? WEBSITE_SETUP_FLOW_KEY : null,
+    ].find((hint): hint is string =>
+      typeof hint === "string" && ARI_START_FLOW_KEYS.includes(hint)
+    ) ?? null
+    : null;
   const startFlowHint = !args.safetyReply && read.intent === "flow" &&
       read.target && ARI_START_FLOW_KEYS.includes(read.target)
     ? read.target
     : !args.safetyReply && setupForTool
     ? setupForTool
-    : null;
+    : hintedSetup;
   const offerStartFlow = engineOn && !args.safetyReply && !live;
   const planner = !engineOn && !args.safetyReply &&
     startFlowHint === "create_event" &&

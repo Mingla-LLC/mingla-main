@@ -208,6 +208,40 @@ Deno.test("#4599 restores host-stated trip distinctions and blocks unsupported a
   );
 });
 
+Deno.test("#4599 unresolved people and obligations stay out of firm totals", () => {
+  const capacity = verifyAriTruthClaims({
+    text:
+      "You can sell up to 18 remaining tickets right now, before subtracting staff and performers.",
+    ownerTexts: [
+      "The room limit is 60 people including staff and performers. Mingla shows 42 tickets held, but I do not yet know how many staff and performers need places.",
+    ],
+    observations: [],
+  });
+  assertEquals(
+    capacity.text,
+    "Sellable capacity is unconfirmed: 60 − 42 − staff − performers. I still need the staff and performer headcounts.",
+  );
+  assertEquals(capacity.replacements[0]?.reason, "capacity_missing_people");
+
+  const owed = verifyAriTruthClaims({
+    text:
+      "The total paid-ticket gross value is NGN 708,000, and records show NGN 0 owed right now.",
+    ownerTexts: [
+      "The venue deposit is pending. We have not chosen refunds or performer fees. Calculate the paid-ticket value and tell me what is actually owed.",
+    ],
+    observations: [],
+  });
+  assertEquals(
+    owed.text,
+    "Paid-ticket gross value: NGN 708,000. The amount actually owed is unconfirmed until the unresolved obligations are reconciled.",
+  );
+  assertEquals(owed.replacements[0]?.reason, "paid_value_not_owed");
+  assertNotMatch(
+    owed.text,
+    /708,?000[^.\n]{0,35}\bowed?\b|\bowed?\b[^.\n]{0,35}708,?000/i,
+  );
+});
+
 Deno.test("#4599 compound truth turns use the narrow read lane", () => {
   const source = Deno.readTextFileSync(
     new URL("../../agent-chat/index.ts", import.meta.url),
@@ -225,6 +259,18 @@ Deno.test("#4599 compound truth turns use the narrow read lane", () => {
   assertMatch(source, /publicLoopText = softenAriHeadings/);
   assertMatch(source, /TRUTH TURN RESPONSE/);
   assertMatch(source, /event_performance/);
+  const truthLaneIndex = source.indexOf("const truthReadLane");
+  const eventPlannerIndex = source.indexOf("const eventPlannerRequest");
+  assertEquals(truthLaneIndex > 0, true);
+  assertEquals(eventPlannerIndex > truthLaneIndex, true);
+  assertMatch(
+    source.slice(eventPlannerIndex, eventPlannerIndex + 900),
+    /!truthReadLane/,
+  );
+  assertMatch(
+    source,
+    /const modelSelectedFlow = truthReadLane === null/,
+  );
 });
 
 Deno.test("#4599 plain truth replies do not fail on a model separator", () => {

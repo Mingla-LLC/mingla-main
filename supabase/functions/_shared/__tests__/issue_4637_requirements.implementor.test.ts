@@ -91,6 +91,29 @@ Deno.test("ordinary imperative wording still binds named ticket and event scope"
   );
 });
 
+Deno.test("ticket counts stay limits and never impersonate ticket-type names", () => {
+  for (
+    const text of [
+      "Create a code FREE5 for 100% off, 5 free tickets",
+      "Make EARLY20 20% off for the first 20 tickets",
+      "Create VIP10 for 10% off, only 30 tickets",
+      "Create EACH5 for 100% off, max 5 tickets per person",
+    ]
+  ) {
+    assertEquals(deterministicStatedScope(text), null, text);
+  }
+  assertEquals(deterministicStatedScope("Only Regular tickets"), {
+    kind: "ticket_type",
+    name: "Regular",
+    mode: "include",
+  });
+  assertEquals(deterministicStatedScope("Apply it to VIP10 tickets"), {
+    kind: "ticket_type",
+    name: "VIP10",
+    mode: "include",
+  });
+});
+
 Deno.test("canonical event scope matches only the named event identity", () => {
   const eventA = crypto.randomUUID();
   const eventB = crypto.randomUUID();

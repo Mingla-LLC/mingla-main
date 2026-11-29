@@ -25,6 +25,7 @@ import {
   sourceScenarioPayload,
 } from "../run-scenarios.mjs";
 import {
+  configureLocalFlowEngine,
   configureLocalIssueRollouts,
   ISSUE_4637_RUNTIME_KEYS,
   localRuntimeKeys,
@@ -47,6 +48,7 @@ function fixtureRun(overrides = {}) {
     revision: { sha: "a".repeat(40), functions_dirty: false },
     target: "local",
     loop_enabled: false,
+    flow_engine_enabled: true,
     model_id: EXPECTED_IDENTITY.model_id,
     runtime_identity: EXPECTED_IDENTITY,
     runtime_keys: ["ari-4637-w1-answers"],
@@ -80,11 +82,13 @@ describe("#4637 runtime identity and release gate", () => {
     };
     const good = gateRun(baseline, fixtureRun({ scores: { replay: 100 } }));
     assert.equal(good.ok, true);
-    for (const field of [
-      "prompt_version",
-      "model_id",
-      "tool_registry_digest",
-    ]) {
+    for (
+      const field of [
+        "prompt_version",
+        "model_id",
+        "tool_registry_digest",
+      ]
+    ) {
       const run = fixtureRun({ scores: { replay: 100 } });
       run.runtime_identity = { ...EXPECTED_IDENTITY, [field]: "wrong" };
       const verdict = gateRun(baseline, run);
@@ -95,6 +99,37 @@ describe("#4637 runtime identity and release gate", () => {
 });
 
 describe("#4637 effective local runtime attestation", () => {
+  it("enables the flow engine only for the eval and restores it exactly", async () => {
+    let enabled = false;
+    const writes = [];
+    const rest = {
+      select(table, query) {
+        assert.equal(table, "feature_flags");
+        assert.match(query, /ari_flow_engine/);
+        return Promise.resolve([
+          { flag_key: "ari_flow_engine", is_enabled: enabled },
+        ]);
+      },
+      update(table, query, patch) {
+        assert.equal(table, "feature_flags");
+        assert.match(query, /ari_flow_engine/);
+        enabled = patch.is_enabled;
+        writes.push(enabled);
+        return Promise.resolve([
+          { flag_key: "ari_flow_engine", is_enabled: enabled },
+        ]);
+      },
+    };
+    const configured = await configureLocalFlowEngine(rest, { settleMs: 0 });
+    assert.equal(configured.enabled, true);
+    assert.equal(configured.previous, false);
+    assert.equal(enabled, true);
+    await configured.restore();
+    await configured.restore();
+    assert.equal(enabled, false);
+    assert.deepEqual(writes, [true, false]);
+  });
+
   it("attests only effective rollouts and restores the exact prior state", async () => {
     const versions = [
       ...ISSUE_4637_RUNTIME_KEYS.map((version_key, index) => ({
@@ -108,11 +143,13 @@ describe("#4637 effective local runtime attestation", () => {
         version.id,
         {
           id: `rollout-${index}`,
-          status:
-            version.version_key === "ari_pace_legacy_hold" ? "active" : "draft",
+          status: version.version_key === "ari_pace_legacy_hold"
+            ? "active"
+            : "draft",
           audience: {},
-          rollout_percent:
-            version.version_key === "ari_pace_legacy_hold" ? 100 : 0,
+          rollout_percent: version.version_key === "ari_pace_legacy_hold"
+            ? 100
+            : 0,
         },
       ]),
     );
@@ -120,11 +157,9 @@ describe("#4637 effective local runtime attestation", () => {
       select(table, query) {
         if (table === "ari_runtime_versions") {
           return Promise.resolve(
-            query.includes("ari_pace_legacy_hold")
-              ? versions
-              : versions.filter(
-                  (row) => row.version_key !== "ari_pace_legacy_hold",
-                ),
+            query.includes("ari_pace_legacy_hold") ? versions : versions.filter(
+              (row) => row.version_key !== "ari_pace_legacy_hold",
+            ),
           );
         }
         const id = /runtime_version_id=eq\.([^&]+)/.exec(query)?.[1];
@@ -172,6 +207,17 @@ describe("#4637 effective local runtime attestation", () => {
 });
 
 describe("#4637 governed Improvement Lab recording", () => {
+  it("refuses evidence when the guided-flow engine was not attested", async () => {
+    await assert.rejects(
+      () =>
+        recordLiveEvaluation({
+          run: fixtureRun({ flow_engine_enabled: false }),
+          recorder: { record: async () => ({ id: "never" }) },
+        }),
+      /guided-flow engine as enabled/,
+    );
+  });
+
   it("accepts loopback only and starts, finishes, or cancels through RPCs", async () => {
     assert.equal(
       assertLocalEvaluationUrl("http://127.0.0.1:54321/"),

@@ -24,6 +24,7 @@ function compactRun(run, labRun) {
     revision: run.revision,
     target: "local",
     loop_enabled: run.loop_enabled,
+    flow_engine_enabled: run.flow_engine_enabled,
     runtime_identity: run.runtime_identity,
     runtime_keys: run.runtime_keys,
     scores: run.scores,
@@ -76,6 +77,9 @@ export async function recordLiveEvaluation({
   if (!Array.isArray(run.runtime_keys) || run.runtime_keys.length === 0) {
     throw new Error("live eval must attest at least one runtime key");
   }
+  if (run.flow_engine_enabled !== true) {
+    throw new Error("live eval must attest the guided-flow engine as enabled");
+  }
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
   const gate = gateRun(baseline, run);
   if (!gate.ok) {
@@ -98,6 +102,7 @@ export async function recordLiveEvaluation({
         revision: run.revision.sha,
         runtime_identity: run.runtime_identity,
         runtime_keys: run.runtime_keys,
+        flow_engine_enabled: run.flow_engine_enabled,
         scores: run.scores,
       },
     ],
