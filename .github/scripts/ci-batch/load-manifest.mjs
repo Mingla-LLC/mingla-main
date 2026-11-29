@@ -547,13 +547,17 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
 // issue #4636 fix 1: re-sealed after registering the fix-1 implementor pg17 suite and sidecar in the two proof inventories.
 // issue #4636 fix 3: merged origin/main a5729e315b (#4624 used-up codes end rows kept beside the #4636 rows); re-sealed.
+// issue #4630 brand chat: registered migration 20281206024630 in the #1857, #1931 and #2117 replay inventories, its implementor pg17 suite with sidecar in the #1931 and #2117 inventories, and an EXACT filtered-replay skip in the #1931 template replay; re-sealed.
+// issue #4630 tester: re-sealed after registering the tester adversarial pg17 suite and sidecar in the #1931 and #2117 inventories.
+// issue #4630 x main merge: merged origin/main (#4599, #4624, #4636 and #4640 rows kept beside the #4630 rows); re-sealed.
+// issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed.
+// issue #3645 Paystack refund stop x main merge: merged origin/main 6b1dc559ac (#4624 used-up codes and #4636 site CMS rows kept beside the #3645 rows); re-sealed.
+// issue #4630 x main merge: merged origin/main ea3cc5397e (#3645 refund-stop rows and #4636 preview rows kept beside the #4630 rows); re-sealed.
 // issue #3645 honest payout states: registered migration 20281208013645 in the #1857, #1931 and #2117 replay inventories and its pg17 suite, re-emit hunk guard and sidecars in the #1931 and #2117 inventories; re-sealed.
 // issue #3645 honest payout states merge of main after #4636: kept main's 20281208004636 rows ahead of 20281208013645 in the three replay inventories; re-sealed.
 // issue #3645 independent adversarial gate: registered its pg17 tester suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-// issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed.
-// issue #3645 Paystack refund stop x main merge: merged origin/main 6b1dc559ac (#4624 used-up codes and #4636 site CMS rows kept beside the #3645 rows); re-sealed.
-// issue #3645 honest payout states x refund-stop merge: kept both #3645 registrations and filename order; re-sealed.
-export const BOOTSTRAP_SHA256 = "a9a7f608661b3b31bef0f8c7aca0a37ad97954f5fbafddfba269ab1f15d2860d";
+// issue #3645 honest payout states x #4630 merge: kept both migrations, both proof sets and filename order after merging origin/main 85aa1cc07b; re-sealed.
+export const BOOTSTRAP_SHA256 = "5a55260b976f7f5e413899bbbfb35ffc94cfaf062cd0bad54024c4eb3ab3a7ed";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

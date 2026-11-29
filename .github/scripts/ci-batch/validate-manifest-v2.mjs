@@ -803,13 +803,17 @@ export function phase3dContractDigest(manifest) {
 // issue #4636 tester: re-sealed after registering the redirects tester adversarial pg17 suite and sidecar in the two proof inventories.
 // issue #4636 fix 1: re-sealed after the fix-1 implementor pg17 suite and its sidecar joined the two proof inventories beside the other #4636 suites; MANIFEST.json phase3eContractSha256 matches.
 // issue #4636 fix 3: merged origin/main a5729e315b (#4624 used-up codes end rows kept beside the #4636 rows); re-sealed.
+// issue #4630 brand chat: re-sealed after registering migration 20281206024630, its implementor pg17 suite with sidecar and the #1931 template-replay EXACT skip; MANIFEST.json phase3eContractSha256 matches.
+// issue #4630 tester: re-sealed after the tester adversarial pg17 suite and its sidecar joined the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
+// issue #4630 x main merge: merged origin/main (#4599, #4624, #4636 and #4640 rows kept beside the #4630 rows); MANIFEST.json phase3eContractSha256 matches.
+// issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// issue #3645 Paystack refund stop x main merge: merged origin/main 6b1dc559ac (#4624 used-up codes and #4636 site CMS rows kept beside the #3645 rows); re-sealed.
+// issue #4630 x main merge: merged origin/main ea3cc5397e (#3645 refund-stop rows and #4636 preview rows kept beside the #4630 rows); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #3645 honest payout states: registered migration 20281208013645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite, re-emit hunk guard and sidecars in the #1931 and #2117 inventories (the #2492 closure needs no filtered-replay skip); MANIFEST.json phase3eContractSha256 matches.
 // issue #3645 honest payout states merge of main after #4636: kept main's 20281208004636 rows ahead of 20281208013645 in the three replay inventories; re-sealed.
 // issue #3645 independent adversarial gate: registered its pg17 tester suite and sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
-// issue #3645 Paystack refund stop: registered migration 20281207003645 in the #1857, #1931 and #2117 replay inventories and its implementor pg17 suite with sidecar and its re-emit hunk declaration in the #1931 and #2117 inventories; no filtered-replay skip (it touches only #1221 source-refund functions, which those replays apply); re-sealed; MANIFEST.json phase3eContractSha256 matches.
-// issue #3645 Paystack refund stop x main merge: merged origin/main 6b1dc559ac (#4624 used-up codes and #4636 site CMS rows kept beside the #3645 rows); re-sealed.
-// issue #3645 honest payout states x refund-stop merge: kept both #3645 registrations and filename order; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "8b023055d8954f3d57556ad1ac98fc764e50507a06820e76347bbc3f8a579267";
+// issue #3645 honest payout states x #4630 merge: kept both migrations, both proof sets and filename order after merging origin/main 85aa1cc07b; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "32a4c481c2b5e2a12d78fc21e55ca5fb3e9f07bea7b78a22b282561fda2184a4";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

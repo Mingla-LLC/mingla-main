@@ -60,8 +60,10 @@ import {
   nativeCheckoutBookedStartRaiseMessage,
   nativeCheckoutErrorMessage,
   nativeCheckoutExtrasRaiseMessage,
+  nativeCheckoutProviderMinimumMessage,
   nativePaystackReturnMessage,
 } from "./checkoutErrorMessages";
+import { CHECKOUT_BELOW_PROVIDER_MINIMUM } from "@mingla/offering-rendering/ticketProviderMinimum";
 // #4541 R2.10 — pure store (no React, no native modules).
 import { forgetCheckoutForm, reportCheckoutFormRefusal } from "../components/forms/checkoutFormRefusal";
 import {
@@ -1278,6 +1280,21 @@ export const useNativeCheckoutFlow = (): ((
               : null,
         };
         return { outcome: "review", review };
+      }
+      // issue #3645 — the charge after discounts is below the payment
+      // provider's minimum: refused (422) before any provider was called. Say
+      // the server's own floor when the body carries it; otherwise the fixed
+      // sentence the mapper owns.
+      if (token === CHECKOUT_BELOW_PROVIDER_MINIMUM) {
+        return {
+          outcome: "failed",
+          message: nativeCheckoutProviderMinimumMessage(refusalBody, {
+            withCode:
+              typeof input.discountCode === "string" &&
+              input.discountCode.trim().length > 0,
+          }),
+          token,
+        };
       }
       // #4541 R2.10 — a refusal by the host's questions is explained in the
       // cart's questions block, beside the answers (nothing was charged).

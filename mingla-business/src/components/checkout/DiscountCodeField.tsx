@@ -23,6 +23,15 @@ import { radius, space } from "../../constants/designSystem";
 import { checkoutStyles as themedStyles, color } from "./checkoutTheme";
 import { useCart, type TicketQuoteStatus } from "./CartContext";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
+import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
+
+// #3645 — the sentence is its own chunk, loaded only when a basket is under
+// the provider's floor (#3493 boot payload).
+const TicketProviderMinimumNotice = React.lazy(() =>
+  import("./TicketProviderMinimumNotice").then((module) => ({
+    default: module.TicketProviderMinimumNotice,
+  })),
+);
 
 const DiscountReasonText = React.lazy(() =>
   import("@mingla/offering-rendering/DiscountReasonText").then((module) => ({
@@ -193,6 +202,8 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
   }, [codeNotices, quote, quoteStatus, saleNotice, surface, value]);
 
   const showField = !collapsible || expanded || value !== null;
+  const belowProviderMinimum =
+    decodeProviderMinimum(quote?.providerMinimum) !== undefined;
   // #4304 — the field is ALWAYS typeable. Before, `disabled` (an empty cart)
   // made the input read-only with no visual cue, so a desktop buyer who
   // arrived from "Get tickets" with nothing selected clicked a live-looking
@@ -200,23 +211,32 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
   const needsSelection = disabled && normalizedDraft.length > 0;
 
   if (!showField) {
+    // #3645 — a sale price or automatic discount can take the basket under the
+    // provider's minimum with no code typed: the sentence shows here too.
     return (
-      <View style={styles.collapsedRow} testID="discount-code-field">
-        <Text style={styles.collapsedLabel}>Have a code?</Text>
-        <Pressable
-          testID="discount-code-toggle"
-          accessibilityRole="button"
-          accessibilityLabel="Add discount code"
-          hitSlop={8}
-          onPress={() => setExpanded(true)}
-          style={({ pressed }) => [
-            styles.addCodeButton,
-            pressed && styles.buttonPressed,
-          ]}
-        >
-          <Text style={styles.addCodeText}>Add code</Text>
-        </Pressable>
-      </View>
+      <>
+        <View style={styles.collapsedRow} testID="discount-code-field">
+          <Text style={styles.collapsedLabel}>Have a code?</Text>
+          <Pressable
+            testID="discount-code-toggle"
+            accessibilityRole="button"
+            accessibilityLabel="Add discount code"
+            hitSlop={8}
+            onPress={() => setExpanded(true)}
+            style={({ pressed }) => [
+              styles.addCodeButton,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={styles.addCodeText}>Add code</Text>
+          </Pressable>
+        </View>
+        {belowProviderMinimum ? (
+          <React.Suspense fallback={null}>
+            <TicketProviderMinimumNotice quote={quote} />
+          </React.Suspense>
+        ) : null}
+      </>
     );
   }
 
@@ -360,6 +380,12 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
         <Text style={styles.noticeText} accessibilityRole="alert">
           {saleLimitedCopy(saleName, saleNotice.remaining)}
         </Text>
+      ) : null}
+      {/* #3645 — under the provider's minimum: say so where the code lives. */}
+      {belowProviderMinimum ? (
+        <React.Suspense fallback={null}>
+          <TicketProviderMinimumNotice quote={quote} />
+        </React.Suspense>
       ) : null}
     </View>
   );

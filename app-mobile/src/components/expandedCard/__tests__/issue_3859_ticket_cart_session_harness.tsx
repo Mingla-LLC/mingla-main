@@ -197,15 +197,29 @@ jest.mock("../../../hooks/useAppLayout", () => ({
 // avoid importing the native Supabase/app-version stack into this render unit.
 // #4174 — money-display render tests set `mockTicketQuote.data` to a server
 // quote; every other suite keeps the inert `null` default.
-export const mockTicketQuote: { data: unknown; input: unknown } = {
+// #3645 — `error` set makes the query an errored one that still holds its last
+// data (as react-query does), so a stale quote's notices can be checked.
+export const mockTicketQuote: {
+  data: unknown;
+  input: unknown;
+  error?: Error | null;
+} = {
   data: null,
   input: null,
+  error: null,
 };
 jest.mock("../../../hooks/useTicketQuote", () => ({
   useTicketQuote: (input: unknown) => {
     mockTicketQuote.input = input;
+    const error = mockTicketQuote.error ?? null;
     return {
-      query: { data: mockTicketQuote.data, isFetching: false, isError: false },
+      query: {
+        data: mockTicketQuote.data,
+        isFetching: false,
+        isError: error !== null,
+        error,
+        refetch: () => Promise.resolve(),
+      },
       isDebouncing: false,
     };
   },

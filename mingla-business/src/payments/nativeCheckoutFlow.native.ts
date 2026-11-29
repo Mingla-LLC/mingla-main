@@ -48,7 +48,15 @@ import type { CheckoutBrandFormAnswers } from "../components/checkout/CartContex
 import {
   checkoutRefusalRaiseMessage,
   readEdgeRefusal,
+  type CheckoutRefusal,
 } from "../services/checkoutErrorCopy";
+// issue #3645 — native only (never in the web bundle): the refusal names the
+// server's own floor, so this app can say the amount; web keeps the fixed line.
+import {
+  CHECKOUT_BELOW_PROVIDER_MINIMUM,
+  decodeProviderMinimum,
+  ticketProviderMinimumRefusalCopy,
+} from "@mingla/offering-rendering/ticketProviderMinimum";
 import {
   PAID_CHECKOUT_FAILED_MESSAGE,
   paidCheckoutErrorMessage,
@@ -670,14 +678,32 @@ const BUSINESS_URL_SCHEME = "com.sethogieva.minglabusiness";
  *   3. everything else goes through the web paid mapper, which is TOTAL and
  *      falls back to a generic "you have not been charged" sentence.
  * The raw token, the raw detail and the framework message are never returned.
+ *
+ * Issue #3645 (bundle C) — takes the refusal ALREADY read by the caller. A
+ * FunctionsHttpError's `context` is the real `Response`, whose body can be read
+ * once: reading it a second time here threw, was swallowed, and left only the
+ * status, so every token-specific sentence was lost on native. The below-
+ * minimum floor (`minCents`/`currency`) travels too, and `withCode` says
+ * whether the buyer's code is what took the total under it.
  */
-async function nativeCheckoutRefusalMessage(err: unknown): Promise<string> {
-  const refusal = await readEdgeRefusal(err);
+function nativeCheckoutRefusalMessage(
+  refusal: CheckoutRefusal,
+  withCode: boolean,
+): string {
   // issue #3281 (bundle 6b) — the shared copy points at "the payment window",
   // which on this app is only true while the page is held. Reaching here means
   // it is not (the app restarted, or the hold expired), so say what is true.
   if (refusal.code === "checkout_in_progress") {
     return CHECKOUT_IN_PROGRESS_NATIVE_MESSAGE;
+  }
+  if (refusal.code === CHECKOUT_BELOW_PROVIDER_MINIMUM) {
+    return ticketProviderMinimumRefusalCopy(
+      decodeProviderMinimum({
+        minCents: refusal.minCents,
+        currency: refusal.currency,
+      }),
+      { withCode },
+    );
   }
   const raise = checkoutRefusalRaiseMessage(refusal.code, refusal.detail);
   if (raise !== undefined) return raise;
@@ -889,7 +915,12 @@ export const useNativeCheckoutFlow = (): ((
         },
         null,
       );
-      const message = await nativeCheckoutRefusalMessage(error);
+      const message = nativeCheckoutRefusalMessage(
+        refusal,
+        // #3645 — a whitespace-only code is no code (matches app-mobile).
+        typeof input.discountCode === "string" &&
+          input.discountCode.trim().length > 0,
+      );
       return {
         outcome: "failed",
         message,

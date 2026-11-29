@@ -787,6 +787,16 @@ export const PAID_CHECKOUT_PAYMENT_ABANDONED_MESSAGE =
 export const PAID_CHECKOUT_PAYMENT_MISMATCH_MESSAGE =
   "Your payment came back with a different amount or currency than this order, so no tickets were issued. If money left your account, contact support@usemingla.com before paying again.";
 
+/**
+ * Issue #3645 (bundle C) — the create refused as below the provider's minimum.
+ * Byte-identical to `ticketProviderMinimumRefusalCopy(undefined, …)` in
+ * `@mingla/offering-rendering/ticketProviderMinimum` (a jest test pins them).
+ * Not exported and not imported from the package: this module is in the eager
+ * web payload, and the package's copy is not (#3493).
+ */
+const BELOW_PROVIDER_MINIMUM_MESSAGE =
+  "This total is below the smallest amount the payment provider can charge. Remove the code or add more tickets. You have not been charged.";
+
 export const paidCheckoutErrorMessage = (error: unknown): string => {
   const code = codeOf(error);
   const status = httpStatusOf(error);
@@ -804,6 +814,14 @@ export const paidCheckoutErrorMessage = (error: unknown): string => {
   }
   if (code === "checkout_in_progress") return PAID_CHECKOUT_IN_PROGRESS_MESSAGE;
   if (code === "checkout_unavailable") return PAID_CHECKOUT_UNAVAILABLE_MESSAGE;
+  // #3645 — 422, refused before any provider call: nothing was charged, and
+  // the basket (not the connection) is what has to change. Web keeps the
+  // fixed sentence (this path is only a race: a current quote already turned
+  // Pay off and named the floor), so the copy module stays out of the eager
+  // payload (#3493). Native names the floor in nativeCheckoutFlow.native.ts.
+  if (code === "checkout_below_provider_minimum") {
+    return BELOW_PROVIDER_MINIMUM_MESSAGE;
+  }
   if (code === "ticket_link_not_active" || code === "ticket_link_invalid") {
     return PRIVATE_TICKET_LINK_INACTIVE_MESSAGE;
   }
