@@ -461,7 +461,7 @@ BEGIN
   ) VALUES (
     v_pending_batch,v_user,v_chat_failure,'create_discount','{}'::jsonb,
     'pending','ari',now(),
-    '[{"args":{"code":"A1"}},{"args":{"code":"A2"}}]'::jsonb
+    '[{"index":0,"args":{"code":"A1"}},{"index":1,"args":{"code":"A2"}}]'::jsonb
   );
   IF NOT has_function_privilege(
        'service_role','public.ari_batch_items_valid(jsonb)','EXECUTE'
@@ -470,7 +470,7 @@ BEGIN
   END IF;
   BEGIN
     UPDATE public.agent_pending_actions
-    SET batch_items='[{"args":{}}]'::jsonb
+    SET batch_items='[{"index":0,"args":{}}]'::jsonb
     WHERE id=v_pending_batch;
     RAISE EXCEPTION 'one-item batch passed the CHECK';
   EXCEPTION WHEN check_violation THEN
@@ -478,7 +478,7 @@ BEGIN
   END;
   BEGIN
     UPDATE public.agent_pending_actions
-    SET batch_items='[{"args":{}},{"no_args":true}]'::jsonb
+    SET batch_items='[{"index":0,"args":{}},{"index":1,"no_args":true}]'::jsonb
     WHERE id=v_pending_batch;
     RAISE EXCEPTION 'batch item without args object passed the CHECK';
   EXCEPTION WHEN check_violation THEN
