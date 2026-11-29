@@ -1002,6 +1002,13 @@ export function routeAriTurn(args: {
   const fromModel = result.source === "model";
   const live = openFlow?.status === "live";
   const parked = openFlow?.status === "parked";
+  // #4637: an explicit discount request is a new task, never an answer to
+  // an open offering-setup card. A question about an existing code remains a
+  // side read because collectAriIntentHints marks it as a question.
+  const firmToolHint = live && hints.request === "create_discount" &&
+      !hints.question
+    ? "create_discount"
+    : null;
 
   // Live setup: what the words do to it. The model's flow_action is primary;
   // with the hint read the runner's own Wave A rules decide (undefined).
@@ -1010,6 +1017,8 @@ export function routeAriTurn(args: {
     // A safety reply is never taken as a card answer and never parks: the
     // setup is untouched and the safety words are said.
     flowAction = "side";
+  } else if (firmToolHint) {
+    flowAction = "park";
   } else if (live && fromModel) {
     const sideRead = read.intent === "question" ||
       (read.intent === "tool" && read.target !== null &&
@@ -1055,7 +1064,8 @@ export function routeAriTurn(args: {
       typeof hint === "string" && ARI_START_FLOW_KEYS.includes(hint)
     ) ?? null
     : null;
-  const startFlowHint = !args.safetyReply && read.intent === "flow" &&
+  const startFlowHint = !args.safetyReply && !live &&
+      read.intent === "flow" &&
       read.target && ARI_START_FLOW_KEYS.includes(read.target)
     ? read.target
     : !args.safetyReply && setupForTool
@@ -1069,7 +1079,8 @@ export function routeAriTurn(args: {
     (!fromModel || startFlowHint === WEBSITE_SETUP_FLOW_KEY);
   const allowDeterministicReads = !fromModel || read.intent === "tool" ||
     read.intent === "question";
-  const targetTool = read.intent === "tool" ? read.target : null;
+  const targetTool = firmToolHint ??
+    (read.intent === "tool" ? read.target : null);
   const toolsetHints = [
     targetTool,
     startFlowHint,

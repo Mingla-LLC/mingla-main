@@ -27,6 +27,7 @@ import {
   composeAriCapabilitiesAnswer,
   composeAriCapabilityGap,
 } from "../ariCapabilitiesAnswer.ts";
+import { groundedDiscountProposalArgs } from "../ariDiscountArgs.ts";
 import { ariLoopStopRecovery } from "../ariGuideKnowledge.ts";
 import {
   buildAriConversationBrief,
@@ -43,6 +44,7 @@ import {
   blockingAriRequirement,
   reconcileAriRequirements,
 } from "../ariRequirements.ts";
+import { extractStatedSlots } from "../ariTruthGuards.ts";
 import {
   selectTurnTools,
   unreachableAriToolNames,
@@ -457,6 +459,86 @@ Deno.test("#4637 100-percent discount wording pins create_discount", () => {
   assertEquals(
     readFlowRequest("Create a code FREE5 for 100% off, 5 free tickets"),
     "create_discount",
+  );
+});
+
+Deno.test("#4637 explicit discount work parks an open setup despite a mistaken model route", () => {
+  const message =
+    'Create a discount code for me using "FAVY10" as the code and 10% off this code and let it run from now until 19th of December 2026.';
+  const openFlow = {
+    flow_key: "create_event",
+    status: "live" as const,
+    title: "What's the event called?",
+    text: "Tell me the event title.",
+    options: [],
+    artefact: null,
+  };
+  const mistaken = parseAriIntentRead({
+    intent: "flow",
+    target: "create_event",
+    flow_action: "answer",
+    wants_action: true,
+    confidence: 0.99,
+    stated_values: { code: "FAVY10", percent_off: 10 },
+  }, { openFlow, toolNames: new Set(["create_discount"]) });
+  assert(mistaken);
+  const route = routeAriTurn({
+    result: { source: "model", read: mistaken, elapsedMs: 10, modelCalls: 1 },
+    hints: collectAriIntentHints(message, openFlow),
+    openFlow,
+    engineOn: true,
+    message,
+    safetyReply: false,
+  });
+  assertEquals(route.flow.flowAction, "park");
+  assertEquals(route.targetTool, "create_discount");
+  assertEquals(route.startFlowHint, null);
+
+  const sorted = "I just want the influencer codes sorted first";
+  assertEquals(readFlowRequest(sorted), "create_discount");
+  const sortedRoute = routeAriTurn({
+    result: { source: "model", read: mistaken, elapsedMs: 10, modelCalls: 1 },
+    hints: collectAriIntentHints(sorted, openFlow),
+    openFlow,
+    engineOn: true,
+    message: sorted,
+    safetyReply: false,
+  });
+  assertEquals(sortedRoute.flow.flowAction, "park");
+  assertEquals(sortedRoute.targetTool, "create_discount");
+});
+
+Deno.test("#4637 grounded single-code percentages recover a missing proposal call", () => {
+  assertEquals(
+    groundedDiscountProposalArgs(
+      extractStatedSlots([
+        "Create VIP10 for 10% off, only 30 tickets",
+      ]),
+      "Create VIP10 for 10% off, only 30 tickets",
+    ),
+    {
+      kind: "code",
+      name: "VIP10",
+      code: "VIP10",
+      scope_kind: "listing_kinds",
+      value_type: "percent",
+      value_bps: 1000,
+      ends_after_count: 30,
+    },
+  );
+  assertEquals(
+    groundedDiscountProposalArgs(
+      extractStatedSlots(["Maybe create VIP10 for 10% off"]),
+      "Maybe create VIP10 for 10% off",
+    ),
+    null,
+  );
+  assertEquals(
+    groundedDiscountProposalArgs(
+      extractStatedSlots(["Create VIP10 and GIRLS20 for 10% off"]),
+      "Create VIP10 and GIRLS20 for 10% off",
+    ),
+    null,
   );
 });
 

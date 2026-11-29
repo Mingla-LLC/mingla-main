@@ -433,7 +433,10 @@ import {
   verifyAriTruthClaims,
 } from "../_shared/ariClaimCheck.ts";
 import { objectStatusReadPlan } from "../_shared/ariStatusRead.ts";
-import { withHostStatedDiscountCode } from "../_shared/ariDiscountArgs.ts";
+import {
+  groundedDiscountProposalArgs,
+  withHostStatedDiscountCode,
+} from "../_shared/ariDiscountArgs.ts";
 import {
   buildWebsiteSetupPresentation,
   buildWebsiteSetupReply,
@@ -6566,6 +6569,25 @@ ${boundedAgentContext}
           "ACCEPTED_RESPONSE_FAILED",
           "I couldn't finish that in time. Nothing was changed. Try again.",
         );
+      }
+      const groundedDiscountArgs = turnTargetToolName === "create_discount" &&
+          (loopResult.kind === "text" ||
+            (loopResult.kind === "stopped" &&
+              ["budget", "errors"].includes(loopResult.reason)))
+        ? groundedDiscountProposalArgs(
+          extractStatedSlots([semanticMessage]),
+          semanticMessage,
+          turnRoute.hedgedKeys,
+        )
+        : null;
+      if (groundedDiscountArgs) {
+        loopResult = {
+          kind: "proposal",
+          toolCall: { name: "create_discount", args: groundedDiscountArgs },
+          observations: loopResult.observations,
+          usage: loopResult.usage,
+          exhausted: false,
+        };
       }
       // #3355 Wave E (D3a): the model started a guided setup.
       if (loopResult.kind === "flow_start") {
