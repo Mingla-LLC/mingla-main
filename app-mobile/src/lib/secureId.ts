@@ -30,13 +30,29 @@ function secureCrypto(): SecureCrypto | undefined {
   return (globalThis as { crypto?: SecureCrypto }).crypto;
 }
 
+/**
+ * `react-native-get-random-values` installs `getRandomValues` even when the
+ * binary lacks its native module, and only throws ("Native module not found")
+ * when called. Map every such failure to the named error so callers never see
+ * a raw native message (P3, #4656 rework).
+ */
+function fillRandom(cryptoValue: SecureCrypto, n: number): Uint8Array {
+  try {
+    return (cryptoValue.getRandomValues as NonNullable<SecureCrypto["getRandomValues"]>)(
+      new Uint8Array(n),
+    );
+  } catch {
+    throw new Error("secure_random_unavailable");
+  }
+}
+
 /** `n` bytes from the platform's cryptographic source; throws when there is none. */
 export function secureRandomBytes(n: number): Uint8Array {
   const cryptoValue = secureCrypto();
   if (typeof cryptoValue?.getRandomValues !== "function") {
     throw new Error("secure_random_unavailable");
   }
-  return cryptoValue.getRandomValues(new Uint8Array(n));
+  return fillRandom(cryptoValue, n);
 }
 
 /** A strict lowercase RFC 4122 v4 UUID; throws `secure_random_unavailable`. */
@@ -49,7 +65,7 @@ export function newUuid(): string {
   if (typeof cryptoValue?.getRandomValues !== "function") {
     throw new Error("secure_random_unavailable");
   }
-  const bytes = cryptoValue.getRandomValues(new Uint8Array(16));
+  const bytes = fillRandom(cryptoValue, 16);
   bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");

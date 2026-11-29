@@ -210,3 +210,18 @@ Deno.test("#4656 SC-12 (source half) the app entry installs the polyfills before
   const web = stripComments(await Deno.readTextFile(new URL("src/lib/installRuntimePolyfills.ts", ROOT)));
   assert(!/secureRandomSafe|react-native-get-random-values|intl-segmenter/.test(web), "web twin installs nothing");
 });
+
+Deno.test("#4656 P3 present-but-broken native module: raw 'Native module not found' maps to secure_random_unavailable", async () => {
+  setCrypto({
+    getRandomValues: () => {
+      throw new Error("Native module not found");
+    },
+  });
+  try {
+    const owner = await import("../secureId.ts");
+    throwsUnavailable(owner.newUuid);
+    throwsUnavailable(() => owner.secureRandomBytes(16));
+  } finally {
+    setCrypto(realCrypto);
+  }
+});
