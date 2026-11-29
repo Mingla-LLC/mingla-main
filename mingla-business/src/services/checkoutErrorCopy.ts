@@ -286,6 +286,15 @@ export interface CheckoutRefusal {
   detail: string | null;
   /** #3872 only: fresh server quote carried by checkout_review_required. */
   quote?: unknown;
+  /**
+   * Issue #3645 (bundle C) — `checkout_below_provider_minimum` only: the
+   * provider's floor (minor units) and its currency, RAW from the body.
+   * Present only when the body carried `minCents`. Never rendered: the native
+   * mapper decodes them with `decodeProviderMinimum`, which drops anything
+   * malformed.
+   */
+  minCents?: unknown;
+  currency?: unknown;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
@@ -357,6 +366,11 @@ export const readEdgeRefusal = async (
       detail: stringField(body, "detail"),
       ...(bodyRecord !== null && Object.prototype.hasOwnProperty.call(bodyRecord, "quote")
         ? { quote: bodyRecord.quote }
+        : {}),
+      // #3645 — the floor a below-minimum refusal names, raw (decoded by the
+      // caller), so the buyer can be told the amount.
+      ...(bodyRecord !== null && "minCents" in bodyRecord
+        ? { minCents: bodyRecord.minCents, currency: bodyRecord.currency }
         : {}),
     };
   } catch {

@@ -3,6 +3,7 @@ import {
   decodeInstallmentChargeSchedule,
   installmentPlanBuyerTotal,
 } from "@mingla/offering-rendering/discountQuote";
+import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
 
 import type {
   BuyerDetails,
@@ -121,6 +122,10 @@ export const quoteTicketCheckout = async (
     throw new Error("addon_payment_mode_invalid");
   }
   const addonPaymentMode = addonPaymentModeField.mode;
+  // Issue #3645 (bundle C) — the server's own provider floor when this charge
+  // is above zero but under it; a missing or malformed value is dropped, so a
+  // stale or garbled field can never hold Pay off.
+  const providerMinimum = decodeProviderMinimum(quote.providerMinimum);
   const planTotalBuyerCents = installmentPlanBuyerTotal(
     quote.buyerTotalCents,
     schedule,
@@ -136,6 +141,7 @@ export const quoteTicketCheckout = async (
     ...(addonPaymentMode === undefined
       ? { addonPaymentMode: undefined }
       : { addonPaymentMode }),
+    providerMinimum,
     planTotalBuyerCents,
   };
 };

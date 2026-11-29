@@ -28,6 +28,8 @@ module.exports = {
     "**/src/components/door/__tests__/issue_4389_tap_setup_quiet_start.render.test.tsx",
     // #4420 — the guest pay page on the Public status template.
     "**/src/components/door/__tests__/issue_4420_door_guest_status.render.test.tsx",
+    // #3645 — the guest pay page names the provider's minimum on a 422 refusal.
+    "**/src/components/door/__tests__/issue_3645_door_pay_below_minimum.render.test.tsx",
   ],
   transformIgnorePatterns: [
     "node_modules/(?!(jest-)?react-native|@react-native|@react-native-community|test-renderer|react-clone-referenced-element|@react-native-async-storage|expo|@expo|react-native-safe-area-context|react-native-reanimated|react-native-svg)",
