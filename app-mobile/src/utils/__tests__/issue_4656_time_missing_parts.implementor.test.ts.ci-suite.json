@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/utils/__tests__/issue_4656_time_missing_parts.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4656-explorer-time-missing-parts",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

@@ -1,6 +1,6 @@
 {
   "name": "mingla",
-  "main": "expo-router/entry",
+  "main": "index.js",
   "version": "1.0.0",
   "scripts": {
     "postinstall": "patch-package",
@@ -91,6 +91,7 @@
     "@expo-google-fonts/space-grotesk": "^0.4.1",
     "@expo-google-fonts/unbounded": "^0.4.1",
     "@expo/vector-icons": "^15.0.2",
+    "@formatjs/intl-segmenter": "^12.3.2",
     "@gorhom/bottom-sheet": "5.2.8",
     "@mingla/brand-assets": "file:../packages/brand-assets",
     "@mingla/brand-rendering": "file:../packages/brand-rendering",
@@ -165,6 +166,7 @@
     "react-native-appsflyer": "^6.17.8",
     "react-native-compressor": "1.18.2",
     "react-native-gesture-handler": "~2.28.0",
+    "react-native-get-random-values": "^1.11.0",
     "react-native-keyboard-controller": "^1.18.5",
     "react-native-onesignal": "^5.3.3",
     "react-native-purchases": "^9.12.0",
