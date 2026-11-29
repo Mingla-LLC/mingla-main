@@ -304,12 +304,19 @@ const ICP_FROM_WORDS: Record<string, string> = {
 
 function socialParts(
   value: unknown,
-): { social_platform?: string; social_handle?: string } {
+): { social_platform?: string; social_handle?: string; website?: string } {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const v = value as Record<string, unknown>;
-    return typeof v.platform === "string" && typeof v.url === "string"
-      ? { social_platform: v.platform, social_handle: v.url }
-      : {};
+    if (typeof v.platform !== "string" || typeof v.url !== "string") {
+      return {};
+    }
+    return v.platform === "website"
+      ? {
+        social_platform: "website",
+        social_handle: v.url,
+        website: v.url,
+      }
+      : { social_platform: v.platform, social_handle: v.url };
   }
   if (typeof value !== "string") return {};
   try {
@@ -372,7 +379,7 @@ export function bookingHandoffPayload(
     payload.venue = get(
       byWords(/venue|place.*called|event.*called|brand.*name/i),
     );
-    payload.website = get(byWords(/website|web address/i));
+    payload.website = get(byWords(/website|web address/i)) ?? social.website;
   } else {
     const city = get(
       fields.find((f) =>

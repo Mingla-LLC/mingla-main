@@ -77,6 +77,7 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
   const storage = memoryStorage()
   const locationCalls = browserGlobals(storage)
   globalThis.__issue4640IntegratedBookCalls = 0
+  globalThis.__issue4640IntegratedBookInput = null
   const renderer = tsxRenderer('issue-4640-form-render-', {
     source: (rel) => {
       if (rel === 'app/schedule/ScheduleClient.tsx') {
@@ -109,13 +110,13 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
         module.exports = {
           scheduleTokenFrom() { return undefined },
           async fetchBookingSlots() { return { ok: true, durationMinutes: 20, slots: [{ start: '2030-01-02T10:00:00.000Z', end: '2030-01-02T10:20:00.000Z' }] } },
-          async bookCall(input) { globalThis.__issue4640IntegratedBookCalls++; return { ok: true, event_url: null, meet_url: 'https://meet.google.com/abc-defg-hij', start: input.start, lead_event_id: null, goal_event_id: null, replay: false } }
+          async bookCall(input) { globalThis.__issue4640IntegratedBookCalls++; globalThis.__issue4640IntegratedBookInput = input; return { ok: true, event_url: null, meet_url: 'https://meet.google.com/abc-defg-hij', start: input.start, lead_event_id: null, goal_event_id: null, replay: false } }
         }`,
       '@/lib/booking-handoff': `
         module.exports = { async hydrateBookingHandoff(_token, _key, setters) {
-          const values = ['Ada Host', 'ada@example.com', '+2348012345678', 'events', 'instagram', '@adahall', 'Ada Hall', '', '', '', '']
+          const values = ['Ada Host', 'ada@example.com', '+2348012345678', 'events', 'website', 'https://somethingelse.live', 'Ada Hall', 'https://somethingelse.live', '', '', '']
           values.forEach((value, index) => { if (value) setters[index](value) })
-          return { status: 'hydrated', filled: ['name','email','phone','icp','social_platform','social_handle','venue'] }
+          return { status: 'hydrated', filled: ['name','email','phone','icp','social_platform','social_handle','venue','website'] }
         } }`,
       '@/lib/marketing-ad-context': 'module.exports = { marketingAdContext() { return null } }',
       '@/lib/forms/utm': 'module.exports = { sessionUtm() { return {} } }',
@@ -141,7 +142,8 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
       change('fk-venue', 'Ada Hall')
       root.findAll((node) => node.props.role === 'radio' && node.children.includes('1,000+ people'))[0].props.onClick()
       root.findAll((node) => node.props.role === 'radio' && node.children.includes('Several times a year'))[0].props.onClick()
-      change('fk-social', '@adahall')
+      root.findAll((node) => node.props.role === 'radio' && node.children.includes('Website'))[0].props.onClick()
+      change('fk-social', 'somethingelse.live')
       await flush()
     })
     await TestRenderer.act(async () => {
@@ -164,6 +166,9 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
     })
     assert.match(renderedText(mounted), /You’re booked, Ada\s*\./)
     assert.equal(globalThis.__issue4640IntegratedBookCalls, 1)
+    assert.equal(globalThis.__issue4640IntegratedBookInput.social_platform, 'website')
+    assert.equal(globalThis.__issue4640IntegratedBookInput.social_handle, 'https://somethingelse.live')
+    assert.equal(globalThis.__issue4640IntegratedBookInput.website, 'https://somethingelse.live')
     assert.equal(JSON.parse(storage.getItem(`mingla:handoff:${SITE_PUBLIC_LARGE_EVENTS.id}`)).booked, true)
     await TestRenderer.act(async () => mounted.unmount())
 
@@ -181,6 +186,7 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
     if (mounted) await TestRenderer.act(async () => mounted.unmount())
     renderer.cleanup()
     delete globalThis.__issue4640IntegratedBookCalls
+    delete globalThis.__issue4640IntegratedBookInput
   }
 })
 
@@ -211,7 +217,7 @@ test('#4640 canonical embedded scheduler renders prefill, confirmation and A7 re
         }`,
       '@/lib/booking-handoff': `
         module.exports = { async hydrateBookingHandoff(_token, _key, setters) {
-          const values = ['Ada Host', 'ada@example.com', '+2348012345678', 'events', 'instagram', '@adahall', 'Ada Hall', '', '', '', '']
+          const values = globalThis.__issue4640HandoffValues || ['Ada Host', 'ada@example.com', '+2348012345678', 'events', 'instagram', '@adahall', 'Ada Hall', '', '', '', '']
           values.forEach((value, index) => { if (value) setters[index](value) })
           return { status: 'hydrated', filled: ['name','email','phone','icp','social_platform','social_handle','venue'] }
         } }`,
@@ -256,9 +262,32 @@ test('#4640 canonical embedded scheduler renders prefill, confirmation and A7 re
     })
     assert.match(renderedText(mounted), /You’re booked, Ada\s*\./, 'refresh restores A7')
     assert.equal(globalThis.__issue4640BookCalls, 1, 'refresh does not book again')
+    await TestRenderer.act(async () => mounted.unmount())
+
+    globalThis.__issue4640HandoffValues = ['Ada Host', 'ada@example.com', '+2348012345678', 'events', 'website', 'javascript:alert(1)', 'Ada Hall', '', '', '', '']
+    await TestRenderer.act(async () => {
+      mounted = TestRenderer.create(renderer.React.createElement(ScheduleClient, {
+        ...props,
+        handoffToken: 'secure_issue_4640_invalid_handoff_token_1234567890',
+        formSubmissionId: '4640f100-0000-4000-8000-000000000003',
+      }))
+      await flush()
+    })
+    await TestRenderer.act(async () => {
+      mounted.root.findByProps({ 'data-schedule-slots': '' }).findByType('button').props.onClick()
+      await flush()
+    })
+    await TestRenderer.act(async () => {
+      mounted.root.findByProps({ 'data-schedule-confirm': '' }).props.onClick()
+      await flush()
+    })
+    assert.match(renderedText(mounted), /Your details/, 'a hidden validation failure opens the details editor')
+    assert.match(renderedText(mounted), /Use a web address, like yourplace.com/, 'the exact problem is visible in plain English')
+    assert.equal(globalThis.__issue4640BookCalls, 1, 'invalid hidden data never calls the booking endpoint')
   } finally {
     if (mounted) await TestRenderer.act(async () => mounted.unmount())
     renderer.cleanup()
     delete globalThis.__issue4640BookCalls
+    delete globalThis.__issue4640HandoffValues
   }
 })

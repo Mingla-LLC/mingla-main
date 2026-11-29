@@ -84,6 +84,67 @@ Deno.test("#4640 the real seven-question Large events form gets its Host type fr
   });
 });
 
+Deno.test("#4640 a Website answer remains a valid website through the secure Host handoff", () => {
+  const form = {
+    id: "46400000-0000-4000-8000-000000000011",
+    key: "host-demo-large-events",
+    audience: "host",
+    status: "live",
+    template: null,
+    version: 1,
+    definition: {
+      v: 1,
+      audience: "host",
+      fields: [
+        { key: "name", type: "name", label: "Your name", required: true },
+        { key: "email", type: "email", label: "Work email", required: true },
+        { key: "phone", type: "phone", label: "Phone number", required: true },
+        {
+          key: "venue",
+          type: "short",
+          label: "What is the event called?",
+          required: true,
+        },
+        {
+          key: "social",
+          type: "social",
+          label: "Where can we see your business online?",
+          required: true,
+        },
+      ],
+      ads: { lead_on: true, goal: "call_booked" },
+      routing: { card: { on: false } },
+      after_submit: {
+        action: "book_call",
+        scheduler_key: "host-demo",
+        booking_defaults: { icp: "events" },
+      },
+    },
+  } as LiveForm;
+  const payload = bookingHandoffPayload(form, {
+    name: "Seth Ogieva",
+    email: "seth@example.com",
+    phone: "+2348162646567",
+    venue: "Somethingelse",
+    social: { platform: "website", url: "https://somethingelse.live" },
+  }, {
+    name: "Seth Ogieva",
+    email: "seth@example.com",
+    phone_e164: "+2348162646567",
+  });
+  assertEquals(payload, {
+    audience: "host",
+    name: "Seth Ogieva",
+    email: "seth@example.com",
+    phone: "+2348162646567",
+    social_platform: "website",
+    social_handle: "https://somethingelse.live",
+    website: "https://somethingelse.live",
+    icp: "events",
+    venue: "Somethingelse",
+  });
+});
+
 Deno.test("#4640 a saved form never reports success without its required scheduler handoff", async () => {
   const formId = "4640f000-0000-4000-8000-000000000001";
   const definition = {

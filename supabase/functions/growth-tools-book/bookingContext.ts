@@ -89,8 +89,10 @@ export const SOCIAL_PLATFORMS = [
   "x",
   "youtube",
   "linkedin",
+  "website",
 ] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+type SocialProfilePlatform = Exclude<SocialPlatform, "website">;
 
 export const SOCIAL_LABELS: Readonly<Record<SocialPlatform, string>> = {
   instagram: "Instagram",
@@ -99,6 +101,7 @@ export const SOCIAL_LABELS: Readonly<Record<SocialPlatform, string>> = {
   x: "X",
   youtube: "YouTube",
   linkedin: "LinkedIn",
+  website: "Website",
 };
 
 interface PlatformRule {
@@ -110,7 +113,7 @@ interface PlatformRule {
   profile: (handle: string) => string;
 }
 
-const RULES: Readonly<Record<SocialPlatform, PlatformRule>> = {
+const RULES: Readonly<Record<SocialProfilePlatform, PlatformRule>> = {
   // Letters, numbers, periods and underscores, up to 30.
   instagram: {
     handle: /^[A-Za-z0-9._]{1,30}$/,
@@ -178,7 +181,7 @@ export interface BookingSocial {
 
 /** A pasted profile URL on the platform's own domain, kept as typed (https added when there was no scheme). */
 function pastedProfileUrl(
-  platform: SocialPlatform,
+  platform: SocialProfilePlatform,
   value: string,
 ): string | null {
   const looksLikeUrl = /^https?:\/\//i.test(value) ||
@@ -215,6 +218,12 @@ export function parseSocial(
   const value = handleRaw.trim();
   if (value === "" || value.length > MAX_SOCIAL_INPUT || /\s/.test(value)) {
     return null;
+  }
+  if (platform === "website") {
+    const website = parseWebsite(value);
+    return website.ok && website.url
+      ? { platform, display: website.url, url: website.url }
+      : null;
   }
   const pasted = pastedProfileUrl(platform, value);
   if (pasted !== null) return { platform, display: pasted, url: pasted };
@@ -371,7 +380,9 @@ export function parseBookingContext(
     if (icp === null) return { ok: false, field: "icp" };
     const social = parseSocial(body.social_platform, body.social_handle);
     if (social === null) return { ok: false, field: "social" };
-    const website = parseWebsite(body.website);
+    const website = parseWebsite(
+      body.website ?? (social.platform === "website" ? social.url : undefined),
+    );
     if (!website.ok) return { ok: false, field: "website" };
     return {
       ok: true,
@@ -381,7 +392,9 @@ export function parseBookingContext(
   const city = parseCity(body.city);
   if (city === null) return { ok: false, field: "city" };
   const social = parseSocial(body.social_platform, body.social_handle);
-  if (social === null) return { ok: false, field: "social" };
+  if (social === null || social.platform === "website") {
+    return { ok: false, field: "social" };
+  }
   if (audience === "creator") {
     const makes = parseCreatorMakes(body.makes);
     if (makes === null) return { ok: false, field: "makes" };
@@ -422,9 +435,11 @@ export function buildEventSummary(
  * validated above, so none can carry a line break.
  */
 export function buildContextLines(context: BookingContext): string[] {
-  const social = `Social: ${context.social.url} (${
-    SOCIAL_LABELS[context.social.platform]
-  })`;
+  const social = context.social.platform === "website"
+    ? `Website: ${context.social.url}`
+    : `Social: ${context.social.url} (${
+      SOCIAL_LABELS[context.social.platform]
+    })`;
   if (context.audience === "creator") {
     return [
       social,
@@ -439,6 +454,9 @@ export function buildContextLines(context: BookingContext): string[] {
       `City: ${context.city}`,
       `First place: ${context.firstPlace ?? "none given"}`,
     ];
+  }
+  if (context.social.platform === "website") {
+    return [social, `Runs: ${ICP_LABELS[context.icp]}`];
   }
   return [
     social,
