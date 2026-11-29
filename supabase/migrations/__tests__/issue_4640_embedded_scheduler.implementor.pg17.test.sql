@@ -1,6 +1,7 @@
 -- #4640 executable contract for the embedded form-to-scheduler handoff.
 -- MINGLA-INVARIANT: I-4640-PUBLIC-FORM-COMPLETE-PRIVATE-DEFAULTS | issue #4640 | site_public_form exposes every definition key the public renderer consumes, including the allowlisted after-submit route, but never private booking defaults.
 -- MINGLA-INVARIANT: I-4640-ONE-ACTIVE-FORM-BOOKING | issue #4640 | one form submission can own at most one non-cancelled demo booking, and one unexpired handoff can be held by only one booking attempt at a time.
+-- MINGLA-INVARIANT: I-4640-HOST-WEBSITE-BOOKS | issue #4640 | a Host who supplies a valid Website as their main online page can complete the canonical booking journey without inventing a social identity.
 BEGIN;
 
 CREATE FUNCTION pg_temp.issue_4640e_assert(p_ok boolean, p_words text) RETURNS void
@@ -98,10 +99,10 @@ BEGIN
 
   INSERT INTO public.book_call_leads(
     booking_key,audience,name,email,venue,icp,social_platform,social_handle,social_url,
-    call_at,booker_time_zone,meet_url,phone_e164,scheduler_key,form_submission_id)
+    website,call_at,booker_time_zone,meet_url,phone_e164,scheduler_key,form_submission_id)
   VALUES(
     'gcal:issue-4640-embedded','host','Ada Host','ada@example.com','Ada Hall','events',
-    'instagram','@adahall','https://instagram.com/adahall',now()+interval '30 hours',
+    'website','https://adahall.example','https://adahall.example','https://adahall.example',now()+interval '30 hours',
     'Africa/Lagos','https://meet.google.com/abc-defg-hij','+2348012345678','host-demo',v_submission);
   PERFORM pg_temp.issue_4640e_assert(public.booking_handoff_mark_used(v_hash),'success consumes the claimed bearer');
   v_booked := public.booking_handoff_booked(v_hash);
