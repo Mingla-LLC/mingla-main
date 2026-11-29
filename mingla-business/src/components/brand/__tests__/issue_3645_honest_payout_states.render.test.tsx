@@ -295,8 +295,13 @@ describe("P3 — the late banner", () => {
 
 describe("P4 — the clear date is shown in UTC", () => {
   test("a Los Angeles device still renders 2 Dec", () => {
-    // The device really is behind UTC here.
-    expect(new Date(CLEARS).getDate()).toBe(1);
+    // Prove the device-local date independently of the CI process timezone.
+    expect(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Los_Angeles",
+        day: "numeric",
+      }).format(new Date(CLEARS)),
+    ).toBe("1");
     expect(formatClearDate(CLEARS, "row")).toBe("Wed 2 Dec");
     expect(formatClearDate(CLEARS, "short")).toBe("2 Dec");
     expect(formatClearDate("not a date", "row")).toBe("");
