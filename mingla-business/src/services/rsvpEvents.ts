@@ -29,20 +29,9 @@ import {
 import { type RsvpUpdatePayload } from "../utils/serverDraftEventMapper";
 import { logAppsFlyerEvent } from "./appsFlyerService";
 import type { DraftEvent } from "../store/draftEventStore";
+import { newUuid } from "../lib/secureId";
 
-const createRsvpRequestId = (): string => {
-  const maybeCrypto = (globalThis as { crypto?: { randomUUID?: () => string } })
-    .crypto;
-  if (typeof maybeCrypto?.randomUUID === "function")
-    return maybeCrypto.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(
-    /[xy]/g,
-    (character) => {
-      const random = Math.floor(Math.random() * 16);
-      return (character === "x" ? random : (random & 0x3) | 0x8).toString(16);
-    },
-  );
-};
+const createRsvpRequestId = (): string => newUuid();
 
 export const publishRsvpDraft = async (
   draft: DraftEvent,

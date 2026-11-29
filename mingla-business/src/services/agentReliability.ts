@@ -1,3 +1,4 @@
+import { newUuid } from "../lib/secureId";
 /**
  * Issue #2060 — platform-neutral Ari recovery state.
  *
@@ -348,7 +349,7 @@ export function createAriClientIntent(
     pendingActionId?: string | null;
     argsVersion?: number | null;
   },
-  mintUuid: () => string = () => crypto.randomUUID(),
+  mintUuid: () => string = newUuid,
 ): AriClientIntentRecord {
   const existingExecutionId = input.intent === "send"
     ? null

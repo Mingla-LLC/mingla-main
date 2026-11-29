@@ -1,31 +1,14 @@
 /**
- * randomId — RN-safe unique-ID generator.
+ * randomId / randomUuid — kept as aliases of the one secure ID owner (#4656).
  *
- * Hermes (React Native's JS engine) has no global `crypto`, so a bare
- * `crypto.randomUUID()` call throws ReferenceError on device. Use this helper
- * anywhere an Idempotency-Key / per-attempt UUID is needed.
- *
- * Output is always a non-empty string in the [8..128] char range so it
- * satisfies the ORCH-0787 edge function's Idempotency-Key contract.
+ * Both now always return a strict RFC 4122 v4 UUID (36 chars), which also
+ * satisfies every text Idempotency-Key contract their prefixed callers feed
+ * (ORCH-0787's 8..128 chars and `^[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$`). With no
+ * secure random source they throw `secure_random_unavailable`.
  */
-export const randomId = (): string => {
-  const maybeCrypto = (globalThis as { crypto?: Crypto }).crypto;
-  if (typeof maybeCrypto?.randomUUID === "function") {
-    return maybeCrypto.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
-};
+import { newUuid } from "../lib/secureId";
 
-/** RN-safe UUID for server resources whose primary key is PostgreSQL uuid. */
-export const randomUuid = (): string => {
-  const maybeCrypto = (globalThis as { crypto?: Crypto }).crypto;
-  if (typeof maybeCrypto?.randomUUID === "function") {
-    return maybeCrypto.randomUUID();
-  }
-  const hex = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx";
-  return hex.replace(/[xy]/g, (token) => {
-    const value = Math.floor(Math.random() * 16);
-    const nibble = token === "x" ? value : (value & 0x3) | 0x8;
-    return nibble.toString(16);
-  });
-};
+export const randomId = (): string => newUuid();
+
+/** UUID for server resources whose primary key is PostgreSQL uuid. */
+export const randomUuid = (): string => newUuid();

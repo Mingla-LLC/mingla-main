@@ -48,6 +48,7 @@ import {
   eventTicketCheckoutAccessErrorCode,
   type EventTicketCheckoutAccessErrorCode,
 } from "../../services/eventTicketCheckoutAccessService";
+import { newUuid } from "../../lib/secureId";
 
 export interface EventTicketCheckoutAccessCardProps {
   /** The offering's canonical events-row UUID. */
@@ -77,13 +78,7 @@ const ERROR_COPY: Record<EventTicketCheckoutAccessErrorCode, string> = {
   INVALID_ACCESS_MODE: "That setting isn't valid. Reload and try again.",
 };
 
-const newRequestId = (): string => {
-  const g = globalThis as { crypto?: { randomUUID?: () => string } };
-  if (typeof g.crypto?.randomUUID === "function") return g.crypto.randomUUID();
-  // Deterministic non-crypto fallback for environments without WebCrypto. The
-  // value is only an idempotency handle; the server owns all authority.
-  return `req-${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`;
-};
+const newRequestId = (): string => newUuid();
 
 export const EventTicketCheckoutAccessCard: React.FC<
   EventTicketCheckoutAccessCardProps
