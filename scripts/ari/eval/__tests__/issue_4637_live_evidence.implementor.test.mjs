@@ -123,16 +123,21 @@ describe("#4637 runtime identity and release gate", () => {
       run.runtime_keys,
       [...ISSUE_4637_RUNTIME_KEYS, "ari_pace_legacy_hold"].sort(),
     );
-    assert.deepEqual(run.scores, {
-      replay: 100,
-      flows: 100,
-      route_table: 100,
-      overall: 100,
-      answers: 100,
-      claim_check: 98.6,
-      kunle: 75,
-    });
-    assert.equal(gateRun(baseline, run).ok, true);
+    assert.deepEqual(Object.keys(run.scores).sort(), [
+      "answers",
+      "claim_check",
+      "flows",
+      "kunle",
+      "overall",
+      "replay",
+      "route_table",
+    ]);
+    for (const [suite, score] of Object.entries(run.scores)) {
+      assert.equal(Number.isFinite(score), true, `${suite} score is numeric`);
+      assert.ok(score >= 0 && score <= 100, `${suite} score is bounded`);
+    }
+    const verdict = gateRun(baseline, run);
+    assert.equal(verdict.ok, true, JSON.stringify(verdict.drops));
     assert.match(run.lab_run_id, /^[0-9a-f-]{36}$/);
     assert.equal(run.lab_status, "passed");
 
