@@ -557,7 +557,10 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #3645 honest payout states merge of main after #4636: kept main's 20281208004636 rows ahead of 20281208013645 in the three replay inventories; re-sealed.
 // issue #3645 independent adversarial gate: registered its pg17 tester suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // issue #3645 honest payout states x #4630 merge: kept both migrations, both proof sets and filename order after merging origin/main 85aa1cc07b; re-sealed.
-export const BOOTSTRAP_SHA256 = "5a55260b976f7f5e413899bbbfb35ffc94cfaf062cd0bad54024c4eb3ab3a7ed";
+// issue #3645 D1 tab unsent bill reopen: registered migration 20281209003645 in the #1857, #1931 and #2117 replay inventories and its implementor and two-session concurrency pg17 suites with sidecars in the #1931 and #2117 inventories; no filtered-replay skip (it creates plpgsql functions over the #1790/#1792 tab tables those replays apply, and its one-time repair finds no settling tab there, so no #4490 Till object is reached); re-sealed.
+// issue #3645 D1 tab bill x main merge: merged origin/main 649feab532 (#4651 rows kept beside the #3645 D1 rows); re-sealed.
+// issue #3645 honest payout states x D1 tab bill merge: kept both migrations, all proof sets and filename order after merging origin/main fe2bdbaf21; re-sealed.
+export const BOOTSTRAP_SHA256 = "506bd6b024c34d150078a98a2269846c01aa89c712941147cc452e235e48a51c";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

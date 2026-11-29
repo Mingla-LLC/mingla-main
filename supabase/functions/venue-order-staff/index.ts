@@ -101,6 +101,11 @@ import {
 } from "../_shared/venueOrderPricing.ts";
 import { readBrandPayoutHoldStamp } from "../_shared/payoutHoldStamp.ts";
 import {
+  applyVenueOrderReprice,
+  safeErrorLog,
+  withUnsentTabBillReopen,
+} from "../_shared/venueTabBill.ts";
+import {
   assertSessionAcceptsRound,
   findReplayableVenueOrder,
   insertVenueOrderRow,
@@ -793,11 +798,18 @@ async function handleSettle(
     tipCents: Number(order.tip_cents),
     buyer: (body.buyer ?? {}) as Record<string, unknown>,
     userId,
+    tabSessionId: null,
   });
 }
 
 interface BillToPhoneInput {
   orderId: string;
+  /**
+   * Issue #3645 — set on a tab close: the bill goes out through
+   * issue_3645_tab_send_bill, which only writes while the tab is `settling`.
+   * null for one order settled on its own.
+   */
+  tabSessionId: string | null;
   brandId: string;
   venueId: string;
   subtotalCents: number;
@@ -899,9 +911,9 @@ async function billToPhone(
   // Issue #3645 (18 Nov payments audit, item 7): below the provider's minimum
   // charge (in the currency the provider is charged in), refuse before the
   // order moves to the Mingla path or any provider call. The order stays on
-  // `venue_collected`, and a tab left at `settling` can still close as
-  // `venue_collected` (biz_venue_tab_close cancels a settlement order that
-  // never left that path), which is what the staff copy tells them to do.
+  // `venue_collected`; on a tab close the refusal reopens the tab
+  // (withUnsentTabBillReopen in handleTabClose retires the unsent settlement
+  // order), so the venue can take it at the counter as the staff copy says.
   const refusal = venueOrderProviderFloorRefusal(
     money.totalCents,
     venueOrderChargeCurrency(routing.provider, settlementCurrency),
@@ -937,9 +949,14 @@ async function billToPhone(
   const buyerStatusToken = randomBuyerStatusToken();
   // The row moves onto the Mingla rail IN ONE UPDATE, provider included, so it
   // is never momentarily a mingla order without a provider (CHECK 4).
-  const { error: repriceError } = await supabase
-    .from("venue_orders")
-    .update({
+  // Issue #3645 — `subtotal_cents` is written too (a retried tab close reuses
+  // the settlement row, and its subtotal must match the total billed), and the
+  // write must land on exactly one pending row (on a tab: only while it is
+  // still `settling`) before any provider is called.
+  const reprice = await applyVenueOrderReprice(supabase, {
+    orderId: input.orderId,
+    sessionId: input.tabSessionId,
+    reprice: {
       money_path: "mingla",
       provider: routing.provider,
       stripe_account_id: routing.provider === "stripe" ? stripeAccountId : null,
@@ -972,13 +989,10 @@ async function billToPhone(
       metadata: await mergedVenueOrderMetadata(supabase, input.orderId, {
         settlement_method: "bill_to_phone",
       }),
-    })
-    .eq("id", input.orderId)
-    .eq("payment_status", "pending");
-  if (repriceError) {
-    console.error("[venue-order-staff] reprice failed", repriceError.message);
-    return fail("order_total_invalid");
-  }
+      subtotal_cents: input.subtotalCents,
+    },
+  });
+  if (!reprice.ok) return fail(reprice.code);
 
   if (routing.provider === "paystack") {
     // #4490 spec 08 O2: the return origin comes from env (loopback on the
@@ -1131,110 +1145,118 @@ async function handleTabClose(
     return jsonResponse({ kind: "tab_closed", ...result });
   }
 
-  // bill_to_phone — the tab sits at `settling` and ONE settlement order carries
-  // the outstanding total onto the normal rail. The three sums arrive SEPARATE
-  // so the tip never enters the settlement order's fee basis.
-  const subtotal = Number(result.outstandingSubtotalCents ?? 0);
-  const serviceCharge = Number(result.outstandingServiceChargeCents ?? 0);
-  const tip = Number(result.outstandingTipCents ?? 0);
-  if (subtotal + serviceCharge + tip <= 0) return fail("order_total_invalid");
+  // Issue #3645 — from here the tab sits at `settling`. Any refusal or throw
+  // before the bill is out reopens it (issue_3645_reopen_unsent_tab_bill), so
+  // the table is never stuck on a tab with no bill anywhere. The original
+  // refusal still reaches the pad.
+  return await withUnsentTabBillReopen(supabase, sessionId, async () => {
+    // bill_to_phone — the tab sits at `settling` and ONE settlement order carries
+    // the outstanding total onto the normal rail. The three sums arrive SEPARATE
+    // so the tip never enters the settlement order's fee basis.
+    const subtotal = Number(result.outstandingSubtotalCents ?? 0);
+    const serviceCharge = Number(result.outstandingServiceChargeCents ?? 0);
+    const tip = Number(result.outstandingTipCents ?? 0);
+    if (subtotal + serviceCharge + tip <= 0) return fail("order_total_invalid");
 
-  const { data: session } = await supabase
-    .from("venue_order_sessions")
-    .select("id, brand_id, venue_id, qr_spot_id, currency")
-    .eq("id", sessionId)
-    .maybeSingle();
-  if (!session) return jsonResponse({ error: "not_found" }, 404);
+    const { data: session } = await supabase
+      .from("venue_order_sessions")
+      .select("id, brand_id, venue_id, qr_spot_id, currency")
+      .eq("id", sessionId)
+      .maybeSingle();
+    if (!session) return jsonResponse({ error: "not_found" }, 404);
 
-  let pickupCode: string | null = null;
-  if (session.qr_spot_id === null) {
-    const { data: code } = await supabase.rpc(
-      "pg_venue_order_next_pickup_code",
-      {
-        p_venue_id: String(session.venue_id),
-      },
-    );
-    pickupCode = typeof code === "string" ? code : null;
-  }
-  const buyer = (body.buyer ?? {}) as Record<string, unknown>;
-  const buyerName = typeof buyer.name === "string" ? buyer.name.trim() : "";
-  if (pickupCode !== null && buyerName.length < 2) {
-    return fail("buyer_name_required");
-  }
+    let pickupCode: string | null = null;
+    if (session.qr_spot_id === null) {
+      const { data: code } = await supabase.rpc(
+        "pg_venue_order_next_pickup_code",
+        {
+          p_venue_id: String(session.venue_id),
+        },
+      );
+      pickupCode = typeof code === "string" ? code : null;
+    }
+    const buyer = (body.buyer ?? {}) as Record<string, unknown>;
+    const buyerName = typeof buyer.name === "string" ? buyer.name.trim() : "";
+    if (pickupCode !== null && buyerName.length < 2) {
+      return fail("buyer_name_required");
+    }
 
-  // The settlement order is a PAYMENT INSTRUMENT, not a sale: it carries no
-  // lines, and `tab_settlement` marks it so a revenue rollup counts the CHILD
-  // orders (which hold the items) and never double-counts this row.
-  const { data: created, error: insertError } = await supabase
-    .from("venue_orders")
-    .insert({
-      session_id: sessionId,
-      brand_id: String(session.brand_id),
-      venue_id: String(session.venue_id),
-      qr_spot_id: session.qr_spot_id,
-      source: "staff",
-      taken_by_user_id: userId,
-      pickup_code: pickupCode,
-      buyer_name: buyerName.length >= 2 ? buyerName : null,
-      money_path: "venue_collected",
-      currency: String(session.currency),
-      subtotal_cents: subtotal,
-      list_subtotal_cents: null,
-      discount_cents: 0,
-      discount_snapshot: null,
-      service_charge_bps: 0,
-      service_charge_cents: serviceCharge,
-      tip_cents: tip,
-      effective_take_rate_bps: 0,
-      service_fee_bps: 0,
-      mingla_fee_cents: 0,
-      platform_service_fee_cents: 0,
-      pass_mingla_fee: false,
-      pass_service_fee: false,
-      pass_tax: false,
-      buyer_subtotal_cents: subtotal + serviceCharge,
-      tax_amount_cents: 0,
-      total_cents: subtotal + serviceCharge + tip,
-      payment_status: "pending",
-      idempotency_key: `venue_tab_settlement:${sessionId}`,
-      metadata: { tab_settlement: true, settles_session_id: sessionId },
-    })
-    .select("id")
-    .single();
-  let settlementOrderId: string;
-  if (insertError !== null || !created) {
-    // ONE settlement order per tab, forever: the idempotency key is the session
-    // id. A retried close (the tab is already `settling`) must resume the SAME
-    // payment, never mint a second bill for the same table. Tenant-scoped like
-    // every other read of this column (#1819 H-2) — a session id is already
-    // unguessable, but the scope is the rule, not a case-by-case judgement.
-    const existing = await findReplayableVenueOrder(supabase, {
+    // The settlement order is a PAYMENT INSTRUMENT, not a sale: it carries no
+    // lines, and `tab_settlement` marks it so a revenue rollup counts the CHILD
+    // orders (which hold the items) and never double-counts this row.
+    const { data: created, error: insertError } = await supabase
+      .from("venue_orders")
+      .insert({
+        session_id: sessionId,
+        brand_id: String(session.brand_id),
+        venue_id: String(session.venue_id),
+        qr_spot_id: session.qr_spot_id,
+        source: "staff",
+        taken_by_user_id: userId,
+        pickup_code: pickupCode,
+        buyer_name: buyerName.length >= 2 ? buyerName : null,
+        money_path: "venue_collected",
+        currency: String(session.currency),
+        subtotal_cents: subtotal,
+        list_subtotal_cents: null,
+        discount_cents: 0,
+        discount_snapshot: null,
+        service_charge_bps: 0,
+        service_charge_cents: serviceCharge,
+        tip_cents: tip,
+        effective_take_rate_bps: 0,
+        service_fee_bps: 0,
+        mingla_fee_cents: 0,
+        platform_service_fee_cents: 0,
+        pass_mingla_fee: false,
+        pass_service_fee: false,
+        pass_tax: false,
+        buyer_subtotal_cents: subtotal + serviceCharge,
+        tax_amount_cents: 0,
+        total_cents: subtotal + serviceCharge + tip,
+        payment_status: "pending",
+        idempotency_key: `venue_tab_settlement:${sessionId}`,
+        metadata: { tab_settlement: true, settles_session_id: sessionId },
+      })
+      .select("id")
+      .single();
+    let settlementOrderId: string;
+    if (insertError !== null || !created) {
+      // ONE settlement order per tab, forever: the idempotency key is the session
+      // id. A retried close (the tab is already `settling`) must resume the SAME
+      // payment, never mint a second bill for the same table. Tenant-scoped like
+      // every other read of this column (#1819 H-2) — a session id is already
+      // unguessable, but the scope is the rule, not a case-by-case judgement.
+      const existing = await findReplayableVenueOrder(supabase, {
+        brandId: String(session.brand_id),
+        venueId: String(session.venue_id),
+        idempotencyKey: `venue_tab_settlement:${sessionId}`,
+      });
+      if (!existing) {
+        // Code and message only: an insert error's details hold the row.
+        console.error(
+          "[venue-order-staff] settlement order insert failed",
+          safeErrorLog(insertError),
+        );
+        return fail("internal_error");
+      }
+      settlementOrderId = String(existing.id);
+    } else {
+      settlementOrderId = String((created as Record<string, unknown>).id);
+    }
+
+    return await billToPhone(supabase, {
+      orderId: settlementOrderId,
       brandId: String(session.brand_id),
       venueId: String(session.venue_id),
-      idempotencyKey: `venue_tab_settlement:${sessionId}`,
+      subtotalCents: subtotal,
+      serviceChargeBps: 0,
+      serviceChargeCents: serviceCharge,
+      tipCents: tip,
+      buyer,
+      userId,
+      tabSessionId: sessionId,
     });
-    if (!existing) {
-      console.error(
-        "[venue-order-staff] settlement order insert failed",
-        insertError,
-      );
-      return fail("internal_error");
-    }
-    settlementOrderId = String(existing.id);
-  } else {
-    settlementOrderId = String((created as Record<string, unknown>).id);
-  }
-
-  return await billToPhone(supabase, {
-    orderId: settlementOrderId,
-    brandId: String(session.brand_id),
-    venueId: String(session.venue_id),
-    subtotalCents: subtotal,
-    serviceChargeBps: 0,
-    serviceChargeCents: serviceCharge,
-    tipCents: tip,
-    buyer,
-    userId,
   });
 }
 
