@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4656-ONE-SECURE-ID-OWNER | issue #4656 | In each phone app, secure random IDs come only from lib/secureId (installed at app entry); no other non-web file calls crypto.randomUUID or getRandomValues or hand-builds a UUID, and every generator yields a strict v4 UUID with crypto removed.
+// MINGLA-INVARIANT: I-4656-ONE-SECURE-ID-OWNER-HOST | issue #4656 | In the Host app, secure random IDs come only from lib/secureId (installed at app entry); no other non-web file calls crypto.randomUUID or getRandomValues or hand-builds a UUID, and every generator yields a strict v4 UUID with crypto removed.
 /**
  * #4656 — Hermes has no crypto.randomUUID, and jest on Node always has it, so
  * every old fallback (the Blast `Date.now()…-0000-4000-8000-…` id, randomId's

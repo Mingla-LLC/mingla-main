@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4656-ONE-SECURE-ID-OWNER | issue #4656 | In each phone app, secure random IDs come only from lib/secureId (installed at app entry); no other non-web file calls crypto.randomUUID or getRandomValues or hand-builds a UUID, and every generator yields a strict v4 UUID with crypto removed.
+// MINGLA-INVARIANT: I-4656-ONE-SECURE-ID-OWNER-EXPLORER | issue #4656 | In the Explorer app, secure random IDs come only from lib/secureId (installed at app entry); no other non-web file calls crypto.randomUUID or getRandomValues or hand-builds a UUID, and every generator yields a strict v4 UUID with crypto removed.
 // @ts-nocheck — Deno-runtime suite; app-mobile's tsc sweep has no Deno globals.
 //
 // #4656 — Hermes has no crypto.randomUUID; Deno (like Node) always has it, so

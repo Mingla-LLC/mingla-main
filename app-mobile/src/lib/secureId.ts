@@ -12,7 +12,7 @@
  * - Neither present: throws `Error("secure_random_unavailable")`. There is no
  *   Math.random fallback anywhere.
  *
- * Invariant I-4656-ONE-SECURE-ID-OWNER is enforced by
+ * Invariant I-4656-ONE-SECURE-ID-OWNER-EXPLORER is enforced by
  * src/lib/__tests__/issue_4656_secure_id_owner.test.ts.
  */
 import { ensureSecureRandom } from "./secureRandomSafe.ts";
