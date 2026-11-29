@@ -121,7 +121,7 @@ export function ariLoopStopRecovery(
 ): string | null {
   if (input.reason === "cancelled" || input.reason === "deadline") return null;
 
-  if (input.reason === "budget" && input.targetTool === "create_discount") {
+  if (input.targetTool === "create_discount") {
     const missing: string[] = [];
     if (!input.statedValues.applies_to?.name?.trim()) {
       missing.push("which event or tickets it applies to");

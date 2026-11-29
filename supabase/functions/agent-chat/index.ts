@@ -6999,6 +6999,7 @@ ${boundedAgentContext}
         : null;
       const rawLoopText = websiteSetupPresentation?.text ?? launchPlan?.text ??
         (loopResult.kind === "stopped" &&
+            turnTargetToolName !== "create_discount" &&
             loopResult.observations.some((observation) =>
               observation.error?.code === "WRITE_PROPOSAL_REQUIRED"
             )

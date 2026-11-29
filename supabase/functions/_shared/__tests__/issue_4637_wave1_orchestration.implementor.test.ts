@@ -189,12 +189,20 @@ Deno.test("#4637 production regression: settings reads cannot collapse to filler
 
 Deno.test("#4637 a discount loop cap asks for missing proposal inputs instead of generic failure", () => {
   const recovery = ariLoopStopRecovery({
-    reason: "budget",
+    reason: "errors",
     ownerMessage:
       "I want discount codes for influencers to give their followers",
     targetTool: "create_discount",
     statedValues: {},
-    observations: [],
+    observations: [{
+      tool: "reasoning",
+      args: {},
+      error: {
+        code: "WRITE_PROPOSAL_REQUIRED",
+        message: "Make the proposal now.",
+      },
+      elapsedMs: 0,
+    }],
   });
   assertMatch(recovery ?? "", /nothing was changed/i);
   assertMatch(recovery ?? "", /event or tickets/i);
