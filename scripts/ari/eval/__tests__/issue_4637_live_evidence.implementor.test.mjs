@@ -96,6 +96,54 @@ describe("#4637 runtime identity and release gate", () => {
       assert.equal(verdict.drops.at(-1).suite, `runtime_identity.${field}`);
     }
   });
+
+  it("keeps a current passing v2 ledger row for the functions source", () => {
+    const ledger = JSON.parse(
+      readFileSync(
+        join(ROOT, "docs/contracts/ari-live-eval-runs.json"),
+        "utf8",
+      ),
+    );
+    const baseline = JSON.parse(
+      readFileSync(
+        join(ROOT, "docs/contracts/ari-live-eval-baseline.json"),
+        "utf8",
+      ),
+    );
+    const run = ledger.runs.findLast((entry) => entry.schema_version === 2) ??
+      ledger.runs.findLast((entry) => entry.runtime_identity);
+    assert.ok(run, "a recorded v2 live evaluation is required");
+    assert.equal(ledger.schema_version, 2);
+    assert.equal(run.target, "local");
+    assert.equal(run.loop_enabled, true);
+    assert.equal(run.flow_engine_enabled, true);
+    assert.equal(run.revision.functions_dirty, false);
+    assert.deepEqual(run.runtime_identity, EXPECTED_IDENTITY);
+    assert.deepEqual(
+      run.runtime_keys,
+      [...ISSUE_4637_RUNTIME_KEYS, "ari_pace_legacy_hold"].sort(),
+    );
+    assert.deepEqual(run.scores, {
+      replay: 100,
+      flows: 100,
+      route_table: 100,
+      overall: 100,
+      answers: 100,
+      claim_check: 98.6,
+      kunle: 75,
+    });
+    assert.equal(gateRun(baseline, run).ok, true);
+    assert.match(run.lab_run_id, /^[0-9a-f-]{36}$/);
+    assert.equal(run.lab_status, "passed");
+
+    const functionsRevision = spawnSync(
+      "git",
+      ["log", "-1", "--format=%H", "--", "supabase/functions"],
+      { cwd: ROOT, encoding: "utf8" },
+    );
+    assert.equal(functionsRevision.status, 0, functionsRevision.stderr);
+    assert.equal(run.revision.sha, functionsRevision.stdout.trim());
+  });
 });
 
 describe("#4637 effective local runtime attestation", () => {
