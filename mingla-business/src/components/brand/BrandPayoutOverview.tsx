@@ -10,6 +10,8 @@ import {
 import { useBrandPayoutScreen } from "../../hooks/useBrandPayoutScreen";
 import { formatCurrency } from "../../utils/currency";
 import {
+  formatClearDate,
+  isProviderHold,
   PAYOUT_STATE_COPY,
   type HostPayoutState,
   type PayoutScreenReleaseDTO,
@@ -75,16 +77,33 @@ const rowTiming = (release: PayoutScreenReleaseDTO): string => {
         ? PAYOUT_STATE_COPY.paid.detail
         : `Paid ${formatDate(release.releasedAt)}${release.bankMask === null ? "" : ` to ${release.bankMask}`}`;
     case "late_on_us":
-      return `Was due ${formatDate(release.dueAt)}. ${PAYOUT_STATE_COPY.late_on_us.detail}`;
+      return `Was due ${formatDate(release.dueAt)}. Running late on our side`;
     case "scheduled":
       return `Pays out ${formatDate(release.dueAt)}, about a day after payment`;
     case "sending_today":
-      return "Due now. It goes out in the next payout run";
+      return "Due today. It goes out in today’s payout run";
     case "on_its_way":
+      // #3645: the provider is still clearing a new account's funds.
+      if (isProviderHold(release)) {
+        return release.clearsAt === null
+          ? "Your first payout takes a few extra days to clear"
+          : `Clears ${formatClearDate(release.clearsAt, "row")}, then heads to your bank`;
+      }
       return `Sent${release.bankMask === null ? "" : ` to ${release.bankMask}`}. Usually arrives in minutes, sometimes up to 1 business day`;
     default:
       return PAYOUT_STATE_COPY[release.hostState].detail;
   }
+};
+
+/** #3645: the hero line; differs from the row only where the copy table says so. */
+const heroTiming = (next: PayoutScreenReleaseDTO): string => {
+  if (next.hostState === "late_on_us") {
+    return "Running late on our side. Nothing for you to do";
+  }
+  if (isProviderHold(next) && next.clearsAt !== null) {
+    return `Clears ${formatClearDate(next.clearsAt, "row")}, then reaches your bank in 1–2 business days`;
+  }
+  return rowTiming(next);
 };
 
 const PayoutRow: React.FC<{
@@ -104,7 +123,7 @@ const PayoutRow: React.FC<{
     >
       <View style={[styles.stateDot, { backgroundColor: tone.bg }]}>
         <Icon
-          name={release.hostState === "paid" ? "check" : release.hostState === "on_its_way" ? "send" : "clock"}
+          name={release.hostState === "paid" ? "check" : release.hostState === "on_its_way" && !isProviderHold(release) ? "send" : "clock"}
           size={16}
           color={tone.fg}
         />
@@ -173,6 +192,10 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     return late === undefined ? null : { kind: "state" as const, release: late };
   }, [unpaid]);
   const shownAttention = suppressAttention ? null : attention;
+  // #3645: the late banner names everything that is late, not one payout.
+  const lateTotalCents = unpaid
+    .filter((release) => release.hostState === "late_on_us")
+    .reduce((sum, release) => sum + release.netReleaseCents, 0);
   const currency = data?.currency ?? data?.releases[0]?.currency ?? null;
 
   if (query.isLoading) {
@@ -214,7 +237,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
       </Text>
       {next !== null ? (
         <Text style={styles.nextDate}>
-          {rowTiming(next)}
+          {heroTiming(next)}
         </Text>
       ) : <Text style={styles.body}>New sales will appear here.</Text>}
     </GlassCard>
@@ -281,10 +304,16 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
               : null,
           ]}
         >
-          <Text style={styles.alertTitle}>{shownAttention.kind === "debt" ? "Refund after an earlier payout" : PAYOUT_STATE_COPY[shownAttention.release.hostState].label}</Text>
+          <Text style={styles.alertTitle}>{shownAttention.kind === "debt"
+            ? "Refund after an earlier payout"
+            : shownAttention.release.hostState === "late_on_us"
+              ? "Your payouts are running late"
+              : PAYOUT_STATE_COPY[shownAttention.release.hostState].label}</Text>
           <Text style={styles.body}>{shownAttention.kind === "debt"
             ? `${renderMoney(shownAttention.release.permanentDebtWithheldCents + shownAttention.release.temporaryDebtWithheldCents)} will come out of your next payout.`
-            : PAYOUT_STATE_COPY[shownAttention.release.hostState].detail}</Text>
+            : shownAttention.release.hostState === "late_on_us"
+              ? `That’s on us, not you. Your ${renderMoney(lateTotalCents)} is safe and we’ll send it as soon as we can. We’ll tell you when it leaves.`
+              : PAYOUT_STATE_COPY[shownAttention.release.hostState].detail}</Text>
           {shownAttention.kind === "state" && (shownAttention.release.hostState === "waiting_for_bank" || shownAttention.release.hostState === "couldnt_send") ? (
             <View style={styles.action}><Button label={shownAttention.release.hostState === "waiting_for_bank" ? "Add a bank" : "Check bank details"} onPress={onOpenBank} variant="primary" size="md" /></View>
           ) : null}

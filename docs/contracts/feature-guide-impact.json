@@ -37,6 +37,7 @@
         "packages/offering-rendering/ticketExtrasRefusal.ts",
         "app-mobile/src/test/reactI18next.render.mock.cjs",
         "supabase/functions/ticket-checkout-status/function-policy.issue-4522.patch.json",
+        "app-mobile/src/hooks/queryKeys.ts",
         "packages/offering-rendering/ticketProviderMinimum.ts",
         "packages/offering-rendering/ticketProviderMinimumDecode.ts",
         "supabase/functions/ticket-checkout-create/providerFloor.ts",
@@ -3417,7 +3418,8 @@
         "supabase/migrations/20280806003645_issue_3645_paid_free_choice.sql",
         "mingla-business/src/components/experience/experienceOfferingAdapter.ts",
         "packages/offering-rendering/experienceOfferingTypes.ts",
-        "mingla-business/src/hooks/useExperienceDraftAdapter.ts"
+        "mingla-business/src/hooks/useExperienceDraftAdapter.ts",
+        "app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx"
       ]
     },
     {
@@ -3595,6 +3597,8 @@
     {
       "capability_key": "payouts-timing",
       "paths": [
+        "mingla-business/src/utils/payoutScreen.ts",
+        "supabase/functions/payout-release-sweep/engine.ts",
         "supabase/functions/payout-release-sweep/partnerRelease.ts",
         "supabase/migrations/20281205023645_issue_3645_payout_refund_debt.sql",
         "supabase/migrations/20280407003645_issue_3645_stay_net_excludes_provider_fee.sql",
@@ -3605,6 +3609,7 @@
         "supabase/migrations/20280603003645_issue_3645_ledger_followup_closed_carrier_and_expired_claims.sql",
         "supabase/migrations/20280707424430_issue_4430_gig_money_and_notices.sql",
         "supabase/migrations/20281119003645_issue_3645_payout_claim_snapshots.sql",
+        "supabase/migrations/20281208013645_issue_3645_honest_payout_states.sql",
         "supabase/functions/payout-release-sweep/index.ts"
       ]
     },
@@ -4257,7 +4262,9 @@
         "mingla-business/src/components/venue/VenueSpotsSheet.tsx",
         "mingla-business/src/components/venue/orderPad/VenueOrderPadSheet.tsx",
         "mingla-business/src/components/venue/orderPad/VenueTabsCard.tsx",
-        "mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx"
+        "mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx",
+        "supabase/functions/_shared/venueTabBill.ts",
+        "supabase/migrations/20281209003645_issue_3645_tab_unsent_bill_reopen.sql"
       ]
     },
     {
@@ -5682,7 +5689,10 @@
         "supabase/migrations/20280805004459_issue_4459_brand_guest_chat.sql",
         "mingla-business/src/utils/brandGuestAudience.ts",
         "supabase/migrations/20281120014420_issue_4420_brand_guest_activity.sql",
-        "supabase/migrations/20281120024420_issue_4420_guest_rooms_start_broadcast.sql"
+        "supabase/migrations/20281120024420_issue_4420_guest_rooms_start_broadcast.sql",
+        "app-mobile/src/components/chat/BrandChatBanner.tsx",
+        "app-mobile/src/components/chat/brandChatBannerModel.ts",
+        "supabase/migrations/20281206024630_issue_4630_brand_chat.sql"
       ]
     },
     {
@@ -5696,7 +5706,9 @@
         "mingla-business/src/components/analytics/LegacyListingInsightsScreen.tsx",
         "mingla-business/src/components/analytics/ListingInsightsScreen.tsx",
         "mingla-business/src/components/analytics/RegularsSection.tsx",
-        "mingla-business/src/components/analytics/TrafficAnalyticsDashboard.tsx"
+        "mingla-business/src/components/analytics/TrafficAnalyticsDashboard.tsx",
+        "mingla-business/src/services/trafficAnalyticsService.ts",
+        "mingla-business/src/utils/trafficAnalyticsMath.ts"
       ]
     },
     {
