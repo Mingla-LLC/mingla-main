@@ -23,7 +23,7 @@ function body(name: string, next: string): string {
   return source.slice(start, end);
 }
 
-const WRAP = "return await withUnsentTabBillReopen(supabase, sessionId, async () => {";
+const WRAP = "return await withUnsentTabBillReopen(supabase, sessionId, async (attempt) => {";
 
 Deno.test("#3645 handleTabClose: the whole bill_to_phone post-close body is wrapped", () => {
   const close = body("handleTabClose", "mapTabRpcError");
@@ -57,6 +57,28 @@ Deno.test("#3645 handleTabClose: the whole bill_to_phone post-close body is wrap
       `${needle} must not also run before the wrap`,
     );
   }
+
+  // The reopen is scoped to this attempt's settlement order: set once, after
+  // both the insert and the replay have settled the id, before the bill.
+  const own = "attempt.settlementOrderId = settlementOrderId;";
+  assertEquals(close.split(own).length, 2, "the attempt's order is recorded exactly once");
+  const ownAt = close.indexOf(own);
+  assert(ownAt > close.indexOf("settlementOrderId = String(existing.id);"), "after the replay");
+  assert(ownAt > close.indexOf("settlementOrderId = String((created as Record<string, unknown>).id);"), "after the insert");
+  assert(ownAt < close.indexOf("return await billToPhone(supabase, {"), "before the bill");
+  // Its totals are recorded (one call, both sums) before the first refusal
+  // or write the close can make.
+  const begin = "const { subtotal, serviceCharge, tip } = beginTabBillAttempt(attempt, result);";
+  assertEquals(close.split(begin).length, 2, "the attempt's totals are recorded exactly once");
+  const totalsAt = close.indexOf(begin);
+  assert(totalsAt > wrap, "inside the wrap");
+  const firstReturn = close.indexOf("return ", wrap + WRAP.length);
+  assert(totalsAt < firstReturn, "before the first return inside the wrap");
+  assertEquals(/Number\(result\.outstanding/.test(close), false, "the sums are read only by beginTabBillAttempt");
+  // The order this attempt inserts carries its id: only it may reopen with it.
+  const insertAt = close.indexOf(".insert({");
+  const attemptStamp = close.indexOf("close_attempt_id: attempt.attemptId,");
+  assert(attemptStamp > insertAt && attemptStamp < close.indexOf(".select(\"id\")", insertAt), "stamped in the insert");
 
   // PII: an insert error's details hold the row (buyer name included), so the
   // close logs it through safeErrorLog only.
@@ -112,7 +134,7 @@ Deno.test("#3645 billToPhone: the bill goes out through applyVenueOrderReprice w
 
 Deno.test("#3645 the helper is imported from _shared, not re-implemented here", () => {
   assert(
-    /import \{\s*applyVenueOrderReprice,\s*safeErrorLog,\s*withUnsentTabBillReopen,\s*\} from "\.\.\/_shared\/venueTabBill\.ts";/
+    /import \{\s*applyVenueOrderReprice,\s*beginTabBillAttempt,\s*safeErrorLog,\s*withUnsentTabBillReopen,\s*\} from "\.\.\/_shared\/venueTabBill\.ts";/
       .test(source),
   );
   // Both RPCs are called only by the helper.

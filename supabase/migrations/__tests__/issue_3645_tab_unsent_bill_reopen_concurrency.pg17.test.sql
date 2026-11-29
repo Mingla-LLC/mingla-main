@@ -1,5 +1,7 @@
 -- Issue #3645 bundle D1: real two-session PostgreSQL 17 regressions for
--- migration 20281209003645. Fixtures are committed (dblink sessions must see
+-- migration 20281209003645 (the reopen as 20281210004490 scopes it, #4490:
+-- every call passes the attempt's settlement order, its attempt id (NULL: the
+-- fixtures' orders carry none) and its totals, 1,000 + 0). Fixtures are committed (dblink sessions must see
 -- them) under brands slugged 'issue-3645-d1cc-' and removed at the end.
 --
 -- C1 send_bill holds the tab first: a reopen waits, then answers bill_out.
@@ -234,7 +236,7 @@ BEGIN
     RAISE EXCEPTION 'C1 setup: the send_bill session finished too early';
   END IF;
   v_t0 := clock_timestamp();
-  v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c1'));
+  v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c1'), pg_temp.cc('so:c1'), NULL, 1000, 0);
   PERFORM * FROM dblink_get_result('issue3645d1_c1', false) AS t(r text);
   v_err := nullif(dblink_error_message('issue3645d1_c1'), 'OK');
   PERFORM dblink_disconnect('issue3645d1_c1');
@@ -258,10 +260,10 @@ BEGIN
   PERFORM dblink_connect('issue3645d1_c2', pg_temp.conn());
   PERFORM dblink_send_query('issue3645d1_c2', format($q$
     DO $do$ BEGIN
-      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid);
+      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid, %L::uuid, NULL, 1000, 0);
       PERFORM pg_sleep(2);
     END $do$
-  $q$, pg_temp.cc('s:c2')));
+  $q$, pg_temp.cc('s:c2'), pg_temp.cc('so:c2')));
   PERFORM pg_sleep(0.5);
   IF dblink_is_busy('issue3645d1_c2') <> 1 THEN
     RAISE EXCEPTION 'C2 setup: the reopen session finished too early';
@@ -305,7 +307,7 @@ BEGIN
   -- The reopen's order locks would deadlock with the close's order updates if
   -- it took them before the session.
   BEGIN
-    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c3a'));
+    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c3a'), pg_temp.cc('so:c3a'), NULL, 1000, 0);
   EXCEPTION WHEN deadlock_detected THEN
     v := jsonb_build_object('error', 'deadlock_detected');
   END;
@@ -321,10 +323,10 @@ BEGIN
   PERFORM dblink_connect('issue3645d1_c3b', pg_temp.conn());
   PERFORM dblink_send_query('issue3645d1_c3b', format($q$
     DO $do$ BEGIN
-      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid);
+      PERFORM public.issue_3645_reopen_unsent_tab_bill(%L::uuid, %L::uuid, NULL, 1000, 0);
       PERFORM pg_sleep(2);
     END $do$
-  $q$, pg_temp.cc('s:c3b')));
+  $q$, pg_temp.cc('s:c3b'), pg_temp.cc('so:c3b')));
   PERFORM pg_sleep(0.5);
   IF dblink_is_busy('issue3645d1_c3b') <> 1 THEN
     RAISE EXCEPTION 'C3b setup: the reopen session finished too early';
@@ -371,7 +373,7 @@ BEGIN
   END IF;
   v_t0 := clock_timestamp();
   BEGIN
-    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c4'));
+    v := public.issue_3645_reopen_unsent_tab_bill(pg_temp.cc('s:c4'), pg_temp.cc('so:c4'), NULL, 1000, 0);
   EXCEPTION WHEN deadlock_detected THEN
     v := jsonb_build_object('error', 'deadlock_detected');
   END;
