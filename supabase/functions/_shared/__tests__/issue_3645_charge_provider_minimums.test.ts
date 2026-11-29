@@ -308,7 +308,14 @@ Deno.test("#3645 venue-order-staff: billToPhone refuses below the floor before t
     check >
       body.indexOf('if (money.totalCents <= 0) return fail("order_total_invalid");'),
   );
-  for (const later of [".update({", "paystackInitializeTransaction({", "paymentIntents.create("]) {
+  for (
+    const later of [
+      "applyVenueOrderReprice(",
+      ".update({",
+      "paystackInitializeTransaction({",
+      "paymentIntents.create(",
+    ]
+  ) {
     const at = body.indexOf(later);
     assert(at > check, `floor must precede ${later}`);
   }
