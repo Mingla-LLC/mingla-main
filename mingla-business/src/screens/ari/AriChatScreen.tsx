@@ -2370,6 +2370,11 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                     );
                   });
               }}
+              onContinueTurn={() => {
+                if (!handleSend("continue")) {
+                  setDraftText("continue");
+                }
+              }}
               onEditTurn={(clientTurnId) => {
                 const restored = chat.editTurn(clientTurnId);
                 if (!restored) return;

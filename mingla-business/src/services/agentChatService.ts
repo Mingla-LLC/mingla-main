@@ -438,6 +438,17 @@ function unwrapAriDomainPayload<T extends { kind: string }>(
   return data as T;
 }
 
+/** Ari-only transports reuse the same attested envelope boundary. */
+export function parseAgentChatResponsePayload(
+  raw: unknown,
+  fallback = "Ari couldn't respond — try again",
+): AgentChatResponse {
+  return unwrapAriDomainPayload<Exclude<AgentChatResponse, { kind: "error" }>>(
+    raw,
+    fallback,
+  ) as AgentChatResponse;
+}
+
 // ----------------------------------------------------------------------------
 // Error extraction (mirrors app-mobile/src/utils/edgeFunctionError.ts)
 // ----------------------------------------------------------------------------
@@ -575,10 +586,7 @@ export async function sendAgentMessage(
       message: "Ari returned an empty response",
     };
   }
-  return unwrapAriDomainPayload<Exclude<AgentChatResponse, { kind: "error" }>>(
-    data,
-    "Ari returned an empty response",
-  ) as AgentChatResponse;
+  return parseAgentChatResponsePayload(data, "Ari returned an empty response");
 }
 
 export async function confirmAgentAction(

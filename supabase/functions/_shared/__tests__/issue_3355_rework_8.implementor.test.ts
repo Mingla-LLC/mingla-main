@@ -988,7 +988,7 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   );
   assertEquals(
     [...chat.matchAll(/await guardReplyClaims\(\{\s*understandFirst,/g)].length,
-    5,
+    6,
   );
   const post = await Deno.readTextFile(
     new URL("../agentPostApproval.ts", import.meta.url),

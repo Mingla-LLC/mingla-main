@@ -13,6 +13,7 @@ import {
   GEMINI_THINKING_LEVEL_MINIMAL,
   geminiErrorFingerprint,
   geminiGenerateContentUrl,
+  geminiStreamGenerateContentUrl,
 } from "./geminiModel.ts";
 import { ARI_MODEL_CALL_MAX_MS } from "./ariModelDeadline.ts";
 
@@ -524,6 +525,96 @@ export function geminiDeclarationCacheSize(): number {
   return declarationCache.size;
 }
 
+export function parseGeminiSseFrames(input: string): {
+  payloads: GeminiResponse[];
+  remainder: string;
+} {
+  const normalized = input.replaceAll("\r\n", "\n");
+  const frames = normalized.split("\n\n");
+  const remainder = frames.pop() ?? "";
+  const payloads: GeminiResponse[] = [];
+  for (const frame of frames) {
+    const data = frame.split("\n").filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart()).join("\n");
+    if (!data || data === "[DONE]") continue;
+    try {
+      payloads.push(JSON.parse(data) as GeminiResponse);
+    } catch {
+      throw makeError("malformed", "Gemini returned malformed SSE data");
+    }
+  }
+  return { payloads, remainder };
+}
+
+export async function readGeminiSseResponse(
+  response: Response,
+  onTextChunk: (chunk: string) => void | Promise<void>,
+  onPulse?: () => void | Promise<void>,
+): Promise<GeminiResponse> {
+  if (!response.body) {
+    throw makeError("empty", "Gemini returned an empty stream");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let wire = "";
+  const parts: NonNullable<
+    NonNullable<GeminiResponse["candidates"]>[number]["content"]
+  >["parts"] = [];
+  let finishReason: string | undefined;
+  let usageMetadata: GeminiResponse["usageMetadata"];
+  const consume = async (payload: GeminiResponse): Promise<void> => {
+    const candidate = payload.candidates?.[0];
+    if (candidate?.finishReason) finishReason = candidate.finishReason;
+    if (payload.usageMetadata) usageMetadata = payload.usageMetadata;
+    for (const part of candidate?.content?.parts ?? []) {
+      parts?.push(part);
+      if ("text" in part && typeof part.text === "string" && part.text) {
+        await onTextChunk(part.text);
+      }
+    }
+  };
+  try {
+    let pending = reader.read();
+    while (true) {
+      let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+      const outcome = await Promise.race([
+        pending.then((value) => ({ kind: "read" as const, value })),
+        new Promise<{ kind: "pulse" }>((resolve) =>
+          pulseTimer = setTimeout(() => resolve({ kind: "pulse" }), 700)
+        ),
+      ]);
+      if (pulseTimer) clearTimeout(pulseTimer);
+      if (outcome.kind === "pulse") {
+        await onPulse?.();
+        continue;
+      }
+      if (outcome.value.done) break;
+      wire += decoder.decode(outcome.value.value, { stream: true });
+      const parsed = parseGeminiSseFrames(wire);
+      wire = parsed.remainder;
+      for (const payload of parsed.payloads) await consume(payload);
+      pending = reader.read();
+    }
+    wire += decoder.decode();
+    if (wire.trim()) {
+      const parsed = parseGeminiSseFrames(`${wire}\n\n`);
+      for (const payload of parsed.payloads) await consume(payload);
+    }
+  } catch (error) {
+    await reader.cancel(error).catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  return {
+    candidates: [{
+      content: { parts: parts ?? [] },
+      ...(finishReason ? { finishReason } : {}),
+    }],
+    ...(usageMetadata ? { usageMetadata } : {}),
+  };
+}
+
 export async function callGemini(args: {
   systemPrompt: string;
   contents: GeminiContentMessage[];
@@ -546,6 +637,14 @@ export async function callGemini(args: {
    * production traffic to an arbitrary provider model.
    */
   evaluationModelId?: string;
+  /** #4637: opting in uses Gemini's SSE endpoint and reports raw text parts. */
+  onTextChunk?: (chunk: string) => void | Promise<void>;
+  /** Called while a provider read is idle, at most every 750 ms. */
+  onStreamPulse?: () => void | Promise<void>;
+  /** A provider retry discards every draft unit from the previous attempt. */
+  onStreamRetry?: () => void | Promise<void>;
+  /** A failed stream may retry once through the buffered JSON endpoint. */
+  shouldFallbackToBlocking?: () => boolean;
 }): Promise<GeminiResult> {
   // Compile before secret lookup or network access so provider-contract drift
   // fails locally, deterministically, and without exposing request data.
@@ -595,12 +694,12 @@ export async function callGemini(args: {
       "GEMINI_API_KEY_ARI is not configured in this Supabase project. Operator must add it via Project Settings → Edge Functions → Secrets.",
     );
   }
-  let requestUrl = geminiGenerateContentUrl();
+  let requestModelId: string | undefined;
   if (args.runtimeModelId) {
     if (!/^gemini-[a-z0-9.-]{1,80}$/i.test(args.runtimeModelId)) {
       throw makeError("config", "The routed Ari model id is invalid.");
     }
-    requestUrl = geminiGenerateContentUrl(args.runtimeModelId);
+    requestModelId = args.runtimeModelId;
   } else if (args.evaluationModelId) {
     const allowed = new Set(
       (Deno.env.get("ARI_EVAL_GEMINI_MODEL_ALLOWLIST") ?? "")
@@ -612,9 +711,8 @@ export async function callGemini(args: {
         "Evaluation model is not in ARI_EVAL_GEMINI_MODEL_ALLOWLIST.",
       );
     }
-    requestUrl = geminiGenerateContentUrl(args.evaluationModelId);
+    requestModelId = args.evaluationModelId;
   }
-
   // issue #3605 — one chokepoint, both shape rules. Every caller of callGemini
   // (the first hop, the read follow-up, and any future hop) gets a transcript
   // Gemini 3.x will accept: no unsigned functionCall, no orphan
@@ -660,6 +758,18 @@ export async function callGemini(args: {
 
   let attempt = 0;
   let lastFinishReason = "";
+  let streaming = Boolean(args.onTextChunk);
+  let streamFallbackUsed = false;
+  const canFallbackToBlocking = (): boolean =>
+    streaming && !streamFallbackUsed && (args.canRetry?.() ?? true) &&
+    (args.shouldFallbackToBlocking?.() ?? true);
+  const beginBlockingFallback = (): void => {
+    streaming = false;
+    streamFallbackUsed = true;
+  };
+  const canRetrySameTransport = (): boolean =>
+    !streamFallbackUsed && attempt <= MAX_MALFORMED_RETRIES &&
+    (args.canRetry?.() ?? true);
   const totalUsage: GeminiUsage = {
     prompt_tokens: 0,
     completion_tokens: 0,
@@ -668,16 +778,31 @@ export async function callGemini(args: {
     thinking_tokens: 0,
   };
 
-  while (attempt <= MAX_MALFORMED_RETRIES) {
+  while (attempt <= MAX_MALFORMED_RETRIES + 1) {
     attempt++;
 
+    if (attempt > 1 && args.onStreamRetry) await args.onStreamRetry();
+
     const _t0 = Date.now();
-    const response = await fetch(`${requestUrl}?key=${apiKey}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(requestBody),
-      signal,
-    });
+    const requestUrl = streaming
+      ? geminiStreamGenerateContentUrl(requestModelId)
+      : geminiGenerateContentUrl(requestModelId);
+    const query = streaming ? `alt=sse&key=${apiKey}` : `key=${apiKey}`;
+    let response: Response;
+    try {
+      response = await fetch(`${requestUrl}?${query}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody),
+        signal,
+      });
+    } catch (error) {
+      if (canFallbackToBlocking()) {
+        beginBlockingFallback();
+        continue;
+      }
+      throw error;
+    }
 
     if (!response.ok) {
       const text = await response.text().catch(() => "");
@@ -694,10 +819,13 @@ export async function callGemini(args: {
         response.status,
         depErr,
       ); // ORCH-1201 Layer-C
+      if (canFallbackToBlocking()) {
+        beginBlockingFallback();
+        continue;
+      }
       // 5xx is transient — retry once via the malformed loop.
       if (
-        response.status >= 500 && attempt <= MAX_MALFORMED_RETRIES &&
-        (args.canRetry?.() ?? true)
+        response.status >= 500 && canRetrySameTransport()
       ) {
         continue;
       }
@@ -708,7 +836,22 @@ export async function callGemini(args: {
     }
     void recordApiCall("gemini", true, Date.now() - _t0, response.status); // ORCH-1201 Layer-C (ok path)
 
-    const payload = await response.json() as GeminiResponse;
+    let payload: GeminiResponse;
+    try {
+      payload = streaming && args.onTextChunk
+        ? await readGeminiSseResponse(
+          response,
+          args.onTextChunk,
+          args.onStreamPulse,
+        )
+        : await response.json() as GeminiResponse;
+    } catch (error) {
+      if (canFallbackToBlocking()) {
+        beginBlockingFallback();
+        continue;
+      }
+      throw error;
+    }
 
     // Capture usage if present
     if (payload.usageMetadata) {
@@ -729,7 +872,14 @@ export async function callGemini(args: {
     // call mid-emit when output tokens are tight.
     if (
       lastFinishReason === "MALFORMED_FUNCTION_CALL" &&
-      attempt <= MAX_MALFORMED_RETRIES && (args.canRetry?.() ?? true)
+      canFallbackToBlocking()
+    ) {
+      beginBlockingFallback();
+      continue;
+    }
+    if (
+      lastFinishReason === "MALFORMED_FUNCTION_CALL" &&
+      canRetrySameTransport()
     ) {
       continue;
     }
@@ -762,7 +912,11 @@ export async function callGemini(args: {
     const toolCall = toolCalls.at(-1);
     if (!toolCall && textParts.length === 0) {
       // Empty response — final attempt
-      if (attempt <= MAX_MALFORMED_RETRIES && (args.canRetry?.() ?? true)) {
+      if (canFallbackToBlocking()) {
+        beginBlockingFallback();
+        continue;
+      }
+      if (canRetrySameTransport()) {
         continue;
       }
       throw makeError("empty", "Gemini returned no usable content", {

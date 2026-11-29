@@ -580,13 +580,13 @@ Deno.test("budget: the claim check is one of the turn's model calls and inside t
   );
   assertMatch(chat, /claimCheck: true,/);
   // Every model-text path runs the one check with the intent and the clock.
-  assertEquals(chat.match(/await guardReplyClaims\(\{/g)?.length, 5);
-  assertEquals(chat.match(/intent: intentResult\.read,/g)?.length, 5);
+  assertEquals(chat.match(/await guardReplyClaims\(\{/g)?.length, 6);
+  assertEquals(chat.match(/intent: intentResult\.read,/g)?.length, 6);
   assertEquals(
     [...chat.matchAll(
       /await guardReplyClaims\(\{[\s\S]{0,1200}?\n\s+turnStartedAt,/g,
     )].length,
-    5,
+    6,
   );
   const guard = chat.slice(chat.indexOf("async function guardReplyClaims("));
   assertMatch(

@@ -21,7 +21,12 @@
 import React from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
-import { ariPalette, ariThread, color, materials } from "../../constants/designSystem";
+import {
+  ariPalette,
+  ariThread,
+  color,
+  materials,
+} from "../../constants/designSystem";
 import { AriOrb } from "./AriOrb";
 import {
   parseInlineRuns,
@@ -46,6 +51,8 @@ export interface ChatBubbleProps {
   accessibilityLabel?: string;
   reveal?: boolean;
   revealSkipSignal?: number;
+  /** A local SSE draft is still receiving smoothed words. */
+  streaming?: boolean;
   surface?: "main" | "website";
 }
 
@@ -181,6 +188,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
   accessibilityLabel,
   reveal = false,
   revealSkipSignal = 0,
+  streaming = false,
   surface = "main",
 }) => {
   if (role === "user") {
@@ -201,11 +209,13 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
     );
   }
   const publicText = ariUserFacingReplyText(text);
+  const displayText = streaming ? `${publicText} ▍` : publicText;
   return (
     <View
       style={styles.ariRow}
       accessible={!reveal}
       accessibilityRole="text"
+      accessibilityLiveRegion={streaming ? "polite" : "none"}
       accessibilityLabel={
         !reveal
           ? (accessibilityLabel ?? `Ari said: ${toAccessibleText(publicText)}`)
@@ -228,7 +238,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
             surface={surface}
           />
         ) : (
-          <BubbleText text={publicText} style={styles.ariText} />
+          <BubbleText text={displayText} style={styles.ariText} />
         )}
       </View>
     </View>
@@ -280,9 +290,7 @@ const styles = StyleSheet.create({
     // satisfies ANDROID_GLASS_USES_OPAQUE_FALLBACK; iOS/web keep the translucent
     // glass tint + hairline border.
     backgroundColor:
-      Platform.OS === "android"
-        ? materials.pane.solidFill
-        : color.fill.inset,
+      Platform.OS === "android" ? materials.pane.solidFill : color.fill.inset,
     borderRadius: ariThread.bubbleRadius, // 16 base
     paddingHorizontal: ariThread.bubblePadH,
     paddingVertical: ariThread.bubblePadV,

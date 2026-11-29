@@ -31,6 +31,12 @@ import {
   fetchMessages,
   sendAgentMessage,
 } from "../services/agentChatService";
+import {
+  ariNextStreamWord,
+  ariStreamFloorAfterActivity,
+  type AriStreamEvent,
+  sendAriStreamTurn,
+} from "../services/ari/ariStreamTransport";
 import { currentAriUiCapabilities } from "../services/ariUiCapabilitiesService";
 import { ariClientContextFor } from "../config/routes";
 import {
@@ -248,6 +254,14 @@ interface LocalTurn {
   startedAt: number;
   createdAt: string;
   epoch: number;
+  /** #4637: presentation-only draft; canonical assistant rows still win. */
+  streamText?: string;
+  streamHeld?: boolean;
+  streamInterrupted?: boolean;
+  streamStopped?: boolean;
+  streamCorrected?: boolean;
+  streamFailureText?: string;
+  streamAttemptNumber?: number;
 }
 
 /**
@@ -326,6 +340,38 @@ function turnMessage(turn: LocalTurn): AgentMessage {
   };
 }
 
+function streamTurnMessage(turn: LocalTurn): AgentMessage | null {
+  if (
+    !turn.streamText &&
+    turn.streamHeld !== true &&
+    turn.streamInterrupted !== true &&
+    turn.streamStopped !== true &&
+    turn.streamCorrected !== true &&
+    !turn.streamFailureText
+  )
+    return null;
+  return {
+    id: `local-stream-${turn.clientTurnId}-${turn.streamAttemptNumber ?? 1}`,
+    conversation_id: turn.conversationId ?? "new",
+    role: "assistant",
+    content: {
+      text: turn.streamText ?? "",
+      local_streaming: turn.delivery === "sending",
+      local_stream_hold: turn.streamHeld === true,
+      local_stream_interrupted: turn.streamInterrupted === true,
+      local_stream_stopped: turn.streamStopped === true,
+      local_stream_corrected: turn.streamCorrected === true,
+      ...(turn.streamFailureText
+        ? { local_stream_failure: turn.streamFailureText }
+        : {}),
+    },
+    client_turn_id: turn.clientTurnId,
+    tool_calls: null,
+    tool_results: null,
+    created_at: turn.createdAt,
+  };
+}
+
 function canonicalIdentityMatch(
   server: AgentMessage,
   local: AgentMessage,
@@ -366,8 +412,10 @@ function mergeEvents(
   current: AriActivityEvent[],
   incoming: AriActivityEvent[],
 ): AriActivityEvent[] {
-  const byId = new Map(current.map((event) => [event.id, event]));
-  for (const event of incoming) byId.set(event.id, event);
+  const key = (event: AriActivityEvent): string =>
+    `${event.attempt_number}:${event.sequence}`;
+  const byId = new Map(current.map((event) => [key(event), event]));
+  for (const event of incoming) byId.set(key(event), event);
   return [...byId.values()].sort(
     (a, b) =>
       a.attempt_number - b.attempt_number ||
@@ -747,9 +795,11 @@ export function useAgentChat(
               ? ("failed" as const)
               : status === "completed"
                 ? ("sent" as const)
-                : before.delivery === "failed"
+                : status === "accepted" || status === "running"
                   ? ("sending" as const)
-                  : before.delivery;
+                  : before.delivery === "failed"
+                    ? ("sending" as const)
+                    : before.delivery;
         patchTurn(clientTurnId, {
           conversationId: canonical.attempt.conversation_id,
           accepted: true,
@@ -860,8 +910,191 @@ export function useAgentChat(
   const executeTurn = useCallback(
     async (turn: LocalTurn): Promise<AgentChatResponse> => {
       const { payload, clientTurnId } = turn;
+      let streamBuffer = "";
+      let streamVisibleText = "";
+      let streamAttemptNumber = turn.attemptNumber;
+      let streamFloorMs = 0;
+      let streamAnswerFloorMs = 0;
+      let streamHeld = false;
+      let streamReplaced = false;
+      let revealTimer: ReturnType<typeof setTimeout> | null = null;
+      const drainWaiters = new Set<() => void>();
+      let firstProgressMs: number | undefined;
+      let firstWordMs: number | undefined;
+      let receivedStreamEvent = false;
+      const clearRevealTimer = (): void => {
+        if (revealTimer) clearTimeout(revealTimer);
+        revealTimer = null;
+      };
+      const settleDrainWaiters = (): void => {
+        if (streamVisibleText !== streamBuffer) return;
+        for (const resolve of drainWaiters) resolve();
+        drainWaiters.clear();
+      };
+      const cancelDrainWaiters = (): void => {
+        for (const resolve of drainWaiters) resolve();
+        drainWaiters.clear();
+      };
+      const patchVisibleStream = (): void => {
+        if (!streamVisibleText || turn.epoch !== brandEpoch.current) return;
+        if (firstWordMs === undefined) {
+          firstWordMs = Date.now() - turn.startedAt;
+        }
+        patchTurn(clientTurnId, {
+          streamText: streamVisibleText,
+          streamHeld,
+          streamInterrupted: false,
+          streamAttemptNumber,
+        });
+      };
+      const releaseNextStreamWord = (): void => {
+        clearRevealTimer();
+        if (turn.epoch !== brandEpoch.current) {
+          cancelDrainWaiters();
+          return;
+        }
+        if (!streamBuffer) {
+          settleDrainWaiters();
+          return;
+        }
+        const remainingFloor = turn.startedAt + streamFloorMs - Date.now();
+        if (remainingFloor > 0) {
+          revealTimer = setTimeout(releaseNextStreamWord, remainingFloor);
+          return;
+        }
+        const step = ariNextStreamWord(streamVisibleText, streamBuffer);
+        streamVisibleText = step.text;
+        patchVisibleStream();
+        if (step.done) settleDrainWaiters();
+        else revealTimer = setTimeout(releaseNextStreamWord, step.delayMs);
+      };
+      const scheduleStreamReveal = (): void => {
+        if (
+          !streamBuffer ||
+          revealTimer ||
+          streamVisibleText === streamBuffer
+        ) {
+          return;
+        }
+        const remaining = Math.max(
+          0,
+          turn.startedAt + streamFloorMs - Date.now(),
+        );
+        revealTimer = setTimeout(releaseNextStreamWord, remaining);
+      };
+      const flushStreamBuffer = (patch: Partial<LocalTurn> = {}): void => {
+        clearRevealTimer();
+        streamVisibleText = streamBuffer;
+        patchVisibleStream();
+        patchTurn(clientTurnId, patch);
+        settleDrainWaiters();
+      };
+      const waitForStreamDrain = (): Promise<void> => {
+        if (streamVisibleText === streamBuffer) return Promise.resolve();
+        return new Promise((resolve) => drainWaiters.add(resolve));
+      };
+      const onStreamEvent = (event: AriStreamEvent): void => {
+        if (turn.epoch !== brandEpoch.current) return;
+        receivedStreamEvent = true;
+        if (event.event === "meta") {
+          streamAttemptNumber = event.data.attempt_number;
+          streamFloorMs = event.data.pace?.short_floor_ms ?? 0;
+          streamAnswerFloorMs =
+            event.data.pace?.first_word_floor_ms ?? streamFloorMs;
+          patchTurn(clientTurnId, {
+            conversationId: event.data.conversation_id,
+            accepted: true,
+            attemptStatus: "running",
+            attemptNumber: streamAttemptNumber,
+            streamAttemptNumber,
+          });
+          // The durable claim is already known. Keep a New conversation turn
+          // visible immediately, with the same origin guard used by Realtime
+          // and final reconciliation if the person navigated elsewhere.
+          if (
+            event.data.conversation_id !== conversationIdRef.current &&
+            shouldFollowTurnConversation(
+              conversationIdRef.current,
+              turn.originConversationId,
+            )
+          ) {
+            selectConversation(event.data.conversation_id);
+          }
+          return;
+        }
+        if (event.event === "activity") {
+          if (firstProgressMs === undefined) {
+            firstProgressMs = Date.now() - turn.startedAt;
+          }
+          const detail =
+            event.data.detail && typeof event.data.detail === "object"
+              ? (event.data.detail as AriActivityEvent["detail"])
+              : null;
+          // Meta owns the resolved values; a checked-work event selects its
+          // full first-word floor instead of the short conversational floor.
+          streamFloorMs = ariStreamFloorAfterActivity({
+            currentFloorMs: streamFloorMs,
+            answerFloorMs: streamAnswerFloorMs,
+            eventType: event.data.event_type,
+            stepKey: detail?.step_key,
+          });
+          patchTurn(clientTurnId, {
+            accepted: true,
+            events: mergeEvents(
+              turnsRef.current.find(
+                (candidate) => candidate.clientTurnId === clientTurnId,
+              )?.events ?? [],
+              [
+                {
+                  id: `sse-${streamAttemptNumber}-${event.data.sequence}`,
+                  attempt_number: streamAttemptNumber,
+                  sequence: event.data.sequence,
+                  event_type: event.data
+                    .event_type as AriActivityEvent["event_type"],
+                  created_at: new Date().toISOString(),
+                  detail,
+                },
+              ],
+            ),
+          });
+          scheduleStreamReveal();
+          return;
+        }
+        if (event.event === "text_delta") {
+          if (event.data.attempt_number !== streamAttemptNumber) return;
+          streamBuffer += event.data.text;
+          scheduleStreamReveal();
+          return;
+        }
+        if (event.event === "hold") {
+          streamHeld = true;
+          patchTurn(clientTurnId, { streamHeld: true });
+          return;
+        }
+        if (event.event === "final") {
+          streamReplaced = event.data.replaces_streamed;
+          return;
+        }
+        if (event.event === "text_reset") {
+          clearRevealTimer();
+          streamBuffer = "";
+          streamVisibleText = "";
+          streamHeld = false;
+          streamReplaced = false;
+          streamAttemptNumber = event.data.attempt_number;
+          patchTurn(clientTurnId, {
+            streamText: "",
+            streamHeld: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
+            streamAttemptNumber,
+          });
+          settleDrainWaiters();
+        }
+      };
       try {
-        const response = await sendAgentMessage({
+        const request = {
           conversation_id: turn.conversationId,
           ...payload,
           client_turn_id: clientTurnId,
@@ -872,9 +1105,83 @@ export function useAgentChat(
           ari_ui: currentAriUiCapabilities(),
           // #3355 Wave C (C2): the screen the host asked from.
           ...clientContextField(),
+        };
+        let sent = await sendAriStreamTurn(request, {
+          onEvent: onStreamEvent,
         });
+        // A build whose direct edge endpoint is absent keeps the proven SDK
+        // request path. Configured endpoints handle old servers and rollout-off
+        // responses inside the transport by inspecting Content-Type.
+        if (
+          sent.response.kind === "error" &&
+          !receivedStreamEvent &&
+          ["EDGE_UNAVAILABLE", "TRANSPORT_UNAVAILABLE"].includes(
+            sent.response.code,
+          )
+        ) {
+          sent = {
+            response: await sendAgentMessage(request),
+            transport: "json",
+          };
+        }
+        const response = sent.response;
+        if (
+          sent.transport === "sse" &&
+          (response.kind === "text" || response.kind === "pending_action")
+        ) {
+          const remaining = turn.startedAt + streamFloorMs - Date.now();
+          if (remaining > 0) {
+            await new Promise((resolve) => setTimeout(resolve, remaining));
+          }
+          if (response.kind === "text") {
+            streamBuffer = response.text;
+            streamHeld = false;
+            if (streamReplaced) {
+              streamVisibleText = streamBuffer;
+              flushStreamBuffer({
+                streamHeld: false,
+                streamCorrected: true,
+              });
+            } else {
+              scheduleStreamReveal();
+              await waitForStreamDrain();
+            }
+          } else {
+            clearRevealTimer();
+            streamBuffer = "";
+            streamVisibleText = "";
+            streamHeld = false;
+            patchTurn(clientTurnId, {
+              streamText: "",
+              streamHeld: false,
+              streamCorrected: false,
+            });
+            settleDrainWaiters();
+          }
+        }
         if (turn.epoch !== brandEpoch.current) return response;
         if (response.kind === "error") {
+          const stopped = response.code === "TURN_STOPPED";
+          streamHeld = false;
+          if (streamBuffer) {
+            flushStreamBuffer({
+              // A server terminal is definitive. Only a lost transport gets
+              // the reconnect treatment in the outer catch.
+              streamInterrupted: false,
+              streamStopped: stopped,
+              ...(stopped
+                ? { streamFailureText: undefined }
+                : { streamFailureText: response.message }),
+            });
+          } else {
+            clearRevealTimer();
+            if (sent.transport === "sse" && receivedStreamEvent) {
+              patchTurn(clientTurnId, {
+                streamStopped: stopped,
+                streamFailureText: stopped ? undefined : response.message,
+              });
+            }
+          }
           // A definitive answer, not transport uncertainty: reconcile quietly.
           await reconcileOne(clientTurnId, false);
           const reconciled = turnsRef.current.find(
@@ -936,6 +1243,8 @@ export function useAgentChat(
             surface: surfaceRef.current,
             outcome: "failed",
             errorCode: response.code,
+            firstProgressMs,
+            firstWordMs,
           });
           return response;
         }
@@ -974,6 +1283,8 @@ export function useAgentChat(
           errorCode: null,
           errorMessage: null,
           reconciling: false,
+          streamHeld: false,
+          streamInterrupted: false,
           presentationPending:
             responseTurn?.presentationPending ||
             (response.attempt_status === "completed" &&
@@ -1014,6 +1325,8 @@ export function useAgentChat(
         captureAriTurnOutcome({
           surface: surfaceRef.current,
           outcome: "accepted",
+          firstProgressMs,
+          firstWordMs,
         });
         return response;
       } catch {
@@ -1024,7 +1337,11 @@ export function useAgentChat(
             message: "Brand changed.",
           };
         }
-        patchTurn(clientTurnId, { reconciling: true });
+        if (streamBuffer) flushStreamBuffer();
+        patchTurn(clientTurnId, {
+          reconciling: true,
+          streamInterrupted: Boolean(streamBuffer),
+        });
         await reconcileOne(clientTurnId);
         const canonical = turnsRef.current.find(
           (candidate) => candidate.clientTurnId === clientTurnId,
@@ -1131,6 +1448,12 @@ export function useAgentChat(
             reconciling: false,
             presentationPending: false,
             presentationCutoffSequence: null,
+            streamText: "",
+            streamHeld: false,
+            streamInterrupted: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
             startedAt: Date.now(),
           }
         : {
@@ -1155,6 +1478,13 @@ export function useAgentChat(
             startedAt: Date.now(),
             createdAt: new Date().toISOString(),
             epoch: brandEpoch.current,
+            streamText: "",
+            streamHeld: false,
+            streamInterrupted: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
+            streamAttemptNumber: 1,
           };
       replaceTurns((current) =>
         current.some((candidate) => candidate.clientTurnId === clientTurnId)
@@ -1311,11 +1641,41 @@ export function useAgentChat(
             delivery: "sending",
             errorCode: null,
             errorMessage: null,
+            streamText: "",
+            streamHeld: false,
+            streamInterrupted: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
+            streamAttemptNumber: Math.max(1, retried.attempt.attempt_number),
             startedAt: Date.now(),
           });
         } catch {
           await reconcileOne(clientTurnId);
-          return null;
+          const resumed = turnsRef.current.find(
+            (candidate) => candidate.clientTurnId === clientTurnId,
+          );
+          if (
+            resumed?.attemptStatus !== "accepted" &&
+            resumed?.attemptStatus !== "running"
+          ) {
+            return null;
+          }
+          // The retry mutation may have succeeded even when its HTTP response
+          // was lost. Canonical status is the authority: resume the accepted
+          // higher attempt with the same client_turn_id instead of wedging the
+          // old stopped presentation forever.
+          patchTurn(clientTurnId, {
+            accepted: true,
+            delivery: "sending",
+            errorCode: null,
+            errorMessage: null,
+            reconciling: false,
+            streamStopped: false,
+            streamFailureText: undefined,
+            streamAttemptNumber: resumed.attemptNumber,
+            startedAt: Date.now(),
+          });
         }
       }
       const latest =
@@ -1590,6 +1950,12 @@ export function useAgentChat(
       patchTurn(clientTurnId, {
         presentationPending: false,
         presentationCutoffSequence: null,
+        streamText: "",
+        streamHeld: false,
+        streamInterrupted: false,
+        streamStopped: false,
+        streamCorrected: false,
+        streamFailureText: undefined,
       });
     },
     [patchTurn, setConfirmation],
@@ -1663,10 +2029,15 @@ export function useAgentChat(
     if (!message.client_turn_id) return message;
     const turn = turnById.get(message.client_turn_id);
     if (!turn) return message;
-    if (message.role === "assistant" && turn.attemptStatus === "completed") {
+    if (message.role === "assistant") {
       return {
         ...message,
-        content: { ...message.content, local_reveal: true },
+        content: {
+          ...message.content,
+          ...(turn.attemptStatus === "completed" ? { local_reveal: true } : {}),
+          ...(turn.streamStopped ? { local_stream_stopped: true } : {}),
+          ...(turn.streamCorrected ? { local_stream_corrected: true } : {}),
+        },
       };
     }
     if (message.role !== "user") return message;
@@ -1682,7 +2053,18 @@ export function useAgentChat(
       },
     };
   });
+  const liveStreamMessages = scopedTurns.flatMap((turn) => {
+    const local = streamTurnMessage(turn);
+    if (!local) return [];
+    const canonicalVisible = visibleServerMessages.some(
+      (message) =>
+        message.role === "assistant" &&
+        message.client_turn_id === turn.clientTurnId,
+    );
+    return canonicalVisible ? [] : [local];
+  });
   const messages = [...decoratedServerMessages, ...liveLocalMessages];
+  messages.push(...liveStreamMessages);
 
   const activeTurn = useMemo<AriActiveTurn | null>(() => {
     if (!currentScope) return null;

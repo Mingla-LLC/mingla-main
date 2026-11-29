@@ -289,6 +289,19 @@ Deno.serve(async (request) => {
     return response(200, { attempt: stopped, accepted: true, changed: true });
   }
 
+  // A retry may have atomically advanced to accepted even when its HTTP
+  // response or the endpoint's post-RPC read was lost. Returning that same
+  // attempt makes the control action idempotently resumable; the client can
+  // safely invoke agent-chat again with the unchanged client_turn_id.
+  if (body.action === "retry" && attempt.status === "accepted") {
+    return response(200, {
+      attempt,
+      accepted: true,
+      changed: false,
+      resumed: true,
+    });
+  }
+
   if (
     !["stopped", "failed", "reconciliation_required"].includes(attempt.status)
   ) {
@@ -298,7 +311,8 @@ Deno.serve(async (request) => {
   // typed refusal) would be refused again by replaying the same payload. The
   // owner acts on the refusal instead; no new attempt is created.
   if (
-    attempt.status === "failed" && isDeterministicTurnRefusal(attempt.error_code)
+    attempt.status === "failed" &&
+    isDeterministicTurnRefusal(attempt.error_code)
   ) {
     return response(409, {
       code: "RETRY_NOT_USEFUL",
@@ -307,27 +321,30 @@ Deno.serve(async (request) => {
   }
   const nextAttemptNumber = attempt.attempt_number + 1;
   const now = new Date().toISOString();
-  const { data: retried, error: retryError } = await admin
-    .from("agent_turn_attempts")
-    .update({
-      attempt_number: nextAttemptNumber,
-      status: "accepted",
-      error_code: null,
-      accepted_at: now,
-      started_at: null,
-      terminal_at: null,
-      updated_at: now,
-    })
-    .eq("id", attempt.id)
-    .eq("user_id", userId)
-    .eq("attempt_number", attempt.attempt_number)
-    .in("status", ["stopped", "failed", "reconciliation_required"])
-    .select(
-      "id,conversation_id,user_message_id,client_turn_id,attempt_number,status,error_code,accepted_at,started_at,terminal_at,updated_at",
-    )
-    .maybeSingle();
+  const { data: retryWon, error: retryError } = await admin.rpc(
+    "retry_agent_chat_terminal_turn",
+    {
+      p_attempt_id: attempt.id,
+      p_attempt_number: attempt.attempt_number,
+      p_user_id: userId,
+      p_now: now,
+    },
+  );
   if (retryError) return response(500, { code: "RETRY_FAILED" });
-  if (!retried) return response(409, { code: "TURN_STATE_CHANGED" });
+  if (retryWon !== true) return response(409, { code: "TURN_STATE_CHANGED" });
+  // The locked RPC's true result proves this exact row advanced. Constructing
+  // its documented state avoids an ambiguous 500 from a second database read
+  // after the mutation already succeeded.
+  const retried = {
+    ...attempt,
+    attempt_number: nextAttemptNumber,
+    status: "accepted",
+    error_code: null,
+    accepted_at: now,
+    started_at: null,
+    terminal_at: null,
+    updated_at: now,
+  };
   // `accepted` only records retry intent. The execution function emits the
   // retry-start event after it atomically owns accepted -> running.
   return response(200, { attempt: retried, accepted: true, changed: true });

@@ -1042,7 +1042,7 @@ Deno.test("R6-18 / wiring: agent-chat, post-approval and the live eval wire the 
   );
   assertEquals(
     chat.match(/brandRole: activeBrand\?\.role \?\? null,/g)?.length,
-    5,
+    6,
   );
   const post = await Deno.readTextFile(
     new URL("../agentPostApproval.ts", import.meta.url),

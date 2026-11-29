@@ -183,6 +183,12 @@ import {
   updateAriRequest,
 } from "../_shared/agentReliabilityHttp.ts";
 import {
+  ariSseRequested,
+  AriSseSession,
+  currentAriSseSession,
+  runWithAriSseSession,
+} from "../_shared/ariSse.ts";
+import {
   type AriUiCapabilitiesV2,
   buildGenericProposalRendition,
   buildToolReadRendition,
@@ -479,6 +485,7 @@ const ARI_W1_BATCH = "ari-4637-w1-batch";
 const ARI_W2_ACTIVITY = "ari-4637-w2-activity";
 const ARI_W2_LATENCY = "ari-4637-w2-latency";
 const ARI_W2_ROUTING = "ari-4637-w2-routing";
+const ARI_W2_STREAM = "ari-4637-w2-stream";
 const ARI_W1_INLINE_STATE_TOOLS: ReadonlySet<string> = new Set([
   "remember_note",
   "forget_memory_note",
@@ -802,12 +809,15 @@ async function appendActivity(args: {
     ...(detail ? { p_detail: detail } : {}),
   };
   let detailPersisted = detail !== null;
-  let { error } = await args.client.rpc("append_agent_activity_event", payload);
+  let { data, error } = await args.client.rpc(
+    "append_agent_activity_event",
+    payload,
+  );
   // Additive compatibility: a lagging database still receives the legacy
   // event instead of losing all progress because it does not know p_detail.
   if (error && detail) {
     detailPersisted = false;
-    ({ error } = await args.client.rpc("append_agent_activity_event", {
+    ({ data, error } = await args.client.rpc("append_agent_activity_event", {
       p_attempt_id: args.attemptId,
       p_user_id: args.userId,
       p_attempt_number: args.attemptNumber,
@@ -826,6 +836,17 @@ async function appendActivity(args: {
       args.eventType === "planning_started"
     ) {
       args.meter?.markPaceAnswerStep();
+    }
+    const event = Array.isArray(data) ? data[0] : data;
+    if (
+      event && typeof event === "object" &&
+      typeof (event as { sequence?: unknown }).sequence === "number"
+    ) {
+      currentAriSseSession()?.emitActivity({
+        sequence: (event as { sequence: number }).sequence,
+        event_type: args.eventType,
+        ...(detail && detailPersisted ? { detail } : {}),
+      });
     }
   }
   return error === null;
@@ -1034,6 +1055,20 @@ async function failAttempt(args: {
 }): Promise<boolean> {
   const expectedStatus = args.expectedStatus ?? "running";
   const failure = buildAriFailureReply({ errorCode: args.errorCode });
+  currentAriSseSession()?.setFailureReply(failure.text);
+  const stream = currentAriSseSession();
+  const releasedStreamText = stream?.mode === "text"
+    ? stream.releasedText.trim()
+    : "";
+  const failureContent = releasedStreamText
+    ? {
+      text: `${releasedStreamText}\n\n${failure.text}`,
+      structured: {
+        ...failure.structured,
+        stream: { mode: "streamed", state: "failed" },
+      },
+    }
+    : failure;
   const assistantMessageId = crypto.randomUUID();
   let won = false;
   let failureReplyCommitted = false;
@@ -1047,7 +1082,7 @@ async function failAttempt(args: {
         p_conversation_id: args.training.conversationId,
         p_client_turn_id: args.training.clientTurnId,
         p_assistant_message_id: assistantMessageId,
-        p_content: failure,
+        p_content: failureContent,
         p_error_code: args.errorCode,
         p_prompt_version: args.training.promptVersion,
         p_model_version: ARI_MODEL_VERSION,
@@ -1114,7 +1149,7 @@ async function failAttempt(args: {
         conversationId: args.training.conversationId,
         clientTurnId: args.training.clientTurnId,
         assistantMessageId: failureReplyCommitted ? assistantMessageId : null,
-        assistantText: failureReplyCommitted ? failure.text : "",
+        assistantText: failureReplyCommitted ? failureContent.text : "",
         errorCodes: [args.errorCode],
         meter: args.training.meter,
         promptVersion: args.training.promptVersion,
@@ -1143,7 +1178,13 @@ async function recordCommittedTraining(args: {
   hasSources?: boolean;
   capabilityIds?: string[];
 }): Promise<void> {
-  const meter = args.meter.snapshot({ attemptStatus: args.attemptStatus });
+  const stream = currentAriSseSession();
+  const meter = args.meter.snapshot({
+    attemptStatus: args.attemptStatus,
+    streamMode: stream?.transportEnabled
+      ? stream.mode === "text" ? "streamed" : "buffered"
+      : "none",
+  });
   const { data: userMessage } = await args.client.from("agent_messages")
     .select("id,content")
     .eq("user_id", args.userId)
@@ -1481,6 +1522,8 @@ async function commitTextTurnBase(
       surface: "chat_text_turn",
     },
   );
+  const streamCorrected = currentAriSseSession()?.willReplaceText(publicText) ??
+    false;
   const assistantMessageId = crypto.randomUUID();
   const finalState: TaskStateV1 =
     args.choices && args.nextState.pending_question
@@ -1513,10 +1556,13 @@ async function commitTextTurnBase(
   } = {
     text: publicText,
     ...((args.choices || args.handoffRoute || args.structuredData ||
-        args.flowArtefact || args.flowState)
+        args.flowArtefact || args.flowState || streamCorrected)
       ? {
         structured: {
           ...(args.structuredData ?? {}),
+          ...(streamCorrected
+            ? { stream: { mode: "streamed", corrected: true } }
+            : {}),
           ...(args.choices ? { choices: args.choices } : {}),
           ...(args.handoffRoute ? { handoff_route: args.handoffRoute } : {}),
           ...(args.flowArtefact ? { flow: args.flowArtefact } : {}),
@@ -1837,15 +1883,31 @@ Deno.serve(async (req) => {
     // returns Deno's default 500 with no body, leaving the client with a
     // generic "Edge Function returned a non-2xx status code". Exception text
     // stays in structured logs only; the envelope never echoes it.
-    const wrapped = handle(req).catch((err: unknown) => {
-      logError("agent-chat uncaught handler error", err, { fn: "agent-chat" });
-      return errorResponse(500, "HANDLER_THREW", "agent-chat threw");
+    const streamRequested = await ariSseRequested(req);
+    const session = streamRequested ? new AriSseSession() : null;
+    const invoke = () =>
+      handle(req).catch((err: unknown) => {
+        logError("agent-chat uncaught handler error", err, {
+          fn: "agent-chat",
+        });
+        return errorResponse(500, "HANDLER_THREW", "agent-chat threw");
+      });
+    if (!session) return await invoke();
+    const work = Promise.resolve(runWithAriSseSession(session, invoke));
+    const finalized = work.then(async (response) => {
+      await session.complete(response);
+      return response;
     });
-
-    // #3429: the former local Promise.race emitted a false timeout while work
-    // continued and could later commit. The durable attempt authority and the
-    // user's cooperative Stop Ari control now own cancellation/late suppression.
-    return await wrapped;
+    // #3429: the durable attempt authority and cooperative Stop own
+    // cancellation. A closed SSE reader only stops presentation; the work is
+    // retained until its canonical commit finishes.
+    const enabled = await session.decision;
+    if (!enabled) return await finalized;
+    const edgeRuntime = (globalThis as unknown as {
+      EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void };
+    }).EdgeRuntime;
+    edgeRuntime?.waitUntil?.(finalized);
+    return session.response;
   });
 });
 
@@ -2096,6 +2158,10 @@ async function handle(req: Request): Promise<Response> {
   let w2ActivityOn = false;
   let w2LatencyOn = false;
   let w2RoutingOn = false;
+  let w2StreamOn = false;
+  let commitStoppedStreamPrefixForTurn: () => Promise<boolean> = () =>
+    Promise.resolve(false);
+  let stoppedStreamFinalizationStarted = false;
   let legacyPaceHoldOn = false;
   let turnPace: AriPaceV1 = resolveAriPace({});
   let routeConfig: AriRoutingConfig = ariRoutingConfig({});
@@ -2124,17 +2190,27 @@ async function handle(req: Request): Promise<Response> {
       brief: args.brief ?? conversationBriefForCommit,
       briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
     });
-  const commitTextTurn = (args: CommitTextTurnArgs) =>
-    commitTextTurnBase({
+  const commitTextTurn = async (args: CommitTextTurnArgs) => {
+    const response = await commitTextTurnBase({
       ...args,
       brief: args.brief ?? conversationBriefForCommit,
       briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
       activityDetail: w2ActivityOn,
       pace: turnPace,
       legacyPaceHold: legacyPaceHoldOn,
-      clientStreams: ariUiCapabilities?.features?.stream === 1,
+      clientStreams: currentAriSseSession()?.transportEnabled === true,
       scheduleHousekeeping: scheduleTurnHousekeeping,
     });
+    if (response.status === 409) {
+      const payload = await response.clone().json().catch(() => null) as {
+        code?: unknown;
+      } | null;
+      if (payload?.code === "TURN_STOPPED") {
+        await commitStoppedStreamPrefixForTurn();
+      }
+    }
+    return response;
+  };
   const commitPendingTurn = (
     args: Parameters<typeof commitPendingTurnBase>[0],
   ) =>
@@ -2146,7 +2222,7 @@ async function handle(req: Request): Promise<Response> {
       activityDetail: w2ActivityOn,
       pace: turnPace,
       legacyPaceHold: legacyPaceHoldOn,
-      clientStreams: ariUiCapabilities?.features?.stream === 1,
+      clientStreams: currentAriSseSession()?.transportEnabled === true,
       scheduleHousekeeping: scheduleTurnHousekeeping,
     });
   if (body.conversation_id) {
@@ -2385,6 +2461,11 @@ async function handle(req: Request): Promise<Response> {
   const userMessageId = claimed.message_id;
   const attemptId = claimed.attempt_id;
   const attemptNumber = claimed.attempt_number;
+  currentAriSseSession()?.setIdentity({
+    clientTurnId: body.client_turn_id,
+    attemptNumber,
+    conversationId,
+  });
   const emitTurnVerification = async (): Promise<void> => {
     if (!w2ActivityOn) return;
     await appendActivity({
@@ -2461,6 +2542,7 @@ async function handle(req: Request): Promise<Response> {
     w1Batch,
     w2Latency,
     w2Routing,
+    w2Stream,
     legacyPaceHold,
   ] = await Promise.all([
     readAriRollout(
@@ -2474,6 +2556,7 @@ async function handle(req: Request): Promise<Response> {
     readAriRollout(serviceClient, ARI_W1_BATCH, activeBrand?.id ?? null),
     readAriRollout(serviceClient, ARI_W2_LATENCY, activeBrand?.id ?? null),
     readAriRollout(serviceClient, ARI_W2_ROUTING, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W2_STREAM, activeBrand?.id ?? null),
     readAriRollout(
       serviceClient,
       ARI_PACE_LEGACY_HOLD_KEY,
@@ -2482,6 +2565,8 @@ async function handle(req: Request): Promise<Response> {
   ]);
   w2LatencyOn = w2Latency.on;
   w2RoutingOn = w2Routing.on;
+  w2StreamOn = w2Stream.on;
+  currentAriSseSession()?.enableTransport(w2StreamOn);
   legacyPaceHoldOn = legacyPaceHold.on;
   routeConfig = ariRoutingConfig(w2Routing.config);
   answerRouteOptions = ariGeminiRouteOptions("quick", routeConfig);
@@ -2499,6 +2584,7 @@ async function handle(req: Request): Promise<Response> {
       [ARI_W2_ACTIVITY, w2Activity],
       [ARI_W2_LATENCY, w2Latency],
       [ARI_W2_ROUTING, w2Routing],
+      [ARI_W2_STREAM, w2Stream],
       [ARI_PACE_LEGACY_HOLD_KEY, legacyPaceHold],
     ] as const
   ) {
@@ -3274,6 +3360,171 @@ async function handle(req: Request): Promise<Response> {
       safetyReply: intentSafetyReply,
       isReadTool: (toolName) => isReadOnlyAgentToolCall(toolName, {}),
     });
+    const routeTargetsWrite = turnRoute.wantsAction &&
+      (!turnRoute.targetTool ||
+        !isReadOnlyAgentToolCall(turnRoute.targetTool, {}));
+    const streamTextTurn = Boolean(ownerTurnText) && !choiceSubmission &&
+      !flowAnswer && !websiteKickoff && body.workflow_context === undefined &&
+      !intentOpenFlow && !intentSafetyReply && !amendmentSystemContext &&
+      !routeTargetsWrite && !hostAsksForWrite(semanticMessage);
+    const streamStated = extractStatedSlots([semanticMessage]);
+    const streamWriteObjects = [
+      ...new Set([
+        ...(streamStated.code ? [streamStated.code] : []),
+        ...(streamStated.codes ?? []),
+        ...Object.keys(streamStated.per_code ?? {}),
+        ...(typeof turnRoute.statedValues.code === "string"
+          ? [turnRoute.statedValues.code]
+          : []),
+        ...(typeof turnRoute.statedValues.title === "string"
+          ? [turnRoute.statedValues.title]
+          : []),
+      ]),
+    ];
+    currentAriSseSession()?.begin({
+      mode: streamTextTurn ? "text" : "buffered",
+      pace: turnPace,
+      ownerText: semanticMessage,
+      knownSlots: {
+        brand: activeBrand?.name ?? null,
+        currency: activeBrand?.default_currency ?? null,
+      },
+      writeObjects: streamWriteObjects,
+    });
+    let stoppedStreamCommit: Promise<boolean> | null = null;
+    commitStoppedStreamPrefixForTurn = (): Promise<boolean> => {
+      if (stoppedStreamCommit) return stoppedStreamCommit;
+      const stream = currentAriSseSession();
+      const text = stream?.mode === "text" ? stream.releasedText : "";
+      if (!text.trim()) return Promise.resolve(false);
+      // Every entry path (provider pulse or the later commit race) must make
+      // finally join this memoized result and avoid a second null-assistant
+      // stopped training row.
+      stoppedStreamFinalizationStarted = true;
+      stoppedStreamCommit = (async () => {
+        const shownText = text.trim();
+        let guardedText: string;
+        try {
+          guardedText = await guardReplyClaims({
+            understandFirst,
+            text: shownText,
+            history,
+            current: semanticMessage,
+            modelStated: turnRoute.statedValues,
+            userClient,
+            userId,
+            conversationId,
+            brandId: activeBrand?.id ?? null,
+            brandRole: activeBrand?.role ?? null,
+            intent: intentResult.read,
+            intentFromModel: intentResult.source === "model",
+            observations: [],
+            turnStartedAt,
+            meter: turnMeter,
+          });
+        } catch (error) {
+          console.error(
+            "[agent-chat] stopped stream prefix guard failed",
+            error instanceof Error ? error.message.slice(0, 120) : "unknown",
+          );
+          return false;
+        }
+        if (guardedText.trim() !== shownText) {
+          console.error(
+            "[agent-chat] stopped stream prefix rejected",
+            JSON.stringify({
+              fn: "agent-chat",
+              reason: "released_prefix_changed_by_final_guard",
+            }),
+          );
+          return false;
+        }
+        const assistantMessageId = crypto.randomUUID();
+        turnMeter.markFirstText();
+        const { data: won, error } = await serviceClient.rpc(
+          "commit_agent_chat_stopped_stream",
+          {
+            p_attempt_id: attemptId,
+            p_attempt_number: attemptNumber,
+            p_user_id: userId,
+            p_conversation_id: conversationId,
+            p_client_turn_id: body.client_turn_id,
+            p_assistant_message_id: assistantMessageId,
+            p_content: {
+              text: shownText,
+              structured: {
+                stream: { mode: "streamed", state: "stopped" },
+              },
+            },
+            p_prompt_version: TENANT_CONTEXT_VERSION,
+            p_model_version: ARI_MODEL_VERSION,
+            p_now: new Date().toISOString(),
+          },
+        );
+        if (error || won !== true) {
+          console.error(
+            "[agent-chat] stopped stream prefix commit failed",
+            error?.message ?? "attempt no longer matched",
+          );
+          return false;
+        }
+        await recordCommittedTraining({
+          client: serviceClient,
+          userId,
+          conversationId,
+          clientTurnId: body.client_turn_id,
+          assistantMessageId,
+          assistantText: shownText,
+          errorCodes: ["TURN_STOPPED"],
+          meter: turnMeter,
+          promptVersion: turnPromptVersion,
+          attemptStatus: "stopped",
+        });
+        return true;
+      })();
+      return stoppedStreamCommit;
+    };
+    const assertStreamAttemptRunning = async (): Promise<void> => {
+      try {
+        await assertAttemptRunning(
+          serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+        );
+      } catch (error) {
+        // Stop owns terminal state. Publish only units the stream truth gate
+        // already released. Start its guarded durable commit without awaiting
+        // it here: this callback must reject immediately so agentGemini can
+        // cancel the live provider reader inside the one-second Stop bound.
+        // The handler's finally block awaits the same memoized work before any
+        // response/waitUntil can finish.
+        void commitStoppedStreamPrefixForTurn();
+        throw error;
+      }
+    };
+    const ariStreamingCallOptions = (
+      options: { resetBeforeCall?: boolean } = {},
+    ) => {
+      const stream = currentAriSseSession();
+      if (!stream?.transportEnabled || stream.mode !== "text") return {};
+      if (options.resetBeforeCall) stream.reset("retry");
+      return {
+        onTextChunk: async (chunk: string) => {
+          await assertStreamAttemptRunning();
+          const releasedBefore = stream.releasedText.length;
+          stream.pushTextChunk(chunk);
+          if (stream.releasedText.length > releasedBefore) {
+            turnMeter.markFirstText();
+          }
+        },
+        onStreamPulse: async () => {
+          await assertStreamAttemptRunning();
+        },
+        onStreamRetry: () => stream.reset("retry"),
+        shouldFallbackToBlocking: () => stream.releasedText.length === 0,
+      };
+    };
     if (w1Memory.on && activeBrand) {
       const requirementTask = turnRoute.targetTool ??
         turnRoute.startFlowHint ?? taskState.active_task?.intent ?? null;
@@ -4194,6 +4445,38 @@ async function handle(req: Request): Promise<Response> {
         activeBrandId: activeBrand?.id ?? null,
       })
       : null;
+    const historicalStreamStated = extractStatedSlots([
+      ...history.flatMap((row) => {
+        const text = row.role === "user"
+          ? (row.content as { text?: unknown } | null)?.text
+          : null;
+        return typeof text === "string" && text.trim() ? [text] : [];
+      }).slice(-6),
+      semanticMessage,
+    ]);
+    currentAriSseSession()?.updateTruthContext({
+      ownerText: semanticMessage,
+      knownSlots: {
+        brand: activeBrand?.name ?? null,
+        payout_country: payoutCountry,
+        currency: activeBrand?.default_currency ?? null,
+        event: namedOffering?.title ??
+          persistedBrief?.last_object?.title ?? null,
+      },
+      writeObjects: [
+        ...new Set([
+          ...streamWriteObjects,
+          ...writeObjectsFrom({ evidence: claimEvidenceFromHistory(history) }),
+          ...(historicalStreamStated.code ? [historicalStreamStated.code] : []),
+          ...(historicalStreamStated.codes ?? []),
+          ...Object.keys(historicalStreamStated.per_code ?? {}),
+          ...(namedOffering?.title ? [namedOffering.title] : []),
+          ...(persistedBrief?.last_object?.title
+            ? [persistedBrief.last_object.title]
+            : []),
+        ]),
+      ],
+    });
     const renderedBrief = renderAriConversationBrief(persistedBrief);
     const systemPrompt = amendmentSystemContext
       ? `${baseSystemPrompt}\n\n${amendmentSystemContext}`
@@ -5625,6 +5908,9 @@ ${boundedAgentContext}
                       turnZone,
                     )
                     : [...contents, ...observationContents],
+                  ...ariStreamingCallOptions({
+                    resetBeforeCall: _step > 0 || forceQuick,
+                  }),
                   // #3355 Wave B (B3): generated per-tool descriptions (the
                   // tools' own descriptions with the switch off).
                   tools: [
@@ -5650,6 +5936,9 @@ ${boundedAgentContext}
               sideModelFailed = true;
             }
             throw modelError;
+          }
+          if (model.toolCalls.length > 0) {
+            currentAriSseSession()?.reset("tool_call");
           }
           const batch = batchEnabled
             ? parseAriBatchProposal(model.toolCalls)
@@ -6820,6 +7109,7 @@ ${boundedAgentContext}
           onQuickFallback: applyQuickRoutingFallback,
           call: async (signal, canRetry, forceQuick) =>
             await callGemini({
+              ...ariStreamingCallOptions({ resetBeforeCall: forceQuick }),
               stableDeclarations: w2LatencyOn,
               ...(forceQuick
                 ? ariGeminiRouteOptions("quick", routeConfig)
@@ -7187,6 +7477,7 @@ ${boundedAgentContext}
         onQuickFallback: applyQuickRoutingFallback,
         call: async (signal, canRetry, forceQuick) =>
           await callGemini({
+            ...ariStreamingCallOptions({ resetBeforeCall: forceQuick }),
             stableDeclarations: w2LatencyOn,
             ...(forceQuick
               ? ariGeminiRouteOptions("quick", routeConfig)
@@ -7328,6 +7619,10 @@ ${boundedAgentContext}
       );
     }
 
+    if ((gemini.toolCalls?.length ?? 0) > 0) {
+      currentAriSseSession()?.reset("tool_call");
+    }
+
     // Branch on tool call vs text
     // #3355 Wave E (D3a): the model started a guided setup.
     if (gemini.toolCall?.name === ARI_START_FLOW_TOOL) {
@@ -7416,6 +7711,7 @@ ${boundedAgentContext}
             onQuickFallback: applyQuickRoutingFallback,
             call: async (signal, canRetry, forceQuick) =>
               await callGemini({
+                ...ariStreamingCallOptions({ resetBeforeCall: true }),
                 stableDeclarations: w2LatencyOn,
                 ...(forceQuick
                   ? ariGeminiRouteOptions("quick", routeConfig)
@@ -7588,6 +7884,7 @@ ${boundedAgentContext}
         onQuickFallback: applyQuickRoutingFallback,
         call: async (signal, canRetry, forceQuick) =>
           await callGemini({
+            ...ariStreamingCallOptions({ resetBeforeCall: true }),
             stableDeclarations: w2LatencyOn,
             ...(forceQuick
               ? ariGeminiRouteOptions("quick", routeConfig)
@@ -7945,6 +8242,7 @@ ${boundedAgentContext}
               onQuickFallback: applyQuickRoutingFallback,
               call: async (signal, canRetry, forceQuick) =>
                 await callGemini({
+                  ...ariStreamingCallOptions({ resetBeforeCall: true }),
                   stableDeclarations: w2LatencyOn,
                   ...(forceQuick
                     ? ariGeminiRouteOptions("quick", routeConfig)
@@ -8161,6 +8459,7 @@ ${boundedAgentContext}
                     onQuickFallback: applyQuickRoutingFallback,
                     call: async (signal, canRetry, forceQuick) =>
                       await callGemini({
+                        ...ariStreamingCallOptions({ resetBeforeCall: true }),
                         stableDeclarations: w2LatencyOn,
                         ...(forceQuick
                           ? ariGeminiRouteOptions("quick", routeConfig)
@@ -8279,6 +8578,7 @@ ${boundedAgentContext}
                   onQuickFallback: applyQuickRoutingFallback,
                   call: async (signal, canRetry, forceQuick) =>
                     await callGemini({
+                      ...ariStreamingCallOptions({ resetBeforeCall: true }),
                       stableDeclarations: w2LatencyOn,
                       ...(forceQuick
                         ? ariGeminiRouteOptions("quick", routeConfig)
@@ -8998,6 +9298,18 @@ ${boundedAgentContext}
       resumed: readInterruption || questionInterruption,
     });
   } finally {
+    // The provider reader has already been cancelled by agentGemini's catch.
+    // Join the guarded stopped-prefix commit here so no TURN_STOPPED response
+    // can outlive its durable transcript on a cold edge isolate.
+    const stoppedPrefixCommitted = stoppedStreamFinalizationStarted
+      ? await commitStoppedStreamPrefixForTurn().catch((error) => {
+        console.error(
+          "[agent-chat] stopped stream finalization failed",
+          error instanceof Error ? error.message.slice(0, 120) : "unknown",
+        );
+        return false;
+      })
+      : false;
     // Every claimed request must leave a terminal or explicitly reconciling
     // attempt. This catches validation/provider/tool exits without weakening
     // the atomic late-result gate used by successful commits.
@@ -9019,7 +9331,7 @@ ${boundedAgentContext}
           .eq("user_id", userId)
           .eq("attempt_number", attemptNumber)
           .maybeSingle();
-        if (terminalAttempt?.status === "stopped") {
+        if (terminalAttempt?.status === "stopped" && !stoppedPrefixCommitted) {
           await recordCommittedTraining({
             client: serviceClient,
             userId,
