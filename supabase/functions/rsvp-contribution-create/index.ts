@@ -271,6 +271,9 @@ function providerFloorRefusal(
   );
 }
 
+const CONTRIBUTION_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -301,6 +304,13 @@ serve(async (req: Request): Promise<Response> => {
     : "native";
 
   if (!eventId) return jsonResponse({ error: "event_id_required" }, 400);
+  // #4656 — malformed ids are named before any lookup (was a 404 by accident).
+  if (!CONTRIBUTION_UUID_PATTERN.test(eventId)) {
+    return jsonResponse({ error: "invalid_event_id" }, 400);
+  }
+  if (claimedRsvpId !== null && !CONTRIBUTION_UUID_PATTERN.test(claimedRsvpId)) {
+    return jsonResponse({ error: "invalid_rsvp_id" }, 400);
+  }
   if (!callerIdempotencyKey || callerIdempotencyKey.length > 120) {
     return jsonResponse({ error: "idempotency_key_required" }, 400);
   }
