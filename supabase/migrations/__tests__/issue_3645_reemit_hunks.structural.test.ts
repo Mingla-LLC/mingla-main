@@ -39,6 +39,9 @@ const LEDGER_FOLLOWUP_TARGET = "20280602003645_issue_3645_payout_ledger_followup
 // The payout-gaps migration likewise carries its own guard
 // (issue_3645_payout_gaps_reemit_hunks.ts).
 const PAYOUT_GAPS_TARGET = "20280809003645_issue_3645_payout_gaps.sql";
+// The honest-payout-states migration likewise carries its own guard
+// (issue_3645_honest_payout_states_reemit_hunks.ts).
+const HONEST_PAYOUT_STATES_TARGET = "20281208013645_issue_3645_honest_payout_states.sql";
 const REFUND_REEMITS = new Map([
   [PROVIDER_REFUND_TRUTH_TARGET, PROVIDER_REFUND_TRUTH_REEMITS],
   [LATE_REFUND_DEBT_TARGET, LATE_REFUND_DEBT_REEMITS],
@@ -95,7 +98,8 @@ Deno.test("#3645 every #3645 re-emit is declared (no undeclared money-function r
   }
   for (const file of migrationFiles().filter((f) =>
     (f.startsWith("2028020") || (f >= "20280407003645" && f !== SELL_PUBLISH_TARGET && f !== FLOAT_FORECAST_TARGET &&
-      f !== DEBT_RETURN_TARGET && f !== LEDGER_FOLLOWUP_TARGET && f !== PAYOUT_GAPS_TARGET)) &&
+      f !== DEBT_RETURN_TARGET && f !== LEDGER_FOLLOWUP_TARGET && f !== PAYOUT_GAPS_TARGET &&
+      f !== HONEST_PAYOUT_STATES_TARGET)) &&
     f.includes("_issue_3645_")
   )) {
     const path = `${DIR}/${file}`;
