@@ -6,6 +6,7 @@ import {
 
 import { supabase } from "./supabase";
 import { extrasRefusalIn } from "@mingla/offering-rendering/ticketExtrasRefusal";
+import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimum";
 import { extractFunctionErrorFields } from "../utils/edgeFunctionError";
 
 export interface TicketQuoteInput {
@@ -89,11 +90,15 @@ export const quoteTicketCheckout = async (
     data.buyerTotalCents,
     schedule,
   );
+  // issue #3645 — the server's own provider floor, read strictly: a malformed
+  // value is dropped (never guessed), so the cart never shows a made-up amount.
+  const providerMinimum = decodeProviderMinimum(data.providerMinimum);
   return {
     ...data,
     ...(schedule === undefined
       ? { installmentChargeSchedule: undefined }
       : { installmentChargeSchedule: schedule }),
+    providerMinimum,
     planTotalBuyerCents,
   };
 };

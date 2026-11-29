@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/ticket-checkout-create/__tests__/issue_3645_provider_floor_rails.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-3645-pi-20-provider-floor-rails",
+  "profile": "deno-1.46-stripe"
+}

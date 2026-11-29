@@ -166,6 +166,12 @@ export interface TicketQuote {
   /** issue #3281 — the extras the server priced; absent before extras shipped. */
   extras?: TicketQuoteExtra[];
   extrasTotalCents?: number;
+  /**
+   * issue #3645 — set when the charge is above zero but below the payment
+   * provider's minimum: the cart shows why and offers no Pay. Read it through
+   * `decodeProviderMinimum` (ticketProviderMinimum.ts).
+   */
+  providerMinimum?: { minCents: number; currency: string };
 }
 
 /** issue #3281 — one priced extra on a quote, as issue_3281_price_extras returns it. */

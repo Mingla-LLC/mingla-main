@@ -108,6 +108,9 @@ import { CheckoutOfferingStrip } from "../../../src/components/checkout/Checkout
 import { useCheckoutWideLayout } from "../../../src/components/checkout/CheckoutOrderSummary";
 import { resolveChosenDaysLine } from "../../../src/utils/eventDateDisplay";
 import { CheckoutHeader, CheckoutStatusBanner } from "../../../src/components/checkout/CheckoutHeader";
+// #3645 — only the tiny decoder is eager; the sentence is its own chunk,
+// loaded when a basket is actually under the provider's floor (#3493).
+import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
 import { BUYER_CONNECTION_COPY } from "../../../src/components/buyer/buyerConnectionCopy";
 import { isConnectionFailure } from "../../../src/services/connectionFailure";
 
@@ -140,6 +143,11 @@ const TicketCheckoutReviewPanel = React.lazy(() =>
 const TicketQuoteSummary = React.lazy(() =>
   import("../../../src/components/checkout/TicketQuoteSummary").then(
     (module) => ({ default: module.TicketQuoteSummary }),
+  ),
+);
+const TicketProviderMinimumNotice = React.lazy(() =>
+  import("../../../src/components/checkout/TicketProviderMinimumNotice").then(
+    (module) => ({ default: module.TicketProviderMinimumNotice }),
   ),
 );
 
@@ -239,6 +247,11 @@ function CheckoutPaymentScreenContent({
     resetCheckoutAttempt,
   } = useCart();
   const totals = useCartQuoteTotals();
+  // #3645 — the quote held NOW is under the provider's minimum: the sentence
+  // shows and Pay stays off. Read from the cart's current quote, which is null
+  // while a refresh is in flight or failed, so a stale floor never sticks.
+  const belowProviderMinimum =
+    decodeProviderMinimum(quote?.providerMinimum) !== undefined;
   // #4514 wave 5 — a page with a Questions step has four steps; the buyer's
   // answers (or null when skipped) are set only by that step.
   const formStepProps =
@@ -469,6 +482,17 @@ function CheckoutPaymentScreenContent({
     async (acceptedQuote?: TicketQuote): Promise<void> => {
       if (processing) return;
       if (eventId === null) return;
+      // #3645 — never start a NEW checkout the provider cannot charge, even
+      // from a review accept (its revised quote shows the sentence on this
+      // page). A restored, still-resumable handoff is an existing checkout:
+      // it re-follows its own page below and is never blocked here.
+      if (
+        !(acceptedQuote === undefined && resumable &&
+          providerHandoffRef.current !== null) &&
+        decodeProviderMinimum((acceptedQuote ?? quote)?.providerMinimum) !==
+          undefined
+      )
+        return;
       // issue #3281 — an unchanged cart back from a provider cancel re-follows
       // its page; it needs no fresh quote, which would count its own hold. The
       // checkout must still be open: a paid one goes to confirmation, and an
@@ -1073,6 +1097,11 @@ function CheckoutPaymentScreenContent({
         >
           <Text style={styles.summaryLabel}>ORDER SUMMARY</Text>
           {quote !== null ? <TicketQuoteSummary quote={quote} compact /> : null}
+          {belowProviderMinimum && !resumable ? (
+            <React.Suspense fallback={null}>
+              <TicketProviderMinimumNotice quote={quote} style={styles.minimumNotice} />
+            </React.Suspense>
+          ) : null}
         </GlassCard>
 
         {/* ORCH-1130 Fix #2 — the CartTaxPreview billing-address + "Calculate
@@ -1166,6 +1195,7 @@ function CheckoutPaymentScreenContent({
           // immediately (only blocked while a charge is in flight).
           disabled={
             processing ||
+            (belowProviderMinimum && !resumable) ||
             (!resumable && (quoteStatus !== "ready" || quote === null))
           }
           accessibilityLabel={`Pay ${displayAllIn} with card`}
@@ -1203,6 +1233,9 @@ const styles = checkoutStyles(() => StyleSheet.create({
   },
   summary: {
     marginBottom: space[6],
+  },
+  minimumNotice: {
+    marginTop: space[2],
   },
   summaryLabel: {
     fontSize: 11,
