@@ -38,6 +38,7 @@
         "app-mobile/src/test/reactI18next.render.mock.cjs",
         "supabase/functions/ticket-checkout-status/function-policy.issue-4522.patch.json",
         "packages/offering-rendering/ticketProviderMinimum.ts",
+        "packages/offering-rendering/ticketProviderMinimumDecode.ts",
         "supabase/functions/ticket-checkout-create/providerFloor.ts",
         "mingla-business/src/components/checkout/quoteProviderMinimum.ts",
         "mingla-business/src/components/checkout/TicketProviderMinimumNotice.tsx"

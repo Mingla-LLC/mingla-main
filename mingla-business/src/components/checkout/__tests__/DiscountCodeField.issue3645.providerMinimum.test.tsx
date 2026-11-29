@@ -69,6 +69,15 @@ const saleQuote = quote({
   providerMinimum: FLOOR,
 });
 
+/** The notice is a lazy chunk (#3493): let React.lazy resolve and render. */
+const flushLazy = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+};
+
 const field = (props: Partial<DiscountCodeFieldProps>): React.ReactElement => (
   <DiscountCodeField
     value={null}
@@ -89,6 +98,7 @@ describe("#3645 discount field: under the provider's minimum", () => {
     await act(async () => {
       tree = TestRenderer.create(field({ value: "FRIENDS", quote: codeQuote }));
     });
+    await flushLazy();
     expect(JSON.stringify(tree.toJSON())).toContain(CODE_COPY);
     await act(async () => tree.unmount());
   });
@@ -98,6 +108,7 @@ describe("#3645 discount field: under the provider's minimum", () => {
     await act(async () => {
       tree = TestRenderer.create(field({ quote: saleQuote, collapsible: true }));
     });
+    await flushLazy();
     const json = JSON.stringify(tree.toJSON());
     expect(json).toContain("Have a code?");
     expect(json).toContain(SALE_COPY);
@@ -110,11 +121,14 @@ describe("#3645 discount field: under the provider's minimum", () => {
     await act(async () => {
       tree = TestRenderer.create(field({ value: "FRIENDS", quote: codeQuote }));
     });
+    await flushLazy();
     expect(JSON.stringify(tree.toJSON())).toContain(CODE_COPY);
 
     await act(async () => {
       tree.update(field({ value: "FRIENDS", quote: null, quoteStatus: "loading" }));
     });
+
+    await flushLazy();
     expect(JSON.stringify(tree.toJSON())).not.toContain(CODE_COPY);
 
     await act(async () => {
@@ -122,6 +136,8 @@ describe("#3645 discount field: under the provider's minimum", () => {
         field({ value: null, quote: quote({ buyerTotalCents: 15000 }) }),
       );
     });
+
+    await flushLazy();
     expect(JSON.stringify(tree.toJSON())).not.toContain("smallest amount the payment provider");
     await act(async () => tree.unmount());
   });

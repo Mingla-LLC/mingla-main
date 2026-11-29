@@ -3,7 +3,7 @@ import {
   decodeInstallmentChargeSchedule,
   installmentPlanBuyerTotal,
 } from "@mingla/offering-rendering/discountQuote";
-import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimum";
+import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
 
 import type {
   BuyerDetails,

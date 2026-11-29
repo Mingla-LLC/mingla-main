@@ -148,7 +148,10 @@ jest.mock("../../../../src/components/checkout/CheckoutHeader", () => ({
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
-import { ticketProviderMinimumCopy } from "@mingla/offering-rendering/ticketProviderMinimum";
+import {
+  ticketProviderMinimumCopy,
+  ticketProviderMinimumRefusalCopy,
+} from "@mingla/offering-rendering/ticketProviderMinimum";
 import {
   CartProvider,
   useCart,
@@ -222,6 +225,15 @@ const SeedCart: React.FC<{ quote: TicketQuote }> = ({ quote }) => {
   return null;
 };
 
+/** The notice is a lazy chunk (#3493): let React.lazy resolve and render. */
+const flushLazy = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+};
+
 const mount = async (quote: TicketQuote): Promise<Renderer> => {
   let tree!: Renderer;
   const client = new QueryClient({
@@ -237,6 +249,7 @@ const mount = async (quote: TicketQuote): Promise<Renderer> => {
       </QueryClientProvider>,
     );
   });
+  await flushLazy();
   return tree;
 };
 
@@ -265,6 +278,7 @@ const forcePay = async (tree: Renderer): Promise<void> => {
   await act(async () => {
     (button.props.onPress as () => void)();
   });
+  await flushLazy();
 };
 const setQuote = async (
   quote: TicketQuote | null,
@@ -273,6 +287,7 @@ const setQuote = async (
   await act(async () => {
     cartApi?.setQuoteState(quote, status);
   });
+  await flushLazy();
 };
 const createCalls = (): unknown[][] =>
   invoke.mock.calls.filter((c) => c[0] === "ticket-checkout-create");
@@ -352,7 +367,10 @@ describe("#3645 a basket under the provider's minimum cannot be paid", () => {
     expect(payIsTappable(tree)).toBe(true);
   });
 
-  test("a create refused as below the minimum names the floor, not a framework string", async () => {
+  // Web keeps the fixed sentence for this race-only path (a current quote has
+  // already turned Pay off and named the floor); the copy module stays out of
+  // the eager payload (#3493). Native names the floor (its own suite).
+  test("a create refused as below the minimum gets the not-charged sentence, not a framework string", async () => {
     invoke.mockResolvedValue({
       data: null,
       error: {
@@ -375,7 +393,8 @@ describe("#3645 a basket under the provider's minimum cannot be paid", () => {
     expect(createCalls()).toHaveLength(1);
     expect(assign).not.toHaveBeenCalled();
     const text = rendered(tree);
-    expect(text).toContain(CODE_COPY);
+    expect(text).toContain(ticketProviderMinimumRefusalCopy(undefined, { withCode: true }));
+    expect(text).toContain("You have not been charged.");
     expect(text).not.toContain("checkout_below_provider_minimum");
     expect(text).not.toContain("Edge Function returned a non-2xx");
   });

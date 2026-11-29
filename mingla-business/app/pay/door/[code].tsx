@@ -60,7 +60,6 @@ import {
 } from "../../../src/constants/purchaseTermsDisclosure";
 import { DOWNLOAD_PAGE_URL } from "../../../src/constants/storeLinks";
 import {
-  doorPayGuestBelowMinimumCopy,
   doorPayGuestEndCopy,
   doorPayGuestLateCopy,
   doorPayGuestReturnSettled,
@@ -80,6 +79,9 @@ import {
 import { formatCurrency } from "../../../src/utils/currency";
 import { phoneStartCountryForCurrency } from "../../../src/utils/phoneStartCountryForCurrency";
 
+/** #3645 — only if the sentence's chunk cannot load (it names no amount). */
+const DOOR_CODE_BELOW_MINIMUM_FALLBACK =
+  "This code's total is below the smallest amount the payment provider can charge, so it can't be paid. Ask the host for a new code. You have not been charged.";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MIN_CHARS = 2;
 const POLL_INTERVAL_MS = 2_000;
@@ -427,8 +429,13 @@ const PayForm: React.FC<{ code: string; view: DoorPayCodeView }> = ({ code, view
         }
       } else if (error instanceof DoorPayCodeError && error.code === "checkout_below_provider_minimum") {
         // #3645 — refused before any provider call (nothing charged): the
-        // code's total is under the provider's minimum.
-        setSubmitError(doorPayGuestBelowMinimumCopy(error));
+        // code's total is under the provider's minimum. The sentence (with the
+        // server's floor) loads on intent with the pay pages' notice chunk, so
+        // the copy stays out of the eager payload (#3493).
+        const refusal = error;
+        await import("../../../src/components/checkout/TicketProviderMinimumNotice")
+          .then((module) => setSubmitError(module.doorPayGuestBelowMinimumCopy(refusal)))
+          .catch(() => setSubmitError(DOOR_CODE_BELOW_MINIMUM_FALLBACK));
       } else if (error instanceof DoorPayCodeError && error.code === "purchase_terms_required") {
         setTermsAccepted(false);
         setSubmitError("Please agree to the terms to continue.");

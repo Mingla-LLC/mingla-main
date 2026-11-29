@@ -45,11 +45,13 @@ const readDoorPayRefusal = async (error: unknown): Promise<DoorPayCodeError> => 
     try {
       const body: unknown = await (context.json as () => Promise<unknown>).call(context);
       if (isRecord(body) && typeof body.error === "string") {
-        return new DoorPayCodeError(body.error, status, toDoorPayLiveStatus(body.status), {
-          // #3645 — a below-minimum refusal names the provider's floor.
-          ...(typeof body.minCents === "number" ? { minCents: body.minCents } : {}),
-          ...(typeof body.currency === "string" ? { currency: body.currency } : {}),
-        });
+        const refusal = new DoorPayCodeError(body.error, status, toDoorPayLiveStatus(body.status));
+        // #3645 — a below-minimum refusal names the provider's floor. Attached
+        // here (this module loads on first use) rather than as class fields on
+        // the eager DoorPayCodeError (#3493); the guest page decodes it.
+        return "minCents" in body
+          ? Object.assign(refusal, { minCents: body.minCents, currency: body.currency })
+          : refusal;
       }
     } catch {
       // Body already consumed or not JSON: the HTTP status still stands.

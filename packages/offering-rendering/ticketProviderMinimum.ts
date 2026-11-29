@@ -11,61 +11,40 @@
  *     `{ error: "checkout_below_provider_minimum", minCents, currency }`
  *     before any provider is called.
  *
+ * The decoder is in `./ticketProviderMinimumDecode.ts` (re-exported here).
+ *
  * Pure: no React, no supabase, no app imports (I-MOR-0827-PACKAGE-ISOLATION).
  */
 import { withCurrencyGlyph } from "./currencyGlyph.ts";
+import type { TicketProviderMinimum } from "./ticketProviderMinimumDecode.ts";
+
+// The decoder lives in its own tiny module so the Host web pay pages can
+// import it eagerly without the copy below (#3493 boot payload).
+export { decodeProviderMinimum } from "./ticketProviderMinimumDecode.ts";
+export type { TicketProviderMinimum } from "./ticketProviderMinimumDecode.ts";
 
 /** The create refusal's error token (and the quote field's reason). */
 export const CHECKOUT_BELOW_PROVIDER_MINIMUM =
   "checkout_below_provider_minimum" as const;
 
-export interface TicketProviderMinimum {
-  /** The provider's floor, minor units of `currency`. */
-  minCents: number;
-  /** ISO 4217, upper case: the currency the provider charges in. */
-  currency: string;
-}
-
-/**
- * Reads `providerMinimum` from a quote, or `{ minCents, currency }` from a
- * refusal body. A missing or malformed value is dropped, never guessed.
- */
-export function decodeProviderMinimum(
-  value: unknown,
-): TicketProviderMinimum | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const { minCents, currency } = value as {
-    minCents?: unknown;
-    currency?: unknown;
-  };
-  if (
-    typeof minCents !== "number" || !Number.isSafeInteger(minCents) ||
-    minCents <= 0
-  ) {
-    return undefined;
-  }
-  if (typeof currency !== "string") return undefined;
-  const code = currency.trim().toUpperCase();
-  if (!/^[A-Z]{3}$/.test(code)) return undefined;
-  return { minCents, currency: code };
-}
-
 /** "₦100.00", "£0.30", "€0.50": the floor as the buyer reads it. */
 export function providerMinimumAmountText(
   minimum: TicketProviderMinimum,
 ): string {
-  let formatted: string;
   try {
-    formatted = new Intl.NumberFormat("en-GB", {
-      style: "currency",
-      currency: minimum.currency,
-    }).format(minimum.minCents / 100);
+    return withCurrencyGlyph(
+      new Intl.NumberFormat("en-GB", {
+        style: "currency",
+        currency: minimum.currency,
+      }).format(minimum.minCents / 100),
+      minimum.currency,
+    );
   } catch {
-    formatted = `${minimum.currency} ${(minimum.minCents / 100).toFixed(2)}`;
+    return withCurrencyGlyph(
+      `${minimum.currency} ${(minimum.minCents / 100).toFixed(2)}`,
+      minimum.currency,
+    );
   }
-  return withCurrencyGlyph(formatted, minimum.currency);
 }
 
 /** True when the buyer typed a code: removing it is then the way out. */

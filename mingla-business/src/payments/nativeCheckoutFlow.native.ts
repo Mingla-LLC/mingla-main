@@ -50,6 +50,13 @@ import {
   readEdgeRefusal,
   type CheckoutRefusal,
 } from "../services/checkoutErrorCopy";
+// issue #3645 — native only (never in the web bundle): the refusal names the
+// server's own floor, so this app can say the amount; web keeps the fixed line.
+import {
+  CHECKOUT_BELOW_PROVIDER_MINIMUM,
+  decodeProviderMinimum,
+  ticketProviderMinimumRefusalCopy,
+} from "@mingla/offering-rendering/ticketProviderMinimum";
 import {
   PAID_CHECKOUT_FAILED_MESSAGE,
   paidCheckoutErrorMessage,
@@ -689,18 +696,22 @@ function nativeCheckoutRefusalMessage(
   if (refusal.code === "checkout_in_progress") {
     return CHECKOUT_IN_PROGRESS_NATIVE_MESSAGE;
   }
+  if (refusal.code === CHECKOUT_BELOW_PROVIDER_MINIMUM) {
+    return ticketProviderMinimumRefusalCopy(
+      decodeProviderMinimum({
+        minCents: refusal.minCents,
+        currency: refusal.currency,
+      }),
+      { withCode },
+    );
+  }
   const raise = checkoutRefusalRaiseMessage(refusal.code, refusal.detail);
   if (raise !== undefined) return raise;
-  return paidCheckoutErrorMessage(
-    {
-      status: refusal.status,
-      code: refusal.code,
-      detail: refusal.detail,
-      ...(refusal.minCents !== undefined ? { minCents: refusal.minCents } : {}),
-      ...(refusal.currency !== undefined ? { currency: refusal.currency } : {}),
-    },
-    { withCode },
-  );
+  return paidCheckoutErrorMessage({
+    status: refusal.status,
+    code: refusal.code,
+    detail: refusal.detail,
+  });
 }
 
 /** issue #3281 — mirror of app-mobile's `normalizedEventDateIds`. */

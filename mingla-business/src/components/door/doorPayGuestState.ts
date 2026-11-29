@@ -8,28 +8,6 @@ import type {
   DoorPayLatePayment,
   DoorPayLiveStatus,
 } from "../../services/doorPayCodeService";
-import {
-  decodeProviderMinimum,
-  doorCodeProviderMinimumCopy,
-} from "@mingla/offering-rendering/ticketProviderMinimum";
-
-/**
- * Issue #3645 (bundle C) — the door code's total is under the payment
- * provider's minimum, so `ticket-checkout-create` refused it (422
- * `checkout_below_provider_minimum`) before any provider call. A door code
- * carries no discount code and the guest cannot change its tickets, so the
- * sentence sends them back to the host for a new code.
- */
-export const doorPayGuestBelowMinimumCopy = (refusal: {
-  minCents: number | null;
-  currency: string | null;
-}): string => {
-  const minimum = decodeProviderMinimum({
-    minCents: refusal.minCents,
-    currency: refusal.currency,
-  });
-  return doorCodeProviderMinimumCopy(minimum);
-};
 
 export interface DoorPayGuestEndCopy {
   title: string;

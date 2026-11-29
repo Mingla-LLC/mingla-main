@@ -76,9 +76,9 @@ import { CheckoutOfferingStrip } from "../../../src/components/checkout/Checkout
 import { useCheckoutWideLayout } from "../../../src/components/checkout/CheckoutOrderSummary";
 import { formatExperienceDateSubline } from "../../../src/utils/experienceDateSubline";
 import { CheckoutHeader, CheckoutStatusBanner } from "../../../src/components/checkout/CheckoutHeader";
-import { quoteProviderMinimumBlock } from "../../../src/components/checkout/quoteProviderMinimum";
-import { TicketProviderMinimumNotice } from "../../../src/components/checkout/TicketProviderMinimumNotice";
-import { quoteUsesDiscountCode } from "@mingla/offering-rendering/ticketProviderMinimum";
+// #3645 — only the tiny decoder is eager; the sentence is its own chunk,
+// loaded when a basket is actually under the provider's floor (#3493).
+import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
 import { BUYER_CONNECTION_COPY } from "../../../src/components/buyer/buyerConnectionCopy";
 import { isConnectionFailure } from "../../../src/services/connectionFailure";
 
@@ -107,6 +107,11 @@ const TicketCheckoutReviewPanel = React.lazy(() =>
 const TicketQuoteSummary = React.lazy(() =>
   import("../../../src/components/checkout/TicketQuoteSummary").then(
     (module) => ({ default: module.TicketQuoteSummary }),
+  ),
+);
+const TicketProviderMinimumNotice = React.lazy(() =>
+  import("../../../src/components/checkout/TicketProviderMinimumNotice").then(
+    (module) => ({ default: module.TicketProviderMinimumNotice }),
   ),
 );
 
@@ -178,7 +183,8 @@ function CheckoutExperiencePaymentScreenContent({
   // #3645 — the quote held NOW is under the provider's minimum: the sentence
   // shows and Pay stays off. Read from the cart's current quote, which is null
   // while a refresh is in flight or failed, so a stale floor never sticks.
-  const belowProviderMinimum = quoteProviderMinimumBlock(quote) !== null;
+  const belowProviderMinimum =
+    decodeProviderMinimum(quote?.providerMinimum) !== undefined;
   // #4514 wave 5 — a page with a Questions step has four steps; the buyer's
   // answers (or null when skipped) are set only by that step.
   const formStepProps =
@@ -351,7 +357,9 @@ function CheckoutExperiencePaymentScreenContent({
         return;
       // #3645 — never start a checkout the provider cannot charge, even from a
       // review accept (its revised quote shows the sentence on this page).
-      if (quoteProviderMinimumBlock(activeQuote) !== null) return;
+      if (decodeProviderMinimum(activeQuote.providerMinimum) !== undefined) {
+        return;
+      }
       // ORCH-1192 — fire `checkout_started` ONCE per attempt at the top of
       // handlePay (the `processing` early-return guards re-render/double-tap
       // double-fire), BEFORE the web hosted-redirect or native PaymentSheet opens
@@ -489,9 +497,7 @@ function CheckoutExperiencePaymentScreenContent({
             (error as { code?: string } | null)?.code ?? "",
           )
             ? PAID_CHECKOUT_FAILED_MESSAGE
-            : paidCheckoutErrorMessage(error, {
-                withCode: quoteUsesDiscountCode(activeQuote),
-              });
+            : paidCheckoutErrorMessage(error);
           setPaymentError(message);
           mixpanelService.track("ticket_checkout_failed", {
             surface,
@@ -769,7 +775,11 @@ function CheckoutExperiencePaymentScreenContent({
         >
           <Text style={styles.summaryLabel}>ORDER SUMMARY</Text>
           {quote !== null ? <TicketQuoteSummary quote={quote} compact /> : null}
-          <TicketProviderMinimumNotice quote={quote} style={styles.minimumNotice} />
+          {belowProviderMinimum ? (
+            <React.Suspense fallback={null}>
+              <TicketProviderMinimumNotice quote={quote} style={styles.minimumNotice} />
+            </React.Suspense>
+          ) : null}
         </GlassCard>
 
         {/* ORCH-1130 Fix #2 — the CartTaxPreview billing-address + "Calculate

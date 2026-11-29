@@ -4,7 +4,8 @@
  * the payment provider's minimum, so ticket-checkout-create stops before any
  * provider call.
  *
- * Rendered with the REAL page and the REAL DoorPayCodeError (doorPayCodeCore);
+ * Rendered with the REAL page, the REAL DoorPayCodeError (doorPayCodeCore)
+ * and the REAL lazily loaded sentence (TicketProviderMinimumNotice, #3493);
  * only the service calls, consent write and form chrome are mocked. The guest
  * fills the form, ticks the terms and taps Continue; the page must show
  * `doorCodeProviderMinimumCopy` with the server's floor (ask the host for a
@@ -206,7 +207,8 @@ const submit = async (tree: ReactTestRenderer): Promise<void> => {
 describe("#3645 door pay page: the code is under the provider's minimum", () => {
   test("D-1 the refusal names the server's floor and says to ask the host", async () => {
     mockCreate.mockRejectedValue(
-      new DoorPayCodeError("checkout_below_provider_minimum", 422, null, FLOOR),
+      // The service attaches the floor to the refusal (doorPayCodeServiceImpl).
+      Object.assign(new DoorPayCodeError("checkout_below_provider_minimum", 422), FLOOR),
     );
     const tree = await mount();
     await submit(tree);

@@ -4,18 +4,12 @@ import { supabase } from "./supabase";
 // drive the REAL edge handler and the REAL mapper in one process. Re-exported
 // below so every existing import site is untouched.
 import {
-  CHECKOUT_BELOW_PROVIDER_MINIMUM_FALLBACK_MESSAGE,
-  CHECKOUT_BELOW_PROVIDER_MINIMUM_TOKEN,
   checkoutRefusalRaiseMessage,
   codeOf,
   httpStatusOf,
   readEdgeRefusal,
   type CheckoutRefusal,
 } from "./checkoutErrorCopy";
-import {
-  decodeProviderMinimum,
-  ticketProviderMinimumRefusalCopy,
-} from "@mingla/offering-rendering/ticketProviderMinimum";
 import type {
   BuyerDetails,
   CartLine,
@@ -515,13 +509,6 @@ export interface TicketCheckoutInvokeError extends Error {
   detail: string | null;
   /** #3872 — fresh quote on checkout_review_required; absent otherwise. */
   reviewQuote?: TicketQuote | null;
-  /**
-   * Issue #3645 (bundle C) — `checkout_below_provider_minimum` only: the
-   * provider's floor (minor units) and its currency, as the body sent them.
-   * `paidCheckoutErrorMessage` validates and formats them.
-   */
-  minCents?: number;
-  currency?: string;
 }
 
 /**
@@ -723,9 +710,6 @@ const invokeOrThrow = async <T>(
     if (refusal.code === "checkout_review_required") {
       failure.reviewQuote = (refusal.quote ?? null) as TicketQuote | null;
     }
-    // #3645 — the floor rides along so the sentence can name the amount.
-    if (refusal.minCents !== undefined) failure.minCents = refusal.minCents;
-    if (refusal.currency !== undefined) failure.currency = refusal.currency;
     throw failure;
   }
   return data as T;
@@ -804,42 +788,16 @@ export const PAID_CHECKOUT_PAYMENT_MISMATCH_MESSAGE =
   "Your payment came back with a different amount or currency than this order, so no tickets were issued. If money left your account, contact support@usemingla.com before paying again.";
 
 /**
- * Issue #3645 (bundle C) — what the pay page knows that the refusal does not:
- * whether the buyer's code is what took the total under the provider's floor.
+ * Issue #3645 (bundle C) — the create refused as below the provider's minimum.
+ * Byte-identical to `ticketProviderMinimumRefusalCopy(undefined, …)` in
+ * `@mingla/offering-rendering/ticketProviderMinimum` (a jest test pins them).
+ * Not exported and not imported from the package: this module is in the eager
+ * web payload, and the package's copy is not (#3493).
  */
-export interface PaidCheckoutErrorContext {
-  /** True when the quote the buyer paid from applied a typed code. */
-  withCode?: boolean;
-}
+const BELOW_PROVIDER_MINIMUM_MESSAGE =
+  "This total is below the smallest amount the payment provider can charge. Remove the code or add more tickets. You have not been charged.";
 
-/**
- * Issue #3645 (bundle C) — the sentence for a create refused as below the
- * provider's minimum. Names the server's own floor when the refusal carried a
- * readable one and the caller said whether a code applied; otherwise the fixed
- * sentence, which offers both ways out. Never a raw token or number.
- */
-export const belowProviderMinimumMessage = (
-  error: unknown,
-  context: PaidCheckoutErrorContext = {},
-): string => {
-  const record =
-    typeof error === "object" && error !== null
-      ? (error as { minCents?: unknown; currency?: unknown })
-      : {};
-  const minimum = decodeProviderMinimum({
-    minCents: record.minCents,
-    currency: record.currency,
-  });
-  if (minimum === undefined || context.withCode === undefined) {
-    return CHECKOUT_BELOW_PROVIDER_MINIMUM_FALLBACK_MESSAGE;
-  }
-  return ticketProviderMinimumRefusalCopy(minimum, { withCode: context.withCode });
-};
-
-export const paidCheckoutErrorMessage = (
-  error: unknown,
-  context: PaidCheckoutErrorContext = {},
-): string => {
+export const paidCheckoutErrorMessage = (error: unknown): string => {
   const code = codeOf(error);
   const status = httpStatusOf(error);
 
@@ -857,9 +815,12 @@ export const paidCheckoutErrorMessage = (
   if (code === "checkout_in_progress") return PAID_CHECKOUT_IN_PROGRESS_MESSAGE;
   if (code === "checkout_unavailable") return PAID_CHECKOUT_UNAVAILABLE_MESSAGE;
   // #3645 — 422, refused before any provider call: nothing was charged, and
-  // the basket (not the connection) is what has to change.
-  if (code === CHECKOUT_BELOW_PROVIDER_MINIMUM_TOKEN) {
-    return belowProviderMinimumMessage(error, context);
+  // the basket (not the connection) is what has to change. Web keeps the
+  // fixed sentence (this path is only a race: a current quote already turned
+  // Pay off and named the floor), so the copy module stays out of the eager
+  // payload (#3493). Native names the floor in nativeCheckoutFlow.native.ts.
+  if (code === "checkout_below_provider_minimum") {
+    return BELOW_PROVIDER_MINIMUM_MESSAGE;
   }
   if (code === "ticket_link_not_active" || code === "ticket_link_invalid") {
     return PRIVATE_TICKET_LINK_INACTIVE_MESSAGE;

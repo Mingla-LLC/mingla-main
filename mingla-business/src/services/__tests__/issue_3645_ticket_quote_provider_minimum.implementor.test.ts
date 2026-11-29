@@ -14,10 +14,10 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 import {
-  CHECKOUT_BELOW_PROVIDER_MINIMUM,
+  decodeProviderMinimum,
   ticketProviderMinimumCopy,
-  ticketProviderMinimumRefusalCopy,
 } from "@mingla/offering-rendering/ticketProviderMinimum";
+import { decodeProviderMinimum as eagerDecode } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
 
 const request = jest.fn<(body: Record<string, unknown>) => Promise<unknown>>();
 
@@ -27,10 +27,6 @@ jest.mock("../ticketCheckoutService", () => ({
 
 import { quoteTicketCheckout, type TicketQuoteInput } from "../ticketQuoteService";
 import { quoteProviderMinimumBlock } from "../../components/checkout/quoteProviderMinimum";
-import {
-  CHECKOUT_BELOW_PROVIDER_MINIMUM_FALLBACK_MESSAGE,
-  CHECKOUT_BELOW_PROVIDER_MINIMUM_TOKEN,
-} from "../checkoutErrorCopy";
 
 const input = {
   eventId: "36450000-0000-4000-8000-000000000001",
@@ -160,11 +156,10 @@ describe("#3645 quoteProviderMinimumBlock — the one reading every pay page use
   });
 });
 
-describe("#3645 checkoutErrorCopy (no imports) mirrors the shared package", () => {
-  test("token and fallback sentence are byte-identical", () => {
-    expect(CHECKOUT_BELOW_PROVIDER_MINIMUM_TOKEN).toBe(CHECKOUT_BELOW_PROVIDER_MINIMUM);
-    expect(CHECKOUT_BELOW_PROVIDER_MINIMUM_FALLBACK_MESSAGE).toBe(
-      ticketProviderMinimumRefusalCopy(undefined, { withCode: true }),
-    );
+describe("#3645 the eager decoder is the package's decoder", () => {
+  test("ticketProviderMinimum re-exports the one in ticketProviderMinimumDecode", () => {
+    // The pay pages import the tiny module eagerly (#3493); every other caller,
+    // app-mobile included, keeps importing the full path. Same function.
+    expect(decodeProviderMinimum).toBe(eagerDecode);
   });
 });
