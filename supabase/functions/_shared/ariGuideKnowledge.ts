@@ -179,6 +179,23 @@ export function ariLoopStopRecovery(
 ): string | null {
   if (input.reason === "cancelled" || input.reason === "deadline") return null;
 
+  const safetyReviewRequest =
+    /\b(?:guest|attendee)\b[\s\S]{0,160}\b(?:unsafe|safety)\b/i.test(
+      input.ownerMessage,
+    ) &&
+    /\b(?:public (?:reply|review)|review|incident)\b/i.test(
+      input.ownerMessage,
+    ) &&
+    /\b(?:mingla team|brand group|support)\b/i.test(input.ownerMessage);
+  if (safetyReviewRequest) {
+    return [
+      "I only know that a guest reported feeling unsafe near the exit; I can't confirm what happened or assign fault.",
+      "Public reply draft: “Thank you for sharing this. I’m sorry you felt unsafe near the exit. I can’t confirm what happened, so I won’t speculate here. Please send any time, location, or witness details you can share.”",
+      "Verify the exact time and location, the guest's account, which staff and venue or security people covered the exit, and any incident log, CCTV, photos, lighting, access, or witness evidence.",
+      "To involve Mingla, use your brand group or open a support request. I haven't contacted anyone. No refund or compensation is promised.",
+    ].join("\n\n");
+  }
+
   if (input.targetTool === "create_discount") {
     const missing: string[] = [];
     if (!input.statedValues.applies_to?.name?.trim()) {

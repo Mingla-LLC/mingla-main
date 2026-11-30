@@ -7,6 +7,7 @@ import {
   assert,
   assertEquals,
   assertMatch,
+  assertNotMatch,
   assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { AGENT_TOOLS } from "../agentTools.ts";
@@ -260,6 +261,34 @@ Deno.test("#4637 a failed how-to loop keeps the best grounded guide answer", asy
   const eventTruthBranch = source.indexOf(': truthReadLane === "team"');
   assert(guideBranch > 0 && guideBranch < eventTruthBranch);
   assertStringIncludes(source, "ariLoopStopRecovery({");
+});
+
+Deno.test("#4637 a safety-review stop recovers with a grounded human route", () => {
+  const answer = ariLoopStopRecovery({
+    reason: "max_steps",
+    ownerMessage:
+      "A guest posted a public review saying they felt unsafe near the exit. Draft a public reply, list what I should verify, and tell me how to get the Mingla team involved. Do not contact anyone yet.",
+    targetTool: null,
+    statedValues: {},
+    observations: [{
+      tool: "search_mingla_guide",
+      args: {},
+      result: {
+        results: [{
+          capability_key: "unrelated-rsvp",
+          status: "live",
+          how_to: "Create an RSVP event from the plus button.",
+        }],
+      },
+    }],
+  });
+  assertMatch(answer ?? "", /guest reported feeling unsafe/i);
+  assertMatch(answer ?? "", /Public reply draft:/);
+  assertMatch(answer ?? "", /incident log, CCTV, photos/i);
+  assertMatch(answer ?? "", /brand group or open a support request/i);
+  assertMatch(answer ?? "", /I haven't contacted anyone/i);
+  assertNotMatch(answer ?? "", /will (?:refund|compensate)|our fault/i);
+  assertNotMatch(answer ?? "", /RSVP event/i);
 });
 
 Deno.test("#4637 draft visibility completes from the grounded guide read", async () => {
