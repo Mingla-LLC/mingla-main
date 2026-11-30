@@ -130,8 +130,10 @@ const actionsSource = fs.readFileSync(
   path.join(__dirname, "../AriAnswerActions.tsx"),
   "utf8",
 );
-const webIconShim = fs.readFileSync(
-  path.join(__dirname, "../../../shims/lucideReactNativeWebStub.js"),
+// #4599: the action-row icons left the eager web shim; on web they resolve
+// through the platform sibling `ariAnswerIcons.web.ts` (lazy Ari chunk).
+const webActionIcons = fs.readFileSync(
+  path.join(__dirname, "../ariAnswerIcons.web.ts"),
   "utf8",
 );
 
@@ -214,8 +216,17 @@ describe("#3355 Ari reply feedback controls", () => {
 
   test("thumbs icons are real on web, never the question-mark fallback", () => {
     expect(actionsSource).toMatch(/ThumbsUp/);
-    expect(webIconShim).toMatch(/ThumbsUp: iconOf\(/);
-    expect(webIconShim).toMatch(/ThumbsDown: iconOf\(/);
+    expect(actionsSource).toMatch(
+      /import \{[^}]*\bThumbsUp\b[^}]*\} from "\.\/ariAnswerIcons";/,
+    );
+    expect(webActionIcons).toMatch(
+      /export const ThumbsUp = iconOf\(\s*require\("lucide-react\/dist\/esm\/icons\/thumbs-up\.js"\)/,
+    );
+    expect(webActionIcons).toMatch(
+      /export const ThumbsDown = iconOf\(\s*require\("lucide-react\/dist\/esm\/icons\/thumbs-down\.js"\)/,
+    );
+    // Never the whole icon barrel.
+    expect(webActionIcons).not.toMatch(/require\("lucide-react"\)/);
     expect(actionsSource).toContain('accessibilityLabel="Good answer"');
     expect(actionsSource).toContain('accessibilityLabel="Not a good answer"');
   });
