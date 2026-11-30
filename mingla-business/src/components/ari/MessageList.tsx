@@ -15,13 +15,28 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  AccessibilityInfo,
+  FlatList,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Check } from "lucide-react-native";
 
-import { ariThread, color, radius, space, type } from "../../constants/designSystem";
+import {
+  ariThread,
+  color,
+  radius,
+  space,
+  type,
+} from "../../constants/designSystem";
 
 import { AgentMessage } from "../../services/agentChatService";
 import { AriSentAttachments } from "./AriAttachmentCards";
+import { ariBatchReceiptCard } from "./ariBatchReceipt";
 import { ChatBubble } from "./ChatBubble";
 import { ToolProposalCard } from "./ToolProposalCard";
 import { ARI_SETUP_COPY } from "./ariSetupCopy";
@@ -86,12 +101,25 @@ import type { ConfirmOutcome } from "./toolProposalTypes";
 // sentence #3184 owns, not a second wording of its own.
 import { ARI_CHAT_CONNECTION_COPY } from "../../screens/ari/ariChatErrorCopy";
 import { friendlyWebsiteSetupAnswer } from "./websiteSetupProposalCopy";
+import {
+  AriWorkTrail,
+  ariWorkTrailElapsedMs,
+  parseAriWorkTrail,
+} from "./AriWorkTrail";
 
 /** #3355 — inverted-list tolerance (px) for "still at newest". */
 const NEWEST_PIN_TOLERANCE_PX = 48;
 /** #4420: the "new reply" pill is a Paper control with ink text. */
 const NEW_REPLY_FILL = color.paper;
 const NEW_REPLY_ON_FILL = color.ink;
+const STREAM_CONTINUE_HIT_SLOP = {
+  top: 16,
+  right: 8,
+  bottom: 16,
+  left: 8,
+} as const;
+const STREAM_CORRECTION_HIT_SLOP = 8;
+const STREAM_CORRECTION_ANNOUNCEMENT = "Ari corrected this answer.";
 
 type AriRenditionCardComponent =
   typeof import("./renditions/AriRenditionPreview").AriRenditionCard;
@@ -118,6 +146,7 @@ export interface MessageListProps {
   onConfirm: (
     editedArgs?: Record<string, unknown>,
     keepPending?: boolean,
+    batchIndexes?: number[],
   ) => Promise<ConfirmOutcome>;
   onCancel: () => void;
   /**
@@ -147,6 +176,8 @@ export interface MessageListProps {
    */
   onSendChoice?: (submission: AgentChoiceSubmissionV2, label: string) => void;
   onRetryTurn?: (clientTurnId: string) => void;
+  /** Continue after a cooperative mid-answer Stop as a fresh owner turn. */
+  onContinueTurn?: () => void;
   choicesDisabled?: boolean;
   /**
    * ORCH-1103 REWORK 3 — covers attached AFTER a create-and-attach commit, keyed
@@ -260,6 +291,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   onOpenRoute,
   onSendChoice,
   onRetryTurn,
+  onContinueTurn,
   choicesDisabled = false,
   onAttachDone,
   attachedCovers = {},
@@ -295,6 +327,49 @@ export const MessageList: React.FC<MessageListProps> = ({
   const [feedbackState, setFeedbackState] = useState<
     Record<string, "positive" | "negative" | "choose_reason">
   >({});
+  const [expandedCorrectionIds, setExpandedCorrectionIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const announcedCorrectionIds = useRef<ReadonlySet<string>>(new Set());
+
+  let newestCorrectedStreamMessageId: string | null = null;
+  for (const message of messages) {
+    const persistedStream = (
+      message.content as {
+        structured?: { stream?: { corrected?: unknown } };
+        local_stream_corrected?: unknown;
+      }
+    ).structured?.stream;
+    if (
+      message.role === "assistant" &&
+      ((message.content as { local_stream_corrected?: unknown })
+        .local_stream_corrected === true ||
+        persistedStream?.corrected === true)
+    ) {
+      newestCorrectedStreamMessageId = message.id;
+    }
+  }
+
+  // Android/web announce the changed correction row through its polite live
+  // region. iOS does not consistently announce nested live-region updates, so
+  // explicitly announce each corrected answer once there as well.
+  useEffect(() => {
+    if (
+      newestCorrectedStreamMessageId === null ||
+      announcedCorrectionIds.current.has(newestCorrectedStreamMessageId)
+    ) {
+      return;
+    }
+    announcedCorrectionIds.current = new Set([
+      ...announcedCorrectionIds.current,
+      newestCorrectedStreamMessageId,
+    ]);
+    if (Platform.OS === "ios") {
+      AccessibilityInfo.announceForAccessibility(
+        STREAM_CORRECTION_ANNOUNCEMENT,
+      );
+    }
+  }, [newestCorrectedStreamMessageId]);
 
   // A failed typed turn remains in the thread as a retryable optimistic row.
   // Re-open the choice when the message set changes so an error never strands
@@ -653,12 +728,18 @@ export const MessageList: React.FC<MessageListProps> = ({
                 onAttachDone={onAttachDone}
                 // #3040 B-C14 — the persisted proposal id keys Ari's ad video.
                 proposalId={item.pendingAction.pending_action_id}
+                batch={item.pendingAction.batch}
               />
             );
           }
           const m = item.message;
           if (m.role === "tool") {
-            return renderToolResult(m, onSeedMessage, attachedCovers, onOpenRoute);
+            return renderToolResult(
+              m,
+              onSeedMessage,
+              attachedCovers,
+              onOpenRoute,
+            );
           }
           const text = (m.content as any)?.text ?? "";
           const attachments = ((m.content as { attachments?: unknown })
@@ -670,9 +751,69 @@ export const MessageList: React.FC<MessageListProps> = ({
             !earlierFlowCopies.has(m.id)
               ? (renditionsByMessageId.get(m.id) ?? null)
               : null;
-          if (!text && attachments.length === 0 && !rendition) return null;
+          const workTrail =
+            m.role === "assistant"
+              ? parseAriWorkTrail(
+                  (m.content as { structured?: { work_trail?: unknown } })
+                    .structured?.work_trail,
+                )
+              : null;
+          const workTrailOwner = workTrail
+            ? messages.find(
+                (candidate) =>
+                  candidate.role === "user" &&
+                  candidate.client_turn_id === m.client_turn_id,
+              )
+            : null;
+          const workTrailWallElapsedMs = workTrail
+            ? ariWorkTrailElapsedMs({
+                ownerCreatedAt: workTrailOwner?.created_at,
+                assistantCreatedAt: m.created_at,
+                fallbackMs: workTrail.elapsed_ms,
+              })
+            : undefined;
           const localDelivery = (m.content as { local_delivery?: string })
             .local_delivery;
+          const localStreamHold =
+            (m.content as { local_stream_hold?: boolean }).local_stream_hold ===
+            true;
+          const localStreamInterrupted =
+            (m.content as { local_stream_interrupted?: boolean })
+              .local_stream_interrupted === true;
+          const localStreaming =
+            (m.content as { local_streaming?: boolean }).local_streaming ===
+            true;
+          const persistedStream = (
+            m.content as {
+              structured?: {
+                stream?: { state?: unknown; corrected?: unknown };
+              };
+            }
+          ).structured?.stream;
+          const localStreamStopped =
+            (m.content as { local_stream_stopped?: boolean })
+              .local_stream_stopped === true ||
+            persistedStream?.state === "stopped";
+          const localStreamCorrected =
+            (m.content as { local_stream_corrected?: boolean })
+              .local_stream_corrected === true ||
+            persistedStream?.corrected === true;
+          const localStreamFailure = (
+            m.content as { local_stream_failure?: unknown }
+          ).local_stream_failure;
+          if (
+            !text &&
+            attachments.length === 0 &&
+            !rendition &&
+            !workTrail &&
+            !localStreamHold &&
+            !localStreamInterrupted &&
+            !localStreamStopped &&
+            !localStreamCorrected &&
+            typeof localStreamFailure !== "string"
+          ) {
+            return null;
+          }
 
           // ORCH-1103 REWORK 2 — render disambiguation / no-brand-handoff chips
           // beneath an Ari bubble that carries a choices payload (SPEC §6.ii/§6.v,
@@ -684,8 +825,7 @@ export const MessageList: React.FC<MessageListProps> = ({
           // control, so the server's current card (not the newest rendition)
           // decides whether it can still be answered.
           const earlyFlow = flowArtefactOf(m);
-          const formFlow =
-            earlyFlow?.answer_mode === "form" ? earlyFlow : null;
+          const formFlow = earlyFlow?.answer_mode === "form" ? earlyFlow : null;
           const formFlowStatus = formFlow
             ? flowCardStatus({
                 artefact: formFlow,
@@ -722,8 +862,74 @@ export const MessageList: React.FC<MessageListProps> = ({
                       true
                   }
                   revealSkipSignal={revealSkipSignal}
+                  streaming={localStreaming}
                   surface={surface}
                 />
+              ) : null}
+              {localStreamHold || localStreamInterrupted ? (
+                <Text
+                  style={styles.streamState}
+                  accessibilityLiveRegion="polite"
+                >
+                  {localStreamInterrupted
+                    ? "Reconnecting to Ari…"
+                    : "Checking the facts…"}
+                </Text>
+              ) : null}
+              {localStreamStopped ? (
+                <View style={styles.streamActionRow}>
+                  <Text style={styles.streamActionLabel}>
+                    You stopped this answer
+                  </Text>
+                  <Text style={styles.streamActionLabel}> · </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Continue Ari's answer"
+                    hitSlop={STREAM_CONTINUE_HIT_SLOP}
+                    onPress={onContinueTurn}
+                  >
+                    <Text style={styles.streamAction}>Continue</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {typeof localStreamFailure === "string" ? (
+                <Text
+                  style={styles.streamFailure}
+                  accessibilityLiveRegion="polite"
+                >
+                  {localStreamFailure}
+                </Text>
+              ) : null}
+              {localStreamCorrected ? (
+                <View
+                  style={styles.streamCorrectionWrap}
+                  accessibilityLiveRegion="polite"
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Why Ari corrected this answer"
+                    hitSlop={STREAM_CORRECTION_HIT_SLOP}
+                    onPress={() =>
+                      setExpandedCorrectionIds((current) => {
+                        const next = new Set(current);
+                        if (next.has(m.id)) next.delete(m.id);
+                        else next.add(m.id);
+                        return next;
+                      })
+                    }
+                    style={styles.streamCorrectionChip}
+                  >
+                    <Text style={styles.streamCorrectionChipText}>
+                      Corrected
+                    </Text>
+                  </Pressable>
+                  {expandedCorrectionIds.has(m.id) ? (
+                    <Text style={styles.streamCorrectionNote}>
+                      Ari double-checked and replaced the draft with the checked
+                      answer.
+                    </Text>
+                  ) : null}
+                </View>
               ) : null}
               {rendition && AriRenditionCard ? (
                 <View style={text ? styles.renditionAfterText : undefined}>
@@ -768,6 +974,12 @@ export const MessageList: React.FC<MessageListProps> = ({
                     }}
                   />
                 </View>
+              ) : null}
+              {workTrail ? (
+                <AriWorkTrail
+                  trail={workTrail}
+                  wallElapsedMs={workTrailWallElapsedMs}
+                />
               ) : null}
               {m.role === "assistant" && onFeedback ? (
                 <View style={styles.feedbackWrap}>
@@ -896,11 +1108,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                     accessibilityRole="text"
                     accessibilityLabel="Sent"
                   >
-                    <Check
-                      size={12}
-                      color={color.text3}
-                      strokeWidth={2.25}
-                    />
+                    <Check size={12} color={color.text3} strokeWidth={2.25} />
                     <Text style={styles.deliverySentText}>Sent</Text>
                   </View>
                 )
@@ -1294,13 +1502,22 @@ export function ariHandoffCard(
     requires_owner?: unknown;
     missing?: unknown;
   };
-  const route = typeof r.route === "string" && r.route.startsWith("/") ? r.route : null;
+  const route =
+    typeof r.route === "string" && r.route.startsWith("/") ? r.route : null;
   const C = ARI_SETUP_COPY.a4;
   if (toolName === "start_payments_onboarding") {
-    if (r.requires_owner === true) return { title: C.secureTitle, body: C.owner, cta: C.open, route: null };
+    if (r.requires_owner === true)
+      return { title: C.secureTitle, body: C.owner, cta: C.open, route: null };
     const missing = Array.isArray(r.missing) ? r.missing : [];
-    if (missing[0] === "money.market") return { title: C.countryTitle, body: C.countryBody, cta: C.countryCta, route };
-    if (missing.includes("money.terms_member")) return { title: C.termsTitle, body: C.termsBody, cta: C.termsCta, route };
+    if (missing[0] === "money.market")
+      return {
+        title: C.countryTitle,
+        body: C.countryBody,
+        cta: C.countryCta,
+        route,
+      };
+    if (missing.includes("money.terms_member"))
+      return { title: C.termsTitle, body: C.termsBody, cta: C.termsCta, route };
     return { title: C.secureTitle, body: C.secureBody, cta: C.open, route };
   }
   if (toolName === "start_door_sale" && route !== null) {
@@ -1316,6 +1533,7 @@ export function toolResultNeedsThreadRow(toolResults: unknown): boolean {
   if (outcome === "failed") return confirmationFailureSentence(tr) !== null;
   if (outcome === "cancelled") return true;
   if (ariHandoffCard(tr?.tool_name, tr?.result) !== null) return true;
+  if (ariBatchReceiptCard(tr) !== null) return true;
   if (
     (tr?.tool_name === "create_brand" || tr?.tool_name === "update_brand") &&
     tr?.result?.brand?.name
@@ -1369,6 +1587,18 @@ function renderToolResult(
 
   // executed
   const r = tr?.result;
+
+  const batchReceipt = ariBatchReceiptCard(tr);
+  if (batchReceipt) {
+    return (
+      <ResponseCard
+        eyebrow="BATCH RESULT"
+        title={batchReceipt.title}
+        rows={batchReceipt.rows}
+        state="default"
+      />
+    );
+  }
 
   // #4389 A4 — payments and door sale handoffs: a card that opens the screen.
   // Bank and ID details are never taken in chat.
@@ -1648,6 +1878,60 @@ const styles = StyleSheet.create({
     marginLeft: 24 + ariThread.orbGap,
     color: color.text3,
     fontSize: type.caption.fontSize,
+  },
+  streamState: {
+    marginTop: space[1],
+    marginLeft: 24 + ariThread.orbGap,
+    color: color.text3,
+    fontSize: type.caption.fontSize,
+  },
+  streamActionRow: {
+    marginTop: space[1],
+    marginLeft: 24 + ariThread.orbGap,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  streamAction: {
+    color: color.text1,
+    fontSize: type.caption.fontSize,
+    fontWeight: "600",
+  },
+  streamActionLabel: {
+    color: color.text3,
+    fontSize: type.caption.fontSize,
+  },
+  streamFailure: {
+    marginTop: space[1],
+    marginLeft: 24 + ariThread.orbGap,
+    color: color.errorText,
+    fontSize: type.caption.fontSize,
+    lineHeight: 18,
+  },
+  streamCorrectionWrap: {
+    marginTop: space[1],
+    marginLeft: 24 + ariThread.orbGap,
+    alignItems: "flex-start",
+    gap: space[1],
+  },
+  streamCorrectionChip: {
+    minHeight: 28,
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: radius.full,
+    backgroundColor: color.warningTint,
+    paddingHorizontal: space[2],
+  },
+  streamCorrectionChipText: {
+    color: color.text1,
+    fontSize: type.caption.fontSize,
+    fontWeight: "600",
+  },
+  streamCorrectionNote: {
+    maxWidth: "84%",
+    color: color.text2,
+    fontSize: type.caption.fontSize,
+    lineHeight: 18,
   },
   choicesRow: {
     marginTop: ariThread.gapGroup,

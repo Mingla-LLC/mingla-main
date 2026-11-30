@@ -289,7 +289,11 @@ Deno.test("ship-prep 1: switch ON builds the current prompt, which differs", asy
 Deno.test("ship-prep 1: agent-chat builds the turn's prompt through the switch", () => {
   assertMatch(
     AGENT_CHAT,
-    /const systemPrompt = buildAriTurnSystemPrompt\(\s*understandFirst,/,
+    /const baseSystemPrompt = buildAriTurnSystemPrompt\(\s*understandFirst,/,
+  );
+  assertMatch(
+    AGENT_CHAT,
+    /const systemPrompt = amendmentSystemContext\s*\? `\$\{baseSystemPrompt\}/,
   );
   assert(!/\bbuildSystemPrompt\(/.test(AGENT_CHAT));
   // The loop's extra prompt lines are on-path only.
@@ -407,7 +411,7 @@ Deno.test("ship-prep 2: the guide's pre-reads, forced reads and refusal recovery
   // Pre-answer and stuck-host reads.
   assertMatch(
     AGENT_CHAT,
-    /: !understandFirst\s*\? \[\]\s*\/\/ #3355 Wave D \(D4\): a stuck host's answer comes from the guide/,
+    /const guideInitialCalls = !understandFirst\s*\? \[\]\s*: escalation\.escalate\s*\? ariGuideForcedCalls\(semanticMessage\)\s*: ariGuideInitialCalls\(semanticMessage\)/,
   );
   // The refusal guard (a "can't" with no guide search re-runs the model).
   assertMatch(

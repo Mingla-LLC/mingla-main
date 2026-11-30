@@ -17,7 +17,15 @@
  */
 
 import React from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Check } from "lucide-react-native";
 
 import {
@@ -70,7 +78,12 @@ export const QuickReplyChips: React.FC<QuickReplyChipsProps> = ({
         : options;
     const interactive = state === "default" && !disabled;
     return (
-      <View style={styles.choiceRow} accessibilityRole="radiogroup">
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.choiceRow}
+        accessibilityRole="radiogroup"
+      >
         {visible.map((opt) => {
           const isSelected = opt.id === selectedId;
           const isLoading = state === "loading" && isSelected;
@@ -86,7 +99,10 @@ export const QuickReplyChips: React.FC<QuickReplyChipsProps> = ({
                 disabled && styles.chipDisabled,
               ]}
               accessibilityRole="radio"
-              accessibilityState={{ selected: isSelected, disabled: !interactive }}
+              accessibilityState={{
+                selected: isSelected,
+                disabled: !interactive,
+              }}
               accessibilityLabel={opt.label}
               hitSlop={6}
             >
@@ -96,7 +112,10 @@ export const QuickReplyChips: React.FC<QuickReplyChipsProps> = ({
                 <Check size={13} color={color.textStrong} strokeWidth={2.5} />
               ) : null}
               <Text
-                style={[styles.choiceText, isSelected && styles.choiceTextSelected]}
+                style={[
+                  styles.choiceText,
+                  isSelected && styles.choiceTextSelected,
+                ]}
                 numberOfLines={1}
               >
                 {opt.label}
@@ -104,7 +123,7 @@ export const QuickReplyChips: React.FC<QuickReplyChipsProps> = ({
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
     );
   }
 
@@ -116,12 +135,18 @@ export const QuickReplyChips: React.FC<QuickReplyChipsProps> = ({
         <Pressable
           key={chip}
           onPress={() => onSelect?.(chip)}
-          style={({ pressed }) => [styles.chip, pressed && styles.legacyChipPressed]}
+          style={({ pressed }) => [
+            styles.chip,
+            pressed && styles.legacyChipPressed,
+          ]}
           accessibilityRole="button"
           accessibilityLabel={chip}
           accessibilityHint="Sends this message to Ari"
         >
-          <Text style={styles.chipText} numberOfLines={layout === "row" ? 1 : 2}>
+          <Text
+            style={styles.chipText}
+            numberOfLines={layout === "row" ? 1 : 2}
+          >
             {chip}
           </Text>
         </Pressable>
@@ -163,8 +188,8 @@ const styles = StyleSheet.create({
   // CHOICE mode -----------------------------------------------------------
   choiceRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: 6,
+    paddingRight: space[2],
   },
   choiceChip: {
     flexDirection: "row",
@@ -183,7 +208,9 @@ const styles = StyleSheet.create({
   },
   choiceChipSelected: {
     backgroundColor: ariPalette.userBubble,
-    ...(Platform.OS === "android" ? {} : { borderColor: ariPalette.userBubble }),
+    ...(Platform.OS === "android"
+      ? {}
+      : { borderColor: ariPalette.userBubble }),
   },
   choiceText: {
     fontSize: ariThread.chipFont, // 13

@@ -249,7 +249,14 @@ for (const id of WAVE) {
     primarySupabase: id === "issue-1773-reservation-stay-ingest-tests" ? "2.98.2" : "" });
 }
 for (const host of hostDeclarations.values()) {
-  manifest.setupProfiles[host.class] = { runtime: host.runtime, install: null, classes: [host.class] };
+  // Preserve reviewed install and cross-worktree tool-exposure metadata when
+  // resealing an already-authored wave. Runtime and class membership remain
+  // the fields this helper owns.
+  manifest.setupProfiles[host.class] = {
+    ...manifest.setupProfiles[host.class],
+    runtime: host.runtime,
+    classes: [host.class],
+  };
   for (const key of ["classes", "executionClasses"]) if (!manifest[key].includes(host.class)) manifest[key].push(host.class);
 }
 
@@ -257,13 +264,36 @@ for (const id of WAVE) {
   const current = manifest.suites.find((suite) => suite.id === id);
   if (current) {
     const origin = manifest.legacyOrigins.find((item) => item.stem === id && item.extension === "yml");
-    current.originPaths = cleanOriginPaths([
-      ...origin.workflowMetadata.pathScope.filter((entry) => !entry.startsWith(".github/workflows/")),
+    current.originPaths = [...new Set([
       ...current.originPaths,
       ...SHARED_ORIGIN_PATHS,
-    ]);
+    ])];
     current.timeoutSeconds = Math.max(...Object.values(origin.workflowMetadata.jobTimeouts || { default: 20 }).map((value) => (value || 20) * 60));
     current.timingSeconds.evidence = id === "issue-1406-customer-patterns-performance-tests" ? "wave-1-run-40493344280" : current.timingSeconds.evidence;
+    if (id === "issue-1931-private-event-access") {
+      const marker = "    # issue #4630 brand chat:";
+      const issue4637Skip = `    # issue #4637 Ari intelligence: all seven migrations extend Ari training,
+    # rollout and conversation foundations intentionally absent from this
+    # filtered pre-#1931 replay. Covered by the unfiltered clean replay and
+    # the dedicated #4637 PG17 suites. Exact filenames only.
+    *20281207004637_issue_4637_ari_turn_metering.sql) continue ;;
+    *20281207014637_issue_4637_ari_amendment_guard.sql) continue ;;
+    *20281207024637_issue_4637_ari_conversation_brief.sql) continue ;;
+    *20281207034637_issue_4637_ari_runtime_versions_and_health.sql) continue ;;
+    *20281207044637_issue_4637_ari_batch_receipts.sql) continue ;;
+    *20281207054637_issue_4637_ari_stream_stop.sql) continue ;;
+    *20281208014637_issue_4637_ari_trip_truth_read.sql) continue ;;
+`;
+      if (!current.templateReplay.run.includes(issue4637Skip)) {
+        if (!current.templateReplay.run.includes(marker)) {
+          throw new Error("#1931 replay insertion marker drifted");
+        }
+        current.templateReplay.run = current.templateReplay.run.replace(
+          marker,
+          `${issue4637Skip}${marker}`,
+        );
+      }
+    }
     continue;
   }
   const file = workflowPath(id);
@@ -386,7 +416,6 @@ manifest.migrationWaves[POSTGRES_WAVE] = {
   lifecycle: "batched-historical",
 };
 preserveBootstrapOrdering(manifest);
-orderPostgresCapabilities(manifest);
 manifest.phase3eContractSha256 = phase3eContractDigest(manifest);
 for (const file of filesToDelete) fs.rmSync(file);
 fs.writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);

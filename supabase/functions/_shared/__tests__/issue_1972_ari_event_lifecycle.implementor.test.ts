@@ -50,8 +50,8 @@ Deno.test("#1972 pending actions are server-attested and authenticated callers c
 
 Deno.test("#1972 confirmation preserves edited canonical args and terminally records expiry", () => {
   includesAll(confirm, [
-    "args: finalArgs",
-    '.contains("tool_calls", { pending_action_id: pending.id })',
+    "toolArgs: finalArgs",
+    '.contains("tool_calls", { pending_action_id: args.pendingActionId })',
     'outcome: "expired"',
     "expired_regenerate",
   ]);

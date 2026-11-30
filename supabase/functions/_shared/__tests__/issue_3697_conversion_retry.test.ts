@@ -3,6 +3,7 @@ import {
   type AdConversionRetryRow,
   conversionRetryInput,
   failedStatusesToPending,
+  RETRY_EVENT_TYPES,
   retryGraceCutoff,
   retryWindowCutoff,
 } from "../adConversionRetry.ts";
@@ -48,6 +49,29 @@ Deno.test("#3697 retry preserves conversion identity and source kind", () => {
       stay_group_id: "stay-1",
     }).stayGroupId,
     "stay-1",
+  );
+});
+
+Deno.test("#4640 retry includes booked-call funnel events", () => {
+  const eventId = "host_call:a8d6db93-2cd8-42cb-b3de-5d94d12c90f0";
+  assertEquals(RETRY_EVENT_TYPES.includes("call_booked"), true);
+  assertEquals(
+    conversionRetryInput({
+      ...baseRow(),
+      event_id: eventId,
+      event_type: "call_booked",
+    }),
+    {
+      hostEvent: {
+        kind: "host_call_booked",
+        subjectType: "lead",
+        subjectId: "a8d6db93-2cd8-42cb-b3de-5d94d12c90f0",
+        eventId,
+      },
+      eventType: "call_booked",
+      surface: "web",
+      lane: "consumer",
+    },
   );
 });
 

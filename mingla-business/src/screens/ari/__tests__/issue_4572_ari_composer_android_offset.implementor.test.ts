@@ -75,6 +75,10 @@ describe("#4572 retest — Android: the composer offset adds the status bar back
 
   it("AriChatScreen passes the platform and the status-bar height", () => {
     const screen = fs.readFileSync(path.resolve(__dirname, "../AriChatScreen.tsx"), "utf8");
-    expect(screen).toMatch(/composerKeyboardOffsetFor\(y, Platform\.OS, StatusBar\.currentHeight\)/);
+    // [TEST-MOD-APPROVED #4637] AriChatScreen now formats this guarded call
+    // across lines; retain exact argument order and the trailing-comma shape.
+    expect(screen).toMatch(
+      /composerKeyboardOffsetFor\(\s*y,\s*Platform\.OS,\s*StatusBar\.currentHeight,\s*\)/,
+    );
   });
 });

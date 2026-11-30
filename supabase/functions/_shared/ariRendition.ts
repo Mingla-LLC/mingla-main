@@ -7,8 +7,11 @@
 // executable action.
 
 import { isOwnerSafe, isOwnerSafeValue } from "./ariOwnerCopy.ts";
+import { emitOwnerText } from "./ariOwnerEmit.ts";
 import {
+  buildProposalDiffBlocks,
   buildProposalPresentation,
+  buildProposalPreviewBlock,
   receiptTitle,
 } from "./ariPresentation/registry.ts";
 
@@ -32,6 +35,7 @@ export const ARI_RENDITION_BLOCK_TYPES = [
 ] as const;
 
 export type AriRenditionBlockType = typeof ARI_RENDITION_BLOCK_TYPES[number];
+export type AriExtraRenditionBlockType = "diff" | "checklist" | "preview";
 
 export interface AriUiCapabilitiesV2 {
   protocol_version: 2;
@@ -43,6 +47,15 @@ export interface AriUiCapabilitiesV2 {
   platform: "ios" | "android" | "web" | "unknown";
   app_version: string;
   runtime_version: string | null;
+  /** #4637 — optional additive client features; unknown/invalid keys drop. */
+  features?: {
+    batch?: 1;
+    activity_detail?: 1;
+    work_trail?: 1;
+    stream?: 1;
+    extra_blocks?: AriExtraRenditionBlockType[];
+    metric_series?: 1;
+  };
 }
 
 export interface AriRenditionV2 {
@@ -124,7 +137,6 @@ export function isAriRenditionInputField(
   return true;
 }
 
-const BLOCK_TYPE_SET = new Set<string>(ARI_RENDITION_BLOCK_TYPES);
 const PLATFORM_SET = new Set(["ios", "android", "web", "unknown"]);
 const MAX_BLOCKS = 18;
 const MAX_ROWS = 12;
@@ -222,6 +234,21 @@ export function parseAriUiCapabilities(
   if (!ARI_RENDITION_BLOCK_TYPES.every((type) => blockTypes.includes(type))) {
     return null;
   }
+  const rawFeatures = record(raw.features);
+  const extraBlocks = boundedStringArray(rawFeatures?.extra_blocks, 8)?.filter(
+    (type): type is AriExtraRenditionBlockType =>
+      type === "diff" || type === "checklist" || type === "preview",
+  );
+  const features: NonNullable<AriUiCapabilitiesV2["features"]> = {
+    ...(rawFeatures?.batch === 1 ? { batch: 1 } : {}),
+    ...(rawFeatures?.activity_detail === 1 ? { activity_detail: 1 } : {}),
+    ...(rawFeatures?.work_trail === 1 ? { work_trail: 1 } : {}),
+    ...(rawFeatures?.stream === 1 ? { stream: 1 } : {}),
+    ...(extraBlocks && extraBlocks.length > 0
+      ? { extra_blocks: [...new Set(extraBlocks)] }
+      : {}),
+    ...(rawFeatures?.metric_series === 1 ? { metric_series: 1 } : {}),
+  };
   return {
     protocol_version: 2,
     max_schema_version: 2,
@@ -232,6 +259,7 @@ export function parseAriUiCapabilities(
     platform: raw.platform as AriUiCapabilitiesV2["platform"],
     app_version: appVersion,
     runtime_version: runtimeVersion,
+    ...(Object.keys(features).length > 0 ? { features } : {}),
   };
 }
 
@@ -300,6 +328,414 @@ function safeList(value: unknown): string[] {
       ? rows.slice(0, 3).map((row) => `${row.label}: ${row.value}`).join(" · ")
       : null;
   }).filter((item): item is string => item !== null);
+}
+
+export type AriAnswerShape =
+  | "prose"
+  | "metrics"
+  | "table"
+  | "list"
+  | "checklist"
+  | "preview"
+  | "diff";
+
+type ReadShape = "metrics" | "table" | "list" | "checklist";
+
+/** #4637 Wave 3 — the server, never the model, chooses a read's data shape. */
+export const READ_TOOL_SHAPE: Readonly<Record<string, ReadShape>> = Object
+  .freeze({
+    get_brand_analytics: "metrics",
+    get_listing_conversion: "metrics",
+    get_reservation_metrics: "metrics",
+    get_growth_tool_report: "metrics",
+    get_brand_readiness: "checklist",
+    list_events: "list",
+    list_discounts: "list",
+    list_ticket_types: "table",
+  });
+
+interface MetricDescriptor {
+  path: readonly string[];
+  label: string;
+  format?: "integer" | "decimal" | "percent" | "currency_map";
+  good?: "up" | "down";
+}
+
+const METRIC_FIELDS: Readonly<Record<string, readonly MetricDescriptor[]>> = {
+  get_brand_analytics: [
+    {
+      path: ["conversion", "customers_driven_30d"],
+      label: "Customers · 30 days",
+      format: "integer",
+    },
+    {
+      path: ["conversion", "customers_driven_lifetime"],
+      label: "Customers · all time",
+      format: "integer",
+    },
+    {
+      path: ["conversion", "value_cents_30d"],
+      label: "Value · 30 days",
+      format: "currency_map",
+    },
+    {
+      path: ["conversion", "value_cents_lifetime"],
+      label: "Value · all time",
+      format: "currency_map",
+    },
+    { path: ["venue", "order_count"], label: "Orders", format: "integer" },
+    {
+      path: ["venue", "rev7d_by_currency"],
+      label: "Revenue · 7 days",
+      format: "currency_map",
+    },
+  ],
+  get_listing_conversion: [
+    {
+      path: ["conversion", "mingla_drove_count"],
+      label: "Customers from Mingla",
+      format: "integer",
+    },
+    {
+      path: ["conversion", "value_cents"],
+      label: "Value from Mingla",
+      format: "currency_map",
+    },
+  ],
+  get_reservation_metrics: [
+    {
+      path: ["metrics", "covers_30d"],
+      label: "Covers · 30 days",
+      format: "integer",
+    },
+    {
+      path: ["metrics", "covers_lifetime"],
+      label: "Covers · all time",
+      format: "integer",
+    },
+    {
+      path: ["metrics", "avg_party_size"],
+      label: "Average party",
+      format: "decimal",
+    },
+    {
+      path: ["metrics", "no_show_rate"],
+      label: "No-show rate",
+      format: "percent",
+      good: "down",
+    },
+    {
+      path: ["metrics", "value_cents_30d"],
+      label: "Value · 30 days",
+      format: "currency_map",
+    },
+  ],
+};
+
+function atPath(value: unknown, path: readonly string[]): unknown {
+  let current = value;
+  for (const key of path) {
+    current = record(current)?.[key];
+  }
+  return current;
+}
+
+function numericValue(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const nested = record(value)?.value;
+  return typeof nested === "number" && Number.isFinite(nested) ? nested : null;
+}
+
+function formatCurrencyMinor(
+  minor: number,
+  currency: string,
+  locale: string,
+): string | null {
+  if (!Number.isFinite(minor) || !/^[A-Za-z]{3}$/.test(currency)) return null;
+  try {
+    return new Intl.NumberFormat(locale || "en", {
+      style: "currency",
+      currency: currency.toUpperCase(),
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }).format(minor / 100);
+  } catch {
+    return `${currency.toUpperCase()} ${(minor / 100).toFixed(2)}`;
+  }
+}
+
+function formattedMetric(
+  raw: unknown,
+  descriptor: MetricDescriptor,
+  locale: string,
+  fallbackCurrency: string | null,
+): { value: string; numeric: number } | null {
+  if (descriptor.format === "currency_map") {
+    const currencies = record(raw);
+    const pair = currencies
+      ? Object.entries(currencies).find((entry) =>
+        typeof entry[1] === "number" && Number.isFinite(entry[1])
+      )
+      : null;
+    const numeric = pair ? Number(pair[1]) : numericValue(raw);
+    const currency = pair?.[0] ?? fallbackCurrency;
+    const value = numeric !== null && currency
+      ? formatCurrencyMinor(numeric, currency, locale)
+      : null;
+    return value && numeric !== null ? { value, numeric } : null;
+  }
+  const numeric = numericValue(raw);
+  if (numeric === null) return null;
+  if (descriptor.format === "percent") {
+    const percent = Math.abs(numeric) <= 1 ? numeric * 100 : numeric;
+    return {
+      numeric,
+      value: `${
+        new Intl.NumberFormat(locale || "en", {
+          maximumFractionDigits: 1,
+        }).format(percent)
+      }%`,
+    };
+  }
+  return {
+    numeric,
+    value: new Intl.NumberFormat(locale || "en", {
+      maximumFractionDigits: descriptor.format === "integer" ? 0 : 2,
+    }).format(numeric),
+  };
+}
+
+function metricChange(
+  raw: unknown,
+  current: number,
+  good: "up" | "down" | undefined,
+): {
+  detail?: string;
+  delta?: Record<string, unknown>;
+  series?: Record<string, unknown>;
+} {
+  const source = record(raw);
+  const previous = typeof source?.previous === "number" &&
+      Number.isFinite(source.previous)
+    ? source.previous
+    : null;
+  const periodLabel = boundedText(source?.period_label, 80) ??
+    "previous period";
+  const points = Array.isArray(source?.series)
+    ? source.series.filter((point): point is number =>
+      typeof point === "number" && Number.isFinite(point)
+    ).slice(0, 30)
+    : [];
+  const percent = previous !== null && previous !== 0
+    ? Math.round(((current - previous) / Math.abs(previous)) * 1_000) / 10
+    : null;
+  const direction = percent === null || percent === 0
+    ? "flat"
+    : percent > 0
+    ? "up"
+    : "down";
+  return {
+    ...(percent !== null
+      ? {
+        detail: direction === "flat"
+          ? `Flat on ${periodLabel}`
+          : `${direction === "up" ? "Up" : "Down"} ${
+            Math.abs(percent)
+          }% on ${periodLabel}`,
+        delta: {
+          direction,
+          percent: Math.abs(percent),
+          period_label: periodLabel,
+          ...(good ? { good } : {}),
+        },
+      }
+      : {}),
+    ...(points.length >= 2
+      ? { series: { points, period_label: periodLabel } }
+      : {}),
+  };
+}
+
+function metricsBlock(args: {
+  toolName: string;
+  result: unknown;
+  locale: string;
+  currency: string | null;
+  includeSeries: boolean;
+}): Record<string, unknown> | null {
+  const descriptors = METRIC_FIELDS[args.toolName] ?? [];
+  const items = descriptors.flatMap((descriptor, index) => {
+    const raw = atPath(args.result, descriptor.path);
+    const formatted = formattedMetric(
+      raw,
+      descriptor,
+      args.locale,
+      args.currency,
+    );
+    if (!formatted) return [];
+    const change = metricChange(raw, formatted.numeric, descriptor.good);
+    return [{
+      id: `metric-${index + 1}`,
+      label: descriptor.label,
+      value: formatted.value,
+      ...(change.detail ? { detail: change.detail } : {}),
+      ...(change.delta ? { delta: change.delta } : {}),
+      ...(args.includeSeries && change.series ? { series: change.series } : {}),
+    }];
+  }).slice(0, 8);
+  return items.length >= 2
+    ? { type: "metrics", version: 1, id: "read-metrics", items }
+    : null;
+}
+
+function parallelRows(result: unknown): unknown[] {
+  if (Array.isArray(result)) return result;
+  const top = record(result);
+  if (!top) return [];
+  for (
+    const key of [
+      "events",
+      "items",
+      "rows",
+      "tiers",
+      "tickets",
+      "discounts",
+      "results",
+    ]
+  ) {
+    if (Array.isArray(top[key])) return top[key] as unknown[];
+  }
+  return [];
+}
+
+function tableBlock(result: unknown): Record<string, unknown> | null {
+  const rows = parallelRows(result).slice(0, 20);
+  if (rows.length < 2) return null;
+  const objects = rows.map(record);
+  if (objects.some((row) => row === null)) return null;
+  const candidateKeys = [
+    ...new Set(
+      objects.flatMap((row) => Object.keys(row ?? {})),
+    ),
+  ].filter((key) =>
+    !SENSITIVE_KEY.test(key) && !IDENTIFIER_KEY.test(key) &&
+    !INTERNAL_METADATA_KEY.test(key) && !PLUMBING_KEY.test(key)
+  ).filter((key) =>
+    objects.some((row) => safePrimitive(key, row?.[key]) !== null)
+  ).slice(0, 6);
+  if (candidateKeys.length < 2) return null;
+  const columns = candidateKeys.map((key) => ({
+    id: key,
+    label: humanize(key),
+  }));
+  const tableRows = objects.flatMap((row, index) => {
+    if (!row) return [];
+    const cells: Record<string, string> = {};
+    for (const key of candidateKeys) {
+      const value = safePrimitive(key, row[key]);
+      if (value === null) return [];
+      cells[key] = value;
+    }
+    return [{ id: `row-${index + 1}`, cells }];
+  });
+  return tableRows.length >= 2
+    ? { type: "table", version: 1, id: "read-table", columns, rows: tableRows }
+    : null;
+}
+
+function listBlock(result: unknown): Record<string, unknown> | null {
+  const rows = parallelRows(result);
+  if (rows.length < 3) return null;
+  const visible = safeList(rows.slice(0, 12));
+  if (visible.length < 3) return null;
+  if (rows.length > 12) visible.push(`and ${rows.length - 12} more`);
+  return {
+    type: "list",
+    version: 1,
+    id: "read-list",
+    style: "bullet",
+    items: visible,
+  };
+}
+
+function checklistBlocks(
+  result: unknown,
+  capabilities: AriUiCapabilitiesV2,
+): Record<string, unknown>[] | null {
+  const rawItems = record(result)?.items;
+  if (!Array.isArray(rawItems)) return null;
+  const items = rawItems.slice(0, 12).flatMap((entry, index) => {
+    const item = record(entry);
+    const label = boundedText(item?.label, 120);
+    if (!item || !label) return [];
+    const done = item.severity === "done" ||
+      ["verified", "complete", "done"].includes(String(item.state));
+    const blocked = !done &&
+      (item.blocks_action === true || item.severity === "blocking");
+    const detail = boundedText(item.value_preview, 240) ??
+      boundedText(record(item.fix)?.route_label, 240) ?? undefined;
+    return [{
+      id: `check-${index + 1}`,
+      label,
+      state: done ? "done" : blocked ? "blocked" : "todo",
+      ...(detail ? { detail } : {}),
+    }];
+  });
+  if (items.length === 0) return null;
+  if (capabilities.features?.extra_blocks?.includes("checklist")) {
+    return [{ type: "checklist", version: 1, id: "read-checklist", items }];
+  }
+  return [{
+    type: "timeline",
+    version: 1,
+    id: "read-checklist-fallback",
+    items: items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      detail: item.detail ?? (item.state === "done" ? "Ready" : "Still needed"),
+      state: item.state === "done"
+        ? "done"
+        : item.state === "blocked"
+        ? "active"
+        : "queued",
+    })),
+  }];
+}
+
+function shapedReadBlocks(args: {
+  toolName: string;
+  result: unknown;
+  capabilities: AriUiCapabilitiesV2;
+  preferComparison: boolean;
+  locale: string;
+  currency: string | null;
+}): { shape: AriAnswerShape; blocks: Record<string, unknown>[] } | null {
+  let shape = READ_TOOL_SHAPE[args.toolName];
+  if (args.toolName === "list_events" && args.preferComparison) shape = "table";
+  try {
+    if (shape === "metrics") {
+      const block = metricsBlock({
+        ...args,
+        includeSeries: args.capabilities.features?.metric_series === 1,
+      });
+      return block ? { shape, blocks: [block] } : null;
+    }
+    if (shape === "table") {
+      const block = tableBlock(args.result);
+      return block ? { shape, blocks: [block] } : null;
+    }
+    if (shape === "list") {
+      const block = listBlock(args.result);
+      return block ? { shape, blocks: [block] } : null;
+    }
+    if (shape === "checklist") {
+      const blocks = checklistBlocks(args.result, args.capabilities);
+      return blocks ? { shape, blocks } : null;
+    }
+  } catch {
+    // A card is optional. Prose remains the answer when shaping fails.
+  }
+  return null;
 }
 
 function findHttpsSources(
@@ -424,7 +860,50 @@ function receiptScalar(value: unknown, humanizeValue = false): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   const text = boundedText(value, 220);
   if (!text || UUID_VALUE.test(text) || /^https?:\/\//i.test(text)) return null;
-  return humanizeValue ? humanize(text) : text;
+  const ownerRaw = emitOwnerText("card_value", text);
+  if (!ownerRaw) return null;
+  const ownerValue = emitOwnerText(
+    "card_value",
+    humanizeValue ? humanize(ownerRaw) : ownerRaw,
+  );
+  return ownerValue || null;
+}
+
+function ownerReceiptBlocks(
+  blocks: readonly Record<string, unknown>[],
+): Record<string, unknown>[] {
+  return blocks.flatMap((block) => {
+    if (block.type === "key_value" && Array.isArray(block.rows)) {
+      const rows = block.rows.flatMap((raw) => {
+        const row = record(raw);
+        const label = emitOwnerText("card_label", String(row?.label ?? ""));
+        const value = emitOwnerText("card_value", String(row?.value ?? ""));
+        return label && value ? [{ ...row, label, value }] : [];
+      });
+      return rows.length > 0 ? [{ ...block, rows }] : [];
+    }
+    if (block.type === "callout") {
+      const title = emitOwnerText(
+        "card_label",
+        String(block.title ?? ""),
+        { fallback: "Next" },
+      );
+      const body = emitOwnerText("reply", String(block.body ?? ""), {
+        fallback: "Review the saved details before continuing.",
+        surface: "receipt_callout",
+      });
+      return [{ ...block, title, body }];
+    }
+    if (block.type === "paragraph") {
+      return [{
+        ...block,
+        text: emitOwnerText("reply", String(block.text ?? ""), {
+          surface: "receipt_paragraph",
+        }),
+      }];
+    }
+    return [block];
+  });
 }
 
 function genericReceiptRows(
@@ -732,6 +1211,11 @@ export function buildToolReadRendition(args: {
   showBrandReadiness?: boolean;
   checkedAt?: string;
   envValue?: string;
+  /** #4637 Wave 3 rollout. Off preserves the pre-shape rendition exactly. */
+  shapesEnabled?: boolean;
+  preferComparison?: boolean;
+  locale?: string;
+  currency?: string | null;
 }): AriRenditionV2 | null {
   if (!canRenderAriV2(args.capabilities, args.envValue)) return null;
   // Toolset negotiation and capability search are private reasoning steps. A
@@ -756,6 +1240,16 @@ export function buildToolReadRendition(args: {
   }
   const research = PUBLIC_RESEARCH_TOOLS.has(args.toolName);
   const presentation = READ_TITLES[args.toolName];
+  const shaped = args.shapesEnabled
+    ? shapedReadBlocks({
+      toolName: args.toolName,
+      result: args.result,
+      capabilities: args.capabilities,
+      preferComparison: args.preferComparison === true,
+      locale: args.locale ?? "en",
+      currency: args.currency ?? null,
+    })
+    : null;
   return {
     schema_version: 2,
     rendition_id: stableRenditionId("read", args.toolName),
@@ -772,8 +1266,27 @@ export function buildToolReadRendition(args: {
     ...(graphicFor(args.toolName)
       ? { graphic: graphicFor(args.toolName) }
       : {}),
-    blocks: resultBlocks(args.result, research),
+    blocks: args.shapesEnabled
+      ? shaped?.blocks ?? []
+      : resultBlocks(args.result, research),
   };
+}
+
+/** Analytics/eval label for a persisted rendition; never changes rendering. */
+export function ariAnswerShapeForRendition(
+  rendition: AriRenditionV2 | null,
+): AriAnswerShape {
+  const block = rendition?.blocks[0];
+  if (!block || typeof block.type !== "string") return "prose";
+  if (
+    block.type === "metrics" || block.type === "table" ||
+    block.type === "list" || block.type === "preview" || block.type === "diff"
+  ) return block.type;
+  if (
+    block.type === "checklist" ||
+    block.id === "read-checklist-fallback"
+  ) return "checklist";
+  return "prose";
 }
 
 export function buildToolReceiptRendition(args: {
@@ -793,6 +1306,23 @@ export function buildToolReceiptRendition(args: {
   const genericRows = args.toolName === "upsert_ticket_tier"
     ? ticketTierReceiptRows(args.result)
     : genericReceiptRows(args.result);
+  const fallbackTitle = receiptTitle(args.toolName);
+  const title = emitOwnerText(
+    "reply",
+    eventPresentation?.title ?? fallbackTitle,
+    { fallback: fallbackTitle, surface: "receipt_title" },
+  );
+  const body = emitOwnerText(
+    "reply",
+    eventPresentation?.body ?? "Saved and checked in Mingla.",
+    { fallback: "Saved and checked in Mingla.", surface: "receipt_body" },
+  );
+  const blocks = ownerReceiptBlocks(
+    eventPresentation?.blocks ??
+      (genericRows.length > 0
+        ? [{ type: "key_value", version: 1, id: "receipt", rows: genericRows }]
+        : []),
+  );
   return {
     schema_version: 2,
     // The receipt identity links the premium card to the canonical tool row so
@@ -800,22 +1330,16 @@ export function buildToolReceiptRendition(args: {
     rendition_id: `receipt:${args.pendingActionId}`,
     kind: "receipt",
     eyebrow: eventPresentation ? "Event draft" : "Saved in Mingla",
-    title: eventPresentation?.title ?? receiptTitle(args.toolName),
+    title,
     // #2830 P4 — one clear line. (It used to say the result was "below",
     // then, in a callout under it, that it was "shown above".)
-    body: eventPresentation?.body ??
-      (genericRows.length > 0
-        ? "Saved and checked in Mingla:"
-        : "Saved and checked in Mingla."),
+    body,
     tone: "success",
     state: "submitted",
     ...(graphicFor(args.toolName)
       ? { graphic: graphicFor(args.toolName) }
       : {}),
-    blocks: eventPresentation?.blocks ??
-      (genericRows.length > 0
-        ? [{ type: "key_value", version: 1, id: "receipt", rows: genericRows }]
-        : []),
+    blocks,
   };
 }
 
@@ -826,32 +1350,62 @@ export function buildGenericProposalRendition(args: {
   pendingActionId: string;
   capabilities: AriUiCapabilitiesV2 | null;
   envValue?: string;
+  shapesEnabled?: boolean;
+  before?: Record<string, unknown> | null;
 }): AriRenditionV2 | null {
   if (!canRenderAriV2(args.capabilities, args.envValue)) return null;
   // #3355 P1 (D-5): the same server presentation the Host card shows — owner
   // words for the tool, readable rows, no plumbing.
   const presentation = buildProposalPresentation(args.toolName, args.toolArgs);
   const rows = presentation.fields.slice(0, MAX_ROWS);
+  const extraBlocks = args.capabilities.features?.extra_blocks ?? [];
+  const previewSubject = args.toolName === "create_event"
+    ? "event"
+    : args.toolName === "upsert_ticket_tier"
+    ? "ticket"
+    : args.toolName === "create_discount"
+    ? "discount"
+    : /(?:create|propose).*(?:site|page)|(?:site|page).*create/.test(
+        args.toolName,
+      )
+    ? "page"
+    : null;
+  const preview = args.shapesEnabled && previewSubject
+    ? buildProposalPreviewBlock(previewSubject, args.toolArgs)
+    : null;
+  const diff = args.shapesEnabled && args.before
+    ? buildProposalDiffBlocks(args.toolName, args.before, args.toolArgs)
+    : null;
+  const blocks = diff
+    ? [extraBlocks.includes("diff") ? diff.diff : diff.fallback]
+    : preview
+    ? [
+      extraBlocks.includes("preview")
+        ? preview
+        : { type: "key_value", version: 1, id: "preview-fallback", rows },
+    ]
+    : rows.length > 0
+    ? [{ type: "key_value", version: 1, id: "scope", rows }]
+    : [{
+      type: "callout",
+      version: 1,
+      id: "scope-unavailable",
+      tone: "warning",
+      title: "Review required",
+      body:
+        "Ari couldn't list the details of this change. Ask Ari what it will change before you confirm.",
+    }];
   return {
     schema_version: 2,
     rendition_id: stableRenditionId("proposal", args.toolName),
     kind: "proposal",
     eyebrow: presentation.verb,
     title: presentation.title,
-    body:
-      "Ari prepared this action but cannot execute it without your confirmation.",
+    body: args.shapesEnabled
+      ? "Review the details below. Nothing changes until you confirm."
+      : "Ari prepared this action but cannot execute it without your confirmation.",
     state: "ready",
-    blocks: rows.length > 0
-      ? [{ type: "key_value", version: 1, id: "scope", rows }]
-      : [{
-        type: "callout",
-        version: 1,
-        id: "scope-unavailable",
-        tone: "warning",
-        title: "Review required",
-        body:
-          "Ari couldn't list the details of this change. Ask Ari what it will change before you confirm.",
-      }],
+    blocks,
     actions: [
       {
         id: "confirm",

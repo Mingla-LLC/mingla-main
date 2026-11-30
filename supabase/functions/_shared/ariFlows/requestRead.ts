@@ -34,7 +34,7 @@ export type FlowRequestHint =
 const TOOL_NOUNS: ReadonlyArray<[FlowRequestHint, RegExp]> = [
   [
     "create_discount",
-    /\b(?:discounts?|(?:discount|promo|coupon|voucher|access)\s+codes?|promo(?:tion)?s?|coupons?|vouchers?|\d{1,2}\s?%\s*off|percent\s+off)\b/i,
+    /\b(?:discounts?|(?:discount|promo|coupon|voucher|access|influencer|creator)\s+codes?|promo(?:tion)?s?|coupons?|vouchers?|\d{1,3}\s?%\s*off|percent\s+off)\b/i,
   ],
   ["ticket_tiers", /\b(?:ticket\s+(?:tiers?|types?|prices?)|tiers?)\b/i],
   ["refund", /\brefunds?\b/i],
@@ -67,10 +67,19 @@ export function readFlowRequest(
   if (offering) return offering;
   if (classifyReadinessQuestion(normalized)) return "readiness";
   const verb = REQUEST_VERB.test(normalized);
+  const completionWish =
+    /\b(?:i\s+(?:just\s+)?want|i\s+need)\b[\s\S]{0,100}\b(?:sorted|done|ready|first)\b/i
+      .test(normalized);
+  const priorityShift =
+    /\b(?:matter(?:s)?\s+more|more\s+important|higher\s+priority|focus\s+on|prioriti[sz]e)\b/i
+      .test(normalized);
   for (const [hint, noun] of TOOL_NOUNS) {
     // A tool-shaped request: the thing a tool makes, asked for with a verb,
     // or named with a value ("FAVY10 for 10% off").
-    if (noun.test(normalized) && (verb || /\d/.test(normalized))) return hint;
+    if (
+      noun.test(normalized) &&
+      (verb || completionWish || priorityShift || /\d/.test(normalized))
+    ) return hint;
   }
   return verb ? "request" : null;
 }

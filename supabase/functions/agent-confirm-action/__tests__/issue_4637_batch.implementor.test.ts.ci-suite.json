@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/agent-confirm-action/__tests__/issue_4637_batch.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4637-batch",
+  "profile": "deno-2-unit"
+}

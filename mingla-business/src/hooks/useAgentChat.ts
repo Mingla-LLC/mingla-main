@@ -23,6 +23,7 @@ import {
   type AgentChoiceSubmissionV2,
   type AgentChatResponse,
   type AgentMessage,
+  type AriBatchPresentation,
   type AriFirstRunHint,
   type AriSiteFocus,
   type AriFlowAnswer,
@@ -30,6 +31,12 @@ import {
   fetchMessages,
   sendAgentMessage,
 } from "../services/agentChatService";
+import {
+  ariNextStreamWord,
+  ariStreamFloorAfterActivity,
+  type AriStreamEvent,
+  sendAriStreamTurn,
+} from "../services/ari/ariStreamTransport";
 import { currentAriUiCapabilities } from "../services/ariUiCapabilitiesService";
 import { ariClientContextFor } from "../config/routes";
 import {
@@ -57,7 +64,7 @@ import {
   activityTurnOf,
   isAriTurnDiscardable,
   isTurnInSelectedConversation,
-  latestLabelledActivityEvent,
+  labelledActivityEvents,
   shouldFollowTurnConversation,
 } from "../services/ariTurnView";
 import {
@@ -67,6 +74,7 @@ import {
   isCurrentAriTurnEpoch,
   reduceAriClientIntent,
 } from "../services/agentReliability";
+import { isAriFailureMessageForTurn } from "../services/ariFailureParity";
 import { agentQueryKeys } from "./agentQueryKeys";
 import {
   ariRateLimitCopy,
@@ -84,11 +92,13 @@ export { agentQueryKeys };
  * leaving the composer blocked until the app is foregrounded again.
  */
 export const ARI_ACTIVE_TURN_RECONCILE_MS = 15_000;
+export const ARI_CONFIRMATION_DETAIL_WAIT_MS = 1_500;
 
 export interface PendingActionView {
   pending_action_id: string;
   tool_name: string;
   tool_args: Record<string, unknown>;
+  batch?: AriBatchPresentation;
 }
 
 /**
@@ -108,7 +118,8 @@ export function samePendingAction(
   return (
     a.pending_action_id === b.pending_action_id &&
     a.tool_name === b.tool_name &&
-    JSON.stringify(a.tool_args) === JSON.stringify(b.tool_args)
+    JSON.stringify(a.tool_args) === JSON.stringify(b.tool_args) &&
+    JSON.stringify(a.batch) === JSON.stringify(b.batch)
   );
 }
 
@@ -125,6 +136,8 @@ export interface AriActiveTurn {
   accepted: boolean;
   delivery: "sending" | "sent" | "failed" | "stopped";
   event: AriActivityEvent | null;
+  /** #4637: every real step, so the activity callout can play them in order. */
+  events?: readonly AriActivityEvent[];
   errorCode: string | null;
   errorMessage: string | null;
   reconciling: boolean;
@@ -136,6 +149,8 @@ export interface AriActiveTurn {
   startedAt: number;
   /** D-1: false for a completed attempt (e.g. an approved action), so no Stop is offered. */
   stoppable: boolean;
+  /** Canonical work ended; keep the callout until its durable queue drains. */
+  presentationTerminal?: boolean;
 }
 
 export interface UseAgentChatResult {
@@ -170,6 +185,8 @@ export interface UseAgentChatResult {
   applyFlowState: (state: AriFlowState | null | undefined) => void;
   /** #3355 P3 — mount / reconnect / back from a handoff. Never a turn. */
   resumeFlow: (trigger?: "resume" | "handoff_return") => Promise<void>;
+  /** Re-read persisted assistant rows after a confirmation or failed turn. */
+  refreshMessages: () => Promise<AgentMessage[]>;
   retryTurn: (clientTurnId: string) => Promise<AgentChatResponse | null>;
   retryTenantRecovery: () => Promise<AgentChatResponse | null>;
   editTurn: (clientTurnId: string) => AriEditableTurn | null;
@@ -177,6 +194,7 @@ export interface UseAgentChatResult {
   stopTurn: (clientTurnId: string) => Promise<void>;
   beginConfirmedActivity: (pendingActionId: string) => void;
   finishConfirmedActivity: () => void;
+  finishActivityPlayback: (clientTurnId: string) => void;
   reconcileActiveTurns: () => Promise<void>;
   activeTurn: AriActiveTurn | null;
   isSending: boolean;
@@ -224,6 +242,8 @@ interface LocalTurn {
   attemptStatus: AriAttemptStatus | null;
   attemptNumber: number;
   events: AriActivityEvent[];
+  presentationPending?: boolean;
+  presentationCutoffSequence?: number | null;
   errorCode: string | null;
   errorMessage: string | null;
   /**
@@ -235,6 +255,14 @@ interface LocalTurn {
   startedAt: number;
   createdAt: string;
   epoch: number;
+  /** #4637: presentation-only draft; canonical assistant rows still win. */
+  streamText?: string;
+  streamHeld?: boolean;
+  streamInterrupted?: boolean;
+  streamStopped?: boolean;
+  streamCorrected?: boolean;
+  streamFailureText?: string;
+  streamAttemptNumber?: number;
 }
 
 /**
@@ -249,6 +277,7 @@ interface ConfirmationActivity {
   watermark: AriActivityWatermark;
   events: AriActivityEvent[];
   startedAt: number;
+  terminal: boolean;
 }
 
 function newClientTurnId(): string {
@@ -306,6 +335,38 @@ function turnMessage(turn: LocalTurn): AgentMessage {
   };
 }
 
+function streamTurnMessage(turn: LocalTurn): AgentMessage | null {
+  if (
+    !turn.streamText &&
+    turn.streamHeld !== true &&
+    turn.streamInterrupted !== true &&
+    turn.streamStopped !== true &&
+    turn.streamCorrected !== true &&
+    !turn.streamFailureText
+  )
+    return null;
+  return {
+    id: `local-stream-${turn.clientTurnId}-${turn.streamAttemptNumber ?? 1}`,
+    conversation_id: turn.conversationId ?? "new",
+    role: "assistant",
+    content: {
+      text: turn.streamText ?? "",
+      local_streaming: turn.delivery === "sending",
+      local_stream_hold: turn.streamHeld === true,
+      local_stream_interrupted: turn.streamInterrupted === true,
+      local_stream_stopped: turn.streamStopped === true,
+      local_stream_corrected: turn.streamCorrected === true,
+      ...(turn.streamFailureText
+        ? { local_stream_failure: turn.streamFailureText }
+        : {}),
+    },
+    client_turn_id: turn.clientTurnId,
+    tool_calls: null,
+    tool_results: null,
+    created_at: turn.createdAt,
+  };
+}
+
 function canonicalIdentityMatch(
   server: AgentMessage,
   local: AgentMessage,
@@ -346,8 +407,10 @@ function mergeEvents(
   current: AriActivityEvent[],
   incoming: AriActivityEvent[],
 ): AriActivityEvent[] {
-  const byId = new Map(current.map((event) => [event.id, event]));
-  for (const event of incoming) byId.set(event.id, event);
+  const key = (event: AriActivityEvent): string =>
+    `${event.attempt_number}:${event.sequence}`;
+  const byId = new Map(current.map((event) => [key(event), event]));
+  for (const event of incoming) byId.set(key(event), event);
   return [...byId.values()].sort(
     (a, b) =>
       a.attempt_number - b.attempt_number ||
@@ -356,7 +419,9 @@ function mergeEvents(
   );
 }
 
-function clientContextField(): { client_context?: ReturnType<typeof ariClientContextFor> } {
+function clientContextField(): {
+  client_context?: ReturnType<typeof ariClientContextFor>;
+} {
   const context = ariClientContextFor();
   return context ? { client_context: context } : {};
 }
@@ -386,6 +451,10 @@ export function useAgentChat(
     useState<ConfirmationActivity | null>(null);
   const confirmationRef = useRef<ConfirmationActivity | null>(null);
   const confirmationSubscription = useRef<(() => void) | null>(null);
+  const confirmationFallbackTimer = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+  const completedConfirmationTurns = useRef(new Set<string>());
   const subscriptions = useRef(new Map<string, () => void>());
   const sendIntentRef = useRef<AriClientIntentRecord | null>(null);
   const surfaceRef = useRef<AriSurface>("main");
@@ -452,6 +521,11 @@ export function useAgentChat(
     subscriptions.current.clear();
     confirmationSubscription.current?.();
     confirmationSubscription.current = null;
+    if (confirmationFallbackTimer.current) {
+      clearTimeout(confirmationFallbackTimer.current);
+      confirmationFallbackTimer.current = null;
+    }
+    completedConfirmationTurns.current.clear();
     setConfirmation(null);
     sendIntentRef.current = null;
     turnsRef.current = [];
@@ -470,6 +544,10 @@ export function useAgentChat(
       subscriptions.current.clear();
       confirmationSubscription.current?.();
       confirmationSubscription.current = null;
+      if (confirmationFallbackTimer.current) {
+        clearTimeout(confirmationFallbackTimer.current);
+        confirmationFallbackTimer.current = null;
+      }
     },
     [],
   );
@@ -508,6 +586,7 @@ export function useAgentChat(
       }
       if (
         event.event_type === "approved_action_started" &&
+        !completedConfirmationTurns.current.has(clientTurnId) &&
         (currentAttempt === null || event.attempt_number === currentAttempt)
       ) {
         const owner = turnsRef.current.find(
@@ -522,6 +601,7 @@ export function useAgentChat(
           },
           events: [event],
           startedAt: Date.now(),
+          terminal: false,
         });
       }
     },
@@ -570,6 +650,16 @@ export function useAgentChat(
                     : event.event_type === "response_ready"
                       ? "completed"
                       : turn.attemptStatus,
+              presentationPending:
+                event.event_type === "response_ready"
+                  ? labelledActivityEvents(events, event.attempt_number).some(
+                      (item) => !!item.detail,
+                    )
+                  : turn.presentationPending,
+              presentationCutoffSequence:
+                event.event_type === "response_ready"
+                  ? event.sequence
+                  : turn.presentationCutoffSequence,
             };
           }),
         );
@@ -601,14 +691,17 @@ export function useAgentChat(
   );
 
   const refreshCanonicalMessages = useCallback(
-    async (targetConversationId: string): Promise<void> => {
-      qc.setQueryData(
-        agentQueryKeys.messages(targetConversationId),
-        await fetchMessages(targetConversationId),
-      );
+    async (targetConversationId: string): Promise<AgentMessage[]> => {
+      const canonical = await fetchMessages(targetConversationId);
+      qc.setQueryData(agentQueryKeys.messages(targetConversationId), canonical);
+      return canonical;
     },
     [qc],
   );
+  const refreshMessages = useCallback(async (): Promise<AgentMessage[]> => {
+    const target = conversationIdRef.current;
+    return target ? await refreshCanonicalMessages(target) : [];
+  }, [refreshCanonicalMessages]);
 
   // #3355 P3 — the server owns which flow card is current, per chat.
   const applyFlowStateFor = useCallback(
@@ -675,6 +768,21 @@ export function useAgentChat(
         )
           return;
         const status = canonical.attempt.status;
+        let durableFailure = false;
+        if (status === "completed" || status === "failed") {
+          const canonicalMessages = await refreshCanonicalMessages(
+            canonical.attempt.conversation_id,
+          );
+          durableFailure =
+            status === "failed" &&
+            canonicalMessages.some((message) =>
+              isAriFailureMessageForTurn(message, clientTurnId),
+            );
+          if (
+            !isCurrentAriTurnEpoch(before.epoch, scopeEpoch, brandEpoch.current)
+          )
+            return;
+        }
         const delivery =
           status === "stopped"
             ? ("stopped" as const)
@@ -682,9 +790,11 @@ export function useAgentChat(
               ? ("failed" as const)
               : status === "completed"
                 ? ("sent" as const)
-                : before.delivery === "failed"
+                : status === "accepted" || status === "running"
                   ? ("sending" as const)
-                  : before.delivery;
+                  : before.delivery === "failed"
+                    ? ("sending" as const)
+                    : before.delivery;
         patchTurn(clientTurnId, {
           conversationId: canonical.attempt.conversation_id,
           accepted: true,
@@ -692,13 +802,28 @@ export function useAgentChat(
           attemptStatus: status,
           attemptNumber: canonical.attempt.attempt_number,
           events: mergeEvents(before.events, canonical.events),
+          presentationPending:
+            status === "completed" &&
+            labelledActivityEvents(
+              mergeEvents(before.events, canonical.events),
+              canonical.attempt.attempt_number,
+            ).some((event) => !!event.detail),
+          presentationCutoffSequence:
+            status === "completed"
+              ? (mergeEvents(before.events, canonical.events).find(
+                  (event) =>
+                    event.attempt_number === canonical.attempt.attempt_number &&
+                    event.event_type === "response_ready",
+                )?.sequence ?? null)
+              : null,
           reconciling: false,
           ...(status === "failed"
             ? {
                 errorCode:
                   canonical.attempt.error_code ?? "ACCEPTED_RESPONSE_FAILED",
-                errorMessage:
-                  "Ari couldn’t finish this response. Your message is safe.",
+                errorMessage: durableFailure
+                  ? null
+                  : "Ari couldn’t finish this response. Your message is safe.",
               }
             : status === "stopped"
               ? {
@@ -715,13 +840,6 @@ export function useAgentChat(
           )
         ) {
           selectConversation(canonical.attempt.conversation_id);
-        }
-        if (status === "completed") {
-          await refreshCanonicalMessages(canonical.attempt.conversation_id);
-          if (
-            !isCurrentAriTurnEpoch(before.epoch, scopeEpoch, brandEpoch.current)
-          )
-            return;
         }
       } catch {
         if (
@@ -787,8 +905,191 @@ export function useAgentChat(
   const executeTurn = useCallback(
     async (turn: LocalTurn): Promise<AgentChatResponse> => {
       const { payload, clientTurnId } = turn;
+      let streamBuffer = "";
+      let streamVisibleText = "";
+      let streamAttemptNumber = turn.attemptNumber;
+      let streamFloorMs = 0;
+      let streamAnswerFloorMs = 0;
+      let streamHeld = false;
+      let streamReplaced = false;
+      let revealTimer: ReturnType<typeof setTimeout> | null = null;
+      const drainWaiters = new Set<() => void>();
+      let firstProgressMs: number | undefined;
+      let firstWordMs: number | undefined;
+      let receivedStreamEvent = false;
+      const clearRevealTimer = (): void => {
+        if (revealTimer) clearTimeout(revealTimer);
+        revealTimer = null;
+      };
+      const settleDrainWaiters = (): void => {
+        if (streamVisibleText !== streamBuffer) return;
+        for (const resolve of drainWaiters) resolve();
+        drainWaiters.clear();
+      };
+      const cancelDrainWaiters = (): void => {
+        for (const resolve of drainWaiters) resolve();
+        drainWaiters.clear();
+      };
+      const patchVisibleStream = (): void => {
+        if (!streamVisibleText || turn.epoch !== brandEpoch.current) return;
+        if (firstWordMs === undefined) {
+          firstWordMs = Date.now() - turn.startedAt;
+        }
+        patchTurn(clientTurnId, {
+          streamText: streamVisibleText,
+          streamHeld,
+          streamInterrupted: false,
+          streamAttemptNumber,
+        });
+      };
+      const releaseNextStreamWord = (): void => {
+        clearRevealTimer();
+        if (turn.epoch !== brandEpoch.current) {
+          cancelDrainWaiters();
+          return;
+        }
+        if (!streamBuffer) {
+          settleDrainWaiters();
+          return;
+        }
+        const remainingFloor = turn.startedAt + streamFloorMs - Date.now();
+        if (remainingFloor > 0) {
+          revealTimer = setTimeout(releaseNextStreamWord, remainingFloor);
+          return;
+        }
+        const step = ariNextStreamWord(streamVisibleText, streamBuffer);
+        streamVisibleText = step.text;
+        patchVisibleStream();
+        if (step.done) settleDrainWaiters();
+        else revealTimer = setTimeout(releaseNextStreamWord, step.delayMs);
+      };
+      const scheduleStreamReveal = (): void => {
+        if (
+          !streamBuffer ||
+          revealTimer ||
+          streamVisibleText === streamBuffer
+        ) {
+          return;
+        }
+        const remaining = Math.max(
+          0,
+          turn.startedAt + streamFloorMs - Date.now(),
+        );
+        revealTimer = setTimeout(releaseNextStreamWord, remaining);
+      };
+      const flushStreamBuffer = (patch: Partial<LocalTurn> = {}): void => {
+        clearRevealTimer();
+        streamVisibleText = streamBuffer;
+        patchVisibleStream();
+        patchTurn(clientTurnId, patch);
+        settleDrainWaiters();
+      };
+      const waitForStreamDrain = (): Promise<void> => {
+        if (streamVisibleText === streamBuffer) return Promise.resolve();
+        return new Promise((resolve) => drainWaiters.add(resolve));
+      };
+      const onStreamEvent = (event: AriStreamEvent): void => {
+        if (turn.epoch !== brandEpoch.current) return;
+        receivedStreamEvent = true;
+        if (event.event === "meta") {
+          streamAttemptNumber = event.data.attempt_number;
+          streamFloorMs = event.data.pace?.short_floor_ms ?? 0;
+          streamAnswerFloorMs =
+            event.data.pace?.first_word_floor_ms ?? streamFloorMs;
+          patchTurn(clientTurnId, {
+            conversationId: event.data.conversation_id,
+            accepted: true,
+            attemptStatus: "running",
+            attemptNumber: streamAttemptNumber,
+            streamAttemptNumber,
+          });
+          // The durable claim is already known. Keep a New conversation turn
+          // visible immediately, with the same origin guard used by Realtime
+          // and final reconciliation if the person navigated elsewhere.
+          if (
+            event.data.conversation_id !== conversationIdRef.current &&
+            shouldFollowTurnConversation(
+              conversationIdRef.current,
+              turn.originConversationId,
+            )
+          ) {
+            selectConversation(event.data.conversation_id);
+          }
+          return;
+        }
+        if (event.event === "activity") {
+          if (firstProgressMs === undefined) {
+            firstProgressMs = Date.now() - turn.startedAt;
+          }
+          const detail =
+            event.data.detail && typeof event.data.detail === "object"
+              ? (event.data.detail as AriActivityEvent["detail"])
+              : null;
+          // Meta owns the resolved values; a checked-work event selects its
+          // full first-word floor instead of the short conversational floor.
+          streamFloorMs = ariStreamFloorAfterActivity({
+            currentFloorMs: streamFloorMs,
+            answerFloorMs: streamAnswerFloorMs,
+            eventType: event.data.event_type,
+            stepKey: detail?.step_key,
+          });
+          patchTurn(clientTurnId, {
+            accepted: true,
+            events: mergeEvents(
+              turnsRef.current.find(
+                (candidate) => candidate.clientTurnId === clientTurnId,
+              )?.events ?? [],
+              [
+                {
+                  id: `sse-${streamAttemptNumber}-${event.data.sequence}`,
+                  attempt_number: streamAttemptNumber,
+                  sequence: event.data.sequence,
+                  event_type: event.data
+                    .event_type as AriActivityEvent["event_type"],
+                  created_at: new Date().toISOString(),
+                  detail,
+                },
+              ],
+            ),
+          });
+          scheduleStreamReveal();
+          return;
+        }
+        if (event.event === "text_delta") {
+          if (event.data.attempt_number !== streamAttemptNumber) return;
+          streamBuffer += event.data.text;
+          scheduleStreamReveal();
+          return;
+        }
+        if (event.event === "hold") {
+          streamHeld = true;
+          patchTurn(clientTurnId, { streamHeld: true });
+          return;
+        }
+        if (event.event === "final") {
+          streamReplaced = event.data.replaces_streamed;
+          return;
+        }
+        if (event.event === "text_reset") {
+          clearRevealTimer();
+          streamBuffer = "";
+          streamVisibleText = "";
+          streamHeld = false;
+          streamReplaced = false;
+          streamAttemptNumber = event.data.attempt_number;
+          patchTurn(clientTurnId, {
+            streamText: "",
+            streamHeld: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
+            streamAttemptNumber,
+          });
+          settleDrainWaiters();
+        }
+      };
       try {
-        const response = await sendAgentMessage({
+        const request = {
           conversation_id: turn.conversationId,
           ...payload,
           client_turn_id: clientTurnId,
@@ -799,9 +1100,83 @@ export function useAgentChat(
           ari_ui: currentAriUiCapabilities(),
           // #3355 Wave C (C2): the screen the host asked from.
           ...clientContextField(),
+        };
+        let sent = await sendAriStreamTurn(request, {
+          onEvent: onStreamEvent,
         });
+        // A build whose direct edge endpoint is absent keeps the proven SDK
+        // request path. Configured endpoints handle old servers and rollout-off
+        // responses inside the transport by inspecting Content-Type.
+        if (
+          sent.response.kind === "error" &&
+          !receivedStreamEvent &&
+          ["EDGE_UNAVAILABLE", "TRANSPORT_UNAVAILABLE"].includes(
+            sent.response.code,
+          )
+        ) {
+          sent = {
+            response: await sendAgentMessage(request),
+            transport: "json",
+          };
+        }
+        const response = sent.response;
+        if (
+          sent.transport === "sse" &&
+          (response.kind === "text" || response.kind === "pending_action")
+        ) {
+          const remaining = turn.startedAt + streamFloorMs - Date.now();
+          if (remaining > 0) {
+            await new Promise((resolve) => setTimeout(resolve, remaining));
+          }
+          if (response.kind === "text") {
+            streamBuffer = response.text;
+            streamHeld = false;
+            if (streamReplaced) {
+              streamVisibleText = streamBuffer;
+              flushStreamBuffer({
+                streamHeld: false,
+                streamCorrected: true,
+              });
+            } else {
+              scheduleStreamReveal();
+              await waitForStreamDrain();
+            }
+          } else {
+            clearRevealTimer();
+            streamBuffer = "";
+            streamVisibleText = "";
+            streamHeld = false;
+            patchTurn(clientTurnId, {
+              streamText: "",
+              streamHeld: false,
+              streamCorrected: false,
+            });
+            settleDrainWaiters();
+          }
+        }
         if (turn.epoch !== brandEpoch.current) return response;
         if (response.kind === "error") {
+          const stopped = response.code === "TURN_STOPPED";
+          streamHeld = false;
+          if (streamBuffer) {
+            flushStreamBuffer({
+              // A server terminal is definitive. Only a lost transport gets
+              // the reconnect treatment in the outer catch.
+              streamInterrupted: false,
+              streamStopped: stopped,
+              ...(stopped
+                ? { streamFailureText: undefined }
+                : { streamFailureText: response.message }),
+            });
+          } else {
+            clearRevealTimer();
+            if (sent.transport === "sse" && receivedStreamEvent) {
+              patchTurn(clientTurnId, {
+                streamStopped: stopped,
+                streamFailureText: stopped ? undefined : response.message,
+              });
+            }
+          }
           // A definitive answer, not transport uncertainty: reconcile quietly.
           await reconcileOne(clientTurnId, false);
           const reconciled = turnsRef.current.find(
@@ -863,6 +1238,8 @@ export function useAgentChat(
             surface: surfaceRef.current,
             outcome: "failed",
             errorCode: response.code,
+            firstProgressMs,
+            firstWordMs,
           });
           return response;
         }
@@ -890,6 +1267,9 @@ export function useAgentChat(
         if (response.kind === "text") {
           applyFlowStateFor(targetConversationId, response.flow_state);
         }
+        const responseTurn = turnsRef.current.find(
+          (candidate) => candidate.clientTurnId === clientTurnId,
+        );
         patchTurn(clientTurnId, {
           conversationId: targetConversationId,
           accepted: true,
@@ -898,6 +1278,16 @@ export function useAgentChat(
           errorCode: null,
           errorMessage: null,
           reconciling: false,
+          streamHeld: false,
+          streamInterrupted: false,
+          presentationPending:
+            responseTurn?.presentationPending ||
+            (response.attempt_status === "completed" &&
+              !!responseTurn &&
+              labelledActivityEvents(
+                responseTurn.events,
+                responseTurn.attemptNumber,
+              ).some((event) => !!event.detail)),
         });
         if (response.conversation_id !== turn.originConversationId) {
           void qc.invalidateQueries({
@@ -921,6 +1311,7 @@ export function useAgentChat(
             pending_action_id: response.pending_action_id,
             tool_name: response.tool_name,
             tool_args: response.tool_args,
+            ...(response.batch ? { batch: response.batch } : {}),
           });
         }
         await refreshCanonicalMessages(targetConversationId);
@@ -929,6 +1320,8 @@ export function useAgentChat(
         captureAriTurnOutcome({
           surface: surfaceRef.current,
           outcome: "accepted",
+          firstProgressMs,
+          firstWordMs,
         });
         return response;
       } catch {
@@ -939,7 +1332,11 @@ export function useAgentChat(
             message: "Brand changed.",
           };
         }
-        patchTurn(clientTurnId, { reconciling: true });
+        if (streamBuffer) flushStreamBuffer();
+        patchTurn(clientTurnId, {
+          reconciling: true,
+          streamInterrupted: Boolean(streamBuffer),
+        });
         await reconcileOne(clientTurnId);
         const canonical = turnsRef.current.find(
           (candidate) => candidate.clientTurnId === clientTurnId,
@@ -1044,6 +1441,14 @@ export function useAgentChat(
             errorMessage: null,
             retryAt: null,
             reconciling: false,
+            presentationPending: false,
+            presentationCutoffSequence: null,
+            streamText: "",
+            streamHeld: false,
+            streamInterrupted: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
             startedAt: Date.now(),
           }
         : {
@@ -1063,9 +1468,18 @@ export function useAgentChat(
             errorMessage: null,
             retryAt: null,
             reconciling: false,
+            presentationPending: false,
+            presentationCutoffSequence: null,
             startedAt: Date.now(),
             createdAt: new Date().toISOString(),
             epoch: brandEpoch.current,
+            streamText: "",
+            streamHeld: false,
+            streamInterrupted: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
+            streamAttemptNumber: 1,
           };
       replaceTurns((current) =>
         current.some((candidate) => candidate.clientTurnId === clientTurnId)
@@ -1140,7 +1554,7 @@ export function useAgentChat(
             ? { workflow_context: workflowContextRef.current }
             : {}),
           ...(workflowContextRef.current === "website_workspace" &&
-              siteFocusRef.current
+          siteFocusRef.current
             ? { site_focus: siteFocusRef.current }
             : {}),
           ...(options?.firstRun ? { first_run: options.firstRun } : {}),
@@ -1198,7 +1612,9 @@ export function useAgentChat(
         if (sendIntentRef.current?.stableId === clientTurnId)
           sendIntentRef.current = null;
         replaceTurns((current) =>
-          current.filter((candidate) => candidate.clientTurnId !== clientTurnId),
+          current.filter(
+            (candidate) => candidate.clientTurnId !== clientTurnId,
+          ),
         );
         return sendTurn(turn.displayText, turn.payload, turn.attachments);
       }
@@ -1215,14 +1631,46 @@ export function useAgentChat(
             attemptStatus:
               retried.accepted === false ? null : retried.attempt.status,
             events: [],
+            presentationPending: false,
+            presentationCutoffSequence: null,
             delivery: "sending",
             errorCode: null,
             errorMessage: null,
+            streamText: "",
+            streamHeld: false,
+            streamInterrupted: false,
+            streamStopped: false,
+            streamCorrected: false,
+            streamFailureText: undefined,
+            streamAttemptNumber: Math.max(1, retried.attempt.attempt_number),
             startedAt: Date.now(),
           });
         } catch {
           await reconcileOne(clientTurnId);
-          return null;
+          const resumed = turnsRef.current.find(
+            (candidate) => candidate.clientTurnId === clientTurnId,
+          );
+          if (
+            resumed?.attemptStatus !== "accepted" &&
+            resumed?.attemptStatus !== "running"
+          ) {
+            return null;
+          }
+          // The retry mutation may have succeeded even when its HTTP response
+          // was lost. Canonical status is the authority: resume the accepted
+          // higher attempt with the same client_turn_id instead of wedging the
+          // old stopped presentation forever.
+          patchTurn(clientTurnId, {
+            accepted: true,
+            delivery: "sending",
+            errorCode: null,
+            errorMessage: null,
+            reconciling: false,
+            streamStopped: false,
+            streamFailureText: undefined,
+            streamAttemptNumber: resumed.attemptNumber,
+            startedAt: Date.now(),
+          });
         }
       }
       const latest =
@@ -1251,9 +1699,12 @@ export function useAgentChat(
   useEffect(() => {
     if (nextRetryAt === null) return undefined;
     const delay = Math.min(nextRetryAt - Date.now() + 250, 2_147_000_000);
-    const timer = setTimeout(() => {
-      replaceTurns((current) => [...current]);
-    }, Math.max(0, delay));
+    const timer = setTimeout(
+      () => {
+        replaceTurns((current) => [...current]);
+      },
+      Math.max(0, delay),
+    );
     return () => clearTimeout(timer);
   }, [nextRetryAt, replaceTurns]);
 
@@ -1375,6 +1826,8 @@ export function useAgentChat(
         reconciling: false,
         errorCode: "TURN_STOPPED",
         errorMessage: "Ari stopped. Your message is still here.",
+        presentationPending: false,
+        presentationCutoffSequence: null,
       });
       captureAriTurnOutcome({
         surface: surfaceRef.current,
@@ -1403,6 +1856,11 @@ export function useAgentChat(
         );
       const clientTurnId = proposal?.client_turn_id ?? null;
       if (!clientTurnId) return;
+      completedConfirmationTurns.current.delete(clientTurnId);
+      if (confirmationFallbackTimer.current) {
+        clearTimeout(confirmationFallbackTimer.current);
+        confirmationFallbackTimer.current = null;
+      }
       const local = turnsRef.current.find(
         (turn) => turn.clientTurnId === clientTurnId,
       );
@@ -1424,6 +1882,7 @@ export function useAgentChat(
         },
         events: [],
         startedAt: Date.now(),
+        terminal: false,
       });
       if (!local && !subscriptions.current.has(clientTurnId)) {
         confirmationSubscription.current?.();
@@ -1439,10 +1898,63 @@ export function useAgentChat(
   );
 
   const finishConfirmedActivity = useCallback((): void => {
-    confirmationSubscription.current?.();
-    confirmationSubscription.current = null;
-    setConfirmation(null);
+    const active = confirmationRef.current;
+    if (!active) return;
+    setConfirmation({ ...active, terminal: true });
+    if (confirmationFallbackTimer.current) {
+      clearTimeout(confirmationFallbackTimer.current);
+    }
+    confirmationFallbackTimer.current = setTimeout(() => {
+      confirmationFallbackTimer.current = null;
+      const terminal = confirmationRef.current;
+      if (
+        !terminal ||
+        terminal.clientTurnId !== active.clientTurnId ||
+        !terminal.terminal
+      ) {
+        return;
+      }
+      const attemptNumber =
+        terminal.events[terminal.events.length - 1]?.attempt_number ??
+        terminal.watermark.attemptNumber;
+      const hasDetailedSteps = labelledActivityEvents(
+        terminal.events,
+        attemptNumber,
+        terminal.watermark,
+      ).some((event) => !!event.detail);
+      if (hasDetailedSteps) return;
+      completedConfirmationTurns.current.add(terminal.clientTurnId);
+      confirmationSubscription.current?.();
+      confirmationSubscription.current = null;
+      setConfirmation(null);
+    }, ARI_CONFIRMATION_DETAIL_WAIT_MS);
   }, [setConfirmation]);
+  const finishActivityPlayback = useCallback(
+    (clientTurnId: string): void => {
+      const active = confirmationRef.current;
+      if (active?.clientTurnId === clientTurnId && active.terminal) {
+        completedConfirmationTurns.current.add(clientTurnId);
+        confirmationSubscription.current?.();
+        confirmationSubscription.current = null;
+        if (confirmationFallbackTimer.current) {
+          clearTimeout(confirmationFallbackTimer.current);
+          confirmationFallbackTimer.current = null;
+        }
+        setConfirmation(null);
+      }
+      patchTurn(clientTurnId, {
+        presentationPending: false,
+        presentationCutoffSequence: null,
+        streamText: "",
+        streamHeld: false,
+        streamInterrupted: false,
+        streamStopped: false,
+        streamCorrected: false,
+        streamFailureText: undefined,
+      });
+    },
+    [patchTurn, setConfirmation],
+  );
   const clearErrorMessage = useCallback(() => {
     setErrorMessage(null);
     setErrorCode(null);
@@ -1470,6 +1982,7 @@ export function useAgentChat(
           pending_action_id: call.pending_action_id,
           tool_name: call.tool_name,
           tool_args: call.args,
+          ...(call.batch ? { batch: call.batch } : {}),
         };
       }
     }
@@ -1503,14 +2016,23 @@ export function useAgentChat(
       !serverMessages.some((server) => canonicalIdentityMatch(server, local)),
   );
   const turnById = new Map(turns.map((turn) => [turn.clientTurnId, turn]));
-  const decoratedServerMessages = serverMessages.map((message) => {
+  const visibleServerMessages = serverMessages.filter((message) => {
+    if (message.role !== "assistant" || !message.client_turn_id) return true;
+    return !turnById.get(message.client_turn_id)?.presentationPending;
+  });
+  const decoratedServerMessages = visibleServerMessages.map((message) => {
     if (!message.client_turn_id) return message;
     const turn = turnById.get(message.client_turn_id);
     if (!turn) return message;
-    if (message.role === "assistant" && turn.attemptStatus === "completed") {
+    if (message.role === "assistant") {
       return {
         ...message,
-        content: { ...message.content, local_reveal: true },
+        content: {
+          ...message.content,
+          ...(turn.attemptStatus === "completed" ? { local_reveal: true } : {}),
+          ...(turn.streamStopped ? { local_stream_stopped: true } : {}),
+          ...(turn.streamCorrected ? { local_stream_corrected: true } : {}),
+        },
       };
     }
     if (message.role !== "user") return message;
@@ -1526,7 +2048,18 @@ export function useAgentChat(
       },
     };
   });
+  const liveStreamMessages = scopedTurns.flatMap((turn) => {
+    const local = streamTurnMessage(turn);
+    if (!local) return [];
+    const canonicalVisible = visibleServerMessages.some(
+      (message) =>
+        message.role === "assistant" &&
+        message.client_turn_id === turn.clientTurnId,
+    );
+    return canonicalVisible ? [] : [local];
+  });
   const messages = [...decoratedServerMessages, ...liveLocalMessages];
+  messages.push(...liveStreamMessages);
 
   const activeTurn = useMemo<AriActiveTurn | null>(() => {
     if (!currentScope) return null;
@@ -1534,36 +2067,48 @@ export function useAgentChat(
       confirmation &&
       isTurnInSelectedConversation(confirmation.conversationId, conversationId)
     ) {
-      const confirmationEvent = latestLabelledActivityEvent(
+      const confirmationEvents = labelledActivityEvents(
         confirmation.events,
         confirmation.events[confirmation.events.length - 1]?.attempt_number ??
           confirmation.watermark.attemptNumber,
         confirmation.watermark,
       );
+      const presentationEvents = confirmation.terminal
+        ? confirmationEvents.filter((event) => !!event.detail)
+        : confirmationEvents;
+      const confirmationEvent = presentationEvents.at(-1) ?? null;
       if (confirmationEvent) {
         return {
           clientTurnId: confirmation.clientTurnId,
           accepted: true,
           delivery: "sent",
           event: confirmationEvent,
+          events: presentationEvents,
           errorCode: null,
           errorMessage: null,
           reconciling: false,
           startedAt: confirmation.startedAt,
           stoppable: false,
+          presentationTerminal: confirmation.terminal,
         };
       }
     }
     const candidate = activityTurnOf(scopedTurns);
     if (!candidate) return null;
+    const candidateEvents = labelledActivityEvents(
+      candidate.events,
+      candidate.attemptNumber,
+    ).filter(
+      (event) =>
+        candidate.presentationCutoffSequence == null ||
+        event.sequence < candidate.presentationCutoffSequence,
+    );
     return {
       clientTurnId: candidate.clientTurnId,
       accepted: candidate.accepted,
       delivery: candidate.delivery,
-      event: latestLabelledActivityEvent(
-        candidate.events,
-        candidate.attemptNumber,
-      ),
+      event: candidateEvents.at(-1) ?? null,
+      events: candidateEvents,
       errorCode: candidate.errorCode,
       errorMessage: candidate.errorMessage,
       reconciling: candidate.reconciling,
@@ -1573,6 +2118,7 @@ export function useAgentChat(
           candidate.attemptStatus === "accepted"),
       startedAt: candidate.startedAt,
       stoppable: isAriTurnStoppable(candidate),
+      presentationTerminal: candidate.presentationPending === true,
     };
   }, [confirmation, conversationId, currentScope, scopedTurns]);
 
@@ -1583,11 +2129,11 @@ export function useAgentChat(
     sendChoice,
     sendFlowAnswer,
     startWebsiteSetup,
-    flowState: currentScope && conversationId
-      ? flowStates[conversationId]
-      : undefined,
+    flowState:
+      currentScope && conversationId ? flowStates[conversationId] : undefined,
     applyFlowState,
     resumeFlow,
+    refreshMessages,
     retryTurn,
     retryTenantRecovery,
     editTurn,
@@ -1595,6 +2141,7 @@ export function useAgentChat(
     stopTurn,
     beginConfirmedActivity,
     finishConfirmedActivity,
+    finishActivityPlayback,
     reconcileActiveTurns,
     activeTurn,
     isSending:

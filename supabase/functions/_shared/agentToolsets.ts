@@ -18,6 +18,20 @@ export type AriToolsetKey =
   | "memory"
   | "onboarding";
 
+export const ARI_TOOLSET_KEYS: readonly AriToolsetKey[] = [
+  "core",
+  "brand",
+  "listings",
+  "money",
+  "marketing",
+  "people",
+  "sites",
+  "venues",
+  "research",
+  "memory",
+  "onboarding",
+];
+
 const TOOLSET_PATTERNS: Readonly<Record<AriToolsetKey, readonly RegExp[]>> =
   Object.freeze({
     core: [
@@ -39,6 +53,8 @@ const TOOLSET_PATTERNS: Readonly<Record<AriToolsetKey, readonly RegExp[]>> =
       /listing/,
       /refund/,
       /pricing/,
+      /^get_buyer_notice_status$/,
+      /^start_door_sale$/,
     ],
     money: [
       /payout/,
@@ -48,6 +64,9 @@ const TOOLSET_PATTERNS: Readonly<Record<AriToolsetKey, readonly RegExp[]>> =
       /installment/,
       /tax/,
       /refund/,
+      /^get_partner_status$/,
+      /^disconnect_partner$/,
+      /^list_partner_splits$/,
     ],
     marketing: [
       /campaign/,
@@ -57,10 +76,27 @@ const TOOLSET_PATTERNS: Readonly<Record<AriToolsetKey, readonly RegExp[]>> =
       /growth/,
       /audience/,
       /template/,
+      /^invite_promoters$/,
+      /^draft_gig_script$/,
     ],
-    people: [/people/, /team/, /member/, /scanner/, /guest/, /owner/],
-    sites: [/site/, /website/, /page/, /block_catalog/],
-    venues: [/venue/, /reservation/, /stay/],
+    people: [
+      /people/,
+      /team/,
+      /member/,
+      /scanner/,
+      /guest/,
+      /owner/,
+      /^manage_support_inbox$/,
+      /^request_account_deletion$/,
+    ],
+    sites: [
+      /site/,
+      /website/,
+      /page/,
+      /block_catalog/,
+      /^propose_block_variant$/,
+    ],
+    venues: [/venue/, /reservation/, /stay/, /^mark_claim_feedback_fixed$/],
     research: [
       /research/,
       /public_web/,
@@ -76,6 +112,7 @@ const TOOLSET_PATTERNS: Readonly<Record<AriToolsetKey, readonly RegExp[]>> =
       /listing_candidates/,
       /attachment/,
       /host_onboarding_blueprint/,
+      /^get_market_rules$/,
     ],
   });
 
@@ -83,7 +120,7 @@ const INTENT_PATTERNS: ReadonlyArray<[AriToolsetKey, RegExp]> = [
   ["sites", /\b(site|website|web page|landing page)\b/i],
   [
     "people",
-    /\b(people|customer|contact|csv|team|member|invite|scanner|guest list|guest check[ -]?in)\b/i,
+    /\b(people|customer|contact|csv|team|member|invite|scanner|guest list|guest check[ -]?in|support (?:ticket|request|inbox)|delete (?:my )?account|account deletion)\b/i,
   ],
   [
     "marketing",
@@ -217,6 +254,11 @@ export function selectAriTools(
       .test(query);
   const selected = all.filter((tool) =>
     keys.some((key) => toolBelongsTo(tool.name, key)) &&
+    (tool.name !== "manage_support_inbox" ||
+      /\bsupport\s+(?:ticket|request|inbox|case)s?\b/i.test(query)) &&
+    (tool.name !== "request_account_deletion" ||
+      /\b(?:delete|close|remove)\s+(?:my\s+)?(?:host\s+|business\s+)?account\b|\baccount\s+deletion\b/i
+        .test(query)) &&
     !(
       hostVenueCreate &&
       /^(quote_stay|create_stay_reservation|transition_stay|create_venue_reservation|transition_venue_reservation)$/

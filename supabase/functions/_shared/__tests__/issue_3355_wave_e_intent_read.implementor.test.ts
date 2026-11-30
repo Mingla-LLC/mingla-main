@@ -89,6 +89,8 @@ Deno.test("E1: the response schema is the contract (intents, flow actions, requi
     "intent",
     "target",
     "confidence",
+    "difficulty",
+    "difficulty_reasons",
     "stated_values",
   ]);
   // Ollama gets the same contract as a JSON schema.
@@ -105,10 +107,18 @@ Deno.test("E1: strict validation — any bad shape is no read at all", () => {
     intent: "tool" as const,
     target: "create_discount",
     confidence: 0.9,
+    difficulty: "quick" as const,
+    difficulty_reasons: [],
     stated_values: { code: "FAVY10", percent_off: 10, ends_on: "2026-12-19" },
   };
-  assertEquals(parseAriIntentRead(ok, ctx()), ok);
-  assertEquals(parseAriIntentRead(JSON.stringify(ok), ctx()), ok);
+  const parsed = {
+    ...ok,
+    wants_action: true,
+    requirements: [],
+    amends_pending: false,
+  };
+  assertEquals(parseAriIntentRead(ok, ctx()), parsed);
+  assertEquals(parseAriIntentRead(JSON.stringify(ok), ctx()), parsed);
   for (
     const bad of [
       null,
@@ -187,8 +197,13 @@ Deno.test("E1: strict validation — any bad shape is no read at all", () => {
       intent: "flow_answer",
       target: "create_event",
       confidence: 0.9,
+      difficulty: "quick",
+      difficulty_reasons: [],
       stated_values: {},
       flow_action: "answer",
+      wants_action: false,
+      requirements: [],
+      amends_pending: false,
     },
   );
 });

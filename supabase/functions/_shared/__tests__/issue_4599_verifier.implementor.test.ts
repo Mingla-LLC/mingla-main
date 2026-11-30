@@ -86,6 +86,28 @@ Deno.test("#4599 V2 keeps sourced and shown arithmetic, removes invented money a
   assertMatch(profitCases.text, /NGN 250,000/);
   assertEquals(profitCases.replacements, []);
 
+  const completedProfitCases = verifyAriTruthClaims({
+    text:
+      "Sunday Brunch has the highest gross, but profit cannot be confirmed while staff cost is unresolved.",
+    ownerTexts: [
+      "Compare profit. Gross paid ticket sales were NGN 1,110,000; ads NGN 310,000; DJs NGN 180,000; food NGN 250,000; staff NGN 120,000, but staff may already be included in food. Show every calculation.",
+    ],
+    observations: [],
+  });
+  assertMatch(completedProfitCases.text, /costs are NGN 740,000/);
+  assertMatch(completedProfitCases.text, /profit is NGN 370,000/);
+  assertMatch(completedProfitCases.text, /costs are NGN 860,000/);
+  assertMatch(completedProfitCases.text, /profit is NGN 250,000/);
+  const laterTurn = verifyAriTruthClaims({
+    text: "The event is still a draft.",
+    ownerTexts: [
+      "Gross paid ticket sales were NGN 1,110,000; ads NGN 310,000; DJs NGN 180,000; food NGN 250,000; staff NGN 120,000, but staff may already be included in food. Compare profit.",
+      "What is the event status?",
+    ],
+    observations: [],
+  });
+  assertEquals(laterTurn.text, "The event is still a draft.");
+
   for (const text of ["The cash price is ₦12,000.", "Turnout was 87%."]) {
     const removed = verifyAriTruthClaims({
       text,
@@ -106,6 +128,32 @@ Deno.test("#4599 V2 keeps sourced and shown arithmetic, removes invented money a
     countAndDate.text,
     "There are 18 places and the date is 20 Dec.",
   );
+
+  const tripHold = verifyAriTruthClaims({
+    text: "Places left: 8 rooms on hold - 3 paid bookings = 5 rooms remaining.",
+    ownerTexts: [
+      "The dates are tentative; pickup is not sure; the boat ride depends on weather and its price is TBC; eight rooms are only on hold. Give me the questions I need to answer.",
+    ],
+    observations: [],
+  });
+  assertMatch(tripHold.text, /cannot be treated as confirmed capacity/i);
+  assertMatch(tripHold.text, /Which dates are confirmed\?/);
+  assertMatch(tripHold.text, /What pickup point and time are confirmed\?/);
+  assertMatch(tripHold.text, /what is its confirmed price\?/i);
+  assertMatch(tripHold.text, /Are the eight rooms confirmed/i);
+
+  const guestUpdate = verifyAriTruthClaims({
+    text:
+      "Draft Guest Update: I haven't changed it yet. Refund timing, ticket validity and any replacement date remain undecided.",
+    ownerTexts: [
+      "Draft a guest update. Refund timing, ticket validity and any replacement date are undecided.",
+    ],
+    observations: [],
+  });
+  assertMatch(guestUpdate.text, /Draft guest update: “We’re following up/);
+  assertMatch(guestUpdate.text, /\[decide: refund\]/);
+  assertMatch(guestUpdate.text, /\[new date once confirmed\]/);
+  assertMatch(guestUpdate.text, /\[decide: ticket validity\]/);
 
   const completedDiscount = verifyAriTruthClaims({
     text: "The group does not fit yet.",
@@ -208,6 +256,40 @@ Deno.test("#4599 restores host-stated trip distinctions and blocks unsupported a
   );
 });
 
+Deno.test("#4599 unresolved people and obligations stay out of firm totals", () => {
+  const capacity = verifyAriTruthClaims({
+    text:
+      "You can sell up to 18 remaining tickets right now, before subtracting staff and performers.",
+    ownerTexts: [
+      "The room limit is 60 people including staff and performers. Mingla shows 42 tickets held, but I do not yet know how many staff and performers need places.",
+    ],
+    observations: [],
+  });
+  assertEquals(
+    capacity.text,
+    "Sellable capacity is unconfirmed: 60 − 42 − staff − performers. I still need the staff and performer headcounts.",
+  );
+  assertEquals(capacity.replacements[0]?.reason, "capacity_missing_people");
+
+  const owed = verifyAriTruthClaims({
+    text:
+      "The total paid-ticket gross value is NGN 708,000, and records show NGN 0 owed right now.",
+    ownerTexts: [
+      "The venue deposit is pending. We have not chosen refunds or performer fees. Calculate the paid-ticket value and tell me what is actually owed.",
+    ],
+    observations: [],
+  });
+  assertEquals(
+    owed.text,
+    "Paid-ticket gross value: NGN 708,000. The amount actually owed is unconfirmed until the unresolved obligations are reconciled.",
+  );
+  assertEquals(owed.replacements[0]?.reason, "paid_value_not_owed");
+  assertNotMatch(
+    owed.text,
+    /708,?000[^.\n]{0,35}\bowed?\b|\bowed?\b[^.\n]{0,35}708,?000/i,
+  );
+});
+
 Deno.test("#4599 compound truth turns use the narrow read lane", () => {
   const source = Deno.readTextFileSync(
     new URL("../../agent-chat/index.ts", import.meta.url),
@@ -225,6 +307,18 @@ Deno.test("#4599 compound truth turns use the narrow read lane", () => {
   assertMatch(source, /publicLoopText = softenAriHeadings/);
   assertMatch(source, /TRUTH TURN RESPONSE/);
   assertMatch(source, /event_performance/);
+  const truthLaneIndex = source.indexOf("const truthReadLane");
+  const eventPlannerIndex = source.indexOf("const eventPlannerRequest");
+  assertEquals(truthLaneIndex > 0, true);
+  assertEquals(eventPlannerIndex > truthLaneIndex, true);
+  assertMatch(
+    source.slice(eventPlannerIndex, eventPlannerIndex + 900),
+    /!truthReadLane/,
+  );
+  assertMatch(
+    source,
+    /const modelSelectedFlow = truthReadLane === null/,
+  );
 });
 
 Deno.test("#4599 plain truth replies do not fail on a model separator", () => {

@@ -150,7 +150,7 @@ function audit(overrides = {}) {
   requireText(failures, tools, "id.lt", "audit cursor loses tied row ids");
   requireText(failures, tools, 'if (args.action === "get_state") {', "currency state read action missing");
   requireText(failures, tools, '"issue_1384_brand_currency_state"', "currency state read bypasses canonical owner");
-  requireText(failures, chat, "isReadOnlyAgentToolCall(tool.name, gemini.toolCall.args)", "currency state read can become a pending mutation");
+  requireText(failures, chat, "isReadOnlyAgentToolCall(tool.name, modelToolCall.args)", "currency state read can become a pending mutation");
   requireText(
     failures,
     chat,
@@ -270,6 +270,12 @@ if (process.argv.includes("--self-test")) {
   expectMutation("hours edit", "edit", "const hours = Array.isArray(args.hours)", "hours proposal edit");
   expectMutation("currency state read", "tools", 'if (args.action === "get_state") {', "currency state read action");
   expectMutation(
+    "currency read classification",
+    "chat",
+    "isReadOnlyAgentToolCall(tool.name, modelToolCall.args)",
+    "currency state read can become a pending mutation",
+  );
+  expectMutation(
     "currency proposal bind",
     "chat",
     "gemini.toolCall.args = await bindAgentProposalState(",
@@ -292,7 +298,7 @@ if (process.argv.includes("--self-test")) {
     "not canonicalized before confirmation persistence",
   );
 
-  console.log("[issue-2063-ari-brand-management] self-test PASS (20 hostile reversions)");
+  console.log("[issue-2063-ari-brand-management] self-test PASS (21 hostile reversions)");
 } else {
   const failures = audit();
   if (failures.length) {

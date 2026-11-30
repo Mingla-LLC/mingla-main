@@ -66,6 +66,8 @@ export function captureAriTurnOutcome(args: {
   hasAttachments?: boolean;
   attachmentCount?: number;
   errorCode?: string | null;
+  firstProgressMs?: number;
+  firstWordMs?: number;
 }): void {
   capture("ari_turn_outcome", {
     surface: args.surface,
@@ -78,6 +80,8 @@ export function captureAriTurnOutcome(args: {
           ? "1"
           : "2-5",
     error_code: args.errorCode?.slice(0, 80) ?? null,
+    first_progress_ms: args.firstProgressMs ?? null,
+    first_word_ms: args.firstWordMs ?? null,
   });
 }
 
@@ -125,6 +129,8 @@ export function captureAriTitleAction(
  * marketing site was claimed (or was missing, expired or already used, or the
  * claim failed). Categorical only: never the description or the draft id.
  */
-export function captureAriDraftClaimed(outcome: "claimed" | "unavailable" | "failed"): void {
+export function captureAriDraftClaimed(
+  outcome: "claimed" | "unavailable" | "failed",
+): void {
   capture("ari_draft_claimed", { surface: "website", outcome });
 }

@@ -188,10 +188,14 @@ describe("#4572 retest P1-1 — the composer ends FLUSH on the keyboard (library
   });
 
   it("the screen measures the composer host in the window and hands it to the view", () => {
-    expect(screen).toMatch(/<View ref=\{composerHostRef\} style=\{styles\.kav\} onLayout=\{measureComposerHost\}/);
+    // [TEST-MOD-APPROVED #4637] The rebuilt screen keeps this exact prop order
+    // but formats both owners across lines; whitespace is not the contract.
+    expect(screen).toMatch(
+      /<View\s+ref=\{composerHostRef\}\s+style=\{styles\.kav\}\s+onLayout=\{measureComposerHost\}/,
+    );
     expect(screen).toMatch(/composerHostRef\.current\?\.measureInWindow\(/);
     expect(screen).toMatch(
-      /<KeyboardAvoidingView behavior="padding" keyboardVerticalOffset=\{composerHostWindowY\}>/,
+      /<KeyboardAvoidingView\s+behavior="padding"\s+keyboardVerticalOffset=\{composerHostWindowY\}\s*>/,
     );
   });
 });

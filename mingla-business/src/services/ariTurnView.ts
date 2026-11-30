@@ -23,24 +23,47 @@ import type {
 export type AriLocalDelivery = "sending" | "sent" | "failed" | "stopped";
 
 /** Events that never carry an activity label of their own. */
-export const ARI_UNLABELLED_ACTIVITY_EVENTS: readonly AriActivityEventType[] = Object.freeze([
-  "accepted",
-  "response_ready",
-  "reconciliation_started",
-  "reconciliation_finished",
-  "stopped",
-  "failed",
-]);
+export const ARI_UNLABELLED_ACTIVITY_EVENTS: readonly AriActivityEventType[] =
+  Object.freeze([
+    "accepted",
+    "response_ready",
+    "reconciliation_started",
+    "reconciliation_finished",
+    "stopped",
+    "failed",
+  ]);
 
 export interface AriActivityWatermark {
   attemptNumber: number;
   sequence: number;
 }
 
-function isAfter(event: AriActivityEvent, watermark: AriActivityWatermark | null): boolean {
+function isAfter(
+  event: AriActivityEvent,
+  watermark: AriActivityWatermark | null,
+): boolean {
   if (!watermark) return true;
-  return event.attempt_number > watermark.attemptNumber ||
-    (event.attempt_number === watermark.attemptNumber && event.sequence > watermark.sequence);
+  return (
+    event.attempt_number > watermark.attemptNumber ||
+    (event.attempt_number === watermark.attemptNumber &&
+      event.sequence > watermark.sequence)
+  );
+}
+
+/** Labelled events of the current attempt, in durable sequence order. */
+export function labelledActivityEvents(
+  events: readonly AriActivityEvent[],
+  attemptNumber: number,
+  after: AriActivityWatermark | null = null,
+): AriActivityEvent[] {
+  return events
+    .filter(
+      (event) =>
+        event.attempt_number === attemptNumber &&
+        isAfter(event, after) &&
+        !ARI_UNLABELLED_ACTIVITY_EVENTS.includes(event.event_type),
+    )
+    .sort((left, right) => left.sequence - right.sequence);
 }
 
 /** The newest labelled event of the current attempt (after an optional watermark). */
@@ -49,13 +72,7 @@ export function latestLabelledActivityEvent(
   attemptNumber: number,
   after: AriActivityWatermark | null = null,
 ): AriActivityEvent | null {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event.attempt_number !== attemptNumber || !isAfter(event, after)) continue;
-    if (ARI_UNLABELLED_ACTIVITY_EVENTS.includes(event.event_type)) continue;
-    return event;
-  }
-  return null;
+  return labelledActivityEvents(events, attemptNumber, after).at(-1) ?? null;
 }
 
 export function hasCurrentAttemptEvent(
@@ -63,11 +80,17 @@ export function hasCurrentAttemptEvent(
   attemptNumber: number,
   eventType: AriActivityEventType,
 ): boolean {
-  return events.some((event) => event.attempt_number === attemptNumber && event.event_type === eventType);
+  return events.some(
+    (event) =>
+      event.attempt_number === attemptNumber && event.event_type === eventType,
+  );
 }
 
 /** P2-1: the user row reads Sent as soon as the turn is accepted. */
-export function ariRowDelivery(delivery: AriLocalDelivery, accepted: boolean): AriLocalDelivery {
+export function ariRowDelivery(
+  delivery: AriLocalDelivery,
+  accepted: boolean,
+): AriLocalDelivery {
   return delivery === "sending" && accepted ? "sent" : delivery;
 }
 
@@ -77,6 +100,8 @@ export interface AriTurnActivityInput {
   attemptStatus: AriAttemptStatus | null;
   attemptNumber: number;
   events: readonly AriActivityEvent[];
+  /** Canonical work ended, but real detail rows are still being displayed. */
+  presentationPending?: boolean;
 }
 
 /**
@@ -84,12 +109,19 @@ export interface AriTurnActivityInput {
  * its dispatch is in flight and not yet answered, or it ended stopped/failed
  * and needs its recovery callout.
  */
-export function isOrdinaryTurnActivityVisible(turn: AriTurnActivityInput): boolean {
+export function isOrdinaryTurnActivityVisible(
+  turn: AriTurnActivityInput,
+): boolean {
   if (turn.delivery === "stopped") return true;
   if (turn.accepted && turn.attemptStatus === "failed") return true;
+  if (turn.presentationPending) return true;
   if (turn.delivery !== "sending") return false;
   if (turn.attemptStatus === "completed") return false;
-  return !hasCurrentAttemptEvent(turn.events, turn.attemptNumber, "response_ready");
+  return !hasCurrentAttemptEvent(
+    turn.events,
+    turn.attemptNumber,
+    "response_ready",
+  );
 }
 
 /**
@@ -106,7 +138,8 @@ export function activityTurnOf<T extends AriTurnActivityInput>(
   for (let index = turns.length - 1; index >= 0; index -= 1) {
     const turn = turns[index];
     if (!isOrdinaryTurnActivityVisible(turn)) continue;
-    const ended = turn.delivery === "stopped" ||
+    const ended =
+      turn.delivery === "stopped" ||
       (turn.accepted && turn.attemptStatus === "failed");
     return ended && turn !== newest ? null : turn;
   }
@@ -127,9 +160,13 @@ export function isAriTurnDiscardable(
 }
 
 /** Stop is only ever offered for an attempt that can still be stopped. */
-export function isAriTurnStoppable(turn: Pick<AriTurnActivityInput, "delivery" | "attemptStatus">): boolean {
-  return turn.delivery === "sending" &&
-    !["completed", "failed", "stopped"].includes(turn.attemptStatus ?? "");
+export function isAriTurnStoppable(
+  turn: Pick<AriTurnActivityInput, "delivery" | "attemptStatus">,
+): boolean {
+  return (
+    turn.delivery === "sending" &&
+    !["completed", "failed", "stopped"].includes(turn.attemptStatus ?? "")
+  );
 }
 
 /** D-2: local turns render only inside the conversation that owns them. */

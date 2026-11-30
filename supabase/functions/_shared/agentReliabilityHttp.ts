@@ -29,7 +29,14 @@ interface AriRequestState {
   tenantRef: string | null;
   capabilityId: string | null;
   attempt: number;
+  qualitySignals: Set<AriRuntimeQualitySignalCode>;
 }
+
+export type AriRuntimeQualitySignalCode =
+  | "stream_correction"
+  | "action_continuation_failed"
+  | "routing_capped"
+  | "answer_shape_repaired";
 
 const ariRequestStore = new AsyncLocalStorage<AriRequestState>();
 
@@ -60,8 +67,20 @@ export function runWithAriRequest<T>(
     tenantRef: null,
     capabilityId: null,
     attempt: 1,
+    qualitySignals: new Set(),
   };
   return ariRequestStore.run(state, fn);
+}
+
+/** Add a deterministic runtime repair/fallback to this request's archive. */
+export function noteAriRuntimeQualitySignal(
+  signal: AriRuntimeQualitySignalCode,
+): void {
+  requireState().qualitySignals.add(signal);
+}
+
+export function currentAriRuntimeQualitySignals(): AriRuntimeQualitySignalCode[] {
+  return [...requireState().qualitySignals];
 }
 
 export function updateAriRequest(patch: {

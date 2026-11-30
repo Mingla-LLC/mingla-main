@@ -350,7 +350,7 @@ Deno.test("P1-4: the single-call path runs the stated-values stage and the claim
   const loop = source.slice(loopStart, singleStart);
   const single = source.slice(
     singleStart,
-    source.indexOf("async function commitPendingTurn("),
+    source.indexOf("async function commitPendingTurnBase("),
   );
   for (const [name, part] of [["loop", loop], ["single", single]] as const) {
     assertMatch(part, /await statedSlotStage\(\{/, `${name}: stated values`);
@@ -364,7 +364,7 @@ Deno.test("P1-4: the single-call path runs the stated-values stage and the claim
   assertMatch(
     single,
     // Rework 8: the rollout switch rides along first.
-    /const answer = await guardReplyClaims\(\{\s+understandFirst,\s+text: gemini\.textResponse\.trim\(\),\s+history,/,
+    /const answer = await guardReplyClaims\(\{\s+understandFirst,\s+text: singleModelText,\s+history,/,
   );
   assertMatch(single, /classification: "stated_slot_ask"/);
   // One helper each (no second copy of the rules).

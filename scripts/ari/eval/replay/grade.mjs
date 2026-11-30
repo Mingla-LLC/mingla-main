@@ -111,9 +111,8 @@ export function gradeTurn(expect, observed, previous = null) {
     );
   }
   for (const [flowKey, status] of Object.entries(expect.run_status ?? {})) {
-    const actual = (observed.runs ?? []).find((run) =>
-      run.flow_key === flowKey
-    )?.status ??
+    const actual =
+      (observed.runs ?? []).find((run) => run.flow_key === flowKey)?.status ??
       null;
     facts.push(fact(`${flowKey} run`, actual === status, status, actual));
   }
@@ -184,7 +183,7 @@ export function gradeThread(fixture, observedTurns) {
   return {
     id: fixture.id,
     passed: facts.length > 0 && passedFacts === facts.length,
-    score: facts.length ? round(passedFacts / facts.length * 100) : 0,
+    score: facts.length ? round((passedFacts / facts.length) * 100) : 0,
     facts_passed: passedFacts,
     facts_total: facts.length,
     turns,
@@ -198,9 +197,9 @@ export function round(value, places = 1) {
 
 /** p50 / p95 of a list of milliseconds (nearest rank). */
 export function percentiles(values) {
-  const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) =>
-    a - b
-  );
+  const sorted = values
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => a - b);
   const rank = (p) =>
     sorted.length
       ? sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]
@@ -227,7 +226,7 @@ export function scoreRun(suites) {
   if (suites.flows?.length) {
     const ran = suites.flows.filter((item) => !item.skipped);
     scores.flows = ran.length
-      ? round(ran.filter((item) => item.passed).length / ran.length * 100)
+      ? round((ran.filter((item) => item.passed).length / ran.length) * 100)
       : 0;
   }
   if (suites.route_table?.total) {
@@ -236,7 +235,7 @@ export function scoreRun(suites) {
     );
   }
   const core = CORE_SUITES.flatMap((suite) =>
-    typeof scores[suite] === "number" ? [scores[suite]] : []
+    typeof scores[suite] === "number" ? [scores[suite]] : [],
   );
   // #3355 rework 3: answer quality (facts passed / compared) and the claim
   // check's must-catch / must-keep cases. Gated on their own baseline
@@ -246,12 +245,12 @@ export function scoreRun(suites) {
   if (suites.answers?.length) {
     const facts = suites.answers.flatMap((item) => item.facts ?? []);
     extra.answers = facts.length
-      ? round(facts.filter((fact) => fact.passed).length / facts.length * 100)
+      ? round((facts.filter((fact) => fact.passed).length / facts.length) * 100)
       : 0;
   }
   if (suites.claim_check?.total) {
     extra.claim_check = round(
-      suites.claim_check.passed / suites.claim_check.total * 100,
+      (suites.claim_check.passed / suites.claim_check.total) * 100,
     );
   }
   return {
@@ -301,6 +300,9 @@ export function baselineFromRun(run) {
     run_id: run.run_id,
     ran_at: run.ran_at,
     revision: run.revision,
+    ...(run.runtime_identity
+      ? { required_runtime_identity: run.runtime_identity }
+      : {}),
     scores: run.scores,
     replay: (run.suites?.replay ?? []).map((item) => ({
       id: item.id,
@@ -317,21 +319,22 @@ export function baselineFromRun(run) {
     latency: run.latency ?? null,
     ...(run.suites?.answers?.length
       ? {
-        answers: run.suites.answers.map((item) => ({
-          id: item.id,
-          facts_passed: (item.facts ?? []).filter((fact) => fact.passed).length,
-          facts_total: (item.facts ?? []).length,
-        })),
-      }
+          answers: run.suites.answers.map((item) => ({
+            id: item.id,
+            facts_passed: (item.facts ?? []).filter((fact) => fact.passed)
+              .length,
+            facts_total: (item.facts ?? []).length,
+          })),
+        }
       : {}),
     ...(run.suites?.claim_check?.total
       ? {
-        claim_check: {
-          total: run.suites.claim_check.total,
-          passed: run.suites.claim_check.passed,
-          latency_ms: run.suites.claim_check.latency_ms,
-        },
-      }
+          claim_check: {
+            total: run.suites.claim_check.total,
+            passed: run.suites.claim_check.passed,
+            latency_ms: run.suites.claim_check.latency_ms,
+          },
+        }
       : {}),
   };
 }

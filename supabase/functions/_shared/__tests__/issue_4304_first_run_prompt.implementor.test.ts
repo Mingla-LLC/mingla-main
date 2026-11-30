@@ -51,16 +51,25 @@ Deno.test("#4304 parseFirstRunHint accepts only the two stages and known intents
 });
 
 Deno.test("#4304 the prompt always carries the brand-first rules", () => {
-  assertEquals(PROMPT_VERSION, "v42"); // #4599 confirm-before-claim rules on top of v41
+  assertEquals(PROMPT_VERSION, "v45"); // #4637 Wave 3 answer-shape contract
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
-  assertStringIncludes(prompt, "FIRST RUN (a host with no brand, or a brand with nothing made yet):");
+  assertStringIncludes(
+    prompt,
+    "FIRST RUN (a host with no brand, or a brand with nothing made yet):",
+  );
   assertStringIncludes(prompt, "Brand first, always.");
   assertStringIncludes(
     prompt,
     "Great. Everything you sell lives under your brand, so let's make that first. What's it called?",
   );
-  assertStringIncludes(prompt, "Want to set up your brand now? It takes two minutes.");
-  assertStringIncludes(prompt, "keep every detail they gave, set up the brand first");
+  assertStringIncludes(
+    prompt,
+    "Want to set up your brand now? It takes two minutes.",
+  );
+  assertStringIncludes(
+    prompt,
+    "keep every detail they gave, set up the brand first",
+  );
   // No context block unless the Host app says this is a first run.
   assert(!prompt.includes("FIRST RUN CONTEXT"));
 });
@@ -70,8 +79,14 @@ Deno.test("#4304 a no_brand hint names the stage and the remembered kind for thi
     injectStrictReminder: false,
     firstRun: { stage: "no_brand", intent: "trips" },
   });
-  assertStringIncludes(prompt, "FIRST RUN CONTEXT (from the Host app, not the user's words):");
-  assertStringIncludes(prompt, "this host has NO brand yet. Brand setup comes first");
+  assertStringIncludes(
+    prompt,
+    "FIRST RUN CONTEXT (from the Host app, not the user's words):",
+  );
+  assertStringIncludes(
+    prompt,
+    "this host has NO brand yet. Brand setup comes first",
+  );
   assertStringIncludes(prompt, "They said they are here for: trips.");
 });
 
@@ -107,5 +122,8 @@ Deno.test("#4304 agent-chat validates first_run and hands it to the prompt", () 
   );
   assertStringIncludes(src, "parseFirstRunHint(body.first_run)");
   assertStringIncludes(src, '"first_run is invalid"');
-  assert(/firstRun: firstRun &&/.test(src), "first_run never reaches buildSystemPrompt");
+  assert(
+    /firstRun: firstRun &&/.test(src),
+    "first_run never reaches buildSystemPrompt",
+  );
 });

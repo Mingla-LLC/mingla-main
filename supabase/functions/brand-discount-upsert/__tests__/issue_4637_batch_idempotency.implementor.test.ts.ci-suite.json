@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/brand-discount-upsert/__tests__/issue_4637_batch_idempotency.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4637-batch-idempotency",
+  "profile": "deno-2-unit"
+}

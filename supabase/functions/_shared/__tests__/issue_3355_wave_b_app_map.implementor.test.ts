@@ -214,8 +214,9 @@ Deno.test("I-ARI-HANDOFF-FIXABLE runtime: agent-chat runs every committed reply 
     "const legacyText = unguardedArgs.understandFirst === false;",
   );
   assert(
-    /async function commitTextTurn\(\s*unguardedArgs: CommitTextTurnArgs,/.test(
-      chat,
-    ),
+    /async function commitTextTurnBase\(\s*unguardedArgs: CommitTextTurnArgs,/
+      .test(
+        chat,
+      ),
   );
 });

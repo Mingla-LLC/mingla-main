@@ -7,8 +7,15 @@
   "env": {
     "migration_fallback_top_level": [],
     "optional_top_level": [
+      "ARI_EVAL_GEMINI_MODEL_ALLOWLIST",
       "ARI_FLOW_ENGINE",
-      "ARI_RENDITION_V2_ENABLED"
+      "ARI_LOCAL_MODEL_BASE_URL",
+      "ARI_LOCAL_MODEL_ENABLED",
+      "ARI_LOCAL_MODEL_ID",
+      "ARI_RENDITION_V2_ENABLED",
+      "GEMINI_API_KEY_ARI",
+      "SENTRY_DSN",
+      "SENTRY_ENVIRONMENT"
     ],
     "required_bundle_fields": {},
     "required_top_level": []

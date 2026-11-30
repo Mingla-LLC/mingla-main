@@ -30,6 +30,13 @@ export async function updateAriQualityCase(caseId, patch, reason) {
   }));
 }
 
+export async function turnAriQualityCaseIntoEval(caseId, reason) {
+  return unwrap(await supabase.rpc("ari_admin_quality_case_to_eval", {
+    p_case_id: caseId,
+    p_reason: reason,
+  }));
+}
+
 export async function createAriImprovementProposal(input, reason) {
   return unwrap(await supabase.rpc("ari_admin_create_improvement_proposal", {
     p_case_id: input.case_id ?? null,
@@ -122,4 +129,10 @@ export async function loadAriQuality({ days = 30 } = {}) {
   return unwrap(await supabase.rpc("ari_admin_quality_metrics", {
     p_days: days,
   }));
+}
+
+// #4637 Slice 7: the same read-only quality RPC carries both 7d/28d cohorts.
+export async function loadAriHealth() {
+  const metrics = await loadAriQuality({ days: 28 });
+  return metrics?.health || {};
 }

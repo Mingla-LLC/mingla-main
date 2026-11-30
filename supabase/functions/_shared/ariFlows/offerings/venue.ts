@@ -14,7 +14,11 @@
  * a venue public.
  */
 
-import { brandBlockersStep, brandCanWaitStep, listWords } from "../brandGate.ts";
+import {
+  brandBlockersStep,
+  brandCanWaitStep,
+  listWords,
+} from "../brandGate.ts";
 import { moneyGateStep } from "../moneyGate.ts";
 import {
   attemptOf,
@@ -58,7 +62,10 @@ export const VENUE_CATEGORY_OPTIONS: ReadonlyArray<
   { id: "play", label: "Play" },
   { id: "creative_and_arts", label: "Creative & arts" },
 ]);
-export const STAY_CATEGORY_OPTION = Object.freeze({ id: "stay", label: "Stay" });
+export const STAY_CATEGORY_OPTION = Object.freeze({
+  id: "stay",
+  label: "Stay",
+});
 export const STAY_AUTHORING_FLAG = "STAY_VENUE_AUTHORING";
 
 /** One opening-hours row, as biz_create_venue_listing reads it. */
@@ -154,8 +161,12 @@ function dayIndex(token: string): number | null {
 
 function daysIn(segment: string): number[] {
   const days = new Set<number>();
-  if (EVERY_DAY.test(segment)) [0, 1, 2, 3, 4, 5, 6].forEach((d) => days.add(d));
-  if (/\bweekdays?\b/i.test(segment)) [0, 1, 2, 3, 4].forEach((d) => days.add(d));
+  if (EVERY_DAY.test(segment)) {
+    [0, 1, 2, 3, 4, 5, 6].forEach((d) => days.add(d));
+  }
+  if (/\bweekdays?\b/i.test(segment)) {
+    [0, 1, 2, 3, 4].forEach((d) => days.add(d));
+  }
   if (/\bweekends?\b/i.test(segment)) [5, 6].forEach((d) => days.add(d));
   let rest = segment;
   for (const match of segment.matchAll(DAY_RANGE)) {
@@ -239,7 +250,9 @@ function rangeOf(segment: string): { open: number; close: number } | null {
     close = minutesOf(b, b.meridiem);
   } else if (a.meridiem) {
     const same = minutesOf(b, a.meridiem);
-    close = same > open ? same : minutesOf(b, a.meridiem === "am" ? "pm" : "am");
+    close = same > open
+      ? same
+      : minutesOf(b, a.meridiem === "am" ? "pm" : "am");
   } else {
     // "9-5": a close earlier than the open is the afternoon.
     close = minutesOf(b, null);
@@ -254,7 +267,10 @@ function rangeOf(segment: string): { open: number; close: number } | null {
  * (the Host's rule); open equal to close is refused. Days the words never
  * mention come back in `missing`, never filled in.
  */
-export function parseVenueHours(text: string): {
+export function parseVenueHours(
+  text: string,
+  options: { wave1?: boolean } = {},
+): {
   rows: VenueHourRow[];
   missing: number[];
   problem: string | null;
@@ -265,10 +281,26 @@ export function parseVenueHours(text: string): {
   let problem: string | null = null;
   for (const segment of segments) {
     let days = daysIn(segment);
-    if (days.length === 0 && segments.length === 1) days = [0, 1, 2, 3, 4, 5, 6];
+    if (days.length === 0 && segments.length === 1) {
+      days = [0, 1, 2, 3, 4, 5, 6];
+    }
     if (days.length === 0) continue;
     if (/\bclosed\b/i.test(segment)) {
       for (const day of days) byDay.set(day, { weekday: day, is_closed: true });
+      continue;
+    }
+    if (
+      options.wave1 &&
+      /\b(?:open\s+)?(?:24\s*hours?|24\s*\/\s*7)\b/i.test(segment)
+    ) {
+      for (const day of days) {
+        byDay.set(day, {
+          weekday: day,
+          open_time: "00:00",
+          close_time: "00:00",
+          is_closed: false,
+        });
+      }
       continue;
     }
     const range = rangeOf(segment);
@@ -300,15 +332,25 @@ export function parseVenueHours(text: string): {
 function clockWords(time: string): string {
   const [h, m] = time.split(":").map(Number);
   const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${hour}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
+  return `${hour}${m ? `:${String(m).padStart(2, "0")}` : ""}${
+    h < 12 ? "am" : "pm"
+  }`;
 }
 
 /** "Mon–Fri 9am–5pm · Sat 10am–2pm · Sun closed" for the card. */
-export function hoursWords(rows: VenueHourRow[]): string {
+export function hoursWords(
+  rows: VenueHourRow[],
+  options: { wave1?: boolean } = {},
+): string {
   const label = (row: VenueHourRow) =>
     row.is_closed
       ? "closed"
-      : `${clockWords(row.open_time ?? "")}–${clockWords(row.close_time ?? "")}`;
+      : options.wave1 && typeof row.open_time === "string" &&
+          row.open_time === row.close_time
+      ? "open 24 hours"
+      : `${clockWords(row.open_time ?? "")}–${
+        clockWords(row.close_time ?? "")
+      }`;
   const groups: { from: number; to: number; text: string }[] = [];
   for (const row of rows) {
     const text = label(row);
@@ -322,7 +364,9 @@ export function hoursWords(rows: VenueHourRow[]): string {
     return `Every day ${groups[0].text}`;
   }
   return groups.map((group) =>
-    `${short(group.from)}${group.to !== group.from ? `–${short(group.to)}` : ""} ${group.text}`
+    `${short(group.from)}${
+      group.to !== group.from ? `–${short(group.to)}` : ""
+    } ${group.text}`
   ).join(" · ");
 }
 
@@ -430,7 +474,9 @@ const nameStep: StepDefinition = {
     if (response === null) return Promise.resolve(null);
     const name = cleanTitle(response).slice(0, 80);
     if (name.length < 2) {
-      return Promise.resolve(retry(ctx, "I need a name of at least two letters."));
+      return Promise.resolve(
+        retry(ctx, "I need a name of at least two letters."),
+      );
     }
     return Promise.resolve({
       record: { state: "pending" },
@@ -458,7 +504,8 @@ const slugStep: StepDefinition = {
           noun: NOUN,
           key: `slug:${suggestion}`,
           title: "Web address",
-          text: `The venue's page will end in /v/${suggestion}. Use that, or type another — lowercase letters and numbers only, up to 32.`,
+          text:
+            `The venue's page will end in /v/${suggestion}. Use that, or type another — lowercase letters and numbers only, up to 32.`,
           label: "Web address",
           placeholder: `e.g. ${suggestion}`,
           options: [{ id: "use_suggested", label: `Use ${suggestion}` }],
@@ -523,10 +570,15 @@ const categoryStep: StepDefinition = {
     };
   },
   async onAnswer(ctx, choiceId) {
-    if (!(await categoryOptions(ctx)).some((option) => option.id === choiceId)) {
+    if (
+      !(await categoryOptions(ctx)).some((option) => option.id === choiceId)
+    ) {
       return null;
     }
-    return { record: { state: "pending" }, answers: { category: owner(choiceId) } };
+    return {
+      record: { state: "pending" },
+      answers: { category: owner(choiceId) },
+    };
   },
 };
 
@@ -560,7 +612,11 @@ const hoursStep: StepDefinition = {
   policy: "blocking",
   probe(ctx) {
     const hours = hoursAnswer(ctx.run);
-    if (hours) return Promise.resolve(done("owner_hours", hoursWords(hours)));
+    if (hours) {
+      return Promise.resolve(
+        done("owner_hours", hoursWords(hours, { wave1: ctx.wave1 })),
+      );
+    }
     const ask = textQuestion({
       ctx,
       noun: NOUN,
@@ -590,9 +646,11 @@ const hoursStep: StepDefinition = {
   onAnswer(ctx, choiceId, given) {
     const response = formResponse(choiceId, given);
     if (response === null) return Promise.resolve(null);
-    const parsed = parseVenueHours(response);
+    const parsed = parseVenueHours(response, { wave1: ctx.wave1 });
     if (parsed.problem) {
-      return Promise.resolve(retry(ctx, `${parsed.problem} Nothing was saved.`));
+      return Promise.resolve(
+        retry(ctx, `${parsed.problem} Nothing was saved.`),
+      );
     }
     // #3355 — days given in an earlier answer are kept: asked only for the
     // missing days, the owner's reply completes the week instead of
@@ -720,7 +778,10 @@ export function createVenueArgs(
   };
 }
 
-function createVenueRows(run: FlowRun): { label: string; value: string }[] {
+function createVenueRows(
+  run: FlowRun,
+  options: { wave1?: boolean } = {},
+): { label: string; value: string }[] {
   const place = placeAnswer(run);
   const category = stringAnswer(run, "category");
   const hours = hoursAnswer(run);
@@ -733,7 +794,7 @@ function createVenueRows(run: FlowRun): { label: string; value: string }[] {
     { label: "Address", value: place?.address ?? "" },
     { label: "Web address", value: `/v/${stringAnswer(run, "slug") ?? ""}` },
     { label: "Category", value: categoryLabel ?? "" },
-    { label: "Hours", value: hours ? hoursWords(hours) : "" },
+    { label: "Hours", value: hours ? hoursWords(hours, options) : "" },
     { label: "Contact", value: contact ? contactWords(contact) : "" },
     { label: "After you submit", value: VENUE_REVIEW_WORDS },
   ].filter((row) => row.value);
@@ -764,7 +825,11 @@ const createStep: StepDefinition = {
           : undefined,
         evidence: {
           probe: "venue_exists",
-          observed: { id: row.id, name: row.name, claim_status: row.claim_status },
+          observed: {
+            id: row.id,
+            name: row.name,
+            claim_status: row.claim_status,
+          },
         },
       };
     }
@@ -788,7 +853,8 @@ const createStep: StepDefinition = {
           noun: NOUN,
           key: "create:incomplete",
           title: "Submit the venue",
-          text: "I'm missing a detail for this venue, so nothing was submitted.",
+          text:
+            "I'm missing a detail for this venue, so nothing was submitted.",
           options: [{ id: "cancel", label: "Stop here" }],
         }),
       };
@@ -799,14 +865,16 @@ const createStep: StepDefinition = {
       propose: {
         tool_name: "create_venue_listing",
         tool_args: args,
-        rows: createVenueRows(ctx.run),
+        rows: createVenueRows(ctx.run, { wave1: ctx.wave1 }),
         rows_only: true,
       },
       ask: choiceQuestion({
         noun: NOUN,
         key: "create:ready",
         title: "Submit the venue",
-        text: `Ready to submit "${stringAnswer(ctx.run, "name")}"? ${VENUE_REVIEW_WORDS}`,
+        text: `Ready to submit "${
+          stringAnswer(ctx.run, "name")
+        }"? ${VENUE_REVIEW_WORDS}`,
         options: [
           { id: "create", label: "Submit for review" },
           { id: "change_hours", label: "Change the hours" },
@@ -838,7 +906,7 @@ const createStep: StepDefinition = {
       propose: {
         tool_name: "create_venue_listing",
         tool_args: args,
-        rows: createVenueRows(ctx.run),
+        rows: createVenueRows(ctx.run, { wave1: ctx.wave1 }),
         rows_only: true,
       },
     });
@@ -912,7 +980,8 @@ function summarize(run: FlowRun): {
   const name = observed?.name ? `"${observed.name}"` : "Your venue";
   return {
     title: "Your venue is in review",
-    text: `${name} is submitted and I've checked it's there. ${VENUE_REVIEW_WORDS} Nobody can see it until then.`,
+    text:
+      `${name} is submitted and I've checked it's there. ${VENUE_REVIEW_WORDS} Nobody can see it until then.`,
     evidence: created.evidence,
   };
 }

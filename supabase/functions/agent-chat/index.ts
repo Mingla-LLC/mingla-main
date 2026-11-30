@@ -45,7 +45,40 @@ import {
   compileGeminiToolDeclarations,
   GeminiContentMessage,
   GeminiError,
+  type GeminiUsage,
 } from "../_shared/agentGemini.ts";
+import { type AriRouteTier, AriTurnMeter } from "../_shared/ariTurnMeter.ts";
+import {
+  type AriActivityDetailV1,
+  ariWorkTrailForAttempt,
+  type AriWorkTrailV1,
+  clearAriActivityTrail,
+  finishAriActivityStep,
+  rememberAriActivityStep,
+  safeAriActivityDetail,
+} from "../_shared/ariActivityDetail.ts";
+import { readToolActivity } from "../_shared/ariPresentation/activityLabels.ts";
+import {
+  ariGeminiRouteOptions,
+  type AriRoutingConfig,
+  ariRoutingConfig,
+  capAriDifficulty,
+  deterministicAriDifficulty,
+  resolveAriDifficulty,
+  shouldRetryAriAtQuick,
+} from "../_shared/ariDifficultyRouting.ts";
+import {
+  ARI_PACE_LEGACY_HOLD_KEY,
+  ariPaceFloorMs,
+  ariPaceTurnKind,
+  type AriPaceV1,
+  holdAriLegacyJson,
+  resolveAriPace,
+} from "../_shared/ariPace.ts";
+import {
+  ariModelCallBudget,
+  ariModelCallSignal,
+} from "../_shared/ariModelDeadline.ts";
 import {
   AriAttachmentError,
   assertAttemptRunning,
@@ -77,6 +110,7 @@ import {
 } from "../_shared/money/formatMinor.ts";
 import {
   authorizeAgentTool,
+  callerPassesMoneyPredicate,
   OWNER_SPOKEN_REFUSAL_CODES,
   validateAriCampaignDraftProposal,
 } from "../_shared/agentToolAuthorization.ts";
@@ -135,7 +169,6 @@ import {
   isCreateEventPlanningRequest,
   isReadInterruption,
   planEventTurn,
-  PlannerClassification,
   PlannerContext,
 } from "../_shared/agentConversationPlanner.ts";
 import {
@@ -145,22 +178,41 @@ import {
 import {
   ariErrorResponse,
   ariJsonResponse,
+  currentAriRuntimeQualitySignals,
   emitAriPhase,
+  noteAriRuntimeQualitySignal,
   runWithAriRequest,
   updateAriRequest,
 } from "../_shared/agentReliabilityHttp.ts";
 import {
+  ariSseRequested,
+  AriSseSession,
+  currentAriSseSession,
+  runWithAriSseSession,
+} from "../_shared/ariSse.ts";
+import {
+  ariAnswerShapeForRendition,
   type AriUiCapabilitiesV2,
   buildGenericProposalRendition,
   buildToolReadRendition,
   parseAriUiCapabilities,
 } from "../_shared/ariRendition.ts";
 import {
+  ARI_BATCH_DECLARATION,
+  ARI_BATCH_TOOL,
+  ariBatchArgsIssue,
+  type AriBatchProposal,
+  ariBatchVirtualCall,
+  buildAriBatchPresentation,
+  parseAriBatchProposal,
+} from "../_shared/ariBatch.ts";
+import {
   type AgentLoopObservation,
   type AgentLoopToolCall,
   ARI_LOCAL_LOOP_BUDGET,
   ARI_PRODUCTION_LOOP_BUDGET,
   ariChatLoopBudget,
+  mapWithConcurrency,
   runAgentLoop,
 } from "../_shared/agentLoop.ts";
 import {
@@ -203,11 +255,34 @@ import {
 } from "../_shared/agentLaunchPlan.ts";
 import { sanitizeAriUserFacingDiagnostics } from "../_shared/agentSanitization.ts";
 import {
-  assertOwnerCopy,
   OWNER_PROSE_FALLBACK,
   reconciledApprovalLine,
   speakToHost,
 } from "../_shared/ariOwnerCopy.ts";
+import { emitOwnerText } from "../_shared/ariOwnerEmit.ts";
+import { buildAriFailureReply } from "../_shared/ariFailureCopy.ts";
+import {
+  ariAmendmentSystemNote,
+  isBareAriAffirmation,
+  type SupersededAriProposal,
+} from "../_shared/ariAmendment.ts";
+import {
+  ariProposalLeadWithRequirements,
+  ariProposalMatchesStatedScope,
+  ariRequirementClarification,
+  type AriRequirementReconciliation,
+  ariScopeTextForTurn,
+  ariStructuredReconciliation,
+  blockingAriRequirement,
+  proposalScopeIssue,
+  reconcileAriRequirements,
+  resolveAriStatedScope,
+} from "../_shared/ariRequirements.ts";
+import {
+  ariNextStepSuggestions,
+  buildProposalPresentation,
+  proposalOwnerLead,
+} from "../_shared/ariPresentation/registry.ts";
 import {
   sweepIdleAriFlowRunsForUser,
   sweepInterruptedAriTurnAttemptsForUser,
@@ -251,6 +326,7 @@ import {
 } from "../_shared/ariFlows/startFlowTool.ts";
 import {
   ariIntentLoopLines,
+  type AriIntentRequirement,
   ariIntentSnapshotText,
   ariOpenFlowView,
   collectAriIntentHints,
@@ -266,8 +342,10 @@ import { soldCountFacts } from "../_shared/ariEventSales.ts";
 import {
   ariGuideCitations,
   ariGuideForcedCalls,
+  ariGuideGroundedAnswer,
   ariGuideInitialCalls,
   ariGuideRecoveryCalls,
+  ariLoopStopRecovery,
 } from "../_shared/ariGuideKnowledge.ts";
 import { isPseudoToolCallText } from "../_shared/agentGeminiContents.ts";
 import {
@@ -296,10 +374,40 @@ import {
 } from "../_shared/ariTurnContext.ts";
 import {
   pendingActionBrandId,
+  readAriRollout,
   readAriUnderstandFirst,
 } from "../_shared/ariRollout.ts";
 import {
+  answerShapeRepairInstruction,
+  asksForKnown,
+  checkAnswerShape,
+  confirmKnownSlotSentence,
+  deterministicEventSettingsAnswer,
+  deterministicReadAnswer,
+  eventSettingsInitialRead,
+  eventSettingsReadAfterList,
+  isDirectEventSettingsRequest,
+  isEventSettingsRequest,
+  preserveOwnerUncertainty,
+} from "../_shared/ariAnswerShape.ts";
+import {
+  composeAriCapabilitiesAnswer,
+  composeAriCapabilityGap,
+  needsAriCapabilitiesAnswer,
+} from "../_shared/ariCapabilitiesAnswer.ts";
+import { selectTurnTools } from "../_shared/ariTurnToolSelection.ts";
+import {
+  ariBriefWithWaiting,
+  ariConversationBriefForPrompt,
+  buildAriConversationBrief,
+  findAriNamedOffering,
+  mergeAriHistoryRows,
+  renderAriConversationBrief,
+  selectAriHistoryWindow,
+} from "../_shared/ariConversationBrief.ts";
+import {
   announcesWriteWithoutCall,
+  checkStatedSlots,
   claimEvidenceFromHistory,
   extractStatedSlots,
   type ModelStatedValues,
@@ -317,6 +425,8 @@ import {
   completionClaimWithoutProposal,
   conversationSince,
   dedupeReplySentences,
+  hostAsksForWrite,
+  MEMORY_NOT_SAVED_SENTENCE,
   memoryClaimWithoutSave,
   previousTurnText,
   recentRecordEvidence,
@@ -324,7 +434,10 @@ import {
   verifyAriTruthClaims,
 } from "../_shared/ariClaimCheck.ts";
 import { objectStatusReadPlan } from "../_shared/ariStatusRead.ts";
-import { withHostStatedDiscountCode } from "../_shared/ariDiscountArgs.ts";
+import {
+  groundedDiscountProposalArgs,
+  withHostStatedDiscountCode,
+} from "../_shared/ariDiscountArgs.ts";
 import {
   buildWebsiteSetupPresentation,
   buildWebsiteSetupReply,
@@ -358,13 +471,40 @@ import {
   readAriBrandDisplayZone,
   withAriLocalTimesForModel,
 } from "../_shared/ariLocalTime.ts";
+import {
+  ariInlineStateReply,
+  ariInlineStateStructuredData,
+} from "../_shared/ariInlineState.ts";
+import {
+  ariDirectReadCall,
+  ariDirectReadEligible,
+} from "../_shared/ariDirectRead.ts";
 
 const MAX_MESSAGE_LENGTH = 4096;
 /** #3355 rework 3: the whole turn's wall budget (the claim check runs inside it). */
 const ARI_TURN_DEADLINE_MS = Deno.env.get("ARI_LOCAL_MODEL_ENABLED") === "true"
   ? ARI_LOCAL_LOOP_BUDGET.deadlineMs ?? 115_000
   : ARI_PRODUCTION_LOOP_BUDGET.deadlineMs;
-const HISTORY_WINDOW = 10;
+// Eight bounded loop turns can each persist one owner row, required reads,
+// model-chosen tool rows, and the assistant row. Fetch the proven 16-row
+// ceiling per turn, then select by owner boundary and apply the 24k cap.
+const HISTORY_FETCH_LIMIT = 128;
+const ARI_W1_TOOL_SELECTION = "ari-4637-w1-tool-selection";
+const ARI_W1_ANSWERS = "ari-4637-w1-answers";
+const ARI_W1_FLOWS = "ari-4637-w1-flows";
+const ARI_W1_MEMORY = "ari-4637-w1-memory";
+const ARI_W1_BATCH = "ari-4637-w1-batch";
+const ARI_W2_ACTIVITY = "ari-4637-w2-activity";
+const ARI_W2_LATENCY = "ari-4637-w2-latency";
+const ARI_W2_ROUTING = "ari-4637-w2-routing";
+const ARI_W2_STREAM = "ari-4637-w2-stream";
+const ARI_W3_SHAPES = "ari-4637-w3-shapes";
+const ARI_W1_INLINE_STATE_TOOLS: ReadonlySet<string> = new Set([
+  "remember_note",
+  "forget_memory_note",
+  "update_onboarding_plan",
+  "record_brand_context_finding",
+]);
 
 type AriTruthReadLane =
   | "event"
@@ -399,6 +539,7 @@ function ariTruthReadLane(text: string): AriTruthReadLane | null {
     /\b(?:paid[- ]ticket value|refundable|orders?|paid,? pending|pending and comp)\b/i
       .test(text)
   ) return "event_money";
+  if (isEventSettingsRequest(text)) return "event";
   if (
     /\b(?:tentative|probably|proposed|on hold|not sure|tbc|door sales?|transfers?|refunds?|capacity|places? (?:left|available)|tickets? held|instalments?|installments?|payment plan|bank transfer|comp tickets?|sponsor tickets?|reschedul)\b/i
       .test(text)
@@ -499,6 +640,50 @@ function requiredPublicPageReads(
   }).slice(0, 2);
 }
 
+function requiredEventSettingsRead(
+  ownerText: string,
+  observations: readonly AgentLoopObservation[],
+): AgentLoopToolCall[] {
+  if (
+    observations.some((item) => item.tool === "get_event_settings") ||
+    !isEventSettingsRequest(ownerText)
+  ) return [];
+  const listed = observations.find((item) =>
+    item.tool === "list_events" && !item.error
+  );
+  const planned = listed
+    ? eventSettingsReadAfterList(ownerText, listed.result)
+    : null;
+  return planned?.kind === "read"
+    ? [{ name: "get_event_settings", args: { event_id: planned.eventId } }]
+    : [];
+}
+
+function completeEventSettingsRead(
+  ownerText: string,
+  observations: readonly AgentLoopObservation[],
+): string | null {
+  if (!isEventSettingsRequest(ownerText)) return null;
+  const settings = observations.find((item) =>
+    item.tool === "get_event_settings"
+  );
+  if (settings && !settings.error) {
+    return deterministicEventSettingsAnswer(settings.result);
+  }
+  if (settings?.error) {
+    return "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?";
+  }
+  const listed = observations.find((item) =>
+    item.tool === "list_events" && !item.error
+  );
+  const planned = listed
+    ? eventSettingsReadAfterList(ownerText, listed.result)
+    : null;
+  return planned?.kind === "clarify"
+    ? planned.text
+    : "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?";
+}
+
 interface RequestBody {
   conversation_id: string | null;
   message?: string;
@@ -550,6 +735,8 @@ type Response_ =
     flow_state?: FlowStateView | null;
     /** #4453 Website workspace: Ari's one question with tappable answers. */
     site_question?: SiteQuestionChoices;
+    pace?: AriPaceV1;
+    work_trail?: AriWorkTrailV1;
   }
   | {
     // #3355 P3 (I-ARI-BOUND-ANSWERS): the answered card is no longer the
@@ -568,17 +755,29 @@ type Response_ =
     pending_action_id: string;
     tool_name: string;
     tool_args: Record<string, unknown>;
+    lead_text?: string;
+    reconciliation?:
+      | AriRequirementReconciliation[]
+      | ReturnType<
+        typeof ariStructuredReconciliation
+      >;
+    batch?: ReturnType<typeof buildAriBatchPresentation>;
     conversation_id: string;
     message_id: string;
     task_state_revision: number;
     client_turn_id: string;
     attempt_status: "completed";
     conversation_title: string;
+    pace?: AriPaceV1;
+    work_trail?: AriWorkTrailV1;
   }
   | {
     kind: "error";
     code: string;
     message: string;
+    conversation_id?: string;
+    client_turn_id?: string;
+    attempt_status?: "failed";
     retry_after_seconds?: number;
     cooldown_until?: string;
   };
@@ -590,6 +789,9 @@ interface ConversationRow {
   id: string;
   summary: string | null;
   brand_id: string | null;
+  brief: unknown;
+  brief_brand_id: string | null;
+  brief_revision: number;
   task_state: unknown;
   task_state_revision: number;
 }
@@ -608,15 +810,255 @@ async function appendActivity(args: {
   userId: string;
   attemptNumber: number;
   eventType: string;
+  meter?: AriTurnMeter;
+  detail?: AriActivityDetailV1 | null;
+  activityDetail?: boolean;
 }): Promise<boolean> {
-  const { error } = await args.client.rpc("append_agent_activity_event", {
+  const detail = args.activityDetail && args.detail
+    ? safeAriActivityDetail(args.detail)
+    : null;
+  const payload = {
     p_attempt_id: args.attemptId,
     p_user_id: args.userId,
     p_attempt_number: args.attemptNumber,
     p_event_type: args.eventType,
     p_now: new Date().toISOString(),
-  });
+    ...(detail ? { p_detail: detail } : {}),
+  };
+  let detailPersisted = detail !== null;
+  let { data, error } = await args.client.rpc(
+    "append_agent_activity_event",
+    payload,
+  );
+  // Additive compatibility: a lagging database still receives the legacy
+  // event instead of losing all progress because it does not know p_detail.
+  if (error && detail) {
+    detailPersisted = false;
+    ({ data, error } = await args.client.rpc("append_agent_activity_event", {
+      p_attempt_id: args.attemptId,
+      p_user_id: args.userId,
+      p_attempt_number: args.attemptNumber,
+      p_event_type: args.eventType,
+      p_now: new Date().toISOString(),
+    }));
+  }
+  if (error === null) {
+    if (detail && detailPersisted) {
+      rememberAriActivityStep(args.attemptId, detail);
+    }
+    args.meter?.markFirstProgress();
+    if (
+      args.eventType === "workspace_read_started" ||
+      args.eventType === "research_started" ||
+      args.eventType === "planning_started"
+    ) {
+      args.meter?.markPaceAnswerStep();
+    }
+    const event = Array.isArray(data) ? data[0] : data;
+    if (
+      event && typeof event === "object" &&
+      typeof (event as { sequence?: unknown }).sequence === "number"
+    ) {
+      currentAriSseSession()?.emitActivity({
+        sequence: (event as { sequence: number }).sequence,
+        event_type: args.eventType,
+        ...(detail && detailPersisted ? { detail } : {}),
+      });
+    }
+  }
   return error === null;
+}
+
+function scheduleAriBackground(work: () => Promise<void>): void {
+  const promise = work().catch((error) => {
+    logError("agent-chat background housekeeping failed", error, {
+      fn: "agent-chat",
+    });
+  });
+  const edgeRuntime = (globalThis as unknown as {
+    EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void };
+  }).EdgeRuntime;
+  if (typeof edgeRuntime?.waitUntil === "function") {
+    edgeRuntime.waitUntil(promise);
+  } else {
+    void promise;
+  }
+}
+
+interface AriSpendSnapshot {
+  spentMicros: number;
+  deepTurns: number;
+  available: boolean;
+  at: number;
+}
+
+interface AriSpendDaySnapshot {
+  spentMicros: number;
+  deepTurnsByBrand: Map<string, number>;
+  available: boolean;
+  at: number;
+}
+
+const ariSpendCache = new Map<string, AriSpendDaySnapshot>();
+
+async function readAriSpendSnapshot(
+  service: SupabaseClient,
+  brandId: string | null,
+  now = Date.now(),
+): Promise<AriSpendSnapshot> {
+  const day = new Date(now);
+  day.setUTCHours(0, 0, 0, 0);
+  const key = day.toISOString().slice(0, 10);
+  const cached = ariSpendCache.get(key);
+  if (cached && now - cached.at < 60_000) {
+    return {
+      spentMicros: cached.spentMicros,
+      deepTurns: brandId ? cached.deepTurnsByBrand.get(brandId) ?? 0 : 0,
+      available: cached.available,
+      at: cached.at,
+    };
+  }
+  try {
+    const rows: Record<string, unknown>[] = [];
+    const pageSize = 1_000;
+    for (let offset = 0;; offset += pageSize) {
+      const { data, error } = await service.from("ari_training_turns")
+        .select(
+          "estimated_cost_micros,route_tier,conversation:agent_conversations!inner(brand_id)",
+        )
+        .neq("route_tier", "quick")
+        .gte("created_at", day.toISOString())
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      const page = Array.isArray(data) ? data as Record<string, unknown>[] : [];
+      rows.push(...page);
+      if (page.length < pageSize) break;
+    }
+    const deepTurnsByBrand = new Map<string, number>();
+    let spentMicros = 0;
+    for (const row of rows) {
+      const value = row.estimated_cost_micros;
+      if (typeof value === "number" && Number.isFinite(value)) {
+        spentMicros += Math.max(0, value);
+      }
+      if (row.route_tier !== "deep") continue;
+      const joined = Array.isArray(row.conversation)
+        ? row.conversation[0]
+        : row.conversation;
+      const rowBrandId = joined && typeof joined === "object" &&
+          typeof (joined as { brand_id?: unknown }).brand_id === "string"
+        ? (joined as { brand_id: string }).brand_id
+        : null;
+      if (rowBrandId) {
+        deepTurnsByBrand.set(
+          rowBrandId,
+          (deepTurnsByBrand.get(rowBrandId) ?? 0) + 1,
+        );
+      }
+    }
+    const daySnapshot: AriSpendDaySnapshot = {
+      spentMicros,
+      deepTurnsByBrand,
+      available: true,
+      at: now,
+    };
+    ariSpendCache.set(key, daySnapshot);
+    return {
+      spentMicros,
+      deepTurns: brandId ? deepTurnsByBrand.get(brandId) ?? 0 : 0,
+      available: true,
+      at: now,
+    };
+  } catch (error) {
+    console.warn(
+      "[agent-chat] routing budget unavailable; using quick tier",
+      error instanceof Error ? error.message.slice(0, 120) : "unknown",
+    );
+    return { spentMicros: 0, deepTurns: 0, available: false, at: now };
+  }
+}
+
+async function meteredModelCall<T extends { usage: GeminiUsage }>(
+  meter: AriTurnMeter,
+  call: () => Promise<T>,
+): Promise<T> {
+  meter.markModelCallStarted();
+  try {
+    const result = await call();
+    meter.addModelUsage(result.usage);
+    return result;
+  } catch (error) {
+    throw error;
+  }
+}
+
+async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
+  meter: AriTurnMeter;
+  phase: "main_call" | "followup_call";
+  turnStartedAt: number;
+  selectedTier?: AriRouteTier;
+  onQuickFallback?: () => void;
+  call: (
+    signal: AbortSignal,
+    canRetry: () => boolean,
+    forceQuick: boolean,
+  ) => Promise<T>;
+}): Promise<T> {
+  const budget = ariModelCallBudget({
+    turnStartedAtMs: args.turnStartedAt,
+    turnDeadlineMs: ARI_TURN_DEADLINE_MS,
+  });
+  const signal = ariModelCallSignal(budget);
+  args.meter.startPhase(args.phase);
+  try {
+    const canRetry = () =>
+      ariModelCallBudget({
+        turnStartedAtMs: args.turnStartedAt,
+        turnDeadlineMs: ARI_TURN_DEADLINE_MS,
+      }).canRetry;
+    try {
+      return await meteredModelCall(
+        args.meter,
+        () => args.call(signal, canRetry, false),
+      );
+    } catch (error) {
+      if (
+        !shouldRetryAriAtQuick({
+          selectedTier: args.selectedTier,
+          timedOut: isAriModelTimeout(error),
+          canRetry: canRetry(),
+        })
+      ) throw error;
+      const quickBudget = ariModelCallBudget({
+        turnStartedAtMs: args.turnStartedAt,
+        turnDeadlineMs: ARI_TURN_DEADLINE_MS,
+      });
+      args.meter.setRouteTier("quick");
+      args.onQuickFallback?.();
+      return await meteredModelCall(
+        args.meter,
+        () =>
+          args.call(
+            ariModelCallSignal(quickBudget),
+            canRetry,
+            true,
+          ),
+      );
+    }
+  } finally {
+    args.meter.endPhase(args.phase);
+  }
+}
+
+function isAriModelTimeout(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "TimeoutError";
+}
+
+interface AriTrainingContext {
+  conversationId: string;
+  clientTurnId: string;
+  meter: AriTurnMeter;
+  promptVersion: string;
 }
 
 async function failAttempt(args: {
@@ -625,30 +1067,115 @@ async function failAttempt(args: {
   userId: string;
   attemptNumber: number;
   errorCode: string;
-}): Promise<void> {
-  const now = new Date().toISOString();
-  const { data } = await args.client.from("agent_turn_attempts")
-    .update({
-      status: "failed",
-      error_code: args.errorCode.slice(0, 80),
-      terminal_at: now,
-      updated_at: now,
-    })
-    .eq("id", args.attemptId)
-    .eq("user_id", args.userId)
-    .eq("attempt_number", args.attemptNumber)
-    .in("status", ["accepted", "running"])
-    .select("id")
-    .maybeSingle();
-  if (data) {
+  training?: AriTrainingContext;
+  expectedStatus?: "accepted" | "running";
+}): Promise<boolean> {
+  const expectedStatus = args.expectedStatus ?? "running";
+  const failure = buildAriFailureReply({ errorCode: args.errorCode });
+  currentAriSseSession()?.setFailureReply(failure.text);
+  const stream = currentAriSseSession();
+  const releasedStreamText = stream?.mode === "text"
+    ? stream.releasedText.trim()
+    : "";
+  const failureContent = releasedStreamText
+    ? {
+      text: `${releasedStreamText}\n\n${failure.text}`,
+      structured: {
+        ...failure.structured,
+        stream: { mode: "streamed", state: "failed" },
+      },
+    }
+    : failure;
+  const assistantMessageId = crypto.randomUUID();
+  let won = false;
+  let failureReplyCommitted = false;
+  if (args.training) {
+    const { data, error } = await args.client.rpc(
+      "commit_agent_chat_failure_turn",
+      {
+        p_attempt_id: args.attemptId,
+        p_attempt_number: args.attemptNumber,
+        p_user_id: args.userId,
+        p_conversation_id: args.training.conversationId,
+        p_client_turn_id: args.training.clientTurnId,
+        p_assistant_message_id: assistantMessageId,
+        p_content: failureContent,
+        p_error_code: args.errorCode,
+        p_prompt_version: args.training.promptVersion,
+        p_model_version: ARI_MODEL_VERSION,
+        p_expected_status: expectedStatus,
+      },
+    );
+    won = error === null && data === true;
+    failureReplyCommitted = won;
+    if (error) {
+      console.error(JSON.stringify({
+        event: "failure_reply_commit_failed",
+        code: error.code ?? "unknown",
+      }));
+    }
+  }
+  if (!args.training) {
+    const now = new Date().toISOString();
+    const { data } = await args.client.from("agent_turn_attempts")
+      .update({
+        status: "failed",
+        error_code: args.errorCode.slice(0, 80),
+        terminal_at: now,
+        updated_at: now,
+      })
+      .eq("id", args.attemptId)
+      .eq("user_id", args.userId)
+      .eq("attempt_number", args.attemptNumber)
+      .eq("status", expectedStatus)
+      .select("id")
+      .maybeSingle();
+    won = Boolean(data);
+  } else if (!won) {
+    // A migration/deploy mismatch must not leave the attempt running. The
+    // client copy covers this rare path; log above keeps it visible.
+    const now = new Date().toISOString();
+    const { data } = await args.client.from("agent_turn_attempts")
+      .update({
+        status: "failed",
+        error_code: args.errorCode.slice(0, 80),
+        terminal_at: now,
+        updated_at: now,
+      })
+      .eq("id", args.attemptId)
+      .eq("user_id", args.userId)
+      .eq("attempt_number", args.attemptNumber)
+      .eq("status", expectedStatus)
+      .select("id")
+      .maybeSingle();
+    won = Boolean(data);
+  }
+  if (won) {
     await appendActivity({
       client: args.client,
       attemptId: args.attemptId,
       userId: args.userId,
       attemptNumber: args.attemptNumber,
       eventType: "failed",
+      meter: args.training?.meter,
     });
+    if (args.training) {
+      await recordCommittedTraining({
+        client: args.client,
+        userId: args.userId,
+        conversationId: args.training.conversationId,
+        clientTurnId: args.training.clientTurnId,
+        assistantMessageId: failureReplyCommitted ? assistantMessageId : null,
+        assistantText: failureReplyCommitted ? failureContent.text : "",
+        errorCodes: [args.errorCode],
+        meter: args.training.meter,
+        promptVersion: args.training.promptVersion,
+        attemptStatus: "failed",
+      });
+    }
+    return true;
   }
+  return false;
 }
 
 async function recordCommittedTraining(args: {
@@ -656,18 +1183,29 @@ async function recordCommittedTraining(args: {
   userId: string;
   conversationId: string;
   clientTurnId: string;
-  assistantMessageId: string;
+  assistantMessageId: string | null;
   assistantText: string;
   toolTrace?: unknown[];
   errorCodes?: string[];
-  latencyMs: number;
-  inputTokens?: number;
-  outputTokens?: number;
+  meter: AriTurnMeter;
+  promptVersion: string;
+  attemptStatus: "completed" | "failed" | "stopped";
   loopBudgetExhausted?: boolean;
   researchExpected?: boolean;
   hasSources?: boolean;
   capabilityIds?: string[];
 }): Promise<void> {
+  const stream = currentAriSseSession();
+  const runtimeSignals = new Set(currentAriRuntimeQualitySignals());
+  if (stream?.willReplaceText(args.assistantText)) {
+    runtimeSignals.add("stream_correction");
+  }
+  const meter = args.meter.snapshot({
+    attemptStatus: args.attemptStatus,
+    streamMode: stream?.transportEnabled
+      ? stream.mode === "text" ? "streamed" : "buffered"
+      : "none",
+  });
   const { data: userMessage } = await args.client.from("agent_messages")
     .select("id,content")
     .eq("user_id", args.userId)
@@ -687,16 +1225,34 @@ async function recordCommittedTraining(args: {
     userText,
     assistantText: args.assistantText,
     toolTrace: args.toolTrace,
-    promptVersion: TENANT_CONTEXT_VERSION,
+    promptVersion: args.promptVersion,
     modelVersion: ARI_MODEL_VERSION,
     capabilityIds: args.capabilityIds,
     errorCodes: args.errorCodes,
-    latencyMs: args.latencyMs,
-    inputTokens: args.inputTokens,
-    outputTokens: args.outputTokens,
+    latencyMs: meter.complete_ms,
+    inputTokens: meter.input_tokens,
+    outputTokens: meter.output_tokens,
+    cachedInputTokens: meter.cached_input_tokens,
+    thinkingTokens: meter.thinking_tokens,
+    modelCalls: meter.model_calls,
+    estimatedCostMicros: meter.estimated_cost_micros,
+    routeTier: meter.route_tier,
+    streamMode: meter.stream_mode,
+    runtimeKeys: meter.runtime_keys,
+    phaseMs: meter.phase_ms,
+    firstProgressMs: meter.first_progress_ms,
+    firstTextMs: meter.first_text_ms,
+    completeMs: meter.complete_ms,
+    pricingVersion: meter.pricing_version,
+    attemptStatus: meter.attempt_status,
+    answerReadyMs: meter.answer_ready_ms,
+    firstWordShownMs: meter.first_word_shown_ms,
+    paceTier: meter.pace_tier,
+    heldMs: meter.held_ms,
     loopBudgetExhausted: args.loopBudgetExhausted,
     researchExpected: args.researchExpected,
     hasSources: args.hasSources,
+    runtimeSignals: [...runtimeSignals],
   });
 }
 
@@ -710,30 +1266,9 @@ async function failUnstartedAttempt(args: {
   userId: string;
   attemptNumber: number;
   errorCode: string;
+  training?: AriTrainingContext;
 }): Promise<void> {
-  const now = new Date().toISOString();
-  const { data } = await args.client.from("agent_turn_attempts")
-    .update({
-      status: "failed",
-      error_code: args.errorCode.slice(0, 80),
-      terminal_at: now,
-      updated_at: now,
-    })
-    .eq("id", args.attemptId)
-    .eq("user_id", args.userId)
-    .eq("attempt_number", args.attemptNumber)
-    .eq("status", "accepted")
-    .select("id")
-    .maybeSingle();
-  if (data) {
-    await appendActivity({
-      client: args.client,
-      attemptId: args.attemptId,
-      userId: args.userId,
-      attemptNumber: args.attemptNumber,
-      eventType: "failed",
-    });
-  }
+  await failAttempt({ ...args, expectedStatus: "accepted" });
 }
 
 function taskStateResponse(err: TaskStateError): Response {
@@ -834,7 +1369,7 @@ function emitTaskEvent(args: {
   );
 }
 
-async function commitTaskAssistantTurn(args: {
+async function commitTaskAssistantTurnBase(args: {
   client: SupabaseClient;
   userId: string;
   conversationId: string;
@@ -846,6 +1381,8 @@ async function commitTaskAssistantTurn(args: {
   toolCalls?: Record<string, unknown>;
   clientTurnId?: string;
   nowIso: string;
+  brief?: unknown;
+  briefBrandId?: string | null;
 }): Promise<{ won: boolean; error: string | null }> {
   const { data, error } = await args.client
     .rpc("commit_agent_task_assistant_turn", {
@@ -861,6 +1398,8 @@ async function commitTaskAssistantTurn(args: {
       p_prompt_version: TENANT_CONTEXT_VERSION,
       p_model_version: ARI_MODEL_VERSION,
       p_now: args.nowIso,
+      p_brief: args.brief ?? null,
+      p_brief_brand_id: args.briefBrandId ?? null,
     });
   if (error) return { won: false, error: error.message };
   return { won: data === true, error: null };
@@ -929,6 +1468,7 @@ type CommitTextTurnArgs = {
   text: string;
   classification: string;
   startedAt: number;
+  meter: AriTurnMeter;
   choices?: AgentChoicesV2;
   handoffRoute?: string;
   structuredData?: Record<string, unknown>;
@@ -942,28 +1482,68 @@ type CommitTextTurnArgs = {
    * Map route guard, no repeated-sentence cut). Unset: on.
    */
   understandFirst?: boolean;
+  brief?: unknown;
+  briefBrandId?: string | null;
+  activityDetail?: boolean;
+  pace?: AriPaceV1;
+  legacyPaceHold?: boolean;
+  clientStreams?: boolean;
+  scheduleHousekeeping?: () => void;
+  /** #4637 Wave 3: add bounded server-owned suggestions to finished answers. */
+  shapesEnabled?: boolean;
+  ownerMessage?: string;
 };
 
-async function commitTextTurn(
+async function commitTextTurnBase(
   unguardedArgs: CommitTextTurnArgs,
 ): Promise<Response> {
+  const suggestions = unguardedArgs.shapesEnabled &&
+      !unguardedArgs.choices &&
+      !unguardedArgs.nextState.pending_question &&
+      !unguardedArgs.text.includes("?") &&
+      !/(?:question|clarif|proposal)/i.test(unguardedArgs.classification)
+    ? ariNextStepSuggestions(
+      `${unguardedArgs.ownerMessage ?? ""} ${unguardedArgs.classification}`,
+    )
+    : [];
+  const enrichedArgs: CommitTextTurnArgs = suggestions.length > 0
+    ? {
+      ...unguardedArgs,
+      choices: assertAgentChoicesV2({
+        schema_version: 2,
+        question_id: crypto.randomUUID(),
+        kind: "next_step",
+        prompt: "Try one next",
+        required_slot_keys: [],
+        options: suggestions.slice(0, 3).map((suggestion) => ({
+          id: suggestion.id,
+          label: suggestion.label,
+          payload: {
+            type: "task_command",
+            command: "start_new",
+            replacement_request: suggestion.message,
+          },
+        })),
+      }),
+    }
+    : unguardedArgs;
   // #3355 Wave B (I-ARI-HANDOFF-FIXABLE): every route this reply hands the
   // host must open a Host screen in the App Map; one that does not is
   // dropped and the text says how to get there instead.
   const legacyText = unguardedArgs.understandFirst === false;
   const routeGuard = legacyText
     ? {
-      text: unguardedArgs.text,
-      handoffRoute: unguardedArgs.handoffRoute,
-      choices: unguardedArgs.choices,
-      flowArtefact: unguardedArgs.flowArtefact,
+      text: enrichedArgs.text,
+      handoffRoute: enrichedArgs.handoffRoute,
+      choices: enrichedArgs.choices,
+      flowArtefact: enrichedArgs.flowArtefact,
       dropped: [] as string[],
     }
     : guardAriReplyRoutes({
-      text: unguardedArgs.text,
-      handoffRoute: unguardedArgs.handoffRoute,
-      choices: unguardedArgs.choices,
-      flowArtefact: unguardedArgs.flowArtefact,
+      text: enrichedArgs.text,
+      handoffRoute: enrichedArgs.handoffRoute,
+      choices: enrichedArgs.choices,
+      flowArtefact: enrichedArgs.flowArtefact,
     });
   if (routeGuard.dropped.length > 0) {
     console.warn(
@@ -972,7 +1552,7 @@ async function commitTextTurn(
     );
   }
   const args: CommitTextTurnArgs = {
-    ...unguardedArgs,
+    ...enrichedArgs,
     text: routeGuard.text,
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
@@ -987,18 +1567,19 @@ async function commitTextTurn(
   // #3355 P1 (D-6): the owner copy gate is the last word on what is shown.
   // #3355 rework 3 (R3-11): a reply never says the same line twice (the
   // model echoing a state line the server also adds, a resume prompt …).
-  const publicText = assertOwnerCopy(
+  const publicText = emitOwnerText(
+    "reply",
     legacyText
       ? sanitizeAriUserFacingDiagnostics(args.text)
       : dedupeReplySentences(sanitizeAriUserFacingDiagnostics(args.text)),
     {
       fallback: OWNER_PROSE_FALLBACK,
       surface: "chat_text_turn",
-      mode: "prose",
     },
   );
+  const streamCorrected = currentAriSseSession()?.willReplaceText(publicText) ??
+    false;
   const assistantMessageId = crypto.randomUUID();
-  const nowIso = new Date().toISOString();
   const finalState: TaskStateV1 =
     args.choices && args.nextState.pending_question
       ? {
@@ -1024,13 +1605,19 @@ async function commitTextTurn(
     args.previousSummary,
     stateSummaryEvent(args.classification, finalState),
   );
-  const content = {
+  const content: {
+    text: string;
+    structured?: Record<string, unknown>;
+  } = {
     text: publicText,
     ...((args.choices || args.handoffRoute || args.structuredData ||
-        args.flowArtefact || args.flowState)
+        args.flowArtefact || args.flowState || streamCorrected)
       ? {
         structured: {
           ...(args.structuredData ?? {}),
+          ...(streamCorrected
+            ? { stream: { mode: "streamed", corrected: true } }
+            : {}),
           ...(args.choices ? { choices: args.choices } : {}),
           ...(args.handoffRoute ? { handoff_route: args.handoffRoute } : {}),
           ...(args.flowArtefact ? { flow: args.flowArtefact } : {}),
@@ -1053,6 +1640,20 @@ async function commitTextTurn(
       "Ari stopped. Your message is still here.",
     );
   }
+  const workTrail = args.activityDetail
+    ? ariWorkTrailForAttempt(
+      currentAttempt.id,
+      Date.now() - args.startedAt,
+    )
+    : null;
+  if (workTrail) {
+    content.structured = {
+      ...(content.structured ?? {}),
+      work_trail: workTrail,
+    };
+  }
+  args.meter.markFirstText();
+  args.meter.markAnswerReady();
   if (
     !await appendActivity({
       client: args.client,
@@ -1060,6 +1661,16 @@ async function commitTextTurn(
       userId: args.userId,
       attemptNumber: currentAttempt.attempt_number,
       eventType: "finalizing_started",
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      detail: args.activityDetail
+        ? {
+          v: 1,
+          step_key: "answering",
+          label_key: "writing_answer",
+          label: "Finishing your answer",
+        }
+        : null,
     })
   ) {
     await failAttempt({
@@ -1068,13 +1679,52 @@ async function commitTextTurn(
       userId: args.userId,
       attemptNumber: currentAttempt.attempt_number,
       errorCode: "ACTIVITY_EVENT_FAILED",
+      training: {
+        conversationId: args.conversationId,
+        clientTurnId: args.clientTurnId,
+        meter: args.meter,
+        promptVersion: ariPromptVersionFor(
+          args.understandFirst !== false,
+          args.shapesEnabled === true,
+        ),
+      },
     });
+    args.meter.endPhase("commit");
     return errorResponse(
       500,
       "INTERNAL",
       "Finalization activity could not be recorded.",
     );
   }
+  const responsePace = args.pace ?? resolveAriPace({});
+  const paceKind = ariPaceTurnKind({
+    hasCheckedWork: args.meter.hasPaceAnswerStep() || Boolean(workTrail) ||
+      /(?:plan|research|read|lookup)/i.test(args.classification),
+    classification: args.classification,
+  });
+  if (args.legacyPaceHold && !args.clientStreams) {
+    await holdAriLegacyJson({
+      startedAtMs: args.startedAt,
+      floorMs: ariPaceFloorMs(responsePace, paceKind),
+    });
+    try {
+      await assertAttemptRunning(
+        args.client,
+        currentAttempt.id,
+        args.userId,
+        currentAttempt.attempt_number,
+      );
+    } catch {
+      clearAriActivityTrail(currentAttempt.id);
+      return errorResponse(
+        409,
+        "TURN_STOPPED",
+        "Ari stopped. Your message is still here.",
+      );
+    }
+  }
+  args.meter.startPhase("commit");
+  const commitNowIso = new Date().toISOString();
   const { data: won, error: commitError } = await args.client.rpc(
     "commit_agent_chat_assistant_turn",
     {
@@ -1091,9 +1741,12 @@ async function commitTextTurn(
       p_client_turn_id: args.clientTurnId,
       p_prompt_version: TENANT_CONTEXT_VERSION,
       p_model_version: ARI_MODEL_VERSION,
-      p_now: nowIso,
+      p_now: commitNowIso,
+      p_brief: args.brief ?? null,
+      p_brief_brand_id: args.briefBrandId ?? null,
     },
   );
+  args.meter.endPhase("commit");
   if (won !== true) {
     emitTaskEvent({
       intent: args.previousState.active_task?.intent ?? null,
@@ -1113,6 +1766,8 @@ async function commitTextTurn(
       ),
     );
   }
+  args.scheduleHousekeeping?.();
+  args.meter.markFirstWordShown();
   const agentRun = args.structuredData?.agent_run as
     | {
       status?: unknown;
@@ -1141,13 +1796,12 @@ async function commitTextTurn(
     assistantText: publicText,
     toolTrace: qualityTrace,
     errorCodes,
-    latencyMs: Date.now() - args.startedAt,
-    inputTokens: typeof agentRun?.usage?.input === "number"
-      ? agentRun.usage.input
-      : undefined,
-    outputTokens: typeof agentRun?.usage?.output === "number"
-      ? agentRun.usage.output
-      : undefined,
+    meter: args.meter,
+    promptVersion: ariPromptVersionFor(
+      args.understandFirst !== false,
+      args.shapesEnabled === true,
+    ),
+    attemptStatus: "completed",
     loopBudgetExhausted: agentRun?.reason === "budget" ||
       agentRun?.reason === "deadline",
     researchExpected: agentRun?.research_used === true,
@@ -1195,7 +1849,7 @@ async function commitTextTurn(
     startedAt: args.startedAt,
     success: true,
   });
-  return jsonResponse(200, {
+  const response = jsonResponse(200, {
     kind: "text",
     text: publicText,
     conversation_id: args.conversationId,
@@ -1210,6 +1864,8 @@ async function commitTextTurn(
     ...(args.handoffRoute ? { handoff_route: args.handoffRoute } : {}),
     ...(args.flowArtefact ? { flow: args.flowArtefact } : {}),
     ...(args.flowState !== undefined ? { flow_state: args.flowState } : {}),
+    pace: responsePace,
+    ...(workTrail ? { work_trail: workTrail } : {}),
     ...(args.structuredData?.site_question
       ? {
         site_question: args.structuredData
@@ -1217,6 +1873,8 @@ async function commitTextTurn(
       }
       : {}),
   });
+  clearAriActivityTrail(currentAttempt.id);
+  return response;
 }
 
 function jsonResponse(status: number, body: Response_): Response {
@@ -1286,21 +1944,38 @@ Deno.serve(async (req) => {
     // returns Deno's default 500 with no body, leaving the client with a
     // generic "Edge Function returned a non-2xx status code". Exception text
     // stays in structured logs only; the envelope never echoes it.
-    const wrapped = handle(req).catch((err: unknown) => {
-      logError("agent-chat uncaught handler error", err, { fn: "agent-chat" });
-      return errorResponse(500, "HANDLER_THREW", "agent-chat threw");
+    const streamRequested = await ariSseRequested(req);
+    const session = streamRequested ? new AriSseSession() : null;
+    const invoke = () =>
+      handle(req).catch((err: unknown) => {
+        logError("agent-chat uncaught handler error", err, {
+          fn: "agent-chat",
+        });
+        return errorResponse(500, "HANDLER_THREW", "agent-chat threw");
+      });
+    if (!session) return await invoke();
+    const work = Promise.resolve(runWithAriSseSession(session, invoke));
+    const finalized = work.then(async (response) => {
+      await session.complete(response);
+      return response;
     });
-
-    // #3429: the former local Promise.race emitted a false timeout while work
-    // continued and could later commit. The durable attempt authority and the
-    // user's cooperative Stop Ari control now own cancellation/late suppression.
-    return await wrapped;
+    // #3429: the durable attempt authority and cooperative Stop own
+    // cancellation. A closed SSE reader only stops presentation; the work is
+    // retained until its canonical commit finishes.
+    const enabled = await session.decision;
+    if (!enabled) return await finalized;
+    const edgeRuntime = (globalThis as unknown as {
+      EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void };
+    }).EdgeRuntime;
+    edgeRuntime?.waitUntil?.(finalized);
+    return session.response;
   });
 });
 
 async function handle(req: Request): Promise<Response> {
   const turnStartedAt = Date.now();
   const requestNow = new Date();
+  const turnMeter = new AriTurnMeter({ startedAtMs: requestNow.getTime() });
   // Parse + validate body
   let body: RequestBody;
   try {
@@ -1466,21 +2141,9 @@ async function handle(req: Request): Promise<Response> {
     );
   }
 
-  // #3355 Wave A (A5): a flow run idle for a day ends, so it never greets
-  // the host again or holds this chat. Best effort: a failed sweep is
-  // logged and the turn goes on.
-  try {
-    await sweepIdleAriFlowRunsForUser({ admin: serviceClient, userId });
-  } catch (error) {
-    logError("agent-chat flow run sweep failed", error, { fn: "agent-chat" });
-  }
-
-  // #3355 P1 (D-13): an approval stuck past its executing lease is settled
-  // from its receipt (or marked unknown) before this turn is judged.
-  await reconcileStalePendingActions(userId, serviceClient);
-
   // #3355: the flow engine switch is a feature flag (no secret), read once.
   const engineOn = await readFlowEngineEnabled(serviceClient);
+  if (engineOn) turnMeter.markRuntimeKey("ari_flow_engine");
 
   // #3355 P1 (D-1): the cap is judged after turn recognition. A client turn
   // that was already claimed is a replay and always returns its stored
@@ -1540,12 +2203,94 @@ async function handle(req: Request): Promise<Response> {
   // #3429: one service-owned claim creates or recovers the conversation,
   // provisional title, one user row, exact attachment binding, and one logical
   // attempt. Neither the app nor a second HTTP retry can create another row.
-  let conversationId: string;
   let conversationSummary: string | null = null;
+  let conversationBrief: unknown = null;
+  let conversationBriefBrandId: string | null = null;
+  let conversationBriefForCommit:
+    | ReturnType<
+      typeof buildAriConversationBrief
+    >
+    | null = null;
+  let turnRequirements: AriIntentRequirement[] = [];
   let activeBrand: AccessibleAgentBrand | null = null;
   let taskState = IDLE_TASK_STATE;
   let taskStateRevision = 0;
   let conversationTitle = "Plan with Ari";
+  let w2ActivityOn = false;
+  let w2LatencyOn = false;
+  let w2RoutingOn = false;
+  let w2StreamOn = false;
+  let w3ShapesOn = false;
+  let commitStoppedStreamPrefixForTurn: () => Promise<boolean> = () =>
+    Promise.resolve(false);
+  let stoppedStreamFinalizationStarted = false;
+  let legacyPaceHoldOn = false;
+  let turnPace: AriPaceV1 = resolveAriPace({});
+  let routeConfig: AriRoutingConfig = ariRoutingConfig({});
+  let selectedRouteTier: AriRouteTier = "quick";
+  let answerRouteOptions = ariGeminiRouteOptions("quick", routeConfig);
+  const applyQuickRoutingFallback = (): void => {
+    selectedRouteTier = "quick";
+    answerRouteOptions = ariGeminiRouteOptions("quick", routeConfig);
+  };
+  let housekeepingScheduled = false;
+  const scheduleTurnHousekeeping = (): void => {
+    if (!w2LatencyOn || housekeepingScheduled) return;
+    housekeepingScheduled = true;
+    scheduleAriBackground(async () => {
+      await Promise.allSettled([
+        sweepIdleAriFlowRunsForUser({ admin: serviceClient, userId }),
+        reconcileStalePendingActions(userId, serviceClient),
+      ]);
+    });
+  };
+  const commitTaskAssistantTurn = (
+    args: Parameters<typeof commitTaskAssistantTurnBase>[0],
+  ) =>
+    commitTaskAssistantTurnBase({
+      ...args,
+      brief: args.brief ?? conversationBriefForCommit,
+      briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
+    });
+  const commitTextTurn = async (args: CommitTextTurnArgs) => {
+    const response = await commitTextTurnBase({
+      ...args,
+      brief: args.brief ?? conversationBriefForCommit,
+      briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
+      activityDetail: w2ActivityOn,
+      pace: turnPace,
+      legacyPaceHold: legacyPaceHoldOn,
+      clientStreams: currentAriSseSession()?.transportEnabled === true,
+      scheduleHousekeeping: scheduleTurnHousekeeping,
+      shapesEnabled: w3ShapesOn,
+      ownerMessage: args.ownerMessage ?? requestMessage,
+    });
+    if (response.status === 409) {
+      const payload = await response.clone().json().catch(() => null) as {
+        code?: unknown;
+      } | null;
+      if (payload?.code === "TURN_STOPPED") {
+        await commitStoppedStreamPrefixForTurn();
+      }
+    }
+    return response;
+  };
+  const commitPendingTurn = (
+    args: Omit<Parameters<typeof commitPendingTurnBase>[0], "callerClient">,
+  ) =>
+    commitPendingTurnBase({
+      ...args,
+      callerClient: userClient,
+      brief: args.brief ?? conversationBriefForCommit,
+      briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
+      requirements: args.requirements ?? turnRequirements,
+      activityDetail: w2ActivityOn,
+      pace: turnPace,
+      legacyPaceHold: legacyPaceHoldOn,
+      clientStreams: currentAriSseSession()?.transportEnabled === true,
+      scheduleHousekeeping: scheduleTurnHousekeeping,
+      shapesEnabled: w3ShapesOn,
+    });
   if (body.conversation_id) {
     const { data: convo, error: convoErr } = await userClient
       .from("agent_conversations")
@@ -1615,14 +2360,22 @@ async function handle(req: Request): Promise<Response> {
     }
   } else {
     if (accessibleBrands.length > 0 && !body.brand_id) {
-      return tenantScopeResponse(
-        409,
-        "BRAND_CONTEXT_REQUIRED",
-        "Select a brand before starting a new Ari chat.",
-        "new",
-        false,
-        accessibleBrands.length,
-      );
+      if (accessibleBrands.length === 1) {
+        // #4637: a single accessible brand is an identity proof, not a guess.
+        // Bind it before the durable claim so every later read/write keeps the
+        // same #2013 tenant boundary.
+        activeBrand = accessibleBrands[0];
+        body.brand_id = activeBrand.id;
+      } else {
+        return tenantScopeResponse(
+          409,
+          "BRAND_CONTEXT_REQUIRED",
+          "Choose which brand you want to use for this chat.",
+          "new",
+          false,
+          accessibleBrands.length,
+        );
+      }
     }
     if (body.brand_id) {
       try {
@@ -1770,10 +2523,156 @@ async function handle(req: Request): Promise<Response> {
         : "Failed to accept this message safely.",
     );
   }
-  conversationId = claimed.conversation_id;
+  const conversationId = claimed.conversation_id;
   const userMessageId = claimed.message_id;
   const attemptId = claimed.attempt_id;
   const attemptNumber = claimed.attempt_number;
+  currentAriSseSession()?.setIdentity({
+    clientTurnId: body.client_turn_id,
+    attemptNumber,
+    conversationId,
+  });
+  const emitTurnVerification = async (): Promise<void> => {
+    if (!w2ActivityOn) return;
+    await appendActivity({
+      client: serviceClient,
+      attemptId,
+      userId,
+      attemptNumber,
+      eventType: "verification_started",
+      meter: turnMeter,
+      activityDetail: true,
+      detail: {
+        v: 1,
+        step_key: "verify",
+        label_key: "checking_facts",
+        label: "Checking the facts against your records",
+      },
+    });
+  };
+  // Resolve the runtime identity immediately after the durable claim. A turn
+  // that fails before prompt construction still archives the rollout's real
+  // prompt version instead of guessing the on-path version.
+  const [understandFirst, w2Activity, w3Shapes] = await Promise.all([
+    readAriUnderstandFirst(serviceClient, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W2_ACTIVITY, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W3_SHAPES, activeBrand?.id ?? null),
+  ]);
+  w2ActivityOn = w2Activity.on;
+  w3ShapesOn = w3Shapes.on;
+  turnPace = resolveAriPace(w2Activity.config);
+  turnMeter.setPaceTier(turnPace.tier);
+  const turnPromptVersion = ariPromptVersionFor(understandFirst, w3ShapesOn);
+  const turnTraining = (): AriTrainingContext => ({
+    conversationId,
+    clientTurnId: body.client_turn_id,
+    meter: turnMeter,
+    promptVersion: turnPromptVersion,
+  });
+  let earlyUnderstandingDetailEmitted = false;
+  // The first truthful detail belongs on the durable accepted attempt. Write
+  // it after the three runtime reads needed to label it, before every other
+  // rollout, housekeeping task, and context read. A replay never adds another
+  // first step; only the claim winner has `created=true`.
+  if (w2ActivityOn && claimed.created === true) {
+    earlyUnderstandingDetailEmitted = await appendActivity({
+      client: serviceClient,
+      attemptId,
+      userId,
+      attemptNumber,
+      eventType: "model_started",
+      meter: turnMeter,
+      activityDetail: true,
+      detail: {
+        v: 1,
+        step_key: "understanding",
+        label_key: "reading_message",
+        label: "Reading your message",
+      },
+    });
+    if (!earlyUnderstandingDetailEmitted) {
+      await failUnstartedAttempt({
+        client: serviceClient,
+        attemptId,
+        userId,
+        attemptNumber,
+        errorCode: "ACTIVITY_EVENT_FAILED",
+        training: turnTraining(),
+      });
+      return errorResponse(500, "INTERNAL", "Failed to record progress.");
+    }
+  }
+  const [
+    w1ToolSelection,
+    w1Answers,
+    w1Flows,
+    w1Memory,
+    w1Batch,
+    w2Latency,
+    w2Routing,
+    w2Stream,
+    legacyPaceHold,
+  ] = await Promise.all([
+    readAriRollout(
+      serviceClient,
+      ARI_W1_TOOL_SELECTION,
+      activeBrand?.id ?? null,
+    ),
+    readAriRollout(serviceClient, ARI_W1_ANSWERS, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W1_FLOWS, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W1_MEMORY, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W1_BATCH, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W2_LATENCY, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W2_ROUTING, activeBrand?.id ?? null),
+    readAriRollout(serviceClient, ARI_W2_STREAM, activeBrand?.id ?? null),
+    readAriRollout(
+      serviceClient,
+      ARI_PACE_LEGACY_HOLD_KEY,
+      activeBrand?.id ?? null,
+    ),
+  ]);
+  w2LatencyOn = w2Latency.on;
+  w2RoutingOn = w2Routing.on;
+  w2StreamOn = w2Stream.on;
+  currentAriSseSession()?.enableTransport(w2StreamOn);
+  legacyPaceHoldOn = legacyPaceHold.on;
+  routeConfig = ariRoutingConfig(w2Routing.config);
+  answerRouteOptions = ariGeminiRouteOptions("quick", routeConfig);
+  const batchEnabled = w1Batch.on && ariUiCapabilities?.features?.batch === 1;
+  if (understandFirst) {
+    turnMeter.markRuntimeKey("ari-understand-first-3355");
+  }
+  for (
+    const [key, decision] of [
+      [ARI_W1_TOOL_SELECTION, w1ToolSelection],
+      [ARI_W1_ANSWERS, w1Answers],
+      [ARI_W1_FLOWS, w1Flows],
+      [ARI_W1_MEMORY, w1Memory],
+      [ARI_W1_BATCH, w1Batch],
+      [ARI_W2_ACTIVITY, w2Activity],
+      [ARI_W2_LATENCY, w2Latency],
+      [ARI_W2_ROUTING, w2Routing],
+      [ARI_W2_STREAM, w2Stream],
+      [ARI_W3_SHAPES, w3Shapes],
+      [ARI_PACE_LEGACY_HOLD_KEY, legacyPaceHold],
+    ] as const
+  ) {
+    if (decision.on) turnMeter.markRuntimeKey(key);
+  }
+  // Rollout off preserves the original ordering and semantics. Rollout on
+  // defers only these two non-authoritative chores until a successful commit.
+  if (!w2LatencyOn) {
+    try {
+      await sweepIdleAriFlowRunsForUser({ admin: serviceClient, userId });
+    } catch (error) {
+      logError("agent-chat flow run sweep failed", error, {
+        fn: "agent-chat",
+      });
+    }
+    await reconcileStalePendingActions(userId, serviceClient);
+  }
+  let bareAffirmationPendingId: string | null = null;
+  let amendmentSystemContext = "";
   if (websiteKickoff && engineOn) {
     await markEngineOriginTurn(serviceClient, userId, attemptId);
   }
@@ -1788,7 +2687,9 @@ async function handle(req: Request): Promise<Response> {
   try {
     const { data: canonicalConversation, error: canonicalConversationError } =
       await userClient.from("agent_conversations")
-        .select("summary,brand_id,title,task_state,task_state_revision")
+        .select(
+          "summary,brand_id,title,brief,brief_brand_id,brief_revision,task_state,task_state_revision",
+        )
         .eq("id", conversationId)
         .eq("user_id", userId)
         .single();
@@ -1801,6 +2702,18 @@ async function handle(req: Request): Promise<Response> {
     }
     conversationSummary = typeof canonicalConversation.summary === "string"
       ? canonicalConversation.summary
+      : null;
+    conversationBrief = canonicalConversation.brief ?? null;
+    conversationBriefBrandId = typeof canonicalConversation.brief_brand_id ===
+        "string"
+      ? canonicalConversation.brief_brand_id
+      : null;
+    conversationBriefForCommit = w1Memory.on && activeBrand
+      ? buildAriConversationBrief({
+        previous: conversationBrief,
+        brand: { id: activeBrand.id, name: activeBrand.name },
+        openRequest: requestMessage,
+      })
       : null;
     conversationTitle = typeof canonicalConversation.title === "string" &&
         canonicalConversation.title.trim().length > 0
@@ -1969,6 +2882,27 @@ async function handle(req: Request): Promise<Response> {
             "string"
           ? (existingAssistant.content as { text: string }).text
           : "";
+      const storedFailure = (existingAssistant.content as {
+        structured?: { failure?: { v?: unknown } };
+      })?.structured?.failure;
+      if (storedFailure?.v === 1) {
+        const { data: failedAttempt } = await serviceClient
+          .from("agent_turn_attempts")
+          .select("status,error_code")
+          .eq("id", attemptId)
+          .eq("user_id", userId)
+          .maybeSingle();
+        return jsonResponse(200, {
+          kind: "error",
+          code: typeof failedAttempt?.error_code === "string"
+            ? failedAttempt.error_code
+            : "ACCEPTED_RESPONSE_FAILED",
+          message: storedText,
+          conversation_id: conversationId,
+          client_turn_id: body.client_turn_id,
+          attempt_status: "failed",
+        });
+      }
       const storedChoices = validateAgentChoicesV2(
         (existingAssistant.content as { structured?: { choices?: unknown } })
           ?.structured?.choices,
@@ -2020,6 +2954,87 @@ async function handle(req: Request): Promise<Response> {
           }
           : {}),
       });
+    }
+
+    // #4637 Slice 1: replay has already returned above. A retried old turn
+    // therefore cannot mutate a proposal that a newer turn created.
+    const { data: pendingRows, error: pendingReadError } = await serviceClient
+      .from("agent_pending_actions")
+      .select("id,tool_name,tool_args")
+      .eq("user_id", userId)
+      .eq("conversation_id", conversationId)
+      .eq("source", "ari")
+      .eq("status", "pending")
+      .order("server_proposed_at", { ascending: false })
+      .limit(3);
+    if (pendingReadError) {
+      await failUnstartedAttempt({
+        client: serviceClient,
+        attemptId,
+        userId,
+        attemptNumber,
+        errorCode: "AMENDMENT_GUARD_UNAVAILABLE",
+        training: turnTraining(),
+      });
+      return errorResponse(
+        503,
+        "DEPENDENCY_UNAVAILABLE",
+        "I couldn't safely check the waiting card. Ask me to show it again.",
+      );
+    }
+    const pending = (pendingRows ?? []) as SupersededAriProposal[];
+    const isBareAffirmation = pending.length > 0 &&
+      !choiceSubmission && !flowAnswer && attachmentIds.length === 0 &&
+      isBareAriAffirmation(requestMessage);
+    if (isBareAffirmation) {
+      bareAffirmationPendingId = pending[0].id;
+      const { data: affirmationBound, error: affirmationError } =
+        await serviceClient.rpc("ari_bind_pending_affirmation", {
+          p_user_id: userId,
+          p_conversation_id: conversationId,
+          p_user_message_id: userMessageId,
+          p_pending_action_id: bareAffirmationPendingId,
+        });
+      if (affirmationError || affirmationBound !== true) {
+        await failUnstartedAttempt({
+          client: serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+          errorCode: "AFFIRMATION_BIND_FAILED",
+          training: turnTraining(),
+        });
+        return errorResponse(
+          503,
+          "DEPENDENCY_UNAVAILABLE",
+          "I couldn't safely bind that answer to the card. Tap Confirm on the card instead.",
+        );
+      }
+    } else if (pending.length > 0) {
+      const { data: superseded, error: supersedeError } = await serviceClient
+        .rpc("ari_supersede_pending_on_owner_turn", {
+          p_user_id: userId,
+          p_conversation_id: conversationId,
+          p_user_message_id: userMessageId,
+        });
+      if (supersedeError) {
+        await failUnstartedAttempt({
+          client: serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+          errorCode: "AMENDMENT_SUPERSEDE_FAILED",
+          training: turnTraining(),
+        });
+        return errorResponse(
+          503,
+          "DEPENDENCY_UNAVAILABLE",
+          "That card changed after your message. Ask Ari to show it again.",
+        );
+      }
+      amendmentSystemContext = ariAmendmentSystemNote(
+        (superseded ?? []) as SupersededAriProposal[],
+      );
     }
 
     let liveChoices: AgentChoicesV2 | null = null;
@@ -2114,6 +3129,46 @@ async function handle(req: Request): Promise<Response> {
       );
     }
     executionOwned = true;
+    turnMeter.startPhase("pre_model");
+    if (
+      w2ActivityOn && !earlyUnderstandingDetailEmitted &&
+      !await appendActivity({
+        client: serviceClient,
+        attemptId,
+        userId,
+        attemptNumber,
+        eventType: "model_started",
+        meter: turnMeter,
+        activityDetail: true,
+        detail: {
+          v: 1,
+          step_key: "understanding",
+          label_key: "reading_message",
+          label: "Reading your message",
+        },
+      })
+    ) {
+      return errorResponse(500, "INTERNAL", "Failed to record progress.");
+    }
+    if (bareAffirmationPendingId) {
+      return await commitTextTurn({
+        understandFirst,
+        client: serviceClient,
+        userId,
+        conversationId,
+        clientTurnId: body.client_turn_id,
+        previousState: taskState,
+        nextState: taskState,
+        expectedRevision: taskStateRevision,
+        previousSummary: conversationSummary,
+        brief: conversationBriefForCommit,
+        briefBrandId: activeBrand?.id ?? null,
+        text: "Tap Confirm on the card to go ahead.",
+        classification: "pending_action_affirmation",
+        startedAt: turnStartedAt,
+        meter: turnMeter,
+      });
+    }
     if (
       attemptNumber > 1 && !await appendActivity({
         client: serviceClient,
@@ -2121,6 +3176,16 @@ async function handle(req: Request): Promise<Response> {
         userId,
         attemptNumber,
         eventType: "automated_retry_started",
+        meter: turnMeter,
+        activityDetail: w2ActivityOn,
+        detail: w2ActivityOn
+          ? {
+            v: 1,
+            step_key: "retry",
+            label_key: "retrying",
+            label: "Trying that check again",
+          }
+          : null,
       })
     ) {
       return errorResponse(
@@ -2166,6 +3231,7 @@ async function handle(req: Request): Promise<Response> {
         text: flowSideFailureText(flowSide?.artefact ?? null),
         classification: "flow_engine_side_failed",
         startedAt: turnStartedAt,
+        meter: turnMeter,
         ...(sideChoices ? { choices: sideChoices } : {}),
         ...flowReplyStructured(flowSide?.artefact ?? null),
         flowArtefact: flowSide?.artefact ?? null,
@@ -2185,10 +3251,6 @@ async function handle(req: Request): Promise<Response> {
     // Off: the turn runs as before #3355 — no intent read or start_flow, no
     // brand snapshot, screen context or memory lines in the prompt, no
     // reply claim check and no ask-the-team offer.
-    const understandFirst = await readAriUnderstandFirst(
-      serviceClient,
-      activeBrand?.id ?? null,
-    );
     // #4453 Website workspace: the turn came from the workspace's Ari panel.
     // Its tools exist only on the switch's on path; with the switch off (or
     // no brand) the turn runs as an ordinary one.
@@ -2264,6 +3326,15 @@ async function handle(req: Request): Promise<Response> {
     const intentHints = collectAriIntentHints(semanticMessage, intentOpenFlow);
     const intentSafetyReply = ariDeterministicSafetyReply(semanticMessage) !==
       null;
+    const spendSnapshotPromise = w2RoutingOn
+      ? readAriSpendSnapshot(serviceClient, activeBrand?.id ?? null)
+      : Promise.resolve({
+        spentMicros: 0,
+        deepTurns: 0,
+        available: true,
+        at: Date.now(),
+      });
+    turnMeter.endPhase("pre_model");
     const intentResult = await readAriIntent({
       input: {
         message: semanticMessage,
@@ -2292,14 +3363,64 @@ async function handle(req: Request): Promise<Response> {
         : injection.flagged
         ? "injection"
         : null,
-      call: async (request) =>
-        (await callGeminiStructured({
-          systemPrompt: request.systemPrompt,
-          contents: request.contents,
-          responseSchema: request.schema,
-          signal: request.signal,
-        })).value,
+      call: async (request) => {
+        turnMeter.markModelCallStarted();
+        try {
+          return (await callGeminiStructured({
+            systemPrompt: request.systemPrompt,
+            contents: request.contents,
+            responseSchema: request.schema,
+            signal: request.signal,
+          }).then((result) => {
+            turnMeter.addModelUsage(result.usage);
+            return result;
+          })).value;
+        } catch (error) {
+          throw error;
+        }
+      },
     });
+    turnMeter.addPhase("intent", intentResult.elapsedMs);
+    const deterministicDifficulty = deterministicAriDifficulty({
+      message: semanticMessage,
+      hasAttachment: attachmentIds.length > 0,
+      repeatedOrFrustrated:
+        /\b(?:again|still|frustrat|keeps? (?:asking|failing))\b/i.test(
+          semanticMessage,
+        ),
+    });
+    if (w2RoutingOn) {
+      const desired = resolveAriDifficulty({
+        deterministic: deterministicDifficulty,
+        intentTier: intentResult.read.difficulty,
+        intentReasons: intentResult.read.difficulty_reasons,
+        intentConfidence: intentResult.read.confidence,
+      });
+      const spend = await spendSnapshotPromise;
+      const capped = capAriDifficulty({
+        desired: desired.tier,
+        config: routeConfig,
+        spentMicros: spend.available
+          ? spend.spentMicros
+          : routeConfig.daily_budget_micros,
+        deepTurns: spend.deepTurns,
+      });
+      turnMeter.setRouteTier(capped.tier);
+      selectedRouteTier = capped.tier;
+      answerRouteOptions = ariGeminiRouteOptions(capped.tier, routeConfig);
+      if (capped.capped) {
+        noteAriRuntimeQualitySignal("routing_capped");
+        console.info(
+          "[agent-chat] routing_capped",
+          JSON.stringify({
+            fn: "agent-chat",
+            desired: desired.tier,
+            selected: capped.tier,
+            spend_available: spend.available,
+          }),
+        );
+      }
+    }
     const turnRoute = routeAriTurn({
       result: intentResult,
       hints: intentHints,
@@ -2309,6 +3430,193 @@ async function handle(req: Request): Promise<Response> {
       safetyReply: intentSafetyReply,
       isReadTool: (toolName) => isReadOnlyAgentToolCall(toolName, {}),
     });
+    const routeTargetsWrite = turnRoute.wantsAction &&
+      (!turnRoute.targetTool ||
+        !isReadOnlyAgentToolCall(turnRoute.targetTool, {}));
+    const streamTextTurn = Boolean(ownerTurnText) && !choiceSubmission &&
+      !flowAnswer && !websiteKickoff && body.workflow_context === undefined &&
+      !intentOpenFlow && !intentSafetyReply && !amendmentSystemContext &&
+      !routeTargetsWrite && !hostAsksForWrite(semanticMessage);
+    const streamStated = extractStatedSlots([semanticMessage]);
+    const streamWriteObjects = [
+      ...new Set([
+        ...(streamStated.code ? [streamStated.code] : []),
+        ...(streamStated.codes ?? []),
+        ...Object.keys(streamStated.per_code ?? {}),
+        ...(typeof turnRoute.statedValues.code === "string"
+          ? [turnRoute.statedValues.code]
+          : []),
+        ...(typeof turnRoute.statedValues.title === "string"
+          ? [turnRoute.statedValues.title]
+          : []),
+      ]),
+    ];
+    currentAriSseSession()?.begin({
+      mode: streamTextTurn ? "text" : "buffered",
+      pace: turnPace,
+      ownerText: semanticMessage,
+      knownSlots: {
+        brand: activeBrand?.name ?? null,
+        currency: activeBrand?.default_currency ?? null,
+      },
+      writeObjects: streamWriteObjects,
+    });
+    let stoppedStreamCommit: Promise<boolean> | null = null;
+    commitStoppedStreamPrefixForTurn = (): Promise<boolean> => {
+      if (stoppedStreamCommit) return stoppedStreamCommit;
+      const stream = currentAriSseSession();
+      const text = stream?.mode === "text" ? stream.releasedText : "";
+      if (!text.trim()) return Promise.resolve(false);
+      // Every entry path (provider pulse or the later commit race) must make
+      // finally join this memoized result and avoid a second null-assistant
+      // stopped training row.
+      stoppedStreamFinalizationStarted = true;
+      stoppedStreamCommit = (async () => {
+        const shownText = text.trim();
+        let guardedText: string;
+        try {
+          guardedText = await guardReplyClaims({
+            understandFirst,
+            text: shownText,
+            history,
+            current: semanticMessage,
+            modelStated: turnRoute.statedValues,
+            userClient,
+            userId,
+            conversationId,
+            brandId: activeBrand?.id ?? null,
+            brandRole: activeBrand?.role ?? null,
+            intent: intentResult.read,
+            intentFromModel: intentResult.source === "model",
+            observations: [],
+            turnStartedAt,
+            meter: turnMeter,
+          });
+        } catch (error) {
+          console.error(
+            "[agent-chat] stopped stream prefix guard failed",
+            error instanceof Error ? error.message.slice(0, 120) : "unknown",
+          );
+          return false;
+        }
+        if (guardedText.trim() !== shownText) {
+          console.error(
+            "[agent-chat] stopped stream prefix rejected",
+            JSON.stringify({
+              fn: "agent-chat",
+              reason: "released_prefix_changed_by_final_guard",
+            }),
+          );
+          return false;
+        }
+        const assistantMessageId = crypto.randomUUID();
+        turnMeter.markFirstText();
+        const { data: won, error } = await serviceClient.rpc(
+          "commit_agent_chat_stopped_stream",
+          {
+            p_attempt_id: attemptId,
+            p_attempt_number: attemptNumber,
+            p_user_id: userId,
+            p_conversation_id: conversationId,
+            p_client_turn_id: body.client_turn_id,
+            p_assistant_message_id: assistantMessageId,
+            p_content: {
+              text: shownText,
+              structured: {
+                stream: { mode: "streamed", state: "stopped" },
+              },
+            },
+            p_prompt_version: TENANT_CONTEXT_VERSION,
+            p_model_version: ARI_MODEL_VERSION,
+            p_now: new Date().toISOString(),
+          },
+        );
+        if (error || won !== true) {
+          console.error(
+            "[agent-chat] stopped stream prefix commit failed",
+            error?.message ?? "attempt no longer matched",
+          );
+          return false;
+        }
+        await recordCommittedTraining({
+          client: serviceClient,
+          userId,
+          conversationId,
+          clientTurnId: body.client_turn_id,
+          assistantMessageId,
+          assistantText: shownText,
+          errorCodes: ["TURN_STOPPED"],
+          meter: turnMeter,
+          promptVersion: turnPromptVersion,
+          attemptStatus: "stopped",
+        });
+        return true;
+      })();
+      return stoppedStreamCommit;
+    };
+    const assertStreamAttemptRunning = async (): Promise<void> => {
+      try {
+        await assertAttemptRunning(
+          serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+        );
+      } catch (error) {
+        // Stop owns terminal state. Publish only units the stream truth gate
+        // already released. Start its guarded durable commit without awaiting
+        // it here: this callback must reject immediately so agentGemini can
+        // cancel the live provider reader inside the one-second Stop bound.
+        // The handler's finally block awaits the same memoized work before any
+        // response/waitUntil can finish.
+        void commitStoppedStreamPrefixForTurn();
+        throw error;
+      }
+    };
+    const ariStreamingCallOptions = (
+      options: { resetBeforeCall?: boolean } = {},
+    ) => {
+      const stream = currentAriSseSession();
+      if (!stream?.transportEnabled || stream.mode !== "text") return {};
+      if (options.resetBeforeCall) stream.reset("retry");
+      return {
+        onTextChunk: async (chunk: string) => {
+          await assertStreamAttemptRunning();
+          const releasedBefore = stream.releasedText.length;
+          stream.pushTextChunk(chunk);
+          if (stream.releasedText.length > releasedBefore) {
+            turnMeter.markFirstText();
+          }
+        },
+        onStreamPulse: async () => {
+          await assertStreamAttemptRunning();
+        },
+        onStreamRetry: () => stream.reset("retry"),
+        shouldFallbackToBlocking: () => stream.releasedText.length === 0,
+      };
+    };
+    if (w1Memory.on && activeBrand) {
+      const requirementTask = turnRoute.targetTool ??
+        turnRoute.startFlowHint ?? taskState.active_task?.intent ?? null;
+      conversationBriefForCommit = buildAriConversationBrief({
+        previous: conversationBrief,
+        brand: { id: activeBrand.id, name: activeBrand.name },
+        openRequest: semanticMessage,
+        requirements: turnRoute.requirements,
+        requirementTask,
+        replaceRequirements: turnRoute.wantsAction &&
+          !turnRoute.amendsPending,
+      });
+    }
+    turnRequirements = w1Answers.on || w1Flows.on
+      ? [
+        ...(
+          w1Memory.on && conversationBriefForCommit
+            ? conversationBriefForCommit.requirements
+            : turnRoute.requirements
+        ),
+      ]
+      : [];
     console.info(
       "[agent-chat] intent read",
       JSON.stringify({
@@ -2317,10 +3625,12 @@ async function handle(req: Request): Promise<Response> {
         reason: intentResult.source === "hints" ? intentResult.reason : null,
         intent: intentResult.read.intent,
         confidence: intentResult.read.confidence,
+        difficulty: intentResult.read.difficulty,
+        route_tier: selectedRouteTier,
         route: turnRoute.label,
         elapsed_ms: intentResult.elapsedMs,
         // #3355 ship-prep: the prompt this turn runs (v30 with the switch off).
-        prompt_version: ariPromptVersionFor(understandFirst),
+        prompt_version: ariPromptVersionFor(understandFirst, w3ShapesOn),
         understand_first: understandFirst,
       }),
     );
@@ -2368,7 +3678,8 @@ async function handle(req: Request): Promise<Response> {
             nextState: taskState,
             expectedRevision: taskStateRevision,
             previousSummary: conversationSummary,
-            text: assertOwnerCopy(
+            text: emitOwnerText(
+              "failure",
               err.code === "ROLE_CHECK_UNAVAILABLE"
                 ? "I couldn't check your role on this brand just now, so nothing was changed. Try again in a moment."
                 : OWNER_SPOKEN_REFUSAL_CODES.has(err.code)
@@ -2378,11 +3689,11 @@ async function handle(req: Request): Promise<Response> {
                 fallback:
                   "Only a brand admin or the owner can make that change. Nothing was changed.",
                 surface: "flow_refusal",
-                mode: "prose",
               },
             ),
             classification: "flow_engine_refused",
             startedAt: turnStartedAt,
+            meter: turnMeter,
             flowState: decision.state,
           });
         }
@@ -2393,10 +3704,9 @@ async function handle(req: Request): Promise<Response> {
           service: serviceClient,
           userId,
           conversationId,
-          text: assertOwnerCopy(decision.ack, {
+          text: emitOwnerText("reply", decision.ack, {
             fallback: "Okay.",
             surface: "flow_ack",
-            mode: "prose",
           }),
           artefact: null,
           state: decision.state,
@@ -2421,6 +3731,7 @@ async function handle(req: Request): Promise<Response> {
         previousSummary: conversationSummary,
         toolName: tool.name,
         toolArgs: decision.tool_args,
+        scopeText: semanticMessage,
         proposalContext: decision.rows.length > 0
           ? {
             flow_rows: decision.rows,
@@ -2432,6 +3743,7 @@ async function handle(req: Request): Promise<Response> {
           : null,
         classification: "flow_engine_proposal",
         startedAt: turnStartedAt,
+        meter: turnMeter,
       });
     };
     const commitFlowReply = async (
@@ -2453,6 +3765,7 @@ async function handle(req: Request): Promise<Response> {
         text: decision.text,
         classification: decision.classification,
         startedAt: turnStartedAt,
+        meter: turnMeter,
         ...(choices ? { choices } : {}),
         ...(decision.handoff_route
           ? { handoffRoute: decision.handoff_route }
@@ -2506,6 +3819,7 @@ async function handle(req: Request): Promise<Response> {
           ? turnRoute.flow
           : flowRouteFromHints(semanticMessage),
         legacy: !understandFirst,
+        wave1: w1Flows.on,
         // #3355: a contact list attached in the chat, read only when the
         // import flow needs it (same scope checks as the model's read).
         attachments: () =>
@@ -2544,10 +3858,9 @@ async function handle(req: Request): Promise<Response> {
           service: serviceClient,
           userId,
           conversationId,
-          text: assertOwnerCopy(decision.resume.text, {
+          text: emitOwnerText("reply", decision.resume.text, {
             fallback: "I've paused this setup so I can help with that first.",
             surface: "flow_parked",
-            mode: "prose",
           }),
           artefact: decision.resume,
           state: decision.state,
@@ -2576,6 +3889,7 @@ async function handle(req: Request): Promise<Response> {
             : "That question isn't open any more, so nothing changed.",
           classification: "flow_engine_stale",
           startedAt: turnStartedAt,
+          meter: turnMeter,
           flowState: decision.state,
         });
       }
@@ -2589,10 +3903,9 @@ async function handle(req: Request): Promise<Response> {
             service: serviceClient,
             userId,
             conversationId,
-            text: assertOwnerCopy(decision.ack, {
+            text: emitOwnerText("reply", decision.ack, {
               fallback: "Okay.",
               surface: "flow_ack",
-              mode: "prose",
             }),
             artefact: null,
             state: decision.state,
@@ -2638,6 +3951,7 @@ async function handle(req: Request): Promise<Response> {
           flowAnswer: null,
           engineEnabled: engineOn,
           otherLaneActive: false,
+          wave1: w1Flows.on,
           attachments: () =>
             readTurnAttachmentTexts({
               serviceClient,
@@ -2657,6 +3971,7 @@ async function handle(req: Request): Promise<Response> {
     // or proposal ends the turn as before.
     let modelFlowDecision: FlowTurnDecision | null = null;
     let setupTextBounced = false;
+    let answerShapeBounced = false;
     let announcedWriteBounced = false;
     // #3355 rework 9 (fix 1): one bounce for a memory claim with no save.
     let memoryClaimBounced = false;
@@ -2696,10 +4011,9 @@ async function handle(req: Request): Promise<Response> {
           service: serviceClient,
           userId,
           conversationId,
-          text: assertOwnerCopy(decision.ack, {
+          text: emitOwnerText("reply", decision.ack, {
             fallback: "Okay.",
             surface: "flow_ack",
-            mode: "prose",
           }),
           artefact: null,
           state: decision.state,
@@ -2739,6 +4053,7 @@ async function handle(req: Request): Promise<Response> {
           "I couldn't start that setup just now, so nothing was changed. Tell me what you'd like to create and I'll help with it here.",
         classification: "flow_start_unavailable",
         startedAt: turnStartedAt,
+        meter: turnMeter,
         ...(flowParked ? { flowState: flowParked.state } : {}),
       });
     };
@@ -2777,10 +4092,9 @@ async function handle(req: Request): Promise<Response> {
           service: serviceClient,
           userId,
           conversationId,
-          text: assertOwnerCopy(leadGuard.text, {
+          text: emitOwnerText("reply", leadGuard.text, {
             fallback: ASK_TEAM_LEAD,
             surface: "ask_team_lead",
-            mode: "prose",
           }),
           artefact: null,
           state: flowParked?.state ?? null,
@@ -2822,6 +4136,7 @@ async function handle(req: Request): Promise<Response> {
             previousSummary: conversationSummary,
             toolName: tool.name,
             toolArgs: askArgs,
+            scopeText: semanticMessage,
             proposalContext: {
               flow_title: ARI_ASK_TEAM_TITLE,
               flow_rows: [
@@ -2832,6 +4147,7 @@ async function handle(req: Request): Promise<Response> {
             },
             classification: "ari_escalation_ask_team",
             startedAt: turnStartedAt,
+            meter: turnMeter,
           });
         };
         return { response: await commitAskTeamCard(), note: null };
@@ -2845,9 +4161,26 @@ async function handle(req: Request): Promise<Response> {
       }
     };
 
+    // Load the bounded recent transcript plus an explicit eight-owner
+    // boundary. Confirmation chains may add more than 128 non-owner rows;
+    // the second read keeps those turns discoverable before prompt capping.
+    const standaloneResearch = isStandalonePublicResearchRequest(
+      semanticMessage,
+    );
+    const ownerHistoryPromise = standaloneResearch
+      ? Promise.resolve({ data: null, error: null })
+      : userClient.from("agent_messages")
+        .select(
+          "role, content, tool_calls, tool_results, prompt_version, created_at",
+        )
+        .eq("conversation_id", conversationId)
+        .eq("role", "user")
+        .or(`client_turn_id.is.null,client_turn_id.neq.${body.client_turn_id}`)
+        .order("created_at", { ascending: false })
+        .limit(8);
     // Load last N messages
     // deno-fmt-ignore -- protected #2013 provenance gate requires this exact select boundary.
-    const { data: historyRows } = await userClient
+    const { data: historyRows, error: historyRowsError } = await userClient
     .from("agent_messages")
     .select(
       "role, content, tool_calls, tool_results, prompt_version, created_at",
@@ -2856,11 +4189,111 @@ async function handle(req: Request): Promise<Response> {
     .or(`client_turn_id.is.null,client_turn_id.neq.${body.client_turn_id}`)
     .order("created_at", { ascending: false })
     .limit(
-      isStandalonePublicResearchRequest(semanticMessage)
+      standaloneResearch
         ? 3
-        : HISTORY_WINDOW,
+        : HISTORY_FETCH_LIMIT,
     );
-    const history = (historyRows ?? []).reverse(); // oldest -> newest
+    const { data: ownerHistoryRows, error: ownerHistoryRowsError } =
+      await ownerHistoryPromise;
+    const chronologicalHistory = (historyRows ?? []).reverse();
+    const mergedHistory = mergeAriHistoryRows(
+      chronologicalHistory,
+      (ownerHistoryRows ?? []).reverse(),
+    );
+    const history = standaloneResearch
+      ? chronologicalHistory
+      : selectAriHistoryWindow(mergedHistory); // oldest -> newest
+    const proposalScopeText = ariScopeTextForTurn(
+      history.map((row) => ({
+        role: row.role,
+        text: typeof (row.content as { text?: unknown } | null)?.text ===
+            "string"
+          ? String((row.content as { text: string }).text)
+          : "",
+      })),
+      semanticMessage,
+    );
+    const brandIds = activeBrand ? [activeBrand.id] : [];
+    const readProfile = () =>
+      userClient.from("agent_user_profile")
+        .select(
+          "display_name, preferred_timezone, preferred_currency, communication_style",
+        )
+        .eq("user_id", userId)
+        .maybeSingle();
+    const readBlocking = () =>
+      brandIds.length > 0
+        ? userClient.from("events")
+          .select("brand_id, event_dates!inner(end_at)")
+          .in("brand_id", brandIds)
+          .in("status", ["scheduled", "live"])
+          .is("deleted_at", null)
+          .gt("event_dates.end_at", new Date().toISOString())
+        : Promise.resolve({ data: [], error: null });
+    const readPayoutCountry = () =>
+      brandIds.length > 0 && w1Answers.on
+        ? userClient.from("brands")
+          .select("payment_country,payout_country")
+          .eq("id", activeBrand!.id)
+          .maybeSingle()
+        : Promise.resolve({ data: null, error: null });
+    const readOfferingRows = () =>
+      brandIds.length > 0
+        ? userClient.from("events")
+          .select(
+            "id, title, status, event_type, currency, theme, pass_tax, pass_mingla_fee, pass_service_fee",
+          )
+          .in("brand_id", brandIds)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .limit(12)
+        : Promise.resolve({ data: [], error: null });
+    const readPayoutReady = () =>
+      activeBrand
+        ? (async () => {
+          try {
+            return await userClient.rpc("pg_brand_can_collect", {
+              p_brand_id: activeBrand.id,
+            });
+          } catch {
+            return { data: null, error: { code: "READ_FAILED" } };
+          }
+        })()
+        : Promise.resolve({ data: null, error: null });
+    const readStatedScope = () =>
+      resolveAriStatedScope(
+        userClient,
+        activeBrand?.id ?? null,
+        proposalScopeText,
+        w1Answers.on || w1Flows.on
+          ? turnRoute.statedValues.applies_to ?? null
+          : null,
+      );
+    const contextResults = w2LatencyOn
+      ? await Promise.all([
+        readStatedScope(),
+        readProfile(),
+        readBlocking(),
+        readPayoutCountry(),
+        readOfferingRows(),
+        readPayoutReady(),
+      ])
+      : [
+        await readStatedScope(),
+        await readProfile(),
+        await readBlocking(),
+        await readPayoutCountry(),
+        await readOfferingRows(),
+        await readPayoutReady(),
+      ] as const;
+    const [
+      proposalStatedScope,
+      profileResult,
+      blockingResult,
+      payoutCountryResult,
+      offeringRowsResult,
+      payoutReadyResult,
+    ] = contextResults;
     const trustedCampaignSourceText = [
       ...history.filter((row) => row.role === "user").map((row) => {
         const content = row.content as Record<string, unknown> | null;
@@ -2869,14 +4302,9 @@ async function handle(req: Request): Promise<Response> {
       semanticMessage,
     ].filter(Boolean).join("\n").slice(-8_000);
 
-    // Load profile
-    const { data: profileRow } = await userClient
-      .from("agent_user_profile")
-      .select(
-        "display_name, preferred_timezone, preferred_currency, communication_style",
-      )
-      .eq("user_id", userId)
-      .maybeSingle();
+    // Independent context reads above share one wait; dependent ticket tiers
+    // remain below after the offering ids are known.
+    const profileRow = profileResult.data;
     const profile = profileRow as AgentUserProfile | null;
     const effectiveTimezone = chooseEffectiveTimezone({
       requestText: semanticMessage,
@@ -2890,20 +4318,9 @@ async function handle(req: Request): Promise<Response> {
     // delete_brand executor's actual guard cannot drift: scheduled/live events
     // with a future event_dates.end_at, type-agnostic.
     // orch-strict-grep-allow events-type-filter — intentionally NO event_type filter.
-    const brandIds = activeBrand ? [activeBrand.id] : [];
     const blockingBrandIds = new Set<string>();
-    if (brandIds.length > 0) {
-      const nowIso = new Date().toISOString();
-      const { data: blockingRows } = await userClient
-        .from("events")
-        .select("brand_id, event_dates!inner(end_at)")
-        .in("brand_id", brandIds)
-        .in("status", ["scheduled", "live"])
-        .is("deleted_at", null)
-        .gt("event_dates.end_at", nowIso);
-      for (const r of (blockingRows ?? []) as any[]) {
-        if (r?.brand_id) blockingBrandIds.add(r.brand_id as string);
-      }
+    for (const r of (blockingResult.data ?? []) as any[]) {
+      if (r?.brand_id) blockingBrandIds.add(r.brand_id as string);
     }
 
     const brandsList: BrandSummary[] = accessibleBrands.slice(0, 20).map((
@@ -2922,16 +4339,20 @@ async function handle(req: Request): Promise<Response> {
     // Wave 0 — compact offerings + payout-ready. Cap tokens; never dump PII.
     const offerings: OfferingSummary[] = [];
     let payoutReady: boolean | null = null;
+    let payoutCountry: string | null = null;
     if (brandIds.length > 0) {
-      const { data: offeringRows } = await userClient
-        .from("events")
-        .select(
-          "id, title, status, event_type, currency, theme, pass_tax, pass_mingla_fee, pass_service_fee",
-        )
-        .in("brand_id", brandIds)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false })
-        .limit(12);
+      if (w1Answers.on) {
+        const payoutCountryRow = payoutCountryResult.data;
+        const payoutCountryError = payoutCountryResult.error;
+        if (!payoutCountryError) {
+          const candidate = payoutCountryRow?.payment_country ??
+            payoutCountryRow?.payout_country;
+          payoutCountry = typeof candidate === "string" && candidate.trim()
+            ? candidate.trim().toUpperCase()
+            : null;
+        }
+      }
+      const offeringRows = offeringRowsResult.data;
       for (const row of (offeringRows ?? []) as any[]) {
         const draftTickets = row.status === "draft" &&
             Array.isArray(row.theme?.business_draft?.tickets)
@@ -3015,18 +4436,33 @@ async function handle(req: Request): Promise<Response> {
       // #3355 P1 (D-29): with no brand selected there is nothing to probe; the
       // prompt says "unknown" rather than asking about an undefined brand.
       if (probeBrand) {
-        try {
-          const { data: can } = await userClient.rpc("pg_brand_can_collect", {
-            p_brand_id: probeBrand,
-          });
-          payoutReady = can === true ||
-            (can as { can_collect?: boolean } | null)?.can_collect === true;
-        } catch {
-          payoutReady = null;
-        }
+        const can = payoutReadyResult.data;
+        payoutReady = payoutReadyResult.error
+          ? null
+          : can === true || can === false
+          ? can
+          : typeof (can as { can_collect?: unknown } | null)
+              ?.can_collect === "boolean"
+          ? (can as { can_collect: boolean }).can_collect
+          : null;
       } else {
         payoutReady = null;
       }
+    }
+    const namedOffering = findAriNamedOffering(
+      semanticMessage,
+      offerings.map((offering) => ({
+        id: offering.id,
+        title: offering.title,
+        kind: "event",
+      })),
+    );
+    if (activeBrand && conversationBriefForCommit && namedOffering) {
+      conversationBriefForCommit = buildAriConversationBrief({
+        previous: conversationBriefForCommit,
+        brand: { id: activeBrand.id, name: activeBrand.name },
+        lastObject: namedOffering,
+      });
     }
     const business: BusinessContext = {
       brands: brandsList,
@@ -3057,7 +4493,7 @@ async function handle(req: Request): Promise<Response> {
     // Build system prompt
     // #3355 ship-prep: the switch off builds origin/main's prompt verbatim
     // (PROMPT_VERSION v30, agentSystemPromptLegacy.ts).
-    const systemPrompt = buildAriTurnSystemPrompt(
+    const baseSystemPrompt = buildAriTurnSystemPrompt(
       understandFirst,
       profile,
       brandsList,
@@ -3065,6 +4501,14 @@ async function handle(req: Request): Promise<Response> {
         injectStrictReminder: injection.flagged,
         business,
         websiteWorkspace,
+        stablePrefix: w2LatencyOn,
+        answerShapes: w3ShapesOn,
+        includeWebsiteRules: !w3ShapesOn || websiteWorkspace ||
+          /\b(?:website|web ?site|site|webpage|web page)\b/i.test(
+            semanticMessage,
+          ) || turnRoute.toolsetHints.some((hint) =>
+            /(?:site|website)/i.test(String(hint))
+          ),
         // #4304: the hint is advisory; the brand list above stays the truth (a
         // "no_brand" hint on an account that now has brands is ignored).
         firstRun: firstRun &&
@@ -3073,6 +4517,55 @@ async function handle(req: Request): Promise<Response> {
           : null,
       },
     );
+    const persistedBrief = w1Memory.on
+      ? ariConversationBriefForPrompt({
+        brief: conversationBrief,
+        briefBrandId: conversationBriefBrandId,
+        activeBrandId: activeBrand?.id ?? null,
+      })
+      : null;
+    const historicalStreamStated = extractStatedSlots([
+      ...history.flatMap((row) => {
+        const text = row.role === "user"
+          ? (row.content as { text?: unknown } | null)?.text
+          : null;
+        return typeof text === "string" && text.trim() ? [text] : [];
+      }).slice(-6),
+      semanticMessage,
+    ]);
+    currentAriSseSession()?.updateTruthContext({
+      ownerText: semanticMessage,
+      knownSlots: {
+        brand: activeBrand?.name ?? null,
+        payout_country: payoutCountry,
+        currency: activeBrand?.default_currency ?? null,
+        event: namedOffering?.title ??
+          persistedBrief?.last_object?.title ?? null,
+      },
+      writeObjects: [
+        ...new Set([
+          ...streamWriteObjects,
+          ...writeObjectsFrom({ evidence: claimEvidenceFromHistory(history) }),
+          ...(historicalStreamStated.code ? [historicalStreamStated.code] : []),
+          ...(historicalStreamStated.codes ?? []),
+          ...Object.keys(historicalStreamStated.per_code ?? {}),
+          ...(namedOffering?.title ? [namedOffering.title] : []),
+          ...(persistedBrief?.last_object?.title
+            ? [persistedBrief.last_object.title]
+            : []),
+        ]),
+      ],
+    });
+    const renderedBrief = renderAriConversationBrief(persistedBrief);
+    const systemPrompt = amendmentSystemContext
+      ? `${baseSystemPrompt}\n\n${amendmentSystemContext}`
+      : baseSystemPrompt;
+    const withTurnLocalTimes = (
+      modelContents: GeminiContentMessage[],
+    ): GeminiContentMessage[] =>
+      understandFirst
+        ? withAriLocalTimesForModel(modelContents, turnZone)
+        : modelContents;
 
     let currentAttachmentParts: GeminiContentMessage["parts"] = [];
     if (attachmentIds.length > 0) {
@@ -3082,6 +4575,7 @@ async function handle(req: Request): Promise<Response> {
         userId,
         attemptNumber,
         eventType: "attachments_processing_started",
+        meter: turnMeter,
       });
       if (!activityWritten) {
         await failAttempt({
@@ -3090,6 +4584,7 @@ async function handle(req: Request): Promise<Response> {
           userId,
           attemptNumber,
           errorCode: "ACTIVITY_EVENT_FAILED",
+          training: turnTraining(),
         });
         return errorResponse(
           500,
@@ -3117,6 +4612,7 @@ async function handle(req: Request): Promise<Response> {
           userId,
           attemptNumber,
           errorCode: "ATTACHMENT_SCOPE_DENIED",
+          training: turnTraining(),
         });
         return errorResponse(
           400,
@@ -3142,6 +4638,7 @@ async function handle(req: Request): Promise<Response> {
           userId,
           attemptNumber,
           errorCode: code,
+          training: turnTraining(),
         });
         return errorResponse(400, code, code);
       }
@@ -3153,6 +4650,7 @@ async function handle(req: Request): Promise<Response> {
     // #3355 Wave D (D1): the notes worth having this turn, read as the caller.
     // #3355 rework 3b (I-ARI-READS-IN-BRAND-TIME): the brand's display zone,
     // so every instant the model reads carries its brand-local rendering.
+    turnMeter.startPhase("context");
     const [turnSnapshot, turnScreen, turnMemory, turnZone] = await Promise.all([
       activeBrand && understandFirst
         ? getAriBrandSnapshot({
@@ -3174,7 +4672,9 @@ async function handle(req: Request): Promise<Response> {
           caller: userClient,
           raw: body.client_context,
           activeBrand,
-        }).catch(() => null),
+        }).catch(() =>
+          null
+        ),
       understandFirst
         ? readAriMemoryForTurn({
           caller: userClient,
@@ -3185,11 +4685,12 @@ async function handle(req: Request): Promise<Response> {
       activeBrand
         ? readAriBrandDisplayZone(userClient, activeBrand.id)
         : Promise.resolve(null),
-    ]);
+    ]).finally(() => turnMeter.endPhase("context"));
     const turnContextPart = ariTurnContextPart({
       snapshot: turnSnapshot,
       screen: turnScreen,
       memoryLines: ariMemoryContextLines(turnMemory),
+      conversationBrief: renderedBrief,
     });
     // Build contents — wrap user-stored content in <user_data> delimiters per I-ARI-USER-DATA-WRAP
     const contents: GeminiContentMessage[] = [];
@@ -3267,6 +4768,14 @@ async function handle(req: Request): Promise<Response> {
           | undefined)?.structured?.choices,
       );
     }
+
+    // #4599 / #4637: classify compound truth work before the event planner or
+    // a guided setup can claim the turn. A request such as "prepare the page"
+    // may still primarily ask Ari to reconcile tentative facts, conflicts and
+    // saved settings; that must read and answer, never become a write card.
+    const truthReadLane = understandFirst && !websiteWorkspace
+      ? ariTruthReadLane(semanticMessage)
+      : null;
 
     const plannerContext: PlannerContext | null = activeBrand
       ? {
@@ -3408,8 +4917,10 @@ async function handle(req: Request): Promise<Response> {
             previousSummary: conversationSummary,
             toolName: planned.proposal.tool_name,
             toolArgs: planned.proposal.tool_args,
+            scopeText: semanticMessage,
             classification: planned.classification,
             startedAt: turnStartedAt,
+            meter: turnMeter,
           });
         }
         return await commitTextTurn({
@@ -3425,6 +4936,7 @@ async function handle(req: Request): Promise<Response> {
           text: planned.text,
           classification: planned.classification,
           startedAt: turnStartedAt,
+          meter: turnMeter,
           choices: planned.choices,
           handoffRoute: planned.handoffRoute,
         });
@@ -3449,6 +4961,7 @@ async function handle(req: Request): Promise<Response> {
       : isCreateEventPlanningRequest(semanticMessage);
     if (
       plannerContext && !websiteSetupBoundary && !websiteWorkspace &&
+      !truthReadLane &&
       !readInterruption && !questionInterruption &&
       // #3355 Wave E (D3a): a NEW event request reaches the slot planner only
       // when the intent route sends it (engine off); with the engine on the
@@ -3516,8 +5029,10 @@ async function handle(req: Request): Promise<Response> {
             previousSummary: conversationSummary,
             toolName: planned.proposal.tool_name,
             toolArgs: planned.proposal.tool_args,
+            scopeText: semanticMessage,
             classification: planned.classification,
             startedAt: turnStartedAt,
+            meter: turnMeter,
           });
         }
         return await commitTextTurn({
@@ -3533,6 +5048,7 @@ async function handle(req: Request): Promise<Response> {
           text: planned.text,
           classification: planned.classification,
           startedAt: turnStartedAt,
+          meter: turnMeter,
           choices: planned.choices,
         });
       } catch (err: unknown) {
@@ -3638,6 +5154,7 @@ async function handle(req: Request): Promise<Response> {
             text: retry.text,
             classification: "website_setup_structured_retry",
             startedAt: turnStartedAt,
+            meter: turnMeter,
             structuredData: { rendition: retry.rendition },
           });
         }
@@ -3664,6 +5181,7 @@ async function handle(req: Request): Promise<Response> {
             text: storyRetry.text,
             classification: "website_setup_structured_retry",
             startedAt: turnStartedAt,
+            meter: turnMeter,
             structuredData: { rendition: storyRetry.rendition },
           });
         }
@@ -3723,8 +5241,10 @@ async function handle(req: Request): Promise<Response> {
           previousSummary: conversationSummary,
           toolName: tool.name,
           toolArgs: proposalArgs,
+          scopeText: semanticMessage,
           classification: "website_setup_structured_answer",
           startedAt: turnStartedAt,
+          meter: turnMeter,
         });
       } catch (err: unknown) {
         if (err instanceof ToolError) {
@@ -3755,15 +5275,225 @@ async function handle(req: Request): Promise<Response> {
       })
       : taskState;
 
+    if (w1Answers.on && needsAriCapabilitiesAnswer(semanticMessage)) {
+      let websiteState: "draft" | "live" | null = null;
+      let capabilityEventCount: number | null = null;
+      let capabilityPublishedEventCount: number | null = null;
+      if (activeBrand) {
+        const [siteRead, eventCountRead, publishedCountRead] = await Promise
+          .all([
+            userClient.from("brand_sites").select("status").eq(
+              "brand_id",
+              activeBrand.id,
+            ).maybeSingle(),
+            userClient.from("events").select("id", {
+              count: "exact",
+              head: true,
+            }).eq("brand_id", activeBrand.id).is("deleted_at", null),
+            userClient.from("events").select("id", {
+              count: "exact",
+              head: true,
+            }).eq("brand_id", activeBrand.id).is("deleted_at", null).in(
+              "status",
+              ["scheduled", "live", "published"],
+            ),
+          ]);
+        const { data: site, error: siteError } = siteRead;
+        if (!siteError && typeof site?.status === "string") {
+          websiteState = site.status === "published" ? "live" : "draft";
+        }
+        if (!eventCountRead.error && typeof eventCountRead.count === "number") {
+          capabilityEventCount = eventCountRead.count;
+        }
+        if (
+          !publishedCountRead.error &&
+          typeof publishedCountRead.count === "number"
+        ) {
+          capabilityPublishedEventCount = publishedCountRead.count;
+        }
+      }
+      const activeRank = activeBrand?.effective_rank ?? 0;
+      let canManageMoney: boolean | undefined;
+      if (activeBrand) {
+        try {
+          canManageMoney = await callerPassesMoneyPredicate(
+            userClient,
+            activeBrand.id,
+            "biz_can_manage_payments_for_brand",
+          );
+        } catch {
+          // Unknown authorization is never advertised as permission.
+          canManageMoney = undefined;
+        }
+      }
+      const capabilityAnswer = composeAriCapabilitiesAnswer({
+        brandName: activeBrand?.name ?? null,
+        hasBrand: activeBrand !== null,
+        payoutsReady: payoutReady,
+        eventCount: capabilityEventCount,
+        publishedEventCount: capabilityPublishedEventCount,
+        // A row proves draft/live. No row does not prove setup availability,
+        // so it stays unknown instead of becoming a false "none".
+        websiteState,
+        canManageEvents: activeRank >= 40,
+        canManageMarketing: activeRank >= 20,
+        canManageWebsite: activeRank >= 50,
+        canReadWebsite: activeRank >= 20,
+        canManageMoney,
+      }, /^\s*(?:hi|hello|hey)\b/i.test(semanticMessage));
+      return await commitTextTurn({
+        understandFirst,
+        client: serviceClient,
+        userId,
+        conversationId,
+        clientTurnId: body.client_turn_id,
+        previousState: taskState,
+        nextState: taskState,
+        expectedRevision: taskStateRevision,
+        previousSummary: conversationSummary,
+        brief: conversationBriefForCommit,
+        briefBrandId: activeBrand?.id ?? null,
+        text: capabilityAnswer.text,
+        choices: capabilityAnswer.choices,
+        classification: "capabilities_answer",
+        startedAt: turnStartedAt,
+        meter: turnMeter,
+      });
+    }
+    const initialCapabilityGap = w1Answers.on
+      ? composeAriCapabilityGap(semanticMessage)
+      : null;
+    let capabilityGap = initialCapabilityGap;
+    if (initialCapabilityGap) {
+      const guideTool = findAriTurnTool("search_mingla_guide", understandFirst);
+      if (guideTool) {
+        try {
+          turnMeter.startPhase("tools");
+          const guideResult = await guideTool.executor(
+            { query: semanticMessage, limit: 3 },
+            userClient,
+            userId,
+            { operationId: null },
+          );
+          capabilityGap = composeAriCapabilityGap(
+            semanticMessage,
+            guideResult,
+          );
+          await serviceClient.rpc("append_agent_chat_tool_result", {
+            p_attempt_id: attemptId,
+            p_attempt_number: attemptNumber,
+            p_user_id: userId,
+            p_conversation_id: conversationId,
+            p_client_turn_id: body.client_turn_id,
+            p_tool_results: {
+              tool_name: "search_mingla_guide",
+              result: guideResult,
+              outcome: "executed",
+            },
+            p_prompt_version: TENANT_CONTEXT_VERSION,
+            p_model_version: ARI_MODEL_VERSION,
+            p_now: new Date().toISOString(),
+          });
+        } catch {
+          // The exact current-chat fallback below remains truthful.
+        } finally {
+          turnMeter.endPhase("tools");
+        }
+      }
+    }
+    if (capabilityGap) {
+      return await commitTextTurn({
+        understandFirst,
+        client: serviceClient,
+        userId,
+        conversationId,
+        clientTurnId: body.client_turn_id,
+        previousState: taskState,
+        nextState: taskState,
+        expectedRevision: taskStateRevision,
+        previousSummary: conversationSummary,
+        brief: conversationBriefForCommit,
+        briefBrandId: activeBrand?.id ?? null,
+        text: capabilityGap.text,
+        handoffRoute: capabilityGap.handoffRoute,
+        classification: "capability_gap",
+        gapOwnerText: semanticMessage,
+        startedAt: turnStartedAt,
+        meter: turnMeter,
+      });
+    }
+
+    const requestToolHint = readFlowRequest(semanticMessage);
+    const discountLimitClarification = w1Answers.on &&
+        requestToolHint === "create_discount" &&
+        (streamStated.unclear_limit !== undefined ||
+          streamStated.per_buyer_tickets !== undefined)
+      ? checkStatedSlots({
+        toolName: "create_discount",
+        toolArgs: {
+          kind: "code",
+          ...(streamStated.code ? { code: streamStated.code } : {}),
+        },
+        schemaKeys: new Set([
+          "ends_after_count",
+          "max_total_uses",
+          "max_uses_per_buyer",
+        ]),
+        stated: streamStated,
+        timezone: null,
+      })
+      : null;
+    if (discountLimitClarification?.kind === "ask") {
+      return await commitTextTurn({
+        understandFirst,
+        client: serviceClient,
+        userId,
+        conversationId,
+        clientTurnId: body.client_turn_id,
+        previousState: taskState,
+        nextState: taskState,
+        expectedRevision: taskStateRevision,
+        previousSummary: conversationSummary,
+        brief: conversationBriefForCommit,
+        briefBrandId: activeBrand?.id ?? null,
+        text: discountLimitClarification.text,
+        classification: "discount_limit_clarification",
+        startedAt: turnStartedAt,
+        meter: turnMeter,
+      });
+    }
+    const hintedRegisteredTool = w1ToolSelection.on && requestToolHint
+      ? findAriTurnTool(requestToolHint, understandFirst)
+      : undefined;
+    const turnTargetToolName = turnRoute.targetTool ??
+      hintedRegisteredTool?.name ?? null;
+
+    // Wave 1 treats the structured intent model's explicit setup selection
+    // as its start_flow decision. Keyword hints alone still enter the loop
+    // and require a model decision; they never start a setup directly.
+    const modelSelectedFlow = truthReadLane === null &&
+      intentResult.source === "model" &&
+      turnRoute.startFlowHint !== null &&
+      (intentResult.read.intent === "flow" ||
+        intentResult.read.intent === "tool" &&
+          turnRoute.targetTool !== null);
+    if (w1Flows.on && startFlowAllowed && modelSelectedFlow) {
+      return await commitModelFlowStart({
+        flow_key: turnRoute.startFlowHint,
+        intent_text: semanticMessage,
+      });
+    }
     // Issue #3355 — the bounded multi-step loop is dark by default. The
     // legacy single-read path below remains byte-for-byte reachable whenever
     // the governed flag is disabled or unavailable.
     const { data: agentLoopFlag, error: agentLoopFlagError } = await userClient
       .rpc("ari_agent_loop_enabled");
-    if (
-      websiteSetupBoundary || websiteWorkspace ||
-      (!agentLoopFlagError && agentLoopFlag === true)
-    ) {
+    const useAgentLoop = websiteSetupBoundary || websiteWorkspace ||
+      (w1Flows.on && turnRoute.startFlowHint !== null) ||
+      (w1Answers.on && truthReadLane !== null) ||
+      (!agentLoopFlagError && agentLoopFlag === true);
+    turnMeter.markRuntimeKey(useAgentLoop ? "loop_on" : "loop_off");
+    if (useAgentLoop) {
       if (
         !await appendActivity({
           client: serviceClient,
@@ -3771,6 +5501,7 @@ async function handle(req: Request): Promise<Response> {
           userId,
           attemptNumber,
           eventType: "model_started",
+          meter: turnMeter,
         })
       ) {
         return errorResponse(
@@ -3803,13 +5534,14 @@ async function handle(req: Request): Promise<Response> {
           onboarding_plan: onboardingPlan ?? null,
         },
       ).slice(0, 16_000);
-      const truthReadLane = understandFirst && !websiteWorkspace
-        ? ariTruthReadLane(semanticMessage)
-        : null;
       const loopSystemPrompt = `${systemPrompt}
 
 ARI 10X OPERATING CONTRACT
-- Turn a multi-step goal into a short visible plan before or alongside the work.
+- ${
+        w3ShapesOn
+          ? "Lead with the answer, keep each requested part short and in order, and offer at most one natural next step."
+          : "Turn a multi-step goal into a short visible plan before or alongside the work."
+      }
 - Continue through safe reads and reversible Ari-state updates without asking the user to say “continue”.
 - Batch independent read tools in the same reasoning step whenever their inputs are already known.
 - Use the tools already present before requesting more. Never repeat a tool with the same arguments.
@@ -3831,6 +5563,9 @@ TRUTH TURN RESPONSE
 - Keep confirmed facts, unconfirmed reports, and proposals visibly distinct.
 - Never invent a booking, reservation, refund, transfer, or capacity rule that is absent from the host's text and tool results.
 - Do not add a brand-readiness checklist, setup plan, or unrelated advice.
+- Cover every requested calculation, conflict, verification question and draft; a read is evidence, not the end of a compound request.
+- Calculate and label every alternative the host supplied. Never relabel paid-ticket value as money owed, refundable or received.
+- Keep unresolved capacity, venue, date, transport and accessibility conflicts explicit and ask the precise question needed to resolve each one.
 - Show every calculation the host requested. For comparisons, use the supplied figures and name missing inputs without reconstructing every event from scratch.
 - Finish any draft, reply, or decision question the host requested.`
           : ""
@@ -3931,6 +5666,17 @@ ${boundedAgentContext}
         const eventSettings = findTool("get_event_settings");
         if (eventSettings) selectedTools = [...selectedTools, eventSettings];
       }
+      if (w1ToolSelection.on) {
+        selectedTools = selectTurnTools({
+          all: turnTools,
+          toolsets: [...selectedToolsets],
+          text: semanticMessage,
+          maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
+          activeBrand,
+          targetToolName: turnTargetToolName,
+          selected: selectedTools,
+        });
+      }
       if (truthReadLane) {
         const names = new Set(ariTruthReadToolNames(truthReadLane));
         selectedTools = turnTools.filter((tool) => names.has(tool.name));
@@ -3955,8 +5701,12 @@ ${boundedAgentContext}
       try {
         compileGeminiToolDeclarations([
           ...ariTurnToolDeclarations(selectedTools, understandFirst),
+          ...(batchEnabled &&
+              selectedTools.some((tool) => tool.name === "create_discount")
+            ? [ARI_BATCH_DECLARATION]
+            : []),
           ...startFlowDeclarations,
-        ]);
+        ], { stable: w2LatencyOn });
       } catch (err: unknown) {
         const schemaResponse = schemaErrorResponse(err);
         if (schemaResponse) return schemaResponse;
@@ -4023,13 +5773,28 @@ ${boundedAgentContext}
       // #4453: the workspace's one required pre-read is the draft snapshot
       // (the executor finds the brand's site), so the model plans from real
       // ids and its one write fits the loop's budget.
-      const initialCalls = websiteWorkspace && activeBrand
+      const settingsInitialCall = eventSettingsInitialRead(
+        semanticMessage,
+        activeBrand?.id ?? null,
+      );
+      const guideInitialCalls = !understandFirst
+        ? []
+        : escalation.escalate
+        ? ariGuideForcedCalls(semanticMessage)
+        : ariGuideInitialCalls(semanticMessage);
+      const initialCalls = settingsInitialCall
+        ? [settingsInitialCall]
+        : websiteWorkspace && activeBrand
         ? [{
           name: GET_SITE_WORKSPACE_TOOL,
           args: { brand_id: activeBrand.id },
         }]
         : websiteInitialCalls.length > 0
         ? websiteInitialCalls
+        // #4637: a generic how-to question uses the Feature Guide before a
+        // broad truth lane can turn it into repeated event-specific reads.
+        : guideInitialCalls.length > 0
+        ? guideInitialCalls
         : truthReadLane === "team" && activeBrand
         ? [{ name: "list_brand_team", args: { brand_id: activeBrand.id } }]
         : (truthReadLane === "event" || truthReadLane === "event_money" ||
@@ -4099,24 +5864,15 @@ ${boundedAgentContext}
         }]
         : deterministicRead
         ? deterministicRead.calls
-        // #3355 ship-prep (I-ARI-GUIDE-ONLY-WHEN-ON): no guide reads with
-        // the switch off.
-        : !understandFirst
-        ? []
-        // #3355 Wave D (D4): a stuck host's answer comes from the guide
-        // and the App Map, read before the model.
-        : escalation.escalate
-        ? ariGuideForcedCalls(semanticMessage)
-        // #3355 Wave B (B1, I-ARI-KNOWLEDGE-FROM-GUIDE): a how-to or
-        // "can I / I want to" ask reads the Feature Guide first, so steps
-        // and "can't" answers come from the guide, not from memory.
-        : ariGuideInitialCalls(semanticMessage);
+        : [];
       let lastProgressEvent: string | null = null;
       let sideModelFailed = false;
+      let loopModelTimedOut = false;
       // #4453: this turn's draft snapshot, kept so the plan's ids are
       // checked against what was actually read.
       let workspaceSnapshot: unknown = null;
       const loopRun = runAgentLoop({
+        parallelReads: w2LatencyOn,
         // #3355 local verification uses a device-resident model. Preserve the
         // production 55s budget, but allow the explicitly enabled loopback
         // lane enough time for its first prompt compilation and one observed
@@ -4134,6 +5890,7 @@ ${boundedAgentContext}
             localModelEnabled:
               Deno.env.get("ARI_LOCAL_MODEL_ENABLED") === "true",
             requiredReads: initialCalls.length +
+              (isEventSettingsRequest(semanticMessage) ? 1 : 0) +
               (standaloneResearchRequest && !completeFromSearchIndex ? 2 : 0),
             // #3355 Wave E (E1): the intent read is one of the turn's model
             // calls, and its time comes out of the same 55 s.
@@ -4146,7 +5903,12 @@ ${boundedAgentContext}
             claimCheck: true,
           }),
         initialCalls,
-        completeAfterInitialReads: websiteSetupIntent
+        completeAfterInitialReads: isDirectEventSettingsRequest(
+            semanticMessage,
+          )
+          ? (observations) =>
+            completeEventSettingsRead(semanticMessage, observations)
+          : websiteSetupIntent
           ? (observations) =>
             buildWebsiteSetupReply(
               websiteSetupIntent,
@@ -4155,6 +5917,9 @@ ${boundedAgentContext}
             )
           : deterministicSafetyReply
           ? () => deterministicSafetyReply
+          : initialCalls[0]?.name === "search_mingla_guide"
+          ? (observations) =>
+            ariGuideGroundedAnswer(semanticMessage, observations)
           : completeFromSearchIndex
           ? completeStandaloneResearchRead
           : capabilityDiscoveryRequest
@@ -4217,8 +5982,10 @@ ${boundedAgentContext}
               activeBrand?.name ?? null,
             )
           : undefined,
-        expandInitialReads: standaloneResearchRequest &&
-            !completeFromSearchIndex
+        expandInitialReads: isEventSettingsRequest(semanticMessage)
+          ? (observations) =>
+            requiredEventSettingsRead(semanticMessage, observations)
+          : standaloneResearchRequest && !completeFromSearchIndex
           ? requiredPublicPageReads
           : undefined,
         // #3355 Wave B (I-ARI-KNOWLEDGE-FROM-GUIDE): a "can't" reply with no
@@ -4239,7 +6006,7 @@ ${boundedAgentContext}
               : []),
             ...ariGuideRecoveryCalls(text, observations, semanticMessage),
           ],
-        callModel: async (observations, step) => {
+        callModel: async (observations, _step) => {
           await assertAttemptRunning(
             serviceClient,
             attemptId,
@@ -4280,31 +6047,64 @@ ${boundedAgentContext}
           emitAriPhase("model_start", { operationState: "sending" });
           let model: Awaited<ReturnType<typeof callGemini>>;
           try {
-            model = await callGemini({
-              systemPrompt: loopSystemPrompt,
-              // #3355 ship-prep: brand-local times only with the switch on.
-              contents: understandFirst
-                ? withAriLocalTimesForModel(
-                  [...contents, ...observationContents],
-                  turnZone,
-                )
-                : [...contents, ...observationContents],
-              // #3355 Wave B (B3): generated per-tool descriptions (the
-              // tools' own descriptions with the switch off).
-              tools: [
-                ...ariTurnToolDeclarations(selectedTools, understandFirst),
-                ...startFlowDeclarations,
-              ],
+            model = await meteredAnswerCall({
+              meter: turnMeter,
+              phase: "main_call",
+              turnStartedAt: turnStartedAt,
+              selectedTier: selectedRouteTier,
+              onQuickFallback: applyQuickRoutingFallback,
+              call: async (signal, canRetry, forceQuick) =>
+                await callGemini({
+                  stableDeclarations: w2LatencyOn,
+                  ...(forceQuick
+                    ? ariGeminiRouteOptions("quick", routeConfig)
+                    : answerRouteOptions),
+                  systemPrompt: loopSystemPrompt,
+                  // #3355 ship-prep: brand-local times only with the switch on.
+                  contents: understandFirst
+                    ? withAriLocalTimesForModel(
+                      [...contents, ...observationContents],
+                      turnZone,
+                    )
+                    : [...contents, ...observationContents],
+                  ...ariStreamingCallOptions({
+                    resetBeforeCall: _step > 0 || forceQuick,
+                  }),
+                  // #3355 Wave B (B3): generated per-tool descriptions (the
+                  // tools' own descriptions with the switch off).
+                  tools: [
+                    ...ariTurnToolDeclarations(
+                      selectedTools,
+                      understandFirst,
+                    ),
+                    ...(batchEnabled &&
+                        selectedTools.some((tool) =>
+                          tool.name === "create_discount"
+                        )
+                      ? [ARI_BATCH_DECLARATION]
+                      : []),
+                    ...startFlowDeclarations,
+                  ],
+                  signal,
+                  canRetry,
+                }),
             });
           } catch (modelError) {
+            if (isAriModelTimeout(modelError)) loopModelTimedOut = true;
             if (flowSide && !(modelError instanceof AriAttachmentError)) {
               sideModelFailed = true;
             }
             throw modelError;
           }
+          if (model.toolCalls.length > 0) {
+            currentAriSseSession()?.reset("tool_call");
+          }
+          const batch = batchEnabled
+            ? parseAriBatchProposal(model.toolCalls)
+            : null;
           return {
             textResponse: model.textResponse,
-            toolCalls: model.toolCalls,
+            toolCalls: batch ? [ariBatchVirtualCall(batch)] : model.toolCalls,
             usage: model.usage,
           };
         },
@@ -4316,6 +6116,18 @@ ${boundedAgentContext}
               ? "flow"
               : "unknown";
           }
+          if (call.name === ARI_BATCH_TOOL) {
+            return batchEnabled && parseAriBatchProposal([call])
+              ? "write"
+              : "unknown";
+          }
+          // The declaration set is an execution boundary too. A provider may
+          // emit a remembered function name that was not offered this turn;
+          // truth lanes in particular expose reads only and must never accept
+          // such a hidden write as a proposal.
+          if (!selectedTools.some((tool) => tool.name === call.name)) {
+            return "unknown";
+          }
           const tool = findAriTurnTool(call.name, understandFirst);
           if (!tool) return "unknown";
           if (isAriTurnAgentStateCall(call.name, understandFirst)) {
@@ -4325,6 +6137,39 @@ ${boundedAgentContext}
           return "write";
         },
         validateProposal: (call) => {
+          const batch = call.name === ARI_BATCH_TOOL && batchEnabled
+            ? parseAriBatchProposal([call])
+            : null;
+          if (call.name === ARI_BATCH_TOOL && !batch) {
+            return {
+              code: "INVALID_ARGS",
+              message:
+                "A batch needs 2-20 complete discount-code items and cannot contain another action class.",
+            };
+          }
+          if (batch) {
+            for (const item of batch.items) {
+              const issue = proposalScopeIssue({
+                toolName: batch.tool,
+                args: item.args,
+                hostText: proposalScopeText,
+                statedScope: proposalStatedScope,
+                scopeReadFailed: Boolean(
+                  historyRowsError || ownerHistoryRowsError,
+                ),
+              });
+              if (issue) return issue;
+            }
+            return null;
+          }
+          const scopeIssue = proposalScopeIssue({
+            toolName: call.name,
+            args: call.args,
+            hostText: proposalScopeText,
+            statedScope: proposalStatedScope,
+            scopeReadFailed: Boolean(historyRowsError || ownerHistoryRowsError),
+          });
+          if (scopeIssue) return scopeIssue;
           // #4453 Website workspace: the plan is checked while the model can
           // still repair it (shape, plain labels, and the selected section's
           // scope), and no other website write is taken from this surface.
@@ -4424,6 +6269,45 @@ ${boundedAgentContext}
               message:
                 "Your reply was a tool-call marker written as text. Call the tool as a real function call, or answer the owner in plain words. Never write [mingla_tool_call ...] in a reply.",
             }
+            : w1Answers.on && !answerShapeBounced &&
+                checkAnswerShape({
+                  text,
+                  lastStepWasRead: loopObservations.some((item) =>
+                    !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
+                  ),
+                  hostAskedAction: !truthReadLane &&
+                    (turnRoute.wantsAction ||
+                      hostAsksForWrite(semanticMessage)),
+                  knownSlots: {
+                    brand: activeBrand?.name ?? null,
+                    payout_country: payoutCountry,
+                    currency: activeBrand?.default_currency ?? null,
+                    event: namedOffering?.title ??
+                      persistedBrief?.last_object?.title ?? null,
+                  },
+                }) && (answerShapeBounced = true) &&
+                (noteAriRuntimeQualitySignal("answer_shape_repaired"), true)
+            ? {
+              code: "ANSWER_SHAPE_INVALID",
+              message: answerShapeRepairInstruction(
+                checkAnswerShape({
+                  text,
+                  lastStepWasRead: loopObservations.some((item) =>
+                    !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
+                  ),
+                  hostAskedAction: !truthReadLane &&
+                    (turnRoute.wantsAction ||
+                      hostAsksForWrite(semanticMessage)),
+                  knownSlots: {
+                    brand: activeBrand?.name ?? null,
+                    payout_country: payoutCountry,
+                    currency: activeBrand?.default_currency ?? null,
+                    event: namedOffering?.title ??
+                      persistedBrief?.last_object?.title ?? null,
+                  },
+                })!,
+              ),
+            }
             // #3355 rework 9 (fix 1): "I'll remember that" with no memory
             // save goes back once, so the model calls remember_note.
             : understandFirst && !memoryClaimBounced &&
@@ -4515,14 +6399,24 @@ ${boundedAgentContext}
                   ].includes(key)
                 ) selectedToolsets.add(key as AriToolsetKey);
               }
-              const candidateTools = selectAriTools(
-                turnTools,
-                [...selectedToolsets],
-                12,
-                semanticMessage,
-              );
+              const candidateTools = w1ToolSelection.on
+                ? selectTurnTools({
+                  all: turnTools,
+                  toolsets: [...selectedToolsets],
+                  text: semanticMessage,
+                  maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
+                  activeBrand,
+                  targetToolName: turnTargetToolName,
+                })
+                : selectAriTools(
+                  turnTools,
+                  [...selectedToolsets],
+                  12,
+                  semanticMessage,
+                );
               compileGeminiToolDeclarations(
                 ariTurnToolDeclarations(candidateTools, understandFirst),
+                { stable: w2LatencyOn },
               );
               selectedTools = candidateTools;
             }
@@ -4584,7 +6478,7 @@ ${boundedAgentContext}
             return true;
           }
         },
-        onProgress: async ({ phase, step, tool }) => {
+        onProgress: async ({ phase, tool }) => {
           const eventType = phase === "read"
             ? [
                 "search_public_web",
@@ -4596,17 +6490,41 @@ ${boundedAgentContext}
               : "workspace_read_started"
             : phase === "plan"
             ? "planning_started"
-            : step > 0
-            ? "verification_started"
-            : "planning_started";
-          if (eventType === lastProgressEvent) return;
+            : "model_started";
+          if (eventType === lastProgressEvent && !w2ActivityOn) return;
           lastProgressEvent = eventType;
+          const toolActivity = tool ? readToolActivity(tool) : null;
+          const detail: AriActivityDetailV1 | null = toolActivity
+            ? {
+              v: 1,
+              step_key: eventType === "research_started" ? "research" : "read",
+              ...toolActivity,
+              ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+            }
+            : phase === "plan"
+            ? {
+              v: 1,
+              step_key: "plan",
+              label_key: "planning",
+              label: "Planning the next step",
+            }
+            : phase === "model"
+            ? {
+              v: 1,
+              step_key: "answering",
+              label_key: "writing_answer",
+              label: "Putting the answer together",
+            }
+            : null;
           await appendActivity({
             client: serviceClient,
             attemptId,
             userId,
             attemptNumber,
             eventType,
+            meter: turnMeter,
+            activityDetail: w2ActivityOn,
+            detail,
           });
         },
         // #3355 Wave B (B4): a failed call reaches the model with its
@@ -4625,10 +6543,56 @@ ${boundedAgentContext}
         if (sideModelFailed) return await flowSideFailure();
         throw loopError;
       }
+      for (const observation of loopResult.observations) {
+        turnMeter.addPhase("tools", observation.elapsedMs);
+        const activity = readToolActivity(observation.tool);
+        if (activity) {
+          finishAriActivityStep(
+            attemptId,
+            activity.label_key,
+            observation.error ? "failed" : "ok",
+          );
+        }
+      }
       // The loop turns a model failure into a stop; during Website setup
       // that is the same plain words and the current card.
       if (sideModelFailed && loopResult.kind === "stopped") {
         return await flowSideFailure();
+      }
+      if (loopModelTimedOut && loopResult.kind === "stopped") {
+        await failAttempt({
+          client: serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+          errorCode: "MODEL_TIMEOUT",
+          training: turnTraining(),
+        });
+        return errorResponse(
+          504,
+          "ACCEPTED_RESPONSE_FAILED",
+          "I couldn't finish that in time. Nothing was changed. Try again.",
+        );
+      }
+      const groundedDiscountArgs = turnTargetToolName === "create_discount" &&
+          (loopResult.kind === "text" ||
+            (loopResult.kind === "stopped" &&
+              ["budget", "errors"].includes(loopResult.reason)))
+        ? groundedDiscountProposalArgs(
+          extractStatedSlots([semanticMessage]),
+          semanticMessage,
+          turnRoute.hedgedKeys,
+          activeBrand?.id ?? null,
+        )
+        : null;
+      if (groundedDiscountArgs) {
+        loopResult = {
+          kind: "proposal",
+          toolCall: { name: "create_discount", args: groundedDiscountArgs },
+          observations: loopResult.observations,
+          usage: loopResult.usage,
+          exhausted: false,
+        };
       }
       // #3355 Wave E (D3a): the model started a guided setup.
       if (loopResult.kind === "flow_start") {
@@ -4636,6 +6600,22 @@ ${boundedAgentContext}
       }
 
       if (loopResult.kind === "proposal") {
+        const loopBatch = batchEnabled
+          ? parseAriBatchProposal([loopResult.toolCall])
+          : null;
+        if (loopResult.toolCall.name === ARI_BATCH_TOOL && !loopBatch) {
+          return errorResponse(
+            400,
+            "INVALID_ARGS",
+            "That batch is not a supported set of discount codes.",
+          );
+        }
+        if (loopBatch) {
+          loopResult.toolCall = {
+            name: loopBatch.tool,
+            args: loopBatch.items[0].args,
+          };
+        }
         if (activeEventPlan && !websiteSetupBoundary) {
           const resumedState = interruptionState.status === "interrupted"
             ? resumeInterruption(interruptionState)
@@ -4656,6 +6636,7 @@ ${boundedAgentContext}
             text: `Your event plan is still active. ${resumePrompt}`,
             classification: "question_interruption",
             startedAt: turnStartedAt,
+            meter: turnMeter,
             choices: liveChoices ?? undefined,
             resumed: true,
           });
@@ -4668,6 +6649,7 @@ ${boundedAgentContext}
             `Unknown tool: ${loopResult.toolCall.name}`,
           );
         }
+        let preparedBatchItems: AriBatchProposal["items"] | null = null;
         let proposalStage = understandFirst
           ? "bind_discount_target"
           : "canonicalize";
@@ -4687,11 +6669,13 @@ ${boundedAgentContext}
             proposalStage = "canonicalize";
             // #3355 rework 7 (R7-11): the host's own valid code beats a
             // mangled one in the proposal.
-            loopResult.toolCall.args = withHostStatedDiscountCode(
-              tool.name,
-              loopResult.toolCall.args,
-              hostStatedCode(history, tool.name, semanticMessage),
-            );
+            if (!loopBatch) {
+              loopResult.toolCall.args = withHostStatedDiscountCode(
+                tool.name,
+                loopResult.toolCall.args,
+                hostStatedCode(history, tool.name, semanticMessage),
+              );
+            }
           }
           loopResult.toolCall.args = canonicalizeAgentProposalArgs(
             tool.name,
@@ -4760,6 +6744,7 @@ ${boundedAgentContext}
               text: statedSlots.text,
               classification: "stated_slot_ask",
               startedAt: turnStartedAt,
+              meter: turnMeter,
               ...(flowParked ? { flowState: flowParked.state } : {}),
             });
           }
@@ -4799,6 +6784,90 @@ ${boundedAgentContext}
             loopResult.toolCall.args,
             userClient,
           );
+          if (loopBatch) {
+            preparedBatchItems = [{
+              index: 0,
+              args: loopResult.toolCall.args,
+            }];
+            for (const item of loopBatch.items.slice(1)) {
+              let itemArgs = await bindDiscountTargetDefault(
+                tool.name,
+                item.args,
+                userClient,
+                semanticMessage,
+              );
+              itemArgs = canonicalizeAgentProposalArgs(tool.name, itemArgs);
+              itemArgs = await bindAgentProposalState(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              itemArgs = await bindTripStandardPlaceholderProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              itemArgs = await bindProposalTimezone(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              itemArgs = await bindOwnerNoteProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+                userId,
+              );
+              const batchStatedSlots: StatedSlotCheck = !understandFirst
+                ? { kind: "ok", args: itemArgs, bound: [] }
+                : await statedSlotStage({
+                  toolName: tool.name,
+                  toolArgs: itemArgs,
+                  parameters: tool.parameters,
+                  history,
+                  current: semanticMessage,
+                  userClient,
+                  modelStated: turnRoute.statedValues,
+                  modelHedgedKeys: turnRoute.hedgedKeys,
+                });
+              if (batchStatedSlots.kind === "ask") {
+                return await commitTextTurn({
+                  understandFirst,
+                  client: serviceClient,
+                  userId,
+                  conversationId,
+                  clientTurnId: body.client_turn_id,
+                  previousState: taskState,
+                  nextState: taskState,
+                  expectedRevision: taskStateRevision,
+                  previousSummary: conversationSummary,
+                  text: batchStatedSlots.text,
+                  classification: "stated_slot_ask",
+                  startedAt: turnStartedAt,
+                  meter: turnMeter,
+                  ...(flowParked ? { flowState: flowParked.state } : {}),
+                });
+              }
+              itemArgs = batchStatedSlots.args;
+              const batchIssue = ariBatchArgsIssue(tool.name, itemArgs);
+              if (batchIssue) {
+                throw new ToolError("INVALID_ARGS", batchIssue);
+              }
+              await authorizeAgentTool(tool, itemArgs, userClient, userId);
+              await preflightTicketPricingProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              await preflightMoneyProposal(tool.name, itemArgs, userClient);
+              await preflightReadinessProposal(
+                tool.name,
+                itemArgs,
+                userClient,
+              );
+              preparedBatchItems.push({ index: item.index, args: itemArgs });
+            }
+          }
           proposalStage = "commit_pending";
           return await commitPendingTurn({
             understandFirst,
@@ -4817,6 +6886,8 @@ ${boundedAgentContext}
             previousSummary: conversationSummary,
             toolName: tool.name,
             toolArgs: loopResult.toolCall.args,
+            batchItems: preparedBatchItems,
+            scopeText: semanticMessage,
             proposalContext: pricingContext || moneyContext || readinessContext
               ? {
                 ...(pricingContext ?? {}),
@@ -4826,6 +6897,7 @@ ${boundedAgentContext}
               : null,
             classification: "agent_loop_write_proposal",
             startedAt: turnStartedAt,
+            meter: turnMeter,
           });
         } catch (error: unknown) {
           if (
@@ -4847,6 +6919,7 @@ ${boundedAgentContext}
               text: error.message,
               classification: "owner_refusal",
               startedAt: turnStartedAt,
+              meter: turnMeter,
             });
           }
           if (error instanceof ToolError) {
@@ -4953,15 +7026,23 @@ ${boundedAgentContext}
         : null;
       const rawLoopText = websiteSetupPresentation?.text ?? launchPlan?.text ??
         (loopResult.kind === "stopped" &&
+            turnTargetToolName !== "create_discount" &&
             loopResult.observations.some((observation) =>
               observation.error?.code === "WRITE_PROPOSAL_REQUIRED"
             )
           ? "I couldn't prepare the ticket change for approval, so nothing was saved. I need to verify the matching event and create its review card before you can approve the change."
           : loopResult.kind === "text"
           ? loopResult.text
-          // #3355 P3: honest stop words — the loop only reads, so nothing
-          // changed; a verified refusal is named, nothing else is implied.
-          : honestLoopStopText(loopResult.reason, loopResult.observations));
+          : ariLoopStopRecovery({
+            reason: loopResult.reason,
+            ownerMessage: semanticMessage,
+            targetTool: turnTargetToolName,
+            statedValues: turnRoute.statedValues,
+            observations: loopResult.observations,
+          }) ??
+            // #3355 P3: honest stop words — the loop only reads, so nothing
+            // changed; a verified refusal is named, nothing else is implied.
+            honestLoopStopText(loopResult.reason, loopResult.observations));
       const usedResearch = loopResult.observations.some((observation) =>
         [
           "search_public_web",
@@ -5009,6 +7090,8 @@ ${boundedAgentContext}
           intentFromModel: intentResult.source === "model",
           observations: loopResult.observations,
           turnStartedAt,
+          meter: turnMeter,
+          onVerification: emitTurnVerification,
         })
         : lintedLoopText;
       const guideCitations = ariGuideCitations(loopResult.observations);
@@ -5043,6 +7126,34 @@ ${boundedAgentContext}
         });
         if (offer.response) return offer.response;
       }
+      const lastSuccessfulObservation = [...loopResult.observations].reverse()
+        .find((observation) =>
+          !observation.error && observation.result !== undefined
+        );
+      const shapedLoopRendition = w3ShapesOn && lastSuccessfulObservation
+        ? buildToolReadRendition({
+          toolName: lastSuccessfulObservation.tool,
+          result: lastSuccessfulObservation.result,
+          capabilities: ariUiCapabilities,
+          checkedAt: new Date().toISOString(),
+          shapesEnabled: true,
+          preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+            .test(semanticMessage),
+          currency: activeBrand?.default_currency ?? null,
+        })
+        : null;
+      const loopRendition = websiteSetupPresentation
+        ? websiteSetupPresentation.rendition
+        : websiteSetupBoundary
+        ? null
+        : w3ShapesOn && !launchPlan
+        ? (shapedLoopRendition?.blocks.length ? shapedLoopRendition : null)
+        : buildAgentRunRendition({
+          renditionId: `run:${body.client_turn_id}`,
+          goal: semanticMessage,
+          result: loopResult,
+          ...(launchPlan ? { plan: launchPlan } : {}),
+        });
       return await commitTextTurn({
         understandFirst,
         client: serviceClient,
@@ -5059,24 +7170,21 @@ ${boundedAgentContext}
         classification: flowParked ? "agent_loop_flow_parked" : "agent_loop",
         gapOwnerText: semanticMessage,
         startedAt: turnStartedAt,
+        meter: turnMeter,
         choices: (readInterruption || questionInterruption) && liveChoices
           ? liveChoices
           : undefined,
         // #3355 Wave A: the parked run's Resume card stays the current one.
         ...(flowParked ? { flowState: flowParked.state } : {}),
         structuredData: {
-          ...(websiteSetupPresentation
-            ? { rendition: websiteSetupPresentation.rendition }
-            : websiteSetupBoundary
-            ? {}
-            : {
-              rendition: buildAgentRunRendition({
-                renditionId: `run:${body.client_turn_id}`,
-                goal: semanticMessage,
-                result: loopResult,
-                ...(launchPlan ? { plan: launchPlan } : {}),
-              }),
-            }),
+          ...(loopRendition ? { rendition: loopRendition } : {}),
+          ...(w3ShapesOn
+            ? {
+              answer_shape: websiteSetupPresentation || launchPlan
+                ? "prose"
+                : ariAnswerShapeForRendition(shapedLoopRendition),
+            }
+            : {}),
           agent_run: {
             status: loopResult.kind,
             reason: loopResult.kind === "stopped" ? loopResult.reason : null,
@@ -5102,6 +7210,458 @@ ${boundedAgentContext}
       });
     }
 
+    const singleTurnTools = ariTurnAgentTools(understandFirst);
+    const singleToolsets = !understandFirst
+      ? inferLegacyAriToolsets(semanticMessage)
+      : inferAriToolsets(semanticMessage, [
+        readFlowRequest(semanticMessage),
+        flowParked?.hint,
+        ...turnRoute.toolsetHints,
+      ]);
+    let singleSelectedTools = w1ToolSelection.on
+      ? selectTurnTools({
+        all: singleTurnTools,
+        toolsets: singleToolsets,
+        text: semanticMessage,
+        maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
+        activeBrand,
+        targetToolName: turnTargetToolName,
+      })
+      : singleTurnTools;
+    const singleOfferedToolNames = new Set(
+      singleSelectedTools.map((tool) => tool.name),
+    );
+
+    // #4637: a confident one-read intent skips the separate tool-selection
+    // model hop. There are exactly two model calls in this lane: intent and
+    // answer. The allowlist planner cannot return a write capability.
+    const directRead = ariDirectReadEligible({
+        rolloutOn: w2LatencyOn,
+        source: intentResult.source,
+        intent: intentResult.read.intent,
+        confidence: intentResult.read.confidence,
+        difficultyReasons: intentResult.read.difficulty_reasons ?? [],
+        deterministicReasons: deterministicDifficulty.reasons,
+      })
+      ? ariDirectReadCall({
+        target: turnRoute.targetTool,
+        brandId: activeBrand?.id ?? null,
+        eventId: namedOffering?.id ?? null,
+      })
+      : null;
+    if (directRead) {
+      const directTool = findAriTurnTool(directRead.name, understandFirst);
+      const directActivity = readToolActivity(directRead.name);
+      if (
+        directTool &&
+        isReadOnlyAgentToolCall(directTool.name, directRead.args)
+      ) {
+        if (
+          !await appendActivity({
+            client: serviceClient,
+            attemptId,
+            userId,
+            attemptNumber,
+            eventType: "workspace_read_started",
+            meter: turnMeter,
+            activityDetail: w2ActivityOn,
+            detail: directActivity
+              ? {
+                v: 1,
+                step_key: "read",
+                ...directActivity,
+                ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+              }
+              : null,
+          })
+        ) {
+          return errorResponse(500, "INTERNAL", "Failed to record progress.");
+        }
+        await assertAttemptRunning(
+          serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+        );
+        turnMeter.startPhase("tools");
+        let directResult: unknown;
+        try {
+          directResult = await directTool.executor(
+            directRead.args,
+            userClient,
+            userId,
+            { operationId: null },
+          );
+        } finally {
+          turnMeter.endPhase("tools");
+        }
+        if (directActivity) {
+          finishAriActivityStep(attemptId, directActivity.label_key, "ok");
+        }
+        const { error: directReceiptError } = await serviceClient.rpc(
+          "append_agent_chat_tool_result",
+          {
+            p_attempt_id: attemptId,
+            p_attempt_number: attemptNumber,
+            p_user_id: userId,
+            p_conversation_id: conversationId,
+            p_client_turn_id: body.client_turn_id,
+            p_tool_results: {
+              tool_name: directTool.name,
+              result: directResult,
+              outcome: "executed",
+            },
+            p_prompt_version: TENANT_CONTEXT_VERSION,
+            p_model_version: ARI_MODEL_VERSION,
+            p_now: new Date().toISOString(),
+          },
+        );
+        if (directReceiptError) {
+          throw new ToolError(
+            "TURN_STOPPED",
+            "Turn no longer owns the read result.",
+          );
+        }
+        const answer = await meteredAnswerCall({
+          meter: turnMeter,
+          phase: "main_call",
+          turnStartedAt,
+          selectedTier: selectedRouteTier,
+          onQuickFallback: applyQuickRoutingFallback,
+          call: async (signal, canRetry, forceQuick) =>
+            await callGemini({
+              ...ariStreamingCallOptions({ resetBeforeCall: forceQuick }),
+              stableDeclarations: w2LatencyOn,
+              ...(forceQuick
+                ? ariGeminiRouteOptions("quick", routeConfig)
+                : answerRouteOptions),
+              systemPrompt,
+              contents: withTurnLocalTimes([
+                ...contents,
+                {
+                  role: "user",
+                  parts: [{
+                    text:
+                      `<user_data source="direct_read" tool="${directTool.name}">\n${
+                        JSON.stringify(directResult).slice(0, 20_000)
+                      }\n</user_data>\nAnswer the host from this read. Do not claim any change.`,
+                  }],
+                },
+              ]),
+              tools: [],
+              signal,
+              canRetry,
+            }),
+        });
+        const directText = answer.textResponse?.trim() ||
+          deterministicReadAnswer(directTool.name, directResult);
+        const safeDirectText = await guardReplyClaims({
+          understandFirst,
+          text: directText,
+          history,
+          current: semanticMessage,
+          modelStated: turnRoute.statedValues,
+          userClient,
+          userId,
+          conversationId,
+          brandId: activeBrand?.id ?? null,
+          brandRole: activeBrand?.role ?? null,
+          intent: intentResult.read,
+          intentFromModel: true,
+          observations: [{
+            tool: directTool.name,
+            args: directRead.args,
+            result: directResult,
+            elapsedMs: 0,
+          }],
+          turnStartedAt,
+          meter: turnMeter,
+          onVerification: emitTurnVerification,
+        });
+        const directRendition = buildToolReadRendition({
+          toolName: directTool.name,
+          result: directResult,
+          capabilities: ariUiCapabilities,
+          checkedAt: new Date().toISOString(),
+          shapesEnabled: w3ShapesOn,
+          preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+            .test(semanticMessage),
+          currency: activeBrand?.default_currency ?? null,
+        });
+        return await commitTextTurn({
+          understandFirst,
+          client: serviceClient,
+          userId,
+          conversationId,
+          clientTurnId: body.client_turn_id,
+          previousState: taskState,
+          nextState: taskState,
+          expectedRevision: taskStateRevision,
+          previousSummary: conversationSummary,
+          text: safeDirectText,
+          classification: "direct_read",
+          structuredData: {
+            result: directResult,
+            ...(directRendition ? { rendition: directRendition } : {}),
+            ...(w3ShapesOn
+              ? { answer_shape: ariAnswerShapeForRendition(directRendition) }
+              : {}),
+          },
+          startedAt: turnStartedAt,
+          meter: turnMeter,
+        });
+      }
+    }
+
+    // #4599 / #4637: settings truth is provider-independent in the single
+    // path too. Run the same bounded list -> settings chain before Gemini can
+    // answer with prose; both reads use the caller client and durable tool
+    // receipts. Ambiguity asks one precise question and a read failure says so.
+    if (activeBrand && isDirectEventSettingsRequest(semanticMessage)) {
+      const settingsActivity = readToolActivity("list_events");
+      if (
+        !await appendActivity({
+          client: serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+          eventType: "workspace_read_started",
+          meter: turnMeter,
+          activityDetail: w2ActivityOn,
+          detail: settingsActivity
+            ? {
+              v: 1,
+              step_key: "read",
+              ...settingsActivity,
+              ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+              index: 1,
+              total: 2,
+            }
+            : null,
+        })
+      ) {
+        await failAttempt({
+          client: serviceClient,
+          attemptId,
+          userId,
+          attemptNumber,
+          errorCode: "ACTIVITY_EVENT_FAILED",
+          training: turnTraining(),
+        });
+        return errorResponse(
+          500,
+          "INTERNAL",
+          "Workspace activity could not be recorded.",
+        );
+      }
+      let settingsReadToolName = "list_events";
+      try {
+        const runSettingsRead = async (
+          toolName: "list_events" | "get_event_settings",
+          args: Record<string, unknown>,
+        ): Promise<unknown> => {
+          settingsReadToolName = toolName;
+          const stepActivity = readToolActivity(toolName);
+          if (toolName !== "list_events" && w2ActivityOn && stepActivity) {
+            await appendActivity({
+              client: serviceClient,
+              attemptId,
+              userId,
+              attemptNumber,
+              eventType: "workspace_read_started",
+              meter: turnMeter,
+              activityDetail: true,
+              detail: {
+                v: 1,
+                step_key: "read",
+                ...stepActivity,
+                ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                index: 2,
+                total: 2,
+              },
+            });
+          }
+          const readTool = findAriTurnTool(toolName, understandFirst);
+          if (!readTool || !isReadOnlyAgentToolCall(toolName, args)) {
+            throw new ToolError(
+              "TOOL_UNAVAILABLE",
+              "The required settings read is unavailable.",
+            );
+          }
+          await assertAttemptRunning(
+            serviceClient,
+            attemptId,
+            userId,
+            attemptNumber,
+          );
+          turnMeter.startPhase("tools");
+          const result = await (async () => {
+            try {
+              return await readTool.executor(
+                args,
+                userClient,
+                userId,
+                { operationId: null },
+              );
+            } finally {
+              turnMeter.endPhase("tools");
+            }
+          })();
+          const { data: toolMessageId, error: toolMessageError } =
+            await serviceClient.rpc("append_agent_chat_tool_result", {
+              p_attempt_id: attemptId,
+              p_attempt_number: attemptNumber,
+              p_user_id: userId,
+              p_conversation_id: conversationId,
+              p_client_turn_id: body.client_turn_id,
+              p_tool_results: {
+                tool_name: toolName,
+                result,
+                outcome: "executed",
+              },
+              p_prompt_version: TENANT_CONTEXT_VERSION,
+              p_model_version: ARI_MODEL_VERSION,
+              p_now: new Date().toISOString(),
+            });
+          if (toolMessageError || typeof toolMessageId !== "string") {
+            throw new ToolError(
+              "TURN_STOPPED",
+              "Turn no longer owns the settings result.",
+            );
+          }
+          if (stepActivity) {
+            finishAriActivityStep(attemptId, stepActivity.label_key, "ok");
+          }
+          return result;
+        };
+        const listed = await runSettingsRead("list_events", {
+          brand_id: activeBrand.id,
+          upcoming_only: false,
+          limit: 50,
+        });
+        const planned = eventSettingsReadAfterList(semanticMessage, listed);
+        if (!planned || planned.kind === "clarify") {
+          const text = planned?.kind === "clarify"
+            ? planned.text
+            : "I couldn't identify one event whose settings I can confirm. Which event should I check?";
+          return await commitTextTurn({
+            understandFirst,
+            client: serviceClient,
+            userId,
+            conversationId,
+            clientTurnId: body.client_turn_id,
+            previousState: taskState,
+            nextState: taskState,
+            expectedRevision: taskStateRevision,
+            previousSummary: conversationSummary,
+            text,
+            classification: "event_settings_clarification",
+            startedAt: turnStartedAt,
+            meter: turnMeter,
+          });
+        }
+        const settings = await runSettingsRead("get_event_settings", {
+          event_id: planned.eventId,
+        });
+        const text = deterministicEventSettingsAnswer(settings);
+        const resumedState = readInterruption
+          ? resumeInterruption(interruptionState)
+          : taskState;
+        const resumePrompt = readInterruption
+          ? liveChoices?.prompt ?? pendingQuestionPrompt(resumedState)
+          : null;
+        const rendition = buildToolReadRendition({
+          toolName: "get_event_settings",
+          result: settings,
+          capabilities: ariUiCapabilities,
+          checkedAt: new Date().toISOString(),
+          shapesEnabled: w3ShapesOn,
+          preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+            .test(semanticMessage),
+          currency: activeBrand?.default_currency ?? null,
+        });
+        return await commitTextTurn({
+          understandFirst,
+          client: serviceClient,
+          userId,
+          conversationId,
+          clientTurnId: body.client_turn_id,
+          previousState: taskState,
+          nextState: resumedState,
+          expectedRevision: taskStateRevision,
+          previousSummary: conversationSummary,
+          text: resumePrompt
+            ? `${text}\n\nBack to your event plan: ${resumePrompt}`
+            : text,
+          classification: readInterruption
+            ? "read_interruption"
+            : "event_settings_read",
+          startedAt: turnStartedAt,
+          meter: turnMeter,
+          choices: readInterruption && liveChoices ? liveChoices : undefined,
+          structuredData: {
+            ...(settings && typeof settings === "object" &&
+                !Array.isArray(settings)
+              ? settings as Record<string, unknown>
+              : { result: settings }),
+            ...(rendition ? { rendition } : {}),
+            ...(w3ShapesOn
+              ? { answer_shape: ariAnswerShapeForRendition(rendition) }
+              : {}),
+          },
+          resumed: readInterruption,
+        });
+      } catch (error) {
+        const failedActivity = readToolActivity(settingsReadToolName);
+        if (failedActivity) {
+          finishAriActivityStep(
+            attemptId,
+            failedActivity.label_key,
+            "failed",
+          );
+        }
+        const code = error instanceof ToolError ? error.code : "READ_FAILED";
+        await serviceClient.rpc("append_agent_chat_tool_result", {
+          p_attempt_id: attemptId,
+          p_attempt_number: attemptNumber,
+          p_user_id: userId,
+          p_conversation_id: conversationId,
+          p_client_turn_id: body.client_turn_id,
+          p_tool_results: {
+            tool_name: settingsReadToolName,
+            outcome: "failed",
+            code,
+          },
+          p_prompt_version: TENANT_CONTEXT_VERSION,
+          p_model_version: ARI_MODEL_VERSION,
+          p_now: new Date().toISOString(),
+        });
+        if (code === "TURN_STOPPED") {
+          return errorResponse(
+            409,
+            code,
+            "Ari stopped. Your message is still here.",
+          );
+        }
+        return await commitTextTurn({
+          understandFirst,
+          client: serviceClient,
+          userId,
+          conversationId,
+          clientTurnId: body.client_turn_id,
+          previousState: taskState,
+          nextState: taskState,
+          expectedRevision: taskStateRevision,
+          previousSummary: conversationSummary,
+          text:
+            "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
+          classification: "event_settings_read_failed",
+          startedAt: turnStartedAt,
+          meter: turnMeter,
+        });
+      }
+    }
+
     // Call Gemini
     let gemini;
     if (
@@ -5111,6 +7671,16 @@ ${boundedAgentContext}
         userId,
         attemptNumber,
         eventType: "model_started",
+        meter: turnMeter,
+        activityDetail: w2ActivityOn,
+        detail: w2ActivityOn
+          ? {
+            v: 1,
+            step_key: "answering",
+            label_key: "writing_answer",
+            label: "Preparing your answer",
+          }
+          : null,
       })
     ) {
       await failAttempt({
@@ -5119,6 +7689,7 @@ ${boundedAgentContext}
         userId,
         attemptNumber,
         errorCode: "ACTIVITY_EVENT_FAILED",
+        training: turnTraining(),
       });
       return errorResponse(
         500,
@@ -5134,21 +7705,42 @@ ${boundedAgentContext}
         userId,
         attemptNumber,
       );
-      gemini = await callGemini({
-        systemPrompt,
-        // #3355 ship-prep: origin/main's contents and tools with the switch off.
-        contents: understandFirst
-          ? withAriLocalTimesForModel(contents, turnZone)
-          : contents,
-        tools: [
-          ...ariTurnToolDeclarations(
-            ariTurnAgentTools(understandFirst),
-            understandFirst,
-          ),
-          // #3355 Wave E (D3a): the legacy single-call path can start a
-          // guided setup too.
-          ...(startFlowAllowed ? [ARI_START_FLOW_DECLARATION] : []),
-        ],
+      gemini = await meteredAnswerCall({
+        meter: turnMeter,
+        phase: "main_call",
+        turnStartedAt: turnStartedAt,
+        selectedTier: selectedRouteTier,
+        onQuickFallback: applyQuickRoutingFallback,
+        call: async (signal, canRetry, forceQuick) =>
+          await callGemini({
+            ...ariStreamingCallOptions({ resetBeforeCall: forceQuick }),
+            stableDeclarations: w2LatencyOn,
+            ...(forceQuick
+              ? ariGeminiRouteOptions("quick", routeConfig)
+              : answerRouteOptions),
+            systemPrompt,
+            // #3355 ship-prep: origin/main's contents and tools with the switch off.
+            contents: understandFirst
+              ? withAriLocalTimesForModel(contents, turnZone)
+              : contents,
+            tools: [
+              ...ariTurnToolDeclarations(
+                singleSelectedTools,
+                understandFirst,
+              ),
+              ...(batchEnabled &&
+                  singleSelectedTools.some((tool) =>
+                    tool.name === "create_discount"
+                  )
+                ? [ARI_BATCH_DECLARATION]
+                : []),
+              // #3355 Wave E (D3a): the legacy single-call path can start a
+              // guided setup too.
+              ...(startFlowAllowed ? [ARI_START_FLOW_DECLARATION] : []),
+            ],
+            signal,
+            canRetry,
+          }),
       });
     } catch (err: any) {
       // #3355 — a side question during Website setup: plain words and the
@@ -5173,13 +7765,23 @@ ${boundedAgentContext}
         attemptNumber,
         errorCode: err instanceof AriAttachmentError
           ? "TURN_STOPPED"
+          : isAriModelTimeout(err)
+          ? "MODEL_TIMEOUT"
           : "ACCEPTED_RESPONSE_FAILED",
+        training: turnTraining(),
       });
       if (err instanceof AriAttachmentError) {
         return errorResponse(
           409,
           "TURN_STOPPED",
           "Ari stopped. Your message is still here.",
+        );
+      }
+      if (isAriModelTimeout(err)) {
+        return errorResponse(
+          504,
+          "ACCEPTED_RESPONSE_FAILED",
+          "I couldn't finish that in time. Nothing was changed. Try again.",
         );
       }
       const schemaResponse = schemaErrorResponse(err);
@@ -5253,13 +7855,371 @@ ${boundedAgentContext}
       );
     }
 
+    if ((gemini.toolCalls?.length ?? 0) > 0) {
+      currentAriSseSession()?.reset("tool_call");
+    }
+
     // Branch on tool call vs text
     // #3355 Wave E (D3a): the model started a guided setup.
     if (gemini.toolCall?.name === ARI_START_FLOW_TOOL) {
       return await commitModelFlowStart(gemini.toolCall.args);
     }
+    if (gemini.toolCall && w1ToolSelection.on) {
+      const registered = findAriTurnTool(gemini.toolCall.name, understandFirst);
+      const needsReselect = gemini.toolCall.name === "request_tools" ||
+        Boolean(registered && !singleOfferedToolNames.has(registered.name));
+      if (needsReselect) {
+        const requested = Array.isArray(gemini.toolCall.args.toolsets)
+          ? gemini.toolCall.args.toolsets.filter((
+            value,
+          ): value is AriToolsetKey =>
+            typeof value === "string" && [
+              "core",
+              "brand",
+              "listings",
+              "money",
+              "marketing",
+              "people",
+              "sites",
+              "venues",
+              "research",
+              "memory",
+              "onboarding",
+            ].includes(value)
+          )
+          : [];
+        const widenedKeys = [
+          ...new Set<AriToolsetKey>([
+            ...singleToolsets,
+            ...requested,
+            ...(registered
+              ? inferAriToolsets(registered.name).filter((key) =>
+                key !== "core"
+              )
+              : []),
+          ]),
+        ];
+        singleSelectedTools = selectTurnTools({
+          all: singleTurnTools,
+          toolsets: widenedKeys,
+          text: `${semanticMessage} ${registered?.name ?? ""}`,
+          maxTools: websiteSetupBoundary || websiteWorkspace ? 16 : 12,
+          activeBrand,
+          targetToolName: turnTargetToolName ??
+            (registered?.name === "request_tools" ? null : registered?.name),
+        });
+        const reselectionContents: GeminiContentMessage[] = [
+          ...contents,
+          {
+            role: "model",
+            parts: [{
+              functionCall: {
+                name: gemini.toolCall.name,
+                args: gemini.toolCall.args,
+              },
+              ...(gemini.toolCall.thoughtSignature
+                ? { thoughtSignature: gemini.toolCall.thoughtSignature }
+                : {}),
+            }],
+          },
+          {
+            role: "user",
+            parts: [{
+              functionResponse: {
+                name: gemini.toolCall.name,
+                response: { reselected: true },
+              },
+            }],
+          },
+        ];
+        console.info(
+          "[agent-chat] tool_reselect",
+          JSON.stringify({
+            requested: requested.slice(0, 8),
+            registered_tool: registered?.name ?? null,
+          }),
+        );
+        try {
+          gemini = await meteredAnswerCall({
+            meter: turnMeter,
+            phase: "followup_call",
+            turnStartedAt,
+            selectedTier: selectedRouteTier,
+            onQuickFallback: applyQuickRoutingFallback,
+            call: async (signal, canRetry, forceQuick) =>
+              await callGemini({
+                ...ariStreamingCallOptions({ resetBeforeCall: true }),
+                stableDeclarations: w2LatencyOn,
+                ...(forceQuick
+                  ? ariGeminiRouteOptions("quick", routeConfig)
+                  : answerRouteOptions),
+                systemPrompt,
+                contents: understandFirst
+                  ? withAriLocalTimesForModel(reselectionContents, turnZone)
+                  : reselectionContents,
+                tools: ariTurnToolDeclarations(
+                  singleSelectedTools,
+                  understandFirst,
+                ),
+                signal,
+                canRetry,
+              }),
+          });
+        } catch (error) {
+          console.warn(
+            "[agent-chat] tool_reselect_failed",
+            error instanceof Error ? error.message.slice(0, 120) : "unknown",
+          );
+          gemini = {
+            ...gemini,
+            toolCall: undefined,
+            textResponse:
+              "I couldn't load that capability safely. What should I work on first: your events, website, sales, or team?",
+          };
+        }
+        if (gemini.toolCall?.name === "request_tools") {
+          gemini = {
+            ...gemini,
+            toolCall: undefined,
+            textResponse:
+              "What should I work on first: your events, website, sales, or team?",
+          };
+        }
+      }
+    }
+    const parallelSingleReads = w2LatencyOn &&
+        (gemini.toolCalls?.length ?? 0) >= 2 &&
+        (gemini.toolCalls?.length ?? 0) <= 3
+      ? (gemini.toolCalls ?? []).map((call, index, calls) => ({
+        call,
+        tool: findAriTurnTool(call.name, understandFirst),
+        activityIndex: index + 1,
+        activityTotal: calls.length,
+      }))
+      : [];
+    if (
+      parallelSingleReads.length >= 2 &&
+      parallelSingleReads.every(({ call, tool }) =>
+        tool && isReadOnlyAgentToolCall(tool.name, call.args)
+      )
+    ) {
+      const readResults = await mapWithConcurrency(
+        parallelSingleReads,
+        3,
+        async ({ call, tool, activityIndex, activityTotal }) => {
+          const readTool = tool!;
+          const activity = readToolActivity(readTool.name);
+          await appendActivity({
+            client: serviceClient,
+            attemptId,
+            userId,
+            attemptNumber,
+            eventType: "workspace_read_started",
+            meter: turnMeter,
+            activityDetail: w2ActivityOn,
+            detail: activity
+              ? {
+                v: 1,
+                step_key: "read",
+                ...activity,
+                index: activityIndex,
+                total: activityTotal,
+                ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+              }
+              : null,
+          });
+          const effectiveArgs = activeBrand?.id &&
+              [
+                "get_operator_snapshot",
+                "get_brand_site",
+                "get_site_workspace",
+                "list_events",
+                "list_event_orders",
+                "list_discounts",
+              ].includes(readTool.name) && !call.args.brand_id
+            ? { ...call.args, brand_id: activeBrand.id }
+            : call.args;
+          const started = Date.now();
+          try {
+            const result = await readTool.executor(
+              effectiveArgs,
+              userClient,
+              userId,
+              { operationId: null },
+            );
+            if (activity) {
+              finishAriActivityStep(
+                attemptId,
+                activity.label_key,
+                "ok",
+                activityIndex,
+              );
+            }
+            return {
+              call: { ...call, args: effectiveArgs },
+              result,
+              elapsedMs: Date.now() - started,
+            };
+          } catch (error) {
+            if (activity) {
+              finishAriActivityStep(
+                attemptId,
+                activity.label_key,
+                "failed",
+                activityIndex,
+              );
+            }
+            return {
+              call: { ...call, args: effectiveArgs },
+              error: normalizeAriToolError(error),
+              elapsedMs: Date.now() - started,
+            };
+          }
+        },
+      );
+      for (const item of readResults) {
+        const { error: receiptError } = await serviceClient.rpc(
+          "append_agent_chat_tool_result",
+          {
+            p_attempt_id: attemptId,
+            p_attempt_number: attemptNumber,
+            p_user_id: userId,
+            p_conversation_id: conversationId,
+            p_client_turn_id: body.client_turn_id,
+            p_tool_results: {
+              tool_name: item.call.name,
+              ...(item.error
+                ? { outcome: "failed", error: item.error }
+                : { outcome: "executed", result: item.result }),
+            },
+            p_prompt_version: TENANT_CONTEXT_VERSION,
+            p_model_version: ARI_MODEL_VERSION,
+            p_now: new Date().toISOString(),
+          },
+        );
+        if (receiptError) {
+          await failAttempt({
+            client: serviceClient,
+            attemptId,
+            userId,
+            attemptNumber,
+            errorCode: "TOOL_RECEIPT_FAILED",
+            training: turnTraining(),
+          });
+          return errorResponse(
+            500,
+            "INTERNAL",
+            "Ari couldn't verify the records it read. Try again.",
+          );
+        }
+      }
+      const parallelAnswer = await meteredAnswerCall({
+        meter: turnMeter,
+        phase: "followup_call",
+        turnStartedAt,
+        selectedTier: selectedRouteTier,
+        onQuickFallback: applyQuickRoutingFallback,
+        call: async (signal, canRetry, forceQuick) =>
+          await callGemini({
+            ...ariStreamingCallOptions({ resetBeforeCall: true }),
+            stableDeclarations: w2LatencyOn,
+            ...(forceQuick
+              ? ariGeminiRouteOptions("quick", routeConfig)
+              : answerRouteOptions),
+            systemPrompt,
+            contents: withTurnLocalTimes([
+              ...contents,
+              {
+                role: "user",
+                parts: [{
+                  text: `<user_data source="parallel_reads">\n${
+                    JSON.stringify(readResults).slice(0, 30_000)
+                  }\n</user_data>\nAnswer from these reads. Do not claim any change.`,
+                }],
+              },
+            ]),
+            tools: [],
+            signal,
+            canRetry,
+          }),
+      });
+      const parallelObservations = readResults.map((item) => ({
+        tool: item.call.name,
+        args: item.call.args,
+        ...(item.error ? { error: item.error } : { result: item.result }),
+        elapsedMs: item.elapsedMs,
+      }));
+      const parallelText = parallelAnswer.textResponse?.trim() ||
+        "I checked those records, but I couldn't produce a safe answer. Try asking about one item at a time.";
+      const guardedParallelText = await guardReplyClaims({
+        understandFirst,
+        text: parallelText,
+        history,
+        current: semanticMessage,
+        modelStated: turnRoute.statedValues,
+        userClient,
+        userId,
+        conversationId,
+        brandId: activeBrand?.id ?? null,
+        brandRole: activeBrand?.role ?? null,
+        intent: intentResult.read,
+        intentFromModel: intentResult.source === "model",
+        observations: parallelObservations,
+        turnStartedAt,
+        meter: turnMeter,
+        onVerification: emitTurnVerification,
+      });
+      return await commitTextTurn({
+        understandFirst,
+        client: serviceClient,
+        userId,
+        conversationId,
+        clientTurnId: body.client_turn_id,
+        previousState: taskState,
+        nextState: taskState,
+        expectedRevision: taskStateRevision,
+        previousSummary: conversationSummary,
+        text: guardedParallelText,
+        classification: "parallel_reads",
+        structuredData: {
+          agent_run: {
+            status: "text",
+            reason: null,
+            observations: parallelObservations.map((item) => ({
+              tool: item.tool,
+              outcome: "error" in item ? "failed" : "completed",
+              error_code: "error" in item ? item.error.code : null,
+              elapsed_ms: item.elapsedMs,
+            })),
+          },
+        },
+        startedAt: turnStartedAt,
+        meter: turnMeter,
+      });
+    }
     if (gemini.toolCall) {
-      let tool = findAriTurnTool(gemini.toolCall.name, understandFirst);
+      const returnedBatch = batchEnabled
+        ? parseAriBatchProposal(gemini.toolCalls ?? [gemini.toolCall])
+        : null;
+      if (returnedBatch) gemini.toolCall = ariBatchVirtualCall(returnedBatch);
+      const singleBatch = batchEnabled
+        ? parseAriBatchProposal([gemini.toolCall])
+        : null;
+      if (gemini.toolCall.name === ARI_BATCH_TOOL && !singleBatch) {
+        return errorResponse(
+          400,
+          "INVALID_ARGS",
+          "That batch is not a supported set of discount codes.",
+        );
+      }
+      if (singleBatch) {
+        gemini.toolCall = {
+          name: singleBatch.tool,
+          args: singleBatch.items[0].args,
+        };
+      }
+      const modelToolCall = gemini.toolCall;
+      let tool = findAriTurnTool(modelToolCall.name, understandFirst);
       if (!tool) {
         return errorResponse(
           500,
@@ -5268,12 +8228,138 @@ ${boundedAgentContext}
         );
       }
 
+      // #4637 W1 memory: the single-call path must preserve the same
+      // reversible Ari-owned state semantics as the loop. These four calls
+      // execute with the caller's JWT, write a tool receipt, and never create
+      // a confirmation card. Job-starting state remains proposal-backed.
+      if (
+        w1Memory.on &&
+        ARI_W1_INLINE_STATE_TOOLS.has(tool.name) &&
+        isAriTurnAgentStateCall(tool.name, understandFirst)
+      ) {
+        const effectiveArgs = activeBrand?.id &&
+            tool.name !== "forget_memory_note" &&
+            !modelToolCall.args.brand_id
+          ? { ...modelToolCall.args, brand_id: activeBrand.id }
+          : modelToolCall.args;
+        try {
+          await assertAttemptRunning(
+            serviceClient,
+            attemptId,
+            userId,
+            attemptNumber,
+          );
+          await authorizeAgentTool(tool, effectiveArgs, userClient, userId);
+          turnMeter.startPhase("tools");
+          const result = await (async () => {
+            try {
+              return await tool.executor(
+                effectiveArgs,
+                userClient,
+                userId,
+                { operationId: null },
+              );
+            } finally {
+              turnMeter.endPhase("tools");
+            }
+          })();
+          const { data: toolMessageId, error: toolMessageError } =
+            await serviceClient.rpc("append_agent_chat_tool_result", {
+              p_attempt_id: attemptId,
+              p_attempt_number: attemptNumber,
+              p_user_id: userId,
+              p_conversation_id: conversationId,
+              p_client_turn_id: body.client_turn_id,
+              p_tool_results: {
+                tool_name: tool.name,
+                result,
+                outcome: "executed",
+              },
+              p_prompt_version: TENANT_CONTEXT_VERSION,
+              p_model_version: ARI_MODEL_VERSION,
+              p_now: new Date().toISOString(),
+            });
+          if (toolMessageError || typeof toolMessageId !== "string") {
+            throw new ToolError(
+              "TURN_STOPPED",
+              "Turn no longer owns the tool result.",
+            );
+          }
+          return await commitTextTurn({
+            understandFirst,
+            client: serviceClient,
+            userId,
+            conversationId,
+            clientTurnId: body.client_turn_id,
+            previousState: taskState,
+            nextState: taskState,
+            expectedRevision: taskStateRevision,
+            previousSummary: conversationSummary,
+            text: ariInlineStateReply(
+              tool.name,
+              effectiveArgs,
+              activeBrand?.name,
+            ),
+            classification: "agent_state_inline",
+            structuredData: ariInlineStateStructuredData(
+              tool.name,
+              effectiveArgs,
+              result,
+            ),
+            startedAt: turnStartedAt,
+            meter: turnMeter,
+          });
+        } catch (error) {
+          const code = error instanceof ToolError ? error.code : "TOOL_FAILED";
+          await serviceClient.rpc("append_agent_chat_tool_result", {
+            p_attempt_id: attemptId,
+            p_attempt_number: attemptNumber,
+            p_user_id: userId,
+            p_conversation_id: conversationId,
+            p_client_turn_id: body.client_turn_id,
+            p_tool_results: {
+              tool_name: tool.name,
+              outcome: "failed",
+              code,
+            },
+            p_prompt_version: TENANT_CONTEXT_VERSION,
+            p_model_version: ARI_MODEL_VERSION,
+            p_now: new Date().toISOString(),
+          });
+          if (code === "TURN_STOPPED") {
+            return errorResponse(
+              409,
+              code,
+              "Ari stopped. Your message is still here.",
+            );
+          }
+          return await commitTextTurn({
+            understandFirst,
+            client: serviceClient,
+            userId,
+            conversationId,
+            clientTurnId: body.client_turn_id,
+            previousState: taskState,
+            nextState: taskState,
+            expectedRevision: taskStateRevision,
+            previousSummary: conversationSummary,
+            text: tool.name === "remember_note"
+              ? "I couldn't save that note, so I won't claim to remember it."
+              : "I couldn't save that Ari setting, so nothing changed.",
+            classification: "agent_state_failed",
+            startedAt: turnStartedAt,
+            meter: turnMeter,
+          });
+        }
+      }
+
       // For READ-ONLY tools, execute inline (no confirmation needed)
-      if (isReadOnlyAgentToolCall(tool.name, gemini.toolCall.args)) {
+      if (isReadOnlyAgentToolCall(tool.name, modelToolCall.args)) {
         // #4304: set when the read's follow-up proposes the write the Host
         // asked for; it then leaves this branch for the write-proposal path.
         let promoted: FollowupProposal<NonNullable<typeof tool>> | null = null;
         readTurn: try {
+          const toolActivity = readToolActivity(tool.name);
           if (
             !await appendActivity({
               client: serviceClient,
@@ -5281,6 +8367,16 @@ ${boundedAgentContext}
               userId,
               attemptNumber,
               eventType: "workspace_read_started",
+              meter: turnMeter,
+              activityDetail: w2ActivityOn,
+              detail: toolActivity
+                ? {
+                  v: 1,
+                  step_key: "read",
+                  ...toolActivity,
+                  ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                }
+                : null,
             })
           ) {
             throw new ToolError(
@@ -5294,19 +8390,29 @@ ${boundedAgentContext}
             userId,
             attemptNumber,
           );
+          turnMeter.startPhase("tools");
           const effectiveArgs = activeBrand?.id &&
               ["list_events", "list_event_orders"].includes(tool.name) &&
-              !gemini.toolCall.args.brand_id
-            ? { ...gemini.toolCall.args, brand_id: activeBrand.id }
-            : gemini.toolCall.args;
-          const result = await tool.executor(
-            effectiveArgs,
-            userClient,
-            userId,
-            {
-              operationId: null,
-            },
-          );
+              !modelToolCall.args.brand_id
+            ? { ...modelToolCall.args, brand_id: activeBrand.id }
+            : modelToolCall.args;
+          const result = await (async () => {
+            try {
+              return await tool.executor(
+                effectiveArgs,
+                userClient,
+                userId,
+                {
+                  operationId: null,
+                },
+              );
+            } finally {
+              turnMeter.endPhase("tools");
+            }
+          })();
+          if (toolActivity) {
+            finishAriActivityStep(attemptId, toolActivity.label_key, "ok");
+          }
           await assertAttemptRunning(
             serviceClient,
             attemptId,
@@ -5365,19 +8471,49 @@ ${boundedAgentContext}
           ];
           let followup;
           try {
-            followup = await callGemini({
-              systemPrompt,
-              contents: understandFirst
-                ? withAriLocalTimesForModel(followupContents, turnZone)
-                : followupContents,
-              tools: ariTurnToolDeclarations(
-                ariTurnAgentTools(understandFirst),
-                understandFirst,
-              ),
+            followup = await meteredAnswerCall({
+              meter: turnMeter,
+              phase: "followup_call",
+              turnStartedAt: turnStartedAt,
+              selectedTier: selectedRouteTier,
+              onQuickFallback: applyQuickRoutingFallback,
+              call: async (signal, canRetry, forceQuick) =>
+                await callGemini({
+                  ...ariStreamingCallOptions({ resetBeforeCall: true }),
+                  stableDeclarations: w2LatencyOn,
+                  ...(forceQuick
+                    ? ariGeminiRouteOptions("quick", routeConfig)
+                    : answerRouteOptions),
+                  systemPrompt,
+                  contents: understandFirst
+                    ? withAriLocalTimesForModel(followupContents, turnZone)
+                    : followupContents,
+                  tools: ariTurnToolDeclarations(
+                    singleSelectedTools,
+                    understandFirst,
+                  ),
+                  signal,
+                  canRetry,
+                }),
             });
           } catch (err: unknown) {
             const schemaResponse = schemaErrorResponse(err);
             if (schemaResponse) return schemaResponse;
+            if (isAriModelTimeout(err)) {
+              await failAttempt({
+                client: serviceClient,
+                attemptId,
+                userId,
+                attemptNumber,
+                errorCode: "MODEL_TIMEOUT",
+                training: turnTraining(),
+              });
+              return errorResponse(
+                504,
+                "ACCEPTED_RESPONSE_FAILED",
+                "I couldn't finish that in time. Nothing was changed. Try again.",
+              );
+            }
             // issue #3605 — this catch used to be silent. A dead follow-up is
             // indistinguishable from a terse model reply once it becomes
             // "Here's what I found.", so #3605 sat in production answering
@@ -5398,12 +8534,247 @@ ${boundedAgentContext}
             );
             followup = undefined;
           }
+          // #4637 / #4599 production remediation: one read may reveal the
+          // identity needed for one bounded second read. Execute it in this
+          // same logical turn; never discard it as text, loop indefinitely,
+          // or end on the event-list card.
+          let answerTool = tool;
+          let answerArgs = gemini.toolCall.args;
+          let answerResult = result;
+          let answerFollowup = followup;
+          let answerTextOverride: string | null = null;
+          const modelSecondCall = followup?.toolCall;
+          const modelSecondTool = modelSecondCall
+            ? findAriTurnTool(modelSecondCall.name, understandFirst)
+            : null;
+          const modelSecondRead = modelSecondTool && modelSecondCall &&
+              isReadOnlyAgentToolCall(
+                modelSecondTool.name,
+                modelSecondCall.args,
+              )
+            ? {
+              tool: modelSecondTool,
+              args: modelSecondCall.args,
+              thoughtSignature: modelSecondCall.thoughtSignature,
+              fromModel: true,
+            }
+            : null;
+          const plannedSettings = tool.name === "list_events"
+            ? eventSettingsReadAfterList(semanticMessage, result)
+            : null;
+          if (plannedSettings?.kind === "clarify" && !modelSecondRead) {
+            answerTextOverride = plannedSettings.text;
+          }
+          const secondRead = modelSecondRead
+            ? modelSecondRead
+            : plannedSettings?.kind === "read"
+            ? {
+              tool: findAriTurnTool("get_event_settings", understandFirst),
+              args: { event_id: plannedSettings.eventId },
+              thoughtSignature: undefined,
+              fromModel: false,
+            }
+            : null;
+          if (secondRead?.tool) {
+            const secondTool = secondRead.tool;
+            const secondActivity = readToolActivity(secondTool.name);
+            const requestedSecondArgs = secondRead.args as Record<
+              string,
+              unknown
+            >;
+            try {
+              if (w2ActivityOn && secondActivity) {
+                await appendActivity({
+                  client: serviceClient,
+                  attemptId,
+                  userId,
+                  attemptNumber,
+                  eventType: "workspace_read_started",
+                  meter: turnMeter,
+                  activityDetail: true,
+                  detail: {
+                    v: 1,
+                    step_key: "read",
+                    ...secondActivity,
+                    ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                  },
+                });
+              }
+              await assertAttemptRunning(
+                serviceClient,
+                attemptId,
+                userId,
+                attemptNumber,
+              );
+              const secondArgs = activeBrand?.id &&
+                  ["list_events", "list_event_orders"].includes(
+                    secondTool.name,
+                  ) && !requestedSecondArgs.brand_id
+                ? { ...requestedSecondArgs, brand_id: activeBrand.id }
+                : requestedSecondArgs;
+              turnMeter.startPhase("tools");
+              const secondResult = await (async () => {
+                try {
+                  return await secondTool.executor(
+                    secondArgs,
+                    userClient,
+                    userId,
+                    { operationId: null },
+                  );
+                } finally {
+                  turnMeter.endPhase("tools");
+                }
+              })();
+              if (secondActivity) {
+                finishAriActivityStep(
+                  attemptId,
+                  secondActivity.label_key,
+                  "ok",
+                );
+              }
+              const {
+                data: secondToolMessageId,
+                error: secondToolMessageError,
+              } = await serviceClient.rpc("append_agent_chat_tool_result", {
+                p_attempt_id: attemptId,
+                p_attempt_number: attemptNumber,
+                p_user_id: userId,
+                p_conversation_id: conversationId,
+                p_client_turn_id: body.client_turn_id,
+                p_tool_results: {
+                  tool_name: secondTool.name,
+                  result: secondResult,
+                  outcome: "executed",
+                },
+                p_prompt_version: TENANT_CONTEXT_VERSION,
+                p_model_version: ARI_MODEL_VERSION,
+                p_now: new Date().toISOString(),
+              });
+              if (
+                secondToolMessageError ||
+                typeof secondToolMessageId !== "string"
+              ) {
+                throw new ToolError(
+                  "TURN_STOPPED",
+                  "Turn no longer owns the second read result.",
+                );
+              }
+              answerTool = secondTool;
+              answerArgs = secondArgs;
+              answerResult = secondResult;
+              if (secondRead.fromModel && modelSecondCall) {
+                const finalContents: GeminiContentMessage[] = [
+                  ...followupContents,
+                  {
+                    role: "model",
+                    parts: [{
+                      functionCall: {
+                        name: modelSecondCall.name,
+                        args: modelSecondCall.args,
+                      },
+                      ...(secondRead.thoughtSignature
+                        ? { thoughtSignature: secondRead.thoughtSignature }
+                        : {}),
+                    }],
+                  },
+                  {
+                    role: "user",
+                    parts: [{
+                      functionResponse: {
+                        name: modelSecondCall.name,
+                        response: { result: secondResult },
+                      },
+                    }],
+                  },
+                ];
+                try {
+                  answerFollowup = await meteredAnswerCall({
+                    meter: turnMeter,
+                    phase: "followup_call",
+                    turnStartedAt,
+                    selectedTier: selectedRouteTier,
+                    onQuickFallback: applyQuickRoutingFallback,
+                    call: async (signal, canRetry, forceQuick) =>
+                      await callGemini({
+                        ...ariStreamingCallOptions({ resetBeforeCall: true }),
+                        stableDeclarations: w2LatencyOn,
+                        ...(forceQuick
+                          ? ariGeminiRouteOptions("quick", routeConfig)
+                          : answerRouteOptions),
+                        systemPrompt,
+                        contents: understandFirst
+                          ? withAriLocalTimesForModel(finalContents, turnZone)
+                          : finalContents,
+                        tools: [],
+                        signal,
+                        canRetry,
+                      }),
+                  });
+                } catch (error) {
+                  console.warn(
+                    "[agent-chat] second_read_summary_failed",
+                    error instanceof Error
+                      ? error.message.slice(0, 120)
+                      : "unknown",
+                  );
+                  answerFollowup = undefined;
+                }
+              } else {
+                answerTextOverride = secondTool.name ===
+                    "get_event_settings"
+                  ? deterministicEventSettingsAnswer(secondResult)
+                  : deterministicReadAnswer(secondTool.name, secondResult);
+              }
+            } catch (error) {
+              const code = error instanceof ToolError
+                ? error.code
+                : "READ_FAILED";
+              await serviceClient.rpc("append_agent_chat_tool_result", {
+                p_attempt_id: attemptId,
+                p_attempt_number: attemptNumber,
+                p_user_id: userId,
+                p_conversation_id: conversationId,
+                p_client_turn_id: body.client_turn_id,
+                p_tool_results: {
+                  tool_name: secondTool.name,
+                  outcome: "failed",
+                  code,
+                },
+                p_prompt_version: TENANT_CONTEXT_VERSION,
+                p_model_version: ARI_MODEL_VERSION,
+                p_now: new Date().toISOString(),
+              });
+              if (code === "TURN_STOPPED") {
+                return errorResponse(
+                  409,
+                  code,
+                  "Ari stopped. Your message is still here.",
+                );
+              }
+              return await commitTextTurn({
+                understandFirst,
+                client: serviceClient,
+                userId,
+                conversationId,
+                clientTurnId: body.client_turn_id,
+                previousState: taskState,
+                nextState: taskState,
+                expectedRevision: taskStateRevision,
+                previousSummary: conversationSummary,
+                text:
+                  "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
+                classification: "event_settings_read_failed",
+                startedAt: turnStartedAt,
+                meter: turnMeter,
+              });
+            }
+          }
           // #4304: the follow-up's own write (end_discount after
           // list_discounts) becomes this turn's proposal; a card carries its
           // own words, so it wins over any follow-up text. A second read stays
           // a text turn.
           promoted = followupProposal(
-            followup,
+            answerFollowup,
             findTool,
             isReadOnlyAgentToolCall,
             readInterruption,
@@ -5414,19 +8785,91 @@ ${boundedAgentContext}
               JSON.stringify({
                 fn: "agent-chat",
                 issue: "4304",
-                read_tool_name: tool.name,
+                read_tool_name: answerTool.name,
                 tool_name: promoted.tool.name,
               }),
             );
             break readTurn;
           }
+          let answerText = answerTextOverride ??
+            answerFollowup?.textResponse ?? "";
+          let answerIssue = checkAnswerShape({
+            text: answerText,
+            lastStepWasRead: true,
+            hostAskedAction: turnRoute.wantsAction ||
+              hostAsksForWrite(semanticMessage),
+          });
+          if (answerIssue) {
+            noteAriRuntimeQualitySignal("answer_shape_repaired");
+          }
+          if (answerIssue === "ACTION_ENDED_ON_READ") {
+            const writeTools = singleSelectedTools.filter((candidate) =>
+              candidate.name !== "request_tools" &&
+              !isReadOnlyAgentToolCall(candidate.name, {}) &&
+              !isAriTurnAgentStateCall(candidate.name, understandFirst)
+            );
+            if (writeTools.length > 0) {
+              try {
+                const actionContinuation = await meteredAnswerCall({
+                  meter: turnMeter,
+                  phase: "followup_call",
+                  turnStartedAt,
+                  selectedTier: selectedRouteTier,
+                  onQuickFallback: applyQuickRoutingFallback,
+                  call: async (signal, canRetry, forceQuick) =>
+                    await callGemini({
+                      ...ariStreamingCallOptions({ resetBeforeCall: true }),
+                      stableDeclarations: w2LatencyOn,
+                      ...(forceQuick
+                        ? ariGeminiRouteOptions("quick", routeConfig)
+                        : answerRouteOptions),
+                      systemPrompt: `${systemPrompt}\n\n${
+                        answerShapeRepairInstruction(answerIssue!)
+                      }`,
+                      contents: withTurnLocalTimes(followupContents),
+                      tools: ariTurnToolDeclarations(
+                        writeTools,
+                        understandFirst,
+                      ),
+                      allowedFunctionNames: writeTools.map((item) => item.name),
+                      signal,
+                      canRetry,
+                    }),
+                });
+                promoted = followupProposal(
+                  actionContinuation,
+                  findTool,
+                  isReadOnlyAgentToolCall,
+                  readInterruption,
+                );
+                if (promoted) break readTurn;
+                answerText = actionContinuation.textResponse ?? "";
+                answerIssue = checkAnswerShape({ text: answerText });
+              } catch (error) {
+                noteAriRuntimeQualitySignal("action_continuation_failed");
+                console.warn(
+                  "[agent-chat] action_continuation_failed",
+                  error instanceof Error
+                    ? error.message.slice(0, 120)
+                    : "unknown",
+                );
+                answerText = "Which event should I use for this change?";
+                answerIssue = null;
+              }
+            }
+          }
+          if (answerIssue) {
+            answerText = answerTool.name === "get_event_settings"
+              ? deterministicEventSettingsAnswer(answerResult)
+              : deterministicReadAnswer(answerTool.name, answerResult);
+          }
           // #3355 rework 2 (I-ARI-CLAIM-MATCHES-RECEIPT, structural): the
           // read's own card shows the data; the model's words about it never
           // state a write's status.
-          const text = followup?.textResponse
+          const text = answerText
             ? await guardReplyClaims({
               understandFirst,
-              text: followup.textResponse,
+              text: answerText,
               history,
               current: semanticMessage,
               modelStated: turnRoute.statedValues,
@@ -5438,14 +8881,18 @@ ${boundedAgentContext}
               intent: intentResult.read,
               intentFromModel: intentResult.source === "model",
               observations: [{
-                tool: tool.name,
-                args: gemini.toolCall.args,
-                result,
+                tool: answerTool.name,
+                args: answerArgs,
+                result: answerResult,
                 elapsedMs: 0,
               }],
               turnStartedAt,
+              meter: turnMeter,
+              onVerification: emitTurnVerification,
             })
-            : "Here's what I found.";
+            : answerTool.name === "get_event_settings"
+            ? deterministicEventSettingsAnswer(answerResult)
+            : deterministicReadAnswer(answerTool.name, answerResult);
           await assertAttemptRunning(
             serviceClient,
             attemptId,
@@ -5462,13 +8909,13 @@ ${boundedAgentContext}
             ? `${text}\n\nBack to your event plan: ${resumePrompt}`
             : text;
           const structuredResult =
-            result !== null && typeof result === "object" &&
-              !Array.isArray(result)
-              ? result as Record<string, unknown>
-              : { result };
+            answerResult !== null && typeof answerResult === "object" &&
+              !Array.isArray(answerResult)
+              ? answerResult as Record<string, unknown>
+              : { result: answerResult };
           const rendition = buildToolReadRendition({
-            toolName: tool.name,
-            result,
+            toolName: answerTool.name,
+            result: answerResult,
             capabilities: ariUiCapabilities,
             showBrandReadiness: Boolean(
               turnRoute.flow.readiness ||
@@ -5476,6 +8923,10 @@ ${boundedAgentContext}
                   .test(semanticMessage),
             ),
             checkedAt: new Date().toISOString(),
+            shapesEnabled: w3ShapesOn,
+            preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
+              .test(semanticMessage),
+            currency: activeBrand?.default_currency ?? null,
           });
           return await commitTextTurn({
             understandFirst,
@@ -5492,10 +8943,14 @@ ${boundedAgentContext}
               ? "read_interruption"
               : "general_read",
             startedAt: turnStartedAt,
+            meter: turnMeter,
             choices: readInterruption && liveChoices ? liveChoices : undefined,
             structuredData: {
               ...structuredResult,
               ...(rendition ? { rendition } : {}),
+              ...(w3ShapesOn
+                ? { answer_shape: ariAnswerShapeForRendition(rendition) }
+                : {}),
             },
             resumed: readInterruption,
           });
@@ -5564,6 +9019,7 @@ ${boundedAgentContext}
                   `I couldn't complete that read safely. Back to your event plan: ${resumePrompt}`,
                 classification: "read_interruption",
                 startedAt: turnStartedAt,
+                meter: turnMeter,
                 choices: liveChoices ?? undefined,
                 resumed: true,
               });
@@ -5598,6 +9054,7 @@ ${boundedAgentContext}
                 `That read didn't finish. Back to your event plan: ${resumePrompt}`,
               classification: "read_interruption",
               startedAt: turnStartedAt,
+              meter: turnMeter,
               choices: liveChoices ?? undefined,
               resumed: true,
             });
@@ -5635,6 +9092,7 @@ ${boundedAgentContext}
           text: `Your event plan is still active. ${resumePrompt}`,
           classification: "question_interruption",
           startedAt: turnStartedAt,
+          meter: turnMeter,
           choices: liveChoices ?? undefined,
           resumed: true,
         });
@@ -5642,6 +9100,7 @@ ${boundedAgentContext}
 
       // #2063: bind canonical optimistic state before authorization/persistence.
       // The proposal, confirmation, and SQL owner all receive the same version.
+      let preparedSingleBatchItems: AriBatchProposal["items"] | null = null;
       try {
         // #3355 ship-prep: as on the loop path, only with the switch on.
         if (understandFirst) {
@@ -5653,11 +9112,13 @@ ${boundedAgentContext}
             semanticMessage,
           );
           // #3355 rework 7 (R7-11): as on the loop path.
-          gemini.toolCall.args = withHostStatedDiscountCode(
-            tool.name,
-            gemini.toolCall.args,
-            hostStatedCode(history, tool.name, semanticMessage),
-          );
+          if (!singleBatch) {
+            gemini.toolCall.args = withHostStatedDiscountCode(
+              tool.name,
+              gemini.toolCall.args,
+              hostStatedCode(history, tool.name, semanticMessage),
+            );
+          }
         }
         gemini.toolCall.args = canonicalizeAgentProposalArgs(
           tool.name,
@@ -5698,6 +9159,7 @@ ${boundedAgentContext}
             text: err.message,
             classification: "owner_refusal",
             startedAt: turnStartedAt,
+            meter: turnMeter,
           });
         }
         if (err instanceof ToolError) {
@@ -5758,6 +9220,7 @@ ${boundedAgentContext}
             text: singleStatedSlots.text,
             classification: "stated_slot_ask",
             startedAt: turnStartedAt,
+            meter: turnMeter,
           });
         }
         gemini.toolCall.args = singleStatedSlots.args;
@@ -5791,6 +9254,90 @@ ${boundedAgentContext}
           gemini.toolCall.args,
           userClient,
         );
+        if (singleBatch) {
+          preparedSingleBatchItems = [{
+            index: 0,
+            args: gemini.toolCall.args,
+          }];
+          for (const item of singleBatch.items.slice(1)) {
+            let itemArgs = await bindDiscountTargetDefault(
+              tool.name,
+              item.args,
+              userClient,
+              semanticMessage,
+            );
+            itemArgs = canonicalizeAgentProposalArgs(tool.name, itemArgs);
+            itemArgs = await bindAgentProposalState(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            itemArgs = await bindTripStandardPlaceholderProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            itemArgs = await bindProposalTimezone(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            itemArgs = await bindOwnerNoteProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+              userId,
+            );
+            const batchStatedSlots: StatedSlotCheck = !understandFirst
+              ? { kind: "ok", args: itemArgs, bound: [] }
+              : await statedSlotStage({
+                toolName: tool.name,
+                toolArgs: itemArgs,
+                parameters: tool.parameters,
+                history,
+                current: semanticMessage,
+                userClient,
+                modelStated: turnRoute.statedValues,
+                modelHedgedKeys: turnRoute.hedgedKeys,
+              });
+            if (batchStatedSlots.kind === "ask") {
+              return await commitTextTurn({
+                understandFirst,
+                client: serviceClient,
+                userId,
+                conversationId,
+                clientTurnId: body.client_turn_id,
+                previousState: taskState,
+                nextState: taskState,
+                expectedRevision: taskStateRevision,
+                previousSummary: conversationSummary,
+                text: batchStatedSlots.text,
+                classification: "stated_slot_ask",
+                startedAt: turnStartedAt,
+                meter: turnMeter,
+              });
+            }
+            itemArgs = batchStatedSlots.args;
+            const batchIssue = ariBatchArgsIssue(tool.name, itemArgs);
+            if (batchIssue) throw new ToolError("INVALID_ARGS", batchIssue);
+            await authorizeAgentTool(tool, itemArgs, userClient, userId);
+            await preflightTicketPricingProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            await preflightMoneyProposal(tool.name, itemArgs, userClient);
+            await preflightReadinessProposal(
+              tool.name,
+              itemArgs,
+              userClient,
+            );
+            preparedSingleBatchItems.push({
+              index: item.index,
+              args: itemArgs,
+            });
+          }
+        }
         // #4304: pause/resume/end discount cards name the discount.
         const discountContext = await preflightDiscountProposal(
           tool.name,
@@ -5825,6 +9372,7 @@ ${boundedAgentContext}
             text: err.message,
             classification: "owner_refusal",
             startedAt: turnStartedAt,
+            meter: turnMeter,
           });
         }
         if (err instanceof ToolError) {
@@ -5862,25 +9410,75 @@ ${boundedAgentContext}
         previousSummary: conversationSummary,
         toolName: tool.name,
         toolArgs: gemini.toolCall.args,
+        batchItems: preparedSingleBatchItems,
+        scopeText: semanticMessage,
         proposalContext,
         classification: "general_write_proposal",
         startedAt: turnStartedAt,
+        meter: turnMeter,
       });
     }
 
-    // Text response (no tool call)
-    if (!gemini.textResponse) {
+    // Text response (no tool call). Wave 1 replaces empty/filler output and
+    // unbacked memory claims at the last model boundary, so a successful turn
+    // always commits useful, truthful prose.
+    let singleModelText = gemini.textResponse?.trim() ?? "";
+    const settingsSafety = isEventSettingsRequest(semanticMessage);
+    if (!singleModelText && !w1Answers.on && !settingsSafety) {
       return errorResponse(
         502,
         "MODEL_EMPTY",
         "Ari didn't respond — try again",
       );
     }
+    if (
+      w1Memory.on &&
+      memoryClaimWithoutSave({
+        text: singleModelText,
+        hostMessage: semanticMessage,
+        observations: [],
+      })
+    ) {
+      singleModelText = MEMORY_NOT_SAVED_SENTENCE;
+    }
+    if (w1Answers.on || settingsSafety) {
+      const knownSlots = {
+        brand: activeBrand?.name ?? null,
+        payout_country: payoutCountry,
+        currency: activeBrand?.default_currency ?? null,
+        event: namedOffering?.title ??
+          persistedBrief?.last_object?.title ?? null,
+      };
+      const shapeIssue = checkAnswerShape({
+        text: singleModelText,
+        knownSlots,
+      });
+      const known = asksForKnown(singleModelText, knownSlots);
+      if (shapeIssue === "KNOWN_SLOT_ASKED" && known) {
+        noteAriRuntimeQualitySignal("answer_shape_repaired");
+        singleModelText = `${
+          confirmKnownSlotSentence(known)
+        } What should I do next?`;
+      } else if (shapeIssue === "MULTIPLE_SLOT_QUESTIONS") {
+        noteAriRuntimeQualitySignal("answer_shape_repaired");
+        singleModelText =
+          "Let's take this one detail at a time. What is the first value you want me to use?";
+      } else if (
+        shapeIssue === "EMPTY_TEXT" || shapeIssue === "FILLER_ONLY"
+      ) {
+        noteAriRuntimeQualitySignal("answer_shape_repaired");
+        singleModelText = settingsSafety
+          ? "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?"
+          : hostAsksForWrite(semanticMessage)
+          ? "I haven't changed anything yet. What is the first missing detail for this change?"
+          : "I couldn't complete that answer safely. What result should I check first?";
+      }
+    }
     // #3355 rework 1 (tester P1-4, I-ARI-CLAIM-MATCHES-RECEIPT): the
     // single-call reply is held to the same receipts as the loop's.
     const answer = await guardReplyClaims({
       understandFirst,
-      text: gemini.textResponse.trim(),
+      text: singleModelText,
       history,
       current: semanticMessage,
       modelStated: turnRoute.statedValues,
@@ -5892,6 +9490,8 @@ ${boundedAgentContext}
       intent: intentResult.read,
       intentFromModel: intentResult.source === "model",
       turnStartedAt,
+      meter: turnMeter,
+      onVerification: emitTurnVerification,
     });
     const resumedState = interruptionState.status === "interrupted"
       ? resumeInterruption(interruptionState)
@@ -5942,23 +9542,60 @@ ${boundedAgentContext}
         : "general",
       gapOwnerText: semanticMessage,
       startedAt: turnStartedAt,
+      meter: turnMeter,
       choices: (readInterruption || questionInterruption) && liveChoices
         ? liveChoices
         : undefined,
       resumed: readInterruption || questionInterruption,
     });
   } finally {
+    // The provider reader has already been cancelled by agentGemini's catch.
+    // Join the guarded stopped-prefix commit here so no TURN_STOPPED response
+    // can outlive its durable transcript on a cold edge isolate.
+    const stoppedPrefixCommitted = stoppedStreamFinalizationStarted
+      ? await commitStoppedStreamPrefixForTurn().catch((error) => {
+        console.error(
+          "[agent-chat] stopped stream finalization failed",
+          error instanceof Error ? error.message.slice(0, 120) : "unknown",
+        );
+        return false;
+      })
+      : false;
     // Every claimed request must leave a terminal or explicitly reconciling
     // attempt. This catches validation/provider/tool exits without weakening
     // the atomic late-result gate used by successful commits.
     if (executionOwned) {
-      await failAttempt({
+      const failed = await failAttempt({
         client: serviceClient,
         attemptId,
         userId,
         attemptNumber,
         errorCode: "TURN_ABORTED",
+        training: turnTraining(),
       });
+      if (!failed) {
+        const { data: terminalAttempt } = await serviceClient.from(
+          "agent_turn_attempts",
+        )
+          .select("status")
+          .eq("id", attemptId)
+          .eq("user_id", userId)
+          .eq("attempt_number", attemptNumber)
+          .maybeSingle();
+        if (terminalAttempt?.status === "stopped" && !stoppedPrefixCommitted) {
+          await recordCommittedTraining({
+            client: serviceClient,
+            userId,
+            conversationId,
+            clientTurnId: body.client_turn_id,
+            assistantMessageId: null,
+            assistantText: "",
+            meter: turnMeter,
+            promptVersion: turnPromptVersion,
+            attemptStatus: "stopped",
+          });
+        }
+      }
     } else {
       await failUnstartedAttempt({
         client: serviceClient,
@@ -5966,6 +9603,7 @@ ${boundedAgentContext}
         userId,
         attemptNumber,
         errorCode: "PRE_EXECUTION_ABORTED",
+        training: turnTraining(),
       });
     }
   }
@@ -6036,7 +9674,7 @@ async function statedSlotStage(args: {
  * turn's model calls and runs inside the 55 s deadline.
  */
 async function guardReplyClaims(args: {
-  /** #3355 rework 8: the rollout switch; off returns the text unchecked. */
+  /** #3355 rework 8: off skips model-backed checking but keeps deterministic truth and uncertainty safety. */
   understandFirst: boolean;
   text: string;
   history: ReadonlyArray<
@@ -6065,8 +9703,44 @@ async function guardReplyClaims(args: {
   intentFromModel?: boolean;
   observations?: readonly AgentLoopObservation[];
   turnStartedAt: number;
+  meter: AriTurnMeter;
+  onVerification?: () => Promise<void>;
 }): Promise<string> {
-  if (!args.understandFirst) return args.text;
+  const observations = args.observations ?? [];
+  const ownerWords = [
+    ...args.history.flatMap((row) => {
+      const text = row.role === "user"
+        ? (row.content as { text?: unknown } | null)?.text
+        : null;
+      return typeof text === "string" && text.trim() ? [text] : [];
+    }).slice(-6),
+    args.current,
+  ];
+  const preserveSafety = (text: string) =>
+    preserveOwnerUncertainty({
+      ownerText: args.current,
+      answerText: text,
+      hasActionEvidence: observations.some((item) =>
+        !item.error && [
+          "tell_owner_in_brand_group",
+          "create_support_ticket",
+        ].includes(item.tool)
+      ) && /\b(?:mingla team|support|brand group)\b/i.test(text),
+    });
+  if (!args.understandFirst) {
+    const truth = verifyAriTruthClaims({
+      text: preserveSafety(args.text),
+      ownerTexts: ownerWords,
+      observations,
+      teamOrSupportReceipt: observations.some((item) =>
+        !item.error && [
+          "tell_owner_in_brand_group",
+          "create_support_ticket",
+        ].includes(item.tool)
+      ),
+    });
+    return preserveSafety(truth.text);
+  }
   const evidence = claimEvidenceFromHistory(args.history);
   const pendingIds = args.history.flatMap((row) => {
     const calls = row.role === "assistant" &&
@@ -6101,15 +9775,6 @@ async function guardReplyClaims(args: {
       }
     }
   }
-  const ownerWords = [
-    ...args.history.flatMap((row) => {
-      const text = row.role === "user"
-        ? (row.content as { text?: unknown } | null)?.text
-        : null;
-      return typeof text === "string" && text.trim() ? [text] : [];
-    }).slice(-6),
-    args.current,
-  ];
   const stated = extractStatedSlots(ownerWords);
   const states = writeStatesFromHistory(args.history, live);
   const objects = [
@@ -6127,7 +9792,6 @@ async function guardReplyClaims(args: {
         : []),
     ]),
   ];
-  const observations = args.observations ?? [];
   const isRead = (tool: string, toolArgs: Record<string, unknown>) =>
     isReadOnlyAgentToolCall(tool, toolArgs);
   const recentRows = args.history.slice(-8);
@@ -6151,6 +9815,9 @@ async function guardReplyClaims(args: {
       message: args.current,
     })).map((note) => String(note.content ?? ""))
     : undefined;
+  if ((args.observations?.length ?? 0) > 0) {
+    await args.onVerification?.();
+  }
   const check = await checkReplyClaims({
     text: args.text,
     hostMessage: args.current,
@@ -6200,14 +9867,19 @@ async function guardReplyClaims(args: {
     ...(target ? { askedKinds: new Set([claimKindOfTool(target)]) } : {}),
     timeoutMs: ARI_TURN_DEADLINE_MS - (Date.now() - args.turnStartedAt),
     call: async (request) =>
-      (await callGeminiStructured({
-        systemPrompt: request.systemPrompt,
-        contents: request.contents,
-        responseSchema: request.schema,
-        signal: request.signal,
-        maxOutputTokens: 512,
-      })).value,
+      (await meteredModelCall(
+        args.meter,
+        () =>
+          callGeminiStructured({
+            systemPrompt: request.systemPrompt,
+            contents: request.contents,
+            responseSchema: request.schema,
+            signal: request.signal,
+            maxOutputTokens: 512,
+          }),
+      )).value,
   });
+  args.meter.addPhase("claim_check", check.elapsedMs);
   console.info(
     "[agent-chat] claim check",
     JSON.stringify({
@@ -6246,7 +9918,7 @@ async function guardReplyClaims(args: {
       }),
     );
   }
-  check.text = truth.text;
+  check.text = preserveSafety(truth.text);
   // #3355 final fix (P3): to the host as "you", and no invented steps.
   // #3355 rework 9 (fix 7): no screen path the App Map does not know.
   return guardReplyNavigation(
@@ -6364,9 +10036,61 @@ async function brandDisplayContext(
   return Object.keys(out).length > 0 ? out : null;
 }
 
-async function commitPendingTurn(args: {
+/** #4637 Wave 3 — caller-scoped truth for a proposal's before column. */
+async function readProposalBeforeState(
+  client: SupabaseClient,
+  toolName: string,
+  toolArgs: Record<string, unknown>,
+  brandId: string | null,
+): Promise<Record<string, unknown> | null> {
+  if (toolName === "update_brand" && brandId) {
+    const { data, error } = await client.from("brands")
+      .select(
+        "name,description,contact_email,cover_media_url,cover_media_type,cover_media_poster_url",
+      )
+      .eq("id", brandId)
+      .maybeSingle();
+    return !error && data && typeof data === "object"
+      ? data as Record<string, unknown>
+      : null;
+  }
+  if (toolName === "update_event" && brandId) {
+    const eventId = typeof toolArgs.event_id === "string"
+      ? toolArgs.event_id
+      : null;
+    if (!eventId) return null;
+    const { data, error } = await client.from("events")
+      .select(
+        "title,description,timezone,location_text,is_online,online_url,visibility,party_types",
+      )
+      .eq("id", eventId)
+      .eq("brand_id", brandId)
+      .maybeSingle();
+    if (error || !data || typeof data !== "object") return null;
+    const { data: eventDate, error: dateError } = await client.from(
+      "event_dates",
+    )
+      .select("start_at,end_at")
+      .eq("event_id", eventId)
+      .order("is_master", { ascending: false })
+      .order("start_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    return {
+      ...(data as Record<string, unknown>),
+      ...(!dateError && eventDate && typeof eventDate === "object"
+        ? eventDate as Record<string, unknown>
+        : {}),
+    };
+  }
+  return null;
+}
+
+async function commitPendingTurnBase(args: {
   client: SupabaseClient;
   pendingClient: SupabaseClient;
+  /** Caller JWT client: proposal previews must obey the same RLS as Host. */
+  callerClient: SupabaseClient;
   userId: string;
   conversationId: string;
   clientTurnId: string;
@@ -6376,10 +10100,14 @@ async function commitPendingTurn(args: {
   previousSummary: string | null;
   toolName: string;
   toolArgs: Record<string, unknown>;
+  batchItems?: AriBatchProposal["items"] | null;
   proposalContext?: Record<string, unknown> | null;
+  /** Owner words used by the deterministic money-scope backstop. */
+  scopeText: string;
   uiCapabilities?: AriUiCapabilitiesV2 | null;
   classification: string;
   startedAt: number;
+  meter: AriTurnMeter;
   /**
    * #3355 ship-prep: the rollout switch. False: origin/main's card (no
    * brand time zone, currency or discount titles added). Unset: on.
@@ -6391,6 +10119,15 @@ async function commitPendingTurn(args: {
    * for it after approval, also for tools whose args carry no brand_id.
    */
   brandId?: string | null;
+  brief?: unknown;
+  briefBrandId?: string | null;
+  requirements?: readonly AriIntentRequirement[];
+  activityDetail?: boolean;
+  pace?: AriPaceV1;
+  legacyPaceHold?: boolean;
+  clientStreams?: boolean;
+  scheduleHousekeeping?: () => void;
+  shapesEnabled?: boolean;
 }): Promise<Response> {
   const pendingActionId = crypto.randomUUID();
   const assistantMessageId = crypto.randomUUID();
@@ -6409,14 +10146,216 @@ async function commitPendingTurn(args: {
         "Ari couldn't safely prepare that action.",
       );
   }
+  const { data: scopeRows, error: scopeRowsError } = await args.client.from(
+    "agent_messages",
+  )
+    .select("role,content,client_turn_id,created_at")
+    .eq("conversation_id", args.conversationId)
+    .or(`client_turn_id.is.null,client_turn_id.neq.${args.clientTurnId}`)
+    .order("created_at", { ascending: false })
+    .limit(4);
+  const scopeText = ariScopeTextForTurn(
+    (scopeRows ?? []).reverse().map((row) => ({
+      role: row.role,
+      text: typeof (row.content as { text?: unknown } | null)?.text === "string"
+        ? String((row.content as { text: string }).text)
+        : "",
+    })),
+    args.scopeText,
+  );
+  const proposalStatedScope = await resolveAriStatedScope(
+    args.client,
+    args.brandId ?? null,
+    scopeText,
+  );
+  const scopeIssue =
+    (args.batchItems?.length
+      ? args.batchItems
+      : [{ index: 0, args: args.toolArgs }]).map((item) =>
+        proposalScopeIssue({
+          toolName: args.toolName,
+          args: item.args,
+          hostText: scopeText,
+          statedScope: proposalStatedScope,
+          scopeReadFailed: Boolean(scopeRowsError),
+        })
+      ).find((issue) => issue !== null) ?? null;
+  if (scopeIssue) {
+    return await commitTextTurnBase({
+      understandFirst: args.understandFirst,
+      client: args.client,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      clientTurnId: args.clientTurnId,
+      previousState: args.previousState,
+      nextState: args.previousState,
+      expectedRevision: args.expectedRevision,
+      previousSummary: args.previousSummary,
+      text: scopeIssue.message.includes("ticket type")
+        ? "Which ticket type should this apply to?"
+        : "Which event or listing should this apply to?",
+      classification: `${args.classification}_scope_question`,
+      brief: args.brief,
+      briefBrandId: args.briefBrandId,
+      startedAt: args.startedAt,
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      pace: args.pace,
+      legacyPaceHold: args.legacyPaceHold,
+      clientStreams: args.clientStreams,
+      scheduleHousekeeping: args.scheduleHousekeeping,
+    });
+  }
+  const nowIso = new Date().toISOString();
+  // #3355 rework 3 (R3-5): a card with a date or an amount shows it in the
+  // brand's own time zone and currency before approval.
+  const brandDisplay = args.understandFirst === false
+    ? null
+    : await brandDisplayContext(args.pendingClient, args.toolArgs);
+  const proposalBefore = args.shapesEnabled
+    ? await readProposalBeforeState(
+      args.callerClient,
+      args.toolName,
+      args.toolArgs,
+      args.brandId ?? null,
+    )
+    : null;
+  // #3355 P1 (D-5): the card and the rendition read the server's owner words
+  // for this change; the presentation rides in server-owned proposal context,
+  // which agent-confirm-action strips before authorization and execution.
+  const baseProposalContext: Record<string, unknown> = brandDisplay
+    ? { ...(args.proposalContext ?? {}), ...brandDisplay }
+    : args.proposalContext ?? {};
+  if (proposalBefore) baseProposalContext.w3_before = proposalBefore;
+  const requirementReconciliation = reconcileAriRequirements(
+    args.requirements ?? [],
+    args.toolName,
+    { ...args.toolArgs, ...baseProposalContext },
+    {
+      satisfiedKeys: !scopeRowsError &&
+          ariProposalMatchesStatedScope(args.toolArgs, proposalStatedScope)
+        ? (args.requirements ?? []).filter((item) => item.kind === "scope").map(
+          (item) => item.key,
+        )
+        : [],
+    },
+  );
+  const blockingRequirement = blockingAriRequirement(
+    args.toolName,
+    requirementReconciliation,
+  );
+  if (blockingRequirement) {
+    return await commitTextTurnBase({
+      understandFirst: args.understandFirst,
+      client: args.client,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      clientTurnId: args.clientTurnId,
+      previousState: args.previousState,
+      nextState: args.previousState,
+      expectedRevision: args.expectedRevision,
+      previousSummary: args.previousSummary,
+      text: ariRequirementClarification(blockingRequirement),
+      classification: `${args.classification}_requirement_question`,
+      brief: args.brief,
+      briefBrandId: args.briefBrandId,
+      startedAt: args.startedAt,
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      pace: args.pace,
+      legacyPaceHold: args.legacyPaceHold,
+      clientStreams: args.clientStreams,
+      scheduleHousekeeping: args.scheduleHousekeeping,
+    });
+  }
+  const displayRequirement = (text: string): string =>
+    emitOwnerText(
+      "card_value",
+      sanitizeAriUserFacingDiagnostics(text).replace(/[<>]/g, ""),
+      { surface: "proposal_requirement" },
+    ) || "A requested condition needs review";
+  const displayReconciliation = requirementReconciliation.map((
+    requirement,
+  ) => ({ ...requirement, text: displayRequirement(requirement.text) }));
+  const structuredReconciliation = ariStructuredReconciliation(
+    displayReconciliation,
+  );
+  const requirementRows = displayReconciliation.map((requirement) => ({
+    label: requirement.status === "satisfied" ? "Requirement" : "Needs review",
+    value: requirement.text,
+  }));
+  const existingRows = Array.isArray(baseProposalContext.flow_rows)
+    ? baseProposalContext.flow_rows
+    : [];
+  const proposalContext = {
+    ...baseProposalContext,
+    ...(requirementReconciliation.length > 0
+      ? {
+        ari_requirements: requirementReconciliation,
+        flow_rows: [...existingRows, ...requirementRows],
+      }
+      : {}),
+  };
+  const proposalArgs = verifiedProposalArgs(
+    args.toolArgs,
+    Object.keys(proposalContext).length > 0 ? proposalContext : null,
+    args.toolName,
+  );
+  const storedBatchItems = args.batchItems?.length
+    ? await Promise.all(args.batchItems.map(async (item) => {
+      if (item.index === 0) return { index: 0, args: proposalArgs };
+      const itemDisplay = args.understandFirst === false
+        ? null
+        : await brandDisplayContext(args.pendingClient, item.args);
+      return {
+        index: item.index,
+        args: verifiedProposalArgs(
+          item.args,
+          itemDisplay,
+          args.toolName,
+        ),
+      };
+    }))
+    : null;
+  const batchPresentation = storedBatchItems
+    ? buildAriBatchPresentation(
+      storedBatchItems.map((item) =>
+        buildProposalPresentation(args.toolName, item.args).fields
+      ),
+    )
+    : null;
+  const baseProposalLead = proposalOwnerLead(args.toolName, proposalArgs);
+  const proposalLead = emitOwnerText(
+    "reply",
+    sanitizeAriUserFacingDiagnostics(
+      storedBatchItems
+        ? `Review ${storedBatchItems.length} discount codes. Untick any you don't want, then confirm once.`
+        : ariProposalLeadWithRequirements(
+          baseProposalLead,
+          displayReconciliation,
+        ),
+    ).replace(/[<>]/g, ""),
+    { fallback: baseProposalLead, surface: "proposal_lead" },
+  );
+  const proposalBrief = ariBriefWithWaiting({
+    previous: args.brief,
+    brandId: args.briefBrandId ?? null,
+    tool: args.toolName,
+    title: proposalLead,
+  });
   const { error: pendingError } = await args.pendingClient.from(
     "agent_pending_actions",
   ).insert({
     id: pendingActionId,
     user_id: args.userId,
     conversation_id: args.conversationId,
+    origin_client_turn_id: args.clientTurnId,
     tool_name: args.toolName,
-    tool_args: args.toolArgs,
+    // #4637: the same server-owned requirement/display context shown on the
+    // card is retained for confirmation-time reconciliation. The confirmer
+    // strips it before authorization and execution.
+    tool_args: proposalArgs,
+    ...(storedBatchItems ? { batch_items: storedBatchItems } : {}),
     status: "pending",
     server_proposed_at: new Date().toISOString(),
     ...(pendingActionBrandId(args.brandId)
@@ -6430,33 +10369,24 @@ async function commitPendingTurn(args: {
       `Failed to create pending action: ${pendingError.message}`,
     );
   }
-
-  const nowIso = new Date().toISOString();
-  // #3355 rework 3 (R3-5): a card with a date or an amount shows it in the
-  // brand's own time zone and currency before approval.
-  const brandDisplay = args.understandFirst === false
-    ? null
-    : await brandDisplayContext(args.pendingClient, args.toolArgs);
-  // #3355 P1 (D-5): the card and the rendition read the server's owner words
-  // for this change; the presentation rides in server-owned proposal context,
-  // which agent-confirm-action strips before authorization and execution.
-  const proposalArgs = verifiedProposalArgs(
-    args.toolArgs,
-    brandDisplay
-      ? { ...(args.proposalContext ?? {}), ...brandDisplay }
-      : args.proposalContext ?? null,
-    args.toolName,
-  );
-  const rendition = buildGenericProposalRendition({
+  const rendition = storedBatchItems ? null : buildGenericProposalRendition({
     toolName: args.toolName,
     toolArgs: proposalArgs,
     pendingActionId,
     capabilities: args.uiCapabilities ?? null,
+    shapesEnabled: args.shapesEnabled,
+    before: args.shapesEnabled &&
+        baseProposalContext.w3_before !== null &&
+        typeof baseProposalContext.w3_before === "object" &&
+        !Array.isArray(baseProposalContext.w3_before)
+      ? baseProposalContext.w3_before as Record<string, unknown>
+      : null,
   });
   const toolCalls = {
     tool_name: args.toolName,
     args: proposalArgs,
     pending_action_id: pendingActionId,
+    ...(batchPresentation ? { batch: batchPresentation } : {}),
   };
   const { data: currentAttempt } = await args.client.from("agent_turn_attempts")
     .select("id,attempt_number,status")
@@ -6474,6 +10404,14 @@ async function commitPendingTurn(args: {
       "Ari stopped. Your message is still here.",
     );
   }
+  const workTrail = args.activityDetail
+    ? ariWorkTrailForAttempt(
+      currentAttempt.id,
+      Date.now() - args.startedAt,
+    )
+    : null;
+  args.meter.markFirstText();
+  args.meter.markAnswerReady();
   if (
     !await appendActivity({
       client: args.client,
@@ -6481,6 +10419,16 @@ async function commitPendingTurn(args: {
       userId: args.userId,
       attemptNumber: currentAttempt.attempt_number,
       eventType: "finalizing_started",
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      detail: args.activityDetail
+        ? {
+          v: 1,
+          step_key: "card",
+          label_key: "preparing_card",
+          label: "Preparing your approval card",
+        }
+        : null,
     })
   ) {
     await args.pendingClient.from("agent_pending_actions")
@@ -6492,6 +10440,15 @@ async function commitPendingTurn(args: {
       userId: args.userId,
       attemptNumber: currentAttempt.attempt_number,
       errorCode: "ACTIVITY_EVENT_FAILED",
+      training: {
+        conversationId: args.conversationId,
+        clientTurnId: args.clientTurnId,
+        meter: args.meter,
+        promptVersion: ariPromptVersionFor(
+          args.understandFirst !== false,
+          args.shapesEnabled === true,
+        ),
+      },
     });
     return errorResponse(
       500,
@@ -6499,6 +10456,35 @@ async function commitPendingTurn(args: {
       "Finalization activity could not be recorded.",
     );
   }
+  const responsePace = args.pace ?? resolveAriPace({});
+  if (args.legacyPaceHold && !args.clientStreams) {
+    const paceKind = ariPaceTurnKind({
+      hasCheckedWork: args.meter.hasPaceAnswerStep() || Boolean(workTrail),
+    });
+    await holdAriLegacyJson({
+      startedAtMs: args.startedAt,
+      floorMs: ariPaceFloorMs(responsePace, paceKind),
+    });
+    try {
+      await assertAttemptRunning(
+        args.client,
+        currentAttempt.id,
+        args.userId,
+        currentAttempt.attempt_number,
+      );
+    } catch {
+      await args.pendingClient.from("agent_pending_actions")
+        .update({ status: "cancelled", failure_reason: "TURN_STOPPED" })
+        .eq("id", pendingActionId).eq("status", "pending");
+      clearAriActivityTrail(currentAttempt.id);
+      return errorResponse(
+        409,
+        "TURN_STOPPED",
+        "Ari stopped. Your message is still here.",
+      );
+    }
+  }
+  args.meter.startPhase("commit");
   const { data: won, error: commitError } = await args.client.rpc(
     "commit_agent_chat_assistant_turn",
     {
@@ -6514,16 +10500,37 @@ async function commitPendingTurn(args: {
       ),
       p_assistant_message_id: assistantMessageId,
       p_content: {
-        text: "",
-        ...(rendition ? { structured: { rendition } } : {}),
+        text: proposalLead,
+        ...((rendition || requirementReconciliation.length > 0 || workTrail)
+          ? {
+            structured: {
+              ...(rendition ? { rendition } : {}),
+              ...(args.shapesEnabled && rendition
+                ? { answer_shape: ariAnswerShapeForRendition(rendition) }
+                : {}),
+              ...(workTrail ? { work_trail: workTrail } : {}),
+              ...(requirementReconciliation.length > 0
+                ? {
+                  requirement_reconciliation: displayReconciliation,
+                  ...(args.shapesEnabled
+                    ? { reconciliation: structuredReconciliation }
+                    : {}),
+                }
+                : {}),
+            },
+          }
+          : {}),
       },
       p_tool_calls: toolCalls,
       p_client_turn_id: args.clientTurnId,
       p_prompt_version: TENANT_CONTEXT_VERSION,
       p_model_version: ARI_MODEL_VERSION,
       p_now: nowIso,
+      p_brief: proposalBrief ?? args.brief ?? null,
+      p_brief_brand_id: args.briefBrandId ?? null,
     },
   );
+  args.meter.endPhase("commit");
   if (won !== true) {
     await args.pendingClient.from("agent_pending_actions")
       .update({ status: "cancelled", failure_reason: "TASK_STATE_CONFLICT" })
@@ -6546,18 +10553,25 @@ async function commitPendingTurn(args: {
       ),
     );
   }
+  args.scheduleHousekeeping?.();
+  args.meter.markFirstWordShown();
   await recordCommittedTraining({
     client: args.client,
     userId: args.userId,
     conversationId: args.conversationId,
     clientTurnId: args.clientTurnId,
     assistantMessageId,
-    assistantText: `Prepared ${args.toolName} for confirmation.`,
+    assistantText: proposalLead,
     toolTrace: [{
       tool: args.toolName,
       outcome: "waiting_for_approval",
     }],
-    latencyMs: Date.now() - args.startedAt,
+    meter: args.meter,
+    promptVersion: ariPromptVersionFor(
+      args.understandFirst !== false,
+      args.shapesEnabled === true,
+    ),
+    attemptStatus: "completed",
     capabilityIds: [args.toolName],
   });
   emitTaskEvent({
@@ -6575,11 +10589,18 @@ async function commitPendingTurn(args: {
     .eq("id", args.conversationId)
     .eq("user_id", args.userId)
     .maybeSingle();
-  return jsonResponse(200, {
+  const response = jsonResponse(200, {
     kind: "pending_action",
     pending_action_id: pendingActionId,
     tool_name: args.toolName,
     tool_args: proposalArgs,
+    lead_text: proposalLead,
+    ...(args.shapesEnabled
+      ? displayReconciliation.length > 0
+        ? { reconciliation: structuredReconciliation }
+        : {}
+      : { reconciliation: displayReconciliation }),
+    ...(batchPresentation ? { batch: batchPresentation } : {}),
     conversation_id: args.conversationId,
     message_id: assistantMessageId,
     task_state_revision: args.expectedRevision + 1,
@@ -6588,5 +10609,9 @@ async function commitPendingTurn(args: {
     conversation_title: typeof conversation?.title === "string"
       ? conversation.title
       : "Plan with Ari",
+    pace: responsePace,
+    ...(workTrail ? { work_trail: workTrail } : {}),
   });
+  clearAriActivityTrail(currentAttempt.id);
+  return response;
 }
