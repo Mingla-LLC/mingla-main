@@ -2375,13 +2375,18 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // #4273 — one preview per ticked method, for the desktop pane and the phone sheet.
   const renderMethodPreview = (kind: CampaignChannel): React.ReactElement => {
     if (kind === "push") {
+      // #4656 — the push card is drawn for a dark surface; on the light preview
+      // sheet it vanished (white title on white). Give it the same phone
+      // canvas the SMS preview stands on.
       return (
-        <PushPreview
-          body={stripUnsupportedTokens(pushBody, brandName)}
-          brandName={brandName ?? "Your brand"}
-          reason={pushAudienceReason}
-          title={pushTitle}
-        />
+        <View style={styles.pushPreviewCanvas} testID="push-preview-canvas">
+          <PushPreview
+            body={stripUnsupportedTokens(pushBody, brandName)}
+            brandName={brandName ?? "Your brand"}
+            reason={pushAudienceReason}
+            title={pushTitle}
+          />
+        </View>
       );
     }
     if (kind === "sms") {
@@ -2535,13 +2540,14 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                   <ComposerEditTabs
                     channels={sortBlastChannels(sendChannels)}
                     active={activeEditTab}
-                    onSelect={setEditTab}
-                    reachFor={(kind) =>
-                      kind === "email"
-                        ? (reach?.reachable_email ?? null)
-                        : kind === "sms"
-                          ? smsReachable
-                          : null}
+                    onSelect={(kind) => {
+                      // The email WebView may hold focus; never leave the
+                      // keyboard attached to a hidden editor.
+                      Keyboard.dismiss();
+                      setEditTab(kind);
+                    }}
+                    // No per-tab counts: before the quote they are uneven (push
+                    // unknown) and can overstate SMS. Ready to send has the real ones.
                   />
                 ) : null}
 
@@ -2551,10 +2557,19 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                       methodCardsFlow && (sendChannels.has("sms") || sendChannels.has("push"))
                         ? styles.editorSlotInFlow
                         : styles.editorSlot,
+                      editTabsOn ? styles.editorSlotTabbed : null,
                       // #4656 — hidden, never unmounted: the WebView keeps its text.
                       editTabsOn && activeEditTab !== "email" ? styles.editorSlotHidden : null,
-                      editTabsOn ? styles.editorSlotTabbed : null,
                     ]}
+                    // #4656 — never flattened: toggling hidden styles on a
+                    // flattened view makes Fabric recreate the native subtree,
+                    // which rebuilds the email WebView empty.
+                    collapsable={false}
+                    pointerEvents={editTabsOn && activeEditTab !== "email" ? "none" : "auto"}
+                    accessibilityElementsHidden={editTabsOn && activeEditTab !== "email"}
+                    importantForAccessibility={
+                      editTabsOn && activeEditTab !== "email" ? "no-hide-descendants" : "auto"
+                    }
                     testID="composer-editor-slot"
                   >
                     <ComposerV2Editor
@@ -3052,7 +3067,19 @@ const styles = StyleSheet.create({
   methodCardsInFlow: { flexShrink: 0 },
   editorSlot: { flex: 1, minHeight: 0 },
   // #4656 — the email editor while another method's tab is on screen.
-  editorSlotHidden: { display: "none" },
+  // #4656 — NOT display:none. Under the new architecture a display:none view
+  // has its native views torn down, so the email WebView was rebuilt empty and
+  // the host's email body vanished on a tab switch. Keep it laid out, out of
+  // flow, invisible and untouchable instead.
+  editorSlotHidden: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    opacity: 0,
+    zIndex: -1,
+  },
   // #4656 — under the edit tabs the editor owns the whole sheet; the clip
   // keeps the WebView inside its own slot.
   editorSlotTabbed: { overflow: "hidden", marginTop: space[2] },
@@ -3123,6 +3150,11 @@ const styles = StyleSheet.create({
   // F.10b: Preview modal chrome — light "inbox" canvas behind the sheet,
   // white header with title + orange Done button. EmailPreviewPane fills
   // the rest.
+  pushPreviewCanvas: {
+    flex: 1,
+    backgroundColor: color.ink,
+    padding: space[4],
+  },
   previewModal: {
     flex: 1,
     backgroundColor: color.paper,

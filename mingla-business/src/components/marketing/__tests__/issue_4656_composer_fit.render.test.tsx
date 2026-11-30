@@ -115,13 +115,40 @@ describe("#4656 edit tabs: one message on screen at a time", () => {
     // Tabs are on for native only, with Email plus SMS or Push.
     expect(source).toMatch(/const editTabsOn = !methodCardsFlow &&\s*sendChannels\.has\("email"\) &&\s*\(sendChannels\.has\("sms"\) \|\| sendChannels\.has\("push"\)\);/);
     expect(source).toContain("<ComposerEditTabs");
-    // The editor stays mounted and is hidden with display none.
-    expect(source).toMatch(/editorSlotHidden: \{ display: "none" \}/);
+    // The editor stays mounted AND keeps its native WebView. Found on device:
+    // display:none (and a flattened slot) make Fabric rebuild the WebView, so
+    // the email body came back empty after visiting the SMS tab.
+    const hidden = source.slice(source.indexOf("editorSlotHidden: {"), source.indexOf("editorSlotTabbed:"));
+    expect(hidden).not.toMatch(/display:\s*"none"/);
+    expect(hidden).toMatch(/position: "absolute"/);
+    expect(hidden).toMatch(/opacity: 0/);
     expect(source).toContain('editTabsOn && activeEditTab !== "email" ? styles.editorSlotHidden : null');
+    const slot = source.slice(source.indexOf("styles.editorSlotHidden : null"), source.indexOf('testID="composer-editor-slot"'));
+    expect(slot).toContain("collapsable={false}");
+    expect(slot).toContain('pointerEvents={editTabsOn && activeEditTab !== "email" ? "none" : "auto"}');
+    // Switching tabs drops the keyboard so it never stays on a hidden editor.
+    expect(source).toMatch(/onSelect=\{\(kind\) => \{\s*(\/\/[^\n]*\n\s*)*Keyboard\.dismiss\(\);\s*setEditTab\(kind\);/);
+    // No per-tab counts on the composer: before the quote they overstate SMS.
+    const tabs = source.slice(source.indexOf("<ComposerEditTabs"), source.indexOf("/>", source.indexOf("<ComposerEditTabs")));
+    expect(tabs).not.toContain("reachFor=");
     // Under tabs the cards are not squeezed under the editor and only the active card renders.
     expect(source).toContain('sendChannels.has("email") && !editTabsOn ? styles.methodCardsUnderEditor : null');
     expect(source).toContain('sendChannels.has("sms") && (!editTabsOn || activeEditTab === "sms")');
     expect(source).toContain('sendChannels.has("push") && (!editTabsOn || activeEditTab === "push")');
+  });
+});
+
+describe("#4656 the push preview is readable on the light preview sheet", () => {
+  it("stands the push card on the phone canvas", () => {
+    const source = fs.readFileSync(
+      path.join(__dirname, "../../../../app/(tabs)/marketing/campaigns/compose.tsx"),
+      "utf8",
+    );
+    const start = source.indexOf("const renderMethodPreview");
+    const branch = source.slice(source.indexOf('if (kind === "push") {', start), source.indexOf('if (kind === "sms") {', start));
+    expect(branch).toContain("styles.pushPreviewCanvas");
+    expect(branch.indexOf("pushPreviewCanvas")).toBeLessThan(branch.indexOf("<PushPreview"));
+    expect(source).toMatch(/pushPreviewCanvas: \{\s*flex: 1,\s*backgroundColor: color\.ink,/);
   });
 });
 
