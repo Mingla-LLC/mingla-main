@@ -108,6 +108,36 @@ function providerFeeFromCharge(
   return { feeCents: null, balanceTransactionId: objectId(bt) };
 }
 
+/**
+ * #4490 — money the provider took that did not buy what it was billed for: a
+ * mismatch (finalize keeps the provider's amount in
+ * metadata.provider_money_review) or a tab bill paid after its tab was settled
+ * (refunded in full: `lateRefund`). Order and refund ids only, never contact
+ * details.
+ */
+export function logVenueOrderMoneyReview(
+  result: VenueOrderFinalizeResult,
+  orderId: string,
+  provider: "stripe" | "paystack",
+  log: (message: string, detail?: Record<string, unknown>) => void = console.error,
+): void {
+  const r = result as unknown as Record<string, unknown>;
+  if (r.status === "amount_or_currency_mismatch") {
+    log("[venue-order-webhook] provider money did not match the bill", { orderId, provider });
+    return;
+  }
+  const late = r.lateRefund;
+  if (late !== null && typeof late === "object") {
+    const refund = late as Record<string, unknown>;
+    log("[venue-order-webhook] payment after the tab was settled; refunded in full", {
+      orderId,
+      provider,
+      refundId: typeof refund.refundId === "string" ? refund.refundId : null,
+      refundReason: typeof refund.reason === "string" ? refund.reason : null,
+    });
+  }
+}
+
 export async function handleVenueOrderStripeEvent(
   client: ServiceClient,
   event: VenueOrderStripeEvent,
@@ -182,6 +212,7 @@ export async function handleVenueOrderStripeEvent(
     throw new Error(`venue_order_finalize_failed: ${error.message}`);
   }
   const result = (data ?? {}) as VenueOrderFinalizeResult;
+  logVenueOrderMoneyReview(result, orderId, "stripe");
   // Issue #1791 (P-53/P-54) — T0 of the alerting ladder. ONLY on the real flip:
   // 'replayed' means a webhook we already processed came back, and a second
   // "new order" push for one order is how staff learn to ignore them.
@@ -285,6 +316,7 @@ export async function handleVenueOrderPaystackCharge(
     throw new Error(`venue_order_finalize_failed: ${error.message}`);
   }
   const result = (data ?? {}) as VenueOrderFinalizeResult;
+  logVenueOrderMoneyReview(result, order.id, "paystack");
   // Issue #1791 — same T0 alert on the Paystack rail, same replay guard. A
   // venue in Lagos must not be the one venue whose queue stays silent.
   if (result.status === "finalized") {

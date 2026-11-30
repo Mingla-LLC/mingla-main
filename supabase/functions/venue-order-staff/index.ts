@@ -115,6 +115,13 @@ import {
 } from "../_shared/venueBillResume.ts";
 import { stripeVenueOrderContinuationDependencies } from "../_shared/venueOrderPaymentContinuation.ts";
 import {
+  cancelOpenCardBills,
+  type CardBillCancelDeps,
+  closeTabForCash,
+  TAB_CARD_BILL_OPEN,
+  type TabCloseAnswer,
+} from "../_shared/venueCardBillCancel.ts";
+import {
   assertSessionAcceptsRound,
   findReplayableVenueOrder,
   insertVenueOrderRow,
@@ -779,7 +786,7 @@ async function handleSettle(
     // NO provider call, NO fee, NO payout row, NO refund rail. The row is
     // already in that shape; this only records that the guest has paid the
     // venue. It still counts fully in the venue's own numbers.
-    const { error: updateError } = await supabase
+    const { data: settled, error: updateError } = await supabase
       .from("venue_orders")
       .update({
         payment_status: "paid",
@@ -789,8 +796,17 @@ async function handleSettle(
         }),
       })
       .eq("id", orderId)
-      .eq("payment_status", "pending");
+      .eq("payment_status", "pending")
+      // #4490: only an order with no bill out. One on the Mingla rail (billed
+      // to the phone, or the guest's own online order) can still be paid there.
+      .eq("money_path", "venue_collected")
+      .select("id");
     if (updateError) return fail("internal_error");
+    if (!Array.isArray(settled) || settled.length !== 1) {
+      return fail(
+        order.money_path === "mingla" ? "order_bill_on_phone" : "transition_not_allowed",
+      );
+    }
     return jsonResponse({ kind: "settled_venue_collected", orderId });
   }
 
@@ -1205,10 +1221,24 @@ async function handleTabClose(
   }
 
   const asUser = userClient(req);
-  const { data, error } = await asUser.rpc("biz_venue_tab_close", {
-    p_session_id: sessionId,
-    p_settlement_method: method,
-  });
+  const close = async (): Promise<TabCloseAnswer> =>
+    await asUser.rpc("biz_venue_tab_close", {
+      p_session_id: sessionId,
+      p_settlement_method: method,
+    });
+  // #4490 — no cash over an open card bill. The database refuses while a
+  // failed Stripe tab bill's PaymentIntent is still payable; reaching that
+  // refusal means the caller may close this tab (rank, Till and tab state
+  // were checked first). Cancel it at Stripe, then close once more. A phone
+  // close never cancels anything.
+  const answer = method === "venue_collected"
+    ? await closeTabForCash(
+      close,
+      () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),
+    )
+    : await close();
+  if ("refusal" in answer) return fail(answer.refusal);
+  const { data, error } = answer;
   if (error) return mapTabRpcError(error.message);
   const result = (data ?? {}) as Record<string, unknown>;
 
@@ -1351,6 +1381,11 @@ function mapTabRpcError(message: string): Response {
   if (message.includes("tab_has_mingla_orders")) {
     return fail("transition_not_allowed");
   }
+  // #4490: still open after the cancel (a decline landed between the cancel
+  // and the close): the pad tries again.
+  if (message.includes(TAB_CARD_BILL_OPEN)) {
+    return fail("tab_card_bill_open");
+  }
   // #4490 O1 fix 1: the Till runs at this venue, or the tab's check already
   // holds Till money. The pad says what it always says for a moved-on order.
   if (message.includes("tab_on_till")) {
@@ -1364,6 +1399,28 @@ function mapTabRpcError(message: string): Response {
   }
   console.error("[venue-order-staff] tab rpc failed", message);
   return fail("internal_error");
+}
+
+/** #4490 — the Stripe calls a card bill cancel makes, on the venue's account. */
+function cardBillCancelDeps(): CardBillCancelDeps {
+  return {
+    retrievePaymentIntent: async (id, account) => {
+      const stripe = stripeTicketCheckout();
+      // orch-strict-grep-allow stripe-no-idempotency-key — read-only retrieve
+      // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
+      return await stripe.paymentIntents.retrieve(id, {}, {
+        stripeAccount: account,
+      }) as Record<string, unknown>;
+    },
+    cancelPaymentIntent: async (id, account, idempotencyKey) => {
+      const stripe = stripeTicketCheckout();
+      // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
+      return await stripe.paymentIntents.cancel(id, {}, {
+        idempotencyKey: idempotencyKey,
+        stripeAccount: account,
+      }) as Record<string, unknown>;
+    },
+  };
 }
 
 // ===========================================================================
