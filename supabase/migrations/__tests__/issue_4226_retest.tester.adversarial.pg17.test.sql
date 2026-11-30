@@ -163,9 +163,17 @@ BEGIN
      AND column_name ~ '^(signup_source|signup_source_detail|signup_surface|onboarding_furthest_step(_key|_at)?|brand_setup_furthest_step(_key|_at)?)$';
   PERFORM pg_temp.t4226r_check(v_msg IS NULL, 'R-02 profiles, creator_accounts and every other table carry no journey column', v_msg);
   SET LOCAL ROLE authenticated; PERFORM pg_temp.t4226r_as(v_d);
-  PERFORM pg_temp.t4226r_check((SELECT NOT (to_jsonb(p) ?| ARRAY['signup_source','signup_source_detail','signup_surface','onboarding_furthest_step','onboarding_furthest_step_key','onboarding_furthest_step_at'])
-       FROM public.profiles p WHERE p.id = v_d), 'R-02 a profile row read as the person has no journey key');
-  PERFORM pg_temp.t4226r_check((SELECT bool_and(NOT (to_jsonb(p) ?| ARRAY['signup_source','onboarding_furthest_step'])) FROM public.profiles p), 'R-02 every profile row the person can read has no journey key');
+  -- #3969 step 3 (20281214003969): a signed-in caller reads only the public
+  -- profile columns directly, so a whole-row read is refused and the columns
+  -- it can read carry no journey key.
+  v_raised := false;
+  BEGIN PERFORM to_jsonb(p) FROM public.profiles p WHERE p.id = v_d; EXCEPTION WHEN insufficient_privilege THEN v_raised := true; END;
+  PERFORM pg_temp.t4226r_check(v_raised, 'R-02 a whole profile row is not directly readable by the person');
+  PERFORM pg_temp.t4226r_check(NOT EXISTS (
+       SELECT 1 FROM information_schema.column_privileges
+        WHERE table_schema = 'public' AND table_name = 'profiles' AND grantee = 'authenticated' AND privilege_type = 'SELECT'
+          AND column_name ~ '^(signup_source|signup_source_detail|signup_surface|onboarding_furthest_step(_key|_at)?)$'),
+       'R-02 every profile column the person can read has no journey key');
   v_raised := false;
   BEGIN PERFORM signup_source FROM public.profiles; EXCEPTION WHEN undefined_column THEN v_raised := true; END;
   PERFORM pg_temp.t4226r_check(v_raised, 'R-02 selecting signup_source from profiles is an undefined column');
