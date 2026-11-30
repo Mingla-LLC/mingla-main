@@ -4355,11 +4355,14 @@ function capabilityTruth(
 //    them / of the N / of which / including / among them / out of / which,
 //    or it is followed by "among them" / "of them".
 // 4. A mention after "those / these / the / same / all" REFERS back; it
-//    dedupes to an equal held count and is ambiguous otherwise.
-// 5. A total is produced only for one held count (repeats of the same number
-//    dedupe), or for several held counts that are each a separately labelled
-//    batch in a plain holding clause ("30 paid tickets and we would also have
-//    12 sponsor tickets"). Every other mix withholds the total.
+//    merges with the held count when equal and withholds otherwise. This is
+//    the ONLY way two mentions merge.
+// 5. A total is produced only when the owner states exactly ONE held count.
+//    Two or more held counts of any kind ("30 early-bird and 12 door
+//    tickets", "21 on Friday and 21 on Saturday") withhold: batches are never
+//    summed or merged. This is a deliberate, cautious choice (orchestrator
+//    decision on #4599, reversible by Seth): a withheld total is acceptable, a
+//    wrong one is not.
 const TICKET_MENTION =
   /\b(\d[\d,]*)\s+((?:(?!tickets?\b)[a-z][a-z'-]*\s+){0,2})tickets?\b/gi;
 const NOT_A_COUNT_WORD = /^(?:of|at|for|to|and|or|per|x|out|from|in)$/i;
@@ -4379,21 +4382,6 @@ const SUBSET_LEAD =
 const SUBSET_AFTER =
   /^[^,;]*?\b(?:(?:among|out\s+of|from)\s+(?:them|those|these|the\s+\d)|of\s+(?:them|those|these|the\s+\d))/i;
 const REFERS_BEFORE = /\b(?:those|these|the|same|all|both)\s+$/i;
-const HOLDING_CLAUSE = new RegExp(
-  String.raw`^(?:(?:and|plus|also)\s+)*` +
-    String.raw`(?:(?:we|i|they|you|there|it)(?:'ve|'d|'re)?\s+)?` +
-    String.raw`(?:(?:also|would|'d|have|has|had|'ve)\s+){0,3}` +
-    String
-      .raw`(?:(?:have|has|had|sold|hold|held|got|issued|booked|confirmed|are|were|is|was)\s+)?` +
-    String.raw`(?:also\s+)?@@` +
-    String
-      .raw`(?:\s+(?:at|@|x|×)\s*(?:₦|NGN|£|GBP|\$|USD|€|EUR)?\s*\d[\d,]*(?:\.\d+)?(?:\s+each)?)?` +
-    String
-      .raw`(?:\s+(?:held|sold|issued|booked|confirmed|so far|too|as well|in total))*` +
-    String.raw`\s*[.!?]?\s*$`,
-  "i",
-);
-
 // #4599: an ALLOWLIST gate, not a list of multiplier cues. In every owner
 // sentence that mentions tickets, each number must be a ticket count ("42 paid
 // tickets") or a plainly non-ticket quantity: a capacity or limit, a staff /
@@ -4420,8 +4408,10 @@ const NOT_A_QUANTITY_ONE_BEFORE =
   /\b(?:no|any|some|every|each|this|that|the|which|another|someone|anyone)\s+$/i;
 const COLLECTIVE_TICKET_QUANTITY =
   /\b(?:couple|pair|dozens?|score|half)\s+(?:of\s+)?(?:[a-z][a-z'-]*\s+){0,2}tickets?\b/i;
+// Repeat words with no number: "twice", "again", "the same again", "then 21
+// more", "each", "every", "a night", and any "per X" other than a person.
 const REPEAT_WITHOUT_NUMBER =
-  /\b(?:twice|thrice|times|doubled|tripled)\b|\b(?:double|triple)\b(?!-)|\btickets?\s+each\b|\b(?:per|a|an|each|every)\s+(?:night|day|show|session|date|performance|evening|week|weekend|event|run|round)s?\b/i;
+  /\b(?:twice|thrice|times|doubled|tripled|again|then|each|every)\b|\b(?:double|triple)\b(?!-)|\bsame\b(?!\s+\d)|\bper\s+(?!(?:persons?|heads?|guests?)\b)[a-z]+|\b(?:a|an)\s+(?:night|day|show|session|date|performance|evening|week|weekend|event|run|round)\b/i;
 const TICKET_COUNT_AFTER =
   /^\s+((?:(?!tickets?\b)[a-z][a-z'-]*\s+){0,2})tickets?\b/i;
 const MONEY_BEFORE = /(?:₦|NGN|\$|£|€|USD|GBP|EUR)\s*$/i;
@@ -4442,7 +4432,11 @@ const HEADCOUNT_BEFORE = new RegExp(
   "i",
 );
 const PER_PERSON_AFTER =
-  /^\s+(?:[a-z][a-z'-]*\s+){0,2}per\s+(?:person|buyer|customer|guest|order|head|account)\b/i;
+  /^\s+(?:[a-z][a-z'-]*\s+){0,2}per\s+(?:persons?|heads?|guests?)\b/i;
+// A capacity number counts only when it is about people or places, never a
+// "max 3 tables" that can hide a multiplier.
+const CAPACITY_NOUN_AFTER =
+  /^\s+(?!(?:people|persons?|guests?|places|spots|seats|pax|capacity|max|and|but|with|so|in|at|on)\b)[a-z]/i;
 const MONTHS =
   "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december";
 const DATE_BEFORE = new RegExp(String.raw`\b(?:${MONTHS})\.?\s+$`, "i");
@@ -4477,7 +4471,8 @@ function allowedTicketSentenceNumber(
     return true;
   }
   return MONEY_BEFORE.test(before) || MONEY_AFTER.test(after) ||
-    CAPACITY_BEFORE.test(before) || CAPACITY_AFTER.test(after) ||
+    (CAPACITY_BEFORE.test(before) && !CAPACITY_NOUN_AFTER.test(after)) ||
+    CAPACITY_AFTER.test(after) ||
     HEADCOUNT_BEFORE.test(before) || HEADCOUNT_AFTER.test(after) ||
     PER_PERSON_AFTER.test(after) || PERCENT_AFTER.test(after) ||
     CLOCK_AFTER.test(after) || token.includes(":") ||
@@ -4521,10 +4516,8 @@ function ticketSentenceNumbersAllowed(sentence: string): boolean {
   return true;
 }
 
-type HeldMention = { value: number; label: string; clean: boolean };
-
 export function ownerHeldTicketTotal(ownerWords: string): number | null {
-  const held: HeldMention[] = [];
+  const held: number[] = [];
   const referring: number[] = [];
   const ofTheNumbers: number[] = [];
   let ambiguous = false;
@@ -4532,8 +4525,15 @@ export function ownerHeldTicketTotal(ownerWords: string): number | null {
     /\bincl\.\s*/gi,
     "including ",
   );
+  let afterTicketSentence = false;
   for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
     if (!ticketSentenceNumbersAllowed(sentence)) return null;
+    // A repeat word in the sentence right after a ticket sentence ("42 paid
+    // tickets. Then 21 more on Saturday.") also withholds.
+    if (afterTicketSentence && REPEAT_WITHOUT_NUMBER.test(sentence)) {
+      return null;
+    }
+    afterTicketSentence = /\btickets?\b/i.test(sentence);
     for (const match of sentence.matchAll(/\bof\s+the\s+(\d[\d,]*)\b/gi)) {
       ofTheNumbers.push(Number(match[1].replace(/,/g, "")));
     }
@@ -4579,50 +4579,20 @@ export function ownerHeldTicketTotal(ownerWords: string): number | null {
           ambiguous = true;
           continue;
         }
-        const label = words.join(" ").toLowerCase();
-        held.push({
-          value,
-          label,
-          clean: label !== "" &&
-            HOLDING_CLAUSE.test(
-              clause.slice(0, at) + "@@" + after,
-            ),
-        });
+        held.push(value);
       }
       if (leads && !ownCount) leadScope = true;
       if (SUBSET_CUE.test(clause)) cueSeen = true;
     }
   }
-  const groups: HeldMention[] = [];
-  for (const mention of held) {
-    const same = groups.find((group) =>
-      group.value === mention.value &&
-      (group.label === mention.label || group.label === "" ||
-        mention.label === "")
-    );
-    if (same) {
-      if (same.label === "") same.label = mention.label;
-      same.clean = same.clean && mention.clean;
-    } else groups.push({ ...mention });
-  }
-  const known = (value: number) =>
-    groups.some((group) => group.value === value);
   if (
-    ambiguous || groups.length === 0 ||
-    referring.some((value) => !known(value)) ||
-    ofTheNumbers.some((value) => !known(value))
+    ambiguous || held.length !== 1 ||
+    referring.some((value) => value !== held[0]) ||
+    ofTheNumbers.some((value) => value !== held[0])
   ) {
     return null;
   }
-  if (groups.length === 1) return groups[0].value;
-  const labels = new Set(groups.map((group) => group.label));
-  if (
-    labels.size !== groups.length ||
-    held.some((mention) => !mention.clean)
-  ) {
-    return null;
-  }
-  return groups.reduce((sum, group) => sum + group.value, 0);
+  return held[0];
 }
 
 /**

@@ -268,7 +268,10 @@ Deno.test("#4599 restores host-stated trip distinctions and blocks unsupported a
   );
 });
 
-Deno.test("#4599 live arithmetic case: shown value and pre-staff remainder survive, invented sellable capacity does not", () => {
+// The owner states two batches (42 paid + 5 sponsor). Since the one-held-count
+// rule, batches are never summed, so the held total is withheld: the paid
+// value survives, every remaining-ticket figure is replaced.
+Deno.test("#4599 live arithmetic case: shown value survives, remaining-ticket figures do not", () => {
   const ownerTexts = [
     "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown. Work out the paid ticket value and what is left.",
   ];
@@ -278,9 +281,12 @@ Deno.test("#4599 live arithmetic case: shown value and pre-staff remainder survi
     ownerTexts,
     observations: [],
   });
-  assertEquals(kept.replacements, []);
+  assertEquals(
+    kept.replacements.map((item) => item.reason),
+    ["capacity_total_unconfirmed"],
+  );
   assertMatch(kept.text, /NGN 504,000/);
-  assertMatch(kept.text, /13 remaining before unknown staff\/performers/);
+  assertNotMatch(kept.text, /\b13\b/);
 
   for (
     const invented of [
@@ -297,9 +303,10 @@ Deno.test("#4599 live arithmetic case: shown value and pre-staff remainder survi
     assertNotMatch(checked.text, /\b(?:8|9)\b (?:more )?tickets/);
     assertEquals(
       checked.replacements.map((item) => item.reason),
-      ["capacity_missing_people"],
+      ["capacity_total_unconfirmed"],
     );
-    assertMatch(checked.text, /60 − 47 − staff − performers/);
+    assertMatch(checked.text, /confirmed ticket count/);
+    assertNotMatch(checked.text, /60 − \d/);
   }
 });
 
@@ -398,7 +405,7 @@ Deno.test("#4599 a repeated or subset ticket count is not added twice", () => {
   assertMatch(subset.text, /60 − 42 − staff − performers/);
 });
 
-Deno.test("#4599 separate ticket batches still sum", () => {
+Deno.test("#4599 separate ticket batches are never summed", () => {
   const checked = verifyAriTruthClaims({
     text: "You can sell 18 more tickets.",
     ownerTexts: [
@@ -406,7 +413,11 @@ Deno.test("#4599 separate ticket batches still sum", () => {
     ],
     observations: [],
   });
-  assertMatch(checked.text, /60 − 42 − staff − performers/);
+  assertEquals(
+    checked.replacements.map((item) => item.reason),
+    ["capacity_total_unconfirmed"],
+  );
+  assertNotMatch(checked.text, /\b(?:18|42)\b/);
 });
 
 Deno.test("#4599 an unmatched referring count gives no owner total", () => {
@@ -464,8 +475,8 @@ const HELD_TICKET_CASES: ReadonlyArray<[string, number | null]> = [
   ["We sold 42 paid tickets. The 42 tickets include the DJ's friends.", 42],
   ["42 paid tickets so far. Those 42 tickets are all checked in.", 42],
   ["42 paid tickets, and the same 42 tickets were scanned.", 42],
-  ["30 paid tickets and 12 sponsor tickets.", 42],
-  ["30 paid tickets. 12 sponsor tickets.", 42],
+  ["30 paid tickets and 12 sponsor tickets.", null], // batches never summed
+  ["30 paid tickets. 12 sponsor tickets.", null], // batches never summed
   ["42 paid tickets. Of those, 5 are sponsor tickets.", 42],
   ["42 paid tickets. Of the 42, 5 are sponsor tickets.", 42],
   ["42 paid tickets. I want to sell 10 more tickets.", 42],
@@ -478,17 +489,17 @@ const HELD_TICKET_CASES: ReadonlyArray<[string, number | null]> = [
   ["42 paid tickets, including 5 sponsor tickets.", 42],
   ["42 paid tickets. 5 sponsor tickets are among them.", 42],
   ["42 paid tickets. 5 sponsor tickets of them are comps.", 42],
-  ["30 paid tickets and we would also have 12 sponsor tickets.", 42],
+  ["30 paid tickets and we would also have 12 sponsor tickets.", null], // batches never summed
   // Dispatch additions.
   ["42 tickets; among them 5 sponsor", 42],
-  ["30 early-bird tickets and 12 door tickets.", 42],
+  ["30 early-bird tickets and 12 door tickets.", null], // batches never summed
   ["42 paid tickets incl. 5 sponsor tickets.", 42],
   ["42 paid tickets. I hope to sell 10 tickets.", 42],
   ["42 paid tickets. Another 10 tickets are planned.", 42],
-  // The live 504,000 case: two labelled batches in a plain list.
+  // The live 504,000 case: two batches, so the held total is withheld.
   [
     "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown.",
-    47,
+    null,
   ],
   // Ambiguous mixes withhold rather than guess.
   ["We sold 42 paid tickets. 5 VIP tickets were scanned.", null],
@@ -532,6 +543,24 @@ const HELD_TICKET_CASES: ReadonlyArray<[string, number | null]> = [
   // Still withheld, by the batch rule rather than the word: the second batch
   // is not a plain holding clause.
   ["40 paid tickets, and a couple of friends have 2 comp tickets.", null],
+  // Retest 5: exactly one held count; equal counts merge only by anaphora;
+  // repeat words and non-person "per X" withhold; capacity is people only.
+  ["Table packages: 10 tickets, max 3 tables.", null],
+  ["21 tickets per DJ, 2 DJs.", null],
+  ["21 tickets per staff member, 3 staff.", null],
+  ["21 tickets on Friday and 21 tickets on Saturday.", null],
+  ["30 paid tickets on Monday. 30 paid tickets on Tuesday.", null],
+  ["21 tickets in 2024 and 21 tickets in 2025.", null],
+  ["We sold 21 tickets on Friday and the same again on Saturday.", null],
+  ["21 tickets on Mar 3 and again on Mar 4.", null],
+  ["We sold 21 tickets on Friday, then 21 more tickets on Saturday.", null],
+  ["42 paid tickets. Then 21 more on Saturday.", null],
+  ["42 paid tickets. Yes, 42 paid tickets.", null],
+  ["Capacity 3 tables of 10 tickets.", null],
+  ["Capacity 60 people, 42 paid tickets.", 42],
+  ["42 paid tickets, 10% off.", 42],
+  ["42 paid tickets, 2 per person max.", 42],
+  ["42 paid tickets for NYE 2026.", 42],
   // Still answered: a per-person limit is not a multiplier.
   ["42 paid tickets, max 2 tickets per person.", 42],
 ];
