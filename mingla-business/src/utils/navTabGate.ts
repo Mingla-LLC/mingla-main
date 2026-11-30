@@ -107,3 +107,13 @@ export const isScannerOnlyRank = (rank: number): boolean =>
 export const shouldShowTabBar = (tabs: readonly { id: string }[]): boolean =>
   tabs.filter((tab) => tab.id !== "create").length >= 2;
 
+
+/**
+ * #4658 — phone routes that hide the floating tab bar so the screen's own
+ * controls are never covered. Compose is matched by substring (its path nests
+ * under a brand segment); the rest are exact paths.
+ */
+export const FOCUSED_ROUTES_WITHOUT_TAB_BAR = ["/analytics", "/people/import"] as const;
+export const isFocusedRouteWithoutTabBar = (pathname: string): boolean =>
+  pathname.includes("/campaigns/compose") ||
+  (FOCUSED_ROUTES_WITHOUT_TAB_BAR as readonly string[]).includes(pathname);
