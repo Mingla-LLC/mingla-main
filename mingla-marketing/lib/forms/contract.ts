@@ -77,6 +77,8 @@ export interface FormDefinition {
   ads: { lead_on: boolean; goal: FormGoal };
   routing: FormRouting;
   after_submit?: AfterSubmit;
+  /** #4238: save unfinished answers as the visitor types (default off). */
+  capture?: { unfinished?: boolean };
   design?: Record<string, unknown>;
   own_page?: {
     on: boolean;
@@ -339,6 +341,17 @@ export function validateDefinition(def: unknown): ContractError[] {
       ) {
         push("after_submit.booking_defaults.icp", "bad_after_submit");
       }
+    }
+  }
+  // #4238: capture is { unfinished: boolean } or absent.
+  const capture = def.capture;
+  if (capture !== undefined && capture !== null) {
+    if (
+      !isObj(capture) || Object.keys(capture).some((k) => k !== "unfinished") ||
+      (capture.unfinished !== undefined &&
+        typeof capture.unfinished !== "boolean")
+    ) {
+      push("capture", "bad_capture");
     }
   }
   const own = def.own_page;
