@@ -117,7 +117,9 @@ import { stripeVenueOrderContinuationDependencies } from "../_shared/venueOrderP
 import {
   cancelOpenCardBills,
   type CardBillCancelDeps,
+  closeTabForCash,
   TAB_CARD_BILL_OPEN,
+  type TabCloseAnswer,
 } from "../_shared/venueCardBillCancel.ts";
 import {
   assertSessionAcceptsRound,
@@ -1219,25 +1221,24 @@ async function handleTabClose(
   }
 
   const asUser = userClient(req);
-  const close = () =>
-    asUser.rpc("biz_venue_tab_close", {
+  const close = async (): Promise<TabCloseAnswer> =>
+    await asUser.rpc("biz_venue_tab_close", {
       p_session_id: sessionId,
       p_settlement_method: method,
     });
-  let { data, error } = await close();
   // #4490 — no cash over an open card bill. The database refuses while a
   // failed Stripe tab bill's PaymentIntent is still payable; reaching that
   // refusal means the caller may close this tab (rank, Till and tab state
-  // were checked first). Cancel it at Stripe, then close once more.
-  if (error && method === "venue_collected" && error.message.includes(TAB_CARD_BILL_OPEN)) {
-    const cancelled = await cancelOpenCardBills(
-      supabase,
-      sessionId,
-      cardBillCancelDeps(),
-    );
-    if (!cancelled.ok) return fail(cancelled.code);
-    ({ data, error } = await close());
-  }
+  // were checked first). Cancel it at Stripe, then close once more. A phone
+  // close never cancels anything.
+  const answer = method === "venue_collected"
+    ? await closeTabForCash(
+      close,
+      () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),
+    )
+    : await close();
+  if ("refusal" in answer) return fail(answer.refusal);
+  const { data, error } = answer;
   if (error) return mapTabRpcError(error.message);
   const result = (data ?? {}) as Record<string, unknown>;
 

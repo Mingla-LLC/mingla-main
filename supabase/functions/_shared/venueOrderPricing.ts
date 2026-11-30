@@ -231,14 +231,16 @@ export const VENUE_ORDER_ERRORS = {
       "This tab has changed since you opened it. Pull to refresh and try again. Nothing new has been charged.",
   },
   // Issue #3645 — the tab's bill went onto the Mingla rail and failed or was
-  // cancelled, so it is never sent again from the pad. #4490: the venue takes
-  // payment itself; the cash close first cancels a failed card bill's
-  // PaymentIntent at Stripe (it could still be paid), so it cannot double.
+  // cancelled, so it is never sent again from the pad. It does NOT say "take
+  // cash": until 20281214004490 is applied (#4490: the cash close then cancels
+  // a failed card bill's PaymentIntent first), the guest may still be able to
+  // pay it, so the staff check with the guest first. The copy changes once
+  // that migration is confirmed live.
   tab_bill_failed: {
     status: 409,
     guest: null,
     staff:
-      "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Take payment at the venue: an open card bill is cancelled first, so the guest can't be charged twice. Nothing new has been charged.",
+      "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. The guest may still be able to pay from that link: check with them before you take payment at the venue. Nothing new has been charged.",
   },
   // Issue #4490 — this bill is already out (a retried tab close, a second
   // "Send bill") and its link could not be handed back to the pad, so nothing

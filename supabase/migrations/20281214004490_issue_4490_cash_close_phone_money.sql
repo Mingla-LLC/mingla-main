@@ -29,9 +29,12 @@
 --   2. finalize: a mismatch also writes metadata.provider_money_review with the
 --      provider's amount, currency and reference.
 --   3. pg_venue_order_mint_refund accepts late_payment_no_value, only when
---      requested by the system (and the system only for that kind).
+--      requested by the system (and the system only for that kind), and gives
+--      back the whole application fee on it (Mingla's fee and the platform
+--      service fee), as the ticket late reversal does.
 --   4. biz_venue_tab_close('venue_collected') refuses tab_card_bill_open while a
---      failed Stripe tab bill has a PaymentIntent not yet cancelled. The edge
+--      failed Stripe tab bill has a PaymentIntent not yet cancelled (a bill
+--      whose money is already under review after a mismatch is not open). The edge
 --      answers that refusal by cancelling the PaymentIntent on the venue's
 --      account and stamping it with issue_4490_mark_card_bill_cancelled (new,
 --      service_role only), then closes again. A plain read under the session
@@ -164,6 +167,28 @@ SELECT pg_temp.issue_4490_cc_patch(
     RAISE EXCEPTION 'invalid_requested_by_type' USING ERRCODE = '22023';
   END IF;$new$);
 
+-- The late refund gives back the WHOLE application fee (Mingla's fee and the
+-- platform service fee, which together were the charge's application fee),
+-- as the ticket late reversal does (issue_1930_mint_ticket_late_reversal): the
+-- venue never kept this money, so it pays no Mingla fee on it. Other kinds keep
+-- today's rule (Mingla's fee only).
+SELECT pg_temp.issue_4490_cc_patch(
+  'public.pg_venue_order_mint_refund(uuid,text,text,uuid,text)'::regprocedure,
+  $old$  v_fee := least(v_amount, greatest(0, coalesce(v_order.mingla_fee_cents, 0) - coalesce(($old$,
+  $new$  v_fee := least(v_amount, greatest(0, coalesce(v_order.mingla_fee_cents, 0)
+    + CASE WHEN p_refund_kind = 'late_payment_no_value'
+           THEN coalesce(v_order.platform_service_fee_cents, 0) ELSE 0 END
+    - coalesce(($new$);
+
+SELECT pg_temp.issue_4490_cc_patch(
+  'public.pg_venue_order_mint_refund(uuid,text,text,uuid,text)'::regprocedure,
+  $old$    v_order.total_cents, v_amount,
+    v_order.mingla_fee_cents, v_fee,$old$,
+  $new$    v_order.total_cents, v_amount,
+    v_order.mingla_fee_cents + CASE WHEN p_refund_kind = 'late_payment_no_value'
+      THEN coalesce(v_order.platform_service_fee_cents, 0) ELSE 0 END,
+    v_fee,$new$);
+
 SELECT pg_temp.issue_4490_cc_patch(
   'public.pg_venue_order_mint_refund(uuid,text,text,uuid,text)'::regprocedure,
   $old$    v_reason := CASE WHEN p_refund_kind = 'venue_order_guest_cancel'
@@ -209,7 +234,11 @@ SELECT pg_temp.issue_4490_cc_patch(
          AND o.provider = 'stripe'
          AND o.payment_status = 'failed'
          AND o.stripe_payment_intent_id IS NOT NULL
-         AND NOT (coalesce(o.metadata, '{}'::jsonb) ? 'provider_cancelled_at')) THEN
+         AND NOT (coalesce(o.metadata, '{}'::jsonb) ? 'provider_cancelled_at')
+         -- A bill whose provider money is already under review (a mismatch:
+         -- the money moved, but not as billed) is not "open": nothing more can
+         -- be charged on it, and refusing would wedge the tab.
+         AND NOT (coalesce(o.metadata, '{}'::jsonb) ? 'provider_money_review')) THEN
       RAISE EXCEPTION 'tab_card_bill_open' USING ERRCODE = 'P0001';
     END IF;$new$);
 

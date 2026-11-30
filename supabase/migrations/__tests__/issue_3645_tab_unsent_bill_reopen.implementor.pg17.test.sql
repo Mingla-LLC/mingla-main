@@ -1229,12 +1229,13 @@ $b1$;
 -- ===========================================================================
 -- K + L. #4490: no cash over phone money (20281214004490).
 -- ===========================================================================
-CREATE FUNCTION pg_temp.finalize(p_order uuid, p_amount int, p_currency text, p_ref text)
+CREATE FUNCTION pg_temp.finalize(p_order uuid, p_amount int, p_currency text, p_ref text,
+                                 p_provider text DEFAULT 'stripe')
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v jsonb;
 BEGIN
   PERFORM set_config('role', 'service_role', true);
-  v := public.pg_venue_order_finalize_payment(p_order, 'stripe', p_amount, p_currency, p_ref);
+  v := public.pg_venue_order_finalize_payment(p_order, p_provider, p_amount, p_currency, p_ref);
   PERFORM set_config('role', 'supabase_admin', true);
   RETURN v;
 END;
@@ -1276,8 +1277,11 @@ BEGIN
   END;
   PERFORM pg_temp.ok(v_raised = 'none' AND (pg_temp.s(v_c)).tab_state = 'closed',
     'K5 a failed Paystack bill with nothing bound does not block the cash close (' || v_raised || ')');
-  PERFORM public.issue_3645_tab_send_bill(pg_temp.settling_tab('kcard_none', 900, 0),
+  PERFORM pg_temp.settling_tab('kcard_none', 900, 0);
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.fx('s:kcard_none'),
     pg_temp.fx('so:kcard_none'), pg_temp.reprice(900, 0, 0));
+  PERFORM pg_temp.ok((pg_temp.o(pg_temp.fx('so:kcard_none'))).money_path = 'mingla',
+    'K6 fixture: the card bill is on the Mingla rail');
   UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now()
    WHERE id = pg_temp.fx('so:kcard_none');
   BEGIN
@@ -1288,6 +1292,71 @@ BEGIN
   END;
   PERFORM pg_temp.ok(v_raised = 'none',
     'K6 a failed card bill with no PaymentIntent (the create failed) does not block it (' || v_raised || ')');
+
+  -- K7: a bill whose money is under review after a mismatch (the money moved,
+  -- nothing more can be charged) does not wedge the tab.
+  PERFORM pg_temp.settling_tab('kreview', 900, 0);
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.fx('s:kreview'),
+    pg_temp.fx('so:kreview'), pg_temp.reprice(900, 0, 0));
+  PERFORM pg_temp.ok((pg_temp.o(pg_temp.fx('so:kreview'))).money_path = 'mingla',
+    'K7 fixture: the card bill is on the Mingla rail');
+  UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now(),
+         stripe_payment_intent_id = 'pi_4490_kreview',
+         metadata = metadata || '{"provider_money_review": {"reason": "amount_or_currency_mismatch"}}'::jsonb
+   WHERE id = pg_temp.fx('so:kreview');
+  BEGIN
+    PERFORM public.biz_venue_tab_close(pg_temp.fx('s:kreview'), 'venue_collected');
+    v_raised := 'none';
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(v_raised = 'none',
+    'K7 a card bill under money review does not block the cash close (' || v_raised || ')');
+
+  -- K8: only a caller who may close the tab ever reaches tab_card_bill_open
+  -- (the edge cancels at Stripe only on that refusal).
+  PERFORM pg_temp.settling_tab('kauth', 900, 0);
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.fx('s:kauth'),
+    pg_temp.fx('so:kauth'), pg_temp.reprice(900, 0, 0));
+  PERFORM pg_temp.ok((pg_temp.o(pg_temp.fx('so:kauth'))).money_path = 'mingla',
+    'K8 fixture: the card bill is on the Mingla rail');
+  UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now(),
+         stripe_payment_intent_id = 'pi_4490_kauth' WHERE id = pg_temp.fx('so:kauth');
+  PERFORM set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
+  BEGIN
+    PERFORM public.biz_venue_tab_close(pg_temp.fx('s:kauth'), 'venue_collected');
+    v_raised := 'none';
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(v_raised = 'not_authorized',
+    'K8a a stranger is refused not_authorized, never tab_card_bill_open (' || v_raised || ')');
+  PERFORM pg_temp.act_as_owner();
+  BEGIN
+    PERFORM public.biz_venue_tab_close(pg_temp.fx('s:kauth'), 'venue_collected');
+    v_raised := 'none';
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(v_raised = 'tab_card_bill_open',
+    'K8 control: the owner on the same tab does reach tab_card_bill_open (' || v_raised || ')');
+  UPDATE public.venue_order_sessions SET tab_state = 'closed', closed_at = now(),
+         closed_by_user_id = pg_temp.fx('owner'), settlement_method = 'venue_collected'
+   WHERE id = pg_temp.fx('s:kauth');
+  BEGIN
+    PERFORM public.biz_venue_tab_close(pg_temp.fx('s:kauth'), 'venue_collected');
+    v_raised := 'none';
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(v_raised = 'tab_not_open',
+    'K8b a closed tab is refused tab_not_open, never tab_card_bill_open (' || v_raised || ')');
+  PERFORM pg_temp.ok((SELECT strpos(d, 'biz_role_rank(''event_manager'')') < strpos(d, 'tab_card_bill_open')
+                         AND strpos(d, 'tab_on_till') < strpos(d, 'tab_card_bill_open')
+                         AND strpos(d, 'tab_not_open') < strpos(d, 'tab_card_bill_open')
+                         AND strpos(d, 'tab_card_bill_open') > 0
+                      FROM (SELECT pg_get_functiondef('public.biz_venue_tab_close(uuid,text)'::regprocedure) AS d) x),
+    'K8c the rank, Till and tab-state checks all come before the card-bill refusal');
 END
 $k1$;
 
@@ -1346,6 +1415,14 @@ BEGIN
       AND v_refund.refund_kind = 'late_payment_no_value'
       AND v_refund.requested_by_type = 'system'
       AND v_refund.buyer_refund_requested_cents = v_total
+      -- The whole application fee comes back (Mingla's fee and the platform
+      -- service fee): the venue is liable only for what it was transferred.
+      AND v_refund.original_application_fee_cents
+          = (pg_temp.o(v_lo)).mingla_fee_cents + (pg_temp.o(v_lo)).platform_service_fee_cents
+      AND v_refund.fee_reversal_required_cents = v_refund.original_application_fee_cents
+      AND v_refund.platform_fee_absorption_cents = v_refund.original_application_fee_cents
+      AND v_refund.organizer_refund_liability_cents = v_total - v_refund.original_application_fee_cents
+      AND (pg_temp.o(v_lo)).platform_service_fee_cents > 0
       AND (pg_temp.s(v_l)).tab_state = 'closed'
       AND (pg_temp.s(v_l)).settlement_method = 'venue_collected'
       AND (SELECT count(*) FROM public.venue_orders WHERE session_id = v_l
@@ -1370,6 +1447,40 @@ BEGIN
       AND (pg_temp.o(v_mo)).metadata->'provider_money_review' ? 'at'
       AND (pg_temp.o(v_mo)).metadata->>'tab_settlement' = 'true',
     'L5 a mismatch records the provider''s amount, currency and reference');
+
+  -- L7: a Paystack tab bill paid after a cash close is refunded on Paystack.
+  PERFORM pg_temp.settling_tab('lpaystack', 2000, 0);
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.fx('s:lpaystack'),
+    pg_temp.fx('so:lpaystack'), pg_temp.reprice(2000, 0, 0)
+      || '{"provider": "paystack", "stripe_account_id": null, "currency": "NGN"}'::jsonb);
+  UPDATE public.venue_orders SET paystack_reference = 'mingla_vo_' || pg_temp.fx('so:lpaystack') || '_l7'
+   WHERE id = pg_temp.fx('so:lpaystack');
+  UPDATE public.venue_order_sessions SET tab_state = 'closed', closed_at = now(),
+         closed_by_user_id = pg_temp.fx('owner'), settlement_method = 'venue_collected'
+   WHERE id = pg_temp.fx('s:lpaystack');
+  v := pg_temp.finalize(pg_temp.fx('so:lpaystack'), (pg_temp.o(pg_temp.fx('so:lpaystack'))).total_cents, 'NGN',
+    'mingla_vo_' || pg_temp.fx('so:lpaystack') || '_l7', 'paystack');
+  SELECT * INTO v_refund FROM public.source_refunds
+   WHERE source_type = 'venue_menu_order' AND source_id = pg_temp.fx('so:lpaystack');
+  PERFORM pg_temp.ok(v->'lateRefund'->>'reason' = 'queued'
+      AND v_refund.provider = 'paystack' AND v_refund.fee_leg_kind = 'paystack_ledger_allocation'
+      AND v_refund.provider_payment_reference = 'mingla_vo_' || pg_temp.fx('so:lpaystack') || '_l7'
+      AND (SELECT count(*) FROM public.source_refunds
+            WHERE source_type = 'venue_menu_order' AND source_id = pg_temp.fx('so:lpaystack')) = 1,
+    'L7 a Paystack bill paid after a cash close is refunded once on Paystack, by its reference: ' || v::text);
+
+  -- L8: a bill paid after its tab was voided is refunded too.
+  PERFORM pg_temp.settling_tab('lvoid', 2000, 0);
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.fx('s:lvoid'),
+    pg_temp.fx('so:lvoid'), pg_temp.reprice(2000, 0, 0));
+  UPDATE public.venue_order_sessions SET tab_state = 'voided', closed_at = now(),
+         closed_by_user_id = pg_temp.fx('owner')
+   WHERE id = pg_temp.fx('s:lvoid');
+  v := pg_temp.finalize(pg_temp.fx('so:lvoid'), (pg_temp.o(pg_temp.fx('so:lvoid'))).total_cents, 'GBP', 'pi_4490_lvoid');
+  PERFORM pg_temp.ok(v->'lateRefund'->>'reason' = 'queued' AND NOT (v->>'tabClosed')::boolean
+      AND (pg_temp.o(pg_temp.fx('so:lvoid'))).metadata->'provider_money_review'->>'tabState' = 'voided'
+      AND (pg_temp.s(pg_temp.fx('s:lvoid'))).tab_state = 'voided',
+    'L8 a bill paid after its tab was voided is refunded in full; the tab stays voided: ' || v::text);
 
   -- L6: only the system mints a late-payment refund, and only that kind.
   FOR v_raised IN SELECT unnest(ARRAY['guest', 'brand_staff']) LOOP

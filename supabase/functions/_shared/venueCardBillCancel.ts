@@ -49,8 +49,25 @@ const PAYABLE = new Set([
 /** Statuses where the guest's card payment went through or is going through. */
 const PAID_OR_PAYING = new Set(["succeeded", "processing", "requires_capture"]);
 
-export const cardBillCancelKey = (orderId: string): string =>
-  `venue_card_bill_cancel:${orderId}`;
+/**
+ * One key per payment attempt on the PaymentIntent (its latest charge): Stripe
+ * replays a stored answer, errors included, for a key, so a key fixed per
+ * order would replay a cancel refused while the guest was paying long after
+ * that attempt declined.
+ */
+export const cardBillCancelKey = (orderId: string, latestCharge: unknown): string =>
+  `venue_card_bill_cancel:${orderId}:${
+    typeof latestCharge === "string" && latestCharge !== "" ? latestCharge : "none"
+  }`;
+
+function objectIdOf(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (value !== null && typeof value === "object") {
+    const id = (value as Record<string, unknown>).id;
+    return typeof id === "string" ? id : null;
+  }
+  return null;
+}
 
 interface CardBillRow {
   id: string;
@@ -85,8 +102,10 @@ export async function cancelOpenCardBills(
   }
   const bills = (data as CardBillRow[]).filter((row) => {
     const metadata = row.metadata ?? {};
+    // A bill already under money review (a mismatch) is not open: nothing
+    // more can be charged on it (the database does not refuse for it either).
     return metadata.tab_settlement === true || metadata.tab_settlement === "true"
-      ? !("provider_cancelled_at" in metadata)
+      ? !("provider_cancelled_at" in metadata) && !("provider_money_review" in metadata)
       : false;
   });
 
@@ -100,15 +119,25 @@ export async function cancelOpenCardBills(
     }
     let status: string;
     try {
-      status = String((await deps.retrievePaymentIntent(paymentIntentId, account)).status ?? "");
+      const intent = await deps.retrievePaymentIntent(paymentIntentId, account);
+      status = String(intent.status ?? "");
       if (PAYABLE.has(status)) {
-        status = String(
-          (await deps.cancelPaymentIntent(paymentIntentId, account, cardBillCancelKey(bill.id)))
-            .status ?? "",
-        );
+        try {
+          status = String(
+            (await deps.cancelPaymentIntent(
+              paymentIntentId,
+              account,
+              cardBillCancelKey(bill.id, objectIdOf(intent.latest_charge)),
+            )).status ?? "",
+          );
+        } catch {
+          // Stripe refuses to cancel a PaymentIntent the guest is paying or
+          // has paid: read it again and route on what it is now.
+          status = String((await deps.retrievePaymentIntent(paymentIntentId, account)).status ?? "");
+        }
       }
     } catch {
-      // The cancel may have raced the guest paying: never cash on a guess.
+      // Stripe could not be read: never cash on a guess.
       log("[venue-order-staff] card bill cancel failed", { orderId: bill.id });
       return { ok: false, code: "internal_error" };
     }
@@ -132,4 +161,28 @@ export async function cancelOpenCardBills(
     cancelled += 1;
   }
   return { ok: true, cancelled };
+}
+
+/** What a close RPC answers (the supabase-js rpc shape). */
+export interface TabCloseAnswer {
+  data: unknown;
+  error: { message: string } | null;
+}
+
+/**
+ * The cash close as the edge runs it: close; if the database refused
+ * `tab_card_bill_open`, cancel the open card bills and close once more. A
+ * cancel that cannot proceed answers its own code and nothing is closed. Only
+ * the database's refusal triggers the cancel, so the caller's rank, the Till
+ * guard and the tab state were already checked.
+ */
+export async function closeTabForCash(
+  close: () => Promise<TabCloseAnswer>,
+  cancel: () => Promise<CardBillCancelResult>,
+): Promise<TabCloseAnswer | { refusal: "tab_bill_paid_by_card" | "internal_error" }> {
+  const first = await close();
+  if (!first.error || !first.error.message.includes(TAB_CARD_BILL_OPEN)) return first;
+  const cancelled = await cancel();
+  if (!cancelled.ok) return { refusal: cancelled.code };
+  return await close();
 }
