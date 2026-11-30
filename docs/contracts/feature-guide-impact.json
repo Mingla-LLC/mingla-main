@@ -2267,6 +2267,7 @@
         "mingla-marketing/lib/ad-event-catalog.ts",
         "mingla-marketing/lib/marketing-ad-context.ts",
         "mingla-marketing/lib/marketing-pixels.ts",
+        "mingla-marketing/lib/meta-pixel-boot.ts",
         "mingla-sites/src/app/api/ad-touch/route.ts",
         "supabase/functions/_shared/adConversionFire.ts",
         "supabase/functions/_shared/adConversionRetry.ts",
