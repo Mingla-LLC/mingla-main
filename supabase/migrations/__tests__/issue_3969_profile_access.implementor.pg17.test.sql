@@ -147,13 +147,16 @@ BEGIN
     RAISE EXCEPTION 'I-02: stranger sees %', v;
   END IF;
 
-  -- Contact columns read as before for a signed-in caller (Step 1 does not change columns).
+  -- Step 1 did not change columns; since step 3 (20281214003969) a signed-in
+  -- caller reads only the public columns directly, so another person's phone
+  -- is refused (the column-level proof lives in the step 3 suite).
   PERFORM pg_temp.t3969_as('authenticated', (SELECT id FROM t3969_ids WHERE tag = 'owner'));
   SET LOCAL ROLE authenticated;
-  IF (SELECT phone FROM public.profiles WHERE id = (SELECT id FROM t3969_ids WHERE tag = 'stranger'))
-       IS DISTINCT FROM '+15550396901' THEN
-    RAISE EXCEPTION 'I-02: signed-in column read changed';
-  END IF;
+  BEGIN
+    PERFORM phone FROM public.profiles WHERE id = (SELECT id FROM t3969_ids WHERE tag = 'stranger');
+    RAISE EXCEPTION 'I-02: signed-in caller read another person''s phone';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   RESET ROLE;
 END
 $i02$;

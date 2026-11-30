@@ -119,9 +119,10 @@ BEGIN
      WHERE t.tgname = 'issue_3969_profiles_phone_server_only'
        AND t.tgrelid = 'public.profiles'::regclass
        AND t.tgenabled = 'O'
-       AND pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF phone ON public.profiles FOR EACH ROW%'
+       -- step 3 (20281214003969) extended the guard to INSERT.
+       AND pg_get_triggerdef(t.oid) LIKE '%BEFORE INSERT OR UPDATE OF phone ON public.profiles FOR EACH ROW%'
   ) THEN
-    RAISE EXCEPTION 'T-01: phone guard is not an enabled BEFORE UPDATE OF phone row trigger';
+    RAISE EXCEPTION 'T-01: phone guard is not an enabled BEFORE INSERT OR UPDATE OF phone row trigger';
   END IF;
 
   SELECT p.prosecdef, p.proconfig INTO v_fn FROM pg_proc p
