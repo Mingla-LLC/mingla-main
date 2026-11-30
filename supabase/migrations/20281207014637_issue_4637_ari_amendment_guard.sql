@@ -65,7 +65,6 @@ REVOKE ALL ON TABLE public.ari_pending_affirmation_bindings
   FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.ari_pending_affirmation_bindings TO service_role;
 
--- MINGLA-INVARIANT: I-ARI-AFFIRMATION-SERVER-BOUND | issue #4637 | Only the service can bind an exact bare affirmation to an older pending Ari proposal.
 CREATE OR REPLACE FUNCTION public.ari_bind_pending_affirmation(
   p_user_id uuid,
   p_conversation_id uuid,
@@ -135,7 +134,6 @@ GRANT EXECUTE ON FUNCTION public.ari_bind_pending_affirmation(
   uuid, uuid, uuid, uuid
 ) TO service_role;
 
--- MINGLA-INVARIANT: I-ARI-AMENDMENT-BLOCKS-STALE-CONFIRM | issue #4637 | A pending Ari proposal cannot be confirmed after a newer non-affirmation owner message.
 CREATE OR REPLACE FUNCTION public.ari_supersede_pending_on_owner_turn(
   p_user_id uuid,
   p_conversation_id uuid,
@@ -436,7 +434,6 @@ GRANT EXECUTE ON FUNCTION public.replace_agent_pending_action_for_edit(
   uuid, uuid, uuid, jsonb, text, text
 ) TO service_role;
 
--- MINGLA-INVARIANT: I-ARI-NO-SILENT-TURN | issue #4637 | Every claimed owner attempt that fails commits one plain-words assistant reply.
 CREATE OR REPLACE FUNCTION public.commit_agent_chat_failure_turn(
   p_attempt_id uuid,
   p_attempt_number integer,
@@ -597,7 +594,6 @@ GRANT EXECUTE ON FUNCTION public.terminalize_agent_pending_failure(
   uuid, uuid, text, text, jsonb, text, text
 ) TO service_role;
 
--- MINGLA-INVARIANT: I-ARI-NO-CARD-WITHOUT-PROSE | issue #4637 | An assistant proposal or rendition cannot be stored without a sentence.
 CREATE OR REPLACE FUNCTION public.ari_require_card_prose()
 RETURNS trigger
 LANGUAGE plpgsql

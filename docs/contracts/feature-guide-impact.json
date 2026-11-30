@@ -7283,6 +7283,51 @@
       "paths": [
         "mingla-business/src/services/tripDayMediaService.ts"
       ]
+    },
+    {
+      "capability_key": "ari-host-assistant",
+      "paths": [
+        "mingla-admin/src/components/ari/AriHealthPanel.jsx",
+        "mingla-admin/src/lib/ariHealth.js",
+        "mingla-business/src/components/ari/AriBatchProposalCard.tsx",
+        "mingla-business/src/components/ari/AriWorkTrail.tsx",
+        "mingla-business/src/components/ari/ariActivityLabel.ts",
+        "mingla-business/src/components/ari/ariBatchReceipt.ts",
+        "mingla-business/src/components/ari/renditions/ariRenditionCapabilities.ts",
+        "mingla-business/src/services/ari/ariStreamTransport.native.ts",
+        "mingla-business/src/services/ari/ariStreamTransport.ts",
+        "mingla-business/src/services/ari/ariStreamTransport.web.ts",
+        "mingla-business/src/services/ariFailureParity.ts",
+        "mingla-business/src/services/ariPaceChoreography.ts",
+        "supabase/functions/_shared/ariActivityDetail.ts",
+        "supabase/functions/_shared/ariAmendment.ts",
+        "supabase/functions/_shared/ariAnswerShape.ts",
+        "supabase/functions/_shared/ariBatch.ts",
+        "supabase/functions/_shared/ariCapabilitiesAnswer.ts",
+        "supabase/functions/_shared/ariConversationBrief.ts",
+        "supabase/functions/_shared/ariDifficultyRouting.ts",
+        "supabase/functions/_shared/ariDirectRead.ts",
+        "supabase/functions/_shared/ariFailureCopy.ts",
+        "supabase/functions/_shared/ariInlineState.ts",
+        "supabase/functions/_shared/ariModelDeadline.ts",
+        "supabase/functions/_shared/ariOwnerEmit.ts",
+        "supabase/functions/_shared/ariPace.ts",
+        "supabase/functions/_shared/ariPresentation/activityLabels.ts",
+        "supabase/functions/_shared/ariRequirements.ts",
+        "supabase/functions/_shared/ariSse.ts",
+        "supabase/functions/_shared/ariStream.ts",
+        "supabase/functions/_shared/ariTurnMeter.ts",
+        "supabase/functions/_shared/ariTurnToolSelection.ts",
+        "supabase/functions/_shared/geminiModel.ts",
+        "supabase/functions/agent-turn-control/function-policy.issue-4637.patch.json",
+        "supabase/migrations/20281207004637_issue_4637_ari_turn_metering.sql",
+        "supabase/migrations/20281207014637_issue_4637_ari_amendment_guard.sql",
+        "supabase/migrations/20281207024637_issue_4637_ari_conversation_brief.sql",
+        "supabase/migrations/20281207034637_issue_4637_ari_runtime_versions_and_health.sql",
+        "supabase/migrations/20281207044637_issue_4637_ari_batch_receipts.sql",
+        "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
+        "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
+      ]
     }
   ]
 }

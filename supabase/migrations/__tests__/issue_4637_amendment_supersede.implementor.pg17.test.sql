@@ -1,6 +1,5 @@
 -- MINGLA-INVARIANT: I-ARI-AMENDMENT-BLOCKS-STALE-CONFIRM | issue #4637 | A pending Ari proposal cannot be confirmed after a newer non-affirmation owner message.
--- MINGLA-INVARIANT: I-ARI-NO-SILENT-TURN | issue #4637 | Every claimed owner attempt that fails commits one assistant failure reply atomically.
--- MINGLA-INVARIANT: I-ARI-NO-CARD-WITHOUT-PROSE | issue #4637 | An assistant proposal or rendition cannot be stored without owner prose.
+-- MINGLA-INVARIANT: I-ARI-AFFIRMATION-SERVER-BOUND | issue #4637 | Only the service can bind an exact bare affirmation to an older pending Ari proposal.
 \set ON_ERROR_STOP on
 \getenv issue_4637_dblink_password PGPASSWORD
 BEGIN;

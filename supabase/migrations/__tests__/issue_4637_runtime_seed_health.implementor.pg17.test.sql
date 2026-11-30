@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-ARI-4637-ROLLOUTS-INERT | issue #4637 | Every delivery wave has exactly one candidate runtime and one draft zero-percent rollout; replay is idempotent and never overwrites an operator's runtime or rollout state.
+-- MINGLA-INVARIANT: I-ARI-4637-ROLLOUTS-INERT | issue #4637 | Every delivery wave has exactly one candidate runtime and one zero-percent rollout; replay is idempotent and never overwrites an operator's runtime or rollout state.
 -- MINGLA-INVARIANT: I-ARI-POST-APPROVAL-FAILURE-CASED | issue #4637 | A failed post-approval continuation opens one high-severity quality case on the exact originating owner turn, including under confirmation replay.
 -- MINGLA-INVARIANT: I-ARI-4637-HEALTH-COHORT-TRUTH | issue #4637 | Completion windows use each owner attempt's accepted time, including in-place retries, while empty-text rates count every durable assistant message including a nonempty stopped prefix.
 \set ON_ERROR_STOP on

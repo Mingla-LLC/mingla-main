@@ -1,5 +1,3 @@
--- MINGLA-INVARIANT: I-ARI-STREAM-STOP-PREFIX | issue #4637 | Cooperative Stop may publish only the already truth-gated streamed prefix for the exact stopped attempt; it never advances task state and only service_role may invoke the commit boundary.
-
 CREATE OR REPLACE FUNCTION public.commit_agent_chat_stopped_stream(
   p_attempt_id uuid,
   p_attempt_number integer,

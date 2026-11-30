@@ -1,7 +1,5 @@
 // Issue #4637 — owner-safe activity labels for every inline read capability.
 //
-// MINGLA-INVARIANT: I-ARI-ACTIVITY-DETAIL-OWNER-SAFE | issue #4637 | Activity detail is selected from this closed owner-copy registry; a raw tool name, code, id, or contact value is never rendered as progress. Enforced by supabase/functions/agent-chat/__tests__/issue_4637_activity_detail.implementor.test.ts.
-
 import { AGENT_TOOLS, READ_ONLY_TOOL_NAMES } from "../agentTools.ts";
 
 export const ARI_ACTIVITY_LABEL_KEYS = [
