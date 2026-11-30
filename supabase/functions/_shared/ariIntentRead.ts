@@ -1002,6 +1002,22 @@ export function routeAriTurn(args: {
   const fromModel = result.source === "model";
   const live = openFlow?.status === "live";
   const parked = openFlow?.status === "parked";
+  // #4637: resuming a parked setup is a control action, not a new setup.
+  // Models occasionally read "carry on with the event setup" as a fresh
+  // create_event intent, which used to discard the Resume lane and offer a
+  // second start_flow. Keep this deliberately narrow: a resume verb plus the
+  // parked work (or a bare "continue" / "resume"), with explicit negations
+  // excluded.
+  const parkedResumeHint = parked &&
+    !/\b(?:don['’]?t|do\s+not|not\s+now|never|stop|cancel)\b/i.test(
+      args.message,
+    ) &&
+    (
+      /^\s*(?:(?:ok(?:ay)?|yes|sure)[,.!]?\s+)?(?:continue|resume)[.!]?\s*$/i
+        .test(args.message) ||
+      /\b(?:continue|resume|carry\s+on|pick\s+(?:it|this|the\s+(?:event|trip|experience|venue|stay|website)\s+setup)\s+back\s+up|go\s+back\s+to)\b[\s\S]{0,80}\b(?:setup|event|trip|experience|venue|stay|website|where\s+we\s+left\s+off)\b/i
+        .test(args.message)
+    );
   // #4637: an explicit discount request is a new task, never an answer to
   // an open offering-setup card. A question about an existing code remains a
   // side read because collectAriIntentHints marks it as a question.
@@ -1034,8 +1050,8 @@ export function routeAriTurn(args: {
       flowAction = "park";
     }
   }
-  const resumeParked = fromModel && parked && read.flow_action === "resume" &&
-    !args.safetyReply;
+  const resumeParked = !args.safetyReply && parked &&
+    (parkedResumeHint || (fromModel && read.flow_action === "resume"));
 
   const readiness = !args.safetyReply && !live && hints.readiness
     ? hints.readiness
@@ -1048,13 +1064,14 @@ export function routeAriTurn(args: {
   // X" as the create_event TOOL. A new offering that has a guided setup is
   // that setup (the setup asks for what the tool needs), so the read's tool
   // target counts as the setup's hint too.
-  const setupForTool = fromModel && !live && read.intent === "tool" &&
+  const setupForTool = fromModel && !live && !parked &&
+      read.intent === "tool" &&
       read.target
     ? Object.entries(ARI_SETUP_CREATE_TOOLS).find(([, tool]) =>
       tool === read.target
     )?.[0] ?? null
     : null;
-  const hintedSetup = !args.safetyReply && !live &&
+  const hintedSetup = !args.safetyReply && !live && !parked &&
       (!fromModel || read.target === null)
     ? [
       hints.request,
@@ -1064,14 +1081,14 @@ export function routeAriTurn(args: {
       typeof hint === "string" && ARI_START_FLOW_KEYS.includes(hint)
     ) ?? null
     : null;
-  const startFlowHint = !args.safetyReply && !live &&
+  const startFlowHint = !args.safetyReply && !live && !parked &&
       read.intent === "flow" &&
       read.target && ARI_START_FLOW_KEYS.includes(read.target)
     ? read.target
     : !args.safetyReply && setupForTool
     ? setupForTool
     : hintedSetup;
-  const offerStartFlow = engineOn && !args.safetyReply && !live;
+  const offerStartFlow = engineOn && !args.safetyReply && !live && !parked;
   const planner = !engineOn && !args.safetyReply &&
     startFlowHint === "create_event" &&
     (fromModel || hints.event_planner || hints.offering === "create_event");

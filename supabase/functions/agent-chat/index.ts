@@ -341,6 +341,7 @@ import { retitleAriChat } from "../_shared/ariChatTitle.ts";
 import { soldCountFacts } from "../_shared/ariEventSales.ts";
 import {
   ariGuideCitations,
+  ariGuideDraftVisibilityAnswer,
   ariGuideForcedCalls,
   ariGuideInitialCalls,
   ariGuideRecoveryCalls,
@@ -5916,6 +5917,9 @@ ${boundedAgentContext}
             )
           : deterministicSafetyReply
           ? () => deterministicSafetyReply
+          : initialCalls[0]?.name === "search_mingla_guide"
+          ? (observations) =>
+            ariGuideDraftVisibilityAnswer(semanticMessage, observations)
           : completeFromSearchIndex
           ? completeStandaloneResearchRead
           : capabilityDiscoveryRequest

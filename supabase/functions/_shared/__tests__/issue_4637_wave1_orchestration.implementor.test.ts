@@ -28,7 +28,10 @@ import {
   composeAriCapabilityGap,
 } from "../ariCapabilitiesAnswer.ts";
 import { groundedDiscountProposalArgs } from "../ariDiscountArgs.ts";
-import { ariLoopStopRecovery } from "../ariGuideKnowledge.ts";
+import {
+  ariGuideDraftVisibilityAnswer,
+  ariLoopStopRecovery,
+} from "../ariGuideKnowledge.ts";
 import {
   buildAriConversationBrief,
   selectAriHistoryWindow,
@@ -257,6 +260,89 @@ Deno.test("#4637 a failed how-to loop keeps the best grounded guide answer", asy
   const eventTruthBranch = source.indexOf(': truthReadLane === "team"');
   assert(guideBranch > 0 && guideBranch < eventTruthBranch);
   assertStringIncludes(source, "ariLoopStopRecovery({");
+});
+
+Deno.test("#4637 draft visibility completes from the grounded guide read", async () => {
+  const observations = [{
+    tool: "search_mingla_guide",
+    args: {},
+    result: {
+      results: [{
+        capability_key: "staff-email",
+        status: "needs_review",
+        support_wording: "Only published posts can be selected.",
+      }, {
+        capability_key: "experiences-snap",
+        status: "needs_review",
+        support_wording:
+          "Draft experiences land in Hub; nothing goes live until the host adds the details and publishes each one.",
+      }],
+    },
+    elapsedMs: 1,
+  }];
+  const answer = ariGuideDraftVisibilityAnswer(
+    "Do drafts show on Explore before I publish them?",
+    observations,
+  );
+  assertMatch(answer ?? "", /^The current Mingla guide says no:/);
+  assertMatch(answer ?? "", /stay off Explore until they are published/i);
+  assertMatch(answer ?? "", /nothing goes live/i);
+  assertEquals(
+    ariGuideDraftVisibilityAnswer(
+      "How do I publish an event?",
+      observations,
+    ),
+    null,
+  );
+
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  assertStringIncludes(
+    source,
+    "ariGuideDraftVisibilityAnswer(semanticMessage, observations)",
+  );
+});
+
+Deno.test("#4637 explicit carry-on words resume a parked setup instead of starting another", () => {
+  const message = "ok let's carry on with the event setup";
+  const openFlow = {
+    flow_key: "create_event",
+    status: "parked" as const,
+    title: null,
+    text: null,
+    options: [],
+    artefact: null,
+  };
+  const mistaken = parseAriIntentRead({
+    intent: "flow",
+    target: "create_event",
+    confidence: 0.99,
+    stated_values: {},
+  }, { openFlow, toolNames: new Set(["create_event"]) });
+  assert(mistaken);
+  const route = routeAriTurn({
+    result: { source: "model", read: mistaken, elapsedMs: 10, modelCalls: 1 },
+    hints: collectAriIntentHints(message, openFlow),
+    openFlow,
+    engineOn: true,
+    message,
+    safetyReply: false,
+  });
+  assertEquals(route.flow.resumeParked, true);
+  assertEquals(route.label, "flow:resume");
+  assertEquals(route.startFlowHint, null);
+  assertEquals(route.offerStartFlow, false);
+
+  const negated = routeAriTurn({
+    result: { source: "model", read: mistaken, elapsedMs: 10, modelCalls: 1 },
+    hints: collectAriIntentHints("don't resume the event setup", openFlow),
+    openFlow,
+    engineOn: true,
+    message: "don't resume the event setup",
+    safetyReply: false,
+  });
+  assertEquals(negated.flow.resumeParked, false);
 });
 
 Deno.test("#4637 production regression: recent and exact-title settings resolve one bounded second read", () => {
