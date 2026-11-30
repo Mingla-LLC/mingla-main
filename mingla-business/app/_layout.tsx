@@ -329,15 +329,15 @@ function RootLayoutInner(): React.ReactElement {
   // React #185 + the sign-out white screen). Read unconditionally before any
   // deferred return (Rules-of-Hooks; preserves the ORCH-1098 all-hooks-run fix).
   const pathname = usePathname();
-  // #4677 B — the route, brand and user a "We've told the team" report carries.
-  userFacingErrorContext.route = pathname ?? "";
-  userFacingErrorContext.userId = user?.id ?? null;
   useEffect(() => {
     if (Platform.OS !== "web") return;
     void initWebAnalytics(pathname).then(() => {
       captureHostPublicSearchPageView(pathname);
     });
   }, [pathname]);
+  // #4677 B — the route, brand and user a "We've told the team" report carries.
+  userFacingErrorContext.route = pathname ?? "";
+  userFacingErrorContext.userId = user?.id ?? null;
   // #4420: one focus ring per multiline field on web (fieldFocusCss.web.ts).
   useEffect(() => {
     // #4490 D29 — html/body paint the app canvas, never browser white.

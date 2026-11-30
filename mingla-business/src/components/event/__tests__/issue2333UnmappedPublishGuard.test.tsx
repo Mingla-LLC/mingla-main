@@ -52,7 +52,7 @@ describe("issue #2333 — unmapped server guards fail honestly", () => {
       const copy = describeUnmappedEditGuard("future_edit_guard");
       expect(copy).not.toContain("future_edit_guard");
       expect(copy).toMatch(
-        /^We couldn't save your changes\. Your edits are still here\. We've told the team\. Reference [A-HJ-NP-Z2-9]{6}\.$/,
+        /^We couldn't save your changes\. Your published event was not changed, and your edits are still here\. We've told the team\. Reference [A-HJ-NP-Z2-9]{6}\.$/,
       );
       expect(copy).not.toMatch(/couldn't publish|draft|try again/i);
       expect(errorSpy).toHaveBeenCalledWith(
@@ -71,7 +71,7 @@ describe("issue #2333 — unmapped server guards fail honestly", () => {
       const copy = describeUnmappedEditGuard(raw);
       expect(copy).not.toContain(raw);
       expect(copy).toMatch(
-        /^We couldn't save your changes\. Your edits are still here\. We've told the team\. Reference [A-HJ-NP-Z2-9]{6}\.$/,
+        /^We couldn't save your changes\. Your published event was not changed, and your edits are still here\. We've told the team\. Reference [A-HJ-NP-Z2-9]{6}\.$/,
       );
       expect(copy).not.toMatch(/couldn't publish|draft|try again/i);
       expect(errorSpy).toHaveBeenCalledWith("[#2333] unmapped edit guard", raw);

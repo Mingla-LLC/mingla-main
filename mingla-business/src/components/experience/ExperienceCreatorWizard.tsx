@@ -173,7 +173,6 @@ import {
   brandPaymentOnboardingRoute,
   EVENT_SPACE_TAKEN_COPY,
   isEventSpaceTakenRefusal,
-  describeUnmappedEditGuard,
   describeUserFacingError,
   isOrganiserTermsRefusalMessage,
   liveEditAddsFirstPaid,
@@ -2033,7 +2032,10 @@ export const ExperienceCreatorWizard: React.FC<
         }
         throw new Error(
           RPC_ERROR_COPY[code] ??
-            describeUnmappedEditGuard(code, "experience_live_edit"),
+            describeUserFacingError(code, {
+              screen: "experience_live_edit",
+              fallback: "We couldn't save your changes. Your edits are still here.",
+            }),
         );
       }
       const result = data as {

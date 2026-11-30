@@ -575,7 +575,7 @@ export const describeUnmappedPublishGuard = (
  */
 export const describeUnmappedEditGuard = (
   raw: string | null | undefined,
-  screen = "offering_live_edit",
+  screen = "event_live_edit",
 ): string => {
   const s = typeof raw === "string" ? raw.trim() : "";
   if (isEventSpaceTakenRefusal(s)) return EVENT_SPACE_TAKEN_COPY;
@@ -583,7 +583,8 @@ export const describeUnmappedEditGuard = (
   return describeReportedError({
     cause: s,
     screen,
-    fallback: "We couldn't save your changes. Your edits are still here.",
+    fallback:
+      "We couldn't save your changes. Your published event was not changed, and your edits are still here.",
     alreadyLogged: true,
   });
 };
