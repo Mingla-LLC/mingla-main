@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { gateRun } from "../gate.mjs";
 import {
   appendLiveEvidence,
+  functionsSourceRevision,
   LIVE_LAB_SCENARIO_KEY,
   recordLiveEvaluation,
 } from "../live-evidence.mjs";
@@ -148,6 +149,7 @@ describe("#4637 runtime identity and release gate", () => {
     );
     assert.equal(functionsRevision.status, 0, functionsRevision.stderr);
     assert.equal(run.revision.sha, functionsRevision.stdout.trim());
+    assert.equal(run.revision.sha, functionsSourceRevision());
   });
 });
 
@@ -368,21 +370,26 @@ describe("#4637 governed Improvement Lab recording", () => {
       },
     };
     const run = fixtureRun();
+    const sourceRevisionSha = "b".repeat(40);
     const result = await recordLiveEvaluation({
       run,
       baselinePath,
       ledgerPath,
       recorder,
+      sourceRevisionSha,
     });
     assert.equal(result.labRun.id, "lab-run-3");
     assert.equal(received.results.length, 1);
     assert.equal(received.results[0].scenario_key, LIVE_LAB_SCENARIO_KEY);
     assert.equal(received.results[0].trace[0].run_id, run.run_id);
+    assert.equal(received.results[0].trace[0].revision, sourceRevisionSha);
     const serialized = readFileSync(ledgerPath, "utf8");
     const ledger = JSON.parse(serialized);
     assert.equal(ledger.schema_version, 2);
     assert.equal(ledger.runs[0].lab_status, "completed");
     assert.deepEqual(ledger.runs[0].runtime_identity, EXPECTED_IDENTITY);
+    assert.equal(ledger.runs[0].revision.sha, sourceRevisionSha);
+    assert.notEqual(ledger.runs[0].revision.sha, run.revision.sha);
     assert.doesNotMatch(serialized, /secret host words/);
   });
 

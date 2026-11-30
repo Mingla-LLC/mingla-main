@@ -1,6 +1,7 @@
 /** Issue #4637 — gate, record and attest one complete local live eval. */
 
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,11 +18,23 @@ export const LIVE_BASELINE_PATH = join(
 );
 export const LIVE_LAB_SCENARIO_KEY = "S4637-LIVE-SUITE";
 
-function compactRun(run, labRun) {
+export function functionsSourceRevision() {
+  const sha = execFileSync(
+    "git",
+    ["log", "-1", "--format=%H", "--", "supabase/functions"],
+    { cwd: ROOT, encoding: "utf8" },
+  ).trim();
+  if (!/^[0-9a-f]{40}$/.test(sha)) {
+    throw new Error("could not resolve the supabase/functions source revision");
+  }
+  return sha;
+}
+
+function compactRun(run, labRun, sourceRevisionSha) {
   return {
     run_id: run.run_id,
     ran_at: run.ran_at,
-    revision: run.revision,
+    revision: { ...run.revision, sha: sourceRevisionSha },
     target: "local",
     loop_enabled: run.loop_enabled,
     flow_engine_enabled: run.flow_engine_enabled,
@@ -43,7 +56,12 @@ function atomicWriteJson(path, value) {
   renameSync(tempPath, path);
 }
 
-export function appendLiveEvidence(ledgerPath, run, labRun) {
+export function appendLiveEvidence(
+  ledgerPath,
+  run,
+  labRun,
+  sourceRevisionSha = run.revision?.sha,
+) {
   const existing = JSON.parse(readFileSync(ledgerPath, "utf8"));
   const runs = Array.isArray(existing.runs) ? existing.runs : [];
   if (runs.some((entry) => entry.run_id === run.run_id)) {
@@ -56,7 +74,7 @@ export function appendLiveEvidence(ledgerPath, run, labRun) {
     schema_version: 2,
     purpose:
       "Attested local Ari live evaluations. A v2 row is written only after the score gate passes and the same sanitized aggregate is persisted through the Improvement Lab RPCs. Full traces remain in the operator's private eval directory.",
-    runs: [...runs, compactRun(run, labRun)],
+    runs: [...runs, compactRun(run, labRun, sourceRevisionSha)],
   });
 }
 
@@ -65,6 +83,7 @@ export async function recordLiveEvaluation({
   baselinePath = LIVE_BASELINE_PATH,
   ledgerPath = LIVE_LEDGER_PATH,
   recorder,
+  sourceRevisionSha = functionsSourceRevision(),
 }) {
   if (run.revision?.functions_dirty !== false) {
     throw new Error("Lab recording requires a clean supabase/functions tree");
@@ -99,7 +118,7 @@ export async function recordLiveEvaluation({
     trace: [
       {
         run_id: run.run_id,
-        revision: run.revision.sha,
+        revision: sourceRevisionSha,
         runtime_identity: run.runtime_identity,
         runtime_keys: run.runtime_keys,
         flow_engine_enabled: run.flow_engine_enabled,
@@ -116,6 +135,6 @@ export async function recordLiveEvaluation({
     results: [result],
     reason: `Recording attested local live suite ${run.run_id}`,
   });
-  appendLiveEvidence(ledgerPath, run, labRun);
+  appendLiveEvidence(ledgerPath, run, labRun, sourceRevisionSha);
   return { gate, labRun };
 }

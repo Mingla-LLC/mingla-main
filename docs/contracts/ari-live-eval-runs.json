@@ -340,6 +340,69 @@
       },
       "lab_run_id": "dd6a4e21-e310-49ea-9237-f4fa6669edda",
       "lab_status": "passed"
+    },
+    {
+      "run_id": "live-20261130T020341Z-64b12459",
+      "ran_at": "2026-11-30T02:15:56Z",
+      "revision": {
+        "sha": "1ee04c0a8987d0267860f253a802610365b74296",
+        "functions_dirty": false
+      },
+      "target": "local",
+      "loop_enabled": true,
+      "flow_engine_enabled": true,
+      "runtime_identity": {
+        "prompt_version": "v45",
+        "model_id": "gemini-3.6-flash",
+        "tool_registry_digest": "60b36458ec8839c9ffae526300139c2543b4de2bd57d6c9193cefdac464cd99c",
+        "tool_count": 200
+      },
+      "runtime_keys": [
+        "ari-4637-w1-answers",
+        "ari-4637-w1-batch",
+        "ari-4637-w1-flows",
+        "ari-4637-w1-memory",
+        "ari-4637-w1-tool-selection",
+        "ari-4637-w2-activity",
+        "ari-4637-w2-latency",
+        "ari-4637-w2-routing",
+        "ari-4637-w2-stream",
+        "ari-4637-w3-shapes",
+        "ari_pace_legacy_hold"
+      ],
+      "scores": {
+        "replay": 100,
+        "flows": 100,
+        "route_table": 100,
+        "overall": 100,
+        "answers": 100,
+        "claim_check": 98.6,
+        "kunle": 75
+      },
+      "latency": {
+        "setup_start": {
+          "n": 12,
+          "p50": 2033,
+          "p95": 2349
+        },
+        "typed_turn": {
+          "n": 17,
+          "p50": 5727,
+          "p95": 12767
+        },
+        "card_answer_or_confirm": {
+          "n": 67,
+          "p50": 2036,
+          "p95": 2046
+        },
+        "kunle_turn": {
+          "n": 10,
+          "p50": 13241,
+          "p95": 37667
+        }
+      },
+      "lab_run_id": "5f494a21-3a98-4f2e-af38-24651d8ea6bd",
+      "lab_status": "passed"
     }
   ]
 }
