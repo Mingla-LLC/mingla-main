@@ -86,15 +86,27 @@ export interface TabCloseTotals {
  * return the outstanding sums. Call it first, before any refusal the close
  * can answer.
  */
+/**
+ * The close's generation: a positive safe integer. biz_venue_tab_close builds
+ * it inside jsonb, so it arrives as a JSON number; a canonical decimal string
+ * (how a bigint can arrive from another client) is read the same way, so a
+ * real generation is never dropped into the session-reopen fallback. Anything
+ * else is null.
+ */
+export function closeGenerationOf(value: unknown): number | null {
+  const n = typeof value === "number"
+    ? value
+    : typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value)
+    ? Number(value)
+    : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 export function beginTabBillAttempt(
   attempt: TabBillAttempt,
   closeResult: Record<string, unknown>,
 ): TabCloseTotals {
-  const generation = closeResult.closeGeneration;
-  attempt.closeGeneration = typeof generation === "number" &&
-      Number.isSafeInteger(generation) && generation > 0
-    ? generation
-    : null;
+  attempt.closeGeneration = closeGenerationOf(closeResult.closeGeneration);
   return {
     subtotal: Number(closeResult.outstandingSubtotalCents ?? 0),
     serviceCharge: Number(closeResult.outstandingServiceChargeCents ?? 0),

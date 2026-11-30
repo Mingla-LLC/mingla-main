@@ -305,10 +305,22 @@ Deno.test("#4490 beginTabBillAttempt: records the close's generation, returns al
   assertEquals(attempt, { closeGeneration: 7 });
   // A close from before 20281213004490 (or a malformed one) has no
   // generation: null, so the reopen falls back or answers invalid_attempt.
-  for (const bad of [undefined, null, "7", 0, -1, 1.5, Number.NaN, 2 ** 60]) {
+  for (
+    const bad of [
+      undefined, null, 0, -1, 1.5, Number.NaN, 2 ** 60,
+      "", "0", "07", " 7", "7 ", "7.0", "-7", "1e3", "0x7", "9007199254740993", {}, [7], true,
+    ]
+  ) {
     const a: TabBillAttempt = { closeGeneration: 99 };
     beginTabBillAttempt(a, { closeGeneration: bad });
-    assertEquals(a.closeGeneration, null, String(bad));
+    assertEquals(a.closeGeneration, null, JSON.stringify(bad));
+  }
+  // A bigint sent as a canonical decimal string is the same generation, never
+  // dropped into the session-reopen fallback.
+  for (const [value, expected] of [["7", 7], ["123456789", 123456789], ["9007199254740991", 9007199254740991]] as const) {
+    const a: TabBillAttempt = { closeGeneration: null };
+    beginTabBillAttempt(a, { closeGeneration: value });
+    assertEquals(a.closeGeneration, expected, value);
   }
   assertEquals(beginTabBillAttempt({ closeGeneration: null }, {}), { subtotal: 0, serviceCharge: 0, tip: 0 });
 });
