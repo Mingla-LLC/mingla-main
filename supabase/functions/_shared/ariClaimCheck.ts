@@ -4136,81 +4136,41 @@ const LEGAL_ENTITLEMENT =
   /\blegally\b|\bentitled to\b|\bby law\b|\blegal (?:obligation|right)\b/i;
 const TEAM_CONTACT_CLAIM =
   /\b(?:already )?(?:asked|contacted|messaged|told) (?:the )?(?:Mingla )?(?:team|support)\b/i;
-// #4599: a reply sentence that states a NUMBER of tickets or places that can
-// still be sold, or the model's own sum that produces one. The capacity repair
-// replaces only these; a true sentence with no such figure ("You can sell
-// tickets at the door", "Remaining tickets go on sale Friday at 10am") is never
-// touched. Per-person purchase limits ("up to 2 tickets per person") and time
-// spans ("in 2 more days") are blanked out before the test, so they never
-// trigger it.
-const CAPACITY_NUMBER = String
-  .raw`(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-[a-z]+)?`;
-// Every pattern is anchored to a capacity object (tickets, places, spots,
-// seats, capacity, guests or people) or to the end of the clause, so "13 more
-// likes", "3 left to review" or "Seat 2 VIPs" are never read as capacity.
-const CAPACITY_OBJECT = String
-  .raw`(?:tickets?|places?|spots?|seats?|guests?|people|attendees|capacity)`;
-const CLAUSE_END = String.raw`\s*(?:$|[.!?;,)|])`;
-const NUMERIC_SELLABLE_CLAIM = new RegExp(
-  [
-    String
-      .raw`\bsell\s+(?:up to\s+|another\s+|only\s+|just\s+|about\s+|a further\s+)?\d[\d,]*(?!\s*(?:am|pm|[:.]\d))\b`,
-    // "Max 13 more.", "13 more guests can come", "13 left to sell".
-    String
-      .raw`\b\d[\d,]*\s+(?:more|remaining|left)(?=${CLAUSE_END}|\s+(?:${CAPACITY_OBJECT}\b|(?:can|could)\s+(?:come|get in|attend)\b|to sell\b))`,
-    String
-      .raw`\b\d[\d,]*\s+(?:more|remaining|left|sellable|available|unsold)\s+(?:tickets?|places?|spots?|seats?)\b`,
-    String
-      .raw`\b${CAPACITY_NUMBER}\s+(?:tickets?|places?|spots?|seats?)\s+(?:are\s+|is\s+)?(?:still\s+)?(?:left|remaining|remain|available|unsold|open|free)\b`,
-    String
-      .raw`\b(?:sellable|remaining|available)\s+(?:capacity|tickets?|places?|spots?|seats?)\s+(?:is|are|=|:|of|stands at|comes to)\s*(?:only\s+|about\s+|roughly\s+)?\d`,
-    // "That leaves 13.", "leaves 13 remaining", "leaves 13 places".
-    String
-      .raw`\bleaves?\s+(?:you\s+(?:with\s+)?)?(?:only\s+|just\s+|about\s+)?\d[\d,]*(?:${CLAUSE_END}|\s+(?:more|remaining|left|spare|open|free)\b|\s+(?:tickets?|places?|spots?|seats?)\b)`,
-    String
-      .raw`\broom for\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d[\d,]*(?:\s+more)?(?:${CLAUSE_END}|\s+${CAPACITY_OBJECT}\b)`,
-    String
-      .raw`\bcapacity\s+(?:left|remaining|available)\s*(?:is\s+|:\s*|=\s*)\d`,
-    String
-      .raw`\b(?:fit|admit|seat)\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d[\d,]*\s+(?:more\s+)?(?:people|guests|attendees|more)\b`,
-    String.raw`\bheadroom\b[^.\n\d]{0,20}\d`,
-    String
-      .raw`\b\d[\d,]*\s+to go\b(?=[^.\n]{0,40}\b(?:capacity|full|sold out|places|seats|tickets)\b)`,
-    // A table cell or list item labelled Sellable, or Remaining / Left /
-    // Available tickets, places, spots or seats.
-    String
-      .raw`^\s*(?:[-*•]|\d+\.)?\s*\|?\s*\**(?:sellable(?:\s+(?:capacity|tickets|places|spots|seats))?|(?:remaining|left|available)\s+(?:capacity|tickets|places|spots|seats))\**\s*(?:\||:)\s*\**\d`,
-    String
-      .raw`^\s*(?:[-*•]|\d+\.)?\s*\|?\s*\**(?:remaining|left|available)\**\s*(?:\||:)\s*\**\d[\d,]*\s+(?:tickets?|places?|spots?|seats?)\b`,
-    // The model's own sum about places: "60 − 47 = 13 places", "47 of 60
-    // places are taken".
-    String
-      .raw`\b\d[\d,]*\s*[−-]\s*\d[\d,]*(?:\s*[−-]\s*\d[\d,]*)*\s*=\s*\d[\d,]*\s+(?:tickets?|places?|spots?|seats?|left|remaining)\b`,
-    String
-      .raw`\b\d[\d,]*\s+(?:of|out of)\s+\d[\d,]*\s+(?:places?|seats?|spots?|capacity)\b`,
-  ].join("|"),
-  "im",
-);
+// #4599: the capacity repair uses base's own triggers (76bf0e28c0), unchanged:
+// a "can / could / may / able to ... sell" sentence or a "sellable / remaining
+// ... tickets / places / capacity" sentence. One exclusion is layered on top:
+// such a sentence is repaired only when it still carries a number after
+// per-person limits ("up to 2 tickets per person"), time spans ("in 2 more
+// days"), clock times ("10am"), dates and money amounts are blanked out. So a
+// true sentence with no capacity figure ("You can sell tickets at the door",
+// "Remaining tickets go on sale Friday at 10am") is never replaced, while
+// "That's 13 more you can sell." still is.
+const BASE_CAPACITY_TRIGGER =
+  /\b(?:can|could|may|able to)\b[^.\n]{0,30}\bsell\b|\b(?:sellable|remaining)\b[^.\n]{0,20}\b(?:tickets?|places?|capacity)\b/i;
+const MONTH_NAMES =
+  "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december";
 const NOT_A_CAPACITY_FIGURE = new RegExp(
   [
     String
       .raw`\b(?:up to\s+)?\d[\d,]*\s+(?:[a-z-]+\s+){0,2}per\s+(?:person|buyer|guest|order|head|customer)\b`,
     String
       .raw`\b\d[\d,]*\s+(?:more\s+)?(?:days?|hours?|hrs?|weeks?|minutes?|mins?|nights?|months?|years?)\b`,
+    String.raw`\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)`,
+    String.raw`\b\d{1,2}:\d{2}\b`,
+    String
+      .raw`\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:${MONTH_NAMES})\b|\b(?:${MONTH_NAMES})\.?\s+\d{1,2}(?:st|nd|rd|th)?\b`,
+    String.raw`\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:19|20)\d{2}\b`,
+    String
+      .raw`(?:₦|NGN|£|GBP|\$|USD|€|EUR)\s*\d[\d,]*(?:\.\d+)?\s*[km]?|\b\d[\d,]*(?:\.\d+)?\s*(?:naira|dollars?|pounds?|euros?)\b`,
   ].join("|"),
   "gi",
 );
-const MONEY_SYMBOL = /(?:₦|NGN|£|GBP|\$|USD|€|EUR|naira)/i;
+const FIGURE_LEFT =
+  /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)\b/i;
 
 export function statesCapacityFigure(sentence: string): boolean {
-  const probe = sentence.replace(NOT_A_CAPACITY_FIGURE, " ");
-  if (!NUMERIC_SELLABLE_CLAIM.test(probe)) return false;
-  // A money sum ("NGN 1,110,000 - NGN 740,000 = NGN 370,000") is judged by
-  // the money rules, not this one.
-  return !(MONEY_SYMBOL.test(probe) && /=/.test(probe) &&
-    !/\b(?:places?|seats?|spots?|tickets?|capacity|left|remaining)\b/i.test(
-      probe.replace(/\btickets?\s+(?:at|x|×)\b/gi, " "),
-    ));
+  return BASE_CAPACITY_TRIGGER.test(sentence) &&
+    FIGURE_LEFT.test(sentence.replace(NOT_A_CAPACITY_FIGURE, " "));
 }
 
 // #4599: the request Ari sends instead of a sellable figure. It never quotes
