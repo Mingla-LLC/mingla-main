@@ -8,9 +8,8 @@
  * Three sources fold into the canonical "past" status:
  *   - event.status === "cancelled" (Cycle 9b-1 cancel flow)
  *   - event.endedAt !== null (Cycle 9b-1 manual End sales)
- *   - now > eventDate + 24h (time-based, end of natural live window)
- *
- * Live window: 4h before event.date through 24h after event.date.
+ *   - the last date's end time has passed (issue #4677 C: the one phase
+ *     owner `resolveEventPhase`; the old start+24h window is deleted)
  *
  * NOTE: `LiveEventStatus` enum has an "ended" value declared in liveEventStore
  * but client code never sets it — `endedAt: ISO` is used instead (D-CYCLE13-RECON-FOR-2
@@ -25,52 +24,174 @@ import {
   type EventAcquisitionState,
   type EventTerminalSource,
 } from "@mingla/offering-rendering/eventAcquisitionLifecycle";
+import {
+  resolveEventPhaseDetail,
+  type EventPhaseDetail,
+  type EventPhaseOccurrence,
+} from "@mingla/offering-rendering/eventPhase";
+import {
+  computeEndsAtUtcWithSmartInfer,
+  computeMasterStartAtUtc,
+  localWallClockToUtcInstant,
+} from "./eventDateMath";
+import { computeActiveDates } from "./scheduleDateExpansion";
 
 export type EventLifecycleStatus = "live" | "upcoming" | "past" | "cancelled";
 
-const LIVE_WINDOW_BEFORE_MS = 4 * 60 * 60 * 1000;
-const LIVE_WINDOW_AFTER_MS = 24 * 60 * 60 * 1000;
+const wallTime = (hhmm: string | null | undefined): string => {
+  const t = hhmm ?? "00:00";
+  return /^\d{2}:\d{2}$/.test(t) ? `${t}:00` : t;
+};
 
 /**
- * Maps a LiveEvent to its UI lifecycle bucket. UI consumers branch on this
- * (e.g., HeroStatusPill on Event Detail; headline copy on Reconciliation route).
+ * issue #4677 C — every date of a LiveEvent as UTC occurrences, for the one
+ * phase owner (`resolveEventPhase` in @mingla/offering-rendering).
  *
- * Cycle 13 reconciliation route maps "cancelled" through to its own headline
- * branch (NOT collapsed to "past") to surface the refund/payout-audit framing.
- * Event Detail still collapses cancelled → past for its 3-bucket pill design.
+ *   single      → master start (doors) and master end (server value, else
+ *                 smart-infer; null when the host set no end time)
+ *   multi_date  → each entry's start/end in the event zone
+ *   recurring   → each expanded date with the event's doors/end times
  *
- * ORCH-0828 signature change: takes `masterStartAtUtc` (UTC ISO timestamp)
- * as a required second argument. The pre-0828 single-arg version did
- * `new Date(event.date).getTime()`, which parses `"YYYY-MM-DD"` as UTC
- * midnight — for any non-UTC event this shifted the live window by hours
- * (Big Party at 4pm EDT was classified "live" 20 hours before it started).
+ * A missing end stays null on purpose: the phase function then keeps the
+ * date LIVE until the end of that local day.
+ */
+export const liveEventPhaseOccurrences = (
+  event: LiveEvent,
+): EventPhaseOccurrence[] => {
+  const tz = event.timezone || "UTC";
+  if (
+    event.whenMode === "multi_date" &&
+    Array.isArray(event.multiDates) &&
+    event.multiDates.length > 0
+  ) {
+    return event.multiDates.map((m) => ({
+      startAt: localWallClockToUtcInstant(
+        `${m.date}T${wallTime(m.startTime)}`,
+        tz,
+      ),
+      endAt:
+        m.endTime && m.endTime.length > 0
+          ? computeEndsAtUtcWithSmartInfer(m.date, m.startTime, m.endTime, tz)
+          : null,
+    }));
+  }
+  if (
+    event.whenMode === "recurring" &&
+    event.date !== null &&
+    event.recurrenceRule !== null
+  ) {
+    const dates = computeActiveDates({
+      whenMode: "recurring",
+      date: event.date,
+      recurrenceRule: event.recurrenceRule,
+      multiDates: null,
+    });
+    if (dates.length > 0) {
+      return dates.map((d) => ({
+        startAt: localWallClockToUtcInstant(
+          `${d}T${wallTime(event.doorsOpen)}`,
+          tz,
+        ),
+        endAt: computeEndsAtUtcWithSmartInfer(
+          d,
+          event.doorsOpen,
+          event.endsAt,
+          tz,
+        ),
+      }));
+    }
+  }
+  const directEnd = event.masterEndAtUtc;
+  return [
+    {
+      startAt: computeMasterStartAtUtc(event),
+      endAt:
+        typeof directEnd === "string" && directEnd.length > 0
+          ? directEnd
+          : computeEndsAtUtcWithSmartInfer(
+              event.date,
+              event.doorsOpen,
+              event.endsAt,
+              event.timezone,
+            ),
+    },
+  ];
+};
+
+/**
+ * issue #4677 C — the phase of a LiveEvent (with the between-dates flag the
+ * pills read as "UPCOMING · NEXT DATE"). The ONLY time-based LIVE decision on
+ * Host: the old "4h before start to 24h after start" window is gone.
+ */
+export const deriveEventPhase = (
+  event: LiveEvent,
+  nowMs: number = Date.now(),
+): EventPhaseDetail =>
+  resolveEventPhaseDetail({
+    operatorStatus: event.status,
+    endedAt: event.endedAt,
+    occurrences: liveEventPhaseOccurrences(event),
+    timezone: event.timezone,
+    nowMs,
+  });
+
+const toLifecycle = (detail: EventPhaseDetail): EventLifecycleStatus => {
+  switch (detail.phase) {
+    case "happening_now":
+      return "live";
+    case "ended":
+      return "past";
+    case "cancelled":
+      return "cancelled";
+    case "upcoming":
+    case "draft":
+      return "upcoming";
+    default: {
+      const never: never = detail.phase;
+      return never;
+    }
+  }
+};
+
+/**
+ * Maps a LiveEvent to its UI lifecycle bucket (live / upcoming / past /
+ * cancelled). issue #4677 C: LIVE runs from doors (or start) to the end time
+ * and stops there; between dates of a multi-date event it is "upcoming".
  *
- * Callers compute `masterStartAtUtc` via
- * `computeMasterStartAtUtc(event)` from `./eventDateMath`, which prefers
- * the hydrated `event.masterStartAtUtc` field (from `event_dates.start_at`)
- * and falls back to a timezone-aware parse of `event.date + event.doorsOpen`.
- *
- * NEVER pass `event.date` directly here — it is a date-only string and
- * cannot represent the event's wall-clock start time. Enforced by the
- * `forbid-new-Date-on-date-only-string` strict-grep CI gate
- * (`.github/workflows/strict-grep-mingla-business.yml`).
+ * NEVER derive a start from `event.date` directly (a date-only string);
+ * the occurrences come from `liveEventPhaseOccurrences`, which is
+ * timezone-aware. Enforced by the `forbid-new-Date-on-date-only-string`
+ * strict-grep CI gate.
  */
 export const deriveLiveStatus = (
   event: LiveEvent,
-  masterStartAtUtc: string | null,
-): EventLifecycleStatus => {
-  if (event.status === "cancelled") return "cancelled";
-  if (event.endedAt !== null) return "past";
-  if (masterStartAtUtc === null) return "upcoming";
-  const eventTime = Date.parse(masterStartAtUtc);
-  if (!Number.isFinite(eventTime)) return "upcoming";
-  const liveWindowStart = eventTime - LIVE_WINDOW_BEFORE_MS;
-  const liveWindowEnd = eventTime + LIVE_WINDOW_AFTER_MS;
-  const now = Date.now();
-  if (now >= liveWindowStart && now < liveWindowEnd) return "live";
-  if (now < liveWindowStart) return "upcoming";
-  return "past";
-};
+  nowMs: number = Date.now(),
+): EventLifecycleStatus => toLifecycle(deriveEventPhase(event, nowMs));
+
+/**
+ * issue #4677 C — lifecycle for a projected row that carries only one
+ * start/end window (Recent index rows). Same phase owner; reads the end.
+ */
+export const deriveLiveStatusFromWindow = (
+  row: {
+    status: string | null;
+    endedAt: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    timezone?: string | null;
+  },
+  nowMs: number = Date.now(),
+): EventLifecycleStatus =>
+  toLifecycle(
+    resolveEventPhaseDetail({
+      operatorStatus: row.status,
+      endedAt: row.endedAt,
+      occurrences:
+        row.startsAt === null ? [] : [{ startAt: row.startsAt, endAt: row.endsAt }],
+      timezone: row.timezone ?? null,
+      nowMs,
+    }),
+  );
 
 /**
  * Single-source-of-truth past check. Returns true iff the event is genuinely

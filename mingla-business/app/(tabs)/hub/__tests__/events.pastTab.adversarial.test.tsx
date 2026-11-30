@@ -47,11 +47,11 @@ describe("ORCH-0850 — Hub Past tab ADVERSARIAL", () => {
 
   // --- Cluster A: Boundary equality on live-window edges -----------------
   describe("Cluster A — boundary equality on live-window edges", () => {
-    it("A-01: now exactly at liveWindowEnd (start + 24h) returns past", () => {
-      // canonical liveWindowEnd = masterStartAtUtc + 24h. Set now exactly equal.
-      // start 3am EDT May 14 = 2026-05-14T07:00Z; liveWindowEnd = 2026-05-15T07:00Z.
-      // Set now = 2026-05-15T07:00:00Z exactly. Predicate is `now < liveWindowEnd` → returns past.
-      jest.setSystemTime(new Date("2026-05-15T07:00:00.000Z"));
+    // issue #4677 C — the start+24h window is deleted. With no end time an
+    // event is LIVE from its start until the end of that local day, then past.
+    it("A-01: now exactly at the end of the local day (no end time) returns past", () => {
+      // start 3am EDT May 14 = 2026-05-14T07:00Z; local midnight = 2026-05-15T04:00Z.
+      jest.setSystemTime(new Date("2026-05-15T04:00:00.000Z"));
       const event = makeEvent({
         status: "scheduled",
         date: "2026-05-14",
@@ -61,8 +61,8 @@ describe("ORCH-0850 — Hub Past tab ADVERSARIAL", () => {
       expect(deriveCardStatus(event)).toBe("past");
     });
 
-    it("A-02: now exactly 1ms before liveWindowEnd returns live (NOT past)", () => {
-      jest.setSystemTime(new Date("2026-05-15T06:59:59.999Z"));
+    it("A-02: now 1ms before the end of the local day returns live (NOT past)", () => {
+      jest.setSystemTime(new Date("2026-05-15T03:59:59.999Z"));
       const event = makeEvent({
         status: "scheduled",
         date: "2026-05-14",
@@ -72,10 +72,9 @@ describe("ORCH-0850 — Hub Past tab ADVERSARIAL", () => {
       expect(deriveCardStatus(event)).toBe("live");
     });
 
-    it("A-03: now exactly at liveWindowStart (start - 4h) returns live", () => {
-      // start = 2026-05-15T07:00Z; liveWindowStart = 2026-05-15T03:00Z. Set now exactly equal.
-      // Predicate `now >= liveWindowStart` → live.
-      jest.setSystemTime(new Date("2026-05-15T03:00:00.000Z"));
+    it("A-03: now exactly at the start (doors) returns live; 4h early is no longer live", () => {
+      // start = 2026-05-15T07:00Z (3am EDT). issue #4677 C: no 4h pre-window.
+      jest.setSystemTime(new Date("2026-05-15T07:00:00.000Z"));
       const event = makeEvent({
         status: "scheduled",
         date: "2026-05-15",
@@ -85,8 +84,8 @@ describe("ORCH-0850 — Hub Past tab ADVERSARIAL", () => {
       expect(deriveCardStatus(event)).toBe("live");
     });
 
-    it("A-04: now exactly 1ms before liveWindowStart returns upcoming", () => {
-      jest.setSystemTime(new Date("2026-05-15T02:59:59.999Z"));
+    it("A-04: now 1ms before the start returns upcoming", () => {
+      jest.setSystemTime(new Date("2026-05-15T06:59:59.999Z"));
       const event = makeEvent({
         status: "scheduled",
         date: "2026-05-15",
@@ -118,11 +117,10 @@ describe("ORCH-0850 — Hub Past tab ADVERSARIAL", () => {
     });
 
     it("B-02: event in non-Eastern timezone (Asia/Tokyo) — broken pre-fix would shift live window by 13+ hours", () => {
-      // Event at 9pm JST = 12:00 UTC. event.date = "2026-05-15"; UTC midnight + 24h
-      // would put pre-fix liveWindowEnd at 2026-05-16T00:00Z, but actual liveWindowEnd
-      // is 2026-05-16T12:00Z. Set now to 2026-05-16T06:00Z — broken pre-fix says past,
-      // fixed canonical says live.
-      jest.setSystemTime(new Date("2026-05-16T06:00:00.000Z"));
+      // Event at 9pm JST = 12:00 UTC. A UTC-midnight parse of event.date would
+      // put the start at 2026-05-15T00:00Z. issue #4677 C: with no end time it
+      // is LIVE from 12:00Z to the end of the Tokyo day (15:00Z).
+      jest.setSystemTime(new Date("2026-05-15T14:00:00.000Z"));
       const event = makeEvent({
         status: "scheduled",
         date: "2026-05-15",
@@ -219,10 +217,9 @@ describe("ORCH-0850 — Hub Past tab ADVERSARIAL", () => {
         doorsOpen: "20:00",
         timezone: "America/New_York",
       });
-      // For Hub: deriveLiveStatus does not short-circuit on status="ended"; returns "upcoming"
-      // (event start tomorrow). Hub deriveCardStatus only maps "cancelled" → "past".
-      // Document this as the spec-correct behavior; flag asymmetry as Discovery for orchestrator.
-      expect(deriveCardStatus(event)).toBe("upcoming");
+      // issue #4677 C — the one phase owner reads the operator status: an
+      // event the operator ended is past even when its date is still ahead.
+      expect(deriveCardStatus(event)).toBe("past");
     });
   });
 });
