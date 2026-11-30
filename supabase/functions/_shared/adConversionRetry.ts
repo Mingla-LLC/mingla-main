@@ -17,6 +17,7 @@ export const RETRY_EVENT_TYPES = [
   "purchase",
   "reservation",
   "lead",
+  "call_booked",
   "host_signup",
   "host_first_publish",
   "host_first_sale",
