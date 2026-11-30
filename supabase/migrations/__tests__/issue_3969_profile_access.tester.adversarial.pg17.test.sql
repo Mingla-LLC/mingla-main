@@ -82,11 +82,21 @@ BEGIN
   END IF;
 
   FOREACH v_priv IN ARRAY ARRAY['SELECT','INSERT','UPDATE'] LOOP
-    IF NOT has_table_privilege('authenticated', 'public.profiles', v_priv)
-       OR NOT has_table_privilege('service_role', 'public.profiles', v_priv) THEN
-      RAISE EXCEPTION 'T-01: authenticated/service_role lost % on profiles', v_priv;
+    IF NOT has_table_privilege('service_role', 'public.profiles', v_priv) THEN
+      RAISE EXCEPTION 'T-01: service_role lost % on profiles', v_priv;
     END IF;
   END LOOP;
+  -- Since step 3 (20281214003969) authenticated reads only the public columns;
+  -- INSERT / UPDATE are unchanged.
+  FOREACH v_priv IN ARRAY ARRAY['INSERT','UPDATE'] LOOP
+    IF NOT has_table_privilege('authenticated', 'public.profiles', v_priv) THEN
+      RAISE EXCEPTION 'T-01: authenticated lost % on profiles', v_priv;
+    END IF;
+  END LOOP;
+  IF NOT has_column_privilege('authenticated', 'public.profiles', 'id', 'SELECT')
+     OR has_column_privilege('authenticated', 'public.profiles', 'email', 'SELECT') THEN
+    RAISE EXCEPTION 'T-01: authenticated profile read is not the public column grant';
+  END IF;
 
   SELECT * INTO v_pol FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'profiles'
