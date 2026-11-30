@@ -498,6 +498,21 @@ const HELD_TICKET_CASES: ReadonlyArray<[string, number | null]> = [
   ["We have about 42 paid tickets.", null],
   ["42 paid tickets. Of those 40 tickets, 5 are sponsor.", null],
   ["42 paid tickets. Of the 40, 5 are sponsor tickets.", null],
+  // Retest 3: a multiplier or a number written as a word is never computed;
+  // the held total is withheld.
+  ["We sold two batches of 21 tickets.", null],
+  ["2 batches of 21 tickets sold.", null],
+  ["21 paid tickets x2.", null],
+  ["2 x 21 tickets sold.", null],
+  ["Forty-two paid tickets and 5 sponsor tickets.", null],
+  ["Forty-two paid tickets so far.", null],
+  ["We sold a dozen tickets and 30 paid tickets.", null],
+  ["3 tables of 10 tickets each.", null],
+  ["21 paid tickets × 2 nights.", null],
+  ["We sold 21 paid tickets twice.", null],
+  ["30 paid tickets and two sponsor tickets.", null],
+  // Still answered: a per-person limit is not a multiplier.
+  ["42 paid tickets, max 2 tickets per person.", 42],
 ];
 
 Deno.test("#4599 held-ticket total: one held count or clearly additive batches, otherwise withheld", () => {

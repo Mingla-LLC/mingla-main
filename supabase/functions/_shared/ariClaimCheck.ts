@@ -4394,6 +4394,34 @@ const HOLDING_CLAUSE = new RegExp(
   "i",
 );
 
+// #4599: a multiplier ("2 x 21 tickets", "21 paid tickets x2", "two batches
+// of 21", "3 tables of 10 tickets each", "twice") or a number written as a
+// word ("Forty-two paid tickets", "a dozen tickets") in a sentence about
+// tickets means the digit counts alone are not the total. Ari never computes
+// these; the held total is withheld.
+const TICKET_MULTIPLIER = new RegExp(
+  [
+    String.raw`\b\d[\d,]*\s*(?:x|×|\*)\s*\d`,
+    String.raw`\btickets?\s*(?:x|×|\*)\s*\d`,
+    String.raw`(?:^|\s)(?:x|×)\s*\d+\b`,
+    String.raw`\b(?:times|twice|thrice|double|doubled|triple|tripled)\b`,
+    String
+      .raw`\b(?:batch(?:es)?|sets?|lots?|rounds?|groups?|tables?|blocks?|bundles?|packs?|packages?|drops?|tranches?)\s+of\s+(?:\d|[a-z-]+\s+tickets?\b)`,
+    String.raw`\btickets?\s+each\b`,
+    String.raw`\beach\s+(?:with|of|having|has|had|holding)\s+\d`,
+  ].join("|"),
+  "i",
+);
+const SPELLED_TICKET_COUNT =
+  /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|dozens?|score|couple|pair|half)(?:-[a-z]+)?\s+(?:[a-z'-]+\s+){0,3}tickets?\b/i;
+
+function ticketCountNeedsArithmetic(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) =>
+    /\btickets?\b/i.test(sentence) &&
+    (TICKET_MULTIPLIER.test(sentence) || SPELLED_TICKET_COUNT.test(sentence))
+  );
+}
+
 type HeldMention = { value: number; label: string; clean: boolean };
 
 export function ownerHeldTicketTotal(ownerWords: string): number | null {
@@ -4405,6 +4433,7 @@ export function ownerHeldTicketTotal(ownerWords: string): number | null {
     /\bincl\.\s*/gi,
     "including ",
   );
+  if (ticketCountNeedsArithmetic(text)) return null;
   for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
     for (const match of sentence.matchAll(/\bof\s+the\s+(\d[\d,]*)\b/gi)) {
       ofTheNumbers.push(Number(match[1].replace(/,/g, "")));
