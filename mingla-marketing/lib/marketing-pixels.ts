@@ -51,6 +51,8 @@ type PixelWindow = Window & {
   snaptr?: QueuedPixel
   rdt?: QueuedPixel
   __minglaMarketingPixelPage?: string
+  /** The path lib/meta-pixel-boot.ts sent Meta's first PageView for. */
+  __minglaMetaEarlyPage?: string
 }
 
 export const MARKETING_PIXEL_SCRIPTS: Readonly<Record<Provider, string>> = {
@@ -239,7 +241,10 @@ export function bootMarketingPixels(
   const w = pixelWindow()
   if (w.__minglaMarketingPixelPage === pathname) return
   w.__minglaMarketingPixelPage = pathname
-  safe(() => w.fbq?.('track', 'PageView'))
+  // lib/meta-pixel-boot.ts already sent Meta's PageView for this path from <head>.
+  const metaSentEarly = w.__minglaMetaEarlyPage === pathname
+  w.__minglaMetaEarlyPage = undefined
+  if (!metaSentEarly) safe(() => w.fbq?.('track', 'PageView'))
   safe(() => w.ttq?.page?.())
   safe(() => w.snaptr?.('track', 'PAGE_VIEW'))
   safe(() => w.rdt?.('track', 'PageVisit'))
@@ -325,4 +330,5 @@ export function stopMarketingPixels(): void {
   w.snaptr = undefined
   w.rdt = undefined
   w.__minglaMarketingPixelPage = undefined
+  w.__minglaMetaEarlyPage = undefined
 }
