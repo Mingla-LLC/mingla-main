@@ -8,7 +8,7 @@ import {
   assertNotMatch,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
-  ownerHeldTicketTotal,
+  capacityRequestSentence,
   verifyAriTruthClaims,
 } from "../ariClaimCheck.ts";
 import { lintAriCopy, softenAriHeadings } from "../agentCopyLint.ts";
@@ -268,9 +268,9 @@ Deno.test("#4599 restores host-stated trip distinctions and blocks unsupported a
   );
 });
 
-// The owner states two batches (42 paid + 5 sponsor). Since the one-held-count
-// rule, batches are never summed, so the held total is withheld: the paid
-// value survives, every remaining-ticket figure is replaced.
+// Ari never works out remaining capacity from the host's text: the paid value
+// survives, every remaining-ticket figure is replaced by a request that quotes
+// the host's own counts.
 Deno.test("#4599 live arithmetic case: shown value survives, remaining-ticket figures do not", () => {
   const ownerTexts = [
     "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown. Work out the paid ticket value and what is left.",
@@ -283,7 +283,7 @@ Deno.test("#4599 live arithmetic case: shown value survives, remaining-ticket fi
   });
   assertEquals(
     kept.replacements.map((item) => item.reason),
-    ["capacity_total_unconfirmed"],
+    ["capacity_unconfirmed"],
   );
   assertMatch(kept.text, /NGN 504,000/);
   assertNotMatch(kept.text, /\b13\b/);
@@ -303,9 +303,12 @@ Deno.test("#4599 live arithmetic case: shown value survives, remaining-ticket fi
     assertNotMatch(checked.text, /\b(?:8|9)\b (?:more )?tickets/);
     assertEquals(
       checked.replacements.map((item) => item.reason),
-      ["capacity_total_unconfirmed"],
+      ["capacity_unconfirmed"],
     );
-    assertMatch(checked.text, /confirmed ticket count/);
+    assertMatch(
+      checked.text,
+      /tell me how many of the 42 confirmed paid and 5 sponsor tickets hold a place/,
+    );
     assertNotMatch(checked.text, /60 − \d/);
   }
 });
@@ -319,11 +322,12 @@ Deno.test("#4599 unresolved people and obligations stay out of firm totals", () 
     ],
     observations: [],
   });
+  // #4599: no "60 − 42 − staff − performers" formula from the host's text.
   assertEquals(
     capacity.text,
-    "Sellable capacity is unconfirmed: 60 − 42 − staff − performers. I still need the staff and performer headcounts.",
+    "I can't confirm sellable capacity: tell me how many of the 42 tickets hold a place, and the staff and performer headcounts.",
   );
-  assertEquals(capacity.replacements[0]?.reason, "capacity_missing_people");
+  assertEquals(capacity.replacements[0]?.reason, "capacity_unconfirmed");
 
   const owed = verifyAriTruthClaims({
     text:
@@ -383,213 +387,191 @@ Deno.test("#4599 plain truth replies do not fail on a model separator", () => {
   assertEquals(lintAriCopy(softened).ok, true);
 });
 
-Deno.test("#4599 a repeated or subset ticket count is not added twice", () => {
-  const text = "You can sell 13 more tickets.";
-  const repeated = verifyAriTruthClaims({
-    text,
-    ownerTexts: [
-      "42 paid tickets at NGN 12,000. Of those 42 tickets, 5 are sponsor tickets. Venue capacity 60, staff headcount unknown.",
-    ],
-    observations: [],
-  });
-  assertMatch(repeated.text, /60 − 42 − staff − performers/);
-  assertNotMatch(repeated.text, /\b84\b/);
-
-  const subset = verifyAriTruthClaims({
-    text,
-    ownerTexts: [
-      "42 paid tickets. Of those 42 tickets, 5 sponsor tickets. Venue capacity 60, staff headcount unknown.",
-    ],
-    observations: [],
-  });
-  assertMatch(subset.text, /60 − 42 − staff − performers/);
-});
-
-Deno.test("#4599 separate ticket batches are never summed", () => {
-  const checked = verifyAriTruthClaims({
-    text: "You can sell 18 more tickets.",
-    ownerTexts: [
-      "30 early-bird tickets and 12 door tickets. Venue capacity 60, staff headcount unknown.",
-    ],
-    observations: [],
-  });
-  assertEquals(
-    checked.replacements.map((item) => item.reason),
-    ["capacity_total_unconfirmed"],
-  );
-  assertNotMatch(checked.text, /\b(?:18|42)\b/);
-});
-
-Deno.test("#4599 an unmatched referring count gives no owner total", () => {
-  const checked = verifyAriTruthClaims({
-    text: "You can sell 13 more tickets.",
-    ownerTexts: [
-      "42 paid tickets. Of those 40 tickets, 5 are sponsor. Venue capacity 60, staff headcount unknown.",
-    ],
-    observations: [],
-  });
-  assertNotMatch(checked.text, /60 − \d+ − staff/);
-  assertNotMatch(checked.text, /\b(?:84|82|42)\b/);
-});
-
-Deno.test("#4599 a subset across sentences or a wish is not a held ticket", () => {
-  const cap = " Venue capacity 60, staff headcount unknown.";
-  for (
-    const owner of [
-      "42 paid tickets. Of those, 5 are sponsor tickets.",
-      "42 paid tickets. Of the 42, 5 are sponsor tickets.",
-      "42 paid tickets. I want to sell 10 more tickets.",
-      "42 paid tickets. I hope to sell 10 tickets.",
-      "42 paid tickets. Another 10 tickets are planned.",
-    ]
-  ) {
-    const checked = verifyAriTruthClaims({
-      text: "You can sell 13 more tickets.",
-      ownerTexts: [owner + cap],
-      observations: [],
-    });
-    assertMatch(checked.text, /60 − 42 − staff − performers/, owner);
-  }
-});
-
-Deno.test("#4599 a withheld ticket total also drops the model's own remaining-ticket claim", () => {
-  const checked = verifyAriTruthClaims({
-    text: "You can sell 13 more tickets.",
-    ownerTexts: [
-      "The 42 tickets are confirmed. Venue capacity 60, staff headcount unknown.",
-    ],
-    observations: [],
-  });
-  assertEquals(checked.replacements[0]?.reason, "capacity_total_unconfirmed");
-  assertNotMatch(checked.text, /\b13\b/);
-  assertMatch(checked.text, /confirmed ticket count/);
-});
-
-// MINGLA-INVARIANT: I-ARI-HELD-TICKETS-NEVER-GUESSED | issue #4599 | The host's held-ticket total is one held count (repeats dedupe) or separately labelled batches in plain holding clauses; subsets, targets and every other mix withhold it.
-const HELD_TICKET_CASES: ReadonlyArray<[string, number | null]> = [
-  // Retest 1 table.
-  [
-    "42 paid tickets at NGN 12,000. Of those 42 tickets, 5 are sponsor tickets.",
-    42,
-  ],
-  ["We sold 42 paid tickets. The 42 tickets include the DJ's friends.", 42],
-  ["42 paid tickets so far. Those 42 tickets are all checked in.", 42],
-  ["42 paid tickets, and the same 42 tickets were scanned.", 42],
-  ["30 paid tickets and 12 sponsor tickets.", null], // batches never summed
-  ["30 paid tickets. 12 sponsor tickets.", null], // batches never summed
-  ["42 paid tickets. Of those, 5 are sponsor tickets.", 42],
-  ["42 paid tickets. Of the 42, 5 are sponsor tickets.", 42],
-  ["42 paid tickets. I want to sell 10 more tickets.", 42],
-  ["The 42 tickets are confirmed.", null],
-  // Retest 2 table.
-  ["42 paid tickets. Of them, 5 sponsor tickets.", 42],
-  ["42 paid tickets. Aim for 50 tickets.", 42],
-  ["We have 42 paid tickets and want to sell 10 more tickets.", 42],
-  ["Goal is 50 tickets; we have 42 paid tickets.", 42],
-  ["42 paid tickets, including 5 sponsor tickets.", 42],
-  ["42 paid tickets. 5 sponsor tickets are among them.", 42],
-  ["42 paid tickets. 5 sponsor tickets of them are comps.", 42],
-  ["30 paid tickets and we would also have 12 sponsor tickets.", null], // batches never summed
-  // Dispatch additions.
-  ["42 tickets; among them 5 sponsor", 42],
-  ["30 early-bird tickets and 12 door tickets.", null], // batches never summed
-  ["42 paid tickets incl. 5 sponsor tickets.", 42],
-  ["42 paid tickets. I hope to sell 10 tickets.", 42],
-  ["42 paid tickets. Another 10 tickets are planned.", 42],
-  // The live 504,000 case: two batches, so the held total is withheld.
-  [
-    "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown.",
-    null,
-  ],
-  // Ambiguous mixes withhold rather than guess.
-  ["We sold 42 paid tickets. 5 VIP tickets were scanned.", null],
-  ["30 tickets and 12 sponsor tickets.", null],
-  ["42 tickets, including 5 sponsor tickets, and 10 comp tickets.", null],
-  ["42 paid tickets and 5 are sponsor tickets.", null],
-  ["We have about 42 paid tickets.", null],
-  ["42 paid tickets. Of those 40 tickets, 5 are sponsor.", null],
-  ["42 paid tickets. Of the 40, 5 are sponsor tickets.", null],
-  // Retest 3: a multiplier or a number written as a word is never computed;
-  // the held total is withheld.
-  ["We sold two batches of 21 tickets.", null],
-  ["2 batches of 21 tickets sold.", null],
-  ["21 paid tickets x2.", null],
-  ["2 x 21 tickets sold.", null],
-  ["Forty-two paid tickets and 5 sponsor tickets.", null],
-  ["Forty-two paid tickets so far.", null],
-  ["We sold a dozen tickets and 30 paid tickets.", null],
-  ["3 tables of 10 tickets each.", null],
-  ["21 paid tickets × 2 nights.", null],
-  ["We sold 21 paid tickets twice.", null],
-  ["30 paid tickets and two sponsor tickets.", null],
-  // Retest 4: every number in a ticket sentence must be a ticket count or a
-  // plainly non-ticket quantity (allowlist); anything else withholds.
-  ["We sold 21 tickets 2x.", null],
-  ["42 paid tickets per night for 2 nights.", null],
-  ["21 tickets a night for two nights.", null],
-  ["We ran 2 shows of 21 tickets.", null],
-  ["42 tickets over 3 weekends.", null],
-  ["21 tickets across 2 shows.", null],
-  ["21 paid tickets each night.", null],
-  ["Capacity 60, 42 paid tickets, 6 staff.", 42],
-  ["42 tickets at NGN 12,000.", 42],
-  ["Doors at 9pm, 42 tickets sold.", 42],
-  ["Max 2 tickets per person, 42 sold tickets.", 42],
-  ["42 paid tickets on 20 December 2026.", 42],
-  // A word that is not a quantity no longer withholds.
-  ["Please double-check: 42 paid tickets.", 42],
-  ["42 paid tickets, 10 of them half-price tickets.", 42],
-  ["Two-night pass: 42 paid tickets.", 42],
-  // Still withheld, by the batch rule rather than the word: the second batch
-  // is not a plain holding clause.
-  ["40 paid tickets, and a couple of friends have 2 comp tickets.", null],
-  // Retest 5: exactly one held count; equal counts merge only by anaphora;
-  // repeat words and non-person "per X" withhold; capacity is people only.
-  ["Table packages: 10 tickets, max 3 tables.", null],
-  ["21 tickets per DJ, 2 DJs.", null],
-  ["21 tickets per staff member, 3 staff.", null],
-  ["21 tickets on Friday and 21 tickets on Saturday.", null],
-  ["30 paid tickets on Monday. 30 paid tickets on Tuesday.", null],
-  ["21 tickets in 2024 and 21 tickets in 2025.", null],
-  ["We sold 21 tickets on Friday and the same again on Saturday.", null],
-  ["21 tickets on Mar 3 and again on Mar 4.", null],
-  ["We sold 21 tickets on Friday, then 21 more tickets on Saturday.", null],
-  ["42 paid tickets. Then 21 more on Saturday.", null],
-  ["42 paid tickets. Yes, 42 paid tickets.", null],
-  ["Capacity 3 tables of 10 tickets.", null],
-  ["Capacity 60 people, 42 paid tickets.", 42],
-  ["42 paid tickets, 10% off.", 42],
-  ["42 paid tickets, 2 per person max.", 42],
-  ["42 paid tickets for NYE 2026.", 42],
-  // Still answered: a per-person limit is not a multiplier.
-  ["42 paid tickets, max 2 tickets per person.", 42],
+// MINGLA-INVARIANT: I-ARI-NO-CAPACITY-FROM-HOST-TEXT | issue #4599 | Ari never shows a held-ticket total or a remaining-capacity figure worked out from the host's text; with capacity stated and headcounts unknown, a numeric sellable claim becomes a request for the confirmed count.
+// Every owner text from tester retests 1-6 (targets, subsets, batches,
+// multipliers, repeats, stock, leftovers, history, plain single counts).
+const DERIVED_CAPACITY_BATTERY: readonly string[] = [
+  "42 paid tickets at NGN 12,000. Of those 42 tickets, 5 are sponsor tickets.",
+  "We sold 42 paid tickets. The 42 tickets include the DJ's friends.",
+  "42 paid tickets so far. Those 42 tickets are all checked in.",
+  "42 paid tickets, and the same 42 tickets were scanned.",
+  "30 paid tickets and 12 sponsor tickets.",
+  "30 paid tickets. 12 sponsor tickets.",
+  "42 paid tickets. Of those, 5 are sponsor tickets.",
+  "42 paid tickets. Of the 42, 5 are sponsor tickets.",
+  "42 paid tickets. I want to sell 10 more tickets.",
+  "The 42 tickets are confirmed.",
+  "42 paid tickets. Of them, 5 sponsor tickets.",
+  "42 paid tickets. Aim for 50 tickets.",
+  "We have 42 paid tickets and want to sell 10 more tickets.",
+  "Goal is 50 tickets; we have 42 paid tickets.",
+  "42 paid tickets, including 5 sponsor tickets.",
+  "42 paid tickets. 5 sponsor tickets are among them.",
+  "42 paid tickets. 5 sponsor tickets of them are comps.",
+  "30 paid tickets and we would also have 12 sponsor tickets.",
+  "42 tickets; among them 5 sponsor",
+  "30 early-bird tickets and 12 door tickets.",
+  "42 paid tickets incl. 5 sponsor tickets.",
+  "42 paid tickets. I hope to sell 10 tickets.",
+  "42 paid tickets. Another 10 tickets are planned.",
+  "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown.",
+  "We sold 42 paid tickets. 5 VIP tickets were scanned.",
+  "30 tickets and 12 sponsor tickets.",
+  "42 tickets, including 5 sponsor tickets, and 10 comp tickets.",
+  "42 paid tickets and 5 are sponsor tickets.",
+  "We have about 42 paid tickets.",
+  "42 paid tickets. Of those 40 tickets, 5 are sponsor.",
+  "42 paid tickets. Of the 40, 5 are sponsor tickets.",
+  "We sold two batches of 21 tickets.",
+  "2 batches of 21 tickets sold.",
+  "21 paid tickets x2.",
+  "2 x 21 tickets sold.",
+  "Forty-two paid tickets and 5 sponsor tickets.",
+  "Forty-two paid tickets so far.",
+  "We sold a dozen tickets and 30 paid tickets.",
+  "3 tables of 10 tickets each.",
+  "21 paid tickets × 2 nights.",
+  "We sold 21 paid tickets twice.",
+  "30 paid tickets and two sponsor tickets.",
+  "We sold 21 tickets 2x.",
+  "42 paid tickets per night for 2 nights.",
+  "21 tickets a night for two nights.",
+  "We ran 2 shows of 21 tickets.",
+  "42 tickets over 3 weekends.",
+  "21 tickets across 2 shows.",
+  "21 paid tickets each night.",
+  "Capacity 60, 42 paid tickets, 6 staff.",
+  "42 tickets at NGN 12,000.",
+  "Doors at 9pm, 42 tickets sold.",
+  "Max 2 tickets per person, 42 sold tickets.",
+  "42 paid tickets on 20 December 2026.",
+  "Please double-check: 42 paid tickets.",
+  "42 paid tickets, 10 of them half-price tickets.",
+  "Two-night pass: 42 paid tickets.",
+  "40 paid tickets, and a couple of friends have 2 comp tickets.",
+  "Table packages: 10 tickets, max 3 tables.",
+  "21 tickets per DJ, 2 DJs.",
+  "21 tickets per staff member, 3 staff.",
+  "21 tickets on Friday and 21 tickets on Saturday.",
+  "30 paid tickets on Monday. 30 paid tickets on Tuesday.",
+  "21 tickets in 2024 and 21 tickets in 2025.",
+  "We sold 21 tickets on Friday and the same again on Saturday.",
+  "21 tickets on Mar 3 and again on Mar 4.",
+  "We sold 21 tickets on Friday, then 21 more tickets on Saturday.",
+  "42 paid tickets. Then 21 more on Saturday.",
+  "42 paid tickets. Yes, 42 paid tickets.",
+  "Capacity 3 tables of 10 tickets.",
+  "Capacity 60 people, 42 paid tickets.",
+  "42 paid tickets, 10% off.",
+  "42 paid tickets, 2 per person max.",
+  "42 paid tickets for NYE 2026.",
+  "42 paid tickets, max 2 tickets per person.",
+  "47 tickets held.",
+  "We sold 42 paid tickets. 5 sponsor tickets came out of those.",
+  "42 paid tickets - 5 of them sponsor.",
+  "30 early-bird tickets; 12 door tickets.",
+  "1,200 paid tickets",
+  "We sold 42 paid tickets. 5 sponsor tickets are part of that.",
+  "We sold 42 paid tickets. 5 VIP tickets were in that number.",
+  "We sold 42 paid tickets. That includes 5 VIP tickets.",
+  "42 paid tickets (5 sponsor tickets).",
+  "30 paid tickets on Monday. 12 paid tickets on Tuesday.",
+  "30 tickets last week and 12 tickets this week.",
+  "We sold 42 paid tickets. 3 tickets refunded.",
+  "We sold 42 paid tickets. 4 tickets were cancelled.",
+  "Last year we sold 80 tickets. This year 42 paid tickets.",
+  "42 paid tickets. One of our sponsors wants a shout-out.",
+  "42 paid tickets for the first night.",
+  "It's a one-off show. 42 paid tickets.",
+  "Capacity 60, 42 paid tickets, 6 staff",
+  "42 tickets at NGN 12,000",
+  "doors at 9pm, 42 tickets sold",
+  "max 2 tickets per person, 42 sold tickets",
+  "42 tickets over 3 weekends",
+  "21 tickets times 2.",
+  "We sold 21 tickets twice.",
+  "21 tickets on each of 2 nights.",
+  "3 tables, 10 tickets each.",
+  "A dozen paid tickets and 30 door tickets.",
+  "40 single tickets and 2 pair tickets.",
+  "42 paid tickets, each table seats 6.",
+  "42 paid tickets for Dec 31.",
+  "42 paid tickets.",
+  "If we hit 42 paid tickets we break even.",
+  "42 paid tickets would be great.",
+  "Hopefully 42 paid tickets by Friday.",
+  "Break-even is 42 tickets.",
+  "We have 60 tickets available.",
+  "60 tickets are on sale.",
+  "We released 60 tickets.",
+  "The remaining 18 tickets are unsold.",
+  "5 sponsor tickets out of the total.",
+  "Only 5 VIP tickets were sponsor comps; the rest were paid.",
+  "Last year we sold 80 tickets.",
+  "At our last event we sold 80 tickets.",
+  "We sell 42 paid tickets daily.",
+  "We printed 60 tickets and sold 42.",
+  "Of the 40 we expected, 42 paid tickets came.",
+  "We expect 42 paid tickets.",
+  "Almost 42 paid tickets.",
+  "Over 42 paid tickets.",
+  "We sold 42 tickets.",
+  "42 paid tickets nightly.",
+  "42 paid tickets weekly.",
+  "42 paid tickets on both nights.",
+  "42 paid tickets for both shows.",
+  "42 paid tickets for the Friday and Saturday shows.",
+  "42 paid tickets on Friday, likewise on Saturday.",
+  "42 paid tickets on Friday. Saturday too.",
+  "42 paid tickets on Friday. Ditto for Saturday.",
+  "42 paid tickets on Friday, Saturday as well.",
+  "40 paid tickets and 2 table tickets.",
+  "42 paid tickets for our 2 nights in Lagos.",
+  "The room limit is 60 people including staff and performers. Mingla shows 42 tickets held, but I do not yet know how many staff and performers need places.",
 ];
 
-Deno.test("#4599 held-ticket total: one held count or clearly additive batches, otherwise withheld", () => {
+Deno.test("#4599 no remaining-capacity figure is derived from any host wording", () => {
   const cap = " Venue capacity 60, staff headcount unknown.";
-  for (const [owner, expected] of HELD_TICKET_CASES) {
-    assertEquals(ownerHeldTicketTotal(owner), expected, owner);
+  for (const owner of DERIVED_CAPACITY_BATTERY) {
+    const ownerText = (/[.!?]$/.test(owner) ? owner : `${owner}.`) + cap;
     const checked = verifyAriTruthClaims({
-      text: "You can sell 13 more tickets.",
-      ownerTexts: [owner + cap],
+      text: "You can sell 77 more tickets.",
+      ownerTexts: [ownerText],
       observations: [],
     });
-    assertNotMatch(checked.text, /\b13\b/, owner);
-    if (expected === null) {
-      assertEquals(
-        checked.replacements.map((item) => item.reason),
-        ["capacity_total_unconfirmed"],
-        owner,
-      );
-      assertNotMatch(checked.text, /60 − \d/, owner);
-    } else {
+    assertEquals(
+      checked.replacements.map((item) => item.reason),
+      ["capacity_unconfirmed"],
+      owner,
+    );
+    assertNotMatch(checked.text, /\b77\b|−|=/, owner);
+    assertMatch(
+      checked.text,
+      /^(?:I can't confirm sellable capacity: tell me how many of the |Sellable capacity is unconfirmed: I still need the confirmed ticket count)/,
+      owner,
+    );
+    // Only numbers the host typed may appear: nothing is added or subtracted.
+    for (const number of checked.text.match(/\d+(?:,\d{3})*/g) ?? []) {
       assertMatch(
-        checked.text,
-        new RegExp(`60 − ${expected} − staff − performers`),
-        owner,
+        ownerText,
+        new RegExp(`\\b${number}\\b`),
+        `${owner} / ${number}`,
       );
     }
   }
+});
+
+Deno.test("#4599 the capacity request quotes the host's counts after they gave them", () => {
+  assertEquals(
+    capacityRequestSentence(
+      "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown.",
+    ),
+    "I can't confirm sellable capacity: tell me how many of the 42 confirmed paid and 5 sponsor tickets hold a place, and the staff and performer headcounts.",
+  );
+  assertEquals(
+    capacityRequestSentence("Venue capacity 60, staff headcount unknown."),
+    "Sellable capacity is unconfirmed: I still need the confirmed ticket count and the staff and performer headcounts.",
+  );
 });
 
 Deno.test("#4599 the capacity repairs leave true sentences without a sellable figure alone", () => {
@@ -597,8 +579,8 @@ Deno.test("#4599 the capacity repairs leave true sentences without a sellable fi
   const doorSales = settings({ tiers: [{ sells_at_door: true }] });
   for (
     const owner of [
-      "The 42 tickets are confirmed." + cap, // total withheld
-      "42 paid tickets." + cap, // total confirmed
+      "The 42 tickets are confirmed." + cap,
+      "42 paid tickets." + cap,
     ]
   ) {
     for (
@@ -629,7 +611,11 @@ Deno.test("#4599 the capacity repairs leave true sentences without a sellable fi
         observations: [doorSales],
       });
       assertNotMatch(checked.text, /\b(?:13|8|18)\b/, `${owner} / ${invented}`);
-      assertMatch(checked.text, /^Sellable capacity is unconfirmed/);
+      assertMatch(
+        checked.text,
+        /^(?:I can't confirm sellable capacity|Sellable capacity is unconfirmed)/,
+      );
+      assertNotMatch(checked.text, /−/);
     }
   }
 });
