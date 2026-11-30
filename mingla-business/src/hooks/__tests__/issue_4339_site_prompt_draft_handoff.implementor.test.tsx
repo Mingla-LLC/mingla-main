@@ -255,8 +255,10 @@ describe("AriChatScreen wiring", () => {
   );
 
   test("reads ?draft only on the main Ari surface and gates on consent and settled scope", () => {
+    // [TEST-MOD-APPROVED #4637] The rebuilt Ari screen formats the ternary
+    // across lines; preserve its surface gate without pinning whitespace.
     expect(source).toMatch(
-      /setup === undefined && !websiteSplit \? parseSitePromptDraftId\(sitesParams\.draft\) : null/,
+      /setup === undefined &&\s*!websiteSplit\s*\?\s*parseSitePromptDraftId\(sitesParams\.draft\)\s*:\s*null/,
     );
     expect(source).toMatch(/!disclosureNeeded &&\s*brands\.isSuccess &&/);
     expect(source).toMatch(/\(brandCount === 0 \|\| \(selectedBrandId !== null && conversationRestored\)\)/);
@@ -275,7 +277,7 @@ describe("AriChatScreen wiring", () => {
       /firstRunStage !== "empty_brand" \|\|\s*selectedBrandId === null \|\|\s*!conversationRestored \|\|\s*rememberedFirstRunText === null \|\|\s*!takeCarriedSitePromptMessage\(rememberedFirstRunText\)/,
     );
     expect(source).toMatch(
-      /chat\.setConversationId\(null\);\s*if \(!handleSendRef\.current\(rememberedFirstRunText\)\) setDraftText\(rememberedFirstRunText\);/,
+      /firstRunPrefilledBrandRef\.current = selectedBrandId;\s*chat\.setConversationId\(null\);\s*if \(!handleSendRef\.current\(rememberedFirstRunText\)\)\s*setDraftText\(rememberedFirstRunText\);/,
     );
   });
 });

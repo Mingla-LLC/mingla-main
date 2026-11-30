@@ -53,9 +53,12 @@ describe("#3429 — Ari analytics helpers deliver to postHogService", () => {
       surface: "main", outcome: "completed", hasAttachments: true, attachmentCount: 3,
     });
     expect(capture).toHaveBeenCalledTimes(1);
+    // [TEST-MOD-APPROVED #4637] The pacing rebuild adds privacy-safe latency
+    // measurements to this existing outcome event; absent values stay null.
     expect(capture).toHaveBeenCalledWith("ari_turn_outcome", {
       surface: "main", outcome: "completed", has_attachments: true,
       attachment_count_bucket: "2-5", error_code: null,
+      first_progress_ms: null, first_word_ms: null,
     });
   });
 
