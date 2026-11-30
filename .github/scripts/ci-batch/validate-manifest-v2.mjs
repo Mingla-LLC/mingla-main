@@ -827,7 +827,8 @@ export function phase3dContractDigest(manifest) {
 // initiative #4490 tab close generation (#4661), rebased onto main e3be416657 after #4669: the migration is renamed 20281211004490 -> 20281213004490 so it sorts after 20281211004640 and 20281212004490 (no shared function with either); registered in the #1857, #1931 and #2117 replay inventories in filename order; its proof is in the existing #3645 D1 implementor and concurrency suites; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4637 merge of current main 73f103f5e3: kept the seven Ari replay skips and all #4490/#4640 rows in filename order; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4656 composer fit: re-sealed after registering the issue_4656_composer_fit render test in the #873 guest-status roster suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "0597d339e39048f017aec824d47e545765f8f18b9c4d52686933be6d00db3597";
+// #3969 step 3 profile access: listed migration 20281214003969 after 20281213004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "127d170f105e11de51c8b6f4fff1e4a65008c78c984e0845ea0b0f2c0d56dd26";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

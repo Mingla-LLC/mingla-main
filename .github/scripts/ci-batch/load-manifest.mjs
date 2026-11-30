@@ -571,7 +571,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // initiative #4490 tab close generation (#4661), rebased onto main e3be416657 after #4669: the migration is renamed 20281211004490 -> 20281213004490 so it sorts after 20281211004640 and 20281212004490 (no shared function with either); registered in the #1857, #1931 and #2117 replay inventories in filename order; its proof is in the existing #3645 D1 implementor and concurrency suites; re-sealed.
 // issue #4637 merge of current main 73f103f5e3: kept the seven Ari replay skips and all #4490/#4640 rows in filename order; re-sealed.
 // issue #4656 composer fit: registered the issue_4656_composer_fit render test (run by jest.issue1780.render.cjs) in the #873 guest-status roster suite's expectedFiles and originPaths; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-export const BOOTSTRAP_SHA256 = "5db085c6813a6c943d369634bc4d909e007b9db9213e882463f09a3b644cdea9";
+// #3969 step 3 profile access: listed migration 20281214003969 after 20281213004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "9798e8a094ec51906b508a9e06bde8e2379ea65763f4a0c6072da1993b49e099";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
