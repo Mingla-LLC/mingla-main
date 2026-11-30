@@ -417,3 +417,36 @@ Deno.test("#4599 an unmatched referring count gives no owner total", () => {
   assertNotMatch(checked.text, /60 − \d+ − staff/);
   assertNotMatch(checked.text, /\b(?:84|82|42)\b/);
 });
+
+Deno.test("#4599 a subset across sentences or a wish is not a held ticket", () => {
+  const cap = " Venue capacity 60, staff headcount unknown.";
+  for (
+    const owner of [
+      "42 paid tickets. Of those, 5 are sponsor tickets.",
+      "42 paid tickets. Of the 42, 5 are sponsor tickets.",
+      "42 paid tickets. I want to sell 10 more tickets.",
+      "42 paid tickets. I hope to sell 10 tickets.",
+      "42 paid tickets. Another 10 tickets are planned.",
+    ]
+  ) {
+    const checked = verifyAriTruthClaims({
+      text: "You can sell 13 more tickets.",
+      ownerTexts: [owner + cap],
+      observations: [],
+    });
+    assertMatch(checked.text, /60 − 42 − staff − performers/, owner);
+  }
+});
+
+Deno.test("#4599 a withheld ticket total also drops the model's own remaining-ticket claim", () => {
+  const checked = verifyAriTruthClaims({
+    text: "You can sell 13 more tickets.",
+    ownerTexts: [
+      "The 42 tickets are confirmed. Venue capacity 60, staff headcount unknown.",
+    ],
+    observations: [],
+  });
+  assertEquals(checked.replacements[0]?.reason, "capacity_total_unconfirmed");
+  assertNotMatch(checked.text, /\b13\b/);
+  assertMatch(checked.text, /confirmed ticket count/);
+});

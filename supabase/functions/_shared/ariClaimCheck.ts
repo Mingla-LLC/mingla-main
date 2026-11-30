@@ -4390,28 +4390,39 @@ export function verifyAriTruthClaims(args: {
       // #4599: "venue capacity 60, and staff/performer headcount unknown".
       /\b(?:venue\s+|room\s+)?(?:capacity|room limit)\s+(?:is\s+|of\s+)?(\d[\d,]*)\b[^.\n]{0,80}\bstaff\b/i
         .exec(ownerWords))?.[1]?.replace(/,/g, "") ?? null;
-  // #4599: a mention that refers back to an earlier count ("of those 42
-  // tickets", "the 42 tickets") is the same tickets, and a subset in the same
-  // sentence ("of those 42 tickets, 5 sponsor tickets") is part of it. Neither
-  // is added. A referring count with no matching earlier count is ambiguous.
+  // #4599: only held tickets are added. A mention that refers back to an
+  // earlier count ("of those 42 tickets", "the 42 tickets") is the same
+  // tickets; anything after "of those / of these / of them / of the N" in a
+  // sentence is a subset of the latest count, never new tickets; a target or
+  // wish ("want to sell 10 tickets", "10 more tickets") is not held. A
+  // referring count with no matching earlier count is ambiguous, so the total
+  // is withheld rather than guessed.
   const ownerTicketCounts: number[] = [];
   let ownerTicketCountsAmbiguous = false;
   for (const sentence of ownerWords.split(/(?<=[.!?\n])/)) {
     const referring: number[] = [];
-    let subsetMarked = false;
+    const subsetAt = sentence.search(
+      /\bof\s+(?:those|these|them|the\s+\d[\d,]*)\b/i,
+    );
     for (
       const match of sentence.matchAll(
-        /\b(\d[\d,]*)\s+(?:(?!tickets?\b)[a-z][a-z-]*\s+){0,2}tickets?\b/gi,
+        /\b(\d[\d,]*)\s+(?:(?!(?:tickets?|more|left|remaining|still|are|is|were|was|will|to|of|at|for|and|or)\b)[a-z][a-z-]*\s+){0,2}tickets?\b/gi,
       )
     ) {
       const value = Number(match[1].replace(/,/g, ""));
-      const before = sentence.slice(0, match.index);
-      if (/\bof\s+(?:those|these|the)\s+$/i.test(before)) {
-        subsetMarked = true;
+      const at = match.index ?? 0;
+      const before = sentence.slice(0, at);
+      const after = sentence.slice(at + match[0].length);
+      if (
+        /\b(?:want|wants|wanted|hope|hoping|plan|planning|aim|aiming|try|trying|like|would|target|goal|another|extra|additional|sell|selling)\b[^.\n]*$/i
+          .test(before) ||
+        /^\s*(?:more|left|remaining|extra|additional)\b/i.test(after)
+      ) {
+        continue;
+      }
+      if (/\b(?:those|these|the|same)\s+$/i.test(before)) {
         referring.push(value);
-      } else if (/\b(?:those|these|the|same)\s+$/i.test(before)) {
-        referring.push(value);
-      } else if (!subsetMarked) {
+      } else if (subsetAt === -1 || subsetAt > at) {
         ownerTicketCounts.push(value);
       }
     }
@@ -4428,6 +4439,9 @@ export function verifyAriTruthClaims(args: {
         : null);
   const unresolvedPeopleCapacity = capacityLimit !== null &&
     ticketsHeld !== null &&
+    ownerMarksUndecided(args.ownerTexts, /\b(?:staff|performers?)\b/i);
+  const capacityTotalWithheld = capacityLimit !== null &&
+    ticketsHeld === null &&
     ownerMarksUndecided(args.ownerTexts, /\b(?:staff|performers?)\b/i);
   const unresolvedAmountOwed = /\b(?:actually\s+)?owed?\b/i.test(ownerWords) &&
     (ownerMarksUndecided(
@@ -4469,6 +4483,14 @@ export function verifyAriTruthClaims(args: {
       next =
         `Sellable capacity is unconfirmed: ${capacityLimit} − ${ticketsHeld} − staff − performers. I still need the staff and performer headcounts.`;
       reason = "capacity_missing_people";
+    } else if (
+      capacityTotalWithheld &&
+      /\b(?:can|could|may|able to)\b[^.\n]{0,30}\bsell\b|\b(?:sellable|remaining|left)\b[^.\n]{0,20}\b(?:tickets?|places?|capacity)\b|\b\d[\d,]*\s+(?:more|remaining|left)\b/i
+        .test(next)
+    ) {
+      next =
+        "Sellable capacity is unconfirmed: I still need the confirmed ticket count and the staff and performer headcounts.";
+      reason = "capacity_total_unconfirmed";
     } else if (
       roomHold &&
       /\b(?:places? left|rooms? remaining|remaining rooms?|rooms? (?:available|left))\b|\b8\b[^.\n]{0,50}(?:-|−|minus)[^.\n]{0,30}\b3\b[^.\n]{0,30}=\s*5\b/i
