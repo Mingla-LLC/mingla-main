@@ -10,7 +10,8 @@
 -- adopt trigger left on. One transaction, rolled back.
 --
 -- MINGLA-INVARIANT: I-3645-TAB-UNSENT-BILL-REOPENS | issue #3645 | a settling bill_to_phone tab whose settlement orders never reached the Mingla rail (none on money_path mingla in any status, none paid, refunded or partial_refund) can go back to open through issue_3645_reopen_unsent_tab_bill, which cancels its venue_collected settlement orders and retires the live idempotency key, so the next close mints a fresh settlement order; a settlement order on the Mingla rail or one that took money is never touched.
--- MINGLA-INVARIANT: I-3645-TAB-SEND-BILL-ONE-WRITER | issue #3645 | issue_3645_tab_send_bill is the only writer that moves a tab settlement order onto the Mingla rail: it locks the session before the order, requires the tab settling on bill_to_phone and the order a pending settlement order of that tab (venue_collected, or already mingla when a retried close resumes the same bill), refuses a paid, failed or cancelled one, and writes subtotal_cents with the fees so the generated fee basis matches them.
+-- MINGLA-INVARIANT: I-3645-TAB-SEND-BILL-ONE-WRITER | issue #3645 | issue_3645_tab_send_bill is the only writer that moves a tab settlement order onto the Mingla rail: it locks the session before the order, requires the tab settling on bill_to_phone and a pending venue_collected settlement order of that tab, answers resume and writes nothing for one already pending on the rail, refuses a paid, failed or cancelled one, and writes subtotal_cents with the fees so the generated fee basis matches them.
+-- MINGLA-INVARIANT: I-4490-BILL-SENT-ONCE | issue #4490 | a bill-to-phone bill goes to the payment provider once: an order already pending on the Mingla rail is never re-priced (issue_3645_tab_send_bill answers resume), and a Paystack reference, status token and link are bound together only by issue_4490_bind_venue_bill_paystack while none is bound, so a retried or concurrent send hands back the bill that is out.
 -- MINGLA-INVARIANT: I-4490-TAB-REOPEN-OWNED-ATTEMPT | issue #4490 | a refused close reopens the tab (issue_3645_reopen_unsent_tab_bill(session, order, attempt, subtotal, tip)) only for the attempt that still owns it: its order is the live settlement order (NULL: none), inserted by this attempt or untouched for 10 minutes, and the pending rounds still sum to its subtotal and tip; anything else answers superseded, and only the attempt's own order is ever cancelled.
 --
 -- FAILS-ON-REVERT: without 20281209003645 the first call fails (the function
@@ -898,6 +899,7 @@ DECLARE
   v_fo uuid;
   v jsonb;
   v_raised text;
+  v_before jsonb;
 BEGIN
   -- The old PostgREST reprice never wrote subtotal_cents: the fees for a new
   -- basis on an old subtotal break the fee-basis CHECK.
@@ -930,18 +932,25 @@ BEGIN
   PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND (pg_temp.o(v_so)).subtotal_cents = 2000
       AND (pg_temp.o(v_so)).fee_basis_cents = 2000 AND (pg_temp.o(v_so)).total_cents = 2260,
     'S1 send_bill writes subtotal_cents with the fees (stale 1500 -> basis 2000): ' || v::text);
-  -- A retried close resumes the SAME bill (#1792): a pending Mingla order is
-  -- re-priced in place and stays on the Mingla rail.
+  -- #4490: a retried close RESUMES the same bill (#1792) and never re-prices
+  -- it: re-pricing rewrote the buyer and status token, and the edge then sent
+  -- the bill to the provider a second time. Every column is unchanged.
+  v_before := to_jsonb(pg_temp.o(v_so));
   v := public.issue_3645_tab_send_bill(v_s, v_so,
-    pg_temp.reprice(2000, 0, 0) || '{"buyer_name": "Amara Retry"}'::jsonb);
-  PERFORM pg_temp.ok(v = '{"ok": true}'::jsonb AND (pg_temp.o(v_so)).money_path = 'mingla'
-      AND (pg_temp.o(v_so)).payment_status = 'pending'
-      AND (pg_temp.o(v_so)).buyer_name = 'Amara Retry'
-      AND (pg_temp.o(v_so)).subtotal_cents = 2000 AND (pg_temp.o(v_so)).total_cents = 2260
-      AND (pg_temp.o(v_so)).idempotency_key = 'venue_tab_settlement:' || v_s
+    pg_temp.reprice(2000, 0, 0) || '{"buyer_name": "Amara Retry", "buyer_status_token_hash": "retry-hash", "total_cents": 9999}'::jsonb);
+  PERFORM pg_temp.ok(v = '{"ok": true, "resume": true}'::jsonb
+      AND to_jsonb(pg_temp.o(v_so)) = v_before
+      AND (pg_temp.o(v_so)).money_path = 'mingla'
+      AND (pg_temp.o(v_so)).buyer_name IS DISTINCT FROM 'Amara Retry'
       AND (SELECT count(*) FROM public.venue_orders
            WHERE session_id = v_s AND metadata->>'tab_settlement' = 'true') = 1,
-    'S2 a retried send re-prices the same pending Mingla bill and keeps it on the Mingla rail: ' || v::text);
+    'S2 a retried send on a pending Mingla bill answers resume and writes nothing: ' || v::text);
+  -- The totals check still runs first: a stale close with old totals is still
+  -- refused, not handed the bill.
+  PERFORM pg_temp.ok(public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(1500, 0, 0))
+      = '{"ok": false, "reason": "totals_changed"}'::jsonb
+      AND to_jsonb(pg_temp.o(v_so)) = v_before,
+    'S2b a stale send on a Mingla bill is still totals_changed, untouched');
   -- Paid, failed or cancelled: never re-priced (a tab of its own).
   v_f := pg_temp.settling_tab('send_failed', 1900, 0);
   v_fo := pg_temp.fx('so:send_failed');
@@ -1222,6 +1231,88 @@ BEGIN
     'M11 a candidate that still qualifies under its lock is reopened (' || v || ')');
 END
 $m2$;
+
+-- ===========================================================================
+-- B. #4490: the Paystack bind (20281212004490).
+-- ===========================================================================
+DO $b1$
+DECLARE
+  v_s uuid := pg_temp.settling_tab('bind', 2000, 0);
+  v_so uuid := pg_temp.fx('so:bind');
+  v_c uuid := pg_temp.settling_tab('bind_card', 1000, 0);
+  v_co uuid := pg_temp.fx('so:bind_card');
+  v_vc uuid := pg_temp.settling_tab('bind_cash', 1000, 0);
+  v_vco uuid := pg_temp.fx('so:bind_cash');
+  v_ref text;
+  v_before jsonb;
+  v_raised text;
+  v_bad record;
+  v_bound boolean;
+BEGIN
+  PERFORM public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2000, 0, 0)
+    || '{"provider": "paystack", "stripe_account_id": null, "currency": "NGN"}'::jsonb);
+  PERFORM public.issue_3645_tab_send_bill(v_c, v_co, pg_temp.reprice(1000, 0, 0));
+  v_ref := 'mingla_vo_' || v_so || '_abc';
+  PERFORM pg_temp.ok((pg_temp.o(v_so)).provider = 'paystack' AND (pg_temp.o(v_so)).paystack_reference IS NULL,
+    'B0 fixture: a pending Paystack bill on the rail with no reference');
+
+  -- (pg_temp.o reads the statement's snapshot: write, then check.)
+  v_bound := public.issue_4490_bind_venue_bill_paystack(
+    v_so, v_ref, repeat('a', 64), 'https://checkout.paystack.com/first');
+  PERFORM pg_temp.ok(v_bound
+      AND (pg_temp.o(v_so)).paystack_reference = v_ref
+      AND (pg_temp.o(v_so)).buyer_status_token_hash = repeat('a', 64)
+      AND (pg_temp.o(v_so)).metadata->'payment_continuation'
+          = jsonb_build_object('authorization_url', 'https://checkout.paystack.com/first', 'reference', v_ref)
+      AND (pg_temp.o(v_so)).metadata->>'tab_settlement' = 'true'
+      AND (pg_temp.o(v_so)).metadata->>'settlement_method' = 'bill_to_phone',
+    'B1 the first bind writes reference, token and link together; the settlement marker stays');
+
+  v_before := to_jsonb(pg_temp.o(v_so));
+  v_bound := public.issue_4490_bind_venue_bill_paystack(
+    v_so, 'mingla_vo_' || v_so || '_second', repeat('b', 64), 'https://checkout.paystack.com/second');
+  PERFORM pg_temp.ok(NOT v_bound AND to_jsonb(pg_temp.o(v_so)) = v_before,
+    'B2 a second bind answers false and changes nothing: the first bill stands');
+
+  v_bound := public.issue_4490_bind_venue_bill_paystack(
+    v_co, 'mingla_vo_' || v_co || '_x', repeat('a', 64), 'https://checkout.paystack.com/x');
+  PERFORM pg_temp.ok(NOT v_bound AND (pg_temp.o(v_co)).paystack_reference IS NULL,
+    'B3 a Stripe bill is never bound to Paystack');
+  v_bound := public.issue_4490_bind_venue_bill_paystack(
+    v_vco, 'mingla_vo_' || v_vco || '_x', repeat('a', 64), 'https://checkout.paystack.com/x');
+  PERFORM pg_temp.ok(NOT v_bound AND (pg_temp.o(v_vco)).paystack_reference IS NULL,
+    'B4 a venue_collected order is never bound');
+  UPDATE public.venue_orders SET paystack_reference = NULL, payment_status = 'failed', failed_at = now()
+   WHERE id = v_so;
+  v_bound := public.issue_4490_bind_venue_bill_paystack(
+    v_so, 'mingla_vo_' || v_so || '_y', repeat('a', 64), 'https://checkout.paystack.com/y');
+  PERFORM pg_temp.ok(NOT v_bound AND (pg_temp.o(v_so)).paystack_reference IS NULL,
+    'B5 a failed bill is never bound');
+
+  FOR v_bad IN SELECT * FROM (VALUES
+      ('another order''s reference', 'mingla_vo_' || v_co || '_z', repeat('a', 64), 'https://checkout.paystack.com/z'),
+      ('a reference without the prefix', v_so || '_z', repeat('a', 64), 'https://checkout.paystack.com/z'),
+      ('a hash that is not sha256 hex', 'mingla_vo_' || v_so || '_z', 'not-a-hash', 'https://checkout.paystack.com/z'),
+      ('a link off Paystack', 'mingla_vo_' || v_so || '_z', repeat('a', 64), 'https://evil.example/pay'),
+      ('a plain-http Paystack link', 'mingla_vo_' || v_so || '_z', repeat('a', 64), 'http://checkout.paystack.com/z'),
+      ('a NULL link', 'mingla_vo_' || v_so || '_z', repeat('a', 64), NULL)) AS x(label, ref, hash, url)
+  LOOP
+    BEGIN
+      PERFORM public.issue_4490_bind_venue_bill_paystack(v_so, v_bad.ref, v_bad.hash, v_bad.url);
+      v_raised := 'none';
+    EXCEPTION WHEN invalid_parameter_value THEN
+      v_raised := '22023';
+    END;
+    PERFORM pg_temp.ok(v_raised = '22023', 'B6 ' || v_bad.label || ' is refused (22023)');
+  END LOOP;
+
+  PERFORM pg_temp.ok(
+    NOT has_function_privilege('anon', 'public.issue_4490_bind_venue_bill_paystack(uuid,text,text,text)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.issue_4490_bind_venue_bill_paystack(uuid,text,text,text)', 'EXECUTE')
+    AND has_function_privilege('service_role', 'public.issue_4490_bind_venue_bill_paystack(uuid,text,text,text)', 'EXECUTE'),
+    'B7 the bind is service_role only');
+END
+$b1$;
 
 ROLLBACK;
 \echo 'issue #3645 D1 tab unsent bill reopen: implementor suite passed'

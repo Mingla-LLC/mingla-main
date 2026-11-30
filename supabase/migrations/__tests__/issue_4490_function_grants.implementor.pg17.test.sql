@@ -674,6 +674,8 @@ INSERT INTO t4490g_expected (sig, cls) VALUES
   ('pg_venue_order_escalation_scan(timestamp with time zone,integer)', 'internal'),
   -- 08-O3 fix 1 (20281203614490): which stations have a screen (T5), internal.
   ('issue_4490_station_screened(uuid,text)', 'internal'),
+  -- Bill to phone goes to the provider once (20281212004490): the Paystack bind, service_role only.
+  ('issue_4490_bind_venue_bill_paystack(uuid,text,text,text)', 'internal'),
   ('biz_venue_tab_open(uuid)', 'signed_in'),
   ('biz_venue_tab_close(uuid,text)', 'signed_in'),
   ('biz_venue_order_transition(uuid,text,text)', 'signed_in'),

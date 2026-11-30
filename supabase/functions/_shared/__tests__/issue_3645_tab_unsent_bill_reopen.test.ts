@@ -45,9 +45,13 @@ function fakeClient(opts: {
   rpc?: Record<string, RpcAnswer>;
   updateRows?: unknown;
   updateError?: unknown;
+  /** #4490: the row a 0-row reprice re-reads (money_path, payment_status). */
+  current?: unknown;
+  currentError?: unknown;
 } = {}) {
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const updates: Update[] = [];
+  const reads: string[] = [];
   const client = {
     rpc(name: string, args: Record<string, unknown>) {
       rpcCalls.push({ name, args });
@@ -62,6 +66,21 @@ function fakeClient(opts: {
     from(table: string) {
       assertStrictEquals(table, "venue_orders");
       return {
+        select(columns: string) {
+          reads.push(columns);
+          const chain = {
+            eq() {
+              return chain;
+            },
+            maybeSingle() {
+              return Promise.resolve({
+                data: opts.currentError ? null : (opts.current ?? null),
+                error: opts.currentError ?? null,
+              });
+            },
+          };
+          return chain;
+        },
         update(values: Record<string, unknown>) {
           const u: Update = { values, filters: [], selected: null };
           updates.push(u);
@@ -85,7 +104,7 @@ function fakeClient(opts: {
       };
     },
   };
-  return { client, rpcCalls, updates };
+  return { client, rpcCalls, updates, reads };
 }
 
 function staffFail(code: VenueOrderErrorCode): Response {
@@ -216,7 +235,11 @@ for (const code of ["tab_bill_not_sendable", "tab_bill_failed"] as const) {
 }
 
 Deno.test("#3645 reopen: the moved-on codes are exactly the send-bill refusals that mean another owner", () => {
-  assertEquals([...TAB_BILL_SUPERSEDED_CODES].sort(), ["tab_bill_failed", "tab_bill_not_sendable"]);
+  assertEquals([...TAB_BILL_SUPERSEDED_CODES].sort(), [
+    "bill_already_sent",
+    "tab_bill_failed",
+    "tab_bill_not_sendable",
+  ]);
   // Every send-bill reason maps into one of them, except a bad payload (this
   // attempt's own fault), which still reopens.
   for (const reason of ["tab_not_settling", "order_busy", "order_not_sendable", "totals_changed", "order_failed", "something_new"]) {
@@ -549,7 +572,7 @@ Deno.test("#3645 send bill: a 42883 naming the send-bill rpc falls back", async 
     { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
     quiet,
   );
-  assertEquals(result, { ok: true });
+  assertEquals(result, { ok: true, resume: false });
   assertEquals(updates.length, 1);
 });
 
@@ -573,13 +596,87 @@ Deno.test("#3645 send bill: tab path, RPC ok:true proceeds with the full reprice
     { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
     quiet,
   );
-  assertEquals(result, { ok: true });
+  assertEquals(result, { ok: true, resume: false });
   assertEquals(rpcCalls, [{
     name: TAB_SEND_BILL_RPC,
     args: { p_session_id: SESSION, p_order_id: ORDER, p_reprice: REPRICE },
   }]);
   assertEquals(updates.length, 0);
 });
+
+// #4490: a bill already on the Mingla rail is resumed, never sent again.
+Deno.test("#4490 send bill: tab path, resume:true answers resume and writes nothing", async () => {
+  const { client, updates } = fakeClient({
+    rpc: { [TAB_SEND_BILL_RPC]: { data: { ok: true, resume: true } } },
+  });
+  const result = await applyVenueOrderReprice(
+    client,
+    { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
+    quiet,
+  );
+  assertEquals(result, { ok: true, resume: true });
+  assertEquals(updates.length, 0);
+});
+
+for (const resume of [false, "true", 1, null, {}]) {
+  Deno.test(`#4490 send bill: tab path, resume ${JSON.stringify(resume)} is a first send`, async () => {
+    const { client } = fakeClient({
+      rpc: { [TAB_SEND_BILL_RPC]: { data: { ok: true, resume } } },
+    });
+    const result = await applyVenueOrderReprice(
+      client,
+      { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
+      quiet,
+    );
+    assertEquals(result, { ok: true, resume: false });
+  });
+}
+
+for (const sessionId of [null, SESSION]) {
+  const label = sessionId === null ? "single order" : "tab fallback (PGRST202)";
+  Deno.test(`#4490 send bill: ${label}, 0 rows on an order pending on the rail resumes`, async () => {
+    const { client, updates, reads } = fakeClient({
+      rpc: { [TAB_SEND_BILL_RPC]: { error: { code: "PGRST202", message: "" } } },
+      updateRows: [],
+      current: { money_path: "mingla", payment_status: "pending" },
+    });
+    const result = await applyVenueOrderReprice(
+      client,
+      { orderId: ORDER, sessionId, reprice: REPRICE },
+      quiet,
+    );
+    assertEquals(result, { ok: true, resume: true });
+    assertEquals(updates.length, 1, "only the guarded reprice, which matched nothing");
+    assertEquals(reads, ["money_path, payment_status"]);
+  });
+  for (
+    const [what, current, currentError] of [
+      ["paid", { money_path: "mingla", payment_status: "paid" }, null],
+      ["failed", { money_path: "mingla", payment_status: "failed" }, null],
+      ["still venue_collected", { money_path: "venue_collected", payment_status: "pending" }, null],
+      ["gone", null, null],
+      ["unreadable", null, { message: "boom" }],
+    ] as const
+  ) {
+    Deno.test(`#4490 send bill: ${label}, 0 rows on an order ${what} keeps today's refusal`, async () => {
+      const { client } = fakeClient({
+        rpc: { [TAB_SEND_BILL_RPC]: { error: { code: "PGRST202", message: "" } } },
+        updateRows: [],
+        current,
+        currentError,
+      });
+      const result = await applyVenueOrderReprice(
+        client,
+        { orderId: ORDER, sessionId, reprice: REPRICE },
+        quiet,
+      );
+      assertEquals(result, {
+        ok: false,
+        code: sessionId === null ? "transition_not_allowed" : "tab_bill_not_sendable",
+      });
+    });
+  }
+}
 
 const REASON_CODES: Array<[string, VenueOrderRepriceRefusal]> = [
   ["tab_not_settling", "tab_bill_not_sendable"],
@@ -646,11 +743,15 @@ Deno.test("#3645 send bill: tab path, PGRST202 falls back to the one-row PostgRE
     { orderId: ORDER, sessionId: SESSION, reprice: REPRICE },
     quiet,
   );
-  assertEquals(result, { ok: true });
+  assertEquals(result, { ok: true, resume: false });
   assertEquals(updates.length, 1);
   assertEquals(updates[0].values, REPRICE);
   assertEquals(updates[0].values.subtotal_cents, 3600);
-  assertEquals(updates[0].filters, [["id", ORDER], ["payment_status", "pending"]]);
+  assertEquals(updates[0].filters, [
+    ["id", ORDER],
+    ["payment_status", "pending"],
+    ["money_path", "venue_collected"],
+  ]);
   assertEquals(updates[0].selected, "id");
 });
 
@@ -675,9 +776,13 @@ Deno.test("#3645 send bill: single order never calls the tab RPC; one row procee
     { orderId: ORDER, sessionId: null, reprice: REPRICE },
     quiet,
   );
-  assertEquals(result, { ok: true });
+  assertEquals(result, { ok: true, resume: false });
   assertEquals(rpcCalls.length, 0);
-  assertEquals(updates[0].filters, [["id", ORDER], ["payment_status", "pending"]]);
+  assertEquals(updates[0].filters, [
+    ["id", ORDER],
+    ["payment_status", "pending"],
+    ["money_path", "venue_collected"],
+  ]);
   assertEquals(updates[0].selected, "id");
 });
 

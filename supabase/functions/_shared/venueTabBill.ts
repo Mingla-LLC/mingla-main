@@ -189,6 +189,8 @@ export async function reopenUnsentTabBill(
 export const TAB_BILL_SUPERSEDED_CODES: ReadonlySet<string> = new Set([
   "tab_bill_not_sendable",
   "tab_bill_failed",
+  // #4490: this tab's bill is already on the guest's phone.
+  "bill_already_sent",
 ]);
 
 async function isSupersededRefusal(response: Response): Promise<boolean> {
@@ -252,8 +254,13 @@ export type VenueOrderRepriceRefusal =
   | "transition_not_allowed"
   | "order_total_invalid";
 
+/**
+ * `resume: true` (#4490): the order was already on the Mingla rail and pending,
+ * so nothing was written and the caller hands back the bill it already has
+ * (`resumeVenueBill`) instead of calling the provider again.
+ */
 export type VenueOrderRepriceResult =
-  | { ok: true }
+  | { ok: true; resume: boolean }
   | { ok: false; code: VenueOrderRepriceRefusal };
 
 /**
@@ -288,10 +295,12 @@ export function tabSendBillRefusalCode(reason: unknown): VenueOrderRepriceRefusa
  * Tab path (`sessionId` set): `issue_3645_tab_send_bill` locks the session and
  * the order and writes only while the tab is still `settling`; `ok:false`
  * answers `tabSendBillRefusalCode(reason)`. Without that RPC (migration not applied),
- * and on the single-order path, the PostgREST update must change exactly one
- * row; zero rows answers `tab_bill_not_sendable` on a tab and
- * `transition_not_allowed` on a single order. Any refusal means: do NOT call
- * the provider.
+ * and on the single-order path, the PostgREST update moves only a pending
+ * `venue_collected` order and must change exactly one row; zero rows on an
+ * order already pending on the Mingla rail answers `resume: true`, otherwise
+ * `tab_bill_not_sendable` on a tab and `transition_not_allowed` on a single
+ * order. Any refusal means: do NOT call the provider. `resume: true` means: do
+ * not call it again either; hand back the bill the order has (#4490).
  */
 export async function applyVenueOrderReprice(
   client: ServiceClient,
@@ -310,7 +319,7 @@ export async function applyVenueOrderReprice(
     });
     if (!error) {
       const result = (data ?? {}) as Record<string, unknown>;
-      if (result.ok === true) return { ok: true };
+      if (result.ok === true) return { ok: true, resume: result.resume === true };
       const reason = typeof result.reason === "string" ? result.reason : null;
       log("[venue-order-staff] tab bill not sendable", { reason });
       return { ok: false, code: tabSendBillRefusalCode(reason) };
@@ -322,15 +331,33 @@ export async function applyVenueOrderReprice(
     log("[venue-order-staff] tab send bill RPC missing; PostgREST fallback");
   }
 
+  // #4490: only a venue_collected order is moved onto the rail. One already
+  // there is resumed, never re-priced (that rewrote the buyer and status-token
+  // columns before a second provider call).
   const { data: rows, error: updateError } = await client
     .from("venue_orders")
     .update(input.reprice)
     .eq("id", input.orderId)
     .eq("payment_status", "pending")
+    .eq("money_path", "venue_collected")
     .select("id");
   if (updateError) {
     log("[venue-order-staff] reprice failed", safeErrorLog(updateError));
     return { ok: false, code: "order_total_invalid" };
+  }
+  if (Array.isArray(rows) && rows.length === 0) {
+    const { data: current, error: readError } = await client
+      .from("venue_orders")
+      .select("money_path, payment_status")
+      .eq("id", input.orderId)
+      .maybeSingle();
+    if (
+      !readError && current !== null && typeof current === "object" &&
+      (current as Record<string, unknown>).money_path === "mingla" &&
+      (current as Record<string, unknown>).payment_status === "pending"
+    ) {
+      return { ok: true, resume: true };
+    }
   }
   if (!Array.isArray(rows) || rows.length !== 1) {
     log("[venue-order-staff] reprice changed no pending order", {
@@ -344,5 +371,5 @@ export async function applyVenueOrderReprice(
         : "transition_not_allowed",
     };
   }
-  return { ok: true };
+  return { ok: true, resume: false };
 }
