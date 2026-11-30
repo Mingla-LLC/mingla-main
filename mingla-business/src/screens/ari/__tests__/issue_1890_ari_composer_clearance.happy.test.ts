@@ -730,7 +730,10 @@ describe("#4572 (was #1890) — Ari composer rides the keyboard and sits flush",
     const src = fs.readFileSync(path.resolve(__dirname, "../AriChatScreen.tsx"), "utf8");
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/DONE_BAR_OCCUPIED|MIN_VISIBLE_CLEARANCE|composerOccupiedPxFor/);
-    expect(code).toMatch(/KeyboardAvoidingView[^\n]*behavior="padding"/);
+    // [TEST-MOD-APPROVED #4637] The smarter-chat layout added props and put
+    // the existing padding behavior on its own line. Preserve the behavior
+    // contract without coupling it to JSX formatting.
+    expect(code).toMatch(/<KeyboardAvoidingView\s+[\s\S]*?behavior="padding"/);
   });
 });
 

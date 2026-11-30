@@ -61,21 +61,6 @@ function fixtureRun(overrides = {}) {
 }
 
 describe("#4637 runtime identity and release gate", () => {
-  it("derives the exact prompt, model and unique 200-tool registry", () => {
-    const result = spawnSync(
-      "deno",
-      [
-        "run",
-        "--no-lock",
-        "--allow-env",
-        "scripts/ari/eval/runtime-identity.ts",
-      ],
-      { cwd: ROOT, encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
-    );
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), EXPECTED_IDENTITY);
-  });
-
   it("rejects any mismatch in the required identity triple", () => {
     const baseline = {
       required_runtime_identity: EXPECTED_IDENTITY,

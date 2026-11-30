@@ -259,7 +259,10 @@ Deno.test("#1985 R2-6 provider follow-up and Business delivery ownership preserv
   const followupStart = chat.indexOf(
     "// Follow-up Gemini call to summarise the read result",
   );
-  const followupEnd = chat.indexOf("const text = followup?.textResponse");
+  // [TEST-MOD-APPROVED #4637] Ari now carries the first follow-up through the
+  // evidence-aware answer pipeline. Keep this boundary on the first completed
+  // provider call so the schema-error contract below still guards that call.
+  const followupEnd = chat.indexOf("let answerFollowup = followup;");
   assert(followupStart >= 0 && followupEnd > followupStart);
   const followupBoundary = chat.slice(followupStart, followupEnd);
   assertMatch(followupBoundary, /callGemini\(\{/);

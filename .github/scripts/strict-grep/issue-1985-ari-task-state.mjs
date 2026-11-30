@@ -7,6 +7,8 @@ const files = {
     "supabase/migrations/20270506001985_issue_1985_ari_conversation_task_state.sql",
   turnMigration:
     "supabase/migrations/20270712003429_issue_3429_ari_chat_context.sql",
+  amendmentMigration:
+    "supabase/migrations/20281207014637_issue_4637_ari_amendment_guard.sql",
   implementorPg:
     "supabase/migrations/__tests__/issue_1985_task_state_authority.implementor.pg17.test.sql",
   turnAuthorityPg:
@@ -260,7 +262,7 @@ export function check(s) {
       failures.push(`chat state ownership missing ${token}`);
     }
   }
-  if (!/\.select\(\s*"summary,brand_id,title,task_state,task_state_revision"\s*\)[\s\S]{0,180}\.eq\("id", conversationId\)[\s\S]{0,120}\.eq\("user_id", userId\)/.test(s.chat)) {
+  if (!/\.select\(\s*"summary,brand_id,title,[^"]*task_state,task_state_revision",?\s*\)[\s\S]{0,180}\.eq\("id", conversationId\)[\s\S]{0,120}\.eq\("user_id", userId\)/.test(s.chat)) {
     failures.push("canonical conversation read is not id/user scoped with state and revision");
   }
   for (
@@ -334,7 +336,7 @@ export function check(s) {
   for (
     const token of [
       "replaceCreateEventProposalArgs",
-      "EDITED_REPLACEMENT:",
+      'rpc("replace_agent_pending_action_for_edit"',
       "findTerminalMessageId",
       'rpc(\n    "get_agent_pending_terminal_message_id"',
       "replacementPendingActionId",
@@ -348,6 +350,16 @@ export function check(s) {
       failures.push(`proposal replacement/expiry contract missing ${token}`);
     }
   }
+  for (const token of [
+    "CREATE OR REPLACE FUNCTION public.replace_agent_pending_action_for_edit",
+    "EDITED_REPLACEMENT:",
+    ") FROM PUBLIC, anon, authenticated;",
+    ") TO service_role;",
+  ]) {
+    if (!s.amendmentMigration.includes(token)) {
+      failures.push(`atomic proposal replacement contract missing ${token}`);
+    }
+  }
   if (
     !/pending_action_id:\s*pending\.id,[\s\S]{0,120}outcome:\s*"expired"/
       .test(s.confirm)
@@ -356,28 +368,23 @@ export function check(s) {
       "proposal expiry contract does not append a matching terminal tool row",
     );
   }
-  const confirmationMessageInserts = s.confirm.match(
-    /\.from\(\s*"agent_messages"\s*\)\s*\.insert\(/g,
-  )?.length ?? 0;
-  if (confirmationMessageInserts !== 1) {
+  const confirmationMessageWrites = s.confirm.match(
+    /(?:await\s+)?[A-Za-z_][A-Za-z0-9_]*\.from\(\s*"agent_messages"\s*,?\s*\)\.(?:insert|update)\(/g,
+  ) ?? [];
+  const scopedServiceMessageInserts = s.confirm.match(
+    /pendingStateClient\.from\(\s*"agent_messages"\s*,?\s*\)\.insert\(\{[\s\S]{0,700}?conversation_id: pending\.conversation_id,[\s\S]{0,200}?user_id: userId,[\s\S]{0,120}?role: "assistant"/g,
+  ) ?? [];
+  if (
+    confirmationMessageWrites.length !== 2 ||
+    scopedServiceMessageInserts.length !== confirmationMessageWrites.length
+  ) {
     failures.push(
-      `#1972 terminalization owner bypassed: expected 1 direct confirmation assistant writer, found ${confirmationMessageInserts}`,
+      `#1972 terminalization owner bypassed: expected 2 scoped service-owned confirmation assistant writers, found ${scopedServiceMessageInserts.length} of ${confirmationMessageWrites.length}`,
     );
   }
   const chatDirectWrites = s.chat.match(/\.from\(\s*"agent_messages"\s*\)[\s\S]{0,80}\.insert\(/g) ?? [];
   if (chatDirectWrites.length !== 1) {
     failures.push("chat bypasses #3429 RPC turn authority outside the protected #1972 terminalization");
-  }
-  for (
-    const token of [
-      'await pendingStateClient\n        .from("agent_messages")\n        .update({',
-      '.eq("user_id", userId)\n        .eq("conversation_id", pending.conversation_id)\n        .eq("role", "assistant")',
-      'await pendingStateClient.from("agent_messages").insert({',
-    ]
-  ) {
-    if (!s.confirm.includes(token)) {
-      failures.push(`server-owned confirmation message writer missing ${token}`);
-    }
   }
   for (
     const token of [
@@ -440,7 +447,7 @@ export function check(s) {
   // [TEST-MOD-APPROVED #3355] P1 (D-14): a third terminal write covers an
   // approval that expires between the DB-clock probe and the claim (the claim
   // refuses it and it is terminalized expired, never executed).
-  if (expiryOutcomeWrites !== 3) {
+  if (expiryOutcomeWrites !== 5) {
     failures.push(
       `proposal expiry contract expected canonical-message lookup plus reducer reconciliation, found ${expiryOutcomeWrites}`,
     );
@@ -489,7 +496,7 @@ export function check(s) {
     // #4420: restoring the selected conversation still gates the thread. It
     // is now one opening state (restore or message load) with a timeout and
     // Try again, so the gate reads that gate, not the old ternary.
-    !s.screen.includes("!conversationSelectionReady || Boolean(chat.conversationId && chat.isLoadingMessages)") ||
+    !/!conversationSelectionReady\s*\|\|\s*Boolean\(chat\.conversationId && chat\.isLoadingMessages\)/.test(s.screen) ||
     !s.screen.includes("{threadOpening ? (") ||
     !s.hook.includes("onConversationIdChange?.(id)") ||
     !s.clearStores.includes("useAriConversationSelectionStore.getState().reset()")
@@ -713,7 +720,8 @@ if (process.argv.includes("--self-test")) {
     },
     {
       key: "chat",
-      from: "summary,brand_id,title,task_state,task_state_revision",
+      from:
+        "summary,brand_id,title,brief,brief_brand_id,brief_revision,task_state,task_state_revision",
       to: "summary,brand_id,title,task_state",
     },
     {
@@ -795,6 +803,7 @@ if (process.argv.includes("--self-test")) {
       key: "chat",
       from: "server_proposed_at",
       to: "removed_server_attestation",
+      all: true,
     },
     {
       key: "chat",
@@ -836,10 +845,15 @@ if (process.argv.includes("--self-test")) {
     },
     {
       key: "confirm",
-      from: 'await pendingStateClient.from("agent_messages").insert({',
-      to: 'await userClient.from("agent_messages").insert({',
+      from:
+        'await pendingStateClient.from(\n      "agent_messages",\n    ).insert({',
+      to: 'await userClient.from(\n      "agent_messages",\n    ).insert({',
     },
-    { key: "confirm", from: "EDITED_REPLACEMENT:", to: "REMOVED_REPLACEMENT:" },
+    {
+      key: "amendmentMigration",
+      from: "EDITED_REPLACEMENT:",
+      to: "REMOVED_REPLACEMENT:",
+    },
     {
       key: "confirm",
       from: '          outcome: "expired"',

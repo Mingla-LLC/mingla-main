@@ -251,7 +251,9 @@ export const RULES = [
   {
     file: "src/screens/ari/AriChatScreen.tsx",
     why: "restoring the thread selection shows the thread loading state, never a bare StreamingText bubble",
-    has: [/!conversationSelectionReady \|\| Boolean\(chat\.conversationId && chat\.isLoadingMessages\)[\s\S]*\{threadOpening \? \(\s*<AriThreadLoadingState/],
+    // [TEST-MOD-APPROVED #4637] Prettier wraps this assignment; pin its
+    // semantics and the downstream loading branch, not one-line formatting.
+    has: [/const threadOpening =\s*!conversationSelectionReady\s*\|\|\s*Boolean\(chat\.conversationId && chat\.isLoadingMessages\);[\s\S]*\{threadOpening \? \(\s*<AriThreadLoadingState/],
     lacks: ["<StreamingText"],
   },
   {

@@ -506,6 +506,22 @@ ROLLBACK;
 -- cutoff so the normal owner-turn supersede pass still closes it.
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 
+-- [TEST-MOD-APPROVED #4637] CI's baseline image may already own dblink in
+-- public, while fresh local Supabase installs it in extensions. Resolve the
+-- installed extension's real namespace instead of assuming CREATE EXTENSION
+-- IF NOT EXISTS can relocate it.
+SELECT set_config(
+  'search_path',
+  format(
+    '%I,pg_catalog',
+    (SELECT n.nspname
+       FROM pg_extension e
+       JOIN pg_namespace n ON n.oid=e.extnamespace
+      WHERE e.extname='dblink')
+  ),
+  false
+);
+
 DROP FUNCTION IF EXISTS public.issue_4637_hold_terminal_receipt_lock(numeric);
 CREATE FUNCTION public.issue_4637_hold_terminal_receipt_lock(p_seconds numeric)
 RETURNS integer
@@ -588,7 +604,7 @@ INSERT INTO public.agent_pending_actions(
   clock_timestamp() + interval '1 hour',NULL
 );
 
-SELECT extensions.dblink_connect(
+SELECT dblink_connect(
   'issue4637_terminal_lock',
   format(
     'host=127.0.0.1 port=%s dbname=%L user=%L password=%L',
@@ -596,7 +612,7 @@ SELECT extensions.dblink_connect(
     :'issue_4637_dblink_password'
   )
 );
-SELECT extensions.dblink_connect(
+SELECT dblink_connect(
   'issue4637_replacement_waiter',
   format(
     'host=127.0.0.1 port=%s dbname=%L user=%L password=%L',
@@ -604,12 +620,12 @@ SELECT extensions.dblink_connect(
     :'issue_4637_dblink_password'
   )
 );
-SELECT extensions.dblink_send_query(
+SELECT dblink_send_query(
   'issue4637_terminal_lock',
   $$SELECT public.issue_4637_hold_terminal_receipt_lock(1.5)$$
 );
 SELECT pg_sleep(0.2);
-SELECT extensions.dblink_send_query(
+SELECT dblink_send_query(
   'issue4637_replacement_waiter',
   $$SELECT public.issue_4637_replace_for_test(
     '46371000-0000-4000-8200-000000000101',
@@ -628,12 +644,13 @@ INSERT INTO public.agent_messages(
   'user','{"text":"Actually, Regular tickets only"}'::jsonb,
   clock_timestamp()
 );
-SELECT * FROM extensions.dblink_get_result('issue4637_terminal_lock')
+SELECT * FROM dblink_get_result('issue4637_terminal_lock')
   AS lock_result(value integer);
-SELECT * FROM extensions.dblink_get_result('issue4637_replacement_waiter')
+SELECT * FROM dblink_get_result('issue4637_replacement_waiter')
   AS replacement_result(answer text);
-SELECT extensions.dblink_disconnect('issue4637_terminal_lock');
-SELECT extensions.dblink_disconnect('issue4637_replacement_waiter');
+SELECT dblink_disconnect('issue4637_terminal_lock');
+SELECT dblink_disconnect('issue4637_replacement_waiter');
+RESET search_path;
 
 SELECT * FROM public.ari_supersede_pending_on_owner_turn(
   '46371000-0000-4000-8000-000000000101',

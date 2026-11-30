@@ -38,7 +38,7 @@
       "scripts/ari/eval/__tests__/issue_4637_live_evidence.implementor.test.mjs"
     ],
     "externalReferenceFiles": [],
-    "requiredContext": "CI batch: node22-noinstall with Deno",
+    "requiredContext": "CI batch: node22-noinstall; source identity runs in deno2-discovered",
     "timingSeconds": { "p50": 3, "p95": 8, "evidence": "Local focused run" },
     "generatedPaths": ["suite-results.json"],
     "exceptionRationale": "Raw shell preserves the reviewed focused assertion.",

@@ -566,7 +566,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4640 Host Website booking: registered migration 20281211004640 in the #1857, #1931 and #2117 replay inventories; the existing embedded-scheduler pg17 suite proves the widened booking contract; re-sealed.
 // issue #4637 x current main 1e8afbfad5: kept all Ari and #4640 replay/proof registrations in filename order; re-sealed.
 // issue #4637 x current main e3be416657: kept all Ari, #4640 and #4490 replay/proof registrations in filename order; re-sealed.
-export const BOOTSTRAP_SHA256 = "1aa13fa46bfe832d85f77d89bccd7f974711318e7d01523693aaeffedb16a8a7";
+// issue #4637 filtered pre-#1931 replay: exact-skipped the seven Ari migrations whose later prerequisites that historical replay intentionally omits; re-sealed.
+export const BOOTSTRAP_SHA256 = "452e7be64e20b6952f04787e5d1832a244bac22728019f6c5382b717e1323275";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
