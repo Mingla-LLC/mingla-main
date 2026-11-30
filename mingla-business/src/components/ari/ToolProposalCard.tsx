@@ -2388,8 +2388,8 @@ const styles = StyleSheet.create({
   confirmBtn: {
     flex: 1,
     minWidth: 0,
-    ...(Platform.OS === "web" ? { maxWidth: PRIMARY_MAX_WIDTH_WEB } : {}),
     backgroundColor: ariPalette.userBubble,
+    maxWidth: Platform.OS === "web" ? PRIMARY_MAX_WIDTH_WEB : undefined,
     overflow: "hidden",
     ...Platform.select({
       ios: {
@@ -2405,8 +2405,8 @@ const styles = StyleSheet.create({
   deleteBtn: {
     flex: 1,
     minWidth: 0,
-    ...(Platform.OS === "web" ? { maxWidth: PRIMARY_MAX_WIDTH_WEB } : {}),
     backgroundColor: color.danger,
+    maxWidth: Platform.OS === "web" ? PRIMARY_MAX_WIDTH_WEB : undefined,
     overflow: "hidden",
   },
   deleteBtnDisabled: {

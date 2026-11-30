@@ -90,8 +90,10 @@ describe("ORCH-1057 adversarial · Item A — Ember Send invariants", () => {
   });
 
   it("ADV-4 manual pressed-dim only fires when canSend is true (no dead-tap feedback)", () => {
-    // btnPressed must be canSend-gated in the send Pressable style callback.
-    expect(inputBar).toMatch(/pressed\s*&&\s*canSend[^\n]*btnPressed/);
+    // btnPressed must be gated on a LIVE control (Send ready, or #4599 Stop).
+    expect(inputBar).toMatch(
+      /pressed\s*&&\s*\(canSend\s*\|\|\s*showStop\)[^\n]*btnPressed/,
+    );
     // It must NOT be applied unconditionally / on the disabled path.
     expect(inputBar).not.toMatch(/!canSend\s*&&\s*styles\.btnPressed/);
   });

@@ -81,8 +81,11 @@ describe("#3429 LocalTurn ownership and scope adversarial seams", () => {
     expect(reliability).toMatch(/return \(text\.trim\(\)\.length > 0 \|\| hasReadyAttachments\) && !disabled\s*&&\s*!sendDisabled;/);
     expect(screen).toContain("disabled={brands.isLoading || !conversationSelectionReady}");
     expect(screen).toMatch(
-      /sendDisabled=\{\s*chat\.isSending\s*\|\|\s*rateLimited\s*\|\|\s*!online\s*\|\|\s*!attachments\.allReady\s*\}/,
+      /sendDisabled=\{\s*rateLimited\s*\|\|\s*!online\s*\|\|\s*!attachments\.allReady\s*\}/,
     );
+    // #4599 — a live turn no longer disables the composer: the field stays
+    // editable and Send becomes Stop (InputBar `working`).
+    expect(screen).toMatch(/working=\{ariWorking\}/);
     expect(screen).toMatch(
       /hasReadyAttachments=\{\s*attachments\.attachments\.length > 0\s*&&\s*attachments\.allReady\s*\}/,
     );
@@ -121,7 +124,9 @@ const executableFile = (filePath: string): string =>
 const snippet = (value: string): string => value.replace(/\s+/g, " ");
 
 describe("#3429 assistive truth and cooperative-stop adversarial seams", () => {
-  const activityPath = path.resolve(__dirname, "../../components/ari/AriActivity.tsx");
+  // #4599 — the boxed AriActivity callout is retired; its live step, Stop
+  // and terminal recovery moved into the turn header.
+  const activityPath = path.resolve(__dirname, "../../components/ari/AriTurnHeader.tsx");
   const attachmentCardsPath = path.resolve(__dirname, "../../components/ari/AriAttachmentCards.tsx");
   const revealPath = path.resolve(__dirname, "../../components/ari/SemanticRevealText.tsx");
 
@@ -147,15 +152,22 @@ describe("#3429 assistive truth and cooperative-stop adversarial seams", () => {
     const activity = executableFile(activityPath);
     const reveal = executableFile(revealPath);
 
+    // #4599 — a Stop request is "Stop requested" until the server says so.
     expect(activity).toMatch(
-      /accessibilityLabel\s*=\s*\{\s*stopRequested\s*\?\s*"Stop requested"\s*:\s*turn\.accepted\s*\?\s*"Stop Ari"\s*:\s*"Stop sending"\s*\}/,
-    );
-    expect(activity).toContain(snippet("onPress={() => { setStopRequested(true); void onStop(); }}"));
-    expect(activity).toMatch(
-      /const terminal\s*=\s*turn\.delivery\s*===\s*"stopped"\s*\|\|\s*turn\.delivery\s*===\s*"failed"\s*\|\|\s*\(\s*!!turn\.accepted\s*&&\s*!!turn\.errorMessage\s*&&\s*turn\.delivery\s*===\s*"sent"\s*\)/,
+      /accessibilityLabel\s*=\s*\{\s*stopRequested\s*\?\s*"Stop requested"\s*:\s*"Stop Ari"\s*\}/,
     );
     expect(activity).toMatch(
-      /if\s*\(\s*terminal\s*\)\s*\{\s*AccessibilityInfo\.announceForAccessibility\s*\(\s*turn\.errorMessage\s*\?\?\s*"Ari stopped\. Your message is still here\."/,
+      /setStopRequested\s*\(\s*true\s*\)\s*;[\s\S]{0,120}void\s+onStop\s*\?\.\s*\(\s*clientTurnId\s*\)/,
+    );
+    expect(activity).toMatch(
+      /const terminalStopped\s*=\s*delivery\s*===\s*"stopped"\s*;/,
+    );
+    expect(activity).toMatch(
+      /const terminalFailed\s*=\s*delivery\s*===\s*"failed"\s*\|\|\s*\(\s*!!live\?\.accepted\s*&&\s*!!live\?\.errorMessage\s*&&\s*delivery\s*===\s*"sent"\s*\)/,
+    );
+    // One spoken announcement per state change, never per word.
+    expect(activity).toMatch(
+      /AccessibilityInfo\.announceForAccessibility\s*\(\s*spoken\s*\)/,
     );
     // [TEST-MOD-APPROVED #3429] A QUALIFIED call depends on the binding of its
     // ROOT — `AccessibilityInfo`, not `announceForAccessibility`. My first
@@ -165,11 +177,12 @@ describe("#3429 assistive truth and cooperative-stop adversarial seams", () => {
     expect(activity).toMatch(
       /import[^;]*\{[^}]*\bAccessibilityInfo\b[^}]*\}\s*from\s*"react-native";/,
     );
-    expect(activity).toContain("useReducedMotion()");
+    expect(activity).toContain("useReducedMotionNative()");
     // [TEST-MOD-APPROVED #3429] Same reason as above: pin the binding, not just
-    // the call text.
+    // the call text. #4599: the header reads reduce motion from RN core so it
+    // is truthful on web too (Reanimated is stubbed there).
     expect(activity).toMatch(
-      /import[^;]*\{[^}]*\buseReducedMotion\b[^}]*\}\s*from\s*"react-native-reanimated";/,
+      /import\s*\{\s*useReducedMotionNative\s*\}\s*from\s*"\.\.\/\.\.\/hooks\/useReducedMotionNative";/,
     );
     // [TEST-MOD-APPROVED #3429] REWORK-4 N-2: the protection is that the
     // revealing bubble CARRIES a spoken label while its chunks are hidden from
