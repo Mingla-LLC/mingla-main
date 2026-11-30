@@ -274,6 +274,22 @@ ROLLBACK;
 -- deterministically produces sequence 2 with an earlier timestamp.
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 
+-- [TEST-MOD-APPROVED #4637] CI's baseline image may already own dblink in
+-- public, while fresh local Supabase installs it in extensions. Resolve the
+-- installed extension's real namespace instead of assuming CREATE EXTENSION
+-- IF NOT EXISTS can relocate it.
+SELECT set_config(
+  'search_path',
+  format(
+    '%I,pg_catalog',
+    (SELECT n.nspname
+       FROM pg_extension e
+       JOIN pg_namespace n ON n.oid=e.extnamespace
+      WHERE e.extname='dblink')
+  ),
+  false
+);
+
 DROP FUNCTION IF EXISTS public.issue_4637_hold_activity_lock(
   uuid, uuid, integer
 );
@@ -359,7 +375,7 @@ INSERT INTO public.agent_turn_attempts(
   clock_timestamp(),clock_timestamp(),clock_timestamp()
 );
 
-SELECT extensions.dblink_connect(
+SELECT dblink_connect(
   'issue4637_lock_owner',
   format(
     'host=127.0.0.1 port=%s dbname=%L user=%L password=%L',
@@ -367,7 +383,7 @@ SELECT extensions.dblink_connect(
     :'issue_4637_dblink_password'
   )
 );
-SELECT extensions.dblink_connect(
+SELECT dblink_connect(
   'issue4637_lock_waiter',
   format(
     'host=127.0.0.1 port=%s dbname=%L user=%L password=%L',
@@ -375,7 +391,7 @@ SELECT extensions.dblink_connect(
     :'issue_4637_dblink_password'
   )
 );
-SELECT extensions.dblink_send_query(
+SELECT dblink_send_query(
   'issue4637_lock_owner',
   $$SELECT public.issue_4637_hold_activity_lock(
     '46370000-0000-4000-8500-000000000101',
@@ -383,7 +399,7 @@ SELECT extensions.dblink_send_query(
   )$$
 );
 SELECT pg_sleep(0.3);
-SELECT extensions.dblink_send_query(
+SELECT dblink_send_query(
   'issue4637_lock_waiter',
   $$SELECT (public.append_agent_activity_event(
     '46370000-0000-4000-8500-000000000101',
@@ -391,12 +407,13 @@ SELECT extensions.dblink_send_query(
     'response_ready',now(),NULL
   )).sequence$$
 );
-SELECT * FROM extensions.dblink_get_result('issue4637_lock_owner')
+SELECT * FROM dblink_get_result('issue4637_lock_owner')
   AS owner_result(sequence integer);
-SELECT * FROM extensions.dblink_get_result('issue4637_lock_waiter')
+SELECT * FROM dblink_get_result('issue4637_lock_waiter')
   AS waiter_result(sequence integer);
-SELECT extensions.dblink_disconnect('issue4637_lock_owner');
-SELECT extensions.dblink_disconnect('issue4637_lock_waiter');
+SELECT dblink_disconnect('issue4637_lock_owner');
+SELECT dblink_disconnect('issue4637_lock_waiter');
+RESET search_path;
 
 DO $assert$
 DECLARE
