@@ -1,5 +1,9 @@
 /**
- * #4111 — Customer enquiries for the signed-in team member (all their brands).
+ * #4111 — Customer enquiries for the signed-in team member.
+ * #4677 D — scoped to one brand when `brandId` is given (Home's To-do and the
+ * chat badge pass the selected brand; the brand is in the query key, so a
+ * brand switch never shows the previous brand's rows or counts). `null`
+ * reads all of the member's brands (the Messages list).
  *
  * One query per filter, keyed by the factory below. brand_enquiries is in the
  * realtime publication, so the list, the Messages badge and Home's To-do
@@ -23,8 +27,8 @@ import type {
 
 export const brandEnquiryKeys = {
   all: ["brandEnquiries"] as const,
-  list: (userId: string, filter: BrandEnquiryListFilter) =>
-    ["brandEnquiries", "list", userId, filter] as const,
+  list: (userId: string, filter: BrandEnquiryListFilter, brandId: string | null) =>
+    ["brandEnquiries", "list", userId, filter, brandId ?? "all-brands"] as const,
   thread: (userId: string, enquiryId: string) =>
     ["brandEnquiries", "thread", userId, enquiryId] as const,
   byConversation: (userId: string, conversationId: string) =>
@@ -33,8 +37,9 @@ export const brandEnquiryKeys = {
 
 export function useBrandEnquiries(
   filter: BrandEnquiryListFilter = "open",
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; brandId?: string | null } = {},
 ): UseQueryResult<BrandEnquiryList> {
+  const brandId = options.brandId ?? null;
   const { user, isAuthReady } = useAuth();
   const userId = user?.id ?? null;
   const queryClient = useQueryClient();
@@ -43,9 +48,11 @@ export function useBrandEnquiries(
   const nonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
   const query = useQuery({
-    queryKey: userId ? brandEnquiryKeys.list(userId, filter) : (["brandEnquiries", "list-disabled", filter] as const),
+    queryKey: userId
+      ? brandEnquiryKeys.list(userId, filter, brandId)
+      : (["brandEnquiries", "list-disabled", filter, brandId ?? "all-brands"] as const),
     enabled,
-    queryFn: () => listBrandEnquiries(filter),
+    queryFn: () => listBrandEnquiries(filter, brandId),
     staleTime: 15_000,
   });
 
@@ -56,7 +63,7 @@ export function useBrandEnquiries(
   useEffect(() => {
     if (!enabled || !userId || !loaded) return;
     const channel = supabase
-      .channel(`brand-enquiries:${userId}:${filter}:${nonce.current}`)
+      .channel(`brand-enquiries:${userId}:${filter}:${brandId ?? "all"}:${nonce.current}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "brand_enquiries" }, () => {
         void queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.all });
       })
@@ -67,7 +74,7 @@ export function useBrandEnquiries(
       // the process, so it is caught here: a failed unsubscribe is harmless.
       void Promise.resolve(supabase.removeChannel(channel)).catch(() => undefined);
     };
-  }, [enabled, filter, loaded, queryClient, userId]);
+  }, [brandId, enabled, filter, loaded, queryClient, userId]);
 
   return query;
 }

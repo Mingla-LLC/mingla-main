@@ -32,9 +32,14 @@ import { color, shadow as shadowTokens, space, type } from "../../constants/desi
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { useAuth } from "../../context/AuthContext";
 import { useBusinessNotificationsInbox } from "../../hooks/useBusinessNotifications";
+import { useCurrentBrand } from "../../hooks/useCurrentBrand";
 import { useBrandGroups } from "../../hooks/useBrandGroups";
 import { useBrandEnquiries } from "../../hooks/useBrandEnquiries";
-import { messagesBadgeCount } from "../../utils/brandEnquiryWaiting";
+import {
+  brandGroupUnreadForBrand,
+  brandScopedUnreadCount,
+  messagesBadgeCount,
+} from "../../utils/brandEnquiryWaiting";
 import type { Brand } from "../../types/brand";
 
 import { Avatar } from "./Avatar";
@@ -178,10 +183,15 @@ const MessagesButton: React.FC<{ unread: number }> = ({ unread }) => {
  * #4111 D4 — the speech bubble also counts customer enquiries waiting on the
  * team (new|waiting). Enquiry cards in Brand groups are never unread.
  */
-const EnquiryAwareMessagesButton: React.FC<{ groupUnread: number }> = ({
-  groupUnread,
-}) => {
-  const enquiries = useBrandEnquiries("open");
+const EnquiryAwareMessagesButton: React.FC<{
+  groupUnread: number;
+  brandId: string | null;
+}> = ({ groupUnread, brandId }) => {
+  // #4677 D — the selected brand's enquiries only (the key carries the brand).
+  const enquiries = useBrandEnquiries("open", {
+    brandId,
+    enabled: brandId !== null,
+  });
   return (
     <MessagesButton
       unread={messagesBadgeCount(groupUnread, enquiries.data?.counts)}
@@ -205,10 +215,14 @@ const DefaultRightSlotInner: React.FC<{ unreadCount: number | undefined }> = ({
   // notifications inbox hook (no TopBar consumer passes `unreadCount`, so the
   // badge would otherwise always be empty). An explicit `unreadCount` prop, if
   // ever passed, still wins. I-37 safe: this lives INSIDE the default cluster.
-  const { unreadCount: derivedUnread } = useBusinessNotificationsInbox(
-    user?.id ?? null,
-  );
-  const { unreadCount: groupUnread } = useBrandGroups();
+  // #4677 D — the chat badge and the bell follow the brand picked in the top
+  // bar (another brand's enquiries, groups and alerts are not counted). The
+  // Mingla team "M" below stays global.
+  const currentBrandId = useCurrentBrand()?.id ?? null;
+  const { notifications } = useBusinessNotificationsInbox(user?.id ?? null);
+  const derivedUnread = brandScopedUnreadCount(notifications, currentBrandId);
+  const { groups } = useBrandGroups();
+  const groupUnread = brandGroupUnreadForBrand(groups, currentBrandId);
   // #4111 D4 — the enquiry count needs the app's query client. The top bar is
   // also mounted without one (isolated renders); then it counts Brand groups
   // only instead of crashing.
@@ -218,7 +232,10 @@ const DefaultRightSlotInner: React.FC<{ unreadCount: number | undefined }> = ({
   return (
     <>
       {hasQueryClient ? (
-        <EnquiryAwareMessagesButton groupUnread={groupUnread} />
+        <EnquiryAwareMessagesButton
+          groupUnread={groupUnread}
+          brandId={currentBrandId}
+        />
       ) : (
         <MessagesButton unread={groupUnread} />
       )}

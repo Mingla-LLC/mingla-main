@@ -61,9 +61,9 @@ jest.mock("../../../hooks/useCurrentBrand", () => ({ useCurrentBrand: () => ({ i
 jest.mock("../../../hooks/useResponsiveLayout", () => ({ useResponsiveLayout: () => ({ isWideDesktop: false }) }));
 jest.mock("../../../hooks/useBusinessNotifications", () => ({
   ...(jest.requireActual("../../../hooks/useBusinessNotifications") as object),
-  useBusinessNotificationsInbox: () => ({ unreadCount: 0 }),
+  useBusinessNotificationsInbox: () => ({ unreadCount: 0, notifications: [] }),
 }));
-jest.mock("../../../hooks/useBrandGroups", () => ({ useBrandGroups: () => ({ unreadCount: 0 }) }));
+jest.mock("../../../hooks/useBrandGroups", () => ({ useBrandGroups: () => ({ unreadCount: 0, groups: [] }) }));
 jest.mock("../../../hooks/useBrandEnquiries", () => ({ useBrandEnquiries: () => ({ data: undefined }) }));
 jest.mock("../../ui/GlassChrome", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
