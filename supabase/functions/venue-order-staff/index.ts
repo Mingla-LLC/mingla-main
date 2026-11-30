@@ -137,6 +137,7 @@ import { handleStationAction } from "./stationActions.ts";
 import { fireVenueOrderReady } from "../_shared/venueOrderNotify.ts";
 // Issue #3380 — the guest's phone is read WITH the country the waiter chose.
 import {
+  type BuyerPhoneResolution,
   LEGACY_NANP_REFUSAL,
   legacyNanpGuessAllowed,
   resolveBuyerPhone,
@@ -829,6 +830,37 @@ interface BillToPhoneInput {
   userId: string;
 }
 
+/**
+ * The guest's contact, read and checked without any database read. The
+ * contact triple is not optional for a bill to the phone: the row becomes
+ * payment_status 'paid' on a Mingla path, and venue_orders_paid_needs_contact
+ * makes a paid Mingla order WITHOUT all three literally unwritable.
+ */
+function readBuyerContact(buyer: Record<string, unknown>):
+  | { ok: true; name: string; email: string; phone: BuyerPhoneResolution }
+  | { ok: false; response: Response } {
+  const name = typeof buyer.name === "string" ? buyer.name.trim() : "";
+  const email = typeof buyer.email === "string"
+    ? buyer.email.trim().toLowerCase()
+    : "";
+  // Issue #3380 — `phoneCountryIso` is the country the pad's picker showed. An
+  // E.164 value (every pad before this change) passes through unchanged.
+  const phone = resolveBuyerPhone(buyer.phone, buyer.phoneCountryIso);
+  if (name.length < 2) return { ok: false, response: fail("buyer_name_required") };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, response: fail("buyer_email_invalid") };
+  }
+  if (phone.e164 === null) {
+    return {
+      ok: false,
+      response: phone.message === null
+        ? fail("buyer_phone_required")
+        : failPhone(phone.message),
+    };
+  }
+  return { ok: true, name, email, phone };
+}
+
 async function billToPhone(
   supabase: ServiceClient,
   input: BillToPhoneInput,
@@ -852,31 +884,12 @@ async function billToPhone(
     );
   }
 
-  const buyerName = typeof input.buyer.name === "string"
-    ? input.buyer.name.trim()
-    : "";
-  const buyerEmail = typeof input.buyer.email === "string"
-    ? input.buyer.email.trim().toLowerCase()
-    : "";
-  // Issue #3380 — `phoneCountryIso` is the country the pad's picker showed. An
-  // E.164 value (every pad before this change) passes through unchanged.
-  const phone = resolveBuyerPhone(
-    input.buyer.phone,
-    input.buyer.phoneCountryIso,
-  );
-  const buyerPhone = phone.e164;
-  // The contact triple is not optional here: the row becomes payment_status
-  // 'paid' on a Mingla path, and venue_orders_paid_needs_contact makes a paid
-  // Mingla order WITHOUT all three literally unwritable.
-  if (buyerName.length < 2) return fail("buyer_name_required");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
-    return fail("buyer_email_invalid");
-  }
-  if (buyerPhone === null) {
-    return phone.message === null
-      ? fail("buyer_phone_required")
-      : failPhone(phone.message);
-  }
+  const contact = readBuyerContact(input.buyer);
+  if (!contact.ok) return contact.response;
+  const buyerName = contact.name;
+  const buyerEmail = contact.email;
+  const phone = contact.phone;
+  const buyerPhone = phone.e164 as string;
 
   const { data: pricingRows, error: pricingError } = await supabase.rpc(
     "resolve_brand_pricing_inputs",
@@ -1182,6 +1195,15 @@ async function handleTabClose(
     : null;
   if (sessionId === null || method === null) return fail("invalid_json");
 
+  // #4490 — a bill to the phone with a guest contact it can never send is
+  // refused BEFORE biz_venue_tab_close: a close is the tab's latest (its
+  // generation owns the tab), so a close that was always going to be refused
+  // must not take the tab over from another pad's close that is sending.
+  if (method === "bill_to_phone") {
+    const contact = readBuyerContact((body.buyer ?? {}) as Record<string, unknown>);
+    if (!contact.ok) return contact.response;
+  }
+
   const asUser = userClient(req);
   const { data, error } = await asUser.rpc("biz_venue_tab_close", {
     p_session_id: sessionId,
@@ -1198,15 +1220,15 @@ async function handleTabClose(
   // Issue #3645 — from here the tab sits at `settling`. Any refusal or throw
   // before the bill is out reopens it (issue_3645_reopen_unsent_tab_bill), so
   // the table is never stuck on a tab with no bill anywhere. The original
-  // refusal still reaches the pad. The reopen is scoped to THIS attempt
-  // (`attempt`: its totals and settlement order), so a slow close refused
-  // after a newer close began never cancels that newer close's bill.
+  // refusal still reaches the pad. The reopen is scoped to THIS close
+  // (`attempt`: its generation), so a slow close refused after a newer close
+  // began never cancels that newer close's bill.
   return await withUnsentTabBillReopen(supabase, sessionId, async (attempt) => {
     // bill_to_phone — the tab sits at `settling` and ONE settlement order carries
     // the outstanding total onto the normal rail. The three sums arrive SEPARATE
     // so the tip never enters the settlement order's fee basis.
-    // The totals this attempt closed, recorded first: the reopen checks the
-    // tab still sums to them, so a stale attempt never reopens a newer tab.
+    // This close's generation, recorded first: only the latest close may
+    // reopen the tab, so a stale close never reopens a newer one's.
     const { subtotal, serviceCharge, tip } = beginTabBillAttempt(attempt, result);
     if (subtotal + serviceCharge + tip <= 0) return fail("order_total_invalid");
 
@@ -1268,13 +1290,7 @@ async function handleTabClose(
         total_cents: subtotal + serviceCharge + tip,
         payment_status: "pending",
         idempotency_key: `venue_tab_settlement:${sessionId}`,
-        // The attempt id: only the attempt that inserted this order may
-        // reopen the tab with it (a replaying close never owns it).
-        metadata: {
-          tab_settlement: true,
-          settles_session_id: sessionId,
-          close_attempt_id: attempt.attemptId,
-        },
+        metadata: { tab_settlement: true, settles_session_id: sessionId },
       })
       .select("id")
       .single();
@@ -1302,7 +1318,6 @@ async function handleTabClose(
     } else {
       settlementOrderId = String((created as Record<string, unknown>).id);
     }
-    attempt.settlementOrderId = settlementOrderId;
 
     return await billToPhone(supabase, {
       orderId: settlementOrderId,

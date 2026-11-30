@@ -11,8 +11,8 @@
  *
  * The RPCs live in migrations the edge can reach before they are applied (the
  * edge deploys on merge, migrations are applied by hand later), so each has a
- * fallback here: the attempt-scoped reopen (#4490, 20281210004490) falls back
- * to the session reopen of #3645 (20281209003645), and a missing send-bill RPC
+ * fallback here: the generation reopen (#4490, 20281213004490) falls back to
+ * the one-argument reopen (20281209003645, a shim since 20281210004490), and a missing send-bill RPC
  * falls back to the PostgREST reprice, checked to have changed exactly one
  * row. Deps are injected so this is testable without serving the function.
  */
@@ -62,19 +62,16 @@ export function isMissingRpcError(error: unknown, rpcName: string): boolean {
     /does not exist/i.test(message);
 }
 
-/** What one bill_to_phone close attempt knows about its own bill. */
+/** What one bill_to_phone close attempt knows about itself. */
 export interface TabBillAttempt {
   /**
-   * This attempt's own id. The settlement order it INSERTS carries it as
-   * `metadata.close_attempt_id`; an order it only replayed by its key carries
-   * another attempt's id, so this attempt's refusal never reopens that one.
+   * The generation biz_venue_tab_close gave this close (`closeGeneration`,
+   * 20281213004490). Every bill_to_phone close bumps it under the session
+   * lock, so only the latest close of the tab may reopen it. Null until the
+   * close is read, or when the close does not return one (migration not
+   * applied yet).
    */
-  attemptId: string;
-  /** Set once the attempt has inserted or found its settlement order. */
-  settlementOrderId: string | null;
-  /** The totals biz_venue_tab_close gave this attempt (set before any refusal). */
-  subtotalCents: number | null;
-  tipCents: number | null;
+  closeGeneration: number | null;
 }
 
 /** The three sums biz_venue_tab_close returns for a bill_to_phone close. */
@@ -85,40 +82,53 @@ export interface TabCloseTotals {
 }
 
 /**
- * Read the close's outstanding sums and record this attempt's totals (subtotal
- * and tip: what the reopen compares with the tab's rounds; the service charge
- * is not compared). Call it first, before any refusal the close can answer.
+ * Read the close's answer: record this close's generation on the attempt and
+ * return the outstanding sums. Call it first, before any refusal the close
+ * can answer.
  */
+/**
+ * The close's generation: a positive safe integer. biz_venue_tab_close builds
+ * it inside jsonb, so it arrives as a JSON number; a canonical decimal string
+ * (how a bigint can arrive from another client) is read the same way, so a
+ * real generation is never dropped into the session-reopen fallback. Anything
+ * else is null.
+ */
+export function closeGenerationOf(value: unknown): number | null {
+  const n = typeof value === "number"
+    ? value
+    : typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value)
+    ? Number(value)
+    : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 export function beginTabBillAttempt(
   attempt: TabBillAttempt,
   closeResult: Record<string, unknown>,
 ): TabCloseTotals {
-  const totals: TabCloseTotals = {
+  attempt.closeGeneration = closeGenerationOf(closeResult.closeGeneration);
+  return {
     subtotal: Number(closeResult.outstandingSubtotalCents ?? 0),
     serviceCharge: Number(closeResult.outstandingServiceChargeCents ?? 0),
     tip: Number(closeResult.outstandingTipCents ?? 0),
   };
-  attempt.subtotalCents = totals.subtotal;
-  attempt.tipCents = totals.tip;
-  return totals;
 }
 
 /**
- * Reopen a `settling` bill_to_phone tab that has no bill out, for ONE close
- * attempt. The RPC (`20281210004490`) reopens only while the attempt still
- * owns the tab: its settlement order is still the tab's live one (none: the
- * tab has none), that order was inserted by this attempt (or nobody has
- * touched it for 10 minutes), and the tab's pending rounds still sum to its
- * totals. Anything else answers `superseded`, so a stale or duplicate close's
- * refusal never cancels another close's bill. It is safe after any refusal,
- * so it is always called.
+ * Reopen a `settling` bill_to_phone tab that has no bill out, for the close
+ * that was refused. The RPC (`20281213004490`) reopens only while that close
+ * is still the tab's latest (its generation is the tab's `close_generation`):
+ * a later close (a retry, a double tap, another pad, or a close after the tab
+ * was reopened) always wins, and an earlier close's refusal answers
+ * `superseded` without touching the tab. It is safe after any refusal, so it
+ * is always called.
  *
- * Until that migration is applied the scoped function does not exist
- * (PGRST202) and the session reopen of `20281209003645` is called instead,
- * the #4654 behaviour, except after a refusal that means the tab moved on
- * (`movedOn`): the session reopen would cancel the bill a newer close is
- * sending, so that one is skipped. Never throws: the caller is already
- * answering with a refusal and that answer must reach the pad.
+ * Until that migration is applied the two-argument function does not exist
+ * (PGRST202), or the close returned no generation, and the one-argument
+ * reopen is called instead (the #4654 behaviour), except after a refusal that means the tab moved on
+ * (`movedOn`): that reopen would cancel the bill a newer close is sending, so
+ * it is skipped. Never throws: the caller is already answering with a refusal
+ * and that answer must reach the pad.
  */
 export async function reopenUnsentTabBill(
   client: ServiceClient,
@@ -128,32 +138,42 @@ export async function reopenUnsentTabBill(
   movedOn = false,
 ): Promise<void> {
   try {
-    let { data, error } = await client.rpc(REOPEN_UNSENT_TAB_BILL_RPC, {
-      p_session_id: sessionId,
-      p_order_id: attempt.settlementOrderId,
-      p_attempt_id: attempt.attemptId,
-      p_subtotal_cents: attempt.subtotalCents,
-      p_tip_cents: attempt.tipCents,
-    });
+    // A close with no generation ran before 20281213004490 was applied (or
+    // straddled its apply): the generation reopen cannot judge it, so it goes
+    // to the one-argument reopen, as before the migration.
+    const noGeneration = attempt.closeGeneration === null;
+    let data: unknown = null;
+    let error: unknown = null;
+    if (!noGeneration) {
+      ({ data, error } = await client.rpc(REOPEN_UNSENT_TAB_BILL_RPC, {
+        p_session_id: sessionId,
+        p_close_generation: attempt.closeGeneration,
+      }));
+    }
+    const generationReopenMissing = noGeneration ||
+      (error !== null && isMissingRpcError(error, REOPEN_UNSENT_TAB_BILL_RPC));
     let fellBack = false;
-    if (error && isMissingRpcError(error, REOPEN_UNSENT_TAB_BILL_RPC)) {
+    if (generationReopenMissing) {
+      const why = noGeneration
+        ? "the close returned no generation"
+        : "generation tab reopen not applied yet";
       if (movedOn) {
         log(
-          "[venue-order-staff] scoped tab reopen not applied yet; the tab moved on, left as is",
-          safeErrorLog(error),
+          `[venue-order-staff] ${why}; the tab moved on, left as is`,
+          noGeneration ? undefined : safeErrorLog(error),
         );
         return;
       }
       log(
-        "[venue-order-staff] scoped tab reopen not applied yet; session reopen",
-        safeErrorLog(error),
+        `[venue-order-staff] ${why}; session reopen`,
+        noGeneration ? undefined : safeErrorLog(error),
       );
       fellBack = true;
       ({ data, error } = await client.rpc(REOPEN_UNSENT_TAB_BILL_RPC, {
         p_session_id: sessionId,
       }));
     }
-    if (error) {
+    if (error !== null) {
       log(
         !fellBack && isMissingRpcError(error, REOPEN_UNSENT_TAB_BILL_RPC)
           ? "[venue-order-staff] tab reopen skipped: migration not applied"
@@ -165,7 +185,12 @@ export async function reopenUnsentTabBill(
       return;
     }
     const result = (data ?? {}) as Record<string, unknown>;
-    if (result.reopened !== true && result.reason !== "not_settling") {
+    if (result.reason === "superseded") {
+      // A newer close owns the tab now; it decides what happens to it.
+      log("[venue-order-staff] tab reopen superseded by a newer close", {
+        reason: "superseded",
+      });
+    } else if (result.reopened !== true && result.reason !== "not_settling") {
       log("[venue-order-staff] tab left settling", {
         reopened: result.reopened ?? null,
         reason: typeof result.reason === "string" ? result.reason : null,
@@ -205,8 +230,8 @@ async function isSupersededRefusal(response: Response): Promise<boolean> {
 
 /**
  * Run everything after a successful bill_to_phone `biz_venue_tab_close`. A
- * response of 400 or above, or a throw, reopens the tab for THIS attempt
- * (`attempt`: `run` sets its totals and settlement order) and answers with the
+ * response of 400 or above, or a throw, reopens the tab for THIS close
+ * (`attempt`: `run` records its generation) and answers with the
  * ORIGINAL refusal (a throw answers 500 `internal_error`). A 2xx never reopens:
  * the bill is out. A refusal in `TAB_BILL_SUPERSEDED_CODES` skips only the
  * session reopen fallback.
@@ -217,12 +242,7 @@ export async function withUnsentTabBillReopen(
   run: (attempt: TabBillAttempt) => Promise<Response>,
   log: Log = console.error,
 ): Promise<Response> {
-  const attempt: TabBillAttempt = {
-    attemptId: crypto.randomUUID(),
-    settlementOrderId: null,
-    subtotalCents: null,
-    tipCents: null,
-  };
+  const attempt: TabBillAttempt = { closeGeneration: null };
   let response: Response;
   try {
     response = await run(attempt);

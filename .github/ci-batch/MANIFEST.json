@@ -18097,6 +18097,7 @@
         "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql",
         "supabase/migrations/20281211004640_issue_4640_host_website_booking.sql",
         "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql",
+        "supabase/migrations/20281213004490_issue_4490_tab_close_generation.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20135,6 +20136,7 @@
         "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql",
         "supabase/migrations/20281211004640_issue_4640_host_website_booking.sql",
         "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql",
+        "supabase/migrations/20281213004490_issue_4490_tab_close_generation.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -26268,6 +26270,7 @@
         "supabase/migrations/20281210004490_issue_4490_tab_reopen_owned_attempt.sql",
         "supabase/migrations/20281211004640_issue_4640_host_website_booking.sql",
         "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql",
+        "supabase/migrations/20281213004490_issue_4490_tab_close_generation.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -55699,5 +55702,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "a07c523fdb38870cac5ab9b4a9dbaf3e93d56b54494ca56710fa77b25017b017"
+  "phase3eContractSha256": "2b00a02524893adc19e8f1dc10c9a264a6e65e9cc25cf3814ff6be3fdc411e9f"
 }

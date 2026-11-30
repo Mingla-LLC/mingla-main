@@ -4,7 +4,8 @@
 // _shared/__tests__/issue_3645_tab_unsent_bill_reopen.test.ts.
 //
 //   1. Everything after a successful bill_to_phone biz_venue_tab_close runs
-//      inside withUnsentTabBillReopen, so any refusal or throw reopens the tab.
+//      inside withUnsentTabBillReopen, so any refusal or throw reopens the tab
+//      (for this close's generation, #4490).
 //   2. A cash close, a biz_venue_tab_close error and handleSettle never reopen.
 //   3. The bill goes out through applyVenueOrderReprice (tab path: the
 //      send-bill RPC; single order: a one-row PostgREST write), with
@@ -58,36 +59,32 @@ Deno.test("#3645 handleTabClose: the whole bill_to_phone post-close body is wrap
     );
   }
 
-  // The reopen is scoped to this attempt's settlement order: set once, after
-  // both the insert and the replay have settled the id, before the bill.
-  const own = "attempt.settlementOrderId = settlementOrderId;";
-  assertEquals(close.split(own).length, 2, "the attempt's order is recorded exactly once");
-  const ownAt = close.indexOf(own);
-  assert(ownAt > close.indexOf("settlementOrderId = String(existing.id);"), "after the replay");
-  assert(ownAt > close.indexOf("settlementOrderId = String((created as Record<string, unknown>).id);"), "after the insert");
-  assert(ownAt < close.indexOf("return await billToPhone(supabase, {"), "before the bill");
-  // Its totals are recorded (one call, both sums) before the first refusal
-  // or write the close can make.
+  // The close's generation (and its sums) are read once, by
+  // beginTabBillAttempt, before the first refusal or write the close can make:
+  // every refusal then reopens for this close's generation (#4490).
   const begin = "const { subtotal, serviceCharge, tip } = beginTabBillAttempt(attempt, result);";
-  assertEquals(close.split(begin).length, 2, "the attempt's totals are recorded exactly once");
-  const totalsAt = close.indexOf(begin);
-  assert(totalsAt > wrap, "inside the wrap");
+  assertEquals(close.split(begin).length, 2, "the close is read exactly once");
+  const beginAt = close.indexOf(begin);
+  assert(beginAt > wrap, "inside the wrap");
   const firstReturn = close.indexOf("return ", wrap + WRAP.length);
-  assert(totalsAt < firstReturn, "before the first return inside the wrap");
+  assert(beginAt < firstReturn, "before the first return inside the wrap");
   assertEquals(/Number\(result\.outstanding/.test(close), false, "the sums are read only by beginTabBillAttempt");
-  // The order this attempt inserts carries its id: only it may reopen with it.
+  assertEquals(/attempt\.closeGeneration\s*=/.test(source), false, "only beginTabBillAttempt sets the generation");
+  // Ownership lives on the tab now, not on the order: the insert stamps none.
   const insertAt = close.indexOf(".insert({");
-  const attemptStamp = close.indexOf("close_attempt_id: attempt.attemptId,");
-  assert(attemptStamp > insertAt && attemptStamp < close.indexOf(".select(\"id\")", insertAt), "stamped in the insert");
-  // Stamped once, nowhere overridden, and a replayed order is never written
-  // here: a replaying close must not make another attempt's order its own.
-  assertEquals(source.split("close_attempt_id").length, 2, "close_attempt_id appears once in index.ts");
   const insertBlock = close.slice(insertAt, close.indexOf(".select(\"id\")", insertAt));
   assert(
-    /metadata: \{\s*tab_settlement: true,\s*settles_session_id: sessionId,\s*close_attempt_id: attempt\.attemptId,\s*\},/.test(insertBlock),
-    "the insert's metadata is exactly the three keys",
+    /metadata: \{ tab_settlement: true, settles_session_id: sessionId \},/.test(insertBlock),
+    "the insert's metadata is exactly the two keys",
   );
-  assertEquals(/\.update\(/.test(close), false, "handleTabClose never updates an order (a replay re-stamping it)");
+  assertEquals(/\.update\(/.test(close), false, "handleTabClose never updates an order");
+  // A bill to the phone whose guest contact can never be sent is refused
+  // before biz_venue_tab_close, so it never takes the tab over (#4490).
+  const contactAt = close.indexOf("const contact = readBuyerContact(");
+  assert(contactAt > 0 && contactAt < rpc, "the contact is checked before the close RPC");
+  assert(close.slice(contactAt, rpc).includes("if (!contact.ok) return contact.response;"), "and refused there");
+  assertEquals(source.split("readBuyerContact(").length, 4, "defined once, called by the close and by billToPhone");
+  assert(source.includes("const contact = readBuyerContact(input.buyer);"), "billToPhone uses the same checks");
 
   // PII: an insert error's details hold the row (buyer name included), so the
   // close logs it through safeErrorLog only.
@@ -198,7 +195,7 @@ Deno.test("#4490 billToPhone: a bill already out is handed back before any check
   const early = bill.indexOf("if (await venueBillAlreadyOut(supabase, input.orderId)) {");
   assert(early > 0, "early resume");
   for (const later of [
-    'fail("buyer_name_required")',
+    "readBuyerContact(input.buyer)",
     '"resolve_brand_pricing_inputs"',
     "venueOrderProviderFloorRefusal(",
     "readBrandPayoutHoldStamp(",
@@ -207,7 +204,7 @@ Deno.test("#4490 billToPhone: a bill already out is handed back before any check
   ]) {
     assert(bill.indexOf(later) > early, `${later} after the early resume`);
   }
-  const earlyCall = bill.slice(early, bill.indexOf('fail("buyer_name_required")'));
+  const earlyCall = bill.slice(early, bill.indexOf("readBuyerContact(input.buyer)"));
   assert(earlyCall.includes("venueBillDepsFor(supabase, null)"), "no Paystack split on the early resume");
   assert(earlyCall.includes("{ sendIfUnbound: false },"), "the early resume never sends");
   // The reprice's own resume answer is honoured (a send racing the read).
@@ -215,7 +212,10 @@ Deno.test("#4490 billToPhone: a bill already out is handed back before any check
   assert(dispatch.includes("resume: reprice.resume,"));
   // The normalized contact and the full fee reach the provider builders.
   assert(dispatch.includes("buyerEmail,\n"));
-  assert(bill.includes(".trim().toLowerCase()"));
+  // (#4661: the contact is read and normalized by readBuyerContact.)
+  const contactReader = syncBody("readBuyerContact", "billToPhone");
+  assert(contactReader.includes(".trim().toLowerCase()"), "the email is normalized");
+  assert(bill.includes("const buyerEmail = contact.email;"));
   assert(dispatch.includes("applicationFeeCents,\n"));
   assert(bill.includes("const applicationFeeCents = money.minglaFeeCents + money.platformServiceFeeCents;"));
 });
