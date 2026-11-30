@@ -192,9 +192,12 @@ export async function handleVenueOrderStripeEvent(
 }
 
 // ---------------------------------------------------------------------------
-// Paystack. The reference is minted and PERSISTED before the Paystack call, and
-// carries a UNIQUE index, exactly as the ticket path persists its reference
-// first — Paystack accepts no idempotency key, so the reference IS the key.
+// Paystack. Paystack accepts no idempotency key, so the bound reference IS the
+// key, and it carries a UNIQUE index. A guest order persists it before the
+// Paystack call, as the ticket path does. A staff bill (bill to phone, #4490)
+// initializes first and binds after, in one conditional write
+// (issue_4490_bind_venue_bill_paystack): a transaction that lost the bind is
+// never shown, so the bound reference is the only one a guest can pay.
 // ---------------------------------------------------------------------------
 export const VENUE_ORDER_PAYSTACK_PREFIX = "mingla_vo_";
 

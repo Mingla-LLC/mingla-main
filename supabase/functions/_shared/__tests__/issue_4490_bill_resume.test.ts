@@ -78,6 +78,8 @@ function fakeDb(row: Row | null, opts: {
   bind?: { data?: unknown; error?: unknown } | ((args: Row) => { data?: unknown; error?: unknown });
   readError?: unknown;
   beforeBind?: () => void;
+  /** The PaymentIntent bind write fails. */
+  intentBindError?: unknown;
 } = {}) {
   const state = { row: row === null ? null : structuredClone(row) as Row | null };
   const writes: Array<{ values: Row; filters: Array<[string, string, unknown]>; matched: number }> = [];
@@ -150,6 +152,9 @@ function fakeDb(row: Row | null, opts: {
               return chain;
             },
             select() {
+              if (opts.intentBindError && "stripe_payment_intent_id" in values) {
+                return Promise.resolve({ data: null, error: opts.intentBindError });
+              }
               return Promise.resolve({ data: apply(), error: null });
             },
             then(resolve: (v: unknown) => void) {
@@ -515,8 +520,22 @@ const STRIPE_SEND = {
   applicationFeeCents: 2_400,
   stripeAccountId: "acct_1",
   buyerStatusToken: "token-first",
+  refusal: "transition_not_allowed" as const,
 };
-const STRIPE_ROW = staffBill({ provider: "stripe", currency: "GBP", stripe_account_id: "acct_1" });
+const SENT_AT = new Date(NOW - 60_000).toISOString();
+const STRIPE_ROW = staffBill({
+  provider: "stripe",
+  currency: "GBP",
+  stripe_account_id: "acct_1",
+  metadata: { tab_settlement: true, settlement_method: "bill_to_phone", bill_sent_at: SENT_AT },
+});
+const stripeRowSentAt = (sentAt: string | null, extra: Row = {}): Row => ({
+  ...STRIPE_ROW,
+  ...extra,
+  metadata: sentAt === null
+    ? { tab_settlement: true, settlement_method: "bill_to_phone" }
+    : { tab_settlement: true, settlement_method: "bill_to_phone", bill_sent_at: sentAt },
+});
 
 Deno.test("#4490 stripe first send: one create under the order's key, bound only while unbound", async () => {
   const db = fakeDb(STRIPE_ROW);
@@ -662,13 +681,14 @@ Deno.test("#4490 resume: no PaymentIntent bound, the row's own parameters reach 
 });
 
 for (
-  const [label, updatedAt] of [
+  const [label, sentAt] of [
     ["past the idempotency window", new Date(NOW - STRIPE_IDEMPOTENCY_SAFE_MS - 1).toISOString()],
-    ["with no timestamp", null],
+    ["with no send time (sent before it was stored)", null],
   ] as const
 ) {
   Deno.test(`#4490 resume: no PaymentIntent bound ${label} is never re-created`, async () => {
-    const db = fakeDb({ ...STRIPE_ROW, updated_at: updatedAt });
+    // updated_at is fresh: a later write must not restart the window.
+    const db = fakeDb(stripeRowSentAt(sentAt, { updated_at: new Date(NOW).toISOString() }));
     const { deps, calls } = fakeDeps();
     const result = await resumeVenueBill(db.client, ORDER, "transition_not_allowed", deps, quiet);
     assertEquals(result, { ok: false, code: BILL_ALREADY_SENT });
@@ -677,7 +697,7 @@ for (
 }
 
 Deno.test("#4490 resume: just inside the window is re-created under the same key", async () => {
-  const db = fakeDb({ ...STRIPE_ROW, updated_at: new Date(NOW - STRIPE_IDEMPOTENCY_SAFE_MS).toISOString() });
+  const db = fakeDb(stripeRowSentAt(new Date(NOW - STRIPE_IDEMPOTENCY_SAFE_MS).toISOString()));
   const { deps, calls } = fakeDeps();
   const result = await resumeVenueBill(db.client, ORDER, "transition_not_allowed", deps, quiet);
   assert(result.ok);
@@ -769,8 +789,68 @@ Deno.test("#4490 venueBillAlreadyOut: a read failure or throw answers false (the
 Deno.test("#4490 bill_already_sent: 409, staff-only, says use the link they have, nothing new charged", () => {
   assertEquals(venueOrderErrorStatus("bill_already_sent"), 409);
   const staff = venueOrderErrorCopy("bill_already_sent", "staff") ?? "";
-  assert(staff.includes("already been sent"));
-  assert(staff.includes("link they have"));
+  assert(staff.includes("already sent"));
+  assert(staff.includes("charge the guest twice"));
+  assert(staff.includes("If they have the payment link"), "never claims the guest has one");
   assert(staff.includes("Nothing new has been charged."));
   assertEquals(venueOrderErrorCopy("bill_already_sent", "guest"), null);
+});
+
+// ---------------------------------------------------------------------------
+// Review fixes: a resume never fails a bill, and no unbound PaymentIntent is
+// ever reported.
+// ---------------------------------------------------------------------------
+Deno.test("#4490 paystack: a resume whose initialize throws never fails the bill the first send is binding", async () => {
+  // Pad A moved the bill onto the rail and is initializing; pad B resumes it.
+  const db = fakeDb(staffBill());
+  const { deps, calls } = fakeDeps({
+    initializePaystack: () => Promise.reject(new Error("Paystack initialize failed (502)")),
+  });
+  const b = await sendVenueBillPaystack(db.client, { ...PAYSTACK_SEND, resumed: true }, deps, quiet);
+  assertEquals(b, { ok: false, code: "internal_error" });
+  assertEquals(db.state.row?.payment_status, "pending", "pad B never fails it");
+  assertEquals(calls.markFailed.length, 0);
+  // Pad A's bind still wins, and its link is the bill.
+  const a = await sendVenueBillPaystack(db.client, PAYSTACK_SEND, fakeDeps().deps, quiet);
+  assert(a.ok && a.provider === "paystack");
+  assertEquals(a.authorizationUrl, URL_A);
+  assertEquals(db.state.row?.paystack_reference, `mingla_vo_${ORDER}_r1`);
+});
+
+Deno.test("#4490 paystack: the same failure through resumeVenueBill (nothing bound) leaves the bill pending", async () => {
+  const db = fakeDb(staffBill());
+  const { deps } = fakeDeps({ initializePaystack: () => Promise.reject(new Error("timeout")) });
+  const result = await resumeVenueBill(db.client, ORDER, "tab_bill_not_sendable", deps, quiet);
+  assertEquals(result, { ok: false, code: "internal_error" });
+  assertEquals(db.state.row?.payment_status, "pending");
+});
+
+Deno.test("#4490 stripe: a PaymentIntent the row could not bind is never reported to the pad", async () => {
+  const first = fakeDb(STRIPE_ROW, { intentBindError: { code: "40001", message: "x" } });
+  const { deps, calls } = fakeDeps();
+  assertEquals(
+    await sendVenueBillStripe(first.client, STRIPE_SEND, deps, quiet),
+    { ok: false, code: "internal_error" },
+  );
+  assertEquals(calls.markFailed.length, 0, "the PaymentIntent exists; a retry binds it");
+  const again = fakeDb(STRIPE_ROW, { intentBindError: { code: "40001", message: "x" } });
+  assertEquals(
+    await resumeVenueBill(again.client, ORDER, "transition_not_allowed", fakeDeps().deps, quiet),
+    { ok: false, code: "internal_error" },
+  );
+});
+
+Deno.test("#4490 stripe: a first send whose bind finds one already bound hands that one back", async () => {
+  // Another send bound pi_live between this create and its bind.
+  const db = fakeDb(STRIPE_ROW);
+  const { deps } = fakeDeps({
+    createPaymentIntent: (body) => {
+      db.state.row!.stripe_payment_intent_id = "pi_live";
+      return Promise.resolve({ id: "pi_live", amount: body.amount, client_secret: "s", metadata: body.metadata });
+    },
+  });
+  const result = await sendVenueBillStripe(db.client, STRIPE_SEND, deps, quiet);
+  assert(result.ok && result.provider === "stripe");
+  assertEquals(result.resumed, true);
+  assertEquals(result.paymentIntentId, "pi_live");
 });

@@ -1015,8 +1015,11 @@ async function billToPhone(
       // `tab_has_mingla_orders`, and Phase 6 would have counted the tab twice.
       // A `BEFORE UPDATE` trigger now carries the same promise independently
       // (20270318001792).
+      // #4490: bill_sent_at anchors Stripe's 24-hour idempotency window for a
+      // resume (written once: a bill on the rail is never re-priced).
       metadata: await mergedVenueOrderMetadata(supabase, input.orderId, {
         settlement_method: "bill_to_phone",
+        bill_sent_at: new Date().toISOString(),
       }),
       subtotal_cents: input.subtotalCents,
     },
@@ -1027,8 +1030,8 @@ async function billToPhone(
   // rail (a retried close, a second "Send bill") is resumed: the guest's link
   // or PaymentIntent is handed back and nothing is re-priced or sent again.
   const deps = venueBillDepsFor(supabase, { isCutover, paystackSubaccount });
-  const applicationFeeCents = money.minglaFeeCents +
-    money.platformServiceFeeCents;
+  // #3645 flat 4.5%: application fee = take-rate + platform service fee.
+  const applicationFeeCents = money.minglaFeeCents + money.platformServiceFeeCents;
   const sent = reprice.resume
     ? await resumeVenueBill(supabase, input.orderId, resumeRefusal, deps)
     : routing.provider === "paystack"
@@ -1051,6 +1054,7 @@ async function billToPhone(
       applicationFeeCents,
       stripeAccountId: stripeAccountId!,
       buyerStatusToken,
+      refusal: resumeRefusal,
     }, deps);
   return venueBillResponse(input.orderId, sent);
 }

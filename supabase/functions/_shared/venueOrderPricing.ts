@@ -217,12 +217,13 @@ export const VENUE_ORDER_ERRORS = {
   // Issue #4490 — this bill is already out (a retried tab close, a second
   // "Send bill") and its link could not be handed back to the pad, so nothing
   // was sent again: a second bill is how a guest got charged without the order
-  // turning paid.
+  // turning paid. It does not claim the guest has a link (a bill sent before
+  // links were stored may not have reached them).
   bill_already_sent: {
     status: 409,
     guest: null,
     staff:
-      "This bill has already been sent to the guest's phone. Ask them to pay from the link they have. Nothing new has been charged.",
+      "This bill was already sent and can't be sent again from here: a second bill could charge the guest twice. If they have the payment link, they can pay from it. Nothing new has been charged.",
   },
   order_total_invalid: {
     status: 422,

@@ -50,7 +50,8 @@ export const BIND_PAYSTACK_RPC = "issue_4490_bind_venue_bill_paystack";
 /**
  * Stripe keeps an idempotency key for 24 hours. Past that, re-creating "the
  * same" PaymentIntent from the row could make a second one, so a bill with no
- * PaymentIntent bound that long is not re-created.
+ * PaymentIntent bound that long after `metadata.bill_sent_at` is not
+ * re-created.
  */
 export const STRIPE_IDEMPOTENCY_SAFE_MS = 23 * 60 * 60 * 1000;
 
@@ -152,13 +153,12 @@ export function venueBillPaymentIntentBody(input: {
 /** The order columns a resume reads. */
 export const VENUE_BILL_ROW_COLUMNS =
   "id, brand_id, money_path, provider, payment_status, total_cents, currency, " +
-  "expires_at, updated_at, buyer_email, mingla_fee_cents, " +
+  "expires_at, buyer_email, mingla_fee_cents, " +
   "platform_service_fee_cents, stripe_payment_intent_id, " +
   "stripe_checkout_session_id, stripe_account_id, paystack_reference, metadata";
 
 interface VenueBillRow extends VenueOrderContinuationRow {
   money_path: string;
-  updated_at: string | null;
   buyer_email: string | null;
   mingla_fee_cents: number | null;
   platform_service_fee_cents: number | null;
@@ -299,6 +299,15 @@ export async function sendVenueBillPaystack(
     });
     authorizationUrl = String(init.authorization_url ?? "");
   } catch (err) {
+    if (input.resumed) {
+      // A resume never fails the bill: the send that moved it onto the rail
+      // may still be initializing, and failing the order would make its bind
+      // lose a bill no guest has seen. The pad retries.
+      log("[venue-order-staff] paystack initialize failed on a resume", {
+        orderId: input.orderId,
+      });
+      return { ok: false, code: "internal_error" };
+    }
     // Only an order with nothing bound is marked failed (today's behaviour);
     // a bill another send bound meanwhile is live and is handed back.
     const failed = await markUnboundPaystackBillFailed(
@@ -321,6 +330,10 @@ export async function sendVenueBillPaystack(
   if (bind === "lost") {
     // Another send bound first. This link was never bound, so it is never
     // shown and cannot be paid; that send's bill is handed back instead.
+    log("[venue-order-staff] paystack bind lost; unbound transaction left unshown", {
+      orderId: input.orderId,
+      reference,
+    });
     return await resumeVenueBill(client, input.orderId, input.refusal, deps, log, {
       sendIfUnbound: false,
     });
@@ -382,6 +395,7 @@ export async function sendVenueBillStripe(
     applicationFeeCents: number;
     stripeAccountId: string;
     buyerStatusToken: string;
+    refusal: "transition_not_allowed" | "tab_bill_not_sendable";
   },
   deps: VenueBillDeps,
   log: Log = console.error,
@@ -390,7 +404,12 @@ export async function sendVenueBillStripe(
   try {
     intent = await deps.createPaymentIntent(
       venueBillPaymentIntentBody({
-        ...input,
+        orderId: input.orderId,
+        brandId: input.brandId,
+        totalCents: input.totalCents,
+        currency: input.currency,
+        buyerEmail: input.buyerEmail,
+        applicationFeeCents: input.applicationFeeCents,
         paymentMethodTypes: deps.paymentMethodTypes(),
       }),
       {
@@ -408,7 +427,15 @@ export async function sendVenueBillStripe(
     await deps.markFailed(input.orderId, deps.describeStripeFailure(err));
     return { ok: false, code: "internal_error" };
   }
-  await bindPaymentIntent(client, input.orderId, String(intent.id ?? ""));
+  const bound = await bindPaymentIntent(client, input.orderId, String(intent.id ?? ""), log);
+  // Never report a PaymentIntent the row does not hold: a retry under the
+  // same key returns it and binds it.
+  if (bound === "error") return { ok: false, code: "internal_error" };
+  if (bound === "taken") {
+    return await resumeVenueBill(client, input.orderId, input.refusal, deps, log, {
+      sendIfUnbound: false,
+    });
+  }
   return {
     ok: true,
     provider: "stripe",
@@ -422,17 +449,28 @@ export async function sendVenueBillStripe(
   };
 }
 
+/**
+ * Bind the PaymentIntent while none is bound. "taken" means one is bound
+ * already (another send of the same key); the caller hands that one back.
+ */
 async function bindPaymentIntent(
   client: ServiceClient,
   orderId: string,
   paymentIntentId: string,
-): Promise<void> {
-  if (paymentIntentId === "") return;
-  await client
+  log: Log,
+): Promise<"bound" | "taken" | "error"> {
+  if (paymentIntentId === "") return "error";
+  const { data, error } = await client
     .from("venue_orders")
     .update({ stripe_payment_intent_id: paymentIntentId })
     .eq("id", orderId)
-    .is("stripe_payment_intent_id", null);
+    .is("stripe_payment_intent_id", null)
+    .select("id");
+  if (error) {
+    log("[venue-order-staff] payment intent bind failed", { orderId });
+    return "error";
+  }
+  return Array.isArray(data) && data.length === 1 ? "bound" : "taken";
 }
 
 /**
@@ -512,9 +550,10 @@ export async function resumeVenueBill(
       };
     }
     // A reference with no stored link: a bill sent before links were stored.
-    log("[venue-order-staff] bill already out, no link to hand back", {
+    log("[venue-order-staff] bill out, cannot be handed back", {
       orderId,
       provider: "paystack",
+      reason: "no_stored_link",
     });
     return { ok: false, code: BILL_ALREADY_SENT };
   }
@@ -545,9 +584,17 @@ export async function resumeVenueBill(
     // parameters, from the row, return that send's PaymentIntent, while Stripe
     // still holds the key.
     if (!options.sendIfUnbound) return { ok: false, code: refusal };
-    const sentAt = row.updated_at === null ? NaN : Date.parse(row.updated_at);
+    // Anchored on when the bill was first sent (written once, with the move
+    // onto the rail), never updated_at, which every later write moves.
+    const sentAtRaw = (row.metadata as Record<string, unknown> | null)?.bill_sent_at;
+    const sentAt = typeof sentAtRaw === "string" ? Date.parse(sentAtRaw) : NaN;
     const now = (deps.now ?? Date.now)();
     if (!Number.isFinite(sentAt) || now - sentAt > STRIPE_IDEMPOTENCY_SAFE_MS) {
+      log("[venue-order-staff] bill out, cannot be handed back", {
+        orderId,
+        provider: "stripe",
+        reason: "no_payment_intent_bound",
+      });
       return { ok: false, code: BILL_ALREADY_SENT };
     }
     let intent: Record<string, unknown>;
@@ -586,7 +633,11 @@ export async function resumeVenueBill(
     ) {
       return { ok: false, code: BILL_ALREADY_SENT };
     }
-    await bindPaymentIntent(client, orderId, String(intent.id ?? ""));
+    const bound = await bindPaymentIntent(client, orderId, String(intent.id ?? ""), log);
+    if (bound === "error") return { ok: false, code: "internal_error" };
+    if (bound === "taken") {
+      return await resumeVenueBill(client, orderId, refusal, deps, log, { sendIfUnbound: false });
+    }
     return {
       ok: true,
       provider: "stripe",
