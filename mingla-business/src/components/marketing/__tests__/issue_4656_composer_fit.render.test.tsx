@@ -32,6 +32,7 @@ jest.mock("expo-haptics", () => ({
   selectionAsync: jest.fn(),
 }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
+jest.mock("expo-constants", () => ({ __esModule: true, default: { expoConfig: { extra: { EXPO_PUBLIC_MINGLA_BUSINESS_WEB_URL: "https://host.usemingla.com" } } } }));
 jest.mock("../../../services/supabase", () => ({
   supabase: { functions: { invoke: jest.fn() }, from: jest.fn() },
 }));
@@ -41,8 +42,11 @@ jest.mock("../../../services/marketing/marketingBookSendService", () => {
 });
 
 import { ComposerEditTabs, editTabMeta } from "../ComposerEditTabs";
+import { SmsComposeCard } from "../SmsComposeCard";
+import { linkableEventUrl, toLinkableEvents, type LinkableEventRow } from "../../../services/marketing/smsEventLinks";
 import { ComposerSentConfirmation } from "../ComposerSentConfirmation";
 import {
+  appendEventLink,
   sentChannelRow,
   sentGroupTitle,
   type SentChannelResult,
@@ -231,5 +235,102 @@ describe("#4656 the methods sent after the lead report their own outcome", () =>
     });
     expect(sent[0]).toMatchObject({ channel: "sms", ok: true, delivered: 0, deferred: 2, scheduled: false });
     expect(sent[1]).toMatchObject({ channel: "push", ok: true, scheduled: true });
+  });
+});
+
+const composeSource = (): string =>
+  fs.readFileSync(path.join(__dirname, "../../../../app/(tabs)/marketing/campaigns/compose.tsx"), "utf8");
+
+describe("#4656 typing mode: the message gets the screen while the keyboard is up", () => {
+  it("is on for phones while the keyboard is up, from the approved keyboard hook", () => {
+    const source = composeSource();
+    expect(source).toContain('import { useKeyboardIsVisible } from "../../../../src/wrappers/useKeyboardIsVisible";');
+    expect(source).toMatch(/const keyboardUp = useKeyboardIsVisible\(\);\s*const typingMode = !methodCardsFlow && keyboardUp;/);
+    expect(source).not.toMatch(/Keyboard\s*\.\s*addListener/);
+  });
+
+  it("hides the audience and Send by rows, never the editor", () => {
+    const source = composeSource();
+    const topRows = source.slice(source.indexOf("styles.topRows,"), source.indexOf('testID="composer-top-rows"'));
+    expect(topRows).toContain("typingMode ? styles.typingModeHidden : null");
+    // The editor slot is never hidden by typing mode (that would rebuild its WebView).
+    const slot = source.slice(source.indexOf('testID="composer-editor-slot"') - 1200, source.indexOf('testID="composer-editor-slot"'));
+    expect(slot).not.toContain("typingMode");
+  });
+
+  it("steps the Send bar aside and keeps it in the file for the layout gate", () => {
+    const source = composeSource();
+    expect(source).toMatch(/\{!typingMode \? \(\s*<>\s*(\{\/\*[\s\S]*?\*\/\}\s*)*<ComposerCommitScrim \/>[\s\S]*?<ComposerCommitBar/);
+  });
+
+  it("slims the method tabs and drops their counts while typing", () => {
+    const source = composeSource();
+    expect(source).toMatch(/<ComposerEditTabs\s*slim=\{typingMode\}/);
+    const renderer = mount(
+      <ComposerEditTabs slim channels={["email", "sms"]} active="email" onSelect={jest.fn()} reachFor={() => 3} />,
+    );
+    const row = byTestId(renderer, "composer-edit-tabs")[0];
+    expect(StyleSheet.flatten(row.props.style).padding).toBe(3);
+    const tabs = renderer.root.findAll((node: any) => node.props.accessibilityRole === "tab" && node.props.onPress);
+    expect(StyleSheet.flatten(tabs[0].props.style({ pressed: false })).minHeight).toBe(36);
+    expect(treeText(renderer.toJSON())).not.toContain("3 people");
+  });
+});
+
+describe("#4656 SMS + Event adds an event link", () => {
+  const row = (over: Partial<LinkableEventRow>): LinkableEventRow => ({
+    id: "e1",
+    title: "Detty December",
+    slug: "detty-dec",
+    event_type: "event",
+    status: "scheduled",
+    visibility: "public",
+    master_start_at: null,
+    ...over,
+  });
+
+  it("links only events a guest can open, on the right public path", () => {
+    expect(linkableEventUrl(row({}), "harmattan")).toMatch(/\/e\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ visibility: "hidden" }), "harmattan")).toMatch(/\/e\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ event_type: "trip" }), "harmattan")).toMatch(/\/t\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ event_type: "experience" }), "harmattan")).toMatch(/\/exp\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ status: "draft" }), "harmattan")).toBeNull();
+    expect(linkableEventUrl(row({ status: "cancelled" }), "harmattan")).toBeNull();
+    expect(linkableEventUrl(row({ visibility: "private" }), "harmattan")).toBeNull();
+    expect(linkableEventUrl(row({}), null)).toBeNull();
+    expect(linkableEventUrl(row({ slug: " " }), "harmattan")).toBeNull();
+    expect(toLinkableEvents([row({}), row({ id: "e2", status: "draft" })], "harmattan").map((e) => e.id)).toEqual(["e1"]);
+  });
+
+  it("appends the link once, after the text", () => {
+    expect(appendEventLink("Doors 8 PM.  ", "https://x/e/a/b")).toBe("Doors 8 PM. https://x/e/a/b");
+    expect(appendEventLink("", "https://x/e/a/b")).toBe("https://x/e/a/b");
+    expect(appendEventLink("See https://x/e/a/b", "https://x/e/a/b")).toBe("See https://x/e/a/b");
+  });
+
+  it("shows + Event beside + Form on the SMS card", () => {
+    const onAddEvent = jest.fn();
+    const renderer = mount(
+      <SmsComposeCard
+        value="Hi"
+        onChangeText={jest.fn()}
+        reachableSms={2}
+        currencyCode="NGN"
+        onAddEvent={onAddEvent}
+        onAddForm={jest.fn()}
+      />,
+    );
+    expect(byTestId(renderer, "sms-add-event")).toHaveLength(1);
+    expect(byTestId(renderer, "sms-add-form")).toHaveLength(1);
+    const button = renderer.root.find((node: any) => node.props.testID === "sms-add-event" && node.props.onPress);
+    act(() => button.props.onPress());
+    expect(onAddEvent).toHaveBeenCalled();
+  });
+
+  it("wires + Event to the picker and appends through the SMS edit path", () => {
+    const source = composeSource();
+    expect(source).toContain("onAddEvent={() => setEventLinkPickerOpen(true)}");
+    expect(source).toContain("setSmsBody(appendEventLink(smsBody, event.url));");
+    expect(source).toMatch(/const SmsEventLinkPicker = React\.lazy\(/);
   });
 });

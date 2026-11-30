@@ -94,6 +94,7 @@ import {
 // ORCH-0892 sweep showed it clean. Stage F.7's constraint (pell's WebView inside
 // a ScrollView blocks taps on iOS) is separately proven and stands.
 import { KeyboardAvoidingView } from "../../../../src/wrappers/SmartKeyboardAvoidingView";
+import { useKeyboardIsVisible } from "../../../../src/wrappers/useKeyboardIsVisible";
 // Extensionless on purpose: Metro resolves `.native` on iOS/Android and the web
 // variant (all zeros) on web, exactly as #1890 intends. The Done-bar budget is
 // DERIVED (53 on iOS 26+, 42 elsewhere, 0 on web) — never re-typed.
@@ -237,6 +238,7 @@ import { listGroupDrafts } from "../../../../src/services/marketing/marketingBoo
 import {
   bookPricingErrorCopy,
   unpricedSmsLine,
+  appendEventLink,
   type SentChannelResult,
 } from "../../../../src/services/marketing/campaignSendCopy";
 import {
@@ -374,6 +376,8 @@ export {
 // buttons are static and only call back.
 const loadFormsOwner = () => import("../../../../src/components/forms/formsOwner");
 const BlastFormPicker = React.lazy(() => loadFormsOwner().then((m) => ({ default: m.BlastFormPicker })));
+// #4656 — the SMS card's "+ Event" picker, loaded only when opened.
+const SmsEventLinkPicker = React.lazy(() => import("../../../../src/components/marketing/SmsEventLinkPicker"));
 const BlastFormBlock = React.lazy(() => loadFormsOwner().then((m) => ({ default: m.BlastFormBlock })));
 
 export default function ComposeCampaignRoute(): React.ReactElement {
@@ -746,6 +750,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // #4541 R4.2 — the form this Blast carries (one per campaign), and its picker.
   const [embeddedForm, setEmbeddedForm] = useState<{ formId: string; name: string | null } | null>(null);
   const [formPickerOpen, setFormPickerOpen] = useState(false);
+  const [eventLinkPickerOpen, setEventLinkPickerOpen] = useState(false);
   const openFormPicker = useCallback((): void => setFormPickerOpen(true), []);
   useEffect(() => {
     if (!showReview || !isBookAudience) return;
@@ -2086,6 +2091,11 @@ export default function ComposeCampaignRoute(): React.ReactElement {
     sendChannels.has("email") &&
     (sendChannels.has("sms") || sendChannels.has("push"));
   const activeEditTab: CampaignChannel = sendChannels.has(editTab) ? editTab : "email";
+  // #4656 — typing mode. On a phone, while the keyboard is up, the audience
+  // row, Send by and the Send bar step aside and the method tabs go slim, so
+  // the message being typed gets the screen. They come back when it closes.
+  const keyboardUp = useKeyboardIsVisible();
+  const typingMode = !methodCardsFlow && keyboardUp;
 
   // Reachability shown in the Who row + review sheet depends on the channel.
   const channelReachable =
@@ -2499,6 +2509,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                   style={[
                     styles.topRows,
                     isShort ? styles.topRowsShort : null,
+                    typingMode ? styles.typingModeHidden : null,
                   ]}
                   testID="composer-top-rows"
                 >
@@ -2538,6 +2549,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
 
                 {editTabsOn ? (
                   <ComposerEditTabs
+                    slim={typingMode}
                     channels={sortBlastChannels(sendChannels)}
                     active={activeEditTab}
                     onSelect={(kind) => {
@@ -2650,6 +2662,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                           void handlePickMms();
                         }}
                         onRemoveMedia={handleRemoveMms}
+                        onAddEvent={() => setEventLinkPickerOpen(true)}
                         onAddForm={embeddedForm === null ? openFormPicker : undefined}
                         appendedText={embeddedForm === null ? "" : BLAST_FORM_SMS_LINE}
                       />
@@ -2695,6 +2708,9 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                   between Band B and Band C. Absolutely positioning it over the
                   sheet would restore an overlap of exactly the kind RC-3
                   measured, just prettier. */}
+{/* #4656 — typing mode: the Send bar steps aside while the keyboard is up. */}
+              {!typingMode ? (
+                <>
               <ComposerCommitScrim />
 
               {/* BAND C. `onSendNow` and `onSchedule` were never two commands —
@@ -2732,6 +2748,8 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                 blockedReason={blockedReason}
                 submitting={scheduleMutation.isPending}
               />
+                </>
+              ) : null}
             </View>
           }
           preview={
@@ -2892,6 +2910,21 @@ export default function ComposeCampaignRoute(): React.ReactElement {
               : undefined
           }
         />
+        {eventLinkPickerOpen ? (
+          <React.Suspense fallback={null}>
+            <SmsEventLinkPicker
+              visible
+              brandId={brandId}
+              brandSlug={brandSlug}
+              onClose={() => setEventLinkPickerOpen(false)}
+              onPick={(event) => {
+                setSmsBody(appendEventLink(smsBody, event.url));
+                setIsDirty(true);
+                setEventLinkPickerOpen(false);
+              }}
+            />
+          </React.Suspense>
+        ) : null}
         {formPickerOpen ? (
           <React.Suspense fallback={null}>
             <BlastFormPicker
@@ -3071,6 +3104,8 @@ const styles = StyleSheet.create({
   // has its native views torn down, so the email WebView was rebuilt empty and
   // the host's email body vanished on a tab switch. Keep it laid out, out of
   // flow, invisible and untouchable instead.
+  // #4656 — typing mode hides the audience and Send by rows (no WebView here).
+  typingModeHidden: { display: "none" },
   editorSlotHidden: {
     position: "absolute",
     top: 0,
