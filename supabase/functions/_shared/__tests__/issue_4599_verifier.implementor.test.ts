@@ -511,6 +511,27 @@ const HELD_TICKET_CASES: ReadonlyArray<[string, number | null]> = [
   ["21 paid tickets × 2 nights.", null],
   ["We sold 21 paid tickets twice.", null],
   ["30 paid tickets and two sponsor tickets.", null],
+  // Retest 4: every number in a ticket sentence must be a ticket count or a
+  // plainly non-ticket quantity (allowlist); anything else withholds.
+  ["We sold 21 tickets 2x.", null],
+  ["42 paid tickets per night for 2 nights.", null],
+  ["21 tickets a night for two nights.", null],
+  ["We ran 2 shows of 21 tickets.", null],
+  ["42 tickets over 3 weekends.", null],
+  ["21 tickets across 2 shows.", null],
+  ["21 paid tickets each night.", null],
+  ["Capacity 60, 42 paid tickets, 6 staff.", 42],
+  ["42 tickets at NGN 12,000.", 42],
+  ["Doors at 9pm, 42 tickets sold.", 42],
+  ["Max 2 tickets per person, 42 sold tickets.", 42],
+  ["42 paid tickets on 20 December 2026.", 42],
+  // A word that is not a quantity no longer withholds.
+  ["Please double-check: 42 paid tickets.", 42],
+  ["42 paid tickets, 10 of them half-price tickets.", 42],
+  ["Two-night pass: 42 paid tickets.", 42],
+  // Still withheld, by the batch rule rather than the word: the second batch
+  // is not a plain holding clause.
+  ["40 paid tickets, and a couple of friends have 2 comp tickets.", null],
   // Still answered: a per-person limit is not a multiplier.
   ["42 paid tickets, max 2 tickets per person.", 42],
 ];

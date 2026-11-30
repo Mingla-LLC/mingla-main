@@ -4361,7 +4361,7 @@ function capabilityTruth(
 //    batch in a plain holding clause ("30 paid tickets and we would also have
 //    12 sponsor tickets"). Every other mix withholds the total.
 const TICKET_MENTION =
-  /\b(\d[\d,]*)\s+((?:(?!tickets?\b)[a-z][a-z'-]*\s+){0,3})tickets?\b/gi;
+  /\b(\d[\d,]*)\s+((?:(?!tickets?\b)[a-z][a-z'-]*\s+){0,2})tickets?\b/gi;
 const NOT_A_COUNT_WORD = /^(?:of|at|for|to|and|or|per|x|out|from|in)$/i;
 const TARGET_LABEL_WORD =
   /^(?:more|left|remaining|still|extra|additional|unsold|available|spare)$/i;
@@ -4394,32 +4394,131 @@ const HOLDING_CLAUSE = new RegExp(
   "i",
 );
 
-// #4599: a multiplier ("2 x 21 tickets", "21 paid tickets x2", "two batches
-// of 21", "3 tables of 10 tickets each", "twice") or a number written as a
-// word ("Forty-two paid tickets", "a dozen tickets") in a sentence about
-// tickets means the digit counts alone are not the total. Ari never computes
-// these; the held total is withheld.
-const TICKET_MULTIPLIER = new RegExp(
-  [
-    String.raw`\b\d[\d,]*\s*(?:x|×|\*)\s*\d`,
-    String.raw`\btickets?\s*(?:x|×|\*)\s*\d`,
-    String.raw`(?:^|\s)(?:x|×)\s*\d+\b`,
-    String.raw`\b(?:times|twice|thrice|double|doubled|triple|tripled)\b`,
-    String
-      .raw`\b(?:batch(?:es)?|sets?|lots?|rounds?|groups?|tables?|blocks?|bundles?|packs?|packages?|drops?|tranches?)\s+of\s+(?:\d|[a-z-]+\s+tickets?\b)`,
-    String.raw`\btickets?\s+each\b`,
-    String.raw`\beach\s+(?:with|of|having|has|had|holding)\s+\d`,
-  ].join("|"),
+// #4599: an ALLOWLIST gate, not a list of multiplier cues. In every owner
+// sentence that mentions tickets, each number must be a ticket count ("42 paid
+// tickets") or a plainly non-ticket quantity: a capacity or limit, a staff /
+// crew / performer headcount, a money amount, a clock time, a date or year, a
+// percentage, a per-person limit, an "of the N" pointer back to a count, or a
+// subset ("5 of them"). Any other number (nights, shows, weeks, tables,
+// batches, "2x", "x2", "for 2") or a number written as a word that quantifies
+// something ("two nights", "Forty-two paid tickets", "a dozen tickets") means
+// the digit counts may not be the total, so the total is withheld. Repeat words
+// that carry no number ("twice", "each night", "per show", "10 tickets each")
+// also withhold.
+const NUMBER_TOKEN = /\d+(?:,\d{3})*(?:[.:]\d+)?/g;
+const QUANTITY_NUMBER_WORDS =
+  "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million";
+const NUMBER_WORD = new RegExp(
+  String.raw`\b(?:${QUANTITY_NUMBER_WORDS})\b`,
+  "gi",
+);
+const NUMBER_WORD_COMPOUND = new RegExp(
+  String.raw`^-(?:${QUANTITY_NUMBER_WORDS})\b`,
   "i",
 );
-const SPELLED_TICKET_COUNT =
-  /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|dozens?|score|couple|pair|half)(?:-[a-z]+)?\s+(?:[a-z'-]+\s+){0,3}tickets?\b/i;
+const NOT_A_QUANTITY_ONE_BEFORE =
+  /\b(?:no|any|some|every|each|this|that|the|which|another|someone|anyone)\s+$/i;
+const COLLECTIVE_TICKET_QUANTITY =
+  /\b(?:couple|pair|dozens?|score|half)\s+(?:of\s+)?(?:[a-z][a-z'-]*\s+){0,2}tickets?\b/i;
+const REPEAT_WITHOUT_NUMBER =
+  /\b(?:twice|thrice|times|doubled|tripled)\b|\b(?:double|triple)\b(?!-)|\btickets?\s+each\b|\b(?:per|a|an|each|every)\s+(?:night|day|show|session|date|performance|evening|week|weekend|event|run|round)s?\b/i;
+const TICKET_COUNT_AFTER =
+  /^\s+((?:(?!tickets?\b)[a-z][a-z'-]*\s+){0,2})tickets?\b/i;
+const MONEY_BEFORE = /(?:₦|NGN|\$|£|€|USD|GBP|EUR)\s*$/i;
+const MONEY_AFTER =
+  /^\s*(?:k|m|bn)?\s*(?:naira|ngn|dollars?|pounds?|euros?|usd|gbp|eur)\b/i;
+const CAPACITY_BEFORE =
+  /\b(?:capacity|room limit|limit|max|maximum|cap|size|holds|fits|seats)\s*(?:is\s+|of\s+|=\s*|:\s*)?(?:up to\s+|only\s+)?$/i;
+const CAPACITY_AFTER =
+  /^\s*-?\s*(?:capacity|cap|max|(?:people|persons?|guests?)\s+(?:max|capacity|limit))\b/i;
+const HEADCOUNT_WORDS =
+  "staff|crew|volunteers?|performers?|djs?|artists?|musicians?|bartenders?|servers?|waiters?|security|bouncers?|ushers?|workers?|headcount";
+const HEADCOUNT_AFTER = new RegExp(
+  String.raw`^\s+(?:[a-z][a-z'-]*\s+)?(?:${HEADCOUNT_WORDS})\b`,
+  "i",
+);
+const HEADCOUNT_BEFORE = new RegExp(
+  String.raw`\b(?:${HEADCOUNT_WORDS})\s*(?:of\s+|is\s+|are\s+|=\s*|:\s*)?$`,
+  "i",
+);
+const PER_PERSON_AFTER =
+  /^\s+(?:[a-z][a-z'-]*\s+){0,2}per\s+(?:person|buyer|customer|guest|order|head|account)\b/i;
+const MONTHS =
+  "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december";
+const DATE_BEFORE = new RegExp(String.raw`\b(?:${MONTHS})\.?\s+$`, "i");
+const DATE_AFTER = new RegExp(
+  String
+    .raw`^(?:st|nd|rd|th)?\s+(?:of\s+)?(?:${MONTHS})\b|^(?:st|nd|rd|th)\b|^[/-]\d`,
+  "i",
+);
+const CLOCK_AFTER = /^\s*(?:am|pm|a\.m\.|p\.m\.|o'clock)\b|^\s*h\b/i;
+const PERCENT_AFTER = /^\s*(?:%|percent\b|per cent\b)/i;
+const POINTER_BEFORE = /\bof\s+the\s+$/i;
+const SUBSET_NUMBER_BEFORE =
+  /\b(?:among\s+(?:them|those|these)|including|of\s+which|of\s+(?:them|those|these))\s*,?\s*$/i;
+const SUBSET_NUMBER_AFTER =
+  /^\s+(?:are\s+)?(?:of|among|out\s+of)\s+(?:them|those|these|which|the\s+\d)/i;
 
-function ticketCountNeedsArithmetic(text: string): boolean {
-  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) =>
-    /\btickets?\b/i.test(sentence) &&
-    (TICKET_MULTIPLIER.test(sentence) || SPELLED_TICKET_COUNT.test(sentence))
-  );
+function allowedTicketSentenceNumber(
+  before: string,
+  token: string,
+  after: string,
+): boolean {
+  if (
+    /(?:^|[\s(])(?:x|×|\*)\s*$/i.test(before) || /^\s*(?:x|×|\*)/i.test(after)
+  ) {
+    return false;
+  }
+  const count = TICKET_COUNT_AFTER.exec(after);
+  if (
+    count &&
+    !count[1].trim().split(/\s+/).some((word) => NOT_A_COUNT_WORD.test(word))
+  ) {
+    return true;
+  }
+  return MONEY_BEFORE.test(before) || MONEY_AFTER.test(after) ||
+    CAPACITY_BEFORE.test(before) || CAPACITY_AFTER.test(after) ||
+    HEADCOUNT_BEFORE.test(before) || HEADCOUNT_AFTER.test(after) ||
+    PER_PERSON_AFTER.test(after) || PERCENT_AFTER.test(after) ||
+    CLOCK_AFTER.test(after) || token.includes(":") ||
+    /^(?:19|20)\d\d$/.test(token) ||
+    DATE_BEFORE.test(before) || DATE_AFTER.test(after) ||
+    POINTER_BEFORE.test(before) || SUBSET_NUMBER_BEFORE.test(before) ||
+    SUBSET_NUMBER_AFTER.test(after);
+}
+
+function ticketSentenceNumbersAllowed(sentence: string): boolean {
+  if (!/\btickets?\b/i.test(sentence)) return true;
+  if (
+    REPEAT_WITHOUT_NUMBER.test(sentence) ||
+    COLLECTIVE_TICKET_QUANTITY.test(sentence)
+  ) {
+    return false;
+  }
+  for (const match of sentence.matchAll(NUMBER_WORD)) {
+    const at = match.index ?? 0;
+    const before = sentence.slice(0, at);
+    const after = sentence.slice(at + match[0].length);
+    const hyphenated = after.startsWith("-");
+    if (hyphenated && !NUMBER_WORD_COMPOUND.test(after)) continue; // two-night
+    if (
+      /^one$/i.test(match[0]) &&
+      (/^\s+of\b|^'s\b/i.test(after) || NOT_A_QUANTITY_ONE_BEFORE.test(before))
+    ) {
+      continue;
+    }
+    return false;
+  }
+  for (const match of sentence.matchAll(NUMBER_TOKEN)) {
+    const at = match.index ?? 0;
+    // A digit glued to letters ("2x", "mp3") is read with its letters.
+    const before = sentence.slice(0, at);
+    const after = sentence.slice(at + match[0].length);
+    if (/[a-z]$/i.test(before) && !/(?:x|×)$/i.test(before)) continue;
+    if (/^x\b/i.test(after)) return false;
+    if (!allowedTicketSentenceNumber(before, match[0], after)) return false;
+  }
+  return true;
 }
 
 type HeldMention = { value: number; label: string; clean: boolean };
@@ -4433,8 +4532,8 @@ export function ownerHeldTicketTotal(ownerWords: string): number | null {
     /\bincl\.\s*/gi,
     "including ",
   );
-  if (ticketCountNeedsArithmetic(text)) return null;
   for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    if (!ticketSentenceNumbersAllowed(sentence)) return null;
     for (const match of sentence.matchAll(/\bof\s+the\s+(\d[\d,]*)\b/gi)) {
       ofTheNumbers.push(Number(match[1].replace(/,/g, "")));
     }
