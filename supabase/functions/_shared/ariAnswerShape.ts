@@ -493,7 +493,19 @@ export function preserveOwnerUncertainty(input: {
     INVENTED_ACTION.lastIndex = 0;
     // #4599: collapse horizontal whitespace only; newlines carry the
     // host-visible markdown list/heading structure.
-    text = text.replace(INVENTED_ACTION, " ")
+    const kept: string[] = [];
+    for (const line of text.split("\n")) {
+      INVENTED_ACTION.lastIndex = 0;
+      const stripped = line.replace(INVENTED_ACTION, " ");
+      // A line the removal emptied (or left holding only a list marker) goes,
+      // so a list is never split by a blank line.
+      if (
+        line.trim() && stripped !== line &&
+        !stripped.replace(/^\s*(?:[-*•]|\d+[.)])?\s*/, "").trim()
+      ) continue;
+      kept.push(stripped);
+    }
+    text = kept.join("\n")
       .replace(/(\S)[^\S\n]+/g, "$1 ")
       .replace(/ +\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")

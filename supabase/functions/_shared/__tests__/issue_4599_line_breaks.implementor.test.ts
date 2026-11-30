@@ -58,3 +58,46 @@ Deno.test("#4599 removing an invented-action sentence keeps the surrounding line
     true,
   );
 });
+
+Deno.test("#4599 a removed list sentence leaves no blank line in the list", () => {
+  const out = pipeline(
+    "* Item one.\n* I have contacted the venue for you.\n* Item three.",
+  );
+  assertEquals(out, "* Item one.\n* Item three.");
+});
+
+Deno.test("#4599 a replaced list item keeps its marker", () => {
+  const out = verifyAriTruthClaims({
+    text: "* Item one.\n* Turnout was 87%.\n* Item three.",
+    ownerTexts: ["how did it go?"],
+    observations: [],
+  }).text;
+  assertEquals(out.split("\n").length, 3);
+  assertEquals(/^\* I don't have a confirmed figure/m.test(out), true);
+});
+
+Deno.test("#4599 repeated structure lines are never deduplicated", () => {
+  const text = [
+    "Code one:",
+    "```",
+    "npm run build",
+    "```",
+    "Code two:",
+    "```",
+    "npm run test",
+    "```",
+    "",
+    "| Event | Status |",
+    "| --- | --- |",
+    "| A | On |",
+    "",
+    "| Event | Status |",
+    "| --- | --- |",
+    "| B | Off |",
+    "",
+    "---",
+    "Middle section.",
+    "---",
+  ].join("\n");
+  assertEquals(pipeline(text), text);
+});

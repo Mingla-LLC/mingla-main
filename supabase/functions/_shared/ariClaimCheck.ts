@@ -4185,6 +4185,18 @@ export function capacityRequestSentence(ownerWords: string): string {
 const MONEY_OR_PERCENT =
   /(?:₦|NGN\s*|£|GBP\s*|\$|USD\s*|€|EUR\s*)\s*\d[\d,.]*(?:\.\d+)?\s*[km]?|\b\d+(?:\.\d+)?\s*%/gi;
 
+const LIST_MARKER = /^(?:[-*•]|\d+[.)])\s+/;
+
+/**
+ * Only real prose of 12+ characters is deduplicated; code fences, table
+ * rows, horizontal rules, headings and short list lines are structure.
+ */
+function isRepeatableProse(line: string): boolean {
+  const text = line.trim();
+  return text.length >= 12 && /\p{L}/u.test(text) &&
+    !/^(?:```|~~~|\||#{1,6}\s|[-*_]{3,}\s*$)/.test(text);
+}
+
 /**
  * #4599: each sentence plus the exact whitespace that preceded it (line
  * breaks, blank lines, list indentation), so the checked reply keeps the
@@ -4584,7 +4596,12 @@ export function verifyAriTruthClaims(args: {
       }
     }
     if (reason) replacements.push({ reason, sentence });
-    if (!out.includes(next)) {
+    if (next !== sentence) {
+      // Keep the list marker when a list item is replaced.
+      const marker = LIST_MARKER.exec(sentence)?.[0] ?? "";
+      if (marker && !LIST_MARKER.test(next)) next = `${marker}${next}`;
+    }
+    if (!isRepeatableProse(next) || !out.includes(next)) {
       leads[out.length] = lead;
       out.push(next);
     }
