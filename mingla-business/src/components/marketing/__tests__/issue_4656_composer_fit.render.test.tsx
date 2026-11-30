@@ -421,3 +421,19 @@ describe("#4656 device check: + Event loads the brand's events", () => {
     await expect(listLinkableEvents("brand-1", "lanternroom")).rejects.toThrow("column does not exist");
   });
 });
+
+describe("#4656 device check: the line being typed in an email is never behind the keyboard", () => {
+  // The keyboard-avoiding wrapper measures against its parent (the route root),
+  // so the status bar and brand bar above the root were never counted and the
+  // last ~1 line of the email plus its toolbar sat behind the keyboard.
+  it("adds the route root's measured top on screen to the keyboard offset", () => {
+    const source = composeSource();
+    expect(source).toContain(
+      "keyboardVerticalOffset={DONE_BAR_OCCUPIED + MIN_VISIBLE_CLEARANCE + hostWindowTop}",
+    );
+    expect(source).toMatch(/<View\s+ref=\{hostRef\}\s+onLayout=\{measureHostTop\}/);
+    expect(source).toMatch(/hostRef\.current\?\.measureInWindow\(\(_x, y\) => setHostWindowTop\(Math\.max\(0, Math\.round\(y\)\)\)\)/);
+    // Web keeps its viewport pin; the native measurement never runs there.
+    expect(source).toMatch(/const measureHostTop = useCallback\(\(\): void => \{\s*if \(Platform\.OS === "web"\) return;/);
+  });
+});

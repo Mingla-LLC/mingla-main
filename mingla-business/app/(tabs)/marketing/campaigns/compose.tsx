@@ -2096,6 +2096,18 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // the message being typed gets the screen. They come back when it closes.
   const keyboardUp = useKeyboardIsVisible();
   const typingMode = !methodCardsFlow && keyboardUp;
+  // #4656 — the keyboard-avoiding wrapper measures itself against its PARENT
+  // (this route's root), not the screen, so everything above the root — the
+  // status bar and the Marketing brand bar — was never counted and the bottom
+  // of the email editor (the line being typed and its toolbar) sat behind the
+  // keyboard. The root's measured top on screen goes into the offset. Native
+  // only: on web the offset is ignored and the viewport pin does this job.
+  const hostRef = useRef<View | null>(null);
+  const [hostWindowTop, setHostWindowTop] = useState(0);
+  const measureHostTop = useCallback((): void => {
+    if (Platform.OS === "web") return;
+    hostRef.current?.measureInWindow((_x, y) => setHostWindowTop(Math.max(0, Math.round(y))));
+  }, []);
 
   // Reachability shown in the Who row + review sheet depends on the channel.
   const channelReachable =
@@ -2451,7 +2463,11 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   }
 
   return (
-    <View style={[styles.host, isWideDesktop ? styles.desktopHost : null]}>
+    <View
+      ref={hostRef}
+      onLayout={measureHostTop}
+      style={[styles.host, isWideDesktop ? styles.desktopHost : null]}
+    >
       <ComposerHeader
         title="New campaign"
         onBack={handleBack}
@@ -2476,7 +2492,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         // toolbar and the body's bottom behind the keyboard — RC-1's failure
         // mode reproduced inside the sheet. Android fallback if a physical run
         // misbehaves under edge-to-edge is `behavior="height"`, no other change.
-        keyboardVerticalOffset={DONE_BAR_OCCUPIED + MIN_VISIBLE_CLEARANCE}
+        keyboardVerticalOffset={DONE_BAR_OCCUPIED + MIN_VISIBLE_CLEARANCE + hostWindowTop}
       >
         {/* ORCH-0891 M2: ComposerCanvas wraps the editor column with a
             permanent right-hand EmailPreviewPane on wide-desktop. On
