@@ -79,7 +79,6 @@ import {
   type AriFlowPlaceMode,
   type AriFlowUploadKind,
 } from "./ariFlowCards";
-import type { PendingActionView } from "../../hooks/useAgentChat";
 import type { AriFeedbackReason } from "../../services/ariFeedbackService";
 
 // #3429 TRIM — this used to be a `React.lazy` "to keep the file-card module off
@@ -101,7 +100,10 @@ import type { ConfirmOutcome } from "./toolProposalTypes";
 // sentence #3184 owns, not a second wording of its own.
 import { ARI_CHAT_CONNECTION_COPY } from "../../screens/ari/ariChatErrorCopy";
 import { friendlyWebsiteSetupAnswer } from "./websiteSetupProposalCopy";
-import type { AriActiveTurn } from "../../hooks/useAgentChat";
+import type {
+  AriActiveTurn,
+  PendingActionView,
+} from "../../hooks/useAgentChat";
 import { AriTurnHeader } from "./AriTurnHeader";
 import { AriAnswerActions, AriNextPrompts } from "./AriAnswerActions";
 import {
@@ -302,6 +304,95 @@ type TurnItem = {
 };
 
 type ListItem = MessageRow | TurnItem;
+
+/**
+ * #4599 — one turn per owner message. Consecutive user rows keep the tight
+ * cluster gap and only the last keeps its tail; every Ari-side row joins the
+ * turn of its client turn id (or, for history without ids, of the owner row it
+ * follows). The pending proposal joins its proposal's turn and the live
+ * activity joins its own turn (or opens one at the tail), so the header and
+ * its orb are ONE element from "Sending…" to the answer.
+ */
+function buildAriTurnItems(
+  raw: MessageRow[],
+  messages: AgentMessage[],
+  pendingAction: PendingActionView | null,
+  activeTurn: AriActiveTurn | null,
+): ListItem[] {
+  const items: ListItem[] = [];
+  let ownerKey: string | null = null;
+  for (const row of raw) {
+    if (row.speaker === "user") {
+      const previous = items[items.length - 1];
+      if (previous?.kind === "message" && previous.speaker === "user") {
+        previous.tail = false;
+        row.gapAbove = ariThread.gapGroup;
+      }
+      items.push(row);
+      ownerKey = ariOwnerKeyOf(row.message);
+      continue;
+    }
+    const key = ariTurnKeyOf(row.message, ownerKey);
+    const previous = items[items.length - 1];
+    if (previous?.kind === "turn" && previous.key === key) {
+      previous.rows.push(row);
+      continue;
+    }
+    items.push({
+      kind: "turn",
+      key,
+      rows: [row],
+      pending: null,
+      live: null,
+      gapAbove: ariThread.gapTurn,
+    });
+  }
+  const tailTurn = (): TurnItem | null => {
+    const last = items[items.length - 1];
+    return last?.kind === "turn" ? last : null;
+  };
+  if (pendingAction) {
+    const proposalTurnId =
+      messages.find(
+        (message) =>
+          message.role === "assistant" &&
+          (message.tool_calls as { pending_action_id?: unknown } | null)
+            ?.pending_action_id === pendingAction.pending_action_id,
+      )?.client_turn_id ?? null;
+    const tail = tailTurn();
+    if (tail && (proposalTurnId === null || tail.key === proposalTurnId)) {
+      tail.pending = pendingAction;
+    } else {
+      items.push({
+        kind: "turn",
+        key: proposalTurnId ?? `pending:${pendingAction.pending_action_id}`,
+        rows: [],
+        pending: pendingAction,
+        live: null,
+        gapAbove: ariThread.gapTurn,
+      });
+    }
+  }
+  if (activeTurn) {
+    const owner = items.find(
+      (item): item is TurnItem =>
+        item.kind === "turn" && item.key === activeTurn.clientTurnId,
+    );
+    if (owner) {
+      owner.live = activeTurn;
+    } else {
+      items.push({
+        kind: "turn",
+        key: activeTurn.clientTurnId,
+        rows: [],
+        pending: null,
+        live: activeTurn,
+        gapAbove: ariThread.gapTurn,
+      });
+    }
+  }
+  return items;
+}
 
 export const MessageList: React.FC<MessageListProps> = ({
   messages,
@@ -544,78 +635,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   // cluster gap and only the last keeps its tail; every Ari-side row joins the
   // turn of its client turn id (or, for history without ids, of the owner row
   // it follows).
-  const items: ListItem[] = [];
-  let ownerKey: string | null = null;
-  for (const row of raw) {
-    if (row.speaker === "user") {
-      const previous = items[items.length - 1];
-      if (previous?.kind === "message" && previous.speaker === "user") {
-        previous.tail = false;
-        row.gapAbove = ariThread.gapGroup;
-      }
-      items.push(row);
-      ownerKey = ariOwnerKeyOf(row.message);
-      continue;
-    }
-    const key = ariTurnKeyOf(row.message, ownerKey);
-    const previous = items[items.length - 1];
-    if (previous?.kind === "turn" && previous.key === key) {
-      previous.rows.push(row);
-      continue;
-    }
-    items.push({
-      kind: "turn",
-      key,
-      rows: [row],
-      pending: null,
-      live: null,
-      gapAbove: ariThread.gapTurn,
-    });
-  }
-  const tailTurn = (): TurnItem | null => {
-    const last = items[items.length - 1];
-    return last?.kind === "turn" ? last : null;
-  };
-  if (pendingAction) {
-    const proposalTurnId =
-      messages.find(
-        (message) =>
-          message.role === "assistant" &&
-          (message.tool_calls as { pending_action_id?: unknown } | null)
-            ?.pending_action_id === pendingAction.pending_action_id,
-      )?.client_turn_id ?? null;
-    const tail = tailTurn();
-    if (tail && (proposalTurnId === null || tail.key === proposalTurnId)) {
-      tail.pending = pendingAction;
-    } else {
-      items.push({
-        kind: "turn",
-        key: proposalTurnId ?? `pending:${pendingAction.pending_action_id}`,
-        rows: [],
-        pending: pendingAction,
-        live: null,
-        gapAbove: ariThread.gapTurn,
-      });
-    }
-  }
-  if (activeTurn) {
-    const owner = items.find(
-      (item): item is TurnItem =>
-        item.kind === "turn" && item.key === activeTurn.clientTurnId,
-    );
-    if (owner) {
-      owner.live = activeTurn;
-    } else {
-      items.push({
-        kind: "turn",
-        key: activeTurn.clientTurnId,
-        rows: [],
-        pending: null,
-        live: activeTurn,
-        gapAbove: ariThread.gapTurn,
-      });
-    }
-  }
+  const items = buildAriTurnItems(raw, messages, pendingAction, activeTurn);
 
   // #4599 §5.8 — the action row and next prompts belong to the latest
   // finished answer only.
@@ -656,11 +676,9 @@ export const MessageList: React.FC<MessageListProps> = ({
     // A choice is live only when its message is the actual visible tail. Merely
     // being the most recent choices-bearing message is not enough: a later user
     // turn, receipt, cancellation or answer has already superseded it.
-    for (let index = raw.length - 1; index >= 0; index -= 1) {
-      const item = raw[index];
-      lastChoiceMessageId = choicesOf(item.message) ? item.message.id : null;
-      break;
-    }
+    const tailRow = raw[raw.length - 1];
+    lastChoiceMessageId =
+      tailRow && choicesOf(tailRow.message) ? tailRow.message.id : null;
   }
 
   // #3355 settled thread — pin only while the host is at the newest row (or
@@ -961,6 +979,13 @@ export const MessageList: React.FC<MessageListProps> = ({
           fallbackCurrentId: fallbackFlowArtefactId,
         })
       : null;
+    // #4599 §1.4 — an answer is never a bare card: when the server sends a
+    // card with no prose, the card's own sentence is the prose above it.
+    const proseText: string =
+      text ||
+      (m.role === "assistant" && rendition
+        ? rendition.body.trim() || rendition.title.trim()
+        : "");
     const renditionSuperseded = rendition
       ? formFlow
         ? formFlowStatus !== "live" || !online
@@ -971,10 +996,14 @@ export const MessageList: React.FC<MessageListProps> = ({
         {m.role === "user" && attachments.length ? (
           <AriSentAttachments attachments={attachments} surface={surface} />
         ) : null}
-        {text ? (
+        {proseText ? (
           <ChatBubble
             role={m.role === "user" ? "user" : "assistant"}
-            text={m.role === "user" ? friendlyWebsiteSetupAnswer(text) : text}
+            text={
+              m.role === "user"
+                ? friendlyWebsiteSetupAnswer(proseText)
+                : proseText
+            }
             tail={item.tail}
             reveal={
               m.role === "assistant" &&
@@ -1043,7 +1072,7 @@ export const MessageList: React.FC<MessageListProps> = ({
           </View>
         ) : null}
         {rendition && AriRenditionCard ? (
-          <View style={text ? styles.renditionAfterText : undefined}>
+          <View style={proseText ? styles.renditionAfterText : undefined}>
             <AriRenditionCard
               rendition={rendition}
               showOrb={false}

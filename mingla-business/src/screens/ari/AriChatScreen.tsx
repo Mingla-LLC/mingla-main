@@ -1762,7 +1762,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           attachments.attachments.length > 0 && attachments.allReady
         }
         disabled={brands.isLoading || !conversationSelectionReady}
-        sendDisabled={rateLimited || !online || !attachments.allReady}
+        sendDisabled={
+          chat.isSending || rateLimited || !online || !attachments.allReady
+        }
         // #4599 — the field stays editable while Ari works; Send becomes
         // Stop. A second send waits for the active turn (the hook's
         // dispatch gate), so the typed text is simply kept.

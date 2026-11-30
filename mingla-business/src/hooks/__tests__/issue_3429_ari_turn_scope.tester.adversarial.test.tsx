@@ -81,10 +81,10 @@ describe("#3429 LocalTurn ownership and scope adversarial seams", () => {
     expect(reliability).toMatch(/return \(text\.trim\(\)\.length > 0 \|\| hasReadyAttachments\) && !disabled\s*&&\s*!sendDisabled;/);
     expect(screen).toContain("disabled={brands.isLoading || !conversationSelectionReady}");
     expect(screen).toMatch(
-      /sendDisabled=\{\s*rateLimited\s*\|\|\s*!online\s*\|\|\s*!attachments\.allReady\s*\}/,
+      /sendDisabled=\{\s*chat\.isSending\s*\|\|\s*rateLimited\s*\|\|\s*!online\s*\|\|\s*!attachments\.allReady\s*\}/,
     );
-    // #4599 — a live turn no longer disables the composer: the field stays
-    // editable and Send becomes Stop (InputBar `working`).
+    // #4599 — a live turn keeps the field editable (only `disabled` locks
+    // it) and turns Send into Stop (InputBar `working`).
     expect(screen).toMatch(/working=\{ariWorking\}/);
     expect(screen).toMatch(
       /hasReadyAttachments=\{\s*attachments\.attachments\.length > 0\s*&&\s*attachments\.allReady\s*\}/,

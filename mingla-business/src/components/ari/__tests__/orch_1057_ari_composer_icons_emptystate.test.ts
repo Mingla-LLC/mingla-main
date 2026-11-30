@@ -62,10 +62,8 @@ describe("ORCH-1057 · Item A — Ember Send button", () => {
     // text with no ready attachment is still false — proven behaviourally by
     // issue_3429_ari_delivery_state.implementor.test.ts, and the exact call
     // shape is pinned by issue_3429_ari_turn_scope.tester.adversarial.test.tsx.
-    // #4599 — while a turn is active the same button is Stop (never Send),
-    // so `canSend` also requires `!working`.
     expect(inputBar).toMatch(
-      /const\s+canSend\s*=\s*!working\s*&&\s*isAriSendReady\(text,\s*hasReadyAttachments,\s*disabled,\s*sendDisabled\)/,
+      /const\s+canSend\s*=\s*isAriSendReady\(text,\s*hasReadyAttachments,\s*disabled,\s*sendDisabled\)/,
     );
     // ...and that drives both the Pressable disabled prop and a11y state
     // (Stop is the one live control while Ari works).

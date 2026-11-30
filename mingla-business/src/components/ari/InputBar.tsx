@@ -133,9 +133,9 @@ export const InputBar: React.FC<InputBarProps> = ({
   const setText = onChangeText ?? setInternalText;
   const reduceMotion = useReducedMotion();
 
-  const canSend =
-    !working &&
-    isAriSendReady(text, hasReadyAttachments, disabled, sendDisabled);
+  // The screen's sendDisabled already includes "a turn is in flight"; Send
+  // is additionally inert while `working` (the button is Stop then).
+  const canSend = isAriSendReady(text, hasReadyAttachments, disabled, sendDisabled);
   const showStop = working && !!onStop;
 
   // #4599 — Send ↔ Stop morph (native; web uses CSS transitions below).
@@ -179,7 +179,7 @@ export const InputBar: React.FC<InputBarProps> = ({
   }));
 
   const handleSend = (): void => {
-    if (!canSend) return;
+    if (!canSend || working) return;
     const t = text.trim();
 
     if (reduceMotion) {
