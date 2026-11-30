@@ -4185,10 +4185,6 @@ export function capacityRequestSentence(ownerWords: string): string {
 const MONEY_OR_PERCENT =
   /(?:₦|NGN\s*|£|GBP\s*|\$|USD\s*|€|EUR\s*)\s*\d[\d,.]*(?:\.\d+)?\s*[km]?|\b\d+(?:\.\d+)?\s*%/gi;
 
-function truthSentences(text: string): string[] {
-  return truthSentenceParts(text).map((part) => part.sentence);
-}
-
 /**
  * #4599: each sentence plus the exact whitespace that preceded it (line
  * breaks, blank lines, list indentation), so the checked reply keeps the
