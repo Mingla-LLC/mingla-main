@@ -2626,6 +2626,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                 !(editTabsOn && activeEditTab === "email") ? (
                   <ComposerMethodCards
                     inFlow={methodCardsFlow}
+                    typingMode={typingMode}
                     style={methodCardsFlow
                       ? styles.methodCardsInFlow
                       : [

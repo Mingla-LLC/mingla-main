@@ -17,30 +17,10 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { useQuery } from "@tanstack/react-query";
 
 import { color, radius, space, type } from "../../constants/designSystem";
-import {
-  LINKABLE_VISIBILITY,
-  toLinkableEvents,
-  type LinkableEvent,
-  type LinkableEventRow,
-} from "../../services/marketing/smsEventLinks";
-import { supabase } from "../../services/supabase";
+import { listLinkableEvents, type LinkableEvent } from "../../services/marketing/smsEventLinks";
 import { Button } from "../ui/Button";
 import { Sheet } from "../ui/Sheet";
 import { SheetScrollLayout } from "../ui/SheetScrollLayout";
-
-async function listLinkableEvents(brandId: string, brandSlug: string | null): Promise<LinkableEvent[]> {
-  const { data, error } = await supabase
-    .from("events_with_master_date_view")
-    .select("id, title, slug, event_type, status, visibility, master_start_at")
-    .eq("brand_id", brandId)
-    .is("deleted_at", null)
-    .eq("status", "scheduled")
-    .in("visibility", [...LINKABLE_VISIBILITY])
-    .order("master_start_at", { ascending: false, nullsFirst: false })
-    .limit(50);
-  if (error) throw error;
-  return toLinkableEvents((data ?? []) as LinkableEventRow[], brandSlug);
-}
 
 export interface SmsEventLinkPickerProps {
   visible: boolean;
