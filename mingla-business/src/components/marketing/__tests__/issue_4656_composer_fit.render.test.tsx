@@ -437,3 +437,14 @@ describe("#4656 device check: the line being typed in an email is never behind t
     expect(source).toMatch(/const measureHostTop = useCallback\(\(\): void => \{\s*if \(Platform\.OS === "web"\) return;/);
   });
 });
+
+describe("#4656 device check: the phone preview opens on the method being edited", () => {
+  it("sets the preview tab to the edit tab before opening, and labels to match", () => {
+    const source = composeSource();
+    expect(source).toMatch(
+      /const openPreviewOnEditTab = \(\): void => \{\s*if \(editTabsOn\) setPreviewTab\(activeEditTab\);\s*setShowPreview\(true\);\s*\};/,
+    );
+    expect(source).toContain("onPreview={openPreviewOnEditTab}");
+    expect(source).toContain('previewOpensOn === "email" ? "Preview email" : "Preview message"');
+  });
+});

@@ -2091,6 +2091,13 @@ export default function ComposeCampaignRoute(): React.ReactElement {
     sendChannels.has("email") &&
     (sendChannels.has("sms") || sendChannels.has("push"));
   const activeEditTab: CampaignChannel = sendChannels.has(editTab) ? editTab : "email";
+  // #4656 — the phone preview opens on the method being edited, not on
+  // whichever preview tab was picked last.
+  const openPreviewOnEditTab = (): void => {
+    if (editTabsOn) setPreviewTab(activeEditTab);
+    setShowPreview(true);
+  };
+  const previewOpensOn: CampaignChannel = editTabsOn ? activeEditTab : channel;
   // #4656 — typing mode. On a phone, while the keyboard is up, the audience
   // row, Send by and the Send bar step aside and the method tabs go slim, so
   // the message being typed gets the screen. They come back when it closes.
@@ -2733,9 +2740,9 @@ export default function ComposeCampaignRoute(): React.ReactElement {
               {/* BAND C. `onSendNow` and `onSchedule` were never two commands —
                   BOTH opened the same review sheet. One commit, one mode. */}
               <ComposerCommitBar
-                onPreview={() => setShowPreview(true)}
+                onPreview={openPreviewOnEditTab}
                 previewLabel={
-                  channel === "email" ? "Preview email" : "Preview message"
+                  previewOpensOn === "email" ? "Preview email" : "Preview message"
                 }
                 onPickTime={() => {
                   // The picker sets WHEN. It no longer needs the fields to
