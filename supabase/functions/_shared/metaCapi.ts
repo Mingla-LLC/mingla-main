@@ -134,11 +134,69 @@ export async function sendMetaConversion(
     if (res.status >= 200 && res.status < 300) {
       return { channel: "meta", status: "sent", httpStatus: res.status };
     }
-    return { channel: "meta", status: "failed", reason: `http_${res.status}`, httpStatus: res.status };
+    let reason = `http_${res.status}`;
+    try {
+      reason = metaFailureReason(await res.json(), res.status);
+    } catch {
+      // Empty or non-JSON response: the HTTP status remains the only evidence.
+    }
+    return {
+      channel: "meta",
+      status: "failed",
+      reason,
+      httpStatus: res.status,
+    };
   } catch (err) {
     const reason = err instanceof Error && err.name === "AbortError" ? "timeout" : "network_error";
     return { channel: "meta", status: "failed", reason };
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Meta returns Graph API errors inside a JSON `error` envelope even when the
+// HTTP status is 400. Keep only the documented numeric code/subcode: messages
+// and trace ids are neither stable nor safe to persist in provider_response.
+const META_AUTH_ERROR_CODES = new Set([3, 10, 102, 190]);
+const META_TRANSIENT_ERROR_CODES = new Set([
+  1,
+  2,
+  4,
+  17,
+  32,
+  341,
+  368,
+  613,
+  80004,
+]);
+
+function metaErrorNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+function metaFailureReason(payload: unknown, httpStatus: number): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return `http_${httpStatus}`;
+  }
+  const error = (payload as Record<string, unknown>).error;
+  if (!error || typeof error !== "object" || Array.isArray(error)) {
+    return `http_${httpStatus}`;
+  }
+  const record = error as Record<string, unknown>;
+  const code = metaErrorNumber(record.code);
+  if (code === null) return `http_${httpStatus}`;
+  const subcode = metaErrorNumber(record.error_subcode);
+  const suffix = subcode === null ? `${code}` : `${code}_${subcode}`;
+  if (
+    META_AUTH_ERROR_CODES.has(code) ||
+    (code >= 200 && code <= 299)
+  ) {
+    return `meta_auth_${suffix}`;
+  }
+  if (META_TRANSIENT_ERROR_CODES.has(code)) {
+    return `meta_transient_${suffix}`;
+  }
+  return `meta_payload_${suffix}`;
 }

@@ -57,7 +57,9 @@ export const NOT_APPLICABLE_REASONS: ReadonlySet<string> = new Set([
   "no_channel_event",
 ]);
 
-export function classifyReason(reason: string | null | undefined): FailureClass {
+export function classifyReason(
+  reason: string | null | undefined,
+): FailureClass {
   if (typeof reason !== "string" || reason.length === 0) return "unknown";
   if (CONFIG_REASONS.has(reason)) return "config";
   if (AUTH_REASONS.has(reason)) return "auth";
@@ -65,6 +67,12 @@ export function classifyReason(reason: string | null | undefined): FailureClass 
   if (reason === "consent_pending_retryable") return "consent_pending";
   if (NOT_APPLICABLE_REASONS.has(reason)) return "not_applicable";
   if (TRANSIENT_REASONS.has(reason)) return "transient";
+  // #4640: Meta returns credential, throttling and payload failures through
+  // the same HTTP 400 envelope. The sender keeps only its numeric code/subcode
+  // and prefixes the documented recovery class; no provider message is stored.
+  if (/^meta_auth_\d+(?:_\d+)?$/.test(reason)) return "auth";
+  if (/^meta_transient_\d+(?:_\d+)?$/.test(reason)) return "transient";
+  if (/^meta_payload_\d+(?:_\d+)?$/.test(reason)) return "payload";
   const http = /^http_(\d{3})$/.exec(reason);
   if (http) {
     const code = Number(http[1]);
