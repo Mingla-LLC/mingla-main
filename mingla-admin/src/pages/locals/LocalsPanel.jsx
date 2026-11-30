@@ -4,19 +4,24 @@
 // plus an explicit watched-all attestation.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+<<<<<<< HEAD
 import { FileSignature, MapPin, RefreshCw, Users, Video } from "lucide-react";
+=======
+>>>>>>> 2cab4f580 (toward #4187: add Admin program messaging)
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input, Textarea, Toggle } from "../../components/ui/Input";
 import { AlertCard, SectionCard } from "../../components/ui/Card";
 import { Tabs } from "../../components/ui/Tabs";
 import { useToast } from "../../context/ToastContext";
+import { ProgramConversationPanel } from "../../components/programs/ProgramConversationPanel";
 import {
   confirmLocalSocialPost,
   decideLocalApplication,
   decideLocalReview,
   getCreatorMediaPlayback,
   getLocalQueue,
+  listLocalProgramPeople,
   prepareLocalPayout,
   saveCityProgram,
   voidLocalMonth,
@@ -343,9 +348,78 @@ function CityProgramsWorkspace({ queue, freeCities, onSave }) {
   return <div className="space-y-4" data-testid="local-city-programs"><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{queue.programs.map((program) => { const rate = programRate(program); return <CityCard key={`${program.city_id}:${program.seats}:${rate.minor}:${rate.currency}:${program.is_open}`} program={program} onSave={onSave} />; })}</div>{!queue.programs.length ? <SectionCard><QueueEmpty title="No city programs yet" detail="Create the first city program below." /></SectionCard> : null}<SectionCard title="Add a city" subtitle="Each city has its own seats, monthly rate, payout currency, and application state."><NewCityForm cities={freeCities} onSave={onSave} /></SectionCard></div>;
 }
 
+function localStatusWord(person) {
+  if (person.has_local_record && person.program_status === "active") return "Active Local";
+  if (person.has_local_record) return String(person.program_status || "Local").replaceAll("_", " ");
+  return APPLICATION_STATUS_WORDS[person.program_status] ?? String(person.program_status || "Applicant").replaceAll("_", " ");
+}
+
+function LocalMessagesWorkspace({ people }) {
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return people;
+    return people.filter((person) => [person.display_name, person.city, localStatusWord(person)]
+      .some((value) => String(value || "").toLowerCase().includes(needle)));
+  }, [people, query]);
+  const selected = filtered.find((person) => person.target_user_id === selectedId) ?? filtered[0] ?? null;
+
+  return (
+    <div className="grid min-w-0 gap-4 min-[1050px]:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.4fr)]" role="tabpanel" id="tabpanel-messages">
+      <SectionCard title="Locals and applicants" subtitle={`${people.length} people can receive a program message`} noPadding>
+        <div className="border-b border-[var(--gray-200)] p-3">
+          <Input aria-label="Search Locals and applicants" placeholder="Search by name, city or status" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        {filtered.length ? (
+          <ul className="max-h-[560px] divide-y divide-[var(--gray-200)] overflow-y-auto">
+            {filtered.map((person) => {
+              const active = person.target_user_id === selected?.target_user_id;
+              return (
+                <li key={person.target_user_id}>
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedId(person.target_user_id)}
+                    className={`w-full px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-brand-500)] ${active ? "bg-[var(--color-brand-50)]" : "hover:bg-[var(--gray-50)]"}`}
+                  >
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="min-w-0">
+                        <strong className="block truncate text-sm text-[var(--color-text-primary)]">{person.display_name}</strong>
+                        <span className="mt-0.5 block truncate text-xs text-[var(--color-text-secondary)]">{person.city || "City unavailable"} · {localStatusWord(person)}</span>
+                      </span>
+                      {person.conversation_id ? <Badge variant="brand">Chat</Badge> : null}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p className="px-5 py-10 text-center text-sm text-[var(--color-text-secondary)]">No people match that search.</p>}
+      </SectionCard>
+      <div className="min-w-0 self-start">
+        {selected ? (
+          <ProgramConversationPanel
+            key={selected.target_user_id}
+            programKind="local"
+            targetUserId={selected.target_user_id}
+            recipientName={selected.display_name}
+          />
+        ) : (
+          <SectionCard><p className="py-12 text-center text-sm text-[var(--color-text-secondary)]">Choose a Local or applicant to message.</p></SectionCard>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function LocalsPanel() {
   const { addToast } = useToast();
+<<<<<<< HEAD
   const [queue, setQueue] = useState({ agreement: null, cities: [], programs: [], applications: [], picks: [], reviews: [], payouts: [] });
+=======
+  const [queue, setQueue] = useState({ cities: [], programs: [], applications: [], picks: [], reviews: [], payouts: [], people: [] });
+>>>>>>> 2cab4f580 (toward #4187: add Admin program messaging)
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -361,12 +435,26 @@ export function LocalsPanel() {
   const [mediaReviewed, setMediaReviewed] = useState({});
   const [socialChecks, setSocialChecks] = useState({});
   const load = useCallback(async () => {
+<<<<<<< HEAD
     setLoadError(""); setLoading(true);
     try { setQueue(await getLocalQueue()); setLoaded(true); }
     catch (cause) { setLoadError(programErrorMessage(cause, "Couldn't load Mingla Locals. Try again.")); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+=======
+    setLoadError("");
+    try {
+      const [nextQueue, people] = await Promise.all([getLocalQueue(), listLocalProgramPeople()]);
+      setQueue({ ...nextQueue, people });
+    } catch (cause) { setLoadError(programErrorMessage(cause, "Couldn't load Mingla Locals. Try again.")); }
+  }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+>>>>>>> 2cab4f580 (toward #4187: add Admin program messaging)
   const run = async (key, action, success) => {
     setBusy(key); setRowError((current) => ({ ...current, [key]: undefined }));
     try { await action(); addToast({ variant: "success", title: success }); await load(); }
@@ -385,6 +473,7 @@ export function LocalsPanel() {
     finally { setMediaLoading(null); }
   };
   const tabs = [
+    { id: "messages", label: `Messages · ${queue.people.length}` },
     { id: "applications", label: `Applications · ${queue.applications.length}` },
     { id: "picks", label: `Picks · ${queue.picks.length}` },
     { id: "reviews", label: `Reviews · ${queue.reviews.length}` },
@@ -399,6 +488,7 @@ export function LocalsPanel() {
       <ProgramSummary programs={queue.programs} agreement={queue.agreement} loading={loading} onRefresh={() => void load()} />
       <div className="space-y-4">
         <Tabs tabs={tabs} activeTab={tab} onChange={setTab} />
+<<<<<<< HEAD
         <div role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === "applications" ? <ApplicationWorkspace queue={queue} selectedId={selectedApplicationId} onSelect={setSelectedApplicationId} busy={busy} rowError={rowError} run={run} /> : null}
           {tab === "picks" ? <PicksWorkspace picks={queue.picks} voidReason={voidReason} setVoidReason={setVoidReason} rowError={rowError} busy={busy} run={run} /> : null}
@@ -406,6 +496,130 @@ export function LocalsPanel() {
           {tab === "payouts" ? <PayoutsWorkspace payouts={queue.payouts} rowError={rowError} busy={busy} run={run} /> : null}
           {tab === "city-programs" ? <CityProgramsWorkspace queue={queue} freeCities={freeCities} onSave={saveProgram} /> : null}
         </div>
+=======
+
+        {tab === "messages" ? <LocalMessagesWorkspace people={queue.people} /> : null}
+
+        {tab === "applications" ? (
+          <div className="space-y-3" role="tabpanel" id="tabpanel-applications">
+            <Input
+              label="Approved agreement version"
+              value={agreementVersion}
+              onChange={(e) => setAgreementVersion(e.target.value)}
+              placeholder="Required before accepting anyone"
+              helper="The version of the Local agreement the person signs when seated."
+            />
+            {queue.applications.map((a) => (
+              <Row key={a.id}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium text-[var(--color-text-primary)]">{a.display_name ?? a.name ?? "Applicant"} · {a.city}</p>
+                  <Badge variant={a.status === "shortlisted" ? "brand" : "default"}>{APPLICATION_STATUS_WORDS[a.status] ?? "New"}</Badge>
+                </div>
+                {handleList(a.handles).length ? <p className="text-xs text-[var(--color-text-secondary)]">{handleList(a.handles).join(" · ")}</p> : null}
+                <p className="text-sm text-[var(--color-text-primary)]">{a.why}</p>
+                {Array.isArray(a.sample_links) && a.sample_links.length ? (
+                  <ul className="flex flex-wrap gap-x-3 text-xs">
+                    {a.sample_links.map((link, i) => (
+                      <li key={`${a.id}-${i}`}><a className="text-[var(--color-brand-600)] hover:underline" href={String(link)} target="_blank" rel="noreferrer noopener">Sample {i + 1}</a></li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" loading={busy === `app-${a.id}-shortlisted`} onClick={() => void run(`app-${a.id}-shortlisted`, () => decideLocalApplication(a.id, "shortlisted"), "Shortlisted.")}>Shortlist</Button>
+                  <Button size="sm" disabled={!agreementVersion.trim()} loading={busy === `app-${a.id}-accepted`} onClick={() => void run(`app-${a.id}-accepted`, () => decideLocalApplication(a.id, "accepted", agreementVersion), "Local seated.")}>Seat Local</Button>
+                  <Button size="sm" variant="secondary" loading={busy === `app-${a.id}-waitlisted`} onClick={() => void run(`app-${a.id}-waitlisted`, () => decideLocalApplication(a.id, "waitlisted"), "Waitlisted.")}>Waitlist</Button>
+                  <Button size="sm" variant="secondary" loading={busy === `app-${a.id}-rejected`} onClick={() => void run(`app-${a.id}-rejected`, () => decideLocalApplication(a.id, "rejected"), "Application declined.")}>Decline</Button>
+                </div>
+                {Object.entries(rowError).filter(([k, v]) => v && k.startsWith(`app-${a.id}`)).map(([k, v]) => <p key={k} role="alert" className="text-xs text-[var(--color-error-700)]">{v}</p>)}
+              </Row>
+            ))}
+            {!queue.applications.length ? <p className="text-sm text-[var(--color-text-secondary)]">No Local applications need review.</p> : null}
+          </div>
+        ) : null}
+
+        {tab === "picks" ? (
+          <div className="space-y-3" role="tabpanel" id="tabpanel-picks">
+            <p className="text-sm text-[var(--color-text-secondary)]">This month's places. Picks are checked automatically; cancel one only if it breaks the rules.</p>
+            {queue.picks.map((p) => (
+              <Row key={p.local_month_id}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium text-[var(--color-text-primary)]">{p.local_name} · {p.place_name}</p>
+                  <Badge variant="default">{LOCAL_MONTH_WORDS[p.status] ?? "Picked"} · {monthWord(p.month)}</Badge>
+                </div>
+                {p.blocked_reason ? <p className="text-sm text-[var(--color-warning-700)]">{p.blocked_reason}</p> : null}
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="w-full sm:w-72">
+                    <Input aria-label="Reason for cancelling this pick" placeholder="Reason for cancelling" value={voidReason[p.local_month_id] ?? ""} onChange={(e) => setVoidReason((r) => ({ ...r, [p.local_month_id]: e.target.value }))} />
+                  </div>
+                  <Button size="sm" variant="danger" disabled={!String(voidReason[p.local_month_id] ?? "").trim()} loading={busy === `pick-${p.local_month_id}`} onClick={() => void run(`pick-${p.local_month_id}`, () => voidLocalMonth(p.local_month_id, voidReason[p.local_month_id]), "Pick cancelled.")}>Cancel pick</Button>
+                </div>
+                {rowError[`pick-${p.local_month_id}`] ? <p role="alert" className="text-xs text-[var(--color-error-700)]">{rowError[`pick-${p.local_month_id}`]}</p> : null}
+              </Row>
+            ))}
+            {!queue.picks.length ? <p className="text-sm text-[var(--color-text-secondary)]">No picks need a look.</p> : null}
+          </div>
+        ) : null}
+
+        {tab === "reviews" ? (
+          <div className="space-y-3" role="tabpanel" id="tabpanel-reviews">
+            {queue.reviews.map((item) => {
+              const key = `rev-${item.local_month_id}`;
+              const reasonText = reasons[item.local_month_id] ?? "";
+              const reasonList = reasonText.split("\n").map((r) => r.trim()).filter(Boolean);
+              const social = item.review?.social_check_status;
+              return (
+                <Row key={item.local_month_id}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium text-[var(--color-text-primary)]">{item.local_name} at {item.place_name}</p>
+                    <Badge variant={item.status === "changes_requested" ? "warning" : "brand"}>{LOCAL_MONTH_WORDS[item.status] ?? "Review sent"} · {monthWord(item.month)}</Badge>
+                  </div>
+                  <p className="text-sm font-medium text-[var(--color-text-primary)]">{"★".repeat(Number(item.review?.rating ?? 0))}<span className="sr-only">{item.review?.rating} out of 5</span> {item.review?.title}</p>
+                  <p className="whitespace-pre-line text-sm text-[var(--color-text-secondary)]">{item.review?.body}</p>
+                  <p className="text-xs">
+                    <Badge variant={social === "passed" ? "success" : social === "failed" ? "error" : "warning"}>{SOCIAL_CHECK_WORDS[social] ?? "Social post not checked yet"}</Badge>
+                    {item.review?.social_post_url ? <a className="ml-2 text-[var(--color-brand-600)] hover:underline" href={item.review.social_post_url} target="_blank" rel="noreferrer noopener">Open post</a> : null}
+                  </p>
+                  {item.status === "submitted" ? (
+                    <>
+                      <Textarea label="Changes to ask for (one per line)" className="min-h-20 font-sans" value={reasonText} onChange={(e) => setReasons((r) => ({ ...r, [item.local_month_id]: e.target.value }))} />
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" loading={busy === `${key}-approve`} onClick={() => void run(`${key}-approve`, () => decideLocalReview(item.local_month_id, "approve"), "Review approved and published.")}>Approve and publish</Button>
+                        <Button size="sm" variant="secondary" disabled={!reasonList.length} loading={busy === `${key}-changes`} onClick={() => void run(`${key}-changes`, () => decideLocalReview(item.local_month_id, "changes_requested", reasonList), "Changes requested.")}>Request changes</Button>
+                      </div>
+                    </>
+                  ) : <p className="text-xs text-[var(--color-text-secondary)]">Waiting for the Local to send changes.</p>}
+                  {Object.entries(rowError).filter(([k, v]) => v && k.startsWith(key)).map(([k, v]) => <p key={k} role="alert" className="text-xs text-[var(--color-error-700)]">{v}</p>)}
+                </Row>
+              );
+            })}
+            {!queue.reviews.length ? <p className="text-sm text-[var(--color-text-secondary)]">No Local reviews need a decision.</p> : null}
+          </div>
+        ) : null}
+
+        {tab === "payouts" ? (
+          <div className="space-y-2" role="tabpanel" id="tabpanel-payouts">
+            {queue.payouts.map((item) => {
+              const key = `pay-${item.local_month_id}`;
+              return (
+                <div key={item.local_month_id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-3 text-sm">
+                  <span className="text-[var(--color-text-primary)]">
+                    {item.local_name} · {monthWord(item.month)}
+                    {item.amount_minor ? ` · ${money(item.amount_minor, item.currency)}` : ""}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <Badge variant={item.share_status === "paid" ? "success" : item.share_status === "releasable" ? "info" : "warning"} dot>{moneyStateWord(item.share_status)}</Badge>
+                    {!item.share_status ? (
+                      <Button size="sm" variant="secondary" loading={busy === key} onClick={() => void run(key, () => prepareLocalPayout(item.local_month_id), "Payout queued.")}>Fix the amount and queue payout</Button>
+                    ) : null}
+                  </span>
+                  {rowError[key] ? <p role="alert" className="w-full text-xs text-[var(--color-error-700)]">{rowError[key]}</p> : null}
+                </div>
+              );
+            })}
+            {!queue.payouts.length ? <p className="text-sm text-[var(--color-text-secondary)]">No Local payouts yet.</p> : null}
+          </div>
+        ) : null}
+>>>>>>> 2cab4f580 (toward #4187: add Admin program messaging)
       </div>
     </div>
   );
