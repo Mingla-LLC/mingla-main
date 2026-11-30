@@ -24,6 +24,7 @@ import { brandInboxRowHref } from "../../utils/brandMessagesInbox";
 import { useBusinessMediaTranslation } from "../../i18n";
 import { brandGroupChat } from "../../constants/brandGroupChatTokens";
 import { color, space } from "../../constants/designSystem";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 
 // #4111 — the enquiry list loads with this route, never in the boot chunk.
@@ -84,7 +85,15 @@ export function BrandGroupInboxScreen(): React.ReactElement {
       guestChats={guestChats.chats}
       guestActivity={guestChats.activity}
       loading={loading}
-      error={error}
+      // #4677 A — one wording owner: never a server code on screen.
+      error={
+        error === null
+          ? null
+          : describeUserFacingError(error, {
+              screen: "brand_group_inbox",
+              fallback: "Couldn't load Brand groups",
+            })
+      }
       onRetry={() => {
         void refresh();
         void guestChats.refresh();

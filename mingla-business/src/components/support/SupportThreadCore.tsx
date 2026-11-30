@@ -78,6 +78,7 @@ import {
   type SupportPickedImage,
   type SupportProductStage,
 } from "./supportRequestModel";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 /**
  * Platform-injected keyboard wrapper. On native this is the
@@ -292,7 +293,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         // The message is NOT silently dropped: the words stay in the box.
         showAlert(
           supportCopy("thread.not_sent_title"),
-          err instanceof Error ? err.message : supportCopy("thread.not_sent_body"),
+          describeUserFacingError(err, { screen: "support_thread_core", fallback: supportCopy("thread.not_sent_body") }),
         );
       }
     } finally {
@@ -346,7 +347,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       ) : isError ? (
         <View style={styles.state}>
           <Text style={styles.stateText}>
-            {error instanceof Error ? error.message : supportCopy("thread.load_error")}
+            {describeUserFacingError(error, { screen: "support_thread_core", fallback: supportCopy("thread.load_error") })}
           </Text>
           <Button label={supportCopy("thread.retry")} onPress={() => void refetch()} variant="secondary" />
         </View>

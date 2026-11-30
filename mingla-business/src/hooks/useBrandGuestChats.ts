@@ -7,6 +7,7 @@ import {
   type BrandGuestActivity,
   type BrandGuestChatSummary,
 } from "../services/brandGuestChatList";
+import { describeUserFacingError } from "../utils/paidPublishGuards";
 
 /**
  * #4459: the brand Guest chats I run. Loading, error (with retry) and the list.
@@ -51,7 +52,7 @@ export function useBrandGuestChats(): {
       setChats(await listMyBrandGuestChats());
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't load your Guest chats.");
+      setError(describeUserFacingError(err, { screen: "use_brand_guest_chats", fallback: "Couldn't load your Guest chats." }));
     } finally {
       setLoading(false);
     }

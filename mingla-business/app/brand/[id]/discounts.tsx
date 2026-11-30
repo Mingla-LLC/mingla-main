@@ -12,6 +12,7 @@ import { useAuth } from "../../../src/context/AuthContext";
 import { createDiscountBlastDraft } from "../../../src/services/discountBlastService";
 
 import { color, space } from "../../../src/constants/designSystem";
+import { describeUserFacingError } from "../../../src/utils/paidPublishGuards";
 const LazyDiscountList = React.lazy(async () => {
   const mod =
     await import("../../../src/components/discounts/DiscountListView");
@@ -56,7 +57,7 @@ export default function DiscountsRoute(): React.ReactElement {
         .catch((error: unknown) => {
           showAlert(
             "Couldn't create the Blast",
-            error instanceof Error ? error.message : "Try again in a moment.",
+            describeUserFacingError(error, { screen: "discounts", fallback: "Try again in a moment." }),
           );
         })
         .finally(() => {

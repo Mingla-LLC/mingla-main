@@ -36,6 +36,7 @@ import type { BrandStripeDetachResult } from "../../services/brandStripeDetachSe
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 type Step = "confirm" | "submitting" | "done";
 
@@ -98,9 +99,10 @@ export const BrandStripeDetachConfirmSheet: React.FC<
       // Const #3: surface the error inline; do not silently retry.
       setStep("confirm");
       setSubmitError(
-        error instanceof Error
-          ? `Couldn't disconnect: ${error.message}`
-          : "Couldn't disconnect. Tap Disconnect bank to try again.",
+        describeUserFacingError(error, {
+          screen: "brand_stripe_detach",
+          fallback: "Couldn't disconnect. Tap Disconnect bank to try again.",
+        }),
       );
     }
   }, [canConfirm, brandId, detachMutation, step]);

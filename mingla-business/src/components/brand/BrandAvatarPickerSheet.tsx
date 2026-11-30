@@ -57,6 +57,7 @@ import {
   requestMediaLibraryPermissionsAsync,
   type PlatformImagePickerResult,
 } from "../../utils/platformImagePicker";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 type Step = "idle" | "picking" | "processing" | "uploading" | "error";
 
@@ -146,7 +147,7 @@ export const BrandAvatarPickerSheet: React.FC<BrandAvatarPickerSheetProps> = ({
       }
     } catch (error) {
       setStep("error");
-      setErrorMessage(error instanceof Error ? error.message : "Couldn't open photos. Try again.");
+      setErrorMessage(describeUserFacingError(error, { screen: "brand_avatar_picker_sheet", fallback: "Couldn't open photos. Try again." }));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
         () => undefined,
       );

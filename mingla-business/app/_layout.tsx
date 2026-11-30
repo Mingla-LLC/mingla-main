@@ -66,7 +66,8 @@ import {
 import { OtaAcknowledgementLayer } from "../src/components/ui/OtaAcknowledgementLayer";
 import { useCurrentBrandRecovery } from "../src/hooks/useCurrentBrandRecovery";
 import { useBrand } from "../src/hooks/useBrands";
-import { useCurrentBrandId } from "../src/store/currentBrandStore";
+import { useCurrentBrandId, useCurrentBrandStore } from "../src/store/currentBrandStore";
+import { installUserFacingErrorReporter } from "../src/diagnostics/reportNonFatal";
 import { clearBusinessRecentCachedUser } from "../src/services/businessRecentStorage";
 // ORCH-0892-A: KeyboardRoot wraps every downstream surface so
 // react-native-keyboard-controller primitives can subscribe to native
@@ -280,6 +281,26 @@ function AuthResolvingScreen(): React.ReactElement {
   );
 }
 
+// #4677 B — install the sender behind "We've told the team" (lazy chunk). The
+// wording owner calls it once per reference; it never blocks or throws.
+const userFacingErrorContext: { route: string; userId: string | null } = {
+  route: "",
+  userId: null,
+};
+// Guarded: suites that mock diagnostics/reportNonFatal load this file too.
+if (typeof installUserFacingErrorReporter === "function") {
+  installUserFacingErrorReporter((report) => {
+    const context = {
+      route: userFacingErrorContext.route,
+      userId: userFacingErrorContext.userId,
+      brandId: useCurrentBrandStore.getState().currentBrandId,
+    };
+    void import("../src/diagnostics/userFacingErrorReport")
+      .then((m) => m.sendUserFacingErrorReport(report, context))
+      .catch(() => undefined);
+  });
+}
+
 function RootLayoutInner(): React.ReactElement {
   // J-X5 — splash hide synchronized with TWO gates:
   //   1. AuthContext bootstrap completes (loading: false)
@@ -308,6 +329,9 @@ function RootLayoutInner(): React.ReactElement {
   // React #185 + the sign-out white screen). Read unconditionally before any
   // deferred return (Rules-of-Hooks; preserves the ORCH-1098 all-hooks-run fix).
   const pathname = usePathname();
+  // #4677 B — the route, brand and user a "We've told the team" report carries.
+  userFacingErrorContext.route = pathname ?? "";
+  userFacingErrorContext.userId = user?.id ?? null;
   useEffect(() => {
     if (Platform.OS !== "web") return;
     void initWebAnalytics(pathname).then(() => {

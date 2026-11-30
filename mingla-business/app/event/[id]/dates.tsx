@@ -36,6 +36,7 @@ import {
   scrim,
   type,
 } from "../../../src/constants/designSystem";
+import { describeUserFacingError } from "../../../src/utils/paidPublishGuards";
 
 // ConfirmDialog pulls reanimated — keep it off the Dates boot path.
 const LazyConfirmDialog = lazy(async () => {
@@ -148,7 +149,13 @@ export default function EventDatesScreen(): React.ReactElement {
     if (opts?.soft === true) setRefreshing(false);
     else setLoading(false);
     if (error) {
-      setToast(error.message);
+      // #4677 A — one wording owner: never a server code on screen.
+      setToast(
+        describeUserFacingError(error, {
+          screen: "event_dates_load",
+          fallback: "We couldn't load this event's dates.",
+        }),
+      );
       return;
     }
     const list = (data ?? []) as DateRow[];
@@ -204,7 +211,12 @@ export default function EventDatesScreen(): React.ReactElement {
     );
     setSavingId(null);
     if (previewError) {
-      setToast(previewError.message);
+      setToast(
+        describeUserFacingError(previewError, {
+          screen: "event_date_cancel_preview",
+          fallback: "We couldn't check what cancelling this date would do. Nothing changed.",
+        }),
+      );
       return;
     }
     setCancelPreview({
@@ -235,7 +247,12 @@ export default function EventDatesScreen(): React.ReactElement {
     });
     setConfirmingCancel(false);
     if (error) {
-      setToast(error.message);
+      setToast(
+        describeUserFacingError(error, {
+          screen: "event_date_cancel",
+          fallback: "We couldn't cancel this date. Nothing changed.",
+        }),
+      );
       return;
     }
     setCancelPreview(null);
@@ -269,7 +286,12 @@ export default function EventDatesScreen(): React.ReactElement {
     });
     setSavingId(null);
     if (error) {
-      setToast(error.message);
+      setToast(
+        describeUserFacingError(error, {
+          screen: "event_date_save",
+          fallback: "We couldn't save this date. Your edits are still here.",
+        }),
+      );
       return;
     }
     setToast("Saved");
