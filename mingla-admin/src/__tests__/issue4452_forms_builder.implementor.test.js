@@ -33,6 +33,7 @@ import { buildHarness, readSrc } from "./support/issue4452Harness.js";
 const STUB_SERVICES = `
 export class FormsError extends Error {}
 export const listForms = () => new Promise(() => {});
+export const listFormSessions = () => new Promise(() => {}); export const getFormSession = () => new Promise(() => {}); export const linkFormSessionRecord = async () => ({}); // #4238
 export const libraryPhotos = () => new Promise(() => {});
 export const googleConversionKinds = () => new Promise(() => {});
 export const crmChoices = () => Promise.resolve({ stages: [], team: [] });
