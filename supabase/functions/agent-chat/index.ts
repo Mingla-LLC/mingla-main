@@ -341,8 +341,8 @@ import { retitleAriChat } from "../_shared/ariChatTitle.ts";
 import { soldCountFacts } from "../_shared/ariEventSales.ts";
 import {
   ariGuideCitations,
-  ariGuideDraftVisibilityAnswer,
   ariGuideForcedCalls,
+  ariGuideGroundedAnswer,
   ariGuideInitialCalls,
   ariGuideRecoveryCalls,
   ariLoopStopRecovery,
@@ -5919,7 +5919,7 @@ ${boundedAgentContext}
           ? () => deterministicSafetyReply
           : initialCalls[0]?.name === "search_mingla_guide"
           ? (observations) =>
-            ariGuideDraftVisibilityAnswer(semanticMessage, observations)
+            ariGuideGroundedAnswer(semanticMessage, observations)
           : completeFromSearchIndex
           ? completeStandaloneResearchRead
           : capabilityDiscoveryRequest
@@ -6582,6 +6582,7 @@ ${boundedAgentContext}
           extractStatedSlots([semanticMessage]),
           semanticMessage,
           turnRoute.hedgedKeys,
+          activeBrand?.id ?? null,
         )
         : null;
       if (groundedDiscountArgs) {

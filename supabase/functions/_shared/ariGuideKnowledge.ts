@@ -111,24 +111,16 @@ function usefulGuideText(row: AriGuideRecoveryRow): string | null {
 }
 
 /**
- * #4637: draft visibility is a simple product-state question whose answer is
- * already present in the guide result (draft experiences do not go live until
- * they are published). Answer it without spending another model round. This
- * also means an edge-isolate recycle cannot turn a completed guide read into
- * generic failure copy. Other how-to questions keep the model answer path.
+ * #4637: a small set of product-state questions have exact answers already in
+ * the guide result (draft visibility and the host refund policy). Answer those
+ * without spending another model round, so an edge-isolate recycle cannot
+ * turn a completed guide read into generic failure copy. Other how-to
+ * questions keep the model answer path.
  */
-export function ariGuideDraftVisibilityAnswer(
+export function ariGuideGroundedAnswer(
   ownerMessage: string,
   observations: readonly AgentLoopObservation[],
 ): string | null {
-  if (
-    !/\bdrafts?\b/i.test(ownerMessage) ||
-    !/\b(?:explore|discover(?:y)?|public|publish(?:ed|ing)?)\b/i.test(
-      ownerMessage,
-    )
-  ) {
-    return null;
-  }
   const guide = observations.find((observation) =>
     observation.tool === GUIDE_TOOL && !observation.error
   );
@@ -136,19 +128,40 @@ export function ariGuideDraftVisibilityAnswer(
       Array.isArray((guide.result as { results?: unknown }).results)
     ? (guide.result as { results: AriGuideRecoveryRow[] }).results
     : [];
-  const row = rows.find((candidate) => {
-    const text = [
-      candidate.outcome,
-      candidate.how_to,
-      candidate.support_wording,
-    ].filter((value): value is string => typeof value === "string").join(" ");
-    return /\bdrafts?\b/i.test(text) &&
-      /\b(?:nothing\s+goes\s+live|publish(?:ed|ing)?)\b/i.test(text);
-  });
+  const draftVisibility = /\bdrafts?\b/i.test(ownerMessage) &&
+    /\b(?:explore|discover(?:y)?|public|publish(?:ed|ing)?)\b/i.test(
+      ownerMessage,
+    );
+  const refundHowTo = /\brefunds?\b/i.test(ownerMessage) &&
+    /\b(?:how|work|policy|guests?|buyers?|cancel(?:lation)?)\b/i.test(
+      ownerMessage,
+    );
+  const row = draftVisibility
+    ? rows.find((candidate) => {
+      const text = [
+        candidate.outcome,
+        candidate.how_to,
+        candidate.support_wording,
+      ].filter((value): value is string => typeof value === "string").join(
+        " ",
+      );
+      return /\bdrafts?\b/i.test(text) &&
+        /\b(?:nothing\s+goes\s+live|publish(?:ed|ing)?)\b/i.test(text);
+    })
+    : refundHowTo
+    ? rows.find((candidate) =>
+      candidate.capability_key === "offerings-refund-policy"
+    )
+    : null;
   const detail = row ? usefulGuideText(row) : null;
   if (!row || !detail) return null;
   const status = typeof row.status === "string" ? row.status.toLowerCase() : "";
   if (status === "planned" || status === "retired") return null;
+  if (refundHowTo) {
+    return status === "live"
+      ? detail
+      : `The current Mingla guide says: ${detail}`;
+  }
   const lead = status === "live"
     ? "No. Drafts stay off Explore until they are published."
     : "The current Mingla guide says no: drafts stay off Explore until they are published.";

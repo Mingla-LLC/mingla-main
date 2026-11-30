@@ -590,6 +590,7 @@ export function groundedDiscountProposalArgs(
   stated: AriGroundedDiscountValues,
   ownerText: string,
   hedgedKeys: readonly string[] = [],
+  activeBrandId: string | null = null,
 ): Record<string, unknown> | null {
   if (
     /\b(?:maybe|probably|proposed|not sure|tbc|might)\b/i.test(ownerText) ||
@@ -619,6 +620,7 @@ export function groundedDiscountProposalArgs(
     kind: "code",
     name: code,
     code,
+    ...(activeBrandId ? { brand_id: activeBrandId } : {}),
     scope_kind: "listing_kinds",
     value_type: "percent",
     value_bps: valueBps,

@@ -29,7 +29,7 @@ import {
 } from "../ariCapabilitiesAnswer.ts";
 import { groundedDiscountProposalArgs } from "../ariDiscountArgs.ts";
 import {
-  ariGuideDraftVisibilityAnswer,
+  ariGuideGroundedAnswer,
   ariLoopStopRecovery,
 } from "../ariGuideKnowledge.ts";
 import {
@@ -280,7 +280,7 @@ Deno.test("#4637 draft visibility completes from the grounded guide read", async
     },
     elapsedMs: 1,
   }];
-  const answer = ariGuideDraftVisibilityAnswer(
+  const answer = ariGuideGroundedAnswer(
     "Do drafts show on Explore before I publish them?",
     observations,
   );
@@ -288,7 +288,7 @@ Deno.test("#4637 draft visibility completes from the grounded guide read", async
   assertMatch(answer ?? "", /stay off Explore until they are published/i);
   assertMatch(answer ?? "", /nothing goes live/i);
   assertEquals(
-    ariGuideDraftVisibilityAnswer(
+    ariGuideGroundedAnswer(
       "How do I publish an event?",
       observations,
     ),
@@ -300,8 +300,33 @@ Deno.test("#4637 draft visibility completes from the grounded guide read", async
   );
   assertStringIncludes(
     source,
-    "ariGuideDraftVisibilityAnswer(semanticMessage, observations)",
+    "ariGuideGroundedAnswer(semanticMessage, observations)",
   );
+});
+
+Deno.test("#4637 refund how-to completes from the exact grounded guide row", () => {
+  const answer = ariGuideGroundedAnswer(
+    "How do refunds work for my guests?",
+    [{
+      tool: "search_mingla_guide",
+      args: {},
+      result: {
+        results: [{
+          capability_key: "checkout-refund-bank",
+          status: "needs_review",
+          support_wording: "Open the personal bank-details link.",
+        }, {
+          capability_key: "offerings-refund-policy",
+          status: "needs_review",
+          support_wording:
+            "Hosts choose refund terms; event and experience refunds are handled from Orders, while trip buyers use Manage your booking.",
+        }],
+      },
+      elapsedMs: 1,
+    }],
+  );
+  assertMatch(answer ?? "", /refunds are handled from Orders/i);
+  assertEquals((answer ?? "").includes("bank-details"), false);
 });
 
 Deno.test("#4637 explicit carry-on words resume a parked setup instead of starting another", () => {
@@ -608,6 +633,17 @@ Deno.test("#4637 explicit discount work parks an open setup despite a mistaken m
 });
 
 Deno.test("#4637 grounded single-code percentages recover a missing proposal call", () => {
+  assertEquals(
+    groundedDiscountProposalArgs(
+      extractStatedSlots([
+        "Create FV23B110 for my events with 10% off until 19 December 2026",
+      ]),
+      "Create FV23B110 for my events with 10% off until 19 December 2026",
+      [],
+      "33550000-0000-4000-8000-0000000000b1",
+    )?.brand_id,
+    "33550000-0000-4000-8000-0000000000b1",
+  );
   assertEquals(
     groundedDiscountProposalArgs(
       extractStatedSlots([
