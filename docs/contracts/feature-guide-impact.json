@@ -7329,6 +7329,18 @@
         "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
         "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
       ]
+    },
+    {
+      "capability_key": "ari-host-assistant",
+      "paths": [
+        "mingla-business/__manual_mocks__/react-native-reanimated.js",
+        "mingla-business/src/components/ari/AriAnswerActions.tsx",
+        "mingla-business/src/components/ari/AriOrb.web.tsx",
+        "mingla-business/src/components/ari/AriTurnHeader.tsx",
+        "mingla-business/src/components/ari/ariOrbShared.ts",
+        "mingla-business/src/components/ari/ariTurnModel.ts",
+        "mingla-business/src/shims/lucideReactNativeWebStub.js"
+      ]
     }
   ]
 }
