@@ -838,11 +838,11 @@ Deno.test("#3645 tab_bill_not_sendable: 409, staff-only, says refresh and nothin
   assertStrictEquals(venueOrderErrorCopy("tab_bill_not_sendable", "guest"), null);
 });
 
-Deno.test("#3645 tab_bill_failed: 409, staff-only, says check with the guest before taking payment, nothing new charged", () => {
+Deno.test("#3645 tab_bill_failed: 409, staff-only, take payment at the venue (an open card bill is cancelled first), nothing new charged", () => {
   assertStrictEquals(venueOrderErrorStatus("tab_bill_failed"), 409);
   assertStrictEquals(
     venueOrderErrorCopy("tab_bill_failed", "staff"),
-    "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. The guest may still be able to pay from that link: check with them before you take payment at the venue. Nothing new has been charged.",
+    "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Take payment at the venue: an open card bill is cancelled first, so the guest can't be charged twice. Nothing new has been charged.",
   );
   assertStrictEquals(venueOrderErrorCopy("tab_bill_failed", "guest"), null);
 });

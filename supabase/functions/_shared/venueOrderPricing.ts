@@ -193,6 +193,33 @@ export const VENUE_ORDER_ERRORS = {
     staff:
       "You've already sent this tab's bill to their phone. Finish that, or wait for it to lapse, before taking cash.",
   },
+  // Issue #4490 — one order's bill is on the guest's phone (billed to phone,
+  // or the guest's own online order): marking it paid in cash as well would
+  // charge them twice.
+  order_bill_on_phone: {
+    status: 409,
+    guest: null,
+    staff:
+      "This order's bill is on the guest's phone. Let them pay it there: taking cash as well would charge them twice.",
+  },
+  // Issue #4490 — the tab's card bill failed but its PaymentIntent could still
+  // be paid, and it was still open when the cash close ran (a decline landed
+  // in between). Nothing was closed; trying again cancels it first.
+  tab_card_bill_open: {
+    status: 409,
+    guest: null,
+    staff:
+      "The card bill on the guest's phone was still open, so the tab wasn't closed. Try again. Nothing new has been charged.",
+  },
+  // Issue #4490 — the guest's card payment for this tab went through (or is
+  // going through) as the venue tried to take cash. The tab closes when it
+  // lands; taking cash as well would charge them twice.
+  tab_bill_paid_by_card: {
+    status: 409,
+    guest: null,
+    staff:
+      "The guest just paid this tab by card, so don't take cash. The tab closes on its own in a moment. Pull to refresh.",
+  },
   // Issue #3645 — the tab moved on between the close and the bill (another
   // close, a reopen, a bill already out or paid), so this request sent no bill
   // and called no provider. "Nothing new": an earlier bill may already be out.
@@ -204,15 +231,14 @@ export const VENUE_ORDER_ERRORS = {
       "This tab has changed since you opened it. Pull to refresh and try again. Nothing new has been charged.",
   },
   // Issue #3645 — the tab's bill went onto the Mingla rail and failed or was
-  // cancelled, so it is never sent again from the pad. It does NOT say "take
-  // cash": a Stripe intent marked failed by payment_intent.payment_failed can
-  // still be retried and paid from the guest's link, so the staff check with
-  // the guest first (until the provider side is cancelled, a follow-up).
+  // cancelled, so it is never sent again from the pad. #4490: the venue takes
+  // payment itself; the cash close first cancels a failed card bill's
+  // PaymentIntent at Stripe (it could still be paid), so it cannot double.
   tab_bill_failed: {
     status: 409,
     guest: null,
     staff:
-      "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. The guest may still be able to pay from that link: check with them before you take payment at the venue. Nothing new has been charged.",
+      "The last bill sent to the guest's phone didn't go through, so this tab can't be billed to a phone again. Take payment at the venue: an open card bill is cancelled first, so the guest can't be charged twice. Nothing new has been charged.",
   },
   // Issue #4490 — this bill is already out (a retried tab close, a second
   // "Send bill") and its link could not be handed back to the pad, so nothing
