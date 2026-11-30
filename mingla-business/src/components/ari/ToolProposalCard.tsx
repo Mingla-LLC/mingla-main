@@ -40,7 +40,6 @@ import {
   scrim,
   space,
 } from "../../constants/designSystem";
-import { AriOrb } from "./AriOrb";
 import { isToolProposalEditable, ToolEditForm } from "./ToolEditForm";
 import { GlassChrome } from "../ui/GlassChrome";
 import { CoverPickerSheet } from "../ui/LazyCoverPickerSheet";
@@ -1029,7 +1028,6 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
       <View style={styles.inner} accessibilityRole="summary" testID="site-page-plan-card">
         <Text style={styles.reviewBoundaryStandalone}>Review before Ari acts</Text>
         <View style={styles.headerRow}>
-          <AriOrb size="xs" decorative />
           <Text style={styles.verb} numberOfLines={1}>{SITE_PAGE_PLAN_COPY.heading.toUpperCase()}</Text>
         </View>
         <Text style={styles.identity} numberOfLines={2}>{title}</Text>
@@ -1523,7 +1521,6 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
           ) : null}
         </View>
         <View style={styles.headerRow}>
-          <AriOrb size="xs" decorative />
           {isTypeConfirm ? (
             <AlertTriangle size={12} color={color.danger} />
           ) : null}

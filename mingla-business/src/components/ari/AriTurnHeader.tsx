@@ -77,6 +77,8 @@ const DONE_SETTLE_MS = 400;
 const ANNOUNCE_DEBOUNCE_MS = 1_500;
 const CLOCK_TICK_MS = 1_000;
 const ACTION_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;
+/** The 28 px trail line reaches the 44 px target (§7). */
+const TRAIL_HIT_SLOP = { top: 8, bottom: 8, left: 4, right: 4 } as const;
 
 export interface AriTurnHeaderProps {
   /** The live turn when this turn is the one Ari is working on, else null. */
@@ -463,7 +465,7 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
                   trailSeconds,
                   expanded,
                 )}
-                hitSlop={ACTION_HIT_SLOP}
+                hitSlop={TRAIL_HIT_SLOP}
                 style={styles.trailButton}
               >
                 <Text style={styles.trailText} numberOfLines={1}>
