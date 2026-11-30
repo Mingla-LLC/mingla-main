@@ -144,7 +144,26 @@
 @media (prefers-reduced-motion: reduce) { :is([data-landing], :root) .pu { animation: pu-fade 240ms both; } @keyframes pu-fade { from { opacity: 0; } to { opacity: 1; } } }
 
 /* #4452 §2.6 — form pages, in the /schedule layout. */
-:is([data-landing], :root) .ap-sec { padding: clamp(56px, 7vw, 96px) 0; }
+/* #4674 — one spacing rule for the form, thanks and booked pages: the fixed pill
+   nav (top max(14px, safe area) + 58px, 54px at <=640px; components/site/site.css)
+   is added to the top padding, so the gap from the nav to the content equals the
+   gap from the content to the footer at every width. The section fills the
+   viewport and centres its content, so spare height splits evenly above and below. */
+:is([data-landing], :root) .ap-sec {
+  --ap-nav: calc(max(14px, env(safe-area-inset-top)) + 58px);
+  --ap-gap: clamp(32px, 5vw, 64px);
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: calc(var(--ap-nav) + var(--ap-gap)) 0 var(--ap-gap);
+}
+:is([data-landing], :root) .ap-sec > .wrap { box-sizing: border-box; width: 100%; }
+@media (max-width: 640px) {
+  :is([data-landing], :root) .ap-sec { --ap-nav: calc(max(14px, env(safe-area-inset-top)) + 54px); }
+}
 :is([data-landing], :root) .ap-grid { display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: 24px; align-items: stretch; }
 :is([data-landing], :root) .ap-look { min-width: 0; min-height: 680px; display: flex; overflow: hidden; border-radius: 24px; }
 :is([data-landing], :root) .ap-look > .fl-look { flex: 1; min-height: 100%; }
