@@ -264,23 +264,25 @@ Deno.test("#4637 a failed how-to loop keeps the best grounded guide answer", asy
 });
 
 Deno.test("#4637 a safety-review stop recovers with a grounded human route", () => {
+  const ownerMessage =
+    "A guest posted a public review saying they felt unsafe near the exit. Draft a public reply, list what I should verify, and tell me how to get the Mingla team involved. Do not contact anyone yet.";
+  const guideObservation = {
+    tool: "search_mingla_guide",
+    args: {},
+    result: {
+      results: [{
+        capability_key: "unrelated-rsvp",
+        status: "live",
+        how_to: "Create an RSVP event from the plus button.",
+      }],
+    },
+  };
   const answer = ariLoopStopRecovery({
     reason: "max_steps",
-    ownerMessage:
-      "A guest posted a public review saying they felt unsafe near the exit. Draft a public reply, list what I should verify, and tell me how to get the Mingla team involved. Do not contact anyone yet.",
+    ownerMessage,
     targetTool: null,
     statedValues: {},
-    observations: [{
-      tool: "search_mingla_guide",
-      args: {},
-      result: {
-        results: [{
-          capability_key: "unrelated-rsvp",
-          status: "live",
-          how_to: "Create an RSVP event from the plus button.",
-        }],
-      },
-    }],
+    observations: [guideObservation],
   });
   assertMatch(answer ?? "", /guest reported feeling unsafe/i);
   assertMatch(answer ?? "", /Public reply draft:/);
@@ -289,6 +291,11 @@ Deno.test("#4637 a safety-review stop recovers with a grounded human route", () 
   assertMatch(answer ?? "", /I haven't contacted anyone/i);
   assertNotMatch(answer ?? "", /will (?:refund|compensate)|our fault/i);
   assertNotMatch(answer ?? "", /RSVP event/i);
+  assertEquals(
+    ariGuideGroundedAnswer(ownerMessage, [guideObservation]),
+    answer,
+    "the initial read must not confuse the imperative 'Draft a public reply' with draft-listing visibility",
+  );
 });
 
 Deno.test("#4637 draft visibility completes from the grounded guide read", async () => {
