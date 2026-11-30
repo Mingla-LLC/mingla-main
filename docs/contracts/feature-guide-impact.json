@@ -7341,6 +7341,8 @@
         "mingla-business/src/components/ari/AriAnswerActions.tsx",
         "mingla-business/src/components/ari/AriOrb.web.tsx",
         "mingla-business/src/components/ari/AriTurnHeader.tsx",
+        "mingla-business/src/components/ari/ariAnswerIcons.ts",
+        "mingla-business/src/components/ari/ariAnswerIcons.web.ts",
         "mingla-business/src/components/ari/ariOrbShared.ts",
         "mingla-business/src/components/ari/ariTurnModel.ts",
         "mingla-business/src/shims/lucideReactNativeWebStub.js"
