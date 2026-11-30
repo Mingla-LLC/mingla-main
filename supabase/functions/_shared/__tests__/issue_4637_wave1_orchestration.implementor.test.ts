@@ -721,16 +721,18 @@ Deno.test("#4637 loop-on plus understand-first-off still reads list then setting
       throw new Error("provider prose must not run before settings truth");
     },
     classifyTool: () => "read",
-    executeTool: async (call) => {
+    executeTool: (call) => {
       calls.push(call.name);
-      return call.name === "list_events"
-        ? { events: [{ id: "event-1", title: "Sunday Rooftop Sessions" }] }
-        : {
-          event: { title: "Sunday Rooftop Sessions" },
-          refund_policy_set: true,
-          tiers: [],
-          headcount: { capacity_total: 60, tickets_held_known: false },
-        };
+      return Promise.resolve(
+        call.name === "list_events"
+          ? { events: [{ id: "event-1", title: "Sunday Rooftop Sessions" }] }
+          : {
+            event: { title: "Sunday Rooftop Sessions" },
+            refund_policy_set: true,
+            tiers: [],
+            headcount: { capacity_total: 60, tickets_held_known: false },
+          },
+      );
     },
   });
   assertEquals(calls, ["list_events", "get_event_settings"]);
@@ -806,6 +808,11 @@ Deno.test("#4637 rollout-off safety strips invented operational actions for ever
     "We've already asked the host.",
     "Our team is contacting the guests.",
     "The team asked the venue.",
+    "I emailed the guests.",
+    "Ari reached out to the venue.",
+    "I notified attendees.",
+    "I will send the update now.",
+    "I promised everyone a refund.",
   ];
   for (const answerText of claims) {
     assertEquals(
@@ -838,10 +845,18 @@ Deno.test("#4637 rollout-off safety strips invented operational actions for ever
   const source = await Deno.readTextFile(
     new URL("../../agent-chat/index.ts", import.meta.url),
   );
+  const rolloutOffBranch = source.match(
+    /if \(!args\.understandFirst\) \{([\s\S]*?)\n\s{2}\}/,
+  )?.[1] ?? "";
   assertMatch(
-    source,
-    /if \(!args\.understandFirst\) return preserveSafety\(args\.text\);/,
-    "rollout-off replies must still pass through the always-on safety guard",
+    rolloutOffBranch,
+    /verifyAriTruthClaims\(/,
+    "rollout-off replies must still pass through deterministic truth guards",
+  );
+  assertMatch(
+    rolloutOffBranch,
+    /return preserveSafety\(truth\.text\);/,
+    "rollout-off replies must still pass through the always-on action guard",
   );
 });
 

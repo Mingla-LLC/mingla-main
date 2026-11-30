@@ -367,7 +367,7 @@ export function deterministicEventSettingsAnswer(result: unknown): string {
 const OWNER_HEDGE =
   /\b(?:probably|maybe|might|may|on hold|proposed|tbc|not confirmed|unconfirmed|not sure)\b/i;
 const INVENTED_ACTION =
-  /[^.!?]*(?:\b(?:i|ari|we|(?:our|the)\s+team)\b(?:\s*['’](?:m|s|re|ve|ll)|\s+(?:am|is|are|has|have|will))?(?:\s+been)?(?:\s+(?:already|currently|closely|actively|just|now|still))*\s+(?:monitor(?:s|ing|ed)?|check(?:s|ing|ed)?|contact(?:s|ing|ed)?|ask(?:s|ing|ed)?|investigat(?:e|es|ing|ed))\b)[^.!?]*[.!?]?/gi;
+  /[^.!?]*(?:\b(?:i|ari|we|(?:our|the)\s+team)\b(?:\s*['’](?:m|s|re|ve|ll)|\s+(?:am|is|are|has|have|will))?(?:\s+been)?(?:\s+(?:already|currently|closely|actively|just|now|still))*\s+(?:monitor(?:s|ing|ed)?|check(?:s|ing|ed)?|contact(?:s|ing|ed)?|ask(?:s|ing|ed)?|investigat(?:e|es|ing|ed)|email(?:s|ing|ed)?|reach(?:es|ing|ed)?\s+out|notif(?:y|ies|ying|ied)|send(?:s|ing)?|sent|messag(?:e|es|ing|ed)|call(?:s|ing|ed)?|tell(?:s|ing)?|told|promis(?:e|es|ing|ed)|updat(?:e|es|ing|ed)|refund(?:s|ing|ed)?|publish(?:es|ing|ed)?|post(?:s|ing|ed)?))\b[^.!?]*[.!?]?/gi;
 const NO_ACTION_EVIDENCE =
   "Unconfirmed: I don't have evidence that anyone took that action.";
 

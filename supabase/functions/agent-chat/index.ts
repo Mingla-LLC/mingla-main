@@ -9706,18 +9706,41 @@ async function guardReplyClaims(args: {
   meter: AriTurnMeter;
   onVerification?: () => Promise<void>;
 }): Promise<string> {
+  const observations = args.observations ?? [];
+  const ownerWords = [
+    ...args.history.flatMap((row) => {
+      const text = row.role === "user"
+        ? (row.content as { text?: unknown } | null)?.text
+        : null;
+      return typeof text === "string" && text.trim() ? [text] : [];
+    }).slice(-6),
+    args.current,
+  ];
   const preserveSafety = (text: string) =>
     preserveOwnerUncertainty({
       ownerText: args.current,
       answerText: text,
-      hasActionEvidence: (args.observations ?? []).some((item) =>
+      hasActionEvidence: observations.some((item) =>
+        !item.error && [
+          "tell_owner_in_brand_group",
+          "create_support_ticket",
+        ].includes(item.tool)
+      ) && /\b(?:mingla team|support|brand group)\b/i.test(text),
+    });
+  if (!args.understandFirst) {
+    const truth = verifyAriTruthClaims({
+      text: preserveSafety(args.text),
+      ownerTexts: ownerWords,
+      observations,
+      teamOrSupportReceipt: observations.some((item) =>
         !item.error && [
           "tell_owner_in_brand_group",
           "create_support_ticket",
         ].includes(item.tool)
       ),
     });
-  if (!args.understandFirst) return preserveSafety(args.text);
+    return preserveSafety(truth.text);
+  }
   const evidence = claimEvidenceFromHistory(args.history);
   const pendingIds = args.history.flatMap((row) => {
     const calls = row.role === "assistant" &&
@@ -9752,15 +9775,6 @@ async function guardReplyClaims(args: {
       }
     }
   }
-  const ownerWords = [
-    ...args.history.flatMap((row) => {
-      const text = row.role === "user"
-        ? (row.content as { text?: unknown } | null)?.text
-        : null;
-      return typeof text === "string" && text.trim() ? [text] : [];
-    }).slice(-6),
-    args.current,
-  ];
   const stated = extractStatedSlots(ownerWords);
   const states = writeStatesFromHistory(args.history, live);
   const objects = [
@@ -9778,7 +9792,6 @@ async function guardReplyClaims(args: {
         : []),
     ]),
   ];
-  const observations = args.observations ?? [];
   const isRead = (tool: string, toolArgs: Record<string, unknown>) =>
     isReadOnlyAgentToolCall(tool, toolArgs);
   const recentRows = args.history.slice(-8);
