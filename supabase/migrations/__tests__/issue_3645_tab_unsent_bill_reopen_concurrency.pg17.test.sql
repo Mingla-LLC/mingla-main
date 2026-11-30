@@ -18,6 +18,9 @@
 -- C8 (#4490) two pads send the same tab's bill at once: the second waits on
 --    the session, then answers resume and writes nothing, so the first
 --    send's bill (buyer, status token, price) is the one that stands.
+-- C9 (#4490) two pads bind a Paystack transaction to the same bill at once:
+--    the second waits on the row, then answers false; the first's reference,
+--    token and link stand.
 --
 -- FAILS-ON-REVERT: a reopen that skips the session lock and the re-check after
 -- its order locks answers reopened:true in C1 with the bill out; a send_bill
@@ -170,7 +173,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
-  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b', 'c8'] LOOP
+  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b', 'c8', 'c9'] LOOP
     INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency)
     VALUES (v_brand, v_venue, v_spot, 'GBP') RETURNING id INTO v_s;
     INSERT INTO public.venue_orders (
@@ -546,6 +549,57 @@ BEGIN
 END
 $c8$;
 
+-- C9: two binds of one Paystack bill. The first holds the row; the second
+-- waits, re-checks "no reference yet" and binds nothing.
+-- (Committed first, so the second session sees the bill on the rail.)
+DO $c9_fixture$
+BEGIN
+  IF public.issue_3645_tab_send_bill(pg_temp.cc('s:c9'), pg_temp.cc('so:c9'), pg_temp.reprice(1000)
+       || '{"provider": "paystack", "stripe_account_id": null, "currency": "NGN"}'::jsonb)
+     <> '{"ok": true}'::jsonb THEN
+    RAISE EXCEPTION 'C9 setup: the bill did not go onto the rail';
+  END IF;
+END
+$c9_fixture$;
+
+DO $c9$
+DECLARE
+  v_so uuid := pg_temp.cc('so:c9');
+  v_t0 timestamptz;
+  v boolean;
+  v_err text;
+  v_row record;
+BEGIN
+  PERFORM dblink_connect('issue3645d1_c9', pg_temp.conn());
+  PERFORM dblink_send_query('issue3645d1_c9', format($q$
+    DO $do$ BEGIN
+      PERFORM public.issue_4490_bind_venue_bill_paystack(%L::uuid, %L, %L, %L);
+      PERFORM pg_sleep(2);
+    END $do$
+  $q$, v_so, 'mingla_vo_' || v_so || '_padA', repeat('a', 64), 'https://checkout.paystack.com/padA'));
+  PERFORM pg_sleep(0.5);
+  IF dblink_is_busy('issue3645d1_c9') <> 1 THEN
+    RAISE EXCEPTION 'C9 setup: the first bind finished too early';
+  END IF;
+  v_t0 := clock_timestamp();
+  v := public.issue_4490_bind_venue_bill_paystack(
+    v_so, 'mingla_vo_' || v_so || '_padB', repeat('b', 64), 'https://checkout.paystack.com/padB');
+  PERFORM * FROM dblink_get_result('issue3645d1_c9', false) AS t(r text);
+  v_err := nullif(dblink_error_message('issue3645d1_c9'), 'OK');
+  PERFORM dblink_disconnect('issue3645d1_c9');
+  SELECT paystack_reference, buyer_status_token_hash,
+         metadata->'payment_continuation'->>'authorization_url' AS url INTO v_row
+    FROM public.venue_orders WHERE id = v_so;
+  PERFORM pg_temp.ok(v_err IS NULL AND v = false
+      AND clock_timestamp() - v_t0 >= interval '1 second'
+      AND v_row.paystack_reference = 'mingla_vo_' || v_so || '_padA'
+      AND v_row.buyer_status_token_hash = repeat('a', 64)
+      AND v_row.url = 'https://checkout.paystack.com/padA',
+    format('C9 a second bind behind the first waits, then binds nothing (%s, %s, first error %s)',
+      v, v_row.paystack_reference, v_err));
+END
+$c9$;
+
 -- Cleanup. Suite-owned suites share one database, so nothing of this suite
 -- may outlive it. Triggers are off for the deletes, keyed on this suite's ids.
 BEGIN;
@@ -597,4 +651,4 @@ COMMIT;
 RESET search_path;
 DROP SCHEMA issue_3645_d1_cc CASCADE;
 
-\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C6, C8)'
+\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C6, C8, C9)'

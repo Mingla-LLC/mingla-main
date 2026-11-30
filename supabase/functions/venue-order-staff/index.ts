@@ -108,8 +108,7 @@ import {
 } from "../_shared/venueTabBill.ts";
 import {
   resumeVenueBill,
-  sendVenueBillPaystack,
-  sendVenueBillStripe,
+  sendVenueBill,
   type VenueBillDeps,
   venueBillAlreadyOut,
   type VenueBillSendResult,
@@ -1032,30 +1031,19 @@ async function billToPhone(
   const deps = venueBillDepsFor(supabase, { isCutover, paystackSubaccount });
   // #3645 flat 4.5%: application fee = take-rate + platform service fee.
   const applicationFeeCents = money.minglaFeeCents + money.platformServiceFeeCents;
-  const sent = reprice.resume
-    ? await resumeVenueBill(supabase, input.orderId, resumeRefusal, deps)
-    : routing.provider === "paystack"
-    ? await sendVenueBillPaystack(supabase, {
-      orderId: input.orderId,
-      brandId: input.brandId,
-      totalCents: money.totalCents,
-      buyerEmail,
-      applicationFeeCents,
-      buyerStatusToken,
-      resumed: false,
-      refusal: resumeRefusal,
-    }, deps)
-    : await sendVenueBillStripe(supabase, {
-      orderId: input.orderId,
-      brandId: input.brandId,
-      totalCents: money.totalCents,
-      currency: settlementCurrency,
-      buyerEmail,
-      applicationFeeCents,
-      stripeAccountId: stripeAccountId!,
-      buyerStatusToken,
-      refusal: resumeRefusal,
-    }, deps);
+  const sent = await sendVenueBill(supabase, {
+    resume: reprice.resume,
+    provider: routing.provider === "paystack" ? "paystack" : "stripe",
+    orderId: input.orderId,
+    brandId: input.brandId,
+    totalCents: money.totalCents,
+    currency: settlementCurrency,
+    buyerEmail,
+    applicationFeeCents,
+    stripeAccountId,
+    buyerStatusToken,
+    refusal: resumeRefusal,
+  }, deps);
   return venueBillResponse(input.orderId, sent);
 }
 

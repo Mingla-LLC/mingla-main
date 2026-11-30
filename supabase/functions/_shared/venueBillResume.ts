@@ -219,6 +219,17 @@ export async function bindVenueBillPaystack(
   input: { orderId: string; reference: string; tokenHash: string; authorizationUrl: string },
   log: Log = console.error,
 ): Promise<"bound" | "lost" | "error"> {
+  // The function refuses anything else; the fallback write must too.
+  if (
+    !PAYSTACK_CHECKOUT.test(input.authorizationUrl) ||
+    !input.reference.startsWith(`mingla_vo_${input.orderId}_`) ||
+    !/^[0-9a-f]{64}$/.test(input.tokenHash)
+  ) {
+    log("[venue-order-staff] paystack bind refused a malformed link", {
+      orderId: input.orderId,
+    });
+    return "error";
+  }
   const { data, error } = await client.rpc(BIND_PAYSTACK_RPC, {
     p_order_id: input.orderId,
     p_reference: input.reference,
@@ -258,13 +269,16 @@ export async function bindVenueBillPaystack(
   return Array.isArray(rows) && rows.length === 1 ? "bound" : "lost";
 }
 
+/** PGRST202, or a missing-function error that names THIS function. */
 function isMissingFunction(error: unknown, name: string): boolean {
   if (error === null || typeof error !== "object") return false;
   const e = error as Record<string, unknown>;
-  if (e.code === "PGRST202" || e.code === "42883") return true;
+  if (e.code === "PGRST202") return true;
   const message = typeof e.message === "string" ? e.message : "";
   return message.includes(name) && message.includes("does not exist");
 }
+
+const PAYSTACK_CHECKOUT = /^https:\/\/checkout\.paystack\.com\//;
 
 /**
  * Paystack: initialize, then bind. Used by the first send and by a resume of
@@ -471,6 +485,57 @@ async function bindPaymentIntent(
     return "error";
   }
   return Array.isArray(data) && data.length === 1 ? "bound" : "taken";
+}
+
+/**
+ * billToPhone after its reprice: hand back the bill (`resume`, from the row's
+ * own money, never this request's) or send it for the first time.
+ */
+export async function sendVenueBill(
+  client: ServiceClient,
+  input: {
+    resume: boolean;
+    provider: "paystack" | "stripe";
+    orderId: string;
+    brandId: string;
+    totalCents: number;
+    currency: string;
+    buyerEmail: string;
+    applicationFeeCents: number;
+    stripeAccountId: string | null;
+    buyerStatusToken: string;
+    refusal: "transition_not_allowed" | "tab_bill_not_sendable";
+  },
+  deps: VenueBillDeps,
+  log: Log = console.error,
+): Promise<VenueBillSendResult> {
+  if (input.resume) {
+    return await resumeVenueBill(client, input.orderId, input.refusal, deps, log);
+  }
+  if (input.provider === "paystack") {
+    return await sendVenueBillPaystack(client, {
+      orderId: input.orderId,
+      brandId: input.brandId,
+      totalCents: input.totalCents,
+      buyerEmail: input.buyerEmail,
+      applicationFeeCents: input.applicationFeeCents,
+      buyerStatusToken: input.buyerStatusToken,
+      resumed: false,
+      refusal: input.refusal,
+    }, deps, log);
+  }
+  if (input.stripeAccountId === null) return { ok: false, code: "internal_error" };
+  return await sendVenueBillStripe(client, {
+    orderId: input.orderId,
+    brandId: input.brandId,
+    totalCents: input.totalCents,
+    currency: input.currency,
+    buyerEmail: input.buyerEmail,
+    applicationFeeCents: input.applicationFeeCents,
+    stripeAccountId: input.stripeAccountId,
+    buyerStatusToken: input.buyerStatusToken,
+    refusal: input.refusal,
+  }, deps, log);
 }
 
 /**

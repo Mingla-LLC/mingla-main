@@ -315,9 +315,7 @@ Deno.test("#3645 venue-order-staff: billToPhone refuses below the floor before t
   for (
     const later of [
       "applyVenueOrderReprice(",
-      "sendVenueBillPaystack(supabase",
-      "sendVenueBillStripe(supabase",
-      "await resumeVenueBill(supabase, input.orderId, resumeRefusal, deps)",
+      "const sent = await sendVenueBill(supabase, {",
     ]
   ) {
     const at = body.indexOf(later);

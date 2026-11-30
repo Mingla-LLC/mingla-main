@@ -159,4 +159,37 @@ describe("issue #3645 — a refused tab bill re-reads the reopened tab", () => {
     });
     expect(invalidated).toContainEqual(venueTabKeys.list("brand-1"));
   });
+
+  // #4490 — a bill already out is handed back, never sent again.
+  test("T-4490a — a resumed bill reads its link with no new status token", async () => {
+    invokeResponse = {
+      data: {
+        kind: "requires_paystack_redirect",
+        tabState: "settling",
+        authorizationUrl: "https://checkout.paystack.com/same-bill",
+        buyerStatusToken: null,
+        orderId: "order-1",
+        totalCents: 52500,
+        currency: "NGN",
+        resumed: true,
+      },
+      error: null,
+    };
+    const { result, error } = await runClose(BILL);
+    expect(error).toBeNull();
+    expect((result as { authorizationUrl: string | null }).authorizationUrl).toBe(
+      "https://checkout.paystack.com/same-bill",
+    );
+    expect((result as { buyerStatusToken: string | null }).buyerStatusToken).toBeNull();
+  });
+
+  test("T-4490b — bill_already_sent surfaces the server's staff copy and refreshes the tab", async () => {
+    const copy =
+      "This bill was already sent and can't be sent again from here: a second bill could charge the guest twice. If they have the payment link, they can pay from it. Nothing new has been charged.";
+    invokeResponse = { data: null, error: refusal("bill_already_sent", copy) };
+    const { error, invalidated } = await runClose(BILL);
+    expect((error as Error).message).toBe(copy);
+    expect((error as Error).name).toBe("bill_already_sent");
+    expect(invalidated).toContainEqual(venueTabKeys.list("brand-1"));
+  });
 });

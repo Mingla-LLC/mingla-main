@@ -130,9 +130,7 @@ Deno.test("#3645 billToPhone: the bill goes out through applyVenueOrderReprice w
   // #4490: the provider calls are made by _shared/venueBillResume.ts, reached
   // only after the reprice refusal.
   for (const provider of [
-    "await resumeVenueBill(supabase, input.orderId, resumeRefusal, deps)",
-    "await sendVenueBillPaystack(supabase, {",
-    "await sendVenueBillStripe(supabase, {",
+    "const sent = await sendVenueBill(supabase, {",
   ]) {
     const p = bill.indexOf(provider);
     assert(p > refuse, `${provider} must come after the reprice refusal`);
@@ -213,7 +211,13 @@ Deno.test("#4490 billToPhone: a bill already out is handed back before any check
   assert(earlyCall.includes("venueBillDepsFor(supabase, null)"), "no Paystack split on the early resume");
   assert(earlyCall.includes("{ sendIfUnbound: false },"), "the early resume never sends");
   // The reprice's own resume answer is honoured (a send racing the read).
-  assert(bill.includes("const sent = reprice.resume"));
+  const dispatch = bill.slice(bill.indexOf("const sent = await sendVenueBill(supabase, {"));
+  assert(dispatch.includes("resume: reprice.resume,"));
+  // The normalized contact and the full fee reach the provider builders.
+  assert(dispatch.includes("buyerEmail,\n"));
+  assert(bill.includes(".trim().toLowerCase()"));
+  assert(dispatch.includes("applicationFeeCents,\n"));
+  assert(bill.includes("const applicationFeeCents = money.minglaFeeCents + money.platformServiceFeeCents;"));
 });
 
 Deno.test("#4490 venue-order-staff: no Paystack reference or PaymentIntent id is written here", () => {

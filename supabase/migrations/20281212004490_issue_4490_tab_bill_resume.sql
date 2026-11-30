@@ -30,14 +30,22 @@
 -- link was never bound or shown and cannot be paid. A crash before the bind
 -- leaves nothing bound, so the retry sends again instead of wedging the tab.
 --
--- Deploy order: the venue-order-staff edge deploy first, then this migration.
---   - New edge, old function (the window this order leaves): the old function
---     re-prices as today, then the new edge's conditional Paystack reference
---     claim finds the reference already set and resumes instead of minting a
---     second one.
+-- Deploy order: the venue-order-staff edge deploy first, then this migration,
+-- applied promptly once that deploy is READY.
+--   - New edge, old function (the window this order leaves): the edge reads
+--     the order first and resumes a bill already out without calling the old
+--     function, and its bind falls back to the same conditional write, so no
+--     second reference is ever bound. One race stays open until this applies:
+--     a second pad that read the order before the first pad's bind, then
+--     reaches the old function after it, still re-prices that bill (status
+--     token, contact, and the total if a price setting moved) before handing
+--     the first pad's link back. Keep the window short.
 --   - Old edge, new function (avoid): the old edge ignores `resume` and sends
 --     again as today, but its new status token is never stored, so that
 --     guest's return page would not open.
+-- Rollback: revert the edge first only after reverting this migration (put
+-- back 20281209003645's issue_3645_tab_send_bill and drop
+-- issue_4490_bind_venue_bill_paystack), for the same reason.
 --
 -- issue_3645_tab_send_bill is defined only in 20281209003645 (no later
 -- migration patches it in place), so it is replaced whole.

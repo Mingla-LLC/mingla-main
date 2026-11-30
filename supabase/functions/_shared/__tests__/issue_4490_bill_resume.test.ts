@@ -18,6 +18,7 @@ import {
   BIND_PAYSTACK_RPC,
   bindVenueBillPaystack,
   resumeVenueBill,
+  sendVenueBill,
   sendVenueBillPaystack,
   sendVenueBillStripe,
   STRIPE_IDEMPOTENCY_SAFE_MS,
@@ -37,6 +38,12 @@ const NOW = Date.parse("2028-12-12T12:00:00Z");
 const URL_A = "https://checkout.paystack.com/aaaa";
 const URL_B = "https://checkout.paystack.com/bbbb";
 const quiet = () => {};
+/** A stand-in sha256: 64 hex characters that differ by input. */
+function fakeHash(value: string): string {
+  let h = 0;
+  for (const c of value) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h.toString(16).padStart(8, "0").repeat(8);
+}
 
 type Row = Record<string, unknown>;
 
@@ -209,7 +216,7 @@ function fakeDeps(over: Partial<VenueBillDeps> = {}) {
     },
     newPaystackReference: (orderId) => `mingla_vo_${orderId}_r${++refs}`,
     newBuyerStatusToken: () => `token-${++tokens}`,
-    sha256Hex: (value) => Promise.resolve(`hash(${value})`),
+    sha256Hex: (value) => Promise.resolve(fakeHash(value)),
     describeStripeFailure: () => "stripe_payment_intent_create_failed:400",
     markFailed: (orderId, reason) => {
       calls.markFailed.push([orderId, reason]);
@@ -261,7 +268,7 @@ Deno.test("#4490 paystack first send: initialize, then bind reference, token and
     args: {
       p_order_id: ORDER,
       p_reference: `mingla_vo_${ORDER}_r1`,
-      p_token_hash: "hash(token-first)",
+      p_token_hash: fakeHash("token-first"),
       p_authorization_url: URL_A,
     },
   }]);
@@ -277,7 +284,7 @@ Deno.test("#4490 paystack: a send that loses the bind hands back the winner's li
       const r = db.state.row!;
       if (r.paystack_reference === null) {
         r.paystack_reference = `mingla_vo_${ORDER}_padB`;
-        r.buyer_status_token_hash = "hash(padB)";
+        r.buyer_status_token_hash = fakeHash("padB");
         r.metadata = {
           ...(r.metadata as Row),
           payment_continuation: { authorization_url: URL_B, reference: `mingla_vo_${ORDER}_padB` },
@@ -298,7 +305,7 @@ Deno.test("#4490 paystack: a send that loses the bind hands back the winner's li
   });
   assertEquals(calls.init.length, 1, "this send initialized, but its link is never shown");
   assertEquals(db.state.row?.paystack_reference, `mingla_vo_${ORDER}_padB`);
-  assertEquals(db.state.row?.buyer_status_token_hash, "hash(padB)", "the winner's token stands");
+  assertEquals(db.state.row?.buyer_status_token_hash, fakeHash("padB"), "the winner's token stands");
   assertEquals(calls.markFailed.length, 0);
 });
 
@@ -365,8 +372,8 @@ Deno.test("#4490 paystack: before the migration, the bind falls back to the same
   });
   const outcome = await bindVenueBillPaystack(db.client, {
     orderId: ORDER,
-    reference: "mingla_vo_x_1",
-    tokenHash: "h",
+    reference: `mingla_vo_${ORDER}_1`,
+    tokenHash: fakeHash("t1"),
     authorizationUrl: URL_A,
   }, quiet);
   assertEquals(outcome, "bound");
@@ -379,20 +386,20 @@ Deno.test("#4490 paystack: before the migration, the bind falls back to the same
   ]);
   assertEquals((db.state.row?.metadata as Row).payment_continuation, {
     authorization_url: URL_A,
-    reference: "mingla_vo_x_1",
+    reference: `mingla_vo_${ORDER}_1`,
   });
   assertEquals((db.state.row?.metadata as Row).tab_settlement, true);
   // A second fallback bind finds the reference taken.
   assertEquals(
     await bindVenueBillPaystack(db.client, {
       orderId: ORDER,
-      reference: "mingla_vo_x_2",
-      tokenHash: "h2",
+      reference: `mingla_vo_${ORDER}_2`,
+      tokenHash: fakeHash("t2"),
       authorizationUrl: URL_B,
     }, quiet),
     "lost",
   );
-  assertEquals(db.state.row?.paystack_reference, "mingla_vo_x_1");
+  assertEquals(db.state.row?.paystack_reference, `mingla_vo_${ORDER}_1`);
 });
 
 // ---------------------------------------------------------------------------
@@ -461,7 +468,7 @@ Deno.test("#4490 resume: on the rail with nothing bound, the bill is sent from t
     buyerEmail: "amara@example.com",
     applicationFeeCents: 2_400,
   }]);
-  assertEquals(db.state.row?.buyer_status_token_hash, "hash(token-1)");
+  assertEquals(db.state.row?.buyer_status_token_hash, fakeHash("token-1"));
 });
 
 Deno.test("#4490 resume: sendIfUnbound false never initializes Paystack or creates a PaymentIntent", async () => {
@@ -853,4 +860,139 @@ Deno.test("#4490 stripe: a first send whose bind finds one already bound hands t
   assert(result.ok && result.provider === "stripe");
   assertEquals(result.resumed, true);
   assertEquals(result.paymentIntentId, "pi_live");
+});
+
+// ---------------------------------------------------------------------------
+// Tester review: the dispatch billToPhone uses, the re-create checks, and the
+// bind's own input checks.
+// ---------------------------------------------------------------------------
+const DISPATCH = {
+  orderId: ORDER,
+  brandId: BRAND,
+  // This request's fresh price differs from the bill that is out.
+  totalCents: 99_999,
+  currency: "NGN",
+  buyerEmail: "someone.else@example.com",
+  applicationFeeCents: 7_777,
+  stripeAccountId: null,
+  buyerStatusToken: "token-request",
+  refusal: "tab_bill_not_sendable" as const,
+};
+
+Deno.test("#4490 sendVenueBill: resume sends from the row's own money, never this request's", async () => {
+  const db = fakeDb(staffBill());
+  const { deps, calls } = fakeDeps();
+  const result = await sendVenueBill(db.client, { ...DISPATCH, resume: true, provider: "paystack" }, deps, quiet);
+  assert(result.ok && result.provider === "paystack");
+  assertEquals(result.resumed, true);
+  assertEquals(result.totalCents, 52_500);
+  assertEquals(calls.init[0].totalCents, 52_500);
+  assertEquals(calls.init[0].buyerEmail, "amara@example.com");
+  assertEquals(calls.init[0].applicationFeeCents, 2_400);
+  assert(calls.init[0].buyerStatusToken !== "token-request");
+});
+
+Deno.test("#4490 sendVenueBill: resume of a bound bill hands it back with no provider call", async () => {
+  const db = fakeDb(BOUND_PAYSTACK);
+  const { deps, calls } = fakeDeps();
+  const result = await sendVenueBill(db.client, { ...DISPATCH, resume: true, provider: "paystack" }, deps, quiet);
+  assert(result.ok && result.provider === "paystack");
+  assertEquals(result.authorizationUrl, URL_B);
+  assertEquals(calls.init.length, 0);
+});
+
+Deno.test("#4490 sendVenueBill: a first send uses this request's money on each rail", async () => {
+  const paystack = fakeDb(staffBill());
+  const p = fakeDeps();
+  const pr = await sendVenueBill(paystack.client, { ...DISPATCH, resume: false, provider: "paystack" }, p.deps, quiet);
+  assert(pr.ok && pr.provider === "paystack" && pr.resumed === false);
+  assertEquals(p.calls.init[0].totalCents, 99_999);
+  assertEquals(pr.buyerStatusToken, "token-request");
+
+  const stripe = fakeDb(STRIPE_ROW);
+  const s = fakeDeps();
+  const sr = await sendVenueBill(stripe.client, {
+    ...DISPATCH,
+    resume: false,
+    provider: "stripe",
+    currency: "GBP",
+    stripeAccountId: "acct_1",
+  }, s.deps, quiet);
+  assert(sr.ok && sr.provider === "stripe");
+  assertEquals(s.calls.create[0].body.amount, 99_999);
+  assertEquals(s.calls.create[0].body.application_fee_amount, 7_777);
+  // A Stripe first send with no account never calls Stripe.
+  const none = fakeDeps();
+  assertEquals(
+    await sendVenueBill(fakeDb(STRIPE_ROW).client, { ...DISPATCH, resume: false, provider: "stripe" }, none.deps, quiet),
+    { ok: false, code: "internal_error" },
+  );
+  assertEquals(none.calls.create.length, 0);
+});
+
+Deno.test("#4490 sendVenueBill: the first Stripe body equals the body a resume builds from the row it wrote", async () => {
+  // The row the reprice writes holds the same money the first send priced.
+  const priced = { ...DISPATCH, totalCents: 52_500, currency: "GBP", buyerEmail: "amara@example.com", applicationFeeCents: 2_400, stripeAccountId: "acct_1" };
+  const first = fakeDeps();
+  await sendVenueBill(fakeDb(STRIPE_ROW).client, { ...priced, resume: false, provider: "stripe" }, first.deps, quiet);
+  const again = fakeDeps();
+  await sendVenueBill(fakeDb(STRIPE_ROW).client, { ...priced, resume: true, provider: "stripe" }, again.deps, quiet);
+  assertEquals(again.calls.create[0].body, first.calls.create[0].body);
+  assertEquals(again.calls.create[0].options, first.calls.create[0].options);
+});
+
+for (
+  const [label, intent] of [
+    ["another order's metadata", { metadata: { mingla_venue_order_id: "other" } }],
+    ["no metadata", { metadata: undefined }],
+    ["an empty client secret", { client_secret: "" }],
+  ] as const
+) {
+  Deno.test(`#4490 resume: a re-created PaymentIntent with ${label} is refused and not bound`, async () => {
+    const db = fakeDb(STRIPE_ROW);
+    const { deps } = fakeDeps({
+      createPaymentIntent: (body) =>
+        Promise.resolve({ id: "pi_x", amount: body.amount, client_secret: "s", metadata: body.metadata, ...intent }),
+    });
+    const result = await resumeVenueBill(db.client, ORDER, "transition_not_allowed", deps, quiet);
+    assertEquals(result, { ok: false, code: BILL_ALREADY_SENT });
+    assertEquals(db.state.row?.stripe_payment_intent_id, null);
+  });
+}
+
+for (
+  const [label, input] of [
+    ["a link off Paystack", { authorizationUrl: "https://evil.example/pay" }],
+    ["another order's reference", { reference: "mingla_vo_other_1" }],
+    ["a token hash that is not sha256 hex", { tokenHash: "not-a-hash" }],
+  ] as const
+) {
+  Deno.test(`#4490 bind: ${label} binds nothing, through the function or the fallback`, async () => {
+    for (const bind of [undefined, { error: { code: "PGRST202", message: "" } }]) {
+      const db = fakeDb(staffBill(), bind === undefined ? {} : { bind });
+      const outcome = await bindVenueBillPaystack(db.client, {
+        orderId: ORDER,
+        reference: `mingla_vo_${ORDER}_1`,
+        tokenHash: fakeHash("t"),
+        authorizationUrl: URL_A,
+        ...input,
+      }, quiet);
+      assertEquals(outcome, "error");
+      assertEquals(db.rpcCalls.length + db.writes.length, 0);
+    }
+  });
+}
+
+Deno.test("#4490 bind: a 42883 for another function is an error, never the fallback", async () => {
+  const db = fakeDb(staffBill(), {
+    bind: { error: { code: "42883", message: "function public.some_inner_helper(uuid) does not exist" } },
+  });
+  const outcome = await bindVenueBillPaystack(db.client, {
+    orderId: ORDER,
+    reference: `mingla_vo_${ORDER}_1`,
+    tokenHash: fakeHash("t"),
+    authorizationUrl: URL_A,
+  }, quiet);
+  assertEquals(outcome, "error");
+  assertEquals(db.writes.length, 0);
 });
