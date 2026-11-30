@@ -1,0 +1,432 @@
+-- MINGLA-INVARIANT: I-4677-APP-ERROR-AUTHENTICATED-ONLY | issue #4677 | report_app_error runs only for signed-in users (anon has no EXECUTE), validates every field, drops a brand the caller is not a member of, rate-limits 30 per user per hour and never raises to the client (T-AUTH, T-VALID, T-BRAND, T-RATE here).
+-- MINGLA-INVARIANT: I-4677-REQUEST-ALWAYS-PEOPLED | issue #4677 | an automatic request (app error or host conversation) is made only with one owner and one different watcher, and making one never fails the host's write (T-CREATE, T-NOFAIL here).
+-- MINGLA-INVARIANT: I-4677-REQUESTS-STAFF-ONLY | issue #4677 | the Support panel and request rows are read only by Support staff and Work board users, and host words only by Support staff (T-RLS, T-LIST here).
+--
+-- Issue #4677 (parts B and E, server) -- implementor suite for
+-- 20281218004677_issue_4677_app_error_requests.sql and
+-- 20281218014677_issue_4677_support_requests_in_work.sql on the fully
+-- replayed PG17 schema. Everything is rolled back.
+--
+--   T-AUTH     grants: authenticated only, SECURITY DEFINER, search_path pinned.
+--   T-VALID    bad tokens refused with {ok:false, reason:invalid}; bad optional fields dropped.
+--   T-CHECK    created_from accepts app_error, refuses anything else.
+--   T-CREATE   the first report opens one request (kind ticket, app_error, plain title, owner and watcher from the settings row).
+--   T-DEDUPE   later reports count on the same request; one hit row each; no new card.
+--   T-BRAND    a brand the caller is not a member of is dropped; a member's brand is kept.
+--   T-RATE     the 31st report in an hour is {ok:false, reason:rate_limited}, not an error.
+--   T-NOFAIL   with nobody to own it, no card is made and the report still answers ok.
+--   T-CONV     a host conversation opens one request; calling again attaches, never duplicates.
+--   T-REPLY    a host reply resets the quiet timer and notifies the owner; a staff reply does not.
+--   T-REOPEN   a host reply on a closed request opens a new one.
+--   T-BACKFILL an open internal-only conversation moves onto Work once (idempotent).
+--   T-LIST     Support staff read host names and the last message; a Work board user reads rows without them.
+--   T-RLS      a customer is refused the panel and reads no request rows or report rows.
+--   T-NEWREQ   Message a host: one conversation and one linked card; replay returns the same; non-support refused.
+--
+-- Run from the repository root as supabase_admin.
+
+\set ON_ERROR_STOP on
+begin;
+
+alter table auth.users add column if not exists email_confirmed_at timestamptz;
+
+create temp table tx_people (who text primary key, id uuid not null, email text not null) on commit drop;
+insert into tx_people (who, id, email) values
+  ('kun',  '46770000-0000-4000-a000-000000000001', 'kunle.t4677@test.local'),
+  ('tao',  '46770000-0000-4000-a000-000000000002', 'taofeek.t4677@test.local'),
+  ('ray',  '46770000-0000-4000-a000-000000000003', 'ray.t4677@test.local'),
+  ('cus',  '46770000-0000-4000-a000-000000000004', 'cus.t4677@test.local'),
+  ('cus2', '46770000-0000-4000-a000-000000000005', 'cus2.t4677@test.local');
+insert into auth.users (id, email, email_confirmed_at) select id, email, now() from tx_people;
+-- kun: admin (Support staff through admin_users). tao: growth + Support
+-- staff. ray: growth (Work board, not Support). cus, cus2: hosts.
+insert into public.admin_users (email, role, status, accepted_at) values ('kunle.t4677@test.local', 'admin', 'active', now());
+insert into public.admin_team_members (email, role, status, accepted_at) values
+  ('taofeek.t4677@test.local', 'growth', 'active', now()), ('ray.t4677@test.local', 'growth', 'active', now());
+insert into public.support_staff (user_id, enabled, available, role) values ('46770000-0000-4000-a000-000000000002', true, true, 'staff');
+update public.ops_request_settings set default_owner_email = 'kunle.t4677@test.local', default_watcher_email = 'taofeek.t4677@test.local' where id;
+
+create temp table tx_results (seq serial primary key, test text, label text, ok boolean, detail text) on commit drop;
+create temp table tx_ids (k text primary key, id uuid not null) on commit drop;
+
+create function pg_temp.as_(p_who text, p_sql text) returns text
+language plpgsql as $fn$
+declare v_id uuid; v_email text; v_out text;
+begin
+  select id, email into strict v_id, v_email from tx_people where who = p_who;
+  begin
+    set local role authenticated;
+    perform set_config('request.jwt.claim.sub', v_id::text, true);
+    perform set_config('request.jwt.claim.email', v_email, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'email', v_email, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.role', '', true);
+    execute p_sql into v_out;
+    reset role;
+    return v_out;
+  exception when others then
+    reset role;
+    return 'ERR:' || sqlstate || ':' || sqlerrm;
+  end;
+end;
+$fn$;
+create function pg_temp.next_request() returns void
+language sql as $fn$
+  update public.team_agent_calls set xact_id = '3'::xid8, started_at = started_at - interval '5 minutes' where xact_id <> '3'::xid8
+$fn$;
+create function pg_temp.person(p_who text, p_sql text) returns text
+language plpgsql as $fn$ begin perform pg_temp.next_request(); return pg_temp.as_(p_who, p_sql); end; $fn$;
+create function pg_temp.chk(p_test text, p_label text, p_got text, p_want text) returns void
+language sql as $fn$
+  insert into tx_results (test, label, ok, detail)
+  values (p_test, p_label, p_got is not distinct from p_want,
+          format('got %s, want %s', coalesce(left(p_got, 500), '<null>'), coalesce(p_want, '<null>')));
+$fn$;
+create function pg_temp.lk(p_test text, p_label text, p_got text, p_pattern text) returns void
+language sql as $fn$
+  insert into tx_results (test, label, ok, detail)
+  values (p_test, p_label, coalesce(p_got like p_pattern, false),
+          format('got %s, want like %s', coalesce(left(p_got, 500), '<null>'), p_pattern));
+$fn$;
+create function pg_temp.keep(p_k text, p_id uuid) returns uuid
+language sql as $fn$ insert into tx_ids (k, id) values (p_k, p_id) on conflict (k) do update set id = excluded.id returning id $fn$;
+create function pg_temp.id(p_k text) returns uuid language sql as $fn$ select id from tx_ids where k = p_k $fn$;
+create function pg_temp.uid(p_who text) returns uuid language sql as $fn$ select id from tx_people where who = p_who $fn$;
+create function pg_temp.email(p_who text) returns text language sql as $fn$ select email from tx_people where who = p_who $fn$;
+create function pg_temp.report(p_who text, p_payload jsonb) returns jsonb
+language plpgsql as $fn$ begin return pg_temp.as_(p_who, format('select public.report_app_error(%L::jsonb)::text', p_payload))::jsonb; end; $fn$;
+
+-- A brand cus belongs to and cus2 does not.
+insert into public.creator_accounts (id) values ('46770000-0000-4000-a000-000000000004') on conflict (id) do nothing;
+do $s$
+declare b uuid;
+begin
+  insert into public.brands (id, account_id, name, slug, payment_provider, pricing_region, pricing_currency, default_currency, contact_email)
+  values (gen_random_uuid(), pg_temp.uid('cus'), 'Harmattan Club T4677', 't4677-harmattan-' || substr(md5(random()::text), 1, 8), 'stripe', 'US', 'USD', 'USD', 't4677@example.test')
+  returning id into b;
+  perform pg_temp.keep('BRAND', b);
+  -- (making the brand makes its account holder an accepted brand owner)
+end;
+$s$;
+
+-- ───────────────────────────── T-AUTH ─────────────────────────────
+do $t$
+declare f text;
+begin
+  foreach f in array array['public.report_app_error(jsonb)', 'public.issue_4677_requests(text)', 'public.issue_4677_request_create(jsonb,text)'] loop
+    perform pg_temp.chk('T-AUTH', f || ': anon cannot execute', has_function_privilege('anon', f, 'EXECUTE')::text, 'false');
+    perform pg_temp.chk('T-AUTH', f || ': authenticated can execute', has_function_privilege('authenticated', f, 'EXECUTE')::text, 'true');
+    perform pg_temp.chk('T-AUTH', f || ': security definer with search_path pinned',
+      (select (p.prosecdef and exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))::text from pg_proc p where p.oid = f::regprocedure), 'true');
+  end loop;
+  perform pg_temp.chk('T-AUTH', 'PUBLIC cannot execute report_app_error',
+    (select exists (select 1 from aclexplode((select proacl from pg_proc where oid = 'public.report_app_error(jsonb)'::regprocedure)) a where a.grantee = 0)::text), 'false');
+  foreach f in array array['public.issue_4677_request_for_conversation(uuid,boolean)', 'public.issue_4677_request_people()', 'public.issue_4677_request_rows(text,boolean,boolean)'] loop
+    perform pg_temp.chk('T-AUTH', f || ': internal, authenticated cannot execute', has_function_privilege('authenticated', f, 'EXECUTE')::text, 'false');
+  end loop;
+end;
+$t$;
+
+-- ───────────────────────────── T-VALID / T-CHECK ─────────────────────────────
+do $t$
+declare j jsonb; v text;
+begin
+  j := pg_temp.report('cus', '{"surface":"host","screen":"Edit Event!","code":"x"}');
+  perform pg_temp.chk('T-VALID', 'a screen that is not a token is refused', j::text, '{"ok": false, "reason": "invalid"}');
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'edit_event', 'code', repeat('a', 65)));
+  perform pg_temp.chk('T-VALID', 'a code over 64 characters is refused', j->>'reason', 'invalid');
+  j := pg_temp.report('cus', '{"surface":"host","screen":"edit_event"}');
+  perform pg_temp.chk('T-VALID', 'a missing code is refused', j->>'reason', 'invalid');
+  j := pg_temp.report('cus', '{"surface":"host; drop table x","screen":"edit_event","code":"c"}');
+  perform pg_temp.chk('T-VALID', 'a surface that is not a token is refused', j->>'reason', 'invalid');
+  j := pg_temp.report('cus', '"not an object"');
+  perform pg_temp.chk('T-VALID', 'a payload that is not an object is refused', j->>'reason', 'invalid');
+  perform pg_temp.chk('T-VALID', 'refused reports leave no rows', (select count(*)::text from public.ops_app_error_hits where user_id = pg_temp.uid('cus')), '0');
+  -- Optional fields that are not well formed are dropped, the report kept.
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'guest_list', 'code', 'cash_close_reconcile_mismatch',
+    'reference', 'ref with spaces <b>', 'route', 'javascript:alert(1)', 'app_version', '1.3.2', 'platform', 'symbian', 'brand_id', 'not-a-uuid', 'message', 'secret text'));
+  perform pg_temp.chk('T-VALID', 'a report with bad optional fields is kept', j->>'ok', 'true');
+  perform pg_temp.chk('T-VALID', 'bad reference, route, platform and brand are dropped; good version kept',
+    (select concat_ws('|', coalesce(reference, 'null'), coalesce(route, 'null'), coalesce(platform, 'null'), coalesce(brand_id::text, 'null'), app_version)
+       from public.ops_app_error_hits where user_id = pg_temp.uid('cus') and fingerprint = 'host:guest_list:cash_close_reconcile_mismatch'), 'null|null|null|null|1.3.2');
+  perform pg_temp.chk('T-VALID', 'no message text is stored anywhere in the hit row',
+    (select (to_jsonb(h)::text like '%secret text%')::text from public.ops_app_error_hits h where user_id = pg_temp.uid('cus')), 'false');
+  -- created_from
+  begin
+    update public.ops_work_tickets set created_from = 'bogus' where card_id = (select card_id from public.ops_app_error_reports where fingerprint = 'host:guest_list:cash_close_reconcile_mismatch');
+    v := 'accepted';
+  exception when check_violation then v := 'refused';
+  end;
+  perform pg_temp.chk('T-CHECK', 'created_from refuses an unknown source', v, 'refused');
+  perform pg_temp.chk('T-CHECK', 'created_from app_error is stored',
+    (select t.created_from from public.ops_work_tickets t join public.ops_app_error_reports r on r.card_id = t.card_id
+      where r.fingerprint = 'host:guest_list:cash_close_reconcile_mismatch'), 'app_error');
+end;
+$t$;
+
+-- ───────────────────────────── T-CREATE / T-DEDUPE / T-BRAND ─────────────────────────────
+do $t$
+declare j jsonb; v_card uuid; v_before bigint;
+begin
+  v_before := (select count(*) from public.ops_work_cards);
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'edit_event', 'code', 'mingla_tos_not_accepted',
+    'reference', 'REF-AB12', 'route', '/event/abc/edit', 'app_version', '1.3.2', 'platform', 'ios', 'brand_id', pg_temp.id('BRAND')));
+  perform pg_temp.chk('T-CREATE', 'first report answers ok with a request', j::text, '{"ok": true, "request": true}');
+  select card_id into v_card from public.ops_app_error_reports where fingerprint = 'host:edit_event:mingla_tos_not_accepted';
+  perform pg_temp.keep('APP', v_card);
+  perform pg_temp.chk('T-CREATE', 'one card made', ((select count(*) from public.ops_work_cards) - v_before)::text, '1');
+  perform pg_temp.chk('T-CREATE', 'kind ticket, type bug, created from app_error',
+    (select w.kind || '/' || t.ticket_type || '/' || t.created_from from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where w.id = v_card), 'ticket/bug/app_error');
+  perform pg_temp.chk('T-CREATE', 'title in plain English from code and screen',
+    (select title from public.ops_work_cards where id = v_card), 'From the app: tos not accepted on Edit Event');
+  perform pg_temp.chk('T-CREATE', 'owner is the configured owner (Kunle)', array_to_string(public.ops_card_people(v_card, 'owner'), ','), pg_temp.email('kun'));
+  perform pg_temp.chk('T-CREATE', 'watcher is the configured watcher (Taofeek)', array_to_string(public.ops_card_people(v_card, 'watcher'), ','), pg_temp.email('tao'));
+  perform pg_temp.chk('T-CREATE', 'made by Mingla (system), not a person', (select created_by || '/' || created_via from public.ops_work_cards where id = v_card), 'system@usemingla.com/system');
+  perform pg_temp.chk('T-CREATE', 'the owner and watcher are told in Work (Admin-only notices, no push)',
+    (select count(*)::text || '/' || bool_and(not push)::text from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card) and target_user_id in (pg_temp.uid('kun'), pg_temp.uid('tao'))), '2/true');
+  perform pg_temp.chk('T-CREATE', 'card JSON carries the app_error object with seen count 1',
+    (select (public.ops_card_json(w, current_date)->'ticket'->'app_error'->>'seen_count') from public.ops_work_cards w where w.id = v_card), '1');
+  perform pg_temp.chk('T-BRAND', 'a member''s brand is kept on the hit and linked on the card',
+    (select (h.brand_id = pg_temp.id('BRAND'))::text || '/' || exists (select 1 from public.ops_work_links l where l.card_id = v_card and l.kind = 'brand' and l.target_id = pg_temp.id('BRAND'))::text
+       from public.ops_app_error_hits h where h.user_id = pg_temp.uid('cus') and h.fingerprint = 'host:edit_event:mingla_tos_not_accepted'), 'true/true');
+  -- cus2 is not a member of the brand: it is dropped.
+  j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'edit_event', 'code', 'mingla_tos_not_accepted', 'brand_id', pg_temp.id('BRAND'), 'reference', 'REF-CD34'));
+  perform pg_temp.chk('T-DEDUPE', 'second report answers ok', j->>'ok', 'true');
+  perform pg_temp.chk('T-BRAND', 'a non-member''s brand is dropped',
+    (select coalesce(brand_id::text, 'null') from public.ops_app_error_hits where user_id = pg_temp.uid('cus2')), 'null');
+  perform pg_temp.chk('T-DEDUPE', 'no new card', ((select count(*) from public.ops_work_cards) - v_before)::text, '1');
+  perform pg_temp.chk('T-DEDUPE', 'seen count 2, two hits, same card',
+    (select r.seen_count::text || '/' || (select count(*) from public.ops_app_error_hits h where h.fingerprint = r.fingerprint and h.card_id = v_card)::text
+       from public.ops_app_error_reports r where r.fingerprint = 'host:edit_event:mingla_tos_not_accepted'), '2/2');
+  perform pg_temp.chk('T-DEDUPE', 'reporters are ids only: user, brand, reference, time',
+    (select string_agg(h.reference, ',' order by h.id) from public.ops_app_error_hits h where h.card_id = v_card), 'REF-AB12,REF-CD34');
+end;
+$t$;
+
+-- ───────────────────────────── T-RATE ─────────────────────────────
+do $t$
+declare j jsonb; i integer; v_ok integer := 0; v_err integer := 0;
+begin
+  -- cus has 2 accepted reports so far; 28 more reach 30.
+  for i in 1..28 loop
+    j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'home', 'code', 'rate_check'));
+    if j->>'ok' = 'true' then v_ok := v_ok + 1; end if;
+  end loop;
+  perform pg_temp.chk('T-RATE', '30 reports in an hour are accepted', v_ok::text, '28');
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'home', 'code', 'rate_check'));
+  perform pg_temp.chk('T-RATE', 'the 31st is rate_limited, not an error', j::text, '{"ok": false, "reason": "rate_limited"}');
+  perform pg_temp.chk('T-RATE', 'the refused one left no row', (select count(*)::text from public.ops_app_error_hits where user_id = pg_temp.uid('cus')), '30');
+  -- An hour later the window has moved.
+  update public.ops_app_error_hits set created_at = created_at - interval '61 minutes' where user_id = pg_temp.uid('cus');
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'home', 'code', 'rate_check'));
+  perform pg_temp.chk('T-RATE', 'after an hour the user may report again', j->>'ok', 'true');
+end;
+$t$;
+
+-- ───────────────────────────── T-NOFAIL ─────────────────────────────
+do $t$
+declare j jsonb; v_before bigint;
+begin
+  -- Nobody left on the team to own and watch: no card, still ok.
+  update public.admin_users set status = 'revoked' where status = 'active';
+  update public.admin_team_members set status = 'revoked' where status = 'active';
+  v_before := (select count(*) from public.ops_work_cards);
+  j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'payouts', 'code', 'nobody_home'));
+  perform pg_temp.chk('T-NOFAIL', 'with no owner to give it, the report answers ok without a request', j::text, '{"ok": true, "request": false}');
+  perform pg_temp.chk('T-NOFAIL', 'and no card is made', ((select count(*) from public.ops_work_cards) - v_before)::text, '0');
+  perform pg_temp.chk('T-NOFAIL', 'a host conversation still opens, with no request',
+    (select (pg_temp.as_('cus2', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text',
+       gen_random_uuid(), 'host', 'payouts', 'Nobody home', 'Is anyone there?')) not like 'ERR:%')::text), 'true');
+  perform pg_temp.chk('T-NOFAIL', 'still no card', ((select count(*) from public.ops_work_cards) - v_before)::text, '0');
+  update public.admin_users set status = 'active' where email = 'kunle.t4677@test.local';
+  update public.admin_team_members set status = 'active' where email in ('taofeek.t4677@test.local', 'ray.t4677@test.local');
+  -- The next report of the same error makes its request.
+  j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'payouts', 'code', 'nobody_home'));
+  perform pg_temp.chk('T-NOFAIL', 'once the team is back, the next report opens the request', j::text, '{"ok": true, "request": true}');
+  perform pg_temp.chk('T-NOFAIL', 'and it counts both sightings',
+    (select seen_count::text from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home'), '1');
+end;
+$t$;
+
+-- ───────────────────────────── T-CONV / T-REPLY / T-REOPEN ─────────────────────────────
+do $t$
+declare v text; v_st uuid; v_card uuid; v_card2 uuid; v_conv uuid; v_n bigint;
+begin
+  v_st := gen_random_uuid();
+  v := pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L, %L::uuid[], %L::jsonb, %L::uuid)::text',
+    v_st, 'host', 'payouts', 'Payout pending', 'My payout account still says pending.', '{}', '{}', pg_temp.id('BRAND')));
+  perform pg_temp.chk('T-CONV', 'the host creates a conversation', v, v_st::text);
+  select l.card_id into v_card from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st;
+  perform pg_temp.keep('REQ', v_card);
+  perform pg_temp.keep('ST', v_st);
+  perform pg_temp.chk('T-CONV', 'one request opened and linked', (select count(*)::text from public.ops_work_links where kind = 'support_conversation' and target_id = v_st), '1');
+  perform pg_temp.chk('T-CONV', 'request: ticket, question, Payouts, from a conversation',
+    (select w.kind || '/' || t.ticket_type || '/' || t.product_area || '/' || t.created_from from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where w.id = v_card),
+    'ticket/question/Payouts/conversation');
+  perform pg_temp.lk('T-CONV', 'title names the brand and number, never the host''s words', (select title from public.ops_work_cards where id = v_card), 'Host request from Harmattan Club T4677 (Conversation %)');
+  perform pg_temp.chk('T-CONV', 'no host words on the card', (select (title || instructions like '%pending%')::text from public.ops_work_cards where id = v_card), 'false');
+  perform pg_temp.chk('T-CONV', 'owner Kunle, watcher Taofeek',
+    array_to_string(public.ops_card_people(v_card, 'owner'), ',') || '/' || array_to_string(public.ops_card_people(v_card, 'watcher'), ','),
+    pg_temp.email('kun') || '/' || pg_temp.email('tao'));
+  perform pg_temp.chk('T-CONV', 'one New request notice each (the first message is not announced twice)',
+    (select count(*)::text from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card) and target_user_id = pg_temp.uid('kun')), '1');
+  perform pg_temp.chk('T-CONV', 'create or attach: asking again returns the same card',
+    (public.issue_4677_request_for_conversation(v_st, false) = v_card)::text, 'true');
+  perform pg_temp.chk('T-CONV', 'still one request', (select count(*)::text from public.ops_work_links where kind = 'support_conversation' and target_id = v_st), '1');
+
+  -- T-REPLY: a host reply on a later request.
+  update public.ops_work_cards set updated_at = now() - interval '2 days' where id = v_card;
+  select conversation_id into v_conv from public.support_tickets where id = v_st;
+  -- (a later transaction in real life: the card was made "before now")
+  update public.ops_work_cards set created_at = now() - interval '2 days' where id = v_card;
+  insert into public.messages (conversation_id, sender_id, content, message_type) values (v_conv, pg_temp.uid('cus'), 'It shows active now. Will Saturday''s money come?', 'text');
+  perform pg_temp.chk('T-REPLY', 'the host reply resets the quiet timer', (select (updated_at = now())::text from public.ops_work_cards where id = v_card), 'true');
+  perform pg_temp.chk('T-REPLY', 'it is recorded on the card', (select count(*)::text from public.ops_work_events where card_id = v_card and action = 'updated' and body like '%replied in Conversation%'), '1');
+  perform pg_temp.chk('T-REPLY', 'owner and watcher get a Work notice',
+    (select count(*)::text from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card) and target_user_id in (pg_temp.uid('kun'), pg_temp.uid('tao')) and body_excerpt like '%replied%'), '2');
+  perform pg_temp.chk('T-REPLY', 'the notice carries no host words',
+    (select count(*)::text from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card) and body_excerpt like '%Saturday%'), '0');
+  update public.ops_work_cards set updated_at = now() - interval '2 days' where id = v_card;
+  insert into public.messages (conversation_id, sender_id, content, message_type) values (v_conv, pg_temp.uid('tao'), 'Yes, it is on its way.', 'text');
+  perform pg_temp.chk('T-REPLY', 'a staff reply does not reset the timer', (select (updated_at < now() - interval '1 day')::text from public.ops_work_cards where id = v_card), 'true');
+  insert into public.messages (conversation_id, sender_id, content, message_type, is_internal) values (v_conv, pg_temp.uid('cus'), 'internal?', 'text', true);
+  perform pg_temp.chk('T-REPLY', 'an internal message does not reset the timer', (select (updated_at < now() - interval '1 day')::text from public.ops_work_cards where id = v_card), 'true');
+
+  -- T-REOPEN: closed request, host writes again.
+  perform set_config('ops.review_confirmed', 'on', true);  -- a direct close (the watcher's confirm)
+  update public.ops_work_cards set status = 'done', closed_at = now(), closed_by = 'kunle.t4677@test.local', close_kind = 'done' where id = v_card;
+  perform set_config('ops.review_confirmed', '', true);
+  insert into public.messages (conversation_id, sender_id, content, message_type, created_at) values (v_conv, pg_temp.uid('cus'), 'One more thing.', 'text', now() + interval '1 minute');
+  select w.id into v_card2 from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id
+   where l.kind = 'support_conversation' and l.target_id = v_st and w.status <> 'done';
+  perform pg_temp.chk('T-REOPEN', 'a host reply on a closed request opens a new one', (v_card2 is not null and v_card2 <> v_card)::text, 'true');
+  perform pg_temp.chk('T-REOPEN', 'it is told once', (select count(*)::text from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card2) and target_user_id = pg_temp.uid('kun')), '1');
+end;
+$t$;
+
+-- ───────────────────────────── T-BACKFILL ─────────────────────────────
+do $t$
+declare v_conv uuid; v_st uuid; v_made integer; v_again uuid; v_n bigint;
+begin
+  -- An open "Internal only" staff conversation, as #1026 to #1030 are in production.
+  v_conv := gen_random_uuid(); v_st := gen_random_uuid();
+  insert into public.conversations (id, type, linked_entity_type, name, created_by) values (v_conv, 'group', 'support', 'Check the refund rule', pg_temp.uid('tao'));
+  insert into public.support_tickets (id, requester_user_id, requester_segment, subject, status, conversation_id, origin, visibility, created_by, assigned_staff_id, last_sender_kind)
+  values (v_st, null, 'business', 'Check the refund rule before Friday', 'open', v_conv, 'staff', 'internal', pg_temp.uid('tao'), pg_temp.uid('tao'), 'staff');
+  perform pg_temp.chk('T-BACKFILL', 'a staff conversation opens no request by itself',
+    (select count(*)::text from public.ops_work_links where kind = 'support_conversation' and target_id = v_st), '0');
+  -- The migration's data step, run twice.
+  for i in 1..2 loop
+    perform public.issue_4677_request_for_conversation(st.id, false) from public.support_tickets st
+     where st.status not in ('resolved','closed')
+       and not exists (select 1 from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id
+                        where l.kind = 'support_conversation' and l.target_id = st.id and w.kind = 'ticket' and w.status <> 'done' and w.archived_at is null);
+  end loop;
+  perform pg_temp.chk('T-BACKFILL', 'the internal conversation is on Work once, after two runs',
+    (select count(*)::text from public.ops_work_links where kind = 'support_conversation' and target_id = v_st), '1');
+  perform pg_temp.chk('T-BACKFILL', 'internal request: task, owned by its assignee, titled with the staff subject',
+    (select t.ticket_type || '/' || array_to_string(public.ops_card_people(w.id, 'owner'), ',') || '/' || w.title
+       from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id join public.ops_work_tickets t on t.card_id = w.id
+      where l.kind = 'support_conversation' and l.target_id = v_st),
+    'task/' || pg_temp.email('tao') || '/Internal: Check the refund rule before Friday (Conversation ' || (select ticket_number from public.support_tickets where id = v_st) || ')');
+  perform pg_temp.chk('T-BACKFILL', 'its watcher is not its owner',
+    (select (public.ops_card_people(w.id, 'watcher') <> public.ops_card_people(w.id, 'owner') and cardinality(public.ops_card_people(w.id, 'watcher')) = 1)::text
+       from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st), 'true');
+  perform pg_temp.keep('INT', (select l.card_id from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st));
+end;
+$t$;
+
+-- ───────────────────────────── T-LIST / T-RLS ─────────────────────────────
+do $t$
+declare j jsonb; v text; r jsonb;
+begin
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-LIST', 'Support staff read the panel', (j->>'support'), 'true');
+  select x into r from jsonb_array_elements(j->'rows') x where (x->>'support_ticket_id')::uuid = pg_temp.id('ST');
+  perform pg_temp.chk('T-LIST', 'a host request shows the host''s last message to Support staff', r->'last_message'->>'text', 'One more thing.');
+  perform pg_temp.chk('T-LIST', 'waiting on us after the host wrote', r->>'waiting', 'us');
+  perform pg_temp.chk('T-LIST', 'brand shown', r->>'brand_name', 'Harmattan Club T4677');
+  select x into r from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = pg_temp.id('APP');
+  perform pg_temp.chk('T-LIST', 'an app request shows From the app with its seen count', (r->>'source') || '/' || (r->>'seen_count'), 'app/2');
+  select x into r from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = pg_temp.id('INT');
+  perform pg_temp.chk('T-LIST', 'an internal request is internal and waiting on us', (r->>'source') || '/' || (r->>'waiting'), 'internal/us');
+  perform pg_temp.chk('T-LIST', 'open count matches the rows', (j->'counts'->>'open'), jsonb_array_length(j->'rows')::text);
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''app'')::text')::jsonb;
+  perform pg_temp.chk('T-LIST', 'the From the app filter shows app requests only',
+    (select bool_and(x->>'source' = 'app')::text from jsonb_array_elements(j->'rows') x), 'true');
+  j := pg_temp.person('kun', 'select public.issue_4677_requests(''mine'')::text')::jsonb;
+  perform pg_temp.chk('T-LIST', 'Mine shows requests the caller owns',
+    (select bool_and(exists (select 1 from jsonb_array_elements(x->'owners') o where o->>'email' = pg_temp.email('kun')))::text from jsonb_array_elements(j->'rows') x), 'true');
+  j := pg_temp.person('kun', 'select public.issue_4677_requests(''closed'')::text')::jsonb;
+  perform pg_temp.chk('T-LIST', 'Closed shows the closed request', (select count(*)::text from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = pg_temp.id('REQ')), '1');
+  -- A Work board user who is not Support staff: rows, no host words.
+  j := pg_temp.person('ray', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-LIST', 'a Work board user reads the rows', (jsonb_array_length(j->'rows') > 0)::text, 'true');
+  perform pg_temp.chk('T-LIST', 'without host names or messages',
+    (select count(*)::text from jsonb_array_elements(j->'rows') x where x->'last_message' <> 'null'::jsonb or x->'host_name' <> 'null'::jsonb), '0');
+  v := pg_temp.person('tao', 'select public.issue_4677_requests(''everything'')::text');
+  perform pg_temp.lk('T-LIST', 'an unknown filter is refused', v, 'ERR:22023:invalid_query:%');
+  -- T-RLS: a host is refused and reads nothing directly.
+  v := pg_temp.person('cus', 'select public.issue_4677_requests(''open'')::text');
+  perform pg_temp.lk('T-RLS', 'a host cannot read the Support panel', v, 'ERR:42501:forbidden:%');
+  v := pg_temp.person('cus', 'select count(*)::text from public.ops_work_cards');
+  perform pg_temp.lk('T-RLS', 'a host reads no request cards', v, 'ERR:42501:%');
+  v := pg_temp.person('cus', 'select count(*)::text from public.ops_app_error_reports');
+  perform pg_temp.lk('T-RLS', 'a host reads no report rows', v, 'ERR:42501:%');
+  v := pg_temp.person('cus', 'select count(*)::text from public.ops_app_error_hits');
+  perform pg_temp.lk('T-RLS', 'a host reads no hit rows', v, 'ERR:42501:%');
+  v := pg_temp.person('cus', 'select count(*)::text from public.ops_request_settings');
+  perform pg_temp.lk('T-RLS', 'a host reads no settings', v, 'ERR:42501:%');
+  v := pg_temp.person('ray', 'select count(*)::text from public.ops_app_error_hits');
+  perform pg_temp.lk('T-RLS', 'a teammate reads no hit rows directly either', v, 'ERR:42501:%');
+end;
+$t$;
+
+-- ───────────────────────────── T-NEWREQ ─────────────────────────────
+do $t$
+declare j jsonb; v text; v_req jsonb; v_card uuid; v_st uuid;
+begin
+  v_req := jsonb_build_object('title', 'Your Dec 13 draft needs a payout account', 'message', 'Hi, your event needs a payout account before you can sell tickets.',
+    'user_id', pg_temp.uid('cus2'), 'owners', jsonb_build_array(pg_temp.email('tao')), 'watchers', jsonb_build_array(pg_temp.email('kun')));
+  j := pg_temp.person('tao', format('select public.issue_4677_request_create(%L::jsonb, %L)::text', v_req, 'T4677-newreq-0001'))::jsonb;
+  perform pg_temp.chk('T-NEWREQ', 'Message a host: added', j->>'status', 'added');
+  v_card := (j->'card'->>'id')::uuid; v_st := (j->>'support_ticket_id')::uuid;
+  perform pg_temp.chk('T-NEWREQ', 'the conversation is the host''s, person visibility, from staff',
+    (select st.requester_user_id = pg_temp.uid('cus2') and st.visibility = 'person' and st.origin = 'staff' from public.support_tickets st where st.id = v_st)::text, 'true');
+  perform pg_temp.chk('T-NEWREQ', 'the host reads the first message',
+    (select count(*)::text from public.messages m join public.support_tickets st on st.conversation_id = m.conversation_id
+      where st.id = v_st and not m.is_internal and m.content like 'Hi, your event%'), '1');
+  perform pg_temp.chk('T-NEWREQ', 'one linked request card, owner and watcher as picked',
+    (select count(*)::text from public.ops_work_links where kind = 'support_conversation' and target_id = v_st) || '/' ||
+    array_to_string(public.ops_card_people(v_card, 'owner'), ',') || '/' || array_to_string(public.ops_card_people(v_card, 'watcher'), ','),
+    '1/' || pg_temp.email('tao') || '/' || pg_temp.email('kun'));
+  j := pg_temp.person('tao', format('select public.issue_4677_request_create(%L::jsonb, %L)::text', v_req, 'T4677-newreq-0001'))::jsonb;
+  perform pg_temp.chk('T-NEWREQ', 'the same request key replays, nothing new', (j->>'replayed') || '/' || (j->'card'->>'id'), 'true/' || v_card);
+  v := pg_temp.person('ray', format('select public.issue_4677_request_create(%L::jsonb, %L)::text', v_req, 'T4677-newreq-0002'));
+  perform pg_temp.lk('T-NEWREQ', 'a Work board user who is not Support staff cannot message hosts', v, 'ERR:42501:support_required:%');
+  v := pg_temp.person('cus', format('select public.issue_4677_request_create(%L::jsonb, %L)::text', v_req, 'T4677-newreq-0003'));
+  perform pg_temp.lk('T-NEWREQ', 'a host cannot', v, 'ERR:42501:forbidden:%');
+  -- A refused card rolls the conversation back.
+  v := pg_temp.person('tao', format('select public.issue_4677_request_create(%L::jsonb, %L)::text',
+    v_req || jsonb_build_object('title', 'Second payout nudge', 'watchers', jsonb_build_array()), 'T4677-newreq-0004'));
+  perform pg_temp.lk('T-NEWREQ', 'a card the server refuses is refused whole', v, 'ERR:22023:invalid_request:%');
+  perform pg_temp.chk('T-NEWREQ', 'and leaves no conversation behind',
+    (select count(*)::text from public.support_tickets where subject = 'Second payout nudge'), '0');
+end;
+$t$;
+
+-- ───────────────────────────── report ─────────────────────────────
+do $r$
+declare r record; v_fail integer := 0; v_all integer := 0;
+begin
+  for r in select * from tx_results order by seq loop
+    v_all := v_all + 1;
+    if r.ok then raise notice 'PASS % %', r.test, r.label;
+    else v_fail := v_fail + 1; raise notice 'FAIL % % (%)', r.test, r.label, coalesce(r.detail, ''); end if;
+  end loop;
+  if v_all < 60 then raise exception '#4677 implementor recorded only % checks', v_all; end if;
+  if v_fail > 0 then raise exception '#4677 implementor: % of % checks failed', v_fail, v_all; end if;
+  raise notice '#4677 implementor: % of % checks passed', v_all, v_all;
+end;
+$r$;
+
+rollback;
