@@ -567,7 +567,10 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4637 x current main 1e8afbfad5: kept all Ari and #4640 replay/proof registrations in filename order; re-sealed.
 // issue #4637 x current main e3be416657: kept all Ari, #4640 and #4490 replay/proof registrations in filename order; re-sealed.
 // issue #4637 filtered pre-#1931 replay: exact-skipped the seven Ari migrations whose later prerequisites that historical replay intentionally omits; re-sealed.
-export const BOOTSTRAP_SHA256 = "452e7be64e20b6952f04787e5d1832a244bac22728019f6c5382b717e1323275";
+// issue #4490 bill to phone goes to the provider once: registered migration 20281212004490 in the #1857, #1931 and #2117 replay inventories (it replaces issue_3645_tab_send_bill and adds issue_4490_bind_venue_bill_paystack over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed.
+// initiative #4490 tab close generation (#4661), rebased onto main e3be416657 after #4669: the migration is renamed 20281211004490 -> 20281213004490 so it sorts after 20281211004640 and 20281212004490 (no shared function with either); registered in the #1857, #1931 and #2117 replay inventories in filename order; its proof is in the existing #3645 D1 implementor and concurrency suites; re-sealed.
+// issue #4637 merge of current main 73f103f5e3: kept the seven Ari replay skips and all #4490/#4640 rows in filename order; re-sealed.
+export const BOOTSTRAP_SHA256 = "6ad583eb45da853fb804267499f564e99d97fe6c80e891d796facc79a597cbcd";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -823,7 +823,10 @@ export function phase3dContractDigest(manifest) {
 // issue #4637 x current main 1e8afbfad5: kept all Ari and #4640 replay/proof registrations in filename order; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4637 x current main e3be416657: kept all Ari, #4640 and #4490 replay/proof registrations in filename order; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4637 filtered pre-#1931 replay: exact-skipped all seven Ari migrations whose later training, rollout and conversation prerequisites that historical lane omits; author helper now preserves reviewed setup/profile/routing metadata while resealing; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "8fb6bda0bee9a4d25199f5b37d96239483dd68f413b799fc42f6c9245c49fd7d";
+// issue #4490 bill to phone goes to the provider once: registered migration 20281212004490 in the #1857, #1931 and #2117 replay inventories (it replaces issue_3645_tab_send_bill and adds issue_4490_bind_venue_bill_paystack over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// initiative #4490 tab close generation (#4661), rebased onto main e3be416657 after #4669: the migration is renamed 20281211004490 -> 20281213004490 so it sorts after 20281211004640 and 20281212004490 (no shared function with either); registered in the #1857, #1931 and #2117 replay inventories in filename order; its proof is in the existing #3645 D1 implementor and concurrency suites; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// issue #4637 merge of current main 73f103f5e3: kept the seven Ari replay skips and all #4490/#4640 rows in filename order; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "823a69432d4439dfe57f8081ee1f596c0099a4ab89b1610908e6dbf80152e041";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

@@ -356,7 +356,8 @@ Deno.test("T-3380-P2 — the bill-to-phone rail converts with the pad's country"
     new URL("../../venue-order-staff/index.ts", import.meta.url),
   );
   assert(
-    /resolveBuyerPhone\(\s*input\.buyer\.phone,\s*input\.buyer\.phoneCountryIso,?\s*\)/.test(staff),
+    // #4490: read by readBuyerContact(buyer), shared by the close and the bill.
+    /resolveBuyerPhone\(\s*(?:input\.)?buyer\.phone,\s*(?:input\.)?buyer\.phoneCountryIso,?\s*\)/.test(staff),
     "venue-order-staff must read the pad's country with the number",
   );
   assert(!staff.includes("normalizePhoneE164("), "the US-assuming normaliser is gone");
