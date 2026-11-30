@@ -8,6 +8,7 @@
 
 import { isOwnerSafe, isOwnerSafeValue } from "./ariOwnerCopy.ts";
 import { emitOwnerText } from "./ariOwnerEmit.ts";
+import { eventSettingsEvidence } from "./ariAnswerShape.ts";
 import {
   buildProposalDiffBlocks,
   buildProposalPresentation,
@@ -1203,6 +1204,33 @@ function websiteStatePresentation(
   return null;
 }
 
+/**
+ * #4599: a read whose collections are all empty and that carries no other
+ * owner fact (only zero counts, nulls or identifiers).
+ */
+export function isEmptyListResult(result: unknown): boolean {
+  if (Array.isArray(result)) return result.length === 0;
+  const data = record(result);
+  if (!data) return false;
+  let sawCollection = false;
+  for (const [key, value] of Object.entries(data)) {
+    if (Array.isArray(value)) {
+      if (value.length > 0) return false;
+      sawCollection = true;
+      continue;
+    }
+    if (value === null || value === undefined || value === false) continue;
+    if (typeof value === "number" && value === 0) continue;
+    if (
+      typeof value === "string" &&
+      (IDENTIFIER_KEY.test(key) || INTERNAL_METADATA_KEY.test(key) ||
+        PLUMBING_KEY.test(key))
+    ) continue;
+    return false;
+  }
+  return sawCollection;
+}
+
 export function buildToolReadRendition(args: {
   toolName: string;
   result: unknown;
@@ -1224,6 +1252,26 @@ export function buildToolReadRendition(args: {
   if (args.toolName === "get_brand_readiness" && !args.showBrandReadiness) {
     return null;
   }
+  if (args.toolName === "get_event_settings") {
+    const evidence = eventSettingsEvidence(args.result);
+    if (!evidence) return null;
+    return {
+      schema_version: 2,
+      rendition_id: stableRenditionId("read", args.toolName),
+      kind: "result",
+      eyebrow: "Mingla workspace",
+      title: `${evidence.title} settings`,
+      body: "Confirmed settings and explicit gaps from the same event read.",
+      state: "ready",
+      graphic: "event",
+      blocks: [{
+        type: "key_value",
+        version: 1,
+        id: "event-settings-evidence",
+        rows: evidence.rows,
+      }],
+    };
+  }
   const websiteState = websiteStatePresentation(args.toolName, args.result);
   if (websiteState) {
     return {
@@ -1238,6 +1286,10 @@ export function buildToolReadRendition(args: {
       blocks: websiteState.blocks,
     };
   }
+  // #4599: a list read that returned nothing is said in prose; a card titled
+  // "Here are the events Ari found" over zero rows claims a find that did
+  // not happen.
+  if (isEmptyListResult(args.result)) return null;
   const research = PUBLIC_RESEARCH_TOOLS.has(args.toolName);
   const presentation = READ_TITLES[args.toolName];
   const shaped = args.shapesEnabled

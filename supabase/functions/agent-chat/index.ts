@@ -389,6 +389,9 @@ import {
   isDirectEventSettingsRequest,
   isEventSettingsRequest,
   preserveOwnerUncertainty,
+  previousEventSettingsSelection,
+  repairReadReply,
+  splitBackedAbsence,
 } from "../_shared/ariAnswerShape.ts";
 import {
   composeAriCapabilitiesAnswer,
@@ -430,6 +433,7 @@ import {
   memoryClaimWithoutSave,
   previousTurnText,
   recentRecordEvidence,
+  REPLY_EMPTY_AFTER_CHECK,
   replyClaimsMemorySave,
   verifyAriTruthClaims,
 } from "../_shared/ariClaimCheck.ts";
@@ -7354,8 +7358,12 @@ ${boundedAgentContext}
             }),
         });
         const directText = answer.textResponse?.trim() ||
-          deterministicReadAnswer(directTool.name, directResult);
-        const safeDirectText = await guardReplyClaims({
+          deterministicReadAnswer(
+            directTool.name,
+            directResult,
+            activeBrand?.name ?? null,
+          );
+        const checkedDirectText = await guardReplyClaims({
           understandFirst,
           text: directText,
           history,
@@ -7377,6 +7385,14 @@ ${boundedAgentContext}
           turnStartedAt,
           meter: turnMeter,
           onVerification: emitTurnVerification,
+        });
+        // #4599: a reply the claim check left with no fact is not an answer.
+        const safeDirectText = repairReadReply({
+          text: checkedDirectText,
+          toolName: directTool.name,
+          result: directResult,
+          brandName: activeBrand?.name ?? null,
+          emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
         });
         const directRendition = buildToolReadRendition({
           toolName: directTool.name,
@@ -7539,7 +7555,14 @@ ${boundedAgentContext}
           upcoming_only: false,
           limit: 50,
         });
-        const planned = eventSettingsReadAfterList(semanticMessage, listed);
+        const planned = eventSettingsReadAfterList(
+          semanticMessage,
+          listed,
+          // #4599: the untruncated rows. The model window bounds each
+          // tool_results value to 1,500 chars, which drops tool_name for any
+          // real settings read; the fresh list above still authorizes reuse.
+          previousEventSettingsSelection(mergedHistory),
+        );
         if (!planned || planned.kind === "clarify") {
           const text = planned?.kind === "clarify"
             ? planned.text
@@ -8560,7 +8583,11 @@ ${boundedAgentContext}
             }
             : null;
           const plannedSettings = tool.name === "list_events"
-            ? eventSettingsReadAfterList(semanticMessage, result)
+            ? eventSettingsReadAfterList(
+              semanticMessage,
+              result,
+              previousEventSettingsSelection(mergedHistory),
+            )
             : null;
           if (plannedSettings?.kind === "clarify" && !modelSecondRead) {
             answerTextOverride = plannedSettings.text;
@@ -8723,7 +8750,11 @@ ${boundedAgentContext}
                 answerTextOverride = secondTool.name ===
                     "get_event_settings"
                   ? deterministicEventSettingsAnswer(secondResult)
-                  : deterministicReadAnswer(secondTool.name, secondResult);
+                  : deterministicReadAnswer(
+                    secondTool.name,
+                    secondResult,
+                    activeBrand?.name ?? null,
+                  );
               }
             } catch (error) {
               const code = error instanceof ToolError
@@ -8861,12 +8892,16 @@ ${boundedAgentContext}
           if (answerIssue) {
             answerText = answerTool.name === "get_event_settings"
               ? deterministicEventSettingsAnswer(answerResult)
-              : deterministicReadAnswer(answerTool.name, answerResult);
+              : deterministicReadAnswer(
+                answerTool.name,
+                answerResult,
+                activeBrand?.name ?? null,
+              );
           }
           // #3355 rework 2 (I-ARI-CLAIM-MATCHES-RECEIPT, structural): the
           // read's own card shows the data; the model's words about it never
           // state a write's status.
-          const text = answerText
+          const checkedAnswerText = answerText
             ? await guardReplyClaims({
               understandFirst,
               text: answerText,
@@ -8890,9 +8925,16 @@ ${boundedAgentContext}
               meter: turnMeter,
               onVerification: emitTurnVerification,
             })
-            : answerTool.name === "get_event_settings"
-            ? deterministicEventSettingsAnswer(answerResult)
-            : deterministicReadAnswer(answerTool.name, answerResult);
+            : "";
+          // #4599: after the claim check, a reply with no fact left in it
+          // (empty, filler or only an offer) becomes the read's own answer.
+          const text = repairReadReply({
+            text: checkedAnswerText,
+            toolName: answerTool.name,
+            result: answerResult,
+            brandName: activeBrand?.name ?? null,
+            emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
+          });
           await assertAttemptRunning(
             serviceClient,
             attemptId,
@@ -9673,7 +9715,29 @@ async function statedSlotStage(args: {
  * failed or slow check is the narrow fallback strip. It is one of the
  * turn's model calls and runs inside the 55 s deadline.
  */
-async function guardReplyClaims(args: {
+type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0];
+
+/**
+ * #4599: an absence sentence that an empty, successful read in this turn
+ * backs ("I couldn't find any events for Lagos Live.") is evidence, not a
+ * claim; it stays verbatim and only the rest of the reply is checked.
+ */
+async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+  const { backed, rest } = splitBackedAbsence(
+    args.text,
+    args.observations ?? [],
+  );
+  if (backed.length === 0) return await guardReplyClaimsChecked(args);
+  const checkedRest = rest.trim()
+    ? await guardReplyClaimsChecked({ ...args, text: rest })
+    : "";
+  const restText = checkedRest.trim() === REPLY_EMPTY_AFTER_CHECK
+    ? ""
+    : checkedRest.trim();
+  return [backed.join(" "), restText].filter(Boolean).join(" ");
+}
+
+async function guardReplyClaimsChecked(args: {
   /** #3355 rework 8: off skips model-backed checking but keeps deterministic truth and uncertainty safety. */
   understandFirst: boolean;
   text: string;

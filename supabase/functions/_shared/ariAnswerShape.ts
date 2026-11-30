@@ -153,16 +153,30 @@ function resultRows(result: unknown): unknown[] | null {
   return null;
 }
 
+const EMPTY_NOUN: Readonly<Record<string, string>> = {
+  list_brands: "brands",
+  list_events: "events",
+  list_discounts: "discount codes",
+  list_event_orders: "orders",
+  list_brand_team: "team members",
+  list_memory_notes: "saved Ari notes",
+};
+
 /** Last-resort read answer: specific enough to replace filler, never invented. */
 export function deterministicReadAnswer(
   toolName: string,
   result: unknown,
+  brandName: string | null = null,
 ): string {
   const subject = ownerSubject(toolName);
   const rows = resultRows(result);
   if (rows) {
     if (rows.length === 0) {
-      return `I checked ${subject} and found none. Want me to help with the next step?`;
+      const noun = EMPTY_NOUN[toolName] ?? "matching records";
+      const brand = brandName?.trim();
+      return brand && toolName !== "list_brands"
+        ? `I couldn't find any ${noun} for ${brand}.`
+        : `I couldn't find any ${noun}.`;
     }
     return `I checked ${subject} and found ${rows.length}. The details are in the card below.`;
   }
@@ -226,6 +240,48 @@ interface EventListRow {
   updated_at?: unknown;
 }
 
+export interface AriEventSettingsSelection {
+  eventId: string;
+  title: string;
+}
+
+/**
+ * The previous settings read is durable conversation evidence. Referential
+ * follow-ups may reuse its event identity, but `eventSettingsReadAfterList`
+ * still requires that identity to be present in a fresh caller-authorized
+ * event list before another read is planned.
+ */
+export function previousEventSettingsSelection(
+  history: readonly unknown[],
+): AriEventSettingsSelection | null {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const row = history[index];
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    const toolResults = (row as { tool_results?: unknown }).tool_results;
+    if (
+      !toolResults || typeof toolResults !== "object" ||
+      Array.isArray(toolResults)
+    ) continue;
+    const tool = toolResults as Record<string, unknown>;
+    if (tool.tool_name !== "get_event_settings") continue;
+    const result = tool.result && typeof tool.result === "object" &&
+        !Array.isArray(tool.result)
+      ? tool.result as Record<string, unknown>
+      : null;
+    const event = result?.event && typeof result.event === "object" &&
+        !Array.isArray(result.event)
+      ? result.event as Record<string, unknown>
+      : null;
+    if (
+      typeof event?.id === "string" && typeof event.title === "string" &&
+      event.title.trim()
+    ) {
+      return { eventId: event.id, title: event.title.trim() };
+    }
+  }
+  return null;
+}
+
 function escapeTitlePattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -233,6 +289,7 @@ function escapeTitlePattern(value: string): string {
 export function eventSettingsReadAfterList(
   ownerText: string,
   result: unknown,
+  previousSelection: AriEventSettingsSelection | null = null,
 ):
   | { kind: "read"; eventId: string; title: string }
   | { kind: "clarify"; text: string }
@@ -286,6 +343,21 @@ export function eventSettingsReadAfterList(
       return { kind: "read", eventId: first.id, title: first.title };
     }
   }
+  const refersToPreviousRead =
+    /\b(?:which exact event|did you (?:inspect|check|read)|that event|this event|same event|those settings|each setting|evidence supports|what you (?:inspected|checked|read))\b/i
+      .test(ownerText);
+  if (refersToPreviousRead && previousSelection) {
+    const stillAuthorized = rows.find((row) =>
+      row.id === previousSelection.eventId
+    );
+    if (stillAuthorized) {
+      return {
+        kind: "read",
+        eventId: stillAuthorized.id,
+        title: stillAuthorized.title,
+      };
+    }
+  }
   return {
     kind: "clarify",
     text: `Which event should I check: ${
@@ -294,14 +366,21 @@ export function eventSettingsReadAfterList(
   };
 }
 
-function yesNo(value: unknown): string {
-  return value === true ? "yes" : value === false ? "no" : "not confirmed";
+export interface AriEventSettingsEvidence {
+  title: string;
+  rows: Array<{ label: string; value: string }>;
 }
 
-/** A settings-specific fallback that reports only fields the read returned. */
-export function deterministicEventSettingsAnswer(result: unknown): string {
+/**
+ * One owner-facing evidence model for both prose and the structured card.
+ * Missing fields remain explicit gaps; a card can no longer imply a different
+ * set of facts from the words directly above it.
+ */
+export function eventSettingsEvidence(
+  result: unknown,
+): AriEventSettingsEvidence | null {
   if (!result || typeof result !== "object" || Array.isArray(result)) {
-    return "I couldn't confirm that event's settings, and nothing changed.";
+    return null;
   }
   const data = result as Record<string, unknown>;
   const event = data.event && typeof data.event === "object" &&
@@ -310,58 +389,90 @@ export function deterministicEventSettingsAnswer(result: unknown): string {
     : {};
   const title = typeof event.title === "string" && event.title.trim()
     ? event.title.trim()
-    : "that event";
-  const lines: string[] = [];
-  const starts = typeof event.starts_at === "string" ? event.starts_at : null;
-  const ends = typeof event.ends_at === "string" ? event.ends_at : null;
-  if (starts || ends) {
-    lines.push(
-      `Dates: ${starts ?? "not confirmed"} to ${ends ?? "not confirmed"}.`,
-    );
-  }
-  lines.push(
-    data.refund_policy_set === true
-      ? "Refund policy: set in Mingla."
-      : "Refund policy: not set in Mingla.",
-  );
+    : "Event";
   const tiers = Array.isArray(data.tiers)
     ? data.tiers.filter((row): row is Record<string, unknown> =>
       !!row && typeof row === "object" && !Array.isArray(row)
     )
     : [];
-  if (tiers.length > 0) {
-    const tierLines = tiers.slice(0, 8).map((tier) => {
-      const name = typeof tier.name === "string" ? tier.name : "Ticket";
-      return `${name}: online ${yesNo(tier.sells_online)}, door ${
-        yesNo(tier.sells_at_door)
-      }, approval ${yesNo(tier.requires_approval)}, payment plan ${
-        tier.payment_plan ? "set" : "not set"
-      }`;
-    });
-    lines.push(`Ticket settings: ${tierLines.join("; ")}.`);
-  } else {
-    lines.push("Ticket settings: no ticket tiers were returned.");
-  }
-  // The stored tier flag is not product availability; #4599's tool contract
-  // deliberately keeps host transfers unavailable until the Feature Guide is live.
-  lines.push("Transfers: not available in Mingla Host yet.");
+  const tierGap = "Not in records: no ticket tiers returned";
+  // `payment_plan` is only read for trips (agentDomainTools readEventSettings),
+  // so a null on any other event type is "not offered", never "not set".
+  const eventType = typeof event.type === "string" ? event.type : null;
+  const countState = (
+    key: "sells_at_door" | "payment_plan",
+    enabled: (value: unknown) => boolean,
+  ): string => {
+    if (tiers.length === 0) return tierGap;
+    const known = tiers.filter((tier) => tier[key] !== undefined);
+    if (known.length !== tiers.length) return "Not confirmed for every tier";
+    const enabledCount = known.filter((tier) => enabled(tier[key])).length;
+    if (enabledCount === 0) return "Not set on any tier";
+    if (enabledCount === tiers.length) return "Set on all tiers";
+    return `Set on ${enabledCount} of ${tiers.length} tiers`;
+  };
+  const rows: Array<{ label: string; value: string }> = [
+    {
+      label: "Door sales",
+      value: countState("sells_at_door", (value) => value === true),
+    },
+    {
+      label: "Transfers",
+      value: "Unavailable in Mingla Host",
+    },
+    {
+      label: "Refunds",
+      value: data.refund_policy_set === true
+        ? "Policy set"
+        : data.refund_policy_set === false
+        ? "Policy not set"
+        : "Not confirmed",
+    },
+    {
+      label: "Deposits or instalments",
+      value: eventType !== null && eventType !== "trip"
+        ? "Not offered for this event type"
+        : countState(
+          "payment_plan",
+          (value) => !!value && typeof value === "object",
+        ),
+    },
+    {
+      label: "Payouts",
+      value: "Not in this event-settings read",
+    },
+  ];
   const headcount = data.headcount && typeof data.headcount === "object" &&
       !Array.isArray(data.headcount)
     ? data.headcount as Record<string, unknown>
-    : {};
-  const capacity = typeof headcount.capacity_total === "number"
-    ? headcount.capacity_total
     : null;
-  const held = headcount.tickets_held_known === true &&
-      typeof headcount.tickets_held === "number"
-    ? headcount.tickets_held
-    : null;
-  lines.push(
-    `Capacity: ${capacity ?? "not confirmed"}; tickets issued: ${
-      held ?? "not confirmed"
-    }.`,
-  );
-  return `${title}: ${lines.join(" ")}`;
+  if (headcount) {
+    rows.push({
+      label: "Capacity",
+      value: typeof headcount.capacity_total === "number"
+        ? String(headcount.capacity_total)
+        : "Not confirmed",
+    });
+    rows.push({
+      label: "Tickets issued",
+      value: headcount.tickets_held_known === true &&
+          typeof headcount.tickets_held === "number"
+        ? String(headcount.tickets_held)
+        : "Not confirmed",
+    });
+  }
+  return { title, rows };
+}
+
+/** A settings-specific fallback that reports only fields the read returned. */
+export function deterministicEventSettingsAnswer(result: unknown): string {
+  const evidence = eventSettingsEvidence(result);
+  if (!evidence) {
+    return "I couldn't confirm that event's settings, and nothing changed.";
+  }
+  return `${evidence.title}:\n${
+    evidence.rows.map((row) => `- ${row.label}: ${row.value}`).join("\n")
+  }`;
 }
 
 const OWNER_HEDGE =
@@ -415,4 +526,121 @@ export function preserveOwnerUncertainty(input: {
     text = `Unconfirmed: ${text}`;
   }
   return text;
+}
+
+/**
+ * #4599: a sentence that states absence ("I couldn't find any events for
+ * Lagos Live.") is backed when a read in this same turn succeeded and
+ * returned an empty collection. The claim check must never drop it, or the
+ * owner is left with only an offer question.
+ */
+const ABSENCE_SENTENCE =
+  /\bfound\s+(?:none|nothing|no\b|0\b)|\b(?:could\s*n['’]?o?t|can\s*n?['’]?o?t|did\s*n['’]?o?t)\s+find\s+any\b|\b(?:there\s+(?:are|were|is)|you\s+have)\s+no\b|\b(?:do|does|don['’]t|doesn['’]t)\s+(?:not\s+)?have\s+any\b|\bno\s+\w+(?:\s+\w+)?\s+yet\b/i;
+
+/** An absence sentence that also carries another claim is checked as usual. */
+const ABSENCE_RIDER =
+  /\b(?:but|however|although|though|while|except)\b|[,;:]\s*(?:and|so)\b/i;
+
+export interface AriReadObservationLike {
+  tool: string;
+  result?: unknown;
+  error?: unknown;
+}
+
+function emptyReadTools(
+  observations: readonly AriReadObservationLike[],
+): string[] {
+  return observations.flatMap((item) => {
+    if (item.error) return [];
+    const rows = resultRows(item.result);
+    return rows !== null && rows.length === 0 ? [item.tool] : [];
+  });
+}
+
+function sentencesOf(text: string): string[] {
+  return text.match(/[^.!?\n]+(?:[.!?]+|$)/g)?.map((part) => part.trim())
+    .filter(Boolean) ?? [];
+}
+
+function absenceMatchesTool(sentence: string, tool: string): boolean {
+  const noun = EMPTY_NOUN[tool];
+  if (!noun) return true;
+  const stem = noun.split(" ").pop()?.replace(/s$/, "") ?? noun;
+  return new RegExp(`\\b${stem}`, "i").test(sentence) ||
+    /\b(?:none|nothing)\b/i.test(sentence);
+}
+
+/**
+ * Splits a reply into absence sentences an empty read in this turn backs
+ * (kept verbatim, outside the claim check) and the rest (checked as usual).
+ */
+export function splitBackedAbsence(
+  text: string,
+  observations: readonly AriReadObservationLike[],
+): { backed: string[]; rest: string } {
+  const tools = emptyReadTools(observations);
+  if (tools.length === 0 || !text.trim()) return { backed: [], rest: text };
+  const backed: string[] = [];
+  const rest: string[] = [];
+  for (const line of text.split("\n")) {
+    const kept: string[] = [];
+    for (const sentence of sentencesOf(line)) {
+      if (
+        ABSENCE_SENTENCE.test(sentence) && !/\?\s*$/.test(sentence) &&
+        sentence.length <= 160 && !ABSENCE_RIDER.test(sentence) &&
+        tools.some((tool) => absenceMatchesTool(sentence, tool))
+      ) {
+        backed.push(sentence);
+      } else {
+        kept.push(sentence);
+      }
+    }
+    rest.push(kept.join(" "));
+  }
+  return {
+    backed,
+    rest: rest.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
+  };
+}
+
+const GENERIC_OFFER =
+  /^(?:(?:do\s+you\s+)?want\s+me\s+to|would\s+you\s+like\s+(?:me\s+to|to)|shall\s+i|should\s+i|can\s+i|anything\s+else)\b[^?]{0,80}\??$/i;
+
+/**
+ * #4599: a read reply with no fact left in it (empty, filler, or only a
+ * generic offer question) is not an answer.
+ */
+export function isAriFillerOrOfferOnly(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (isAriFillerOnly(trimmed)) return true;
+  const sentences = sentencesOf(trimmed);
+  return sentences.length > 0 &&
+    sentences.every((sentence) =>
+      isAriFillerOnly(sentence) || GENERIC_OFFER.test(sentence)
+    );
+}
+
+/**
+ * After claim checking on a read-answer path: a reply left with no fact is
+ * replaced by the deterministic answer for the read that ran.
+ */
+export function repairReadReply(args: {
+  text: string;
+  toolName: string;
+  result: unknown;
+  brandName?: string | null;
+  emptyAfterCheckText?: string;
+}): string {
+  if (
+    !isAriFillerOrOfferOnly(args.text) &&
+    args.text.trim() !== args.emptyAfterCheckText?.trim()
+  ) return args.text;
+  return args.toolName === "get_event_settings"
+    ? deterministicEventSettingsAnswer(args.result)
+    : deterministicReadAnswer(
+      args.toolName,
+      args.result,
+      args.brandName ?? null,
+    );
 }

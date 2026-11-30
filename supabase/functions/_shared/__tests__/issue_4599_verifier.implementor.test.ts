@@ -74,6 +74,15 @@ Deno.test("#4599 V2 keeps sourced and shown arithmetic, removes invented money a
   });
   assertMatch(multiStep.text, /NGN 708,000/);
   assertEquals(multiStep.replacements, []);
+  const directTicketValue = verifyAriTruthClaims({
+    text: "Paid ticket value: NGN 504,000.",
+    ownerTexts: [
+      "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown.",
+    ],
+    observations: [],
+  });
+  assertEquals(directTicketValue.text, "Paid ticket value: NGN 504,000.");
+  assertEquals(directTicketValue.replacements, []);
   const profitCases = verifyAriTruthClaims({
     text:
       "NGN 1,110,000 - (NGN 310,000 + NGN 180,000 + NGN 250,000) = NGN 370,000; NGN 1,110,000 - (NGN 310,000 + NGN 180,000 + NGN 250,000 + NGN 120,000) = NGN 250,000.",
@@ -254,6 +263,41 @@ Deno.test("#4599 restores host-stated trip distinctions and blocks unsupported a
     ads.text,
     "I can't recommend increasing ad spend without an ad-attribution report.",
   );
+});
+
+Deno.test("#4599 live arithmetic case: shown value and pre-staff remainder survive, invented sellable capacity does not", () => {
+  const ownerTexts = [
+    "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown. Work out the paid ticket value and what is left.",
+  ];
+  const kept = verifyAriTruthClaims({
+    text:
+      "Paid ticket value: NGN 504,000. That leaves 13 remaining before unknown staff/performers.",
+    ownerTexts,
+    observations: [],
+  });
+  assertEquals(kept.replacements, []);
+  assertMatch(kept.text, /NGN 504,000/);
+  assertMatch(kept.text, /13 remaining before unknown staff\/performers/);
+
+  for (
+    const invented of [
+      "Final sellable capacity is 8 tickets.",
+      "You can sell 9 more tickets.",
+    ]
+  ) {
+    const checked = verifyAriTruthClaims({
+      text: `Paid ticket value: NGN 504,000. ${invented}`,
+      ownerTexts,
+      observations: [],
+    });
+    assertMatch(checked.text, /NGN 504,000/);
+    assertNotMatch(checked.text, /\b(?:8|9)\b (?:more )?tickets/);
+    assertEquals(
+      checked.replacements.map((item) => item.reason),
+      ["capacity_missing_people"],
+    );
+    assertMatch(checked.text, /60 − 47 − staff − performers/);
+  }
 });
 
 Deno.test("#4599 unresolved people and obligations stay out of firm totals", () => {

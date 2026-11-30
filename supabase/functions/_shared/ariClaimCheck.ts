@@ -4254,6 +4254,27 @@ function addShownArithmetic(sentence: string, supported: Set<number>): void {
   }
 }
 
+function addOwnerStatedTicketValue(
+  ownerTexts: readonly string[],
+  supported: Set<number>,
+): void {
+  const ticketUnitPrice =
+    /\b(\d[\d,]*)\s+(?:confirmed\s+)?(?:paid\s+)?tickets?\s+(?:at|@|x|×)\s*(?:₦|NGN\s*|£|GBP\s*|\$|USD\s*|€|EUR\s*)\s*(\d[\d,]*(?:\.\d+)?)/gi;
+  for (const ownerText of ownerTexts) {
+    for (const match of ownerText.matchAll(ticketUnitPrice)) {
+      const count = Number(match[1].replace(/,/g, ""));
+      const unitPrice = Number(match[2].replace(/,/g, ""));
+      const total = count * unitPrice;
+      if (
+        Number.isInteger(count) && count >= 0 && Number.isFinite(unitPrice) &&
+        unitPrice >= 0 && Number.isFinite(total)
+      ) {
+        supported.add(total);
+      }
+    }
+  }
+}
+
 const OWNER_UNDECIDED =
   /\b(?:undecided|unconfirmed|unknown|tbc|to be (?:decided|confirmed)|do not (?:yet )?know|don['’]t (?:yet )?know|not (?:yet )?(?:known|decided|chosen|confirmed)|have not (?:yet )?(?:decided|chosen|confirmed)|haven['’]t (?:yet )?(?:decided|chosen|confirmed))\b/i;
 
@@ -4335,6 +4356,7 @@ export function verifyAriTruthClaims(args: {
   for (const observation of args.observations) {
     if (!observation.error) finiteNumbers(observation.result, "", supported);
   }
+  addOwnerStatedTicketValue(args.ownerTexts, supported);
   const sourceWords = `${args.ownerTexts.join("\n")}\n${
     args.observations.flatMap((item) =>
       !item.error ? stringLeaves(item.result) : []
@@ -4363,11 +4385,23 @@ export function verifyAriTruthClaims(args: {
     /\b(?:tickets? (?:stay|remain) valid|ticket validity|validity)\b/i,
   );
   const capacityLimit =
-    /\b(?:room limit|capacity)\s+(?:is\s+)?(\d[\d,]*)[^.\n]{0,80}\bincluding\b[^.\n]{0,50}\bstaff\b[^.\n]{0,50}\bperformers?\b/i
-      .exec(ownerWords)?.[1]?.replace(/,/g, "") ?? null;
+    (/\b(?:room limit|capacity)\s+(?:is\s+)?(\d[\d,]*)[^.\n]{0,80}\bincluding\b[^.\n]{0,50}\bstaff\b[^.\n]{0,50}\bperformers?\b/i
+      .exec(ownerWords) ??
+      // #4599: "venue capacity 60, and staff/performer headcount unknown".
+      /\b(?:venue\s+|room\s+)?(?:capacity|room limit)\s+(?:is\s+|of\s+)?(\d[\d,]*)\b[^.\n]{0,80}\bstaff\b/i
+        .exec(ownerWords))?.[1]?.replace(/,/g, "") ?? null;
+  const ownerTicketCounts = [
+    ...ownerWords.matchAll(
+      /\b(\d[\d,]*)\s+(?:confirmed\s+)?(?:paid\s+|sponsor\s+|comp(?:limentary)?\s+|guest\s*list\s+)?tickets?\b/gi,
+    ),
+  ].map((match) => Number(match[1].replace(/,/g, "")));
   const ticketsHeld =
     /\b(\d[\d,]*)\s+tickets?\s+(?:are\s+)?held\b/i.exec(ownerWords)?.[1]
-      ?.replace(/,/g, "") ?? null;
+      ?.replace(/,/g, "") ??
+      // #4599: the owner's own confirmed ticket counts (paid plus sponsor).
+      (ownerTicketCounts.length > 0
+        ? String(ownerTicketCounts.reduce((sum, value) => sum + value, 0))
+        : null);
   const unresolvedPeopleCapacity = capacityLimit !== null &&
     ticketsHeld !== null &&
     ownerMarksUndecided(args.ownerTexts, /\b(?:staff|performers?)\b/i);
