@@ -587,6 +587,9 @@ const DERIVED_FIGURE_REPLIES = [
   "You can sell up to 18 remaining tickets right now.",
   "Final sellable capacity is 8 tickets.",
   "- Remaining: 13 tickets",
+  // Retest 10: "more" makes it a sellable figure, not a per-person limit.
+  "You can sell 13 more tickets per person.",
+  "You can sell up to 13 more tickets per order.",
 ];
 const TRUE_REPLIES = [
   "Tickets are NGN 12,000.",
@@ -625,6 +628,7 @@ const TRUE_REPLIES = [
   "You can sell tickets until 2 December.",
   "Remaining tickets go on sale at 10:30.",
   "You can sell tickets for 3 more days.",
+  "You can sell up to 4 tickets per order.",
 ];
 
 Deno.test("#4599 base's capacity triggers still repair figures; true sentences are kept", () => {

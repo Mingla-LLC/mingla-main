@@ -4152,7 +4152,7 @@ const MONTH_NAMES =
 const NOT_A_CAPACITY_FIGURE = new RegExp(
   [
     String
-      .raw`\b(?:up to\s+)?\d[\d,]*\s+(?:[a-z-]+\s+){0,2}per\s+(?:person|buyer|guest|order|head|customer)\b`,
+      .raw`\b(?:up to\s+)?\d[\d,]*\s+(?:(?!(?:more|extra|additional|another|further)\b)[a-z-]+\s+){0,2}per\s+(?:person|buyer|guest|order|head|customer)\b`,
     String
       .raw`\b\d[\d,]*\s+(?:more\s+)?(?:days?|hours?|hrs?|weeks?|minutes?|mins?|nights?|months?|years?)\b`,
     String.raw`\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)`,
