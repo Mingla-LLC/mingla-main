@@ -7,7 +7,10 @@ import {
   assertMatch,
   assertNotMatch,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { verifyAriTruthClaims } from "../ariClaimCheck.ts";
+import {
+  ownerHeldTicketTotal,
+  verifyAriTruthClaims,
+} from "../ariClaimCheck.ts";
 import { lintAriCopy, softenAriHeadings } from "../agentCopyLint.ts";
 
 const settings = (overrides: Record<string, unknown> = {}) => ({
@@ -449,4 +452,119 @@ Deno.test("#4599 a withheld ticket total also drops the model's own remaining-ti
   assertEquals(checked.replacements[0]?.reason, "capacity_total_unconfirmed");
   assertNotMatch(checked.text, /\b13\b/);
   assertMatch(checked.text, /confirmed ticket count/);
+});
+
+// MINGLA-INVARIANT: I-ARI-HELD-TICKETS-NEVER-GUESSED | issue #4599 | The host's held-ticket total is one held count (repeats dedupe) or separately labelled batches in plain holding clauses; subsets, targets and every other mix withhold it.
+const HELD_TICKET_CASES: ReadonlyArray<[string, number | null]> = [
+  // Retest 1 table.
+  [
+    "42 paid tickets at NGN 12,000. Of those 42 tickets, 5 are sponsor tickets.",
+    42,
+  ],
+  ["We sold 42 paid tickets. The 42 tickets include the DJ's friends.", 42],
+  ["42 paid tickets so far. Those 42 tickets are all checked in.", 42],
+  ["42 paid tickets, and the same 42 tickets were scanned.", 42],
+  ["30 paid tickets and 12 sponsor tickets.", 42],
+  ["30 paid tickets. 12 sponsor tickets.", 42],
+  ["42 paid tickets. Of those, 5 are sponsor tickets.", 42],
+  ["42 paid tickets. Of the 42, 5 are sponsor tickets.", 42],
+  ["42 paid tickets. I want to sell 10 more tickets.", 42],
+  ["The 42 tickets are confirmed.", null],
+  // Retest 2 table.
+  ["42 paid tickets. Of them, 5 sponsor tickets.", 42],
+  ["42 paid tickets. Aim for 50 tickets.", 42],
+  ["We have 42 paid tickets and want to sell 10 more tickets.", 42],
+  ["Goal is 50 tickets; we have 42 paid tickets.", 42],
+  ["42 paid tickets, including 5 sponsor tickets.", 42],
+  ["42 paid tickets. 5 sponsor tickets are among them.", 42],
+  ["42 paid tickets. 5 sponsor tickets of them are comps.", 42],
+  ["30 paid tickets and we would also have 12 sponsor tickets.", 42],
+  // Dispatch additions.
+  ["42 tickets; among them 5 sponsor", 42],
+  ["30 early-bird tickets and 12 door tickets.", 42],
+  ["42 paid tickets incl. 5 sponsor tickets.", 42],
+  ["42 paid tickets. I hope to sell 10 tickets.", 42],
+  ["42 paid tickets. Another 10 tickets are planned.", 42],
+  // The live 504,000 case: two labelled batches in a plain list.
+  [
+    "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown.",
+    47,
+  ],
+  // Ambiguous mixes withhold rather than guess.
+  ["We sold 42 paid tickets. 5 VIP tickets were scanned.", null],
+  ["30 tickets and 12 sponsor tickets.", null],
+  ["42 tickets, including 5 sponsor tickets, and 10 comp tickets.", null],
+  ["42 paid tickets and 5 are sponsor tickets.", null],
+  ["We have about 42 paid tickets.", null],
+  ["42 paid tickets. Of those 40 tickets, 5 are sponsor.", null],
+  ["42 paid tickets. Of the 40, 5 are sponsor tickets.", null],
+];
+
+Deno.test("#4599 held-ticket total: one held count or clearly additive batches, otherwise withheld", () => {
+  const cap = " Venue capacity 60, staff headcount unknown.";
+  for (const [owner, expected] of HELD_TICKET_CASES) {
+    assertEquals(ownerHeldTicketTotal(owner), expected, owner);
+    const checked = verifyAriTruthClaims({
+      text: "You can sell 13 more tickets.",
+      ownerTexts: [owner + cap],
+      observations: [],
+    });
+    assertNotMatch(checked.text, /\b13\b/, owner);
+    if (expected === null) {
+      assertEquals(
+        checked.replacements.map((item) => item.reason),
+        ["capacity_total_unconfirmed"],
+        owner,
+      );
+      assertNotMatch(checked.text, /60 − \d/, owner);
+    } else {
+      assertMatch(
+        checked.text,
+        new RegExp(`60 − ${expected} − staff − performers`),
+        owner,
+      );
+    }
+  }
+});
+
+Deno.test("#4599 the capacity repairs leave true sentences without a sellable figure alone", () => {
+  const cap = " Venue capacity 60, staff headcount unknown.";
+  const doorSales = settings({ tiers: [{ sells_at_door: true }] });
+  for (
+    const owner of [
+      "The 42 tickets are confirmed." + cap, // total withheld
+      "42 paid tickets." + cap, // total confirmed
+    ]
+  ) {
+    for (
+      const reply of [
+        "Remaining tickets go on sale Friday at 10am.",
+        "You can sell tickets at the door on the night.",
+        "Your event is on Saturday.",
+      ]
+    ) {
+      const checked = verifyAriTruthClaims({
+        text: reply,
+        ownerTexts: [owner],
+        observations: [doorSales],
+      });
+      assertEquals(checked.text, reply, `${owner} / ${reply}`);
+      assertEquals(checked.replacements, [], `${owner} / ${reply}`);
+    }
+    for (
+      const invented of [
+        "You can sell 13 more tickets.",
+        "Final sellable capacity is 8 tickets.",
+        "There are 18 tickets left.",
+      ]
+    ) {
+      const checked = verifyAriTruthClaims({
+        text: invented,
+        ownerTexts: [owner],
+        observations: [doorSales],
+      });
+      assertNotMatch(checked.text, /\b(?:13|8|18)\b/, `${owner} / ${invented}`);
+      assertMatch(checked.text, /^Sellable capacity is unconfirmed/);
+    }
+  }
 });

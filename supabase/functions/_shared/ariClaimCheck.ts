@@ -4136,6 +4136,12 @@ const LEGAL_ENTITLEMENT =
   /\blegally\b|\bentitled to\b|\bby law\b|\blegal (?:obligation|right)\b/i;
 const TEAM_CONTACT_CLAIM =
   /\b(?:already )?(?:asked|contacted|messaged|told) (?:the )?(?:Mingla )?(?:team|support)\b/i;
+// #4599: a reply sentence that states a NUMBER of tickets or places that can
+// still be sold. The capacity repairs replace only these; a true sentence with
+// no figure ("You can sell tickets at the door", "Remaining tickets go on sale
+// Friday at 10am") is never touched.
+const NUMERIC_SELLABLE_CLAIM =
+  /\bsell\s+(?:up to\s+|another\s+|only\s+|just\s+|about\s+|a further\s+)?\d[\d,]*(?!\s*(?:am|pm|[:.]\d))\b|\b\d[\d,]*\s+(?:more|remaining|left|sellable|available|unsold)\s+(?:tickets?|places?|spots?|seats?)\b|\b\d[\d,]*\s+(?:tickets?|places?|spots?|seats?)\s+(?:are\s+)?(?:still\s+)?(?:left|remaining|available|unsold)\b|\b(?:sellable|remaining|available)\s+(?:capacity|tickets?|places?|spots?|seats?)\s+(?:is|are|=|:|of|stands at|comes to)\s*(?:only\s+|about\s+|roughly\s+)?\d/i;
 const MONEY_OR_PERCENT =
   /(?:₦|NGN\s*|£|GBP\s*|\$|USD\s*|€|EUR\s*)\s*\d[\d,.]*(?:\.\d+)?\s*[km]?|\b\d+(?:\.\d+)?\s*%/gi;
 
@@ -4333,6 +4339,164 @@ function capabilityTruth(
   return null;
 }
 
+// #4599: the host's held-ticket total is derived by a conservative rule, never
+// by summing every "N tickets" mention. Ari must never show a wrong held
+// total; withholding it (null) is always acceptable.
+//
+// 1. Each "N <label> tickets" mention is read with its own clause (sentences
+//    split on . ! ? and new lines; clauses on ", " ";" ": " " - " and
+//    "and"/"plus").
+// 2. A mention is a TARGET (never held) when its own clause wants, hopes,
+//    plans, aims, sells or limits ("want to sell 10 more tickets", "goal is
+//    50 tickets", "another 10 tickets"), or the label says more / left /
+//    remaining / extra.
+// 3. A mention is a SUBSET (never added) when its own clause, or a bare lead
+//    clause just before it ("Of those, 5 are ..."), carries of those / of
+//    them / of the N / of which / including / among them / out of / which,
+//    or it is followed by "among them" / "of them".
+// 4. A mention after "those / these / the / same / all" REFERS back; it
+//    dedupes to an equal held count and is ambiguous otherwise.
+// 5. A total is produced only for one held count (repeats of the same number
+//    dedupe), or for several held counts that are each a separately labelled
+//    batch in a plain holding clause ("30 paid tickets and we would also have
+//    12 sponsor tickets"). Every other mix withholds the total.
+const TICKET_MENTION =
+  /\b(\d[\d,]*)\s+((?:(?!tickets?\b)[a-z][a-z'-]*\s+){0,3})tickets?\b/gi;
+const NOT_A_COUNT_WORD = /^(?:of|at|for|to|and|or|per|x|out|from|in)$/i;
+const TARGET_LABEL_WORD =
+  /^(?:more|left|remaining|still|extra|additional|unsold|available|spare)$/i;
+const PREDICATE_LABEL_WORD = /^(?:are|is|were|was|will|be|being|been)$/i;
+const TARGET_CLAUSE =
+  /\b(?:wants?|wanted|wanting|hopes?|hoped|hoping|plans?|planned|planning|aims?|aimed|aiming|targets?|targeting|goals?|try|tries|trying|would like|'d like|like to|needs?|needed|expects?|expected|expecting|sell|sells|selling|cap|limit|max|maximum|capacity|fits?|room for|space for|forecast|projected|budget(?:ed)?)\b/i;
+const TARGET_BEFORE =
+  /\b(?:another|extra|additional|more|up to|a further)\s+$/i;
+const UNSURE_BEFORE =
+  /\b(?:about|around|roughly|approximately|approx|nearly|almost|over|under|at least|at most|like|maybe|perhaps|probably|possibly|estimated|est)\s+$/i;
+const SUBSET_CUE =
+  /\b(?:of\s+(?:those|these|them|which|the\s+\d[\d,]*)|including|included|among\s+(?:them|those|these)|out\s+of|which|whom)\b/i;
+const SUBSET_LEAD =
+  /^\s*(?:of\s+(?:those|these|them|which|the\s+\d[\d,]*)|including|among\s+(?:them|those|these)|out\s+of|which)\b/i;
+const SUBSET_AFTER =
+  /^[^,;]*?\b(?:(?:among|out\s+of|from)\s+(?:them|those|these|the\s+\d)|of\s+(?:them|those|these|the\s+\d))/i;
+const REFERS_BEFORE = /\b(?:those|these|the|same|all|both)\s+$/i;
+const HOLDING_CLAUSE = new RegExp(
+  String.raw`^(?:(?:and|plus|also)\s+)*` +
+    String.raw`(?:(?:we|i|they|you|there|it)(?:'ve|'d|'re)?\s+)?` +
+    String.raw`(?:(?:also|would|'d|have|has|had|'ve)\s+){0,3}` +
+    String
+      .raw`(?:(?:have|has|had|sold|hold|held|got|issued|booked|confirmed|are|were|is|was)\s+)?` +
+    String.raw`(?:also\s+)?@@` +
+    String
+      .raw`(?:\s+(?:at|@|x|×)\s*(?:₦|NGN|£|GBP|\$|USD|€|EUR)?\s*\d[\d,]*(?:\.\d+)?(?:\s+each)?)?` +
+    String
+      .raw`(?:\s+(?:held|sold|issued|booked|confirmed|so far|too|as well|in total))*` +
+    String.raw`\s*[.!?]?\s*$`,
+  "i",
+);
+
+type HeldMention = { value: number; label: string; clean: boolean };
+
+export function ownerHeldTicketTotal(ownerWords: string): number | null {
+  const held: HeldMention[] = [];
+  const referring: number[] = [];
+  const ofTheNumbers: number[] = [];
+  let ambiguous = false;
+  const text = ownerWords.replace(/[’‘]/g, "'").replace(
+    /\bincl\.\s*/gi,
+    "including ",
+  );
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    for (const match of sentence.matchAll(/\bof\s+the\s+(\d[\d,]*)\b/gi)) {
+      ofTheNumbers.push(Number(match[1].replace(/,/g, "")));
+    }
+    const clauses = sentence.split(
+      /,\s+|;\s*|:\s+|\s+[-—–]\s+|\s+(?:and|plus)\s+/i,
+    );
+    let cueSeen = false;
+    let leadScope = false;
+    for (const clause of clauses) {
+      const inLeadScope = leadScope;
+      leadScope = false;
+      const leads = SUBSET_LEAD.test(clause);
+      let ownCount = false;
+      for (const match of clause.matchAll(TICKET_MENTION)) {
+        const words = match[2].trim().split(/\s+/).filter(Boolean);
+        if (words.some((word) => NOT_A_COUNT_WORD.test(word))) continue;
+        const value = Number(match[1].replace(/,/g, ""));
+        const at = match.index ?? 0;
+        const before = clause.slice(0, at);
+        const after = clause.slice(at + match[0].length);
+        if (!Number.isFinite(value)) continue;
+        if (REFERS_BEFORE.test(before)) {
+          referring.push(value);
+          continue;
+        }
+        ownCount = true;
+        if (
+          words.some((word) => TARGET_LABEL_WORD.test(word)) ||
+          TARGET_BEFORE.test(before) || TARGET_CLAUSE.test(clause)
+        ) {
+          continue;
+        }
+        if (
+          inLeadScope || leads || SUBSET_CUE.test(before) ||
+          SUBSET_AFTER.test(after)
+        ) {
+          continue;
+        }
+        if (
+          cueSeen || UNSURE_BEFORE.test(before) ||
+          words.some((word) => PREDICATE_LABEL_WORD.test(word))
+        ) {
+          ambiguous = true;
+          continue;
+        }
+        const label = words.join(" ").toLowerCase();
+        held.push({
+          value,
+          label,
+          clean: label !== "" &&
+            HOLDING_CLAUSE.test(
+              clause.slice(0, at) + "@@" + after,
+            ),
+        });
+      }
+      if (leads && !ownCount) leadScope = true;
+      if (SUBSET_CUE.test(clause)) cueSeen = true;
+    }
+  }
+  const groups: HeldMention[] = [];
+  for (const mention of held) {
+    const same = groups.find((group) =>
+      group.value === mention.value &&
+      (group.label === mention.label || group.label === "" ||
+        mention.label === "")
+    );
+    if (same) {
+      if (same.label === "") same.label = mention.label;
+      same.clean = same.clean && mention.clean;
+    } else groups.push({ ...mention });
+  }
+  const known = (value: number) =>
+    groups.some((group) => group.value === value);
+  if (
+    ambiguous || groups.length === 0 ||
+    referring.some((value) => !known(value)) ||
+    ofTheNumbers.some((value) => !known(value))
+  ) {
+    return null;
+  }
+  if (groups.length === 1) return groups[0].value;
+  const labels = new Set(groups.map((group) => group.label));
+  if (
+    labels.size !== groups.length ||
+    held.some((mention) => !mention.clean)
+  ) {
+    return null;
+  }
+  return groups.reduce((sum, group) => sum + group.value, 0);
+}
+
 /**
  * I-ARI-EVENT-CLAIM-NEEDS-EVENT-READ and the other #4599 truth invariants are
  * declared beside their tests. This pass is deterministic and adds no model
@@ -4390,53 +4554,12 @@ export function verifyAriTruthClaims(args: {
       // #4599: "venue capacity 60, and staff/performer headcount unknown".
       /\b(?:venue\s+|room\s+)?(?:capacity|room limit)\s+(?:is\s+|of\s+)?(\d[\d,]*)\b[^.\n]{0,80}\bstaff\b/i
         .exec(ownerWords))?.[1]?.replace(/,/g, "") ?? null;
-  // #4599: only held tickets are added. A mention that refers back to an
-  // earlier count ("of those 42 tickets", "the 42 tickets") is the same
-  // tickets; anything after "of those / of these / of them / of the N" in a
-  // sentence is a subset of the latest count, never new tickets; a target or
-  // wish ("want to sell 10 tickets", "10 more tickets") is not held. A
-  // referring count with no matching earlier count is ambiguous, so the total
-  // is withheld rather than guessed.
-  const ownerTicketCounts: number[] = [];
-  let ownerTicketCountsAmbiguous = false;
-  for (const sentence of ownerWords.split(/(?<=[.!?\n])/)) {
-    const referring: number[] = [];
-    const subsetAt = sentence.search(
-      /\bof\s+(?:those|these|them|the\s+\d[\d,]*)\b/i,
-    );
-    for (
-      const match of sentence.matchAll(
-        /\b(\d[\d,]*)\s+(?:(?!(?:tickets?|more|left|remaining|still|are|is|were|was|will|to|of|at|for|and|or)\b)[a-z][a-z-]*\s+){0,2}tickets?\b/gi,
-      )
-    ) {
-      const value = Number(match[1].replace(/,/g, ""));
-      const at = match.index ?? 0;
-      const before = sentence.slice(0, at);
-      const after = sentence.slice(at + match[0].length);
-      if (
-        /\b(?:want|wants|wanted|hope|hoping|plan|planning|aim|aiming|try|trying|like|would|target|goal|another|extra|additional|sell|selling)\b[^.\n]*$/i
-          .test(before) ||
-        /^\s*(?:more|left|remaining|extra|additional)\b/i.test(after)
-      ) {
-        continue;
-      }
-      if (/\b(?:those|these|the|same)\s+$/i.test(before)) {
-        referring.push(value);
-      } else if (subsetAt === -1 || subsetAt > at) {
-        ownerTicketCounts.push(value);
-      }
-    }
-    if (referring.some((value) => !ownerTicketCounts.includes(value))) {
-      ownerTicketCountsAmbiguous = true;
-    }
-  }
   const ticketsHeld =
     /\b(\d[\d,]*)\s+tickets?\s+(?:are\s+)?held\b/i.exec(ownerWords)?.[1]
       ?.replace(/,/g, "") ??
-      // #4599: the owner's own confirmed ticket counts (paid plus sponsor).
-      (ownerTicketCounts.length > 0 && !ownerTicketCountsAmbiguous
-        ? String(ownerTicketCounts.reduce((sum, value) => sum + value, 0))
-        : null);
+      // #4599: the owner's own held ticket counts, or null when the rule in
+      // ownerHeldTicketTotal cannot be sure.
+      (ownerHeldTicketTotal(ownerWords)?.toString() ?? null);
   const unresolvedPeopleCapacity = capacityLimit !== null &&
     ticketsHeld !== null &&
     ownerMarksUndecided(args.ownerTexts, /\b(?:staff|performers?)\b/i);
@@ -4476,17 +4599,15 @@ export function verifyAriTruthClaims(args: {
         "I can't recommend increasing ad spend without an ad-attribution report.";
       reason = "ad_spend_without_attribution";
     } else if (
-      unresolvedPeopleCapacity &&
-      /\b(?:can|could|may|able to)\b[^.\n]{0,30}\bsell\b|\b(?:sellable|remaining)\b[^.\n]{0,20}\b(?:tickets?|places?|capacity)\b/i
-        .test(next)
+      unresolvedPeopleCapacity && NUMERIC_SELLABLE_CLAIM.test(next)
     ) {
       next =
         `Sellable capacity is unconfirmed: ${capacityLimit} − ${ticketsHeld} − staff − performers. I still need the staff and performer headcounts.`;
       reason = "capacity_missing_people";
     } else if (
       capacityTotalWithheld &&
-      /\b(?:can|could|may|able to)\b[^.\n]{0,30}\bsell\b|\b(?:sellable|remaining|left)\b[^.\n]{0,20}\b(?:tickets?|places?|capacity)\b|\b\d[\d,]*\s+(?:more|remaining|left)\b/i
-        .test(next)
+      (NUMERIC_SELLABLE_CLAIM.test(next) ||
+        /\b\d[\d,]*\s+(?:more|remaining|left)\b/i.test(next))
     ) {
       next =
         "Sellable capacity is unconfirmed: I still need the confirmed ticket count and the staff and performer headcounts.";
