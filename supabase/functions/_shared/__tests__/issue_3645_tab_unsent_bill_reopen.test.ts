@@ -175,7 +175,7 @@ for (const [label, make] of REFUSALS) {
 
 // The Copilot race on #4654: close A is slow, the tab is reopened and closed
 // again by C, then A's send is refused because the tab moved on. The
-// generation reopen (20281211004490) decides ownership itself, so it still
+// generation reopen (20281213004490) decides ownership itself, so it still
 // runs, for A's generation; only the session reopen fallback is skipped,
 // because it would cancel C's unsent bill.
 for (const code of ["tab_bill_not_sendable", "tab_bill_failed"] as const) {
@@ -303,7 +303,7 @@ Deno.test("#4490 beginTabBillAttempt: records the close's generation, returns al
   });
   assertEquals(totals, { subtotal: 1000, serviceCharge: 120, tip: 75 });
   assertEquals(attempt, { closeGeneration: 7 });
-  // A close from before 20281211004490 (or a malformed one) has no
+  // A close from before 20281213004490 (or a malformed one) has no
   // generation: null, so the reopen falls back or answers invalid_attempt.
   for (const bad of [undefined, null, "7", 0, -1, 1.5, Number.NaN, 2 ** 60]) {
     const a: TabBillAttempt = { closeGeneration: 99 };
@@ -368,7 +368,7 @@ Deno.test("#4490 reopen: a superseded answer is logged as such, with its reason 
   assertEquals(logged, [["[venue-order-staff] tab reopen superseded by a newer close", { reason: "superseded" }]]);
 });
 
-// A close from before 20281211004490 (or one that straddled its apply) has no
+// A close from before 20281213004490 (or one that straddled its apply) has no
 // generation: the generation reopen cannot judge it, so the one-argument
 // reopen runs directly, as before the migration...
 Deno.test("#4490 reopen: a close with no generation goes straight to the session reopen", async () => {

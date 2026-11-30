@@ -820,7 +820,8 @@ export function phase3dContractDigest(manifest) {
 // issue #4640 embedded scheduler x current main 5beefa9c9e: kept the #4490 owned-attempt migration and proof inventory beside the #4640 migration and proof rows, preserved filename order, and re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4640 Host Website booking: registered migration 20281211004640 in the #1857, #1931 and #2117 replay inventories; the existing embedded-scheduler pg17 suite proves the widened booking contract; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4490 bill to phone goes to the provider once: registered migration 20281212004490 in the #1857, #1931 and #2117 replay inventories (it replaces issue_3645_tab_send_bill and adds issue_4490_bind_venue_bill_paystack over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "a07c523fdb38870cac5ab9b4a9dbaf3e93d56b54494ca56710fa77b25017b017";
+// initiative #4490 tab close generation (#4661), rebased onto main e3be416657 after #4669: the migration is renamed 20281211004490 -> 20281213004490 so it sorts after 20281211004640 and 20281212004490 (no shared function with either); registered in the #1857, #1931 and #2117 replay inventories in filename order; its proof is in the existing #3645 D1 implementor and concurrency suites; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "2b00a02524893adc19e8f1dc10c9a264a6e65e9cc25cf3814ff6be3fdc411e9f";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

@@ -212,7 +212,10 @@ Deno.test("#4490 billToPhone: a bill already out is handed back before any check
   assert(dispatch.includes("resume: reprice.resume,"));
   // The normalized contact and the full fee reach the provider builders.
   assert(dispatch.includes("buyerEmail,\n"));
-  assert(bill.includes(".trim().toLowerCase()"));
+  // (#4661: the contact is read and normalized by readBuyerContact.)
+  const contactReader = syncBody("readBuyerContact", "billToPhone");
+  assert(contactReader.includes(".trim().toLowerCase()"), "the email is normalized");
+  assert(bill.includes("const buyerEmail = contact.email;"));
   assert(dispatch.includes("applicationFeeCents,\n"));
   assert(bill.includes("const applicationFeeCents = money.minglaFeeCents + money.platformServiceFeeCents;"));
 });

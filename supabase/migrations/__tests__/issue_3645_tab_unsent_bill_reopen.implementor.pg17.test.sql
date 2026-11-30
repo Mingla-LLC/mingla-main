@@ -1,7 +1,7 @@
 -- Issue #3645 bundle D1: executable PostgreSQL 17 proof for migration
 -- 20281209003645 (a tab whose bill never went out goes back to open; the bill
 -- a waiter sends is priced from the rows it bills), with the reopen as
--- 20281211004490 scopes it to the latest close of the tab (#4490): every
+-- 20281213004490 scopes it to the latest close of the tab (#4490): every
 -- bill_to_phone close bumps the tab's close_generation, and only a reopen for
 -- that generation acts.
 --
@@ -23,7 +23,7 @@
 -- open tab at its generation, G6 fails; with a repair without its per-tab
 -- savepoint, M fails; with a send_bill that does not check the rounds'
 -- totals, R6x fails; with a repair that does not re-check a candidate under
--- its lock, M9 and M10 fail. #4490 (20281211004490): with a close that does
+-- its lock, M9 and M10 fail. #4490 (20281213004490): with a close that does
 -- not bump the generation, G1a fails; with a close rewritten from the #1792
 -- body (losing the Till's tab_on_till guard), G1c fails; with a reopen that ignores the
 -- generation, R7b, G2a, G3a, G4a and G6b fail; with an open-tab branch that
@@ -211,7 +211,7 @@ LANGUAGE sql STABLE AS $$
   SELECT id FROM public.venue_orders
   WHERE session_id = p_session AND idempotency_key = 'venue_tab_settlement:' || p_session::text
 $$;
--- The refused close that is the tab's latest (#4490, 20281211004490: the
+-- The refused close that is the tab's latest (#4490, 20281213004490: the
 -- reopen takes the close's generation; this reads the tab's current one).
 CREATE FUNCTION pg_temp.reopen(p_session uuid) RETURNS jsonb
 LANGUAGE sql AS $$
@@ -512,7 +512,7 @@ BEGIN
 END
 $f1$;
 
--- #4490 (20281211004490): the latest close owns the tab. Every bill_to_phone
+-- #4490 (20281213004490): the latest close owns the tab. Every bill_to_phone
 -- close bumps close_generation and returns it; a reopen for any other
 -- generation answers superseded and touches nothing.
 DO $g1$
@@ -536,7 +536,7 @@ BEGIN
   PERFORM public.biz_venue_tab_close(v_cash, 'venue_collected');
   PERFORM pg_temp.ok((pg_temp.s(v_cash)).close_generation = 0,
     'G1b a cash close leaves the generation alone');
-  -- 20281211004490 patches the live body in place: the Till's guard
+  -- 20281213004490 patches the live body in place: the Till's guard
   -- (20281203554490, tab_on_till) must survive it.
   PERFORM pg_temp.ok(position('tab_on_till' IN pg_get_functiondef('public.biz_venue_tab_close(uuid,text)'::regprocedure)) > 0
       AND position('closeGeneration' IN pg_get_functiondef('public.biz_venue_tab_close(uuid,text)'::regprocedure)) > 0,

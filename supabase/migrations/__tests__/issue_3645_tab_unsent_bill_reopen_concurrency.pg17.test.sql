@@ -1,5 +1,5 @@
 -- Issue #3645 bundle D1: real two-session PostgreSQL 17 regressions for
--- migration 20281209003645 (the reopen as 20281211004490 scopes it, #4490:
+-- migration 20281209003645 (the reopen as 20281213004490 scopes it, #4490:
 -- every reopen passes the close generation it was given; pg_temp.gen reads
 -- the tab's current one). Fixtures are committed (dblink sessions must see
 -- them) under brands slugged 'issue-3645-d1cc-' and removed at the end.

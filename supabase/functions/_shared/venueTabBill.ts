@@ -11,7 +11,7 @@
  *
  * The RPCs live in migrations the edge can reach before they are applied (the
  * edge deploys on merge, migrations are applied by hand later), so each has a
- * fallback here: the generation reopen (#4490, 20281211004490) falls back to
+ * fallback here: the generation reopen (#4490, 20281213004490) falls back to
  * the one-argument reopen (20281209003645, a shim since 20281210004490), and a missing send-bill RPC
  * falls back to the PostgREST reprice, checked to have changed exactly one
  * row. Deps are injected so this is testable without serving the function.
@@ -66,7 +66,7 @@ export function isMissingRpcError(error: unknown, rpcName: string): boolean {
 export interface TabBillAttempt {
   /**
    * The generation biz_venue_tab_close gave this close (`closeGeneration`,
-   * 20281211004490). Every bill_to_phone close bumps it under the session
+   * 20281213004490). Every bill_to_phone close bumps it under the session
    * lock, so only the latest close of the tab may reopen it. Null until the
    * close is read, or when the close does not return one (migration not
    * applied yet).
@@ -104,7 +104,7 @@ export function beginTabBillAttempt(
 
 /**
  * Reopen a `settling` bill_to_phone tab that has no bill out, for the close
- * that was refused. The RPC (`20281211004490`) reopens only while that close
+ * that was refused. The RPC (`20281213004490`) reopens only while that close
  * is still the tab's latest (its generation is the tab's `close_generation`):
  * a later close (a retry, a double tap, another pad, or a close after the tab
  * was reopened) always wins, and an earlier close's refusal answers
@@ -126,7 +126,7 @@ export async function reopenUnsentTabBill(
   movedOn = false,
 ): Promise<void> {
   try {
-    // A close with no generation ran before 20281211004490 was applied (or
+    // A close with no generation ran before 20281213004490 was applied (or
     // straddled its apply): the generation reopen cannot judge it, so it goes
     // to the one-argument reopen, as before the migration.
     const noGeneration = attempt.closeGeneration === null;

@@ -4269,7 +4269,7 @@
         "supabase/functions/_shared/venueBillResume.ts",
         "supabase/functions/_shared/venueOrderPaymentContinuation.ts",
         "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql",
-        "supabase/migrations/20281211004490_issue_4490_tab_close_generation.sql"
+        "supabase/migrations/20281213004490_issue_4490_tab_close_generation.sql"
       ]
     },
     {
