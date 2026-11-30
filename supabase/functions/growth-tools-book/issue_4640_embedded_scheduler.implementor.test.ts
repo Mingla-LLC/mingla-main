@@ -43,9 +43,10 @@ const payload = {
   email: "ada@example.com",
   phone: "+2348012345678",
   icp: "events",
-  social_platform: "instagram",
-  social_handle: "@adahall",
+  social_platform: "website",
+  social_handle: "https://adahall.example",
   venue: "Ada Hall",
+  website: "https://adahall.example",
 };
 
 interface StubState {
@@ -254,6 +255,12 @@ Deno.test("#4640 concurrent confirm and replay create one event, lead and Schedu
     assertEquals(confirmedBody.goal_event_id, `host_call:${BOOKING}`);
     assertEquals(state.eventInserts, 1);
     assertEquals(state.leadInserts, 1);
+    assert(
+      String(state.eventBodies[0].description).startsWith(
+        "Website: https://adahall.example\nRuns: Events\n",
+      ),
+      "a Website form answer is preserved once, rather than rejected or duplicated as a social profile",
+    );
     assertEquals(
       (state.eventBodies[0].conferenceData as {
         createRequest?: { requestId?: string };

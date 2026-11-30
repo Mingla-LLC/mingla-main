@@ -15,7 +15,9 @@
     ["youtube", "@blue-note.tv", "https://youtube.com/@blue-note.tv"],
     ["youtube", "https://www.youtube.com/@bluenote", "https://www.youtube.com/@bluenote"],
     ["linkedin", "ada-lovelace", "https://linkedin.com/in/ada-lovelace"],
-    ["linkedin", "https://www.linkedin.com/company/bluenote", "https://www.linkedin.com/company/bluenote"]
+    ["linkedin", "https://www.linkedin.com/company/bluenote", "https://www.linkedin.com/company/bluenote"],
+    ["website", "somethingelse.live", "https://somethingelse.live"],
+    ["website", "https://somethingelse.live/events", "https://somethingelse.live/events"]
   ],
   "invalid": [
     ["instagram", ""],
@@ -34,7 +36,10 @@
     ["linkedin", "https://linkedin.com/"],
     ["instagram", "https://instagram.com.evil.example/bluenote"],
     ["instagram", "javascript:alert(1)"],
-    ["myspace", "bluenote"]
+    ["myspace", "bluenote"],
+    ["website", "not a site"],
+    ["website", "javascript:alert(1)"],
+    ["website", "https://1.2.3.4"]
   ],
   "audiences_about": "#4339 Creators and Locals calls: one row per case, [audience, the request fields, the field that is refused or null]. Name and email are always valid here. Asserted by the marketing test (programBookingErrors) and the growth-tools-book Deno suite (parseBookingContext).",
   "audiences": [

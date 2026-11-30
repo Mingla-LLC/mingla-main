@@ -47,7 +47,11 @@ import {
   useCurrentBrandStore,
   useCurrentBrandHasHydrated,
 } from "../../src/store/currentBrandStore";
-import { shouldShowTabBar, visibleTabsForRank } from "../../src/utils/navTabGate";
+import {
+  isFocusedRouteWithoutTabBar,
+  shouldShowTabBar,
+  visibleTabsForRank,
+} from "../../src/utils/navTabGate";
 // #4304 part 3 — First Home with Ari: until a host has made something, the
 // nav is Ari + Account and Ari is the landing tab.
 import { useFirstRunStage } from "../../src/hooks/useFirstRunStage";
@@ -188,7 +192,7 @@ export default function TabsLayout(): React.ReactElement {
   // #4420 B5: the phone tab bar hides when fewer than 2 destinations remain
   // (a scanner, a first-run host); Account is then the profile button.
   const hideBottomNav =
-    ((pathname.includes("/campaigns/compose") || pathname === "/analytics") && !isWideDesktop) ||
+    (isFocusedRouteWithoutTabBar(pathname) && !isWideDesktop) ||
     (!isWideDesktop && !shouldShowTabBar(visibleTabs));
 
   const handleChange = (id: string): void => {

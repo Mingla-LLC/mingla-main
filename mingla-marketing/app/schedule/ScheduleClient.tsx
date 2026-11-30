@@ -305,8 +305,14 @@ export function ScheduleClient({
     setTouched(Object.fromEntries(fieldOrder.map((f) => [f, true])))
     setPhoneTouched(true)
     const first = fieldOrder.find((f) => errors[f])
-    if (first) focusField(first)
-    else if (!phoneOk) focusField('phone')
+    const invalidField = first ?? (!phoneOk ? 'phone' : null)
+    if (embedded && !editingDetails) {
+      setSecurityCheck(false)
+      setEditingDetails(true)
+      if (invalidField) window.setTimeout(() => focusField(invalidField), 0)
+    } else if (invalidField) {
+      focusField(invalidField)
+    }
     return true
   }
 
@@ -667,7 +673,7 @@ export function ScheduleClient({
               {phoneMessage ? <p className="err" role="alert">{phoneMessage}</p> : null}
             </div>
             {isHost ? (
-              embedded && icp ? null : <div className="field full">
+              embedded && icp && !errors.icp ? null : <div className="field full">
                 <label htmlFor={`${ids}-icp`}>
                   What do you run? <span className="req" aria-hidden="true">*</span>
                 </label>
@@ -736,9 +742,9 @@ export function ScheduleClient({
                 {fieldError('city')}
               </div>
             )}
-            {!embedded || !socialHandle ? <div className="field full">
+            {!embedded || !socialHandle || Boolean(errors.social) ? <div className="field full">
               <label htmlFor={`${ids}-social`}>
-                Your main social <span className="req" aria-hidden="true">*</span>
+                {isHost ? 'Where can we see your business online?' : 'Your main social'} <span className="req" aria-hidden="true">*</span>
               </label>
               <div className="soc">
                 <select
@@ -750,7 +756,7 @@ export function ScheduleClient({
                   }}
                   data-schedule-platform=""
                 >
-                  {SOCIAL_PLATFORMS.map((p) => (
+                  {SOCIAL_PLATFORMS.filter((p) => isHost || p.value !== 'website').map((p) => (
                     <option key={p.value} value={p.value}>
                       {p.label}
                     </option>
@@ -762,7 +768,7 @@ export function ScheduleClient({
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder={isHost ? '@yourplace' : '@yourhandle'}
+                  placeholder={socialPlatform === 'website' ? 'yourplace.com' : isHost ? '@yourplace' : '@yourhandle'}
                   value={socialHandle}
                   maxLength={300}
                   onChange={(e) => {
@@ -787,7 +793,7 @@ export function ScheduleClient({
                     onChange={(e) => setVenue(e.target.value)}
                   />
                 </div>
-                {!embedded ? <div className="field">
+                {!embedded || Boolean(errors.website) ? <div className="field">
                   <label htmlFor={`${ids}-website`}>Website</label>
                   <input
                     id={`${ids}-website`}

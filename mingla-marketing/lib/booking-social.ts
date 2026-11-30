@@ -34,8 +34,10 @@ export const SOCIAL_PLATFORMS = [
   { value: 'x', label: 'X' },
   { value: 'youtube', label: 'YouTube' },
   { value: 'linkedin', label: 'LinkedIn' },
+  { value: 'website', label: 'Website' },
 ] as const
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]['value']
+type SocialProfilePlatform = Exclude<SocialPlatform, 'website'>
 
 interface PlatformRule {
   handle: RegExp
@@ -43,7 +45,7 @@ interface PlatformRule {
   profile: (handle: string) => string
 }
 
-const RULES: Readonly<Record<SocialPlatform, PlatformRule>> = {
+const RULES: Readonly<Record<SocialProfilePlatform, PlatformRule>> = {
   instagram: { handle: /^[A-Za-z0-9._]{1,30}$/, domains: ['instagram.com'], profile: (h) => `https://instagram.com/${h}` },
   tiktok: { handle: /^[A-Za-z0-9._]{2,24}$/, domains: ['tiktok.com'], profile: (h) => `https://tiktok.com/@${h}` },
   facebook: { handle: /^[A-Za-z0-9.]{1,50}$/, domains: ['facebook.com', 'fb.com'], profile: (h) => `https://facebook.com/${h}` },
@@ -65,7 +67,7 @@ export function isSocialPlatform(raw: string): raw is SocialPlatform {
   return SOCIAL_PLATFORMS.some((p) => p.value === raw)
 }
 
-function pastedProfileUrl(platform: SocialPlatform, value: string): string | null {
+function pastedProfileUrl(platform: SocialProfilePlatform, value: string): string | null {
   const looksLikeUrl = /^https?:\/\//i.test(value) || /^(?:www\.|m\.|mobile\.)?[a-z0-9-]+\.[a-z]{2,}\//i.test(value)
   if (!looksLikeUrl) return null
   const typed = /^https?:\/\//i.test(value) ? value : `https://${value}`
@@ -83,11 +85,29 @@ function pastedProfileUrl(platform: SocialPlatform, value: string): string | nul
   return typed
 }
 
+function publicWebsiteUrl(raw: string): string | null {
+  const value = raw.trim()
+  if (value === '' || value.length > MAX_WEBSITE_INPUT || /\s/.test(value)) return null
+  const typed = /^https?:\/\//i.test(value) ? value : `https://${value}`
+  let url: URL
+  try {
+    url = new URL(typed)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+  if (url.username !== '' || url.password !== '') return null
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(url.hostname)) return null
+  if (!/[a-z]/i.test(url.hostname.split('.').pop() ?? '')) return null
+  return typed
+}
+
 /** The working profile link for platform + what was typed, or null when it is not valid for that platform. */
 export function socialProfileUrl(platform: string, raw: string): string | null {
   if (!isSocialPlatform(platform)) return null
   const value = raw.trim()
   if (value === '' || value.length > MAX_SOCIAL_INPUT || /\s/.test(value)) return null
+  if (platform === 'website') return publicWebsiteUrl(value)
   const pasted = pastedProfileUrl(platform, value)
   if (pasted !== null) return pasted
   if (/[/:]/.test(value)) return null
@@ -99,18 +119,7 @@ export function socialProfileUrl(platform: string, raw: string): string | null {
 export function websiteIsValid(raw: string): boolean {
   const value = raw.trim()
   if (value === '') return true
-  if (value.length > MAX_WEBSITE_INPUT || /\s/.test(value)) return false
-  const typed = /^https?:\/\//i.test(value) ? value : `https://${value}`
-  let url: URL
-  try {
-    url = new URL(typed)
-  } catch {
-    return false
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false
-  if (url.username !== '' || url.password !== '') return false
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(url.hostname)) return false
-  return /[a-z]/i.test(url.hostname.split('.').pop() ?? '')
+  return publicWebsiteUrl(value) !== null
 }
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -135,11 +144,16 @@ export function bookingErrors(details: BookingDetails): Partial<Record<BookingFi
   if (icpFromParam(details.icp) === '') errors.icp = 'Choose what you run.'
   if (socialProfileUrl(details.socialPlatform, details.socialHandle) === null) {
     const label = SOCIAL_PLATFORMS.find((p) => p.value === details.socialPlatform)?.label ?? 'social'
-    errors.social = details.socialHandle.trim() === ''
-      ? `Add your ${label} handle.`
-      : `That doesn’t look like a handle for ${label}. Use the handle, like @yourplace, or paste your profile link.`
+    errors.social = details.socialPlatform === 'website'
+      ? details.socialHandle.trim() === ''
+        ? 'Add your website.'
+        : 'Use a web address, like yourplace.com.'
+      : details.socialHandle.trim() === ''
+        ? `Add your ${label} handle.`
+        : `That doesn’t look like a handle for ${label}. Use the handle, like @yourplace, or paste your profile link.`
   }
-  if (!websiteIsValid(details.website)) errors.website = 'Use a web address, like yourplace.com.'
+  const websiteRepeatsMainPage = details.socialPlatform === 'website' && details.website.trim() === details.socialHandle.trim()
+  if (!websiteRepeatsMainPage && !websiteIsValid(details.website)) errors.website = 'Use a web address, like yourplace.com.'
   return errors
 }
 
@@ -230,7 +244,7 @@ export function programBookingErrors(details: ProgramBookingDetails): Partial<Re
   if (details.name.trim().length < 2) errors.name = 'Add your name.'
   if (!EMAIL_REGEX.test(details.email.trim()) || details.email.trim().length > 254) errors.email = 'Add an email we can send the invite to.'
   if (!cityIsValid(details.city)) errors.city = 'Choose your city.'
-  if (socialProfileUrl(details.socialPlatform, details.socialHandle) === null) {
+  if (details.socialPlatform === 'website' || socialProfileUrl(details.socialPlatform, details.socialHandle) === null) {
     const label = SOCIAL_PLATFORMS.find((p) => p.value === details.socialPlatform)?.label ?? 'social'
     errors.social = details.socialHandle.trim() === ''
       ? `Add your ${label} handle.`

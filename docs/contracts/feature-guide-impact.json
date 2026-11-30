@@ -5017,6 +5017,7 @@
         "supabase/functions/growth-tools-book/index.ts",
         "supabase/migrations/20281206024640_issue_4640_host_demo_conversion.sql",
         "supabase/migrations/20281208014640_issue_4640_embedded_scheduler.sql",
+        "supabase/migrations/20281211004640_issue_4640_host_website_booking.sql",
         "supabase/migrations/20280712034452_issue_4452_lead_labels_and_calls.sql"
       ]
     },
