@@ -1229,13 +1229,16 @@ $b1$;
 -- ===========================================================================
 -- K + L. #4490: no cash over phone money (20281214004490).
 -- ===========================================================================
+-- p_charge: what the payment webhooks send (a ch_ id on Stripe, the numeric
+-- transaction id on Paystack); finalize keeps it in stripe_charge_id.
 CREATE FUNCTION pg_temp.finalize(p_order uuid, p_amount int, p_currency text, p_ref text,
-                                 p_provider text DEFAULT 'stripe')
+                                 p_provider text DEFAULT 'stripe', p_charge text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v jsonb;
 BEGIN
   PERFORM set_config('role', 'service_role', true);
-  v := public.pg_venue_order_finalize_payment(p_order, p_provider, p_amount, p_currency, p_ref);
+  v := public.pg_venue_order_finalize_payment(p_order, p_provider, p_amount, p_currency, p_ref,
+                                              coalesce(p_charge, 'ch_' || md5(p_ref)));
   PERFORM set_config('role', 'supabase_admin', true);
   RETURN v;
 END;
@@ -1374,6 +1377,9 @@ DECLARE
   v_total int;
   v_refund record;
   v_raised text;
+  v_owner uuid;
+  v_line uuid;
+  v_line_ps uuid;
 BEGIN
   -- L1 control: a bill paid while its tab settles closes the tab, as before.
   PERFORM public.issue_3645_tab_send_bill(v_s, v_so, pg_temp.reprice(2000, 0, 0));
@@ -1414,6 +1420,9 @@ BEGIN
       AND ((pg_temp.o(v_lo)).metadata->'provider_money_review'->>'paidAmountCents')::int = v_total
       AND v_refund.refund_kind = 'late_payment_no_value'
       AND v_refund.requested_by_type = 'system'
+      -- The refund is sent and matched by the PaymentIntent, never the charge.
+      AND (pg_temp.o(v_lo)).stripe_charge_id LIKE 'ch_%'
+      AND v_refund.provider_payment_reference = 'pi_4490_llate'
       AND v_refund.buyer_refund_requested_cents = v_total
       -- The whole application fee comes back (Mingla's fee and the platform
       -- service fee): the venue is liable only for what it was transferred.
@@ -1459,11 +1468,12 @@ BEGIN
          closed_by_user_id = pg_temp.fx('owner'), settlement_method = 'venue_collected'
    WHERE id = pg_temp.fx('s:lpaystack');
   v := pg_temp.finalize(pg_temp.fx('so:lpaystack'), (pg_temp.o(pg_temp.fx('so:lpaystack'))).total_cents, 'NGN',
-    'mingla_vo_' || pg_temp.fx('so:lpaystack') || '_l7', 'paystack');
+    'mingla_vo_' || pg_temp.fx('so:lpaystack') || '_l7', 'paystack', '4099001234');
   SELECT * INTO v_refund FROM public.source_refunds
    WHERE source_type = 'venue_menu_order' AND source_id = pg_temp.fx('so:lpaystack');
   PERFORM pg_temp.ok(v->'lateRefund'->>'reason' = 'queued'
       AND v_refund.provider = 'paystack' AND v_refund.fee_leg_kind = 'paystack_ledger_allocation'
+      AND (pg_temp.o(pg_temp.fx('so:lpaystack'))).stripe_charge_id = '4099001234'
       AND v_refund.provider_payment_reference = 'mingla_vo_' || pg_temp.fx('so:lpaystack') || '_l7'
       AND (SELECT count(*) FROM public.source_refunds
             WHERE source_type = 'venue_menu_order' AND source_id = pg_temp.fx('so:lpaystack')) = 1,
@@ -1482,6 +1492,54 @@ BEGIN
       AND (pg_temp.s(pg_temp.fx('s:lvoid'))).tab_state = 'voided',
     'L8 a bill paid after its tab was voided is refunded in full; the tab stays voided: ' || v::text);
 
+  -- L9: a venue-approved refund (an existing kind) is sent by the
+  -- PaymentIntent too, not the charge id the webhook stored.
+  v_owner := pg_temp.fx('owner');
+  PERFORM set_config('role', 'service_role', true);
+  v := public.pg_venue_order_mint_refund(v_so, 'venue_order_venue_approved', 'brand_staff',
+    v_owner, 'Venue approved a refund');
+  PERFORM set_config('role', 'supabase_admin', true);
+  SELECT * INTO v_refund FROM public.source_refunds
+   WHERE source_type = 'venue_menu_order' AND source_id = v_so;
+  PERFORM pg_temp.ok(v->>'reason' = 'queued'
+      AND (pg_temp.o(v_so)).stripe_charge_id LIKE 'ch_%'
+      AND v_refund.provider_payment_reference = 'pi_4490_lsettle',
+    'L9 a venue-approved refund is sent by the PaymentIntent, not the stored charge id');
+
+  -- L10: a sold-out line refund (issue_4490_venue_order_mint_partial_refund)
+  -- is sent by the PaymentIntent or the Paystack reference too.
+  PERFORM pg_temp.settling_tab('lline', 2000, 0);
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.fx('s:lline'), pg_temp.fx('so:lline'),
+    pg_temp.reprice(2000, 0, 0));
+  PERFORM pg_temp.finalize(pg_temp.fx('so:lline'), (pg_temp.o(pg_temp.fx('so:lline'))).total_cents,
+    'GBP', 'pi_4490_lline');
+  PERFORM pg_temp.settling_tab('llineps', 2000, 0);
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.fx('s:llineps'), pg_temp.fx('so:llineps'),
+    pg_temp.reprice(2000, 0, 0)
+      || '{"provider": "paystack", "stripe_account_id": null, "currency": "NGN"}'::jsonb);
+  UPDATE public.venue_orders SET paystack_reference = 'mingla_vo_' || pg_temp.fx('so:llineps') || '_l10'
+   WHERE id = pg_temp.fx('so:llineps');
+  PERFORM pg_temp.finalize(pg_temp.fx('so:llineps'), (pg_temp.o(pg_temp.fx('so:llineps'))).total_cents,
+    'NGN', 'mingla_vo_' || pg_temp.fx('so:llineps') || '_l10', 'paystack', '4099005555');
+  v_owner := pg_temp.fx('owner');
+  v_line := pg_temp.fx('so:lline');
+  v_line_ps := pg_temp.fx('so:llineps');
+  -- The line-refund minter checks the request's role claim first.
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('role', 'service_role', true);
+  PERFORM public.issue_4490_venue_order_mint_partial_refund(v_line, 300, v_owner, 'Sold out', 'l10-stripe');
+  PERFORM public.issue_4490_venue_order_mint_partial_refund(v_line_ps, 300, v_owner, 'Sold out', 'l10-paystack');
+  PERFORM set_config('role', 'supabase_admin', true);
+  PERFORM set_config('request.jwt.claim.role', '', true);
+  PERFORM pg_temp.ok(
+    (pg_temp.o(v_line)).stripe_charge_id LIKE 'ch_%'
+    AND (SELECT provider_payment_reference FROM public.source_refunds
+          WHERE source_type = 'venue_menu_order' AND source_id = v_line) = 'pi_4490_lline'
+    AND (pg_temp.o(v_line_ps)).stripe_charge_id = '4099005555'
+    AND (SELECT provider_payment_reference FROM public.source_refunds
+          WHERE source_type = 'venue_menu_order' AND source_id = v_line_ps)
+        = 'mingla_vo_' || v_line_ps || '_l10',
+    'L10 a sold-out line refund is sent by the PaymentIntent (Stripe) or the Paystack reference');
   -- L6: only the system mints a late-payment refund, and only that kind.
   FOR v_raised IN SELECT unnest(ARRAY['guest', 'brand_staff']) LOOP
     BEGIN

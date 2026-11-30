@@ -163,7 +163,7 @@ BEGIN
      AND column_name ~ '^(signup_source|signup_source_detail|signup_surface|onboarding_furthest_step(_key|_at)?|brand_setup_furthest_step(_key|_at)?)$';
   PERFORM pg_temp.t4226r_check(v_msg IS NULL, 'R-02 profiles, creator_accounts and every other table carry no journey column', v_msg);
   SET LOCAL ROLE authenticated; PERFORM pg_temp.t4226r_as(v_d);
-  -- #3969 step 3 (20281215003969): a signed-in caller reads only the public
+  -- #3969 step 3 (20281216003969): a signed-in caller reads only the public
   -- profile columns directly, so a whole-row read is refused and the columns
   -- it can read carry no journey key.
   v_raised := false;

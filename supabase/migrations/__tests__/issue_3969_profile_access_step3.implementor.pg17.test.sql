@@ -33,7 +33,7 @@
 --         seeded rows meet existing accounts; the file applies when all four
 --         rows enforce 1.3.1 or later (1.10.0 compares as a number).
 --
--- FAILS-ON-REVERT (replay the chain without 20281215003969): T-01 fails on the
+-- FAILS-ON-REVERT (replay the chain without 20281216003969): T-01 fails on the
 -- table-level SELECT check, T-02 on its first read (it succeeds), T-08 on the
 -- phone INSERT (it succeeds), T-12 (the file under test is missing).
 
@@ -450,14 +450,14 @@ INSERT INTO auth.users(id, email) VALUES ('00000000-0000-4000-8000-000000003969'
 -- Seeded rows (1.1.4 / observe) with an account present: refused.
 UPDATE public.app_version_policies SET minimum_version = '1.1.4', enforcement_mode = 'observe';
 \set ON_ERROR_STOP off
-\ir ../20281215003969_issue_3969_profile_access_step3.sql
+\ir ../20281216003969_issue_3969_profile_access_step3.sql
 \set ON_ERROR_STOP on
 SELECT pg_temp.t3969s3_expect(false, 'T-12a seeded policy rows with accounts present are refused');
 
 -- 1.3.0 enforced everywhere: refused.
 UPDATE public.app_version_policies SET minimum_version = '1.3.0', enforcement_mode = 'enforce';
 \set ON_ERROR_STOP off
-\ir ../20281215003969_issue_3969_profile_access_step3.sql
+\ir ../20281216003969_issue_3969_profile_access_step3.sql
 \set ON_ERROR_STOP on
 SELECT pg_temp.t3969s3_expect(false, 'T-12b a 1.3.0 floor is refused');
 
@@ -465,7 +465,7 @@ SELECT pg_temp.t3969s3_expect(false, 'T-12b a 1.3.0 floor is refused');
 UPDATE public.app_version_policies SET minimum_version = '1.3.1';
 UPDATE public.app_version_policies SET minimum_version = '1.3.0' WHERE app_id = 'business' AND platform = 'android';
 \set ON_ERROR_STOP off
-\ir ../20281215003969_issue_3969_profile_access_step3.sql
+\ir ../20281216003969_issue_3969_profile_access_step3.sql
 \set ON_ERROR_STOP on
 SELECT pg_temp.t3969s3_expect(false, 'T-12c one platform below 1.3.1 is refused');
 
@@ -473,7 +473,7 @@ SELECT pg_temp.t3969s3_expect(false, 'T-12c one platform below 1.3.1 is refused'
 UPDATE public.app_version_policies SET minimum_version = '1.3.1', enforcement_mode = 'enforce';
 UPDATE public.app_version_policies SET enforcement_mode = 'observe' WHERE app_id = 'explorer' AND platform = 'ios';
 \set ON_ERROR_STOP off
-\ir ../20281215003969_issue_3969_profile_access_step3.sql
+\ir ../20281216003969_issue_3969_profile_access_step3.sql
 \set ON_ERROR_STOP on
 SELECT pg_temp.t3969s3_expect(false, 'T-12d one observed row is refused');
 
@@ -481,7 +481,7 @@ SELECT pg_temp.t3969s3_expect(false, 'T-12d one observed row is refused');
 UPDATE public.app_version_policies SET enforcement_mode = 'enforce';
 DELETE FROM public.app_version_policies WHERE app_id = 'explorer' AND platform = 'android';
 \set ON_ERROR_STOP off
-\ir ../20281215003969_issue_3969_profile_access_step3.sql
+\ir ../20281216003969_issue_3969_profile_access_step3.sql
 \set ON_ERROR_STOP on
 SELECT pg_temp.t3969s3_expect(false, 'T-12e a missing policy row is refused');
 
@@ -489,7 +489,7 @@ SELECT pg_temp.t3969s3_expect(false, 'T-12e a missing policy row is refused');
 INSERT INTO public.app_version_policies(app_id, platform, minimum_version, store_url, enforcement_mode)
   SELECT app_id, platform, '1.10.0', store_url, 'enforce'
     FROM t3969s3_saved_policies WHERE app_id = 'explorer' AND platform = 'android';
-\ir ../20281215003969_issue_3969_profile_access_step3.sql
+\ir ../20281216003969_issue_3969_profile_access_step3.sql
 SELECT pg_temp.t3969s3_expect(true, 'T-12f all four rows enforced at 1.3.1 or later apply');
 
 -- Restore.
