@@ -39,9 +39,16 @@ export function linkableEventUrl(row: LinkableEventRow, brandSlug: string | null
   const brand = brandSlug?.trim() ?? "";
   const slug = row.slug?.trim() ?? "";
   if (brand.length === 0 || slug.length === 0) return null;
-  if (row.event_type === "trip") return tripPublicUrl({ brandSlug: brand, tripSlug: slug });
-  if (row.event_type === "experience") return experiencePublicUrl({ brandSlug: brand, experienceSlug: slug });
-  return eventPublicUrl({ brandSlug: brand, eventSlug: slug });
+  // Routing, not filtering: every kind keeps its row; each just gets its own
+  // public path (ORCH-0963 C4 bans positive trip FILTERS in client lists).
+  switch (row.event_type) {
+    case "trip":
+      return tripPublicUrl({ brandSlug: brand, tripSlug: slug });
+    case "experience":
+      return experiencePublicUrl({ brandSlug: brand, experienceSlug: slug });
+    default:
+      return eventPublicUrl({ brandSlug: brand, eventSlug: slug });
+  }
 }
 
 /** Rows to picker options, linkable ones only. Pure; exported for tests. */
