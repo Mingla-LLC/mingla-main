@@ -231,7 +231,11 @@ BEGIN
         format('New request from the app: %s', c.title), 'alert');
       PERFORM public.ops_log_write('system@usemingla.com', 'system', 'auto_added', 'info', c.id, 'work_card', c.id,
         format('Mingla added ticket T%s: %s', c.number, c.title), jsonb_build_object('app_error', v_fp));
-      UPDATE public.ops_app_error_reports SET card_id = c.id, seen_count = 0, first_seen_at = now() WHERE fingerprint = v_fp;
+      UPDATE public.ops_app_error_reports SET card_id = c.id,
+             -- a new episode after a closed request counts afresh; sightings with no request yet are kept
+             seen_count = CASE WHEN r.card_id IS NULL THEN seen_count ELSE 0 END,
+             first_seen_at = CASE WHEN r.card_id IS NULL THEN first_seen_at ELSE now() END
+       WHERE fingerprint = v_fp;
       r.card_id := c.id;
     END IF;
   END IF;

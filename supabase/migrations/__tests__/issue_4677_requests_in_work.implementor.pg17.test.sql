@@ -224,7 +224,7 @@ $t$;
 
 -- ───────────────────────────── T-NOFAIL ─────────────────────────────
 do $t$
-declare j jsonb; v_before bigint;
+declare j jsonb; v_before bigint; v_card uuid;
 begin
   -- Nobody left on the team to own and watch: no card, still ok.
   update public.admin_users set status = 'revoked' where status = 'active';
@@ -243,7 +243,15 @@ begin
   j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'payouts', 'code', 'nobody_home'));
   perform pg_temp.chk('T-NOFAIL', 'once the team is back, the next report opens the request', j::text, '{"ok": true, "request": true}');
   perform pg_temp.chk('T-NOFAIL', 'and it counts both sightings',
-    (select seen_count::text from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home'), '1');
+    (select seen_count::text from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home'), '2');
+  -- Closed, then seen again: a new request counting afresh.
+  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home');
+  perform set_config('ops.review_confirmed', 'on', true);
+  update public.ops_work_cards set status = 'done', closed_at = now(), closed_by = 'kunle.t4677@test.local', close_kind = 'done' where id = v_card;
+  perform set_config('ops.review_confirmed', '', true);
+  j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'payouts', 'code', 'nobody_home'));
+  perform pg_temp.chk('T-NOFAIL', 'seen again after its request closed: a new request, counted afresh',
+    (select (card_id <> v_card)::text || '/' || seen_count::text from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home'), 'true/1');
 end;
 $t$;
 
