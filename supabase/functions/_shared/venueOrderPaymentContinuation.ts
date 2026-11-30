@@ -112,6 +112,24 @@ export async function resolveVenueOrderPaymentContinuation(
   dependencies: VenueOrderContinuationDependencies,
 ): Promise<VenueOrderPaymentContinuation | null> {
   if (!unexpired(row, (dependencies.now ?? Date.now)())) return null;
+  return await resolveBoundVenueOrderPaymentContinuation(
+    row,
+    surface,
+    dependencies,
+  );
+}
+
+/**
+ * Issue #4490 — the same check without the `expires_at` gate, for a
+ * staff-billed order (bill to phone), which has no expiry: the pending
+ * order's bound provider object, verified against the row, or null.
+ */
+export async function resolveBoundVenueOrderPaymentContinuation(
+  row: VenueOrderContinuationRow,
+  surface: "native" | "web",
+  dependencies: VenueOrderContinuationDependencies,
+): Promise<VenueOrderPaymentContinuation | null> {
+  if (row.payment_status !== "pending") return null;
 
   if (row.provider === "paystack") {
     if (!row.paystack_reference) return null;

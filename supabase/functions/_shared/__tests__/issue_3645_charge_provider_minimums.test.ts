@@ -308,17 +308,22 @@ Deno.test("#3645 venue-order-staff: billToPhone refuses below the floor before t
     check >
       body.indexOf('if (money.totalCents <= 0) return fail("order_total_invalid");'),
   );
+  // #4490: the provider calls live in _shared/venueBillResume.ts; billToPhone
+  // reaches them only through these three, all after the floor. The early
+  // resume before it hands back a bill already out and never creates one
+  // (sendIfUnbound: false).
   for (
     const later of [
       "applyVenueOrderReprice(",
-      ".update({",
-      "paystackInitializeTransaction({",
-      "paymentIntents.create(",
+      "const sent = await sendVenueBill(supabase, {",
     ]
   ) {
     const at = body.indexOf(later);
     assert(at > check, `floor must precede ${later}`);
   }
+  const early = body.indexOf("if (await venueBillAlreadyOut(supabase, input.orderId)) {");
+  assert(early >= 0 && early < check);
+  assert(body.slice(early, check).includes("{ sendIfUnbound: false },"));
   // Both staff money paths (settle one order, close a tab) end in billToPhone.
   assertEquals(source.match(/return await billToPhone\(supabase, \{/g)?.length, 2);
   // And the Paystack rails really do charge NGN (what venueOrderChargeCurrency

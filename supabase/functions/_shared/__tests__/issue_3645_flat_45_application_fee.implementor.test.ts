@@ -79,15 +79,22 @@ Deno.test("#3645 venue-order-create/staff set application_fee from mingla + serv
   const staffSrc = await Deno.readTextFile(
     new URL("../../venue-order-staff/index.ts", import.meta.url),
   );
+  const billSrc = await Deno.readTextFile(
+    new URL("../venueBillResume.ts", import.meta.url),
+  );
   for (const [label, src] of [["create", createSrc], ["staff", staffSrc]] as const) {
     assert(
       src.includes("money.minglaFeeCents + money.platformServiceFeeCents"),
       `venue-order-${label} must sum mingla + platform service for application_fee`,
     );
+    // #4490: the staff PaymentIntent body is built in _shared/venueBillResume.ts.
+    const assigns = label === "staff" ? billSrc : src;
     assert(
-      /application_fee_amount\s*[:=]/.test(src) ||
-        src.includes("piBody.application_fee_amount"),
+      /application_fee_amount\s*[:=]/.test(assigns) ||
+        assigns.includes("piBody.application_fee_amount"),
       `venue-order-${label} must assign Stripe application_fee_amount`,
     );
   }
+  assert(billSrc.includes("body.application_fee_amount = input.applicationFeeCents;"));
+  assert(staffSrc.includes("applicationFeeCents,"), "the staff sum reaches the bill");
 });

@@ -821,7 +821,8 @@ export function phase3dContractDigest(manifest) {
 // issue #4640 embedded scheduler x current main 5beefa9c9e: kept the #4490 owned-attempt migration and proof inventory beside the #4640 migration and proof rows, preserved filename order, and re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4640 Host Website booking: registered migration 20281211004640 in the #1857, #1931 and #2117 replay inventories; the existing embedded-scheduler pg17 suite proves the widened booking contract; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4637 x current main 1e8afbfad5: kept all Ari and #4640 replay/proof registrations in filename order; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "265ecea682d2333057e5f728ef566f0513fc121551eb153be972cb4dca7e3f66";
+// issue #4637 x current main e3be416657: kept all Ari, #4640 and #4490 replay/proof registrations in filename order; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "9119c56981815b80629d6bdbcf6c49e6a505c5c068c5ff88c7de6f1fe8a255c2";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

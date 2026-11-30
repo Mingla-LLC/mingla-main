@@ -107,6 +107,14 @@ import {
   withUnsentTabBillReopen,
 } from "../_shared/venueTabBill.ts";
 import {
+  resumeVenueBill,
+  sendVenueBill,
+  type VenueBillDeps,
+  venueBillAlreadyOut,
+  type VenueBillSendResult,
+} from "../_shared/venueBillResume.ts";
+import { stripeVenueOrderContinuationDependencies } from "../_shared/venueOrderPaymentContinuation.ts";
+import {
   assertSessionAcceptsRound,
   findReplayableVenueOrder,
   insertVenueOrderRow,
@@ -825,6 +833,25 @@ async function billToPhone(
   supabase: ServiceClient,
   input: BillToPhoneInput,
 ): Promise<Response> {
+  const resumeRefusal = input.tabSessionId !== null
+    ? "tab_bill_not_sendable"
+    : "transition_not_allowed";
+  // #4490 — a bill already out is handed back before anything else: no
+  // contact check, no fresh pricing or readiness refusal, no re-price.
+  if (await venueBillAlreadyOut(supabase, input.orderId)) {
+    return venueBillResponse(
+      input.orderId,
+      await resumeVenueBill(
+        supabase,
+        input.orderId,
+        resumeRefusal,
+        venueBillDepsFor(supabase, null),
+        console.error,
+        { sendIfUnbound: false },
+      ),
+    );
+  }
+
   const buyerName = typeof input.buyer.name === "string"
     ? input.buyer.name.trim()
     : "";
@@ -987,104 +1014,126 @@ async function billToPhone(
       // `tab_has_mingla_orders`, and Phase 6 would have counted the tab twice.
       // A `BEFORE UPDATE` trigger now carries the same promise independently
       // (20270318001792).
+      // #4490: bill_sent_at anchors Stripe's 24-hour idempotency window for a
+      // resume (written once: a bill on the rail is never re-priced).
       metadata: await mergedVenueOrderMetadata(supabase, input.orderId, {
         settlement_method: "bill_to_phone",
+        bill_sent_at: new Date().toISOString(),
       }),
       subtotal_cents: input.subtotalCents,
     },
   });
   if (!reprice.ok) return fail(reprice.code);
 
-  if (routing.provider === "paystack") {
-    // #4490 spec 08 O2: the return origin comes from env (loopback on the
-    // local stack), never the hard-coded production origin (ruling 8).
-    const callbackOrigin = resolveVenueVisitOrigin(visitOriginEnv);
-    const reference = venueOrderPaystackReference(input.orderId);
-    await supabase.from("venue_orders").update({
-      paystack_reference: reference,
-    })
-      .eq("id", input.orderId);
-    try {
-      const init = await paystackInitializeTransaction({
-        email: buyerEmail,
-        amountSubunits: money.totalCents,
+  // #4490 — the bill goes to the provider ONCE. An order already on the Mingla
+  // rail (a retried close, a second "Send bill") is resumed: the guest's link
+  // or PaymentIntent is handed back and nothing is re-priced or sent again.
+  const deps = venueBillDepsFor(supabase, { isCutover, paystackSubaccount });
+  // #3645 flat 4.5%: application fee = take-rate + platform service fee.
+  const applicationFeeCents = money.minglaFeeCents + money.platformServiceFeeCents;
+  const sent = await sendVenueBill(supabase, {
+    resume: reprice.resume,
+    provider: routing.provider === "paystack" ? "paystack" : "stripe",
+    orderId: input.orderId,
+    brandId: input.brandId,
+    totalCents: money.totalCents,
+    currency: settlementCurrency,
+    buyerEmail,
+    applicationFeeCents,
+    stripeAccountId,
+    buyerStatusToken,
+    refusal: resumeRefusal,
+  }, deps);
+  return venueBillResponse(input.orderId, sent);
+}
+
+/** #4490 — the pad's answer for a bill sent or handed back. */
+function venueBillResponse(orderId: string, sent: VenueBillSendResult): Response {
+  if (!sent.ok) return fail(sent.code);
+  if (sent.provider === "paystack") {
+    return jsonResponse({
+      kind: "requires_paystack_redirect",
+      orderId,
+      buyerStatusToken: sent.buyerStatusToken,
+      authorizationUrl: sent.authorizationUrl,
+      totalCents: sent.totalCents,
+      currency: sent.currency,
+      resumed: sent.resumed,
+    });
+  }
+  return jsonResponse({
+    kind: "requires_payment",
+    orderId,
+    buyerStatusToken: sent.buyerStatusToken,
+    clientSecret: sent.clientSecret,
+    publishableKey: resolvePublishableKey(),
+    stripeAccountId: sent.stripeAccountId,
+    totalCents: sent.totalCents,
+    currency: sent.currency,
+    resumed: sent.resumed,
+  });
+}
+
+/**
+ * #4490 — the provider calls a bill makes, for `_shared/venueBillResume.ts`.
+ * The Paystack callback lands on the order's own status page with the status
+ * token the link was sent with.
+ */
+function venueBillDepsFor(
+  supabase: ServiceClient,
+  /** null on the early resume, which never initializes Paystack. */
+  split: { isCutover: boolean; paystackSubaccount: string | null } | null,
+): VenueBillDeps {
+  // #4490 spec 08 O2: the return origin comes from env (loopback on the
+  // local stack), never the hard-coded production origin (ruling 8).
+  const callbackOrigin = resolveVenueVisitOrigin(visitOriginEnv);
+  return {
+    ...stripeVenueOrderContinuationDependencies(
+      stripeTicketCheckout,
+      resolvePublishableKey,
+    ),
+    createPaymentIntent: async (body, options) => {
+      const stripe = stripeTicketCheckout();
+      // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
+      return await stripe.paymentIntents.create(body, {
+        idempotencyKey: options.idempotencyKey,
+        stripeAccount: options.stripeAccount,
+      }) as Record<string, unknown>;
+    },
+    paymentMethodTypes: () => getPaymentMethodTypes(),
+    initializePaystack: async (bill) => {
+      if (split === null) throw new Error("paystack_split_unknown");
+      return await paystackInitializeTransaction({
+        email: bill.buyerEmail,
+        amountSubunits: bill.totalCents,
         currency: "NGN",
-        reference,
+        reference: bill.reference,
         callbackUrl: `${callbackOrigin}/o/venue/${
-          encodeURIComponent(input.orderId)
-        }?bst=${encodeURIComponent(buyerStatusToken)}`,
+          encodeURIComponent(bill.orderId)
+        }?bst=${encodeURIComponent(bill.buyerStatusToken)}`,
         channels: paystackChannelsForCountry("NG"),
         metadata: {
-          mingla_venue_order_id: input.orderId,
-          mingla_brand_id: input.brandId,
-          mingla_buyer_email: buyerEmail,
+          mingla_venue_order_id: bill.orderId,
+          mingla_brand_id: bill.brandId,
+          mingla_buyer_email: bill.buyerEmail,
         },
         ...venueOrderSplitFields(
-          isCutover,
-          paystackSubaccount,
-          money.minglaFeeCents + money.platformServiceFeeCents,
+          split.isCutover,
+          split.paystackSubaccount,
+          bill.applicationFeeCents,
         ),
       });
-      return jsonResponse({
-        kind: "requires_paystack_redirect",
-        orderId: input.orderId,
-        buyerStatusToken,
-        authorizationUrl: init.authorization_url,
-        totalCents: money.totalCents,
-        currency: "NGN",
-      });
-    } catch (err) {
-      await markVenueOrderFailed(
-        supabase,
-        input.orderId,
-        String((err as Error)?.message ?? err),
-      );
-      return fail("internal_error");
-    }
-  }
-
-  try {
-    const stripe = stripeTicketCheckout();
-    const piBody: Record<string, unknown> = {
-      amount: money.totalCents,
-      currency: settlementCurrency.toLowerCase(),
-      payment_method_types: [...getPaymentMethodTypes()],
-      metadata: {
-        mingla_venue_order_id: input.orderId,
-        mingla_brand_id: input.brandId,
-        mingla_buyer_email: buyerEmail,
-      },
-    };
-    // #3645 flat 4.5%: application fee = take-rate + platform service fee.
-    const applicationFeeAmountCents = money.minglaFeeCents +
-      money.platformServiceFeeCents;
-    if (applicationFeeAmountCents > 0) {
-      piBody.application_fee_amount = applicationFeeAmountCents;
-    }
-    // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
-    const paymentIntent = await stripe.paymentIntents.create(piBody, {
-      idempotencyKey: `venue_order:${input.orderId}`,
-      stripeAccount: stripeAccountId!,
-    });
-    await supabase.from("venue_orders")
-      .update({ stripe_payment_intent_id: paymentIntent.id })
-      .eq("id", input.orderId);
-    return jsonResponse({
-      kind: "requires_payment",
-      orderId: input.orderId,
-      buyerStatusToken,
-      clientSecret: String(paymentIntent.client_secret ?? ""),
-      publishableKey: resolvePublishableKey(),
-      stripeAccountId,
-      totalCents: money.totalCents,
-      currency: settlementCurrency,
-    });
-  } catch (err) {
-    const failure = classifyStripePaymentIntentCreateFailure(err);
-    await markVenueOrderFailed(supabase, input.orderId, failure.detail);
-    return fail("internal_error");
-  }
+    },
+    newPaystackReference: venueOrderPaystackReference,
+    newBuyerStatusToken: randomBuyerStatusToken,
+    sha256Hex,
+    describeStripeFailure: (err) =>
+      classifyStripePaymentIntentCreateFailure(err).detail,
+    markFailed: (orderId, reason) =>
+      markVenueOrderFailed(supabase, orderId, reason),
+  };
 }
+
 
 // ---------------------------------------------------------------------------
 // tab_open / tab_close — P-2a. Both ride SECURITY DEFINER RPCs called with the
