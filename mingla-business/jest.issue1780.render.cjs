@@ -33,6 +33,8 @@ module.exports = {
     "**/__tests__/issue_3682_subject_once.render.test.tsx",
     // #4273 wave B: the audience picker, Send by, pre-fill and the review sheet.
     "**/__tests__/issue_4273_send_by.render.test.tsx",
+    // #4656: the phone composer's edit tabs and the per-method sent sheet.
+    "**/__tests__/issue_4656_composer_fit.render.test.tsx",
     "**/__tests__/issue_4273_breakpoint_keeps_state.render.test.tsx",
     "**/__tests__/blastSendModel.issue4273.test.ts",
     "**/__tests__/blastSendModel.issue4273.tester_adversarial.test.ts",
