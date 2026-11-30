@@ -676,6 +676,8 @@ INSERT INTO t4490g_expected (sig, cls) VALUES
   ('issue_4490_station_screened(uuid,text)', 'internal'),
   -- Bill to phone goes to the provider once (20281212004490): the Paystack bind, service_role only.
   ('issue_4490_bind_venue_bill_paystack(uuid,text,text,text)', 'internal'),
+  -- No cash over phone money (20281214004490): the edge's stamp after a Stripe cancel, service_role only.
+  ('issue_4490_mark_card_bill_cancelled(uuid,uuid)', 'internal'),
   ('biz_venue_tab_open(uuid)', 'signed_in'),
   ('biz_venue_tab_close(uuid,text)', 'signed_in'),
   ('biz_venue_order_transition(uuid,text,text)', 'signed_in'),

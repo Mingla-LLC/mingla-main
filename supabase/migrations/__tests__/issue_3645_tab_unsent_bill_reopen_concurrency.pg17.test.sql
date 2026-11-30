@@ -20,6 +20,9 @@
 -- C8 (#4490) two pads send the same tab's bill at once: the second waits on
 --    the session, then answers resume and writes nothing, so the first
 --    send's bill (buyer, status token, price) is the one that stands.
+-- C10 (#4490) the guest's card payment finalizes (holding the bill) while the
+--    venue takes cash: the close never waits on the bill (no deadlock), the
+--    tab closes on cash, and the late payment is refunded in full.
 -- C9 (#4490) two pads bind a Paystack transaction to the same bill at once:
 --    the second waits on the row, then answers false; the first's reference,
 --    token and link stand.
@@ -51,6 +54,10 @@ INSERT INTO cc_ids SELECT 'venue_order_id', id FROM public.venue_orders
 INSERT INTO cc_ids SELECT 'sale_id', id FROM public.venue_till_sales
   WHERE brand_id IN (SELECT id FROM cc_ids WHERE col = 'brand_id');
 INSERT INTO cc_ids SELECT 'source_id', id FROM cc_ids WHERE col = 'venue_order_id';
+-- #4490 C10: a late payment's refund (its ledger and event rows key on refund_id).
+INSERT INTO cc_ids SELECT 'refund_id', sr.id FROM public.source_refunds sr
+  WHERE sr.source_type = 'venue_menu_order'
+    AND sr.source_id IN (SELECT id FROM cc_ids WHERE col = 'venue_order_id');
 INSERT INTO cc_ids SELECT 'account_id', id FROM public.creator_accounts
   WHERE email = 'issue-3645-d1cc-owner@example.test';
 INSERT INTO cc_ids SELECT 'user_id', id FROM cc_ids WHERE col = 'account_id';
@@ -178,7 +185,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
-  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b', 'c7', 'c8', 'c9'] LOOP
+  FOREACH v_k IN ARRAY ARRAY['c1', 'c2', 'c3a', 'c3b', 'c4', 'c5', 'c6', 'c6b', 'c7', 'c8', 'c9', 'c10'] LOOP
     INSERT INTO public.venue_order_sessions (brand_id, venue_id, qr_spot_id, currency)
     VALUES (v_brand, v_venue, v_spot, 'GBP') RETURNING id INTO v_s;
     INSERT INTO public.venue_orders (
@@ -642,6 +649,70 @@ BEGIN
 END
 $c9$;
 
+-- C10: a card payment finalizing while the venue takes cash. The bill was
+-- failed and its PaymentIntent cancelled-and-stamped (committed first).
+DO $c10_fixture$
+BEGIN
+  PERFORM public.issue_3645_tab_send_bill(pg_temp.cc('s:c10'), pg_temp.cc('so:c10'), pg_temp.reprice(1000));
+  UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now(),
+         stripe_payment_intent_id = 'pi_3645d1cc_c10' WHERE id = pg_temp.cc('so:c10');
+  IF NOT public.issue_4490_mark_card_bill_cancelled(pg_temp.cc('so:c10'), pg_temp.cc('s:c10')) THEN
+    RAISE EXCEPTION 'C10 setup: the stamp did not land';
+  END IF;
+END
+$c10_fixture$;
+
+DO $c10$
+DECLARE
+  v_t0 timestamptz;
+  v_close jsonb;
+  v_err text;
+  v_row record;
+BEGIN
+  PERFORM dblink_connect('issue3645d1_c10', pg_temp.conn());
+  PERFORM dblink_send_query('issue3645d1_c10', format($q$
+    DO $do$ BEGIN
+      PERFORM set_config('role', 'service_role', true);
+      PERFORM 1 FROM public.venue_orders WHERE id = %1$L::uuid FOR UPDATE;
+      PERFORM pg_sleep(2);
+      PERFORM public.pg_venue_order_finalize_payment(%1$L::uuid, 'stripe', 1130, 'GBP', 'pi_3645d1cc_c10');
+    END $do$
+  $q$, pg_temp.cc('so:c10')));
+  PERFORM pg_sleep(0.5);
+  IF dblink_is_busy('issue3645d1_c10') <> 1 THEN
+    RAISE EXCEPTION 'C10 setup: the finalize session finished too early';
+  END IF;
+  v_t0 := clock_timestamp();
+  PERFORM set_config('request.jwt.claim.sub', '3645d1cc-0000-4000-8000-000000000001', true);
+  v_close := public.biz_venue_tab_close(pg_temp.cc('s:c10'), 'venue_collected');
+  PERFORM pg_temp.ok(clock_timestamp() - v_t0 < interval '1 second' AND v_close->>'tabState' = 'closed',
+    format('C10a the cash close does not wait on the bill being finalized (%s)', v_close->>'tabState'));
+END
+$c10$;
+
+DO $c10b$
+DECLARE
+  v_err text;
+  v_row record;
+BEGIN
+  PERFORM * FROM dblink_get_result('issue3645d1_c10', false) AS t(r text);
+  v_err := nullif(dblink_error_message('issue3645d1_c10'), 'OK');
+  PERFORM dblink_disconnect('issue3645d1_c10');
+  SELECT o.payment_status, o.metadata->'provider_money_review'->>'reason' AS reason,
+         (SELECT count(*) FROM public.source_refunds sr
+           WHERE sr.source_type = 'venue_menu_order' AND sr.source_id = o.id
+             AND sr.refund_kind = 'late_payment_no_value') AS refunds,
+         (SELECT tab_state FROM public.venue_order_sessions WHERE id = o.session_id) AS tab_state
+    INTO v_row
+    FROM public.venue_orders o WHERE o.id = pg_temp.cc('so:c10');
+  PERFORM pg_temp.ok(v_err IS NULL AND v_row.payment_status = 'paid'
+      AND v_row.reason = 'paid_after_tab_moved_on' AND v_row.refunds = 1
+      AND v_row.tab_state = 'closed',
+    format('C10b the payment then lands on a closed tab: paid, flagged, refunded once (%s, %s, %s refund(s), error %s)',
+      v_row.payment_status, v_row.reason, v_row.refunds, v_err));
+END
+$c10b$;
+
 -- Cleanup. Suite-owned suites share one database, so nothing of this suite
 -- may outlive it. Triggers are off for the deletes, keyed on this suite's ids.
 BEGIN;
@@ -657,6 +728,10 @@ INSERT INTO cc_ids SELECT 'venue_order_id', id FROM public.venue_orders
 INSERT INTO cc_ids SELECT 'sale_id', id FROM public.venue_till_sales
   WHERE brand_id IN (SELECT id FROM cc_ids WHERE col = 'brand_id');
 INSERT INTO cc_ids SELECT 'source_id', id FROM cc_ids WHERE col = 'venue_order_id';
+-- #4490 C10: a late payment's refund (its ledger and event rows key on refund_id).
+INSERT INTO cc_ids SELECT 'refund_id', sr.id FROM public.source_refunds sr
+  WHERE sr.source_type = 'venue_menu_order'
+    AND sr.source_id IN (SELECT id FROM cc_ids WHERE col = 'venue_order_id');
 INSERT INTO cc_ids SELECT 'account_id', id FROM public.creator_accounts
   WHERE email = 'issue-3645-d1cc-owner@example.test';
 INSERT INTO cc_ids SELECT 'user_id', id FROM cc_ids WHERE col = 'account_id';
@@ -693,4 +768,4 @@ COMMIT;
 RESET search_path;
 DROP SCHEMA issue_3645_d1_cc CASCADE;
 
-\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C9)'
+\echo 'issue #3645 D1 two-session tab reopen and send_bill paths passed (C1-C10)'

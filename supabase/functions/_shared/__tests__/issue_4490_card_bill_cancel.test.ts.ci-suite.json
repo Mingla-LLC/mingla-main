@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_4490_card_bill_cancel.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-4490-card-bill-cancel",
+  "profile": "deno-1.46-stripe"
+}
