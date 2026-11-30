@@ -46,8 +46,12 @@ import { Icon } from "../ui/Icon";
 import { color, radius, scrim, space, type } from "../../constants/designSystem";
 import {
   partialSendLine,
+  sentChannelRow,
+  sentGroupTitle,
   unpricedSmsLine,
+  type SentChannelResult,
 } from "../../services/marketing/campaignSendCopy";
+import { CHANNEL_LABEL } from "./ChannelTabs";
 
 export interface ComposerSentConfirmationProps {
   visible: boolean;
@@ -62,6 +66,12 @@ export interface ComposerSentConfirmationProps {
   failedRecipientCount?: number;
   /** #4273 — texts skipped because Mingla can't text that country yet. */
   unpricedRecipientCount?: number;
+  /**
+   * #4656 — one entry per method that went out. With two or more, the sheet
+   * shows one row per method (Email · Sending now, SMS · Held) instead of one
+   * sentence that could only describe the lead method.
+   */
+  channelResults?: readonly SentChannelResult[];
   /** Closes the overlay only — leaves the operator on the composer route. */
   onDismiss: () => void;
   /** Closes the overlay AND navigates to the campaigns list. */
@@ -76,6 +86,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
   deliveredRecipientCount = 0,
   failedRecipientCount = 0,
   unpricedRecipientCount = 0,
+  channelResults = [],
   onDismiss,
   onViewInCampaigns,
 }) => {
@@ -169,6 +180,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
   }));
 
   if (!visible) return null;
+  const perChannel = channelResults.length >= 2;
   return (
     <View style={styles.host} pointerEvents="box-none">
       <View style={styles.card}>
@@ -181,9 +193,11 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
             <Icon name="check" size={36} color={color.successText} />
           </Animated.View>
         </View>
-        <Animated.View style={copyAnimatedStyle}>
-          <Text style={styles.title}>
-            {isSendNow && failedRecipientCount > 0
+        <Animated.View style={[styles.copy, copyAnimatedStyle]}>
+          <Text style={styles.title} testID="composer-sent-title">
+            {perChannel
+              ? sentGroupTitle(channelResults)
+              : isSendNow && failedRecipientCount > 0
               ? "Partly sent."
               : isSendNow && deferredRecipientCount > 0
               ? "Sending started."
@@ -191,6 +205,37 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
                 ? "On the way."
                 : "Scheduled."}
           </Text>
+          {perChannel ? (
+            <View style={styles.rows} testID="composer-sent-rows">
+              {channelResults.map((result) => {
+                const row = sentChannelRow(result);
+                return (
+                  <View
+                    key={result.channel}
+                    style={styles.row}
+                    testID={`composer-sent-row-${result.channel}`}
+                  >
+                    <View style={styles.rowHead}>
+                      <Text style={styles.rowLabel}>{CHANNEL_LABEL[result.channel]}</Text>
+                      <Text
+                        style={[
+                          styles.rowStatus,
+                          row.tone === "held"
+                            ? styles.rowStatusHeld
+                            : row.tone === "warn"
+                              ? styles.rowStatusWarn
+                              : styles.rowStatusOk,
+                        ]}
+                      >
+                        {row.status}
+                      </Text>
+                    </View>
+                    <Text style={styles.rowDetail}>{row.detail}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
           <Text style={styles.body}>
             {isSendNow && failedRecipientCount > 0
               ? partialSendLine(deliveredRecipientCount, failedRecipientCount)
@@ -202,6 +247,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
               ? "Your campaign goes out in under a minute. Refresh Campaigns to watch the status flip to Sent."
               : "We'll fire it off at the time you picked."}
           </Text>
+          )}
           {/* #4273 — one neutral line for every recipient sealed and not sent.
               It never says why: a reason could reveal that a contact belongs
               to someone the host only knows as a follower. */}
@@ -315,14 +361,57 @@ const styles = StyleSheet.create({
     width: "100%",
     alignItems: "center",
   },
+  // #4656 — the copy block spans the card and centres every line on one
+  // axis; the title used to hug the left edge while the body was centred.
+  copy: {
+    width: "100%",
+    alignItems: "center",
+    gap: space[2],
+  },
   title: {
     ...type.h1,
     color: color.text1,
+    textAlign: "center",
   },
   body: {
     ...type.body,
     color: color.text2,
     textAlign: "center",
+  },
+  rows: {
+    width: "100%",
+    gap: space[2],
+    marginTop: space[1],
+  },
+  row: {
+    width: "100%",
+    paddingVertical: space[3],
+    paddingHorizontal: space[4],
+    borderRadius: radius.md,
+    backgroundColor: color.fill.inset,
+    gap: 2,
+  },
+  rowHead: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: space[2],
+  },
+  rowLabel: {
+    ...type.body,
+    color: color.text1,
+    fontWeight: "700",
+  },
+  rowStatus: {
+    ...type.small,
+    fontWeight: "700",
+  },
+  rowStatusOk: { color: color.successText },
+  rowStatusHeld: { color: color.warning },
+  rowStatusWarn: { color: color.warning },
+  rowDetail: {
+    ...type.small,
+    color: color.text2,
   },
   ctaBtn: {
     marginTop: space[4],
