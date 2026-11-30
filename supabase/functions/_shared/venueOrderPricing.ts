@@ -193,6 +193,33 @@ export const VENUE_ORDER_ERRORS = {
     staff:
       "You've already sent this tab's bill to their phone. Finish that, or wait for it to lapse, before taking cash.",
   },
+  // Issue #4490 — one order's bill is on the guest's phone (billed to phone,
+  // or the guest's own online order): marking it paid in cash as well would
+  // charge them twice.
+  order_bill_on_phone: {
+    status: 409,
+    guest: null,
+    staff:
+      "This order's bill is on the guest's phone. Let them pay it there: taking cash as well would charge them twice.",
+  },
+  // Issue #4490 — the tab's card bill failed but its PaymentIntent could still
+  // be paid, and it was still open when the cash close ran (a decline landed
+  // in between). Nothing was closed; trying again cancels it first.
+  tab_card_bill_open: {
+    status: 409,
+    guest: null,
+    staff:
+      "The card bill on the guest's phone was still open, so the tab wasn't closed. Try again. Nothing new has been charged.",
+  },
+  // Issue #4490 — the guest's card payment for this tab went through (or is
+  // going through) as the venue tried to take cash. The tab closes when it
+  // lands; taking cash as well would charge them twice.
+  tab_bill_paid_by_card: {
+    status: 409,
+    guest: null,
+    staff:
+      "The guest just paid this tab by card, so don't take cash. The tab closes on its own in a moment. Pull to refresh.",
+  },
   // Issue #3645 — the tab moved on between the close and the bill (another
   // close, a reopen, a bill already out or paid), so this request sent no bill
   // and called no provider. "Nothing new": an earlier bill may already be out.
@@ -205,9 +232,10 @@ export const VENUE_ORDER_ERRORS = {
   },
   // Issue #3645 — the tab's bill went onto the Mingla rail and failed or was
   // cancelled, so it is never sent again from the pad. It does NOT say "take
-  // cash": a Stripe intent marked failed by payment_intent.payment_failed can
-  // still be retried and paid from the guest's link, so the staff check with
-  // the guest first (until the provider side is cancelled, a follow-up).
+  // cash": until 20281214004490 is applied (#4490: the cash close then cancels
+  // a failed card bill's PaymentIntent first), the guest may still be able to
+  // pay it, so the staff check with the guest first. The copy changes once
+  // that migration is confirmed live.
   tab_bill_failed: {
     status: 409,
     guest: null,

@@ -587,7 +587,7 @@ BEGIN
       RAISE EXCEPTION 'S-10: anon holds % on profiles', v_priv;
     END IF;
   END LOOP;
-  -- SELECT narrowed to the public columns by step 3 (20281214003969).
+  -- SELECT narrowed to the public columns by step 3 (20281215003969).
   FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE'] LOOP
     IF NOT has_table_privilege('authenticated', 'public.profiles', v_priv) THEN
       RAISE EXCEPTION 'S-10: authenticated lost % on profiles (installed apps need it)', v_priv;

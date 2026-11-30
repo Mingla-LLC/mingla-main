@@ -147,7 +147,7 @@ BEGIN
     RAISE EXCEPTION 'I-02: stranger sees %', v;
   END IF;
 
-  -- Step 1 did not change columns; since step 3 (20281214003969) a signed-in
+  -- Step 1 did not change columns; since step 3 (20281215003969) a signed-in
   -- caller reads only the public columns directly, so another person's phone
   -- is refused (the column-level proof lives in the step 3 suite).
   PERFORM pg_temp.t3969_as('authenticated', (SELECT id FROM t3969_ids WHERE tag = 'owner'));

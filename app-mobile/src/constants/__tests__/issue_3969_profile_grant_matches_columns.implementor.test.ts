@@ -17,7 +17,7 @@
 import { PUBLIC_PROFILE_COLUMNS } from "../profileColumns.ts";
 
 const repoRoot = new URL("../../../../", import.meta.url);
-const MIGRATION = "supabase/migrations/20281214003969_issue_3969_profile_access_step3.sql";
+const MIGRATION = "supabase/migrations/20281215003969_issue_3969_profile_access_step3.sql";
 const PG17_SUITE = "supabase/migrations/__tests__/issue_3969_profile_access_step3.implementor.pg17.test.sql";
 
 function assert(condition: unknown, message: string): asserts condition {

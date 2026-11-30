@@ -86,7 +86,7 @@ BEGIN
       RAISE EXCEPTION 'T-01: service_role lost % on profiles', v_priv;
     END IF;
   END LOOP;
-  -- Since step 3 (20281214003969) authenticated reads only the public columns;
+  -- Since step 3 (20281215003969) authenticated reads only the public columns;
   -- INSERT / UPDATE are unchanged.
   FOREACH v_priv IN ARRAY ARRAY['INSERT','UPDATE'] LOOP
     IF NOT has_table_privilege('authenticated', 'public.profiles', v_priv) THEN
@@ -119,7 +119,7 @@ BEGIN
      WHERE t.tgname = 'issue_3969_profiles_phone_server_only'
        AND t.tgrelid = 'public.profiles'::regclass
        AND t.tgenabled = 'O'
-       -- step 3 (20281214003969) extended the guard to INSERT.
+       -- step 3 (20281215003969) extended the guard to INSERT.
        AND pg_get_triggerdef(t.oid) LIKE '%BEFORE INSERT OR UPDATE OF phone ON public.profiles FOR EACH ROW%'
   ) THEN
     RAISE EXCEPTION 'T-01: phone guard is not an enabled BEFORE INSERT OR UPDATE OF phone row trigger';
