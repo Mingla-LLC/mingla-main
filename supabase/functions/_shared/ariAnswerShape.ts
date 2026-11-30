@@ -478,7 +478,7 @@ export function deterministicEventSettingsAnswer(result: unknown): string {
 const OWNER_HEDGE =
   /\b(?:probably|maybe|might|may|on hold|proposed|tbc|not confirmed|unconfirmed|not sure)\b/i;
 const INVENTED_ACTION =
-  /[^.!?]*(?:\b(?:i|ari|we|(?:our|the)\s+team)\b(?:\s*['’](?:m|s|re|ve|ll)|\s+(?:am|is|are|has|have|will))?(?:\s+been)?(?:\s+(?:already|currently|closely|actively|just|now|still))*\s+(?:monitor(?:s|ing|ed)?|check(?:s|ing|ed)?|contact(?:s|ing|ed)?|ask(?:s|ing|ed)?|investigat(?:e|es|ing|ed)|email(?:s|ing|ed)?|reach(?:es|ing|ed)?\s+out|notif(?:y|ies|ying|ied)|send(?:s|ing)?|sent|messag(?:e|es|ing|ed)|call(?:s|ing|ed)?|tell(?:s|ing)?|told|promis(?:e|es|ing|ed)|updat(?:e|es|ing|ed)|refund(?:s|ing|ed)?|publish(?:es|ing|ed)?|post(?:s|ing|ed)?))\b[^.!?]*[.!?]?/gi;
+  /[^.!?\n]*(?:\b(?:i|ari|we|(?:our|the)\s+team)\b(?:\s*['’](?:m|s|re|ve|ll)|\s+(?:am|is|are|has|have|will))?(?:\s+been)?(?:\s+(?:already|currently|closely|actively|just|now|still))*\s+(?:monitor(?:s|ing|ed)?|check(?:s|ing|ed)?|contact(?:s|ing|ed)?|ask(?:s|ing|ed)?|investigat(?:e|es|ing|ed)|email(?:s|ing|ed)?|reach(?:es|ing|ed)?\s+out|notif(?:y|ies|ying|ied)|send(?:s|ing)?|sent|messag(?:e|es|ing|ed)|call(?:s|ing|ed)?|tell(?:s|ing)?|told|promis(?:e|es|ing|ed)|updat(?:e|es|ing|ed)|refund(?:s|ing|ed)?|publish(?:es|ing|ed)?|post(?:s|ing|ed)?))\b[^.!?\n]*[.!?]?/gi;
 const NO_ACTION_EVIDENCE =
   "Unconfirmed: I don't have evidence that anyone took that action.";
 
@@ -491,7 +491,13 @@ export function preserveOwnerUncertainty(input: {
   let text = input.answerText.trim();
   if (!input.hasActionEvidence) {
     INVENTED_ACTION.lastIndex = 0;
-    text = text.replace(INVENTED_ACTION, " ").replace(/\s+/g, " ").trim();
+    // #4599: collapse horizontal whitespace only; newlines carry the
+    // host-visible markdown list/heading structure.
+    text = text.replace(INVENTED_ACTION, " ")
+      .replace(/(\S)[^\S\n]+/g, "$1 ")
+      .replace(/ +\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
     if (!text && input.answerText.trim()) text = NO_ACTION_EVIDENCE;
   }
   INVENTED_ACTION.lastIndex = 0;

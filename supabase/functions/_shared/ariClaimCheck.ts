@@ -4186,9 +4186,38 @@ const MONEY_OR_PERCENT =
   /(?:₦|NGN\s*|£|GBP\s*|\$|USD\s*|€|EUR\s*)\s*\d[\d,.]*(?:\.\d+)?\s*[km]?|\b\d+(?:\.\d+)?\s*%/gi;
 
 function truthSentences(text: string): string[] {
-  return text.split(/(?<=[.!?])\s+|\n+/).map((part) => part.trim()).filter(
-    Boolean,
-  );
+  return truthSentenceParts(text).map((part) => part.sentence);
+}
+
+/**
+ * #4599: each sentence plus the exact whitespace that preceded it (line
+ * breaks, blank lines, list indentation), so the checked reply keeps the
+ * markdown structure the host's client renders.
+ */
+function truthSentenceParts(
+  text: string,
+): Array<{ sentence: string; lead: string }> {
+  const parts: Array<{ sentence: string; lead: string }> = [];
+  let blanks = 0;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) {
+      blanks += 1;
+      continue;
+    }
+    const indent = /^[^\S\n]*/.exec(line)?.[0] ?? "";
+    let first = true;
+    for (const part of line.split(/(?<=[.!?])\s+/)) {
+      const sentence = part.trim();
+      if (!sentence) continue;
+      parts.push({
+        sentence,
+        lead: first ? `${"\n".repeat(Math.min(blanks, 1) + 1)}${indent}` : " ",
+      });
+      first = false;
+    }
+    blanks = 0;
+  }
+  return parts;
 }
 
 function finiteNumbers(
@@ -4452,7 +4481,8 @@ export function verifyAriTruthClaims(args: {
   const roomHold = /\b(eight|8)\s+rooms?\s+(?:are\s+)?(?:only\s+)?on hold\b/i
     .exec(ownerWords);
   const out: string[] = [];
-  for (const sentence of truthSentences(args.text)) {
+  const leads: string[] = [];
+  for (const { sentence, lead } of truthSentenceParts(args.text)) {
     let next = sentence;
     let reason: string | null = null;
     if (LEGAL_ENTITLEMENT.test(next)) {
@@ -4558,7 +4588,10 @@ export function verifyAriTruthClaims(args: {
       }
     }
     if (reason) replacements.push({ reason, sentence });
-    if (!out.includes(next)) out.push(next);
+    if (!out.includes(next)) {
+      leads[out.length] = lead;
+      out.push(next);
+    }
   }
   if (
     guestDraft && refundUndecided &&
@@ -4773,7 +4806,10 @@ export function verifyAriTruthClaims(args: {
       "Draft guest update: “We’re following up about this event. Refund: [decide: refund]. Replacement date: [new date once confirmed]. Ticket validity: [decide: ticket validity]. We’ll share confirmed details when those decisions are final.”",
     );
   }
-  return { text: out.join("\n"), replacements };
+  const assembled = out.map((line, index) =>
+    index === 0 ? line : `${leads[index] ?? "\n"}${line}`
+  ).join("");
+  return { text: assembled.replace(/^\n+/, ""), replacements };
 }
 
 // ── R6-19: one moment, two clock times ──────────────────────────────────────
