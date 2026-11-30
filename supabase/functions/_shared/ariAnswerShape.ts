@@ -539,7 +539,19 @@ const ABSENCE_SENTENCE =
 
 /** An absence sentence that also carries another claim is checked as usual. */
 const ABSENCE_RIDER =
-  /\b(?:but|however|although|though|while|except)\b|[,;:]\s*(?:and|so)\b/i;
+  /\b(?:but|however|although|though|while|except|because|since|so|also|plus)\b|[,;:]|\s[—–-]\s|[—–]|\d/i;
+
+/**
+ * "I checked your events and found none." is one claim; any other "and"
+ * joins a second claim ("You have no events and your payouts are paused.")
+ * that the claim check must see.
+ */
+const ABSENCE_LEAD_AND =
+  /^I\s+(?:checked|looked\s+(?:at|through))\s+[^.!?]{1,60}?\s+and\s+(?=found\s)/i;
+
+/** "found nothing wrong with X" is a judgement, not an empty read. */
+const FOUND_NOTHING_QUALIFIED =
+  /\bfound\s+(?:none|nothing)\b(?!\s*(?:[.!]|$))/i;
 
 export interface AriReadObservationLike {
   tool: string;
@@ -563,11 +575,20 @@ function sentencesOf(text: string): string[] {
 }
 
 function absenceMatchesTool(sentence: string, tool: string): boolean {
+  // #4599 tester: an empty read only backs absence of its own noun; a tool
+  // with no known noun backs nothing.
   const noun = EMPTY_NOUN[tool];
-  if (!noun) return true;
+  if (!noun) return false;
   const stem = noun.split(" ").pop()?.replace(/s$/, "") ?? noun;
-  return new RegExp(`\\b${stem}`, "i").test(sentence) ||
-    /\b(?:none|nothing)\b/i.test(sentence);
+  return new RegExp(`\\b${stem}`, "i").test(sentence);
+}
+
+function isSingleAbsenceClaim(sentence: string): boolean {
+  if (sentence.length > 160 || /\?\s*$/.test(sentence)) return false;
+  if (!ABSENCE_SENTENCE.test(sentence)) return false;
+  if (FOUND_NOTHING_QUALIFIED.test(sentence)) return false;
+  const body = sentence.replace(ABSENCE_LEAD_AND, "");
+  return !ABSENCE_RIDER.test(body) && !/\band\b/i.test(body);
 }
 
 /**
@@ -586,8 +607,7 @@ export function splitBackedAbsence(
     const kept: string[] = [];
     for (const sentence of sentencesOf(line)) {
       if (
-        ABSENCE_SENTENCE.test(sentence) && !/\?\s*$/.test(sentence) &&
-        sentence.length <= 160 && !ABSENCE_RIDER.test(sentence) &&
+        isSingleAbsenceClaim(sentence) &&
         tools.some((tool) => absenceMatchesTool(sentence, tool))
       ) {
         backed.push(sentence);
