@@ -269,6 +269,7 @@ Deno.test("#4637 a safety-review stop recovers with a grounded human route", () 
   const guideObservation = {
     tool: "search_mingla_guide",
     args: {},
+    elapsedMs: 1,
     result: {
       results: [{
         capability_key: "unrelated-rsvp",
