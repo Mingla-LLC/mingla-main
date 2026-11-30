@@ -20,19 +20,14 @@ import {
   Text,
   View,
 } from "react-native";
-import {
-  Check,
-  Copy,
-  RotateCw,
-  Share2,
-  ThumbsDown,
-  ThumbsUp,
-} from "lucide-react-native";
+import { Check, RotateCw } from "lucide-react-native";
 
 import { ariThread, color, radius, space } from "../../constants/designSystem";
 import type { AriFeedbackReason } from "../../services/ariFeedbackService";
 import { copyAddressText as copyTextToClipboard } from "../../utils/copyAddressText";
 import { ARI_TURN_COPY, type AriSuggestedPrompt } from "./ariTurnModel";
+// #4599 — kept out of the eager web icon shim (bundle-movement gate).
+import { Copy, Share2, ThumbsDown, ThumbsUp } from "./ariAnswerIcons";
 
 const ICON = 17;
 const COPIED_MS = 1_200;
