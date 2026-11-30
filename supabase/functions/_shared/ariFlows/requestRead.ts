@@ -70,12 +70,15 @@ export function readFlowRequest(
   const completionWish =
     /\b(?:i\s+(?:just\s+)?want|i\s+need)\b[\s\S]{0,100}\b(?:sorted|done|ready|first)\b/i
       .test(normalized);
+  const priorityShift =
+    /\b(?:matter(?:s)?\s+more|more\s+important|higher\s+priority|focus\s+on|prioriti[sz]e)\b/i
+      .test(normalized);
   for (const [hint, noun] of TOOL_NOUNS) {
     // A tool-shaped request: the thing a tool makes, asked for with a verb,
     // or named with a value ("FAVY10 for 10% off").
     if (
       noun.test(normalized) &&
-      (verb || completionWish || /\d/.test(normalized))
+      (verb || completionWish || priorityShift || /\d/.test(normalized))
     ) return hint;
   }
   return verb ? "request" : null;

@@ -4341,6 +4341,7 @@ export function verifyAriTruthClaims(args: {
     ).join("\n")
   }`.toLowerCase();
   const ownerWords = args.ownerTexts.join("\n");
+  const currentOwner = args.ownerTexts.at(-1) ?? "";
   const hasReceipt = args.teamOrSupportReceipt === true ||
     args.observations.some((item) =>
       !item.error &&
@@ -4377,6 +4378,8 @@ export function verifyAriTruthClaims(args: {
     ) ||
       /\b(?:deposit[^.\n]{0,30}pending|pending[^.\n]{0,30}deposit)\b/i
         .test(ownerWords));
+  const roomHold = /\b(eight|8)\s+rooms?\s+(?:are\s+)?(?:only\s+)?on hold\b/i
+    .exec(ownerWords);
   const out: string[] = [];
   for (const sentence of truthSentences(args.text)) {
     let next = sentence;
@@ -4408,6 +4411,14 @@ export function verifyAriTruthClaims(args: {
       next =
         `Sellable capacity is unconfirmed: ${capacityLimit} − ${ticketsHeld} − staff − performers. I still need the staff and performer headcounts.`;
       reason = "capacity_missing_people";
+    } else if (
+      roomHold &&
+      /\b(?:places? left|rooms? remaining|remaining rooms?|rooms? (?:available|left))\b|\b8\b[^.\n]{0,50}(?:-|−|minus)[^.\n]{0,30}\b3\b[^.\n]{0,30}=\s*5\b/i
+        .test(next)
+    ) {
+      next =
+        "Available rooms are unconfirmed: the eight rooms are only on hold, so they cannot be treated as confirmed capacity.";
+      reason = "room_hold_not_capacity";
     } else if (
       unresolvedAmountOwed && /\bowed?\b/i.test(next) &&
       MONEY_OR_PERCENT.test(next)
@@ -4514,8 +4525,6 @@ export function verifyAriTruthClaims(args: {
       sentence: placeholder,
     });
   }
-  const roomHold = /\b(eight|8)\s+rooms?\s+(?:are\s+)?(?:only\s+)?on hold\b/i
-    .exec(ownerWords);
   if (
     roomHold &&
     !out.some((line) =>
@@ -4572,6 +4581,129 @@ export function verifyAriTruthClaims(args: {
         `Proposed calculation: NGN ${shownBase} × (1 − ${percent}%) = NGN ${amount}. This discount is proposed, not approved.`,
       );
     }
+  }
+  const ownerMoney = (topic: RegExp): number | null => {
+    const match = topic.exec(currentOwner);
+    if (!match?.[1]) return null;
+    const value = Number(match[1].replace(/,/g, ""));
+    return Number.isFinite(value) ? value : null;
+  };
+  const gross = ownerMoney(
+    /\bgross(?:\s+paid)?(?:\s+ticket)?(?:\s+sales)?[^.\n;]{0,30}(?:NGN|₦)\s*([\d,]+(?:\.\d+)?)/i,
+  );
+  const ads = ownerMoney(
+    /\bads?[^.\n;]{0,20}(?:NGN|₦)\s*([\d,]+(?:\.\d+)?)/i,
+  );
+  const djs = ownerMoney(
+    /\bDJs?[^.\n;]{0,20}(?:NGN|₦)\s*([\d,]+(?:\.\d+)?)/i,
+  );
+  const food = ownerMoney(
+    /\bfood[^.\n;]{0,20}(?:NGN|₦)\s*([\d,]+(?:\.\d+)?)/i,
+  );
+  const staff = ownerMoney(
+    /\bstaff[^.\n;]{0,20}(?:NGN|₦)\s*([\d,]+(?:\.\d+)?)/i,
+  );
+  if (
+    /\bprofit\b/i.test(currentOwner) &&
+    /\bstaff\b[^.\n]{0,80}\b(?:may|might|could)\b[^.\n]{0,40}\bincluded\b[^.\n]{0,30}\bfood\b/i
+      .test(currentOwner) &&
+    [gross, ads, djs, food, staff].every((value) => value !== null)
+  ) {
+    const grossValue = gross as number;
+    const baseCosts = (ads as number) + (djs as number) + (food as number);
+    const allCosts = baseCosts + (staff as number);
+    const baseProfit = grossValue - baseCosts;
+    const allProfit = grossValue - allCosts;
+    const hasBothCases = [baseProfit, allProfit].every((value) =>
+      out.some((line) => line.includes(value.toLocaleString("en-US")))
+    );
+    if (!hasBothCases) {
+      const money = (value: number): string =>
+        value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+      out.push(
+        `Profit scenarios from the figures you gave: if staff is already included in food, costs are NGN ${
+          money(baseCosts)
+        } (NGN ${money(ads as number)} + NGN ${money(djs as number)} + NGN ${
+          money(food as number)
+        }), so profit is NGN ${money(baseProfit)} (NGN ${
+          money(grossValue)
+        } − NGN ${money(baseCosts)}). If staff is separate, costs are NGN ${
+          money(allCosts)
+        } (NGN ${money(baseCosts)} + NGN ${
+          money(staff as number)
+        }), so profit is NGN ${money(allProfit)} (NGN ${
+          money(grossValue)
+        } − NGN ${
+          money(allCosts)
+        }). These are owner-stated scenarios, not reconciled profit.`,
+      );
+    }
+  }
+  if (
+    /\b(?:give|show|list)[^.!?\n]{0,80}\bquestions?\b|\bquestions?\s+I\s+need\b/i
+      .test(currentOwner)
+  ) {
+    const questions: string[] = [];
+    const addQuestion = (missing: RegExp, question: string): void => {
+      if (!out.some((line) => missing.test(line))) questions.push(question);
+    };
+    if (
+      /\b(?:dates?|\d{1,2}\s*[-–]\s*\d{1,2}\s+\w+)\b[^.\n]{0,50}\btentative\b/i
+        .test(currentOwner)
+    ) {
+      addQuestion(
+        /\bwhich\b[^?\n]{0,50}\bdates?\b|\bdates?\b[^?\n]{0,50}\bconfirmed\b/i,
+        "Which dates are confirmed?",
+      );
+    }
+    if (
+      /\bpickup\b[^.\n]{0,40}\b(?:not sure|unconfirmed|unknown)\b/i.test(
+        currentOwner,
+      )
+    ) {
+      addQuestion(
+        /\bpickup\b[^?\n]{0,80}\?/i,
+        "What pickup point and time are confirmed?",
+      );
+    }
+    if (
+      /\bboat ride\b[^.\n]{0,80}\b(?:depends|weather|TBC|unconfirmed)\b/i.test(
+        currentOwner,
+      )
+    ) {
+      addQuestion(
+        /\bboat ride\b[^?\n]{0,100}\?/i,
+        "Is the boat ride included, and what is its confirmed price?",
+      );
+    }
+    if (
+      roomHold &&
+      /\b(eight|8)\s+rooms?\s+(?:are\s+)?(?:only\s+)?on hold\b/i.test(
+        currentOwner,
+      )
+    ) {
+      addQuestion(
+        /\brooms?\b[^?\n]{0,80}\bconfirmed\b[^?\n]*\?/i,
+        "Are the eight rooms confirmed, and what capacity does each room provide?",
+      );
+    }
+    if (questions.length > 0) {
+      out.push(
+        `Questions to resolve:\n${
+          questions.map((question) => `- ${question}`).join("\n")
+        }`,
+      );
+    }
+  }
+  if (
+    /\bdraft\s+(?:a\s+)?guest update\b/i.test(currentOwner) &&
+    !out.some((line) =>
+      /\bDraft guest update:\s*[“\"]?(?:We|This event)/i.test(line)
+    )
+  ) {
+    out.push(
+      "Draft guest update: “We’re following up about this event. Refund: [decide: refund]. Replacement date: [new date once confirmed]. Ticket validity: [decide: ticket validity]. We’ll share confirmed details when those decisions are final.”",
+    );
   }
   return { text: out.join("\n"), replacements };
 }

@@ -506,6 +506,19 @@ Deno.test("#4637 explicit discount work parks an open setup despite a mistaken m
   });
   assertEquals(sortedRoute.flow.flowAction, "park");
   assertEquals(sortedRoute.targetTool, "create_discount");
+
+  const priority = "Honestly the influencer codes matter more right now";
+  assertEquals(readFlowRequest(priority), "create_discount");
+  const priorityRoute = routeAriTurn({
+    result: { source: "model", read: mistaken, elapsedMs: 10, modelCalls: 1 },
+    hints: collectAriIntentHints(priority, openFlow),
+    openFlow,
+    engineOn: true,
+    message: priority,
+    safetyReply: false,
+  });
+  assertEquals(priorityRoute.flow.flowAction, "park");
+  assertEquals(priorityRoute.targetTool, "create_discount");
 });
 
 Deno.test("#4637 grounded single-code percentages recover a missing proposal call", () => {
