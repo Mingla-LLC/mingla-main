@@ -186,6 +186,7 @@ import {
 } from "../../../../src/components/marketing/PushComposeCard";
 import { useAutoFilledText } from "../../../../src/features/marketing/useAutoFilledText";
 import { ComposerPreviewTabs } from "../../../../src/components/marketing/ComposerPreviewTabs";
+import { ComposerEditTabs } from "../../../../src/components/marketing/ComposerEditTabs";
 import {
   audienceButtonName,
   audienceSourceDetail,
@@ -229,12 +230,14 @@ import {
   GroupHeadMethodTakenError,
   type CampaignChannel,
   type SiblingChannelState,
+  type SiblingSendResult,
 } from "../../../../src/services/marketing/campaignChannelGroupService";
 import { newUuid } from "../../../../src/lib/secureId";
 import { listGroupDrafts } from "../../../../src/services/marketing/marketingBookSendService";
 import {
   bookPricingErrorCopy,
   unpricedSmsLine,
+  type SentChannelResult,
 } from "../../../../src/services/marketing/campaignSendCopy";
 import {
   getCombinedAudienceReach,
@@ -448,6 +451,9 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   const setChannel = useCallback((next: MarketingChannelKind): void => {
     setSendChannels(new Set<CampaignChannel>([next]));
   }, []);
+  // #4656 — on a phone, the method whose message is on screen. A method that
+  // gets unticked falls back to the email tab.
+  const [editTab, setEditTab] = useState<CampaignChannel>("email");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   // #4273 — SMS and push pre-fill from the email until the host edits them; once
@@ -721,6 +727,8 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   const [showPreview, setShowPreview] = useState(false);
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [showSentConfirmation, setShowSentConfirmation] = useState(false);
+  // #4656 — what happened to each method, for the sent sheet's rows.
+  const [sentChannelResults, setSentChannelResults] = useState<readonly SentChannelResult[]>([]);
   const [isSendNowConfirmation, setIsSendNowConfirmation] = useState(false);
   const [bookDeferredConfirmationCount, setBookDeferredConfirmationCount] =
     useState(0);
@@ -1314,6 +1322,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
       setBookDeferredConfirmationCount(0);
       setBookSkippedConfirmationCount(0);
       setBookUnpricedConfirmationCount(0);
+      setSentChannelResults([]);
       setShowSentConfirmation(true);
     },
     onError: (err) => {
@@ -1373,6 +1382,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
             setBookDeliveredConfirmationCount(sent.reduce((sum, row) => sum + row.delivered, 0));
             setBookFailedConfirmationCount(sent.reduce((sum, row) => sum + row.failed, 0));
             setBookUnpricedConfirmationCount(reviewSmsQuote?.unpricedCount ?? 0);
+            setSentChannelResults(sentRowsFromSiblings(sent));
             setShowSentConfirmation(true);
           }
         });
@@ -1399,6 +1409,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           onSuccess: async (result) => {
             // #3682 wave 2 — the other channels of this campaign go right
             // after the lead; a failed sibling stays a draft in Campaigns.
+            let siblingSent: SiblingSendResult[] = [];
             if (siblings.length > 0) {
               setSiblingsPending(true);
               const sent = await confirmSiblingChannels({
@@ -1409,6 +1420,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
               });
               setSiblingsPending(false);
               setSiblings([]);
+              siblingSent = sent;
               const failures = sent.filter((row) => !row.ok && row.retryable !== false);
               // #4273 (tester P3) — a method that reaches nobody is not a
               // retry case: say why, never "saved in Campaigns to retry".
@@ -1439,6 +1451,16 @@ export default function ComposeCampaignRoute(): React.ReactElement {
             setBookDeliveredConfirmationCount(result.delivered);
             setBookFailedConfirmationCount(result.failed);
             setBookUnpricedConfirmationCount(reviewSmsQuote?.unpricedCount ?? 0);
+            setSentChannelResults([
+              {
+                channel,
+                delivered: result.delivered,
+                deferred: result.deferred,
+                failed: result.failed,
+                scheduled: result.mode === "scheduled",
+              },
+              ...sentRowsFromSiblings(siblingSent),
+            ]);
             setShowSentConfirmation(true);
           },
           onError: (error) => {
@@ -2058,6 +2080,13 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         ? smsReachNote("unavailable")
         : smsReachNote("loading");
 
+  // #4656 — on native, Email plus SMS or Push shows one editor at a time under
+  // tabs. Web keeps the #4273 in-flow stack (Band B scrolls there).
+  const editTabsOn = !methodCardsFlow &&
+    sendChannels.has("email") &&
+    (sendChannels.has("sms") || sendChannels.has("push"));
+  const activeEditTab: CampaignChannel = sendChannels.has(editTab) ? editTab : "email";
+
   // Reachability shown in the Who row + review sheet depends on the channel.
   const channelReachable =
     channel === "sms"
@@ -2346,13 +2375,18 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // #4273 — one preview per ticked method, for the desktop pane and the phone sheet.
   const renderMethodPreview = (kind: CampaignChannel): React.ReactElement => {
     if (kind === "push") {
+      // #4656 — the push card is drawn for a dark surface; on the light preview
+      // sheet it vanished (white title on white). Give it the same phone
+      // canvas the SMS preview stands on.
       return (
-        <PushPreview
-          body={stripUnsupportedTokens(pushBody, brandName)}
-          brandName={brandName ?? "Your brand"}
-          reason={pushAudienceReason}
-          title={pushTitle}
-        />
+        <View style={styles.pushPreviewCanvas} testID="push-preview-canvas">
+          <PushPreview
+            body={stripUnsupportedTokens(pushBody, brandName)}
+            brandName={brandName ?? "Your brand"}
+            reason={pushAudienceReason}
+            title={pushTitle}
+          />
+        </View>
       );
     }
     if (kind === "sms") {
@@ -2502,11 +2536,40 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                   </View>
                 </View>
 
+                {editTabsOn ? (
+                  <ComposerEditTabs
+                    channels={sortBlastChannels(sendChannels)}
+                    active={activeEditTab}
+                    onSelect={(kind) => {
+                      // The email WebView may hold focus; never leave the
+                      // keyboard attached to a hidden editor.
+                      Keyboard.dismiss();
+                      setEditTab(kind);
+                    }}
+                    // No per-tab counts: before the quote they are uneven (push
+                    // unknown) and can overstate SMS. Ready to send has the real ones.
+                  />
+                ) : null}
+
                 {sendChannels.has("email") ? (
                   <View
-                    style={methodCardsFlow && (sendChannels.has("sms") || sendChannels.has("push"))
-                      ? styles.editorSlotInFlow
-                      : styles.editorSlot}
+                    style={[
+                      methodCardsFlow && (sendChannels.has("sms") || sendChannels.has("push"))
+                        ? styles.editorSlotInFlow
+                        : styles.editorSlot,
+                      editTabsOn ? styles.editorSlotTabbed : null,
+                      // #4656 — hidden, never unmounted: the WebView keeps its text.
+                      editTabsOn && activeEditTab !== "email" ? styles.editorSlotHidden : null,
+                    ]}
+                    // #4656 — never flattened: toggling hidden styles on a
+                    // flattened view makes Fabric recreate the native subtree,
+                    // which rebuilds the email WebView empty.
+                    collapsable={false}
+                    pointerEvents={editTabsOn && activeEditTab !== "email" ? "none" : "auto"}
+                    accessibilityElementsHidden={editTabsOn && activeEditTab !== "email"}
+                    importantForAccessibility={
+                      editTabsOn && activeEditTab !== "email" ? "no-hide-descendants" : "auto"
+                    }
                     testID="composer-editor-slot"
                   >
                     <ComposerV2Editor
@@ -2547,18 +2610,19 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                     />
                   </View>
                 )}
-                {sendChannels.has("sms") || sendChannels.has("push") ? (
+                {(sendChannels.has("sms") || sendChannels.has("push")) &&
+                !(editTabsOn && activeEditTab === "email") ? (
                   <ComposerMethodCards
                     inFlow={methodCardsFlow}
                     style={methodCardsFlow
                       ? styles.methodCardsInFlow
                       : [
                           styles.methodCards,
-                          sendChannels.has("email") ? styles.methodCardsUnderEditor : null,
+                          sendChannels.has("email") && !editTabsOn ? styles.methodCardsUnderEditor : null,
                         ]}
                     testID="composer-method-cards"
                   >
-                    {sendChannels.has("sms") ? (
+                    {sendChannels.has("sms") && (!editTabsOn || activeEditTab === "sms") ? (
                       <SmsComposeCard
                         stacked
                         autoFillLabel={smsMessage.label}
@@ -2590,7 +2654,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                         appendedText={embeddedForm === null ? "" : BLAST_FORM_SMS_LINE}
                       />
                     ) : null}
-                    {sendChannels.has("push") ? (
+                    {sendChannels.has("push") && (!editTabsOn || activeEditTab === "push") ? (
                       <PushComposeCard
                         autoFillLabel={pushMessage.label}
                         title={pushTitle}
@@ -2918,6 +2982,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           deliveredRecipientCount={bookDeliveredConfirmationCount}
           failedRecipientCount={bookFailedConfirmationCount}
           unpricedRecipientCount={bookUnpricedConfirmationCount}
+          channelResults={sentChannelResults}
           onDismiss={() => {
             setShowSentConfirmation(false);
             sanctionedExitRef.current = true;
@@ -2932,6 +2997,19 @@ export default function ComposeCampaignRoute(): React.ReactElement {
       </KeyboardAvoidingView>
     </View>
   );
+}
+
+// #4656 — the sent sheet's rows for the methods that went out after the lead.
+function sentRowsFromSiblings(sent: readonly SiblingSendResult[]): SentChannelResult[] {
+  return sent
+    .filter((row) => row.ok)
+    .map((row) => ({
+      channel: row.channel,
+      delivered: row.delivered,
+      deferred: row.deferred ?? 0,
+      failed: row.failed,
+      scheduled: row.scheduled === true,
+    }));
 }
 
 // V1's body_text was derived via the same stripHtml regex. Stage F keeps it
@@ -2988,6 +3066,23 @@ const styles = StyleSheet.create({
   methodCardsUnderEditor: { flex: 0, flexBasis: "50%", flexShrink: 1 },
   methodCardsInFlow: { flexShrink: 0 },
   editorSlot: { flex: 1, minHeight: 0 },
+  // #4656 — the email editor while another method's tab is on screen.
+  // #4656 — NOT display:none. Under the new architecture a display:none view
+  // has its native views torn down, so the email WebView was rebuilt empty and
+  // the host's email body vanished on a tab switch. Keep it laid out, out of
+  // flow, invisible and untouchable instead.
+  editorSlotHidden: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    opacity: 0,
+    zIndex: -1,
+  },
+  // #4656 — under the edit tabs the editor owns the whole sheet; the clip
+  // keeps the WebView inside its own slot.
+  editorSlotTabbed: { overflow: "hidden", marginTop: space[2] },
   // In flow the editor needs a height of its own, or the page scroller lends it none.
   editorSlotInFlow: { flexShrink: 0, height: 400 },
   plainMessage: {
@@ -3055,6 +3150,11 @@ const styles = StyleSheet.create({
   // F.10b: Preview modal chrome — light "inbox" canvas behind the sheet,
   // white header with title + orange Done button. EmailPreviewPane fills
   // the rest.
+  pushPreviewCanvas: {
+    flex: 1,
+    backgroundColor: color.ink,
+    padding: space[4],
+  },
   previewModal: {
     flex: 1,
     backgroundColor: color.paper,
