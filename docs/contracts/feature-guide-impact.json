@@ -163,6 +163,7 @@
       "capability_key": "money-provider-refunds",
       "paths": [
         "supabase/functions/_shared/sourceRefundControlPlane.ts",
+        "supabase/functions/_shared/sourceRefundNotifications.ts",
         "supabase/functions/_shared/paystackSourceRefundStop.ts",
         "supabase/functions/source-refund-sweep/index.ts",
         "supabase/migrations/20281207003645_issue_3645_source_refund_terminal_stop.sql"
@@ -2065,7 +2066,8 @@
         "mingla-business/src/hooks/marketing/useEventBuyers.ts",
         "mingla-business/src/services/marketing/eventRosterService.ts",
         "mingla-business/src/services/marketing/marketingAudienceService.ts",
-        "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql"
+        "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
+        "mingla-business/src/components/marketing/ComposerEditTabs.tsx"
       ]
     },
     {
@@ -4269,7 +4271,9 @@
         "supabase/functions/_shared/venueBillResume.ts",
         "supabase/functions/_shared/venueOrderPaymentContinuation.ts",
         "supabase/migrations/20281212004490_issue_4490_tab_bill_resume.sql",
-        "supabase/migrations/20281213004490_issue_4490_tab_close_generation.sql"
+        "supabase/migrations/20281213004490_issue_4490_tab_close_generation.sql",
+        "supabase/functions/_shared/venueCardBillCancel.ts",
+        "supabase/migrations/20281214004490_issue_4490_cash_close_phone_money.sql"
       ]
     },
     {

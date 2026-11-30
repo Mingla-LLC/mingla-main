@@ -182,6 +182,26 @@ export function sourceRefundNoticeCopy(input: {
 }): { buyer: string; brand: string } {
   const amount = input.amountLabel;
   if (
+    input.sourceType === "venue_menu_order" &&
+    input.refundKind === "late_payment_no_value" &&
+    (input.state === "processed" || input.state === "queued" ||
+      input.state === "provider_pending")
+  ) {
+    // #4490: the tab was settled at the venue before the phone payment
+    // landed, so the payment bought nothing and is refunded in full.
+    const done = input.state === "processed";
+    return {
+      buyer: done
+        ? `Your tab was already settled at the venue, so your phone payment of ${amount} has been refunded in full.`
+        : `Your tab was already settled at the venue, so we're refunding your phone payment of ${amount} in full.`,
+      brand: `${input.sourceLabel}: ${
+        done
+          ? `A tab was already settled at the venue when the guest's phone payment arrived, so their ${amount} has been refunded in full.`
+          : `A tab was already settled at the venue when the guest's phone payment arrived, so their ${amount} is being refunded in full.`
+      }`,
+    };
+  }
+  if (
     input.sourceType === "ticket_checkout_session" &&
     input.refundKind === "late_payment_no_value" &&
     input.noticeCode === "sale_unavailable" &&

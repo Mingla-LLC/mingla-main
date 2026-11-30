@@ -80,3 +80,24 @@ test('#4640 the approved Host form is conversational on desktop and mobile', () 
   assert.match(admin, /title="Conversational steps"/)
   assert.match(admin, /one question at a time on every screen/)
 })
+
+// #4674 invariant: the nav-to-content gap equals the content-to-footer gap on
+// every /apply page (form, thanks, booked). Enforced here: .ap-sec adds the
+// fixed pill nav's height to its top padding and centres its content.
+test('#4674 apply pages space the content evenly between the fixed nav and the footer', () => {
+  const css = read('components/forms/forms.css')
+  const site = read('components/site/site.css')
+  const sec = css.match(/\.ap-sec \{([^}]*)\}/)?.[1] ?? ''
+  assert.match(sec, /--ap-nav: calc\(max\(14px, env\(safe-area-inset-top\)\) \+ 58px\)/)
+  assert.match(sec, /padding: calc\(var\(--ap-nav\) \+ var\(--ap-gap\)\) 0 var\(--ap-gap\)/)
+  assert.match(sec, /justify-content: center/)
+  assert.match(sec, /min-height: 100svh/)
+  assert.match(css, /@media \(max-width: 640px\)[\s\S]*\.ap-sec \{ --ap-nav: calc\(max\(14px, env\(safe-area-inset-top\)\) \+ 54px\); \}/)
+  // The nav numbers the rule mirrors: change one, change the other.
+  assert.match(site, /\.site-nav \{[^}]*top: max\(14px, env\(safe-area-inset-top\)\)/)
+  assert.match(site, /\.nav-in \{[^}]*height: 58px/)
+  assert.match(site, /@media \(max-width: 640px\)[\s\S]*?\.nav-in \{\s*height: 54px/)
+  for (const page of ['app/apply/[slug]/page.tsx', 'app/apply/[slug]/thanks/page.tsx', 'app/apply/[slug]/booked/page.tsx']) {
+    assert.match(read(page), /<section className="ap-sec"[^>]*>\s*<div className="wrap ap-/)
+  }
+})
