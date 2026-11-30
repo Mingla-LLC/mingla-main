@@ -90,7 +90,7 @@ const createLucideIcon = iconOf(
 // real imports; the INV-4 drift gate fails CI if a `lucide-react-native` import
 // names an icon missing from this map.
 //
-//   AlertCircle      src/components/ari/{AriActivity,AriAttachmentCards}.tsx (#3429)
+//   AlertCircle      src/components/ari/AriAttachmentCards.tsx (#3429)
 //   AlertTriangle    src/components/ari/ToolProposalCard.tsx
 //   ArrowLeft        src/components/venue/* (ORCH-1196)
 //   ArrowUp          src/components/ari/InputBar.tsx
@@ -108,12 +108,12 @@ const createLucideIcon = iconOf(
 //   Circle           src/components/stay/StaySuiteShell.tsx
 //   Clock            src/components/venue/* (ORCH-1196)
 //   ClipboardList    src/components/venue/VenueOrdersModule.tsx (#1791)
-//   Cloud            src/components/ari/AriActivity.tsx (#3429)
+//   Copy             src/components/ari/AriAnswerActions.tsx (#4599)
 //   CreditCard       src/components/stay/StaySuiteShell.tsx
 //   Ellipsis         src/components/ari/ConversationDrawer.tsx (#3429)
 //   FileCheck2       src/components/stay/StaySuiteShell.tsx
 //   FileText         src/components/ari/{AriAttachmentCards,AriAttachmentSourceSheet}.tsx (#3429)
-//   Files            src/components/ari/AriActivity.tsx (#3429)
+//   Files            src/components/ari/{AriAttachmentCards,AriAttachmentSourceSheet}.tsx (#3429)
 //   Flag             src/components/venue/* (ORCH-1196)
 //   Home             src/components/stay/StaySuiteShell.tsx
 //   Image            src/components/ari/{AriAttachmentCards,AriAttachmentSourceSheet}.tsx (#3429)
@@ -126,9 +126,10 @@ const createLucideIcon = iconOf(
 //   Play             src/components/ari/ToolProposalCard.tsx
 //   Plus             src/components/ari/{ToolProposalCard,EmptyState}.tsx
 //   Radio            src/components/marketing/AudiencePickerSheet.tsx (#1778)
-//   RotateCw         src/components/ari/{AriActivity,AriAttachmentCards}.tsx (#3429)
-//   Search           src/components/ari/AriActivity.tsx (#3429)
+//   RotateCw         src/components/ari/{AriAnswerActions,AriAttachmentCards}.tsx (#3429, #4599)
+//   Search           src/components/{stay,venue}/*
 //   Settings         src/screens/ari/AriChatScreen.tsx
+//   Share2           src/components/ari/AriAnswerActions.tsx (#4599)
 //   ShoppingBag      src/components/marketing/AudiencePickerSheet.tsx (#1778)
 //   Square           src/components/ari/MultiSelectPrompt.tsx
 //   Utensils         src/components/stay/StaySuiteShell.tsx
@@ -149,6 +150,8 @@ const createLucideIcon = iconOf(
 //   Instagram        packages/brand-rendering/PublicBrandPage.tsx (#2534 — social chip)
 //   Linkedin         packages/brand-rendering/PublicBrandPage.tsx (#2534 — social chip)
 //   Music2           packages/brand-rendering/PublicBrandPage.tsx (#2534 — TikTok chip)
+//   ThumbsDown       src/components/ari/AriAnswerActions.tsx (#4599)
+//   ThumbsUp         src/components/ari/AriAnswerActions.tsx (#4599)
 //   Ticket           packages/brand-rendering/PublicBrandPage.tsx (#2534 — TICKETS badge)
 //   Youtube          packages/brand-rendering/PublicBrandPage.tsx (#2534 — social chip)
 //   (X above is shared: PublicBrandPage's X/Twitter chip resolves the same entry.)
@@ -196,8 +199,8 @@ const USED_ICONS = {
     require("lucide-react/dist/esm/icons/clipboard-list.js"),
   ),
   Clock: iconOf(require("lucide-react/dist/esm/icons/clock.js")),
-  // Issue #3429 — Ari "Reconnecting to Ari…" callout.
-  Cloud: iconOf(require("lucide-react/dist/esm/icons/cloud.js")),
+  // Issue #4599 — the Ari answer action row (Copy).
+  Copy: iconOf(require("lucide-react/dist/esm/icons/copy.js")),
   // Issue #3429 — Ari conversation More control.
   Ellipsis: iconOf(require("lucide-react/dist/esm/icons/ellipsis.js")),
   // Issue #2534 — PublicBrandPage social chips.
@@ -251,6 +254,8 @@ const USED_ICONS = {
   RotateCw: iconOf(require("lucide-react/dist/esm/icons/rotate-cw.js")),
   Search: iconOf(require("lucide-react/dist/esm/icons/search.js")),
   Settings: iconOf(require("lucide-react/dist/esm/icons/settings.js")),
+  // Issue #4599 — the Ari answer action row (Share).
+  Share2: iconOf(require("lucide-react/dist/esm/icons/share-2.js")),
   ShoppingBag: createLucideIcon("shopping-bag", [
     ["path", { d: "M16 10a4 4 0 0 1-8 0", key: "1ltviw" }],
     ["path", { d: "M3.103 6.034h17.794", key: "awc11p" }],
@@ -264,6 +269,9 @@ const USED_ICONS = {
   ]),
   Sparkles: iconOf(require("lucide-react/dist/esm/icons/sparkles.js")),
   Square: iconOf(require("lucide-react/dist/esm/icons/square.js")),
+  // Issue #4599 — the Ari answer action row (Good / Not good).
+  ThumbsDown: iconOf(require("lucide-react/dist/esm/icons/thumbs-down.js")),
+  ThumbsUp: iconOf(require("lucide-react/dist/esm/icons/thumbs-up.js")),
   // Issue #2534 — PublicBrandPage TICKETS kind badge.
   Ticket: iconOf(require("lucide-react/dist/esm/icons/ticket.js")),
   UtensilsCrossed: iconOf(

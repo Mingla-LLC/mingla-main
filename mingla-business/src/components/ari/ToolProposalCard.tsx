@@ -98,7 +98,11 @@ async function plainAdRefusal(message: string): Promise<string> {
   }
 }
 
-const CARD_PADDING = ariThread.cardPad; // 12
+const CARD_PADDING = ariThread.cardPad; // 16 (#4599)
+/** #4599 A1.1 — web desktop rows never stretch a button past 280 px. */
+const PRIMARY_MAX_WIDTH_WEB = 280;
+/** #4599 A1.1 — the Edit link is 32 tall with a 44 px hit area. */
+const EDIT_LINK_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
 const IDENTITY_FONT = ariThread.cardTitleFont; // 15
 const IDENTITY_LINE = ariThread.cardTitleLine; // 21
 const FIELD_LABEL_FONT = 11;
@@ -1023,7 +1027,7 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
   return (
     <GlassChrome intensity="cardElevated" tintColor={color.fill.tile} borderColor={ariPalette.proposalBorder} radius="lg" style={styles.card}>
       <View style={styles.inner} accessibilityRole="summary" testID="site-page-plan-card">
-        <Text style={styles.reviewBoundary}>Review before Ari acts</Text>
+        <Text style={styles.reviewBoundaryStandalone}>Review before Ari acts</Text>
         <View style={styles.headerRow}>
           <AriOrb size="xs" decorative />
           <Text style={styles.verb} numberOfLines={1}>{SITE_PAGE_PLAN_COPY.heading.toUpperCase()}</Text>
@@ -1046,7 +1050,7 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
             accessibilityLabel={SITE_PAGE_PLAN_COPY.dismiss}
             testID="site-page-plan-card-dismiss"
           >
-            <Text style={styles.cancelText}>{SITE_PAGE_PLAN_COPY.dismiss}</Text>
+            <Text style={styles.cancelText} numberOfLines={1}>{SITE_PAGE_PLAN_COPY.dismiss}</Text>
           </Pressable>
           <Pressable
             onPress={() => setPlanOpen(true)}
@@ -1057,7 +1061,7 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
             accessibilityLabel={SITE_PAGE_PLAN_COPY.confirm}
             testID="site-page-plan-card-open"
           >
-            <Text style={styles.confirmText}>{isExecuting ? "Working…" : SITE_PAGE_PLAN_COPY.confirm}</Text>
+            <Text style={styles.confirmText} numberOfLines={1}>{isExecuting ? "Working…" : SITE_PAGE_PLAN_COPY.confirm}</Text>
           </Pressable>
         </View>
       </View>
@@ -1488,7 +1492,36 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
       style={styles.card}
     >
       <View style={styles.inner} accessibilityRole="summary">
-        <Text style={styles.reviewBoundary}>Review before Ari acts</Text>
+        {/* #4599 A1.1 — Edit is a small link on the eyebrow line, never a
+            third button in the action row. */}
+        <View style={styles.eyebrowRow}>
+          <Text style={styles.reviewBoundary} numberOfLines={1}>
+            Review before Ari acts
+          </Text>
+          {!committed &&
+          !isBrandDelete &&
+          !isAccountDeletion &&
+          !(isMoneyConfirm && moneyPhrase) &&
+          canEditProposal ? (
+            <Pressable
+              onPress={() => setEditing((e) => !e)}
+              disabled={isExecuting}
+              hitSlop={EDIT_LINK_HIT_SLOP}
+              style={({ pressed }) => [
+                styles.editLink,
+                pressed && styles.btnPressed,
+                isExecuting && styles.btnDisabled,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={editing ? "Stop editing" : "Edit proposal"}
+              accessibilityState={{ disabled: isExecuting }}
+            >
+              <Text style={styles.editLinkText} numberOfLines={1}>
+                {editing ? "Done editing" : "Edit"}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
         <View style={styles.headerRow}>
           <AriOrb size="xs" decorative />
           {isTypeConfirm ? (
@@ -1701,7 +1734,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     accessibilityRole="button"
                     accessibilityLabel="Not now"
                   >
-                    <Text style={styles.cancelText}>Not now</Text>
+                    <Text style={styles.cancelText} numberOfLines={1}>Not now</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => void handleCreateAndAttach()}
@@ -1713,7 +1746,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     accessibilityRole="button"
                     accessibilityLabel="Create the brand and add a cover"
                   >
-                    <Text style={styles.confirmText}>Create &amp; attach</Text>
+                    <Text style={styles.confirmText} numberOfLines={1}>Create &amp; attach</Text>
                   </Pressable>
                 </View>
               </View>
@@ -1815,7 +1848,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                   coverUploadState !== "idle",
               }}
             >
-              <Text style={styles.confirmText}>View result</Text>
+              <Text style={styles.confirmText} numberOfLines={1}>View result</Text>
             </Pressable>
           ) : (
             <>
@@ -1832,7 +1865,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel="Cancel proposal"
               >
-                <Text style={styles.cancelText}>Cancel</Text>
+                <Text style={styles.cancelText} numberOfLines={1}>Cancel</Text>
               </Pressable>
 
               {/* Delete-variant has no Edit button; the typed-name field is the gate */}
@@ -1857,6 +1890,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                   accessibilityState={{ disabled: isExecuting || !canDelete }}
                 >
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.deleteText,
                       !canDelete && styles.deleteTextDisabled,
@@ -1889,6 +1923,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                   }}
                 >
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.deleteText,
                       !canAccountDeletion && styles.deleteTextDisabled,
@@ -1921,38 +1956,18 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                   }}
                 >
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.deleteText,
                       (confirmDisabled || !canMoneyConfirm) &&
                         styles.deleteTextDisabled,
                     ]}
                   >
-                    {isExecuting ? "Working…" : "Confirm"}
+                    {isExecuting ? "Working…" : verb}
                   </Text>
                 </Pressable>
               ) : (
                 <>
-                  {canEditProposal ? (
-                    <Pressable
-                      onPress={() => setEditing((e) => !e)}
-                      disabled={isExecuting}
-                      hitSlop={{ top: 5, bottom: 5 }}
-                      style={({ pressed }) => [
-                        styles.actionBtn,
-                        styles.editBtn,
-                        pressed && styles.btnPressed,
-                        isExecuting && styles.btnDisabled,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        editing ? "Stop editing" : "Edit proposal"
-                      }
-                    >
-                      <Text style={styles.editText}>
-                        {editing ? "Done editing" : "Edit"}
-                      </Text>
-                    </Pressable>
-                  ) : null}
                   <Pressable
                     onPress={handleStandardConfirm}
                     disabled={confirmDisabled}
@@ -1971,11 +1986,11 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                           ? "Publish earlier Website version"
                           : isSiteDraftConfirm
                             ? "Confirm draft update"
-                            : "Confirm proposal"
+                            : verb
                     }
                     accessibilityState={{ disabled: confirmDisabled }}
                   >
-                    <Text style={styles.confirmText}>
+                    <Text style={styles.confirmText} numberOfLines={1}>
                       {isExecuting
                         ? "Working…"
                         : isSitePublishConfirm
@@ -1984,7 +1999,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                             ? "Publish earlier version"
                             : isSiteDraftConfirm
                               ? "Confirm draft update"
-                              : "Confirm"}
+                              : verb}
                     </Text>
                   </Pressable>
                 </>
@@ -2068,12 +2083,19 @@ const styles = StyleSheet.create({
   inner: {
     padding: CARD_PADDING,
   },
-  reviewBoundary: {
+  reviewBoundaryStandalone: {
     color: color.text2,
     fontSize: 14,
     lineHeight: 20,
     fontWeight: "600",
     marginBottom: 8,
+  },
+  reviewBoundary: {
+    flexShrink: 1,
+    color: color.text2,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
   },
   headerRow: {
     flexDirection: "row",
@@ -2336,20 +2358,37 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: space[2],
   },
+  // #4599 A1.1 — compact secondary (content width) + the primary takes the
+  // rest. At most two buttons in the row; never wraps.
   cancelBtn: {
-    flex: 1,
+    flexShrink: 0,
+    paddingHorizontal: space[4],
     backgroundColor: "transparent",
     borderWidth: 1,
     borderColor: color.lineStrong,
   },
-  editBtn: {
-    flex: 1,
-    backgroundColor: color.fill.inset,
-    borderWidth: 1,
-    borderColor: color.line,
+  eyebrowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space[2],
+    marginBottom: 8,
+  },
+  editLink: {
+    minHeight: 32,
+    justifyContent: "center",
+    paddingHorizontal: space[1],
+  },
+  editLinkText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "600",
+    color: color.text1,
   },
   confirmBtn: {
-    flex: 1.6,
+    flex: 1,
+    minWidth: 0,
+    ...(Platform.OS === "web" ? { maxWidth: PRIMARY_MAX_WIDTH_WEB } : {}),
     backgroundColor: ariPalette.userBubble,
     overflow: "hidden",
     ...Platform.select({
@@ -2364,7 +2403,9 @@ const styles = StyleSheet.create({
   },
   // ORCH-1103 — destructive action wears red, the one departure from userBubble.
   deleteBtn: {
-    flex: 1.6,
+    flex: 1,
+    minWidth: 0,
+    ...(Platform.OS === "web" ? { maxWidth: PRIMARY_MAX_WIDTH_WEB } : {}),
     backgroundColor: color.danger,
     overflow: "hidden",
   },
@@ -2376,12 +2417,6 @@ const styles = StyleSheet.create({
     fontSize: BUTTON_FONT,
     fontWeight: "500",
     color: color.text2,
-    letterSpacing: -0.1,
-  },
-  editText: {
-    fontSize: BUTTON_FONT,
-    fontWeight: "500",
-    color: color.text1,
     letterSpacing: -0.1,
   },
   confirmText: {

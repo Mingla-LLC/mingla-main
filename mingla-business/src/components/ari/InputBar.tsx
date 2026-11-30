@@ -29,10 +29,23 @@
  *   rows={1} + resize:'none' + height:'auto' so the browser's intrinsic
  *   multi-row height can't open dead space below the single line. (The
  *   AriChatScreen paddingBottom phantom-80px half of Bug A is fixed there.)
+ *
+ * #4599 — while Ari is working, Send morphs into Stop (design contract §5.10,
+ * §6 row 3): the arrow fades and shrinks while a 12 px rounded square turns
+ * in from −45°. The field stays editable, so the host can type the next
+ * message; Enter never sends while a turn is active (the typed text is kept),
+ * and Esc on web stops Ari.
  */
 
-import React, { useState } from "react";
-import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  type ViewStyle,
+} from "react-native";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -45,7 +58,16 @@ import { ArrowUp } from "lucide-react-native";
 import { Plus } from "lucide-react-native";
 import { isAriSendReady } from "../../services/agentReliability";
 
-import { ariThread, color, materials, radius, size, space } from "../../constants/designSystem";
+import {
+  ariThread,
+  color,
+  durations,
+  materials,
+  motion,
+  radius,
+  size,
+  space,
+} from "../../constants/designSystem";
 import { FIELD_FOCUS_BOX_PROPS } from "../ui/fieldFocusCss";
 
 // Web-only TextInput props: on react-native-web a multiline TextInput renders
@@ -75,7 +97,20 @@ export interface InputBarProps {
   /** #4572 — the screen hides the Done bar while this field is focused. */
   onFocus?: () => void;
   onBlur?: () => void;
+  /** #4599 — a turn is active: Send becomes Stop and Enter never sends. */
+  working?: boolean;
+  /** #4599 — Stop the active turn (the existing stop path). */
+  onStop?: () => void;
 }
+
+/** RN Web CSS transition keys for the Send ↔ Stop glyph swap. */
+type WebGlyphStyle = ViewStyle & {
+  transitionProperty?: string;
+  transitionDuration?: string;
+};
+
+const STOP_GLYPH = 12;
+const STOP_GLYPH_RADIUS = 3;
 
 export const InputBar: React.FC<InputBarProps> = ({
   onSend,
@@ -90,13 +125,47 @@ export const InputBar: React.FC<InputBarProps> = ({
   inputRef,
   onFocus,
   onBlur,
+  working = false,
+  onStop,
 }) => {
   const [internalText, setInternalText] = useState("");
   const text = value ?? internalText;
   const setText = onChangeText ?? setInternalText;
   const reduceMotion = useReducedMotion();
 
-  const canSend = isAriSendReady(text, hasReadyAttachments, disabled, sendDisabled);
+  const canSend =
+    !working &&
+    isAriSendReady(text, hasReadyAttachments, disabled, sendDisabled);
+  const showStop = working && !!onStop;
+
+  // #4599 — Send ↔ Stop morph (native; web uses CSS transitions below).
+  const morph = useSharedValue(showStop ? 1 : 0);
+  useEffect(() => {
+    const target = showStop ? 1 : 0;
+    morph.value = reduceMotion
+      ? withTiming(target, { duration: durations.fast })
+      : withSpring(target, motion.spring.snappy);
+  }, [morph, reduceMotion, showStop]);
+  const arrowAnimStyle = useAnimatedStyle(() => ({
+    opacity: 1 - morph.value,
+    transform: [{ scale: 1 - morph.value * 0.5 }],
+  }));
+  const stopAnimStyle = useAnimatedStyle(() => ({
+    opacity: morph.value,
+    transform: [
+      { scale: 0.5 + morph.value * 0.5 },
+      { rotate: `${(1 - morph.value) * -45}deg` },
+    ],
+  }));
+  const webGlyph = (visible: boolean, kind: "arrow" | "stop"): WebGlyphStyle => ({
+    opacity: visible ? 1 : 0,
+    transform:
+      kind === "arrow"
+        ? [{ scale: visible ? 1 : 0.5 }]
+        : [{ scale: visible ? 1 : 0.5 }, { rotate: visible ? "0deg" : "-45deg" }],
+    transitionProperty: "opacity, transform",
+    transitionDuration: reduceMotion ? `${durations.fast}ms` : `${durations.normal}ms`,
+  });
 
   // Send-moment micro-interaction (A1 "ember flicker + lift").
   const sendScale = useSharedValue(1);
@@ -123,7 +192,7 @@ export const InputBar: React.FC<InputBarProps> = ({
       // Press-down → ember flicker + lift spring.
       sendScale.value = withSequence(
         withTiming(0.92, { duration: 80 }),
-        withSpring(1, { damping: 14, stiffness: 220, mass: 0.7 }),
+        withSpring(1, motion.spring.snappy),
       );
       if (Platform.OS === "ios") {
         glowOpacity.value = withSequence(
@@ -185,32 +254,66 @@ export const InputBar: React.FC<InputBarProps> = ({
             shiftKey?: boolean;
             isComposing?: boolean;
           };
+          if (native.key === "Escape" && showStop) {
+            onStop?.();
+            return;
+          }
           if (native.key === "Enter" && !native.shiftKey && !native.isComposing) {
             (event as unknown as { preventDefault?: () => void }).preventDefault?.();
-            handleSend();
+            // #4599 — never send while a turn is active; the text is kept.
+            if (!working) handleSend();
           }
         }}
       />
       </View>
       <Pressable
-        onPress={handleSend}
-        disabled={!canSend}
+        onPress={showStop ? onStop : handleSend}
+        disabled={!showStop && !canSend}
         style={({ pressed }) => [
-          pressed && canSend && reduceMotion && styles.btnPressed,
+          pressed && (canSend || showStop) && reduceMotion && styles.btnPressed,
         ]}
         accessibilityRole="button"
-        accessibilityLabel="Send message to Ari"
-        accessibilityState={{ disabled: !canSend }}
+        accessibilityLabel={showStop ? "Stop Ari" : "Send message to Ari"}
+        accessibilityState={{ disabled: !showStop && !canSend }}
         hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
       >
         <Animated.View
-          style={[styles.sendBtn, !canSend && styles.sendIdle, sendAnimStyle]}
+          style={[
+            styles.sendBtn,
+            !canSend && !showStop && styles.sendIdle,
+            sendAnimStyle,
+          ]}
         >
-          {/* ORCH-1101: flat ember disc + a single lucide ArrowUp as the ONLY
-              child (no SVG gradient, no two-layer composition) — renders
-              identically on iOS/Android/web. lucide-react-native is a
-              single-path stroke glyph; with no gradient sibling it never blobs. */}
-          <ArrowUp size={20} color={canSend ? color.ink : color.text4} strokeWidth={2.75} />
+          {/* ORCH-1101: flat disc + single-path lucide glyphs (no gradient,
+              no two-layer composition). #4599: the Stop square sits on top of
+              the arrow and the two cross-morph. */}
+          {Platform.OS === "web" ? (
+            <>
+              <View style={[styles.glyph, webGlyph(!showStop, "arrow")]}>
+                <ArrowUp
+                  size={20}
+                  color={canSend ? color.ink : color.text4}
+                  strokeWidth={2.75}
+                />
+              </View>
+              <View style={[styles.glyph, webGlyph(showStop, "stop")]}>
+                <View style={styles.stopSquare} />
+              </View>
+            </>
+          ) : (
+            <>
+              <Animated.View style={[styles.glyph, arrowAnimStyle]}>
+                <ArrowUp
+                  size={20}
+                  color={canSend ? color.ink : color.text4}
+                  strokeWidth={2.75}
+                />
+              </Animated.View>
+              <Animated.View style={[styles.glyph, stopAnimStyle]}>
+                <View style={styles.stopSquare} />
+              </Animated.View>
+            </>
+          )}
         </Animated.View>
       </Pressable>
     </View>
@@ -264,6 +367,17 @@ const styles = StyleSheet.create({
   },
   sendIdle: {
     backgroundColor: color.card2,
+  },
+  glyph: {
+    position: "absolute",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stopSquare: {
+    width: STOP_GLYPH,
+    height: STOP_GLYPH,
+    borderRadius: STOP_GLYPH_RADIUS,
+    backgroundColor: color.ink,
   },
   attachBtn: {
     width: ariThread.controlSize,

@@ -275,6 +275,8 @@ export const color = {
   errorText: palette.red[300],
   errorTint: palette.red.a14,
   errorLine: palette.red.a45,
+  /** #4599 — the 1 px underline under an Ari prose link. */
+  linkUnderline: palette.w["40"],
   /** Text and status colours for a paper (light) surface. */
   onPaper: palette.paperStatus,
   /** The native keyboard toolbar's own light / dark surfaces. */
@@ -688,6 +690,11 @@ export const motion = {
   spring: {
     /** RN spring for sheets (kit `--spring-sheet`). */
     sheet: { damping: 26, stiffness: 260, mass: 1 },
+    /** #4599 Ari motion springs (design contract §6). */
+    snappy: { damping: 20, stiffness: 300, mass: 1 },
+    standard: { damping: 22, stiffness: 180, mass: 1 },
+    settle: { damping: 14, stiffness: 220, mass: 1 },
+    entrance: { damping: 12, stiffness: 180, mass: 1 },
   },
   pressScale: 0.98,
 } as const;
@@ -978,8 +985,8 @@ export const ariThread = {
   bodyLine: 24,
   labelFont: 15,
   labelLine: 20,
-  // Cards
-  cardPad: 12,
+  // Cards (#4599: raised 12 → 16, design contract §2)
+  cardPad: 16,
   cardTitleFont: 15,
   cardTitleLine: 21,
   btnHeight: 44,
@@ -998,7 +1005,6 @@ export const ariThread = {
   attachmentCardW: 220,
   attachmentCardMinH: 64,
   attachmentThumb: 44,
-  activityMinH: 48,
   websiteAriMinWidth: 420,
   websiteAriMaxWidth: 520,
   // Chips
@@ -1007,6 +1013,45 @@ export const ariThread = {
   // Success / cancelled ribbon padding (matches new bubble density).
   ribbonPadH: 10,
   ribbonPadV: 5,
+  // #4599 — one Ari turn (design contract §2, §9.2). Header row: orb 24 + gap 8.
+  headerH: 28,
+  orbHeaderGap: 8,
+  /** Header live step 15/22 500 and trail line 13/22 500 (§3). */
+  headerLabelLine: 22,
+  trailFont: 13,
+  stepIndent: 32,
+  headerToBody: 6,
+  gapParagraph: 12,
+  gapHeadingAbove: 20,
+  gapHeadingBelow: 6,
+  gapListItem: 6,
+  bulletIndent: 20,
+  bulletDot: 5,
+  bulletDotLeft: 6,
+  bulletDotTop: 10,
+  proseHeadingLine: 22,
+  numberGap: 6,
+  numberColMin: 22,
+  proseToCard: 12,
+  answerToActions: 8,
+  actionsOffset: -10,
+  actionBtn: 36,
+  actionsToChips: 10,
+  chipH: 36,
+  chipPadH: 14,
+  chipEdgeInset: 16,
+  trailRule: 2,
+  sparkH: 28,
+  streamMinWps: 18,
+  streamMaxWps: 60,
+  streamFadeMs: 160,
+  // Waiting thresholds (A1.2: quiet/elapsed/long-wait/no-word count from the
+  // LAST real event; the hard timeout counts from send).
+  quietMs: 5000,
+  elapsedMs: 10000,
+  longWaitMs: 15000,
+  noWordMs: 20000,
+  hardTimeoutMs: 45000,
 } as const;
 
 /**
