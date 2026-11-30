@@ -10,10 +10,12 @@
 --     (stripeWebhookRouter.ts);
 --   - the Paystack refund webhook matches the transaction REFERENCE against it
 --     (paystackRefundRouter.ts).
--- So a venue refund (guest cancel, venue approved, and the late-payment refund
--- 20281214004490 mints) could not be sent or matched. Every venue refund kind
--- now takes stripe_payment_intent_id on Stripe and paystack_reference on
--- Paystack first; the old values stay as fallbacks.
+-- So a venue refund (guest cancel, venue approved, the late-payment refund
+-- 20281214004490 mints, and a sold-out line refund) could not be sent or
+-- matched. Both minters (pg_venue_order_mint_refund and
+-- issue_4490_venue_order_mint_partial_refund) now take
+-- stripe_payment_intent_id on Stripe and paystack_reference on Paystack first;
+-- the old values stay as fallbacks.
 --
 -- Found by review on #4676 after it merged; the fix was pushed to that branch
 -- after the merge, so it lands here. Apply in the same sitting as
@@ -50,6 +52,18 @@ SELECT pg_temp.issue_4490_rr_patch(
                        'venue_order:' || p_order_id::text)
          ELSE coalesce(v_order.stripe_payment_intent_id, v_order.stripe_charge_id,
                        'venue_order:' || p_order_id::text) END,$new$);
+
+-- The sold-out line refund mints its own source_refunds row with the same
+-- charge-first choice (20281203734490 O5 fix 1): same fix.
+SELECT pg_temp.issue_4490_rr_patch(
+  'public.issue_4490_venue_order_mint_partial_refund(uuid,bigint,uuid,text,text)'::regprocedure,
+  $old$    COALESCE(v_order.stripe_charge_id, v_order.stripe_payment_intent_id,
+             v_order.paystack_reference, 'venue_order:' || v_order.id::text),$old$,
+  $new$    CASE WHEN COALESCE(v_order.provider, 'stripe') = 'paystack'
+         THEN COALESCE(v_order.paystack_reference, v_order.stripe_payment_intent_id,
+                       'venue_order:' || v_order.id::text)
+         ELSE COALESCE(v_order.stripe_payment_intent_id, v_order.stripe_charge_id,
+                       'venue_order:' || v_order.id::text) END,$new$);
 
 REVOKE ALL ON FUNCTION public.pg_venue_order_mint_refund(uuid, text, text, uuid, text)
   FROM PUBLIC, anon, authenticated;
