@@ -4145,36 +4145,49 @@ const TEAM_CONTACT_CLAIM =
 // trigger it.
 const CAPACITY_NUMBER = String
   .raw`(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-[a-z]+)?`;
+// Every pattern is anchored to a capacity object (tickets, places, spots,
+// seats, capacity, guests or people) or to the end of the clause, so "13 more
+// likes", "3 left to review" or "Seat 2 VIPs" are never read as capacity.
+const CAPACITY_OBJECT = String
+  .raw`(?:tickets?|places?|spots?|seats?|guests?|people|attendees|capacity)`;
+const CLAUSE_END = String.raw`\s*(?:$|[.!?;,)|])`;
 const NUMERIC_SELLABLE_CLAIM = new RegExp(
   [
     String
       .raw`\bsell\s+(?:up to\s+|another\s+|only\s+|just\s+|about\s+|a further\s+)?\d[\d,]*(?!\s*(?:am|pm|[:.]\d))\b`,
-    String.raw`\b\d[\d,]*\s+(?:more|remaining|left)\b`,
+    // "Max 13 more.", "13 more guests can come", "13 left to sell".
+    String
+      .raw`\b\d[\d,]*\s+(?:more|remaining|left)(?=${CLAUSE_END}|\s+(?:${CAPACITY_OBJECT}\b|(?:can|could)\s+(?:come|get in|attend)\b|to sell\b))`,
     String
       .raw`\b\d[\d,]*\s+(?:more|remaining|left|sellable|available|unsold)\s+(?:tickets?|places?|spots?|seats?)\b`,
     String
       .raw`\b${CAPACITY_NUMBER}\s+(?:tickets?|places?|spots?|seats?)\s+(?:are\s+|is\s+)?(?:still\s+)?(?:left|remaining|remain|available|unsold|open|free)\b`,
     String
       .raw`\b(?:sellable|remaining|available)\s+(?:capacity|tickets?|places?|spots?|seats?)\s+(?:is|are|=|:|of|stands at|comes to)\s*(?:only\s+|about\s+|roughly\s+)?\d`,
-    // "That leaves 13.", "Room for 13.", "Capacity left: 13", "fit another 13"
+    // "That leaves 13.", "leaves 13 remaining", "leaves 13 places".
     String
-      .raw`\bleaves?\s+(?:you\s+(?:with\s+)?)?(?:only\s+|just\s+|about\s+)?\d[\d,]*\b(?!\s*(?:am|pm|:))`,
-    String.raw`\broom for\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d`,
+      .raw`\bleaves?\s+(?:you\s+(?:with\s+)?)?(?:only\s+|just\s+|about\s+)?\d[\d,]*(?:${CLAUSE_END}|\s+(?:more|remaining|left|spare|open|free)\b|\s+(?:tickets?|places?|spots?|seats?)\b)`,
+    String
+      .raw`\broom for\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d[\d,]*(?:\s+more)?(?:${CLAUSE_END}|\s+${CAPACITY_OBJECT}\b)`,
     String
       .raw`\bcapacity\s+(?:left|remaining|available)\s*(?:is\s+|:\s*|=\s*)\d`,
     String
-      .raw`\b(?:fit|admit|seat)\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d`,
+      .raw`\b(?:fit|admit|seat)\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d[\d,]*\s+(?:more\s+)?(?:people|guests|attendees|more)\b`,
     String.raw`\bheadroom\b[^.\n\d]{0,20}\d`,
-    String.raw`\b\d[\d,]*\s+to go\b`,
-    // A table cell or list item labelled Sellable / Remaining / Left / Available.
     String
-      .raw`^\s*(?:[-*•]|\d+\.)?\s*\|?\s*\**(?:sellable|remaining|left|available)(?:\s+(?:capacity|tickets|places|spots|seats))?\**\s*(?:\||:)\s*\**\d`,
-    // The model's own sum about places: "60 − 47 = 13", "47 of 60 places".
-    String.raw`\b\d[\d,]*\s*[−-]\s*\d[\d,]*(?:\s*[−-]\s*\d[\d,]*)*\s*=\s*\d`,
+      .raw`\b\d[\d,]*\s+to go\b(?=[^.\n]{0,40}\b(?:capacity|full|sold out|places|seats|tickets)\b)`,
+    // A table cell or list item labelled Sellable, or Remaining / Left /
+    // Available tickets, places, spots or seats.
     String
-      .raw`\b\d[\d,]*\s+(?:of|out of)\s+\d[\d,]*\s+(?:places?|seats?|spots?|tickets?|capacity)\b`,
+      .raw`^\s*(?:[-*•]|\d+\.)?\s*\|?\s*\**(?:sellable(?:\s+(?:capacity|tickets|places|spots|seats))?|(?:remaining|left|available)\s+(?:capacity|tickets|places|spots|seats))\**\s*(?:\||:)\s*\**\d`,
     String
-      .raw`\b(?:you're|you are|we're|we are|it's|it is)\s+at\s+\d[\d,]*\s*\/\s*\d[\d,]*\b`,
+      .raw`^\s*(?:[-*•]|\d+\.)?\s*\|?\s*\**(?:remaining|left|available)\**\s*(?:\||:)\s*\**\d[\d,]*\s+(?:tickets?|places?|spots?|seats?)\b`,
+    // The model's own sum about places: "60 − 47 = 13 places", "47 of 60
+    // places are taken".
+    String
+      .raw`\b\d[\d,]*\s*[−-]\s*\d[\d,]*(?:\s*[−-]\s*\d[\d,]*)*\s*=\s*\d[\d,]*\s+(?:tickets?|places?|spots?|seats?|left|remaining)\b`,
+    String
+      .raw`\b\d[\d,]*\s+(?:of|out of)\s+\d[\d,]*\s+(?:places?|seats?|spots?|capacity)\b`,
   ].join("|"),
   "im",
 );

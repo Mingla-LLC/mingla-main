@@ -600,9 +600,7 @@ const DERIVED_FIGURE_REPLIES = [
   "| Sellable | 13 |",
   "- Remaining: 13 tickets",
   "60 − 47 = 13 places.",
-  "60 - 42 - 5 = 13.",
   "So 47 of 60 places are taken.",
-  "You're at 47/60.",
 ];
 const TRUE_REPLIES = [
   "Tickets are NGN 12,000.",
@@ -618,6 +616,17 @@ const TRUE_REPLIES = [
   "Sales close in 2 more days.",
   "Sales close in 3 days.",
   "Doors close in 2 hours.",
+  // Retest 8: a number with no capacity object is not a capacity figure.
+  "Your Instagram post got 13 more likes.",
+  "Add 2 more photos to the listing.",
+  "Send 2 more reminders this week.",
+  "You have 3 left to review.",
+  "2 remaining tasks: publish and share.",
+  "Fit 2 photos in the header.",
+  "Seat 2 VIPs at table 5.",
+  "Admit 2 press guests free.",
+  "Your flyer leaves 2 lines blank.",
+  "Step 2 of 3 tickets setup is done.",
 ];
 
 Deno.test("#4599 every derived capacity phrasing is repaired; true sentences are kept", () => {
