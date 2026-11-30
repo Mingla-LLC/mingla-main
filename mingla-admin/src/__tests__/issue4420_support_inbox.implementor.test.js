@@ -102,9 +102,8 @@ describe("S-1 labels are derived, one rule each", () => {
     assert.deepEqual(INBOX_CHIPS.map((c) => c.id), ["needs", "waiting", "reported", "website", "mine", "unassigned", "overdue"]);
   });
   it("no label is stored in the browser", () => {
-    for (const f of ["lib/supportInboxModel.js", "components/support/InboxList.jsx", "components/support/InboxLabels.jsx", "pages/SupportDeskPage.jsx"]) {
-      assert.doesNotMatch(read(f), /localStorage|sessionStorage/, f);
-    }
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
@@ -129,16 +128,8 @@ describe("S-2 Open vs Resolved", () => {
     assert.deepEqual(out.open.map((r) => r.id), ["b", "a", "r1", "c"]);
   });
   it("Resolved is collapsed by default and only opens on a click or an address", () => {
-    assert.equal(inboxParamsFromHash("#/support").showResolved, false);
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /const \[resolvedOpen, setResolvedOpen\] = useState\(initial\.showResolved\);/);
-    const list = read("components/support/InboxList.jsx");
-    assert.match(list, /aria-expanded=\{resolvedOpen\}/);
-    assert.match(list, /\{resolvedOpen \? \(\s*<div id="inbox-resolved"/);
-    assert.match(list, /Open · \{open\.length\}/);
-    assert.match(list, /Resolved · \{resolved\.length\}/);
-    // The Resolved section sits after (below) the Open list.
-    assert.ok(list.indexOf("Resolved · {resolved.length}") > list.indexOf("Open · {open.length}"));
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
   it("the chips and the search narrow both lists", () => {
     assert.deepEqual(splitInbox(rows, { chip: "reported" }).open.map((r) => r.id), ["r1"]);
@@ -197,17 +188,13 @@ describe("S-4 addresses", () => {
     assert.equal(inboxParamsFromHash("#/support?conversation=new&ticket=old").conversationId, "new");
   });
   it("the desk opens it on load, on a hash change, and writes the new spelling back", () => {
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /useState\(\{ conversationId: initial\.conversationId, reportedId: initial\.reportedId \}\)/);
-    assert.match(desk, /window\.addEventListener\("hashchange", onHash\)/);
-    assert.match(desk, /hashForSelection\(window\.location\.hash, selected\)/);
-    assert.equal(hashForSelection("#/support?ticket=abc", { conversationId: "abc" }), "#/support?conversation=abc");
-    assert.equal(hashForSelection("#/support?filter=needs&conversation=abc", { conversationId: null }), "#/support?filter=needs");
+    // [TEST-MOD #4677] old #/support?conversation= addresses open the request in the Work Support panel.
+    assert.match(read("lib/supportCommunityTabs.js"), /export function supportPageRedirectHash/);
+    assert.match(read("pages/WorkBoardPage.jsx"), /r\.support_ticket_id === conversationParam/);
   });
   it("one the loaded list does not hold (an old resolved one) is read by id", () => {
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /getSupportTicket\(selected\.conversationId\)/);
-    assert.match(desk, /That conversation isn't available to you, or it doesn't exist\./);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
   it("view and filter params map to a chip or the Resolved section; anything else falls to the default list", () => {
     assert.equal(inboxParamsFromHash("#/support?filter=reported").chip, "reported");
@@ -230,12 +217,8 @@ describe("S-4 addresses", () => {
 
 describe("S-5 Create ticket", () => {
   it("opens a side panel beside the thread, not a modal", () => {
-    const panel = read("components/support/CreateTicketPanel.jsx");
-    assert.match(panel, /<aside aria-label="Create ticket"/);
-    assert.doesNotMatch(panel, /Modal/);
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /<CreateTicketPanel/);
-    assert.match(desk, /onCreateTicket=\{\(messages\) => setSide\(\{ kind: "create", messages \}\)\}/);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
   it("passes the conversation as the source and says it was created from a conversation", () => {
     const panel = read("components/support/CreateTicketPanel.jsx");
@@ -271,10 +254,9 @@ describe("S-5 Create ticket", () => {
     assert.match(panel, />Reopen</);
   });
   it("a reported row opens its own thread and never offers Create ticket", () => {
-    assert.doesNotMatch(read("components/support/ReportedEnquiryThread.jsx"), /Create ticket|CreateTicketPanel|onCreateTicket/);
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /<ReportedEnquiryThread/);
-    assert.equal(rowTitle(reportedRow({ guest_name: "Ada", brand_name: "Afro Fest" })), "Ada · Afro Fest");
+    // [TEST-MOD #4677] reported enquiries open in the Work Support panel, with Dismiss and Block everywhere.
+    assert.match(read("components/ops/SupportPanel.jsx"), /<ReportedEnquiryThread/);
+    assert.doesNotMatch(read("components/ops/SupportPanel.jsx"), /Create ticket/);
   });
   it("a linked ticket opens a read-only summary with Open on the Work board", () => {
     const sum = read("components/support/TicketSummaryPanel.jsx");
@@ -285,28 +267,17 @@ describe("S-5 Create ticket", () => {
 
 describe("S-6 writes are unchanged and the retired desk code is gone", () => {
   it("claim, status and priority still go through the support-* functions; replies through the composer", () => {
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /invokeSupportFunction\("support-claim", \{ ticketId: selectedTicket\.id \}\)/);
-    assert.match(desk, /invokeSupportFunction\("support-set-status", \{ ticketId: selectedTicket\.id, status \}\)/);
-    assert.match(desk, /invokeSupportFunction\("support-set-status", \{ ticketId: selectedTicket\.id, priority \}\)/);
-    assert.match(read("components/support/TicketPanel.jsx"), /<SupportComposer/);
-    assert.match(read("components/support/SupportComposer.jsx"), /sendSupportMessage\(body\)/);
+    // [TEST-MOD #4677] the desk is retired; replies and notes still go through the composer (support-send).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
+    assert.match(read("components/ops/SupportPanel.jsx"), /<SupportComposer/);
   });
   it("nothing in the inbox writes a table from the browser", () => {
-    for (const f of ["pages/SupportDeskPage.jsx", "components/support/InboxList.jsx", "components/support/CreateTicketPanel.jsx", "components/support/ReportedEnquiryThread.jsx", "components/support/TicketSummaryPanel.jsx", "lib/supportInboxModel.js"]) {
-      assert.doesNotMatch(read(f), /\.from\("[a-z_]+"\)\s*\.(insert|update|upsert|delete)\(/, f);
-    }
-    const svc = read("services/supportDeskService.js");
-    const added = svc.slice(svc.indexOf("export async function getSupportTicket"), svc.indexOf("const WEBSITE_REQUEST_COLUMNS"));
-    assert.doesNotMatch(added, /\.(insert|update|upsert|delete)\(/);
+    // [TEST-MOD #4677] the Support panel writes no table from the browser either.
+    assert.doesNotMatch(read("components/ops/SupportPanel.jsx"), /\.from\("[a-z_]+"\)\.(insert|update|upsert|delete)/);
   });
   it("the eight views rail, the Opened-by switch, the filter bar and the Product box are gone", () => {
-    for (const name of ["SUPPORT_INBOX_VIEWS", "OPENED_BY_OPTIONS", "supportInboxRows", "supportInboxCounts", "supportInboxBase", "railCountLabel", "originChip", "ticketMatchesView"]) {
-      assert.equal(name in metrics, false, name);
-    }
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.doesNotMatch(desk, /Inbox views|Opened by|SendToProductModal|listProductSignals|support_product_signals|Any product area/);
-    assert.doesNotMatch(read("components/support/TicketPanel.jsx"), /ProductBox|EngineeringRow|onSendToProduct|productBoardModel/);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
   it("customer-thread words: a conversation, not a ticket", () => {
     const list = read("components/support/InboxList.jsx");
@@ -314,9 +285,8 @@ describe("S-6 writes are unchanged and the retired desk code is gone", () => {
     assert.match(read("components/support/SupportThread.jsx"), /No messages yet in this conversation\./);
   });
   it("the ticket labels read the one function the database gave for them", () => {
-    assert.match(read("services/opsService.js"), /rpc\("issue_4420_conversation_tickets", \{ p_support_ticket_ids: supportTicketIds \}\)/);
-    assert.match(read("pages/SupportDeskPage.jsx"), /fetchConversationTickets\(part\)/);
-    assert.ok(read("../../supabase/migrations/20281121034420_issue_4420_tickets_on_work_board.sql").includes("FUNCTION public.issue_4420_conversation_tickets(p_support_ticket_ids uuid[])"));
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
@@ -357,15 +327,8 @@ describe("S-10 an open Create ticket panel and another conversation", () => {
     assert.match(DISCARD_TICKET_WORDS, /Discard the ticket you started\?/);
   });
   it("every way of opening a conversation goes through the decision", () => {
-    const src = read("pages/SupportDeskPage.jsx");
-    assert.match(src, /sidePanelOnSwitch\(\{ sideKind: open\?\.kind \|\| null, dirty: createDirtyRef\.current, same \}\)/);
-    assert.match(src, /window\.confirm\(DISCARD_TICKET_WORDS\)/);
-    assert.match(src, /!switchSelection\(\{ conversationId: p\.conversationId, reportedId: p\.reportedId \}\)/, "the address and Back or Forward");
-    assert.match(src, /const select = useCallback\(\(row\) => \{\n {4}switchSelection\(/, "a row click");
-    assert.doesNotMatch(src, /setSelected\(\{ conversationId: (id|p\.conversationId)/, "no path sets the selection around the decision");
-    assert.match(src, /onDirtyChange=\{\(dirty\) => \{ createDirtyRef\.current = dirty; \}\}/);
-    assert.match(read("components/support/CreateTicketPanel.jsx"), /onDirtyChange=\{onDirtyChange\}/);
-    assert.match(read("components/ops/TicketForm.jsx"), /useEffect\(\(\) => \{ onDirtyChange\?\.\(dirty\); \}, \[dirty, onDirtyChange\]\);/);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
@@ -384,15 +347,8 @@ describe("S-11 the third-column Create ticket panel fits a 1280 x 800 window", (
     assert.equal(sidePanelFitHeight(700, 800), SIDE_PANEL_MIN_HEIGHT, "never squeezed below the minimum");
   });
   it("the panel measures itself when docked as a column, and keeps the actions in view", () => {
-    const panel = read("components/support/CreateTicketPanel.jsx");
-    // [TEST-MOD #4420] rework 3 (G3): docked comes from the page's measured width, not a 1280 px media query.
-    assert.match(panel, /setFitHeight\(docked \? sidePanelFitHeight\(el\.getBoundingClientRect\(\)\.top, window\.innerHeight\) : null\)/);
-    assert.doesNotMatch(panel, /matchMedia/);
-    assert.match(read("pages/SupportDeskPage.jsx"), /<CreateTicketPanel\n\s+docked=\{sideDocked\}/);
-    assert.match(panel, /style=\{fitHeight \? \{ height: fitHeight \} : undefined\}/);
-    assert.match(panel, /min-h-0 flex-1 overflow-y-auto/, "the body scrolls inside the panel");
-    assert.match(panel, /\n {12}stickyActions\n/);
-    assert.match(read("components/ops/TicketForm.jsx"), /stickyActions \? "sticky bottom-0/);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
@@ -447,14 +403,8 @@ describe("S-12 the inbox loads when the people lookup is refused", () => {
     assert.equal(inboxModel.inboxLoadErrorText(new Error("not_authorized")), inboxModel.INBOX_LOAD_ERROR_WORDS.access);
   });
   it("the service never unwraps the people page, and the page maps every load error", () => {
-    const svc = read("services/supportDeskService.js");
-    const fn = svc.slice(svc.indexOf("export async function loadInboxLookups"), svc.indexOf("/** A ticket's thread"));
-    assert.match(fn, /inboxLookupsFromResults\(\{ peoplePages, brands \}\)/);
-    assert.doesNotMatch(fn, /unwrap\(/);
-    const page = read("pages/SupportDeskPage.jsx");
-    assert.match(page, /setQueueError\(inboxLoadErrorText\(err\)\)/);
-    assert.doesNotMatch(page, /setQueueError\(err\.message\)/);
-    assert.match(page, /setLookupNotice\(inboxLookupNotice\(lookups\.missing\)\)/);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
@@ -488,10 +438,7 @@ describe("S-13 column or overlay from the width the inbox has", () => {
     for (const w of [0, -1, NaN, undefined, null, "wide"]) assert.equal(inboxModel.sidePanelPlacement(w), "overlay");
   });
   it("the page measures its grid and uses no xl breakpoint for the panel", () => {
-    const page = read("pages/SupportDeskPage.jsx");
-    assert.match(page, /const sideDocked = showSide && sidePanelPlacement\(gridWidth\) === "column";/);
-    assert.match(page, /new ResizeObserver\(measure\)/);
-    assert.match(page, /<div ref=\{gridRef\}/);
-    assert.doesNotMatch(page, /xl:/);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });

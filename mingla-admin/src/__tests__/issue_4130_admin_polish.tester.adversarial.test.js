@@ -396,18 +396,17 @@ describe("T-DROOM and T-SUPP: who sees what", () => {
   // (Reported), the Feature guide screen, Work tickets and Announcements.
   it("Support tabs and the Feature guide per role", () => {
     const ids = (a, tabs) => communitySupportTabsForAccess(a, tabs).map((t) => t.id);
-    assert.deepEqual(ids(acc.admin, SUPPORT_PAGE_TABS), SUPPORT_PAGE_TABS.map((t) => t.id));
+    // [TEST-MOD #4677] the Support page is retired (no tabs); Support staff open Work's Support panel.
+    assert.deepEqual(SUPPORT_PAGE_TABS, []);
+    assert.equal(canOpenPage(acc.support, "work-board"), true);
     // #4383: Email, Blog and Links page are Communications screens now.
-    assert.deepEqual(ids(acc.support, SUPPORT_PAGE_TABS), ["support"]);
     for (const screen of ["email", "blog", "links", "feature-guide"]) assert.equal(canOpenPage(acc.support, screen), true, screen);
     for (const adminOnly of ["announcements", "push"]) assert.equal(canOpenPage(acc.support, adminOnly), false, `support teammate opens ${adminOnly}`);
-    assert.deepEqual(ids(acc.growth, SUPPORT_PAGE_TABS), []);
     assert.equal(canOpenPage(acc.growth, "support"), false);
     assert.equal(canOpenPage(acc.growth, "feature-guide"), false);
     for (const screen of ["email", "blog"]) assert.equal(canOpenPage(acc.growth, screen), true, screen);
     assert.equal(canOpenPage(acc.growth, "links"), false);
     assert.equal(canOpenPage(acc.partner, "feature-guide"), true);
-    assert.deepEqual(ids(acc.partner, SUPPORT_PAGE_TABS), SUPPORT_PAGE_TABS.map((t) => t.id));
     assert.equal(canOpenPage(acc.invitedAdmin, "feature-guide"), false);
   });
 });

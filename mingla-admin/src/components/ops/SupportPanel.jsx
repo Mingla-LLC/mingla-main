@@ -1,0 +1,560 @@
+// Issue #4677 — Support lives in Work. The "Support" toggle in the Work
+// header opens this side panel over the board's right edge:
+//   * the list: Support requests with the filters Open, Waiting on us, Mine,
+//     From the app and Closed; each row shows the host and brand, the last
+//     message, its status, source, owner and age;
+//   * a request: Status and Owner pickers, watchers and the quiet timer, the
+//     app error box for a request the app opened, one thread mixing the host's
+//     messages with team-only notes, the inline reply (support-send), and
+//     Close, which offers an editable "tell the host" reply and never sends
+//     one by itself.
+// Every write goes through the existing rails: support-send for the
+// conversation, ops_work_move / ops_work_update / ops_work_close /
+// ops_work_reopen for the card, the card thread (postMessage) for a team note on a
+// request with no conversation. Nothing is stored in the browser.
+// The "Available for support" switch (the support rota, alerts) moved here
+// from the retired Support page header, unchanged.
+// Reported enquiries (#4111) stay with Support: Support staff see them under
+// the list, with Dismiss and Block everywhere (the same RPCs as before).
+const REPORTED_SERVICE = Object.freeze({ listReportedEnquiries, dismissEnquiryReport, blockEnquirySenderEverywhere });
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { Button } from "../ui/Button";
+import { Spinner } from "../ui/Spinner";
+import { LoadError } from "../ui/LoadError";
+import { useToast } from "../../context/ToastContext";
+import * as ops from "../../services/opsService";
+import { getSupportTicket, listTicketThread, loadInboxLookups, markWebsiteRequestReady, sendSupportMessage, signAttachmentUrls } from "../../services/supportDeskService";
+import { SupportThread } from "../support/SupportThread";
+import { SupportComposer } from "../support/SupportComposer";
+import { WebsiteRequestBox } from "../support/WebsiteRequestBox";
+import { ReportedEnquiryThread } from "../support/ReportedEnquiryThread";
+import { blockEnquirySenderEverywhere, dismissEnquiryReport, listReportedEnquiries, listSupportStaffRoster, setSupportAvailable } from "../../services/communityService";
+import { AVAILABLE_OFF_MESSAGE, AVAILABLE_ON_MESSAGE, changeSupportAvailability } from "../../lib/supportAvailability";
+import { Toggle } from "../ui/Input";
+import { useAuth } from "../../context/AuthContext";
+import { INITIAL_REPORTED_ENQUIRIES_STATE, formatReportedAt, loadReportedEnquiries, reportedEnquiriesReducer, runReportedEnquiryAction } from "../../lib/reportedEnquiries";
+import { reportedRow } from "../../lib/supportInboxModel";
+import { buildSendBody, replyTargetLabel } from "../support/supportComposerModel";
+import { isWebsiteRequestTicket } from "../../lib/websiteRequestModel";
+import { opsErrorWords, requestKey } from "../../lib/opsModel";
+import { logAdminAction } from "../../lib/auditLog";
+import { ticketNumber } from "../../lib/ticketModel";
+import {
+  REQUEST_FILTERS,
+  ageWords,
+  closeAnswerWords,
+  closeProof,
+  closeReplyDraft,
+  filterChipLabel,
+  firstName,
+  lastLine,
+  reachesHost,
+  requestWho,
+  sourceTag,
+  waitingLabel,
+} from "../../lib/supportRequests";
+
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
+const TAG = "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold";
+const TAG_TONE = {
+  app: "bg-[var(--color-info-50)] text-[var(--color-info-700)]",
+  host: "bg-[var(--color-brand-50)] text-[var(--color-brand-700)]",
+  internal: "bg-[var(--gray-100)] text-[var(--color-text-secondary)]",
+  us: "bg-[var(--color-warning-50)] text-[var(--color-warning-700)]",
+  host_wait: "bg-[var(--gray-100)] text-[var(--color-text-secondary)]",
+  closed: "bg-[var(--color-success-50)] text-[var(--color-success-700)]",
+};
+const SELECT = `min-h-9 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-2 text-[13px] ${FOCUS}`;
+
+function WaitingTag({ row }) {
+  const words = waitingLabel(row);
+  const tone = words === "Closed" ? TAG_TONE.closed : words === "Waiting on host" ? TAG_TONE.host_wait : TAG_TONE.us;
+  return <span className={`${TAG} ${tone}`}>{words}</span>;
+}
+
+function SourceTag({ row }) {
+  const tag = sourceTag(row);
+  return <span data-source-tag={tag.kind} className={`${TAG} ${TAG_TONE[tag.kind]}`}>{tag.text}</span>;
+}
+
+function OwnerInitials({ people }) {
+  const list = Array.isArray(people) ? people : [];
+  if (!list.length) return null;
+  return (
+    <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--color-text-secondary)]">
+      {list.map((p) => p.name).filter(Boolean).join(", ")}
+    </span>
+  );
+}
+
+/**
+ * Props: read (the issue_4677_requests poll: { data, error, loading, refetch }),
+ * filter, requestId, onFilter(value), onOpenRequest(cardId), onBack, onClose,
+ * onOpenCard(cardId) (the full card drawer), columns (the board's live
+ * columns), canBoard (the person has the Work board: card actions), online,
+ * onChanged (refresh the board).
+ */
+export function SupportPanel({ read, filter, requestId, onFilter, onOpenRequest, onBack, onClose, onOpenCard, columns = [], team = [], canBoard = true, online = true, onChanged }) {
+  const headingRef = useRef(null);
+  useEffect(() => { headingRef.current?.focus?.(); }, [requestId]);
+  const rows = Array.isArray(read?.data?.rows) ? read.data.rows : [];
+  const counts = read?.data?.counts || null;
+  const row = requestId ? rows.find((r) => r.card_id === requestId) || null : null;
+  return (
+    <aside id="support-panel" aria-label="Support requests" data-support-panel=""
+      className="fixed inset-y-0 right-0 z-30 flex w-full flex-col border-l border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-lg)] sm:w-[440px]">
+      {requestId ? (
+        <RequestDetail key={requestId} cardId={requestId} listRow={row} headingRef={headingRef} support={read?.data?.support !== false}
+          onBack={onBack} onClose={onClose} onOpenCard={onOpenCard} columns={columns} team={team} canBoard={canBoard} online={online}
+          onChanged={() => { read?.refetch?.({ quiet: true }); onChanged?.(); }} />
+      ) : (
+        <>
+          <div className="flex flex-col gap-2 border-b border-[var(--gray-200)] px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">Support requests</h2>
+              <button type="button" aria-label="Close the Support panel" onClick={onClose} className={`inline-grid h-9 w-9 place-items-center rounded-lg hover:bg-[var(--gray-100)] ${FOCUS}`}><X aria-hidden="true" className="h-4 w-4" /></button>
+            </div>
+            {read?.data?.support && <AvailabilitySwitch />}
+            <div role="group" aria-label="Show requests" className="flex flex-wrap gap-1.5">
+              {REQUEST_FILTERS.map((f) => (
+                <button key={f.value} type="button" data-request-filter={f.value} aria-pressed={filter === f.value ? "true" : "false"} onClick={() => onFilter(f.value)}
+                  className={`min-h-8 rounded-full border px-2.5 text-[12.5px] font-semibold ${filter === f.value ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-200)] text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)]"} ${FOCUS}`}>
+                  {filterChipLabel(f.value, counts)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+            {read?.loading && !read?.data ? (
+              <div className="flex justify-center py-10" aria-busy="true"><Spinner /></div>
+            ) : read?.error && !read?.data ? (
+              <div className="p-4"><LoadError title="Couldn’t load the requests" message={opsErrorWords(read.error)} onRetry={() => read.refetch()} /></div>
+            ) : rows.length === 0 ? (
+              <p className="px-4 py-8 text-center text-[13px] text-[var(--color-text-tertiary)]">{filter === "closed" ? "No request closed in the last 90 days." : "Nothing here. Nice."}</p>
+            ) : (
+              <ul className="flex flex-col">
+                {rows.map((r) => (
+                  <li key={r.card_id}>
+                    <button type="button" data-request-row={r.card_id} onClick={() => onOpenRequest(r.card_id)}
+                      className={`flex w-full min-w-0 flex-col gap-1 border-b border-[var(--gray-100)] px-4 py-3 text-left hover:bg-[var(--gray-50)] ${FOCUS}`}>
+                      <span className="flex min-w-0 items-baseline justify-between gap-2">
+                        <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--color-text-primary)]">{requestWho(r)}</span>
+                        <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
+                      </span>
+                      <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
+                        {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{r.title}. </b> : null}
+                        {lastLine(r)}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <WaitingTag row={r} />
+                        <SourceTag row={r} />
+                        <OwnerInitials people={r.owners} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {read?.data?.support && filter !== "closed" && <ReportedSection />}
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}
+
+/** One request: its facts, actions and thread. */
+function RequestDetail({ cardId, listRow, headingRef, support, onBack, onClose, onOpenCard, columns, team, canBoard, online, onChanged }) {
+  const { addToast } = useToast();
+  const [card, setCard] = useState(null);
+  const [cardError, setCardError] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [closing, setClosing] = useState(false);
+  const [tell, setTell] = useState("");
+  const loadCard = useCallback(async () => {
+    if (!canBoard) return;
+    try {
+      const answer = await ops.getWork(cardId);
+      setCard(answer?.card || null);
+      setCardError(null);
+    } catch (error) {
+      setCardError(error);
+    }
+  }, [cardId, canBoard]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the Support inbox did
+  useEffect(() => { void loadCard(); }, [loadCard]);
+
+  const row = useMemo(() => {
+    const fromCard = card ? {
+      card_id: card.id, number: card.number, title: card.title, status: card.status, revision: card.revision,
+      owners: card.owners, watchers: card.watchers, quiet_since: card.updated_at,
+      source: card.ticket?.created_from === "app_error" ? "app" : undefined,
+      seen_count: card.ticket?.app_error?.seen_count ?? null,
+      support_ticket_id: (card.links || []).find((l) => l.kind === "support_conversation")?.id || null,
+    } : {};
+    const merged = { ...(listRow || {}), ...Object.fromEntries(Object.entries(fromCard).filter(([, v]) => v !== undefined)) };
+    if (!merged.source) merged.source = merged.support_ticket_id ? "host" : "internal";
+    if (merged.status === "done") merged.waiting = "closed";
+    return merged;
+  }, [card, listRow]);
+  const closed = row.status === "done";
+  const hostFacing = reachesHost(row);
+  const hostFirst = firstName(row.host_name);
+  const appError = card?.ticket?.app_error || null;
+
+  const act = async (name, task, success) => {
+    setBusy(name);
+    try {
+      const answer = await task();
+      if (success) addToast({ variant: "success", title: typeof success === "function" ? success(answer) : success });
+      await loadCard();
+      onChanged?.();
+      return answer || true;
+    } catch (error) {
+      if (error?.token === "stale_write") { addToast({ variant: "warning", title: "Someone changed this request. Showing the latest." }); await loadCard(); }
+      else addToast({ variant: "error", title: "That didn’t save", description: opsErrorWords(error) });
+      return null;
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const openColumns = columns.filter((c) => c.grp !== "done");
+  const moveTo = (statusId) => {
+    if (!card || statusId === card.status_id) return;
+    const to = openColumns.find((c) => c.id === statusId);
+    void act("status", () => ops.moveWork(card.id, statusId, card.revision), `Moved to ${to?.name || "that column"}`);
+  };
+  const ownerOptions = useMemo(() => {
+    const seen = new Map();
+    for (const p of [...(card?.owners || []), ...(team || []).filter((t) => !t.invited)]) if (p?.email && !seen.has(p.email)) seen.set(p.email, p.name || p.email);
+    return [...seen.entries()].map(([email, name]) => ({ email, name }));
+  }, [card, team]);
+  const setOwner = (email) => {
+    if (!card || !email) return;
+    const before = (card.owners || []).map((p) => p.email);
+    const watchers = (card.watchers || []).map((p) => p.email);
+    // One owner and one watcher who differ: picking the watcher swaps them.
+    const changes = watchers.includes(email) ? { owners: [email], watchers: [...watchers.filter((w) => w !== email), ...before.filter((o) => o !== email)] } : { owners: [email] };
+    void act("owner", () => ops.updateWork(card.id, changes, card.revision, requestKey("web_req_owner")),
+      () => `${ownerOptions.find((p) => p.email === email)?.name || "They"} own this now and were told in Work.`);
+  };
+  const finishClose = async (told) => {
+    if (!card) return;
+    if (told) {
+      setBusy("close");
+      const sent = await sendSupportMessage(buildSendBody({ ticketId: row.support_ticket_id, mode: "reply", content: tell }));
+      setBusy("");
+      if (!sent.ok) { addToast({ variant: "error", title: "Couldn’t send", description: sent.error }); return; }
+      await logAdminAction("support.reply", "support_ticket", row.support_ticket_id, { closing: true });
+    }
+    const answer = await act("close", () => ops.closeWork(card.id, closeProof(told), told ? `Closed. ${hostFirst || "The host"} was told.` : "Closed. Nobody outside the team was told.", card.revision),
+      (a) => closeAnswerWords(a, told));
+    if (answer) setClosing(false);
+  };
+  const reopen = () => card && act("reopen", () => ops.reopenWork(card.id, null, card.revision), "Reopened");
+
+  return (
+    <>
+      <div className="flex flex-col gap-2 border-b border-[var(--gray-200)] px-4 py-3">
+        <div className="flex items-center gap-2">
+          <button type="button" aria-label="Back to requests" onClick={onBack} className={`inline-grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--gray-100)] ${FOCUS}`}><ArrowLeft aria-hidden="true" className="h-4 w-4" /></button>
+          <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--color-text-primary)]">{row.title || "Request"}</h2>
+          {canBoard && card && (closed ? (
+            <Button size="sm" variant="secondary" loading={busy === "reopen"} disabled={!online || !!busy} onClick={reopen}>Reopen</Button>
+          ) : (
+            <Button size="sm" variant="primary" disabled={!online || !!busy || closing} onClick={() => { setTell(closeReplyDraft(row)); setClosing(true); }}>Close</Button>
+          ))}
+          <button type="button" aria-label="Close the Support panel" onClick={onClose} className={`inline-grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--gray-100)] ${FOCUS}`}><X aria-hidden="true" className="h-4 w-4" /></button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <WaitingTag row={row} />
+          <SourceTag row={row} />
+          {row.number != null && <span className={`${TAG} ${TAG_TONE.internal}`}>{ticketNumber(row.number)}</span>}
+          {canBoard && (
+            <button type="button" onClick={() => onOpenCard(cardId)} className={`inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>
+              Open card <ExternalLink aria-hidden="true" className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {cardError && <div className="p-4"><LoadError title="Couldn’t load this request" message={opsErrorWords(cardError)} onRetry={() => loadCard()} /></div>}
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-[var(--gray-200)] px-4 py-3 text-[12.5px]">
+          <dt className="text-[var(--color-text-tertiary)]">Status</dt>
+          <dd>
+            {canBoard && card && !closed ? (
+              <select aria-label="Status" className={SELECT} value={card.status_id || ""} disabled={!online || !!busy} onChange={(e) => moveTo(e.target.value)}>
+                {openColumns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            ) : <span>{closed ? "Closed" : row.column || "Open"}</span>}
+          </dd>
+          <dt className="text-[var(--color-text-tertiary)]">Host</dt>
+          <dd className="min-w-0 break-words">{row.source === "internal" ? <span className="text-[var(--color-text-tertiary)]">Internal only. No host sees this.</span> : requestWho(row)}</dd>
+          <dt className="text-[var(--color-text-tertiary)]">Owner</dt>
+          <dd>
+            {canBoard && card && !closed ? (
+              <select aria-label="Owner" className={SELECT} value={(card.owners || [])[0]?.email || ""} disabled={!online || !!busy} onChange={(e) => setOwner(e.target.value)}>
+                {ownerOptions.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}
+              </select>
+            ) : <OwnerInitials people={row.owners} />}
+          </dd>
+          <dt className="text-[var(--color-text-tertiary)]">Watching</dt>
+          <dd><OwnerInitials people={row.watchers} /></dd>
+          <dt className="text-[var(--color-text-tertiary)]">Quiet for</dt>
+          <dd>{ageWords(row.quiet_since) || "—"}</dd>
+        </dl>
+
+        {appError && (
+          <div data-app-error-box="" className="m-4 rounded-xl bg-[var(--color-info-50)] p-3 text-[12.5px] text-[var(--color-info-700)]">
+            <b>From the app.</b> Seen {appError.seen_count} {Number(appError.seen_count) === 1 ? "time" : "times"} on the {String(appError.screen || "").replace(/[_.:-]+/g, " ")} screen
+            {appError.app_version ? `, version ${appError.app_version}` : ""}. Error <span className="font-mono">{appError.code}</span>.
+          </div>
+        )}
+
+        {closing && (
+          <div data-close-box="" className="m-4 flex flex-col gap-2 rounded-xl border border-[var(--gray-200)] p-3">
+            {hostFacing ? (
+              <>
+                <label htmlFor="request-tell" className="text-[12.5px] font-semibold text-[var(--color-text-primary)]">{`Tell ${hostFirst || "the host"} it’s sorted`}</label>
+                <textarea id="request-tell" value={tell} maxLength={8000} onChange={(e) => setTell(e.target.value)}
+                  className={`min-h-[80px] w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] p-2 text-[13px] ${FOCUS}`} />
+                <p className="text-[12px] text-[var(--color-text-tertiary)]">Edit it first if you like. Nothing is sent unless you press Send and close.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="primary" loading={busy === "close"} disabled={!online || !!busy || !tell.trim()} onClick={() => finishClose(true)}>Send and close</Button>
+                  <Button size="sm" variant="secondary" disabled={!online || !!busy} onClick={() => finishClose(false)}>Close without telling</Button>
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setClosing(false)}>Cancel</Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-[12.5px] text-[var(--color-text-secondary)]">This request is internal, so nobody outside the team is told.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="primary" loading={busy === "close"} disabled={!online || !!busy} onClick={() => finishClose(false)}>Close request</Button>
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setClosing(false)}>Cancel</Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {row.support_ticket_id && support ? (
+          <ConversationThread supportTicketId={row.support_ticket_id} closed={closed} onSent={() => onChanged?.()} />
+        ) : row.support_ticket_id ? (
+          <p className="px-4 py-6 text-[12.5px] text-[var(--color-text-tertiary)]">Support access is needed to read this conversation.</p>
+        ) : (
+          <CardNotes cardId={cardId} canBoard={canBoard} closed={closed} online={online} onPosted={() => onChanged?.()} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The host conversation: messages and team-only notes, then Reply / Internal note. */
+function ConversationThread({ supportTicketId, closed, onSent }) {
+  const { addToast } = useToast();
+  const [ticket, setTicket] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [urls, setUrls] = useState({});
+  const [lookups, setLookups] = useState({ profilesById: {}, brandsById: {} });
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const bottomRef = useRef(null);
+  const load = useCallback(async () => {
+    try {
+      const t = await getSupportTicket(supportTicketId);
+      if (!t) { setError("This conversation is not here any more."); return; }
+      const rows = await listTicketThread(t);
+      const paths = rows.flatMap((m) => m.attachments.map((a) => a.storage_path));
+      let signed = {};
+      try { signed = await signAttachmentUrls(paths); } catch (signError) { addToast({ variant: "warning", title: "Couldn’t open the attachments", description: signError.message }); }
+      const ids = [...new Set([t.requester_user_id, ...rows.map((m) => m.sender_id)].filter(Boolean))];
+      const found = await loadInboxLookups(ids);
+      setTicket(t);
+      setMessages(rows);
+      setUrls(signed);
+      setLookups({ profilesById: found.profilesById || {}, brandsById: found.brandsById || {} });
+      setError(null);
+    } catch (loadError) {
+      setError(loadError?.message || "Couldn’t load the conversation");
+    } finally {
+      setLoading(false);
+    }
+  }, [supportTicketId, addToast]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the Support inbox did
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { bottomRef.current?.scrollIntoView?.({ block: "end" }); }, [messages.length]);
+
+  if (loading) return <div className="flex justify-center py-8"><Spinner /></div>;
+  if (error) return <div className="p-4"><LoadError title="Couldn’t load the conversation" message={error} onRetry={() => { setLoading(true); void load(); }} /></div>;
+  const requester = ticket.requester_user_id ? lookups.profilesById[ticket.requester_user_id] : null;
+  const brand = ticket.brand_id ? lookups.brandsById[ticket.brand_id] : null;
+  const target = replyTargetLabel(ticket, { personName: firstName(requester?.display_name || requester?.username || ""), brandName: brand?.name });
+  return (
+    <div className="flex flex-col">
+      {isWebsiteRequestTicket(ticket) && (
+        <WebsiteRequestBox ticket={ticket} profilesById={lookups.profilesById} onReady={async (note) => {
+          const result = await markWebsiteRequestReady(ticket.id, note);
+          if (result?.ok) {
+            await logAdminAction("support.website_request_ready", "support_ticket", ticket.id, { has_note: Boolean(note) });
+            await load();
+            onSent?.();
+          }
+          return result;
+        }} />
+      )}
+      <div data-request-thread="" className="space-y-3 p-4">
+        <SupportThread ticket={ticket} messages={messages} urls={urls} profilesById={lookups.profilesById} myUserId={null} />
+        <div ref={bottomRef} />
+      </div>
+      {!closed && (
+        <div className="sticky bottom-0 border-t border-[var(--gray-200)] bg-[var(--color-background-primary)]">
+          <SupportComposer key={ticket.id} ticket={ticket} customerName={target}
+            onSent={async (_data, { mode, waiting }) => {
+              await logAdminAction(mode === "note" ? "support.note" : "support.reply", "support_ticket", ticket.id, { waiting });
+              addToast({ variant: "success", title: mode === "note" ? "Note added. Only the team sees it." : `Sent to ${target} in the Host app` });
+              await load();
+              onSent?.();
+            }}
+            onError={(message) => addToast({ variant: "error", title: "Couldn’t send", description: message })}
+            onSessionExpired={() => addToast({ variant: "error", title: "Your session ended. Sign in again to send." })} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A request with no conversation: the card's own thread, as team notes. */
+function CardNotes({ cardId, canBoard, closed, online, onPosted }) {
+  const { addToast } = useToast();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    if (!canBoard) return;
+    try { setData(await ops.listMessages(cardId, 200)); setError(null); } catch (e) { setError(e); }
+  }, [cardId, canBoard]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the Support inbox did
+  useEffect(() => { void load(); }, [load]);
+  if (!canBoard) return <p className="px-4 py-6 text-[12.5px] text-[var(--color-text-tertiary)]">Team notes on internal requests need the Work board.</p>;
+  const messages = Array.isArray(data?.messages) ? data.messages : [];
+  const post = async (e) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    try {
+      await ops.postMessage(cardId, { body: text.trim(), key: requestKey("web_req_note") });
+      setText("");
+      addToast({ variant: "success", title: "Note added. Watchers were told in Work." });
+      await load();
+      onPosted?.();
+    } catch (postError) {
+      addToast({ variant: "error", title: "Couldn’t add the note", description: opsErrorWords(postError) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col">
+      <div data-request-thread="" className="space-y-2 p-4">
+        {error ? <LoadError title="Couldn’t load the notes" message={opsErrorWords(error)} onRetry={() => load()} />
+          : !data ? <div className="flex justify-center py-6"><Spinner /></div>
+          : messages.length === 0 ? <p className="py-6 text-center text-[12.5px] text-[var(--color-text-tertiary)]">No notes yet. This request is internal: no host sees it.</p>
+          : messages.map((m) => (
+            <div key={m.id} className="rounded-xl bg-[var(--color-warning-50)] px-3 py-2 text-[13px] text-[var(--color-text-primary)]">
+              <b className="text-[11px] tracking-wide">TEAM NOTE · </b>{m.deleted ? <i>This note was deleted.</i> : m.body}
+              <small className="block text-[11px] text-[var(--color-text-tertiary)]">{m.author_name} · {ageWords(m.created_at)}</small>
+            </div>
+          ))}
+      </div>
+      {!closed && (
+        <form onSubmit={post} className="sticky bottom-0 flex flex-col gap-2 border-t border-[var(--gray-200)] bg-[var(--color-background-primary)] p-3">
+          <label htmlFor={`request-note-${cardId}`} className="sr-only">Team note</label>
+          <textarea id={`request-note-${cardId}`} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} placeholder="Only the team sees notes."
+            className={`min-h-[64px] w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] p-2 text-[13px] ${FOCUS}`} />
+          <div className="flex items-center justify-between gap-2">
+            <small className="text-[11.5px] text-[var(--color-text-tertiary)]">Visible to admins and support only</small>
+            <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!online || busy || !text.trim()}>Add note</Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** #4111 reported enquiries, kept with Support: a list under the requests, opened in place. */
+function ReportedSection() {
+  const [state, dispatch] = useReducer(reportedEnquiriesReducer, INITIAL_REPORTED_ENQUIRIES_STATE);
+  const [openId, setOpenId] = useState(null);
+  const reload = useCallback(() => loadReportedEnquiries(dispatch, REPORTED_SERVICE), []);
+  useEffect(() => { void reload(); }, [reload]);
+  const rows = Array.isArray(state.rows) ? state.rows : [];
+  const open = openId ? rows.find((r) => r.id === openId) || null : null;
+  if (state.status === "loading" && rows.length === 0) return null;
+  if (state.status === "error" && rows.length === 0) {
+    return <div className="p-4"><LoadError title="Couldn’t load reported enquiries" message={state.loadError} onRetry={() => reload()} /></div>;
+  }
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Reported enquiries" className="border-t border-[var(--gray-200)]">
+      <h3 className="px-4 pt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">{`Reported enquiries · ${rows.length}`}</h3>
+      {open ? (
+        <div className="p-3">
+          <ReportedEnquiryThread row={reportedRow(open)} state={state} onClose={() => setOpenId(null)}
+            onDismiss={async (id) => { if (await runReportedEnquiryAction(dispatch, REPORTED_SERVICE, { id, kind: "dismiss" })) setOpenId(null); }}
+            onAskBlock={(id) => dispatch({ type: "ask_block", id })}
+            onCancelBlock={() => dispatch({ type: "cancel_block" })}
+            onConfirmBlock={async (id) => { if (await runReportedEnquiryAction(dispatch, REPORTED_SERVICE, { id, kind: "block" })) setOpenId(null); }} />
+        </div>
+      ) : (
+        <ul className="flex flex-col">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <button type="button" data-reported-row={r.id} onClick={() => setOpenId(r.id)}
+                className={`flex w-full min-w-0 items-baseline justify-between gap-2 border-b border-[var(--gray-100)] px-4 py-2.5 text-left hover:bg-[var(--gray-50)] ${FOCUS}`}>
+                <span className="min-w-0 truncate text-[13px] font-medium text-[var(--color-text-primary)]">{[r.guest_name, r.brand_name].filter(Boolean).join(" · ") || "Reported enquiry"}</span>
+                <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{formatReportedAt(r.reported_at)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** The support rota switch (was the Support page's "Available for support"). */
+function AvailabilitySwitch() {
+  const { session } = useAuth();
+  const myId = session?.user?.id || null;
+  const [state, setState] = useState({ loaded: false, onRoster: false, available: false, busy: false, error: null });
+  useEffect(() => {
+    if (!myId) return undefined;
+    let live = true;
+    listSupportStaffRoster().then((rows) => {
+      if (!live) return;
+      const mine = (rows || []).find((row) => row.user_id === myId);
+      setState((prev) => ({ ...prev, loaded: true, onRoster: !!mine?.enabled, available: Boolean(mine?.enabled && mine?.available) }));
+    }).catch((cause) => {
+      if (live) setState((prev) => ({ ...prev, loaded: true, error: cause?.message || "Couldn’t read the support rota." }));
+    });
+    return () => { live = false; };
+  }, [myId]);
+  if (!state.loaded || !state.onRoster) return null;
+  const toggle = async (next) => {
+    setState((prev) => ({ ...prev, busy: true, error: null }));
+    const result = await changeSupportAvailability({ next, current: state.available, setAvailable: setSupportAvailable });
+    setState((prev) => ({ ...prev, busy: false, available: result.available, error: result.message }));
+  };
+  return (
+    <div className="flex flex-col gap-0.5">
+      <Toggle label="Available for support" checked={state.available} disabled={state.busy} onChange={(next) => void toggle(next)} />
+      <p role={state.error ? "alert" : "status"} className={`text-[11.5px] ${state.error ? "text-[var(--color-error-700)]" : "text-[var(--color-text-tertiary)]"}`}>
+        {state.error || (state.available ? AVAILABLE_ON_MESSAGE : AVAILABLE_OFF_MESSAGE)}
+      </p>
+    </div>
+  );
+}

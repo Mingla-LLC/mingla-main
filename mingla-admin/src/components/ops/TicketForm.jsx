@@ -51,9 +51,10 @@ function FieldError({ id, words }) {
  * "brand_group"), brandId, initialTitle, initialWhatIsWrong, initialType, initialProductArea,
  * onDirtyChange(dirty): told when the form gains or loses edits, and
  * stickyActions: keep Make ticket / Cancel in view at the bottom of a
- * scrolling side panel.
+ * scrolling side panel. #4677: heading and submitLabel let New request reuse
+ * this form for Internal only (defaults unchanged everywhere else).
  */
-export function TicketForm({ config, online, headingRef, onCreated, onCancel, onOpenCard, onLinked, onDirtyChange, stickyActions = false, conversation = null, createdFrom = "board", brandId = null, initialTitle = "", initialWhatIsWrong = "", initialType = "bug", initialProductArea = "" }) {
+export function TicketForm({ heading = "New ticket", submitLabel = "Make ticket", config, online, headingRef, onCreated, onCancel, onOpenCard, onLinked, onDirtyChange, stickyActions = false, conversation = null, createdFrom = "board", brandId = null, initialTitle = "", initialWhatIsWrong = "", initialType = "bug", initialProductArea = "" }) {
   const { addToast } = useToast();
   const directory = usePeopleDirectory();
   const team = directory.people.length ? directory.people : (config?.team || []);
@@ -163,7 +164,7 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
 
   return (
     <form onSubmit={submit} noValidate data-ticket-form="" className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-4 shadow-[var(--shadow-sm)]">
-      <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">New ticket</h2>
+      <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">{heading}</h2>
 
       <fieldset className="flex min-w-0 flex-col gap-1">
         <legend className={LABEL}>Type</legend>
@@ -297,7 +298,7 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
         {submitFailed && (
           <p role="alert" data-ticket-submit-notice="" className="w-full break-words text-[13px] text-[var(--color-error-700)]">{submitFailed}</p>
         )}
-        <Button type="submit" className="min-h-11" loading={busy} disabled={!online || busy}>Make ticket</Button>
+        <Button type="submit" className="min-h-11" loading={busy} disabled={!online || busy}>{submitLabel}</Button>
         <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
       </div>
     </form>

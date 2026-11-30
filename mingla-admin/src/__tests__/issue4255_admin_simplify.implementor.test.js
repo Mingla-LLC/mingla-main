@@ -401,7 +401,7 @@ describe("S-3 Work: one filter, four tabs, one layout", () => {
     assert.ok(!/NeedsAttention|AttentionChips|PersonChips|parseWorkTab|WorkToday|WorkWeek|WorkMonth/.test(page));
     // The board reads only while it is on screen; the period tabs read their window.
     assert.match(page, /useOpsWork\(\{ who, week: query\.week, owner: ownerFilter, q: view\.q, limit: BOARD_LIMIT, perStatus: true, subtasks: showSubtasks, goalId, enabled: onBoard \}\)/); // #4270 rework: per column; #4255 W2: subtasks and a goal
-    assert.match(page, /enabled: !onBoard,/);
+    assert.match(page, /enabled: !onBoard && canBoard,/); // [TEST-MOD #4677] the period tabs read only for people with the Work board
     assert.ok(!fs.existsSync(path.join(SRC, "components/ops/NeedsAttention.jsx")));
     assert.ok(!/WorkGroups/.test(code("components/ops/WorkBoard.jsx")));
   });

@@ -115,6 +115,11 @@ export function fetchConversationTickets(supportTicketIds) {
   return call(() => supabase.rpc("issue_4420_conversation_tickets", { p_support_ticket_ids: supportTicketIds }));
 }
 export const searchConversations = (query) => call(() => supabase.rpc("issue_4420_conversation_search", { p_query: query }));
+// #4677: the Work Support panel (requests: ticket cards and their host
+// conversations) and New request, Message a host. Both are database functions
+// added by 20281218014677_issue_4677_support_requests_in_work.sql.
+export const listRequests = (filter = "open") => call(() => supabase.rpc("issue_4677_requests", { p_filter: filter }));
+export const createRequest = (request, requestKey) => call(() => supabase.rpc("issue_4677_request_create", { p_request: request, p_request_key: requestKey }));
 export const ensureTicketSignal = (cardId) => call(() => supabase.rpc("issue_4420_ticket_signal_ensure", { p_card_id: cardId }));
 export const mirrorTicketGithub = (cardId) => call(() => supabase.rpc("issue_4420_ticket_github_mirror", { p_card_id: cardId }));
 export const searchLinks = (kind, query) => call(() => supabase.rpc("ops_link_search", { p_kind: kind, p_query: query }));

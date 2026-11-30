@@ -272,7 +272,10 @@ describe("T-3 the ticket form: the creator chooses the owner", () => {
     assert.match(header, /onNewTicket\(\); close\(\);/);
     const page = code("pages/WorkBoardPage.jsx");
     assert.match(page, /onNewTicket=\{\(\) => go\(\{ newticket: true \}\)\}/);
-    assert.match(page, /<TicketForm/);
+    // [TEST-MOD #4677] "Ticket" is "Request" now: the page opens RequestForm,
+    // whose Internal only kind is this same TicketForm.
+    assert.match(page, /<RequestForm/);
+    assert.match(code("components/ops/RequestForm.jsx"), /<TicketForm/);
     assert.match(page, /"newticket"/);
   });
 });

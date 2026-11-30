@@ -73,7 +73,8 @@ const SHELL_FILES = { SIDEBAR, HEADER, SHELL, PAGE_HEADER, CRUMBS };
 // (lib/access.js TEAM_NAV_GROUP) has no label. #4130 + #3872: the Creator Program pages joined Outreach,
 // so no Programs group.
 // #4383: Communications sits after Support.
-const APPROVED_LABELS = ["Home", "Outreach", "Support", "Communications", "Business", "Money", "Explorer app", "Growth", "Company", "System"];
+// [TEST-MOD #4677] the Support group is retired (Support lives in Work).
+const APPROVED_LABELS = ["Home", "Outreach", "Communications", "Business", "Money", "Explorer app", "Growth", "Company", "System"];
 const ALL_IDS = NAV_ITEMS.map((i) => i.id);
 const KNOWN = ["home", ...ALL_IDS];
 const AREAS = Object.values(AREA);

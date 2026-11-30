@@ -52,34 +52,23 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
     functions: Object.freeze([]),
   }),
   support: Object.freeze({
-    page: "support",
+    // #4677: Support lives in Work. The Support page and its desk are retired;
+    // requests (a Work ticket card and its host conversation) are listed and
+    // worked in the Work Support panel. support-send is reached by the
+    // panel's composer (components/support/SupportComposer.jsx). Reported
+    // enquiries (#4111) stay in the panel with Dismiss and Block everywhere.
+    page: "work-board",
     area: SUPPORT,
-    panel: "pages/SupportDeskPage.jsx",
-    // #4382: staff threads are support tickets now; the desk writes only
-    // through the support-* Edge Functions (the retired internal-thread RPCs
-    // are gone).
-    // #4226 Phase 2: people lookups use the People classifier
-    // (admin_people_lookup), one owner with People. #4420 rework 3: full
-    // admins and active Support staff may call it (the inbox still loads
-    // without it).
-    // #4453: "Ready for review" on a website change request
-    // (issue_4453_website_request_ready, guarded by
-    // issue_3720_support_operator_required like the desk's other writes).
-    // #4420 (step 5): the chat inbox also lists the Work tickets linked to a
-    // conversation (Support staff only) and shows reported enquiries with
-    // Dismiss and Block everywhere (the same RPCs and guard the retired
-    // Reported enquiries tab used; step 6 folded that row in here).
+    panel: "components/ops/SupportPanel.jsx",
     rpcs: Object.freeze([
       "admin_enquiry_block_everywhere",
       "admin_enquiry_dismiss_report",
       "admin_list_reported_enquiries",
       "admin_people_lookup",
-      "issue_4420_conversation_tickets",
       "issue_4453_website_request_ready",
+      "issue_4677_requests",
     ]),
-    // support-send is reached by the ticket panel's composer
-    // (components/support/SupportComposer.jsx), not by the page itself.
-    functions: Object.freeze(["support-claim", "support-set-status"]),
+    functions: Object.freeze(["support-send"]),
   }),
   // #4420: its own Communications screen (was a Community tab), same area.
   "feature-guide": Object.freeze({
@@ -213,10 +202,11 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
     ]),
     functions: Object.freeze([]),
   }),
+  // #4677: support roles moved to Company > Team and roles (one place).
   team: Object.freeze({
-    page: "support",
+    page: "admin",
     area: ADMIN,
-    panel: "components/community/TeamRolesPanel.jsx",
+    panel: "pages/AdminPage.jsx",
     rpcs: Object.freeze([
       "issue_3988_admin_people",
       "issue_3988_remove_orphan_staff",
@@ -226,7 +216,7 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
   }),
 });
 
-/** #4383: the rows that are a tab of the Support page (#4420: Community is retired). */
+/** #4383: the rows that are a tab of the Support page (#4420: Community is retired; #4677: so is Support, so none). */
 export const SUPPORT_COMMUNITY_TAB_ROWS = Object.freeze(
   Object.keys(COMMUNITY_SUPPORT_TAB_CONTRACT).filter((id) =>
     COMMUNITY_SUPPORT_TAB_CONTRACT[id].page === "support"),
