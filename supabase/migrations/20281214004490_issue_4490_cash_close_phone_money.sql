@@ -28,7 +28,11 @@
 --      first; the new branch is inside the tab-settlement block).
 --   2. finalize: a mismatch also writes metadata.provider_money_review with the
 --      provider's amount, currency and reference.
---   3. pg_venue_order_mint_refund accepts late_payment_no_value, only when
+--   3. pg_venue_order_mint_refund takes the PaymentIntent (Stripe) or the
+--      Paystack reference as the refund's provider reference, for every venue
+--      refund kind: the runner and both refund webhooks match on those, and
+--      the charge id it took first could not be refunded or matched.
+--      It accepts late_payment_no_value, only when
 --      requested by the system (and the system only for that kind), and gives
 --      back the whole application fee on it (Mingla's fee and the platform
 --      service fee), as the ticket late reversal does.
@@ -188,6 +192,24 @@ SELECT pg_temp.issue_4490_cc_patch(
     v_order.mingla_fee_cents + CASE WHEN p_refund_kind = 'late_payment_no_value'
       THEN coalesce(v_order.platform_service_fee_cents, 0) ELSE 0 END,
     v_fee,$new$);
+
+-- The refund's provider reference is what the refund runner and both refund
+-- webhooks match on: Stripe refunds.create({payment_intent}) and the Stripe
+-- refund webhook compare the PaymentIntent id; the Paystack refund webhook
+-- compares the transaction REFERENCE. The old choice put stripe_charge_id
+-- first, which the payment webhooks always set (a ch_ id on Stripe, the
+-- numeric transaction id on Paystack), so a venue refund could not be sent or
+-- matched. Every venue refund kind now takes the PaymentIntent (Stripe) or the
+-- Paystack reference first.
+SELECT pg_temp.issue_4490_cc_patch(
+  'public.pg_venue_order_mint_refund(uuid,text,text,uuid,text)'::regprocedure,
+  $old$    coalesce(v_order.stripe_charge_id, v_order.stripe_payment_intent_id,
+             v_order.paystack_reference, 'venue_order:' || p_order_id::text),$old$,
+  $new$    CASE WHEN coalesce(v_order.provider, 'stripe') = 'paystack'
+         THEN coalesce(v_order.paystack_reference, v_order.stripe_payment_intent_id,
+                       'venue_order:' || p_order_id::text)
+         ELSE coalesce(v_order.stripe_payment_intent_id, v_order.stripe_charge_id,
+                       'venue_order:' || p_order_id::text) END,$new$);
 
 SELECT pg_temp.issue_4490_cc_patch(
   'public.pg_venue_order_mint_refund(uuid,text,text,uuid,text)'::regprocedure,

@@ -572,7 +572,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4637 merge of current main 73f103f5e3: kept the seven Ari replay skips and all #4490/#4640 rows in filename order; re-sealed.
 // issue #4656 composer fit: registered the issue_4656_composer_fit render test (run by jest.issue1780.render.cjs) in the #873 guest-status roster suite's expectedFiles and originPaths; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4490 no cash over phone money: registered migration 20281214004490 in the #1857, #1931 and #2117 replay inventories (it patches pg_venue_order_finalize_payment, pg_venue_order_mint_refund and biz_venue_tab_close in place and adds issue_4490_mark_card_bill_cancelled over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed.
-export const BOOTSTRAP_SHA256 = "72dc6e623c0a50b4ace1623dcea040e5a0a726c1a25bb8db27330be50cdbe37f";
+// issue #4490 no cash over phone money: the #1931 and #2117 filtered replays skip 20281214004490 (EXACT filename), as they skip the ops_stock and ops_o5 migrations whose function bodies it patches; covered by the unfiltered full-chain lanes; re-sealed.
+export const BOOTSTRAP_SHA256 = "ad7d351722502100aebe83af130cedbb8780cba6cc889001a394be5e7dc24143";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
