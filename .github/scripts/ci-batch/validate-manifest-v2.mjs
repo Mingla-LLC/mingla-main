@@ -828,7 +828,9 @@ export function phase3dContractDigest(manifest) {
 // issue #4637 merge of current main 73f103f5e3: kept the seven Ari replay skips and all #4490/#4640 rows in filename order; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4656 composer fit: re-sealed after registering the issue_4656_composer_fit render test in the #873 guest-status roster suite; MANIFEST.json phase3eContractSha256 matches.
 // issue #4490 no cash over phone money: registered migration 20281214004490 in the #1857, #1931 and #2117 replay inventories (it patches pg_venue_order_finalize_payment, pg_venue_order_mint_refund and biz_venue_tab_close in place and adds issue_4490_mark_card_bill_cancelled over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "6e3c1ddf566c36e70bd75abe1e78da3f3406e2997466edcce9e0bbc5784e4d1b";
+// issue #4490 venue refund reference: registered migration 20281215004490 in the #1857, #1931 and #2117 replay inventories after 20281214004490; the #1931 and #2117 filtered replays skip both (EXACT filenames), as they skip the ops_stock and ops_o5 migrations whose function bodies they patch; covered by the unfiltered full-chain lanes and the #3645 D1 implementor suite; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3969 step 3 profile access: listed migration 20281216003969 (renamed from 20281214003969 to sort after 20281215004490) after 20281215004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "a9053fb22f1487a4ea5d6109d6cdb821c1f8e1cccf79a2408d3a959ef9006f6e";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

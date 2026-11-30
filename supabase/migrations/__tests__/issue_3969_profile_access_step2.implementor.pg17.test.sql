@@ -587,11 +587,15 @@ BEGIN
       RAISE EXCEPTION 'S-10: anon holds % on profiles', v_priv;
     END IF;
   END LOOP;
-  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE'] LOOP
+  -- SELECT narrowed to the public columns by step 3 (20281216003969).
+  FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE'] LOOP
     IF NOT has_table_privilege('authenticated', 'public.profiles', v_priv) THEN
       RAISE EXCEPTION 'S-10: authenticated lost % on profiles (installed apps need it)', v_priv;
     END IF;
   END LOOP;
+  IF NOT has_column_privilege('authenticated', 'public.profiles', 'id', 'SELECT') THEN
+    RAISE EXCEPTION 'S-10: authenticated lost SELECT on the public profile columns';
+  END IF;
   IF has_table_privilege('authenticated', 'public.profiles_with_segment', 'SELECT')
      OR has_table_privilege('anon', 'public.profiles_with_segment', 'SELECT') THEN
     RAISE EXCEPTION 'S-10: profiles_with_segment is still readable by a client role';
