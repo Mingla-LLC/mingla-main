@@ -785,7 +785,8 @@ begin
     -- [TEST-MOD-APPROVED #3720] Wave 6 adds two read-only membership checks:
     -- the shared active-member predicate and the guarded Data room audit RPC.
     -- #4130: plus the owner-only, read-only admin_team_last_active reader on Team and roles.
-    'public.admin_team_activate_self,public.admin_team_directory,public.admin_team_guard_exclusive,public.admin_team_last_active,public.admin_team_list,public.admin_team_my_access,public.admin_team_role,public.admin_team_set_member,public.issue_3720_active_team_member,public.issue_3720_log_data_room_access');
+    -- [TEST-MOD-APPROVED #4637] Ari health adds one read-only active-host-team check.
+    'public.admin_team_activate_self,public.admin_team_directory,public.admin_team_guard_exclusive,public.admin_team_last_active,public.admin_team_list,public.admin_team_my_access,public.admin_team_role,public.admin_team_set_member,public.ari_health_user_is_outside_host,public.issue_3720_active_team_member,public.issue_3720_log_data_room_access');
   perform pg_temp.t3802b_check('B-13', 'triggers on the two membership tables',
     (select string_agg(t.tgrelid::regclass::text || '.' || t.tgname || '/' || t.tgenabled::text, ',' order by t.tgname)
        from pg_trigger t

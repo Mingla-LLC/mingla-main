@@ -22,9 +22,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 function option(name, fallback = null) {
   const prefix = `--${name}=`;
-  return process.argv.find((value) => value.startsWith(prefix))?.slice(
-    prefix.length,
-  ) ?? fallback;
+  return (
+    process.argv
+      .find((value) => value.startsWith(prefix))
+      ?.slice(prefix.length) ?? fallback
+  );
 }
 
 /**
@@ -39,17 +41,58 @@ export function assertGeminiRun(run) {
   }
 }
 
+export function assertAttestedRuntimeIdentity(run) {
+  const identity = run.runtime_identity;
+  if (
+    typeof identity?.prompt_version !== "string" ||
+    typeof identity?.model_id !== "string" ||
+    !/^[0-9a-f]{64}$/.test(identity?.tool_registry_digest ?? "") ||
+    !Number.isInteger(identity?.tool_count) ||
+    identity.tool_count <= 0
+  ) {
+    throw new Error("run is missing its source-derived runtime identity");
+  }
+}
+
+const IDENTITY_FIELDS = ["prompt_version", "model_id", "tool_registry_digest"];
+
+/** Compare an already-loaded run so run-live can gate before recording it. */
+export function gateRun(baseline, run) {
+  assertGeminiRun(run);
+  const verdict = compareToBaseline(baseline, run);
+  const requiredIdentity = baseline.required_runtime_identity ?? null;
+  const actualIdentity = run.runtime_identity ?? null;
+  const identityMismatches = requiredIdentity
+    ? IDENTITY_FIELDS.flatMap((field) =>
+        requiredIdentity[field] === actualIdentity?.[field]
+          ? []
+          : [
+              {
+                suite: `runtime_identity.${field}`,
+                before: requiredIdentity[field] ?? null,
+                after: actualIdentity?.[field] ?? null,
+                drop: null,
+                reason: "identity_mismatch",
+              },
+            ],
+      )
+    : [];
+  return {
+    ...verdict,
+    ok: verdict.ok && identityMismatches.length === 0,
+    drops: [...verdict.drops, ...identityMismatches],
+  };
+}
+
 export function runGate(baselinePath, runPath) {
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
   const run = JSON.parse(readFileSync(runPath, "utf8"));
-  assertGeminiRun(run);
-  const verdict = compareToBaseline(baseline, run);
-  const lines = Object.keys({ ...baseline.scores, ...run.scores }).map((
-    suite,
-  ) =>
-    `${suite}: baseline ${baseline.scores?.[suite] ?? "-"} → run ${
-      run.scores?.[suite] ?? "missing"
-    }`
+  const verdict = gateRun(baseline, run);
+  const lines = Object.keys({ ...baseline.scores, ...run.scores }).map(
+    (suite) =>
+      `${suite}: baseline ${baseline.scores?.[suite] ?? "-"} → run ${
+        run.scores?.[suite] ?? "missing"
+      }`,
   );
   return { verdict, lines, baselineRun: baseline.run_id, runId: run.run_id };
 }
@@ -69,11 +112,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const run = JSON.parse(readFileSync(runPath, "utf8"));
     try {
       assertGeminiRun(run);
+      assertAttestedRuntimeIdentity(run);
     } catch (error) {
       console.error(`Ari eval gate: ${error.message}`);
       process.exit(2);
     }
-    writeFileSync(baselinePath, `${JSON.stringify(baselineFromRun(run), null, 2)}\n`);
+    writeFileSync(
+      baselinePath,
+      `${JSON.stringify(baselineFromRun(run), null, 2)}\n`,
+    );
     console.log(`baseline ${baselinePath} now run ${run.run_id}`);
     process.exit(0);
   }
@@ -93,7 +140,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         `  FAIL ${drop.suite}: ${
           drop.reason === "missing"
             ? "missing from the run"
-            : `dropped ${drop.drop} points`
+            : drop.reason === "identity_mismatch"
+              ? `expected ${JSON.stringify(drop.before)}, got ${JSON.stringify(
+                  drop.after,
+                )}`
+              : `dropped ${drop.drop} points`
         }`,
       );
     }

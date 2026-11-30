@@ -20,7 +20,8 @@ const partnerBinding =
 Deno.test("#2019 tester: proposal and confirmation authorization ordering is fail-closed", async () => {
   const chat = await read("agent-chat/index.ts");
   const confirm = await read("agent-confirm-action/index.ts");
-  // [TEST-MOD-APPROVED #3429] Two changes, and only two.
+  // [TEST-MOD-APPROVED #3429] The earlier rework made two changes.
+  // [TEST-MOD-APPROVED #4637] Proposal authorization is paired by exact args.
   //
   // (1) ANCHOR TO THE REFLOWED SHAPE. This searched for the one-line literal
   //     `await authorizeAgentTool(tool, gemini.toolCall.args`. `deno fmt`
@@ -33,11 +34,11 @@ Deno.test("#2019 tester: proposal and confirmation authorization ordering is fai
   //
   // (2) SPLIT THE ASSERTION, so each failure mode says what happened.
   //
-  // The ordering check is an INTERLEAVE rather than "first persist at or after
-  // the authorize". The old forward-only indexOf could not fail: with a persist
-  // moved above its authorize, the search simply found the next one below and
-  // passed. Pairing each authorize with the persist that follows it catches
-  // that, which is the mutation this test exists to survive.
+  // The ordering check binds each persist to an authorization of that exact
+  // toolArgs expression. A raw call-count comparison is no longer sound:
+  // batch proposals authorize every additional item, and read tools authorize
+  // without persisting a proposal. The same-args pairing still catches a
+  // persist moved above or detached from its authorization.
   //
   // KNOWN AND DELIBERATELY OUT OF SCOPE: `terminalizeProposalForTaskReplacement`
   // updates `agent_pending_actions` at line ~1694, BEFORE the authorize at
@@ -55,20 +56,36 @@ Deno.test("#2019 tester: proposal and confirmation authorization ordering is fai
   const persistIndices = [...chat.matchAll(/return await commitPendingTurn\(\{/gs)]
     .map((m) => m.index ?? -1);
   assert(
-    persistIndices.length === authIndices.length,
-    `agent-chat has ${authIndices.length} authorize site(s) but ` +
-      `${persistIndices.length} proposal-persist site(s) — every persisted proposal ` +
-      "needs its own authorization immediately before it.",
+    persistIndices.length > 0,
+    "agent-chat proposal-persist site NOT FOUND — commitPendingTurn changed shape.",
   );
-  for (let i = 0; i < authIndices.length; i++) {
+  let previousPersist = -1;
+  for (let i = 0; i < persistIndices.length; i++) {
+    const persistBoundary = chat.slice(
+      persistIndices[i],
+      persistIndices[i] + 2400,
+    );
+    const toolArgsMatch = /toolArgs:\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)/
+      .exec(persistBoundary);
     assert(
-      authIndices[i] < persistIndices[i] &&
-        (i + 1 === authIndices.length || persistIndices[i] < authIndices[i + 1]),
+      toolArgsMatch !== null,
+      `proposal-persist site ${i + 1} has no statically identifiable toolArgs expression.`,
+    );
+    const toolArgs = toolArgsMatch![1];
+    const escapedToolArgs = toolArgs.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const authorizationWindow = chat.slice(previousPersist + 1, persistIndices[i]);
+    const exactAuthorization = new RegExp(
+      `await\\s+authorizeAgentTool\\([\\s\\S]{0,500}?${escapedToolArgs}`,
+    );
+    assert(
+      exactAuthorization.test(authorizationWindow),
       "PROPOSAL PERSISTED BEFORE AUTHORIZATION: persist site " + (i + 1) +
-        " is not preceded by its own authorizeAgentTool call. Runtime proof of the " +
+        ` writes ${toolArgs} without an authorization of those exact args. ` +
+        "Runtime proof of the " +
         "correct order (#3429, real stack): biz_role_rank + " +
         "biz_brand_effective_rank_for_caller, then POST /rest/v1/agent_pending_actions.",
     );
+    previousPersist = persistIndices[i];
   }
   const finalArgs = confirm.indexOf("const finalArgs");
   const confirmAuthMatch = /await\s+authorizeAgentTool\(\s*tool\s*,\s*finalArgs/s

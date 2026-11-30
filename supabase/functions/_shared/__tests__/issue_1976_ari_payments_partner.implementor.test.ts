@@ -15,14 +15,14 @@ import {
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   classifyPartnerDisconnectError,
-  DOMAIN_TOOLS,
   DOMAIN_READ_ONLY,
+  DOMAIN_TOOLS,
 } from "../agentDomainTools.ts";
 import { AGENT_TOOL_AUTHORIZATION } from "../agentToolAuthorization.ts";
 import {
   ARI_CAPABILITY_INDEX,
-  PROMPT_VERSION,
   buildSystemPrompt,
+  PROMPT_VERSION,
 } from "../agentSystemPrompt.ts";
 import { ToolError } from "../agentToolHelpers.ts";
 
@@ -126,7 +126,9 @@ Deno.test("#1976 implementor: three partner/payments tools are registered read-o
 });
 
 Deno.test("#1976 implementor: payout + tax tools are finance-gated read-only", () => {
-  for (const name of ["get_payout_status", "get_tax_status", "get_partner_status"]) {
+  for (
+    const name of ["get_payout_status", "get_tax_status", "get_partner_status"]
+  ) {
     assert(DOMAIN_READ_ONLY.has(name), `${name} must be read-only`);
     assertEquals(AGENT_TOOL_AUTHORIZATION[name], {
       requiredRole: "finance_manager",
@@ -143,7 +145,7 @@ Deno.test("#1976 implementor: payout + tax tools are finance-gated read-only", (
 Deno.test("#1976 implementor: prompt v16 advertises enriched payout/tax copy", () => {
   // [TEST-MOD-APPROVED #1980] prompt version advanced for marketing/growth tools.
   // [TEST-MOD-APPROVED #1981] prompt v17→v18 for refund/cancel discovery (append-only auth).
-  assertEquals(PROMPT_VERSION, "v42"); // #4599 confirm-before-claim rules on top of v41
+  assertEquals(PROMPT_VERSION, "v45"); // #4637 Wave 3 answer-shape contract
   // #3355 Wave B: tools are advertised by the capability index (it feeds
   // each tool's generated description), no longer pasted into the prompt.
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false }) +
@@ -280,7 +282,10 @@ Deno.test("#1976 implementor: get_tax_status stays available when the tax edge f
     { brand_id: BRAND },
     brandScopeClient({
       invoke: () => {
-        throw new ToolError("EDGE_FAILED", "brand-tax-registrations-list: boom");
+        throw new ToolError(
+          "EDGE_FAILED",
+          "brand-tax-registrations-list: boom",
+        );
       },
     }) as never,
     USER,

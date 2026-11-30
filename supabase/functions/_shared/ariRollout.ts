@@ -46,6 +46,11 @@ export interface AriRolloutRow {
   rollout_percent: unknown;
 }
 
+export interface AriRolloutDecision {
+  on: boolean;
+  config: Record<string, unknown>;
+}
+
 /** The explicit override from this function's environment. */
 export function ariUnderstandFirstOverride(): boolean | null {
   return ariUnderstandFirstOverrideFrom(
@@ -89,58 +94,126 @@ export function ariRolloutBucket(brandId: string): number {
 }
 
 /** Whether the rollout rows switch the new behaviour on for one brand. */
+export function ariRolloutRowCovers(
+  row: AriRolloutRow,
+  brandId: string | null,
+): boolean {
+  if (!(LIVE_ROLLOUT_STATUSES as readonly string[]).includes(row.status)) {
+    return false;
+  }
+  const audience = row.audience && typeof row.audience === "object" &&
+      !Array.isArray(row.audience)
+    ? row.audience as Record<string, unknown>
+    : {};
+  const percent = typeof row.rollout_percent === "number"
+    ? row.rollout_percent
+    : 0;
+  if (audience.all === true) return true;
+  if (
+    (row.status === "active" || row.status === "completed") && percent >= 100
+  ) return true;
+  if (!brandId) return false;
+  const listed = Array.isArray(audience.brand_ids) &&
+    audience.brand_ids.some((id) =>
+      typeof id === "string" && id.toLowerCase() === brandId.toLowerCase()
+    );
+  if (listed) return true;
+  return percent > 0 && ariRolloutBucket(brandId) < percent;
+}
+
 export function ariRolloutCovers(
   rows: readonly AriRolloutRow[],
   brandId: string | null,
 ): boolean {
-  for (const row of rows) {
-    if (
-      !(LIVE_ROLLOUT_STATUSES as readonly string[]).includes(row.status)
-    ) continue;
-    const audience = row.audience && typeof row.audience === "object" &&
-        !Array.isArray(row.audience)
-      ? row.audience as Record<string, unknown>
-      : {};
-    const percent = typeof row.rollout_percent === "number"
-      ? row.rollout_percent
-      : 0;
-    if (audience.all === true) return true;
-    if (
-      (row.status === "active" || row.status === "completed") &&
-      percent >= 100
-    ) return true;
-    if (!brandId) continue;
-    const listed = Array.isArray(audience.brand_ids) &&
-      audience.brand_ids.some((id) =>
-        typeof id === "string" && id.toLowerCase() === brandId.toLowerCase()
-      );
-    if (listed) return true;
-    if (percent > 0 && ariRolloutBucket(brandId) < percent) return true;
-  }
-  return false;
+  return rows.some((row) => ariRolloutRowCovers(row, brandId));
 }
 
-let rolloutCache: { rows: AriRolloutRow[]; at: number } | null = null;
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function mergeAriRolloutConfig(
+  base: Record<string, unknown>,
+  override: Record<string, unknown>,
+  depth = 0,
+): Record<string, unknown> {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    const baseChild = plainRecord(merged[key]);
+    const overrideChild = plainRecord(value);
+    merged[key] = baseChild && overrideChild && depth < 3
+      ? mergeAriRolloutConfig(baseChild, overrideChild, depth + 1)
+      : value;
+  }
+  return merged;
+}
+
+/** Runtime config plus any matching audience-scoped override for this brand. */
+export function ariRolloutConfigForBrand(
+  base: Record<string, unknown>,
+  rows: readonly AriRolloutRow[],
+  brandId: string | null,
+): Record<string, unknown> {
+  const covering = rows.filter((row) => ariRolloutRowCovers(row, brandId));
+  // General rollout config is applied first; an explicit brand allow-list is
+  // most specific and therefore wins when both rows cover the same brand.
+  covering.sort((a, b) => {
+    const specific = (row: AriRolloutRow): number => {
+      const audience = plainRecord(row.audience);
+      return Array.isArray(audience?.brand_ids) ? 1 : 0;
+    };
+    return specific(a) - specific(b);
+  });
+  return covering.reduce((config, row) => {
+    const audienceConfig = plainRecord(plainRecord(row.audience)?.config);
+    return audienceConfig
+      ? mergeAriRolloutConfig(config, audienceConfig)
+      : config;
+  }, { ...base });
+}
+
+interface AriRolloutCacheEntry {
+  rows: AriRolloutRow[];
+  config: Record<string, unknown>;
+  at: number;
+}
+
+const rolloutCache = new Map<string, AriRolloutCacheEntry>();
 
 /** Test seam: forget the cached rollout read. */
 export function resetAriRolloutCache(): void {
-  rolloutCache = null;
+  rolloutCache.clear();
 }
 
 async function readRolloutRows(
   service: Pick<SupabaseClient, "from">,
+  versionKey: string,
   now: number,
-): Promise<AriRolloutRow[]> {
-  if (rolloutCache && now - rolloutCache.at < ROLLOUT_TTL_MS) {
-    return rolloutCache.rows;
+): Promise<AriRolloutCacheEntry> {
+  const cached = rolloutCache.get(versionKey);
+  if (cached && now - cached.at < ROLLOUT_TTL_MS) {
+    return cached;
   }
   let rows: AriRolloutRow[] = [];
+  let config: Record<string, unknown> = {};
   try {
     const version = await service.from("ari_runtime_versions")
-      .select("id")
-      .eq("version_key", ARI_UNDERSTAND_FIRST_VERSION_KEY)
+      .select("id,config")
+      .eq("version_key", versionKey)
       .maybeSingle();
-    const id = (version.data as { id?: unknown } | null)?.id;
+    const versionRow = version.data as {
+      id?: unknown;
+      config?: unknown;
+    } | null;
+    const id = versionRow?.id;
+    if (
+      versionRow?.config && typeof versionRow.config === "object" &&
+      !Array.isArray(versionRow.config)
+    ) {
+      config = versionRow.config as Record<string, unknown>;
+    }
     if (!version.error && typeof id === "string") {
       const rollouts = await service.from("ari_rollouts")
         .select("status,audience,rollout_percent")
@@ -151,13 +224,19 @@ async function readRolloutRows(
       } else if (rollouts.error) {
         console.warn(
           "[ari-rollout] rollout read failed",
-          JSON.stringify({ code: rollouts.error.code ?? null }),
+          JSON.stringify({
+            code: rollouts.error.code ?? null,
+            version_key: versionKey,
+          }),
         );
       }
     } else if (version.error) {
       console.warn(
         "[ari-rollout] runtime version read failed",
-        JSON.stringify({ code: version.error.code ?? null }),
+        JSON.stringify({
+          code: version.error.code ?? null,
+          version_key: versionKey,
+        }),
       );
     }
   } catch (error) {
@@ -166,9 +245,35 @@ async function readRolloutRows(
       error instanceof Error ? error.message.slice(0, 120) : "unknown",
     );
     rows = [];
+    config = {};
   }
-  rolloutCache = { rows, at: now };
-  return rows;
+  const entry = { rows, config, at: now };
+  rolloutCache.set(versionKey, entry);
+  return entry;
+}
+
+/** Read any governed Ari runtime switch. A failed or absent read is off. */
+export async function readAriRollout(
+  service: Pick<SupabaseClient, "from">,
+  versionKey: string,
+  brandId: string | null,
+  options: {
+    override?: boolean | null;
+    now?: number;
+  } = {},
+): Promise<AriRolloutDecision> {
+  if (options.override !== undefined && options.override !== null) {
+    return { on: options.override, config: {} };
+  }
+  const entry = await readRolloutRows(
+    service,
+    versionKey,
+    options.now ?? Date.now(),
+  );
+  return {
+    on: ariRolloutCovers(entry.rows, brandId),
+    config: ariRolloutConfigForBrand(entry.config, entry.rows, brandId),
+  };
 }
 
 /**
@@ -187,8 +292,12 @@ export async function readAriUnderstandFirst(
     ? options.override
     : ariUnderstandFirstOverride();
   if (override !== null) return override;
-  const rows = await readRolloutRows(service, options.now ?? Date.now());
-  return ariRolloutCovers(rows, brandId);
+  return (await readAriRollout(
+    service,
+    ARI_UNDERSTAND_FIRST_VERSION_KEY,
+    brandId,
+    { override: null, now: options.now },
+  )).on;
 }
 
 const UUID_SHAPE =

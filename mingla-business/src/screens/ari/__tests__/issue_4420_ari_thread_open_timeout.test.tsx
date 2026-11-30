@@ -65,7 +65,11 @@ describe("#4420 Ari thread open never spins forever", () => {
 
   test("the screen wires the timeout and the conversation-list error", () => {
     const src = fs.readFileSync(path.join(__dirname, "..", "AriChatScreen.tsx"), "utf8");
-    expect(src).toMatch(/useStalled\(threadOpening, ARI_THREAD_OPEN_TIMEOUT_MS, threadRetryKey\)/);
+    // [TEST-MOD-APPROVED #4637] The call is multiline after the Ari screen
+    // rebuild; pin all three arguments and their order, independent of format.
+    expect(src).toMatch(
+      /useStalled\(\s*threadOpening,\s*ARI_THREAD_OPEN_TIMEOUT_MS,\s*threadRetryKey,\s*\)/,
+    );
     expect(src).toMatch(/!conversationSelectionReady && conversations\.isError/);
     expect(src).toMatch(/<AriThreadLoadingState\s+failed=\{threadOpenFailed\}\s+retry=\{/);
     expect(src).toMatch(/onPress=\{retryThreadOpen\}/);

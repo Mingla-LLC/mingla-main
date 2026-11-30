@@ -134,6 +134,32 @@ export interface AgentChoiceSubmissionV2 {
   free_text?: string;
 }
 
+export interface AriBatchPresentation {
+  items: {
+    index: number;
+    args_summary: { label: string; value: string }[];
+  }[];
+  shared: { label: string; value: string }[];
+}
+
+export interface AriPaceV1 {
+  v: 1;
+  tier: string;
+  first_word_floor_ms: number;
+  short_floor_ms: number;
+}
+
+export interface AriWorkTrailV1 {
+  v: 1;
+  steps: {
+    label_key: string;
+    label: string;
+    outcome: "ok" | "empty" | "failed";
+  }[];
+  checked_count: number;
+  elapsed_ms: number;
+}
+
 export type AgentChatResponse =
   | {
       kind: "text";
@@ -150,6 +176,8 @@ export type AgentChatResponse =
       flow_state?: AriFlowState | null;
       /** #4453 Website workspace — Ari's one question with tappable answers. */
       site_question?: AriSiteQuestion;
+      pace?: AriPaceV1;
+      work_trail?: AriWorkTrailV1;
     }
   | {
       // #3355 P3: the answered card was no longer current; nothing changed.
@@ -167,17 +195,23 @@ export type AgentChatResponse =
       pending_action_id: string;
       tool_name: string;
       tool_args: Record<string, unknown>;
+      batch?: AriBatchPresentation;
       conversation_id: string;
       message_id: string;
       task_state_revision: number;
       client_turn_id: string;
       attempt_status: "completed";
       conversation_title: string;
+      pace?: AriPaceV1;
+      work_trail?: AriWorkTrailV1;
     }
   | {
       kind: "error";
       code: string;
       message: string;
+      conversation_id?: string;
+      client_turn_id?: string;
+      attempt_status?: "failed";
       retry_after_seconds?: number;
       cooldown_until?: string;
     };
@@ -277,6 +311,7 @@ export interface AriFirstRunHint {
 export interface ConfirmActionArgs {
   pending_action_id: string;
   edited_args?: Record<string, unknown>;
+  batch_indexes?: number[];
   /** #3355 P3: the server returns the next Website setup gap with the receipt. */
   workflow_context?: AriWorkflowContext;
   ari_ui?: AriUiCapabilitiesV2;
@@ -401,6 +436,17 @@ function unwrapAriDomainPayload<T extends { kind: string }>(
     return { kind: "error", code: "EMPTY", message: fallback };
   }
   return data as T;
+}
+
+/** Ari-only transports reuse the same attested envelope boundary. */
+export function parseAgentChatResponsePayload(
+  raw: unknown,
+  fallback = "Ari couldn't respond — try again",
+): AgentChatResponse {
+  return unwrapAriDomainPayload<Exclude<AgentChatResponse, { kind: "error" }>>(
+    raw,
+    fallback,
+  ) as AgentChatResponse;
 }
 
 // ----------------------------------------------------------------------------
@@ -540,10 +586,7 @@ export async function sendAgentMessage(
       message: "Ari returned an empty response",
     };
   }
-  return unwrapAriDomainPayload<Exclude<AgentChatResponse, { kind: "error" }>>(
-    data,
-    "Ari returned an empty response",
-  ) as AgentChatResponse;
+  return parseAgentChatResponsePayload(data, "Ari returned an empty response");
 }
 
 export async function confirmAgentAction(
@@ -631,6 +674,7 @@ export interface AgentMessage {
     tool_name: string;
     args: Record<string, unknown>;
     pending_action_id: string;
+    batch?: AriBatchPresentation;
   } | null;
   tool_results: Record<string, unknown> | null;
   created_at: string;

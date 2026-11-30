@@ -197,7 +197,10 @@ Deno.test("#1999 tester: initial and read-follow-up calls share the sanitized sc
   const followupStart = source.indexOf(
     "// Follow-up Gemini call to summarise the read result",
   );
-  const followupEnd = source.indexOf("const text = followup?.textResponse");
+  const followupEnd = source.indexOf(
+    "let answerFollowup = followup;",
+    followupStart,
+  );
   const loopStart = source.indexOf("let selectedTools =");
   const loopEnd = source.indexOf('if (loopResult.kind === "proposal")');
   assert(initialStart >= 0 && initialEnd > initialStart);
@@ -214,9 +217,13 @@ Deno.test("#1999 tester: initial and read-follow-up calls share the sanitized sc
       /const schemaResponse = schemaErrorResponse\(err\);\s*if \(schemaResponse\) return schemaResponse;/s,
     );
   }
-  // [TEST-MOD-APPROVED #3355] The bounded loop adds a third model boundary.
-  // Provider schema failures are rejected with the same sanitized response
-  // before the loop can convert them into model-outage observations.
+  // [TEST-MOD-APPROVED #3355]
+  // [TEST-MOD-APPROVED #4637] The bounded loop, direct/parallel read
+  // summaries, tool reselection, a bounded second read, and action continuation
+  // now make eight model boundaries. The three tool-bearing primary boundaries
+  // below reject provider schema failures with the same sanitized response;
+  // tool-free summaries cannot reject a schema, while reselection and action
+  // continuation reuse declarations compiled by the primary call.
   const loopBoundary = source.slice(loopStart, loopEnd);
   assertStringIncludes(loopBoundary, "callGemini({");
   assertStringIncludes(loopBoundary, "compileGeminiToolDeclarations(");
@@ -228,7 +235,7 @@ Deno.test("#1999 tester: initial and read-follow-up calls share the sanitized sc
   );
   assertEquals(
     source.match(/\bcallGemini\(\{/g)?.length,
-    3,
+    8,
     "every agent-chat model call must be reviewed when the boundary count changes",
   );
 

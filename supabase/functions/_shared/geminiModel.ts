@@ -85,6 +85,13 @@ export function geminiGenerateContentUrl(
   return `${GEMINI_API_BASE}/${modelId}:generateContent`;
 }
 
+/** Full streaming URL for the pinned model. `alt=sse` stays a query option. */
+export function geminiStreamGenerateContentUrl(
+  modelId: string = GEMINI_MODEL_ID,
+): string {
+  return `${GEMINI_API_BASE}/${modelId}:streamGenerateContent`;
+}
+
 // ── issue #3526 M-3/M-4 — provider error fingerprints ───────────────────────
 //
 // Google returns `{ "error": { "code": 404, "status": "NOT_FOUND", "message": … } }`.

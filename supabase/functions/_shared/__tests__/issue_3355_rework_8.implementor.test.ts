@@ -969,7 +969,10 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   const chat = await Deno.readTextFile(
     new URL("../../agent-chat/index.ts", import.meta.url),
   );
-  assertMatch(chat, /const understandFirst = await readAriUnderstandFirst\(/);
+  assertMatch(
+    chat,
+    /const \[understandFirst, w2Activity, w3Shapes\] = await Promise\.all\(\[/,
+  );
   assertMatch(chat, /: !understandFirst\s*\? "rollout_off"/);
   assertMatch(
     chat,
@@ -979,10 +982,13 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   assertMatch(chat, /activeBrand && understandFirst\s*\? getAriBrandSnapshot/);
   assertMatch(chat, /body\.client_context === undefined \|\| !understandFirst/);
   assertMatch(chat, /understandFirst\s*\? readAriMemoryForTurn/);
-  assertMatch(chat, /if \(!args\.understandFirst\) return args\.text;/);
+  assertMatch(
+    chat,
+    /if \(!args\.understandFirst\) \{[\s\S]*?const truth = verifyAriTruthClaims\(\{[\s\S]*?return preserveSafety\(truth\.text\);\s*\}/,
+  );
   assertEquals(
     [...chat.matchAll(/await guardReplyClaims\(\{\s*understandFirst,/g)].length,
-    3,
+    6,
   );
   const post = await Deno.readTextFile(
     new URL("../agentPostApproval.ts", import.meta.url),

@@ -66,7 +66,11 @@ import {
 } from "../../utils/brandEditReturn";
 import { setupHandoff } from "./setupFlowRoute";
 import { brandSiteKeys } from "../../sites/brandSiteKeys";
-import { ARI_THREAD_OPEN_TIMEOUT_MS, AriThreadLoadingState, useStalled } from "./AriThreadLoadingState";
+import {
+  ARI_THREAD_OPEN_TIMEOUT_MS,
+  AriThreadLoadingState,
+  useStalled,
+} from "./AriThreadLoadingState";
 import { Button } from "../../components/ui/Button";
 import { agentQueryKeys } from "../../hooks/agentQueryKeys";
 import {
@@ -90,10 +94,19 @@ import {
   AriSetupCard,
   AriSkipPaymentsCard,
 } from "../../components/ari/AriSetupCard";
-import { a3NoticeFor, type A3Notice } from "../../components/ari/ariCreateBrandOutcome";
+import {
+  a3NoticeFor,
+  type A3Notice,
+} from "../../components/ari/ariCreateBrandOutcome";
 import { ARI_SETUP_COPY } from "../../components/ari/ariSetupCopy";
-import { redactSensitiveDigits, wantsToSkipPayments } from "../../components/ari/ariRedaction";
-import { useBrandSetupChecklist, useMarkBrandSetupFreeOnly } from "../../hooks/useBrandSetupChecklist";
+import {
+  redactSensitiveDigits,
+  wantsToSkipPayments,
+} from "../../components/ari/ariRedaction";
+import {
+  useBrandSetupChecklist,
+  useMarkBrandSetupFreeOnly,
+} from "../../hooks/useBrandSetupChecklist";
 import {
   ariDraftFor,
   decideAriBrandSwitch,
@@ -121,6 +134,7 @@ import { copyAddressText as copyTextToClipboard } from "../../utils/copyAddressT
 import { submitAriMessageFeedback } from "../../services/ariFeedbackService";
 
 import { useAgentChat } from "../../hooks/useAgentChat";
+import { isAriFailureMessageForPending } from "../../services/ariFailureParity";
 import { useAriAttachments } from "../../hooks/useAriAttachments";
 import { useAriPreferences } from "../../hooks/useAriPreferences";
 import { useConfirmPendingAction } from "../../hooks/useConfirmPendingAction";
@@ -132,7 +146,10 @@ import { useAuth } from "../../context/AuthContext";
 // #4304 part 3 — First Home with Ari (greeting, chips and top bar by stage).
 import { useFirstRunStageContext } from "../../context/FirstRunStageContext";
 import { useShellTabBarVisible } from "../../context/TabBarVisibilityContext";
-import { FirstRunGreeting, FirstRunSetupStage } from "../../components/ari/FirstRunGreeting";
+import {
+  FirstRunGreeting,
+  FirstRunSetupStage,
+} from "../../components/ari/FirstRunGreeting";
 import { useFirstRunStore } from "../../store/firstRunStore";
 import { useAriSeedStore } from "../../store/ariSeedStore";
 import {
@@ -142,7 +159,10 @@ import {
   isFirstRunLocked,
   noBrandSetupCardLayout,
 } from "../../utils/firstRunState";
-import type { AgentMessage, AriFirstRunHint } from "../../services/agentChatService";
+import type {
+  AgentMessage,
+  AriFirstRunHint,
+} from "../../services/agentChatService";
 import {
   carrySitePromptMessage,
   takeCarriedSitePromptMessage,
@@ -187,9 +207,11 @@ const TAB_BAR_CLEARANCE_PX = 80;
 const useFocusEffectSafe: (effect: () => void | (() => void)) => void =
   typeof (expoRouter as { useFocusEffect?: unknown }).useFocusEffect ===
   "function"
-    ? (expoRouter as unknown as {
-        useFocusEffect: (effect: () => void | (() => void)) => void;
-      }).useFocusEffect
+    ? (
+        expoRouter as unknown as {
+          useFocusEffect: (effect: () => void | (() => void)) => void;
+        }
+      ).useFocusEffect
     : () => undefined;
 
 /**
@@ -274,7 +296,8 @@ const LazyBrandSwitcherSheet = React.lazy(async () => {
 // (Home imports it), so a deferred require adds no chunk.
 const LazyMessagesAndBell = React.lazy(async () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require("../../components/ui/TopBar") as typeof import("../../components/ui/TopBar");
+  const mod =
+    require("../../components/ui/TopBar") as typeof import("../../components/ui/TopBar");
   return { default: mod.TopBarMessagesAndBell };
 });
 const AriFlowPlaceCard = React.lazy(() =>
@@ -430,8 +453,14 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     composerHostRef.current?.measureInWindow((_x, y) => {
       if (!Number.isFinite(y)) return;
       // Android: measureInWindow starts under the status bar (see the helper).
-      const next = composerKeyboardOffsetFor(y, Platform.OS, StatusBar.currentHeight);
-      setComposerHostWindowY((previous) => (previous === next ? previous : next));
+      const next = composerKeyboardOffsetFor(
+        y,
+        Platform.OS,
+        StatusBar.currentHeight,
+      );
+      setComposerHostWindowY((previous) =>
+        previous === next ? previous : next,
+      );
     });
   }, []);
   const [brandSwitcherOpen, setBrandSwitcherOpen] = useState(false);
@@ -449,7 +478,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   // #4389 A5 — a number was hidden from the last message.
   const [sensitiveHidden, setSensitiveHidden] = useState(false);
   // #4389 AR-12 — "skip payments" shows the K1 words as a card.
-  const [skipCard, setSkipCard] = useState<"ask" | "saving" | "saved" | "error" | null>(null);
+  const [skipCard, setSkipCard] = useState<
+    "ask" | "saving" | "saved" | "error" | null
+  >(null);
   // #4389 A3 — duplicate found / expired, shown as cards (not plain text).
   const [a3Notice, setA3Notice] = useState<A3Notice | null>(null);
   const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null);
@@ -508,7 +539,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   const rememberedFirstRun = useFirstRunStore((state) =>
     firstRunUserId !== null ? (state.intents[firstRunUserId] ?? null) : null,
   );
-  const rememberFirstRunIntent = useFirstRunStore((state) => state.rememberIntent);
+  const rememberFirstRunIntent = useFirstRunStore(
+    (state) => state.rememberIntent,
+  );
   const clearFirstRunIntent = useFirstRunStore((state) => state.clearIntent);
   const conversations = useConversationList(selectedBrandId);
   const conversationScopeKey = websiteSetup
@@ -552,7 +585,10 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     [chat.setWorkflowContext, websiteSetup],
   );
   React.useEffect(() => {
-    onConversationChange?.({ conversationId: chat.conversationId, messages: chat.messages });
+    onConversationChange?.({
+      conversationId: chat.conversationId,
+      messages: chat.messages,
+    });
   }, [chat.conversationId, chat.messages, onConversationChange]);
   const attachments = useAriAttachments({
     brandId: selectedBrandId,
@@ -707,7 +743,8 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   // once; sending stays the host's tap.
   const ariSeed = useAriSeedStore((state) => state.seed);
   const conversationRestored =
-    conversationScopeKey !== null && restoredConversationScope === conversationScopeKey;
+    conversationScopeKey !== null &&
+    restoredConversationScope === conversationScopeKey;
   React.useEffect(() => {
     if (ariSeed === null || !conversationRestored) return;
     const seed = useAriSeedStore.getState().takeSeed();
@@ -793,7 +830,11 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
         : firstRunStage !== null
           ? { stage: firstRunStage, intent: rememberedFirstRun?.intent ?? null }
           : null;
-    if (firstRunStage === "no_brand" && firstRunUserId !== null && firstRunHint === undefined) {
+    if (
+      firstRunStage === "no_brand" &&
+      firstRunUserId !== null &&
+      firstRunHint === undefined
+    ) {
       // The host's own opening words ("make me a rooftop party") are kept for
       // the first draft once the brand exists. Only the opening message: a
       // later reply is the brand's name, not the idea.
@@ -899,7 +940,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   // rules make creating the brand part zero). A missing, expired or claimed
   // draft opens Ari normally. The id is dropped from the address afterwards.
   const sitePromptDraftId =
-    setup === undefined && !websiteSplit ? parseSitePromptDraftId(sitesParams.draft) : null;
+    setup === undefined && !websiteSplit
+      ? parseSitePromptDraftId(sitesParams.draft)
+      : null;
   const brandCount = brands.data?.length ?? 0;
   const sitePromptReady =
     sitePromptDraftId !== null &&
@@ -947,7 +990,8 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
       return;
     firstRunPrefilledBrandRef.current = selectedBrandId;
     chat.setConversationId(null);
-    if (!handleSendRef.current(rememberedFirstRunText)) setDraftText(rememberedFirstRunText);
+    if (!handleSendRef.current(rememberedFirstRunText))
+      setDraftText(rememberedFirstRunText);
   }, [
     chat.setConversationId,
     conversationRestored,
@@ -1078,6 +1122,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     // itself. In that case we DON'T clear the pending action here; the card
     // clears it via onAttachDone once the cover attach finishes.
     keepPending?: boolean,
+    batchIndexes?: number[],
   ): Promise<ConfirmOutcome> => {
     if (!chat.pendingAction) return { ok: false };
     setLocalError(null);
@@ -1093,9 +1138,24 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           chat.pendingAction.pending_action_id,
           editedArgs,
           websiteSetup ? "website_setup" : undefined,
+          batchIndexes,
         );
       } catch {
         const message = ariChatErrorCopy("EDGE_ERROR");
+        try {
+          const canonical = await chat.refreshMessages();
+          if (
+            canonical.some((row) =>
+              isAriFailureMessageForPending(row, proposal.pending_action_id),
+            )
+          ) {
+            chat.clearPendingAction();
+            void chat.resumeFlow("resume");
+            return { ok: false, terminal: "resolved" };
+          }
+        } catch {
+          // The local copy below is the fallback when canonical history cannot load.
+        }
         setLocalError(message);
         return { ok: false, error: message };
       }
@@ -1157,6 +1217,20 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           return { ok: false, terminal: "resolved" };
         }
         const message = ariChatErrorCopy(result.code);
+        try {
+          const canonical = await chat.refreshMessages();
+          if (
+            canonical.some((row) =>
+              isAriFailureMessageForPending(row, proposal.pending_action_id),
+            )
+          ) {
+            chat.clearPendingAction();
+            void chat.resumeFlow("resume");
+            return { ok: false, terminal: "resolved" };
+          }
+        } catch {
+          // The local copy below is the fallback when the durable row cannot load.
+        }
         setLocalError(message);
         // #3355 P7: a refused write inside a flow comes back with the step
         // re-presented (the server saved it); read it so the chat never
@@ -1219,16 +1293,24 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   // failed conversation list (it never restores) or a load that outlasts
   // ARI_THREAD_OPEN_TIMEOUT_MS shows an error with Try again (Constitution 3).
   const threadOpening =
-    !conversationSelectionReady || Boolean(chat.conversationId && chat.isLoadingMessages);
+    !conversationSelectionReady ||
+    Boolean(chat.conversationId && chat.isLoadingMessages);
   const [threadRetryKey, setThreadRetryKey] = React.useState(0);
-  const threadStalled = useStalled(threadOpening, ARI_THREAD_OPEN_TIMEOUT_MS, threadRetryKey);
+  const threadStalled = useStalled(
+    threadOpening,
+    ARI_THREAD_OPEN_TIMEOUT_MS,
+    threadRetryKey,
+  );
   const threadOpenFailed =
-    threadOpening && (threadStalled || (!conversationSelectionReady && conversations.isError));
+    threadOpening &&
+    (threadStalled || (!conversationSelectionReady && conversations.isError));
   const retryThreadOpen = (): void => {
     setThreadRetryKey((key) => key + 1);
     void conversations.refetch();
     if (chat.conversationId) {
-      void queryClient.refetchQueries({ queryKey: agentQueryKeys.messages(chat.conversationId) });
+      void queryClient.refetchQueries({
+        queryKey: agentQueryKeys.messages(chat.conversationId),
+      });
     }
   };
   const noMessages =
@@ -1317,7 +1399,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   const pendingId = chat.pendingAction?.pending_action_id ?? null;
   React.useEffect(() => {
     if (!setupBrand) return;
-    void queryClient.invalidateQueries({ queryKey: brandSiteKeys.plan(setupBrand) });
+    void queryClient.invalidateQueries({
+      queryKey: brandSiteKeys.plan(setupBrand),
+    });
   }, [flowArtefactId, pendingId, queryClient, setupBrand]);
   const onFlowField = setup?.onFlowField;
   const flowFieldKey = chat.flowState?.current_field_key ?? null;
@@ -1362,7 +1446,10 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   // Web has no soft keyboard, so this is 0 there and nothing changes.
   const composerRestingOccupiedPx =
     Math.max(insets.bottom, space[4]) + BOTTOM_NAV_CLEARANCE_PX;
-  const composerRisePx = composerRiseFor(keyboardHeight, composerRestingOccupiedPx);
+  const composerRisePx = composerRiseFor(
+    keyboardHeight,
+    composerRestingOccupiedPx,
+  );
   const emptyHeroComposerClamp = Math.max(0, composerRisePx + space[2]);
   // #3429 REWORK-4 N-1 — the hero's drop order is EmptyState's to enforce, and
   // this is the only number it needs from the screen.
@@ -1471,236 +1558,239 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   const firstRunChipsDisabled =
     chat.isSending || rateLimited || !online || !conversationSelectionReady;
   // #4389 A1 — the first-landing setup card: works with no AI call (AR-1).
-  const firstRunSetupCard =
-    noBrandStage ? (
-      <AriSetupCard
-        brandName={null}
-        layout={noBrandSetupCardLayout({
-          isWideDesktop,
-          isWeb: Platform.OS === "web",
-          paneWidth: ariPaneWidth,
-        })}
-        doneCount={0}
-        onSetUp={() => router.push("/brand/new" as never)}
-        onWithAri={
-          firstRunChipsDisabled
-            ? undefined
-            : () =>
-                handleSend(ARI_SETUP_COPY.a1.withAriMessage, {
-                  stage: "no_brand",
-                  intent: "brand",
-                })
-        }
-      />
-    ) : null;
-  const composerBlock = (
-    recovery ? (
-              <RecoveryPanel recovery={recovery} onAction={handleRecovery} />
-            ) : (
-              <View
-                style={styles.composerColumn}
-                onLayout={(event) => {
-                  const next = Math.round(event.nativeEvent.layout.height);
-                  setComposerContentHeight((previous) =>
-                    previous === next ? previous : next,
-                  );
-                }}
+  const firstRunSetupCard = noBrandStage ? (
+    <AriSetupCard
+      brandName={null}
+      layout={noBrandSetupCardLayout({
+        isWideDesktop,
+        isWeb: Platform.OS === "web",
+        paneWidth: ariPaneWidth,
+      })}
+      doneCount={0}
+      onSetUp={() => router.push("/brand/new" as never)}
+      onWithAri={
+        firstRunChipsDisabled
+          ? undefined
+          : () =>
+              handleSend(ARI_SETUP_COPY.a1.withAriMessage, {
+                stage: "no_brand",
+                intent: "brand",
+              })
+      }
+    />
+  ) : null;
+  const composerBlock = recovery ? (
+    <RecoveryPanel recovery={recovery} onAction={handleRecovery} />
+  ) : (
+    <View
+      style={styles.composerColumn}
+      onLayout={(event) => {
+        const next = Math.round(event.nativeEvent.layout.height);
+        setComposerContentHeight((previous) =>
+          previous === next ? previous : next,
+        );
+      }}
+    >
+      {sensitiveHidden ? (
+        <AriSensitiveNotice
+          onOpen={() => {
+            setSensitiveHidden(false);
+            openBrandSetup("pay");
+          }}
+        />
+      ) : null}
+      {a3Notice !== null ? (
+        <AriCreateBrandNotice
+          notice={a3Notice}
+          onContinue={() => {
+            const id = a3Notice.kind === "duplicate" ? a3Notice.brandId : null;
+            setA3Notice(null);
+            router.push(
+              (id !== null ? `/brand/${id}/setup` : "/brand/new") as never,
+            );
+          }}
+          onCreateNew={() => {
+            // /brand/new shows N1 first when a draft exists.
+            setA3Notice(null);
+            router.push("/brand/new" as never);
+          }}
+        />
+      ) : null}
+      {skipCard !== null && selectedBrandId !== null ? (
+        <AriSkipPaymentsCard
+          platform={
+            Platform.OS === "ios"
+              ? "ios"
+              : Platform.OS === "android"
+                ? "android"
+                : "web"
+          }
+          state={skipCard}
+          onBankNow={() => {
+            setSkipCard(null);
+            openBrandSetup("pay");
+          }}
+          onFreeOnly={() => {
+            setSkipCard("saving");
+            markFreeOnly.mutate(undefined, {
+              onSuccess: () => setSkipCard("saved"),
+              onError: (error) => {
+                console.warn("[ari] free events only failed", error);
+                setSkipCard("error");
+              },
+            });
+          }}
+        />
+      ) : null}
+      {firstRunStage !== "no_brand" &&
+      selectedBrandId !== null &&
+      !setup &&
+      !websiteSplit ? (
+        allSetShownFor === selectedBrandId ? (
+          <AriSetupCard
+            brandName={brandName}
+            doneCount={4}
+            state="complete"
+            onSetUp={() => openBrandSetup()}
+          />
+        ) : setupChecklist.isError ? (
+          <AriSetupCard
+            brandName={brandName}
+            doneCount={0}
+            state="error"
+            onSetUp={() => openBrandSetup()}
+            onRetry={() => void setupChecklist.refetch()}
+          />
+        ) : setupData !== undefined &&
+          !setupData.facts.complete &&
+          setupData.facts.freeOnlyAt === null ? (
+          <AriSetupCard
+            brandName={brandName}
+            doneCount={setupData.doneCount}
+            waitingFor={setupData.facts.waitingFor}
+            onSetUp={() => openBrandSetup()}
+          />
+        ) : null
+      ) : null}
+      {draftKeptFor !== null ? (
+        <Text style={styles.draftKept} testID="ari-draft-kept">
+          {ARI_BRAND_BAR_COPY.draftKept(draftKeptFor)}
+        </Text>
+      ) : null}
+      {!online ? (
+        <RecoveryPanel
+          recovery={{
+            code: "OFFLINE",
+            title: "You’re offline",
+            body: "Reconnect to send.",
+          }}
+          onAction={() => undefined}
+        />
+      ) : null}
+      {rateLimited ? (
+        <RecoveryPanel
+          recovery={{
+            code: "RATE_LIMITED",
+            title: "You have reached today’s chat limit",
+            body: `Sending is paused. Try again in ${cooldownSeconds} ${cooldownSeconds === 1 ? "second" : "seconds"}.`,
+          }}
+          onAction={() => undefined}
+        />
+      ) : null}
+      {attachments.errorMessage ? (
+        <View style={styles.attachmentError} accessibilityRole="alert">
+          <Text style={styles.attachmentErrorText}>
+            {attachments.errorMessage}
+          </Text>
+          {attachments.photoPermissionRecovery ? (
+            <View style={styles.attachmentRecoveryActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Choose documents instead"
+                onPress={() => void attachments.addFiles("documents")}
+                style={styles.attachmentRecoveryAction}
               >
-                {sensitiveHidden ? (
-                  <AriSensitiveNotice
-                    onOpen={() => {
-                      setSensitiveHidden(false);
-                      openBrandSetup("pay");
-                    }}
-                  />
-                ) : null}
-                {a3Notice !== null ? (
-                  <AriCreateBrandNotice
-                    notice={a3Notice}
-                    onContinue={() => {
-                      const id = a3Notice.kind === "duplicate" ? a3Notice.brandId : null;
-                      setA3Notice(null);
-                      router.push((id !== null ? `/brand/${id}/setup` : "/brand/new") as never);
-                    }}
-                    onCreateNew={() => {
-                      // /brand/new shows N1 first when a draft exists.
-                      setA3Notice(null);
-                      router.push("/brand/new" as never);
-                    }}
-                  />
-                ) : null}
-                {skipCard !== null && selectedBrandId !== null ? (
-                  <AriSkipPaymentsCard
-                    platform={Platform.OS === "ios" ? "ios" : Platform.OS === "android" ? "android" : "web"}
-                    state={skipCard}
-                    onBankNow={() => {
-                      setSkipCard(null);
-                      openBrandSetup("pay");
-                    }}
-                    onFreeOnly={() => {
-                      setSkipCard("saving");
-                      markFreeOnly.mutate(undefined, {
-                        onSuccess: () => setSkipCard("saved"),
-                        onError: (error) => {
-                          console.warn("[ari] free events only failed", error);
-                          setSkipCard("error");
-                        },
-                      });
-                    }}
-                  />
-                ) : null}
-                {firstRunStage !== "no_brand" && selectedBrandId !== null && !setup && !websiteSplit ? (
-                  allSetShownFor === selectedBrandId ? (
-                    <AriSetupCard brandName={brandName} doneCount={4} state="complete" onSetUp={() => openBrandSetup()} />
-                  ) : setupChecklist.isError ? (
-                    <AriSetupCard
-                      brandName={brandName}
-                      doneCount={0}
-                      state="error"
-                      onSetUp={() => openBrandSetup()}
-                      onRetry={() => void setupChecklist.refetch()}
-                    />
-                  ) : setupData !== undefined && !setupData.facts.complete && setupData.facts.freeOnlyAt === null ? (
-                    <AriSetupCard
-                      brandName={brandName}
-                      doneCount={setupData.doneCount}
-                      waitingFor={setupData.facts.waitingFor}
-                      onSetUp={() => openBrandSetup()}
-                    />
-                  ) : null
-                ) : null}
-                {draftKeptFor !== null ? (
-                  <Text style={styles.draftKept} testID="ari-draft-kept">
-                    {ARI_BRAND_BAR_COPY.draftKept(draftKeptFor)}
+                <Text style={styles.attachmentRecoveryActionText}>
+                  Choose documents
+                </Text>
+              </Pressable>
+              {attachments.photoPermissionRecovery.canOpenSettings ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Open photo permissions in Settings"
+                  onPress={() => void attachments.openPhotoPermissionSettings()}
+                  style={styles.attachmentRecoveryAction}
+                >
+                  <Text style={styles.attachmentRecoveryActionText}>
+                    Open Settings
                   </Text>
-                ) : null}
-                {!online ? (
-                  <RecoveryPanel
-                    recovery={{
-                      code: "OFFLINE",
-                      title: "You’re offline",
-                      body: "Reconnect to send.",
-                    }}
-                    onAction={() => undefined}
-                  />
-                ) : null}
-                {rateLimited ? (
-                  <RecoveryPanel
-                    recovery={{
-                      code: "RATE_LIMITED",
-                      title: "You have reached today’s chat limit",
-                      body: `Sending is paused. Try again in ${cooldownSeconds} ${cooldownSeconds === 1 ? "second" : "seconds"}.`,
-                    }}
-                    onAction={() => undefined}
-                  />
-                ) : null}
-                {attachments.errorMessage ? (
-                  <View
-                    style={styles.attachmentError}
-                    accessibilityRole="alert"
-                  >
-                    <Text style={styles.attachmentErrorText}>
-                      {attachments.errorMessage}
-                    </Text>
-                    {attachments.photoPermissionRecovery ? (
-                      <View style={styles.attachmentRecoveryActions}>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Choose documents instead"
-                          onPress={() => void attachments.addFiles("documents")}
-                          style={styles.attachmentRecoveryAction}
-                        >
-                          <Text style={styles.attachmentRecoveryActionText}>
-                            Choose documents
-                          </Text>
-                        </Pressable>
-                        {attachments.photoPermissionRecovery.canOpenSettings ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Open photo permissions in Settings"
-                            onPress={() =>
-                              void attachments.openPhotoPermissionSettings()
-                            }
-                            style={styles.attachmentRecoveryAction}
-                          >
-                            <Text style={styles.attachmentRecoveryActionText}>
-                              Open Settings
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    ) : null}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Dismiss attachment message"
-                      onPress={attachments.clearError}
-                      style={styles.attachmentErrorDismiss}
-                    >
-                      <Text style={styles.attachmentErrorDismissText}>
-                        Dismiss
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                <AriAttachmentTray
-                  attachments={attachments.attachments}
-                  onRemove={attachments.removeAttachment}
-                  onRetry={(localId) =>
-                    void attachments.retryAttachment(localId)
-                  }
-                  onRemoveAll={attachments.removeAll}
-                />
-                {chat.isSending ? (
-                  <Text style={styles.composerHelper}>
-                    Ari is finishing your last message.
-                  </Text>
-                ) : null}
-                <InputBar
-                  onSend={handleComposerSend}
-                  value={draftText}
-                  onChangeText={setDraftText}
-                  inputRef={composerInputRef}
-                  hasReadyAttachments={
-                    attachments.attachments.length > 0 && attachments.allReady
-                  }
-                  disabled={brands.isLoading || !conversationSelectionReady}
-                  sendDisabled={
-                    chat.isSending ||
-                    rateLimited ||
-                    !online ||
-                    !attachments.allReady
-                  }
-                  attachDisabled={!online || !attachments.canAttachMore}
-                  placeholder={
-                    !conversationSelectionReady
-                      ? "Restoring your chat…"
-                      : !online
-                        ? "Reconnect to continue…"
-                        : brands.isLoading
-                          ? "Checking brand access…"
-                          : rateLimited
-                            ? "Sending paused…"
-                            : noBrandStage && noMessages
-                              ? NO_BRAND_PLACEHOLDER
-                              : emptyBrandCopy !== null && noMessages
-                              ? emptyBrandCopy.placeholder
-                              : "Ask Ari…"
-                  }
-                  onFocus={() => {
-                    setDoneBarSuppressed(true);
-                    // #4572 retest P1-1 — re-measure before the keyboard rises:
-                    // the host's own onLayout does not fire when something
-                    // ABOVE its parent moves it on screen.
-                    measureComposerHost();
-                  }}
-                  onBlur={() => setDoneBarSuppressed(false)}
-                  onAttach={() => {
-                    if (Platform.OS === "web") void attachments.addFiles("all");
-                    else setAttachmentSourceOpen(true);
-                  }}
-                />
-              </View>
-            )
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss attachment message"
+            onPress={attachments.clearError}
+            style={styles.attachmentErrorDismiss}
+          >
+            <Text style={styles.attachmentErrorDismissText}>Dismiss</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      <AriAttachmentTray
+        attachments={attachments.attachments}
+        onRemove={attachments.removeAttachment}
+        onRetry={(localId) => void attachments.retryAttachment(localId)}
+        onRemoveAll={attachments.removeAll}
+      />
+      {chat.isSending ? (
+        <Text style={styles.composerHelper}>
+          Ari is finishing your last message.
+        </Text>
+      ) : null}
+      <InputBar
+        onSend={handleComposerSend}
+        value={draftText}
+        onChangeText={setDraftText}
+        inputRef={composerInputRef}
+        hasReadyAttachments={
+          attachments.attachments.length > 0 && attachments.allReady
+        }
+        disabled={brands.isLoading || !conversationSelectionReady}
+        sendDisabled={
+          chat.isSending || rateLimited || !online || !attachments.allReady
+        }
+        attachDisabled={!online || !attachments.canAttachMore}
+        placeholder={
+          !conversationSelectionReady
+            ? "Restoring your chat…"
+            : !online
+              ? "Reconnect to continue…"
+              : brands.isLoading
+                ? "Checking brand access…"
+                : rateLimited
+                  ? "Sending paused…"
+                  : noBrandStage && noMessages
+                    ? NO_BRAND_PLACEHOLDER
+                    : emptyBrandCopy !== null && noMessages
+                      ? emptyBrandCopy.placeholder
+                      : "Ask Ari…"
+        }
+        onFocus={() => {
+          setDoneBarSuppressed(true);
+          // #4572 retest P1-1 — re-measure before the keyboard rises:
+          // the host's own onLayout does not fire when something
+          // ABOVE its parent moves it on screen.
+          measureComposerHost();
+        }}
+        onBlur={() => setDoneBarSuppressed(false)}
+        onAttach={() => {
+          if (Platform.OS === "web") void attachments.addFiles("all");
+          else setAttachmentSourceOpen(true);
+        }}
+      />
+    </View>
   );
 
   if (legacySetupRoute) {
@@ -1721,7 +1811,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
         // #2830 — draft LEFT, conversation RIGHT, on wide desktop only. At
         // 390pt a split column gives neither half enough room, so the phone
         // keeps the full-width conversation it already had.
-        websiteSplit && !websiteSetup && isWideDesktop ? styles.websiteSplitHost : null,
+        websiteSplit && !websiteSetup && isWideDesktop
+          ? styles.websiteSplitHost
+          : null,
         historyPane ? styles.historyHost : null,
       ]}
     >
@@ -1783,7 +1875,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
       <View
         style={[
           styles.ariPane,
-          websiteSplit && !websiteSetup && isWideDesktop ? styles.websiteAriPane : null,
+          websiteSplit && !websiteSetup && isWideDesktop
+            ? styles.websiteAriPane
+            : null,
         ]}
         onLayout={(event) => {
           // #4572 item 16 (P2-1): the no-brand card picks its layout by this width.
@@ -1816,7 +1910,10 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               {historyPane ? null : (
                 <Pressable
                   onPress={() => setDrawerOpen(true)}
-                  style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.iconBtn,
+                    pressed && styles.pressed,
+                  ]}
                   accessibilityRole="button"
                   accessibilityLabel={ARI_BRAND_BAR_COPY.chats}
                   testID="ari-bar-chats"
@@ -1826,7 +1923,10 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               )}
               <Pressable
                 onPress={() => router.push("/ari/settings" as never)}
-                style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  pressed && styles.pressed,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel={ARI_BRAND_BAR_COPY.settings}
                 testID="ari-bar-settings"
@@ -1839,51 +1939,57 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
         {/* Header — the embedding host owns the page title, so it is dropped
           there rather than stacking two headers in one column. */}
         {setup || embedded ? (
-        <View
-          style={[
-            styles.header,
-            embedded ? styles.headerEmbedded : null,
-          ]}
-        >
-          {setup ? (
-            // One thread per setup: no drawer here, and the way out instead.
-            <Pressable
-              onPress={setup.onClose}
-              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Close Ari"
-              testID="ari-setup-close"
-            >
-              <Text style={styles.titleMeta}>Close</Text>
-            </Pressable>
-          ) : (
-            <Pressable
-              onPress={() => setDrawerOpen(true)}
-              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Show conversations"
-            >
-              <Menu size={24} color={color.text1} strokeWidth={2} />
-            </Pressable>
-          )}
-          <View style={styles.headerTitle}>
-            <AriOrb size="md" decorative />
-            <View style={styles.headerIdentityCopy}>
-              <Text style={styles.title}>Ari</Text>
-              <Text style={styles.titleMeta}>MINGLA INTELLIGENCE</Text>
+          <View
+            style={[styles.header, embedded ? styles.headerEmbedded : null]}
+          >
+            {setup ? (
+              // One thread per setup: no drawer here, and the way out instead.
+              <Pressable
+                onPress={setup.onClose}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Close Ari"
+                testID="ari-setup-close"
+              >
+                <Text style={styles.titleMeta}>Close</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => setDrawerOpen(true)}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Show conversations"
+              >
+                <Menu size={24} color={color.text1} strokeWidth={2} />
+              </Pressable>
+            )}
+            <View style={styles.headerTitle}>
+              <AriOrb size="md" decorative />
+              <View style={styles.headerIdentityCopy}>
+                <Text style={styles.title}>Ari</Text>
+                <Text style={styles.titleMeta}>MINGLA INTELLIGENCE</Text>
+              </View>
             </View>
+            {setup ? null : (
+              <Pressable
+                onPress={() => router.push("/ari/settings" as never)}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Open Ari settings"
+              >
+                <Settings size={22} color={color.text1} strokeWidth={2} />
+              </Pressable>
+            )}
           </View>
-          {setup ? null : (
-            <Pressable
-              onPress={() => router.push("/ari/settings" as never)}
-              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Open Ari settings"
-            >
-              <Settings size={22} color={color.text1} strokeWidth={2} />
-            </Pressable>
-          )}
-        </View>
         ) : null}
 
         <Toast
@@ -1898,7 +2004,12 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           }}
         />
 
-        <View ref={composerHostRef} style={styles.kav} onLayout={measureComposerHost} testID="ari-composer-host">
+        <View
+          ref={composerHostRef}
+          style={styles.kav}
+          onLayout={measureComposerHost}
+          testID="ari-composer-host"
+        >
           {/* #4420 (Seth): restoring which thread to open is the same
               moment as opening it: one centred loading state, not a
               gutterless orb beside an empty caret pill. */}
@@ -1934,33 +2045,37 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               />
             ) : (
               <>
-              <View
-                style={[
-                  styles.firstRunOverlay,
-                  {
-                    paddingBottom:
-                      Math.max(insets.bottom, space[4]) +
-                      BOTTOM_NAV_CLEARANCE_PX +
-                      60 +
-                      Math.max(0, composerContentHeight - 60) +
-                      // Keyboard up: lift the greeting above the risen composer.
-                      composerRisePx,
-                  },
-                ]}
-              >
-                <View style={styles.firstRunOverlayInner}>
-                  <FirstRunGreeting
-                    copy={emptyBrandCopy}
-                    onChip={handleFirstRunChip}
-                    compact={keyboardHeight > 0}
-                    disabled={firstRunChipsDisabled}
-                  />
+                <View
+                  style={[
+                    styles.firstRunOverlay,
+                    {
+                      paddingBottom:
+                        Math.max(insets.bottom, space[4]) +
+                        BOTTOM_NAV_CLEARANCE_PX +
+                        60 +
+                        Math.max(0, composerContentHeight - 60) +
+                        // Keyboard up: lift the greeting above the risen composer.
+                        composerRisePx,
+                    },
+                  ]}
+                >
+                  <View style={styles.firstRunOverlayInner}>
+                    <FirstRunGreeting
+                      copy={emptyBrandCopy}
+                      onChip={handleFirstRunChip}
+                      compact={keyboardHeight > 0}
+                      disabled={firstRunChipsDisabled}
+                    />
+                  </View>
                 </View>
-              </View>
-              {/* The greeting is an absolute overlay, so the column needs this
+                {/* The greeting is an absolute overlay, so the column needs this
                   spacer (as the plain empty state has) to keep the composer at
                   the bottom; without it the composer rose to the top bar. */}
-              <View style={styles.flexSpacer} pointerEvents="none" testID="ari-first-run-spacer" />
+                <View
+                  style={styles.flexSpacer}
+                  pointerEvents="none"
+                  testID="ari-first-run-spacer"
+                />
               </>
             )
           ) : noMessages ? (
@@ -2066,6 +2181,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                   <AriActivity
                     turn={chat.activeTurn}
                     surface={surface}
+                    onPlaybackComplete={() =>
+                      chat.finishActivityPlayback(chat.activeTurn!.clientTurnId)
+                    }
                     onStop={() => chat.stopTurn(chat.activeTurn!.clientTurnId)}
                     onRetry={() =>
                       chat.retryTurn(chat.activeTurn!.clientTurnId)
@@ -2252,6 +2370,11 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                     );
                   });
               }}
+              onContinueTurn={() => {
+                if (!handleSend("continue")) {
+                  setDraftText("continue");
+                }
+              }}
               onEditTurn={(clientTurnId) => {
                 const restored = chat.editTurn(clientTurnId);
                 if (!restored) return;
@@ -2277,8 +2400,8 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           )}
 
           {firstRunCentred ? null : (
-          <>
-          {/* #4572 item 16 — the composer rides the keyboard frame by frame
+            <>
+              {/* #4572 item 16 — the composer rides the keyboard frame by frame
               (the #4173 messages pattern) and sits FLUSH on it. On native the
               KeyboardAvoidingView's frame ends above `composerRestSpacer`
               (the floating tab bar's room), so the library pads it by only
@@ -2288,51 +2411,56 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               field is focused). Keyboard closed, the pill rests exactly where
               it always did. Web has no soft keyboard: the wrapper is a plain
               View and the web padding below is the same as before. */}
-          <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={composerHostWindowY}>
-          <View
-            style={[
-              styles.inputWrap,
-              {
-                // ORCH-1101 Bug A (screen side): on WIDE desktop web there is no
-                // soft keyboard and no floating BottomNav capsule (the business
-                // web nav is a left side rail), so a phantom 80px gap below the
-                // composer is wrong there. Wide desktop web → spacing.sm only.
-                //
-                // #3460 [narrow-web-nav-overlap] — that premise is about WIDTH,
-                // not platform: below `WIDE_DESKTOP_MIN_WIDTH` (1024) the web nav
-                // is `MobileWebCapsule`, a floating capsule whose full-width
-                // child captures taps across the whole 80pt band, so narrow web
-                // keeps the same capsule clearance native has. The clearance
-                // follows `isWideDesktop`, the hook the nav itself gates on
-                // (I-DESKTOP-GATE-VIA-HOOK). #2830 — no tab bar on the setup
-                // screen either.
-                //
-                // Native: the container's own spacing.sm is the ONLY space below
-                // the pill; the tab-bar room is the sibling spacer after this
-                // wrapper, so while the keyboard is up the pill is flush.
-                paddingBottom:
-                  Platform.OS === "web"
-                    ? isWideDesktop
-                      ? space[2]
-                      : setup
-                        ? space[2]
-                        : Math.max(insets.bottom, space[4]) +
-                          BOTTOM_NAV_CLEARANCE_PX
-                    : space[2],
-              },
-            ]}
-          >
-            {composerBlock}
-          </View>
-          </KeyboardAvoidingView>
-          {Platform.OS === "web" ? null : (
-            <View
-              style={{ height: Math.max(0, composerRestingOccupiedPx - space[2]) }}
-              pointerEvents="none"
-              testID="ari-composer-rest-spacer"
-            />
-          )}
-          </>
+              <KeyboardAvoidingView
+                behavior="padding"
+                keyboardVerticalOffset={composerHostWindowY}
+              >
+                <View
+                  style={[
+                    styles.inputWrap,
+                    {
+                      // ORCH-1101 Bug A (screen side): on WIDE desktop web there is no
+                      // soft keyboard and no floating BottomNav capsule (the business
+                      // web nav is a left side rail), so a phantom 80px gap below the
+                      // composer is wrong there. Wide desktop web → spacing.sm only.
+                      //
+                      // #3460 [narrow-web-nav-overlap] — that premise is about WIDTH,
+                      // not platform: below `WIDE_DESKTOP_MIN_WIDTH` (1024) the web nav
+                      // is `MobileWebCapsule`, a floating capsule whose full-width
+                      // child captures taps across the whole 80pt band, so narrow web
+                      // keeps the same capsule clearance native has. The clearance
+                      // follows `isWideDesktop`, the hook the nav itself gates on
+                      // (I-DESKTOP-GATE-VIA-HOOK). #2830 — no tab bar on the setup
+                      // screen either.
+                      //
+                      // Native: the container's own spacing.sm is the ONLY space below
+                      // the pill; the tab-bar room is the sibling spacer after this
+                      // wrapper, so while the keyboard is up the pill is flush.
+                      paddingBottom:
+                        Platform.OS === "web"
+                          ? isWideDesktop
+                            ? space[2]
+                            : setup
+                              ? space[2]
+                              : Math.max(insets.bottom, space[4]) +
+                                BOTTOM_NAV_CLEARANCE_PX
+                          : space[2],
+                    },
+                  ]}
+                >
+                  {composerBlock}
+                </View>
+              </KeyboardAvoidingView>
+              {Platform.OS === "web" ? null : (
+                <View
+                  style={{
+                    height: Math.max(0, composerRestingOccupiedPx - space[2]),
+                  }}
+                  pointerEvents="none"
+                  testID="ari-composer-rest-spacer"
+                />
+              )}
+            </>
           )}
         </View>
       </View>
@@ -2600,8 +2728,7 @@ const styles = StyleSheet.create({
     gap: space[2],
     paddingLeft: space[4],
     borderRadius: radius.md,
-    backgroundColor:
-      color.errorTint,
+    backgroundColor: color.errorTint,
   },
   attachmentErrorText: {
     flex: 1,
@@ -2647,9 +2774,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.lineStrong,
     backgroundColor:
-      Platform.OS === "android"
-        ? materials.pane.solidFill
-        : color.fill.tile,
+      Platform.OS === "android" ? materials.pane.solidFill : color.fill.tile,
     overflow: "hidden",
     gap: space[2],
   },

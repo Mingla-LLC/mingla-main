@@ -298,9 +298,10 @@ class MemoryStore implements FlowStore {
     const mine = [...this.runs.values()].filter((r) =>
       r.conversation_id === conversationId
     );
-    const run = mine.find((r) =>
-      !["completed", "cancelled", "expired", "parked"].includes(r.status)
-    ) ?? mine.at(-1);
+    const run =
+      mine.find((r) =>
+        !["completed", "cancelled", "expired", "parked"].includes(r.status)
+      ) ?? mine.at(-1);
     return Promise.resolve(run ? this.view(run) : null);
   }
   getById(runId: string) {
@@ -426,7 +427,10 @@ function rowFrom(args: Record<string, unknown>): FlowEventRow {
       format: args.format,
       clientRevision: 0,
       when: { date: "2026-11-06", doorsOpen: "19:00", endsAt: "22:30" },
-      location: { venueName: args.location_text, address: args.location_address },
+      location: {
+        venueName: args.location_text,
+        address: args.location_address,
+      },
       tickets: [],
     },
   };
@@ -528,8 +532,14 @@ Deno.test("P7 Script A: the owner's words become one create proposal with only t
   );
   assertEquals(next.kind, "completed");
   if (next.kind !== "completed") return;
-  assertMatch(next.text, /Saved and checked: "Lantern Supper" is an unpublished draft/);
-  assertMatch(next.text, /unpublished draft.*Nobody can see it until you publish/);
+  assertMatch(
+    next.text,
+    /Saved and checked: "Lantern Supper" is an unpublished draft/,
+  );
+  assertMatch(
+    next.text,
+    /unpublished draft.*Nobody can see it until you publish/,
+  );
   assertNotMatch(next.text, /private/i);
   assertEquals(next.artefact.step_key, "event_publish_ready");
   assertMatch(next.artefact.text, /event type, a short description, tickets/);
@@ -540,7 +550,9 @@ Deno.test("P7 Script A: the owner's words become one create proposal with only t
   const completedRun = await cur(store);
   assertEquals(completedRun.status, "completed");
   assertEquals(completedRun.subject_id, EVENT_ID);
-  const completion = store.patches.find((patch) => patch.status === "completed");
+  const completion = store.patches.find((patch) =>
+    patch.status === "completed"
+  );
   assertEquals(
     (completion?.completion_evidence as { probe?: string } | undefined)?.probe,
     "events_exists",
@@ -611,7 +623,11 @@ Deno.test("P2-11: the setup completes on its draft; yes on the card carries on i
   assertNotMatch(cover.text, /Saved and checked|London time/);
   assertEquals(store.runs.size, 2);
   const runs = [...store.runs.values()];
-  assertEquals(runs[0].status, "completed", "the completed run is never reopened");
+  assertEquals(
+    runs[0].status,
+    "completed",
+    "the completed run is never reopened",
+  );
   const follow = runs[1];
   assertEquals(follow.subject_id, EVENT_ID);
   assertEquals(follow.answers.follow_up_of?.value, first.id);
@@ -638,7 +654,11 @@ Deno.test("P7 Script B: a paid ticket is saved on the draft with a heads-up; pub
   const cover = await answer(world, store, (r) => choice(r, "yes"));
   assert(cover.kind === "artefact");
   assertEquals(cover.artefact.step_key, "event_cover");
-  assertEquals(cover.artefact.subject_id, EVENT_ID, "the upload knows its event");
+  assertEquals(
+    cover.artefact.subject_id,
+    EVENT_ID,
+    "the upload knows its event",
+  );
   assertEquals(cover.artefact.handoff?.item_key, "event_cover");
   const party = await answer(world, store, (r) => choice(r, "not_now"));
   assert(party.kind === "artefact");
@@ -730,15 +750,25 @@ Deno.test("P7 Script B: a paid ticket is saved on the draft with a heads-up; pub
   const publish = await answer(world, store, (r) => choice(r, "public"));
   assert(publish.kind === "artefact");
   assertEquals(publish.artefact.step_key, "event_publish");
-  assertMatch(publish.artefact.text, /Can't publish yet: payment setup isn't finished/);
+  assertMatch(
+    publish.artefact.text,
+    /Can't publish yet: payment setup isn't finished/,
+  );
   assertNotMatch(publish.artefact.text, /verifying/i);
 
   // The owner asks anyway: refused in plain words, nothing proposed.
   const refused = await answer(world, store, (r) => choice(r, "publish"));
   assertEquals(refused.kind, "artefact");
   if (refused.kind !== "artefact") return;
-  assertMatch(refused.text, /^Nothing was published\.\s+Can't publish yet: payment setup isn't finished\. Your draft is saved/);
-  assertEquals(refused.text.split("Can't publish yet").length, 2, "the reason is said once");
+  assertMatch(
+    refused.text,
+    /^Nothing was published\.\s+Can't publish yet: payment setup isn't finished\. Your draft is saved/,
+  );
+  assertEquals(
+    refused.text.split("Can't publish yet").length,
+    2,
+    "the reason is said once",
+  );
   assertEquals((await cur(store)).status, "awaiting_owner");
 });
 
@@ -767,7 +797,10 @@ Deno.test("P7 adversarial: a same-title draft on the same day is offered back, n
   assertEquals(dup.kind, "artefact");
   if (dup.kind !== "artefact") return;
   assertEquals(dup.artefact.step_key, "event_duplicate");
-  assertMatch(dup.artefact.text, /You already have a draft called "lantern supper"/);
+  assertMatch(
+    dup.artefact.text,
+    /You already have a draft called "lantern supper"/,
+  );
   world.events.set(OLD_EVENT, { ...world.titled[0] });
   const kept = await answer(world, store, (r) => choice(r, "continue"));
   // #3355 rework 2 (P2-11): keeping the existing draft completes the setup on
@@ -779,19 +812,29 @@ Deno.test("P7 adversarial: a same-title draft on the same day is offered back, n
   // The pure guard: case-folded title, same local day or made today.
   const rows = [{ ...world.titled[0], created_at: "2020-01-01T00:00:00Z" }];
   assertEquals(
-    duplicateDrafts(rows, {
-      title: "LANTERN SUPPER",
-      start_at: "2026-11-06T19:00:00Z",
-      timezone: "Europe/London",
-    }, new Date(), null).length,
+    duplicateDrafts(
+      rows,
+      {
+        title: "LANTERN SUPPER",
+        start_at: "2026-11-06T19:00:00Z",
+        timezone: "Europe/London",
+      },
+      new Date(),
+      null,
+    ).length,
     1,
   );
   assertEquals(
-    duplicateDrafts(rows, {
-      title: "Lantern Supper",
-      start_at: "2026-11-13T19:00:00Z",
-      timezone: "Europe/London",
-    }, new Date(), null).length,
+    duplicateDrafts(
+      rows,
+      {
+        title: "Lantern Supper",
+        start_at: "2026-11-13T19:00:00Z",
+        timezone: "Europe/London",
+      },
+      new Date(),
+      null,
+    ).length,
     0,
     "another day, made long ago: a new event",
   );
@@ -847,7 +890,11 @@ Deno.test("P7 adversarial: the time zone is the brand's own, never the device's 
 
   // A country with several zones and no brand zone: Ari asks.
   const us = freshWorld({
-    brand: { default_timezone: null, country_code: "US", default_currency: "USD" },
+    brand: {
+      default_timezone: null,
+      country_code: "US",
+      default_currency: "USD",
+    },
   });
   const usStore = new MemoryStore();
   const run = await startRun(usStore, "Create an event called Rooftop Social");
@@ -862,7 +909,10 @@ Deno.test("P7 adversarial: the time zone is the brand's own, never the device's 
   const bad = await answer(us, usStore, (r) => form(r, { response: "Narnia" }));
   assert(bad.kind === "artefact");
   assertEquals(bad.artefact.step_key, "event_timezone");
-  assertMatch(bad.text, /couldn't match that to a time zone, so nothing was saved/);
+  assertMatch(
+    bad.text,
+    /couldn't match that to a time zone, so nothing was saved/,
+  );
   const start = await answer(
     us,
     usStore,
@@ -930,7 +980,12 @@ Deno.test("P7 adversarial: no end time is saved unless the owner gives or picks 
     "2026-11-07T00:00:00.000Z",
   );
   assertEquals(
-    parseEventEnd("whenever", "2026-11-06T19:00:00.000Z", "Europe/London", new Date()),
+    parseEventEnd(
+      "whenever",
+      "2026-11-06T19:00:00.000Z",
+      "Europe/London",
+      new Date(),
+    ),
     null,
   );
 });
@@ -959,7 +1014,10 @@ Deno.test("P7 adversarial: a home-like address asks, defaulting to ticket holder
     }));
   assert(privacy.kind === "artefact");
   assertEquals(privacy.artefact.step_key, "event_address_privacy");
-  assertEquals(privacy.artefact.title, "Show the address only to ticket holders?");
+  assertEquals(
+    privacy.artefact.title,
+    "Show the address only to ticket holders?",
+  );
   assertEquals(privacy.artefact.options[0], {
     id: "hide",
     label: "Yes, only ticket holders",
@@ -1028,7 +1086,11 @@ Deno.test("P7 adversarial: publishing is proposed only from the owner's own 'Pub
   const row = world.events.get(EVENT_ID)!;
   row.party_types = ["themed-party"];
   row.description = "A candlelit supper with live strings.";
-  row.draft.tickets = [{ name: "General admission", isFree: true, capacity: 60 }];
+  row.draft.tickets = [{
+    name: "General admission",
+    isFree: true,
+    capacity: 60,
+  }];
   await answer(world, store, (r) => choice(r, "yes"));
   const visibility = await answer(world, store, (r) => choice(r, "not_now"));
   assert(visibility.kind === "artefact");
@@ -1036,10 +1098,15 @@ Deno.test("P7 adversarial: publishing is proposed only from the owner's own 'Pub
   const ready = await answer(world, store, (r) => choice(r, "unlisted"));
   assert(ready.kind === "artefact");
   assertEquals(ready.artefact.step_key, "event_publish");
-  assertMatch(ready.artefact.text, /Publish "Lantern Supper" now as Unlisted\?/);
+  assertMatch(
+    ready.artefact.text,
+    /Publish "Lantern Supper" now as Unlisted\?/,
+  );
   // Resume, reload, a typed side turn and a confirm of something else: never
   // a publish proposal.
-  for (const trigger of ["resume", "handoff_return", "turn", "confirm"] as const) {
+  for (
+    const trigger of ["resume", "handoff_return", "turn", "confirm"] as const
+  ) {
     const outcome = await runFlowStep({ store, probes: probesFor(world) }, {
       run: await cur(store),
       trigger,
@@ -1055,7 +1122,10 @@ Deno.test("P7 adversarial: publishing is proposed only from the owner's own 'Pub
   assertEquals(publish.kind, "propose");
   if (publish.kind !== "propose") return;
   assertEquals(publish.tool_name, "publish_event");
-  assertEquals(publish.tool_args, { event_id: EVENT_ID, visibility: "unlisted" });
+  assertEquals(publish.tool_args, {
+    event_id: EVENT_ID,
+    visibility: "unlisted",
+  });
   // The definition itself: no step's probe can propose a publish.
   for (const step of CREATE_EVENT_FLOW.steps) {
     if (step.key === "event_publish") continue;
@@ -1113,7 +1183,11 @@ Deno.test("P7: picked places and ticket words are read strictly", () => {
     typed_price: "£15",
     typed_currencies: ["GBP"],
   });
-  assertEquals(parseTicketAnswer("60 tickets", true), null, "paid needs a price");
+  assertEquals(
+    parseTicketAnswer("60 tickets", true),
+    null,
+    "paid needs a price",
+  );
   assertEquals(parseTicketAnswer("no limit", false), {
     price_major: null,
     capacity: null,
@@ -1170,7 +1244,10 @@ Deno.test("P7: start_flow starts the engine's event flow before any keyword lane
   const run = await cur(store);
   assertEquals(run.flow_key, "create_event");
   assertEquals(run.flow_version, 2);
-  assertEquals(run.answers.intent_text?.value, "Schedule an event called Seth's Party for next Friday at 8pm");
+  assertEquals(
+    run.answers.intent_text?.value,
+    "Schedule an event called Seth's Party for next Friday at 8pm",
+  );
   // An active run beats every keyword lane: the next typed turn stays here.
   const next = await decideFlowTurn({
     // deno-lint-ignore no-explicit-any
@@ -1227,7 +1304,11 @@ async function toTicketKind(world: World, store: MemoryStore) {
 function noCurrencyWorld(): World {
   return freshWorld({
     canSell: false,
-    brand: { default_timezone: null, country_code: "GB", default_currency: null },
+    brand: {
+      default_timezone: null,
+      country_code: "GB",
+      default_currency: null,
+    },
   });
 }
 
@@ -1275,10 +1356,18 @@ Deno.test("P7 fix: no-currency brand → Paid → payout country → confirmed c
   }[]).find((b) => b.type === "choices");
   assertEquals(block?.selection, "single");
   const labels = block?.options?.map((o) => o.label) ?? [];
-  assertEquals(labels[0], "United Kingdom (GBP)", "the brand's own country first");
+  assertEquals(
+    labels[0],
+    "United Kingdom (GBP)",
+    "the brand's own country first",
+  );
   assert(labels.includes("Nigeria (NGN)"), "Nigeria, as in the Host chooser");
   assert(labels.includes("Ireland (EUR)"));
-  assertEquals(labels.length, 35, "the Host chooser's 34 card countries + Nigeria");
+  assertEquals(
+    labels.length,
+    35,
+    "the Host chooser's 34 card countries + Nigeria",
+  );
 
   // The pick is a brand setting: one protected confirmation, nothing saved yet.
   const pick = await answer(
@@ -1303,7 +1392,11 @@ Deno.test("P7 fix: no-currency brand → Paid → payout country → confirmed c
       "Bank account in: United Kingdom",
     ],
   );
-  assertEquals(world.brand.default_currency, null, "nothing written before confirm");
+  assertEquals(
+    world.brand.default_currency,
+    null,
+    "nothing written before confirm",
+  );
   // A typed reply while the card waits never issues a second card.
   world.openProposal = true;
   const waiting = await runFlowStep({ store, probes: probesFor(world) }, {
@@ -1325,17 +1418,26 @@ Deno.test("P7 fix: no-currency brand → Paid → payout country → confirmed c
   );
   assert(price.kind === "artefact");
   assertEquals(price.artefact.step_key, "event_ticket_details");
-  assertMatch(price.text, /Saved and checked: Lantern Supper Club's prices are in GBP \(£\)\./);
+  assertMatch(
+    price.text,
+    /Saved and checked: Lantern Supper Club's prices are in GBP \(£\)\./,
+  );
   assertMatch(price.artefact.text, /For example: £15, 60 tickets\./);
 
-  const tier = await answer(world, store, (r) => form(r, { response: "£15, 60 tickets" }));
+  const tier = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "£15, 60 tickets" }),
+  );
   assertEquals(tier.kind, "propose");
   if (tier.kind !== "propose") return;
   assertEquals(tier.tool_name, "upsert_ticket_tier");
   assertEquals(tier.tool_args.price_cents, 1500);
   const rows = tier.rows.map((r) => `${r.label}: ${r.value}`);
   assert(rows.includes("Price: £15.00"), rows.join(" | "));
-  assert(rows.some((r) => r.startsWith("Heads-up: You can add paid tickets now")));
+  assert(
+    rows.some((r) => r.startsWith("Heads-up: You can add paid tickets now")),
+  );
 
   // Seth's decision 3: the paid tier saves on the draft before payments.
   const saved = await confirm(world, store, "upsert_ticket_tier", () => {
@@ -1356,10 +1458,17 @@ Deno.test("P7 fix: Nigeria goes to the Nigerian payout rail (NGN) and the exampl
   await toTicketKind(world, store);
   await answer(world, store, (r) => choice(r, "paid"));
   await answer(world, store, (r) => choice(r, "continue"));
-  const pick = await answer(world, store, (r) => form(r, { choices: ["Nigeria (NGN)"] }));
+  const pick = await answer(
+    world,
+    store,
+    (r) => form(r, { choices: ["Nigeria (NGN)"] }),
+  );
   assert(pick.kind === "propose");
   assertEquals(pick.tool_args, { brand_id: BRAND, country_code: "NG" });
-  assertMatch(pick.ack ?? "", /Use NGN \(₦\) for Lantern Supper Club's prices\? Your bank account is in Nigeria\./);
+  assertMatch(
+    pick.ack ?? "",
+    /Use NGN \(₦\) for Lantern Supper Club's prices\? Your bank account is in Nigeria\./,
+  );
   const price = await confirm(world, store, "set_brand_payout_country", () => {
     world.brand.default_currency = "NGN";
   });
@@ -1382,7 +1491,10 @@ Deno.test("P7 fix: a refused payout-country save brings the question back with t
   );
   assert(back.kind === "artefact", "never a dead end");
   assertEquals(back.artefact.title, "Choose your payout country");
-  assertMatch(back.artefact.text, /^Only the owner or a brand admin can choose the payout country/);
+  assertMatch(
+    back.artefact.text,
+    /^Only the owner or a brand admin can choose the payout country/,
+  );
 });
 
 Deno.test("P7 fix: a typed currency that disagrees with the brand's is asked about, never saved", async () => {
@@ -1393,8 +1505,16 @@ Deno.test("P7 fix: a typed currency that disagrees with the brand's is asked abo
   const details = await answer(world, store, (r) => choice(r, "continue"));
   assert(details.kind === "artefact");
   assertEquals(details.artefact.title, "Price and number of tickets");
-  const asked = await answer(world, store, (r) => form(r, { response: "$15, 60 tickets" }));
-  assertEquals(asked.kind, "artefact", "no ticket proposal in the wrong currency");
+  const asked = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "$15, 60 tickets" }),
+  );
+  assertEquals(
+    asked.kind,
+    "artefact",
+    "no ticket proposal in the wrong currency",
+  );
   if (asked.kind !== "artefact") return;
   assertEquals(asked.artefact.step_key, "event_ticket_details");
   assertMatch(
@@ -1403,7 +1523,11 @@ Deno.test("P7 fix: a typed currency that disagrees with the brand's is asked abo
   );
   assertEquals((await cur(store)).answers.ticket, undefined);
   // The same price in the brand's currency (or with no symbol word) goes on.
-  const ok = await answer(world, store, (r) => form(r, { response: "15 pounds, 60 tickets" }));
+  const ok = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "15 pounds, 60 tickets" }),
+  );
   assertEquals(ok.kind, "propose");
 });
 
@@ -1413,13 +1537,25 @@ Deno.test("P7 fix: a refused ticket save re-presents the step with the reason an
   await toTicketKind(world, store);
   await answer(world, store, (r) => choice(r, "paid"));
   await answer(world, store, (r) => choice(r, "continue"));
-  const tier = await answer(world, store, (r) => form(r, { response: "£15, 60 tickets" }));
+  const tier = await answer(
+    world,
+    store,
+    (r) => form(r, { response: "£15, 60 tickets" }),
+  );
   assert(tier.kind === "propose");
-  const failed = await confirmFailed(world, store, "upsert_ticket_tier", CURRENCY_REFUSAL);
+  const failed = await confirmFailed(
+    world,
+    store,
+    "upsert_ticket_tier",
+    CURRENCY_REFUSAL,
+  );
   assert(failed.kind === "artefact", "a next card, not a dead end");
   assertEquals(failed.artefact.step_key, "event_tickets_save");
   assertEquals(failed.artefact.title, "The tickets didn't save");
-  assertMatch(failed.artefact.text, /^Paid tickets need a payout currency.*What would you like to do\?$/);
+  assertMatch(
+    failed.artefact.text,
+    /^Paid tickets need a payout currency.*What would you like to do\?$/,
+  );
   assertEquals(
     failed.artefact.options.map((o) => o.id),
     ["open", "free", "retry", "no_tickets"],
@@ -1477,7 +1613,10 @@ Deno.test("P7 fix: a refused confirm runs the flow, and the Host reads the re-pr
     confirmSource.indexOf('outcome: "failed",'),
     confirmSource.indexOf("if (isAmbiguous) {"),
   );
-  assertMatch(failureBranch, /await flowNextAfterConfirm\(\{[\s\S]*failed: \{\s*tool_name: tool\.name,/);
+  assertMatch(
+    failureBranch,
+    /await flowNextAfterConfirm\(\{[\s\S]*failed: \{\s*tool_name: tool\.name,/,
+  );
   const host = await Deno.readTextFile(
     new URL("mingla-business/src/screens/ari/AriChatScreen.tsx", ROOT),
   );
@@ -1507,9 +1646,14 @@ Deno.test("P7: an online event's create card shows the joining link the owner ga
 });
 
 Deno.test("P7: publish blockers read as whole clauses and the refusal never repeats them", async () => {
-  const { publishBlockerClause } = await import("../ariFlows/offerings/event.ts");
+  const { publishBlockerClause } = await import(
+    "../ariFlows/offerings/event.ts"
+  );
   assertEquals(
-    publishBlockerClause({ key: "money.terms_member", label: "Your Organiser Terms" }),
+    publishBlockerClause({
+      key: "money.terms_member",
+      label: "Your Organiser Terms",
+    }),
     "you haven't accepted the Organiser Terms yet",
   );
   assertEquals(
@@ -1517,7 +1661,10 @@ Deno.test("P7: publish blockers read as whole clauses and the refusal never repe
     "payment setup isn't finished",
   );
   assertEquals(
-    publishBlockerClause({ key: "brand.something_new", label: "Venue licence" }),
+    publishBlockerClause({
+      key: "brand.something_new",
+      label: "Venue licence",
+    }),
     "Venue licence still needs doing",
   );
   const source = await Deno.readTextFile(
@@ -1674,19 +1821,34 @@ Deno.test("bundle 5: both Ari expiry answers re-present first; Hub expiry is unc
     new URL("supabase/functions/agent-confirm-action/index.ts", ROOT),
   );
   const probeBranch = confirmSource.slice(
-    confirmSource.indexOf('if (expiredProposalAnswer(pending.source) === "ari_proposal_expired") {'),
+    confirmSource.indexOf(
+      'if (expiredProposalAnswer(pending.source) === "ari_proposal_expired") {',
+    ),
     confirmSource.indexOf('kind: "expired_regenerate",'),
   );
-  assertMatch(probeBranch, /await representExpired\(\);\s*\/\/[^\n]*\n[^\n]*\n\s*return ariProposalExpiredResponse\(\);/);
-  const claimBranch = confirmSource.slice(
-    confirmSource.indexOf('if (claim.answer === "expired") {'),
-    confirmSource.indexOf('if (claim.answer !== "claimed") {'),
+  assertMatch(
+    probeBranch,
+    /await representExpired\(\);\s*\/\/[^\n]*\n[^\n]*\n\s*return ariProposalExpiredResponse\(\);/,
   );
-  assertMatch(claimBranch, /return await answerClaimExpired\(\{[\s\S]*represent: representExpired,/);
+  const claimStart = confirmSource.indexOf(
+    'if (claim.answer === "expired") {',
+  );
+  const claimBranch = confirmSource.slice(
+    claimStart,
+    confirmSource.indexOf('if (claim.answer !== "claimed") {', claimStart),
+  );
+  assertMatch(
+    claimBranch,
+    /return await answerClaimExpired\(\{[\s\S]*represent: representExpired,/,
+  );
   // An approval the expiry sweep already closed is answered as expired and
   // re-presented too, before the generic wrong-state refusal.
   const swept = confirmSource.indexOf('pending.status === "expired" &&');
-  assert(swept > 0 && swept < confirmSource.indexOf("Cannot confirm — current status:"));
+  assert(
+    swept > 0 &&
+      swept <
+        confirmSource.indexOf("Cannot confirm — current status:", swept),
+  );
   assertMatch(
     confirmSource.slice(swept, swept + 900),
     /expiredProposalAnswer\(pending\.source\) === "ari_proposal_expired"\s*\) \{[\s\S]*?await closeSweptProposal\(pendingStateClient, \{[\s\S]*?\}\);\s*await representExpired\(\);\s*return ariProposalExpiredResponse\(\);/,
@@ -1699,11 +1861,17 @@ Deno.test("bundle 5: both Ari expiry answers re-present first; Hub expiry is unc
       confirmSource.indexOf("await representExpired();", lazy),
   );
   // The 409 body is the registry envelope, unchanged for Hosts in the field.
-  assertEquals(confirmSource.split("ariProposalExpiredResponse()").length - 1, 2);
+  assertEquals(
+    confirmSource.split("ariProposalExpiredResponse()").length - 1,
+    2,
+  );
   const expirySource = await Deno.readTextFile(
     new URL("supabase/functions/agent-confirm-action/proposalExpiry.ts", ROOT),
   );
-  assertEquals(expirySource.split("return ariProposalExpiredResponse();").length - 1, 1);
+  assertEquals(
+    expirySource.split("return ariProposalExpiredResponse();").length - 1,
+    1,
+  );
   // The field Host resumes after a timeout; a read-only resume returns the
   // run's current card, and a returned card makes the Host re-read history.
   const host = await Deno.readTextFile(
@@ -1802,11 +1970,17 @@ Deno.test("bundle 5: the newest-proposal check reads the chat's later proposals,
     ["limit", [1]],
   ]);
   assertEquals(
-    await newerProposalIn(client({ data: [{ id: "p-new" }], error: null }), base),
+    await newerProposalIn(
+      client({ data: [{ id: "p-new" }], error: null }),
+      base,
+    ),
     true,
   );
   assertEquals(
-    await newerProposalIn(client({ data: null, error: { message: "x" } }), base),
+    await newerProposalIn(
+      client({ data: null, error: { message: "x" } }),
+      base,
+    ),
     true,
     "a failed read never re-presents over what may be newer",
   );
@@ -1968,5 +2142,8 @@ Deno.test("bundle 5: a swept approval is closed with the same tool row, once, so
   const hook = await Deno.readTextFile(
     new URL("mingla-business/src/hooks/useAgentChat.ts", ROOT),
   );
-  assertMatch(hook, /\.filter\(\(message\) => message\.role === "tool"\)[\s\S]*?\?\.pending_action_id,/);
+  assertMatch(
+    hook,
+    /\.filter\(\(message\) => message\.role === "tool"\)[\s\S]*?\?\.pending_action_id,/,
+  );
 });

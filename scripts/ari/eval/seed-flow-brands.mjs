@@ -23,10 +23,11 @@
  * Usage: node scripts/ari/eval/seed-flow-brands.mjs --env-file=<local env>
  */
 
-import { localConfig, serviceRest } from "./flows/lib.mjs";
+import { localConfig, serviceRest, signIn } from "./flows/lib.mjs";
 
 // Local test-account password (synthetic; local stack only).
 export const FLOW_EVAL_PASSWORD = "flow-eval-3355-local-only";
+export const FLOW_LAB_ADMIN_EMAIL = "flow-lab-admin@example.test";
 
 export const FLOW_ACCOUNTS = Object.freeze({
   new_owner: "flow-new-owner@example.test",
@@ -56,11 +57,13 @@ export const FLOW_BRANDS = Object.freeze({
     slug: "flow-eval-afterglow-sessions",
     owner: "sell_owner",
     owner_terms: true,
-    team: [{
-      account: "sell_event_manager",
-      role: "event_manager",
-      terms: false,
-    }],
+    team: [
+      {
+        account: "sell_event_manager",
+        role: "event_manager",
+        terms: false,
+      },
+    ],
     columns: {
       country_code: "GB",
       default_currency: "GBP",
@@ -188,6 +191,31 @@ async function ensureUser(rest, email) {
   return created.id;
 }
 
+/** Dedicated local-only Admin identity for governed Improvement Lab RPCs. */
+export async function localLabAdminAuth(config = localConfig()) {
+  const rest = serviceRest(config);
+  await ensureUser(rest, FLOW_LAB_ADMIN_EMAIL);
+  const existing = await rest.select(
+    "admin_users",
+    `select=id,status&email=eq.${encodeURIComponent(FLOW_LAB_ADMIN_EMAIL)}&limit=1`,
+  );
+  if (existing.length === 0) {
+    await rest.insert("admin_users", {
+      email: FLOW_LAB_ADMIN_EMAIL,
+      role: "admin",
+      status: "active",
+      accepted_at: new Date().toISOString(),
+    });
+  } else if (existing[0].status !== "active") {
+    await rest.update("admin_users", `id=eq.${existing[0].id}`, {
+      role: "admin",
+      status: "active",
+      accepted_at: new Date().toISOString(),
+    });
+  }
+  return await signIn(config, FLOW_LAB_ADMIN_EMAIL, FLOW_EVAL_PASSWORD);
+}
+
 async function ensureCreatorAccount(rest, userId) {
   // The Host creates this row at first sign-in; brands.account_id needs it.
   const rows = await rest.select(
@@ -221,9 +249,9 @@ async function ensureMember(rest, brandId, userId, role, terms) {
   const now = new Date().toISOString();
   const termsPatch = terms
     ? {
-      mingla_tos_accepted_at: now,
-      mingla_tos_version_accepted: TERMS_VERSION,
-    }
+        mingla_tos_accepted_at: now,
+        mingla_tos_version_accepted: TERMS_VERSION,
+      }
     : { mingla_tos_accepted_at: null, mingla_tos_version_accepted: null };
   if (rows.length === 0) {
     await rest.insert("brand_team_members", {
@@ -237,11 +265,10 @@ async function ensureMember(rest, brandId, userId, role, terms) {
   }
   const accepted = rows[0].mingla_tos_version_accepted === TERMS_VERSION;
   if (rows[0].role !== role || accepted !== terms) {
-    await rest.update(
-      "brand_team_members",
-      `id=eq.${rows[0].id}`,
-      { role, ...(accepted !== terms ? termsPatch : {}) },
-    );
+    await rest.update("brand_team_members", `id=eq.${rows[0].id}`, {
+      role,
+      ...(accepted !== terms ? termsPatch : {}),
+    });
   }
 }
 
@@ -266,9 +293,9 @@ async function ensurePendingMember(
     }
     const pending = await rest.select(
       "scanner_invitations",
-      `select=id&brand_id=eq.${brandId}&email=eq.${
-        encodeURIComponent(email)
-      }&status=eq.pending`,
+      `select=id&brand_id=eq.${brandId}&email=eq.${encodeURIComponent(
+        email,
+      )}&status=eq.pending`,
     );
     if (pending.length === 0) {
       await rest.insert("scanner_invitations", {

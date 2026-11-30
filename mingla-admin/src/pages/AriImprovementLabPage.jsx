@@ -24,6 +24,8 @@ import { LoadError } from "../components/ui/LoadError";
 import { AriGapsPanel } from "../components/ari/AriGapsPanel";
 // #3355 Wave F (F2): Ari quality rates over a chosen window.
 import { AriQualityPanel } from "../components/ari/AriQualityPanel";
+import { AriHealthPanel } from "../components/ari/AriHealthPanel";
+import { activeRuntimeDuplicates } from "../lib/ariHealth";
 import {
   cancelAriEvaluation,
   controlAriRollout,
@@ -33,6 +35,7 @@ import {
   loadAriImprovementWorkspace,
   loadAriQualityCase,
   startAriEvaluation,
+  turnAriQualityCaseIntoEval,
   transitionAriImprovementProposal,
   updateAriQualityCase,
 } from "../services/ariImprovementService";
@@ -524,6 +527,8 @@ function CaseDrawer({ summary, onClose, onSaved }) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [converting, setConverting] = useState(false);
+  const [convertedScenario, setConvertedScenario] = useState(null);
   const [error, setError] = useState(null);
   const [reason, setReason] = useState("Reviewing Ari quality case");
   const [form, setForm] = useState({
@@ -573,6 +578,23 @@ function CaseDrawer({ summary, onClose, onSaved }) {
     }
   };
 
+  const convertToEval = async () => {
+    setConverting(true);
+    setError(null);
+    try {
+      const scenario = await turnAriQualityCaseIntoEval(
+        summary.id,
+        reason.trim(),
+      );
+      setConvertedScenario(scenario);
+      await onSaved();
+    } catch (err) {
+      setError(err.message || "Couldn’t turn this case into an evaluation");
+    } finally {
+      setConverting(false);
+    }
+  };
+
   const footer = (
     <div className="flex w-full justify-end gap-2">
       <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -598,6 +620,12 @@ function CaseDrawer({ summary, onClose, onSaved }) {
           <label className="block text-xs font-medium text-[var(--color-text-secondary)]">Capability ID<input value={form.capability_id} onChange={(e) => setForm({ ...form, capability_id: e.target.value })} placeholder="e.g. host.onboarding.publish" className="mt-1 h-10 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)]" /></label>
           <label className="block text-xs font-medium text-[var(--color-text-secondary)]">Linked issue<input type="number" value={form.linked_issue_number} onChange={(e) => setForm({ ...form, linked_issue_number: e.target.value })} placeholder="3355" className="mt-1 h-10 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)]" /></label>
           <label className="block text-xs font-medium text-[var(--color-text-secondary)]">Audit reason<input value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)]" /></label>
+          <div className="rounded-xl border border-[var(--gray-200)] bg-[var(--gray-50)] p-4">
+            <p className="text-sm font-semibold text-[var(--color-text-primary)]">Regression scenario</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--color-text-secondary)]">Create one idempotent eval from this sanitized transcript. The next governed run will include it.</p>
+            {convertedScenario && <p className="mt-2 text-xs font-semibold text-[var(--color-success-700)]">{convertedScenario.scenario_key} is in the scenario library.</p>}
+            <Button className="mt-3" size="sm" variant="secondary" loading={converting} disabled={reason.trim().length < 3} onClick={convertToEval}>Turn into eval</Button>
+          </div>
           <SectionCard title="Sanitized transcript" subtitle="Raw customer messages are not copied here">
             <div className="space-y-3">
               {(detail?.sanitized_transcript || []).map((message, index) => <div key={`${message.role}-${index}`} className="rounded-lg bg-[var(--gray-50)] p-3"><p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">{message.role}</p><p className="mt-1 whitespace-pre-wrap text-[13px] leading-5 text-[var(--color-text-primary)]">{message.text}</p></div>)}
@@ -655,10 +683,18 @@ export function AriImprovementLabPage() {
     const needle = query.trim().toLowerCase();
     return !needle || `${item.title} ${item.redacted_summary} ${(item.signal_codes || []).join(" ")}`.toLowerCase().includes(needle);
   }), [workspace, status, severity, query]);
+  const runtimeDuplicates = useMemo(
+    () => activeRuntimeDuplicates(workspace?.runtime_versions || []),
+    [workspace],
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader title="Ari Improvement Lab" description="See how Ari is performing, investigate weak replies, turn evidence into evaluated upgrades, and keep every rollout reversible." actions={<Button variant="secondary" icon={RefreshCw} loading={loading} onClick={load}>Refresh</Button>} />
+
+      <AriHealthPanel />
+
+      {runtimeDuplicates.length > 0 && <AlertCard variant="warning" title="Multiple active runtime versions">{runtimeDuplicates.map((item) => `${words(item.kind)}: ${item.versionKeys.join(", ")}`).join(" · ")}</AlertCard>}
 
       <AlertCard variant="info" title="Evidence-led improvement">
         Every candidate upgrade must pass the scenario suite before it can enter a bounded, reversible rollout.

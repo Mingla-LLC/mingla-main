@@ -11,8 +11,8 @@ import {
   assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
-  DOMAIN_TOOLS,
   DOMAIN_READ_ONLY,
+  DOMAIN_TOOLS,
   MONEY_CONFIRM_TOOLS,
 } from "../agentDomainTools.ts";
 import { AGENT_TOOL_AUTHORIZATION } from "../agentToolAuthorization.ts";
@@ -20,8 +20,8 @@ import { TENANT_SCOPED_READ_TOOL_NAMES } from "../agentTenantScope.ts";
 import { isReadOnlyAgentToolCall } from "../agentTools.ts";
 import {
   ARI_CAPABILITY_INDEX,
-  PROMPT_VERSION,
   buildSystemPrompt,
+  PROMPT_VERSION,
 } from "../agentSystemPrompt.ts";
 import { ToolError } from "../agentToolHelpers.ts";
 
@@ -69,22 +69,40 @@ Deno.test("#1980 implementor: auth + read-only pins", () => {
   assert(TENANT_SCOPED_READ_TOOL_NAMES.has("get_campaign_report"));
   assert(TENANT_SCOPED_READ_TOOL_NAMES.has("get_growth_tool_report"));
   assert(MONEY_CONFIRM_TOOLS.has("delete_campaign_draft"));
-  assert(isReadOnlyAgentToolCall("manage_marketing_audiences", { action: "list" }));
-  assert(!isReadOnlyAgentToolCall("manage_marketing_audiences", {
-    action: "ensure_brand_buyers",
-  }));
-  assert(isReadOnlyAgentToolCall("manage_marketing_templates", { action: "list" }));
-  assert(isReadOnlyAgentToolCall("get_growth_tool_report", { brand_id: BRAND }));
-  assert(!isReadOnlyAgentToolCall("update_campaign_draft", { campaign_id: CAMPAIGN }));
-  assert(!isReadOnlyAgentToolCall("delete_campaign_draft", { campaign_id: CAMPAIGN }));
-  for (const name of [
-    "manage_marketing_audiences",
-    "manage_marketing_templates",
-    "get_campaign_report",
-    "update_campaign_draft",
-    "delete_campaign_draft",
-    "get_growth_tool_report",
-  ]) {
+  assert(
+    isReadOnlyAgentToolCall("manage_marketing_audiences", { action: "list" }),
+  );
+  assert(
+    !isReadOnlyAgentToolCall("manage_marketing_audiences", {
+      action: "ensure_brand_buyers",
+    }),
+  );
+  assert(
+    isReadOnlyAgentToolCall("manage_marketing_templates", { action: "list" }),
+  );
+  assert(
+    isReadOnlyAgentToolCall("get_growth_tool_report", { brand_id: BRAND }),
+  );
+  assert(
+    !isReadOnlyAgentToolCall("update_campaign_draft", {
+      campaign_id: CAMPAIGN,
+    }),
+  );
+  assert(
+    !isReadOnlyAgentToolCall("delete_campaign_draft", {
+      campaign_id: CAMPAIGN,
+    }),
+  );
+  for (
+    const name of [
+      "manage_marketing_audiences",
+      "manage_marketing_templates",
+      "get_campaign_report",
+      "update_campaign_draft",
+      "delete_campaign_draft",
+      "get_growth_tool_report",
+    ]
+  ) {
     assert(DOMAIN_TOOLS.some((t) => t.name === name), name);
   }
 });
@@ -92,7 +110,7 @@ Deno.test("#1980 implementor: auth + read-only pins", () => {
 // [TEST-MOD-APPROVED #1980] prompt bumped with draft mutate + growth report tools.
 Deno.test("#1980 implementor: PROMPT_VERSION v17 advertises new tools", () => {
   // [TEST-MOD-APPROVED #1981] prompt v17→v18 for refund/cancel discovery (append-only auth).
-  assertEquals(PROMPT_VERSION, "v42"); // #4599 confirm-before-claim rules on top of v41
+  assertEquals(PROMPT_VERSION, "v45"); // #4637 Wave 3 answer-shape contract
   // #3355 Wave B: tools are advertised by the capability index (it feeds
   // each tool's generated description), no longer pasted into the prompt.
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false }) +
@@ -127,9 +145,11 @@ function campaignClient(opts: {
   deleteIds?: string[];
   invoke?: (name: string, body: Record<string, unknown>) => unknown;
 }) {
-  const writes: Array<{ op: string; payload?: unknown; filters: Record<string, unknown> }> =
+  const writes: Array<
+    { op: string; payload?: unknown; filters: Record<string, unknown> }
+  > = [];
+  const invokeCalls: Array<{ name: string; body: Record<string, unknown> }> =
     [];
-  const invokeCalls: Array<{ name: string; body: Record<string, unknown> }> = [];
   const builder = (table: string) => {
     const filters: Record<string, unknown> = {};
     let op = "select";
@@ -166,7 +186,8 @@ function campaignClient(opts: {
           return Promise.resolve({
             data: opts.updateResult ?? {
               id: CAMPAIGN,
-              name: (updatePayload as { name?: string })?.name ?? opts.row?.name,
+              name: (updatePayload as { name?: string })?.name ??
+                opts.row?.name,
               status: "draft",
               channel: (updatePayload as { channel?: string })?.channel ??
                 opts.row?.channel,
@@ -189,12 +210,13 @@ function campaignClient(opts: {
         if (op === "delete" && table === "marketing_campaigns") {
           const ok = filters.id === CAMPAIGN && filters.status === "draft" &&
             opts.row?.status === "draft";
-          const data = ok
-            ? (opts.deleteIds ?? [{ id: CAMPAIGN }])
-            : [];
+          const data = ok ? (opts.deleteIds ?? [{ id: CAMPAIGN }]) : [];
           return Promise.resolve({ data, error: null }).then(resolve, reject);
         }
-        return Promise.resolve({ data: null, error: null }).then(resolve, reject);
+        return Promise.resolve({ data: null, error: null }).then(
+          resolve,
+          reject,
+        );
       },
     };
     return chain;
@@ -248,8 +270,9 @@ Deno.test("#1980 implementor: update_campaign_draft rebuilds email payload", asy
   assertEquals((result as { name?: string }).name, "Autumn blast");
   const update = writes.find((w) => w.op === "update");
   assert(update);
-  const payload = (update!.payload as { channel_payload: Record<string, unknown> })
-    .channel_payload;
+  const payload =
+    (update!.payload as { channel_payload: Record<string, unknown> })
+      .channel_payload;
   assertEquals(payload.kind, "email");
   assertEquals(payload.subject, "Doors at 9");
   assertEquals(payload.body_html, "<p>See you there.</p>");
@@ -284,8 +307,9 @@ Deno.test(
     );
     const update = writes.find((w) => w.op === "update");
     assert(update);
-    const payload = (update!.payload as { channel_payload: Record<string, unknown> })
-      .channel_payload;
+    const payload =
+      (update!.payload as { channel_payload: Record<string, unknown> })
+        .channel_payload;
     assertEquals(payload.subject, "New subject only");
     assertEquals(payload.body_html, "<p>Keep me</p>");
     assertEquals(payload.embedded_events, [
@@ -317,8 +341,9 @@ Deno.test(
     );
     const update = writes.find((w) => w.op === "update");
     assert(update);
-    const payload = (update!.payload as { channel_payload: Record<string, unknown> })
-      .channel_payload;
+    const payload =
+      (update!.payload as { channel_payload: Record<string, unknown> })
+        .channel_payload;
     assertEquals(payload.kind, "sms");
     assertEquals(payload.body, "new sms body");
     assertEquals(payload.media_urls, ["https://cdn.example/mms.jpg"]);

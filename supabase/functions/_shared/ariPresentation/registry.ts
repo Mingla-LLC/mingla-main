@@ -14,12 +14,9 @@
  * rendition show the same words without a protocol change.
  */
 
-import {
-  assertOwnerCopy,
-  isOwnerSafe,
-  isOwnerSafeValue,
-} from "../ariOwnerCopy.ts";
+import { isOwnerSafeValue } from "../ariOwnerCopy.ts";
 import { toolOwnerCopy } from "./toolLabels.ts";
+import { emitOwnerText } from "../ariOwnerEmit.ts";
 import { readinessItemLabel } from "../readinessCatalog.ts";
 import { formatMinor } from "../money/formatMinor.ts";
 
@@ -35,8 +32,172 @@ export interface ProposalPresentation {
   fields: PresentationField[];
 }
 
+export interface AriNextStepSuggestion {
+  id: string;
+  label: string;
+  message: string;
+}
+
 const MAX_FIELDS = 12;
 const MAX_VALUE = 220;
+
+const NEXT_STEP_BY_TOPIC: ReadonlyArray<{
+  matches: RegExp;
+  suggestions: readonly AriNextStepSuggestion[];
+}> = [
+  {
+    matches: /\b(?:sale|revenue|order|ticket|check-?in|attendance)\b/i,
+    suggestions: [
+      {
+        id: "promote_event",
+        label: "Promote event",
+        message: "Help me promote this event.",
+      },
+      {
+        id: "compare_period",
+        label: "Compare period",
+        message: "Compare this with the previous period.",
+      },
+      {
+        id: "review_orders",
+        label: "Review orders",
+        message: "Review the recent orders for this event.",
+      },
+    ],
+  },
+  {
+    matches: /\b(?:website|page|site)\b/i,
+    suggestions: [
+      {
+        id: "review_website",
+        label: "Review website",
+        message: "Review my website and tell me what needs attention.",
+      },
+      {
+        id: "check_pages",
+        label: "Check pages",
+        message: "Check which website pages are ready.",
+      },
+    ],
+  },
+  {
+    matches: /\b(?:event|trip|experience|offering)\b/i,
+    suggestions: [
+      {
+        id: "review_details",
+        label: "Review details",
+        message: "Review the offering details for gaps.",
+      },
+      {
+        id: "check_readiness",
+        label: "Check readiness",
+        message: "Check what is still needed before this can go live.",
+      },
+    ],
+  },
+];
+
+/** #4637 Wave 3 — bounded, server-owned prompts after a non-question answer. */
+export function ariNextStepSuggestions(
+  topic: string,
+): AriNextStepSuggestion[] {
+  return (NEXT_STEP_BY_TOPIC.find((entry) => entry.matches.test(topic))
+    ?.suggestions ?? []).slice(0, 3).map((entry) => ({ ...entry }));
+}
+
+/** Buyer-facing proposal preview. Values are already owner-copy-gated. */
+export function buildProposalPreviewBlock(
+  subject: "event" | "ticket" | "page" | "discount",
+  args: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const fields = presentationFields(args).slice(0, 12).map((field, index) => ({
+    id: `field-${index + 1}`,
+    label: field.label,
+    value: field.value,
+  }));
+  return fields.length > 0
+    ? {
+      type: "preview",
+      version: 1,
+      id: "proposal-preview",
+      subject,
+      fields,
+    }
+    : null;
+}
+
+/**
+ * Before/after proposal rows. `before` comes from a caller-scoped same-turn
+ * read; absent fields are shown as "--", never guessed from the model.
+ */
+const DIFF_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string>>> =
+  Object.freeze({
+    update_brand: new Set([
+      "name",
+      "description",
+      "contact_email",
+      "cover_media_url",
+      "cover_media_type",
+      "cover_media_poster_url",
+    ]),
+    update_event: new Set([
+      "title",
+      "start_at",
+      "end_at",
+      "description",
+      "location_text",
+      "is_online",
+      "online_url",
+      "party_types",
+      "visibility",
+      "timezone",
+    ]),
+  });
+
+export function buildProposalDiffBlocks(
+  toolName: string,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): { diff: Record<string, unknown>; fallback: Record<string, unknown> } | null {
+  const allowed = DIFF_FIELDS_BY_TOOL[toolName];
+  const persistedBefore = allowed
+    ? Object.fromEntries(
+      Object.entries(before).filter(([key]) => allowed.has(key)),
+    )
+    : before;
+  const persistedAfter = allowed
+    ? Object.fromEntries(
+      Object.entries(after).filter(([key]) => allowed.has(key)),
+    )
+    : after;
+  const beforeByLabel = new Map(
+    presentationFields(persistedBefore).map((field) => [
+      field.label,
+      field.value,
+    ]),
+  );
+  const rows = presentationFields(persistedAfter).slice(0, 12).map(
+    (field, index) => ({
+      id: `change-${index + 1}`,
+      label: field.label,
+      before: beforeByLabel.get(field.label) ?? "--",
+      after: field.value,
+    }),
+  );
+  if (rows.length === 0) return null;
+  return {
+    diff: { type: "diff", version: 1, id: "proposal-diff", rows },
+    fallback: {
+      type: "key_value",
+      version: 1,
+      id: "proposal-diff-fallback",
+      rows: rows.map((row) => ({
+        label: row.label,
+        value: `${row.before} → ${row.after}`,
+      })),
+    },
+  };
+}
 
 /** Plumbing: never a row, in any tool. */
 const HIDDEN_KEY =
@@ -256,9 +417,14 @@ export function presentationFields(
     }
     const text = displayValue(key, value, zoned);
     if (text === null || !isOwnerSafeValue(text)) return;
-    const label = labelFor(key);
-    if (!isOwnerSafe(label, "label")) return;
-    out.push({ label, value: text });
+    const label = emitOwnerText("card_label", labelFor(key), {
+      surface: "proposal_field_label",
+    });
+    const ownerValue = emitOwnerText("card_value", text, {
+      surface: "proposal_field_value",
+    });
+    if (!label || !ownerValue) return;
+    out.push({ label, value: ownerValue });
   };
   for (const [key, value] of Object.entries(args)) visit(key, value, 0);
   return out;
@@ -290,12 +456,16 @@ function flowRows(context: unknown): PresentationField[] {
   return rows.slice(0, 6).flatMap((row) => {
     if (row === null || typeof row !== "object") return [];
     const { label, value } = row as Record<string, unknown>;
-    if (
-      typeof label !== "string" || typeof value !== "string" ||
-      !label.trim() || !value.trim() || !isOwnerSafe(label, "label") ||
-      !isOwnerSafeValue(value)
-    ) return [];
-    return [{ label: label.trim(), value: value.trim().slice(0, MAX_VALUE) }];
+    if (typeof label !== "string" || typeof value !== "string") return [];
+    const ownerLabel = emitOwnerText("card_label", label, {
+      surface: "proposal_flow_label",
+    });
+    const ownerValue = emitOwnerText("card_value", value.slice(0, MAX_VALUE), {
+      surface: "proposal_flow_value",
+    });
+    return ownerLabel && ownerValue
+      ? [{ label: ownerLabel, value: ownerValue }]
+      : [];
   });
 }
 
@@ -308,8 +478,9 @@ function flowTitleOf(context: unknown): string | null {
   }
   const title = (context as Record<string, unknown>).flow_title;
   if (typeof title !== "string" || !title.trim()) return null;
-  const trimmed = title.trim().slice(0, 120);
-  return isOwnerSafe(trimmed, "label") ? trimmed : null;
+  return emitOwnerText("card_label", title.trim().slice(0, 120), {
+    surface: "proposal_flow_title",
+  }) || null;
 }
 
 const isRow = (value: unknown): value is Record<string, unknown> =>
@@ -318,12 +489,20 @@ const isRow = (value: unknown): value is Record<string, unknown> =>
 function gatedRows(
   rows: Array<[string, unknown]>,
 ): PresentationField[] {
-  return rows.flatMap(([label, value]) =>
-    typeof value === "string" && value.trim() && isOwnerSafe(label, "label") &&
-      isOwnerSafeValue(value.trim())
-      ? [{ label, value: value.trim().slice(0, MAX_VALUE) }]
-      : []
-  );
+  return rows.flatMap(([label, value]) => {
+    if (typeof value !== "string") return [];
+    const ownerLabel = emitOwnerText("card_label", label, {
+      surface: "proposal_workspace_label",
+    });
+    const ownerValue = emitOwnerText(
+      "card_value",
+      value.trim().slice(0, MAX_VALUE),
+      { surface: "proposal_workspace_value" },
+    );
+    return ownerLabel && ownerValue
+      ? [{ label: ownerLabel, value: ownerValue }]
+      : [];
+  });
 }
 
 /**
@@ -396,8 +575,12 @@ export function buildProposalPresentation(
   const identity = identityOf(clean) ?? planSummary;
   // #3355: an engine proposal may name its own card ("Import 48 contacts").
   const flowTitle = flowTitleOf(context);
-  const title = flowTitle ??
+  const rawTitle = flowTitle ??
     (identity && isOwnerSafeValue(identity) ? identity : copy.title);
+  const title = emitOwnerText("card_label", rawTitle, {
+    fallback: copy.title,
+    surface: "proposal_title",
+  });
   // #3355 P7: an engine proposal whose rows are all written in plain words
   // shows only those (never raw arguments such as coordinates).
   const rowsOnly = context !== null && typeof context === "object" &&
@@ -406,13 +589,15 @@ export function buildProposalPresentation(
     flowRows(context).length > 0;
   return {
     version: 1,
-    verb: assertOwnerCopy(copy.verb, {
+    verb: emitOwnerText("card_label", copy.verb, {
       fallback: "Review this change",
       surface: "proposal_verb",
     }),
     title,
     fields: [
-      ...(rowsOnly ? [] : workspaceRows ?? presentationFields(clean, brandZone)),
+      ...(rowsOnly
+        ? []
+        : workspaceRows ?? presentationFields(clean, brandZone)),
       ...flowRows(context),
     ].slice(
       0,
@@ -421,9 +606,30 @@ export function buildProposalPresentation(
   };
 }
 
+/** One sentence that makes a proposal card understandable on every client. */
+export function proposalOwnerLead(
+  toolName: string,
+  args: Record<string, unknown>,
+): string {
+  const presentation = buildProposalPresentation(toolName, args);
+  const highlights = presentation.fields.slice(0, 3)
+    .map((field) => `${field.label.toLowerCase()} ${field.value}`)
+    .join(", ");
+  return emitOwnerText(
+    "reply",
+    `Review ${presentation.title}${
+      highlights ? `: ${highlights}` : ""
+    }. Confirm to save it.`,
+    {
+      fallback: "Review this change. Confirm to save it.",
+      surface: "proposal_lead",
+    },
+  );
+}
+
 /** The receipt title after a write saved. */
 export function receiptTitle(toolName: string): string {
-  return assertOwnerCopy(toolOwnerCopy(toolName).done, {
+  return emitOwnerText("card_label", toolOwnerCopy(toolName).done, {
     fallback: "Saved in Mingla",
     surface: "receipt_title",
   });

@@ -153,6 +153,20 @@ describe("#3605 adversarial — the Ari pending-action slot cannot drive React #
     expect(samePendingAction(first, renamed)).toBe(false);
   });
 
+  it("a batch presentation change re-renders the pending card", () => {
+    const first = websiteProposal();
+    const second = websiteProposal();
+    first.batch = {
+      items: [{ index: 0, args_summary: [{ label: "Code", value: "HOST1" }] }],
+      shared: [],
+    };
+    second.batch = {
+      items: [{ index: 0, args_summary: [{ label: "Code", value: "HOST2" }] }],
+      shared: [],
+    };
+    expect(samePendingAction(first, second)).toBe(false);
+  });
+
   it("null and a live proposal are never equal in either direction", () => {
     const proposal = websiteProposal();
     expect(samePendingAction(null, proposal)).toBe(false);

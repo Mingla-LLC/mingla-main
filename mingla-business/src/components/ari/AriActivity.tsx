@@ -41,9 +41,18 @@ import {
   space,
 } from "../../constants/designSystem";
 import type { AriActiveTurn } from "../../hooks/useAgentChat";
-import type { AriActivityEventType } from "../../services/ariTurnService";
+import type {
+  AriActivityEvent,
+  AriActivityEventType,
+} from "../../services/ariTurnService";
 import { captureAriTurnOutcome } from "../../services/ariPolishAnalytics";
+import {
+  ariActivityQueueDrainDelay,
+  ariActivityTransitionDelay,
+  nextAriActivityEvent,
+} from "../../services/ariPaceChoreography";
 import { ariWaitLabel } from "./ariWaitLabel";
+import { activityLabelForEvent } from "./ariActivityLabel";
 
 type VisiblePhase =
   | "sending"
@@ -129,13 +138,6 @@ const PHASES: Record<
   },
 };
 
-export function activityLabelForEvent(
-  eventType: AriActivityEventType | null,
-): string | null {
-  if (!eventType || !(eventType in PHASES)) return null;
-  return PHASES[eventType as VisiblePhase].label;
-}
-
 const MotionIcon: React.FC<{ phase: VisiblePhase }> = ({ phase }) => {
   const reduced = useReducedMotion();
   const progress = useSharedValue(0);
@@ -190,20 +192,103 @@ export const AriActivity: React.FC<{
   turn: AriActiveTurn;
   onStop: () => Promise<void> | void;
   onRetry: () => Promise<unknown> | void;
+  onPlaybackComplete?: () => void;
   surface?: "main" | "website";
-}> = ({ turn, onStop, onRetry, surface = "main" }) => {
+}> = ({ turn, onStop, onRetry, onPlaybackComplete, surface = "main" }) => {
   const [longWait, setLongWait] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
   const [waitDismissedUntil, setWaitDismissedUntil] = useState(0);
   const announcedEventId = useRef<string | null>(null);
+  const orderedEvents = useMemo(
+    () =>
+      turn.events?.length
+        ? [...turn.events].sort((left, right) => left.sequence - right.sequence)
+        : turn.event
+          ? [turn.event]
+          : [],
+    [turn.event, turn.events],
+  );
+  const [displayedEvent, setDisplayedEvent] = useState<AriActivityEvent | null>(
+    orderedEvents[0] ?? null,
+  );
+  const displayedTurnId = useRef(turn.clientTurnId);
+  const displayedAt = useRef(Date.now());
+  const playbackCompleted = useRef(false);
+  useEffect(() => {
+    if (displayedTurnId.current !== turn.clientTurnId) {
+      displayedTurnId.current = turn.clientTurnId;
+      displayedAt.current = Date.now();
+      playbackCompleted.current = false;
+      setDisplayedEvent(orderedEvents[0] ?? null);
+      return undefined;
+    }
+    if (!displayedEvent) {
+      displayedAt.current = Date.now();
+      setDisplayedEvent(orderedEvents[0] ?? null);
+      return undefined;
+    }
+    const nextEvent = nextAriActivityEvent(orderedEvents, displayedEvent);
+    if (!nextEvent) return undefined;
+    const delay = ariActivityTransitionDelay({
+      current: displayedEvent,
+      next: nextEvent,
+      currentShownAtMs: displayedAt.current,
+      nowMs: Date.now(),
+      sameTurn: true,
+    });
+    const apply = () => {
+      displayedAt.current = Date.now();
+      setDisplayedEvent(nextEvent);
+    };
+    if (delay === 0) {
+      apply();
+      return undefined;
+    }
+    const timer = setTimeout(apply, delay);
+    return () => clearTimeout(timer);
+  }, [displayedEvent, orderedEvents, turn.clientTurnId]);
+  useEffect(() => {
+    if (!turn.presentationTerminal || playbackCompleted.current) {
+      return undefined;
+    }
+    if (nextAriActivityEvent(orderedEvents, displayedEvent)) return undefined;
+    const delay = ariActivityQueueDrainDelay({
+      current: displayedEvent,
+      currentShownAtMs: displayedAt.current,
+      nowMs: Date.now(),
+      terminal: true,
+    });
+    const complete = () => {
+      if (playbackCompleted.current) return;
+      playbackCompleted.current = true;
+      onPlaybackComplete?.();
+    };
+    if (!delay) {
+      complete();
+      return undefined;
+    }
+    const timer = setTimeout(complete, delay);
+    return () => clearTimeout(timer);
+  }, [
+    displayedEvent,
+    onPlaybackComplete,
+    orderedEvents,
+    turn.presentationTerminal,
+  ]);
   const phase: VisiblePhase =
-    turn.event?.event_type && turn.event.event_type in PHASES
-      ? (turn.event.event_type as VisiblePhase)
+    displayedEvent?.event_type && displayedEvent.event_type in PHASES
+      ? (displayedEvent.event_type as VisiblePhase)
       : "sending";
   // P2-7: "Reconnecting to Ari…" only while canonical reconciliation is real;
   // a pending Stop keeps the last truthful label.
   // #3355 P3: a reachable server still running the turn is "still thinking".
-  const label = ariWaitLabel(turn, PHASES[phase].label);
+  const label = ariWaitLabel(
+    turn,
+    activityLabelForEvent(
+      displayedEvent?.event_type ?? null,
+      displayedEvent?.detail,
+    ) ?? PHASES[phase].label,
+  );
   const terminal =
     turn.delivery === "stopped" ||
     turn.delivery === "failed" ||
@@ -226,14 +311,20 @@ export const AriActivity: React.FC<{
       );
       return;
     }
-    const eventId = turn.event?.id ?? `${turn.clientTurnId}-${label}`;
+    const eventId = displayedEvent?.id ?? `${turn.clientTurnId}-${label}`;
     const timer = setTimeout(() => {
       if (announcedEventId.current === eventId) return;
       announcedEventId.current = eventId;
       AccessibilityInfo.announceForAccessibility(label);
     }, 500);
     return () => clearTimeout(timer);
-  }, [label, terminal, turn.clientTurnId, turn.errorMessage, turn.event?.id]);
+  }, [
+    displayedEvent?.id,
+    label,
+    terminal,
+    turn.clientTurnId,
+    turn.errorMessage,
+  ]);
 
   const icon = useMemo(() => {
     if (turn.reconciling)
@@ -354,9 +445,7 @@ const styles = StyleSheet.create({
     borderWidth: Platform.OS === "android" ? 0 : 1,
     borderColor: color.line,
     backgroundColor:
-      Platform.OS === "android"
-        ? materials.pane.solidFill
-        : color.fill.tile,
+      Platform.OS === "android" ? materials.pane.solidFill : color.fill.tile,
     overflow: "hidden",
     paddingHorizontal: space[4],
     paddingVertical: space[2],

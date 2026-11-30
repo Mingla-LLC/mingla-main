@@ -18,6 +18,7 @@ import {
   type BusinessContext,
   firstRunContextBlock,
   type FirstRunHint,
+  PRE_W3_PROMPT_VERSION,
   PROMPT_VERSION,
 } from "./agentSystemPrompt.ts";
 
@@ -506,7 +507,12 @@ export function buildAriTurnSystemPrompt(
     : buildLegacySystemPrompt(...args);
 }
 
-/** The prompt version a turn ran under (v30 with the switch off). */
-export function ariPromptVersionFor(understandFirst: boolean): string {
-  return understandFirst ? PROMPT_VERSION : LEGACY_PROMPT_VERSION;
+/** The prompt version a turn ran under (v30/v44 with the switches off). */
+export function ariPromptVersionFor(
+  understandFirst: boolean,
+  answerShapes = true,
+): string {
+  return understandFirst
+    ? answerShapes ? PROMPT_VERSION : PRE_W3_PROMPT_VERSION
+    : LEGACY_PROMPT_VERSION;
 }

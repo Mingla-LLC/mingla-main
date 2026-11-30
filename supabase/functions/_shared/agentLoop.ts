@@ -47,6 +47,27 @@ export interface AgentLoopNormalizedError {
   next_step?: unknown;
 }
 
+/** #4637: bounded parallelism with stable input-order results. */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from(
+    { length: Math.min(items.length, Math.max(1, Math.floor(limit))) },
+    async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        results[index] = await run(items[index], index);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
+}
+
 function errorObservation(
   normal: AgentLoopNormalizedError,
 ): AgentLoopToolErrorObservation {
@@ -188,6 +209,8 @@ export type AgentLoopResult =
 
 export async function runAgentLoop(args: {
   budget?: Partial<AgentLoopBudget>;
+  /** #4637 rollout gate: false preserves the original sequential tool order. */
+  parallelReads?: boolean;
   initialCalls?: AgentLoopToolCall[];
   /**
    * Deterministic read-only lanes may already have a complete, cited answer
@@ -543,6 +566,94 @@ export async function runAgentLoop(args: {
           exhausted: false,
         };
       }
+    }
+    const parallelReadCalls = args.parallelReads === true && calls.length > 1 &&
+      calls.every((call) => args.classifyTool(call) === "read");
+    if (parallelReadCalls) {
+      if (toolCalls + calls.length > budget.maxToolCalls) {
+        return {
+          kind: "stopped",
+          reason: "budget",
+          observations,
+          usage: usage(),
+          exhausted: true,
+        };
+      }
+      if (await args.isCancelled?.()) {
+        return {
+          kind: "stopped",
+          reason: "cancelled",
+          observations,
+          usage: usage(),
+          exhausted: false,
+        };
+      }
+      toolCalls += calls.length;
+      const parallel = await mapWithConcurrency(calls, 4, async (call) => {
+        await args.onProgress?.({ phase: "read", step, tool: call.name });
+        const toolStarted = Date.now();
+        try {
+          const observation: AgentLoopObservation = {
+            tool: call.name,
+            args: call.args,
+            ...(call.thoughtSignature
+              ? { thoughtSignature: call.thoughtSignature }
+              : {}),
+            result: await args.executeTool(call),
+            elapsedMs: Date.now() - toolStarted,
+          };
+          return { observation, recoverable: true };
+        } catch (error) {
+          const normal: AgentLoopNormalizedError = args.normalizeError?.(
+            error,
+          ) ?? {
+            code: "TOOL_FAILED",
+            message: error instanceof Error
+              ? error.message
+              : "The tool failed.",
+            recoverable: true,
+          };
+          const observation: AgentLoopObservation = {
+            tool: call.name,
+            args: call.args,
+            ...(call.thoughtSignature
+              ? { thoughtSignature: call.thoughtSignature }
+              : {}),
+            error: errorObservation(normal),
+            elapsedMs: Date.now() - toolStarted,
+          };
+          return { observation, recoverable: normal.recoverable };
+        }
+      });
+      for (const item of parallel) {
+        const { observation, recoverable } = item;
+        observations.push(observation);
+        if (observation.error) {
+          consecutiveErrors += 1;
+          if (recoverable === false) {
+            return {
+              kind: "stopped",
+              reason: "errors",
+              observations,
+              usage: usage(),
+              exhausted: false,
+            };
+          }
+        }
+      }
+      if (consecutiveErrors >= budget.maxConsecutiveErrors) {
+        return {
+          kind: "stopped",
+          reason: "errors",
+          observations,
+          usage: usage(),
+          exhausted: false,
+        };
+      }
+      if (parallel.some(({ observation }) => !observation.error)) {
+        consecutiveErrors = 0;
+      }
+      continue modelTurns;
     }
     for (const call of calls) {
       const classification = args.classifyTool(call);

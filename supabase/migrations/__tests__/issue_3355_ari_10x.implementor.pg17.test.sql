@@ -457,9 +457,13 @@ BEGIN
   END IF;
   IF EXISTS (
     SELECT 1 FROM public.ari_evaluation_scenarios
-    WHERE input_fixture ->> 'fixture_kind' NOT IN (
-      'synthetic_private-safe', 'mechanics'
-    )
+    WHERE CASE input_fixture ->> 'fixture_kind'
+      WHEN 'synthetic_private-safe' THEN false
+      WHEN 'mechanics' THEN false
+      WHEN 'attested_live_suite' THEN input_fixture IS DISTINCT FROM
+        '{"fixture_kind":"attested_live_suite","private_traces":"not_persisted"}'::jsonb
+      ELSE true
+    END
   ) THEN
     RAISE EXCEPTION 'scenario seed contains a non-private-safe fixture';
   END IF;

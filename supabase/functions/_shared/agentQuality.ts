@@ -15,7 +15,12 @@ export type AriQualitySignal =
   | "loop_budget_exhausted"
   | "negative_feedback"
   | "intent_mismatch"
-  | "presentation_defect";
+  | "presentation_defect"
+  | "turn_failed"
+  | "stream_correction"
+  | "action_continuation_failed"
+  | "routing_capped"
+  | "answer_shape_repaired";
 
 export interface AriQualityInput {
   userId: string;
@@ -32,11 +37,28 @@ export interface AriQualityInput {
   latencyMs?: number | null;
   inputTokens?: number | null;
   outputTokens?: number | null;
+  cachedInputTokens?: number | null;
+  thinkingTokens?: number | null;
+  modelCalls?: number | null;
   estimatedCostMicros?: number | null;
+  routeTier?: "quick" | "considered" | "deep" | null;
+  streamMode?: "streamed" | "buffered" | "none" | null;
+  runtimeKeys?: string[];
+  phaseMs?: Record<string, number> | null;
+  firstProgressMs?: number | null;
+  firstTextMs?: number | null;
+  completeMs?: number | null;
+  pricingVersion?: string | null;
+  attemptStatus?: string | null;
+  answerReadyMs?: number | null;
+  firstWordShownMs?: number | null;
+  paceTier?: string | null;
+  heldMs?: number | null;
   loopBudgetExhausted?: boolean;
   researchExpected?: boolean;
   hasSources?: boolean;
   previousUserTexts?: string[];
+  runtimeSignals?: readonly AriQualitySignal[];
 }
 
 function normalized(text: string): string {
@@ -48,6 +70,7 @@ export function detectAriQualitySignals(
   input: AriQualityInput,
 ): AriQualitySignal[] {
   const signals = new Set<AriQualitySignal>();
+  for (const signal of input.runtimeSignals ?? []) signals.add(signal);
   const answer = normalized(input.assistantText);
   const request = normalized(input.userText);
   if (
@@ -67,6 +90,7 @@ export function detectAriQualitySignals(
   }
   if ((input.latencyMs ?? 0) > 25_000) signals.add("excessive_latency");
   if (input.loopBudgetExhausted) signals.add("loop_budget_exhausted");
+  if (input.attemptStatus === "failed") signals.add("turn_failed");
   if (
     /\b(no|wrong|that is not|you misunderstood|again|still not|bad answer)\b/
       .test(request)
@@ -112,6 +136,11 @@ const SIGNAL_TITLE: Record<AriQualitySignal, string> = {
   negative_feedback: "The user corrected Ari",
   intent_mismatch: "Ari pursued the wrong goal",
   presentation_defect: "Ari emitted a presentation defect",
+  turn_failed: "Ari failed to finish the turn",
+  stream_correction: "Ari corrected text after streaming began",
+  action_continuation_failed: "Ari's action continuation failed",
+  routing_capped: "Ari's requested route was budget-capped",
+  answer_shape_repaired: "Ari's answer needed a shape repair",
 };
 
 function stableGapHash(value: string): string {
@@ -173,7 +202,10 @@ function severityFor(
   if (
     signals.includes("tool_failure") || signals.includes("repeated_request") ||
     signals.includes("loop_budget_exhausted") ||
-    signals.includes("intent_mismatch")
+    signals.includes("turn_failed") ||
+    signals.includes("intent_mismatch") ||
+    signals.includes("stream_correction") ||
+    signals.includes("action_continuation_failed")
   ) return "high";
   if (
     signals.includes("generic_error") ||
@@ -217,7 +249,23 @@ export async function recordAriTrainingTurn(
     latency_ms: input.latencyMs ?? null,
     input_tokens: input.inputTokens ?? null,
     output_tokens: input.outputTokens ?? null,
+    cached_input_tokens: input.cachedInputTokens ?? null,
+    thinking_tokens: input.thinkingTokens ?? null,
+    model_calls: input.modelCalls ?? null,
     estimated_cost_micros: input.estimatedCostMicros ?? null,
+    route_tier: input.routeTier ?? null,
+    stream_mode: input.streamMode ?? null,
+    runtime_keys: input.runtimeKeys ?? [],
+    phase_ms: input.phaseMs ?? {},
+    first_progress_ms: input.firstProgressMs ?? null,
+    first_text_ms: input.firstTextMs ?? null,
+    complete_ms: input.completeMs ?? null,
+    pricing_version: input.pricingVersion ?? null,
+    attempt_status: input.attemptStatus ?? null,
+    answer_ready_ms: input.answerReadyMs ?? null,
+    first_word_shown_ms: input.firstWordShownMs ?? null,
+    pace_tier: input.paceTier ?? null,
+    held_ms: input.heldMs ?? 0,
   }).select("id").maybeSingle();
   if (turnError) {
     console.error(

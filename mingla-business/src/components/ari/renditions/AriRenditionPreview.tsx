@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -8,9 +9,10 @@ import {
   TextInput,
   View,
 } from "react-native";
+import Svg, { Circle, Polyline } from "react-native-svg";
 import Animated, {
-  Easing,
   cancelAnimation,
+  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -39,10 +41,10 @@ import {
   type AriRenditionGraphicVariant,
 } from "./AriRenditionGraphic";
 import type {
+  AriRendition,
   AriRenditionActionBehaviorV1,
   AriRenditionActionStyle,
   AriRenditionActionV1,
-  AriRendition,
   AriRenditionBlockV2,
   AriRenditionFieldV1,
   AriRenditionV1,
@@ -915,8 +917,9 @@ function exampleBehavior(label: string): AriRenditionActionBehaviorV1 {
   const normalized = label.toLowerCase();
   if (normalized.includes("retry")) return { type: "local", command: "retry" };
   if (normalized.includes("stop")) return { type: "local", command: "stop" };
-  if (normalized.includes("resume"))
+  if (normalized.includes("resume")) {
     return { type: "local", command: "resume" };
+  }
   if (normalized.includes("copy")) return { type: "local", command: "copy" };
   if (normalized.includes("dismiss") || normalized.includes("keep reading")) {
     return { type: "local", command: "dismiss" };
@@ -985,14 +988,17 @@ export function buildAriRenditionExample(fixture: AriRenditionFixture): {
 } {
   const model = modelFor(fixture.kind, fixture);
   const actions: AriRenditionActionV1[] = [];
-  if (model.primaryAction)
+  if (model.primaryAction) {
     actions.push(exampleAction(model.primaryAction, "primary", actions.length));
-  if (model.secondaryAction)
+  }
+  if (model.secondaryAction) {
     actions.push(
       exampleAction(model.secondaryAction, "secondary", actions.length),
     );
-  if (model.dangerAction)
+  }
+  if (model.dangerAction) {
     actions.push(exampleAction(model.dangerAction, "danger", actions.length));
+  }
   const blocks: AriRenditionBlockV2[] = [];
   const rows = model.rows?.map(([label, value]) => ({ label, value })) ?? [];
   if (fixture.kind === "answer") {
@@ -1175,7 +1181,8 @@ const AriRenditionPhoneField: React.FC<{
   accessibilityLabel: string;
 }> = (props) => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Input } = require("../../ui/Input") as typeof import("../../ui/Input");
+  const { Input } =
+    require("../../ui/Input") as typeof import("../../ui/Input");
   return (
     <Input
       variant="phone"
@@ -1315,7 +1322,9 @@ function renditionGraphicCopy(rendition: AriRendition): {
     ].slice(0, 3);
     return {
       eyebrow: "PUBLIC RESEARCH",
-      title: `${sources.length} public ${sources.length === 1 ? "source" : "sources"}`,
+      title: `${sources.length} public ${
+        sources.length === 1 ? "source" : "sources"
+      }`,
       meta: publishers.join(" · ") || "Sources and freshness appear below",
     };
   }
@@ -1356,6 +1365,45 @@ function renditionField(
   if (rendition.schema_version === 1) return rendition.field;
   return rendition.blocks.find((block) => block.type === "input")?.field;
 }
+
+const AriMetricTrend: React.FC<{
+  points: number[];
+}> = ({ points }) => {
+  if (points.length < 3) return null;
+  const minimum = Math.min(...points);
+  const maximum = Math.max(...points);
+  const span = Math.max(maximum - minimum, 1);
+  const coordinates = points.map((point, index) => ({
+    x: 2 + (index / (points.length - 1)) * 96,
+    y: 26 - ((point - minimum) / span) * 24,
+  }));
+  const last = coordinates[coordinates.length - 1];
+  return (
+    <View
+      style={styles.metricSeries}
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Svg
+        accessible={false}
+        width="100%"
+        height={28}
+        viewBox="0 0 100 28"
+        preserveAspectRatio="none"
+      >
+        <Polyline
+          points={coordinates.map(({ x, y }) => `${x},${y}`).join(" ")}
+          fill="none"
+          stroke={color.text2}
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+        />
+        <Circle cx={last.x} cy={last.y} r={2.5} fill={color.text1} />
+      </Svg>
+    </View>
+  );
+};
 
 const AriRenditionBlocks: React.FC<{
   blocks: AriRenditionBlockV2[];
@@ -1421,9 +1469,45 @@ const AriRenditionBlocks: React.FC<{
         return (
           <View key={block.id} style={styles.metricGrid}>
             {block.items.map((item) => (
-              <View key={item.id} style={styles.metricCard}>
+              <View
+                key={item.id}
+                style={styles.metricCard}
+                accessible
+                accessibilityLabel={[
+                  item.label,
+                  item.value,
+                  item.delta
+                    ? `${item.delta.direction} ${item.delta.percent} percent on ${item.delta.period_label}`
+                    : item.detail,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              >
                 <Text style={styles.metricValue}>{item.value}</Text>
                 <Text style={styles.metricLabel}>{item.label}</Text>
+                {item.delta ? (
+                  <Text
+                    style={[
+                      styles.metricDelta,
+                      item.delta.direction !== "flat" &&
+                      item.delta.direction === item.delta.good
+                        ? styles.metricDeltaGood
+                        : item.delta.direction !== "flat" && item.delta.good
+                          ? styles.metricDeltaBad
+                          : undefined,
+                    ]}
+                  >
+                    {item.delta.direction === "up"
+                      ? "↑"
+                      : item.delta.direction === "down"
+                        ? "↓"
+                        : "→"}{" "}
+                    {item.delta.percent}% · {item.delta.period_label}
+                  </Text>
+                ) : null}
+                {item.series ? (
+                  <AriMetricTrend points={item.series.points} />
+                ) : null}
                 {item.detail ? (
                   <Text style={styles.metricDetail}>{item.detail}</Text>
                 ) : null}
@@ -1671,6 +1755,87 @@ const AriRenditionBlocks: React.FC<{
           </View>
         );
       }
+      if (block.type === "diff") {
+        return (
+          <View key={block.id} style={styles.diffList}>
+            {block.rows.map((row) => (
+              <View key={row.id} style={styles.diffRow}>
+                <Text style={styles.diffLabel}>{row.label}</Text>
+                <View style={styles.diffValues}>
+                  <Text style={styles.diffBefore}>{row.before}</Text>
+                  <Text style={styles.diffArrow}>→</Text>
+                  <Text style={styles.diffAfter}>{row.after}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        );
+      }
+      if (block.type === "checklist") {
+        return (
+          <View key={block.id} style={styles.checklist}>
+            {block.items.map((item) => (
+              <View
+                key={item.id}
+                style={styles.checklistRow}
+                accessible
+                accessibilityRole="checkbox"
+                accessibilityState={{
+                  checked: item.state === "done",
+                  disabled: item.state === "blocked",
+                }}
+                accessibilityLabel={[item.label, item.detail]
+                  .filter(Boolean)
+                  .join(", ")}
+              >
+                <View
+                  style={[
+                    styles.checklistMarker,
+                    item.state === "done" && styles.checklistMarkerDone,
+                    item.state === "blocked" && styles.checklistMarkerBlocked,
+                  ]}
+                >
+                  <Text style={styles.checklistMarkerText}>
+                    {item.state === "done"
+                      ? "✓"
+                      : item.state === "blocked"
+                        ? "!"
+                        : "·"}
+                  </Text>
+                </View>
+                <View style={styles.checklistCopy}>
+                  <Text style={styles.checklistLabel}>{item.label}</Text>
+                  {item.detail ? (
+                    <Text style={styles.checklistDetail}>{item.detail}</Text>
+                  ) : null}
+                </View>
+              </View>
+            ))}
+          </View>
+        );
+      }
+      if (block.type === "preview") {
+        return (
+          <View key={block.id} style={styles.previewCard}>
+            {block.media_url ? (
+              <Image
+                source={{ uri: block.media_url }}
+                style={styles.previewImage}
+                accessibilityLabel={`${block.subject} preview`}
+              />
+            ) : null}
+            <Text style={styles.previewSubject}>
+              {block.subject.toUpperCase()} PREVIEW
+            </Text>
+            {block.fields.map((field) => (
+              <View key={field.id} style={styles.previewField}>
+                <Text style={styles.previewLabel}>{field.label}</Text>
+                <Text style={styles.previewValue}>{field.value}</Text>
+              </View>
+            ))}
+          </View>
+        );
+      }
       return (
         <View key={block.id} style={[styles.callout, toneStyle(block.tone)]}>
           {block.title ? (
@@ -1827,7 +1992,11 @@ export const AriRenditionCard: React.FC<{
             <View
               style={styles.progressTrack}
               accessibilityRole="progressbar"
-              accessibilityValue={{ min: 0, max: 100, now: rendition.progress }}
+              accessibilityValue={{
+                min: 0,
+                max: 100,
+                now: rendition.progress,
+              }}
             >
               <View
                 style={[
@@ -1994,7 +2163,7 @@ export const AriRenditionCard: React.FC<{
         visualState !== "submitted" &&
         !superseded ? (
           <View style={styles.actions}>
-            {rendition.actions.map((action) => {
+            {rendition.actions.slice(0, 2).map((action) => {
               const disabled =
                 interactionLocked ||
                 action.disabled === true ||
@@ -2025,6 +2194,7 @@ export const AriRenditionCard: React.FC<{
                     })
                   }
                   accessibilityLabel={action.label}
+                  style={styles.actionButton}
                 />
               );
             })}
@@ -2106,10 +2276,19 @@ export const AriRenditionPreview: React.FC<{
               <View
                 style={styles.progressTrack}
                 accessibilityRole="progressbar"
-                accessibilityValue={{ min: 0, max: 100, now: model.progress }}
+                accessibilityValue={{
+                  min: 0,
+                  max: 100,
+                  now: model.progress,
+                }}
               >
                 <View
-                  style={[styles.progressFill, { width: `${model.progress}%` }]}
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${model.progress}%`,
+                    },
+                  ]}
                 />
               </View>
             ) : null}
@@ -2438,9 +2617,7 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor:
-      Platform.OS === "android"
-        ? materials.pane.solidFill
-        : color.fill.inset,
+      Platform.OS === "android" ? materials.pane.solidFill : color.fill.inset,
     borderRadius: ariThread.bubbleRadius,
     borderTopLeftRadius: ariThread.bubbleTail,
     paddingHorizontal: ariThread.bubblePadH,
@@ -2577,11 +2754,23 @@ const styles = StyleSheet.create({
   },
   metricLabel: {
     color: color.text2,
-    fontSize: 11,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "600",
+  },
+  metricDetail: { color: color.text3, fontSize: 12, lineHeight: 16 },
+  metricDelta: {
+    color: color.text3,
+    fontSize: 12,
     lineHeight: 16,
     fontWeight: "600",
   },
-  metricDetail: { color: color.text3, fontSize: 10, lineHeight: 14 },
+  metricDeltaGood: { color: color.successText },
+  metricDeltaBad: { color: color.errorText },
+  metricSeries: {
+    height: 28,
+    marginTop: space[1],
+  },
   table: { gap: space[2] },
   tableRow: {
     borderRadius: radius.lg,
@@ -2599,14 +2788,124 @@ const styles = StyleSheet.create({
   tableLabel: {
     flex: 1,
     color: color.text3,
-    fontSize: 10,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 16,
   },
   tableValue: {
     flex: 2,
     color: color.text1,
-    fontSize: 11,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+    textAlign: "right",
+  },
+  diffList: { gap: space[2] },
+  diffRow: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.fill.tile,
+    padding: space[3],
+    gap: space[2],
+  },
+  diffLabel: {
+    color: color.text3,
+    fontSize: 12,
     lineHeight: 16,
+    fontWeight: "700",
+    textTransform: "uppercase",
+  },
+  diffValues: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+  },
+  diffBefore: {
+    flex: 1,
+    color: color.text3,
+    fontSize: 14,
+    lineHeight: 20,
+    textDecorationLine: "line-through",
+  },
+  diffArrow: { color: color.text2, fontSize: 12, fontWeight: "800" },
+  diffAfter: {
+    flex: 1,
+    color: color.text1,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "700",
+  },
+  checklist: { gap: space[2] },
+  checklistRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space[2],
+  },
+  checklistMarker: {
+    width: 22,
+    height: 22,
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.fill.inset,
+  },
+  checklistMarkerDone: {
+    borderColor: color.success,
+    backgroundColor: color.successTint,
+  },
+  checklistMarkerBlocked: {
+    borderColor: color.danger,
+    backgroundColor: color.errorTint,
+  },
+  checklistMarkerText: {
+    color: color.text1,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "800",
+  },
+  checklistCopy: { flex: 1, gap: 1 },
+  checklistLabel: {
+    color: color.text1,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: "700",
+  },
+  checklistDetail: { color: color.text3, fontSize: 12, lineHeight: 16 },
+  previewCard: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.fill.tile,
+    padding: space[3],
+    gap: space[2],
+    overflow: "hidden",
+  },
+  previewImage: {
+    width: "100%",
+    height: 132,
+    borderRadius: radius.md,
+    backgroundColor: color.fill.inset,
+  },
+  previewSubject: {
+    color: color.text2,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  previewField: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: space[3],
+  },
+  previewLabel: { flex: 1, color: color.text3, fontSize: 12, lineHeight: 16 },
+  previewValue: {
+    flex: 2,
+    color: color.text1,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: "600",
     textAlign: "right",
   },
@@ -2858,7 +3157,8 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     fontWeight: "600",
   },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  actions: { flexDirection: "row", gap: space[2] },
+  actionButton: { flex: 1, minWidth: 0 },
   primaryButton: {
     minHeight: 46,
     justifyContent: "center",

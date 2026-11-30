@@ -3,7 +3,11 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { supabase } from "./supabase";
-import type { AriFlowArtefact, AriFlowNext, AriFlowState } from "./agentChatService";
+import type {
+  AriFlowArtefact,
+  AriFlowNext,
+  AriFlowState,
+} from "./agentChatService";
 
 export type AriAttemptStatus =
   | "accepted"
@@ -51,6 +55,18 @@ export interface AriActivityEvent {
   sequence: number;
   event_type: AriActivityEventType;
   created_at: string;
+  detail?: AriActivityDetailV1 | null;
+}
+
+export interface AriActivityDetailV1 {
+  v: 1;
+  step_key: string;
+  label_key: string;
+  label: string;
+  subject?: string;
+  index?: number;
+  total?: number;
+  outcome?: "ok" | "empty" | "failed";
 }
 
 export interface AriTurnStatusResult {

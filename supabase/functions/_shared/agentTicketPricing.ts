@@ -87,6 +87,9 @@ const VERIFIED_PROPOSAL_CONTEXT_KEYS = new Set([
   "brand_currency",
   // #3355 rework 4 (R4-8): the event titles a discount card applies to.
   "discount_target_titles",
+  // #4637: the owner's conditions and their exact proposal mapping. Display
+  // and receipt evidence only; agent-confirm-action strips this context.
+  "ari_requirements",
 ]);
 
 export function verifiedProposalArgs(

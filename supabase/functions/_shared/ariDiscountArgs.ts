@@ -569,6 +569,69 @@ export function normaliseAriDiscountCode(raw: unknown): string {
     : "";
 }
 
+interface AriGroundedDiscountValues {
+  code?: string;
+  value_bps?: number;
+  ends_after_count?: number;
+  max_total_uses?: number;
+  max_uses_per_buyer?: number;
+  codes?: string[];
+  per_code?: Record<string, unknown>;
+  conflicts?: unknown[];
+}
+
+/**
+ * #4637: recover a missing model tool call only when the owner's words
+ * already ground one unambiguous percentage-code proposal. The returned
+ * args still go through target binding, stated-slot reconciliation,
+ * authorization, preflight and the ordinary confirmation-card writer.
+ */
+export function groundedDiscountProposalArgs(
+  stated: AriGroundedDiscountValues,
+  ownerText: string,
+  hedgedKeys: readonly string[] = [],
+  activeBrandId: string | null = null,
+): Record<string, unknown> | null {
+  if (
+    /\b(?:maybe|probably|proposed|not sure|tbc|might)\b/i.test(ownerText) ||
+    hedgedKeys.some((key) =>
+      ["code", "percent_off", "ends_after_count"].includes(key)
+    ) ||
+    (stated.codes?.length ?? 0) > 1 ||
+    Object.keys(stated.per_code ?? {}).length > 1 ||
+    (stated.conflicts?.length ?? 0) > 0
+  ) return null;
+
+  const code = normaliseAriDiscountCode(stated.code);
+  const valueBps = Number(stated.value_bps);
+  if (
+    !DISCOUNT_CODE_PATTERN.test(code) || !Number.isInteger(valueBps) ||
+    valueBps <= 0 || valueBps > 10_000
+  ) return null;
+
+  const positiveInteger = (value: unknown): number | null => {
+    const number = Number(value);
+    return Number.isInteger(number) && number > 0 ? number : null;
+  };
+  const endsAfterCount = positiveInteger(stated.ends_after_count);
+  const maxTotalUses = positiveInteger(stated.max_total_uses);
+  const maxUsesPerBuyer = positiveInteger(stated.max_uses_per_buyer);
+  return {
+    kind: "code",
+    name: code,
+    code,
+    ...(activeBrandId ? { brand_id: activeBrandId } : {}),
+    scope_kind: "listing_kinds",
+    value_type: "percent",
+    value_bps: valueBps,
+    ...(endsAfterCount !== null ? { ends_after_count: endsAfterCount } : {}),
+    ...(maxTotalUses !== null ? { max_total_uses: maxTotalUses } : {}),
+    ...(maxUsesPerBuyer !== null
+      ? { max_uses_per_buyer: maxUsesPerBuyer }
+      : {}),
+  };
+}
+
 function canonicalTarget(raw: unknown): Record<string, unknown> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return refuse(

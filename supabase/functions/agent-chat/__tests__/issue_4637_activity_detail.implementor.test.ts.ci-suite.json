@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/agent-chat/__tests__/issue_4637_activity_detail.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4637-activity-detail",
+  "profile": "deno-2-unit"
+}

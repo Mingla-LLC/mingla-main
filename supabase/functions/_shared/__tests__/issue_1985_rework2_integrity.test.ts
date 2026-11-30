@@ -215,13 +215,16 @@ Deno.test("#1985 R2-4 edited and expired proposals are terminal before refresh c
   const confirm = await source(
     "supabase/functions/agent-confirm-action/index.ts",
   );
-  assertMatch(confirm, /EDITED_REPLACEMENT:/);
-  assertMatch(confirm, /terminalizePending\(pendingStateClient/);
-  assertMatch(
-    confirm,
-    /failureReason: `EDITED_REPLACEMENT:\$\{replacementPendingActionId\}`/,
+  const amendmentMigration = await source(
+    "supabase/migrations/20281207014637_issue_4637_ari_amendment_guard.sql",
   );
-  assertMatch(confirm, /outcome: "cancelled"/);
+  assertMatch(confirm, /replace_agent_pending_action_for_edit/);
+  assertMatch(amendmentMigration, /EDITED_REPLACEMENT:/);
+  assertMatch(
+    amendmentMigration,
+    /public\.terminalize_agent_pending_action\(/,
+  );
+  assertMatch(amendmentMigration, /'cancelled'/);
   assertMatch(confirm, /kind: "proposal_replaced"/);
   assert(
     /pending_action_id: pending\.id,[\s\S]{0,120}outcome: "expired"/.test(
@@ -256,7 +259,10 @@ Deno.test("#1985 R2-6 provider follow-up and Business delivery ownership preserv
   const followupStart = chat.indexOf(
     "// Follow-up Gemini call to summarise the read result",
   );
-  const followupEnd = chat.indexOf("const text = followup?.textResponse");
+  // [TEST-MOD-APPROVED #4637] Ari now carries the first follow-up through the
+  // evidence-aware answer pipeline. Keep this boundary on the first completed
+  // provider call so the schema-error contract below still guards that call.
+  const followupEnd = chat.indexOf("let answerFollowup = followup;");
   assert(followupStart >= 0 && followupEnd > followupStart);
   const followupBoundary = chat.slice(followupStart, followupEnd);
   assertMatch(followupBoundary, /callGemini\(\{/);

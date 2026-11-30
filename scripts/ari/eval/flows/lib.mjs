@@ -24,7 +24,9 @@ export function assertLocalUrl(url, label = "URL") {
   } catch {
     throw new Error(`${label} is not a URL; refusing to run`);
   }
-  if (!["http:", "https:", "postgres:", "postgresql:"].includes(parsed.protocol)) {
+  if (
+    !["http:", "https:", "postgres:", "postgresql:"].includes(parsed.protocol)
+  ) {
     throw new Error(`${label} must be http(s) or postgres; refusing to run`);
   }
   if (!LOOPBACK.has(parsed.hostname)) {
@@ -48,9 +50,11 @@ export function loadEnvFile(path) {
 
 export function option(name, fallback = null) {
   const prefix = `--${name}=`;
-  return process.argv.find((value) => value.startsWith(prefix))?.slice(
-    prefix.length,
-  ) ?? fallback;
+  return (
+    process.argv
+      .find((value) => value.startsWith(prefix))
+      ?.slice(prefix.length) ?? fallback
+  );
 }
 
 /**
@@ -69,8 +73,8 @@ export function localConfig() {
   }
   if (process.env.DB_URL) assertLocalUrl(process.env.DB_URL, "DB_URL");
   const anonKey = process.env.ANON_KEY ?? process.env.SUPABASE_ANON_KEY;
-  const serviceKey = process.env.SERVICE_ROLE_KEY ??
-    process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const serviceKey =
+    process.env.SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!anonKey || !serviceKey) {
     throw new Error(
       "ANON_KEY and SERVICE_ROLE_KEY are required (pass --env-file=<local env>)",
@@ -104,14 +108,15 @@ export function serviceRest(config) {
       });
       const data = await json(response);
       if (response.ok) return data;
-      const transientDatabaseError = response.status === 500 &&
+      const transientDatabaseError =
+        response.status === 500 &&
         ["57014", "53300", "57P01"].includes(String(data?.code ?? ""));
       if (
         attempt < 2 &&
         ([502, 503, 504].includes(response.status) || transientDatabaseError)
       ) {
         await new Promise((resolve) =>
-          setTimeout(resolve, attempt === 0 ? 250 : 750)
+          setTimeout(resolve, attempt === 0 ? 250 : 750),
         );
         continue;
       }
@@ -240,18 +245,21 @@ export class AriSession {
       ...extra,
     };
     let data;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         data = await this.#post("agent-chat", request);
       } catch (error) {
-        if (attempt === 0 && error instanceof TypeError) {
-          await new Promise((resolve) => setTimeout(resolve, 250));
+        if (attempt < 3 && error instanceof TypeError) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, 250 * (attempt + 1)),
+          );
           continue;
         }
         throw error;
       }
       if (
-        attempt === 0 && data?.kind === "error" &&
+        attempt < 3 &&
+        data?.kind === "error" &&
         [
           "MODEL_UNAVAILABLE",
           "WORKER_LIMIT",
@@ -260,7 +268,9 @@ export class AriSession {
           "HTTP_504",
         ].includes(String(data?.code ?? ""))
       ) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        await new Promise((resolve) =>
+          setTimeout(resolve, 250 * (attempt + 1)),
+        );
         continue;
       }
       break;
@@ -302,10 +312,9 @@ export class AriSession {
         step_key: artefact.step_key,
         question_id: artefact.question_id,
         choice_id: "answer",
-        display_text: (displayText ?? values.response ?? "answer").slice(
-          0,
-          200,
-        ) || "answer",
+        display_text:
+          (displayText ?? values.response ?? "answer").slice(0, 200) ||
+          "answer",
         values: {
           choices: values.choices ?? [],
           country: values.country ?? null,
@@ -377,12 +386,10 @@ export function artefactOf(data) {
  *   { answer: { response?, choices?, country?, place? }, text?: "<display>" }
  *   { stop: true }
  */
-export async function driveFlow(session, {
-  start,
-  script,
-  confirmTools = null,
-  maxSteps = 40,
-}) {
+export async function driveFlow(
+  session,
+  { start, script, confirmTools = null, maxSteps = 40 },
+) {
   const state = {
     steps: [],
     proposals: [],
@@ -406,7 +413,10 @@ export async function driveFlow(session, {
       }
       const confirmed = await session.confirm(data.pending_action_id);
       if (confirmed.kind === "executed") {
-        state.executed.push({ tool: confirmed.tool_name, result: confirmed.result });
+        state.executed.push({
+          tool: confirmed.tool_name,
+          result: confirmed.result,
+        });
       } else {
         state.refusals.push({
           tool: data.tool_name,
@@ -427,7 +437,10 @@ export async function driveFlow(session, {
     // The same card (same text) four times running is a loop, not progress.
     const seen = `${artefact.step_key}:${artefact.text ?? ""}`;
     state.cards = [...(state.cards ?? []), seen];
-    if (state.cards.slice(-4).length === 4 && state.cards.slice(-4).every((c) => c === seen)) {
+    if (
+      state.cards.slice(-4).length === 4 &&
+      state.cards.slice(-4).every((c) => c === seen)
+    ) {
       throw new Error(
         `stuck on card "${artefact.step_key}": ${String(artefact.text ?? "").slice(0, 200)}`,
       );
@@ -437,9 +450,11 @@ export async function driveFlow(session, {
       throw new Error(
         `unscripted card "${artefact.step_key}" (${
           artefact.title ?? ""
-        }: ${String(artefact.text ?? "").slice(0, 160)}) options=[${
-          (artefact.options ?? []).map((o) => o.id).join(",")
-        }]`,
+        }: ${String(artefact.text ?? "").slice(0, 160)}) options=[${(
+          artefact.options ?? []
+        )
+          .map((o) => o.id)
+          .join(",")}]`,
       );
     }
     const move = await handler(artefact, state);
@@ -448,12 +463,18 @@ export async function driveFlow(session, {
       const option = (artefact.options ?? []).find((o) => o.id === move.choose);
       if (!option) {
         throw new Error(
-          `card "${artefact.step_key}" has no option "${move.choose}" (has ${
-            (artefact.options ?? []).map((o) => o.id).join(",")
-          })`,
+          `card "${artefact.step_key}" has no option "${move.choose}" (has ${(
+            artefact.options ?? []
+          )
+            .map((o) => o.id)
+            .join(",")})`,
         );
       }
-      data = await session.choose(artefact, move.choose, move.text ?? option.label);
+      data = await session.choose(
+        artefact,
+        move.choose,
+        move.text ?? option.label,
+      );
     } else if (move.answer) {
       data = await session.answer(artefact, move.answer, move.text);
     } else {
@@ -470,12 +491,14 @@ export async function driveFlow(session, {
  */
 export function compareFacts(rows) {
   return rows.map(({ fact, expected, actual, label }) => {
-    const passed = typeof expected === "function"
-      ? Boolean(expected(actual))
-      : JSON.stringify(actual) === JSON.stringify(expected);
+    const passed =
+      typeof expected === "function"
+        ? Boolean(expected(actual))
+        : JSON.stringify(actual) === JSON.stringify(expected);
     return {
       fact,
-      expected: typeof expected === "function" ? label ?? "predicate" : expected,
+      expected:
+        typeof expected === "function" ? (label ?? "predicate") : expected,
       actual,
       passed,
     };

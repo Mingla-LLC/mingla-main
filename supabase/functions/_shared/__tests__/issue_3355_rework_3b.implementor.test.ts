@@ -361,11 +361,15 @@ Deno.test("3b-1: applyDiscountTargetDefault keeps a valid target next to a defau
 Deno.test("3b-1: both agent-chat proposal paths bind the target before #4304 canonicalises", () => {
   const source = read("supabase/functions/agent-chat/index.ts");
   const binds = [...source.matchAll(/await bindDiscountTargetDefault\(/g)];
-  assertEquals(binds.length, 2, "the loop path and the single-call path");
+  assertEquals(
+    binds.length,
+    4,
+    "the loop and single-call paths, including batch items",
+  );
   for (const match of binds) {
     // #3355 ship-prep: the bind sits inside the rollout switch's on-path
     // block, so the canonicaliser follows a little further down.
-    const after = source.slice(match.index!, match.index! + 1200);
+    const after = source.slice(match.index!, match.index! + 1600);
     assert(
       after.includes("canonicalizeAgentProposalArgs("),
       "the canonicaliser runs right after the bind",
@@ -468,11 +472,11 @@ Deno.test("3b-2: every model call that reads results passes its contents through
     const calls = [...source.matchAll(/await callGemini\(\{/g)];
     assert(calls.length > 0, path);
     for (const match of calls) {
-      const head = source.slice(match.index!, match.index! + 260);
+      const head = source.slice(match.index!, match.index! + 520);
       // #3355 ship-prep: on the rollout switch's on path; the off path keeps
       // origin/main's contents.
       assert(
-        /contents:\s*(?:understandFirst\s*\?\s*)?withAriLocalTimesForModel\(/
+        /contents:\s*(?:withTurnLocalTimes\(|(?:understandFirst\s*\?\s*)?withAriLocalTimesForModel\()/
           .test(head),
         `${path}: a callGemini without brand-local times:\n${head}`,
       );

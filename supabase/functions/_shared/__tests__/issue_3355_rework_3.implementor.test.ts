@@ -580,13 +580,13 @@ Deno.test("budget: the claim check is one of the turn's model calls and inside t
   );
   assertMatch(chat, /claimCheck: true,/);
   // Every model-text path runs the one check with the intent and the clock.
-  assertEquals(chat.match(/await guardReplyClaims\(\{/g)?.length, 3);
-  assertEquals(chat.match(/intent: intentResult\.read,/g)?.length, 3);
+  assertEquals(chat.match(/await guardReplyClaims\(\{/g)?.length, 6);
+  assertEquals(chat.match(/intent: intentResult\.read,/g)?.length, 6);
   assertEquals(
-    chat.match(
-      /^\s+turnStartedAt,$/gm,
-    )?.length,
-    3,
+    [...chat.matchAll(
+      /await guardReplyClaims\(\{[\s\S]{0,1200}?\n\s+turnStartedAt,/g,
+    )].length,
+    6,
   );
   const guard = chat.slice(chat.indexOf("async function guardReplyClaims("));
   assertMatch(
@@ -602,7 +602,7 @@ Deno.test("budget: the claim check is one of the turn's model calls and inside t
   // The read follow-up's own result backs what it says.
   assertMatch(
     chat,
-    /observations: \[\{\s+tool: tool\.name,\s+args: gemini\.toolCall\.args,\s+result,/,
+    /observations: \[\{\s+tool: answerTool\.name,\s+args: answerArgs,\s+result: answerResult,/,
   );
   // The rework-2 word list is gone.
   const guards = await Deno.readTextFile(

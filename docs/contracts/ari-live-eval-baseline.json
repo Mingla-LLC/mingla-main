@@ -8,6 +8,12 @@
     "sha": "c3118295b082a1fcb1a176bd87465076a5edd53f",
     "functions_dirty": true
   },
+  "required_runtime_identity": {
+    "prompt_version": "v45",
+    "model_id": "gemini-3.6-flash",
+    "tool_registry_digest": "60b36458ec8839c9ffae526300139c2543b4de2bd57d6c9193cefdac464cd99c",
+    "tool_count": 200
+  },
   "scores": {
     "replay": 100,
     "flows": 100,

@@ -360,14 +360,16 @@ export interface FlowProbeDeps {
     candidates: Record<string, unknown>[],
   ): Promise<boolean>;
   /** #3355 P7 — the brand's own time zone, country and currency. */
-  brandFacts?(): Promise<{
-    default_timezone: string | null;
-    country_code: string | null;
-    default_currency: string | null;
-    /** #3355 P9 — the brand's own contact, offered for a venue. */
-    contact_email?: string | null;
-    contact_phone?: string | null;
-  } | null>;
+  brandFacts?(): Promise<
+    {
+      default_timezone: string | null;
+      country_code: string | null;
+      default_currency: string | null;
+      /** #3355 P9 — the brand's own contact, offered for a venue. */
+      contact_email?: string | null;
+      contact_phone?: string | null;
+    } | null
+  >;
   /** #3355 P7 — one event of this brand, read back (null when gone). */
   eventRow?(id: string): Promise<FlowEventRow | null>;
   /** #3355 P7 — this brand's live drafts / scheduled events with this title. */
@@ -450,6 +452,8 @@ export interface FlowContext {
    * this brand: steps keep origin/main's behaviour (the "can wait" card).
    */
   legacy?: boolean;
+  /** #4637 Wave 1 flow behavior is enabled for this brand. */
+  wave1?: boolean;
 }
 
 export type AskSpec = {
