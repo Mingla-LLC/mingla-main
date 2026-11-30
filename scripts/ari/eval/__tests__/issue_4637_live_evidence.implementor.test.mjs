@@ -1,9 +1,9 @@
 // Issue #4637 — a recorded Ari live eval is source-attested, locally
 // governed and appended only after the Improvement Lab accepts it.
+// MINGLA-INVARIANT: I-ARI-LIVE-EVAL-RUNTIME-DIGEST | issue #4637 | Governed Ari evidence stays current only while the transitive local source graph rooted at agent-chat has the exact evaluated digest; unrelated Edge Functions do not invalidate it.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,8 @@ import { describe, it } from "node:test";
 import { gateRun } from "../gate.mjs";
 import {
   appendLiveEvidence,
+  ariRuntimeSourceDigest,
+  ariRuntimeSourcePaths,
   functionsSourceRevision,
   LIVE_LAB_SCENARIO_KEY,
   recordLiveEvaluation,
@@ -83,7 +85,7 @@ describe("#4637 runtime identity and release gate", () => {
     }
   });
 
-  it("keeps a current passing v2 ledger row for the functions source", () => {
+  it("keeps a current passing v2 ledger row for the Ari runtime source", () => {
     const ledger = JSON.parse(
       readFileSync(
         join(ROOT, "docs/contracts/ari-live-eval-runs.json"),
@@ -127,14 +129,37 @@ describe("#4637 runtime identity and release gate", () => {
     assert.match(run.lab_run_id, /^[0-9a-f-]{36}$/);
     assert.equal(run.lab_status, "passed");
 
-    const functionsRevision = spawnSync(
-      "git",
-      ["log", "-1", "--format=%H", "--", "supabase/functions"],
-      { cwd: ROOT, encoding: "utf8" },
+    assert.match(run.revision.sha, /^[0-9a-f]{40}$/);
+    assert.match(functionsSourceRevision(), /^[0-9a-f]{40}$/);
+    assert.match(run.revision.source_digest, /^[0-9a-f]{64}$/);
+    assert.equal(run.revision.source_digest, ariRuntimeSourceDigest());
+    const runtimePaths = ariRuntimeSourcePaths();
+    assert.ok(runtimePaths.includes("supabase/functions/agent-chat/index.ts"));
+    assert.ok(
+      runtimePaths.includes("supabase/functions/_shared/agentGemini.ts"),
     );
-    assert.equal(functionsRevision.status, 0, functionsRevision.stderr);
-    assert.equal(run.revision.sha, functionsRevision.stdout.trim());
-    assert.equal(run.revision.sha, functionsSourceRevision());
+    assert.ok(!runtimePaths.includes("supabase/functions/_shared/metaCapi.ts"));
+    assert.ok(
+      !runtimePaths.includes("supabase/functions/_shared/venueTabBill.ts"),
+    );
+  });
+
+  it("hashes the transitive runtime graph but ignores unrelated functions", () => {
+    const root = mkdtempSync(join(tmpdir(), "ari-runtime-digest-"));
+    mkdirSync(join(root, "agent"), { recursive: true });
+    mkdirSync(join(root, "shared"), { recursive: true });
+    writeFileSync(
+      join(root, "agent/index.ts"),
+      'import { value } from "../shared/value.ts";\nexport { value };\n',
+    );
+    writeFileSync(join(root, "shared/value.ts"), "export const value = 1;\n");
+    writeFileSync(join(root, "shared/unrelated.ts"), "export const x = 1;\n");
+    const options = { root, entryPath: "agent/index.ts" };
+    const original = ariRuntimeSourceDigest(options);
+    writeFileSync(join(root, "shared/unrelated.ts"), "export const x = 2;\n");
+    assert.equal(ariRuntimeSourceDigest(options), original);
+    writeFileSync(join(root, "shared/value.ts"), "export const value = 2;\n");
+    assert.notEqual(ariRuntimeSourceDigest(options), original);
   });
 });
 
@@ -248,11 +273,14 @@ describe("#4637 effective local runtime attestation", () => {
 
 describe("#4637 governed Improvement Lab recording", () => {
   it("refuses evidence when the guided-flow engine was not attested", async () => {
+    const run = fixtureRun({ flow_engine_enabled: false });
     await assert.rejects(
       () =>
         recordLiveEvaluation({
-          run: fixtureRun({ flow_engine_enabled: false }),
+          run,
           recorder: { record: async () => ({ id: "never" }) },
+          sourceRevisionSha: run.revision.sha,
+          sourceDigest: "b".repeat(64),
         }),
       /guided-flow engine as enabled/,
     );
@@ -355,26 +383,41 @@ describe("#4637 governed Improvement Lab recording", () => {
       },
     };
     const run = fixtureRun();
-    const sourceRevisionSha = "b".repeat(40);
+    const sourceRevisionSha = run.revision.sha;
+    const sourceDigest = "b".repeat(64);
+    await assert.rejects(
+      recordLiveEvaluation({
+        run,
+        baselinePath,
+        ledgerPath,
+        recorder,
+        sourceRevisionSha: "c".repeat(40),
+        sourceDigest,
+      }),
+      /revision does not match/,
+    );
+    assert.equal(received, undefined);
     const result = await recordLiveEvaluation({
       run,
       baselinePath,
       ledgerPath,
       recorder,
       sourceRevisionSha,
+      sourceDigest,
     });
     assert.equal(result.labRun.id, "lab-run-3");
     assert.equal(received.results.length, 1);
     assert.equal(received.results[0].scenario_key, LIVE_LAB_SCENARIO_KEY);
     assert.equal(received.results[0].trace[0].run_id, run.run_id);
     assert.equal(received.results[0].trace[0].revision, sourceRevisionSha);
+    assert.equal(received.results[0].trace[0].source_digest, sourceDigest);
     const serialized = readFileSync(ledgerPath, "utf8");
     const ledger = JSON.parse(serialized);
     assert.equal(ledger.schema_version, 2);
     assert.equal(ledger.runs[0].lab_status, "completed");
     assert.deepEqual(ledger.runs[0].runtime_identity, EXPECTED_IDENTITY);
     assert.equal(ledger.runs[0].revision.sha, sourceRevisionSha);
-    assert.notEqual(ledger.runs[0].revision.sha, run.revision.sha);
+    assert.equal(ledger.runs[0].revision.source_digest, sourceDigest);
     assert.doesNotMatch(serialized, /secret host words/);
   });
 

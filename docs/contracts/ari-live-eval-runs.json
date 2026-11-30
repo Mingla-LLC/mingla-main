@@ -598,7 +598,8 @@
       "ran_at": "2026-11-30T04:36:36Z",
       "revision": {
         "sha": "3ff94b8106a29c6c6677aa34e539e7c95398e26c",
-        "functions_dirty": false
+        "functions_dirty": false,
+        "source_digest": "f68898264f9adec7b09596de63b38ec5095c1814a846dda7257721015de1243c"
       },
       "target": "local",
       "loop_enabled": true,
