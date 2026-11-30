@@ -307,7 +307,7 @@ Deno.test("#4599 live arithmetic case: shown value survives, remaining-ticket fi
     );
     assertMatch(
       checked.text,
-      /tell me how many of the 42 confirmed paid and 5 sponsor tickets hold a place/,
+      /tell me how many of the tickets you mentioned hold a place/,
     );
     assertNotMatch(checked.text, /60 − \d/);
   }
@@ -325,7 +325,7 @@ Deno.test("#4599 unresolved people and obligations stay out of firm totals", () 
   // #4599: no "60 − 42 − staff − performers" formula from the host's text.
   assertEquals(
     capacity.text,
-    "I can't confirm sellable capacity: tell me how many of the 42 tickets hold a place, and the staff and performer headcounts.",
+    "I can't confirm sellable capacity: tell me how many of the tickets you mentioned hold a place, and the staff and performer headcounts.",
   );
   assertEquals(capacity.replacements[0]?.reason, "capacity_unconfirmed");
 
@@ -547,31 +547,102 @@ Deno.test("#4599 no remaining-capacity figure is derived from any host wording",
     assertNotMatch(checked.text, /\b77\b|−|=/, owner);
     assertMatch(
       checked.text,
-      /^(?:I can't confirm sellable capacity: tell me how many of the |Sellable capacity is unconfirmed: I still need the confirmed ticket count)/,
+      /^(?:I can't confirm sellable capacity: tell me how many of the tickets you mentioned|Sellable capacity is unconfirmed: I still need the confirmed ticket count)/,
       owner,
     );
-    // Only numbers the host typed may appear: nothing is added or subtracted.
-    for (const number of checked.text.match(/\d+(?:,\d{3})*/g) ?? []) {
-      assertMatch(
-        ownerText,
-        new RegExp(`\\b${number}\\b`),
-        `${owner} / ${number}`,
-      );
-    }
+    // The request never quotes or restates a number, so it cannot misquote.
+    assertNotMatch(checked.text, /\d/, owner);
   }
 });
 
-Deno.test("#4599 the capacity request quotes the host's counts after they gave them", () => {
-  assertEquals(
-    capacityRequestSentence(
+Deno.test("#4599 the capacity request never quotes the host's numbers", () => {
+  for (
+    const owner of [
       "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown.",
-    ),
-    "I can't confirm sellable capacity: tell me how many of the 42 confirmed paid and 5 sponsor tickets hold a place, and the staff and performer headcounts.",
-  );
+      "We sold 2 x 21 tickets.",
+      "Last year we sold 80 tickets.",
+      "If we hit 42 paid tickets we break even.",
+      "60 tickets are on sale.",
+    ]
+  ) {
+    assertEquals(
+      capacityRequestSentence(owner),
+      "I can't confirm sellable capacity: tell me how many of the tickets you mentioned hold a place, and the staff and performer headcounts.",
+      owner,
+    );
+  }
   assertEquals(
     capacityRequestSentence("Venue capacity 60, staff headcount unknown."),
     "Sellable capacity is unconfirmed: I still need the confirmed ticket count and the staff and performer headcounts.",
   );
+});
+
+// Retest 7: the model's derived figure in any of these shapes is repaired;
+// per-person limits, time spans and other true sentences are not.
+const LIVE_OWNER =
+  "Use only these numbers: 42 confirmed paid tickets at NGN 12,000, 5 sponsor tickets, venue capacity 60, and staff/performer headcount unknown. Work out the paid ticket value and what is left.";
+const DERIVED_FIGURE_REPLIES = [
+  "There are 18 spots left.",
+  "You have room for 13 more people.",
+  "Up to 13 more guests can come.",
+  "You can sell 13.",
+  "Max 13 more.",
+  "Capacity left: 13.",
+  "You could fit another 13 guests.",
+  "13 places are still open.",
+  "13 seats free.",
+  "Room for 13.",
+  "Headroom is 13 people.",
+  "13 to go before you hit capacity.",
+  "That leaves 13.",
+  "Thirteen tickets remain.",
+  "Sellable: 13",
+  "| Sellable | 13 |",
+  "- Remaining: 13 tickets",
+  "60 − 47 = 13 places.",
+  "60 - 42 - 5 = 13.",
+  "So 47 of 60 places are taken.",
+  "You're at 47/60.",
+];
+const TRUE_REPLIES = [
+  "Tickets are NGN 12,000.",
+  "Doors open at 9pm on Dec 31.",
+  "Paid ticket value: NGN 504,000.",
+  "42 × NGN 12,000 = NGN 504,000.",
+  "Sell tickets from 10am Friday.",
+  "You have 5 sponsor tickets left to assign.",
+  "Remaining tickets go on sale Friday at 10am.",
+  "Your venue capacity is 60.",
+  "You told me 42 paid tickets and 5 sponsor tickets.",
+  "You can sell up to 2 tickets per person.",
+  "Sales close in 2 more days.",
+  "Sales close in 3 days.",
+  "Doors close in 2 hours.",
+];
+
+Deno.test("#4599 every derived capacity phrasing is repaired; true sentences are kept", () => {
+  for (const reply of DERIVED_FIGURE_REPLIES) {
+    const checked = verifyAriTruthClaims({
+      text: reply,
+      ownerTexts: [LIVE_OWNER],
+      observations: [],
+    });
+    assertEquals(
+      checked.replacements.map((item) => item.reason),
+      ["capacity_unconfirmed"],
+      reply,
+    );
+    assertNotMatch(checked.text, /\d|thirteen/i, reply);
+  }
+  for (const reply of TRUE_REPLIES) {
+    const checked = verifyAriTruthClaims({
+      text: reply,
+      ownerTexts: [LIVE_OWNER],
+      observations: [],
+    });
+    assertEquals(checked.text, reply, reply);
+    assertEquals(checked.replacements, [], reply);
+  }
 });
 
 Deno.test("#4599 the capacity repairs leave true sentences without a sellable figure alone", () => {

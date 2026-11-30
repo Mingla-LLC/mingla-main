@@ -4137,43 +4137,76 @@ const LEGAL_ENTITLEMENT =
 const TEAM_CONTACT_CLAIM =
   /\b(?:already )?(?:asked|contacted|messaged|told) (?:the )?(?:Mingla )?(?:team|support)\b/i;
 // #4599: a reply sentence that states a NUMBER of tickets or places that can
-// still be sold. The capacity repairs replace only these; a true sentence with
-// no figure ("You can sell tickets at the door", "Remaining tickets go on sale
-// Friday at 10am") is never touched.
-const NUMERIC_SELLABLE_CLAIM =
-  /\bsell\s+(?:up to\s+|another\s+|only\s+|just\s+|about\s+|a further\s+)?\d[\d,]*(?!\s*(?:am|pm|[:.]\d))\b|\b\d[\d,]*\s+(?:more|remaining|left|sellable|available|unsold)\s+(?:tickets?|places?|spots?|seats?)\b|\b\d[\d,]*\s+(?:tickets?|places?|spots?|seats?)\s+(?:are\s+)?(?:still\s+)?(?:left|remaining|available|unsold)\b|\b(?:sellable|remaining|available)\s+(?:capacity|tickets?|places?|spots?|seats?)\s+(?:is|are|=|:|of|stands at|comes to)\s*(?:only\s+|about\s+|roughly\s+)?\d/i;
-// #4599: the request Ari sends instead of a sellable figure. When the host
-// stated ticket counts, they are quoted back exactly as typed ("the 42 paid
-// and 5 sponsor tickets"), never added, subtracted or judged as held.
+// still be sold, or the model's own sum that produces one. The capacity repair
+// replaces only these; a true sentence with no such figure ("You can sell
+// tickets at the door", "Remaining tickets go on sale Friday at 10am") is never
+// touched. Per-person purchase limits ("up to 2 tickets per person") and time
+// spans ("in 2 more days") are blanked out before the test, so they never
+// trigger it.
+const CAPACITY_NUMBER = String
+  .raw`(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-[a-z]+)?`;
+const NUMERIC_SELLABLE_CLAIM = new RegExp(
+  [
+    String
+      .raw`\bsell\s+(?:up to\s+|another\s+|only\s+|just\s+|about\s+|a further\s+)?\d[\d,]*(?!\s*(?:am|pm|[:.]\d))\b`,
+    String.raw`\b\d[\d,]*\s+(?:more|remaining|left)\b`,
+    String
+      .raw`\b\d[\d,]*\s+(?:more|remaining|left|sellable|available|unsold)\s+(?:tickets?|places?|spots?|seats?)\b`,
+    String
+      .raw`\b${CAPACITY_NUMBER}\s+(?:tickets?|places?|spots?|seats?)\s+(?:are\s+|is\s+)?(?:still\s+)?(?:left|remaining|remain|available|unsold|open|free)\b`,
+    String
+      .raw`\b(?:sellable|remaining|available)\s+(?:capacity|tickets?|places?|spots?|seats?)\s+(?:is|are|=|:|of|stands at|comes to)\s*(?:only\s+|about\s+|roughly\s+)?\d`,
+    // "That leaves 13.", "Room for 13.", "Capacity left: 13", "fit another 13"
+    String
+      .raw`\bleaves?\s+(?:you\s+(?:with\s+)?)?(?:only\s+|just\s+|about\s+)?\d[\d,]*\b(?!\s*(?:am|pm|:))`,
+    String.raw`\broom for\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d`,
+    String
+      .raw`\bcapacity\s+(?:left|remaining|available)\s*(?:is\s+|:\s*|=\s*)\d`,
+    String
+      .raw`\b(?:fit|admit|seat)\s+(?:another\s+|up to\s+|only\s+|just\s+)?\d`,
+    String.raw`\bheadroom\b[^.\n\d]{0,20}\d`,
+    String.raw`\b\d[\d,]*\s+to go\b`,
+    // A table cell or list item labelled Sellable / Remaining / Left / Available.
+    String
+      .raw`^\s*(?:[-*•]|\d+\.)?\s*\|?\s*\**(?:sellable|remaining|left|available)(?:\s+(?:capacity|tickets|places|spots|seats))?\**\s*(?:\||:)\s*\**\d`,
+    // The model's own sum about places: "60 − 47 = 13", "47 of 60 places".
+    String.raw`\b\d[\d,]*\s*[−-]\s*\d[\d,]*(?:\s*[−-]\s*\d[\d,]*)*\s*=\s*\d`,
+    String
+      .raw`\b\d[\d,]*\s+(?:of|out of)\s+\d[\d,]*\s+(?:places?|seats?|spots?|tickets?|capacity)\b`,
+    String
+      .raw`\b(?:you're|you are|we're|we are|it's|it is)\s+at\s+\d[\d,]*\s*\/\s*\d[\d,]*\b`,
+  ].join("|"),
+  "im",
+);
+const NOT_A_CAPACITY_FIGURE = new RegExp(
+  [
+    String
+      .raw`\b(?:up to\s+)?\d[\d,]*\s+(?:[a-z-]+\s+){0,2}per\s+(?:person|buyer|guest|order|head|customer)\b`,
+    String
+      .raw`\b\d[\d,]*\s+(?:more\s+)?(?:days?|hours?|hrs?|weeks?|minutes?|mins?|nights?|months?|years?)\b`,
+  ].join("|"),
+  "gi",
+);
+const MONEY_SYMBOL = /(?:₦|NGN|£|GBP|\$|USD|€|EUR|naira)/i;
+
+export function statesCapacityFigure(sentence: string): boolean {
+  const probe = sentence.replace(NOT_A_CAPACITY_FIGURE, " ");
+  if (!NUMERIC_SELLABLE_CLAIM.test(probe)) return false;
+  // A money sum ("NGN 1,110,000 - NGN 740,000 = NGN 370,000") is judged by
+  // the money rules, not this one.
+  return !(MONEY_SYMBOL.test(probe) && /=/.test(probe) &&
+    !/\b(?:places?|seats?|spots?|tickets?|capacity|left|remaining)\b/i.test(
+      probe.replace(/\btickets?\s+(?:at|x|×)\b/gi, " "),
+    ));
+}
+
+// #4599: the request Ari sends instead of a sellable figure. It never quotes
+// or restates the host's numbers: after the host gave ticket counts it asks
+// which of them hold a place, otherwise it asks for the count.
 export function capacityRequestSentence(ownerWords: string): string {
-  const quoted: string[] = [];
-  for (
-    const match of ownerWords.matchAll(
-      /\b(\d[\d,]*(?:\s+(?!tickets?\b)[a-z][a-z'-]*){0,2})\s+tickets?\b/gi,
-    )
-  ) {
-    const phrase = match[1].replace(/\s+/g, " ").trim();
-    if (
-      /\b(?:more|left|remaining|extra|additional|available|unsold|of|at|for|to|and|or|per|x|are|is|were|was|will|be)\b/i
-        .test(phrase) ||
-      quoted.some((item) => item.split(" ")[0] === phrase.split(" ")[0]) ||
-      /\b(?:remaining|unsold|spare|another|extra|more|left|those|these|the|same)\s+$/i
-        .test(ownerWords.slice(0, match.index ?? 0)) ||
-      /^\s+per\b/i.test(
-        ownerWords.slice((match.index ?? 0) + match[0].length),
-      )
-    ) {
-      continue;
-    }
-    quoted.push(phrase);
-  }
-  if (quoted.length === 0 || quoted.length > 3) {
-    return "Sellable capacity is unconfirmed: I still need the confirmed ticket count and the staff and performer headcounts.";
-  }
-  const list = quoted.length === 1
-    ? quoted[0]
-    : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
-  return `I can't confirm sellable capacity: tell me how many of the ${list} tickets hold a place, and the staff and performer headcounts.`;
+  return /\b\d[\d,]*\s+(?:[a-z][a-z'-]*\s+){0,2}tickets?\b/i.test(ownerWords)
+    ? "I can't confirm sellable capacity: tell me how many of the tickets you mentioned hold a place, and the staff and performer headcounts."
+    : "Sellable capacity is unconfirmed: I still need the confirmed ticket count and the staff and performer headcounts.";
 }
 
 const MONEY_OR_PERCENT =
@@ -4469,9 +4502,7 @@ export function verifyAriTruthClaims(args: {
         "I can't recommend increasing ad spend without an ad-attribution report.";
       reason = "ad_spend_without_attribution";
     } else if (
-      capacityUnconfirmed &&
-      (NUMERIC_SELLABLE_CLAIM.test(next) ||
-        /\b\d[\d,]*\s+(?:more|remaining|left)\b/i.test(next))
+      capacityUnconfirmed && statesCapacityFigure(next)
     ) {
       next = capacityRequestSentence(ownerWords);
       reason = "capacity_unconfirmed";
