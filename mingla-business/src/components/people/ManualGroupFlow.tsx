@@ -285,7 +285,7 @@ export function ManualGroupFlow({
           <View style={styles.sticky}><Button label={`Keep ${selected.size} selected`} accentColor={color.accent} fullWidth onPress={() => setStep("sources")} /></View>
         </View> : null}
 
-        {step === "upload" ? <View style={styles.flex}><RetryableLazyErrorBoundary loader={loadContactImportFlow} accessibilityLiveRegion="polite" loadingLabel="Opening contact import…" componentProps={{ brandId, context: "manual_group" as const, onCompleted: importCompleted, onViewBook: () => setStep("sources") }} /></View> : null}
+        {step === "upload" ? <View style={styles.flex}><RetryableLazyErrorBoundary loader={loadContactImportFlow} accessibilityLiveRegion="polite" loadingLabel="Opening contact import…" componentProps={{ brandId, context: "manual_group" as const, bottomInsetMode: "sheet" as const, onCompleted: importCompleted, onViewBook: () => setStep("sources") }} /></View> : null}
 
         {step === "review" ? <View style={styles.body}>
           <GlassCard variant="base" style={styles.reviewCard}>

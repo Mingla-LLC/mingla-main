@@ -11,7 +11,9 @@
 import type { BottomNavTab } from "../../components/ui/BottomNav";
 import { BRAND_ROLE_RANK } from "../brandRole";
 import {
+  FOCUSED_ROUTES_WITHOUT_TAB_BAR,
   MIN_RANK_FOR_TAB,
+  isFocusedRouteWithoutTabBar,
   isScannerOnlyRank,
   visibleTabsForRank,
 } from "../navTabGate";
@@ -163,5 +165,24 @@ describe("MIN_RANK_FOR_TAB", () => {
     expect(MIN_RANK_FOR_TAB.hub).toBeGreaterThan(BRAND_ROLE_RANK.scanner);
     expect(MIN_RANK_FOR_TAB.ari).toBeGreaterThan(BRAND_ROLE_RANK.scanner);
     expect(MIN_RANK_FOR_TAB.marketing).toBeGreaterThan(BRAND_ROLE_RANK.scanner);
+  });
+});
+
+// #4658 T1 — focused routes hide the floating tab bar.
+describe("isFocusedRouteWithoutTabBar (#4658)", () => {
+  it.each(["/people/import", "/analytics", "/marketing/campaigns/compose"])(
+    "hides the tab bar on %s",
+    (p) => {
+      expect(isFocusedRouteWithoutTabBar(p)).toBe(true);
+    },
+  );
+  it.each(["/people", "/home", "/people/abc", "/marketing"])(
+    "keeps the tab bar on %s",
+    (p) => {
+      expect(isFocusedRouteWithoutTabBar(p)).toBe(false);
+    },
+  );
+  it("lists the exact-match focused routes", () => {
+    expect([...FOCUSED_ROUTES_WITHOUT_TAB_BAR]).toEqual(["/analytics", "/people/import"]);
   });
 });
