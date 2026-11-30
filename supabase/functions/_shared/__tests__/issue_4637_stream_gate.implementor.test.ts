@@ -141,7 +141,11 @@ Deno.test("#4637 a stream failure before release retries once through buffered J
     globalThis,
     "fetch",
     (input: string | URL | Request) => {
-      urls.push(String(input));
+      const url = String(input);
+      if (!url.includes("generativelanguage.googleapis.com")) {
+        return Promise.resolve(Response.json({}));
+      }
+      urls.push(url);
       if (urls.length === 1) {
         return Promise.resolve(
           new Response("stream unavailable", { status: 503 }),
@@ -184,24 +188,31 @@ Deno.test("#4637 a stream failure after release never retries or rewrites the sh
   let requests = 0;
   let released = false;
   const encoder = new TextEncoder();
-  const fetchStub = stub(globalThis, "fetch", () => {
-    requests += 1;
-    return Promise.resolve(
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(encoder.encode(
-              'data: {"candidates":[{"content":{"parts":[{"text":"Safe prefix. "}]}}]}\n\n',
-            ));
-            setTimeout(
-              () => controller.error(new Error("provider disconnected")),
-              0,
-            );
-          },
-        }),
-      ),
-    );
-  });
+  const fetchStub = stub(
+    globalThis,
+    "fetch",
+    (input: string | URL | Request) => {
+      if (!String(input).includes("generativelanguage.googleapis.com")) {
+        return Promise.resolve(Response.json({}));
+      }
+      requests += 1;
+      return Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(
+                'data: {"candidates":[{"content":{"parts":[{"text":"Safe prefix. "}]}}]}\n\n',
+              ));
+              setTimeout(
+                () => controller.error(new Error("provider disconnected")),
+                0,
+              );
+            },
+          }),
+        ),
+      );
+    },
+  );
   try {
     await assertRejects(
       () =>

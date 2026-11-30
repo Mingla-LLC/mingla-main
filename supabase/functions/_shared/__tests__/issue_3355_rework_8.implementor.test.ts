@@ -984,7 +984,7 @@ Deno.test("rollout: agent-chat and the post-approval continuation gate every new
   assertMatch(chat, /understandFirst\s*\? readAriMemoryForTurn/);
   assertMatch(
     chat,
-    /if \(!args\.understandFirst\) return preserveSafety\(args\.text\);/,
+    /if \(!args\.understandFirst\) \{[\s\S]*?const truth = verifyAriTruthClaims\(\{[\s\S]*?return preserveSafety\(truth\.text\);\s*\}/,
   );
   assertEquals(
     [...chat.matchAll(/await guardReplyClaims\(\{\s*understandFirst,/g)].length,

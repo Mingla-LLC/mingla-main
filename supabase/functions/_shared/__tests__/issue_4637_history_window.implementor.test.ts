@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-ARI-W1-BRIEF-BOUNDED | issue #4637 | Ari prompts may use only a same-brand deterministic brief plus the last eight owner turns and following rows; tool payloads are capped at 1,500 characters and the selected history is capped at 24,000 characters.
+// MINGLA-INVARIANT: I-ARI-BRIEF-BRAND-PROVENANCE | issue #4637 | A conversation brief may enter a prompt only when both its stored provenance and embedded brand identity match the active brand.
 
 import {
   assert,

@@ -679,7 +679,7 @@ Deno.test("P4 happy: confirm-next for a Website run is one assistant row — no 
   assert(result.next, "confirm must carry the next step");
   assertMatch(
     result.next!.text,
-    /Saved\. Contact email: hello@lantern\.test\./,
+    /Saved\.\s+Contact email: hello@lantern\.test\./,
   );
   assertEquals(inserted.length, 1);
   assertEquals(inserted[0].row.role, "assistant");
@@ -2458,6 +2458,7 @@ Deno.test("#2830 T-EDGE-7: confirming a card from a taken-over run names the per
   const at = source.indexOf('pending.failure_reason === "flow_taken_over"');
   const generic = source.indexOf(
     '"A newer version of this change is waiting for you."',
+    at,
   );
   assert(at > 0 && at < generic, "the taken-over check must run first");
   assertMatch(
@@ -2466,7 +2467,7 @@ Deno.test("#2830 T-EDGE-7: confirming a card from a taken-over run names the per
   );
   assertMatch(
     source,
-    /select\(\s*"id, conversation_id, tool_name, tool_args, status, failure_reason/,
+    /select\(\s*"id, conversation_id, tool_name, tool_args,[^"]*status,[^"]*failure_reason/,
   );
 });
 

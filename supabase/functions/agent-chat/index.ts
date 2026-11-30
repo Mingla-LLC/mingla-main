@@ -9674,7 +9674,7 @@ async function statedSlotStage(args: {
  * turn's model calls and runs inside the 55 s deadline.
  */
 async function guardReplyClaims(args: {
-  /** #3355 rework 8: the rollout switch; off returns the text unchecked. */
+  /** #3355 rework 8: off skips model-backed checking but keeps deterministic truth and uncertainty safety. */
   understandFirst: boolean;
   text: string;
   history: ReadonlyArray<
