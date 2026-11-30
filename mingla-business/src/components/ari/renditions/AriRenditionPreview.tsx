@@ -4,13 +4,10 @@ import {
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-  type StyleProp,
-  type ViewStyle,
 } from "react-native";
 import Svg, { Circle, Polyline } from "react-native-svg";
 import Animated, {
@@ -34,6 +31,7 @@ import {
 } from "../../../constants/designSystem";
 import type { PhoneCountry } from "../../ui/Input";
 import { AriOrb } from "../AriOrb";
+import { AriChipRow } from "./AriChipRow";
 import { AriPremiumButton as Button } from "../AriPremiumButton";
 import type {
   AriRenditionFixture,
@@ -56,25 +54,6 @@ import type {
 
 /** #4599 A1.1 — a choice tile's fixed width inside its sideways row. */
 const CHOICE_TILE_WIDTH = 200;
-
-/**
- * #4599 A1.1 — chips and choice tiles sit in one row that scrolls sideways;
- * they never wrap to a second row.
- */
-const AriChipRow: React.FC<{
-  children: React.ReactNode;
-  style?: StyleProp<ViewStyle>;
-  accessibilityRole?: "radiogroup";
-}> = ({ children, style, accessibilityRole }) => (
-  <ScrollView
-    horizontal
-    showsHorizontalScrollIndicator={false}
-    contentContainerStyle={[styles.chips, style]}
-    accessibilityRole={accessibilityRole}
-  >
-    {children}
-  </ScrollView>
-);
 
 type Tone = "default" | "warning" | "danger" | "success";
 
@@ -3145,7 +3124,6 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginBottom: space[1],
   },
-  chips: { flexDirection: "row", gap: space[2] },
   chip: {
     minHeight: 44,
     justifyContent: "center",

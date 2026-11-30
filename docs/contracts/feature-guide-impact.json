@@ -1158,6 +1158,7 @@
         "mingla-business/src/components/ari/ariSetupCopy.ts",
         "mingla-business/src/components/ari/ariWaitLabel.ts",
         "mingla-business/src/components/ari/eventProposalDisplay.ts",
+        "mingla-business/src/components/ari/renditions/AriChipRow.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionGraphic.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionPreview.tsx",
         "mingla-business/src/components/ari/renditions/ariRenditionProtocol.ts",

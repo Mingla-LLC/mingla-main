@@ -4390,16 +4390,40 @@ export function verifyAriTruthClaims(args: {
       // #4599: "venue capacity 60, and staff/performer headcount unknown".
       /\b(?:venue\s+|room\s+)?(?:capacity|room limit)\s+(?:is\s+|of\s+)?(\d[\d,]*)\b[^.\n]{0,80}\bstaff\b/i
         .exec(ownerWords))?.[1]?.replace(/,/g, "") ?? null;
-  const ownerTicketCounts = [
-    ...ownerWords.matchAll(
-      /\b(\d[\d,]*)\s+(?:confirmed\s+)?(?:paid\s+|sponsor\s+|comp(?:limentary)?\s+|guest\s*list\s+)?tickets?\b/gi,
-    ),
-  ].map((match) => Number(match[1].replace(/,/g, "")));
+  // #4599: a mention that refers back to an earlier count ("of those 42
+  // tickets", "the 42 tickets") is the same tickets, and a subset in the same
+  // sentence ("of those 42 tickets, 5 sponsor tickets") is part of it. Neither
+  // is added. A referring count with no matching earlier count is ambiguous.
+  const ownerTicketCounts: number[] = [];
+  let ownerTicketCountsAmbiguous = false;
+  for (const sentence of ownerWords.split(/(?<=[.!?\n])/)) {
+    const referring: number[] = [];
+    let subsetMarked = false;
+    for (
+      const match of sentence.matchAll(
+        /\b(\d[\d,]*)\s+(?:(?!tickets?\b)[a-z][a-z-]*\s+){0,2}tickets?\b/gi,
+      )
+    ) {
+      const value = Number(match[1].replace(/,/g, ""));
+      const before = sentence.slice(0, match.index);
+      if (/\bof\s+(?:those|these|the)\s+$/i.test(before)) {
+        subsetMarked = true;
+        referring.push(value);
+      } else if (/\b(?:those|these|the|same)\s+$/i.test(before)) {
+        referring.push(value);
+      } else if (!subsetMarked) {
+        ownerTicketCounts.push(value);
+      }
+    }
+    if (referring.some((value) => !ownerTicketCounts.includes(value))) {
+      ownerTicketCountsAmbiguous = true;
+    }
+  }
   const ticketsHeld =
     /\b(\d[\d,]*)\s+tickets?\s+(?:are\s+)?held\b/i.exec(ownerWords)?.[1]
       ?.replace(/,/g, "") ??
       // #4599: the owner's own confirmed ticket counts (paid plus sponsor).
-      (ownerTicketCounts.length > 0
+      (ownerTicketCounts.length > 0 && !ownerTicketCountsAmbiguous
         ? String(ownerTicketCounts.reduce((sum, value) => sum + value, 0))
         : null);
   const unresolvedPeopleCapacity = capacityLimit !== null &&

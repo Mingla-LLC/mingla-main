@@ -372,3 +372,48 @@ Deno.test("#4599 plain truth replies do not fail on a model separator", () => {
   assertNotMatch(softened, /^\*\*\*$/m);
   assertEquals(lintAriCopy(softened).ok, true);
 });
+
+Deno.test("#4599 a repeated or subset ticket count is not added twice", () => {
+  const text = "You can sell 13 more tickets.";
+  const repeated = verifyAriTruthClaims({
+    text,
+    ownerTexts: [
+      "42 paid tickets at NGN 12,000. Of those 42 tickets, 5 are sponsor tickets. Venue capacity 60, staff headcount unknown.",
+    ],
+    observations: [],
+  });
+  assertMatch(repeated.text, /60 − 42 − staff − performers/);
+  assertNotMatch(repeated.text, /\b84\b/);
+
+  const subset = verifyAriTruthClaims({
+    text,
+    ownerTexts: [
+      "42 paid tickets. Of those 42 tickets, 5 sponsor tickets. Venue capacity 60, staff headcount unknown.",
+    ],
+    observations: [],
+  });
+  assertMatch(subset.text, /60 − 42 − staff − performers/);
+});
+
+Deno.test("#4599 separate ticket batches still sum", () => {
+  const checked = verifyAriTruthClaims({
+    text: "You can sell 18 more tickets.",
+    ownerTexts: [
+      "30 early-bird tickets and 12 door tickets. Venue capacity 60, staff headcount unknown.",
+    ],
+    observations: [],
+  });
+  assertMatch(checked.text, /60 − 42 − staff − performers/);
+});
+
+Deno.test("#4599 an unmatched referring count gives no owner total", () => {
+  const checked = verifyAriTruthClaims({
+    text: "You can sell 13 more tickets.",
+    ownerTexts: [
+      "42 paid tickets. Of those 40 tickets, 5 are sponsor. Venue capacity 60, staff headcount unknown.",
+    ],
+    observations: [],
+  });
+  assertNotMatch(checked.text, /60 − \d+ − staff/);
+  assertNotMatch(checked.text, /\b(?:84|82|42)\b/);
+});
