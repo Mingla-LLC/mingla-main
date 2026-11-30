@@ -38,3 +38,63 @@ export function bookPricingErrorCopy(code: string): string | null {
   }
   return null;
 }
+
+/**
+ * #4656 — what happened to ONE method of a sent campaign group. The sent sheet
+ * shows one row per method so a held SMS never reads as "goes out in under a
+ * minute" just because the email went straight away.
+ */
+export interface SentChannelResult {
+  channel: "email" | "sms" | "push";
+  delivered: number;
+  deferred: number;
+  failed: number;
+  /** The host picked a later time; nothing went out yet. */
+  scheduled: boolean;
+}
+
+export type SentChannelTone = "ok" | "held" | "warn";
+
+export interface SentChannelRow {
+  status: string;
+  tone: SentChannelTone;
+  detail: string;
+}
+
+export function sentChannelRow(result: SentChannelResult): SentChannelRow {
+  if (result.scheduled) {
+    return { status: "Scheduled", tone: "ok", detail: "Goes out at the time you picked." };
+  }
+  if (result.failed > 0) {
+    return { status: "Partly sent", tone: "warn", detail: partialSendLine(result.delivered, result.failed) };
+  }
+  if (result.deferred > 0 && result.delivered === 0) {
+    return {
+      status: "Held",
+      tone: "held",
+      detail: `${peopleCount(result.deferred)} held for allowed local messaging hours. Sends automatically when their window opens.`,
+    };
+  }
+  if (result.deferred > 0) {
+    return {
+      status: "Sending",
+      tone: "held",
+      detail: `${peopleCount(result.delivered)} now. ${peopleCount(result.deferred)} held for allowed local messaging hours.`,
+    };
+  }
+  return {
+    status: "Sending now",
+    tone: "ok",
+    detail: result.delivered > 0
+      ? `To ${peopleCount(result.delivered)}. Done in under a minute.`
+      : "Going out now.",
+  };
+}
+
+/** #4656 — the sheet's title, from every method's result. */
+export function sentGroupTitle(results: readonly SentChannelResult[]): string {
+  if (results.length > 0 && results.every((row) => row.scheduled)) return "Scheduled.";
+  if (results.some((row) => row.failed > 0)) return "Partly sent.";
+  if (results.some((row) => row.deferred > 0)) return "Sending started.";
+  return "On the way.";
+}

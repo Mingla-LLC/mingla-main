@@ -270,6 +270,10 @@ export interface SiblingSendResult {
   ok: boolean;
   delivered: number;
   failed: number;
+  /** #4656 — held for allowed local messaging hours (SMS quiet hours). */
+  deferred?: number;
+  /** #4656 — the method was scheduled for later, not sent now. */
+  scheduled?: boolean;
   message: string | null;
   /**
    * #4273 (tester P3) — false when a retry cannot help: nobody in the
@@ -329,6 +333,8 @@ export async function confirmSiblingChannels(input: {
         ok: true,
         delivered: sent.delivered,
         failed: sent.failed,
+        deferred: sent.deferred,
+        scheduled: sent.mode === "scheduled",
         message: sent.failed > 0 ? `${label}: ${partialSendLine(sent.delivered, sent.failed)}` : null,
       });
     } catch (error) {
