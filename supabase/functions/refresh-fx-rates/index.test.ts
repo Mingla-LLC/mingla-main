@@ -159,10 +159,14 @@ Deno.test("issue 1384 duplicate payload delegates idempotency to atomic activati
   Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", SERVICE_ENV.key);
   const calls: Array<{ name: string; params?: Record<string, unknown> }> = [];
   const dependencies = refreshDependencies(calls);
+  // Build the provider body ONCE. validProviderPayload() stamps its timestamps
+  // from Date.now(), so building it per call made the two "duplicate" payloads
+  // differ whenever the calls straddled a second boundary, and the hashes split.
+  const duplicateBody = JSON.stringify(validProviderPayload());
   for (let index = 0; index < 2; index += 1) {
     const response = await handleRefreshFxRates(
       serviceRequest(),
-      () => Promise.resolve(new Response(JSON.stringify(validProviderPayload()))),
+      () => Promise.resolve(new Response(duplicateBody)),
       dependencies,
     );
     assertEquals(response.status, 200);
