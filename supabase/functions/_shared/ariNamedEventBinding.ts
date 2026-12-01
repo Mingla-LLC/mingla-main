@@ -1,13 +1,19 @@
 /**
- * Issue #4599 — bind an event-scoped read to the event the host named.
+ * Issue #4599 — the event a read covers is the event the host meant.
  *
  * Production (Harmattan Club, 30 Nov 2026): the host asked how many tickets
  * "Detty December Weekend" had sold. The model had no id for that event in
- * its context and passed another event's id, so Ari answered with "Live
- * payment test (team only)" numbers. The server, not the model, decides which
- * event a named read covers: it resolves the host's words against the brand's
- * real events, rebinds a mismatched id, asks when the name is ambiguous, and
- * leaves a turn that names no event alone.
+ * its context (the earlier list was cut from history and the prompt listed
+ * only the 12 newest events) and passed another event's id, so Ari answered
+ * with "Live payment test (team only)" numbers.
+ *
+ * Design (retest 16, orchestrator decision):
+ * 1. The model gets the ids: events whose titles the host's words touch are
+ *    added to the prompt's event list (`ariOfferingsWithNamedEvents`).
+ * 2. The server only VERIFIES, it never silently moves a read. When the
+ *    read's event is not referred to at all and exactly one other event is
+ *    clearly named, no read runs and Ari asks "Did you mean X?", storing X.
+ *    The host's "yes" then reads X, whatever id the model passes.
  */
 
 import { type AgentTool, ToolError } from "./agentToolHelpers.ts";
@@ -29,19 +35,15 @@ export interface AriBrandEvent {
   title: string;
 }
 
-export type AriNamedEventResolution =
-  | { kind: "none" }
-  | { kind: "named"; candidates: AriBrandEvent[]; confirm: boolean };
-
-export type AriEventReadBinding =
-  | { kind: "pass"; title: string | null }
+/** What the server does with one event-scoped read. */
+export type AriEventReadVerdict =
+  | { kind: "run"; title: string | null }
   | {
-    kind: "bound";
+    kind: "confirmed";
     args: Record<string, unknown>;
     event: AriBrandEvent;
-    rebound: boolean;
   }
-  | { kind: "ask"; text: string; candidates: AriBrandEvent[] };
+  | { kind: "ask"; text: string; candidate: AriBrandEvent };
 
 /**
  * Words that never identify one event on their own: function words, the
@@ -234,8 +236,6 @@ function meaningfulTokens(
   ];
 }
 
-type AriEvidence = "exact" | "multi" | "single";
-
 /**
  * Two adjacent title words in the text, the second possibly shortened
  * ("Detty Dec", "sunday rooftop"), with at least one meaningful word.
@@ -259,37 +259,36 @@ function hasTitleRun(
   return false;
 }
 
+type AriEvidence = "exact" | "multi" | "single";
+
 /**
- * The brand events the words name, with how strongly: the whole title (case
- * and punctuation insensitive; a longer named title beats one it contains) is
- * "exact"; two meaningful title words, or two adjacent title words, are
- * "multi"; one meaningful word only that title has is "single". The brand's
- * own name is never evidence; a lone common word never names an event.
+ * How each brand event is referred to by the words, judged per event: the
+ * whole title (case and punctuation insensitive; a title inside a longer
+ * named title does not count) is "exact"; two meaningful title words, or two
+ * adjacent title words ("Detty Dec"), are "multi"; one meaningful word only
+ * that title has is "single". The brand's own name and common words are
+ * never evidence.
  */
-function namedEvents(
-  text: string,
+function eventEvidence(
+  ownerText: string,
   events: readonly AriBrandEvent[],
-  brandTokens: ReadonlySet<string>,
-): Array<{ event: AriBrandEvent; evidence: AriEvidence }> {
-  if (!text) return [];
+  brandName: string | null,
+): Map<string, AriEvidence> {
+  const text = normalize(ownerText);
+  const evidence = new Map<string, AriEvidence>();
+  if (!text) return evidence;
+  const brandTokens = new Set(
+    brandName ? normalize(brandName).split(" ").filter(Boolean) : [],
+  );
   // A title that is only the brand's name, or one common word, is not a name.
   const weakTitle = (title: string) => {
     const tokens = normalize(title).split(" ");
     return tokens.every((token) => brandTokens.has(token)) ||
       (tokens.length === 1 && GENERIC_TOKENS.has(tokens[0]));
   };
-  const whole = events.filter((event) =>
+  const wholeTitles = events.filter((event) =>
     !weakTitle(event.title) && containsPhrase(text, normalize(event.title))
-  );
-  if (whole.length > 0) {
-    const titles = whole.map((event) => normalize(event.title));
-    return whole.filter((event) => {
-      const title = normalize(event.title);
-      return !titles.some((other) =>
-        other.length > title.length && containsPhrase(other, title)
-      );
-    }).map((event) => ({ event, evidence: "exact" as const }));
-  }
+  ).map((event) => normalize(event.title));
   const textTokens = text.split(" ");
   const words = new Set(textTokens);
   const tokenOwners = new Map<string, number>();
@@ -298,178 +297,151 @@ function namedEvents(
       tokenOwners.set(token, (tokenOwners.get(token) ?? 0) + 1);
     }
   }
-  return events.flatMap((
-    event,
-  ): Array<{ event: AriBrandEvent; evidence: AriEvidence }> => {
+  for (const event of events) {
+    const title = normalize(event.title);
+    if (
+      wholeTitles.includes(title) &&
+      !wholeTitles.some((other) =>
+        other.length > title.length && containsPhrase(other, title)
+      )
+    ) {
+      evidence.set(event.id, "exact");
+      continue;
+    }
     const meaningful = meaningfulTokens(event.title, brandTokens);
     const hits = meaningful.filter((token) => words.has(token));
     if (
       hits.length >= 2 ||
-      hasTitleRun(
-        textTokens,
-        normalize(event.title).split(" "),
-        new Set(meaningful),
-      )
-    ) return [{ event, evidence: "multi" }];
-    return hits.some((token) =>
-        token.length >= 4 && tokenOwners.get(token) === 1
-      )
-      ? [{ event, evidence: "single" }]
-      : [];
-  });
-}
-
-/**
- * A self-correction cue that STARTS a clause ("…, sorry I mean Y", "Actually
- * Y", "no, it's Y"). Mid-sentence "actually" ("It's actually bigger than…")
- * is not one.
- */
-const CORRECTION_CUE =
-  /(?:^|[,.;:!?\u2014]\s*|\s[-\u2013]\s*)(?:(?:sorry,?\s+)?i\s+meant?|actually|rather|correction|no)\b[,:]?\s*(?:i\s+meant?\s+|it'?s\s+|it\s+is\s+|the\s+)?/gi;
-
-/** "not X" (up to the next punctuation) names an event the host ruled out. */
-const NEGATED_SEGMENT = /\bnot\s+([^,.;:!?]+)/gi;
-
-/**
- * The event a correction introduces: the clause right after the cue must
- * START with that event's name ("actually Detty…"), not merely mention it.
- */
-function correctedEvents(
-  ownerText: string,
-  events: readonly AriBrandEvent[],
-  brandTokens: ReadonlySet<string>,
-): AriBrandEvent[] {
-  const cues = [...ownerText.matchAll(CORRECTION_CUE)];
-  for (const cue of cues.reverse()) {
-    if (cue.index === undefined) continue;
-    const clause = normalize(
-      ownerText.slice(cue.index + cue[0].length).split(/[.;!?\n]/)[0] ?? "",
-    );
-    const first = clause.split(" ")[0] ?? "";
-    if (!first) continue;
-    const introduced = namedEvents(clause, events, brandTokens).filter(
-      (item) => normalize(item.event.title).split(" ").includes(first),
-    ).map((item) => item.event);
-    if (introduced.length > 0) return introduced;
-  }
-  return [];
-}
-
-/**
- * Which of the brand's events the host's words name. A correction names the
- * LAST event; an event after "not" is ruled out while another stays named.
- * `confirm` is true when the only evidence is one title word ("rooftop"):
- * Ari asks before moving a read on that alone.
- */
-export function resolveAriNamedEvent(
-  ownerText: string,
-  brandEvents: readonly AriBrandEvent[],
-  brandName: string | null = null,
-): AriNamedEventResolution {
-  const events = cleanEvents(brandEvents);
-  if (!ownerText.trim() || events.length === 0) return { kind: "none" };
-  const brandTokens = new Set(
-    brandName ? normalize(brandName).split(" ").filter(Boolean) : [],
-  );
-  const corrected = correctedEvents(ownerText, events, brandTokens);
-  if (corrected.length > 0) {
-    return { kind: "named", candidates: corrected, confirm: false };
-  }
-  let named = namedEvents(normalize(ownerText), events, brandTokens);
-  if (named.length > 1) {
-    const ruledOut = new Set(
-      [...ownerText.matchAll(NEGATED_SEGMENT)].flatMap((match) =>
-        namedEvents(normalize(match[1]), events, brandTokens).map((item) =>
-          item.event.id
-        )
-      ),
-    );
-    const kept = named.filter((item) => !ruledOut.has(item.event.id));
-    if (kept.length > 0) named = kept;
-  }
-  return named.length > 0
-    ? {
-      kind: "named",
-      candidates: named.map((item) => item.event),
-      confirm: named.every((item) => item.evidence === "single"),
+      hasTitleRun(textTokens, title.split(" "), new Set(meaningful))
+    ) {
+      evidence.set(event.id, "multi");
+    } else if (
+      hits.some((token) => token.length >= 4 && tokenOwners.get(token) === 1)
+    ) {
+      evidence.set(event.id, "single");
     }
-    : { kind: "none" };
-}
-
-export function ariEventChoiceQuestion(
-  candidates: readonly AriBrandEvent[],
-): string {
-  const titles = [...new Set(candidates.map((event) => event.title))].slice(
-    0,
-    4,
-  );
-  if (titles.length <= 1) {
-    return `More than one event is called ${
-      titles[0] ?? "that"
-    }. Which one do you mean? Open it from Events and ask me again, and I'll check that one.`;
   }
-  const list = `${titles.slice(0, -1).join(", ")} or ${titles.at(-1)}`;
-  return `Which event do you mean: ${list}?`;
+  return evidence;
 }
 
 /**
  * MINGLA-INVARIANT: I-ARI-EVENT-READ-MATCHES-NAMED-EVENT | issue #4599
- * When the host names an event strongly, an event-scoped read runs only on a
- * brand event that name resolves to (several: Ari asks); weak or no evidence
- * keeps the model's id.
+ * Verify-only: the read runs as the model asked unless its event is not
+ * referred to and exactly one other event is clearly named (then ask); a
+ * stored, confirmed choice is the only thing that changes the event read.
  */
-export function bindAriEventScopedRead(input: {
+export function verifyAriEventScopedRead(input: {
   toolName: string;
   args: Record<string, unknown>;
   ownerText: string;
   brandEvents: readonly AriBrandEvent[];
   brandName?: string | null;
-}): AriEventReadBinding {
+  /** The event the host just confirmed with "yes" ("Did you mean X?"). */
+  confirmedEventId?: string | null;
+}): AriEventReadVerdict {
   const events = cleanEvents(input.brandEvents);
   const requestedId = typeof input.args.event_id === "string"
     ? input.args.event_id
     : null;
   const requested = events.find((event) => event.id === requestedId) ?? null;
   if (!ARI_EVENT_SCOPED_READS.has(input.toolName)) {
-    return { kind: "pass", title: requested?.title ?? null };
+    return { kind: "run", title: requested?.title ?? null };
   }
-  const named = resolveAriNamedEvent(
+  const confirmed = input.confirmedEventId
+    ? events.find((event) => event.id === input.confirmedEventId) ?? null
+    : null;
+  if (confirmed) {
+    return {
+      kind: "confirmed",
+      args: { ...input.args, event_id: confirmed.id },
+      event: confirmed,
+    };
+  }
+  const evidence = eventEvidence(
     input.ownerText,
     events,
     input.brandName ?? null,
   );
-  if (named.kind === "none") {
-    return { kind: "pass", title: requested?.title ?? null };
+  if (requested && evidence.has(requested.id)) {
+    return { kind: "run", title: requested.title };
   }
-  if (requested && named.candidates.some((event) => event.id === requestedId)) {
-    return {
-      kind: "bound",
-      args: input.args,
-      event: requested,
-      rebound: false,
-    };
-  }
-  if (named.candidates.length === 1 && named.confirm) {
+  const clearlyNamed = events.filter((event) =>
+    event.id !== requestedId &&
+    (evidence.get(event.id) === "exact" || evidence.get(event.id) === "multi")
+  );
+  if (clearlyNamed.length === 1) {
     return {
       kind: "ask",
-      text: `Did you mean ${named.candidates[0].title}?`,
-      candidates: named.candidates,
+      text: `Did you mean ${clearlyNamed[0].title}?`,
+      candidate: clearlyNamed[0],
     };
   }
-  if (named.candidates.length === 1) {
-    const event = named.candidates[0];
-    return {
-      kind: "bound",
-      args: { ...input.args, event_id: event.id },
-      event,
-      rebound: true,
-    };
-  }
-  return {
-    kind: "ask",
-    text: ariEventChoiceQuestion(named.candidates),
-    candidates: named.candidates,
-  };
+  return { kind: "run", title: requested?.title ?? null };
+}
+
+/**
+ * Root fix: the prompt's event list (the 12 newest) gains every brand event
+ * the host's words refer to, with its id, so the model can pass the right id.
+ */
+export function ariOfferingsWithNamedEvents<
+  T extends { id: string; title: string },
+  E extends AriBrandEvent,
+>(input: {
+  offerings: readonly T[];
+  brandEvents: readonly E[];
+  ownerText: string;
+  brandName?: string | null;
+  toOffering: (event: E) => T;
+  max?: number;
+}): T[] {
+  const evidence = eventEvidence(
+    input.ownerText,
+    cleanEvents(input.brandEvents),
+    input.brandName ?? null,
+  );
+  const present = new Set(input.offerings.map((offering) => offering.id));
+  const added = input.brandEvents.filter((event) =>
+    evidence.has(event.id) && !present.has(event.id)
+  ).slice(0, input.max ?? 8);
+  return [...input.offerings, ...added.map(input.toOffering)];
+}
+
+/** Structured payload stored on the "Did you mean X?" answer. */
+export interface AriEventChoicePayload {
+  v: 1;
+  event_id: string;
+  title: string;
+  tool_name: string;
+}
+
+const AFFIRMATION =
+  /^\s*(?:yes|yeah|yea|yep|yup|correct|right|exactly|sure|ok|okay|that one|that's it|that's the one|that's right)(?:[\s,]+(?:please|thanks|thank you|that one|it is|i do|that's it|correct))*[\s.!]*$/i;
+
+export function isAriAffirmation(text: string): boolean {
+  return AFFIRMATION.test(text.replace(/[’]/g, "'"));
+}
+
+/**
+ * The event the host just confirmed: the latest assistant row stored a
+ * choice and this owner turn is a plain "yes". Anything else: null.
+ */
+export function ariConfirmedEventChoice(
+  ownerText: string,
+  history: ReadonlyArray<{ role?: unknown; content?: unknown }>,
+): AriEventChoicePayload | null {
+  if (!isAriAffirmation(ownerText)) return null;
+  const last = [...history].reverse().find((row) => row.role === "assistant");
+  const choice = (last?.content as
+    | { structured?: { ari_event_choice?: unknown } }
+    | null
+    | undefined)?.structured?.ari_event_choice as
+      | Partial<AriEventChoicePayload>
+      | undefined;
+  return choice?.v === 1 && typeof choice.event_id === "string" &&
+      typeof choice.title === "string" &&
+      typeof choice.tool_name === "string"
+    ? choice as AriEventChoicePayload
+    : null;
 }
 
 /** The read's result, carrying the title of the event it actually covered. */
@@ -511,26 +483,28 @@ export function ariReplyNamesEvent(text: string, result: unknown): string {
   return `${title}: ${trimmed}`;
 }
 
-/** ToolError code: the host named an event Ari cannot pin down; ask. */
+/** ToolError code: Ari asks "Did you mean X?" before reading. */
 export const ARI_EVENT_CHOICE_REQUIRED = "EVENT_CHOICE_REQUIRED";
 
 /**
- * This turn's copy of an event-scoped read. Before the read runs, the
- * server resolves the host's words against the brand's events
- * (`loadBrandEvents(event_id)`, a read under the caller's JWT): a mismatched
- * id is replaced by the named event, an ambiguous name throws
- * EVENT_CHOICE_REQUIRED with the question, and the result carries
- * `event_title`. Every other tool is returned unchanged.
+ * This turn's copy of an event-scoped read. Before it runs, the server reads
+ * the brand's events (`loadBrandEvents(event_id)`, under the caller's JWT)
+ * and verifies it: a confirmed choice reads that event; an unreferred event
+ * with exactly one other clearly named event throws EVENT_CHOICE_REQUIRED
+ * (and reports the candidate through `onChoice`); otherwise the model's read
+ * runs unchanged. The result carries `event_title`.
  */
 export function wrapAriEventScopedTool(
   tool: AgentTool | undefined,
   input: {
     ownerText: string;
+    confirmedEventId?: string | null;
     loadBrandEvents: (
       eventId: string | null,
     ) => Promise<
       { brandName: string | null; events: readonly AriBrandEvent[] }
     >;
+    onChoice?: (choice: AriEventChoicePayload) => void;
   },
 ): AgentTool | undefined {
   if (!tool || !ARI_EVENT_SCOPED_READS.has(tool.name)) return tool;
@@ -541,40 +515,35 @@ export function wrapAriEventScopedTool(
         ? args.event_id
         : null;
       const brand = await input.loadBrandEvents(requestedId);
-      const binding = bindAriEventScopedRead({
+      const verdict = verifyAriEventScopedRead({
         toolName: tool.name,
         args,
         ownerText: input.ownerText,
         brandEvents: brand.events,
         brandName: brand.brandName,
+        confirmedEventId: input.confirmedEventId ?? null,
       });
-      if (binding.kind === "ask") {
-        throw new ToolError(ARI_EVENT_CHOICE_REQUIRED, binding.text, {
-          user_reason: binding.text,
+      if (verdict.kind === "ask") {
+        input.onChoice?.({
+          v: 1,
+          event_id: verdict.candidate.id,
+          title: verdict.candidate.title,
+          tool_name: tool.name,
+        });
+        throw new ToolError(ARI_EVENT_CHOICE_REQUIRED, verdict.text, {
+          user_reason: verdict.text,
           next_step: null,
         });
       }
-      if (binding.kind === "bound" && binding.rebound) {
-        console.warn(
-          "[agent-chat] event read rebound to the named event",
-          JSON.stringify({
-            issue: "4599",
-            tool_name: tool.name,
-            requested_event_id: requestedId,
-            bound_event_id: binding.event.id,
-          }),
-        );
-      }
-      const boundArgs = binding.kind === "bound" ? binding.args : args;
       const result = await tool.executor(
-        boundArgs,
+        verdict.kind === "confirmed" ? verdict.args : args,
         userClient,
         userId,
         context,
       );
       return withAriEventTitle(
         result,
-        binding.kind === "bound" ? binding.event.title : binding.title,
+        verdict.kind === "confirmed" ? verdict.event.title : verdict.title,
       );
     },
   };

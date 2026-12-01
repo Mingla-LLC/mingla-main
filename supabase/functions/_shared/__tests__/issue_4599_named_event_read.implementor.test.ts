@@ -1,18 +1,26 @@
-// MINGLA-INVARIANT: I-ARI-EVENT-READ-MATCHES-NAMED-EVENT | issue #4599 | When the host names an event strongly (whole title, two meaningful title words, or one word only that title has; never the brand name or a common word), an event-scoped read runs only on that brand event, several strong matches get a which-event question, a correction binds the last named event, weak or no evidence keeps the model's id, and the reply names the event the data came from.
+// MINGLA-INVARIANT: I-ARI-EVENT-READ-MATCHES-NAMED-EVENT | issue #4599 | An event-scoped read never silently moves to another event: it runs as the model asked unless its event is not referred to and exactly one other event is clearly named (whole title or two meaningful title words), when Ari asks "Did you mean X?" and only the host's "yes" reads X; the model's prompt lists every event the host's words refer to with its id, and the reply names the event the data came from.
 
 import {
   assert,
   assertEquals,
   assertRejects,
+  assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   ARI_EVENT_CHOICE_REQUIRED,
   type AriBrandEvent,
+  ariConfirmedEventChoice,
+  type AriEventChoicePayload,
+  ariOfferingsWithNamedEvents,
   ariReplyNamesEvent,
-  bindAriEventScopedRead,
+  verifyAriEventScopedRead,
   wrapAriEventScopedTool,
 } from "../ariNamedEventBinding.ts";
+import {
+  buildSystemPrompt,
+  type OfferingSummary,
+} from "../agentSystemPrompt.ts";
 import { type AgentTool, ToolError } from "../agentToolHelpers.ts";
 import { deterministicReadAnswer, repairReadReply } from "../ariAnswerShape.ts";
 import { selectAriHistoryWindow } from "../ariConversationBrief.ts";
@@ -89,9 +97,18 @@ function salesTool(calls: string[]): AgentTool {
 
 const CLIENT = {} as SupabaseClient;
 
-function wrapped(ownerText: string, calls: string[]): AgentTool {
+function wrapped(
+  ownerText: string,
+  calls: string[],
+  options: {
+    confirmedEventId?: string | null;
+    onChoice?: (choice: AriEventChoicePayload) => void;
+  } = {},
+): AgentTool {
   const tool = wrapAriEventScopedTool(salesTool(calls), {
     ownerText,
+    confirmedEventId: options.confirmedEventId ?? null,
+    onChoice: options.onChoice,
     loadBrandEvents: () =>
       Promise.resolve({ brandName: BRAND, events: HARMATTAN_EVENTS }),
   });
@@ -99,24 +116,63 @@ function wrapped(ownerText: string, calls: string[]): AgentTool {
   return tool;
 }
 
-Deno.test("#4599 production shape: Detty December Weekend is read, never Live payment test's numbers", async () => {
+Deno.test("#4599 production shape: the wrong event is never read; Ari asks, and the host's yes reads Detty", async () => {
   const calls: string[] = [];
-  const tool = wrapped(
+  let stored: AriEventChoicePayload | null = null;
+  const ask = wrapped(
     "How many tickets has Detty December Weekend sold?",
     calls,
+    { onChoice: (choice) => (stored = choice) },
   );
   // The model passed Live payment test's id, exactly as in production.
-  const result = await tool.executor(
+  const error = await assertRejects(
+    () => ask.executor({ event_id: LIVE_PAYMENT_TEST }, CLIENT, "user-1"),
+    ToolError,
+  );
+  assertEquals((error as ToolError).code, ARI_EVENT_CHOICE_REQUIRED);
+  assertEquals(
+    (error as ToolError).message,
+    "Did you mean Detty December Weekend?",
+  );
+  assertEquals(calls, [], "no read runs before the host confirms");
+  assertEquals(stored, {
+    v: 1,
+    event_id: DETTY,
+    title: "Detty December Weekend",
+    tool_name: "get_event_order_reconciliation",
+  });
+
+  // Next turn: the stored choice rides on Ari's question; the host says yes.
+  const history = [
+    { role: "user", content: { text: "How many tickets has Detty…" } },
+    {
+      role: "assistant",
+      content: {
+        text: "Did you mean Detty December Weekend?",
+        structured: { ari_event_choice: stored },
+      },
+    },
+  ];
+  for (
+    const yes of ["yes", "Yep!", "correct", "yes please", "That's the one"]
+  ) {
+    assertEquals(ariConfirmedEventChoice(yes, history)?.event_id, DETTY, yes);
+  }
+  for (const other of ["no", "No, Amapiano Live", "yes and Amapiano too"]) {
+    assertEquals(ariConfirmedEventChoice(other, history), null, other);
+  }
+  const confirmed = ariConfirmedEventChoice("yes", history);
+  const yesTool = wrapped("yes", calls, {
+    confirmedEventId: confirmed?.event_id,
+  });
+  // The model passes Live payment test's id again: the server reads Detty.
+  const result = await yesTool.executor(
     { event_id: LIVE_PAYMENT_TEST },
     CLIENT,
     "user-1",
-    { operationId: null },
   ) as { event_id: string; sold_count: number; event_title: string };
   assertEquals(calls, [DETTY]);
-  assertEquals(result.event_id, DETTY);
   assertEquals(result.event_title, "Detty December Weekend");
-  assertEquals(result.sold_count, 2);
-  // The reply names the event the numbers came from.
   assertEquals(
     deterministicReadAnswer("get_event_order_reconciliation", result),
     "Detty December Weekend has sold 2 tickets, from its orders.",
@@ -129,50 +185,86 @@ Deno.test("#4599 production shape: Detty December Weekend is read, never Live pa
     }),
     "Detty December Weekend: It has sold 2 tickets so far.",
   );
-  assertEquals(
-    repairReadReply({
-      text: "",
-      toolName: "get_event_order_reconciliation",
-      result,
-    }),
-    "Detty December Weekend has sold 2 tickets, from its orders.",
-  );
+  // "yes" with no stored choice binds nothing.
+  assertEquals(ariConfirmedEventChoice("yes", history.slice(0, 1)), null);
 });
 
-Deno.test("#4599 a partial, lower-case name still binds the named event", async () => {
-  const calls: string[] = [];
-  const tool = wrapped("how many tickets has detty december sold", calls);
-  const result = await tool.executor(
-    { event_id: LIVE_PAYMENT_TEST },
-    CLIENT,
-    "user-1",
-  ) as { event_title: string; sold_count: number };
-  assertEquals(calls, [DETTY]);
-  assertEquals(result.event_title, "Detty December Weekend");
-});
-
-Deno.test("#4599 two strongly named events ask which one and read nothing", async () => {
-  const calls: string[] = [];
-  const tool = wrapped("Compare Highlife and Amapiano ticket sales", calls);
-  const error = await assertRejects(
-    () => tool.executor({ event_id: SUNDAY }, CLIENT, "user-1"),
-    ToolError,
-  );
-  assertEquals((error as ToolError).code, ARI_EVENT_CHOICE_REQUIRED);
-  assertEquals(
-    (error as ToolError).message,
-    "Which event do you mean: Highlife Live: Room + Stream or Amapiano Live?",
-  );
-  assertEquals(calls, []);
-  // If the model already picked one of the named events, that read stands.
-  const kept = bindAriEventScopedRead({
-    toolName: "get_event_order_reconciliation",
-    args: { event_id: AMAPIANO },
-    ownerText: "Compare Highlife and Amapiano ticket sales",
-    brandEvents: HARMATTAN_EVENTS,
-    brandName: BRAND,
+Deno.test("#4599 root fix: the prompt lists Detty December Weekend with its id in the production shape", () => {
+  // The prompt's 12 newest offerings on 30 Nov (production order).
+  const newest12 = [
+    LIVE_PAYMENT_TEST,
+    CAPTURE_TRIP,
+    "74ba4bb2-5186-4753-ae16-ecfc9dadec66",
+    "18a114f4-bdd1-4388-8b92-bbea88eb9b38",
+    "764ac965-460d-43b1-9f3f-5527a69bcf2a",
+    UNTITLED_1,
+    "0eb45f4c-ffde-4348-86b8-aba56c52be06",
+    "97a63673-3b6f-4780-a01d-c4a71d040d3e",
+    "8ed7eb66-be37-4426-9925-4f06811406e8",
+    "43228da3-cc9a-43d0-8cc4-d75ef070ce85",
+    BUNNY,
+    SUNDAY,
+  ].map((id): OfferingSummary => {
+    const event = HARMATTAN_EVENTS.find((row) => row.id === id);
+    assert(event);
+    return { id, title: event.title, kind: "event", status: "scheduled" };
   });
-  assertEquals(kept.kind === "bound" && kept.event.id, AMAPIANO);
+  assert(HARMATTAN_EVENTS.length >= 13);
+  assert(!newest12.some((offering) => offering.id === DETTY));
+  const offerings = ariOfferingsWithNamedEvents({
+    offerings: newest12,
+    brandEvents: HARMATTAN_EVENTS,
+    ownerText: "How many tickets has Detty December Weekend sold?",
+    brandName: BRAND,
+    toOffering: (event): OfferingSummary => ({
+      id: event.id,
+      title: event.title,
+      kind: "event",
+      status: "scheduled",
+    }),
+  });
+  const prompt = buildSystemPrompt(null, [], {
+    injectStrictReminder: false,
+    business: {
+      brands: [],
+      offerings,
+      payoutReady: true,
+      roleHint: "owner",
+      conversationSummary: null,
+    },
+  });
+  assertStringIncludes(prompt, `- ${DETTY} : "Detty December Weekend"`);
+  // A one-word mention also gives the model the id (the guard does not act
+  // on one word; the model must be able to).
+  const oneWord = ariOfferingsWithNamedEvents({
+    offerings: newest12,
+    brandEvents: HARMATTAN_EVENTS,
+    ownerText: "how many tickets has detty sold",
+    brandName: BRAND,
+    toOffering: (event): OfferingSummary => ({
+      id: event.id,
+      title: event.title,
+      kind: "event",
+      status: "scheduled",
+    }),
+  });
+  assert(oneWord.some((offering) => offering.id === DETTY));
+  // No event named: the list is unchanged.
+  assertEquals(
+    ariOfferingsWithNamedEvents({
+      offerings: newest12,
+      brandEvents: HARMATTAN_EVENTS,
+      ownerText: "How are sales at Harmattan Club overall?",
+      brandName: BRAND,
+      toOffering: (event): OfferingSummary => ({
+        id: event.id,
+        title: event.title,
+        kind: "event",
+        status: "scheduled",
+      }),
+    }).length,
+    12,
+  );
 });
 
 Deno.test("#4599 no named event keeps the model's read and names its event", async () => {
@@ -185,17 +277,6 @@ Deno.test("#4599 no named event keeps the model's read and names its event", asy
   ) as { event_title: string };
   assertEquals(calls, [SUNDAY]);
   assertEquals(result.event_title, "Sunday Rooftop Sessions");
-  // A month or other generic word never names an event on its own.
-  assertEquals(
-    bindAriEventScopedRead({
-      toolName: "get_event_order_reconciliation",
-      args: { event_id: SUNDAY },
-      ownerText: "How many tickets did we sell in December?",
-      brandEvents: HARMATTAN_EVENTS,
-      brandName: BRAND,
-    }).kind,
-    "pass",
-  );
 });
 
 Deno.test("#4599 a read that is not event-scoped is untouched", () => {
@@ -211,6 +292,128 @@ Deno.test("#4599 a read that is not event-scoped is untouched", () => {
     }),
     tool,
   );
+});
+
+/**
+ * Retests 14–16 under verify-only. "run" = the model's id is read unchanged;
+ * "ask:<id>" = no read, Ari asks "Did you mean <that event>?". Nothing ever
+ * moves silently.
+ */
+const VERIFY_CASES: Array<[string, string, string]> = [
+  // Production and its spellings.
+  [
+    "How many tickets has Detty December Weekend sold?",
+    LIVE_PAYMENT_TEST,
+    `ask:${DETTY}`,
+  ],
+  [
+    "how many tickets has detty december sold",
+    LIVE_PAYMENT_TEST,
+    `ask:${DETTY}`,
+  ],
+  ["sales for Detty Dec?", LIVE_PAYMENT_TEST, `ask:${DETTY}`],
+  ["HOW IS DETTY-DECEMBER WEEKEND DOING", SUNDAY, `ask:${DETTY}`],
+  ["how many tickets has detty sold", LIVE_PAYMENT_TEST, "run"],
+  ["How many tickets has Detty December Weekend sold?", DETTY, "run"],
+  ["Harmattan Nights vol. 1 sales", LIVE_PAYMENT_TEST, `ask:${NIGHTS}`],
+  ["Members' Table: November sales", MEMBERS, `ask:${MEMBERS_NOV}`],
+  ["How did the bunny certification go?", SUNDAY, `ask:${BUNNY}`],
+  ["Sunday rooftop sales?", AMAPIANO, `ask:${SUNDAY}`],
+  // Retest 14: the brand name and one common word are never evidence.
+  ["How are sales at Harmattan Club overall?", SUNDAY, "run"],
+  ["Who's on the guest list at Harmattan Club tonight?", AMAPIANO, "run"],
+  ["How is Harmattan doing?", SUNDAY, "run"],
+  ["Xmas do sales? Only count paid tickets.", SUNDAY, "run"],
+  ["How is the team social doing?", SUNDAY, "run"],
+  ["Any payment issues on the staff party?", SUNDAY, "run"],
+  ["Give me fresh numbers for the brunch", SUNDAY, "run"],
+  ["Is the live stream selling?", SUNDAY, "run"],
+  ["How many uploads did the test get?", SUNDAY, "run"],
+  ["Is there an issue with the 30s video?", SUNDAY, "run"],
+  ["how did the December weekend do?", AMAPIANO, "run"],
+  ["How many tickets did we sell in December?", SUNDAY, "run"],
+  ["4420 sales", CAPTURE_TRIP, "run"],
+  ["How many tickets have we sold?", SUNDAY, "run"],
+  ["How many has it sold?", DETTY, "run"],
+  ["Book a table for the members night", SUNDAY, "run"],
+  ["Harmattan Club rooftop sales?", SUNDAY, "run"],
+  ["Check payment status for my rooftop event", SUNDAY, "run"],
+  ["How is Members' Table selling?", MEMBERS, "run"],
+  ["settings for Untitled draft", UNTITLED_1, "run"],
+  ["settings for Untitled draft", SUNDAY, "run"],
+  [
+    "A guest wrote 'is Detty December Weekend sold out?' How is Amapiano Live selling?",
+    AMAPIANO,
+    "run",
+  ],
+  ["Compare Highlife and Amapiano ticket sales", SUNDAY, "run"],
+  // Retest 15: corrections and one-word mentions.
+  [
+    "Sales for Amapiano Live, sorry I mean Detty December Weekend",
+    AMAPIANO,
+    "run",
+  ],
+  ["Not Amapiano Live, Detty December Weekend sales", AMAPIANO, "run"],
+  ["How's Amapiano doing? Actually, Detty", AMAPIANO, "run"],
+  [
+    "How is Amapiano Live doing? It's actually bigger than Detty December Weekend.",
+    AMAPIANO,
+    "run",
+  ],
+  ["Rather than Detty, check Amapiano Live", AMAPIANO, "run"],
+  ["The rooftop is wet tonight, how are sales?", AMAPIANO, "run"],
+  ["Is the rooftop bar open tonight? How many tickets sold?", AMAPIANO, "run"],
+  ["Highlife sales?", LIVE_PAYMENT_TEST, "run"],
+  ["how is amapiano", LIVE_PAYMENT_TEST, "run"],
+  ["rooftop sales for Amapiano", AMAPIANO, "run"],
+  // Retest 16. "rooftop" refers to the read's own event, so it runs.
+  [
+    "Is Detty December Weekend sold out? No, I mean overall for Amapiano.",
+    AMAPIANO,
+    "run",
+  ],
+  ["Detty December Weekend has no sales yet, and Amapiano?", AMAPIANO, "run"],
+  [
+    "Actually, it's bigger than Detty December Weekend.",
+    AMAPIANO,
+    `ask:${DETTY}`,
+  ],
+  [
+    "Sales for Amapiano Live. Actually, Detty December Weekend.",
+    AMAPIANO,
+    "run",
+  ],
+  ["No, Detty December Weekend.", AMAPIANO, `ask:${DETTY}`],
+  ["The rooftop is wet. Detty December Weekend sales?", SUNDAY, "run"],
+  [
+    "Highlife was fun; how many tickets has Detty December Weekend sold?",
+    LIVE_PAYMENT_TEST,
+    `ask:${DETTY}`,
+  ],
+  ["No, I haven't checked. How is Amapiano Live?", AMAPIANO, "run"],
+  ["I'd rather know Amapiano Live numbers", AMAPIANO, "run"],
+];
+
+Deno.test("#4599 verify-only: a read runs as asked or Ari asks; it never moves silently", () => {
+  const failures: string[] = [];
+  for (const [ownerText, modelId, expected] of VERIFY_CASES) {
+    const verdict = verifyAriEventScopedRead({
+      toolName: "get_event_order_reconciliation",
+      args: { event_id: modelId },
+      ownerText,
+      brandEvents: HARMATTAN_EVENTS,
+      brandName: BRAND,
+    });
+    const got = verdict.kind === "ask"
+      ? `ask:${verdict.candidate.id}`
+      : verdict.kind === "run"
+      ? "run"
+      : `moved:${String(verdict.args.event_id)}`;
+    if (got !== expected) {
+      failures.push(`${ownerText} -> ${got} (want ${expected})`);
+    }
+  }
+  assertEquals(failures, []);
 });
 
 Deno.test("#4599 the history window keeps an earlier list_events read's ids and titles", () => {
@@ -257,117 +460,6 @@ Deno.test("#4599 the history window keeps an earlier list_events read's ids and 
   assert(JSON.stringify(kept).length <= 1_500);
 });
 
-type Expect = "keep" | "ask" | string;
-
-/**
- * Retest 14 (comment 7300279939) plus near-misses. "keep" = the model's valid
- * id is used unchanged; an id = the read is moved to that event; "ask".
- */
-const BINDING_CASES: Array<[string, string, Expect]> = [
-  // The named event still wins over a wrong guess.
-  [
-    "How many tickets has Detty December Weekend sold?",
-    LIVE_PAYMENT_TEST,
-    DETTY,
-  ],
-  // Retest 15 decision: one title word alone confirms first, never moves.
-  ["how many tickets has detty sold", LIVE_PAYMENT_TEST, "ask"],
-  ["sales for Detty Dec?", LIVE_PAYMENT_TEST, DETTY],
-  ["HOW IS DETTY-DECEMBER WEEKEND DOING", SUNDAY, DETTY],
-  ["Harmattan Nights vol. 1 sales", LIVE_PAYMENT_TEST, NIGHTS],
-  ["Members' Table: November sales", MEMBERS, MEMBERS_NOV],
-  ["How did the bunny certification go?", SUNDAY, BUNNY],
-  // The brand's own name is never evidence.
-  ["How are sales at Harmattan Club overall?", SUNDAY, "keep"],
-  ["Who's on the guest list at Harmattan Club tonight?", AMAPIANO, "keep"],
-  ["How is Harmattan doing?", SUNDAY, "keep"],
-  // One common word is never evidence.
-  ["Xmas do sales? Only count paid tickets.", SUNDAY, "keep"],
-  ["How is the team social doing?", SUNDAY, "keep"],
-  ["Any payment issues on the staff party?", SUNDAY, "keep"],
-  ["Give me fresh numbers for the brunch", SUNDAY, "keep"],
-  ["Is the live stream selling?", SUNDAY, "keep"],
-  ["How many uploads did the test get?", SUNDAY, "keep"],
-  ["Is there an issue with the 30s video?", SUNDAY, "keep"],
-  ["how did the December weekend do?", AMAPIANO, "keep"],
-  ["How many tickets did we sell in December?", SUNDAY, "keep"],
-  ["4420 sales", CAPTURE_TRIP, "keep"],
-  ["How many tickets have we sold?", SUNDAY, "keep"],
-  ["How many has it sold?", DETTY, "keep"],
-  ["Book a table for the members night", SUNDAY, "keep"],
-  // The model's pick is among the named events.
-  ["Harmattan Club rooftop sales?", SUNDAY, "keep"],
-  ["Check payment status for my rooftop event", SUNDAY, "keep"],
-  ["How is Members' Table selling?", MEMBERS, "keep"],
-  ["settings for Untitled draft", UNTITLED_1, "keep"],
-  [
-    "A guest wrote 'is Detty December Weekend sold out?' How is Amapiano Live selling?",
-    AMAPIANO,
-    "keep",
-  ],
-  // Self-correction binds the last named event.
-  [
-    "Sales for Amapiano Live, sorry I mean Detty December Weekend",
-    AMAPIANO,
-    DETTY,
-  ],
-  ["Not Amapiano Live, Detty December Weekend sales", AMAPIANO, DETTY],
-  ["How's Amapiano doing? Actually, Detty", AMAPIANO, DETTY],
-  ["Amapiano Live, no, Sunday Rooftop Sessions", AMAPIANO, SUNDAY],
-  // Retest 15 P1: a mid-sentence "actually" is not a correction.
-  [
-    "How is Amapiano Live doing? It's actually bigger than Detty December Weekend.",
-    AMAPIANO,
-    "keep",
-  ],
-  [
-    "Amapiano Live is actually selling better than Detty December Weekend",
-    AMAPIANO,
-    "keep",
-  ],
-  [
-    "Actually, how does Amapiano Live compare with Detty December Weekend?",
-    AMAPIANO,
-    "keep",
-  ],
-  ["Rather than Detty, check Amapiano Live", AMAPIANO, "keep"],
-  ["Sales for Amapiano Live, actually Detty December Weekend", AMAPIANO, DETTY],
-  ["Amapiano Live? Actually it's Detty December Weekend", AMAPIANO, DETTY],
-  // Retest 15 P2: one title word alone asks "Did you mean…?" and reads nothing.
-  ["The rooftop is wet tonight, how are sales?", AMAPIANO, "ask"],
-  ["Is the rooftop bar open tonight? How many tickets sold?", AMAPIANO, "ask"],
-  ["Highlife sales?", LIVE_PAYMENT_TEST, "ask"],
-  ["how is amapiano", LIVE_PAYMENT_TEST, "ask"],
-  ["Sunday rooftop sales?", AMAPIANO, SUNDAY],
-  ["rooftop sales for Amapiano", AMAPIANO, "keep"],
-  // Several strongly named events and a model pick outside them: ask.
-  ["settings for Untitled draft", SUNDAY, "ask"],
-  ["Compare Highlife and Amapiano ticket sales", SUNDAY, "ask"],
-];
-
-Deno.test("#4599 retest 14: only strong evidence moves a read; weak words keep the model's valid id", () => {
-  const failures: string[] = [];
-  for (const [ownerText, modelId, expected] of BINDING_CASES) {
-    const binding = bindAriEventScopedRead({
-      toolName: "get_event_order_reconciliation",
-      args: { event_id: modelId },
-      ownerText,
-      brandEvents: HARMATTAN_EVENTS,
-      brandName: BRAND,
-    });
-    const readId = binding.kind === "ask"
-      ? "ask"
-      : binding.kind === "bound"
-      ? String(binding.args.event_id)
-      : modelId;
-    const want = expected === "keep" ? modelId : expected;
-    if (readId !== want) {
-      failures.push(`${ownerText} -> ${readId} (want ${want})`);
-    }
-  }
-  assertEquals(failures, []);
-});
-
 Deno.test("#4599 the reply names the event once and never glues onto a list or heading", () => {
   const result = { event_title: "Detty December Weekend", sold_count: 2 };
   assertEquals(
@@ -393,19 +485,4 @@ Deno.test("#4599 the reply names the event once and never glues onto a list or h
     ariReplyNamesEvent("You've sold 2 tickets so far.", result),
     "Detty December Weekend: You've sold 2 tickets so far.",
   );
-});
-
-Deno.test("#4599 retest 15: one title word alone asks to confirm and reads nothing", async () => {
-  const calls: string[] = [];
-  const tool = wrapped("The rooftop is wet tonight, how are sales?", calls);
-  const error = await assertRejects(
-    () => tool.executor({ event_id: AMAPIANO }, CLIENT, "user-1"),
-    ToolError,
-  );
-  assertEquals((error as ToolError).code, ARI_EVENT_CHOICE_REQUIRED);
-  assertEquals(
-    (error as ToolError).message,
-    "Did you mean Sunday Rooftop Sessions?",
-  );
-  assertEquals(calls, []);
 });

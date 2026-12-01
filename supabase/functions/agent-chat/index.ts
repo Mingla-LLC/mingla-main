@@ -34,6 +34,9 @@ import {
   ARI_EVENT_CHOICE_REQUIRED,
   ARI_EVENT_SCOPED_READS,
   type AriBrandEvent,
+  ariConfirmedEventChoice,
+  type AriEventChoicePayload,
+  ariOfferingsWithNamedEvents,
   wrapAriEventScopedTool,
 } from "../_shared/ariNamedEventBinding.ts";
 import {
@@ -4218,7 +4221,7 @@ async function handle(req: Request): Promise<Response> {
     // from the brand's real events, never from a model-guessed id.
     type NamedEventCandidates = {
       brandName: string | null;
-      events: readonly AriBrandEvent[];
+      events: ReadonlyArray<AriBrandEvent & { kind: string; status: string }>;
     };
     const brandEventsByBrand = new Map<string, Promise<NamedEventCandidates>>();
     const loadNamedEventCandidates = async (
@@ -4250,7 +4253,7 @@ async function handle(req: Request): Promise<Response> {
       if (!pending) {
         pending = (async () => {
           const { data, error } = await userClient.from("events")
-            .select("id, title")
+            .select("id, title, event_type, status")
             .eq("brand_id", brandId)
             .is("deleted_at", null)
             .limit(500);
@@ -4262,12 +4265,27 @@ async function handle(req: Request): Promise<Response> {
           }
           return {
             brandName,
-            events: ((data ?? []) as Array<{ id: unknown; title: unknown }>)
-              .flatMap((row) =>
-                typeof row.id === "string" && typeof row.title === "string"
-                  ? [{ id: row.id, title: row.title }]
-                  : []
-              ),
+            events: ((data ?? []) as Array<
+              {
+                id: unknown;
+                title: unknown;
+                event_type: unknown;
+                status: unknown;
+              }
+            >).flatMap((row) =>
+              typeof row.id === "string" && typeof row.title === "string"
+                ? [{
+                  id: row.id,
+                  title: row.title,
+                  kind: typeof row.event_type === "string"
+                    ? row.event_type
+                    : "event",
+                  status: typeof row.status === "string"
+                    ? row.status
+                    : "unknown",
+                }]
+                : []
+            ),
           };
         })();
         brandEventsByBrand.set(brandId, pending);
@@ -4275,10 +4293,23 @@ async function handle(req: Request): Promise<Response> {
       }
       return await pending;
     };
+    // A plain "yes" to "Did you mean X?" reads X, whatever id the model
+    // passes; a new ask this turn is stored with Ari's question.
+    const confirmedEventChoice = ariConfirmedEventChoice(
+      semanticMessage,
+      mergedHistory,
+    );
+    let pendingEventChoice: AriEventChoicePayload | null = null;
+    const eventChoiceStructured = (): Record<string, unknown> | undefined =>
+      pendingEventChoice ? { ari_event_choice: pendingEventChoice } : undefined;
     const findTurnTool = (name: string, understandFirstOn: boolean) =>
       wrapAriEventScopedTool(findAriTurnTool(name, understandFirstOn), {
         ownerText: semanticMessage,
+        confirmedEventId: confirmedEventChoice?.event_id ?? null,
         loadBrandEvents: loadNamedEventCandidates,
+        onChoice: (choice) => {
+          pendingEventChoice = choice;
+        },
       });
     const proposalScopeText = ariScopeTextForTurn(
       history.map((row) => ({
@@ -4524,6 +4555,41 @@ async function handle(req: Request): Promise<Response> {
           : null;
       } else {
         payoutReady = null;
+      }
+    }
+    // #4599 root fix: the prompt lists only the 12 newest events. Add every
+    // brand event the host's words refer to, with its id, so the model can
+    // pass the right one (production: Detty December Weekend was missing).
+    if (activeBrand) {
+      try {
+        const brandEvents = await loadNamedEventCandidates(null);
+        const withNamed = ariOfferingsWithNamedEvents({
+          offerings,
+          brandEvents: brandEvents.events,
+          ownerText: semanticMessage,
+          brandName: brandEvents.brandName,
+          toOffering: (event) => ({
+            id: event.id,
+            title: String(event.title).slice(0, 80),
+            kind: event.kind,
+            status: event.status,
+            ticketSummary: null,
+            pricingSummary: null,
+          }),
+        });
+        offerings.push(...withNamed.slice(offerings.length));
+      } catch (namedEventsError) {
+        // The verify guard still checks every event read; only the prompt
+        // hint is missing.
+        console.warn(
+          "[agent-chat] named-event prompt context unavailable",
+          JSON.stringify({
+            issue: "4599",
+            code: namedEventsError instanceof ToolError
+              ? namedEventsError.code
+              : "READ_FAILED",
+          }),
+        );
       }
     }
     const namedOffering = findAriNamedOffering(
@@ -7176,10 +7242,13 @@ ${boundedAgentContext}
       const loopEventChoice = loopResult.observations.find((observation) =>
         observation.error?.code === ARI_EVENT_CHOICE_REQUIRED
       );
-      const safeLoopText = loopEventChoice?.error &&
+      const loopAsksEventChoice = Boolean(
+        loopEventChoice?.error &&
           !loopResult.observations.some((observation) =>
             !observation.error && ARI_EVENT_SCOPED_READS.has(observation.tool)
-          )
+          ),
+      );
+      const safeLoopText = loopAsksEventChoice && loopEventChoice?.error
         ? loopEventChoice.error.message
         : checkedLoopText;
       const guideCitations = ariGuideCitations(loopResult.observations);
@@ -7265,6 +7334,7 @@ ${boundedAgentContext}
         // #3355 Wave A: the parked run's Resume card stays the current one.
         ...(flowParked ? { flowState: flowParked.state } : {}),
         structuredData: {
+          ...(loopAsksEventChoice ? eventChoiceStructured() : {}),
           ...(loopRendition ? { rendition: loopRendition } : {}),
           ...(w3ShapesOn
             ? {
@@ -7406,6 +7476,7 @@ ${boundedAgentContext}
             classification: "event_choice_required",
             startedAt: turnStartedAt,
             meter: turnMeter,
+            structuredData: eventChoiceStructured(),
           });
         }
         if (directActivity) {
@@ -8908,6 +8979,9 @@ ${boundedAgentContext}
                 classification: code === ARI_EVENT_CHOICE_REQUIRED
                   ? "event_choice_required"
                   : "event_settings_read_failed",
+                structuredData: code === ARI_EVENT_CHOICE_REQUIRED
+                  ? eventChoiceStructured()
+                  : undefined,
                 startedAt: turnStartedAt,
                 meter: turnMeter,
               });
@@ -9154,6 +9228,7 @@ ${boundedAgentContext}
                 classification: "event_choice_required",
                 startedAt: turnStartedAt,
                 meter: turnMeter,
+                structuredData: eventChoiceStructured(),
               });
             }
             if (readInterruption) {
