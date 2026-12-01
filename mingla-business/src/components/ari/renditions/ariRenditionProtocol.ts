@@ -139,6 +139,29 @@ export interface AriRenditionMetricV1 {
   series?: AriMetricSeriesV1;
 }
 
+/** #4599 — one event row in the "Your events" card. */
+export interface AriEventListRowV1 {
+  id: string;
+  /** The client builds the tap route from this (routeForEventRow). */
+  ref: {
+    kind: "event" | "trip";
+    id: string;
+    status: "draft" | "scheduled" | "live" | "ended" | "cancelled";
+  };
+  title: string;
+  when?: string;
+  when_extra?: string;
+  status_label: string;
+  sold?: string;
+  place?: string;
+}
+
+export interface AriEventListGroupV1 {
+  id: "upcoming" | "drafts" | "past";
+  label: string;
+  rows: AriEventListRowV1[];
+}
+
 export type AriRenditionBlockV2 =
   | { type: "paragraph"; version: 1; id: string; text: string }
   | {
@@ -207,6 +230,13 @@ export type AriRenditionBlockV2 =
       subject: "event" | "ticket" | "page" | "discount";
       fields: { id: string; label: string; value: string }[];
       media_url?: string;
+    }
+  | {
+      type: "event_list";
+      version: 1;
+      id: string;
+      total: number;
+      groups: AriEventListGroupV1[];
     };
 
 export interface AriRenditionV2 {
@@ -263,6 +293,7 @@ const BLOCK_TYPES = new Set<string>([
   "diff",
   "checklist",
   "preview",
+  "event_list",
 ]);
 const SAFE_ROUTE_PREFIXES = [
   "/ari",
@@ -822,6 +853,117 @@ function parseHttpsUrl(value: unknown): string | null {
   }
 }
 
+const EVENT_ROW_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EVENT_ROW_STATUSES = new Set([
+  "draft",
+  "scheduled",
+  "live",
+  "ended",
+  "cancelled",
+]);
+const EVENT_GROUP_IDS = new Set(["upcoming", "drafts", "past"]);
+const EVENT_LIST_MAX_ROWS = 20;
+
+function parseEventListRow(value: unknown): AriEventListRowV1 | null {
+  const raw = record(value);
+  const ref = record(raw?.ref);
+  const rowId = typeof raw?.id === "string" ? raw.id : null;
+  const refId = typeof ref?.id === "string" ? ref.id : null;
+  const kind = ref?.kind;
+  const status = ref?.status;
+  const title = displayText(raw?.title, 120);
+  const statusLabel = displayText(raw?.status_label, 40);
+  if (
+    !raw ||
+    !rowId ||
+    !EVENT_ROW_UUID.test(rowId) ||
+    !refId ||
+    !EVENT_ROW_UUID.test(refId) ||
+    (kind !== "event" && kind !== "trip") ||
+    typeof status !== "string" ||
+    !EVENT_ROW_STATUSES.has(status) ||
+    !title ||
+    !statusLabel
+  ) {
+    return null;
+  }
+  const optional: [keyof AriEventListRowV1, number][] = [
+    ["when", 80],
+    ["when_extra", 40],
+    ["sold", 40],
+    ["place", 60],
+  ];
+  const row: AriEventListRowV1 = {
+    id: rowId,
+    ref: {
+      kind,
+      id: refId,
+      status: status as AriEventListRowV1["ref"]["status"],
+    },
+    title,
+    status_label: statusLabel,
+  };
+  for (const [key, max] of optional) {
+    if (raw[key] === undefined) continue;
+    const parsed = displayText(raw[key], max);
+    if (!parsed) return null;
+    (row as unknown as Record<string, string>)[key] = parsed;
+  }
+  return row;
+}
+
+/** #4599 — strict `event_list` parse; any invalid part drops the block. */
+function parseEventListBlock(
+  raw: Record<string, unknown>,
+  blockId: string,
+): AriRenditionBlockV2 | null {
+  if (
+    !Array.isArray(raw.groups) ||
+    raw.groups.length < 1 ||
+    raw.groups.length > 3
+  ) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const groups: AriEventListGroupV1[] = [];
+  let rowCount = 0;
+  for (const entry of raw.groups) {
+    const group = record(entry);
+    const groupId = group?.id;
+    const label = displayText(group?.label, 40);
+    if (
+      typeof groupId !== "string" ||
+      !EVENT_GROUP_IDS.has(groupId) ||
+      seen.has(groupId) ||
+      !label ||
+      !Array.isArray(group?.rows) ||
+      group.rows.length === 0
+    ) {
+      return null;
+    }
+    seen.add(groupId);
+    rowCount += group.rows.length;
+    if (rowCount > EVENT_LIST_MAX_ROWS) return null;
+    const rows = group.rows.map(parseEventListRow);
+    if (rows.some((row) => row === null)) return null;
+    groups.push({
+      id: groupId as AriEventListGroupV1["id"],
+      label,
+      rows: rows as AriEventListRowV1[],
+    });
+  }
+  const total = raw.total;
+  if (
+    typeof total !== "number" ||
+    !Number.isInteger(total) ||
+    total < rowCount
+  ) {
+    return null;
+  }
+  return { type: "event_list", version: 1, id: blockId, total, groups };
+}
+
 function parseBlock(value: unknown): AriRenditionBlockV2 | null | "unknown" {
   const raw = record(value);
   if (!raw || raw.version !== 1 || typeof raw.type !== "string") return null;
@@ -860,6 +1002,7 @@ function parseBlock(value: unknown): AriRenditionBlockV2 | null | "unknown" {
     const rows = parseRows(raw.rows);
     return rows ? { type: "key_value", version: 1, id: blockId, rows } : null;
   }
+  if (raw.type === "event_list") return parseEventListBlock(raw, blockId);
   if (raw.type === "metrics") {
     if (!Array.isArray(raw.items) || raw.items.length > 8) return null;
     const items = raw.items.map((entry) => {
@@ -1224,12 +1367,25 @@ export function newestAnswerableRenditionKey<K>(
 export function isSupersededRenditionTapAllowed(
   action: AriRenditionActionV1,
 ): boolean {
+  // #4599: opening an event from an events-list row is read-only navigation,
+  // so it still works on an answered card. The server can never send these
+  // routes (they are outside SAFE_ROUTE_PREFIXES); only a row tap builds them.
+  if (
+    action.behavior.type === "route" &&
+    action.id.startsWith("open-") &&
+    EVENT_ROW_ROUTE.test(action.behavior.route)
+  ) {
+    return true;
+  }
   return (
     action.behavior.type === "local" &&
     (action.behavior.command === "dismiss" ||
       action.behavior.command === "copy")
   );
 }
+
+const EVENT_ROW_ROUTE =
+  /^(?:\/(?:event|trip)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/edit)?|\/\(tabs\)\/hub\/events)$/i;
 
 /** #2830 P4 — the labels of the options the owner chose on a card. */
 export function ariRenditionSelectedLabels(
