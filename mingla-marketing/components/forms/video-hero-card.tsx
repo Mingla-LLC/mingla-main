@@ -147,7 +147,6 @@ export function VideoHeroCard({ formId, formKey, hero, media, head, em }: VideoH
             />
           ) : null}
           <div className="vh-shade" aria-hidden="true" />
-          {previewing ? <p className="vh-pill" aria-hidden="true"><span className="vh-dot" />Preview · no sound</p> : null}
           <button
             ref={playRef}
             type="button"
