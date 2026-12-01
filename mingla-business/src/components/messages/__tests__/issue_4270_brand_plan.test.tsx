@@ -83,6 +83,30 @@ const TestRenderer = require("react-test-renderer") as {
   create: (node: React.ReactElement) => { root: TestNode; unmount: () => void };
   act: (work: () => void | Promise<void>) => Promise<void>;
 };
+// #4656 — every renderer this file creates is unmounted after its test, so no
+// panel or sheet update lands after Jest tears the environment down. Leftover
+// renders made the suite exit 1 on CI ("Cannot log after tests are done") once
+// it got fast enough to finish before they fired.
+const liveRenderers: Array<{ unmount: () => void }> = [];
+const createRenderer = TestRenderer.create;
+TestRenderer.create = (node) => {
+  const created = createRenderer(node);
+  liveRenderers.push(created);
+  return created;
+};
+afterEach(async () => {
+  const open = liveRenderers.splice(0);
+  await TestRenderer.act(async () => {
+    for (const created of open) {
+      try {
+        created.unmount();
+      } catch (error) {
+        // A test may already have unmounted it; anything else is a real failure.
+        if (!/unmounted|not mounted/i.test(String(error))) throw error;
+      }
+    }
+  });
+});
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const service = require("../../../services/brandPlanService") as typeof import("../../../services/brandPlanService");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
