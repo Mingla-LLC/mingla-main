@@ -4,6 +4,7 @@ import {
   ARI_REQUIREMENT_KINDS,
   type AriIntentRequirement,
 } from "./ariIntentRead.ts";
+import { isGenericTicketLead } from "./ariDiscountArgs.ts";
 
 export type AriStatedScopeKind =
   | "ticket_type"
@@ -514,6 +515,9 @@ function normalizedName(value: string): string {
 function ticketScopeName(value: string | undefined): string | undefined {
   const name = value?.trim().replace(/^(?:all|every|only|just)\s+/i, "");
   if (!name) return undefined;
+  // #4599 hotfix: "to get discounts when purchasing tickets" names no ticket
+  // type; a name never ends in a buying verb, preposition or possessive.
+  if (isGenericTicketLead(name.split(/\s+/).at(-1))) return undefined;
   const noise = new Set([
     "all",
     "each",

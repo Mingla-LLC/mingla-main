@@ -885,6 +885,66 @@ function singular(word: string): string {
     : word;
 }
 
+/**
+ * #4599 hotfix (plain codes): the word right before "tickets" that makes it
+ * tickets in general, never a ticket type's name: a buying verb ("when
+ * purchasing tickets", "people buying tickets"), a preposition ("discounts
+ * on tickets") or a possessive ("their tickets").
+ */
+const GENERIC_TICKET_LEAD: ReadonlySet<string> = new Set([
+  "buy",
+  "buys",
+  "buying",
+  "bought",
+  "purchase",
+  "purchases",
+  "purchasing",
+  "purchased",
+  "book",
+  "books",
+  "booking",
+  "booked",
+  "get",
+  "gets",
+  "getting",
+  "got",
+  "order",
+  "ordering",
+  "ordered",
+  "sell",
+  "selling",
+  "sold",
+  "grab",
+  "grabbing",
+  "pay",
+  "paying",
+  "redeem",
+  "redeeming",
+  "using",
+  "on",
+  "for",
+  "to",
+  "of",
+  "with",
+  "at",
+  "in",
+  "by",
+  "from",
+  "when",
+  "while",
+  "their",
+  "your",
+  "my",
+  "our",
+  "his",
+  "her",
+]);
+
+/** True when `word` (the one right before "tickets") means tickets in general. */
+export function isGenericTicketLead(word: string | undefined): boolean {
+  return GENERIC_TICKET_LEAD.has(scopeWords(word ?? ""));
+}
+
 const TIER_EXCLUDED_BEFORE =
   /\b(?:except|excluding|exclude|not|but not|apart from|other than|besides|but)\s+(?:(?:for|on|the|our|my|your)\s+)*$/;
 const TIER_TICKET_AFTER =
@@ -1175,10 +1235,13 @@ export function unknownTicketClass(
   ]);
   const classWord = (word: string) =>
     !CLASS_NOISE.has(word) && !/^\d+$/.test(word) &&
+    !isGenericTicketLead(word) &&
     !known.has(word) && !known.has(singular(word));
   const phrase =
     /\b([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)?) (?:tickets?|tiers?|ticket class(?:es)?|ticket types?)\b/gu;
   for (const match of words.matchAll(phrase)) {
+    // #4599 hotfix: "when purchasing tickets" is tickets in general.
+    if (isGenericTicketLead(match[1].split(" ").at(-1))) continue;
     const left = match[1].split(" ").filter(classWord);
     if (left.length > 0) return left.join(" ");
   }
