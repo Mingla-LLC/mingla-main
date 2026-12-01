@@ -293,24 +293,9 @@ describe("S-6 writes are unchanged and the retired desk code is gone", () => {
 // [TEST-MOD #4420] rework 3 (G3): the overlay / column switch moved from the
 // xl breakpoint to the measured grid width (S-13); these pin the two slots.
 describe("S-9 (rework 1, P3-c) the Create ticket panel is in view at 1024 px", () => {
-  const page = read("pages/SupportDeskPage.jsx");
-  const slotOf = (name) => ((page.match(new RegExp(`const ${name} = "([^"]+)"`)) || [])[1] || "").split(/\s+/);
-  it("as an overlay the slot is a fixed panel on the right edge, full height, not stacked under the thread", () => {
-    const cls = slotOf("SIDE_SLOT_OVERLAY");
-    for (const c of ["fixed", "inset-y-0", "right-0", "w-full", "max-w-[420px]", "[&>aside]:h-full"]) assert.ok(cls.includes(c), c);
-    assert.ok(!cls.some((c) => /col-start/.test(c)), "no grid placement that drops it under the thread");
-  });
-  it("as a column it is the third grid column, with a thread that keeps its minimum", () => {
-    const cls = slotOf("SIDE_SLOT_COLUMN");
-    for (const c of ["static", "col-start-3", "min-w-0"]) assert.ok(cls.includes(c), c);
-    assert.match(page, /lg:grid-cols-\[minmax\(300px,380px\)_minmax\(480px,1fr\)_minmax\(340px,420px\)\]/);
-  });
-  it("both side panels use the slot; it is dismissible by backdrop, Escape and the panel's own Cancel", () => {
-    assert.equal((page.match(/data-side-slot="" className=\{SIDE_SLOT\}/g) || []).length, 2);
-    assert.match(page, /data-side-backdrop="" onClick=\{\(\) => leaveSide\(null\)\}/);
-    assert.match(page, /\{showSide && !sideDocked \? \(/, "the backdrop only for the overlay");
-    assert.match(page, /e\.key === "Escape" && !e\.defaultPrevented\) leaveSide\(null\)/);
-    assert.match(page, /<CreateTicketPanel[\s\S]{0,200}onClose=\{\(\) => leaveSide\(null\)\}/);
+  // [TEST-MOD #4677] retired: the desk's three-column grid and its overlay/column side slot left with SupportDeskPage.jsx; Support lives in Work (components/ops/SupportPanel.jsx), which renders no Create ticket side slot.
+  it("the desk page that owned the side slot is gone", () => {
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
