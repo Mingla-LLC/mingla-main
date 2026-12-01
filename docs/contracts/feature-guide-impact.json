@@ -7349,6 +7349,13 @@
         "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
         "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
       ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-site-cms/package.json",
+        "mingla-sites/package.json"
+      ]
     }
   ]
 }
