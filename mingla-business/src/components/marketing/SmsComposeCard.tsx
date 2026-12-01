@@ -2,11 +2,12 @@
 /**
  * SmsComposeCard — META-ORCH-1161 Sub-B.
  *
- * The SMS-channel body of the blast composer: a plain-text input plus a live
- * segment + cost estimate (the cost guard, SPEC §6.4). Shows reachable_sms (the
- * truthful SMS reach from the audience resolver) and the per-recipient segment
- * count (GSM-7 160/seg vs UCS-2 70/seg) BEFORE send so the brand sees scope +
- * cost. Estimate only — Twilio bills authoritatively (Constitution #9).
+ * The SMS-channel body of the blast composer: a plain-text input, the truthful
+ * SMS reach, and (#4656 design) one counter in plain words ("118 / 160 · 1 text
+ * each") instead of the old Encoding / Per recipient box. The per-recipient
+ * count still comes from the same estimate (GSM-7 160 vs UCS-2 70 per text);
+ * totals and cost are on the Ready to send sheet. Twilio bills authoritatively
+ * (Constitution #9).
  *
  * The smsAdapter appends "Reply STOP to opt out." server-side, so the brand
  * doesn't type it; the estimate accounts for it.
@@ -43,20 +44,12 @@ import {
   type,
 } from "../../constants/designSystem";
 import { Icon } from "../ui/Icon";
-import { BrandSwitch } from "../ui/BrandSwitch";
-import { formatCurrency } from "../../utils/currency";
 import { smsBlastBodyWithFollow } from "../../utils/marketing/blastFollow";
-import { estimateSmsCost } from "../../utils/smsCost";
+import { estimateSmsCost, smsCounterLine } from "../../utils/smsCost";
 
 // ORCH-1289 — Twilio MMS accepts up to 10 media items per message. Kept here as
 // the default cap so a caller that omits `maxMedia` still gets the safe limit.
 export const MMS_MAX_MEDIA = 10;
-
-// ORCH-1289 — the operator asked to hide the monetary SMS cost estimate for now.
-// Flip to `true` to restore the "Est. cost ~$X" figure. The cost-computation
-// logic (estimateSmsCost) is intentionally left intact so this is trivially
-// reversible — only the $ figure + its note are gated.
-const SHOW_SMS_COST = false;
 
 /** ORCH-1289 — one attached MMS photo, resolved for display by the parent. */
 export interface SmsComposeMediaItem {
@@ -75,7 +68,10 @@ export interface SmsComposeCardProps {
   reachableSms: number | null;
   /** #4273 — what to say when there is no number yet. */
   reachNote?: string;
-  /** Brand default currency (ISO 4217) for the cost estimate display. */
+  /**
+   * Brand default currency (ISO 4217). #4656: the card shows no money (cost is on
+   * the Ready to send sheet); kept so callers and the ratebook tests stay stable.
+   */
   currencyCode: string;
   editable?: boolean;
   includeFollowCta?: boolean;
@@ -121,7 +117,6 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
   onChangeText,
   reachableSms,
   reachNote,
-  currencyCode,
   editable = true,
   includeFollowCta = false,
   onIncludeFollowCtaChange,
@@ -154,16 +149,13 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
     [bodyForEstimate, reachableSms, hasMedia],
   );
 
-  const hasBody = value.trim().length > 0;
   const reachLabel = reachableSms === null
     ? reachNote ?? "Loading reach…"
-    : `${reachableSms} reachable on SMS`;
-  const isMms = estimate.encoding === "MMS";
-  const perRecipientUnit = isMms
-    ? "1 message"
-    : `${estimate.segmentsPerRecipient} ${estimate.segmentsPerRecipient === 1 ? "segment" : "segments"}`;
+    : `${reachableSms} can get this`;
+  const counter = smsCounterLine(estimate);
   const canAddMore = media.length < maxMedia;
   const attachDisabled = brandId === null;
+  const followOn = includeFollowCta === true;
 
   return (
     // #2262 — the SMS card IS the composer sheet with the subject row absent
@@ -176,7 +168,7 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
       testID={stacked ? "composer-sms-card" : "composer-v2-sheet"}
     >
       <View style={styles.headerRow}>
-        <Text style={styles.label}>SMS MESSAGE</Text>
+        <Text style={styles.label}>TEXT MESSAGE</Text>
         <Text style={styles.reach} accessibilityLabel={reachLabel}>
           {reachLabel}
         </Text>
@@ -191,105 +183,25 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
         onChangeText={onChangeText}
         editable={editable}
         multiline
-        placeholder="Type your text blast. Links become trackable Mingla links automatically. We add “Reply STOP to opt out.” for you."
+        placeholder="Type your text. Links become trackable Mingla links, and we add “Reply STOP to opt out.” for you."
         placeholderTextColor={color.text3}
         accessibilityLabel="SMS message body"
-        accessibilityHint={`${estimate.charCount} characters, ${perRecipientUnit} per recipient`}
+        accessibilityHint={counter.text}
         textAlignVertical="top"
       />
 
-      {onAddEvent !== undefined || onAddForm !== undefined ? (
-        <View style={styles.addRow}>
-          {onAddEvent !== undefined ? (
-            <Pressable
-              onPress={onAddEvent}
-              disabled={!editable}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Add an event link"
-              style={({ pressed }) => [styles.addForm, pressed ? styles.pressed : null]}
-              testID="sms-add-event"
-            >
-              <Text style={styles.addFormLabel}>+ Event</Text>
-            </Pressable>
-          ) : null}
-          {onAddForm !== undefined ? (
-            <Pressable
-              onPress={onAddForm}
-              disabled={!editable}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Add a form"
-              style={({ pressed }) => [styles.addForm, pressed ? styles.pressed : null]}
-              testID="sms-add-form"
-            >
-              <Text style={styles.addFormLabel}>+ Form</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
+      {/* #4656 design — one quiet counter replaces the Encoding / Per recipient
+          box. Totals and cost stay on the Ready to send sheet. */}
+      <Text
+        style={[styles.counter, counter.warn ? styles.counterWarn : null]}
+        testID="sms-counter"
+      >
+        {counter.text}
+      </Text>
 
-      {/* Cost guard — segment/message + cost estimate before send. */}
-      <View style={styles.estimateBox}>
-        <View style={styles.estimateRow}>
-          <Text style={styles.estimateKey}>Encoding</Text>
-          <Text style={styles.estimateVal}>{estimate.encoding}</Text>
-        </View>
-        <View style={styles.estimateRow}>
-          <Text style={styles.estimateKey}>Per recipient</Text>
-          <Text style={styles.estimateVal}>
-            {estimate.charCount} chars · {perRecipientUnit}
-          </Text>
-        </View>
-        {hasBody && reachableSms !== null && reachableSms > 0 ? (
-          <>
-            <View style={styles.estimateRow}>
-              <Text style={styles.estimateKey}>
-                {isMms ? "Total messages" : "Total segments"}
-              </Text>
-              <Text style={styles.estimateVal}>{estimate.totalSegments}</Text>
-            </View>
-            {/* ORCH-1289 — the $ figure is hidden behind SHOW_SMS_COST (operator
-                request). Encoding / segments / message-count stay (non-cost). */}
-            {SHOW_SMS_COST ? (
-              <>
-                <View style={styles.estimateRow}>
-                  <Text style={[styles.estimateKey, styles.estimateKeyStrong]}>
-                    Est. cost
-                  </Text>
-                  <Text style={[styles.estimateVal, styles.estimateValStrong]}>
-                    ~{formatCurrency(estimate.estimatedCostMinor, currencyCode, true)}
-                  </Text>
-                </View>
-                <Text style={styles.estimateNote}>
-                  Estimate only — final cost is metered by the carrier.
-                </Text>
-              </>
-            ) : null}
-          </>
-        ) : null}
-      </View>
-
-      <View style={styles.followRow}>
-        <View style={styles.followCopy}>
-          <Text style={styles.followLabel}>Add a Follow link</Text>
-          <Text style={styles.followHint}>
-            Optional. Adds a separate Mingla brand link to the text.
-          </Text>
-        </View>
-        <BrandSwitch
-          value={includeFollowCta}
-          onValueChange={onIncludeFollowCtaChange}
-          disabled={!editable}
-          accessibilityLabel="Add a Follow link to this text"
-          accessibilityHint="Off by default to keep the message concise"
-        />
-      </View>
-
-      {/* ORCH-1282 / ORCH-1289 — attach up to `maxMedia` photos (turns the blast
-          into an MMS). Each thumbnail prefers the verified public URL once
-          uploaded (cross-platform-renderable) and shows a spinner while it
-          uploads. A local blob/file uri is only an optimistic pre-upload preview. */}
+      {/* ORCH-1282 / ORCH-1289 — attached photos (turns the blast into an MMS).
+          Each thumbnail prefers the verified public URL once uploaded and shows
+          a spinner while it uploads. */}
       {hasMedia ? (
         <View style={styles.mediaSection}>
           <ScrollView
@@ -337,7 +249,7 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
                 accessibilityState={{ disabled: attachDisabled }}
                 style={({ pressed }) => [
                   styles.thumbAdd,
-                  attachDisabled ? styles.attachBtnDisabled : null,
+                  attachDisabled ? styles.chipDisabled : null,
                   pressed && !attachDisabled ? styles.pressed : null,
                 ]}
               >
@@ -345,43 +257,88 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
               </Pressable>
             ) : null}
           </ScrollView>
-          <Text style={styles.mediaCount}>
-            {media.length}/{maxMedia} photos
+          <Text style={styles.mmsCaption}>
+            {media.length}/{maxMedia} photos. They send as a picture message to US
+            numbers; Nigerian numbers get the words only.
           </Text>
         </View>
-      ) : (
-        <Pressable
-          onPress={onPickMedia}
-          disabled={attachDisabled}
-          accessibilityRole="button"
-          accessibilityLabel="Add photos to this text"
-          accessibilityState={{ disabled: attachDisabled }}
-          style={({ pressed }) => [
-            styles.attachBtn,
-            attachDisabled ? styles.attachBtnDisabled : null,
-            pressed && !attachDisabled ? styles.pressed : null,
-          ]}
-        >
-          {uploading ? (
-            <>
-              <ActivityIndicator size="small" color={color.text2} />
-              <Text style={styles.attachLabel}>Uploading…</Text>
-            </>
-          ) : (
-            <>
-              <Icon name="upload" size={18} color={color.text1} />
-              <Text style={styles.attachLabel}>Add photo</Text>
-            </>
-          )}
-        </Pressable>
-      )}
-
-      {hasMedia ? (
-        <Text style={styles.mmsCaption}>
-          Photos send as a picture message (MMS) to US numbers. Nigerian numbers
-          get the words only. Up to {maxMedia} photos.
-        </Text>
       ) : null}
+
+      <View style={styles.rule} />
+
+      {/* #4656 design — one row of chips: + Event, + Form, Photo, Follow link. */}
+      <View style={styles.chipRow} testID="sms-chip-row">
+        {onAddEvent !== undefined ? (
+          <Pressable
+            onPress={onAddEvent}
+            disabled={!editable}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Add an event link"
+            style={({ pressed }) => [styles.chip, pressed ? styles.pressed : null]}
+            testID="sms-add-event"
+          >
+            <Text style={styles.chipLabel}>+ Event</Text>
+          </Pressable>
+        ) : null}
+        {onAddForm !== undefined ? (
+          <Pressable
+            onPress={onAddForm}
+            disabled={!editable}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Add a form"
+            style={({ pressed }) => [styles.chip, pressed ? styles.pressed : null]}
+            testID="sms-add-form"
+          >
+            <Text style={styles.chipLabel}>+ Form</Text>
+          </Pressable>
+        ) : null}
+        {!hasMedia && onPickMedia !== undefined ? (
+          <Pressable
+            onPress={onPickMedia}
+            disabled={attachDisabled || uploading}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Add photos to this text"
+            accessibilityState={{ disabled: attachDisabled || uploading }}
+            style={({ pressed }) => [
+              styles.chip,
+              attachDisabled ? styles.chipDisabled : null,
+              pressed && !attachDisabled ? styles.pressed : null,
+            ]}
+            testID="sms-add-photo"
+          >
+            {uploading ? (
+              <ActivityIndicator size="small" color={color.text2} />
+            ) : (
+              <Icon name="upload" size={16} color={color.text1} />
+            )}
+            <Text style={styles.chipLabel}>{uploading ? "Uploading…" : "Photo"}</Text>
+          </Pressable>
+        ) : null}
+        {onIncludeFollowCtaChange !== undefined ? (
+          <Pressable
+            onPress={() => onIncludeFollowCtaChange(!followOn)}
+            disabled={!editable}
+            hitSlop={4}
+            accessibilityRole="switch"
+            accessibilityLabel="Add a Follow link to this text"
+            accessibilityHint="Adds a separate Mingla brand link. Off by default to keep the text short."
+            accessibilityState={{ checked: followOn, disabled: !editable }}
+            style={({ pressed }) => [
+              styles.chip,
+              followOn ? styles.chipOn : null,
+              pressed ? styles.pressed : null,
+            ]}
+            testID="sms-follow-link"
+          >
+            <Text style={[styles.chipLabel, followOn ? null : styles.chipLabelQuiet]}>
+              {followOn ? "✓ Follow link" : "+ Follow link"}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 };
@@ -408,7 +365,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.fill.inset,
     overflow: "hidden",
   },
-  // Sized by its content: a zero basis clipped the Follow link row off the bottom.
+  // Sized by its content: a zero basis clipped the chip row off the bottom.
   hostStacked: { flexGrow: 0, flexShrink: 0, flexBasis: "auto", minHeight: composerSheetMinHeight },
   autoFill: { color: color.text1, fontSize: 11, fontWeight: "700" },
   headerRow: {
@@ -439,93 +396,6 @@ const styles = StyleSheet.create({
     paddingVertical: space[1],
   },
   inputStacked: { flex: 0, minHeight: 96 },
-  addRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  addForm: {
-    alignSelf: "flex-start",
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: space[3],
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: color.line,
-  },
-  addFormLabel: { ...type.btnSm, color: color.text1 },
-  estimateBox: {
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.line,
-    backgroundColor: color.fill.inset,
-    paddingHorizontal: space[4],
-    paddingVertical: space[2],
-    gap: space[1],
-  },
-  estimateRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-  },
-  estimateKey: {
-    ...type.small,
-    color: color.text2,
-  },
-  estimateKeyStrong: {
-    color: color.text1,
-    fontWeight: "600",
-  },
-  estimateVal: {
-    ...type.small,
-    color: color.text1,
-  },
-  estimateValStrong: {
-    color: color.text1,
-    fontWeight: "700",
-  },
-  estimateNote: {
-    ...type.label,
-    color: color.text3,
-    marginTop: space[1],
-  },
-  followRow: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space[4],
-  },
-  followCopy: {
-    flex: 1,
-    gap: space[1],
-  },
-  followLabel: {
-    ...type.small,
-    color: color.text1,
-    fontWeight: "600",
-  },
-  followHint: {
-    ...type.label,
-    color: color.text3,
-  },
-  // ORCH-1282 — attach affordance + thumbnail chip.
-  attachBtn: {
-    minHeight: 44,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.line,
-    backgroundColor: color.fill.inset,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space[1],
-    paddingHorizontal: space[4],
-  },
-  attachBtnDisabled: {
-    opacity: 0.5,
-  },
-  attachLabel: {
-    ...type.small,
-    fontWeight: "600",
-    color: color.text1,
-  },
   // ORCH-1289 — horizontal thumbnail row for multi-photo MMS.
   mediaSection: {
     gap: space[1],
@@ -574,13 +444,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  mediaCount: {
-    ...type.label,
-    color: color.text3,
-  },
   pressed: {
     opacity: 0.7,
   },
+  // #4656 design — the counter, the rule and the chip row.
+  counter: { ...type.label, color: color.text3, alignSelf: "flex-end" },
+  counterWarn: { color: color.warningText },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: color.line },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  chip: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[1],
+    paddingHorizontal: space[3],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.lineStrong,
+  },
+  chipOn: { borderColor: color.lineStrong, backgroundColor: color.fill.tabOn },
+  chipDisabled: { opacity: 0.5 },
+  chipLabel: { ...type.btnSm, color: color.text1 },
+  chipLabelQuiet: { color: color.text2 },
   mmsCaption: {
     ...type.label,
     color: color.text3,

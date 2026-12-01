@@ -2069,7 +2069,7 @@
         "mingla-business/src/services/marketing/eventRosterService.ts",
         "mingla-business/src/services/marketing/marketingAudienceService.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
-        "mingla-business/src/components/marketing/ComposerEditTabs.tsx"
+        "mingla-business/src/components/marketing/ComposerMethodRow.tsx"
       ]
     },
     {

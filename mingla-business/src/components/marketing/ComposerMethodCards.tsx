@@ -18,36 +18,52 @@ import {
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
 /**
- * #4656 — room kept above the focused field when typing mode brings it back
- * into view, so the card's "SMS MESSAGE" / push heading stays readable.
+ * #4656 design — room kept between the slim method tabs and the top of the
+ * card being typed in, so its heading ("TEXT MESSAGE" / "PUSH · FREE") always
+ * shows. It used to be headroom above the FIELD (64), which a taller heading on
+ * Android (larger default font) did not fit: the heading slid under the tabs.
  */
-export const TYPING_REVEAL_HEADROOM = 64;
+export const TYPING_REVEAL_HEADROOM = 12;
 
 export interface RevealScroller {
   scrollTo: (options: { y: number; animated: boolean }) => void;
 }
 
 /**
- * #4656 — typing mode collapses the audience and Send by rows only AFTER the
+ * The scroll offset that puts the top of the card holding `fieldY` just under
+ * the tabs: the nearest card top at or above the field. Pure; for tests.
+ */
+export function revealOffset(cardTops: readonly number[], fieldY: number): number {
+  let top = 0;
+  for (const cardTop of cardTops) {
+    if (cardTop <= fieldY + 1 && cardTop > top) top = cardTop;
+  }
+  return Math.max(0, top - TYPING_REVEAL_HEADROOM);
+}
+
+/**
+ * #4656 — typing mode collapses the audience and method rows only AFTER the
  * keyboard has finished opening (the keyboard state flips on keyboardDidShow).
  * By then the keyboard-aware scroller has already scrolled the caret into the
  * small window it had with those rows on screen; when they collapse, the
- * scroller grows upward and that offset leaves the message scrolled out of
- * sight under the method tabs (seen on an iPhone 13 simulator). This puts the
- * focused field back near the top of the scroller. `content` is this
- * component's own content view, so the measured y does not depend on the
- * current scroll offset. Later caret moves are the library's own job again.
+ * scroller grows upward and that offset leaves the card scrolled out of sight
+ * under the method tabs (seen on an iPhone 13 simulator and a Samsung A72).
+ * This puts the top of the focused field's CARD back just under the tabs.
+ * `content` is this component's own content view, so the measured y does not
+ * depend on the current scroll offset. Later caret moves are the library's own
+ * job again.
  */
 export function revealFocusedField(
   scroller: RevealScroller | null,
   content: HostInstance | null,
   focused: HostInstance | null,
+  cardTops: readonly number[] = [],
 ): void {
   if (scroller === null || content === null || focused === null) return;
   focused.measureLayout(
     content,
     (_x, y) => {
-      scroller.scrollTo({ y: Math.max(0, y - TYPING_REVEAL_HEADROOM), animated: true });
+      scroller.scrollTo({ y: revealOffset(cardTops, y), animated: true });
     },
     // A focused field outside this scroller (the email editor's subject) is not
     // inside `content`; leaving the offset alone is the right outcome.
@@ -73,6 +89,8 @@ export function ComposerMethodCards({
 }: ComposerMethodCardsProps): React.ReactElement {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const contentRef = useRef<View | null>(null);
+  // Each card's top inside the content view, from its own layout.
+  const cardTopsRef = useRef<number[]>([]);
 
   useEffect(() => {
     if (inFlow || !typingMode) return undefined;
@@ -82,6 +100,7 @@ export function ComposerMethodCards({
         scrollRef.current,
         contentRef.current,
         TextInput.State.currentlyFocusedInput() ?? null,
+        cardTopsRef.current,
       );
     });
     return (): void => cancelAnimationFrame(frame);
@@ -90,10 +109,22 @@ export function ComposerMethodCards({
   if (inFlow) {
     return <View style={style} testID={testID}>{children}</View>;
   }
+  const cards = React.Children.toArray(children);
+  cardTopsRef.current = cardTopsRef.current.slice(0, cards.length);
   return (
     <ScrollView ref={scrollRef} style={style} testID={testID} keyboardShouldPersistTaps="handled">
       <View ref={contentRef} collapsable={false} style={styles.content}>
-        {children}
+        {cards.map((card, index) => (
+          <View
+            key={React.isValidElement(card) && card.key !== null ? card.key : index}
+            collapsable={false}
+            onLayout={(event) => {
+              cardTopsRef.current[index] = event.nativeEvent.layout.y;
+            }}
+          >
+            {card}
+          </View>
+        ))}
       </View>
     </ScrollView>
   );
