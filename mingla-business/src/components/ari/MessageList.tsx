@@ -550,17 +550,37 @@ export const MessageList: React.FC<MessageListProps> = ({
   );
 
   // #4599 (I-ARI-ONE-CARD-FROM-ANSWERING-READ): a turn whose reply carries
-  // a read card (`read:<tool>`) owns that read's representation, so the
-  // legacy per-tool row for the same read in the same turn is not drawn too.
-  const readCardKeys = new Set<string>();
+  // the dedicated ticket-sales card (`read:get_event_order_reconciliation`
+  // with the `event-sales` tiles) already shows its answering read, which is
+  // the turn's LAST reconciliation read. Only that one legacy row is hidden;
+  // earlier reads, older stored cards and every other tool keep their rows.
+  const salesCardTurns = new Set<string>();
   for (const message of messages) {
     const rendition = renditionsByMessageId.get(message.id);
-    if (message.client_turn_id && rendition?.rendition_id.startsWith("read:")) {
-      readCardKeys.add(
-        `${message.client_turn_id}|${rendition.rendition_id.slice(5)}`,
-      );
+    const first =
+      rendition?.schema_version === 2 ? rendition.blocks[0] : undefined;
+    if (
+      message.client_turn_id &&
+      rendition?.rendition_id === "read:get_event_order_reconciliation" &&
+      first?.type === "metrics" &&
+      first.id === "event-sales"
+    ) {
+      salesCardTurns.add(message.client_turn_id);
     }
   }
+  const lastSalesReadByTurn = new Map<string, string>();
+  for (const message of messages) {
+    if (
+      message.role === "tool" &&
+      message.client_turn_id &&
+      salesCardTurns.has(message.client_turn_id) &&
+      (message.tool_results as { tool_name?: unknown } | null)?.tool_name ===
+        "get_event_order_reconciliation"
+    ) {
+      lastSalesReadByTurn.set(message.client_turn_id, message.id);
+    }
+  }
+  const salesRowsShownByCard = new Set(lastSalesReadByTurn.values());
 
   const raw: MessageRow[] = [];
   for (const m of messages) {
@@ -581,16 +601,8 @@ export const MessageList: React.FC<MessageListProps> = ({
     if (m.role === "tool" && !toolResultNeedsThreadRow(m.tool_results)) {
       continue; // the reply/rendition is the proof; no generic "Done" row
     }
-    if (
-      m.role === "tool" &&
-      m.client_turn_id &&
-      readCardKeys.has(
-        `${m.client_turn_id}|${String(
-          (m.tool_results as { tool_name?: unknown } | null)?.tool_name ?? "",
-        )}`,
-      )
-    ) {
-      continue; // #4599: the turn's read card already shows this read
+    if (m.role === "tool" && salesRowsShownByCard.has(m.id)) {
+      continue; // #4599: the turn's ticket-sales card shows this read
     }
     // ORCH-1103 REWORK 3 — mutual-exclusion between the live proposal card and
     // the executed receipt. During the create-and-attach window the host KEEPS

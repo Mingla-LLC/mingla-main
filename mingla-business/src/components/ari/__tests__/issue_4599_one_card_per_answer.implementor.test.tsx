@@ -249,4 +249,112 @@ describe("#4599 one card per answer in the real thread", () => {
       renditions: 1,
     });
   });
+
+  test("two sales reads in one turn: only the answering (last) read loses its row", () => {
+    const turn = salesTurn("t1", SALES_CARD);
+    const earlierRead = {
+      ...turn[1],
+      id: "t1-tool-detty",
+      tool_results: {
+        tool_name: "get_event_order_reconciliation",
+        result: {
+          ...RECONCILIATION,
+          event_id: "97150470-b078-49b9-b724-6d294b2c7aea",
+          event_title: "Detty December Weekend",
+        },
+        outcome: "executed",
+      },
+    } as AgentMessage;
+    expect(cards([turn[0], earlierRead, turn[1], turn[2]])).toEqual({
+      responses: 1,
+      renditions: 1,
+    });
+  });
+
+  test("an older stored sales card (key_value dump, no event-sales tiles) keeps the row", () => {
+    // Production shape, 1 Dec 11:08 (Detty turn), before this PR.
+    const oldCard = {
+      schema_version: 2,
+      rendition_id: "read:get_event_order_reconciliation",
+      kind: "result",
+      eyebrow: "Mingla workspace",
+      title: "From your Mingla workspace",
+      body: "Here are the matching records from your Mingla workspace.",
+      state: "ready",
+      blocks: [
+        {
+          type: "key_value",
+          version: 1,
+          id: "facts",
+          rows: [
+            { label: "Sold Count", value: "2" },
+            { label: "NGN", value: "0" },
+          ],
+        },
+      ],
+    };
+    expect(cards(salesTurn("t1", oldCard))).toEqual({
+      responses: 1,
+      renditions: 1,
+    });
+  });
+
+  test("an analytics read card with shapes off keeps the curated analytics row", () => {
+    const turn = "t1";
+    const messages = [
+      {
+        ...base,
+        id: "a-user",
+        role: "user",
+        content: { text: "How is my brand doing?" },
+        client_turn_id: turn,
+      },
+      {
+        ...base,
+        id: "a-tool",
+        role: "tool",
+        content: {},
+        client_turn_id: turn,
+        tool_results: {
+          tool_name: "get_brand_analytics",
+          result: {
+            conversion: {
+              customers_driven_30d: 3,
+              value_cents_30d: { NGN: 30000 },
+            },
+            venue: null,
+          },
+          outcome: "executed",
+        },
+      },
+      {
+        ...base,
+        id: "a-ari",
+        role: "assistant",
+        content: {
+          text: "Mingla drove 3 customers in the last 30 days.",
+          structured: {
+            rendition: {
+              schema_version: 2,
+              rendition_id: "read:get_brand_analytics",
+              kind: "result",
+              title: "From your Mingla workspace",
+              body: "Here are the matching records from your Mingla workspace.",
+              state: "ready",
+              blocks: [
+                {
+                  type: "key_value",
+                  version: 1,
+                  id: "facts",
+                  rows: [{ label: "NGN", value: "30000" }],
+                },
+              ],
+            },
+          },
+        },
+        client_turn_id: turn,
+      },
+    ] as unknown as AgentMessage[];
+    expect(cards(messages)).toEqual({ responses: 1, renditions: 1 });
+  });
 });
