@@ -8,6 +8,9 @@
 //   drafts            the message drafts of one record, or all of mine
 //   brand             a brand (BrandDrawer, the same panel as on Brands;
 //                     #4270 W7, so a Brand group's "Brand" opens beside)
+//   request           #4677: a Support request. Work draws it itself
+//                     (components/ops/SupportPanel RequestPanel); any other
+//                     page shows a link to it in Work.
 //
 // Each is drawn in a Drawer, which the PanelStack turns into a docked panel.
 // A small "Open full page" link is there for when someone really means to go.
@@ -289,6 +292,15 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
       return <DraftsSide side={side} onClose={onClose} onOpenSide={onOpenSide} />;
     case "brand":
       return <BrandSide side={side} onClose={onClose} onChanged={() => onChanged?.("brand")} onOpenSide={onOpenSide} />;
+    case "request":
+      return (
+        <Drawer open onClose={onClose} title="Support request">
+          <div className="flex min-w-0 flex-col gap-2">
+            <p className="text-[13px] text-[var(--color-text-secondary)]">Support requests open in Work, beside the Support list.</p>
+            <FullPageLink side={side} />
+          </div>
+        </Drawer>
+      );
     // #4255 W3: a work card's thread, beside the card.
     case "thread":
       return <CardThread key={side.id} cardId={side.id} onClose={onClose} onCardChanged={() => onChanged?.("card")} />;

@@ -1,5 +1,8 @@
 // Issue #4677 — Support lives in Work. The "Support" toggle in the Work
-// header opens this side panel over the board's right edge:
+// header opens the request list as panel one of Work's PanelStack, in the
+// same Drawer shape as a Work card; a request opens as the next panel, and
+// its links (the Work card, the host, the brand, another request) open as
+// the panel after it (up to three side by side):
 //   * the list: Support requests with the filters Open, Waiting on us, Mine,
 //     From the app and Closed; each row shows the host and brand, the last
 //     message, its status, source, owner and age;
@@ -18,8 +21,11 @@
 // the list, with Dismiss and Block everywhere (the same RPCs as before).
 const REPORTED_SERVICE = Object.freeze({ listReportedEnquiries, dismissEnquiryReport, blockEnquirySenderEverywhere });
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { Button } from "../ui/Button";
+import { Drawer } from "../ui/Drawer";
+import { SideLink } from "../ui/PanelStack";
+import { cleanSide, linkSide, sideHref } from "../../lib/panelStack";
 import { Spinner } from "../ui/Spinner";
 import { LoadError } from "../ui/LoadError";
 import { useToast } from "../../context/ToastContext";
@@ -88,84 +94,112 @@ function OwnerInitials({ people }) {
   );
 }
 
+const CLOSE_BUTTON = "flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors duration-150 hover:bg-[var(--gray-100)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]";
+const LINK_CHIP = `inline-flex min-h-8 max-w-full items-center gap-1 rounded-full bg-[var(--gray-100)] px-2.5 text-[12.5px] font-medium text-[var(--color-text-primary)] hover:underline ${FOCUS}`;
+
 /**
- * Props: read (the issue_4677_requests poll: { data, error, loading, refetch }),
- * filter, requestId, onFilter(value), onOpenRequest(cardId), onBack, onClose,
- * onOpenCard(cardId) (the full card drawer), columns (the board's live
- * columns), canBoard (the person has the Work board: card actions), online,
- * onChanged (refresh the board).
+ * #4677: the header every Support panel draws, the same shape as a Work
+ * panel's (components/ui/Drawer.jsx): title, then whatever sits under it, and
+ * the 44px close button. The Drawer is `bare`, so its accessible name is the
+ * Drawer's own (sr-only) title and its Back row sits above this.
  */
-export function SupportPanel({ read, filter, requestId, onFilter, onOpenRequest, onBack, onClose, onOpenCard, columns = [], team = [], canBoard = true, online = true, onChanged }) {
-  const headingRef = useRef(null);
-  useEffect(() => { headingRef.current?.focus?.(); }, [requestId]);
-  const rows = Array.isArray(read?.data?.rows) ? read.data.rows : [];
-  const counts = read?.data?.counts || null;
-  const row = requestId ? rows.find((r) => r.card_id === requestId) || null : null;
+function PanelHeader({ title, closeLabel, onClose, actions = null, children = null }) {
   return (
-    <aside id="support-panel" aria-label="Support requests" data-support-panel=""
-      className="fixed inset-y-0 right-0 z-30 flex w-full flex-col border-l border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-lg)] sm:w-[440px]">
-      {requestId ? (
-        <RequestDetail key={requestId} cardId={requestId} listRow={row} headingRef={headingRef} support={read?.data?.support !== false}
-          onBack={onBack} onClose={onClose} onOpenCard={onOpenCard} columns={columns} team={team} canBoard={canBoard} online={online}
-          onChanged={() => { read?.refetch?.({ quiet: true }); onChanged?.(); }} />
-      ) : (
-        <>
-          <div className="flex flex-col gap-2 border-b border-[var(--gray-200)] px-4 py-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">Support requests</h2>
-              <button type="button" aria-label="Close the Support panel" onClick={onClose} className={`inline-grid h-9 w-9 place-items-center rounded-lg hover:bg-[var(--gray-100)] ${FOCUS}`}><X aria-hidden="true" className="h-4 w-4" /></button>
-            </div>
-            {read?.data?.support && <AvailabilitySwitch />}
-            <div role="group" aria-label="Show requests" className="flex flex-wrap gap-1.5">
-              {REQUEST_FILTERS.map((f) => (
-                <button key={f.value} type="button" data-request-filter={f.value} aria-pressed={filter === f.value ? "true" : "false"} onClick={() => onFilter(f.value)}
-                  className={`min-h-8 rounded-full border px-2.5 text-[12.5px] font-semibold ${filter === f.value ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-200)] text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)]"} ${FOCUS}`}>
-                  {filterChipLabel(f.value, counts)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
-            {read?.loading && !read?.data ? (
-              <div className="flex justify-center py-10" aria-busy="true"><Spinner /></div>
-            ) : read?.error && !read?.data ? (
-              <div className="p-4"><LoadError title="Couldn’t load the requests" message={opsErrorWords(read.error)} onRetry={() => read.refetch()} /></div>
-            ) : rows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-[13px] text-[var(--color-text-tertiary)]">{filter === "closed" ? "No request closed in the last 90 days." : "Nothing here. Nice."}</p>
-            ) : (
-              <ul className="flex flex-col">
-                {rows.map((r) => (
-                  <li key={r.card_id}>
-                    <button type="button" data-request-row={r.card_id} onClick={() => onOpenRequest(r.card_id)}
-                      className={`flex w-full min-w-0 flex-col gap-1 border-b border-[var(--gray-100)] px-4 py-3 text-left hover:bg-[var(--gray-50)] ${FOCUS}`}>
-                      <span className="flex min-w-0 items-baseline justify-between gap-2">
-                        <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--color-text-primary)]">{requestWho(r)}</span>
-                        <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
-                      </span>
-                      <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
-                        {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{r.title}. </b> : null}
-                        {lastLine(r)}
-                      </span>
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <WaitingTag row={r} />
-                        <SourceTag row={r} />
-                        <OwnerInitials people={r.owners} />
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {read?.data?.support && filter !== "closed" && <ReportedSection />}
-          </div>
-        </>
-      )}
-    </aside>
+    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--gray-200)] px-4 py-3 sm:px-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <p aria-hidden="true" className="min-w-0 flex-1 break-words text-lg font-semibold text-[var(--color-text-primary)]">{title}</p>
+          {actions}
+        </div>
+        {children}
+      </div>
+      <button type="button" aria-label={closeLabel} onClick={onClose} className={CLOSE_BUTTON}><X aria-hidden="true" className="h-5 w-5" /></button>
+    </div>
   );
 }
 
-/** One request: its facts, actions and thread. */
-function RequestDetail({ cardId, listRow, headingRef, support, onBack, onClose, onOpenCard, columns, team, canBoard, online, onChanged }) {
+/**
+ * The request list, drawn as panel one of Work's PanelStack (the same Drawer
+ * shape as a Work card). Props: read (the issue_4677_requests poll:
+ * { data, error, loading, refetch }), filter, onFilter(value),
+ * onOpenRequest(cardId) (opens the request as the next panel), onClose,
+ * openId (the request open beside it, marked in the list).
+ */
+export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, openId = null }) {
+  const rows = Array.isArray(read?.data?.rows) ? read.data.rows : [];
+  const counts = read?.data?.counts || null;
+  return (
+    <Drawer open onClose={onClose} title="Support requests" bare>
+      <div id="support-panel" data-support-panel="" className="flex min-h-0 flex-1 flex-col">
+        <PanelHeader title="Support requests" closeLabel="Close the Support panel" onClose={onClose}>
+          {read?.data?.support && <AvailabilitySwitch />}
+          <div role="group" aria-label="Show requests" className="flex flex-wrap gap-1.5">
+            {REQUEST_FILTERS.map((f) => (
+              <button key={f.value} type="button" data-request-filter={f.value} aria-pressed={filter === f.value ? "true" : "false"} onClick={() => onFilter(f.value)}
+                className={`min-h-8 rounded-full border px-2.5 text-[12.5px] font-semibold ${filter === f.value ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-200)] text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)]"} ${FOCUS}`}>
+                {filterChipLabel(f.value, counts)}
+              </button>
+            ))}
+          </div>
+        </PanelHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+          {read?.loading && !read?.data ? (
+            <div className="flex justify-center py-10" aria-busy="true"><Spinner /></div>
+          ) : read?.error && !read?.data ? (
+            <div className="p-4"><LoadError title="Couldn’t load the requests" message={opsErrorWords(read.error)} onRetry={() => read.refetch()} /></div>
+          ) : rows.length === 0 ? (
+            <p className="px-4 py-8 text-center text-[13px] text-[var(--color-text-tertiary)]">{filter === "closed" ? "No request closed in the last 90 days." : "Nothing here. Nice."}</p>
+          ) : (
+            <ul className="flex flex-col">
+              {rows.map((r) => (
+                <li key={r.card_id}>
+                  <button type="button" data-request-row={r.card_id} aria-current={openId === r.card_id ? "true" : undefined} onClick={() => onOpenRequest(r.card_id)}
+                    className={`flex w-full min-w-0 flex-col gap-1 border-b border-[var(--gray-100)] px-4 py-3 text-left hover:bg-[var(--gray-50)] sm:px-5 ${openId === r.card_id ? "bg-[var(--color-brand-50)]" : ""} ${FOCUS}`}>
+                    <span className="flex min-w-0 items-baseline justify-between gap-2">
+                      <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--color-text-primary)]">{requestWho(r)}</span>
+                      <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
+                    </span>
+                    <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
+                      {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{r.title}. </b> : null}
+                      {lastLine(r)}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <WaitingTag row={r} />
+                      <SourceTag row={r} />
+                      <OwnerInitials people={r.owners} />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {read?.data?.support && filter !== "closed" && <ReportedSection />}
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+
+/**
+ * One request, drawn as a panel of Work's PanelStack (panel two beside the
+ * list, panel one, or panel three from a link). Props: cardId, read (the
+ * requests poll, for the list row and the brand's other requests), onClose,
+ * columns (the board's live columns), team, canBoard (card actions), online,
+ * onChanged (refresh the board). Its links (the Work card, the host, the
+ * brand, another request) are SideLinks, so they open as the next panel.
+ */
+export function RequestPanel({ cardId, read, onClose, columns = [], team = [], canBoard = true, online = true, onChanged }) {
+  const rows = Array.isArray(read?.data?.rows) ? read.data.rows : [];
+  const listRow = rows.find((r) => r.card_id === cardId) || null;
+  return (
+    <RequestDetail key={cardId} cardId={cardId} listRow={listRow} rows={rows} support={read?.data?.support !== false}
+      onClose={onClose} columns={columns} team={team} canBoard={canBoard} online={online}
+      onChanged={() => { read?.refetch?.({ quiet: true }); onChanged?.(); }} />
+  );
+}
+
+/** One request: its facts, actions, links and thread. */
+function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, team, canBoard, online, onChanged }) {
   const { addToast } = useToast();
   const [card, setCard] = useState(null);
   const [cardError, setCardError] = useState(null);
@@ -202,6 +236,7 @@ function RequestDetail({ cardId, listRow, headingRef, support, onBack, onClose, 
   const hostFacing = reachesHost(row);
   const hostFirst = firstName(row.host_name);
   const appError = card?.ticket?.app_error || null;
+  const links = useMemo(() => requestLinks({ cardId, card, row, rows, canBoard }), [cardId, card, row, rows, canBoard]);
 
   const act = async (name, task, success) => {
     setBusy(name);
@@ -254,31 +289,28 @@ function RequestDetail({ cardId, listRow, headingRef, support, onBack, onClose, 
     if (answer) setClosing(false);
   };
   const reopen = () => card && act("reopen", () => ops.reopenWork(card.id, null, card.revision), "Reopened");
+  const title = row.title || "Request";
 
   return (
-    <>
-      <div className="flex flex-col gap-2 border-b border-[var(--gray-200)] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <button type="button" aria-label="Back to requests" onClick={onBack} className={`inline-grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--gray-100)] ${FOCUS}`}><ArrowLeft aria-hidden="true" className="h-4 w-4" /></button>
-          <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--color-text-primary)]">{row.title || "Request"}</h2>
-          {canBoard && card && (closed ? (
-            <Button size="sm" variant="secondary" loading={busy === "reopen"} disabled={!online || !!busy} onClick={reopen}>Reopen</Button>
-          ) : (
-            <Button size="sm" variant="primary" disabled={!online || !!busy || closing} onClick={() => { setTell(closeReplyDraft(row)); setClosing(true); }}>Close</Button>
-          ))}
-          <button type="button" aria-label="Close the Support panel" onClick={onClose} className={`inline-grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--gray-100)] ${FOCUS}`}><X aria-hidden="true" className="h-4 w-4" /></button>
-        </div>
+    <Drawer open onClose={onClose} title={title} bare>
+      <div data-request-panel={cardId} className="flex min-h-0 flex-1 flex-col">
+      <PanelHeader title={title} closeLabel="Close this request" onClose={onClose}
+        actions={canBoard && card ? (closed ? (
+          <Button size="sm" variant="secondary" loading={busy === "reopen"} disabled={!online || !!busy} onClick={reopen}>Reopen</Button>
+        ) : (
+          <Button size="sm" variant="primary" disabled={!online || !!busy || closing} onClick={() => { setTell(closeReplyDraft(row)); setClosing(true); }}>Close</Button>
+        )) : null}>
         <div className="flex flex-wrap items-center gap-1.5">
           <WaitingTag row={row} />
           <SourceTag row={row} />
           {row.number != null && <span className={`${TAG} ${TAG_TONE.internal}`}>{ticketNumber(row.number)}</span>}
           {canBoard && (
-            <button type="button" onClick={() => onOpenCard(cardId)} className={`inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>
+            <SideLink side={{ kind: "card", id: cardId }} href={sideHref({ kind: "card", id: cardId })} data-open-card="" className={`inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>
               Open card <ExternalLink aria-hidden="true" className="h-3 w-3" />
-            </button>
+            </SideLink>
           )}
         </div>
-      </div>
+      </PanelHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {cardError && <div className="p-4"><LoadError title="Couldn’t load this request" message={opsErrorWords(cardError)} onRetry={() => loadCard()} /></div>}
@@ -305,6 +337,30 @@ function RequestDetail({ cardId, listRow, headingRef, support, onBack, onClose, 
           <dd><OwnerInitials people={row.watchers} /></dd>
           <dt className="text-[var(--color-text-tertiary)]">Quiet for</dt>
           <dd>{ageWords(row.quiet_since) || "—"}</dd>
+          {links.items.length > 0 && (
+            <>
+              <dt className="text-[var(--color-text-tertiary)]">Linked</dt>
+              <dd data-request-links="" className="flex min-w-0 flex-wrap gap-1.5">
+                {links.items.map((l) => (
+                  <SideLink key={`${l.side.kind}:${l.side.id}`} side={l.side} href={sideHref(l.side)} className={LINK_CHIP}>
+                    <span className="min-w-0 truncate">{l.prefix && <span className="text-[var(--color-text-tertiary)]">{l.prefix}: </span>}{l.label}</span>
+                  </SideLink>
+                ))}
+              </dd>
+            </>
+          )}
+          {links.others.length > 0 && (
+            <>
+              <dt className="self-start pt-1.5 text-[var(--color-text-tertiary)]">Also from {row.brand_name || "this brand"}</dt>
+              <dd data-request-others="" className="flex min-w-0 flex-col items-start gap-1">
+                {links.others.map((r) => (
+                  <SideLink key={r.card_id} side={{ kind: "request", id: r.card_id }} href={sideHref({ kind: "request", id: r.card_id })} className={`min-h-8 max-w-full truncate rounded-md px-1 text-left text-[12.5px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>
+                    {r.title || "Request"}
+                  </SideLink>
+                ))}
+              </dd>
+            </>
+          )}
         </dl>
 
         {appError && (
@@ -348,8 +404,42 @@ function RequestDetail({ cardId, listRow, headingRef, support, onBack, onClose, 
           <CardNotes cardId={cardId} canBoard={canBoard} closed={closed} online={online} onPosted={() => onChanged?.()} />
         )}
       </div>
-    </>
+      </div>
+    </Drawer>
   );
+}
+
+/**
+ * #4677: what a request links to, each opening as the next panel: the
+ * card's own links that have a panel (host, creator, brand, event, post,
+ * another work card) and the request's brand when the card does not name it;
+ * plus the brand's other requests in the list. Work-board links need the
+ * Work board (canBoard); other requests are always there.
+ */
+const LINK_PREFIX = Object.freeze({ host: "Host", creator: "Creator", brand: "Brand", event: "Event", expected: "Promised event", content: "Post", card: "Work card" });
+
+export function requestLinks({ cardId, card, row, rows = [], canBoard = true }) {
+  const items = [];
+  const seen = new Set();
+  const add = (side, label, prefix) => {
+    if (!side) return;
+    const key = `${side.kind}:${side.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push({ side, label: label || side.kind, prefix });
+  };
+  if (canBoard) {
+    for (const l of card?.links || []) {
+      if (!l || l.exists === false) continue;
+      const side = linkSide(l);
+      if (side && !(side.kind === "card" && side.id === String(cardId).toLowerCase())) add(side, l.label, LINK_PREFIX[side.kind] || "");
+    }
+    if (row?.brand_id) add(cleanSide({ kind: "brand", id: row.brand_id }), row.brand_name || "Brand", "Brand");
+  }
+  const others = row?.brand_id
+    ? (Array.isArray(rows) ? rows : []).filter((r) => r && r.card_id && r.card_id !== cardId && r.brand_id === row.brand_id).slice(0, 5)
+    : [];
+  return { items, others };
 }
 
 /** The host conversation: messages and team-only notes, then Reply / Internal note. */
