@@ -207,14 +207,17 @@ function PipelinePage({ pipeline, onTabChange }) {
   // #4571 design v5: Work and records link both ways. A host or creator named
   // on a Work card (panel two) opens as THIS page's record panel; one from the
   // other pipeline switches to its tab with the card open (recordSideRoute).
-  const recordLinks = useMemo(() => ({
-    openSide: (side) => {
+  // #4677: `openFrom(slot, side)` is the same, from a link inside panel
+  // `slot` (a link in panel two opens panel three).
+  const recordLinks = useMemo(() => {
+    const openFrom = (slot, side) => {
       const route = recordSideRoute(side, pipeline);
       if (route.kind === "here") openCard(route.id);
       else if (route.kind === "tab") window.location.hash = route.hash;
-      else stack.openSide(side);
-    },
-  }), [pipeline, openCard, stack.openSide]); // eslint-disable-line react-hooks/exhaustive-deps
+      else stack.openFrom(slot, side);
+    };
+    return { openSide: (side) => openFrom(1, side), openFrom };
+  }, [pipeline, openCard, stack.openFrom]); // eslint-disable-line react-hooks/exhaustive-deps
   const openRecord = useCallback((record, opts) => openCard(record.id, { field: opts?.field || null }), [openCard]);
 
   // ── Moving a card ───────────────────────────────────────────────────────
@@ -756,6 +759,7 @@ function PipelinePage({ pipeline, onTabChange }) {
                 ) : null
               }
               second={stack.side ? <SidePanel side={stack.side} onClose={stack.closeSide} onChanged={() => pipe.refetch({ quiet: true })} /> : null}
+              third={stack.third ? <SidePanel key={`${stack.third.kind}:${stack.third.id}`} side={stack.third} onClose={stack.closeThird} onChanged={() => pipe.refetch({ quiet: true })} /> : null}
             />
           </PanelLinksContext.Provider>
         }

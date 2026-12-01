@@ -36,7 +36,8 @@ Deno.test("#3720 Admin Community and Support rebuild stays complete", async () =
   assertMatch(announcements, /Retry failed/);
   assertMatch(support, /<SupportThread/); // [TEST-MOD #4677] the thread and composer, in the Work Support panel
   assertMatch(support, /<SupportComposer/);
-  assertMatch(support, /sm:w-\[440px\]/);
+  // [TEST-MOD #4677] Support is drawn in the shared Work panels (a Drawer docked by PanelStack at 440px), not a bespoke 440px aside.
+  assertMatch(support, /<Drawer open onClose=\{onClose\} title="Support requests" bare>/);
   assertMatch(email, /emailViewsFor\(access\)/);
   assertMatch(composer, /userType: "host"/);
   assertMatch(composer, /Explorer users/);

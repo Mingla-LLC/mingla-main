@@ -145,7 +145,8 @@ describe("S-1 the side panels", () => {
     const drawer = code("components/ui/Drawer.jsx");
     assert.match(drawer, /if \(!open \|\| suspended \|\| slot\) return undefined;/, "inside a panel the drawer neither locks the page nor handles Esc");
     const panelStack = code("components/ui/PanelStack.jsx");
-    assert.match(panelStack, /const top = hasSecond \? entries\.current\[2\] : entries\.current\[1\];/, "Esc closes the top panel");
+    // [TEST-MOD #4677] up to three panels: Esc closes panel three first, then two, then one.
+    assert.match(panelStack, /const top = hasThird \? entries\.current\[3\] : hasSecond \? entries\.current\[2\] : entries\.current\[1\];/, "Esc closes the top panel");
     assert.match(panelStack, /if \(document\.querySelector\('\[aria-modal="true"\]'\)\) return;/);
   });
 
@@ -498,7 +499,8 @@ describe("S-4 Calendar: Month and Board only", () => {
     assert.ok(!/setParam\("view", "list"\)/.test(page));
   });
   it("anything clicked opens in the side panels; a host, card or post from it opens beside", () => {
-    assert.match(page, /<PanelStack stack=\{stack\} first=\{first\} second=\{second\} \/>/);
+    // [TEST-MOD #4677] the Calendar passes panel three too.
+    assert.match(page, /<PanelStack stack=\{stack\} first=\{first\} second=\{second\} third=\{third\} \/>/);
     assert.match(page, /<PanelLinksContext\.Provider value=\{stack\.links\}>/);
     assert.match(code("components/ops/EventPanel.jsx"), /<SideLink side=\{\{ kind: "host", id: host\.record_id \}\}/);
     // A new card from the event panel opens beside the event.

@@ -25,8 +25,11 @@
 //
 // Issue #4677 — Support lives in Work. The header keeps everything it had;
 // it gains the Support toggle (open requests, issue_4677_requests) that opens
-// components/ops/SupportPanel over the board's right edge (?support=<filter>
-// and ?req=<card>), and its "+ New" menu's Ticket is now Request
+// the request list (components/ops/SupportPanel) as panel one of the shared
+// panels (?support=<filter>); a request opens as panel two
+// (?side=request:<card>), or as panel one on its own (?request=<card>), and
+// what it links to opens as panel three. An old ?req=<card> address still
+// opens the request. Its "+ New" menu's Ticket is now Request
 // (components/ops/RequestForm: Message a host or Internal only). The old
 // Support page addresses open this panel (lib/adminRoutes.js). Someone with
 // Support access but not the Work board sees the panel alone.
@@ -48,7 +51,7 @@ import { ArchiveColumnDialog, CloseCardDialog } from "../components/ops/BoardDia
 import { WorkCardDrawer } from "../components/ops/WorkCardDrawer";
 import { WorkAddForm } from "../components/ops/WorkAddForm";
 import { RequestForm } from "../components/ops/RequestForm";
-import { SupportPanel } from "../components/ops/SupportPanel";
+import { RequestPanel, SupportPanel } from "../components/ops/SupportPanel";
 import { PeriodView } from "../components/ops/WorkViews";
 import { loadPeriod, loadToday } from "../components/ops/workToday";
 import { DraftsPage } from "./DraftsPage";
@@ -71,7 +74,8 @@ import { openCount, supportPanelFromParams } from "../lib/supportRequests";
 import { AREA } from "../lib/access";
 
 // Panel one is one of these at a time; opening one closes the others and panel two.
-const FIRST_PANEL_KEYS = ["card", "add", "newticket", "draft", "record", "drafts", "plan"];
+// #4677: the Support list and a request on its own are panel one too.
+const FIRST_PANEL_KEYS = ["card", "add", "newticket", "draft", "record", "drafts", "plan", "support", "request"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const BOARD_LIMIT = 300;
@@ -89,6 +93,8 @@ export function WorkBoardPage() {
   // #4677: it is Request now (same address, so old links still open it).
   const newTicket = params.get("newticket") === "1";
   const supportPanel = useMemo(() => supportPanelFromParams(params), [params]);
+  // #4677: a request opened on its own, as panel one.
+  const requestParam = UUID_RE.test(params.get("request") || "") ? params.get("request").toLowerCase() : null;
   const addColumn = UUID_RE.test(params.get("addcol") || "") ? params.get("addcol") : null;
   const stack = usePanelStack(search, setSearch);
   const online = useOnline();
@@ -151,9 +157,21 @@ export function WorkBoardPage() {
     const hit = requestRows.find((r) => r.support_ticket_id === conversationParam);
     const p = new URLSearchParams(search);
     p.delete("conversation");
-    if (hit) { p.set("support", p.get("support") || "open"); p.set("req", hit.card_id); }
+    if (hit) { p.set("support", p.get("support") || "open"); p.set("side", `request:${hit.card_id}`); p.delete("third"); }
     setSearch(p.toString(), { replace: true });
   }, [conversationParam, requestRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #4677: an old ?req=<card> address opens that request beside the list
+  // (or on its own without the list), the shared-panel way.
+  const oldRequestParam = supportPanel.requestId;
+  useEffect(() => {
+    if (!params.has("req")) return;
+    const p = new URLSearchParams(search);
+    p.delete("req");
+    if (oldRequestParam && p.get("support")) { p.set("side", `request:${oldRequestParam}`); p.delete("third"); }
+    else if (oldRequestParam) p.set("request", oldRequestParam);
+    setSearch(p.toString(), { replace: true });
+  }, [oldRequestParam, params.has("req")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One address for the page: change only what the patch names.
   const go = (patch, opts) => {
@@ -166,7 +184,8 @@ export function WorkBoardPage() {
     if (Object.hasOwn(patch, "owner") || Object.hasOwn(patch, "show")) p.delete("who");
     if (FIRST_PANEL_KEYS.some((k) => patch[k])) {
       for (const k of FIRST_PANEL_KEYS) if (!Object.hasOwn(patch, k)) p.delete(k);
-      p.delete("side");
+      if (!Object.hasOwn(patch, "side")) p.delete("side");
+      p.delete("third");
       if (!patch.card) p.delete("focus");
     }
     setSearch(p.toString(), opts);
@@ -180,7 +199,7 @@ export function WorkBoardPage() {
   const openCard = (id) => go({ card: id });
   const closeDrawer = () => {
     const id = query.card;
-    go({ card: null, add: null, newticket: null, draft: null, record: null, drafts: null, plan: null, side: null, focus: null, addcol: null });
+    go({ card: null, add: null, newticket: null, draft: null, record: null, drafts: null, plan: null, request: null, side: null, third: null, focus: null, addcol: null });
     if (id) requestAnimationFrame(() => document.querySelector(`[data-card-id="${id}"]`)?.focus?.());
   };
 
@@ -288,7 +307,7 @@ export function WorkBoardPage() {
         online={online}
         canMessageHosts={requests.data?.support !== false}
         onCancel={() => go({ newticket: null })}
-        onCreated={(card) => { go({ newticket: null, support: supportPanel.filter || "open", req: card?.id || null }); refreshAll(); requests.refetch({ quiet: true }); }}
+        onCreated={(card) => { go({ newticket: null, support: supportPanel.filter || "open", side: card?.id ? `request:${card.id}` : null }); refreshAll(); requests.refetch({ quiet: true }); }}
         onOpenCard={(id) => id && go({ newticket: null, card: id })}
       />
     </Drawer>
@@ -299,7 +318,27 @@ export function WorkBoardPage() {
   ) : query.card ? (
     <WorkCardDrawer cardId={query.card} config={config.data} online={online} onClose={closeDrawer} onChanged={refreshAll}
       focus={focus} onFocus={(on) => go({ focus: on ? true : null }, { replace: true })} onOpenCard={(id) => go({ card: id })} columns={columns} />
+  ) : requestParam ? (
+    <RequestPanel key={requestParam} cardId={requestParam} read={requests} onClose={() => go({ request: null, side: null, third: null })}
+      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} />
+  ) : supportPanel.open || !canBoard ? (
+    <SupportPanel
+      read={requests}
+      filter={supportPanel.filter}
+      openId={stack.side?.kind === "request" ? stack.side.id : null}
+      onFilter={(f) => { const p = new URLSearchParams(search); p.set("support", f); setSearch(p.toString(), { replace: true }); }}
+      onOpenRequest={(id) => stack.openSide({ kind: "request", id })}
+      onClose={() => (canBoard ? go({ support: null, side: null, third: null }, { replace: true }) : go({ side: null, third: null }, { replace: true }))}
+    />
   ) : null;
+  // #4677: panels two and three. A request is drawn here (it needs the
+  // board's columns, team and requests); everything else is the shared SidePanel.
+  const sidePanel = (side, onClose) => (side.kind === "request" ? (
+    <RequestPanel key={`request:${side.id}`} cardId={side.id} read={requests} onClose={onClose}
+      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} />
+  ) : (
+    <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={refreshAll} />
+  ));
   const firstSize = planning || (query.card && focus) ? "full" : query.card ? "card" : "default";
 
   return (
@@ -320,7 +359,7 @@ export function WorkBoardPage() {
         type={view.type}
         onType={(v) => setFilter({ type: v })}
         onNewTicket={() => go({ newticket: true })}
-        onSupport={() => go({ support: supportPanel.open ? null : "open", req: null }, { replace: true })}
+        onSupport={() => go(supportPanel.open ? { support: null, side: null, third: null } : { support: "open" }, { replace: true })}
         supportOpen={supportPanel.open}
         supportCount={openCount(requests.data)}
         onClear={clearFilters}
@@ -409,29 +448,13 @@ export function WorkBoardPage() {
           }} />
       )}
 
-      {(supportPanel.open || !canBoard) && (
-        <SupportPanel
-          read={requests}
-          filter={supportPanel.filter}
-          requestId={supportPanel.requestId}
-          onFilter={(f) => go({ support: f, req: null }, { replace: true })}
-          onOpenRequest={(id) => go({ support: supportPanel.filter, req: id })}
-          onBack={() => go({ req: null })}
-          onClose={() => (canBoard ? go({ support: null, req: null }, { replace: true }) : go({ req: null }, { replace: true }))}
-          onOpenCard={(id) => go({ support: null, req: null, card: id })}
-          columns={columns}
-          team={people.people}
-          canBoard={canBoard}
-          online={online}
-          onChanged={refreshAll}
-        />
-      )}
       <PanelLinksContext.Provider value={stack.links}>
         <PanelStack
           stack={stack}
           first={first}
           firstSize={firstSize}
-          second={stack.side ? <SidePanel side={stack.side} onClose={stack.closeSide} onChanged={refreshAll} /> : null}
+          second={stack.side ? sidePanel(stack.side, stack.closeSide) : null}
+          third={stack.third ? sidePanel(stack.third, stack.closeThird) : null}
         />
       </PanelLinksContext.Provider>
     </div>

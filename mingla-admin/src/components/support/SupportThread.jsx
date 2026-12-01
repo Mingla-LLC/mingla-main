@@ -1,6 +1,7 @@
 // #4382 Wave 2 — a ticket's thread: replies, internal notes (yellow, dashed,
 // labelled), inline images that open full size, and Explorer voice notes.
 // Files are shown only through one-hour signed links.
+import { LinkedText } from "../ui/LinkedText";
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { PhotoLightbox } from "../ui/PhotoLightbox";
@@ -117,7 +118,7 @@ export function SupportThread({ ticket, messages, urls, profilesById, myUserId }
                     : "bg-[var(--gray-100)] text-[var(--color-text-primary)]",
               ].join(" ")}
             >
-              {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
+              {message.content && <p className="whitespace-pre-wrap break-words"><LinkedText text={message.content} /></p>}
               {imageAttachments.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {imageAttachments.map((attachment) => (

@@ -8,6 +8,10 @@
 //     a brand.
 //   * Internal only: the Work board's ticket form, unchanged
 //     (components/ops/TicketForm, ops_ticket_create).
+// Both take photos (drop, paste or choose) and links (a name and an address).
+// Message a host: links ride in the message; photos are sent to the host right
+// after it, as one reply. Internal only: links go under What is wrong; photos
+// become picture files on the card (staff only).
 // Both are the same request on Work, with an owner, watchers and a quiet timer.
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/Button";
@@ -22,6 +26,11 @@ import { PeopleField } from "../people/PeopleField";
 import { OWNERS_HINT, WATCHERS_HINT, lastOwnerWords, lastWatcherWords } from "../../lib/peopleField";
 import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
 import { TicketForm } from "./TicketForm";
+import { RequestAttachments } from "./RequestAttachments";
+import { useSupportUploads } from "../support/useSupportUploads";
+import { sendSupportMessage, uploadSupportImage } from "../../services/supportDeskService";
+import { attachCardPhotos, sendHostPhotos } from "../../lib/requestAttachments";
+import { linksAppendix } from "../../lib/safeLinks";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 const INPUT = `min-h-11 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-[13px] text-[var(--color-text-primary)] ${FOCUS}`;
@@ -50,13 +59,33 @@ export function RequestForm({ config, online, onCreated, onCancel, onOpenCard, c
         })}
       </div>
       {kind === "internal" ? (
-        <TicketForm key="internal" config={config} online={online} heading="New request" submitLabel="Create request" initialType="task"
-          onCancel={onCancel} onCreated={onCreated} onOpenCard={onOpenCard} />
+        <InternalRequestForm key="internal" config={config} online={online} onCancel={onCancel} onCreated={onCreated} onOpenCard={onOpenCard} />
       ) : (
         <HostRequestForm key="host" config={config} online={online} onCancel={onCancel} onCreated={onCreated} />
       )}
       <p className="text-[12px] text-[var(--color-text-tertiary)]">Both kinds are the same request on Work, with an owner, watchers and a quiet timer.</p>
     </div>
+  );
+}
+
+function InternalRequestForm({ config, online, onCancel, onCreated, onOpenCard }) {
+  const { addToast } = useToast();
+  const uploads = useSupportUploads({ ticketId: null, isInternal: true, deferred: true });
+  const [links, setLinks] = useState([]);
+  const stagedKey = useRef(requestKey("web_photo"));
+  const afterCreate = async (card) => {
+    const answer = await attachCardPhotos({
+      cardId: card?.id, staged: uploads.staged(), deps: { uploadCardFile: ops.uploadCardFile },
+      makeFile: (item) => new File([item.blob], item.name, { type: item.mime }),
+      keyFor: (i) => `${stagedKey.current}-${i}`.slice(0, 80),
+    });
+    if (!answer.ok) addToast({ variant: "warning", title: "The request was made, but a photo didn’t upload", description: `${answer.error} Add it from the request’s Files.` });
+  };
+  return (
+    <TicketForm key="internal" config={config} online={online} heading="New request" submitLabel="Create request" initialType="task"
+      wrongSuffix={linksAppendix(links, "markdown")} onPasteFiles={uploads.onPaste} submitBlocked={uploads.busy || !uploads.ready} afterCreate={afterCreate}
+      extraFields={<RequestAttachments uploads={uploads} links={links} onLinks={setLinks} photosHint="Photos stay on the request for the team. No host sees them." />}
+      onCancel={onCancel} onCreated={onCreated} onOpenCard={onOpenCard} />
   );
 }
 
@@ -74,10 +103,12 @@ function HostRequestForm({ config, online, onCreated, onCancel }) {
   const [owners, setOwners] = useState(me ? [me] : []);
   const [watchers, setWatchers] = useState([]);
   const [touched, setTouched] = useState(false);
+  const uploads = useSupportUploads({ ticketId: null, isInternal: false, deferred: true });
+  const [links, setLinks] = useState([]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   const keyRef = useRef({ key: null, value: null });
-  const form = { host: target === "person" ? host : null, brand: target === "brand" ? brand : null, title, message, productArea, owners, watchers };
+  const form = { host: target === "person" ? host : null, brand: target === "brand" ? brand : null, title, message: message.trim() ? message.trim() + linksAppendix(links, "plain") : message, productArea, owners, watchers };
   const problems = touched ? hostRequestProblems(form) : {};
 
   const submit = async (e) => {
@@ -93,6 +124,9 @@ function HostRequestForm({ config, online, onCreated, onCancel }) {
     try {
       const answer = await ops.createRequest(payload, keyRef.current.key);
       keyRef.current = { key: null, value: null };
+      // The request exists now: its photos follow the first message in one reply. A failure here never remakes the request.
+      const sent = await sendHostPhotos({ supportTicketId: answer?.support_ticket_id, staged: uploads.staged(), deps: { uploadImage: uploadSupportImage, sendMessage: sendSupportMessage } });
+      if (!sent.ok) addToast({ variant: "warning", title: "The request was made, but the photos weren’t sent", description: `${sent.error} Add them from the request in Support.` });
       addToast({ variant: "success", title: `${ticketNumber(answer?.card?.number)} made`, description: `${host?.display_name || brand?.label || "The host"} gets your message in the Host app.` });
       onCreated?.(answer?.card);
     } catch (error) {
@@ -127,11 +161,12 @@ function HostRequestForm({ config, online, onCreated, onCancel }) {
       </label>
       <label className="flex min-w-0 flex-col gap-1">
         <span className={LABEL}>Message to the host</span>
-        <textarea value={message} maxLength={8000} onChange={(e) => setMessage(e.target.value)} placeholder="They see this in the Host app, as a push."
+        <textarea value={message} maxLength={8000} onChange={(e) => setMessage(e.target.value)} onPaste={uploads.onPaste} placeholder="They see this in the Host app, as a push."
           aria-invalid={problems.message ? "true" : undefined}
           className={`min-h-[88px] w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] p-2 text-[13px] ${FOCUS}`} />
         <FieldError words={problems.message} />
       </label>
+      <RequestAttachments uploads={uploads} links={links} onLinks={setLinks} disabled={busy} photosHint="The host gets the photos right after your message." />
       <label className="flex min-w-0 flex-col gap-1">
         <span className={LABEL}>Product area (optional)</span>
         <input value={productArea} maxLength={120} list="request-product-areas" onChange={(e) => setProductArea(e.target.value)} className={INPUT} />
@@ -151,7 +186,7 @@ function HostRequestForm({ config, online, onCreated, onCancel }) {
       </div>
       {failed && <p role="alert" className="break-words text-[13px] text-[var(--color-error-700)]">{`The request wasn’t made. ${failed}`}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="min-h-11" loading={busy} disabled={!online || busy}>Create request</Button>
+        <Button type="submit" className="min-h-11" loading={busy} disabled={!online || busy || uploads.busy || !uploads.ready}>Create request</Button>
         <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
       </div>
     </form>
