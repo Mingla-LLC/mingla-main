@@ -31,6 +31,12 @@ import {
   buildAriTurnSystemPrompt,
 } from "../_shared/agentSystemPromptLegacy.ts";
 import {
+  ARI_EVENT_CHOICE_REQUIRED,
+  ARI_EVENT_SCOPED_READS,
+  type AriBrandEvent,
+  wrapAriEventScopedTool,
+} from "../_shared/ariNamedEventBinding.ts";
+import {
   ariTurnAgentTools,
   ariTurnToolDeclarations,
   ariTurnToolError,
@@ -4207,6 +4213,62 @@ async function handle(req: Request): Promise<Response> {
     const history = standaloneResearch
       ? chronologicalHistory
       : selectAriHistoryWindow(mergedHistory); // oldest -> newest
+    // #4599 (I-ARI-EVENT-READ-MATCHES-NAMED-EVENT): every event-scoped read
+    // this turn is bound by the server to the event the host named, resolved
+    // from the brand's real events, never from a model-guessed id.
+    const brandEventsByBrand = new Map<
+      string,
+      Promise<readonly AriBrandEvent[]>
+    >();
+    const loadNamedEventCandidates = async (
+      eventId: string | null,
+    ): Promise<readonly AriBrandEvent[]> => {
+      let brandId = activeBrand?.id ?? null;
+      if (!brandId && eventId) {
+        const { data, error } = await userClient.from("events")
+          .select("brand_id")
+          .eq("id", eventId)
+          .maybeSingle();
+        if (error) {
+          throw new ToolError(
+            "TENANT_SCOPE_UNAVAILABLE",
+            "Couldn't confirm which event this is.",
+          );
+        }
+        brandId = typeof data?.brand_id === "string" ? data.brand_id : null;
+      }
+      if (!brandId) return [];
+      let pending = brandEventsByBrand.get(brandId);
+      if (!pending) {
+        pending = (async () => {
+          const { data, error } = await userClient.from("events")
+            .select("id, title")
+            .eq("brand_id", brandId)
+            .is("deleted_at", null)
+            .limit(500);
+          if (error) {
+            throw new ToolError(
+              "TENANT_SCOPE_UNAVAILABLE",
+              "Couldn't confirm which event this is.",
+            );
+          }
+          return ((data ?? []) as Array<{ id: unknown; title: unknown }>)
+            .flatMap((row) =>
+              typeof row.id === "string" && typeof row.title === "string"
+                ? [{ id: row.id, title: row.title }]
+                : []
+            );
+        })();
+        brandEventsByBrand.set(brandId, pending);
+        pending.catch(() => brandEventsByBrand.delete(brandId!));
+      }
+      return await pending;
+    };
+    const findTurnTool = (name: string, understandFirstOn: boolean) =>
+      wrapAriEventScopedTool(findAriTurnTool(name, understandFirstOn), {
+        ownerText: semanticMessage,
+        loadBrandEvents: loadNamedEventCandidates,
+      });
     const proposalScopeText = ariScopeTextForTurn(
       history.map((row) => ({
         role: row.role,
@@ -5369,7 +5431,7 @@ async function handle(req: Request): Promise<Response> {
       : null;
     let capabilityGap = initialCapabilityGap;
     if (initialCapabilityGap) {
-      const guideTool = findAriTurnTool("search_mingla_guide", understandFirst);
+      const guideTool = findTurnTool("search_mingla_guide", understandFirst);
       if (guideTool) {
         try {
           turnMeter.startPhase("tools");
@@ -5467,7 +5529,7 @@ async function handle(req: Request): Promise<Response> {
       });
     }
     const hintedRegisteredTool = w1ToolSelection.on && requestToolHint
-      ? findAriTurnTool(requestToolHint, understandFirst)
+      ? findTurnTool(requestToolHint, understandFirst)
       : undefined;
     const turnTargetToolName = turnRoute.targetTool ??
       hintedRegisteredTool?.name ?? null;
@@ -6132,7 +6194,7 @@ ${boundedAgentContext}
           if (!selectedTools.some((tool) => tool.name === call.name)) {
             return "unknown";
           }
-          const tool = findAriTurnTool(call.name, understandFirst);
+          const tool = findTurnTool(call.name, understandFirst);
           if (!tool) return "unknown";
           if (isAriTurnAgentStateCall(call.name, understandFirst)) {
             return "agent_state";
@@ -6351,7 +6413,7 @@ ${boundedAgentContext}
             }
             : null),
         executeTool: async (call) => {
-          const tool = findAriTurnTool(call.name, understandFirst);
+          const tool = findTurnTool(call.name, understandFirst);
           if (!tool) {
             throw new ToolError(
               "UNKNOWN_TOOL",
@@ -6645,7 +6707,7 @@ ${boundedAgentContext}
             resumed: true,
           });
         }
-        const tool = findAriTurnTool(loopResult.toolCall.name, understandFirst);
+        const tool = findTurnTool(loopResult.toolCall.name, understandFirst);
         if (!tool) {
           return errorResponse(
             500,
@@ -7078,7 +7140,7 @@ ${boundedAgentContext}
       // plan, honest stop words, the copy fallback) is already true state.
       const modelAuthoredLoopText = !websiteSetupPresentation && !launchPlan &&
         loopResult.kind === "text" && copyLint.ok;
-      const safeLoopText = modelAuthoredLoopText
+      const checkedLoopText = modelAuthoredLoopText
         ? await guardReplyClaims({
           understandFirst,
           text: lintedLoopText,
@@ -7098,6 +7160,17 @@ ${boundedAgentContext}
           onVerification: emitTurnVerification,
         })
         : lintedLoopText;
+      // #4599: the host named an event the server could not pin down and no
+      // event-scoped read succeeded: the reply is the server's question.
+      const loopEventChoice = loopResult.observations.find((observation) =>
+        observation.error?.code === ARI_EVENT_CHOICE_REQUIRED
+      );
+      const safeLoopText = loopEventChoice?.error &&
+          !loopResult.observations.some((observation) =>
+            !observation.error && ARI_EVENT_SCOPED_READS.has(observation.tool)
+          )
+        ? loopEventChoice.error.message
+        : checkedLoopText;
       const guideCitations = ariGuideCitations(loopResult.observations);
       const resumedState = interruptionState.status === "interrupted"
         ? resumeInterruption(interruptionState)
@@ -7254,7 +7327,7 @@ ${boundedAgentContext}
       })
       : null;
     if (directRead) {
-      const directTool = findAriTurnTool(directRead.name, understandFirst);
+      const directTool = findTurnTool(directRead.name, understandFirst);
       const directActivity = readToolActivity(directRead.name);
       if (
         directTool &&
@@ -7289,6 +7362,7 @@ ${boundedAgentContext}
         );
         turnMeter.startPhase("tools");
         let directResult: unknown;
+        let directEventChoice: string | null = null;
         try {
           directResult = await directTool.executor(
             directRead.args,
@@ -7296,8 +7370,32 @@ ${boundedAgentContext}
             userId,
             { operationId: null },
           );
+        } catch (directError) {
+          // #4599: a named event the server cannot pin down gets a question.
+          if (
+            !(directError instanceof ToolError) ||
+            directError.code !== ARI_EVENT_CHOICE_REQUIRED
+          ) throw directError;
+          directEventChoice = directError.message;
         } finally {
           turnMeter.endPhase("tools");
+        }
+        if (directEventChoice !== null) {
+          return await commitTextTurn({
+            understandFirst,
+            client: serviceClient,
+            userId,
+            conversationId,
+            clientTurnId: body.client_turn_id,
+            previousState: taskState,
+            nextState: taskState,
+            expectedRevision: taskStateRevision,
+            previousSummary: conversationSummary,
+            text: directEventChoice,
+            classification: "event_choice_required",
+            startedAt: turnStartedAt,
+            meter: turnMeter,
+          });
         }
         if (directActivity) {
           finishAriActivityStep(attemptId, directActivity.label_key, "ok");
@@ -7497,7 +7595,7 @@ ${boundedAgentContext}
               },
             });
           }
-          const readTool = findAriTurnTool(toolName, understandFirst);
+          const readTool = findTurnTool(toolName, understandFirst);
           if (!readTool || !isReadOnlyAgentToolCall(toolName, args)) {
             throw new ToolError(
               "TOOL_UNAVAILABLE",
@@ -7888,7 +7986,7 @@ ${boundedAgentContext}
       return await commitModelFlowStart(gemini.toolCall.args);
     }
     if (gemini.toolCall && w1ToolSelection.on) {
-      const registered = findAriTurnTool(gemini.toolCall.name, understandFirst);
+      const registered = findTurnTool(gemini.toolCall.name, understandFirst);
       const needsReselect = gemini.toolCall.name === "request_tools" ||
         Boolean(registered && !singleOfferedToolNames.has(registered.name));
       if (needsReselect) {
@@ -8015,7 +8113,7 @@ ${boundedAgentContext}
         (gemini.toolCalls?.length ?? 0) <= 3
       ? (gemini.toolCalls ?? []).map((call, index, calls) => ({
         call,
-        tool: findAriTurnTool(call.name, understandFirst),
+        tool: findTurnTool(call.name, understandFirst),
         activityIndex: index + 1,
         activityTotal: calls.length,
       }))
@@ -8242,7 +8340,7 @@ ${boundedAgentContext}
         };
       }
       const modelToolCall = gemini.toolCall;
-      let tool = findAriTurnTool(modelToolCall.name, understandFirst);
+      let tool = findTurnTool(modelToolCall.name, understandFirst);
       if (!tool) {
         return errorResponse(
           500,
@@ -8568,7 +8666,7 @@ ${boundedAgentContext}
           let answerTextOverride: string | null = null;
           const modelSecondCall = followup?.toolCall;
           const modelSecondTool = modelSecondCall
-            ? findAriTurnTool(modelSecondCall.name, understandFirst)
+            ? findTurnTool(modelSecondCall.name, understandFirst)
             : null;
           const modelSecondRead = modelSecondTool && modelSecondCall &&
               isReadOnlyAgentToolCall(
@@ -8596,7 +8694,7 @@ ${boundedAgentContext}
             ? modelSecondRead
             : plannedSettings?.kind === "read"
             ? {
-              tool: findAriTurnTool("get_event_settings", understandFirst),
+              tool: findTurnTool("get_event_settings", understandFirst),
               args: { event_id: plannedSettings.eventId },
               thoughtSignature: undefined,
               fromModel: false,
@@ -8792,9 +8890,13 @@ ${boundedAgentContext}
                 nextState: taskState,
                 expectedRevision: taskStateRevision,
                 previousSummary: conversationSummary,
-                text:
-                  "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
-                classification: "event_settings_read_failed",
+                text: code === ARI_EVENT_CHOICE_REQUIRED &&
+                    error instanceof ToolError
+                  ? error.message
+                  : "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
+                classification: code === ARI_EVENT_CHOICE_REQUIRED
+                  ? "event_choice_required"
+                  : "event_settings_read_failed",
                 startedAt: turnStartedAt,
                 meter: turnMeter,
               });
@@ -8928,10 +9030,17 @@ ${boundedAgentContext}
             : "";
           // #4599: after the claim check, a reply with no fact left in it
           // (empty, filler or only an offer) becomes the read's own answer.
+          // #4599: when the turn read one named event and then a lookup, the
+          // reply is repaired from (and names) the event read, not the lookup.
+          const eventRead = ARI_EVENT_SCOPED_READS.has(answerTool.name)
+            ? { toolName: answerTool.name, result: answerResult }
+            : ARI_EVENT_SCOPED_READS.has(tool.name)
+            ? { toolName: tool.name, result }
+            : { toolName: answerTool.name, result: answerResult };
           const text = repairReadReply({
             text: checkedAnswerText,
-            toolName: answerTool.name,
-            result: answerResult,
+            toolName: eventRead.toolName,
+            result: eventRead.result,
             brandName: activeBrand?.name ?? null,
             emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
           });
@@ -9016,6 +9125,25 @@ ${boundedAgentContext}
                 "TURN_STOPPED",
                 "Ari stopped. Your message is still here.",
               );
+            }
+            // #4599: the host named an event the server could not pin to
+            // one of the brand's events. Ask; never answer about another.
+            if (err.code === ARI_EVENT_CHOICE_REQUIRED) {
+              return await commitTextTurn({
+                understandFirst,
+                client: serviceClient,
+                userId,
+                conversationId,
+                clientTurnId: body.client_turn_id,
+                previousState: taskState,
+                nextState: taskState,
+                expectedRevision: taskStateRevision,
+                previousSummary: conversationSummary,
+                text: err.message,
+                classification: "event_choice_required",
+                startedAt: turnStartedAt,
+                meter: turnMeter,
+              });
             }
             if (readInterruption) {
               const { data: failureToolMessageId } = await serviceClient.rpc(

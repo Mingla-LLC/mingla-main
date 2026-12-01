@@ -1,5 +1,7 @@
 /** Issue #4637 — deterministic host-answer shape and repair helpers. */
 
+import { ariReplyNamesEvent } from "./ariNamedEventBinding.ts";
+
 export const ARI_FILLER_REPLIES = Object.freeze([
   "here's what i found",
   "here you go",
@@ -169,6 +171,21 @@ export function deterministicReadAnswer(
   brandName: string | null = null,
 ): string {
   const subject = ownerSubject(toolName);
+  // #4599: a sales read names the event it actually covered.
+  if (
+    toolName === "get_event_order_reconciliation" && result &&
+    typeof result === "object" && !Array.isArray(result) &&
+    typeof (result as { sold_count?: unknown }).sold_count === "number"
+  ) {
+    const sales = result as { sold_count: number; event_title?: unknown };
+    const title = typeof sales.event_title === "string" &&
+        sales.event_title.trim()
+      ? sales.event_title.trim()
+      : "That event";
+    return `${title} has sold ${sales.sold_count} ${
+      sales.sold_count === 1 ? "ticket" : "tickets"
+    }, from its orders.`;
+  }
   const rows = resultRows(result);
   if (rows) {
     if (rows.length === 0) {
@@ -673,12 +690,15 @@ export function repairReadReply(args: {
   if (
     !isAriFillerOrOfferOnly(args.text) &&
     args.text.trim() !== args.emptyAfterCheckText?.trim()
-  ) return args.text;
-  return args.toolName === "get_event_settings"
-    ? deterministicEventSettingsAnswer(args.result)
-    : deterministicReadAnswer(
-      args.toolName,
-      args.result,
-      args.brandName ?? null,
-    );
+  ) return ariReplyNamesEvent(args.text, args.result);
+  return ariReplyNamesEvent(
+    args.toolName === "get_event_settings"
+      ? deterministicEventSettingsAnswer(args.result)
+      : deterministicReadAnswer(
+        args.toolName,
+        args.result,
+        args.brandName ?? null,
+      ),
+    args.result,
+  );
 }

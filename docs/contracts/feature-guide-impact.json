@@ -7331,6 +7331,7 @@
         "supabase/functions/_shared/ariFailureCopy.ts",
         "supabase/functions/_shared/ariInlineState.ts",
         "supabase/functions/_shared/ariModelDeadline.ts",
+        "supabase/functions/_shared/ariNamedEventBinding.ts",
         "supabase/functions/_shared/ariOwnerEmit.ts",
         "supabase/functions/_shared/ariPace.ts",
         "supabase/functions/_shared/ariPresentation/activityLabels.ts",
