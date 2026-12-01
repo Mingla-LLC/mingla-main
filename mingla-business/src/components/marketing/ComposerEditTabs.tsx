@@ -23,6 +23,8 @@ export interface ComposerEditTabsProps {
   onSelect: (kind: MarketingChannelKind) => void;
   /** People who can get this method, when known. Shown under the label. */
   reachFor?: (kind: MarketingChannelKind) => number | null;
+  /** #4656 — typing mode: one compact row while the keyboard is up. */
+  slim?: boolean;
 }
 
 export function editTabMeta(count: number | null): string | null {
@@ -35,11 +37,12 @@ export const ComposerEditTabs: React.FC<ComposerEditTabsProps> = ({
   active,
   onSelect,
   reachFor,
+  slim = false,
 }) => {
   if (channels.length < 2) return null;
   return (
     <View
-      style={styles.row}
+      style={[styles.row, slim ? styles.rowSlim : null]}
       accessibilityRole="tablist"
       accessibilityLabel="Which message you are editing"
       testID="composer-edit-tabs"
@@ -57,6 +60,7 @@ export const ComposerEditTabs: React.FC<ComposerEditTabsProps> = ({
             testID={`composer-edit-tab-${kind}`}
             style={({ pressed }) => [
               styles.tab,
+              slim ? styles.tabSlim : null,
               isActive ? styles.tabActive : null,
               pressed ? styles.tabPressed : null,
             ]}
@@ -67,7 +71,7 @@ export const ComposerEditTabs: React.FC<ComposerEditTabsProps> = ({
             >
               {CHANNEL_LABEL[kind]}
             </Text>
-            {meta !== null ? (
+            {meta !== null && !slim ? (
               <Text style={styles.meta} numberOfLines={1}>
                 {meta}
               </Text>
@@ -99,6 +103,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: space[2],
   },
+  rowSlim: { marginTop: space[1], padding: 3, borderRadius: radius.md },
+  tabSlim: { minHeight: 36 },
   tabActive: { backgroundColor: color.fill.tabOn },
   tabPressed: { opacity: 0.8 },
   label: { color: color.text2, fontSize: 15, fontWeight: "700" },

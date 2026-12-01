@@ -105,6 +105,11 @@ export interface SmsComposeCardProps {
    */
   onAddForm?: () => void;
   /**
+   * #4656 — "+ Event" beside "+ Form": the parent opens the event picker and
+   * adds the chosen event's link to the text. Absent: no button.
+   */
+  onAddEvent?: () => void;
+  /**
    * #4541 R4.10 — text added after the body at send (a Blast form's
    * " Answer: {link}"), counted at its real length in the estimate.
    */
@@ -131,6 +136,7 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
   autoFillLabel = null,
   stacked = false,
   onAddForm,
+  onAddEvent,
   appendedText = "",
 }) => {
   const hasMedia = media.length > 0;
@@ -192,18 +198,35 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
         textAlignVertical="top"
       />
 
-      {onAddForm !== undefined ? (
-        <Pressable
-          onPress={onAddForm}
-          disabled={!editable}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Add a form"
-          style={({ pressed }) => [styles.addForm, pressed ? styles.pressed : null]}
-          testID="sms-add-form"
-        >
-          <Text style={styles.addFormLabel}>+ Form</Text>
-        </Pressable>
+      {onAddEvent !== undefined || onAddForm !== undefined ? (
+        <View style={styles.addRow}>
+          {onAddEvent !== undefined ? (
+            <Pressable
+              onPress={onAddEvent}
+              disabled={!editable}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Add an event link"
+              style={({ pressed }) => [styles.addForm, pressed ? styles.pressed : null]}
+              testID="sms-add-event"
+            >
+              <Text style={styles.addFormLabel}>+ Event</Text>
+            </Pressable>
+          ) : null}
+          {onAddForm !== undefined ? (
+            <Pressable
+              onPress={onAddForm}
+              disabled={!editable}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Add a form"
+              style={({ pressed }) => [styles.addForm, pressed ? styles.pressed : null]}
+              testID="sms-add-form"
+            >
+              <Text style={styles.addFormLabel}>+ Form</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
 
       {/* Cost guard — segment/message + cost estimate before send. */}
@@ -416,6 +439,7 @@ const styles = StyleSheet.create({
     paddingVertical: space[1],
   },
   inputStacked: { flex: 0, minHeight: 96 },
+  addRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   addForm: {
     alignSelf: "flex-start",
     minHeight: 44,
