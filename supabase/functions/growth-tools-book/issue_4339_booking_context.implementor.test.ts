@@ -168,11 +168,20 @@ Deno.test("#4339 the booking context names the first missing field", () => {
     ok: false,
     field: "social",
   });
+  // #4238: a typed name is kept as typed (the team looks it up), never refused.
   assertEquals(
     parseBookingContext({
       icp: "events",
       social_platform: "instagram",
       social_handle: "has space",
+    }).ok,
+    true,
+  );
+  assertEquals(
+    parseBookingContext({
+      icp: "events",
+      social_platform: "instagram",
+      social_handle: "   ",
     }),
     { ok: false, field: "social" },
   );
@@ -312,14 +321,16 @@ Deno.test("#4339 the handler refuses a booking with no ICP, and never reaches th
   });
 });
 
-Deno.test("#4339 the handler refuses a booking with no social, or a handle the platform does not allow", async () => {
+// #4238: a handle the platform does not allow ("blue note") is now kept as
+// typed; only a missing social, an unknown platform or a script link is refused.
+Deno.test("#4339 the handler refuses a booking with no social, an unknown platform or a script link", async () => {
   await withStubbedFetch(async (calls) => {
     for (
       const bad of [{ social_handle: "" }, { social_platform: "myspace" }, {
-        social_handle: "blue note",
+        social_handle: "blue\nnote",
       }, {
-        social_platform: "x",
-        social_handle: "this.handle.is.not.x",
+        social_platform: "website",
+        social_handle: "javascript:alert(1)",
       }]
     ) {
       const res = await handler(bookingRequest({ ...VALID, ...bad }));
