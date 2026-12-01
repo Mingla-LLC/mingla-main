@@ -273,7 +273,7 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
   ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   assertEquals(
     offDigest,
-    "7b304ce1469c43baada8220fcf21a83a6d4ffcfb5cd809f3f9abe5aded83ff20",
+    "d75512e6a73bbfdd23328bc227667455d8ec9f2be1fb681b86ce3b4c64e302b2",
   );
 });
 

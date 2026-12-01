@@ -117,6 +117,11 @@ export function ariProposalMatchesStatedScope(
     return tierIds.size > 0 && proposal.size === tierIds.size &&
       [...proposal].every((id) => tierIds.has(id));
   }
+  // #4599 B4: a named ticket type can exist once per event; targeting it on
+  // the event the code is for is the stated scope.
+  if (stated.kind === "ticket_type") {
+    return [...proposal].every((id) => canonical.has(id));
+  }
   return proposal.size === canonical.size &&
     [...proposal].every((id) => canonical.has(id));
 }
@@ -505,13 +510,28 @@ export async function resolveAriStatedScope(
       .is("deleted_at", null)
       .limit(500);
     if (tierError) return { ...stated, targetIds: [] };
-    const matches = (tiers ?? []).flatMap((row) =>
+    const rows = (tiers ?? []).flatMap((row) =>
       typeof row.id === "string" && typeof row.name === "string" &&
-        normalizedName(row.name) === name
-        ? [row.id]
+        normalizedName(row.name)
+        ? [{ id: row.id, name: normalizedName(row.name) }]
         : []
     );
-    return { ...stated, targetIds: matches.length === 1 ? matches : [] };
+    // #4599 B4: the stated words may carry more than the tier name ("work
+    // for the regular"), and a brand with several events has one "Regular"
+    // per event. Every tier with the named name is the scope; a proposal
+    // must target only tiers from that set (it never widens past the name).
+    const exact = rows.filter((row) => row.name === name);
+    const words = ` ${name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    const contained = rows.filter((row) =>
+      words.includes(` ${row.name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `)
+    );
+    const longest = Math.max(0, ...contained.map((row) => row.name.length));
+    const matches = (exact.length > 0
+      ? exact
+      : contained.filter((row) => row.name.length === longest)).map((row) =>
+        row.id
+      );
+    return { ...stated, targetIds: matches };
   }
   return stated;
 }

@@ -18,8 +18,11 @@ import {
   applyDiscountTargetDefault,
   applyStatedMinimumOrder,
   codeClause,
+  type DiscountEventTier,
   discountTargetsNeedDefault,
+  discountTicketScope,
   parseStatedMinimumOrder,
+  refuseDiscountTicketScope,
   resolveDiscountTargetDefault,
 } from "./ariDiscountArgs.ts";
 import { SITE_AGENT_TOOLS } from "./agentSiteTools.ts";
@@ -1767,6 +1770,85 @@ export async function bindDiscountTargetDefault(
     }),
   );
   return applyDiscountTargetDefault(withMinimum, resolved);
+}
+
+/**
+ * #4599 B4 (I-ARI-DISCOUNT-NAMED-TIER-ONLY): the server check every
+ * create_discount proposal passes before its card. It reads, as the caller
+ * (RLS), the live ticket types of the events the proposal targets, then
+ * narrows a whole-event code to the ticket type the host named, or asks
+ * (DISCOUNT_PROPOSAL_INVALID, said before any card). Never widens. A failed
+ * read while the host restricted tickets asks instead of guessing.
+ */
+export async function bindDiscountTicketScope(
+  toolName: string,
+  args: Record<string, unknown>,
+  client: SupabaseClient,
+  hostText: string,
+): Promise<Record<string, unknown>> {
+  if (toolName !== "create_discount") return args;
+  const targets = Array.isArray(args.targets)
+    ? args.targets.filter((raw): raw is Record<string, unknown> =>
+      raw !== null && typeof raw === "object" && !Array.isArray(raw)
+    )
+    : [];
+  const eventIds = new Set(
+    targets.flatMap((target) =>
+      target.target_kind === "event" && isUuid(target.target_id)
+        ? [String(target.target_id)]
+        : []
+    ),
+  );
+  const tierIds = targets.flatMap((target) =>
+    target.target_kind === "ticket_type" && isUuid(target.target_id)
+      ? [String(target.target_id)]
+      : []
+  );
+  if (eventIds.size === 0 && tierIds.length === 0) return args;
+  const readFailed = (): never =>
+    refuseDiscountTicketScope(
+      "I couldn't check this event's ticket types, so nothing was set up. Ask me again in a moment.",
+    );
+  if (tierIds.length > 0) {
+    const { data, error } = await client.from("ticket_types")
+      .select("id,event_id")
+      .in("id", tierIds);
+    if (error) readFailed();
+    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+      if (typeof row.event_id === "string") eventIds.add(row.event_id);
+    }
+  }
+  let tiers: DiscountEventTier[] = [];
+  if (eventIds.size > 0) {
+    const { data, error } = await client.from("ticket_types")
+      .select("id,name,event_id")
+      .in("event_id", [...eventIds])
+      .is("deleted_at", null)
+      .limit(200);
+    if (error) readFailed();
+    tiers = ((data ?? []) as Array<Record<string, unknown>>).flatMap((row) =>
+      typeof row.id === "string" && typeof row.name === "string" &&
+        typeof row.event_id === "string"
+        ? [{ id: row.id, name: row.name, event_id: row.event_id }]
+        : []
+    );
+  }
+  const verdict = discountTicketScope({ args, hostText, tiers });
+  // Ids and counts only: the next case can be proven without owner words.
+  console.log(
+    "[agent-chat] discount ticket scope",
+    JSON.stringify({
+      outcome: verdict.kind,
+      reason: verdict.kind === "ask" ? verdict.reason : null,
+      events: eventIds.size,
+      tiers: tiers.length,
+      targeted_tier_ids: verdict.kind === "retarget"
+        ? verdict.tiers.map((tier) => tier.id)
+        : [],
+    }),
+  );
+  if (verdict.kind === "ask") return refuseDiscountTicketScope(verdict.message);
+  return verdict.kind === "retarget" ? verdict.args : args;
 }
 
 const getListingCapabilities: AgentToolDefinition = {

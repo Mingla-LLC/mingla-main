@@ -753,6 +753,17 @@ export function canonicalizeCreateDiscountArgs(
       targets.push(target);
     }
     out.targets = targets;
+    // #4599 B4: a ticket type is an item. The SQL target guard refuses a
+    // ticket_type target on a "listings" discount (listings_target_invalid).
+    if (
+      out.scope_kind === "listings" &&
+      targets.some((target) =>
+        target.target_kind === "ticket_type" ||
+        target.target_kind === "menu_item"
+      )
+    ) {
+      out.scope_kind = "items";
+    }
   }
   return out;
 }
@@ -824,4 +835,296 @@ export function withImmediateStart(args: {
   if (!past && !today && !saidNow) return unchanged;
   const { starts_at: _dropped, ...rest } = args.toolArgs;
   return { args: rest, dropped: true };
+}
+
+// ── #4599 B4: a code the host limits to a ticket type covers only it ────────
+
+/**
+ * Production (Tinoe's Yard, Nov 2026): the host asked for 100% codes "for
+ * regular tickets only"; every code Ari created targeted the whole event, so
+ * any ticket type could be discounted. The server now reads the targeted
+ * event's ticket types and, when the host's words name one, the proposal
+ * targets exactly that ticket type (narrowing only), or Ari asks.
+ */
+export interface DiscountEventTier {
+  id: string;
+  name: string;
+  event_id: string;
+}
+
+export type DiscountTicketScopeVerdict =
+  | { kind: "unchanged" }
+  | {
+    kind: "retarget";
+    args: Record<string, unknown>;
+    tiers: DiscountEventTier[];
+  }
+  | {
+    kind: "ask";
+    message: string;
+    reason:
+      | "excluded_tier"
+      | "unknown_tier"
+      | "other_tier"
+      | "not_event_target"
+      | "tier_not_in_event";
+  };
+
+function scopeWords(value: string): string {
+  return value.normalize("NFKC").toLocaleLowerCase()
+    .replace(/['’‘`]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const TIER_EXCLUDED_BEFORE =
+  /\b(?:except|excluding|exclude|not|but not|apart from|other than|besides)\s+(?:(?:for|on|the|our|my|your)\s+)*$/;
+const TIER_TICKET_AFTER =
+  /^\s*(?:tickets?|tiers?|ticket (?:class|classes|type|types)|class|only|ones?|guests?)\b/;
+const TIER_ONLY_BEFORE =
+  /\b(?:only|just|exclusively|limited to)\s+(?:(?:for|on|to|the|our|my|work|works|apply|applies|valid|be|used|use)\s+)*$/;
+const RESTRICTIVE_TICKET_CUE =
+  /\b(?:only|just|exclusively|limited to|except|excluding)\b/;
+
+/**
+ * The event's ticket types the host's words name, and how: "regular
+ * tickets", "the regular ticket", "VIP only", "only for the regular" include;
+ * "except VIP", "not VIP" exclude. A tier word used about something else
+ * ("regular customers") names nothing.
+ */
+export function hostNamedTicketTiers(
+  text: string,
+  tiers: readonly DiscountEventTier[],
+): { include: DiscountEventTier[]; exclude: DiscountEventTier[] } {
+  const words = ` ${scopeWords(text)} `;
+  const include: DiscountEventTier[] = [];
+  const exclude: DiscountEventTier[] = [];
+  for (const tier of tiers) {
+    const name = scopeWords(tier.name ?? "");
+    if (!name) continue;
+    let index = words.indexOf(` ${name} `);
+    while (index >= 0) {
+      const before = words.slice(Math.max(0, index - 60), index + 1);
+      const after = words.slice(index + name.length + 1);
+      if (TIER_EXCLUDED_BEFORE.test(before)) {
+        if (!exclude.includes(tier)) exclude.push(tier);
+      } else if (
+        TIER_TICKET_AFTER.test(after) || TIER_ONLY_BEFORE.test(before)
+      ) {
+        if (!include.includes(tier)) include.push(tier);
+      }
+      index = words.indexOf(` ${name} `, index + 1);
+    }
+  }
+  return { include: include.filter((tier) => !exclude.includes(tier)), exclude };
+}
+
+const CLASS_NOISE = new Set([
+  "a",
+  "an",
+  "all",
+  "any",
+  "each",
+  "every",
+  "the",
+  "this",
+  "that",
+  "these",
+  "those",
+  "my",
+  "our",
+  "your",
+  "its",
+  "their",
+  "for",
+  "of",
+  "on",
+  "to",
+  "only",
+  "just",
+  "off",
+  "free",
+  "per",
+  "total",
+  "max",
+  "maximum",
+  "first",
+  "last",
+  "up",
+  "more",
+  "extra",
+  "other",
+  "remaining",
+  "available",
+  "paid",
+  "discount",
+  "discounted",
+  "event",
+  "events",
+  "ticket",
+  "class",
+  "type",
+  "types",
+  "and",
+  "or",
+  "percent",
+  "people",
+  "person",
+  "guests",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "twenty",
+  "fifty",
+  "hundred",
+  "work",
+  "works",
+  "valid",
+  "use",
+  "used",
+  "be",
+  "it",
+  "code",
+  "codes",
+  "except",
+  "excluding",
+  "not",
+]);
+
+/**
+ * A ticket class the host restricts to ("only student tickets") that none of
+ * the event's ticket types is called. Null when every class word is a known
+ * tier, a count, or a common word.
+ */
+export function unknownTicketClass(
+  text: string,
+  tiers: readonly DiscountEventTier[],
+): string | null {
+  const words = scopeWords(text);
+  if (!RESTRICTIVE_TICKET_CUE.test(words)) return null;
+  const tierTokens = new Set(
+    tiers.flatMap((tier) => scopeWords(tier.name ?? "").split(" ")),
+  );
+  const phrase =
+    /\b([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)?) (?:tickets?|tiers?|ticket class(?:es)?|ticket types?)\b/gu;
+  for (const match of words.matchAll(phrase)) {
+    const left = match[1].split(" ").filter((word) =>
+      !CLASS_NOISE.has(word) && !/^\d+$/.test(word)
+    );
+    if (left.length === 0) continue;
+    if (left.every((word) => tierTokens.has(word))) continue;
+    return left.join(" ");
+  }
+  return null;
+}
+
+/**
+ * I-ARI-DISCOUNT-NAMED-TIER-ONLY (#4599, declared in its test): a create_discount proposal whose owner words name a ticket type of the targeted event targets only that ticket type (a whole-event target is narrowed to it, never widened); an excluded, unknown or mismatched ticket type asks before any card.
+ */
+export function discountTicketScope(input: {
+  args: Record<string, unknown>;
+  hostText: string;
+  /** Every live ticket type of the events the proposal targets. */
+  tiers: readonly DiscountEventTier[];
+}): DiscountTicketScopeVerdict {
+  const targets = Array.isArray(input.args.targets)
+    ? input.args.targets.filter((raw): raw is Record<string, unknown> =>
+      raw !== null && typeof raw === "object" && !Array.isArray(raw)
+    )
+    : [];
+  if (targets.length === 0) return { kind: "unchanged" };
+  const code = typeof input.args.code === "string" && input.args.code.trim()
+    ? normaliseAriDiscountCode(input.args.code)
+    : null;
+  const subject = code ?? "this discount";
+  const tierNames = [
+    ...new Set(input.tiers.map((tier) => tier.name.trim()).filter(Boolean)),
+  ];
+  const pick = tierNames.length > 0
+    ? ` You can pick ${listInWords(tierNames)}.`
+    : "";
+  const named = hostNamedTicketTiers(input.hostText, input.tiers);
+  if (named.exclude.length > 0) {
+    return {
+      kind: "ask",
+      reason: "excluded_tier",
+      message: `Which ticket types should ${subject} cover?${pick}`,
+    };
+  }
+  if (named.include.length === 0) {
+    const unknown = unknownTicketClass(input.hostText, input.tiers);
+    if (!unknown) return { kind: "unchanged" };
+    return {
+      kind: "ask",
+      reason: "unknown_tier",
+      message: `This event has no "${unknown}" ticket type. Which ticket types should ${subject} cover?${pick}`,
+    };
+  }
+  const wanted = new Set(named.include.map((tier) => tier.id));
+  const wantedNames = listInWords([
+    ...new Set(named.include.map((tier) => tier.name.trim())),
+  ]);
+  const next: Record<string, unknown>[] = [];
+  let changed = false;
+  for (const target of targets) {
+    if (target.target_kind === "event" && typeof target.target_id === "string") {
+      const inEvent = named.include.filter((tier) =>
+        tier.event_id === target.target_id
+      );
+      if (inEvent.length === 0) {
+        return {
+          kind: "ask",
+          reason: "tier_not_in_event",
+          message: `That event has no ${wantedNames} ticket type. Which ticket types should ${subject} cover?${pick}`,
+        };
+      }
+      for (const tier of inEvent) {
+        next.push({ target_kind: "ticket_type", target_id: tier.id });
+      }
+      changed = true;
+    } else if (target.target_kind === "ticket_type") {
+      if (typeof target.target_id !== "string" || !wanted.has(target.target_id)) {
+        return {
+          kind: "ask",
+          reason: "other_tier",
+          message: `You asked for ${wantedNames} tickets only. Should ${subject} cover just ${wantedNames} tickets?`,
+        };
+      }
+      next.push({ target_kind: "ticket_type", target_id: target.target_id });
+    } else {
+      return {
+        kind: "ask",
+        reason: "not_event_target",
+        message: `Which event's ${wantedNames} tickets should ${subject} cover?`,
+      };
+    }
+  }
+  if (!changed && input.args.scope_kind === "items") {
+    return { kind: "unchanged" };
+  }
+  const seen = new Set<string>();
+  const deduped = next.filter((target) => {
+    const id = String(target.target_id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return {
+    kind: "retarget",
+    args: { ...input.args, scope_kind: "items", targets: deduped },
+    tiers: named.include.filter((tier) => seen.has(tier.id)),
+  };
+}
+
+/** The owner sentence a ticket-scope ask is said with (before any card). */
+export function refuseDiscountTicketScope(message: string): never {
+  return refuse(message);
 }

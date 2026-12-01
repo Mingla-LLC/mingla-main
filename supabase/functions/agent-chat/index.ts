@@ -110,6 +110,7 @@ import {
 } from "../_shared/money/proposeReadiness.ts";
 import {
   bindDiscountTargetDefault,
+  bindDiscountTicketScope,
   bindOwnerNoteProposal,
   bindProposalTimezone,
 } from "../_shared/agentAri10xTools.ts";
@@ -448,6 +449,7 @@ import {
 } from "../_shared/ariClaimCheck.ts";
 import { objectStatusReadPlan } from "../_shared/ariStatusRead.ts";
 import {
+  DISCOUNT_PROPOSAL_REFUSED_CODE,
   groundedDiscountProposalArgs,
   withHostStatedDiscountCode,
 } from "../_shared/ariDiscountArgs.ts";
@@ -10250,8 +10252,24 @@ async function discountTargetTitles(
       }),
     ),
   ].slice(0, 20);
-  if (ids.length === 0) return null;
-  const { data, error } = await client.from("events")
+  const tierIds = [
+    ...new Set(
+      targets.flatMap((raw) => {
+        const target = raw && typeof raw === "object" && !Array.isArray(raw)
+          ? raw as Record<string, unknown>
+          : null;
+        return target?.target_kind === "ticket_type" &&
+            typeof target.target_id === "string" &&
+            /^[0-9a-f-]{36}$/i.test(target.target_id)
+          ? [target.target_id]
+          : [];
+      }),
+    ),
+  ].slice(0, 20);
+  if (ids.length === 0 && tierIds.length === 0) return null;
+  const { data, error } = ids.length === 0
+    ? { data: [], error: null }
+    : await client.from("events")
     .select("id,title")
     .eq("brand_id", brandId)
     .in("id", ids);
@@ -10266,6 +10284,34 @@ async function discountTargetTitles(
   for (const row of data as Array<Record<string, unknown>>) {
     if (typeof row.id === "string" && typeof row.title === "string") {
       out[row.id] = row.title.slice(0, 120);
+    }
+  }
+  // #4599 B4: the card names the ticket types a code covers ("Regular
+  // tickets, Tinoe's Night"), not just "One ticket type".
+  if (tierIds.length > 0) {
+    const { data: tiers, error: tierError } = await client.from("ticket_types")
+      .select("id,name,events!inner(title,brand_id)")
+      .in("id", tierIds)
+      .eq("events.brand_id", brandId);
+    if (tierError || !tiers) {
+      console.warn(
+        "[agent-chat] discount ticket titles unavailable",
+        JSON.stringify({ code: tierError?.code ?? null }),
+      );
+    } else {
+      for (const row of tiers as Array<Record<string, unknown>>) {
+        const joined = row.events as unknown;
+        const event = (Array.isArray(joined) ? joined[0] : joined) as
+          | { title?: unknown }
+          | null;
+        if (typeof row.id !== "string" || typeof row.name !== "string") {
+          continue;
+        }
+        const eventTitle = typeof event?.title === "string"
+          ? `, ${event.title}`
+          : "";
+        out[row.id] = `${row.name} tickets${eventTitle}`.slice(0, 120);
+      }
     }
   }
   return Object.keys(out).length > 0 ? out : null;
@@ -10441,6 +10487,62 @@ async function commitPendingTurnBase(args: {
     })),
     args.scopeText,
   );
+  // #4599 B4 (I-ARI-DISCOUNT-NAMED-TIER-ONLY): every discount proposal path
+  // ends here. A code the host limited to a ticket type targets only that
+  // ticket type, or Ari asks; a whole-event code is never built for it.
+  if (args.toolName === "create_discount") {
+    try {
+      if (args.batchItems?.length) {
+        const bound: AriBatchProposal["items"] = [];
+        for (const item of args.batchItems) {
+          bound.push({
+            index: item.index,
+            args: await bindDiscountTicketScope(
+              args.toolName,
+              item.args,
+              args.callerClient,
+              scopeText,
+            ),
+          });
+        }
+        args.batchItems = bound;
+      } else {
+        args.toolArgs = await bindDiscountTicketScope(
+          args.toolName,
+          args.toolArgs,
+          args.callerClient,
+          scopeText,
+        );
+      }
+    } catch (err: unknown) {
+      if (
+        !(err instanceof ToolError) ||
+        err.code !== DISCOUNT_PROPOSAL_REFUSED_CODE
+      ) throw err;
+      return await commitTextTurnBase({
+        understandFirst: args.understandFirst,
+        client: args.client,
+        userId: args.userId,
+        conversationId: args.conversationId,
+        clientTurnId: args.clientTurnId,
+        previousState: args.previousState,
+        nextState: args.previousState,
+        expectedRevision: args.expectedRevision,
+        previousSummary: args.previousSummary,
+        text: err.message,
+        classification: `${args.classification}_ticket_scope_question`,
+        brief: args.brief,
+        briefBrandId: args.briefBrandId,
+        startedAt: args.startedAt,
+        meter: args.meter,
+        activityDetail: args.activityDetail,
+        pace: args.pace,
+        legacyPaceHold: args.legacyPaceHold,
+        clientStreams: args.clientStreams,
+        scheduleHousekeeping: args.scheduleHousekeeping,
+      });
+    }
+  }
   const proposalStatedScope = await resolveAriStatedScope(
     args.client,
     args.brandId ?? null,
