@@ -35,6 +35,7 @@ import { renderBlastFollowPanelHtml } from "./marketingBlastFollow.ts";
 // email-assets fallback URL with a live default.
 import { minglaLogoUrl } from "./brandAssets.ts";
 import { resolveRuntimeString } from "./runtimeConfig.ts";
+import { imageBlockIsStandalone, renderEmailImageTokens } from "./marketingEmailImage.ts";
 
 const { BRAND_ORANGE, BRAND_INK, BRAND_MUTED, BRAND_BG_SOFT, BRAND_BORDER } =
   SHELL_TOKENS;
@@ -194,7 +195,11 @@ export function renderMarketingEmail(
   // unwrapped and still wrap ordinary prose. Compact chips are inline `<a>`
   // pills and stay inside their paragraph, which is what makes
   // "don't miss {{event:x|compact}} on Friday" read as one sentence.
-  const reflowed = reflowParagraphs(substituted, eventBlockIsStandalone);
+  // #4656 — a block that is only a photo token is an image, not a paragraph.
+  const reflowed = reflowParagraphs(
+    substituted,
+    (block) => eventBlockIsStandalone(block) || imageBlockIsStandalone(block),
+  );
 
   // Step 2 — event-card token replacement.
   // ORCH-0891 M2: extract optional `|size` suffix and dispatch to size-specific
@@ -212,6 +217,14 @@ export function renderMarketingEmail(
     },
   );
 
+  // Step 2.5 — #4656 photos. `{{image:URL}}` becomes an email-safe <img> when
+  // the URL is a composer upload on this project's storage; anything else is
+  // removed. Runs before link tracking (an <img src> is not a link).
+  const withImages = renderEmailImageTokens(
+    withEventCards,
+    Deno.env.get("SUPABASE_URL") ?? null,
+  );
+
   // Step 3 — collect + rewrite links to trackable URLs.
   // Tracking origin defaults to the Supabase function endpoint so it works
   // without DNS rewrite. Operators who set up a clean `m.usemingla.com` or
@@ -219,7 +232,7 @@ export function renderMarketingEmail(
   // click function can override via the MINGLA_TRACKING_LINK_ORIGIN env.
   const trackingOrigin = getTrackingLinkOrigin();
   const links: RenderedLink[] = [];
-  const withTrackingLinks = withEventCards.replace(
+  const withTrackingLinks = withImages.replace(
     HREF_RE,
     (_match, quote: string, destination: string) => {
       const trackingId = generateTrackingId();
@@ -280,7 +293,9 @@ export function renderMarketingEmail(
   // pass would run all 17 paragraphs together in the plain-text alternative
   // exactly the way the HTML used to. Turn block boundaries back into
   // newlines BEFORE stripping, so the text part keeps the author's shape.
-  let text = withEventCards
+  // #4656 — built from `withImages`, so a photo token never reaches the text
+  // part (an <img> carries no words and is stripped below).
+  let text = withImages
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|tr|h[1-6]|li|blockquote)>/gi, "\n\n")

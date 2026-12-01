@@ -58,6 +58,28 @@ const EXT_BY_MIME: Record<string, string> = {
 export const uploadMarketingMmsImage = async (
   brandId: string,
   input: BrandCoverAssetInput,
+): Promise<string> => uploadMarketingImage(brandId, input, "marketing-mms/");
+
+/**
+ * #4656 — a photo for an EMAIL Blast. Same bucket, size and type rules as a
+ * picture message (JPEG / PNG / GIF under 5 MB — every inbox renders those;
+ * webp still fails in Outlook), stored under `${brandId}/marketing-email/` so the
+ * send path can allow exactly that folder. Returns the VERIFIED public URL the
+ * composer stores as an `{{image:URL}}` token.
+ */
+export const uploadMarketingEmailImage = async (
+  brandId: string,
+  input: BrandCoverAssetInput,
+): Promise<string> => uploadMarketingImage(brandId, input, "marketing-email/");
+
+/** The public folder an email Blast image must live in (the send path checks it). */
+export const MARKETING_EMAIL_IMAGE_FOLDER = "marketing-email";
+
+const uploadMarketingImage = async (
+  brandId: string,
+  input: BrandCoverAssetInput,
+  // The key prefix, slash included (the ORCH-1282 gate reads `marketing-mms/`).
+  folder: "marketing-mms/" | "marketing-email/",
 ): Promise<string> => {
   const contentType = resolveBrandCoverContentType(input);
   if (contentType === null || !MMS_ALLOWED_MIME_TYPES.has(contentType)) {
@@ -90,7 +112,7 @@ export const uploadMarketingMmsImage = async (
 
   const token = generateBrandCoverPathToken();
   const ext = EXT_BY_MIME[contentType] ?? "jpg";
-  const storagePath = `${brandId}/marketing-mms/${token}.${ext}`;
+  const storagePath = `${brandId}/${folder}${token}.${ext}`;
 
   const { error: uploadError } = await supabase.storage
     .from(BRAND_COVERS_BUCKET)
@@ -107,7 +129,7 @@ export const uploadMarketingMmsImage = async (
     .from(BRAND_COVERS_BUCKET)
     .getPublicUrl(storagePath);
 
-  // Prove Twilio can reach it (HEAD/GET) before it is written into any payload.
+  // Prove a third party (Twilio, or an inbox) can reach it before it is used.
   await verifyBrandCoverPublicUrl(data.publicUrl);
   return data.publicUrl;
 };
