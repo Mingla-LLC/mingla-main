@@ -54,6 +54,7 @@ DECLARE
   k_none  uuid := gen_random_uuid();
   k_saw   uuid := gen_random_uuid();
   v_sub   uuid;
+  v_outsider uuid;
 BEGIN
   -- Media library items (rows only: register normally checks storage, the trigger reads the rows).
   INSERT INTO public.site_media (id, kind, bucket, path, thumb_path, bytes, thumb_bytes, width, height, duration_seconds, alt, uploaded_by) VALUES
@@ -167,10 +168,14 @@ BEGIN
   PERFORM pg_temp.v_assert(v->'missing' = '["showed_up","paying_host"]'::jsonb, 'VH-S6 the report names what it cannot join yet');
   RESET ROLE;
   SET LOCAL ROLE authenticated;
-  PERFORM set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  -- A signed-in person with no staff seat: one id for both claim forms, and no email claim.
+  v_outsider := gen_random_uuid();
+  PERFORM set_config('request.jwt.claim.sub', v_outsider::text, true);
+  PERFORM set_config('request.jwt.claim.email', '', true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_outsider, 'role', 'authenticated')::text, true);
   v_state := pg_temp.v_state(format($$SELECT public.admin_form_video_report(%L, NULL, NULL)$$, v_form));
-  PERFORM pg_temp.v_assert(v_state LIKE '42501%', 'VH-S6 a non-staff user is refused');
+  PERFORM pg_temp.v_assert(v_state LIKE '42501%',
+    format('VH-S6 a non-staff user is refused (got %s; uid=%s can_view=%s)', v_state, auth.uid(), public.forms_can_view()));
   RESET ROLE;
   PERFORM pg_temp.v_assert(NOT has_function_privilege('anon', 'public.admin_form_video_report(uuid,timestamptz,timestamptz)', 'EXECUTE'), 'VH-S6 anon cannot read the report');
 END
