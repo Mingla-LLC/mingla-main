@@ -202,3 +202,44 @@
 /* #4452 §2.8 in-form booking */
 :is([data-landing], :root) .fk-booking { display: grid; gap: 12px; margin-top: 8px; }
 :is([data-landing], :root) .fk-booking h3 { margin: 0; font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: 26px; }
+/* #4238 wave 2 — the "You're booked" nudge into Mingla Host. Every business
+   type's words are in the HTML; [data-booked-type] (generic until the client
+   switch runs) shows one. Device words use the global data-cta-when /
+   data-cta-mark rules keyed on <html data-platform>. */
+:is([data-landing], :root) .bk-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
+:is([data-landing], :root) .bk-head { max-width: none; }
+:is([data-landing], :root) .bk-side { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+@media (min-width: 900px) {
+  :is([data-landing], :root) .bk-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 48px; }
+  :is([data-landing], :root) .bk-head { position: sticky; top: calc(var(--ap-nav, 72px) + 24px); }
+}
+:is([data-landing], :root) [data-booked-type] [data-bt] { display: none; }
+:is([data-landing], :root) [data-booked-type="generic"] [data-bt="generic"],
+:is([data-landing], :root) [data-booked-type="events"] [data-bt="events"],
+:is([data-landing], :root) [data-booked-type="restaurants"] [data-bt="restaurants"],
+:is([data-landing], :root) [data-booked-type="hotels"] [data-bt="hotels"] { display: block; }
+:is([data-landing], :root) .bk-card { background: #fff; color: #111110; border-radius: 24px; padding: 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+:is([data-landing], :root) .bk-eyebrow { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: #c2410c; }
+:is([data-landing], :root) .bk-title { margin: 0 0 8px; font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: clamp(26px, 3vw, 32px); line-height: 1.08; }
+:is([data-landing], :root) .bk-sub { margin: 0 0 14px; font-size: 15px; line-height: 1.45; color: #4d4943; }
+:is([data-landing], :root) .bk-chat { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 18px; background: #f4f1ea; }
+:is([data-landing], :root) .bk-chat-head { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #4d4943; }
+:is([data-landing], :root) .bk-ari-dot { display: inline-flex; width: 22px; height: 22px; border-radius: 999px; align-items: center; justify-content: center; background: #eb7825; color: #111110; font-size: 13px; font-weight: 700; }
+:is([data-landing], :root) .bk-bubble { margin: 0; max-width: 88%; padding: 10px 12px; border-radius: 16px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+:is([data-landing], :root) .bk-bubble p { margin: 0; }
+:is([data-landing], :root) .bk-user { align-self: flex-end; background: #111110; color: #fff; border-bottom-right-radius: 6px; }
+:is([data-landing], :root) .bk-ari { align-self: flex-start; background: #fff; color: #111110; border: 1px solid #e7e3da; border-bottom-left-radius: 6px; display: flex; flex-direction: column; gap: 8px; }
+:is([data-landing], :root) .bk-pills { display: flex; gap: 6px; }
+:is([data-landing], :root) .bk-pill { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px; border: 1px solid #d8d3c8; font-size: 13px; font-weight: 600; }
+:is([data-landing], :root) .bk-pill-on { background: #111110; border-color: #111110; color: #fff; }
+:is([data-landing], :root) .bk-note { margin: 0; font-size: 13px; color: #66625a; }
+:is([data-landing], :root) .bk-cta { width: 100%; box-sizing: border-box; min-height: 52px; padding: 8px 16px; text-align: center; line-height: 1.25; }
+:is([data-landing], :root) .bk-qr { display: flex; align-items: center; gap: 12px; font-size: 13px; color: #4d4943; }
+:is([data-landing], :root) .bk-qr svg { flex: none; }
+:is([data-landing], :root) .bk-help { display: flex; gap: 10px; align-items: flex-start; padding-top: 14px; border-top: 1px solid #e7e3da; font-size: 13.5px; line-height: 1.45; color: #4d4943; }
+:is([data-landing], :root) .bk-help svg { flex: none; margin-top: 1px; color: #111110; }
+:is([data-landing], :root) .bk-help p { margin: 0; }
+:is([data-landing], :root) .bk-help strong { color: #111110; }
+:is([data-landing], :root) .bk-call-title { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+:is([data-landing], :root) .bk-bullets { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.5; opacity: 0.9; }
+:is([data-landing], :root) .bk-later { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: inherit; text-decoration: underline; }
