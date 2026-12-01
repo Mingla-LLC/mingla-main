@@ -749,14 +749,13 @@ GRANT EXECUTE ON FUNCTION public.admin_form_session_link_record(uuid, uuid) TO a
 -- 7. The schedule: every 5 minutes (pure SQL job)
 -- ---------------------------------------------------------------------------
 DO $cron$
-DECLARE
-  v_job bigint;
 BEGIN
   IF to_regnamespace('cron') IS NULL THEN
     RAISE NOTICE '#4238: pg_cron unavailable; forms-sessions-sweep not scheduled'; RETURN;
   END IF;
-  SELECT jobid INTO v_job FROM cron.job WHERE jobname = 'forms-sessions-sweep';
-  IF v_job IS NOT NULL THEN PERFORM cron.unschedule(v_job); END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'forms-sessions-sweep') THEN
+    PERFORM cron.unschedule('forms-sessions-sweep');
+  END IF;
   PERFORM cron.schedule('forms-sessions-sweep', '*/5 * * * *', $job$SELECT public.forms_sessions_sweep()$job$);
 END;
 $cron$;

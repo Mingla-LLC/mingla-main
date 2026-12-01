@@ -830,7 +830,8 @@ export function phase3dContractDigest(manifest) {
 // issue #4490 no cash over phone money: registered migration 20281214004490 in the #1857, #1931 and #2117 replay inventories (it patches pg_venue_order_finalize_payment, pg_venue_order_mint_refund and biz_venue_tab_close in place and adds issue_4490_mark_card_bill_cancelled over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // issue #4490 venue refund reference: registered migration 20281215004490 in the #1857, #1931 and #2117 replay inventories after 20281214004490; the #1931 and #2117 filtered replays skip both (EXACT filenames), as they skip the ops_stock and ops_o5 migrations whose function bodies they patch; covered by the unfiltered full-chain lanes and the #3645 D1 implementor suite; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #3969 step 3 profile access: listed migration 20281216003969 (renamed from 20281214003969 to sort after 20281215004490) after 20281215004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "98cd37b90b97e43ce935097dad228f5d80763b5d726875428383ddc5505d445c";
+// #4238 unfinished forms CI fix: #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "020d174a30d08cf007ad2647ab85206bcd57052693640ad32b272053cd1a16d3";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
