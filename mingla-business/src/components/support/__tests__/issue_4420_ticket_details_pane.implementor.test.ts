@@ -41,7 +41,8 @@ describe("#4420 support ticket details pane", () => {
     );
     const m = Object.fromEntries(pending.map((r) => [r.key, r.value]));
     expect(m.shared).toBe("Only you");
-    expect(m.status).toBe("Waiting on you");
+    // [TEST-MOD #4677 round 2] no "Waiting on you": the status follows who spoke last.
+    expect(m.status).toBe("Waiting on Mingla");
     expect(m.topic).toBeUndefined();
     expect(m.next_update).toBeTruthy();
     const closed = supportTicketDetails({ ...base, status: "closed" }, { nowMs: now });

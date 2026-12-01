@@ -71,6 +71,10 @@
 --    (claim_support_ticket with p_take_over, an internal takeover note,
 --    "{name} from Mingla joined" for the host) and one assignee
 --    (assigned_staff_id and the request's owners kept in step both ways).
+-- Round 2 of the walkthrough: the panel's last line is a person's words
+--    (never a system line); a host's request reads by the subject they typed
+--    before the first-line rule; a host reply takes a request out of In
+--    review back to To do; "Reopened automatically" is staff-only.
 -- 6. Data: every open support conversation with no open request gets one
 --    (idempotent: run twice, it adds nothing). This moves the open
 --    "Internal only" staff conversations (#1026 to #1030 in production) and
@@ -101,15 +105,28 @@ REVOKE ALL ON FUNCTION public.issue_4677_topic_label(text) FROM PUBLIC, anon, au
 -- once links are removed, spaces collapsed, at most 80 characters (79 and an
 -- ellipsis when longer). NULL when nothing usable is left (the caller falls
 -- back), so a card title (3 to 160 characters, one line) always fits.
+-- Round 2 (Seth's walkthrough): a label left dangling by a removed link
+-- ("Receipt: https://…") goes too: a trailing "word:" of up to three words
+-- after the last full stop is dropped ("My payout failed. Receipt:" reads
+-- "My payout failed."); a longer lead-in only loses its colon.
 CREATE FUNCTION public.issue_4677_message_title(p_text text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE v_line text; v_t text;
+DECLARE v_line text; v_t text; v_head text; v_tail text;
 BEGIN
   IF p_text IS NULL THEN RETURN NULL; END IF;
   FOREACH v_line IN ARRAY regexp_split_to_array(normalize(p_text, NFC), E'\\r\\n|\\r|\\n') LOOP
     v_t := regexp_replace(v_line, '(https?://|www\.)[^[:space:]]+', ' ', 'gi');
     v_t := btrim(regexp_replace(v_t, '[[:space:][:cntrl:]]+', ' ', 'g'));
+    WHILE v_t ~ ':$' LOOP
+      v_head := substring(v_t FROM '^(.*[.!?…])[^.!?…]*$');
+      v_tail := btrim(substr(v_t, COALESCE(char_length(v_head), 0) + 1));
+      IF cardinality(regexp_split_to_array(v_tail, ' ')) <= 3 THEN
+        v_t := btrim(COALESCE(v_head, ''));
+      ELSE
+        v_t := btrim(regexp_replace(v_t, '[[:space:]]*:+$', ''));
+      END IF;
+    END LOOP;
     EXIT WHEN v_t <> '';
   END LOOP;
   IF v_t IS NULL OR v_t = '' THEN RETURN NULL; END IF;
@@ -135,20 +152,47 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_host_fallback_title(uuid) FROM PUBLIC, anon, authenticated;
 
--- The host's first message as a title (NULL when it has no usable words or
--- the conversation is not a host's). Read only by the Support panel for
--- admins and Support staff (issue_4677_display_title); never stored on a
--- card, so no Work-board-only read path can carry it.
+-- The subject a host typed, or NULL when the conversation has none of its
+-- own: empty, a default the server filled in (the topic's name or "Help
+-- request", issue_4382_create_customer_ticket and the website path), or
+-- the first line of the message copied in because the subject was left
+-- empty.
+CREATE FUNCTION public.issue_4677_host_subject(p_subject text, p_first_message text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT CASE
+    WHEN btrim(COALESCE(p_subject, '')) = '' THEN NULL
+    WHEN btrim(p_subject) IN ('Payouts', 'Tickets and check-in', 'Events', 'Venue', 'Website change', 'Something is broken',
+                              'Bookings and payments', 'An idea', 'Something is confusing', 'Account', 'Help request') THEN NULL
+    WHEN btrim(p_subject) = left(NULLIF(btrim(split_part(COALESCE(p_first_message, ''), E'\n', 1)), ''), 80) THEN NULL
+    ELSE public.issue_4677_message_title(p_subject) END
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_host_subject(text, text) FROM PUBLIC, anon, authenticated;
+
+-- The host's first message in a conversation (the text, NULL when none).
+CREATE FUNCTION public.issue_4677_host_first_message(p_support_ticket_id uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT m.content FROM public.support_tickets st JOIN public.messages m ON m.conversation_id = st.conversation_id
+   WHERE st.id = p_support_ticket_id AND m.deleted_at IS NULL AND m.is_internal IS NOT TRUE
+     AND m.sender_id IS NOT NULL AND m.message_type IS DISTINCT FROM 'system'
+     AND (m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false))
+   ORDER BY m.created_at, m.id LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_host_first_message(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The host's own words as a title: the subject they typed ("My payout is
+-- late", round 2 of Seth's walkthrough), else their first message's first
+-- line. NULL when neither has usable words or the conversation is not a
+-- host's. Read only by the Support panel for admins and Support staff
+-- (issue_4677_display_title); never stored on a card, so no
+-- Work-board-only read path can carry it.
 CREATE FUNCTION public.issue_4677_host_words_title(p_support_ticket_id uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-  SELECT public.issue_4677_message_title((
-           SELECT m.content FROM public.messages m
-            WHERE m.conversation_id = st.conversation_id AND m.deleted_at IS NULL AND m.is_internal IS NOT TRUE
-              AND m.sender_id IS NOT NULL AND m.message_type IS DISTINCT FROM 'system'
-              AND (m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false))
-            ORDER BY m.created_at, m.id LIMIT 1))
+  SELECT COALESCE(public.issue_4677_host_subject(st.subject, fm.content), public.issue_4677_message_title(fm.content))
     FROM public.support_tickets st
+    CROSS JOIN LATERAL (SELECT public.issue_4677_host_first_message(st.id) AS content) fm
    WHERE st.id = p_support_ticket_id AND st.visibility <> 'internal' AND st.origin <> 'staff'
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_host_words_title(uuid) FROM PUBLIC, anon, authenticated;
@@ -194,11 +238,13 @@ REVOKE ALL ON FUNCTION public.issue_4677_free_title(text, uuid, uuid) FROM PUBLI
 CREATE FUNCTION public.issue_4677_request_title_follow(p_support_ticket_id uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE v_title text; v_fallback text; v_words text; v_n integer := 0; w record; v_free text;
+DECLARE v_title text; v_fallback text; v_words text; v_line text; v_n integer := 0; w record; v_free text;
 BEGIN
   v_title := public.issue_4677_conversation_title(p_support_ticket_id);
   v_fallback := public.issue_4677_host_fallback_title(p_support_ticket_id);
   v_words := public.issue_4677_host_words_title(p_support_ticket_id);
+  -- (an earlier build stored the first line itself, before subjects were read first)
+  v_line := public.issue_4677_message_title(public.issue_4677_host_first_message(p_support_ticket_id));
   IF v_title IS NULL OR NOT EXISTS (SELECT 1 FROM public.support_tickets st WHERE st.id = p_support_ticket_id AND st.visibility <> 'internal' AND st.origin <> 'staff') THEN
     RETURN 0;
   END IF;
@@ -206,6 +252,7 @@ BEGIN
             WHERE x.auto_key = 'support_request:' || p_support_ticket_id::text AND x.kind = 'ticket' AND x.archived_at IS NULL
               AND (x.title = v_fallback OR x.title = public.issue_4677_free_title(v_fallback, p_support_ticket_id, x.id)
                    OR x.title = v_words OR x.title = public.issue_4677_free_title(v_words, p_support_ticket_id, x.id)
+                   OR x.title = v_line OR x.title = public.issue_4677_free_title(v_line, p_support_ticket_id, x.id)
                    OR x.title ~ '^(Host|Explorer) request( from .+)? \(Conversation [0-9]+\)$')
             FOR UPDATE OF x LOOP
     v_free := public.issue_4677_free_title(v_title, p_support_ticket_id, w.id);
@@ -239,7 +286,11 @@ REVOKE ALL ON FUNCTION public.issue_4677_request_conversation(uuid) FROM PUBLIC,
 
 -- Move an open request card to a group's first column (todo Waiting on us,
 -- doing Waiting on host), as Mingla, recorded on the card. No-op when it is
--- already there, closed, archived or in review.
+-- already there, closed or archived. A card waiting In review for its
+-- watcher to confirm the close is left there, except when the host writes
+-- back (todo): the request is not done, so it leaves In review (which
+-- withdraws the close, ops_4398_review_guard) and is Waiting on us again
+-- (round 2 of Seth's walkthrough: a host reply always puts the card in To do).
 CREATE FUNCTION public.issue_4677_request_card_follow(p_card_id uuid, p_grp text, p_why text) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
@@ -247,12 +298,15 @@ DECLARE c public.ops_work_cards; n public.ops_work_cards; v_before jsonb;
 BEGIN
   IF p_grp NOT IN ('todo','doing') THEN RETURN false; END IF;
   SELECT * INTO c FROM public.ops_work_cards w WHERE w.id = p_card_id FOR UPDATE;
-  IF c.id IS NULL OR c.kind <> 'ticket' OR c.status NOT IN ('todo','doing') OR c.status = p_grp
-     OR c.archived_at IS NOT NULL OR c.review_requested_at IS NOT NULL THEN
+  IF c.id IS NULL OR c.kind <> 'ticket' OR c.status NOT IN ('todo','doing') OR c.archived_at IS NOT NULL
+     OR (c.review_requested_at IS NOT NULL AND p_grp <> 'todo')
+     OR (c.status = p_grp AND c.review_requested_at IS NULL) THEN
     RETURN false;
   END IF;
   v_before := public.ops_card_snapshot(c.id);
-  UPDATE public.ops_work_cards w SET status = p_grp, revision = w.revision + 1, updated_at = now(),
+  -- The group's first column, named (a card in another column of the same
+  -- group, In review included, moves too).
+  UPDATE public.ops_work_cards w SET status = p_grp, status_id = public.ops_status_default(p_grp), revision = w.revision + 1, updated_at = now(),
          updated_by = 'system@usemingla.com', updated_via = 'system'
    WHERE w.id = c.id RETURNING w.* INTO n;
   PERFORM public.ops_card_event(c.id, 'system@usemingla.com', 'system', 'status',
@@ -315,7 +369,9 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_request_status_follow() FROM PUBLIC, anon, authenticated;
-CREATE TRIGGER issue_4677_request_status_follow AFTER UPDATE OF status ON public.ops_work_cards
+-- (OF status_id too: a move into In review, ops_request_review, writes the
+-- column only, and the group follows it in ops_4255_status_sync.)
+CREATE TRIGGER issue_4677_request_status_follow AFTER UPDATE OF status, status_id ON public.ops_work_cards
   FOR EACH ROW WHEN (NEW.kind = 'ticket' AND NEW.status IS DISTINCT FROM OLD.status AND NEW.status IN ('todo','doing'))
   EXECUTE FUNCTION public.issue_4677_request_status_follow();
 
@@ -436,6 +492,13 @@ BEGIN
         format('%s replied in Conversation %s.', left(v_who, 80), st.ticket_number), NULL, NULL, w.revision, w.revision);
       PERFORM public.ops_notify_people(w.id, v_event, public.ops_card_people(w.id, NULL), 'system@usemingla.com',
         format('%s replied: %s', left(v_who, 80), w.title), 'alert');
+      -- Round 2 of Seth's walkthrough: a host message always means Waiting
+      -- on us, so the card is in To do whatever moved it (In progress, In
+      -- review) and whether or not the conversation's status changed. A
+      -- request that follows several conversations is moved on the board only.
+      IF public.issue_4677_request_conversation(w.id) = st.id THEN
+        PERFORM public.issue_4677_request_card_follow(w.id, 'todo', format('the host wrote in Conversation %s', st.ticket_number));
+      END IF;
       v_n := v_n + 1;
     END LOOP;
   EXCEPTION WHEN others THEN
@@ -494,6 +557,8 @@ AS $$
     -- The host's words reach Support staff only.
     LEFT JOIN LATERAL (SELECT m0.* FROM public.messages m0
                         WHERE p_support AND m0.conversation_id = st.conversation_id AND m0.deleted_at IS NULL
+                          -- (round 2: a person's words, never a system line such as "Reopened automatically")
+                          AND m0.message_type IS DISTINCT FROM 'system' AND m0.sender_id IS NOT NULL
                         ORDER BY m0.created_at DESC, m0.id DESC LIMIT 1) m ON true
    WHERE w.kind = 'ticket' AND w.archived_at IS NULL AND w.parent_id IS NULL
      AND (w.status <> 'done' OR (p_closed AND w.closed_at > now() - interval '90 days'))
@@ -511,6 +576,8 @@ AS $$
     FROM public.support_tickets st
     LEFT JOIN LATERAL (SELECT m0.* FROM public.messages m0
                         WHERE p_support AND m0.conversation_id = st.conversation_id AND m0.deleted_at IS NULL
+                          -- (round 2: a person's words, never a system line such as "Reopened automatically")
+                          AND m0.message_type IS DISTINCT FROM 'system' AND m0.sender_id IS NOT NULL
                         ORDER BY m0.created_at DESC, m0.id DESC LIMIT 1) m ON true
    -- Never had a request: one closed in Work is done (a later host message
    -- opens a new one through the trigger).
@@ -856,6 +923,26 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_joined_line(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
+-- Round 2 of Seth's walkthrough: "Reopened automatically" (written by
+-- issue_4382_post_support_message when a host reply reopens a conversation)
+-- is a note for the team, never shown to the host: it is stored internal,
+-- so the restrictive messages policy hides it from the host and Explorer
+-- apps while Admin and the staff inbox still show it. "{name} from Mingla
+-- joined" stays visible to the host. Existing lines follow in the data step.
+CREATE FUNCTION public.issue_4677_staff_only_system_line() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  NEW.is_internal := true;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_staff_only_system_line() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER issue_4677_staff_only_system_line BEFORE INSERT ON public.messages
+  FOR EACH ROW WHEN (NEW.message_type = 'system' AND NEW.sender_id IS NULL AND NEW.content = 'Reopened automatically'
+                     AND NEW.is_internal IS NOT TRUE)
+  EXECUTE FUNCTION public.issue_4677_staff_only_system_line();
+
 -- The assignee moved (a claim, a takeover, a hand-off): every open request
 -- that follows this one conversation makes the new holder an owner, first,
 -- and drops a previous holder who is not a default owner (kept as the
@@ -1108,6 +1195,7 @@ BEGIN
   FOR r IN SELECT w.id, st.status AS conv_status FROM public.ops_work_cards w
              JOIN public.support_tickets st ON st.id = public.issue_4677_request_conversation(w.id)
             WHERE w.kind = 'ticket' AND w.archived_at IS NULL AND w.status IN ('todo','doing')
+              AND w.review_requested_at IS NULL  -- (a close waiting for its watcher is left alone)
               AND w.status <> CASE WHEN st.status = 'pending' THEN 'doing' ELSE 'todo' END
               AND st.status IN ('open','pending') LOOP
     IF public.issue_4677_request_card_follow(r.id, CASE WHEN r.conv_status = 'pending' THEN 'doing' ELSE 'todo' END,
@@ -1122,5 +1210,13 @@ BEGIN
     v_made := v_made + public.issue_4677_assignee_to_cards(r.id, NULL, r.assigned_staff_id);
   END LOOP;
   RAISE NOTICE 'issue_4677: % requests now owned by the person who has their conversation.', v_made;
+  -- Round 2 (idempotent): "Reopened automatically" lines already written
+  -- become staff-only, like new ones (issue_4677_staff_only_system_line).
+  UPDATE public.messages m SET is_internal = true
+   WHERE m.message_type = 'system' AND m.sender_id IS NULL AND m.content = 'Reopened automatically'
+     AND m.is_internal IS NOT TRUE
+     AND EXISTS (SELECT 1 FROM public.support_tickets st WHERE st.conversation_id = m.conversation_id);
+  GET DIAGNOSTICS v_made = ROW_COUNT;
+  RAISE NOTICE 'issue_4677: % "Reopened automatically" lines made staff-only.', v_made;
 END;
 $$;

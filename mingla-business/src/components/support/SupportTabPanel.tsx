@@ -29,21 +29,21 @@ import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 import { Pill, type PillVariant } from "../ui/Pill";
 import { SupportNewRequestForm } from "./SupportNewRequestForm";
-import { formatTicketNumber, supportCopy } from "./supportRequestModel";
+import { formatTicketNumber, supportCopy, supportListStatusKey } from "./supportRequestModel";
 
-function statusPill(status: string): { variant: PillVariant; label: string } {
-  switch (status) {
-    case "new":
-    case "open":
-      return { variant: "live", label: supportCopy("status.open") };
-    case "pending":
-      return { variant: "warn", label: supportCopy("status.pending") };
-    case "resolved":
-      return { variant: "info", label: supportCopy("status.resolved") };
-    case "closed":
-      return { variant: "draft", label: supportCopy("status.closed") };
+// #4677 round 2: the label follows who spoke last (as the thread's banner
+// does); there is no "Waiting on you".
+function statusPill(ticket: Pick<SupportTicket, "status" | "last_sender_kind">): { variant: PillVariant; label: string } {
+  const key = supportListStatusKey(ticket);
+  switch (key) {
+    case "status.closed":
+      return { variant: "draft", label: supportCopy(key) };
+    case "status.resolved":
+      return { variant: "info", label: supportCopy(key) };
+    case "status.mingla_replied":
+      return { variant: "info", label: supportCopy(key) };
     default:
-      return { variant: "draft", label: status };
+      return { variant: "live", label: supportCopy(key) };
   }
 }
 
@@ -190,7 +190,7 @@ export const SupportTabPanel: React.FC<SupportTabPanelProps> = ({
           ) : (
             <View style={styles.list}>
               {tickets.map((ticket: SupportTicket) => {
-                const pill = statusPill(ticket.status);
+                const pill = statusPill(ticket);
                 return (
                   <Pressable
                     key={ticket.id}

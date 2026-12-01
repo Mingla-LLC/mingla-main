@@ -147,10 +147,14 @@ export function titleLead(title) {
   return /[.!?…]$/.test(t) ? `${t} ` : `${t}. `;
 }
 
-/** The last line under a row: "You: …", "Note: …", or the host's words. */
+/**
+ * The last line under a row: "You: …", "Note: …", or the host's words.
+ * #4677 round 2: never a system line ("Reopened automatically"); the server
+ * already sends the latest person's message, this keeps an older answer out.
+ */
 export function lastLine(row) {
   const m = row?.last_message;
-  if (!m || typeof m.text !== "string" || !m.text.trim()) return "";
+  if (!m || m.kind === "system" || typeof m.text !== "string" || !m.text.trim()) return "";
   const text = m.text.replace(/\s+/g, " ").trim();
   return m.kind === "note" ? `Note: ${text}` : m.kind === "team" ? `You: ${text}` : text;
 }

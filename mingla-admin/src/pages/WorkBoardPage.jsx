@@ -161,13 +161,26 @@ export function WorkBoardPage() {
   // #4677 live support: while the list is on screen, a support conversation
   // change (a host message, a claim, a status) reads it again at once; the
   // poll above stays as the fallback. The channel is removed on close.
+  // Round 2 of Seth's walkthrough: the board follows too. A host reply, a
+  // Send and wait or a close moves the request's card on the server (the
+  // conversation and its column are kept in step there), so while the board
+  // is on screen the same change reads the board again at once instead of
+  // waiting up to two minutes for its poll.
   const requestsLive = supportPanel.open || !canBoard;
+  const supportLive = requestsLive || onBoard;
   const refetchRequestsRef = useRef(refetchRequests);
   useEffect(() => { refetchRequestsRef.current = refetchRequests; }, [refetchRequests]);
+  const refetchBoardRef = useRef(null);
+  useEffect(() => { refetchBoardRef.current = onBoard ? list.refetch : null; }, [onBoard, list.refetch]);
+  const requestsLiveRef = useRef(requestsLive);
+  useEffect(() => { requestsLiveRef.current = requestsLive; }, [requestsLive]);
   useEffect(() => {
-    if (!requestsLive) return undefined;
-    return subscribeRequestList(supabase, () => { refetchRequestsRef.current?.({ quiet: true }); });
-  }, [requestsLive]);
+    if (!supportLive) return undefined;
+    return subscribeRequestList(supabase, () => {
+      if (requestsLiveRef.current) refetchRequestsRef.current?.({ quiet: true });
+      refetchBoardRef.current?.({ quiet: true });
+    });
+  }, [supportLive]);
 
   // #4677: an old Support address named a conversation: open its request.
   const conversationParam = UUID_RE.test(params.get("conversation") || "") ? params.get("conversation").toLowerCase() : null;

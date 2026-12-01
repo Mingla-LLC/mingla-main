@@ -207,8 +207,14 @@ describe("#4677 live support L-6: wiring", () => {
   const composer = read("components/support/SupportComposer.jsx");
   const service = read("services/supportDeskService.js");
   it("the list subscribes while it is on screen and cleans up", () => {
-    assert.match(page, /if \(!requestsLive\) return undefined;\s*return subscribeRequestList\(supabase, /);
-    assert.match(page, /refetchRequestsRef\.current\?\.\(\{ quiet: true \}\)/);
+    // [TEST-MOD #4677 round 2] the board follows the same channel (supportLive = list on screen or board on screen).
+    assert.match(page, /const supportLive = requestsLive \|\| onBoard;/);
+    assert.match(page, /if \(!supportLive\) return undefined;\s*return subscribeRequestList\(supabase, /);
+    assert.match(page, /if \(requestsLiveRef\.current\) refetchRequestsRef\.current\?\.\(\{ quiet: true \}\)/);
+  });
+  it("round 2: a host reply (or any support change) reads the board again at once, so the card's column follows its status", () => {
+    assert.match(page, /refetchBoardRef\.current = onBoard \? list\.refetch : null;/);
+    assert.match(page, /refetchBoardRef\.current\?\.\(\{ quiet: true \}\);/);
   });
   it("the thread subscribes to its conversation, shows viewers and cleans up", () => {
     assert.match(panel, /const stop = subscribeConversation\(supabase, \{/);
@@ -258,5 +264,11 @@ describe("#4677 retest: Admin Support panel fixes", () => {
     assert.equal(titleLead(""), "");
     assert.doesNotMatch(panel, /\{r\.title\}\. <\/b>/);
     assert.equal((panel.match(/\{titleLead\(r\.title\)\}<\/b>/g) || []).length, 2);
+  });
+  it("round 2: the list's last line is a person's words (the server never sends a system line; the panel prints what it gets)", async () => {
+    const { lastLine } = await import("../lib/supportRequests.js");
+    assert.equal(lastLine({ last_message: { kind: "host", text: "GTBank, thanks." } }), "GTBank, thanks.");
+    assert.equal(lastLine({ last_message: { kind: "note", text: "Checked Stripe" } }), "Note: Checked Stripe");
+    assert.equal(lastLine({ last_message: { kind: "system", text: "Reopened automatically" } }), "");
   });
 });

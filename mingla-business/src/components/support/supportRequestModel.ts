@@ -214,7 +214,13 @@ export function isTicketClosed(status: string | null | undefined): boolean {
   return status === "closed";
 }
 
-export type SupportBannerKind = "waiting_mingla" | "waiting_you" | "resolved" | "closed";
+/**
+ * #4677 round 2 (Seth's walkthrough): the banner follows who spoke last, not
+ * the internal status. After a Mingla reply: "Mingla replied. Reply if you
+ * need anything else."; after the host's own message: "Waiting on Mingla".
+ * There is no "Waiting on you".
+ */
+export type SupportBannerKind = "waiting_mingla" | "mingla_replied" | "resolved" | "closed";
 
 export interface SupportBanner {
   kind: SupportBannerKind;
@@ -224,7 +230,7 @@ export interface SupportBanner {
 
 /** Where the request stands, for the banner at the top of the thread. */
 export function supportStatusBanner(
-  ticket: { status: string; next_update_at?: string | null },
+  ticket: { status: string; next_update_at?: string | null; last_sender_kind?: string | null },
   nowMs: number = Date.now(),
 ): SupportBanner {
   const next =
@@ -236,11 +242,125 @@ export function supportStatusBanner(
       return { kind: "closed", nextUpdateAt: null };
     case "resolved":
       return { kind: "resolved", nextUpdateAt: null };
-    case "pending":
-      return { kind: "waiting_you", nextUpdateAt: next };
     default:
-      return { kind: "waiting_mingla", nextUpdateAt: next };
+      return {
+        kind: ticket.last_sender_kind === "staff" ? "mingla_replied" : "waiting_mingla",
+        nextUpdateAt: next,
+      };
   }
+}
+
+/** The banner's words for each kind. */
+export function supportBannerTitle(kind: SupportBannerKind): string {
+  switch (kind) {
+    case "waiting_mingla":
+      return supportCopy("thread.banner_waiting_mingla");
+    case "mingla_replied":
+      return supportCopy("thread.banner_mingla_replied");
+    case "resolved":
+      return supportCopy("thread.banner_resolved");
+    case "closed":
+      return supportCopy("thread.banner_closed");
+    default: {
+      const unreachable: never = kind;
+      return unreachable;
+    }
+  }
+}
+
+/** The host's request list label: the same who-spoke-last rule as the banner. */
+export function supportListStatusKey(ticket: { status: string; last_sender_kind?: string | null }): string {
+  if (ticket.status === "closed") return "status.closed";
+  if (ticket.status === "resolved") return "status.resolved";
+  return ticket.last_sender_kind === "staff" ? "status.mingla_replied" : "status.open";
+}
+
+/**
+ * #4677 round 2: system lines the host never sees. "Reopened automatically"
+ * is a note for the team (the server stores it internal, so RLS already
+ * hides it; this also covers a line read before that change). "{name} from
+ * Mingla joined" stays visible.
+ */
+const STAFF_ONLY_SYSTEM_LINES: readonly string[] = ["Reopened automatically"];
+
+export function visibleSupportMessages<T extends { message_type?: string | null; content: string; is_internal: boolean }>(
+  messages: readonly T[],
+  staffMode: boolean,
+): T[] {
+  if (staffMode) return [...messages];
+  return messages.filter(
+    (m) =>
+      !m.is_internal &&
+      !(m.message_type === "system" && STAFF_ONLY_SYSTEM_LINES.includes(String(m.content ?? "").trim())),
+  );
+}
+
+/**
+ * #4677 round 2: on desktop web Enter sends and Shift+Enter starts a new
+ * line. Phones (native, or a touch browser) keep the keyboard's own Return
+ * (a new line). `event` is react-native-web's key event (key, shiftKey, and
+ * the DOM event for IME composition).
+ */
+export function composerEnterSends(
+  event: {
+    key?: string;
+    shiftKey?: boolean;
+    altKey?: boolean;
+    ctrlKey?: boolean;
+    metaKey?: boolean;
+    nativeEvent?: { key?: string; shiftKey?: boolean; isComposing?: boolean; keyCode?: number };
+  },
+  desktopWeb: boolean,
+): boolean {
+  if (!desktopWeb) return false;
+  const native = event.nativeEvent ?? {};
+  const key = event.key ?? native.key;
+  if (key !== "Enter") return false;
+  if (event.shiftKey ?? native.shiftKey) return false;
+  if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  if (native.isComposing || native.keyCode === 229) return false;
+  return true;
+}
+
+/** Desktop web: a web page with a fine pointer that can hover (not a phone browser). */
+export function isDesktopWebPointer(
+  os: string,
+  matchMedia: ((query: string) => { matches: boolean }) | undefined,
+): boolean {
+  if (os !== "web" || typeof matchMedia !== "function") return false;
+  try {
+    return matchMedia("(hover: hover) and (pointer: fine)").matches;
+  } catch {
+    return false;
+  }
+}
+
+/** How near the bottom (in points) still counts as "reading the newest". */
+export const THREAD_NEAR_BOTTOM = 80;
+
+export function threadNearBottom(e: {
+  contentOffset: { y: number };
+  contentSize: { height: number };
+  layoutMeasurement: { height: number };
+}): boolean {
+  return e.contentSize.height - (e.contentOffset.y + e.layoutMeasurement.height) <= THREAD_NEAR_BOTTOM;
+}
+
+/**
+ * #4677 round 2: what the thread does when its messages change. On open it
+ * goes to the newest message; a new message scrolls into view when the host
+ * is at the bottom or sent it; when they have scrolled up to read history, a
+ * "New message" pill shows instead.
+ */
+export function threadScrollAction(input: {
+  previousCount: number | null;
+  count: number;
+  nearBottom: boolean;
+  newestIsMine: boolean;
+}): "jump" | "scroll" | "pill" | "none" {
+  if (input.previousCount === null) return input.count > 0 ? "jump" : "none";
+  if (input.count <= input.previousCount) return "none";
+  return input.nearBottom || input.newestIsMine ? "scroll" : "pill";
 }
 
 /** One label–value line of the desktop Ticket details pane. */
@@ -261,6 +381,7 @@ export function supportTicketDetails(
     topic: string | null;
     visibility: "internal" | "person" | "brand" | null;
     status: string;
+    last_sender_kind?: string | null;
     created_at: string;
     last_message_at: string;
     next_update_at?: string | null;
@@ -272,14 +393,7 @@ export function supportTicketDetails(
     return Number.isFinite(ms) ? new Date(ms).toLocaleDateString() : "";
   };
   const banner = supportStatusBanner(ticket, options.nowMs);
-  const status =
-    banner.kind === "waiting_mingla"
-      ? supportCopy("thread.banner_waiting_mingla")
-      : banner.kind === "waiting_you"
-        ? supportCopy("thread.banner_waiting_you")
-        : banner.kind === "resolved"
-          ? supportCopy("thread.banner_resolved")
-          : supportCopy("details.status_closed");
+  const status = banner.kind === "closed" ? supportCopy("details.status_closed") : supportBannerTitle(banner.kind);
   const shared = options.staffMode
     ? supportCopy(`staff.visibility_${ticket.visibility ?? "person"}`)
     : ticket.visibility === "brand"

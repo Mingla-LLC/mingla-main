@@ -19,7 +19,7 @@
   "status": {
     "new": "Waiting on Mingla",
     "open": "Waiting on Mingla",
-    "pending": "Waiting on you",
+    "mingla_replied": "Mingla replied",
     "resolved": "Resolved",
     "closed": "Closed"
   },
@@ -67,7 +67,7 @@
     "retry": "Retry",
     "not_found": "We couldn't find this request. It may belong to another account.",
     "banner_waiting_mingla": "Waiting on Mingla",
-    "banner_waiting_you": "Waiting on you",
+    "banner_mingla_replied": "Mingla replied. Reply if you need anything else.",
     "banner_next_update": "Next update by {{when}}",
     "banner_resolved": "Resolved",
     "banner_resolved_body": "Reply if anything's still wrong. This reopens your request.",
@@ -95,7 +95,8 @@
     "mode_reply": "Reply",
     "mode_note": "Internal note",
     "note_placeholder": "Note for the team…",
-    "you": "You"
+    "you": "You",
+    "new_message": "New message"
   },
   "staff": {
     "staff_chip": "Staff · {{visibility}}",
