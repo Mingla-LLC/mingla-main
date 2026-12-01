@@ -33,10 +33,16 @@ import {
 import {
   ARI_EVENT_CHOICE_REQUIRED,
   ARI_EVENT_SCOPED_READS,
+  type AriActiveBrand,
+  type AriBrandChoicePayload,
   type AriBrandEvent,
+  ariHostNamesBrand,
+  ariBrandScopeDetail,
+  ariConfirmedBrandChoice,
   ariConfirmedEventChoice,
   type AriEventChoicePayload,
   ariOfferingsWithNamedEvents,
+  wrapAriBrandScopedTool,
   wrapAriEventScopedTool,
 } from "../_shared/ariNamedEventBinding.ts";
 import {
@@ -2296,6 +2302,9 @@ async function handle(req: Request): Promise<Response> {
     commitPendingTurnBase({
       ...args,
       callerClient: userClient,
+      activeBrand: activeBrand?.id
+        ? { id: activeBrand.id, name: activeBrand.name ?? null }
+        : null,
       brief: args.brief ?? conversationBriefForCommit,
       briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
       requirements: args.requirements ?? turnRequirements,
@@ -4302,17 +4311,62 @@ async function handle(req: Request): Promise<Response> {
       mergedHistory,
     );
     let pendingEventChoice: AriEventChoicePayload | null = null;
+    // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a brand-scoped read
+    // naming another brand the host didn't name asks "Did you mean <this
+    // brand>?"; a plain "yes" reads this chat's brand.
+    let pendingBrandChoice: AriBrandChoicePayload | null = null;
+    const confirmedBrandChoice = activeBrand?.id
+      ? ariConfirmedBrandChoice(semanticMessage, mergedHistory)
+      : null;
     const eventChoiceStructured = (): Record<string, unknown> | undefined =>
-      pendingEventChoice ? { ari_event_choice: pendingEventChoice } : undefined;
+      pendingEventChoice || pendingBrandChoice
+        ? {
+          ...(pendingEventChoice
+            ? { ari_event_choice: pendingEventChoice }
+            : {}),
+          ...(pendingBrandChoice
+            ? { ari_brand_choice: pendingBrandChoice }
+            : {}),
+        }
+        : undefined;
+    const loadOtherBrandName = async (
+      brandId: string,
+    ): Promise<string | null> => {
+      const { data, error } = await userClient.from("brands")
+        .select("name")
+        .eq("id", brandId)
+        .maybeSingle();
+      return !error && typeof data?.name === "string" ? data.name : null;
+    };
     const findTurnTool = (name: string, understandFirstOn: boolean) =>
-      wrapAriEventScopedTool(findAriTurnTool(name, understandFirstOn), {
-        ownerText: semanticMessage,
-        confirmedEventId: confirmedEventChoice?.event_id ?? null,
-        loadBrandEvents: loadNamedEventCandidates,
-        onChoice: (choice) => {
-          pendingEventChoice = choice;
+      wrapAriBrandScopedTool(
+        wrapAriEventScopedTool(findAriTurnTool(name, understandFirstOn), {
+          ownerText: semanticMessage,
+          confirmedEventId: confirmedEventChoice?.event_id ?? null,
+          loadBrandEvents: loadNamedEventCandidates,
+          onChoice: (choice) => {
+            pendingEventChoice = choice;
+          },
+        }),
+        {
+          ownerText: semanticMessage,
+          activeBrand: activeBrand?.id
+            ? { id: activeBrand.id, name: activeBrand.name ?? null }
+            : null,
+          confirmedActive: confirmedBrandChoice?.brand_id === activeBrand?.id,
+          loadBrandName: loadOtherBrandName,
+          onChoice: (choice) => {
+            pendingBrandChoice = choice;
+          },
+          onCheck: (check) => {
+            // Brand ids only, so the next wrong-brand case can be proven.
+            console.log(
+              "[agent-chat] brand scope check",
+              JSON.stringify({ attempt_id: attemptId, ...check }),
+            );
+          },
         },
-      });
+      );
     const proposalScopeText = ariScopeTextForTurn(
       history.map((row) => ({
         role: row.role,
@@ -7431,6 +7485,7 @@ ${boundedAgentContext}
                 step_key: "read",
                 ...directActivity,
                 ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                ...ariBrandScopeDetail(directRead.name, directRead.args, activeBrand?.id),
               }
               : null,
           })
@@ -8230,6 +8285,7 @@ ${boundedAgentContext}
                 index: activityIndex,
                 total: activityTotal,
                 ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                ...ariBrandScopeDetail(readTool.name, call.args, activeBrand?.id),
               }
               : null,
           });
@@ -8580,6 +8636,7 @@ ${boundedAgentContext}
                   step_key: "read",
                   ...toolActivity,
                   ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                  ...ariBrandScopeDetail(tool.name, modelToolCall.args, activeBrand?.id),
                 }
                 : null,
             })
@@ -8806,6 +8863,7 @@ ${boundedAgentContext}
                     step_key: "read",
                     ...secondActivity,
                     ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                    ...ariBrandScopeDetail(secondTool.name, requestedSecondArgs, activeBrand?.id),
                   },
                 });
               }
@@ -10415,6 +10473,8 @@ async function commitPendingTurnBase(args: {
   pendingClient: SupabaseClient;
   /** Caller JWT client: proposal previews must obey the same RLS as Host. */
   callerClient: SupabaseClient;
+  /** #4599 B3: the chat's brand; a proposal for another brand asks first. */
+  activeBrand?: AriActiveBrand | null;
   userId: string;
   conversationId: string;
   clientTurnId: string;
@@ -10487,6 +10547,71 @@ async function commitPendingTurnBase(args: {
     })),
     args.scopeText,
   );
+  // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a proposal for a
+  // brand other than the chat's, which the host didn't name, asks first.
+  const otherBrandIds = args.activeBrand
+    ? [
+      ...new Set(
+        [
+          args.toolArgs,
+          ...(args.batchItems ?? []).map((item) => item.args),
+        ].flatMap((item) =>
+          typeof item?.brand_id === "string" &&
+            item.brand_id !== args.activeBrand?.id
+            ? [item.brand_id]
+            : []
+        ),
+      ),
+    ]
+    : [];
+  for (const otherBrandId of otherBrandIds) {
+    const { data: otherBrand, error: otherBrandError } = await args
+      .callerClient.from("brands").select("name").eq("id", otherBrandId)
+      .maybeSingle();
+    const otherName = !otherBrandError &&
+        typeof otherBrand?.name === "string"
+      ? otherBrand.name
+      : null;
+    const named = ariHostNamesBrand(
+      scopeText,
+      otherName,
+      args.activeBrand?.name ?? null,
+    );
+    console.log(
+      "[agent-chat] brand scope check",
+      JSON.stringify({
+        tool_name: args.toolName,
+        active_brand_id: args.activeBrand?.id ?? null,
+        requested_brand_id: otherBrandId,
+        outcome: named ? "run_named" : "ask",
+      }),
+    );
+    if (named) continue;
+    const active = args.activeBrand?.name?.trim() || "this brand";
+    return await commitTextTurnBase({
+      understandFirst: args.understandFirst,
+      client: args.client,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      clientTurnId: args.clientTurnId,
+      previousState: args.previousState,
+      nextState: args.previousState,
+      expectedRevision: args.expectedRevision,
+      previousSummary: args.previousSummary,
+      text:
+        `Did you mean ${active}? This chat is on ${active}, so I haven't set up a change for another brand.`,
+      classification: `${args.classification}_brand_question`,
+      brief: args.brief,
+      briefBrandId: args.briefBrandId,
+      startedAt: args.startedAt,
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      pace: args.pace,
+      legacyPaceHold: args.legacyPaceHold,
+      clientStreams: args.clientStreams,
+      scheduleHousekeeping: args.scheduleHousekeeping,
+    });
+  }
   // #4599 B4 (I-ARI-DISCOUNT-NAMED-TIER-ONLY): every discount proposal path
   // ends here. A code the host limited to a ticket type targets only that
   // ticket type, or Ari asks; a whole-event code is never built for it.

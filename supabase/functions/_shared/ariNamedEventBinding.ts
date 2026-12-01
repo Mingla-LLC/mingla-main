@@ -483,7 +483,7 @@ export function ariReplyNamesEvent(text: string, result: unknown): string {
   return `${title}: ${trimmed}`;
 }
 
-/** ToolError code: Ari asks "Did you mean X?" before reading. */
+/** ToolError code: Ari asks "Did you mean X?" before reading (an event, or since #4599 B3 the chat's brand). */
 export const ARI_EVENT_CHOICE_REQUIRED = "EVENT_CHOICE_REQUIRED";
 
 /**
@@ -545,6 +545,212 @@ export function wrapAriEventScopedTool(
         result,
         verdict.kind === "confirmed" ? verdict.event.title : verdict.title,
       );
+    },
+  };
+}
+
+// ── #4599 B3: brand reads run on the chat's brand ───────────────────────────
+//
+// Production (Tinoe's Yard, Nov 2026): list_discounts came back empty four
+// times while a code was live, and list_events listed no events, on a turn
+// whose brand was Tinoe's Yard. The host belongs to many brands; agent-chat
+// filled brand_id only when the model left it out and never checked one the
+// model supplied. Same rule as events: the server verifies and asks, it never
+// silently moves a read. Brand scope never widens.
+
+/** Reads (and proposals) scoped by `brand_id`. */
+export const ARI_BRAND_SCOPED_READS: ReadonlySet<string> = new Set([
+  "list_events",
+  "list_discounts",
+  "list_event_orders",
+  "get_operator_snapshot",
+  "get_brand_site",
+  "get_site_workspace",
+]);
+
+export interface AriActiveBrand {
+  id: string;
+  name: string | null;
+}
+
+/** Structured payload stored on the "Did you mean <brand>?" answer. */
+export interface AriBrandChoicePayload {
+  v: 1;
+  brand_id: string;
+  tool_name: string;
+}
+
+/** True when the host's words name this brand (whole name or a distinctive word). */
+export function ariHostNamesBrand(
+  ownerText: string,
+  brandName: string | null,
+  activeBrandName?: string | null,
+): boolean {
+  if (!brandName) return false;
+  const text = normalize(ownerText);
+  const name = normalize(brandName);
+  if (!text || !name) return false;
+  if (containsPhrase(text, name)) return true;
+  const active = new Set(
+    activeBrandName ? normalize(activeBrandName).split(" ") : [],
+  );
+  const words = new Set(text.split(" "));
+  return name.split(" ").some((token) =>
+    token.length >= 4 && !GENERIC_TOKENS.has(token) && !active.has(token) &&
+    words.has(token)
+  );
+}
+
+/** What the server does with one brand-scoped call. */
+export type AriBrandCallVerdict =
+  | { kind: "run"; args: Record<string, unknown>; matchesActive: boolean }
+  | { kind: "ask"; text: string };
+
+/**
+ * I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND (#4599, declared in its test): a
+ * brand-scoped call naming another brand than the chat's runs only when the
+ * host's words name that brand; otherwise Ari asks. A plain "yes" to the
+ * question reads the chat's brand. No active brand: unchanged.
+ */
+export function verifyAriBrandScopedCall(input: {
+  toolName: string;
+  args: Record<string, unknown>;
+  ownerText: string;
+  activeBrand: AriActiveBrand | null;
+  /** The other brand's name (null when it can't be read). */
+  requestedBrandName: string | null;
+  /** The host just said "yes" to "Did you mean <active brand>?". */
+  confirmedActive?: boolean;
+}): AriBrandCallVerdict {
+  const requested = typeof input.args.brand_id === "string"
+    ? input.args.brand_id
+    : null;
+  if (
+    !ARI_BRAND_SCOPED_READS.has(input.toolName) || !input.activeBrand ||
+    !requested || requested === input.activeBrand.id
+  ) {
+    return { kind: "run", args: input.args, matchesActive: true };
+  }
+  if (input.confirmedActive) {
+    return {
+      kind: "run",
+      args: { ...input.args, brand_id: input.activeBrand.id },
+      matchesActive: true,
+    };
+  }
+  if (
+    ariHostNamesBrand(
+      input.ownerText,
+      input.requestedBrandName,
+      input.activeBrand.name,
+    )
+  ) {
+    return { kind: "run", args: input.args, matchesActive: false };
+  }
+  const active = input.activeBrand.name?.trim() || "this brand";
+  return {
+    kind: "ask",
+    text: `Did you mean ${active}? This chat is on ${active}, so I haven't checked another brand.`,
+  };
+}
+
+/** The host just confirmed the chat's brand ("Did you mean X?" → "yes"). */
+export function ariConfirmedBrandChoice(
+  ownerText: string,
+  history: ReadonlyArray<{ role?: unknown; content?: unknown }>,
+): AriBrandChoicePayload | null {
+  if (!isAriAffirmation(ownerText)) return null;
+  const last = [...history].reverse().find((row) => row.role === "assistant");
+  const choice = (last?.content as
+    | { structured?: { ari_brand_choice?: unknown } }
+    | null
+    | undefined)?.structured?.ari_brand_choice as
+      | Partial<AriBrandChoicePayload>
+      | undefined;
+  return choice?.v === 1 && typeof choice.brand_id === "string" &&
+      typeof choice.tool_name === "string"
+    ? choice as AriBrandChoicePayload
+    : null;
+}
+
+/** Brand ids only: whether a brand-scoped read ran on the chat's brand. */
+export function ariBrandScopeDetail(
+  toolName: string,
+  args: Record<string, unknown>,
+  activeBrandId: string | null | undefined,
+): { brand_matches_active: boolean } | Record<string, never> {
+  if (!activeBrandId || !ARI_BRAND_SCOPED_READS.has(toolName)) return {};
+  const requested = typeof args.brand_id === "string" ? args.brand_id : null;
+  return { brand_matches_active: !requested || requested === activeBrandId };
+}
+
+/**
+ * This turn's copy of a brand-scoped read. A different brand_id the host
+ * didn't name throws the scope-choice ToolError (Ari asks, nothing is read)
+ * and reports the choice through `onChoice`; every check is reported
+ * through `onCheck` with brand ids only.
+ */
+export function wrapAriBrandScopedTool(
+  tool: AgentTool | undefined,
+  input: {
+    ownerText: string;
+    activeBrand: AriActiveBrand | null;
+    confirmedActive?: boolean;
+    loadBrandName: (brandId: string) => Promise<string | null>;
+    onChoice?: (choice: AriBrandChoicePayload) => void;
+    onCheck?: (check: {
+      tool_name: string;
+      active_brand_id: string;
+      requested_brand_id: string;
+      outcome: "run_named" | "run_confirmed" | "ask";
+    }) => void;
+  },
+): AgentTool | undefined {
+  if (!tool || !ARI_BRAND_SCOPED_READS.has(tool.name) || !input.activeBrand) {
+    return tool;
+  }
+  const activeBrand = input.activeBrand;
+  return {
+    ...tool,
+    executor: async (args, userClient, userId, context) => {
+      const requested = typeof args.brand_id === "string"
+        ? args.brand_id
+        : null;
+      if (!requested || requested === activeBrand.id) {
+        return await tool.executor(args, userClient, userId, context);
+      }
+      const verdict = verifyAriBrandScopedCall({
+        toolName: tool.name,
+        args,
+        ownerText: input.ownerText,
+        activeBrand,
+        requestedBrandName: input.confirmedActive
+          ? null
+          : await input.loadBrandName(requested),
+        confirmedActive: input.confirmedActive,
+      });
+      input.onCheck?.({
+        tool_name: tool.name,
+        active_brand_id: activeBrand.id,
+        requested_brand_id: requested,
+        outcome: verdict.kind === "ask"
+          ? "ask"
+          : input.confirmedActive
+          ? "run_confirmed"
+          : "run_named",
+      });
+      if (verdict.kind === "ask") {
+        input.onChoice?.({
+          v: 1,
+          brand_id: activeBrand.id,
+          tool_name: tool.name,
+        });
+        throw new ToolError(ARI_EVENT_CHOICE_REQUIRED, verdict.text, {
+          user_reason: verdict.text,
+          next_step: null,
+        });
+      }
+      return await tool.executor(verdict.args, userClient, userId, context);
     },
   };
 }
