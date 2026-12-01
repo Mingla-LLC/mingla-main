@@ -6,8 +6,11 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../..");
+// #4691: hotels open in the venue layout (the Stay workspace is retired). The
+// Rooms module mounts the one managed manager for rooms and places, and
+// Availability & pricing mounts the same manager for room availability.
 const files = {
-  shell: "mingla-business/src/components/stay/StaySuiteShell.tsx",
+  shell: "mingla-business/src/components/venue/VenueSuiteShell.tsx",
   manager: "mingla-business/src/components/stay/StayInventoryManager.tsx",
   service: "mingla-business/src/services/stayInventoryService.ts",
   media: "mingla-business/src/services/stayMediaService.ts",
@@ -18,9 +21,9 @@ const files = {
 
 const required = {
   shell: [
-    "StayInventoryManager",
-    "mode={",
-    'activeModule === "rooms_places" ? "inventory" : "availability"',
+    "(await loadVenueHostScreens()).StayInventoryManager",
+    '<LazyStayInventoryManager key="rooms" brandId={brandId} venueId={venueId} mode="inventory" />',
+    'mode="availability"',
   ],
   manager: [
     "bulkCreateStayOfferings",

@@ -45,7 +45,7 @@ export function venueWriteErrorCopy(
     case "feature_not_available":
       return "This feature isn't available yet.";
     case "feature_managed":
-      return "Stays are managed in your Stay workspace.";
+      return "Rooms come with the Hotel & resort type, so they stay on.";
     case "venue_not_orderable":
       return "Table ordering can be switched on once Mingla has approved this venue.";
     case "stale_write":

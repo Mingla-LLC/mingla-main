@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../..");
 const files = {
-  shell: "mingla-business/src/components/stay/StaySuiteShell.tsx",
+  // #4691: hotels open in the venue layout; room reservations are the Rooms
+  // tab of Requests (the Stay workspace is retired).
+  shell: "mingla-business/src/components/stay/StayRequestsTabs.tsx",
   module: "mingla-business/src/components/stay/StayReservationsModule.tsx",
   detail:
     "mingla-business/src/components/stay/StayReservationManagementDetail.tsx",

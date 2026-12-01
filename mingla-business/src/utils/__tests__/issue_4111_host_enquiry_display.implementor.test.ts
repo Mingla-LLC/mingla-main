@@ -184,6 +184,11 @@ describe("thread header, context card and contact line", () => {
       label: "Open reservations",
       route: `/venue/${ID(34)}?module=reservations`,
     });
+    // #4691 — a room booking opens the venue's Requests (its Rooms tab).
+    expect(brandEnquiryContextOpen({ kind: "stay", id: ID(36), venue_id: ID(34) })).toEqual({
+      label: "Open booking",
+      route: `/venue/${ID(34)}?module=requests`,
+    });
     expect(brandEnquiryContextOpen({ kind: "venue_order", id: ID(35), venue_id: ID(34) })).toEqual({
       label: "Open order",
       route: `/venue/${ID(34)}?module=orders`,

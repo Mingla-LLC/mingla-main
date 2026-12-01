@@ -18,10 +18,19 @@
  *  - Guest code never imports this owner (the guest owner is
  *    `../guest/venueGuestScreens.ts`).
  */
-// The two workspaces themselves (LazyVenueSuites.tsx), so the classic modules
-// they import statically share this chunk with the feature modules.
+// The venue workspace itself (LazyVenueSuites.tsx), so the classic modules it
+// imports statically share this chunk with the feature modules. #4691: hotels
+// open in it too (the Stay workspace is retired), and its Stay screens below
+// load from this same chunk.
 export { VenueSuiteShell } from "../VenueSuiteShell";
-export { StaySuiteShell } from "../../stay/StaySuiteShell";
+// #4691 — Rooms, the Rooms tabs of Availability & pricing and Requests, the
+// Overview readiness card and Settings › Stay rules.
+export { StayInventoryManager } from "../../stay/StayInventoryManager";
+export { StayReservationsModule } from "../../stay/StayReservationsModule";
+export { StayStaffAvailabilityModule } from "../../stay/StayStaffAvailabilityModule";
+export { StayReadiness } from "../../stay/StayReadinessCard";
+export { StayRulesSettings } from "../../stay/StayRulesSettings";
+export { StayRequestsTabs } from "../../stay/StayRequestsTabs";
 export { VenueSpacesModule } from "../features/VenueSpacesModule";
 export { VenueAvailabilityPricingModule } from "../features/VenueAvailabilityPricingModule";
 export { VenueOffersModule } from "../features/offers/VenueOffersModule";
@@ -50,5 +59,5 @@ export {
 } from "./venueHostRoutes";
 // The Team sheet's Till PIN section (team/LazyTillPinSection.tsx).
 export { TillPinSection } from "../../team/TillPinSection";
-// The Stay venue header reads the same inventory the Stay suite shows.
+// The hotel venue header reads the same inventory the Rooms module shows.
 export { getStayInventory } from "../../../services/stayInventoryService";

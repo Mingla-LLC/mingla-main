@@ -253,10 +253,6 @@ jest.mock("../host/LazyVenueSuites", () => ({
   StaySuiteShell: (): null => null,
   VenueSuiteShell: (): null => null,
 }));
-jest.mock("../../stay/StaySuiteShell", () => ({
-  __esModule: true,
-  StaySuiteShell: (): null => null,
-}));
 jest.mock("../VenueSuiteShell", () => ({
   __esModule: true,
   VenueSuiteShell: (): null => null,

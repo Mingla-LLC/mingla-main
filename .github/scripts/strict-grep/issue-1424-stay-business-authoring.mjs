@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// MINGLA-INVARIANT: I-1424-STAY-BUSINESS-AUTHORING | issue #1424 | Stay authoring is flag-gated, Stay-only in its five core destinations and server-owned for currency and publish; venue Menu, Reservations and Waitlist reach a Stay only as feature-driven destinations, each imported once and rendered only for its own destination, so the Stay shell adds nothing to the eager web bundle and the Stay core screens render no venue screen.
-// Detail (#4490 spec 07 J and 13): the venue screens are imported statically like the venue route already loads them; table times come only through the same lazy Availability & pricing chunk; each Stay feature destination shows only its own venue module and only when the shared nav and capability filter allow it; no venue screen the venue route already holds statically is lazy-loaded by the Stay shell.
+// MINGLA-INVARIANT: I-1424-STAY-BUSINESS-AUTHORING | issue #1424 | Stay authoring is flag-gated and server-owned for currency and publish; a hotel opens in the ordinary venue layout, where its Stay screens (Rooms, room availability, room requests, the readiness card and Stay rules) load only through the Host venue owner, each render only at its own destination, and import no venue screen.
+// Detail (#4691, superseding #4490 spec 07 J and 13): the Stay workspace (StaySuiteShell) is retired. Rooms is first under Offers when Rooms (`stays`) is on; Availability & pricing and Requests gain Rooms views; the Stay readiness card heads Overview; Settings gains Stay rules without repeating Venue type and features; Rooms has no staff capability.
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -17,7 +17,10 @@ const paths = {
   create: "mingla-business/app/venue/create.tsx",
   claim: "mingla-business/src/components/venue/claim/ClaimStepCategory.tsx",
   management: "mingla-business/app/venue/[venueId]/index.tsx",
-  shell: "mingla-business/src/components/stay/StaySuiteShell.tsx",
+  // #4691: the retired Stay workspace's Overview card and Settings form.
+  readinessCard: "mingla-business/src/components/stay/StayReadinessCard.tsx",
+  rulesSettings: "mingla-business/src/components/stay/StayRulesSettings.tsx",
+  requestsTabs: "mingla-business/src/components/stay/StayRequestsTabs.tsx",
   readiness: "mingla-business/src/components/stay/staySettingsReadiness.ts",
   featureService: "mingla-business/src/services/featureFlagService.ts",
   inventoryService: "mingla-business/src/services/stayInventoryService.ts",
@@ -30,11 +33,13 @@ const paths = {
     "mingla-business/src/components/stay/__tests__/stayAuthoring.issue1424.test.ts",
   edgeTest: "supabase/functions/manage-stay-inventory/index.test.ts",
   workflow: ".github/workflows/supabase-migrations-and-stripe-deno.yml",
-  // [TEST-MOD-APPROVED #4490] fix round 6 (R4J-N24): the gate also reads the
-  // shared nav rule, the ordinary venue shell (to know which venue screens the
-  // route chunk holds statically) and the three separate Stay core screens.
+  // The shared nav rule, the venue shell that now hosts a hotel, its Settings,
+  // the staff capability filter, the Host venue owner and the Stay screens.
   venueNav: "mingla-business/src/components/venue/venueModules.ts",
   venueShell: "mingla-business/src/components/venue/VenueSuiteShell.tsx",
+  venueSettings: "mingla-business/src/components/venue/VenueSettingsModule.tsx",
+  capabilityGate: "mingla-business/src/components/venue/venueCapabilityGate.ts",
+  hostOwner: "mingla-business/src/components/venue/host/venueHostScreens.ts",
   stayInventory: "mingla-business/src/components/stay/StayInventoryManager.tsx",
   stayReservations: "mingla-business/src/components/stay/StayReservationsModule.tsx",
   stayStaffAvailability:
@@ -62,244 +67,57 @@ function forbid(source, token, label, failures) {
   if (source.includes(token)) failures.push(`${label}: forbidden ${token}`);
 }
 
-// [TEST-MOD-APPROVED #4490] fix round 5 (spec 07 13): the Stay shell shows
-// three venue screens as feature destinations. They are imported STATICALLY:
-// the venue route chunk already holds them through VenueSuiteShell, and a
-// React.lazy import would make each its own async chunk, which Expo's web
-// serializer answers by hoisting the shared closure into the EAGER __common
-// chunk (fix round 4 measured +58,157 B raw for Menu alone). Table times come
-// through the ordinary shell's own lazy Availability & pricing chunk.
-const STAY_VENUE_SCREENS = [
-  { name: "VenueMenuModule", destination: "menu" },
-  { name: "VenueReservationsModule", destination: "table_reservations" },
-  { name: "VenueWaitlistModule", destination: "waitlist" },
+// [TEST-MOD-APPROVED #4691] the Stay workspace (StaySuiteShell) is retired:
+// hotels open in VenueSuiteShell. Its pins move to the new equivalents.
+//  1. The route mounts VenueSuiteShell for every venue and tells it a hotel is
+//     one (`isStay`), so Rooms never flickers off while features load.
+//  2. The nav shows Rooms first under Offers only when Rooms (`stays`) is on;
+//     a hotel uses the feature layout; Requests shows for room requests; Orders
+//     stays behind Menu or Table ordering.
+//  3. Each Stay screen reaches the venue shell only through the Host venue
+//     owner (one lazy load each, no static or direct dynamic import of
+//     ../stay/), and renders only at its own destination: the inventory
+//     manager for Rooms (inventory) and Availability & pricing (availability),
+//     the staff availability read in Availability & pricing, the Rooms tab in
+//     Requests and the readiness card on Overview.
+//  4. The Stay screens stay Stay-only: none imports a venue screen, and Stay
+//     rules does not repeat Venue type and features.
+//  5. Settings has a Stay rules tab, loaded through the owner; Rooms has no
+//     staff capability.
+const VENUE_SCREEN_SPEC = /["'](\.\.\/venue\/(?:[\w-]+\/)*Venue\w*Module)["']/;
+const HOTEL_SCREENS = [
+  { name: "StayInventoryManager", renders: [["rooms", 'mode="inventory"'], ["availability", 'mode="availability"']] },
+  { name: "StayStaffAvailabilityModule", renders: [["availability", ""]] },
+  { name: "StayRequestsTabs", renders: [["requests", ""]] },
+  { name: "StayReadiness", renders: [["overview", ""]] },
 ];
-const TABLE_TIMES_PATH = "../venue/features/VenueAvailabilityPricingModule";
-const TABLE_TIMES_LAZY = "(await loadVenueHostScreens()).VenueAvailabilityPricingModule";
 
-function listBody(source, name) {
-  const start = source.indexOf(`const ${name}`);
-  if (start < 0) return null;
-  const end = source.indexOf("];", start);
-  return end < 0 ? null : source.slice(start, end);
-}
-
-function escapeRe(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** The `if (activeModule === "<key>")` block a source offset sits in. */
+/** The `if (activeModule === "<key>" …)` block a source offset sits in. */
 function destinationAt(source, offset) {
   const before = source.slice(0, offset);
-  const matches = [...before.matchAll(/if \(activeModule === "([a-z_]+)"\) \{/g)];
+  const matches = [...before.matchAll(/if \(activeModule === "([a-z_]+)"[^)\n]*\) \{/g)];
   return matches.length === 0 ? null : matches[matches.length - 1][1];
 }
 
-function checkFeatureVenueScreens(shell, failures) {
-  const label = "Stay feature-driven venue screens";
-  for (const { name, destination } of STAY_VENUE_SCREENS) {
-    const specifier = `../venue/${name}`;
-    const importLine = `import { ${name} } from "${specifier}";`;
-    if (new RegExp(`import\\(\\s*["']${escapeRe(specifier)}["']`).test(shell)) {
-      failures.push(
-        `${label}: ${name} must not be dynamically imported (React.lazy hoists it into the eager __common chunk; import it statically like VenueSuiteShell)`,
-      );
-    }
-    if (!shell.includes(name)) continue;
-    if (shell.split(importLine).length - 1 !== 1) {
-      failures.push(`${label}: expected exactly one ${importLine}`);
-    }
-    const rest = shell.split(importLine).join("");
-    const uses = [...rest.matchAll(new RegExp(`\\b${name}\\b`, "g"))];
-    const renders = [...rest.matchAll(new RegExp(`<${name}\\b`, "g"))];
-    if (uses.length !== 1 || renders.length !== 1) {
-      failures.push(
-        `${label}: forbidden ${name} outside its one import and its one ${destination} render`,
-      );
-      continue;
-    }
-    if (destinationAt(rest, renders[0].index) !== destination) {
-      failures.push(
-        `${label}: ${name} must render once, only for activeModule === "${destination}"`,
-      );
-    }
+function checkHotelVenueLayout(files, failures) {
+  const label = "Hotel in the venue layout";
+  const route = files.management ?? "";
+  if ((route.match(/<VenueSuiteShell\b/g) ?? []).length !== 1) {
+    failures.push(`${label}: the venue route mounts VenueSuiteShell exactly once, for every venue`);
   }
-  if (shell.includes("VenueAvailabilityPricingModule")) {
-    // #4490 venue owners: the module moved inside the one Host venue owner
-    // chunk, so the shell's single lazy load is now through that owner's loader
-    // (a separate import() of the module would hoist it into __common).
-    if (shell.split(TABLE_TIMES_LAZY).length - 1 !== 1) {
-      failures.push(`${label}: table times load through exactly one lazy load (${TABLE_TIMES_LAZY})`);
-    }
-    if (new RegExp(`from ["']${escapeRe(TABLE_TIMES_PATH)}["']`).test(shell)) {
-      failures.push(`${label}: table times must not be a static import (it is its own lazy chunk)`);
-    }
+  if (route.includes("StaySuiteShell")) {
+    failures.push(`${label}: the venue route must not mount the retired StaySuiteShell`);
   }
-  const core = listBody(shell, "CORE_MODULES");
-  const feature = listBody(shell, "STAY_FEATURE_MODULE_ORDER");
-  if (core === null || /"(menu|orders|table_reservations|waitlist)"/.test(core)) {
-    failures.push(`${label}: menu, orders, table reservations and waitlist must not be Stay core destinations`);
-  }
-  for (const key of ["menu", "table_reservations", "waitlist"]) {
-    if (feature === null || !feature.includes(`"${key}"`)) {
-      failures.push(`${label}: ${key} must come from STAY_FEATURE_MODULE_ORDER`);
-    }
-  }
-}
+  need(route, "isStay={isStayVenue}", label, failures);
+  need(route, '!isWideDesktop && venueSelectModule !== null ? (', label, failures);
 
-// [TEST-MOD-APPROVED #4490] fix round 6 (R4J-N24): three gaps the Round 4J
-// retest proved by mutation.
-//  1. Orders on a Stay only when the venue takes orders: every Stay feature
-//     destination maps to its own venue module (table_reservations to the
-//     venue reservations screen) and is shown only when the shared nav and
-//     capability filter allow that module; visible = core + feature, nothing
-//     spliced in; and the shared rule keeps Orders behind Menu / Table ordering.
-//  2. The Stay core screens stay Stay-only: no venue *Module is statically
-//     imported into the shell except the three feature screens, none renders
-//     inside StayOverview or StaySettings, and the separate core screens
-//     import no venue *Module at all.
-//  3. A venue screen the venue route chunk already holds statically (an
-//     import in VenueSuiteShell) is never React.lazy-loaded by the Stay shell:
-//     that makes a second async chunk and Expo hoists the shared closure into
-//     the eager __common chunk (fix round 5's measured cause).
-const STAY_FEATURE_MAP = {
-  offers: "offers",
-  spaces: "spaces",
-  today: "today",
-  calendar: "calendar",
-  requests: "requests",
-  table_reservations: "reservations",
-  waitlist: "waitlist",
-  members: "members",
-  // [TEST-MOD-APPROVED #4490] spec 08 O1: the Till is the thirteenth feature
-  // destination; it shows the venue `till` module (which opens the Till route).
-  till: "till",
-  // [TEST-MOD-APPROVED #4490] spec 08 O3: Kitchen and bar shows the venue
-  // `stations` module (which opens the station route).
-  stations: "stations",
-  // [TEST-MOD-APPROVED #4490] spec 08 O5 part B: Close the day shows the venue
-  // `close` module.
-  close: "close",
-  checkin: "checkin",
-  menu: "menu",
-  orders: "orders",
-  guestlist: "guestlist",
-};
-// [TEST-MOD-APPROVED #4490] spec 08 O1: the destination order is a product
-// contract (Round 4J: Seth approved twelve after Stay's five on 21 Nov; spec 08
-// puts the Till first among the floor tools, before Check-in, Menu and Orders,
-// as the floor design's Operations rail does). Pinned exactly.
-const STAY_FEATURE_ORDER = [
-  "offers",
-  "spaces",
-  "today",
-  "calendar",
-  "requests",
-  "table_reservations",
-  "waitlist",
-  "members",
-  "till",
-  // [TEST-MOD-APPROVED #4490] spec 08 O3: Kitchen and bar right after the Till
-  // (the floor design's Operations rail: Till, Kitchen and bar, …).
-  "stations",
-  // [TEST-MOD-APPROVED #4490] spec 08 O5 part B: Close the day right after
-  // Kitchen and bar, before Check-in.
-  "close",
-  "checkin",
-  "menu",
-  "orders",
-  "guestlist",
-];
-const TILL_LAUNCHER_IMPORT = 'import { tillHref, TillLauncher } from "../venue/till/TillLauncher";';
-const TILL_LAUNCHER_VENUE_IMPORT = 'import { tillHref, TillLauncher } from "./till/TillLauncher";';
-const STATIONS_LAUNCHER_IMPORT = 'import { stationHref, StationsLauncher } from "../venue/station/StationsLauncher";';
-const STATIONS_LAUNCHER_VENUE_IMPORT = 'import { stationHref, StationsLauncher } from "./station/StationsLauncher";';
-const VENUE_SCREEN_SPEC = /["'](\.\.\/venue\/(?:[\w-]+\/)*Venue\w*Module)["']/;
-
-function objectBody(source, name) {
-  const start = source.indexOf(`const ${name}`);
-  if (start < 0) return null;
-  const open = source.indexOf("= {", start);
-  const end = source.indexOf("};", open);
-  return open < 0 || end < 0 ? null : source.slice(open, end);
-}
-
-function functionBody(source, name) {
-  const start = source.indexOf(`function ${name}(`);
-  if (start < 0) return null;
-  const next = source.slice(start + 1).search(/\n(?:export )?function [A-Z]/);
-  return next < 0 ? source.slice(start) : source.slice(start, start + 1 + next);
-}
-
-function checkStayFeatureScope(files, failures) {
-  const shell = files.shell ?? "";
-  const label = "Stay feature scope";
-  const map = objectBody(shell, "STAY_FEATURE_VENUE_MODULE");
-  if (map === null) {
-    failures.push(`${label}: missing STAY_FEATURE_VENUE_MODULE`);
-  } else {
-    const pairs = [...map.matchAll(/^\s*([a-z_]+):\s*"([a-z_]+)",?\s*$/gm)]
-      .map(([, key, value]) => `${key}:${value}`)
-      .sort();
-    const expected = Object.entries(STAY_FEATURE_MAP)
-      .map(([key, value]) => `${key}:${value}`)
-      .sort();
-    if (pairs.join(",") !== expected.join(",")) {
-      failures.push(
-        `${label}: each Stay feature destination must show its own venue module (orders shows Orders only, table_reservations the venue reservations screen)`,
-      );
-    }
-  }
-  if (
-    !/FEATURE_MODULES\.filter\(\(module\) =>\s*allowedVenueModules\.has\(STAY_FEATURE_VENUE_MODULE\[module\.id\]\),?\s*\)/
-      .test(shell)
-  ) {
-    failures.push(
-      `${label}: a Stay feature shows only when the shared nav and capability filter allow its venue module (filter bypassed)`,
-    );
-  }
-  if (!/const allowedVenueModules = useMemo\([\s\S]*?filterVenueModulesForCapabilities\(\s*derived,/.test(shell)) {
-    failures.push(`${label}: allowedVenueModules must come from deriveVenueNav through filterVenueModulesForCapabilities`);
-  }
-  if (!/const visibleModules = useMemo\(\(\) => \{\s*return \[\.\.\.coreModules, \.\.\.featureModules\];\s*\}/.test(shell)) {
-    failures.push(`${label}: visible destinations must be exactly the Stay core list then the allowed feature list (nothing spliced in)`);
-  }
-  // [TEST-MOD-APPROVED #4490] spec 08 O1: the exact destination order, and the
-  // Till launcher loaded the same (static) way in both shells, so the Stay
-  // shell adds no second chunk for it (the W5/W6 __common hoisting trap).
-  const order = listBody(shell, "STAY_FEATURE_MODULE_ORDER");
-  const listed = order === null ? [] : [...order.matchAll(/"([a-z_]+)"/g)].map(([, key]) => key);
-  if (listed.join(",") !== STAY_FEATURE_ORDER.join(",")) {
-    failures.push(
-      `${label}: STAY_FEATURE_MODULE_ORDER must be exactly ${STAY_FEATURE_ORDER.join(", ")} (the approved order; the Till sits before Check-in)`,
-    );
-  }
-  const venueShellSource = files.venueShell ?? "";
-  if (venueShellSource.includes(TILL_LAUNCHER_VENUE_IMPORT)) {
-    if (shell.split(TILL_LAUNCHER_IMPORT).length - 1 !== 1) {
-      failures.push(`${label}: the Stay shell imports TillLauncher statically exactly once, like VenueSuiteShell`);
-    }
-    if (/import\(\s*["']\.\.\/venue\/till\/TillLauncher["']/.test(shell)) {
-      failures.push(`${label}: TillLauncher must not be lazy-loaded in the Stay shell (VenueSuiteShell imports it statically)`);
-    }
-  }
-  // [TEST-MOD-APPROVED #4490] spec 08 O3: the Kitchen and bar launcher is
-  // static in both shells too, and the station screen is its own route.
-  if (venueShellSource.includes(STATIONS_LAUNCHER_VENUE_IMPORT)) {
-    if (shell.split(STATIONS_LAUNCHER_IMPORT).length - 1 !== 1) {
-      failures.push(`${label}: the Stay shell imports StationsLauncher statically exactly once, like VenueSuiteShell`);
-    }
-    if (/import\(\s*["']\.\.\/venue\/station\/StationsLauncher["']/.test(shell)) {
-      failures.push(`${label}: StationsLauncher must not be lazy-loaded in the Stay shell (VenueSuiteShell imports it statically)`);
-    }
-  }
-  if (/import\(\s*["']\.\.\/venue\/station\/StationScreen["']|from\s+["']\.\.\/venue\/station\/StationScreen["']/.test(shell)) {
-    failures.push(`${label}: the station screen is its own route; the Stay shell must not load it`);
-  }
-  if (/import\(\s*["']\.\.\/venue\/till\/TillScreen["']|from\s+["']\.\.\/venue\/till\/TillScreen["']/.test(shell)) {
-    failures.push(`${label}: the Till screen is its own route; the Stay shell must not load it`);
-  }
   const nav = files.venueNav ?? "";
+  need(nav, 'const rooms = featureOn(features, "stays");', label, failures);
+  if (!/\["overview", true\],\s*\["rooms", rooms\],\s*\["offers", BUILT_MODULES\.has\("offers"\)\],/.test(nav)) {
+    failures.push(`${label}: Rooms must be first under Offers, shown only when Rooms (stays) is on`);
+  }
+  need(nav, 'featureOn(input.features, "stays")', `${label} (a hotel uses the feature layout)`, failures);
+  need(nav, 'input.hasRequestOffers === true || rooms,', `${label} (Requests holds room requests)`, failures);
   if (
     !nav.includes('const orders = featureOn(features, "menu") || featureOn(features, "table_ordering");') ||
     (nav.match(/\["orders", orders\]/g) ?? []).length !== 2
@@ -307,26 +125,36 @@ function checkStayFeatureScope(files, failures) {
     failures.push(`${label}: Orders must stay behind Menu or Table ordering in deriveVenueNav`);
   }
 
-  // 2. Stay core screens stay Stay-only.
-  const allowedStatic = new Set(STAY_VENUE_SCREENS.map(({ name }) => `../venue/${name}`));
-  for (const match of shell.matchAll(/^import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["'];/gm)) {
-    const specifier = match[1];
-    if (VENUE_SCREEN_SPEC.test(`"${specifier}"`) && !allowedStatic.has(specifier)) {
-      failures.push(`${label}: ${specifier} must not be imported into the Stay shell (only the Menu, Reservations and Waitlist feature screens are)`);
-    }
+  const shell = files.venueShell ?? "";
+  if (/(?:from\s+|import\(\s*)["']\.\.\/stay\//.test(shell)) {
+    failures.push(`${label}: VenueSuiteShell must reach Stay screens only through loadVenueHostScreens (no import of ../stay/)`);
   }
-  for (const core of ["StayOverview", "StaySettings"]) {
-    const body = functionBody(shell, core);
-    if (body === null) {
-      failures.push(`${label}: missing ${core}`);
+  const owner = files.hostOwner ?? "";
+  if (owner.includes("StaySuiteShell")) {
+    failures.push(`${label}: the Host venue owner must not export the retired StaySuiteShell`);
+  }
+  for (const { name, renders } of HOTEL_SCREENS) {
+    const lazy = `(await loadVenueHostScreens()).${name}`;
+    if (shell.split(lazy).length - 1 !== 1) {
+      failures.push(`${label}: ${name} loads through exactly one lazy load (${lazy})`);
+    }
+    if (!new RegExp(`export \\{ ${name} \\} from "\\.\\./\\.\\./stay/`).test(owner)) {
+      failures.push(`${label}: the Host venue owner must export ${name}`);
+    }
+    const found = [...shell.matchAll(new RegExp(`<Lazy${name}\\b[^>]*`, "g"))];
+    if (found.length !== renders.length) {
+      failures.push(`${label}: ${name} must render exactly ${renders.length} time(s), only at ${renders.map(([d]) => d).join(" and ")}`);
       continue;
     }
-    const venueRender = /<(?:Lazy)?Venue\w*Module\b/.exec(body);
-    if (venueRender !== null) {
-      failures.push(`${label}: ${core} must not render a venue screen (${venueRender[0]})`);
-    }
+    renders.forEach(([destination, token], index) => {
+      const match = found[index];
+      if (destinationAt(shell, match.index) !== destination || !match[0].includes(token)) {
+        failures.push(`${label}: ${name} must render only for activeModule === "${destination}"${token === "" ? "" : ` (${token})`}`);
+      }
+    });
   }
-  for (const key of ["stayInventory", "stayReservations", "stayStaffAvailability"]) {
+
+  for (const key of ["readinessCard", "rulesSettings", "requestsTabs", "stayInventory", "stayReservations", "stayStaffAvailability"]) {
     const source = files[key] ?? "";
     if (source.length === 0) {
       failures.push(`${label}: missing ${paths[key]}`);
@@ -336,23 +164,15 @@ function checkStayFeatureScope(files, failures) {
       failures.push(`${label}: ${paths[key]} must not import a venue screen`);
     }
   }
+  forbid(files.rulesSettings ?? "", "VenueTypeAndFeaturesPanel", `${label} (Stay rules does not repeat Venue type and features)`, failures);
 
-  // 3. No lazy load of a venue screen the route chunk holds statically.
-  const venueShell = files.venueShell ?? "";
-  const routeStatic = new Set(
-    [...venueShell.matchAll(/^import\s+(?!type\b)[^;]*?from\s+["']\.\/([^"']+)["'];/gm)]
-      .map(([, rel]) => `../venue/${rel}`),
-  );
-  if (routeStatic.size === 0) {
-    failures.push(`${label}: could not read VenueSuiteShell's static imports`);
+  const settings = files.venueSettings ?? "";
+  need(settings, '{ key: "stay", label: "Stay rules" }', label, failures);
+  need(settings, "(await loadVenueHostScreens()).StayRulesSettings", label, failures);
+  if (/from\s+["']\.\.\/stay\//.test(settings)) {
+    failures.push(`${label}: Settings must load Stay rules through loadVenueHostScreens`);
   }
-  for (const match of shell.matchAll(/import\(\s*["'](\.\.\/venue\/[^"']+)["']\s*\)/g)) {
-    if (routeStatic.has(match[1])) {
-      failures.push(
-        `${label}: ${match[1]} must not be lazy-loaded here: VenueSuiteShell imports it statically, so a React.lazy chunk hoists its closure into the eager __common chunk (import it statically)`,
-      );
-    }
-  }
+  forbid(files.capabilityGate ?? "", 'allowed.add("rooms")', `${label} (Rooms has no staff capability)`, failures);
 }
 
 export function check(files, plans = effectiveSuites()) {
@@ -404,19 +224,14 @@ export function check(files, plans = effectiveSuites()) {
     );
   }
 
-  for (const token of [
-    'venue.venueCategory === "stay"',
-    "<StaySuiteShell",
-    "<VenueSuiteShell",
-    'venue.venueCategory !== "stay"',
-  ]) {
-    need(files.management ?? "", token, "Stay-only management shell", failures);
-  }
+  need(files.management ?? "", 'venue.venueCategory === "stay"', "Stay-only management shell", failures);
+  // [TEST-MOD-APPROVED #4691] the Stay readiness and publish moved from the
+  // retired Stay Overview to the hotel Overview's readiness card, and its
+  // settings form to Settings › Stay rules.
   for (const token of [
     "Stay basics",
-    "Property type (optional)",
     "Amenities & accessibility",
-    "Rooms & Places",
+    'title="Rooms"',
     "Availability & pricing",
     "Bank & currency",
     "Venue review",
@@ -424,34 +239,31 @@ export function check(files, plans = effectiveSuites()) {
     'currency.data?.authority === "settlement"',
     "canAcceptPaidReservations",
     "offering.hasOpenAvailability === true",
-    "Manage your live Stay",
-    "!isActive && isWideDesktop",
-    "!isActive && !isWideDesktop",
+    // Live: the card hides (the rail reaches every Stay page).
+    "} else if (!isActive) {",
+    // Publish sits in the card on desktop and is pinned on phone.
+    "const showPinnedPublish =",
     "isStaySettingsComplete",
-    "isStaySettingsFormValid",
   ]) {
-    need(files.shell ?? "", token, "Stay management readiness", failures);
+    need(files.readinessCard ?? "", token, "Stay management readiness", failures);
   }
-  // [TEST-MOD-APPROVED #4490] spec 07 J (approved 19 Nov 2026) adds Menu and
-  // Orders to a Stay as feature-driven destinations that reuse the venue
-  // modules; spec 07 13 (21 Nov 2026) adds Table reservations and Waitlist.
-  // What still holds: no Menus core tab, no Stay-owned menu rail, and each
-  // venue screen imported once and rendered only for its feature destination.
-  // Fix round 5 replaced "lazy only" with "static, like the venue route": the
-  // lazy form hoisted Menu into the eager bundle (see STAY_VENUE_SCREENS).
-  for (const token of ['id: "menu"', 'label: "Menus"', "StayMenuModule"]) {
-    forbid(files.shell ?? "", token, "Stay-only menu ownership", failures);
+  for (const token of ["Property type (optional)", "isStaySettingsFormValid"]) {
+    need(files.rulesSettings ?? "", token, "Stay management readiness", failures);
   }
-  checkFeatureVenueScreens(files.shell ?? "", failures);
-  checkStayFeatureScope(files, failures);
+  for (const key of ["readinessCard", "rulesSettings"]) {
+    for (const token of ['id: "menu"', 'label: "Menus"', "StayMenuModule"]) {
+      forbid(files[key] ?? "", token, "Stay-only menu ownership", failures);
+    }
+  }
+  checkHotelVenueLayout(files, failures);
   forbid(
-    files.shell ?? "",
+    files.readinessCard ?? "",
     'currencyCode ?? "USD"',
     "brand currency authority",
     failures,
   );
   forbid(
-    files.shell ?? "",
+    files.readinessCard ?? "",
     'label={isActive ? "Stay is live" : "Publish Stay"}',
     "active Stay lifecycle honesty",
     failures,
@@ -580,129 +392,61 @@ function selfTest() {
       "true",
       'venue.venueCategory === "stay"',
     ],
+    // [TEST-MOD-APPROVED #4691] hotel-in-the-venue-layout reversions.
+    ["management", "isStay={isStayVenue}", "", "isStay={isStayVenue}"],
     [
-      "shell",
+      "management",
+      'import { VenueSuiteShell } from "../../../src/components/venue/host/LazyVenueSuites";',
+      'import { StaySuiteShell, VenueSuiteShell } from "../../../src/components/venue/host/LazyVenueSuites";',
+      "must not mount the retired StaySuiteShell",
+    ],
+    [
+      "management",
+      "!isWideDesktop && venueSelectModule !== null ? (",
+      '!isWideDesktop && venue.venueCategory !== "stay" && venueSelectModule !== null ? (',
+      "!isWideDesktop && venueSelectModule !== null ? (",
+    ],
+    [
+      "readinessCard",
       'currency.data?.authority === "settlement"',
       "true",
       "settlement",
     ],
+    ["readinessCard", "} else if (!isActive) {", "} else {", "} else if (!isActive) {"],
     [
-      "shell",
-      "Manage your live Stay",
-      "Ready to publish",
-      "Manage your live Stay",
-    ],
-    [
-      "shell",
-      '{ id: "settings", label: "Settings", icon: "settings" }',
-      '{ id: "menu", label: "Menus", icon: "menu" },\n  { id: "settings", label: "Settings", icon: "settings" }',
-      'label: "Menus"',
-    ],
-    [
-      "shell",
+      "readinessCard",
       'import { StayActionBar } from "./StayActionBar";',
       'import { StayActionBar } from "./StayActionBar";\nimport { VenueMenuModule } from "../venue/VenueMenuModule";',
-      'expected exactly one import { VenueMenuModule }',
+      "StayReadinessCard.tsx must not import a venue screen",
     ],
     [
-      "shell",
-      'import { VenueMenuModule } from "../venue/VenueMenuModule";',
-      'const LazyVenueMenuModule = React.lazy(async () => {\n  const mod = await import("../venue/VenueMenuModule");\n  return { default: mod.VenueMenuModule };\n});',
-      "VenueMenuModule must not be dynamically imported",
+      "readinessCard",
+      'label="Publish Stay"',
+      'label={isActive ? "Stay is live" : "Publish Stay"}',
+      "active Stay lifecycle honesty",
+    ],
+    ["rulesSettings", "Property type (optional)", "Property type", "Property type (optional)"],
+    [
+      "rulesSettings",
+      'import { Button } from "../ui/Button";',
+      'import { Button } from "../ui/Button";\nconst LazyVenueTypeAndFeaturesPanel = React.lazy(async () => ({ default: (await import("../venue/host/venueHostOwner")).VenueTypeAndFeaturesPanel }));',
+      "Stay rules does not repeat Venue type and features",
     ],
     [
-      "shell",
-      'import { VenueReservationsModule } from "../venue/VenueReservationsModule";',
-      'const LazyVenueReservationsModule = React.lazy(() => import("../venue/VenueReservationsModule").then((m) => ({ default: m.VenueReservationsModule })));',
-      "VenueReservationsModule must not be dynamically imported",
-    ],
-    [
-      "shell",
-      'if (activeModule === "waitlist") {',
-      'if (activeModule === "overview") {',
-      'VenueWaitlistModule must render once, only for activeModule === "waitlist"',
-    ],
-    [
-      "shell",
-      '  "table_reservations",\n  "waitlist",\n',
-      '  "waitlist",\n',
-      "table_reservations must come from STAY_FEATURE_MODULE_ORDER",
-    ],
-    [
-      "shell",
+      "requestsTabs",
       'import { Tabs } from "../ui/Tabs";',
-      'import { Tabs } from "../ui/Tabs";\nimport { VenueAvailabilityPricingModule as StaticTableTimes } from "../venue/features/VenueAvailabilityPricingModule";',
-      "table times must not be a static import",
+      'import { Tabs } from "../ui/Tabs";\nimport { VenueRequestsModule } from "../venue/features/requests/VenueRequestsModule";',
+      "StayRequestsTabs.tsx must not import a venue screen",
     ],
+    ["venueNav", 'const rooms = featureOn(features, "stays");', "const rooms = true;", 'const rooms = featureOn(features, "stays");'],
     [
-      "shell",
-      '{ id: "settings", label: "Settings", icon: "settings" },\n];',
-      '{ id: "settings", label: "Settings", icon: "settings" },\n  { id: "orders", label: "Orders", icon: "receipt" },\n];',
-      "must not be Stay core destinations",
+      "venueNav",
+      '["rooms", rooms],\n        ["offers", BUILT_MODULES.has("offers")],',
+      '["offers", BUILT_MODULES.has("offers")],\n        ["rooms", rooms],',
+      "Rooms must be first under Offers",
     ],
-    [
-      "shell",
-      '{ id: "settings", label: "Settings", icon: "settings" },\n];',
-      '{ id: "settings", label: "Settings", icon: "settings" },\n  { id: "table_reservations", label: "Table reservations", icon: "calendar" },\n];',
-      "must not be Stay core destinations",
-    ],
-    [
-      "shell",
-      'if (activeModule === "menu") {',
-      'if (activeModule === "overview") {',
-      "only for activeModule",
-    ],
-    // [TEST-MOD-APPROVED #4490] fix round 6 (R4J-N24) reversions.
-    ["shell", '  orders: "orders",', '  orders: "offers",', "must show its own venue module"],
-    // [TEST-MOD-APPROVED #4490] spec 08 O1 reversions: the Till's map entry,
-    // its place in the order, and the static launcher import.
-    // [TEST-MOD-APPROVED #4490] spec 08 O3: Kitchen and bar now follows the Till in both lists.
-    ["shell", '  till: "till",\n  stations: "stations",', '  till: "checkin",\n  stations: "stations",', "must show its own venue module"],
-    ["shell", '  "till",\n  // #4490 spec 08 O3', '  // #4490 spec 08 O3', "STAY_FEATURE_MODULE_ORDER must be exactly"],
-    ["shell", '  "members",\n  // #4490 spec 08 O1', '  // #4490 spec 08 O1', "STAY_FEATURE_MODULE_ORDER must be exactly"],
-    [
-      "shell",
-      TILL_LAUNCHER_IMPORT,
-      'const LazyTillLauncher = React.lazy(() => import("../venue/till/TillLauncher").then((m) => ({ default: m.TillLauncher })));',
-      "TillLauncher must not be lazy-loaded",
-    ],
-    [
-      "shell",
-      TILL_LAUNCHER_IMPORT,
-      TILL_LAUNCHER_IMPORT + '\nimport { TillScreen } from "../venue/till/TillScreen";',
-      "the Till screen is its own route",
-    ],
-    // [TEST-MOD-APPROVED #4490] spec 08 O3 reversions: the Kitchen and bar map
-    // entry, its place after the Till, and the static launcher import.
-    ["shell", '  stations: "stations",\n  close: "close",', '  stations: "orders",\n  close: "close",', "must show its own venue module"],
-    // [TEST-MOD-APPROVED #4490] spec 08 O5 part B reversions: Close the day's map entry and its place after Kitchen and bar.
-    ["shell", '  close: "close",\n  checkin: "checkin",', '  close: "orders",\n  checkin: "checkin",', "must show its own venue module"],
-    ["shell", '  "stations",\n  // #4490 spec 08 O5 part B', '  // #4490 spec 08 O5 part B', "STAY_FEATURE_MODULE_ORDER must be exactly"],
-    ["shell", '  "close",\n  "checkin",\n  "menu",', '  "checkin",\n  "close",\n  "menu",', "STAY_FEATURE_MODULE_ORDER must be exactly"],
-    [
-      "shell",
-      STATIONS_LAUNCHER_IMPORT,
-      'const LazyStationsLauncher = React.lazy(() => import("../venue/station/StationsLauncher").then((m) => ({ default: m.StationsLauncher })));',
-      "StationsLauncher must not be lazy-loaded",
-    ],
-    [
-      "shell",
-      STATIONS_LAUNCHER_IMPORT,
-      STATIONS_LAUNCHER_IMPORT + '\nimport { StationScreen } from "../venue/station/StationScreen";',
-      "the station screen is its own route",
-    ],
-    [
-      "shell",
-      "FEATURE_MODULES.filter((module) =>\n        allowedVenueModules.has(",
-      'FEATURE_MODULES.filter((module) =>\n        module.id === "orders" || allowedVenueModules.has(',
-      "filter bypassed",
-    ],
-    [
-      "shell",
-      "return [...coreModules, ...featureModules];",
-      'return [...coreModules, ...FEATURE_MODULES.filter((module) => module.id === "menu"), ...featureModules];',
-      "nothing spliced in",
-    ],
+    ["venueNav", 'featureOn(input.features, "stays")', "false", "a hotel uses the feature layout"],
+    ["venueNav", "input.hasRequestOffers === true || rooms,", "input.hasRequestOffers === true,", "Requests holds room requests"],
     [
       "venueNav",
       'const orders = featureOn(features, "menu") || featureOn(features, "table_ordering");',
@@ -710,22 +454,47 @@ function selfTest() {
       "Orders must stay behind Menu",
     ],
     [
-      "shell",
-      'import { VenueMenuModule } from "../venue/VenueMenuModule";',
-      'import { VenueMenuModule } from "../venue/VenueMenuModule";\nimport { VenueSettingsModule } from "../venue/VenueSettingsModule";',
-      "../venue/VenueSettingsModule must not be imported into the Stay shell",
+      "venueShell",
+      '<LazyStayInventoryManager key="rooms" brandId={brandId} venueId={venueId} mode="inventory" />',
+      '<LazyStayInventoryManager key="rooms" brandId={brandId} venueId={venueId} mode="availability" />',
+      'StayInventoryManager must render only for activeModule === "rooms" (mode="inventory")',
     ],
     [
-      "shell",
-      '<Text style={styles.pageTitle}>Stay settings</Text>',
-      '<Text style={styles.pageTitle}>Stay settings</Text>\n        <LazyVenueTablesModule brandId={brandId} venueId={venueId} />',
-      "StaySettings must not render a venue screen",
+      "venueShell",
+      'const LazyStayReadiness = React.lazy(async () => {\n  return { default: (await loadVenueHostScreens()).StayReadiness };\n});',
+      'const LazyStayReadiness = React.lazy(() => import("../stay/StayReadinessCard").then((m) => ({ default: m.StayReadiness })));',
+      "only through loadVenueHostScreens",
     ],
     [
-      "shell",
-      '<Text style={styles.pageTitle}>Stay overview</Text>',
-      '<Text style={styles.pageTitle}>Stay overview</Text>\n          <VenueOrdersModule brandId={brandId} venueId={venueId} />',
-      "StayOverview must not render a venue screen",
+      "venueShell",
+      'import { Tabs } from "../ui/Tabs";',
+      'import { Tabs } from "../ui/Tabs";\nimport { StayInventoryManager } from "../stay/StayInventoryManager";',
+      "only through loadVenueHostScreens",
+    ],
+    [
+      "venueShell",
+      "              <LazyStayReadiness",
+      "              <LazyStayRequestsTabs venueId={venueId} showRooms showHire={false} hireRequests={null} />\n              <LazyStayReadiness",
+      "StayRequestsTabs must render exactly 1",
+    ],
+    [
+      "hostOwner",
+      'export { StayReadiness } from "../../stay/StayReadinessCard";',
+      "",
+      "the Host venue owner must export StayReadiness",
+    ],
+    [
+      "hostOwner",
+      'export { VenueSuiteShell } from "../VenueSuiteShell";',
+      'export { VenueSuiteShell } from "../VenueSuiteShell";\nexport { StaySuiteShell } from "../../stay/StaySuiteShell";',
+      "must not export the retired StaySuiteShell",
+    ],
+    ["venueSettings", '{ key: "stay", label: "Stay rules" }', "", "Stay rules"],
+    [
+      "capabilityGate",
+      'allowed.add("availability");\n  }\n  if (scopedStaffSeesRoomRequests',
+      'allowed.add("availability");\n    allowed.add("rooms");\n  }\n  if (scopedStaffSeesRoomRequests',
+      "Rooms has no staff capability",
     ],
     [
       "stayInventory",
@@ -744,18 +513,6 @@ function selfTest() {
       'import React',
       'import { VenueAvailabilityModule } from "../venue/VenueAvailabilityModule";\nimport React',
       "StayStaffAvailabilityModule.tsx must not import a venue screen",
-    ],
-    [
-      "shell",
-      'const LazyConfirmDialog = React.lazy(async () => {',
-      'const LazyVenueTablesModule = React.lazy(async () => {\n  const mod = await import("../venue/VenueTablesModule");\n  return { default: mod.VenueTablesModule };\n});\nconst LazyConfirmDialog = React.lazy(async () => {',
-      "../venue/VenueTablesModule must not be lazy-loaded here",
-    ],
-    [
-      "shell",
-      'const LazyConfirmDialog = React.lazy(async () => {',
-      'const LazyVenueIntelligenceModule = React.lazy(() => import("../venue/VenueIntelligenceModule"));\nconst LazyConfirmDialog = React.lazy(async () => {',
-      "../venue/VenueIntelligenceModule must not be lazy-loaded here",
     ],
     [
       "picker",

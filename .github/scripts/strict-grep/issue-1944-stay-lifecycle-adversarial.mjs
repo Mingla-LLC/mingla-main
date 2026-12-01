@@ -5,7 +5,11 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const shellPath = "mingla-business/src/components/stay/StaySuiteShell.tsx";
+// #4691: the Stay workspace is retired. Its lifecycle lives in the hotel
+// Overview's readiness card and its settings form in Settings › Stay rules,
+// which renders inside the venue Settings scroll.
+const cardPath = "mingla-business/src/components/stay/StayReadinessCard.tsx";
+const rulesPath = "mingla-business/src/components/stay/StayRulesSettings.tsx";
 const actionBarPath = "mingla-business/src/components/stay/StayActionBar.tsx";
 
 function requireToken(source, token, label, failures) {
@@ -22,54 +26,44 @@ function requireOrder(source, first, second, label, failures) {
 
 export function check(files) {
   const failures = [];
-  const shell = files.shell ?? "";
+  const card = files.card ?? "";
+  const rules = files.rules ?? "";
   const actionBar = files.actionBar ?? "";
-  const settingsSection = shell.slice(
-    shell.indexOf("function StaySettings("),
-    shell.indexOf("function Field("),
-  );
 
   // Authoritative lifecycle: neither booking state nor supply alone can claim Live.
   requireToken(
-    shell,
+    card,
     'settings?.booking_state === "active" && liveSupply',
     "authoritative active-state conjunction",
     failures,
   );
+  // Live: the readiness card (and its Publish) hides; only a not-live Stay
+  // shows the checklist.
   requireOrder(
-    shell,
-    "{isActive ? (",
-    '<Text style={styles.cardTitle}>Ready to publish</Text>',
-    "live management branch must precede the not-live readiness branch",
+    card,
+    "} else if (!isActive) {",
+    '<Text style={styles.cardTitle}>Ready to take room bookings</Text>',
+    "the readiness checklist renders only while the Stay is not live",
     failures,
   );
   requireToken(
-    settingsSection,
+    rules,
     "seededVersionRef.current === settings.version",
     "same-version refetch must not overwrite an in-progress form",
     failures,
   );
 
-  // Desktop reachability: the terminal field remains before an in-flow save,
-  // and the 720px page style contains no overlay positioning primitive.
+  // Reachability: the terminal field sits before the in-flow save, and the
+  // form (inside the venue Settings scroll) pins nothing over its fields.
   requireOrder(
-    settingsSection,
+    rules,
     'testID="stay-settings-rules"',
-    "{isWideDesktop ? (",
-    "terminal field must remain reachable before desktop save",
-    failures,
-  );
-  requireOrder(
-    shell,
-    'testID="stay-settings-scroll"',
     'testID="stay-settings-save"',
-    "desktop save must stay inside the scroll flow",
+    "terminal field must remain reachable before the save",
     failures,
   );
-  const pageForm = shell.match(/pageForm:\s*\{([\s\S]*?)\n\s*\},/u)?.[1] ?? "";
-  requireToken(pageForm, "maxWidth: suiteFormMaxWidth", "desktop readable measure", failures);
-  for (const forbidden of ['position: "absolute"', 'position: "fixed"', 'position: "sticky"']) {
-    if (pageForm.includes(forbidden)) failures.push(`desktop page overlay forbidden: ${forbidden}`);
+  for (const forbidden of ['position: "absolute"', 'position: "fixed"', 'position: "sticky"', "<StayActionBar"]) {
+    if (rules.includes(forbidden)) failures.push(`Stay rules overlay forbidden: ${forbidden}`);
   }
 
   // Native/narrow parity: safe area plus keyboard suppression remain owned by
@@ -82,31 +76,33 @@ export function check(files) {
   ]) {
     requireToken(actionBar, token, "native keyboard/safe-area action", failures);
   }
+  requireToken(card, 'testID="stay-overview-action-bar"', "native keyboard/safe-area action", failures);
 
   // Invalid/pending/error/retry semantics: validity owns disabled state,
   // pending owns loading, errors stay visible, and the same enabled button
   // keeps submit wired so a failed save can be retried.
   for (const token of [
-    "if (!valid) return",
+    "if (!valid || !canEdit) return",
     "disabled={!valid}",
     "loading={save.isPending}",
     "{save.isError ? (",
     "onPress={submit}",
   ]) {
-    requireToken(shell, token, "save-state contract", failures);
+    requireToken(rules, token, "save-state contract", failures);
   }
 
-  // Accessibility remains semantic at 200% zoom / Dynamic Type: management
-  // destinations are buttons and the editable terminal field has a label.
-  requireToken(shell, 'accessibilityRole="button"', "management keyboard navigation", failures);
-  requireToken(shell, "accessibilityLabel={label}", "form-field accessible name", failures);
+  // Accessibility remains semantic at 200% zoom / Dynamic Type: readiness
+  // rows are buttons and the editable terminal field has a label.
+  requireToken(card, 'accessibilityRole="button"', "management keyboard navigation", failures);
+  requireToken(rules, "accessibilityLabel={label}", "form-field accessible name", failures);
 
   return failures;
 }
 
 function readFiles() {
   return {
-    shell: fs.readFileSync(path.join(root, shellPath), "utf8"),
+    card: fs.readFileSync(path.join(root, cardPath), "utf8"),
+    rules: fs.readFileSync(path.join(root, rulesPath), "utf8"),
     actionBar: fs.readFileSync(path.join(root, actionBarPath), "utf8"),
   };
 }
@@ -116,11 +112,13 @@ function selfTest() {
   const baseline = check(valid);
   if (baseline.length > 0) throw new Error(`baseline invalid:\n${baseline.join("\n")}`);
   const reversions = [
-    ["shell", 'settings?.booking_state === "active" && liveSupply', 'settings?.booking_state === "active"', "authoritative active-state conjunction"],
-    ["shell", "seededVersionRef.current === settings.version", "seededVersionRef.current === null", "same-version refetch"],
-    ["shell", 'testID="stay-settings-rules"', 'testID="stay-settings-rules-moved"', "terminal field"],
+    ["card", 'settings?.booking_state === "active" && liveSupply', 'settings?.booking_state === "active"', "authoritative active-state conjunction"],
+    ["card", "} else if (!isActive) {", "} else {", "only while the Stay is not live"],
+    ["rules", "seededVersionRef.current === settings.version", "seededVersionRef.current === null", "same-version refetch"],
+    ["rules", 'testID="stay-settings-rules"', 'testID="stay-settings-rules-moved"', "terminal field"],
+    ["rules", "  saveRow: {", '  saveRow: { position: "absolute",', "Stay rules overlay forbidden"],
     ["actionBar", "if (keyboardVisible) return null", "", "native keyboard/safe-area action"],
-    ["shell", "disabled={!valid}", "disabled={false}", "save-state contract"],
+    ["rules", "disabled={!valid}", "disabled={false}", "save-state contract"],
   ];
   for (const [key, from, to, expected] of reversions) {
     const broken = {

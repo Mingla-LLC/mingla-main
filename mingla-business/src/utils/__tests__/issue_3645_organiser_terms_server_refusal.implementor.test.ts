@@ -128,7 +128,8 @@ describe("#3645 — what the host reads", () => {
   });
 
   test("Stay shows the unresolved sentence under its button instead of asking for what is already done", () => {
-    const shell = source("components/stay/StaySuiteShell.tsx");
+    // #4691 — the Stay publish lives on the hotel Overview's readiness card.
+    const shell = source("components/stay/StayReadinessCard.tsx");
     expect(shell).toContain("{publishErrorCopy(publish.error, termsUnresolved)}");
     // Cleared by the next press, before the server is asked again.
     const press = shell.indexOf("setTermsUnresolved(null);");
@@ -241,7 +242,7 @@ describe("#3645 — every publish surface offers the sheet before anything else"
   });
 
   test("stay: the refused publish opens the sheet, and the line under the button is plain", () => {
-    const shell = source("components/stay/StaySuiteShell.tsx");
+    const shell = source("components/stay/StayReadinessCard.tsx");
     inOrder(shell, [
       "function publishErrorCopy(",
       "if (isOrganiserTermsRefusalMessage(error.message)) {",
@@ -272,7 +273,7 @@ describe("#3645 — every publish surface offers the sheet before anything else"
       "components/event/EventCreatorWizard.tsx",
       "components/experience/ExperienceCreatorWizard.tsx",
       "components/trip/TripCreatorWizard.tsx",
-      "components/stay/StaySuiteShell.tsx",
+      "components/stay/StayReadinessCard.tsx",
     ]) {
       const text = source(file);
       inOrder(text, [
