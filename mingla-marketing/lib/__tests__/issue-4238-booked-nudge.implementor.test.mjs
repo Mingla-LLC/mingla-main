@@ -48,7 +48,7 @@ test('the page wiring: Mingla Host only, device words by CSS, no pixel', () => {
   assert.match(client, /siteAttribution\('business_booked'\)/)
   assert.match(client, /formEvent\('next_step', null, \{ choice:/)
   assert.doesNotMatch(client + page, /marketing-pixels|fireMarketing|fbq|ttq/)
-  assert.match(page, /data-cta-mark="ios"[\s\S]*data-cta-mark="android"[\s\S]*data-cta-mark="other"/)
+  assert.match(client, /<span data-cta-mark="ios">Get Mingla Host on the App Store<\/span>\s*<span data-cta-mark="android">Get Mingla Host on Google Play<\/span>\s*<span data-cta-mark="other">Start on the web with Ari<\/span>/)
   assert.match(page, /data-cta-when="computer" data-booked-qr=""/)
   assert.match(page, /https:\/\/usemingla\.com\/host\/get/)
   assert.match(read('lib/links-src.ts'), /\| 'business_booked'/)

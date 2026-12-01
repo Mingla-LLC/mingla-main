@@ -37,7 +37,10 @@ export function BookedTypeSwitch({ defaultIcp }: { defaultIcp?: string | null })
 }
 
 /** The one primary button: Mingla Host (App Store / Google Play OneLink) on a phone, host.usemingla.com on a computer. */
-export function HostAppButton({ children }: { children: React.ReactNode }) {
+// The words match BUTTON_IOS / BUTTON_ANDROID / BUTTON_COMPUTER (lib/forms/booked-nudge-copy.ts);
+// they are literal here so the #4339 CTA table can read them. CSS keyed on
+// <html data-platform> shows one, from first paint.
+export function HostAppButton() {
   return (
     <DeviceLink
       surface="host"
@@ -45,7 +48,9 @@ export function HostAppButton({ children }: { children: React.ReactNode }) {
       className="fk-send bk-cta"
       onActivate={(platform) => formEvent('next_step', null, { choice: platform === 'ios' || platform === 'android' ? 'get_host_app' : 'host_web' })}
     >
-      {children}
+      <span data-cta-mark="ios">Get Mingla Host on the App Store</span>
+      <span data-cta-mark="android">Get Mingla Host on Google Play</span>
+      <span data-cta-mark="other">Start on the web with Ari</span>
     </DeviceLink>
   )
 }

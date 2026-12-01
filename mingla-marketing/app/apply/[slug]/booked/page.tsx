@@ -15,7 +15,7 @@ import { AppQr } from '@/components/site/app-qr'
 import '@/components/forms/forms.css'
 import { BUSINESS_TYPES } from '@/lib/forms/business-type'
 import {
-  ARI_CONFIRM_LINE, ARI_HEADER, BOOKED_EYEBROW, BOOKED_NUDGE, BUTTON_ANDROID, BUTTON_COMPUTER, BUTTON_IOS, LATER,
+  ARI_CONFIRM_LINE, ARI_HEADER, BOOKED_EYEBROW, BOOKED_NUDGE, LATER,
   ON_THE_CALL, QR_CAPTION, SUPPORT_BODY, SUPPORT_TITLE,
 } from '@/lib/forms/booked-nudge-copy'
 import { BookedLine, BookedTypeSwitch, HostAppButton } from './booked-client'
@@ -37,7 +37,7 @@ export default async function ApplyBookedPage({ params }: { params: Promise<{ sl
   return (
     <SitePage surface="explorer">
       <section className="ap-sec" style={{ background: '#15171c', color: '#fff' }}>
-        <div className="wrap bk-grid" data-booked-type="generic" data-booked-nudge="">
+        <div className="wrap ap-booked bk-grid" data-booked-type="generic" data-booked-nudge="">
           <div className="ap-done fk-success bk-head">
             <h1>You&rsquo;re <em>booked.</em></h1>
             <BookedLine />
@@ -66,11 +66,7 @@ export default async function ApplyBookedPage({ params }: { params: Promise<{ sl
                   </div>
                 )
               })}
-              <HostAppButton>
-                <span data-cta-mark="ios">{BUTTON_IOS}</span>
-                <span data-cta-mark="android">{BUTTON_ANDROID}</span>
-                <span data-cta-mark="other">{BUTTON_COMPUTER}</span>
-              </HostAppButton>
+              <HostAppButton />
               <div className="bk-qr" data-cta-when="computer" data-booked-qr="">
                 <AppQr value={HOST_GET_URL} title="Mingla Host app" size={96} />
                 <span>{QR_CAPTION}</span>
