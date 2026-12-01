@@ -222,8 +222,13 @@ async function withStub(
 }
 
 const START = (() => {
+  // [TEST-MOD #4238] a weekday at 17:00 UTC (noon in New York): inside every scheduler window,
+  // whatever time CI runs ("now + 3 days at this hour" fell outside the #4238 booker window).
   const start = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-  start.setUTCMinutes(0, 0, 0);
+  while (start.getUTCDay() === 0 || start.getUTCDay() === 6) {
+    start.setUTCDate(start.getUTCDate() + 1);
+  }
+  start.setUTCHours(17, 0, 0, 0);
   return start.toISOString();
 })();
 

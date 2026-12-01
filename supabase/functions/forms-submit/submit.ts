@@ -88,6 +88,10 @@ export interface SubmitDb {
   ): Promise<Record<string, unknown>>;
   setLeadEvent(submissionId: string, eventId: string): Promise<void>;
   trackEvent(payload: Record<string, unknown>): Promise<void>;
+  /** #4238: upsert one unfinished-form session (forms_session_save). */
+  saveSession?(
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown>>;
   /** #4640: return a random short-lived bearer; only its SHA-256 is stored. */
   mintHandoff?(
     submissionId: string,
@@ -172,6 +176,33 @@ export function trackLimited(ipHash: string, nowMs: number): boolean {
 /** Test seam: forget every bucket. */
 export function resetTrackLimiter(): void {
   trackBuckets.clear();
+  saveBuckets.clear();
+}
+
+/**
+ * #4238: unfinished-answer saves per salted IP hash, per instance. The page
+ * saves at most once per 1.5 s while someone types; 40 a minute is far above
+ * one real visitor and still bounds a script.
+ */
+export const SAVE_PER_IP_MINUTE = 40;
+const saveBuckets = new Map<string, number[]>();
+
+export function saveLimited(ipHash: string, nowMs: number): boolean {
+  const hits = (saveBuckets.get(ipHash) ?? []).filter((t) =>
+    t > nowMs - TRACK_WINDOW_MS
+  );
+  if (hits.length >= SAVE_PER_IP_MINUTE) {
+    saveBuckets.set(ipHash, hits);
+    return true;
+  }
+  hits.push(nowMs);
+  saveBuckets.set(ipHash, hits);
+  if (saveBuckets.size > 10_000) {
+    for (const [k, v] of saveBuckets) {
+      if (!v.some((t) => t > nowMs - TRACK_WINDOW_MS)) saveBuckets.delete(k);
+    }
+  }
+  return false;
 }
 
 export function corsFor(origin: string | null): Record<string, string> | null {
@@ -464,7 +495,10 @@ async function handlePost(
     return json({ error: "validation" }, 400, cors);
   }
 
-  if (body.action !== "track" && body.action !== "submit") {
+  if (
+    body.action !== "track" && body.action !== "submit" &&
+    body.action !== "save"
+  ) {
     return json({ error: "validation" }, 400, cors);
   }
 
@@ -480,6 +514,14 @@ async function handlePost(
       return json({ error: "rate_limited" }, 429, cors);
     }
     return await handleTrack(body, deps, cors);
+  }
+  if (body.action === "save") {
+    const saveIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      "unknown";
+    if (saveLimited(await hashIp(saveIp), now())) {
+      return json({ error: "rate_limited" }, 429, cors);
+    }
+    return await handleSave(req, body, deps, cors, log);
   }
 
   const formId = typeof body.form_id === "string" && UUID_RE.test(body.form_id)
@@ -802,4 +844,99 @@ async function handleTrack(
     // Analytics never fails the page.
   }
   return json({ ok: true }, 200, cors);
+}
+
+/**
+ * #4238: save the answers of a form being filled (forms with the "Save
+ * unfinished answers" switch on). The page sends it fire-and-forget and never
+ * shows its result as an error. No ad event and no pixel is ever sent for a
+ * save. A filled honeypot looks saved and writes nothing. Malformed input is
+ * 400; the SQL decides whether the form, its switch and the session accept it.
+ */
+async function handleSave(
+  req: Request,
+  body: Record<string, unknown>,
+  deps: SubmitDeps,
+  cors: Record<string, string>,
+  log: (line: string) => void,
+): Promise<Response> {
+  const now = deps.now ?? Date.now;
+  const formId = typeof body.form_id === "string" && UUID_RE.test(body.form_id)
+    ? body.form_id
+    : null;
+  const key = typeof body.session_key === "string" &&
+      UUID4_RE.test(body.session_key)
+    ? body.session_key
+    : null;
+  if (
+    !formId || !key || !body.answers || typeof body.answers !== "object" ||
+    Array.isArray(body.answers)
+  ) {
+    return json({ error: "validation" }, 400, cors);
+  }
+  const answers = body.answers as Record<string, unknown>;
+  if (answersBytes(answers) > 16384) {
+    return json({ error: "validation" }, 400, cors);
+  }
+  const honey = typeof body.hp === "string" ? body.hp : "";
+  if (honey !== "") {
+    return json({ ok: true, saved: false }, 200, cors);
+  }
+  if (!deps.db.saveSession) return json({ ok: true, saved: false }, 200, cors);
+
+  const utm = utmOf(body.utm);
+  const adRaw =
+    body.ad && typeof body.ad === "object" && !Array.isArray(body.ad)
+      ? body.ad as Record<string, unknown>
+      : null;
+  // Ads off (or no ad context): nothing ad-related is kept. Never an IP or a user agent.
+  const ad: Record<string, string> = {};
+  if (adRaw && adRaw.tracking_opt_out !== true) {
+    const parsed = parseHostAdContext(adRaw, req);
+    const source = clickSourceOf(adRaw, utm);
+    if (source) ad.click_source = source;
+    if (parsed?.clickId) ad.click_id = parsed.clickId;
+    if (parsed?.fbc) ad.fbc = parsed.fbc;
+    if (parsed?.ttp) ad.ttp = parsed.ttp;
+    if (parsed?.scid) ad.scid = parsed.scid;
+  }
+  const pageUrl = boundedPageUrl(body.page_url);
+  const placement = typeof body.placement === "string" &&
+      (PLACEMENTS as readonly string[]).includes(body.placement)
+    ? body.placement
+    : null;
+  try {
+    const res = await deps.db.saveSession({
+      form_id: formId,
+      session_key: key,
+      answers,
+      last_field: typeof body.last_field === "string" &&
+          /^[a-z][a-z0-9_]{1,39}$/.test(body.last_field)
+        ? body.last_field
+        : null,
+      page_path: pageUrl ? new URL(pageUrl).pathname.slice(0, 300) : "/",
+      placement,
+      utm,
+      ad,
+      today: localToday(now(), validZone(body.time_zone)),
+    });
+    return json(
+      {
+        ok: true,
+        saved: res?.saved === true,
+        accepted: Array.isArray(res?.accepted) ? res.accepted : [],
+        contact: res?.contact && typeof res.contact === "object"
+          ? res.contact
+          : { name: false, email: false, phone: false },
+      },
+      200,
+      cors,
+    );
+  } catch (err) {
+    if (sqlCode(err) === "validation") {
+      return json({ error: "validation" }, 400, cors);
+    }
+    log(`[forms-submit] save_failed form=${formId}`);
+    return json({ error: "server" }, 500, cors);
+  }
 }

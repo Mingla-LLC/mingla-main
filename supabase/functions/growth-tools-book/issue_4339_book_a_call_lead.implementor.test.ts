@@ -124,9 +124,15 @@ async function withStub(
   }
 }
 
+// [TEST-MOD #4238] A fixed slot inside every scheduler window: a weekday 3+ days out at 17:00 UTC
+// (noon in New York). "Now + 3 days at this hour" fell outside the #4238 booker window (11:00-20:00 in the
+// booker's zone, the scheduler's zone when none is sent) whenever CI ran in the New York evening.
 const START = (() => {
   const start = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-  start.setUTCMinutes(0, 0, 0);
+  while (start.getUTCDay() === 0 || start.getUTCDay() === 6) {
+    start.setUTCDate(start.getUTCDate() + 1);
+  }
+  start.setUTCHours(17, 0, 0, 0);
   return start.toISOString();
 })();
 

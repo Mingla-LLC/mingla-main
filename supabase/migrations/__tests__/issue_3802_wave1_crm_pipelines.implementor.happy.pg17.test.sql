@@ -1667,7 +1667,9 @@ begin
       -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
       ('crm_record_identifiers', 'public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge,public.crm_record_update'),
       -- #4571 W4: a demo link or unlink writes a note on the card.
-      ('crm_activity',      'public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_demo_unlink,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.forms_move_stage,public.forms_route_submission,public.forms_submit_core,public.ops_brand_autolink_one,public.team_draft_unsend'),
+      -- [TEST-MOD #4238] the unfinished-forms sweep (service role, pg_cron) notes on a matching pipeline record
+      -- that the person started a form and stopped (spec #4238 §6, approved by Seth 30 Nov 2026).
+      ('crm_activity',      'public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_demo_unlink,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.forms_move_stage,public.forms_route_submission,public.forms_sessions_sweep,public.forms_submit_core,public.ops_brand_autolink_one,public.team_draft_unsend'),
       ('crm_request_keys',  'public.crm_reconcile_live,public.crm_request_claim,public.crm_request_finish')
     ) as v(tbl, want)
   loop

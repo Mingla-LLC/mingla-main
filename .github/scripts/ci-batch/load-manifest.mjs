@@ -574,8 +574,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4490 no cash over phone money: registered migration 20281214004490 in the #1857, #1931 and #2117 replay inventories (it patches pg_venue_order_finalize_payment, pg_venue_order_mint_refund and biz_venue_tab_close in place and adds issue_4490_mark_card_bill_cancelled over the #1790/#1792 tab tables those replays apply; no filtered-replay skip); its proof is in the existing #3645 D1 implementor and concurrency suites and the #4490 grants suite; re-sealed.
 // issue #4490 venue refund reference: registered migration 20281215004490 in the #1857, #1931 and #2117 replay inventories after 20281214004490; the #1931 and #2117 filtered replays skip both (EXACT filenames), as they skip the ops_stock and ops_o5 migrations whose function bodies they patch; covered by the unfiltered full-chain lanes and the #3645 D1 implementor suite; re-sealed.
 // #3969 step 3 profile access: listed migration 20281216003969 (renamed from 20281214003969 to sort after 20281215004490) after 20281215004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-// #4571 automatic-card routes save: listed migration 20281217004571 after 20281216003969 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "196a73a48e19e3dbc84cbd6654a71ba114bed3c9e0a05a3490e0ccfbc4c12575";
+// #4238 unfinished forms CI fix: the #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename (they reference forms tables and site_public_form that only skipped #4452/#4640 migrations define); covered by the unfiltered full-chain lanes and the two #4238 pg17 suites; re-sealed.
+export const BOOTSTRAP_SHA256 = "27fbe0f0265cb65732ba41ba2448a1888d5364f5d94d7eba47b886bbc54b5262";
+// #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

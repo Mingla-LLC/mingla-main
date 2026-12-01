@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4571-AUTO-ROUTES-CHECK-CHANGED-ONLY | issue #4571 | ops_setting_set('auto_card_routes') checks the card (exists, not removed, at most one level down) only on routes whose value is new or changed against the stored setting, and on the fallback only when it changes; format checks and the owner-or-admin, never-an-agent rule apply to every save.
 -- Issue #4571 automatic cards save -- implementor suite for
--- 20281217004571_issue_4571_auto_card_routes_save.sql on the fully replayed
+-- 20281220004571_issue_4571_auto_card_routes_save.sql on the fully replayed
 -- PG17 schema. Everything is rolled back.
 --
 --   KEEP     with stored routes and a stored fallback pointing at removed
