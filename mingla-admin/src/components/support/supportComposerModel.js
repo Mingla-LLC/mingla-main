@@ -27,3 +27,9 @@ export function replyTargetLabel(ticket, { personName = "", brandName = "" } = {
   if (ticket?.visibility === "internal") return "staff";
   return personName || "customer";
 }
+
+/** #4677: the reply box's hint, a sentence that starts with a capital ("Write a reply. Customer gets a push…"). */
+export function replyPlaceholder(target) {
+  const who = String(target || "").trim() || "customer";
+  return `Write a reply. ${who.charAt(0).toUpperCase()}${who.slice(1)} gets a push…`;
+}

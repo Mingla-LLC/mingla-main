@@ -13,7 +13,7 @@ import { TEXTAREA_CLASS } from "../crm/fields";
 import { AddImagesButton, UploadThumbnails } from "./AttachmentUploader";
 import { useSupportUploads } from "./useSupportUploads";
 import { sendSupportMessage } from "../../services/supportDeskService";
-import { buildSendBody } from "./supportComposerModel";
+import { buildSendBody, replyPlaceholder } from "./supportComposerModel";
 
 function localInput(date) {
   const copy = new Date(date.getTime());
@@ -151,7 +151,7 @@ export function SupportComposer({ ticket, customerName, onSent, onError, onSessi
         rows={3}
         disabled={sending}
         aria-label={note ? "Internal note" : `Reply to ${customerName}`}
-        placeholder={note ? "Internal note. Only staff will see this…" : `Write a reply. ${customerName} gets a push…`}
+        placeholder={note ? "Internal note. Only staff will see this…" : replyPlaceholder(customerName)}
         className={`${TEXTAREA_CLASS} ${note ? "border-dashed border-[#d4a72c] bg-[#fff8db]" : ""}`}
       />
       {uploads.notice && <p role="status" className="mt-1 text-xs text-[var(--color-warning-700)]">{uploads.notice}</p>}

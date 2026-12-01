@@ -54,11 +54,14 @@ import {
   closeReplyDraft,
   filterChipLabel,
   firstName,
+  isUnowned,
   lastLine,
   reachesHost,
   requestLinks,
+  requestRowKey,
   requestWho,
   sourceTag,
+  UNOWNED_WORDS,
   waitingLabel,
 } from "../../lib/supportRequests";
 
@@ -67,6 +70,7 @@ const TAG = "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-
 const TAG_TONE = {
   app: "bg-[var(--color-info-50)] text-[var(--color-info-700)]",
   host: "bg-[var(--color-brand-50)] text-[var(--color-brand-700)]",
+  staff: "bg-[var(--color-brand-50)] text-[var(--color-brand-700)]",
   internal: "bg-[var(--gray-100)] text-[var(--color-text-secondary)]",
   us: "bg-[var(--color-warning-50)] text-[var(--color-warning-700)]",
   host_wait: "bg-[var(--gray-100)] text-[var(--color-text-secondary)]",
@@ -152,7 +156,24 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
             <p className="px-4 py-8 text-center text-[13px] text-[var(--color-text-tertiary)]">{filter === "closed" ? "No request closed in the last 90 days." : "Nothing here. Nice."}</p>
           ) : (
             <ul className="flex flex-col">
-              {rows.map((r) => (
+              {rows.map((r) => isUnowned(r) ? (
+                <li key={requestRowKey(r)} data-request-unowned="" className="flex min-w-0 flex-col gap-1 border-b border-[var(--gray-100)] px-4 py-3 sm:px-5">
+                  <span className="flex min-w-0 items-baseline justify-between gap-2">
+                    <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--color-text-primary)]">{requestWho(r)}</span>
+                    <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
+                  </span>
+                  <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
+                    {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{r.title}. </b> : null}
+                    {lastLine(r)}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <WaitingTag row={r} />
+                    <SourceTag row={r} />
+                    <span className={`${TAG} ${TAG_TONE.us}`}>No owner yet</span>
+                  </span>
+                  <span className="text-[11.5px] text-[var(--color-text-tertiary)]">{UNOWNED_WORDS}</span>
+                </li>
+              ) : (
                 <li key={r.card_id}>
                   <button type="button" data-request-row={r.card_id} aria-current={openId === r.card_id ? "true" : undefined} onClick={() => onOpenRequest(r.card_id)}
                     className={`flex w-full min-w-0 flex-col gap-1 border-b border-[var(--gray-100)] px-4 py-3 text-left hover:bg-[var(--gray-50)] sm:px-5 ${openId === r.card_id ? "bg-[var(--color-brand-50)]" : ""} ${FOCUS}`}>
@@ -207,6 +228,8 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   const [busy, setBusy] = useState("");
   const [closing, setClosing] = useState(false);
   const [tell, setTell] = useState("");
+  // #4677: bumped after Send and close, so the closing message shows in the thread at once.
+  const [threadVersion, setThreadVersion] = useState(0);
   const loadCard = useCallback(async () => {
     if (!canBoard) return;
     try {
@@ -283,6 +306,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
       const sent = await sendSupportMessage(buildSendBody({ ticketId: row.support_ticket_id, mode: "reply", content: tell }));
       setBusy("");
       if (!sent.ok) { addToast({ variant: "error", title: "Couldn’t send", description: sent.error }); return; }
+      setThreadVersion((n) => n + 1);
       await logAdminAction("support.reply", "support_ticket", row.support_ticket_id, { closing: true });
     }
     const answer = await act("close", () => ops.closeWork(card.id, closeProof(told), told ? `Closed. ${hostFirst || "The host"} was told.` : "Closed. Nobody outside the team was told.", card.revision),
@@ -366,8 +390,10 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
 
         {appError && (
           <div data-app-error-box="" className="m-4 rounded-xl bg-[var(--color-info-50)] p-3 text-[12.5px] text-[var(--color-info-700)]">
-            <b>From the app.</b> Seen {appError.seen_count} {Number(appError.seen_count) === 1 ? "time" : "times"} on the {String(appError.screen || "").replace(/[_.:-]+/g, " ")} screen
-            {appError.app_version ? `, version ${appError.app_version}` : ""}. Error <span className="font-mono">{appError.code}</span>.
+            <b>From the app.</b> Seen {appError.seen_count} {Number(appError.seen_count) === 1 ? "time" : "times"}
+            {appError.app_version ? `, version ${appError.app_version}` : ""}.
+            <span className="mt-1 block">Where: {appError.screen_label || "a screen the app does not name yet"} <span className="font-mono">({appError.screen})</span></span>
+            <span className="block">What: {appError.code_label || "an error with no plain name yet"} <span className="font-mono">({appError.code})</span></span>
           </div>
         )}
 
@@ -397,8 +423,8 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
           </div>
         )}
 
-        {row.support_ticket_id && support ? (
-          <ConversationThread supportTicketId={row.support_ticket_id} closed={closed} onSent={() => onChanged?.()} />
+        {cardError ? null : row.support_ticket_id && support ? (
+          <ConversationThread supportTicketId={row.support_ticket_id} closed={closed} reloadSignal={threadVersion} onSent={() => onChanged?.()} />
         ) : row.support_ticket_id ? (
           <p className="px-4 py-6 text-[12.5px] text-[var(--color-text-tertiary)]">Support access is needed to read this conversation.</p>
         ) : (
@@ -411,7 +437,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
 }
 
 /** The host conversation: messages and team-only notes, then Reply / Internal note. */
-function ConversationThread({ supportTicketId, closed, onSent }) {
+function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent }) {
   const { addToast } = useToast();
   const [ticket, setTicket] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -441,8 +467,9 @@ function ConversationThread({ supportTicketId, closed, onSent }) {
       setLoading(false);
     }
   }, [supportTicketId, addToast]);
+  // Load on open, and again when the request says a message went (Send and close).
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the Support inbox did
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, reloadSignal]);
   useEffect(() => { bottomRef.current?.scrollIntoView?.({ block: "end" }); }, [messages.length]);
 
   if (loading) return <div className="flex justify-center py-8"><Spinner /></div>;

@@ -157,7 +157,9 @@ export function WorkBoardPage() {
     const hit = requestRows.find((r) => r.support_ticket_id === conversationParam);
     const p = new URLSearchParams(search);
     p.delete("conversation");
-    if (hit) { p.set("support", p.get("support") || "open"); p.set("side", `request:${hit.card_id}`); p.delete("third"); }
+    // An unowned conversation (no card yet) opens the list, where it is shown.
+    if (hit?.card_id) { p.set("support", p.get("support") || "open"); p.set("side", `request:${hit.card_id}`); p.delete("third"); }
+    else if (hit) p.set("support", p.get("support") || "open");
     setSearch(p.toString(), { replace: true });
   }, [conversationParam, requestRows]); // eslint-disable-line react-hooks/exhaustive-deps
 
