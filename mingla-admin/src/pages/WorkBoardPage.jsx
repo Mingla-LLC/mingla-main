@@ -159,7 +159,9 @@ export function WorkBoardPage() {
   }, [supportPanel.open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // #4677 live support: while the list is on screen, a support conversation
-  // change (a host message, a claim, a status) reads it again at once; the
+  // change (a host message, a claim, a status) or an app error report (a
+  // request opened, reopened or seen again: ops_app_error_signals) reads it
+  // again at once; the
   // poll above stays as the fallback. The channel is removed on close.
   // Round 2 of Seth's walkthrough: the board follows too. A host reply, a
   // Send and wait or a close moves the request's card on the server (the
@@ -181,6 +183,16 @@ export function WorkBoardPage() {
       refetchBoardRef.current?.({ quiet: true });
     });
   }, [supportLive]);
+
+  // #4677: the sighting a reference search found, marked in its request
+  // (kept for the page's life only; never stored).
+  const [sightingMark, setSightingMark] = useState(null);
+  const openSearchResult = (r) => {
+    if (!r?.card_id) return;
+    setSightingMark(r.sighting_id != null ? { cardId: r.card_id, sightingId: r.sighting_id } : null);
+    stack.openSide({ kind: "request", id: r.card_id }, { fresh: true });
+  };
+  const markFor = (cardId) => (sightingMark && sightingMark.cardId === cardId ? sightingMark.sightingId : null);
 
   // #4677: an old Support address named a conversation: open its request.
   const conversationParam = UUID_RE.test(params.get("conversation") || "") ? params.get("conversation").toLowerCase() : null;
@@ -355,7 +367,7 @@ export function WorkBoardPage() {
       focus={focus} onFocus={(on) => go({ focus: on ? true : null }, { replace: true })} onOpenCard={(id) => go({ card: id })} columns={columns} />
   ) : requestParam ? (
     <RequestPanel key={requestParam} cardId={requestParam} read={requests} onClose={() => go({ request: null, side: null, third: null })}
-      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} />
+      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} highlight={markFor(requestParam)} />
   ) : supportPanel.open || !canBoard ? (
     <SupportPanel
       read={requests}
@@ -364,6 +376,8 @@ export function WorkBoardPage() {
       onFilter={(f) => { const p = new URLSearchParams(search); p.set("support", f); setSearch(p.toString(), { replace: true }); }}
       // #4677: a row in panel one replaces panel two (no Back trail).
       onOpenRequest={(id) => stack.openSide({ kind: "request", id }, { fresh: true })}
+      // #4677: a search result opens its request; a reference marks its sighting.
+      onOpenSearchResult={openSearchResult}
       onClose={() => (canBoard ? go({ support: null, side: null, third: null }, { replace: true }) : go({ side: null, third: null }, { replace: true }))}
     />
   ) : null;
@@ -371,7 +385,7 @@ export function WorkBoardPage() {
   // board's columns, team and requests); everything else is the shared SidePanel.
   const sidePanel = (side, onClose) => (side.kind === "request" ? (
     <RequestPanel key={`request:${side.id}`} cardId={side.id} read={requests} onClose={onClose}
-      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} />
+      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} highlight={markFor(side.id)} />
   ) : (
     <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={refreshAll} />
   ));

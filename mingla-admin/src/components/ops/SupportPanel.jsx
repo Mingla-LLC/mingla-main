@@ -25,11 +25,19 @@
 // list and the open thread follow realtime changes (polling stays the
 // fallback); presence shows "Ray is viewing"; Send warns when another staff
 // reply arrived since the thread was loaded.
+// App error requests (Seth's calls after the live demo): one request per
+// app screen, live like host conversations (the list follows
+// ops_app_error_signals); inside it the From the app box lists each code seen
+// and "Error sightings" lists who saw it, newest first (Support staff only,
+// issue_4677_app_error_sightings). The list has a search box (Support staff):
+// a host's reference (SDTHRC, any case) opens its request with the sighting
+// highlighted; a host or brand name lists the requests to pick from
+// (issue_4677_request_search). Nothing is read from a table directly.
 // Reported enquiries (#4111) stay with Support: Support staff see them under
 // the list, with Dismiss and Block everywhere (the same RPCs as before).
 const REPORTED_SERVICE = Object.freeze({ listReportedEnquiries, dismissEnquiryReport, blockEnquirySenderEverywhere });
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, Search, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Drawer";
 import { SideLink } from "../ui/PanelStack";
@@ -64,6 +72,13 @@ import { OWNERS_HINT, WATCHERS_HINT, lastOwnerWords, lastWatcherWords, suggested
 import {
   REQUEST_FILTERS,
   ageWords,
+  appErrorCodeLines,
+  exactReferenceResult,
+  noSearchResultWords,
+  requestSearchQuery,
+  searchMatchWords,
+  seenWords,
+  sightingLines,
   closeAnswerWords,
   closeProof,
   closeReplyDraft,
@@ -213,8 +228,10 @@ function PanelHeader({ title, closeLabel, onClose, actions = null, children = nu
  * onOpenRequest(cardId) (opens the request as the next panel), onClose,
  * openId (the request open beside it, marked in the list).
  */
-export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, openId = null }) {
+export function SupportPanel({ read, filter, onFilter, onOpenRequest, onOpenSearchResult, onClose, openId = null }) {
   const rows = Array.isArray(read?.data?.rows) ? read.data.rows : [];
+  const [searchText, setSearchText] = useState("");
+  const searching = !!(read?.data?.support && requestSearchQuery(searchText));
   const counts = read?.data?.counts || null;
   const ownerWarning = defaultOwnersWarning(read?.data);
   return (
@@ -227,6 +244,7 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
           {unclaimedCount(read?.data) > 0 && filter !== "closed" && (
             <p data-unclaimed-count="" className="text-[12.5px] font-semibold text-[var(--color-warning-700)]">{`Unclaimed ${unclaimedCount(read.data)}`}</p>
           )}
+          {read?.data?.support && <RequestSearchBox value={searchText} onChange={setSearchText} />}
           <div role="group" aria-label="Show requests" className="flex flex-wrap gap-1.5">
             {REQUEST_FILTERS.map((f) => (
               <button key={f.value} type="button" data-request-filter={f.value} aria-pressed={filter === f.value ? "true" : "false"} onClick={() => onFilter(f.value)}
@@ -237,7 +255,10 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
           </div>
         </PanelHeader>
         <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
-          {read?.loading && !read?.data ? (
+          {searching ? (
+            <RequestSearchResults text={searchText} openId={openId}
+              onOpen={(r) => (onOpenSearchResult ? onOpenSearchResult(r) : onOpenRequest(r.card_id))} />
+          ) : read?.loading && !read?.data ? (
             <div className="flex justify-center py-10" aria-busy="true"><Spinner /></div>
           ) : read?.error && !read?.data ? (
             <div className="p-4"><LoadError title="Couldn’t load the requests" message={opsErrorWords(read.error)} onRetry={() => read.refetch()} /></div>
@@ -285,10 +306,150 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
               ))}
             </ul>
           )}
-          {read?.data?.support && filter !== "closed" && <ReportedSection />}
+          {read?.data?.support && filter !== "closed" && !searching && <ReportedSection />}
         </div>
       </div>
     </Drawer>
+  );
+}
+
+/** #4677: the Support panel's search box (Support staff only): a host reference or a host or brand name. */
+function RequestSearchBox({ value, onChange }) {
+  return (
+    <form role="search" className="relative flex min-w-0 items-center" onSubmit={(e) => e.preventDefault()}>
+      <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--color-text-tertiary)]" />
+      <label className="sr-only" htmlFor="support-request-search">Search requests by reference, host or brand</label>
+      <input id="support-request-search" data-request-search="" type="search" value={value} maxLength={80} autoComplete="off"
+        placeholder="Reference (e.g. SDTHRC), host or brand" onChange={(e) => onChange(e.target.value)}
+        className={`h-9 w-full min-w-0 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] pl-8 pr-2 text-[13px] text-[var(--color-text-primary)] ${FOCUS}`} />
+    </form>
+  );
+}
+
+/**
+ * #4677: the search results, read from the server as the text settles
+ * (issue_4677_request_search). The exact reference a host was shown opens
+ * its request at once, with that sighting highlighted; anything else lists
+ * the requests to pick from.
+ */
+function RequestSearchResults({ text, openId, onOpen }) {
+  const query = requestSearchQuery(text);
+  const [state, setState] = useState({ query: "", rows: null, error: null });
+  const opened = useRef("");
+  const onOpenRef = useRef(onOpen);
+  useEffect(() => { onOpenRef.current = onOpen; }, [onOpen]);
+  useEffect(() => {
+    if (!query) return undefined;
+    let live = true;
+    const timer = setTimeout(async () => {
+      try {
+        const answer = await ops.searchRequests(query);
+        if (!live) return;
+        setState({ query, rows: Array.isArray(answer?.rows) ? answer.rows : [], error: null });
+        const exact = exactReferenceResult(answer, query);
+        if (exact && opened.current !== query.toUpperCase()) {
+          opened.current = query.toUpperCase();
+          onOpenRef.current?.(exact);
+        }
+      } catch (error) {
+        if (live) setState({ query, rows: null, error });
+      }
+    }, 350);
+    return () => { live = false; clearTimeout(timer); };
+  }, [query]);
+  const current = state.query === query;
+  if (!current || (!state.rows && !state.error)) {
+    return <div className="flex justify-center py-10" aria-busy="true"><Spinner /></div>;
+  }
+  if (state.error) {
+    return <div className="p-4"><LoadError title="Couldn’t search the requests" message={opsErrorWords(state.error)} onRetry={() => setState({ query: "", rows: null, error: null })} /></div>;
+  }
+  if (state.rows.length === 0) {
+    return <p data-request-search-empty="" className="px-4 py-8 text-center text-[13px] text-[var(--color-text-tertiary)]">{noSearchResultWords(query)}</p>;
+  }
+  return (
+    <ul data-request-search-results="" className="flex flex-col">
+      {state.rows.map((r) => (
+        <li key={`${r.card_id}:${r.sighting_id || ""}`}>
+          <button type="button" data-request-search-result={r.card_id} aria-current={openId === r.card_id ? "true" : undefined} onClick={() => onOpen(r)}
+            className={`flex w-full min-w-0 flex-col gap-1 border-b border-[var(--gray-100)] px-4 py-3 text-left hover:bg-[var(--gray-50)] sm:px-5 ${openId === r.card_id ? "bg-[var(--color-brand-50)]" : ""} ${FOCUS}`}>
+            <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--color-text-primary)]">{r.title || "Request"}</span>
+            <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--color-text-secondary)]">
+              <span>{searchMatchWords(r)}</span>
+              {r.source === "app" && <span className={`${TAG} ${TAG_TONE.app}`}>From the app</span>}
+              {r.closed && <span className={`${TAG} ${TAG_TONE.closed}`}>Closed</span>}
+              {r.at && <span className="text-[var(--color-text-tertiary)]">{ageWords(r.at)}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * #4677: "Error sightings" inside an app error request: who saw it, their
+ * brand, the reference they were shown, the cause, version and platform,
+ * where and when, newest first (issue_4677_app_error_sightings, Support
+ * staff only). `highlight` is the sighting a reference search found: it is
+ * marked and scrolled into view. `liveKey` changes when the request is seen
+ * again (the live list), so the sightings are read again.
+ */
+function AppErrorSightings({ cardId, support, highlight = null, liveKey = "" }) {
+  const [state, setState] = useState({ rows: null, total: 0, error: null });
+  const marked = useRef(null);
+  const load = useCallback(async () => {
+    try {
+      const answer = await ops.listAppErrorSightings(cardId);
+      setState({ rows: Array.isArray(answer?.rows) ? answer.rows : [], total: Number(answer?.total) || 0, error: null });
+    } catch (error) {
+      setState((s) => ({ ...s, error }));
+    }
+  }, [cardId]);
+  useEffect(() => { if (support) void load(); }, [support, load, liveKey]);
+  useEffect(() => {
+    if (highlight != null && state.rows && marked.current) marked.current.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [highlight, state.rows]);
+  if (!support) {
+    return <p data-app-error-sightings="" className="px-4 py-3 text-[12.5px] text-[var(--color-text-tertiary)]">Support access is needed to see who saw this error.</p>;
+  }
+  return (
+    <section data-app-error-sightings="" aria-labelledby={`sightings-${cardId}`} className="border-t border-[var(--gray-200)] px-4 py-3">
+      <h3 id={`sightings-${cardId}`} className="text-[12.5px] font-semibold text-[var(--color-text-primary)]">
+        Error sightings{state.total ? ` (${state.total})` : ""}
+      </h3>
+      {state.error && !state.rows ? (
+        <div className="pt-2"><LoadError title="Couldn’t load the sightings" message={opsErrorWords(state.error)} onRetry={() => load()} /></div>
+      ) : !state.rows ? (
+        <div className="flex justify-center py-4" aria-busy="true"><Spinner /></div>
+      ) : state.rows.length === 0 ? (
+        <p className="pt-2 text-[12.5px] text-[var(--color-text-tertiary)]">No sightings kept for this request.</p>
+      ) : (
+        <ol className="mt-2 flex flex-col gap-2">
+          {state.rows.map((r) => {
+            const l = sightingLines(r);
+            const on = highlight != null && String(r.id) === String(highlight);
+            return (
+              <li key={r.id} ref={on ? marked : undefined} data-sighting={r.id} data-sighting-highlight={on ? "" : undefined} aria-current={on ? "true" : undefined}
+                className={`rounded-lg border px-3 py-2 text-[12.5px] ${on ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)]" : "border-[var(--gray-200)]"}`}>
+                <span className="flex min-w-0 items-baseline justify-between gap-2">
+                  <span className="min-w-0 truncate font-semibold text-[var(--color-text-primary)]">{l.who}</span>
+                  <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.at)}</span>
+                </span>
+                <span className="block text-[var(--color-text-secondary)]">
+                  {l.reference ? <>Reference <b className="font-mono font-semibold text-[var(--color-text-primary)]">{l.reference}</b> · </> : null}{l.cause}
+                </span>
+                {(l.version || l.where) && (
+                  <span className="block text-[11.5px] text-[var(--color-text-tertiary)]">
+                    {l.version}{l.version && l.where ? " · " : ""}{l.where && <span className="font-mono">{l.where}</span>}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -300,18 +461,18 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
  * onChanged (refresh the board). Its links (the Work card, the host, the
  * brand, another request) are SideLinks, so they open as the next panel.
  */
-export function RequestPanel({ cardId, read, onClose, columns = [], team = [], canBoard = true, online = true, onChanged }) {
+export function RequestPanel({ cardId, read, onClose, columns = [], team = [], canBoard = true, online = true, onChanged, highlight = null }) {
   const rows = Array.isArray(read?.data?.rows) ? read.data.rows : [];
   const listRow = rows.find((r) => r.card_id === cardId) || null;
   return (
-    <RequestDetail key={cardId} cardId={cardId} listRow={listRow} rows={rows} support={read?.data?.support !== false}
+    <RequestDetail key={cardId} cardId={cardId} listRow={listRow} rows={rows} support={read?.data?.support !== false} highlight={highlight}
       onClose={onClose} columns={columns} team={team} canBoard={canBoard} online={online}
       onChanged={() => { read?.refetch?.({ quiet: true }); onChanged?.(); }} />
   );
 }
 
 /** One request: its facts, actions, links and thread. */
-function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, team, canBoard, online, onChanged }) {
+function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, team, canBoard, online, onChanged, highlight = null }) {
   const { addToast } = useToast();
   const [card, setCard] = useState(null);
   const [cardError, setCardError] = useState(null);
@@ -525,11 +686,24 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
 
         {appError && (
           <div data-app-error-box="" className="m-4 rounded-xl bg-[var(--color-info-50)] p-3 text-[12.5px] text-[var(--color-info-700)]">
-            <b>From the app.</b> Seen {appError.seen_count} {Number(appError.seen_count) === 1 ? "time" : "times"}
-            {appError.app_version ? `, version ${appError.app_version}` : ""}.
+            <b>From the app.</b> {seenWords(appError.seen_count)} on this screen
+            {appError.app_version ? `, last on version ${appError.app_version}` : ""}.
             <span className="mt-1 block">Where: {appError.screen_label || "a screen the app does not name yet"} <span className="font-mono">({appError.screen})</span></span>
-            <span className="block">What: {appError.code_label || "an error with no plain name yet"} <span className="font-mono">({appError.code})</span></span>
+            {appErrorCodeLines(appError).length > 0 && (
+              <>
+                <span className="mt-1 block">What went wrong, newest first:</span>
+                <ul data-app-error-codes="" className="ml-4 list-disc">
+                  {appErrorCodeLines(appError).map((c) => (
+                    <li key={c.code}>{c.label} <span className="font-mono">({c.code})</span> · {c.count}</li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
+        )}
+        {(appError || row.source === "app") && (
+          <AppErrorSightings cardId={cardId} support={support} highlight={highlight}
+            liveKey={`${listRow?.seen_count ?? ""}|${listRow?.revision ?? ""}`} />
         )}
 
         {closing && (

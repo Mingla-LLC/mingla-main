@@ -106,7 +106,8 @@ Deno.test("the page applies scoped tabs and keeps staff-management admin-only", 
   // reported enquiries) only when the server says the reader is Support staff;
   // support roles are set in Team and roles through the admin-only RPC.
   assertMatch(page, /\{read\?\.data\?\.support && <AvailabilitySwitch \/>\}/);
-  assertMatch(page, /\{read\?\.data\?\.support && filter !== "closed" && <ReportedSection \/>\}/);
+  // [TEST-MOD #4677 app error requests] reported enquiries step aside while a search shows its results.
+  assertMatch(page, /\{read\?\.data\?\.support && filter !== "closed" && !searching && <ReportedSection \/>\}/);
   assertMatch(team, /setPeoplePermissions\(\{ userId: row\.user_id, role: value \}\)/);
   assertNotMatch(team, /canManageAgents\s*\|\|\s*public\.is_admin_user/);
 });

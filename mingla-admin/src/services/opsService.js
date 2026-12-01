@@ -122,6 +122,11 @@ export const listRequests = (filter = "open") => call(() => supabase.rpc("issue_
 export const createRequest = (request, requestKey) => call(() => supabase.rpc("issue_4677_request_create", { p_request: request, p_request_key: requestKey }));
 // #4677: who owns new requests (admins only; ops_request_settings.owner_emails).
 export const setDefaultRequestOwners = (emails) => call(() => supabase.rpc("issue_4677_default_owners_set", { p_emails: emails }));
+// #4677: who saw an app error request's error (Support staff only; issue_4677_app_error_sightings),
+// and the Support panel's search by host reference or host or brand name (issue_4677_request_search).
+// Both are database functions added by 20281218004677_issue_4677_app_error_requests.sql.
+export const listAppErrorSightings = (cardId) => call(() => supabase.rpc("issue_4677_app_error_sightings", { p_card_id: cardId }));
+export const searchRequests = (query) => call(() => supabase.rpc("issue_4677_request_search", { p_query: query }));
 export const ensureTicketSignal = (cardId) => call(() => supabase.rpc("issue_4420_ticket_signal_ensure", { p_card_id: cardId }));
 export const mirrorTicketGithub = (cardId) => call(() => supabase.rpc("issue_4420_ticket_github_mirror", { p_card_id: cardId }));
 export const searchLinks = (kind, query) => call(() => supabase.rpc("ops_link_search", { p_kind: kind, p_query: query }));

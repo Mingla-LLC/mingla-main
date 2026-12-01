@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-4677-APP-ERROR-FLOOD-BOUNDED | issue #4677 | one account can add at most 5 new app errors (fingerprint or request card) a day, an Explorer-only account none, and a refused report writes nothing (A-FLOOD here).
+-- MINGLA-INVARIANT: I-4677-APP-ERROR-FLOOD-BOUNDED | issue #4677 | one account can add at most 5 new app errors (screen, code or request card) a day, an Explorer-only account none, many codes on one screen open at most one request, and a refused report writes nothing (A-FLOOD here).
 --
 -- Issue #4677 -- tester adversarial suite (L3 tester gate, 1 Dec 2026),
 -- adjusted in the rework for: report_app_error acting only for Host brand
@@ -144,7 +144,7 @@ begin
   -- (pre-existing, reproduced with a fresh one-line function), so refusals of
   -- definer functions are checked by privilege here and over HTTP separately.
   foreach f in array array['public.ops_ticket_json(uuid)', 'public.issue_4677_code_label(text)', 'public.issue_4677_screen_label(text)',
-                           'public.issue_4677_app_error_title(text,text)', 'public.issue_4677_topic_label(text)', 'public.issue_4677_team_candidates()',
+                           'public.issue_4677_app_error_title(text)', 'public.issue_4677_screen_title(text)', 'public.issue_4677_app_error_free_title(text,uuid)', 'public.issue_4677_topic_label(text)', 'public.issue_4677_team_candidates()',
                            'public.issue_4677_conversation_title(uuid)', 'public.issue_4677_host_reply()', 'public.issue_4677_support_ticket_request()'] loop
     perform pg_temp.chk('A-ESC', f || ': not executable by authenticated', has_function_privilege('authenticated', f, 'EXECUTE')::text, 'false');
     perform pg_temp.chk('A-ESC', f || ': not executable by anon', has_function_privilege('anon', f, 'EXECUTE')::text, 'false');
@@ -214,7 +214,7 @@ begin
     (select count(*)::text from public.ops_app_error_hits h where h.fingerprint = 'host:event_live_edit:pg_42501'
        and (coalesce(h.reference, '') || coalesce(h.route, '') || coalesce(h.app_version, '')) ~ '(bisi|4242|drop)'), '0');
   perform pg_temp.chk('A-HOSTILE', 'the card title comes from the server map, never the caller''s tokens',
-    (select (w.title ~ '^From the app: Editing a live event showed an error( \(ref [0-9a-f]{6}\))?$')::text
+    (select (w.title = 'From the app: A live event couldn''t be edited')::text
        from public.ops_app_error_reports r join public.ops_work_cards w on w.id = r.card_id
       where r.fingerprint = 'host:event_live_edit:pg_42501'), 'true');
   perform pg_temp.chk('A-HOSTILE', 'the card and its notices carry no message text',
@@ -241,13 +241,36 @@ begin
     if j->>'ok' = 'true' then v_ok := v_ok + 1; end if;
   end loop;
   perform pg_temp.chk('A-FLOOD', 'distinct fingerprints: 5 new errors a day per user', v_ok::text, '5');
-  perform pg_temp.chk('A-FLOOD', 'one user opened at most 5 request cards',
-    (((select count(*) from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where t.created_from = 'app_error') - v_cards_before) <= 5)::text, 'true');
+  perform pg_temp.chk('A-FLOOD', 'many codes on one screen open one request, not one per code',
+    ((select count(*) from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where t.created_from = 'app_error') - v_cards_before)::text, '1');
   perform pg_temp.chk('A-FLOOD', 'the refused reports left no report rows',
     (select count(*)::text from public.ops_app_error_reports where fingerprint like 'host:flood:%'), '5');
   -- Another user is not blocked by cus2's flood.
   j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'flood', 'code', 'flood_other'));
   perform pg_temp.chk('A-FLOOD', 'the limit is per user', j->>'ok', 'true');
+end;
+$t$;
+
+-- ───────────────────────────── A-SEARCH ─────────────────────────────
+do $t$
+declare v text; j jsonb;
+begin
+  v := pg_temp.as_('cus', 'select public.issue_4677_request_search(''ABC234'')::text');
+  perform pg_temp.lk('A-SEARCH', 'a host cannot search requests, even by their own reference', v, 'ERR:42501:%');
+  v := pg_temp.as_('cus', format('select public.issue_4677_app_error_sightings(%L::uuid)::text', (select card_id from public.ops_app_error_groups where group_key = 'host:event_live_edit')));
+  perform pg_temp.lk('A-SEARCH', 'a host cannot read who saw an error', v, 'ERR:42501:%');
+  v := pg_temp.as_('ray', 'select public.issue_4677_request_search(''ABC234'')::text');
+  perform pg_temp.lk('A-SEARCH', 'a Work-board-only teammate cannot search either', v, 'ERR:42501:%');
+  v := pg_temp.as_('cus', 'select count(*)::text from public.ops_app_error_hits where reference = ''ABC234''');
+  perform pg_temp.lk('A-SEARCH', 'a host cannot read sightings directly', v, 'ERR:42501:%');
+  j := pg_temp.as_('kun', $q$select public.issue_4677_request_search('x''); drop table public.ops_app_error_hits; --')::text$q$)::jsonb;
+  perform pg_temp.chk('A-SEARCH', 'a hostile query is only text: no match, nothing dropped',
+    jsonb_array_length(j->'rows')::text || '/' || (to_regclass('public.ops_app_error_hits') is not null)::text, '0/true');
+  v := pg_temp.as_('kun', format('select public.issue_4677_request_search(%L)::text', repeat('a', 81)));
+  perform pg_temp.lk('A-SEARCH', 'an over-long query is refused', v, 'ERR:22023:%');
+  j := pg_temp.as_('kun', 'select public.issue_4677_request_search(''abc2'')::text')::jsonb;
+  perform pg_temp.chk('A-SEARCH', 'the reference search is case-insensitive and finds the start',
+    (select string_agg(x->>'matched', ',') from jsonb_array_elements(j->'rows') x), 'ABC234');
 end;
 $t$;
 
@@ -261,15 +284,15 @@ begin
   insert into public.admin_users (email, role, status, accepted_at) values ('adm2.t4677adv@test.local', 'admin', 'active', now());
 
   -- Owners Seth and Taofeek; the Support lead is the first watcher who is not an owner.
-  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'both_owners'));
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people:both_owners');
+  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people_both_owners', 'code', 'both_owners'));
+  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people_both_owners:both_owners');
   perform pg_temp.chk('A-PEOPLE', 'owned by Seth and Taofeek, watched by the Support lead',
     pg_temp.ppl(v_card, 'owner') || '/' || pg_temp.ppl(v_card, 'watcher'), 'seth.t4677@test.local,taofeek.t4677@test.local/lead.t4677adv@test.local');
 
   -- The same owner listed twice and a non-team address in the list: one owner each, never a watcher.
   update public.ops_request_settings set owner_emails = array['taofeek.t4677@test.local', 'taofeek.t4677@test.local', 'cus.t4677@test.local'] where id;
-  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'dupe_owner'));
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people:dupe_owner');
+  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people_dupe_owner', 'code', 'dupe_owner'));
+  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people_dupe_owner:dupe_owner');
   perform pg_temp.chk('A-PEOPLE', 'a repeated owner counts once; a host address in the list is ignored',
     pg_temp.ppl(v_card, 'owner') || '/' || pg_temp.ppl(v_card, 'watcher'), 'taofeek.t4677@test.local/lead.t4677adv@test.local');
 
@@ -277,7 +300,7 @@ begin
   update public.ops_request_settings set owner_emails = array['seth.t4677@test.local', 'taofeek.t4677@test.local'] where id;
   update public.admin_users set status = 'revoked' where email = 'seth.t4677@test.local';
   update public.admin_team_members set status = 'revoked' where email = 'taofeek.t4677@test.local';
-  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'owners_gone'));
+  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people_owners_gone', 'code', 'owners_gone'));
   perform pg_temp.chk('A-PEOPLE', 'owners off the team: no card (a lone teammate is never made owner)', j::text, '{"ok": true, "request": false}');
   v_st := gen_random_uuid();
   v := pg_temp.as_('cus2', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st, 'host', 'account', 'Login', 'Cannot sign in'));
@@ -287,7 +310,7 @@ begin
     (select (x->>'unowned') || '/' || (x->>'waiting') from jsonb_array_elements(j->'rows') x where (x->>'support_ticket_id')::uuid = v_st), 'true/us');
   perform pg_temp.chk('A-PEOPLE', 'and the app error, unowned, in From the app',
     (select count(*)::text from jsonb_array_elements(pg_temp.person('led', 'select public.issue_4677_requests(''app'')::text')::jsonb->'rows') x
-      where (x->>'unowned')::boolean and x->>'card_id' is null and x->>'title' = 'A Host app screen showed an error'), '1');
+      where (x->>'unowned')::boolean and x->>'card_id' is null and x->>'title' = 'From the app: A Host app screen showed an error'), '1');
 
   -- The settings row is gone entirely: still never invisible.
   delete from public.ops_request_settings;

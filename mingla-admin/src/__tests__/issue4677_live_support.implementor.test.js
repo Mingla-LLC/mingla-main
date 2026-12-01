@@ -67,13 +67,17 @@ function fakeClient() {
 }
 
 describe("#4677 live support L-1: the request list follows realtime", () => {
-  it("subscribes to every support_tickets change on the old desk's queue channel", () => {
+  it("subscribes to every support_tickets change and every app error report on the old desk's queue channel", () => {
     const client = fakeClient();
     const stop = subscribeRequestList(client, () => {});
     assert.equal(client.channels.length, 1);
     const ch = client.channels[0];
     assert.equal(ch.name, REQUEST_LIST_CHANNEL);
-    assert.deepEqual(ch.handlers.map((h) => [h.type, h.filter]), [["postgres_changes", { event: "*", schema: "public", table: "support_tickets" }]]);
+    // [TEST-MOD #4677 app error requests] the same channel also follows ops_app_error_signals.
+    assert.deepEqual(ch.handlers.map((h) => [h.type, h.filter]), [
+      ["postgres_changes", { event: "*", schema: "public", table: "support_tickets" }],
+      ["postgres_changes", { event: "*", schema: "public", table: "ops_app_error_signals" }],
+    ]);
     stop();
     assert.deepEqual(client.removed, [ch]);
   });

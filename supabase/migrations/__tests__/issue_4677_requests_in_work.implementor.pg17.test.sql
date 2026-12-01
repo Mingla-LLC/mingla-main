@@ -1,4 +1,7 @@
--- MINGLA-INVARIANT: I-4677-APP-ERROR-AUTHENTICATED-ONLY | issue #4677 | report_app_error acts only for signed-in Host brand members and teammates, refuses tokens with a colon, drops a non-member brand, caps 30 reports per user an hour, 5 new errors per user a day and 200 per error an hour, titles from a server map only, and never raises (T-AUTH, T-VALID, T-BRAND, T-RATE, T-CAPS, T-TITLE).
+-- MINGLA-INVARIANT: I-4677-APP-ERROR-AUTHENTICATED-ONLY | issue #4677 | report_app_error acts only for signed-in Host brand members and teammates, refuses tokens with a colon, drops a non-member brand, caps 30 reports per user an hour, 5 new errors per user a day and 200 per screen an hour, titles from a server map only with no ref suffix, and never raises (T-AUTH, T-VALID, T-BRAND, T-RATE, T-CAPS, T-TITLE).
+-- MINGLA-INVARIANT: I-4677-APP-ERROR-ONE-REQUEST-PER-SCREEN | issue #4677 | app errors open one request per surface:screen: a new code on the same screen counts on the same open request and is listed inside it with per-code detail rows kept; a sighting reopens the screen's request when it closed 7 days ago or less, and opens a fresh one, counted afresh, when it closed longer ago (T-GROUP, T-NOFAIL here).
+-- MINGLA-INVARIANT: I-4677-APP-ERROR-LIVE | issue #4677 | every accepted app error report touches ops_app_error_signals (published on supabase_realtime), which Support staff and Work board users can read and nobody else can read or write (T-LIVE here).
+-- MINGLA-INVARIANT: I-4677-SIGHTINGS-STAFF-ONLY | issue #4677 | who saw an app error (name, brand, reference, cause, version, route) and the reference search are returned only to Support staff through issue_4677_app_error_sightings and issue_4677_request_search; a Work-board-only teammate, a host and an Explorer are refused 42501 (T-SIGHT, T-SEARCH here).
 -- MINGLA-INVARIANT: I-4677-REQUEST-ALWAYS-PEOPLED | issue #4677 | an automatic request (app error or host conversation) is owned by every listed request owner on the team (Seth and Taofeek; whoever is left when one is not) with one watcher who is not an owner, making one never fails the host's write, and with no owner on the team the conversation or app error is still listed unowned in the Support panel (T-CREATE, T-NOFAIL, T-PEOPLE, T-UNOWNED here).
 -- MINGLA-INVARIANT: I-4677-REQUEST-TITLE-FROM-HOST | issue #4677 | a host's request card is titled "Message from {first name} ({brand})" and never carries the host's words; the Support panel shows admins and Support staff the host's own words instead (the subject they typed, else the first line of their first message with words, links and a label they leave dangling removed, at most 80 characters with an ellipsis) and Work-board-only teammates the card title; staff-typed, internal and app error titles are never replaced, nor a title someone retyped (T-TITLE-MSG, T-TITLE-ROLE, T-ROUND2 here).
 -- MINGLA-INVARIANT: I-4677-SAFE-TAKEOVER | issue #4677 | claim_support_ticket refuses (PT409 claimed_by_other, the holder's name) a conversation another staff member holds unless take_over is true, the two-argument form never takes over, a takeover writes an internal note, and the host sees "{name} from Mingla joined" (T-CLAIM here).
@@ -55,6 +58,11 @@
 --   T-ROUND2   walkthrough round 2: dangling labels, the host's subject
 --              first, every status path with its column, the last line
 --              never a system line, the reopen line staff-only.
+--   T-GROUP    one request per screen: a second code counts on it and is listed inside it;
+--              closed 7 days ago or less: reopened; longer ago: a fresh request.
+--   T-LIVE     the live signal row: written on every report, published, read by staff only.
+--   T-SIGHT    sightings newest first with name, brand, reference, cause; staff only.
+--   T-SEARCH   reference (any case, whole or start), host and brand name; staff only.
 --   T-GUARD    regression guard: a person's and an agent's add_work and
 --              update_work (the mingla connector's path) still make and change
 --              ordinary cards in To do; add_work still refuses kind ticket; the
@@ -173,7 +181,8 @@ $s$;
 do $t$
 declare f text;
 begin
-  foreach f in array array['public.report_app_error(jsonb)', 'public.issue_4677_requests(text)', 'public.issue_4677_request_create(jsonb,text)', 'public.issue_4677_support_holder_names(uuid[])'] loop
+  foreach f in array array['public.report_app_error(jsonb)', 'public.issue_4677_requests(text)', 'public.issue_4677_request_create(jsonb,text)', 'public.issue_4677_support_holder_names(uuid[])',
+                           'public.issue_4677_app_error_sightings(uuid)', 'public.issue_4677_request_search(text)', 'public.issue_4677_signal_reader()'] loop
     perform pg_temp.chk('T-AUTH', f || ': anon cannot execute', has_function_privilege('anon', f, 'EXECUTE')::text, 'false');
     perform pg_temp.chk('T-AUTH', f || ': authenticated can execute', has_function_privilege('authenticated', f, 'EXECUTE')::text, 'true');
     perform pg_temp.chk('T-AUTH', f || ': security definer with search_path pinned',
@@ -183,7 +192,8 @@ begin
     (select exists (select 1 from aclexplode((select proacl from pg_proc where oid = 'public.report_app_error(jsonb)'::regprocedure)) a where a.grantee = 0)::text), 'false');
   foreach f in array array['public.issue_4677_request_for_conversation(uuid,boolean)', 'public.issue_4677_request_people(text,text[])', 'public.issue_4677_request_rows(text,boolean,boolean)',
                            'public.issue_4677_team_candidates()', 'public.issue_4677_conversation_title(uuid)', 'public.issue_4677_code_label(text)',
-                           'public.issue_4677_screen_label(text)', 'public.issue_4677_app_error_title(text,text)',
+                           'public.issue_4677_screen_label(text)', 'public.issue_4677_app_error_title(text)',
+                           'public.issue_4677_screen_title(text)', 'public.issue_4677_app_error_free_title(text,uuid)',
                            'public.issue_4677_message_title(text)', 'public.issue_4677_host_fallback_title(uuid)', 'public.issue_4677_request_title_follow(uuid)',
                            'public.issue_4677_request_conversation(uuid)', 'public.issue_4677_request_card_follow(uuid,text,text)',
                            'public.issue_4677_host_words_title(uuid)', 'public.issue_4677_display_title(text,boolean,text,boolean,uuid,integer)',
@@ -255,8 +265,8 @@ begin
   perform pg_temp.chk('T-CREATE', 'one card made', ((select count(*) from public.ops_work_cards) - v_before)::text, '1');
   perform pg_temp.chk('T-CREATE', 'kind ticket, type bug, created from app_error',
     (select w.kind || '/' || t.ticket_type || '/' || t.created_from from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where w.id = v_card), 'ticket/bug/app_error');
-  perform pg_temp.chk('T-CREATE', 'title in plain English from code and screen',
-    (select title from public.ops_work_cards where id = v_card), 'From the app: Organiser Terms not accepted (Editing an event)');
+  perform pg_temp.chk('T-CREATE', 'title in plain English from the screen, no ref suffix',
+    (select title from public.ops_work_cards where id = v_card), 'From the app: An event couldn''t be edited');
   perform pg_temp.chk('T-CREATE', 'owned by both listed owners (Seth and Taofeek)', pg_temp.ppl(v_card, 'owner'), pg_temp.email('sth') || ',' || pg_temp.email('tao'));
   perform pg_temp.chk('T-CREATE', 'watched by a teammate who is not an owner (#4571 needs one)', pg_temp.ppl(v_card, 'watcher'), pg_temp.email('kun'));
   perform pg_temp.chk('T-CREATE', 'made by Mingla (system), not a person', (select created_by || '/' || created_via from public.ops_work_cards where id = v_card), 'system@usemingla.com/system');
@@ -323,15 +333,25 @@ begin
   j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'payouts', 'code', 'nobody_home'));
   perform pg_temp.chk('T-NOFAIL', 'once the team is back, the next report opens the request', j::text, '{"ok": true, "request": true}');
   perform pg_temp.chk('T-NOFAIL', 'and it counts both sightings',
-    (select seen_count::text from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home'), '2');
-  -- Closed, then seen again: a new request counting afresh.
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home');
+    (select seen_count::text from public.ops_app_error_groups where group_key = 'host:payouts'), '2');
+  -- Closed, then seen again within 7 days: the same request reopens and keeps counting.
+  v_card := (select card_id from public.ops_app_error_groups where group_key = 'host:payouts');
   perform set_config('ops.review_confirmed', 'on', true);
   update public.ops_work_cards set status = 'done', closed_at = now(), closed_by = 'kunle.t4677@test.local', close_kind = 'done' where id = v_card;
   perform set_config('ops.review_confirmed', '', true);
   j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'payouts', 'code', 'nobody_home'));
-  perform pg_temp.chk('T-NOFAIL', 'seen again after its request closed: a new request, counted afresh',
-    (select (card_id <> v_card)::text || '/' || seen_count::text from public.ops_app_error_reports where fingerprint = 'host:payouts:nobody_home'), 'true/1');
+  perform pg_temp.chk('T-NOFAIL', 'seen again within 7 days of closing: the same request reopens, still counting',
+    (select (g.card_id = v_card)::text || '/' || w.status || '/' || g.seen_count::text from public.ops_app_error_groups g join public.ops_work_cards w on w.id = g.card_id where g.group_key = 'host:payouts'), 'true/todo/3');
+  perform pg_temp.chk('T-NOFAIL', 'the reopening is recorded on the card as Mingla',
+    (select count(*)::text from public.ops_work_events where card_id = v_card and action = 'reopened' and actor_email = 'system@usemingla.com'), '1');
+  -- Closed more than 7 days ago: a fresh request, counted afresh; the old one keeps its history.
+  perform set_config('ops.review_confirmed', 'on', true);
+  update public.ops_work_cards set status = 'done', closed_at = now() - interval '8 days', closed_by = 'kunle.t4677@test.local', close_kind = 'done' where id = v_card;
+  perform set_config('ops.review_confirmed', '', true);
+  j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'payouts', 'code', 'nobody_home'));
+  perform pg_temp.chk('T-NOFAIL', 'seen again more than 7 days after closing: a new request, counted afresh, the old one still closed',
+    (select (g.card_id <> v_card)::text || '/' || g.seen_count::text || '/' || (select status from public.ops_work_cards where id = v_card)
+       from public.ops_app_error_groups g where g.group_key = 'host:payouts'), 'true/1/done');
 end;
 $t$;
 
@@ -564,17 +584,19 @@ $t$;
 do $t$
 declare j jsonb; v_card uuid; v_st uuid; v text; r jsonb;
 begin
+  -- (a fresh day for the reporters below: the 5-new-a-day cap is T-CAPS's)
+  update public.ops_app_error_hits set created_at = created_at - interval '25 hours' where user_id in (pg_temp.uid('ray'), pg_temp.uid('cus2'));
   -- 1. Seth leaves the team: Taofeek owns it alone; a teammate watches.
   update public.admin_users set status = 'revoked' where email = 'seth.t4677@test.local';
-  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'one_owner'));
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people:one_owner');
+  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people_one_owner', 'code', 'one_owner'));
+  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people_one_owner:one_owner');
   perform pg_temp.chk('T-PEOPLE', 'one listed owner gone: the other owns it, a teammate watches',
     pg_temp.ppl(v_card, 'owner') || '/' || pg_temp.ppl(v_card, 'watcher'), pg_temp.email('tao') || '/' || pg_temp.email('kun'));
   -- 2. No admins at all: the listed owner on the team owns it, a teammate watches.
   update public.admin_users set status = 'revoked' where status = 'active';
-  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'no_admins'));
+  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people_no_admins', 'code', 'no_admins'));
   perform pg_temp.chk('T-PEOPLE', 'no admins: a request is still made', j::text, '{"ok": true, "request": true}');
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people:no_admins');
+  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people_no_admins:no_admins');
   perform pg_temp.chk('T-PEOPLE', 'no admins: Taofeek owns it, Ray (the team) watches',
     pg_temp.ppl(v_card, 'owner') || '/' || pg_temp.ppl(v_card, 'watcher'), pg_temp.email('tao') || '/' || pg_temp.email('ray'));
   v_st := gen_random_uuid();
@@ -585,15 +607,15 @@ begin
   -- 3. Only Seth and Taofeek are active: #4571 needs a watcher who is not an owner, so Taofeek watches.
   update public.admin_users set status = 'active' where email = 'seth.t4677@test.local';
   update public.admin_team_members set status = 'revoked' where email = 'ray.t4677@test.local';
-  j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'two_people'));
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people:two_people');
+  j := pg_temp.report('cus2', jsonb_build_object('surface', 'host', 'screen', 'people_two_people', 'code', 'two_people'));
+  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:people_two_people:two_people');
   perform pg_temp.chk('T-PEOPLE', 'only the two owners active: Seth owns, Taofeek watches',
     pg_temp.ppl(v_card, 'owner') || '/' || pg_temp.ppl(v_card, 'watcher'), pg_temp.email('sth') || '/' || pg_temp.email('tao'));
   update public.admin_users set status = 'active' where email = 'kunle.t4677@test.local';
   update public.admin_team_members set status = 'active' where email = 'ray.t4677@test.local';
   -- 4. No settings row: no owner, so no card; the error and a host conversation are listed unowned, never dropped.
   delete from public.ops_request_settings;
-  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'no_settings'));
+  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people_no_settings', 'code', 'no_settings'));
   perform pg_temp.chk('T-PEOPLE', 'no settings row: the report is kept without a card', j::text, '{"ok": true, "request": false}');
   v_st := gen_random_uuid();
   v := pg_temp.as_('cus2', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st, 'host', 'account', 'Login', 'Cannot sign in'));
@@ -601,11 +623,11 @@ begin
   j := pg_temp.person('kun', 'select public.issue_4677_requests(''open'')::text')::jsonb;
   select x into r from jsonb_array_elements(j->'rows') x where (x->>'support_ticket_id')::uuid = v_st;
   perform pg_temp.chk('T-PEOPLE', 'no settings row: the conversation is in Open, unowned', (r->>'unowned') || '/' || coalesce(r->>'card_id', 'none'), 'true/none');
-  select x into r from jsonb_array_elements(j->'rows') x where x->>'source' = 'app' and (x->>'unowned')::boolean and x->>'title' = 'A Host app screen showed an error';
+  select x into r from jsonb_array_elements(j->'rows') x where x->>'source' = 'app' and (x->>'unowned')::boolean and x->>'title' = 'From the app: A Host app screen showed an error';
   perform pg_temp.chk('T-PEOPLE', 'no settings row: the app error is in Open and From the app, unowned', (r->>'seen_count') || '/' || coalesce(r->>'card_id', 'none'), '1/none');
   -- Owners listed again: the next report and the next host message make their requests.
   insert into public.ops_request_settings (id, owner_emails) values (true, array['seth.t4677@test.local', 'taofeek.t4677@test.local']);
-  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people', 'code', 'no_settings'));
+  j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'people_no_settings', 'code', 'no_settings'));
   perform pg_temp.chk('T-PEOPLE', 'owners back: the next report opens the request', j::text, '{"ok": true, "request": true}');
   insert into public.messages (conversation_id, sender_id, content, message_type)
   select conversation_id, pg_temp.uid('cus2'), 'Hello?', 'text' from public.support_tickets where id = v_st;
@@ -678,24 +700,25 @@ begin
   perform pg_temp.chk('T-CAPS', 'an error already open still counts (not new)', j::text, '{"ok": true, "request": true}');
   j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'caps', 'code', 'new_8'));
   perform pg_temp.chk('T-CAPS', 'the day cap is per user', j->>'ok', 'true');
-  -- 200 reports per error per hour from everyone together.
+  -- 200 reports per screen per hour from everyone together, whatever the code.
+  v_n := (select count(*) from public.ops_app_error_hits where group_key = 'host:caps' and created_at > now() - interval '1 hour');
   insert into public.ops_app_error_hits (fingerprint, user_id, created_at)
-  select 'host:caps:new_1', gen_random_uuid(), now() - interval '5 minutes' from generate_series(1, 197);
+  select 'host:caps:new_1', gen_random_uuid(), now() - interval '5 minutes' from generate_series(1, 199 - v_n);
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'caps', 'code', 'new_3'));
+  perform pg_temp.chk('T-CAPS', 'the 200th report of one screen in an hour counts', j->>'ok', 'true');
   j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'caps', 'code', 'new_1'));
-  perform pg_temp.chk('T-CAPS', 'the 200th report of one error in an hour counts', j->>'ok', 'true');
-  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'caps', 'code', 'new_1'));
-  perform pg_temp.chk('T-CAPS', 'the 201st is rate_limited', j::text, '{"ok": false, "reason": "rate_limited"}');
+  perform pg_temp.chk('T-CAPS', 'the 201st is rate_limited, whatever its code', j::text, '{"ok": false, "reason": "rate_limited"}');
   -- Notices: at opening and at 10 sightings, never on every report.
-  delete from public.ops_app_error_hits where fingerprint = 'host:caps:new_2' or (fingerprint = 'host:caps:new_1' and reference is null and route is null and user_id not in (pg_temp.uid('cus'), pg_temp.uid('cus2')));
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:caps:new_2');
+  delete from public.ops_app_error_hits where group_key = 'host:caps' and user_id not in (select id from tx_people);
+  v_card := (select card_id from public.ops_app_error_groups where group_key = 'host:caps');
   update public.ops_work_cards set created_at = now() - interval '1 day' where id = v_card;
   v_n := (select count(*) from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card));
-  update public.ops_app_error_reports set seen_count = 8 where fingerprint = 'host:caps:new_2';
+  update public.ops_app_error_groups set seen_count = 8 where group_key = 'host:caps';
   j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'caps', 'code', 'new_2'));
   perform pg_temp.chk('T-CAPS', 'the 9th sighting tells nobody',
     ((select count(*) from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card)) - v_n)::text, '0');
   j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'caps', 'code', 'new_2'));
-  perform pg_temp.chk('T-CAPS', 'the 10th sighting tells the owners and watcher once',
+  perform pg_temp.chk('T-CAPS', 'the 10th sighting of the screen (any code) tells the owners and watcher once',
     ((select count(*) from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card)) - v_n)::text, '3');
   perform pg_temp.chk('T-CAPS', 'the 10th sighting is recorded on the card',
     (select count(*)::text from public.ops_work_events where card_id = v_card and body = 'Seen 10 times in the Host app.'), '1');
@@ -711,22 +734,25 @@ declare j jsonb; v_card uuid;
 begin
   update public.ops_app_error_hits set created_at = created_at - interval '25 hours' where user_id = pg_temp.uid('ray');
   j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'zz_unknown_screen', 'code', 'pg_p0001'));
-  v_card := (select card_id from public.ops_app_error_reports where fingerprint = 'host:zz_unknown_screen:pg_p0001');
-  perform pg_temp.lk('T-TITLE', 'unknown code and screen: a fixed plain title',
-    (select title from public.ops_work_cards where id = v_card), 'A Host app screen showed an error%');
+  v_card := (select card_id from public.ops_app_error_groups where group_key = 'host:zz_unknown_screen');
+  perform pg_temp.lk('T-TITLE', 'unknown screen: a fixed plain title',
+    (select title from public.ops_work_cards where id = v_card), 'From the app: A Host app screen showed an error%');
   perform pg_temp.chk('T-TITLE', 'no caller token in the title or instructions',
     (select (title || instructions ~* '(p0001|zz_unknown|unknown screen|pg )')::text from public.ops_work_cards where id = v_card), 'false');
   perform pg_temp.chk('T-TITLE', 'the code and screen are metadata in the From the app box',
     (select (public.ops_ticket_json(v_card)->'app_error'->>'code') || '/' || (public.ops_ticket_json(v_card)->'app_error'->>'screen') || '/'
             || coalesce(public.ops_ticket_json(v_card)->'app_error'->>'screen_label', 'none')), 'pg_p0001/zz_unknown_screen/none');
+  -- The live demo screen: the plain screen phrase, whatever the code.
   j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'event_dates_load', 'code', 'unrecognised_error'));
-  perform pg_temp.chk('T-TITLE', 'a known screen with an unknown code reads in plain words',
-    (select w.title from public.ops_work_cards w join public.ops_app_error_reports r on r.card_id = w.id where r.fingerprint = 'host:event_dates_load:unrecognised_error'),
-    'From the app: Event dates showed an error');
+  perform pg_temp.chk('T-TITLE', 'a known screen reads in plain words, whatever its code',
+    (select w.title from public.ops_work_cards w join public.ops_app_error_groups g on g.card_id = w.id where g.group_key = 'host:event_dates_load'),
+    'From the app: Event dates couldn''t load');
   j := pg_temp.report('ray', jsonb_build_object('surface', 'host', 'screen', 'zz_other_screen', 'code', 'pg_23505'));
-  perform pg_temp.chk('T-TITLE', 'a second unknown error keeps the plain title, told apart by a short ref',
-    (select w.title ~ '^A Host app screen showed an error \(ref [0-9a-f]{6}\)$' from public.ops_work_cards w join public.ops_app_error_reports r on r.card_id = w.id
-      where r.fingerprint = 'host:zz_other_screen:pg_23505')::text, 'true');
+  perform pg_temp.chk('T-TITLE', 'a second unknown screen keeps the plain title, told apart by a number, never a ref',
+    (select (w.title ~ '^From the app: A Host app screen showed an error \([0-9]+\)$' and w.title !~ 'ref') from public.ops_work_cards w join public.ops_app_error_groups g on g.card_id = w.id
+      where g.group_key = 'host:zz_other_screen')::text, 'true');
+  perform pg_temp.chk('T-TITLE', 'no app error title carries a ref',
+    (select count(*)::text from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where t.created_from = 'app_error' and w.title ~ '\(ref '), '0');
 end;
 $t$;
 
@@ -1254,6 +1280,156 @@ begin
   perform set_config('ops.review_confirmed', '', true);
   perform pg_temp.chk('T-ROUND2', 'close: Done',
     (select w.status || '/' || s.grp from public.ops_work_cards w join public.ops_work_statuses s on s.id = w.status_id where w.id = v_card), 'done/done');
+end;
+$t$;
+
+-- ───────────────────────────── T-GROUP ─────────────────────────────
+-- Seth's live demo: Ada saw "Reference SDTHRC" on the Dates screen with a new
+-- code (pg_42501) while the screen's request was open for another code. It
+-- must count on that request, not open "(ref ...)".
+do $t$
+declare j jsonb; v_card uuid; v_new uuid; v_cards bigint; v_n bigint;
+begin
+  update public.ops_app_error_hits set created_at = created_at - interval '25 hours' where user_id = pg_temp.uid('cus');
+  insert into public.profiles (id, display_name) values (pg_temp.uid('cus'), 'Ada Host') on conflict (id) do update set display_name = excluded.display_name;
+  v_card := (select card_id from public.ops_app_error_groups where group_key = 'host:event_dates_load');
+  perform pg_temp.keep('DATES', v_card);
+  v_cards := (select count(*) from public.ops_work_cards);
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'event_dates_load', 'code', 'event_dates_unavailable',
+    'reference', 'SDTAAA', 'route', '/event/abc/dates', 'app_version', '1.3.2', 'platform', 'web', 'brand_id', pg_temp.id('BRAND')));
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'event_dates_load', 'code', 'pg_42501',
+    'reference', 'SDTHRC', 'route', '/event/abc/dates', 'app_version', '1.3.2', 'platform', 'web', 'brand_id', pg_temp.id('BRAND')));
+  perform pg_temp.chk('T-GROUP', 'a new code on the same screen answers ok on the request', j::text, '{"ok": true, "request": true}');
+  perform pg_temp.chk('T-GROUP', 'no new card: both codes count on the screen''s one request',
+    ((select count(*) from public.ops_work_cards) - v_cards)::text || '/' || (select (card_id = v_card)::text from public.ops_app_error_groups where group_key = 'host:event_dates_load'), '0/true');
+  perform pg_temp.chk('T-GROUP', 'one open request titled by the screen, none with a ref',
+    (select count(*)::text from public.ops_work_cards w where w.status <> 'done' and w.archived_at is null and w.title like 'From the app: Event dates%'), '1');
+  perform pg_temp.chk('T-GROUP', 'the screen''s seen count covers every code',
+    (select seen_count::text from public.ops_app_error_groups where group_key = 'host:event_dates_load'), '3');
+  perform pg_temp.chk('T-GROUP', 'per-code detail rows are kept, each with its own count',
+    (select string_agg(code || '=' || seen_count, ',' order by code) from public.ops_app_error_reports where group_key = 'host:event_dates_load'),
+    'event_dates_unavailable=1,pg_42501=1,unrecognised_error=1');
+  perform pg_temp.chk('T-GROUP', 'the request lists every code, newest first, with its plain cause',
+    (select string_agg((c->>'code') || ':' || coalesce(c->>'code_label', '-') || ':' || (c->>'seen_count'), '|' order by o)
+       from jsonb_array_elements(public.ops_ticket_json(v_card)->'app_error'->'codes') with ordinality x(c, o)),
+    'pg_42501:Permission refused by the database:1|event_dates_unavailable:The dates could not be read:1|unrecognised_error:-:1');
+  perform pg_temp.chk('T-GROUP', 'the request''s latest code and seen count',
+    (select (public.ops_ticket_json(v_card)->'app_error'->>'code') || '/' || (public.ops_ticket_json(v_card)->'app_error'->>'seen_count')), 'pg_42501/3');
+  -- Closed, seen again within 7 days: reopened, the owners and watcher told.
+  perform set_config('ops.review_confirmed', 'on', true);
+  update public.ops_work_cards set status = 'done', closed_at = now() - interval '6 days', closed_by = 'kunle.t4677@test.local', close_kind = 'done' where id = v_card;
+  perform set_config('ops.review_confirmed', '', true);
+  v_n := (select count(*) from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card));
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'event_dates_load', 'code', 'pg_42501', 'reference', 'SDTBBB', 'brand_id', pg_temp.id('BRAND')));
+  perform pg_temp.chk('T-GROUP', 'closed 6 days ago and seen again: the same request reopens in To do, still counting',
+    (select (g.card_id = v_card)::text || '/' || w.status || '/' || coalesce(w.closed_at::text, 'open') || '/' || g.seen_count
+       from public.ops_app_error_groups g join public.ops_work_cards w on w.id = g.card_id where g.group_key = 'host:event_dates_load'), 'true/todo/open/4');
+  perform pg_temp.chk('T-GROUP', 'the reopening tells the owners and the watcher',
+    ((select count(*) from public.team_mentions where source_id in (select e.id from public.ops_work_events e where e.card_id = v_card)) - v_n)::text, '3');
+  perform pg_temp.chk('T-GROUP', 'the reopened request keeps its plain title',
+    (select title from public.ops_work_cards where id = v_card), 'From the app: Event dates couldn''t load');
+  -- Closed 8 days ago: a fresh request with the same plain title, counted afresh.
+  perform set_config('ops.review_confirmed', 'on', true);
+  update public.ops_work_cards set status = 'done', closed_at = now() - interval '8 days', closed_by = 'kunle.t4677@test.local', close_kind = 'done' where id = v_card;
+  perform set_config('ops.review_confirmed', '', true);
+  j := pg_temp.report('cus', jsonb_build_object('surface', 'host', 'screen', 'event_dates_load', 'code', 'event_dates_unavailable', 'reference', 'SDTCCC', 'brand_id', pg_temp.id('BRAND')));
+  v_new := (select card_id from public.ops_app_error_groups where group_key = 'host:event_dates_load');
+  perform pg_temp.keep('DATES2', v_new);
+  perform pg_temp.chk('T-GROUP', 'closed 8 days ago: a fresh request, counted afresh, the same plain title, the old one still closed',
+    (v_new <> v_card)::text || '/' || (select seen_count::text from public.ops_app_error_groups where group_key = 'host:event_dates_load')
+      || '/' || (select title from public.ops_work_cards where id = v_new) || '/' || (select status from public.ops_work_cards where id = v_card),
+    'true/1/From the app: Event dates couldn''t load/done');
+  perform pg_temp.chk('T-GROUP', 'the old request keeps counting its own sightings',
+    (public.ops_ticket_json(v_card)->'app_error'->>'seen_count') || '/' || (public.ops_ticket_json(v_new)->'app_error'->>'seen_count'), '4/1');
+end;
+$t$;
+
+-- ───────────────────────────── T-LIVE ─────────────────────────────
+do $t$
+declare v text;
+begin
+  perform pg_temp.chk('T-LIVE', 'every accepted report touches the screen''s live row (request and count)',
+    (select (s.card_id = g.card_id and s.seen_count = g.seen_count and s.changed_at > now() - interval '1 minute')::text
+       from public.ops_app_error_signals s join public.ops_app_error_groups g using (group_key) where s.group_key = 'host:event_dates_load'), 'true');
+  perform pg_temp.chk('T-LIVE', 'the live row is published for realtime',
+    exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ops_app_error_signals')::text, 'true');
+  perform pg_temp.chk('T-LIVE', 'the live row holds no user data (its columns)',
+    (select string_agg(column_name, ',' order by ordinal_position) from information_schema.columns where table_schema = 'public' and table_name = 'ops_app_error_signals'),
+    'group_key,card_id,seen_count,changed_at');
+  perform pg_temp.chk('T-LIVE', 'anon cannot read it', has_table_privilege('anon', 'public.ops_app_error_signals', 'SELECT')::text, 'false');
+  v := pg_temp.person('tao', 'select (count(*) > 0)::text from public.ops_app_error_signals');
+  perform pg_temp.chk('T-LIVE', 'Support staff receive the live rows', v, 'true');
+  v := pg_temp.person('ray', 'select (count(*) > 0)::text from public.ops_app_error_signals');
+  perform pg_temp.chk('T-LIVE', 'a Work board user receives the live rows', v, 'true');
+  v := pg_temp.person('cus', 'select count(*)::text from public.ops_app_error_signals');
+  perform pg_temp.chk('T-LIVE', 'a host receives nothing', v, '0');
+  v := pg_temp.person('exp', 'select count(*)::text from public.ops_app_error_signals');
+  perform pg_temp.chk('T-LIVE', 'an Explorer receives nothing', v, '0');
+  v := pg_temp.person('ray', 'update public.ops_app_error_signals set seen_count = 0 returning 1');
+  perform pg_temp.lk('T-LIVE', 'nobody can write it from the app', v, 'ERR:42501:%');
+  v := pg_temp.person('cus', 'insert into public.ops_app_error_signals (group_key) values (''host:x'') returning 1');
+  perform pg_temp.lk('T-LIVE', 'a host cannot forge one', v, 'ERR:42501:%');
+end;
+$t$;
+
+-- ───────────────────────────── T-SIGHT ─────────────────────────────
+do $t$
+declare j jsonb; v text; r jsonb;
+begin
+  j := pg_temp.person('tao', format('select public.issue_4677_app_error_sightings(%L::uuid)::text', pg_temp.id('DATES')))::jsonb;
+  perform pg_temp.chk('T-SIGHT', 'Support staff read every sighting of the request, newest first',
+    (j->>'total') || '/' || (select string_agg(coalesce(x->>'reference', '-'), ',' order by o) from jsonb_array_elements(j->'rows') with ordinality y(x, o)),
+    '4/SDTBBB,SDTHRC,SDTAAA,-');
+  r := j->'rows'->1;
+  perform pg_temp.chk('T-SIGHT', 'a sighting: name, brand, reference, cause, version, platform, route',
+    concat_ws('|', r->>'person_name', r->>'person_kind', r->>'brand_name', r->>'reference', r->>'cause', r->>'app_version', r->>'platform', r->>'route', r->>'screen_label'),
+    'Ada Host|host|Harmattan Club T4677|SDTHRC|Permission refused by the database|1.3.2|web|/event/abc/dates|Event dates');
+  perform pg_temp.chk('T-SIGHT', 'a teammate who saw it is marked as the team',
+    (j->'rows'->3->>'person_kind'), 'team');
+  perform pg_temp.chk('T-SIGHT', 'no message text and no user id in a sighting',
+    (j::text ~ (pg_temp.uid('cus')::text || '|secret'))::text, 'false');
+  v := pg_temp.person('kun', format('select (public.issue_4677_app_error_sightings(%L::uuid)->>''total'')', pg_temp.id('DATES')));
+  perform pg_temp.chk('T-SIGHT', 'an admin reads them too', v, '4');
+  v := pg_temp.person('ray', format('select public.issue_4677_app_error_sightings(%L::uuid)::text', pg_temp.id('DATES')));
+  perform pg_temp.lk('T-SIGHT', 'a Work-board-only teammate is refused', v, 'ERR:42501:forbidden:%');
+  v := pg_temp.person('cus', format('select public.issue_4677_app_error_sightings(%L::uuid)::text', pg_temp.id('DATES')));
+  perform pg_temp.lk('T-SIGHT', 'a host is refused, even one who saw it', v, 'ERR:42501:forbidden:%');
+  v := pg_temp.person('exp', format('select public.issue_4677_app_error_sightings(%L::uuid)::text', pg_temp.id('DATES')));
+  perform pg_temp.lk('T-SIGHT', 'an Explorer is refused', v, 'ERR:42501:forbidden:%');
+  perform pg_temp.chk('T-SIGHT', 'anon cannot call it', has_function_privilege('anon', 'public.issue_4677_app_error_sightings(uuid)', 'EXECUTE')::text, 'false');
+end;
+$t$;
+
+-- ───────────────────────────── T-SEARCH ─────────────────────────────
+do $t$
+declare j jsonb; v text; r jsonb;
+begin
+  j := pg_temp.person('tao', 'select public.issue_4677_request_search(''sdthrc'')::text')::jsonb;
+  r := j->'rows'->0;
+  perform pg_temp.chk('T-SEARCH', 'a host reference, any case, finds its request and the matching sighting',
+    jsonb_array_length(j->'rows')::text || '/' || (r->>'card_id') || '/' || (r->>'match') || '/' || (r->>'matched') || '/' || (r->>'source'),
+    '1/' || pg_temp.id('DATES')::text || '/reference/SDTHRC/app');
+  perform pg_temp.chk('T-SEARCH', 'the matching sighting is named',
+    (r->>'sighting_id'), (select id::text from public.ops_app_error_hits where reference = 'SDTHRC'));
+  j := pg_temp.person('tao', 'select public.issue_4677_request_search(''SDTC'')::text')::jsonb;
+  perform pg_temp.chk('T-SEARCH', 'the start of a reference finds it too',
+    (select string_agg(x->>'matched', ',') from jsonb_array_elements(j->'rows') x), 'SDTCCC');
+  j := pg_temp.person('tao', 'select public.issue_4677_request_search(''ada'')::text')::jsonb;
+  perform pg_temp.chk('T-SEARCH', 'a host''s name finds the requests they saw an error on',
+    (select count(*)::text from jsonb_array_elements(j->'rows') x where x->>'match' = 'host' and (x->>'card_id')::uuid in (pg_temp.id('DATES'), pg_temp.id('DATES2'))), '2');
+  j := pg_temp.person('tao', 'select public.issue_4677_request_search(''harmattan'')::text')::jsonb;
+  perform pg_temp.chk('T-SEARCH', 'a brand name finds app error requests and host conversations',
+    (select (count(*) filter (where x->>'source' = 'app') > 0 and count(*) filter (where x->>'source' = 'conversation') > 0)::text
+       from jsonb_array_elements(j->'rows') x), 'true');
+  j := pg_temp.person('tao', 'select public.issue_4677_request_search(''%%'')::text')::jsonb;
+  perform pg_temp.chk('T-SEARCH', 'a wildcard is matched literally', jsonb_array_length(j->'rows')::text, '0');
+  v := pg_temp.person('tao', 'select public.issue_4677_request_search(''x'')::text');
+  perform pg_temp.lk('T-SEARCH', 'one character is refused', v, 'ERR:22023:invalid_query:%');
+  v := pg_temp.person('ray', 'select public.issue_4677_request_search(''SDTHRC'')::text');
+  perform pg_temp.lk('T-SEARCH', 'a Work-board-only teammate is refused', v, 'ERR:42501:forbidden:%');
+  v := pg_temp.person('cus', 'select public.issue_4677_request_search(''SDTHRC'')::text');
+  perform pg_temp.lk('T-SEARCH', 'a host is refused, even for their own reference', v, 'ERR:42501:forbidden:%');
+  perform pg_temp.chk('T-SEARCH', 'anon cannot call it', has_function_privilege('anon', 'public.issue_4677_request_search(text)', 'EXECUTE')::text, 'false');
 end;
 $t$;
 

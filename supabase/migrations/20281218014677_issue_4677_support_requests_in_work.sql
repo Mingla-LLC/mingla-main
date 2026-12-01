@@ -24,7 +24,8 @@
 --    most 80 characters with an ellipsis), computed when it is read
 --    (section 4, issue_4677_display_title); Work-board-only teammates see
 --    the card title. Staff-created requests keep their typed title,
---    internal ones their staff subject, app errors their plain map title.
+--    internal ones their staff subject, app errors their plain screen title
+--    (one request per screen, the previous migration).
 --    Instructions never carry customer text.
 -- 1b. One status vocabulary: a request with one host conversation is
 --    Waiting on us (card in a To do column, conversation open), Waiting on
@@ -535,7 +536,10 @@ AS $$
               WHEN w.status = 'doing' AND public.issue_4677_request_conversation(w.id) IS NOT NULL THEN 'host'
               ELSE 'us' END,
          EXISTS (SELECT 1 FROM public.ops_work_people p WHERE p.card_id = w.id AND p.role = 'owner' AND p.email = p_actor),
-         (SELECT r.seen_count FROM public.ops_app_error_reports r WHERE r.card_id = w.id ORDER BY r.last_seen_at DESC LIMIT 1),
+         -- (#4677 grouped by screen: the screen's count while this is its request, else this request's own sightings)
+         CASE WHEN t.created_from = 'app_error' THEN COALESCE(
+           (SELECT g.seen_count FROM public.ops_app_error_groups g WHERE g.card_id = w.id LIMIT 1),
+           (SELECT count(*)::integer FROM public.ops_app_error_hits h WHERE h.card_id = w.id)) END,
          st.id, st.ticket_number, st.status, st.requester_user_id,
          COALESCE(st.brand_id, (SELECT l.target_id FROM public.ops_work_links l WHERE l.card_id = w.id AND l.kind = 'brand' ORDER BY l.added_at LIMIT 1)),
          (SELECT count(*)::integer FROM public.ops_work_links l WHERE l.card_id = w.id AND l.kind = 'support_conversation'),
@@ -585,12 +589,12 @@ AS $$
      AND NOT EXISTS (SELECT 1 FROM public.ops_work_links l JOIN public.ops_work_cards w ON w.id = l.card_id
                       WHERE l.kind = 'support_conversation' AND l.target_id = st.id AND w.kind = 'ticket')
   UNION ALL
-  -- An app error seen while no owner could be found: listed until one is.
-  SELECT NULL::uuid, NULL::bigint, public.issue_4677_app_error_title(r.screen, r.code), 'todo', NULL::text, r.first_seen_at,
-         r.last_seen_at, NULL::timestamptz, NULL::bigint, 'app', 'us', false, r.seen_count, NULL::uuid, NULL::bigint, NULL::text,
+  -- A screen's app error seen while no owner could be found: listed until one is.
+  SELECT NULL::uuid, NULL::bigint, public.issue_4677_app_error_title(g.screen), 'todo', NULL::text, g.first_seen_at,
+         g.last_seen_at, NULL::timestamptz, NULL::bigint, 'app', 'us', false, g.seen_count, NULL::uuid, NULL::bigint, NULL::text,
          NULL::uuid, NULL::uuid, 0, NULL::timestamptz, NULL::text, NULL::text, true, NULL::uuid, false
-    FROM public.ops_app_error_reports r
-   WHERE r.card_id IS NULL AND r.seen_count > 0
+    FROM public.ops_app_error_groups g
+   WHERE g.card_id IS NULL AND g.seen_count > 0
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_request_rows(text, boolean, boolean) FROM PUBLIC, anon, authenticated;
 

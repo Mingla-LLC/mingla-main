@@ -311,3 +311,97 @@ export function defaultOwnersSavedWords(names) {
   if (n.length === 0) return "Default owners saved";
   return n.length === 1 ? `${n[0]} owns new requests now` : `${namesAnd(n)} own new requests now`;
 }
+
+// ─── #4677 app error requests: sightings and search ───
+
+/** The cleaned search text; "" when too short or too long to send (the server wants 2 to 80 characters). */
+export function requestSearchQuery(text) {
+  const q = String(text ?? "").replace(/\s+/g, " ").trim();
+  return q.length >= 2 && q.length <= 80 ? q : "";
+}
+
+/** Does the text look like a host-facing reference (e.g. SDTHRC)? Letters and digits, 4 to 64. */
+export function looksLikeReference(text) {
+  return /^[A-Za-z0-9_-]{4,64}$/.test(String(text ?? "").trim());
+}
+
+/**
+ * The search result to open by itself: the one request whose sighting
+ * reference is exactly what was typed (any case). Anything else (several
+ * results, a name, the start of a reference) is shown as a list to pick
+ * from. null when there is none.
+ */
+export function exactReferenceResult(answer, text) {
+  const q = String(text ?? "").trim().toUpperCase();
+  const rows = Array.isArray(answer?.rows) ? answer.rows : [];
+  if (!q) return null;
+  const hits = rows.filter((r) => r && r.match === "reference" && String(r.matched || "").toUpperCase() === q && r.card_id);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** "Reference SDTHRC", "Host: Ada Host", "Brand: Harmattan Club": why a result matched. */
+export function searchMatchWords(row) {
+  const what = String(row?.matched || "").trim();
+  if (row?.match === "reference") return what ? `Reference ${what}` : "Reference";
+  if (row?.match === "host") return what ? `Host: ${what}` : "Host";
+  if (row?.match === "brand") return what ? `Brand: ${what}` : "Brand";
+  return "";
+}
+
+/** "No request matches “SDTHRC”." */
+export function noSearchResultWords(text) {
+  return `No request matches “${String(text ?? "").trim()}”.`;
+}
+
+/** "iOS", "Android", "Web", or "" for an unknown platform. */
+export function platformWords(platform) {
+  return { ios: "iOS", android: "Android", web: "Web" }[String(platform || "").toLowerCase()] || "";
+}
+
+/** "version 1.3.2 on Web", "Web", "version 1.3.2", or "". */
+export function versionWords(row) {
+  const v = String(row?.app_version || "").trim();
+  const p = platformWords(row?.platform);
+  if (v && p) return `version ${v} on ${p}`;
+  return v ? `version ${v}` : p;
+}
+
+/** "Ada Host · Harmattan Club", "A host", "Kunle (team)". */
+export function sightingWho(row) {
+  const name = String(row?.person_name || "").trim() || (row?.person_kind === "team" ? "A teammate" : "A host");
+  const who = row?.person_kind === "team" ? `${name} (team)` : name;
+  const brand = String(row?.brand_name || "").trim();
+  return brand ? `${who} · ${brand}` : who;
+}
+
+/**
+ * One sighting's lines, as the request shows them: who (and brand), the
+ * reference the host was shown, the cause in plain words, where (route),
+ * version and platform. Staff only: the server returns sightings to Support
+ * staff alone.
+ */
+export function sightingLines(row) {
+  return {
+    who: sightingWho(row),
+    reference: String(row?.reference || "").trim(),
+    cause: String(row?.cause || "").trim() || "An error with no plain name yet",
+    where: String(row?.route || "").trim(),
+    version: versionWords(row),
+  };
+}
+
+/** "Seen 3 times", "Seen once". */
+export function seenWords(n) {
+  const k = Math.max(0, Math.floor(Number(n) || 0));
+  return k === 1 ? "Seen once" : `Seen ${k} times`;
+}
+
+/** The code list inside a request, newest first: "Permission refused by the database (pg_42501) · 2". */
+export function appErrorCodeLines(appError) {
+  const list = Array.isArray(appError?.codes) ? appError.codes : [];
+  return list.filter((c) => c && c.code).map((c) => ({
+    code: String(c.code),
+    label: String(c.code_label || "").trim() || "An error with no plain name yet",
+    count: Math.max(0, Math.floor(Number(c.seen_count) || 0)),
+  }));
+}

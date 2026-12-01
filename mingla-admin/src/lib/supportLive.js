@@ -1,6 +1,7 @@
 // Issue #4677 — live support in Work (Seth's walkthrough additions 1-6):
 // what retiring the Support desk lost, back in the Support panel.
-//   * realtime: the request list follows support_tickets changes, an open
+//   * realtime: the request list follows support_tickets changes and app
+//     error reports (ops_app_error_signals), an open
 //     request's thread follows its conversation (new messages, attachments),
 //     with the panel's polling kept as the fallback; every subscription is
 //     removed when its panel closes;
@@ -22,10 +23,20 @@ export function conversationChannelName(conversationId) {
 }
 
 /**
+ * The live row an app error report touches (one per app screen: its request
+ * and seen count, no user data; RLS lets only Support staff and Work board
+ * users receive it). #4677: app error requests reach the list and the board
+ * as fast as host conversations.
+ */
+export const APP_ERROR_SIGNAL_TABLE = "ops_app_error_signals";
+
+/**
  * Follow every support conversation change (a new host message moves
- * last_message_at, a claim moves assigned_staff_id, a status moves): calls
- * onChange, at most once per `waitMs` (a burst is one refetch). Returns the
- * cleanup that removes the channel and drops a pending call.
+ * last_message_at, a claim moves assigned_staff_id, a status moves) and
+ * every app error report (a request opened, reopened or seen again, through
+ * APP_ERROR_SIGNAL_TABLE): calls onChange, at most once per `waitMs` (a
+ * burst is one refetch). Returns the cleanup that removes the channel and
+ * drops a pending call.
  */
 export function subscribeRequestList(client, onChange, { waitMs = 800 } = {}) {
   if (!client || typeof client.channel !== "function" || typeof onChange !== "function") return () => {};
@@ -38,6 +49,7 @@ export function subscribeRequestList(client, onChange, { waitMs = 800 } = {}) {
   const channel = client
     .channel(REQUEST_LIST_CHANNEL)
     .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets" }, fire)
+    .on("postgres_changes", { event: "*", schema: "public", table: APP_ERROR_SIGNAL_TABLE }, fire)
     .subscribe();
   return () => {
     live = false;

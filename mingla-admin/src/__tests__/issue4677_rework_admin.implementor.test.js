@@ -93,7 +93,9 @@ describe("#4677 rework U-5/U-6: words", () => {
   });
   it("the app error box uses the server's plain labels and keeps the code as metadata", () => {
     assert.match(panel, /appError\.screen_label \|\| "a screen the app does not name yet"/);
-    assert.match(panel, /appError\.code_label \|\| "an error with no plain name yet"/);
+    // [TEST-MOD #4677 app error requests] one request per screen: each code's plain label comes from the server's code list.
+    assert.match(panel, /appErrorCodeLines\(appError\)/);
+    assert.match(read("lib/supportRequests.js"), /String\(c\.code_label \|\| ""\)\.trim\(\) \|\| "An error with no plain name yet"/);
     assert.doesNotMatch(panel, /String\(appError\.screen \|\| ""\)\.replace/);
   });
 });
