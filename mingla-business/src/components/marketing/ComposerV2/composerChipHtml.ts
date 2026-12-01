@@ -344,6 +344,21 @@ body, .pell-content {
   outline: 2px solid rgba(235, 120, 37, 0.35);
   outline-offset: 1px;
 }
+
+/* ─── #4656 Photo in the email (both editors) ─────────────────────────── */
+.mingla-email-image {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin: 10px 0;
+  border-radius: 12px;
+}
+
+.mingla-email-image.ProseMirror-selectednode {
+  outline: 2px solid rgba(235, 120, 37, 0.6);
+  outline-offset: 2px;
+}
 `;
 
 /**
