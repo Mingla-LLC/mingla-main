@@ -7422,6 +7422,63 @@
       "paths": [
         "mingla-business/src/services/venueGalleryService.ts"
       ]
+    },
+    {
+      "capability_key": "staff-support-desk",
+      "paths": [
+        "mingla-admin/src/components/ops/RequestAttachments.jsx",
+        "mingla-admin/src/components/ui/LinkedText.jsx",
+        "mingla-admin/src/lib/requestAttachments.js",
+        "mingla-admin/src/lib/safeLinks.js",
+        "mingla-admin/src/lib/supportLive.js",
+        "mingla-business/src/components/support/staffInboxClaim.ts",
+        "supabase/functions/support-claim/claimResult.ts"
+      ]
+    },
+    {
+      "capability_key": "help-support",
+      "paths": [
+        "mingla-business/src/diagnostics/reportNonFatal.ts",
+        "mingla-business/src/diagnostics/userFacingErrorReport.ts",
+        "mingla-business/src/utils/userFacingErrorWording.ts"
+      ]
+    },
+    {
+      "capability_key": "events-edit-live",
+      "paths": [
+        "mingla-business/app/(tabs)/hub/eventCardStatus.ts",
+        "mingla-business/src/utils/brandEventSummary.ts",
+        "mingla-business/src/utils/eventLifecycle.ts",
+        "mingla-business/src/utils/upcomingBuilder.ts",
+        "packages/offering-rendering/eventPhase.ts"
+      ]
+    },
+    {
+      "capability_key": "rsvp-create",
+      "paths": [
+        "mingla-business/src/components/event/RsvpStatusBanner.tsx",
+        "packages/offering-rendering/rsvpStatusBanner.ts"
+      ]
+    },
+    {
+      "capability_key": "brand-customer-enquiries",
+      "paths": [
+        "mingla-business/src/hooks/useBrandEnquiries.ts",
+        "mingla-business/src/services/brandEnquiryList.ts",
+        "mingla-business/src/utils/brandEnquiryWaiting.ts"
+      ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-business/src/components/sites/website/preview/usePreviewDevicePreference.ts"
+      ]
+    },
+    {
+      "capability_key": "account-delete",
+      "paths": [
+        "mingla-business/src/utils/accountDeletionPreview.ts"
+      ]
     }
   ]
 }
