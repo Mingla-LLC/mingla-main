@@ -10550,7 +10550,7 @@ async function commitPendingTurnBase(args: {
     .eq("conversation_id", args.conversationId)
     .or(`client_turn_id.is.null,client_turn_id.neq.${args.clientTurnId}`)
     .order("created_at", { ascending: false })
-    .limit(16);
+    .limit(128);
   // #4599 retest 19: owner words since the last discount card (bounded).
   const scopeText = ariScopeTextForTurn(
     (scopeRows ?? []).reverse().map(ariScopeHistoryLine),

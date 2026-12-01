@@ -15,7 +15,7 @@ import {
 } from "../ariDiscountArgs.ts";
 import { bindDiscountTicketScope } from "../agentAri10xTools.ts";
 import {
-  ARI_SCOPE_WINDOW_OWNER_TURNS,
+  ARI_SCOPE_MAX_OWNER_TURNS,
   ariProposalMatchesStatedScope,
   ariScopeTextForTurn,
   proposalScopeIssue,
@@ -601,8 +601,8 @@ Deno.test("#4599 B4 retest 19: a ticket type from a finished discount never leak
   );
 });
 
-Deno.test("#4599 B4 retest 19: a ticket type more than the window's owner turns back is not carried", () => {
-  assertEquals(ARI_SCOPE_WINDOW_OWNER_TURNS, 4);
+Deno.test("#4599 B4 retest 20: a ticket type 4+ host turns back still applies (the window runs to the last card)", () => {
+  assertEquals(ARI_SCOPE_MAX_OWNER_TURNS, 30);
   const history = [
     { role: "user", text: "free code for regular tickets" },
     { role: "assistant", text: "Which event?" },
@@ -614,16 +614,37 @@ Deno.test("#4599 B4 retest 19: a ticket type more than the window's owner turns 
     { role: "assistant", text: "Which event should the code cover?" },
   ];
   const { text, verdict } = flow(history, "Detty December Weekend");
-  assert(!text.includes("regular"));
-  assertEquals(verdict.kind, "unchanged");
-  // Inside the window (three owner turns back) it still counts.
-  const { verdict: inside } = flow([
+  assert(text.includes("regular"));
+  assertEquals(verdict.kind, "retarget");
+  if (verdict.kind === "retarget") {
+    assertEquals(verdict.args.targets, [
+      { target_kind: "ticket_type", target_id: REGULAR },
+    ]);
+  }
+});
+
+Deno.test("#4599 B4 retest 20: a ticket type 10 host turns back still applies; an exclusion still asks", () => {
+  const chatter = Array.from({ length: 9 }, (_, n) => [
+    { role: "user", text: `side question ${n + 1}` },
+    { role: "assistant", text: "Here you go." },
+  ]).flat();
+  const regular = flow([
     { role: "user", text: "free code for regular tickets" },
     { role: "assistant", text: "Which event?" },
-    { role: "user", text: "what events do I have?" },
-    { role: "assistant", text: "You have Detty December Weekend." },
-    { role: "user", text: "ok thanks" },
-    { role: "assistant", text: "Which event should the code cover?" },
+    ...chatter,
   ], "Detty December Weekend");
-  assertEquals(inside.kind, "retarget");
+  assertEquals(regular.verdict.kind, "retarget");
+  const excluded = flow([
+    { role: "user", text: "free code for everyone except VIP" },
+    { role: "assistant", text: "Which event?" },
+    ...chatter,
+  ], "Detty December Weekend");
+  assertEquals(excluded.verdict.kind, "ask");
+  // A card in between still ends the window, however recent.
+  const afterCard = flow([
+    { role: "user", text: "free code for regular tickets" },
+    { role: "assistant", text: "Confirm?", toolName: "create_discount" },
+    ...chatter,
+  ], "Make DETTY20, 20% off for Detty December Weekend");
+  assertEquals(afterCard.verdict.kind, "unchanged");
 });

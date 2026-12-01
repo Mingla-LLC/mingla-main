@@ -582,7 +582,7 @@ async function originatingAriScopeIssue(args: {
       .eq("conversation_id", args.conversationId)
       .lte("created_at", ownerMessage.created_at)
       .order("created_at", { ascending: false })
-      .limit(16)
+      .limit(128)
     : { data: null, error: ownerError };
   // #4599 retest 19: the same bounded window as agent-chat.
   const ownerText = ariScopeTextForTurn(

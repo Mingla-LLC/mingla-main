@@ -449,13 +449,13 @@ export function ariRequirementsFromProposalArgs(
 }
 
 /**
- * #4599 retest 19: how many owner turns (this one included) the money-scope
- * text spans. A model-led clarification is request → question → answer, and
- * at most two more questions (event, then ticket type or limit) before the
- * card: four owner turns cover that, while an older request that never
- * became a card does not keep steering new ones.
+ * #4599 retest 20: a size guard only, never a scope cutoff. The scope window
+ * runs from the last discount or referral card to now; this caps how many
+ * owner turns are joined (the history readers load at most 128 rows, the
+ * agent-chat history loader's own cap). Older words can only narrow a code
+ * or make Ari ask, so carrying them is safe.
  */
-export const ARI_SCOPE_WINDOW_OWNER_TURNS = 4;
+export const ARI_SCOPE_MAX_OWNER_TURNS = 30;
 
 /** A proposal or receipt for one of these ends the scope window. */
 const SCOPE_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
@@ -472,16 +472,16 @@ const SCOPE_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
 /**
  * The owner words a money proposal's scope is judged by: every owner message
  * since the last discount or referral proposal in this conversation
- * (committed, cancelled or pending: its card is the boundary), at most
- * ARI_SCOPE_WINDOW_OWNER_TURNS owner turns, oldest first, ending with this
- * turn. Ari's own follow-up ("Which event?") never drops a ticket type the
+ * (committed, cancelled or pending: its card is the boundary), oldest
+ * first, ending with this turn (ARI_SCOPE_MAX_OWNER_TURNS is only a size
+ * guard). Ari's own follow-up ("Which event?") never drops a ticket type the
  * host named a turn earlier. A turn that states its own ticket-type scope or
  * exclusion stands alone (the host changed their mind).
  */
 export function ariScopeTextForTurn(
   history: readonly AriScopeHistoryLine[],
   currentText: string,
-  window: number = ARI_SCOPE_WINDOW_OWNER_TURNS,
+  window: number = ARI_SCOPE_MAX_OWNER_TURNS,
 ): string {
   const own = deterministicStatedScope(currentText);
   if (own && (own.kind === "ticket_type" || own.mode === "exclude")) {
