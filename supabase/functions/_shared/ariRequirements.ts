@@ -64,6 +64,33 @@ export interface AriScopeIssue {
 export interface AriScopeHistoryLine {
   role: "user" | "assistant" | string;
   text: string;
+  /** The proposal or receipt tool this row carries (tool_calls / tool_results). */
+  toolName?: string | null;
+}
+
+/** #4599 retest 19: one stored agent_messages row as a scope-history line. */
+export function ariScopeHistoryLine(row: {
+  role?: unknown;
+  content?: unknown;
+  tool_calls?: unknown;
+  tool_results?: unknown;
+}): AriScopeHistoryLine {
+  const text = (row.content as { text?: unknown } | null)?.text;
+  const call = row.tool_calls as { tool_name?: unknown } | null | undefined;
+  const result = row.tool_results as
+    | { tool_name?: unknown }
+    | null
+    | undefined;
+  const toolName = typeof call?.tool_name === "string"
+    ? call.tool_name
+    : typeof result?.tool_name === "string"
+    ? result.tool_name
+    : null;
+  return {
+    role: typeof row.role === "string" ? row.role : "",
+    text: typeof text === "string" ? text : "",
+    toolName,
+  };
 }
 
 export interface AriRequirementReconciliation extends AriIntentRequirement {
@@ -421,26 +448,58 @@ export function ariRequirementsFromProposalArgs(
   });
 }
 
-const SCOPE_CLARIFICATION = /^(?:Which ticket type|Which event or listing)\b/i;
+/**
+ * #4599 retest 19: how many owner turns (this one included) the money-scope
+ * text spans. A model-led clarification is request → question → answer, and
+ * at most two more questions (event, then ticket type or limit) before the
+ * card: four owner turns cover that, while an older request that never
+ * became a card does not keep steering new ones.
+ */
+export const ARI_SCOPE_WINDOW_OWNER_TURNS = 4;
 
-/** Carry a generated scope clarification for exactly the following owner turn. */
+/** A proposal or receipt for one of these ends the scope window. */
+const SCOPE_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
+  "create_discount",
+  "update_discount",
+  "pause_discount",
+  "resume_discount",
+  "end_discount",
+  "create_referral_offer",
+  "update_referral_offer",
+  "propose_batch",
+]);
+
+/**
+ * The owner words a money proposal's scope is judged by: every owner message
+ * since the last discount or referral proposal in this conversation
+ * (committed, cancelled or pending: its card is the boundary), at most
+ * ARI_SCOPE_WINDOW_OWNER_TURNS owner turns, oldest first, ending with this
+ * turn. Ari's own follow-up ("Which event?") never drops a ticket type the
+ * host named a turn earlier. A turn that states its own ticket-type scope or
+ * exclusion stands alone (the host changed their mind).
+ */
 export function ariScopeTextForTurn(
   history: readonly AriScopeHistoryLine[],
   currentText: string,
+  window: number = ARI_SCOPE_WINDOW_OWNER_TURNS,
 ): string {
-  if (deterministicStatedScope(currentText)) return currentText;
+  const own = deterministicStatedScope(currentText);
+  if (own && (own.kind === "ticket_type" || own.mode === "exclude")) {
+    return currentText;
+  }
   const prior = [...history];
   const last = prior.at(-1);
   if (last?.role === "user" && last.text.trim() === currentText.trim()) {
     prior.pop();
   }
-  const clarification = prior.at(-1);
-  if (
-    clarification?.role !== "assistant" ||
-    !SCOPE_CLARIFICATION.test(clarification.text.trim())
-  ) return currentText;
-  const owner = [...prior].reverse().find((line) => line.role === "user");
-  return owner ? `${owner.text}\n${currentText}` : currentText;
+  const owners: string[] = [];
+  for (let i = prior.length - 1; i >= 0; i -= 1) {
+    if (owners.length >= Math.max(0, window - 1)) break;
+    const line = prior[i];
+    if (line.toolName && SCOPE_BOUNDARY_TOOLS.has(line.toolName)) break;
+    if (line.role === "user" && line.text.trim()) owners.unshift(line.text);
+  }
+  return [...owners, currentText].join("\n");
 }
 
 function normalizedName(value: string): string {

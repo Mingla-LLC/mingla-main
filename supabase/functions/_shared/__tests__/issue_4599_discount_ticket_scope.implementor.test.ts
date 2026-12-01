@@ -15,7 +15,9 @@ import {
 } from "../ariDiscountArgs.ts";
 import { bindDiscountTicketScope } from "../agentAri10xTools.ts";
 import {
+  ARI_SCOPE_WINDOW_OWNER_TURNS,
   ariProposalMatchesStatedScope,
+  ariScopeTextForTurn,
   proposalScopeIssue,
   resolveAriStatedScope,
 } from "../ariRequirements.ts";
@@ -517,4 +519,111 @@ Deno.test("#4599 B4 retest 18: no ticket words keeps the whole-event code (uncha
       "100% off only for Detty",
     ]
   ) assertEquals(scope(text).kind, "unchanged", text);
+});
+
+// Retest 19: the model (not the server) asks the follow-up, and the host's
+// ticket type was in the message before. Event "Detty December Weekend".
+function flow(
+  history: Array<{ role: string; text: string; toolName?: string }>,
+  current: string,
+) {
+  const text = ariScopeTextForTurn(history, current);
+  return {
+    text,
+    verdict: discountTicketScope({
+      args: wholeEventCode({ code: "FREE5" }),
+      hostText: text,
+      tiers: TIERS4,
+      eventTitles: ["Detty December Weekend"],
+    }),
+  };
+}
+
+Deno.test("#4599 B4 retest 19: a ticket type named before the model's 'Which event?' still narrows the code", () => {
+  for (
+    const current of ["Detty December Weekend", "Detty December Weekend only"]
+  ) {
+    const { text, verdict } = flow([
+      { role: "user", text: "Make a 100% code for regular tickets, 5 uses" },
+      { role: "assistant", text: "Which event is it for?" },
+    ], current);
+    assertEquals(verdict.kind, "retarget", current);
+    if (verdict.kind !== "retarget") continue;
+    assertEquals(verdict.args.targets, [
+      { target_kind: "ticket_type", target_id: REGULAR },
+    ]);
+    // The server refuse-check reads the same words: a whole-event code fails.
+    assert(
+      proposalScopeIssue({
+        toolName: "create_discount",
+        args: wholeEventCode(),
+        hostText: text,
+      }) !== null,
+      current,
+    );
+  }
+});
+
+Deno.test("#4599 B4 retest 19: an exclusion named before the model's 'Which event?' still asks", () => {
+  const { verdict } = flow([
+    { role: "user", text: "free code for everyone except VIP" },
+    { role: "assistant", text: "Which event should FREE5 cover?" },
+  ], "Detty December Weekend");
+  assertEquals(verdict.kind, "ask");
+});
+
+Deno.test("#4599 B4 retest 19: a ticket type from a finished discount never leaks into the next one", () => {
+  const { text, verdict } = flow([
+    { role: "user", text: "Make VIPFREE free for VIP tickets" },
+    {
+      role: "assistant",
+      text: "Here's VIPFREE for you to confirm.",
+      toolName: "create_discount",
+    },
+    { role: "assistant", text: "VIPFREE is live." },
+  ], "Now make ALL50, 50% off for Detty December Weekend");
+  assertEquals(text, "Now make ALL50, 50% off for Detty December Weekend");
+  assertEquals(verdict.kind, "unchanged");
+  // Control: with no card in between, the same VIP words do carry.
+  const carried = flow([
+    { role: "user", text: "Make VIPFREE free for VIP tickets" },
+    { role: "assistant", text: "Which event is it for?" },
+  ], "Now make ALL50, 50% off for Detty December Weekend");
+  assertEquals(carried.verdict.kind, "retarget");
+  // A cancelled card is a boundary too (the proposal row is what ends it).
+  assertEquals(
+    flow([
+      { role: "user", text: "free code for regular tickets" },
+      { role: "assistant", text: "Confirm?", toolName: "create_discount" },
+      { role: "user", text: "cancel that" },
+    ], "Make DETTY20, 20% off for Detty December Weekend").verdict.kind,
+    "unchanged",
+  );
+});
+
+Deno.test("#4599 B4 retest 19: a ticket type more than the window's owner turns back is not carried", () => {
+  assertEquals(ARI_SCOPE_WINDOW_OWNER_TURNS, 4);
+  const history = [
+    { role: "user", text: "free code for regular tickets" },
+    { role: "assistant", text: "Which event?" },
+    { role: "user", text: "hold on" },
+    { role: "assistant", text: "Sure." },
+    { role: "user", text: "what events do I have?" },
+    { role: "assistant", text: "You have Detty December Weekend." },
+    { role: "user", text: "ok thanks" },
+    { role: "assistant", text: "Which event should the code cover?" },
+  ];
+  const { text, verdict } = flow(history, "Detty December Weekend");
+  assert(!text.includes("regular"));
+  assertEquals(verdict.kind, "unchanged");
+  // Inside the window (three owner turns back) it still counts.
+  const { verdict: inside } = flow([
+    { role: "user", text: "free code for regular tickets" },
+    { role: "assistant", text: "Which event?" },
+    { role: "user", text: "what events do I have?" },
+    { role: "assistant", text: "You have Detty December Weekend." },
+    { role: "user", text: "ok thanks" },
+    { role: "assistant", text: "Which event should the code cover?" },
+  ], "Detty December Weekend");
+  assertEquals(inside.kind, "retarget");
 });

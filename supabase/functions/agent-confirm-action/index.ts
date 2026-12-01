@@ -81,6 +81,7 @@ import { emitOwnerText } from "../_shared/ariOwnerEmit.ts";
 import {
   type AriRequirementReconciliation,
   ariRequirementsFromProposalArgs,
+  ariScopeHistoryLine,
   type AriScopeIssue,
   ariScopeTextForTurn,
   ariStructuredReconciliation,
@@ -576,20 +577,16 @@ async function originatingAriScopeIssue(args: {
       : "";
   const { data: scopeRows, error: historyError } = ownerMessage
     ? await args.client.from("agent_messages")
-      .select("role,content,created_at")
+      .select("role,content,tool_calls,tool_results,created_at")
       .eq("user_id", args.userId)
       .eq("conversation_id", args.conversationId)
       .lte("created_at", ownerMessage.created_at)
       .order("created_at", { ascending: false })
-      .limit(4)
+      .limit(16)
     : { data: null, error: ownerError };
+  // #4599 retest 19: the same bounded window as agent-chat.
   const ownerText = ariScopeTextForTurn(
-    (scopeRows ?? []).reverse().map((row) => ({
-      role: row.role,
-      text: typeof (row.content as { text?: unknown } | null)?.text === "string"
-        ? String((row.content as { text: string }).text)
-        : "",
-    })),
+    (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
     currentText,
   );
   const readFailed = Boolean(ownerError || !ownerMessage || historyError);

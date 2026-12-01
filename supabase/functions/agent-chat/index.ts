@@ -287,6 +287,7 @@ import {
   ariProposalMatchesStatedScope,
   ariRequirementClarification,
   type AriRequirementReconciliation,
+  ariScopeHistoryLine,
   ariScopeTextForTurn,
   ariStructuredReconciliation,
   blockingAriRequirement,
@@ -4367,14 +4368,10 @@ async function handle(req: Request): Promise<Response> {
           },
         },
       );
+    // #4599 retest 19: the owner words since the last discount card, so a
+    // ticket type named before the model's "Which event?" still counts.
     const proposalScopeText = ariScopeTextForTurn(
-      history.map((row) => ({
-        role: row.role,
-        text: typeof (row.content as { text?: unknown } | null)?.text ===
-            "string"
-          ? String((row.content as { text: string }).text)
-          : "",
-      })),
+      mergedHistory.map(ariScopeHistoryLine),
       semanticMessage,
     );
     const brandIds = activeBrand ? [activeBrand.id] : [];
@@ -10549,18 +10546,14 @@ async function commitPendingTurnBase(args: {
   const { data: scopeRows, error: scopeRowsError } = await args.client.from(
     "agent_messages",
   )
-    .select("role,content,client_turn_id,created_at")
+    .select("role,content,tool_calls,tool_results,client_turn_id,created_at")
     .eq("conversation_id", args.conversationId)
     .or(`client_turn_id.is.null,client_turn_id.neq.${args.clientTurnId}`)
     .order("created_at", { ascending: false })
-    .limit(4);
+    .limit(16);
+  // #4599 retest 19: owner words since the last discount card (bounded).
   const scopeText = ariScopeTextForTurn(
-    (scopeRows ?? []).reverse().map((row) => ({
-      role: row.role,
-      text: typeof (row.content as { text?: unknown } | null)?.text === "string"
-        ? String((row.content as { text: string }).text)
-        : "",
-    })),
+    (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
     args.scopeText,
   );
   // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a proposal for a

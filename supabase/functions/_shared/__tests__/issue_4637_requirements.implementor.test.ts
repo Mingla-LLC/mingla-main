@@ -204,8 +204,14 @@ Deno.test("a generated clarification carries scope for exactly the next turn", (
     mode: "include",
   });
   assertEquals(
+    // #4599 retest 19: the discount card is the boundary; its receipt follows.
     ariScopeTextForTurn([
       { role: "user", text: "Make it only for the Regular tickets." },
+      {
+        role: "assistant",
+        text: "Here's REG100 for you to confirm.",
+        toolName: "create_discount",
+      },
       { role: "assistant", text: "That is saved." },
     ], "Create another discount"),
     "Create another discount",
