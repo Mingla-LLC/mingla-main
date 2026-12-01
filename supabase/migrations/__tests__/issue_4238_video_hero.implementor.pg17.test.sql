@@ -12,6 +12,10 @@
 -- branches of site_media_uses fails VH-S5; joining on anything but the form key fails VH-S6.
 \set ON_ERROR_STOP on
 BEGIN;
+-- The baseline replay's auth.users stub has no email_confirmed_at, which the team-role check
+-- (admin_team_caller_email, #3802) reads for a signed-in non-admin. Added inside this rolled-back
+-- transaction only, so the outsider check exercises the real refusal.
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
 
 CREATE OR REPLACE FUNCTION pg_temp.v_assert(p_ok boolean, p_label text)
 RETURNS void LANGUAGE plpgsql AS $a$
@@ -175,7 +179,7 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_outsider, 'role', 'authenticated')::text, true);
   v_state := pg_temp.v_state(format($$SELECT public.admin_form_video_report(%L, NULL, NULL)$$, v_form));
   PERFORM pg_temp.v_assert(v_state LIKE '42501%',
-    format('VH-S6 a non-staff user is refused (got %s; uid=%s can_view=%s)', v_state, auth.uid(), public.forms_can_view()));
+    format('VH-S6 a non-staff user is refused (got %s)', v_state));
   RESET ROLE;
   PERFORM pg_temp.v_assert(NOT has_function_privilege('anon', 'public.admin_form_video_report(uuid,timestamptz,timestamptz)', 'EXECUTE'), 'VH-S6 anon cannot read the report');
 END
