@@ -917,7 +917,10 @@ export function hostNamedTicketTiers(
       index = words.indexOf(` ${name} `, index + 1);
     }
   }
-  return { include: include.filter((tier) => !exclude.includes(tier)), exclude };
+  return {
+    include: include.filter((tier) => !exclude.includes(tier)),
+    exclude,
+  };
 }
 
 const CLASS_NOISE = new Set([
@@ -1065,7 +1068,8 @@ export function discountTicketScope(input: {
     return {
       kind: "ask",
       reason: "unknown_tier",
-      message: `This event has no "${unknown}" ticket type. Which ticket types should ${subject} cover?${pick}`,
+      message:
+        `This event has no "${unknown}" ticket type. Which ticket types should ${subject} cover?${pick}`,
     };
   }
   const wanted = new Set(named.include.map((tier) => tier.id));
@@ -1075,7 +1079,9 @@ export function discountTicketScope(input: {
   const next: Record<string, unknown>[] = [];
   let changed = false;
   for (const target of targets) {
-    if (target.target_kind === "event" && typeof target.target_id === "string") {
+    if (
+      target.target_kind === "event" && typeof target.target_id === "string"
+    ) {
       const inEvent = named.include.filter((tier) =>
         tier.event_id === target.target_id
       );
@@ -1083,7 +1089,8 @@ export function discountTicketScope(input: {
         return {
           kind: "ask",
           reason: "tier_not_in_event",
-          message: `That event has no ${wantedNames} ticket type. Which ticket types should ${subject} cover?${pick}`,
+          message:
+            `That event has no ${wantedNames} ticket type. Which ticket types should ${subject} cover?${pick}`,
         };
       }
       for (const tier of inEvent) {
@@ -1091,11 +1098,14 @@ export function discountTicketScope(input: {
       }
       changed = true;
     } else if (target.target_kind === "ticket_type") {
-      if (typeof target.target_id !== "string" || !wanted.has(target.target_id)) {
+      if (
+        typeof target.target_id !== "string" || !wanted.has(target.target_id)
+      ) {
         return {
           kind: "ask",
           reason: "other_tier",
-          message: `You asked for ${wantedNames} tickets only. Should ${subject} cover just ${wantedNames} tickets?`,
+          message:
+            `You asked for ${wantedNames} tickets only. Should ${subject} cover just ${wantedNames} tickets?`,
         };
       }
       next.push({ target_kind: "ticket_type", target_id: target.target_id });
@@ -1103,7 +1113,8 @@ export function discountTicketScope(input: {
       return {
         kind: "ask",
         reason: "not_event_target",
-        message: `Which event's ${wantedNames} tickets should ${subject} cover?`,
+        message:
+          `Which event's ${wantedNames} tickets should ${subject} cover?`,
       };
     }
   }

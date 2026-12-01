@@ -20,7 +20,10 @@ import { type AgentTool, ToolError } from "../agentToolHelpers.ts";
 // Production shape (G12-G17, paraphrased, ids invented): the chat was on
 // one brand, the host belongs to many, and list_discounts / list_events came
 // back empty because the read ran on another brand.
-const ACTIVE = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Tinoe's Yard" };
+const ACTIVE = {
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  name: "Tinoe's Yard",
+};
 const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const OTHER_NAME = "Kolanut Gallery";
 
@@ -69,7 +72,10 @@ Deno.test("#4599 B3: another brand's id with no brand named asks and reads nothi
     { choices, checks },
   );
   const error = await assertRejects(
-    () => tool.executor({ brand_id: OTHER, filter: "live" }, client, "u", { operationId: null }),
+    () =>
+      tool.executor({ brand_id: OTHER, filter: "live" }, client, "u", {
+        operationId: null,
+      }),
     ToolError,
   );
   assertEquals(error.code, ARI_EVENT_CHOICE_REQUIRED);
@@ -99,7 +105,9 @@ Deno.test("#4599 B3: an explicit host-named brand switch still runs", async () =
 Deno.test("#4599 B3: the chat's own brand or a filled-in brand runs unchanged", async () => {
   const calls: Array<Record<string, unknown>> = [];
   const tool = wrapped(calls, "Which discounts are live?");
-  await tool.executor({ brand_id: ACTIVE.id }, client, "u", { operationId: null });
+  await tool.executor({ brand_id: ACTIVE.id }, client, "u", {
+    operationId: null,
+  });
   await tool.executor({}, client, "u", { operationId: null });
   assertEquals(calls, [{ brand_id: ACTIVE.id }, {}]);
 });

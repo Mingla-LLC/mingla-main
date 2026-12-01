@@ -528,9 +528,9 @@ export async function resolveAriStatedScope(
     const longest = Math.max(0, ...contained.map((row) => row.name.length));
     const matches = (exact.length > 0
       ? exact
-      : contained.filter((row) => row.name.length === longest)).map((row) =>
-        row.id
-      );
+      : contained.filter((row) =>
+        row.name.length === longest
+      )).map((row) => row.id);
     return { ...stated, targetIds: matches };
   }
   return stated;

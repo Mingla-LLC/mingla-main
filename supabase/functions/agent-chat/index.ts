@@ -36,11 +36,11 @@ import {
   type AriActiveBrand,
   type AriBrandChoicePayload,
   type AriBrandEvent,
-  ariHostNamesBrand,
   ariBrandScopeDetail,
   ariConfirmedBrandChoice,
   ariConfirmedEventChoice,
   type AriEventChoicePayload,
+  ariHostNamesBrand,
   ariOfferingsWithNamedEvents,
   wrapAriBrandScopedTool,
   wrapAriEventScopedTool,
@@ -7485,7 +7485,11 @@ ${boundedAgentContext}
                 step_key: "read",
                 ...directActivity,
                 ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
-                ...ariBrandScopeDetail(directRead.name, directRead.args, activeBrand?.id),
+                ...ariBrandScopeDetail(
+                  directRead.name,
+                  directRead.args,
+                  activeBrand?.id,
+                ),
               }
               : null,
           })
@@ -8285,7 +8289,11 @@ ${boundedAgentContext}
                 index: activityIndex,
                 total: activityTotal,
                 ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
-                ...ariBrandScopeDetail(readTool.name, call.args, activeBrand?.id),
+                ...ariBrandScopeDetail(
+                  readTool.name,
+                  call.args,
+                  activeBrand?.id,
+                ),
               }
               : null,
           });
@@ -8636,7 +8644,11 @@ ${boundedAgentContext}
                   step_key: "read",
                   ...toolActivity,
                   ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
-                  ...ariBrandScopeDetail(tool.name, modelToolCall.args, activeBrand?.id),
+                  ...ariBrandScopeDetail(
+                    tool.name,
+                    modelToolCall.args,
+                    activeBrand?.id,
+                  ),
                 }
                 : null,
             })
@@ -8863,7 +8875,11 @@ ${boundedAgentContext}
                     step_key: "read",
                     ...secondActivity,
                     ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
-                    ...ariBrandScopeDetail(secondTool.name, requestedSecondArgs, activeBrand?.id),
+                    ...ariBrandScopeDetail(
+                      secondTool.name,
+                      requestedSecondArgs,
+                      activeBrand?.id,
+                    ),
                   },
                 });
               }
@@ -10328,9 +10344,9 @@ async function discountTargetTitles(
   const { data, error } = ids.length === 0
     ? { data: [], error: null }
     : await client.from("events")
-    .select("id,title")
-    .eq("brand_id", brandId)
-    .in("id", ids);
+      .select("id,title")
+      .eq("brand_id", brandId)
+      .in("id", ids);
   if (error || !data) {
     console.warn(
       "[agent-chat] discount target titles unavailable",

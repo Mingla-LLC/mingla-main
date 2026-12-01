@@ -164,7 +164,10 @@ Deno.test("#4599 B4: a ticket_type target on a listings code is canonicalised to
     targets: [{ target_kind: "ticket_type", target_id: REGULAR }],
   }));
   assertEquals(out.scope_kind, "items");
-  assertEquals(canonicalizeCreateDiscountArgs(wholeEventCode()).scope_kind, "listings");
+  assertEquals(
+    canonicalizeCreateDiscountArgs(wholeEventCode()).scope_kind,
+    "listings",
+  );
 });
 
 type Row = Record<string, unknown>;

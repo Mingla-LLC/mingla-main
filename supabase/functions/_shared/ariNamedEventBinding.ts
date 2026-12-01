@@ -650,7 +650,8 @@ export function verifyAriBrandScopedCall(input: {
   const active = input.activeBrand.name?.trim() || "this brand";
   return {
     kind: "ask",
-    text: `Did you mean ${active}? This chat is on ${active}, so I haven't checked another brand.`,
+    text:
+      `Did you mean ${active}? This chat is on ${active}, so I haven't checked another brand.`,
   };
 }
 
