@@ -56,7 +56,7 @@ import {
   type AriFlowUploadKind,
 } from "../../components/ari/ariFlowCards";
 import type { ConfirmOutcome } from "../../components/ari/toolProposalTypes";
-import { AriActivity } from "../../components/ari/AriActivity";
+import { ARI_TURN_COPY } from "../../components/ari/ariTurnModel";
 import { AriAttachmentTray } from "../../components/ari/AriAttachmentCards";
 import { AriAttachmentSourceSheet } from "../../components/ari/AriAttachmentSourceSheet";
 import {
@@ -710,6 +710,10 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   // #4389 R-16 — switching while Ari is answering asks first. The answer
   // keeps writing to the old conversation on the server.
   const ariAnswering = chat.isSending || chat.activeTurn != null;
+  // #4599 — the composer's Send ↔ Stop and hint follow the one live turn.
+  const ariWorking = chat.isSending || chat.activeTurn?.stoppable === true;
+  const stoppableTurnId =
+    chat.activeTurn?.stoppable === true ? chat.activeTurn.clientTurnId : null;
   const handleBeforeBrandPick = (brand: Brand): boolean => {
     const decision = decideAriBrandSwitch({
       currentBrandId: selectedBrandId,
@@ -1744,9 +1748,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
         onRetry={(localId) => void attachments.retryAttachment(localId)}
         onRemoveAll={attachments.removeAll}
       />
-      {chat.isSending ? (
-        <Text style={styles.composerHelper}>
-          Ari is finishing your last message.
+      {ariWorking ? (
+        <Text style={styles.composerHelper} accessibilityLiveRegion="polite">
+          {ARI_TURN_COPY.composerHint}
         </Text>
       ) : null}
       <InputBar
@@ -1760,6 +1764,15 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
         disabled={brands.isLoading || !conversationSelectionReady}
         sendDisabled={
           chat.isSending || rateLimited || !online || !attachments.allReady
+        }
+        // #4599 — the field stays editable while Ari works; Send becomes
+        // Stop. A second send waits for the active turn (the hook's
+        // dispatch gate), so the typed text is simply kept.
+        working={ariWorking}
+        onStop={
+          stoppableTurnId
+            ? () => void chat.stopTurn(stoppableTurnId)
+            : undefined
         }
         attachDisabled={!online || !attachments.canAttachMore}
         placeholder={
@@ -2175,22 +2188,20 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               isExecuting={confirm.isExecuting}
               onConfirm={handleConfirm}
               onCancel={handleCancelProposal}
-              isThinking={!!chat.activeTurn}
-              renderThinking={() =>
-                chat.activeTurn ? (
-                  <AriActivity
-                    turn={chat.activeTurn}
-                    surface={surface}
-                    onPlaybackComplete={() =>
-                      chat.finishActivityPlayback(chat.activeTurn!.clientTurnId)
-                    }
-                    onStop={() => chat.stopTurn(chat.activeTurn!.clientTurnId)}
-                    onRetry={() =>
-                      chat.retryTurn(chat.activeTurn!.clientTurnId)
-                    }
-                  />
-                ) : null
+              activeTurn={chat.activeTurn}
+              onActivityPlaybackComplete={chat.finishActivityPlayback}
+              onStopTurn={chat.stopTurn}
+              onCheckTurnAgain={chat.reconcileActiveTurns}
+              onFocusComposer={() =>
+                requestAnimationFrame(() => composerInputRef.current?.focus())
               }
+              onTryAgainAnswer={(ownerText) => {
+                if (!handleSend(ownerText)) setDraftText(ownerText);
+              }}
+              onSendPrompt={(prompt) => {
+                if (!handleSend(prompt)) setDraftText(prompt);
+              }}
+              onActionError={setLocalError}
               brandNamesById={brandNamesById}
               accountId={accountId}
               onSeedMessage={(text) => {

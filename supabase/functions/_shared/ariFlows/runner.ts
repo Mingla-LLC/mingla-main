@@ -288,6 +288,14 @@ export function waitingText(
     : "I didn't catch that as an answer to this step, so nothing was changed.";
   // #3355 final fix (P3): a step title that is a question ("Where is it?")
   // is asked again, never pasted into a sentence ("We're on Where is it?:").
+  // #4599 B2: when the card's own text already opens with that title, the
+  // question is printed once ("Where is the venue? Where is the venue?" was
+  // the production shape).
+  const clean = String(artefact.title ?? "").trim().replace(/[\s:;,.]+$/, "");
+  const body = String(artefact.text ?? "").trim();
+  if (clean && body.toLowerCase().startsWith(clean.toLowerCase())) {
+    return `${lead}\n\n${artefact.text}`;
+  }
   return `${lead} ${stepLine(artefact.title)}\n\n${artefact.text}`;
 }
 

@@ -1,20 +1,25 @@
 /**
- * ORCH-0821 / #3355 — AriOrb (three-ring kinetic identity)
+ * ORCH-0821 / #3355 / #4599 — AriOrb (three-ring kinetic identity), native.
  *
  * Ari's visual signature is deliberately simple: three crisp orange circles
- * that ripple and bounce without gradients, blur, glow, or spiritual imagery.
+ * without gradients, blur, glow, or spiritual imagery.
  *
- * Animation layers:
- *   1. Entrance — spring scale 0.7 → 1.0 with subtle overshoot (300ms)
- *   2. Outer ring — slow outward ripple
- *   3. Middle ring — counterpoint ripple
- *   4. Core — restrained vertical bounce while thinking
- *
- * Reduced motion renders the same static three-circle mark.
+ * #4599 — one `state` prop replaces `thinking: boolean` (design contract §5.1):
+ *   idle     static
+ *   listen   middle ring breathes 1 → 1.10, 1.2 s sine, alternate
+ *   think    outer ghost ring 1 → 1.45 + fade, 1.6 s loop; core bobs ±0.75 px
+ *   read     outer ring is a two-quadrant arc turning one way, 1.1 s linear
+ *   write    core beats 1 → 1.18, 0.5 s sine, alternate
+ *   done     settles once (spring `settle`), then rests
+ *   error    grey rings, red core, one ±2 px shake
+ *   stopped  grey and still
+ * Every loop is cancelled when the state changes. Reduced motion draws the
+ * same marks still. The web build has its own CSS sibling (`AriOrb.web.tsx`)
+ * because Business web stubs Reanimated.
  */
 
 import React, { useEffect } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -22,151 +27,192 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withRepeat,
+  withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
 
-import { ariPalette } from "../../constants/designSystem";
+import { motion } from "../../constants/designSystem";
+import {
+  ARI_ORB_DIM_OPACITY,
+  ARI_ORB_STATE_LABEL,
+  ariOrbColors,
+  HALO_MULT_PX,
+  SIZE_PX,
+  type AriOrbProps,
+} from "./ariOrbShared";
 
-export type AriOrbSize = "xs" | "sm" | "md" | "lg" | "xl";
+export {
+  HALO_MULT_PX,
+  SIZE_PX,
+  type AriOrbProps,
+  type AriOrbSize,
+  type AriOrbState,
+} from "./ariOrbShared";
 
-/** Orb diameter per size, in px. Exported so a caller that must reason about
- *  the orb's footprint reads these numbers rather than copying them. */
-export const SIZE_PX: Record<AriOrbSize, number> = {
-  xs: 16,
-  sm: 24,
-  md: 32,
-  lg: 72,
-  xl: 112,
-};
-
-/** How far the halo extends PAST the orb diameter on every side, in px — so
- *  the ink is `SIZE_PX + HALO_MULT_PX * 2` and overflows the layout box by
- *  `HALO_MULT_PX` on each edge. Exported for the same reason. */
-export const HALO_MULT_PX: Record<AriOrbSize, number> = {
-  xs: 2,
-  sm: 3,
-  md: 4,
-  lg: 7,
-  xl: 10,
-};
-
-// Smooth, Apple-like easing — slower out, controlled in. Feels "lived in".
+// Smooth, Apple-like easing — slower out, controlled in.
 const PREMIUM_EASING = Easing.bezier(0.4, 0.0, 0.2, 1);
-
-export interface AriOrbProps {
-  size?: AriOrbSize;
-  thinking?: boolean;
-  accessibilityLabel?: string;
-  /** When true, hides this orb from screen readers (use when an outer
-   *  bubble already carries the speech role). */
-  decorative?: boolean;
-}
+const SINE = Easing.inOut(Easing.sin);
 
 export const AriOrb: React.FC<AriOrbProps> = ({
   size = "md",
-  thinking = false,
+  state = "idle",
+  dimmed = false,
   accessibilityLabel,
   decorative = false,
 }) => {
   const dim = SIZE_PX[size];
   const halo = HALO_MULT_PX[size];
   const reduceMotion = useReducedMotion();
+  const colors = ariOrbColors(state);
 
-  // Entrance animation (scale from 0.7 with subtle overshoot)
   const entranceScale = useSharedValue(reduceMotion ? 1 : 0.7);
   const entranceOpacity = useSharedValue(reduceMotion ? 1 : 0);
-
-  // One bounded cycle drives the three-circle choreography in counterpoint.
-  const ripple = useSharedValue(0);
+  // One loop value (0..1) drives whichever state is live; `settle` drives the
+  // one-shot done / error moves.
+  const loop = useSharedValue(0);
+  const settle = useSharedValue(1);
 
   useEffect(() => {
     if (reduceMotion) {
       entranceScale.value = 1;
       entranceOpacity.value = 1;
-      ripple.value = 0.5;
       return;
     }
-
-    // Entrance — spring scale with subtle overshoot
-    entranceScale.value = withSpring(1, {
-      damping: 12,
-      stiffness: 180,
-      mass: 0.8,
-    });
+    entranceScale.value = withSpring(1, motion.spring.entrance);
     entranceOpacity.value = withTiming(1, {
       duration: 300,
       easing: PREMIUM_EASING,
     });
-
-    if (thinking) {
-      ripple.value = 0;
-      ripple.value = withRepeat(
-        withSpring(1, {
-          damping: 9,
-          stiffness: 72,
-          mass: 0.72,
-          overshootClamping: true,
-        }),
-        -1,
-        true,
-      );
-    } else {
-      // Ready/idle marks settle after their spring entrance. A ripple always
-      // means Ari is actively working, never generic decoration.
-      ripple.value = withSpring(0, {
-        damping: 14,
-        stiffness: 150,
-        mass: 0.7,
-      });
-    }
-
     return (): void => {
       cancelAnimation(entranceScale);
       cancelAnimation(entranceOpacity);
-      cancelAnimation(ripple);
     };
-  }, [reduceMotion, thinking, entranceScale, entranceOpacity, ripple]);
+  }, [reduceMotion, entranceScale, entranceOpacity]);
+
+  useEffect(() => {
+    cancelAnimation(loop);
+    cancelAnimation(settle);
+    loop.value = 0;
+    settle.value = 1;
+    if (reduceMotion) return undefined;
+    if (state === "listen") {
+      loop.value = withRepeat(
+        withTiming(1, { duration: 1200, easing: SINE }),
+        -1,
+        true,
+      );
+    } else if (state === "think") {
+      loop.value = withRepeat(
+        withTiming(1, { duration: 1600, easing: Easing.out(Easing.quad) }),
+        -1,
+        false,
+      );
+    } else if (state === "read") {
+      loop.value = withRepeat(
+        withTiming(1, { duration: 1100, easing: Easing.linear }),
+        -1,
+        false,
+      );
+    } else if (state === "write") {
+      loop.value = withRepeat(
+        withTiming(1, { duration: 500, easing: SINE }),
+        -1,
+        true,
+      );
+    } else if (state === "done") {
+      settle.value = 0;
+      settle.value = withSpring(1, motion.spring.settle);
+    } else if (state === "error") {
+      loop.value = withSequence(
+        withTiming(1, { duration: 60 }),
+        withTiming(-1, { duration: 60 }),
+        withTiming(1, { duration: 60 }),
+        withTiming(0, { duration: 60 }),
+      );
+    }
+    return (): void => {
+      cancelAnimation(loop);
+      cancelAnimation(settle);
+    };
+  }, [loop, reduceMotion, settle, state]);
 
   const outerRingStyle = useAnimatedStyle(() => {
+    const base = entranceOpacity.value;
+    if (state === "think") {
+      return {
+        opacity: base * (0.7 - loop.value * 0.7),
+        transform: [{ scale: entranceScale.value * (1 + loop.value * 0.45) }],
+      };
+    }
+    if (state === "read") {
+      return {
+        opacity: base * 0.9,
+        transform: [
+          { scale: entranceScale.value },
+          { rotate: `${loop.value * 360}deg` },
+        ],
+      };
+    }
+    if (state === "done") {
+      return {
+        opacity: base * (0.4 + settle.value * 0.1),
+        transform: [
+          { scale: entranceScale.value * (1.22 - settle.value * 0.22) },
+        ],
+      };
+    }
     return {
-      opacity: entranceOpacity.value * (0.28 + ripple.value * 0.22),
-      transform: [{ scale: entranceScale.value * (0.95 + ripple.value * 0.05) }],
+      opacity: base * 0.4,
+      transform: [{ scale: entranceScale.value }],
     };
   });
 
   const middleRingStyle = useAnimatedStyle(() => {
+    const breathe = state === "listen" ? 1 + loop.value * 0.1 : 1;
+    const settleScale = state === "done" ? 1.22 - settle.value * 0.22 : 1;
+    const settleOpacity = state === "done" ? 0.4 + settle.value * 0.6 : 1;
     return {
-      opacity: entranceOpacity.value * (0.52 + (1 - ripple.value) * 0.18),
-      transform: [{ scale: entranceScale.value * (0.97 + (1 - ripple.value) * 0.03) }],
+      opacity: entranceOpacity.value * 0.7 * settleOpacity,
+      transform: [{ scale: entranceScale.value * breathe * settleScale }],
     };
   });
 
   const coreStyle = useAnimatedStyle(() => {
-    const scale = thinking ? 0.92 + ripple.value * 0.12 : 0.96 + ripple.value * 0.05;
-    const translateY = thinking ? -1.5 + ripple.value * 3 : 0;
+    const beat = state === "write" ? 1 + loop.value * 0.18 : 1;
+    const settleScale = state === "done" ? 0.7 + settle.value * 0.3 : 1;
+    // 0.8 s bob inside the 1.6 s ripple: two sine periods per loop.
+    const bob =
+      state === "think" ? Math.sin(loop.value * Math.PI * 4) * 0.75 : 0;
     return {
       opacity: entranceOpacity.value,
       transform: [
-        { translateY },
-        { scale: entranceScale.value * scale },
+        { translateY: bob },
+        { scale: entranceScale.value * beat * settleScale },
       ],
     };
   });
 
+  const hostShake = useAnimatedStyle(() => ({
+    transform: [{ translateX: state === "error" ? loop.value * 2 : 0 }],
+  }));
+
   return (
-    <View
-      style={[styles.host, { width: dim, height: dim }]}
+    <Animated.View
+      style={[
+        styles.host,
+        { width: dim, height: dim, opacity: dimmed ? ARI_ORB_DIM_OPACITY : 1 },
+        hostShake,
+      ]}
       accessibilityRole={decorative ? undefined : "image"}
       accessibilityLabel={
         decorative
           ? undefined
-          : (accessibilityLabel ?? (thinking ? "Ari is thinking" : "Ari"))
+          : (accessibilityLabel ?? ARI_ORB_STATE_LABEL[state])
       }
       accessibilityElementsHidden={decorative}
-      importantForAccessibility={decorative ? "no" : undefined}
+      importantForAccessibility={decorative ? "no-hide-descendants" : undefined}
     >
-      {/* Three circles, no blur or decorative lighting. */}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -177,7 +223,10 @@ export const AriOrb: React.FC<AriOrbProps> = ({
             borderRadius: (dim + halo * 2) / 2,
             top: -halo,
             left: -halo,
+            borderColor: colors.ring,
           },
+          // §5.1 read — the outer ring is drawn as a two-quadrant arc.
+          state === "read" ? styles.readArc : null,
           outerRingStyle,
         ]}
       />
@@ -189,6 +238,7 @@ export const AriOrb: React.FC<AriOrbProps> = ({
             width: dim,
             height: dim,
             borderRadius: dim / 2,
+            borderColor: colors.ring,
           },
           middleRingStyle,
         ]}
@@ -201,11 +251,13 @@ export const AriOrb: React.FC<AriOrbProps> = ({
             width: dim * 0.46,
             height: dim * 0.46,
             borderRadius: dim * 0.23,
+            backgroundColor: colors.core,
+            borderColor: colors.coreRim,
           },
           coreStyle,
         ]}
       />
-    </View>
+    </Animated.View>
   );
 };
 
@@ -218,20 +270,20 @@ const styles = StyleSheet.create({
   outerRing: {
     position: "absolute",
     borderWidth: 1.5,
-    borderColor: ariPalette.orb,
     backgroundColor: "transparent",
+  },
+  readArc: {
+    borderBottomColor: "transparent",
+    borderLeftColor: "transparent",
   },
   middleRing: {
     position: "absolute",
     borderWidth: 2,
-    borderColor: ariPalette.orb,
     backgroundColor: "transparent",
   },
   core: {
     position: "absolute",
     borderWidth: 1,
-    borderColor: ariPalette.orbCore,
-    backgroundColor: ariPalette.orb,
   },
 });
 

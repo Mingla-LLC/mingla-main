@@ -180,6 +180,8 @@ export interface MenuItemUpsertInput {
   prepStation?: "kitchen" | "bar" | "other" | null;
   /** Opt-in food cost, minor units. NEVER exposed publicly. */
   costCents?: number | null;
+  /** #4685 — dish photo URL; null removes it; undefined leaves it as stored. */
+  photoUrl?: string | null;
 }
 
 export function useUpsertMenuItem(
@@ -208,6 +210,7 @@ export function useUpsertMenuItem(
       if (input.allowsNotes !== undefined) row.allows_notes = input.allowsNotes;
       if (input.prepStation !== undefined) row.prep_station = input.prepStation;
       if (input.costCents !== undefined) row.cost_cents = input.costCents;
+      if (input.photoUrl !== undefined) row.photo_url = input.photoUrl;
       if (input.id !== undefined) row.id = input.id;
       const { error } = await supabase
         .from("menu_items")

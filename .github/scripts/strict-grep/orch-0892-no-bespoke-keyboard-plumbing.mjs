@@ -803,7 +803,20 @@ function blankBoundaries(text) {
 }
 
 const RE_RENDERED_COMPONENT = /<([A-Z][\w$]*)[\s/>]/g;
-const RE_LOCAL_RENDER_CALL = /\{\s*([A-Za-z_$][\w$]*)\s*\(\s*\)\s*\}/g;
+// #4599: follow a local renderer called with ANY arguments in any expression
+// position (`renderTurn(item)`, a ternary inside `renderItem={...}`), not only
+// `{renderX()}`. Member calls (`a.b(`) are excluded by the lookbehind; keywords
+// are skipped; a name only counts when it resolves to a local declaration.
+// [TRANSITIONAL] ScrollView spans still follow only {renderX()}; widening flags VenueInsightsModule.tsx:264 (siteInstrument(false) -> SiteCheckInstrument Input) — tracked as a follow-up, see #4599 comment
+const RE_LOCAL_RENDER_CALL_ANY = /(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g;
+const RE_LOCAL_RENDER_CALL_BRACED = /\{\s*([A-Za-z_$][\w$]*)\s*\(\s*\)\s*\}/g;
+const RE_VIRTUALISED_CONTAINER = /(?:^|\.)(?:FlatList|SectionList|VirtualizedList)$/;
+const NOT_RENDERER_NAMES = new Set([
+  "if", "for", "while", "switch", "return", "typeof", "catch", "function",
+  "new", "await", "void", "delete", "in", "of", "else", "do", "case", "throw",
+  "Boolean", "String", "Number", "Array", "Object", "Promise", "Math", "JSON",
+  "require", "import", "super", "async", "yield",
+]);
 
 function renderedComponentsIn(text) {
   const out = new Set();
@@ -820,12 +833,16 @@ function renderedComponentsIn(text) {
  * `{renderWorkspace()}` blind spot without pretending arbitrary functions are
  * imported components.
  */
-function localRendererBodiesIn(text, source) {
+function localRendererBodiesIn(text, source, virtualised = false) {
   const out = [];
-  RE_LOCAL_RENDER_CALL.lastIndex = 0;
+  const re = virtualised ? RE_LOCAL_RENDER_CALL_ANY : RE_LOCAL_RENDER_CALL_BRACED;
+  re.lastIndex = 0;
+  const seen = new Set();
   let match;
-  while ((match = RE_LOCAL_RENDER_CALL.exec(text)) !== null) {
+  while ((match = re.exec(text)) !== null) {
     const name = match[1];
+    if (NOT_RENDERER_NAMES.has(name) || seen.has(name)) continue;
+    seen.add(name);
     const declaration = new RegExp(
       `(?:const\\s+${escapeRe(name)}\\s*=|function\\s+${escapeRe(name)}\\s*\\()`,
     ).exec(source);
@@ -1182,7 +1199,7 @@ export function scanKeyboardPlumbing({
             }
           }
           if (!hosts) {
-            for (const rendererBody of localRendererBodiesIn(body, flow)) {
+            for (const rendererBody of localRendererBodiesIn(body, flow, RE_VIRTUALISED_CONTAINER.test(name))) {
               if (RE_INPUT_LEAF.test(rendererBody)) {
                 hosts = true;
                 break;
@@ -1331,6 +1348,23 @@ import { Input } from "../ui/Input";
 export const LocalRendererForm = () => {
   const renderWorkspace = () => <Input value="" onChangeText={() => undefined} />;
   return <ScrollView>{renderWorkspace()}</ScrollView>;
+};
+`,
+    },
+  },
+  {
+    id: "G-4599",
+    why: "issue #4599: an input rendered by a local renderer called WITH arguments from renderItem must not disappear",
+    expect: /bare react-native container/,
+    files: {
+      ...GOOD_FIXTURE,
+      [`${FIXTURE_ROOT}/src/bad/LocalRendererWithArgs.tsx`]: `
+import React from "react";
+import { FlatList, TextInput } from "react-native";
+
+export const LocalRendererWithArgs = ({ items }) => {
+  const renderRow = (item) => <TextInput value={item.text} onChangeText={() => undefined} />;
+  return <FlatList data={items} renderItem={({ item }) => renderRow(item)} />;
 };
 `,
     },
@@ -1588,6 +1622,22 @@ export default function Intake() {
 ];
 
 const NEGATIVE_FIXTURES = [
+  {
+    id: "G-4599-OK",
+    why: "#4599 — a FlatList whose renderItem calls a local renderer WITH arguments that renders no input stays legal",
+    files: {
+      ...GOOD_FIXTURE,
+      [`${FIXTURE_ROOT}/src/ok/LocalRendererWithArgsNoInput.tsx`]: `
+import React from "react";
+import { FlatList, Text } from "react-native";
+
+export const LocalRendererWithArgsNoInput = ({ items }) => {
+  const renderRow = (item: { text: string }): React.ReactElement => <Text>{item.text}</Text>;
+  return <FlatList data={items} renderItem={({ item }) => item.text ? renderRow(item) : null} />;
+};
+`,
+    },
+  },
   {
     id: "G-4514-LAZY-OK",
     why: "#4514 — the on-demand renderer inside the SmartScrollView wrapper is the correct shape, and a workspace package file is graph-only (never reported)",

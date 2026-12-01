@@ -20,6 +20,40 @@ export interface AriStatedScope {
   primaryTargetId?: string;
   /** Exclusions cannot be represented by today's positive discount targets. */
   mode?: "include" | "exclude";
+  /** #4599 retest 18 (P1c): the event each named ticket type belongs to. */
+  tierEventIds?: Readonly<Record<string, string>>;
+  /** #4599 retest 18 (P1c): events the owner's words name. */
+  eventIds?: readonly string[];
+}
+
+/**
+ * #4599 retest 18 (P1c): a targeted ticket type belongs to the event the
+ * code is for: the proposal's own event, else the event the owner named,
+ * else the one event that has the named type. A same-named type on another
+ * event of the brand never passes; several candidate events fail closed.
+ */
+function ticketTargetsOnCodeEvent(
+  targetIds: readonly string[],
+  stated: AriStatedScope,
+  codeEventIds?: readonly string[],
+): boolean {
+  const tierEvents = stated.tierEventIds;
+  if (!tierEvents) return true;
+  const candidates = new Set(
+    (stated.targetIds ?? []).map((id) => tierEvents[id]).filter(Boolean),
+  );
+  const allowed = codeEventIds && codeEventIds.length > 0
+    ? new Set(codeEventIds)
+    : stated.eventIds && stated.eventIds.length > 0
+    ? new Set(stated.eventIds)
+    : candidates.size === 1
+    ? candidates
+    : null;
+  if (!allowed) return false;
+  return targetIds.every((id) => {
+    const event = tierEvents[id];
+    return typeof event === "string" && allowed.has(event);
+  });
 }
 
 export interface AriScopeIssue {
@@ -30,6 +64,33 @@ export interface AriScopeIssue {
 export interface AriScopeHistoryLine {
   role: "user" | "assistant" | string;
   text: string;
+  /** The proposal or receipt tool this row carries (tool_calls / tool_results). */
+  toolName?: string | null;
+}
+
+/** #4599 retest 19: one stored agent_messages row as a scope-history line. */
+export function ariScopeHistoryLine(row: {
+  role?: unknown;
+  content?: unknown;
+  tool_calls?: unknown;
+  tool_results?: unknown;
+}): AriScopeHistoryLine {
+  const text = (row.content as { text?: unknown } | null)?.text;
+  const call = row.tool_calls as { tool_name?: unknown } | null | undefined;
+  const result = row.tool_results as
+    | { tool_name?: unknown }
+    | null
+    | undefined;
+  const toolName = typeof call?.tool_name === "string"
+    ? call.tool_name
+    : typeof result?.tool_name === "string"
+    ? result.tool_name
+    : null;
+  return {
+    role: typeof row.role === "string" ? row.role : "",
+    text: typeof text === "string" ? text : "",
+    toolName,
+  };
 }
 
 export interface AriRequirementReconciliation extends AriIntentRequirement {
@@ -83,6 +144,7 @@ export function ariStructuredReconciliation(
 export function ariProposalMatchesStatedScope(
   args: Record<string, unknown>,
   stated: AriStatedScope | null,
+  codeEventIds?: readonly string[],
 ): boolean {
   const canonical = new Set(
     (stated?.targetIds ?? []).filter((id) => typeof id === "string" && id),
@@ -116,6 +178,12 @@ export function ariProposalMatchesStatedScope(
     const tierIds = new Set([...canonical].filter((id) => id !== primary));
     return tierIds.size > 0 && proposal.size === tierIds.size &&
       [...proposal].every((id) => tierIds.has(id));
+  }
+  // #4599 B4: a named ticket type can exist once per event; targeting it on
+  // the event the code is for is the stated scope.
+  if (stated.kind === "ticket_type") {
+    return [...proposal].every((id) => canonical.has(id)) &&
+      ticketTargetsOnCodeEvent([...proposal], stated, codeEventIds);
   }
   return proposal.size === canonical.size &&
     [...proposal].every((id) => canonical.has(id));
@@ -380,26 +448,58 @@ export function ariRequirementsFromProposalArgs(
   });
 }
 
-const SCOPE_CLARIFICATION = /^(?:Which ticket type|Which event or listing)\b/i;
+/**
+ * #4599 retest 20: a size guard only, never a scope cutoff. The scope window
+ * runs from the last discount or referral card to now; this caps how many
+ * owner turns are joined (the history readers load at most 128 rows, the
+ * agent-chat history loader's own cap). Older words can only narrow a code
+ * or make Ari ask, so carrying them is safe.
+ */
+export const ARI_SCOPE_MAX_OWNER_TURNS = 30;
 
-/** Carry a generated scope clarification for exactly the following owner turn. */
+/** A proposal or receipt for one of these ends the scope window. */
+const SCOPE_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
+  "create_discount",
+  "update_discount",
+  "pause_discount",
+  "resume_discount",
+  "end_discount",
+  "create_referral_offer",
+  "update_referral_offer",
+  "propose_batch",
+]);
+
+/**
+ * The owner words a money proposal's scope is judged by: every owner message
+ * since the last discount or referral proposal in this conversation
+ * (committed, cancelled or pending: its card is the boundary), oldest
+ * first, ending with this turn (ARI_SCOPE_MAX_OWNER_TURNS is only a size
+ * guard). Ari's own follow-up ("Which event?") never drops a ticket type the
+ * host named a turn earlier. A turn that states its own ticket-type scope or
+ * exclusion stands alone (the host changed their mind).
+ */
 export function ariScopeTextForTurn(
   history: readonly AriScopeHistoryLine[],
   currentText: string,
+  window: number = ARI_SCOPE_MAX_OWNER_TURNS,
 ): string {
-  if (deterministicStatedScope(currentText)) return currentText;
+  const own = deterministicStatedScope(currentText);
+  if (own && (own.kind === "ticket_type" || own.mode === "exclude")) {
+    return currentText;
+  }
   const prior = [...history];
   const last = prior.at(-1);
   if (last?.role === "user" && last.text.trim() === currentText.trim()) {
     prior.pop();
   }
-  const clarification = prior.at(-1);
-  if (
-    clarification?.role !== "assistant" ||
-    !SCOPE_CLARIFICATION.test(clarification.text.trim())
-  ) return currentText;
-  const owner = [...prior].reverse().find((line) => line.role === "user");
-  return owner ? `${owner.text}\n${currentText}` : currentText;
+  const owners: string[] = [];
+  for (let i = prior.length - 1; i >= 0; i -= 1) {
+    if (owners.length >= Math.max(0, window - 1)) break;
+    const line = prior[i];
+    if (line.toolName && SCOPE_BOUNDARY_TOOLS.has(line.toolName)) break;
+    if (line.role === "user" && line.text.trim()) owners.unshift(line.text);
+  }
+  return [...owners, currentText].join("\n");
 }
 
 function normalizedName(value: string): string {
@@ -441,6 +541,47 @@ function ticketScopeName(value: string | undefined): string | undefined {
     (token) => !/^\d+$/.test(token) && !noise.has(token),
   );
   return meaningful ? name : undefined;
+}
+
+const EVENT_TITLE_COMMON = new Set([
+  "the",
+  "and",
+  "event",
+  "events",
+  "night",
+  "party",
+  "weekend",
+  "show",
+  "live",
+  "edition",
+  "special",
+  "ticket",
+  "tickets",
+  "regular",
+  "vip",
+]);
+
+/** #4599 retest 18 (P1c): events whose title (or a distinctive title word) the words name. */
+function eventsNamedIn(
+  text: string,
+  events: ReadonlyArray<{ id: string; title: string }>,
+): string[] {
+  const words = ` ${
+    normalizedName(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+  } `;
+  return events.filter((event) => {
+    const title = normalizedName(event.title).replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+    if (!title) return false;
+    if (words.includes(` ${title} `)) return true;
+    return title.split(" ").some((token) =>
+      token.length >= 4 && !EVENT_TITLE_COMMON.has(token) &&
+      words.includes(` ${token} `) &&
+      events.filter((other) =>
+          ` ${normalizedName(other.title)} `.includes(` ${token} `)
+        ).length === 1
+    );
+  }).map((event) => event.id);
 }
 
 /** Resolve a named owner scope against canonical rows; ambiguity fails closed. */
@@ -500,18 +641,46 @@ export async function resolveAriStatedScope(
     const eventIds = events.map((event) => event.id);
     if (eventIds.length === 0) return { ...stated, targetIds: [] };
     const { data: tiers, error: tierError } = await client.from("ticket_types")
-      .select("id,name")
+      .select("id,name,event_id")
       .in("event_id", eventIds)
       .is("deleted_at", null)
       .limit(500);
     if (tierError) return { ...stated, targetIds: [] };
-    const matches = (tiers ?? []).flatMap((row) =>
+    const rows = (tiers ?? []).flatMap((row) =>
       typeof row.id === "string" && typeof row.name === "string" &&
-        normalizedName(row.name) === name
-        ? [row.id]
+        typeof row.event_id === "string" && normalizedName(row.name)
+        ? [{
+          id: row.id,
+          name: normalizedName(row.name),
+          event_id: row.event_id,
+        }]
         : []
     );
-    return { ...stated, targetIds: matches.length === 1 ? matches : [] };
+    // #4599 B4: the stated words may carry more than the tier name ("work
+    // for the regular"); a brand with several events has one "Regular" per
+    // event, so each match keeps its event (retest 18 P1c).
+    const exact = rows.filter((row) => row.name === name);
+    const words = ` ${name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    const contained = rows.filter((row) =>
+      words.includes(` ${row.name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `)
+    );
+    const longest = Math.max(0, ...contained.map((row) => row.name.length));
+    const namedEvents = eventsNamedIn(text, events);
+    const matches = (exact.length > 0
+      ? exact
+      : contained.filter((row) =>
+        row.name.length === longest
+      )).filter((
+        row,
+      ) => namedEvents.length === 0 || namedEvents.includes(row.event_id));
+    const tierEventIds: Record<string, string> = {};
+    for (const row of matches) tierEventIds[row.id] = row.event_id;
+    return {
+      ...stated,
+      targetIds: matches.map((row) => row.id),
+      tierEventIds,
+      eventIds: namedEvents,
+    };
   }
   return stated;
 }
@@ -605,6 +774,7 @@ export function deterministicStatedScope(text: string): AriStatedScope | null {
 function discountHonoursScope(
   args: Record<string, unknown>,
   stated: AriStatedScope,
+  codeEventIds?: readonly string[],
 ): boolean {
   const targets = Array.isArray(args.targets)
     ? args.targets.filter((target): target is Record<string, unknown> =>
@@ -624,7 +794,13 @@ function discountHonoursScope(
         target.target_kind === "ticket_type" &&
         typeof target.target_id === "string" &&
         (!namedIds || namedIds.has(target.target_id))
-      );
+      ) &&
+      (!namedIds ||
+        ticketTargetsOnCodeEvent(
+          targets.map((target) => String(target.target_id)),
+          stated,
+          codeEventIds,
+        ));
   }
   if (stated.kind === "event") {
     if (!namedIds) {
@@ -702,6 +878,8 @@ export function proposalScopeIssue(input: {
   hostText?: string;
   statedScope?: AriStatedScope | null;
   scopeReadFailed?: boolean;
+  /** #4599 retest 18 (P1c): the events the proposal was for, before narrowing. */
+  codeEventIds?: readonly string[];
 }): AriScopeIssue | null {
   if (
     ![
@@ -726,7 +904,7 @@ export function proposalScopeIssue(input: {
   const safe = stated.mode === "exclude"
     ? false
     : ["create_discount", "update_discount"].includes(input.toolName)
-    ? discountHonoursScope(input.args, stated)
+    ? discountHonoursScope(input.args, stated, input.codeEventIds)
     : referralHonoursScope(input.args, stated);
   return safe ? null : {
     code: "SCOPE_BROADER_THAN_STATED",
