@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { FormRenderer, type RendererForm } from '@/components/forms/form-renderer'
 import type { PublicForm } from '@/lib/site-pages/model'
 import { setBookingHandoff } from '@/lib/forms/booking'
+import { rotateFormPageKey } from '@/lib/forms/page-visit'
 
 export function ApplyClient({ form, slug }: { form: PublicForm; slug: string }) {
   const router = useRouter()
@@ -17,6 +18,8 @@ export function ApplyClient({ form, slug }: { form: PublicForm; slug: string }) 
       onDone={(o, first, booking) => {
         // §2.8: the answers for in-form booking stay in memory for the thanks page (never stored, never in the URL).
         setBookingHandoff({ basics: booking ?? null, submissionId: o.submissionId, first, audience: form.audience })
+        // #4238: a later visit to this page is a new visit with a new key.
+        rotateFormPageKey(form.id)
         try {
           window.sessionStorage.setItem('mingla:apply-done', JSON.stringify({ first, sub: o.submissionId, audience: form.audience }))
         } catch {

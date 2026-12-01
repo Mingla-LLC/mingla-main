@@ -42,6 +42,7 @@ import { formEvent } from './form-events'
 import { CONTACT_TYPES, SAVE_NOTICE, createUnfinishedSaver, isPrivateFormPage, saveBody, unfinishedAnswers, unfinishedOn, type UnfinishedSaver } from '@/lib/forms/unfinished'
 import { marketingAdContext } from '@/lib/marketing-ad-context'
 import { designOf } from '@/lib/forms/design'
+import { formPageKey } from '@/lib/forms/page-visit'
 import { type BookingBasics, bookingFromAnswers } from '@/lib/forms/booking'
 import type { FormContext } from '@/lib/forms/events'
 import { fireMarketingLead } from '@/lib/marketing-pixels'
@@ -558,8 +559,10 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   }, [saveOn, form, placement, contactKeys])
 
   useEffect(() => {
-    idem.current = crypto.randomUUID()
-    visitId.current = crypto.randomUUID()
+    // #4238: on a form's own page the key is shared with the video hero (lib/forms/page-visit.ts).
+    const pageKey = placement === 'form_page' ? formPageKey(form.id) : null
+    idem.current = pageKey ?? crypto.randomUUID()
+    visitId.current = pageKey ?? crypto.randomUUID()
     openedAt.current = Date.now()
     const d = readDraft(form.id, Date.now())
     if (d && Object.keys(d).length) setResume(d)
