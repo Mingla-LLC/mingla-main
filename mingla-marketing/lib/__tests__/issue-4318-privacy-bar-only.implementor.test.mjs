@@ -86,3 +86,11 @@ test('(c) the strip opens the sheet; Save takes effect and shows Saved; focus is
   assert.match(banner, /if \(event\.key !== 'Tab'\) return/)
   assert.match(banner, /window\.requestAnimationFrame\(\(\) => stripRef\.current\?\.focus\(\)\)/)
 })
+
+// #1243 (Seth approved the wording 1 Dec 2026): pages and event screens load
+// some fonts from Google Fonts, so the policy's service-provider list names it.
+test('the privacy policy names Google Fonts as a service the pages load fonts from', () => {
+  const policy = read('lib/privacyContent.ts')
+  assert.match(policy, /Google Fonts, which supplies some of the fonts on Mingla pages and event screens/)
+  assert.match(policy, /requests it from Google, which receives your IP address/)
+})

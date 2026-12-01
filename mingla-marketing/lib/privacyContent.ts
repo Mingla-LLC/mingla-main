@@ -1,4 +1,4 @@
-export const PRIVACY_EFFECTIVE_DATE = 'November 9, 2026'
+export const PRIVACY_EFFECTIVE_DATE = 'December 1, 2026'
 
 export const PRIVACY_SECTIONS = [
   {
@@ -106,7 +106,7 @@ export const PRIVACY_SECTIONS = [
       'Cloudinary — storage and delivery of user-uploaded photos and audio recordings',
       'Twilio — SMS delivery for OTP verification and friend-invite messages',
       'Resend — transactional email delivery without open tracking (welcome messages, receipts, account notifications), plus delivery and measurement of consented marketing campaigns, including estimated open signals',
-      'Google — Sign-In authentication, and location services including address and place search, geocoding (converting addresses to coordinates and coordinates to city/country), map images, and Distance Matrix travel-time estimates',
+      'Google — Sign-In authentication, and location services including address and place search, geocoding (converting addresses to coordinates and coordinates to city/country), map images, and Distance Matrix travel-time estimates; and Google Fonts, which supplies some of the fonts on Mingla pages and event screens: when a page uses one of these fonts, your device requests it from Google, which receives your IP address and basic browser or device details',
       'Apple — Sign-In authentication',
       'OpenWeatherMap — weather data tied to a coordinate (no personal identifier sent)',
       'BestTime — foot-traffic forecasts for venues (no personal identifier sent)',
