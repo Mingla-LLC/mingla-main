@@ -132,6 +132,8 @@ export interface ScheduleClientProps {
   formSubmissionId?: string
   /** #4640: lets the form remember the one final confirmation across refresh. */
   onBooked?: (booking: Confirmed) => void
+  /** #4238: the form's business ICP (site_public_form after_submit.icp) for the booked nudge. */
+  businessIcp?: string
   /** @internal #4640 presentation adapter; the canonical scheduler still owns all behaviour. */
   embeddedState?: ComponentType<EmbeddedScheduleStateProps>
 }
@@ -147,6 +149,7 @@ export function ScheduleClient({
   formSubmissionId: formSubmissionIdProp,
   onBooked,
   embeddedState,
+  businessIcp,
 }: ScheduleClientProps = {}) {
   const EmbeddedState = embeddedState as ComponentType<EmbeddedScheduleStateProps>
   const params = useSearchParams()
@@ -515,7 +518,7 @@ export function ScheduleClient({
     const when = new Date(confirmed.start)
     const zone = (embedded ? longZoneFmt : zoneFmt).formatToParts(when).find((part) => part.type === 'timeZoneName')?.value ?? ''
     const bookedFirst = (confirmed.name || name).trim().split(/\s+/)[0] || 'there'
-    panel = embedded ? <EmbeddedState kind="done" icon={<Check />} firstName={bookedFirst} when={`${compactDayFmt.format(when)}, ${timeFmt.format(when)} ${zone}`} durationMinutes={durationMinutes} email={confirmed.email} phone={confirmed.phone || phone} headingRef={doneRef} /> : (
+    panel = embedded ? <EmbeddedState kind="done" icon={<Check />} firstName={bookedFirst} when={`${compactDayFmt.format(when)}, ${timeFmt.format(when)} ${zone}`} durationMinutes={durationMinutes} email={confirmed.email} phone={confirmed.phone || phone} headingRef={doneRef} audience={audience} formIcp={businessIcp} handoffIcp={icp || undefined} /> : (
       <div className="done" data-schedule-done="">
         <div className="tick" aria-hidden="true">
           <Check />

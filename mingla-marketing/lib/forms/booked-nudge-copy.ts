@@ -23,7 +23,7 @@ export const QR_CAPTION = 'Or scan to get the app'
 export const LATER = 'I’ll do it later'
 export const BUTTON_IOS = 'Get Mingla Host on the App Store'
 export const BUTTON_ANDROID = 'Get Mingla Host on Google Play'
-export const BUTTON_COMPUTER = 'Start on the web with Ari'
+export const BUTTON_COMPUTER = 'Start with Ari on Mingla Host web'
 
 export const BOOKED_NUDGE: Record<BusinessType, BookedNudgeCopy> = {
   events: {

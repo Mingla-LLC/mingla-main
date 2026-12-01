@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4238-PUBLIC-FORM-ICP-ONLY | issue #4238 | site_public_form exposes after_submit.icp (an allowed ICP value only) and never after_submit.booking_defaults.
 -- MINGLA-INVARIANT: I-4238-HOST-DEMO-BOOKER-WINDOW | issue #4238 | The host demo scheduler offers and accepts only times inside 11:00-20:00 in the booker's own time zone and at most 14 days ahead; availability.booker_window is absent or two integer minutes 0 <= start < end <= 1440.
 \set ON_ERROR_STOP on
 -- #4238 wave 2: the host demo's booker window (executable pg17 proof after the
@@ -38,5 +39,21 @@ BEGIN
   END LOOP;
   PERFORM pg_temp.b_assert(pg_temp.b_state($q$UPDATE public.booking_scheduler_profiles SET availability = availability || '{"booker_window":{"start_minute":0,"end_minute":1440}}' WHERE key = 'creator-call'$q$) = 'ok', 'a whole-day window is accepted');
   PERFORM pg_temp.b_assert(pg_temp.b_state($q$UPDATE public.booking_scheduler_profiles SET availability = availability - 'booker_window' WHERE key = 'host-demo'$q$) = 'ok', 'removing the window is accepted');
+END $t$;
+DO $t$
+DECLARE d jsonb := public.forms_default_definition('host', NULL) || '{"capture":{"unfinished":true}}'::jsonb; p jsonb; v text;
+BEGIN
+  FOREACH v IN ARRAY ARRAY['events','trips','experiences','restaurants','hotels','art','play','other'] LOOP
+    p := public.site_public_form(d || jsonb_build_object('after_submit', jsonb_build_object('action','book_call','scheduler_key','host-demo','booking_defaults', jsonb_build_object('icp', v))));
+    PERFORM pg_temp.b_assert(p->'after_submit'->>'icp' = v AND NOT (p->'after_submit' ? 'booking_defaults') AND p::text NOT LIKE '%booking_defaults%',
+      'the public form carries icp ' || v || ' and never booking_defaults');
+  END LOOP;
+  p := public.site_public_form(d || '{"after_submit":{"action":"book_call","scheduler_key":"host-demo","booking_defaults":{"icp":"<script>"}}}'::jsonb);
+  PERFORM pg_temp.b_assert(NOT (p->'after_submit' ? 'icp') AND p::text NOT LIKE '%booking_defaults%' AND p::text NOT LIKE '%script%', 'an unknown icp is not exposed');
+  p := public.site_public_form(d || '{"after_submit":{"action":"book_call","scheduler_key":"host-demo","booking_defaults":{"icp":["events"]}}}'::jsonb);
+  PERFORM pg_temp.b_assert(NOT (p->'after_submit' ? 'icp'), 'a non-string icp is not exposed');
+  p := public.site_public_form(d || '{"after_submit":{"action":"book_call","scheduler_key":"host-demo"}}'::jsonb);
+  PERFORM pg_temp.b_assert(p->'after_submit' = '{"action":"book_call","scheduler_key":"host-demo"}'::jsonb AND p->'capture' = '{"unfinished":true}'::jsonb, 'no default: no icp; capture still projected');
+  PERFORM pg_temp.b_assert(jsonb_typeof(public.site_public_forms()) = 'object', 'site_public_forms still builds');
 END $t$;
 ROLLBACK;

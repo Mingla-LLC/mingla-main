@@ -40,6 +40,8 @@ export type AfterSubmit =
       action: "book_call";
       scheduler_key: string;
       booking_defaults?: { icp: BookingIcp };
+      /** #4238: the public projection's copy of booking_defaults.icp (site_public_form). */
+      icp?: BookingIcp;
     }
   | { action: "link"; url: string };
 

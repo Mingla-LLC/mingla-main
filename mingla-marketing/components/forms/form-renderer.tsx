@@ -727,6 +727,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
             schedulerKey={schedulerHandoff.scheduler_key}
             handoffToken={schedulerHandoff.booked ? undefined : schedulerHandoff.token}
             formSubmissionId={schedulerHandoff.submission_id}
+            businessIcp={form.after_submit?.action === 'book_call' ? form.after_submit.icp : undefined}
             onBooked={() => {
               const booked = { ...schedulerHandoff, token: undefined, booked: true }
               setSchedulerHandoff(booked)

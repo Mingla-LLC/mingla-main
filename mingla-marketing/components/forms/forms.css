@@ -236,6 +236,8 @@
 :is([data-landing], :root) .bk-cta { width: 100%; box-sizing: border-box; min-height: 52px; padding: 8px 16px; text-align: center; line-height: 1.25; }
 :is([data-landing], :root) .bk-qr { display: flex; align-items: center; gap: 12px; font-size: 13px; color: #4d4943; }
 :is([data-landing], :root) .bk-qr svg { flex: none; }
+/* The QR's room is held on a computer (the embedded scheduler loads it after mount). */
+:is([data-landing], :root) .bk-qr-slot { min-height: 96px; }
 :is([data-landing], :root) .bk-help { display: flex; gap: 10px; align-items: flex-start; padding-top: 14px; border-top: 1px solid #e7e3da; font-size: 13.5px; line-height: 1.45; color: #4d4943; }
 :is([data-landing], :root) .bk-help svg { flex: none; margin-top: 1px; color: #111110; }
 :is([data-landing], :root) .bk-help p { margin: 0; }
@@ -243,3 +245,10 @@
 :is([data-landing], :root) .bk-call-title { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 :is([data-landing], :root) .bk-bullets { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.5; opacity: 0.9; }
 :is([data-landing], :root) .bk-later { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: inherit; text-decoration: underline; }
+/* #4238 — the same nudge inside the in-form embedded scheduler (a light form
+   card): the white card gets an edge, and the text below it is ink. */
+:is([data-landing], :root) .bk-light { margin-top: 20px; text-align: left; }
+:is([data-landing], :root) .bk-light .bk-card { border: 1px solid #e7e3da; }
+:is([data-landing], :root) .bk-light .bk-call, :is([data-landing], :root) .bk-light .bk-later { color: #111110; }
+:is([data-landing], :root) .bk-light .bk-bullets { opacity: 1; color: #2f2c27; }
+:is([data-landing], :root) .embedded-done .bk-side { align-self: stretch; width: 100%; box-sizing: border-box; }

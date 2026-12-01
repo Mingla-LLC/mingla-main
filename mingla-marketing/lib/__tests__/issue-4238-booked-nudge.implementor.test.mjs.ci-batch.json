@@ -12,7 +12,9 @@
       "mingla-marketing/lib/links-src.ts",
       "mingla-marketing/app/apply/**",
       "mingla-marketing/components/forms/forms.css",
-      "mingla-marketing/lib/booking-call.ts"
+      "mingla-marketing/lib/booking-call.ts",
+      "mingla-marketing/components/forms/**",
+      "mingla-marketing/app/schedule/**"
     ],
     "steps": [
       {
