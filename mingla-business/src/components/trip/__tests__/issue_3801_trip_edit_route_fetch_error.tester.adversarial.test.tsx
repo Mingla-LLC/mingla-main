@@ -243,7 +243,27 @@ const settle = async (ms = 40): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
 };
-const openEditor = async (): Promise<Renderer> => {
+/**
+ * Wait, inside act, until `done` holds — the asserted UI state itself, not a
+ * clock. #3801 flake: TanStack Query marks the read finished (isFetching() is
+ * 0) and only THEN tells React, on its own `setTimeout(0)`. On a loaded CI
+ * worker the test's settle timer was already due and fired first, so neither a
+ * fixed 40 ms nor "wait until nothing is fetching" (#4687) guaranteed the
+ * route had re-rendered: `sessions` was still []. Bounded by wall time (well
+ * under the 20 s jest timeout) so a real regression still fails, loudly.
+ */
+const waitUntil = async (done: () => boolean, what: string): Promise<void> => {
+  const deadline = Date.now() + 10_000;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    await settle(10);
+  }
+};
+/** Mount the route and wait until `ready(tree)` — the state the case asserts. */
+const openEditor = async (
+  ready: (tree: Renderer) => boolean,
+  what: string,
+): Promise<Renderer> => {
   const Route = loadRoute();
   let tree!: Renderer;
   await act(async () => {
@@ -254,7 +274,7 @@ const openEditor = async (): Promise<Renderer> => {
     );
   });
   mounted.push(tree);
-  await settle();
+  await waitUntil(() => ready(tree), what);
   return tree;
 };
 const closeEditor = async (tree: Renderer): Promise<void> => {
@@ -318,14 +338,18 @@ const screenText = (tree: Renderer): string =>
 
 describe("issue #3801 tester — the edit route when the fresh read fails", () => {
   test("(a) cached trip, server moved on, reopen read fails: no editor from the cache, and an error, not a spinner", async () => {
-    const first = await openEditor();
+    const first = await openEditor(() => sessions.length === 1, "the first editor");
     expect(sessions).toEqual([REV_LOADED]);
     await closeEditor(first);
 
     // The server moved on (a cover video applied) and this device is offline.
     server.revision = REV_AFTER_VIDEO;
     server.answers = ["fail"];
-    const reopened = await openEditor();
+    const reopened = await openEditor(
+      (tree) => screenText(tree).includes("Couldn\u2019t load trip"),
+      "the reopen read's error screen",
+    );
+    expect(server.tripReads).toBe(2);
     await settle(60);
 
     // The cached copy (REV_LOADED) never seeded a second editing session.
@@ -336,13 +360,13 @@ describe("issue #3801 tester — the edit route when the fresh read fails", () =
   });
 
   test("(b) reopen read fails once, the retry succeeds: one editor, seeded from the fresh revision", async () => {
-    const first = await openEditor();
+    const first = await openEditor(() => sessions.length === 1, "the first editor");
     await closeEditor(first);
 
     server.revision = REV_AFTER_VIDEO;
     server.answers = ["fail", "ok"];
     retries = 1;
-    await openEditor();
+    await openEditor(() => sessions.length === 2, "the editor after the retry");
     await settle(60);
 
     expect(sessions).toEqual([REV_LOADED, REV_AFTER_VIDEO]);
@@ -351,7 +375,10 @@ describe("issue #3801 tester — the edit route when the fresh read fails", () =
 
   test("(c) nothing cached and the read fails: an error, not an endless spinner", async () => {
     server.answers = ["fail"];
-    const tree = await openEditor();
+    const tree = await openEditor(
+      (opened) => screenText(opened).includes("Couldn\u2019t load trip"),
+      "the error screen",
+    );
     await settle(60);
     expect(sessions).toEqual([]);
     expect(screenText(tree)).toContain("Couldn\u2019t load trip");

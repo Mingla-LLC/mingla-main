@@ -57,6 +57,8 @@ import {
   menuPriceNeedsCurrency,
 } from "./menuMoneyDraft";
 import { MenuTextCounter } from "./MenuTextCounter";
+import { MenuItemPhotoField } from "./MenuItemPhotoField";
+import { removeUnsavedMenuItemPhotos } from "../../services/menuItemPhotoService";
 import { VENUE_MENU_DISCOUNT_LISTING_KIND } from "../discounts/discountListingKinds";
 import {
   menuTextFieldIds,
@@ -84,6 +86,8 @@ export interface MenuItemSheetSaveInput {
   prepStation: "kitchen" | "bar" | "other" | null;
   /** Opt-in food cost, minor units. NEVER exposed on the public menu. */
   costCents: number | null;
+  /** #4685 — the dish photo URL; null = no photo. */
+  photoUrl: string | null;
 }
 
 export interface MenuItemSheetProps {
@@ -229,6 +233,12 @@ export function MenuItemSheet({
     "kitchen" | "bar" | "other" | null
   >(null);
   const [costDraft, setCostDraft] = useState<string>("");
+  // #4685 — the dish photo draft, the upload-in-flight hold on Save, and every
+  // URL uploaded while this sheet was open (unsaved ones are tidied on close).
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState<boolean>(false);
+  const uploadedPhotosRef = useRef<Set<string>>(new Set());
+  const savedPhotoRef = useRef<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState<boolean>(false);
   const [leaveOpen, setLeaveOpen] = useState<boolean>(false);
   const [nameBlurred, setNameBlurred] = useState<boolean>(false);
@@ -242,6 +252,14 @@ export function MenuItemSheet({
 
   useEffect(() => {
     if (!visible) {
+      // #4685 — best-effort removal of photos uploaded here but never saved.
+      const unsaved = [...uploadedPhotosRef.current].filter(
+        (url) => url !== savedPhotoRef.current,
+      );
+      uploadedPhotosRef.current = new Set();
+      savedPhotoRef.current = null;
+      if (unsaved.length > 0) void removeUnsavedMenuItemPhotos(unsaved);
+      setPhotoBusy(false);
       setConfirmDeleteOpen(false);
       setLeaveOpen(false);
       setNameBlurred(false);
@@ -265,6 +283,7 @@ export function MenuItemSheet({
         : "",
     );
     setIsAvailable(item?.isAvailable ?? true);
+    setPhotoUrl(item?.photoUrl ?? null);
     setAllowsNotes(item?.allowsNotes ?? true);
     setPrepStation(item?.prepStation ?? null);
     setCostDraft(
@@ -347,7 +366,9 @@ export function MenuItemSheet({
     // #3563 terms is a merged source-string contract.
     !optionsDirty &&
     // #3645 — appended for the same reason.
-    !pricedWithoutCurrency;
+    !pricedWithoutCurrency &&
+    // #4685 — appended: a photo still uploading holds Save.
+    !photoBusy;
 
   // #3655 P2 — dish-field dirty (price/name/etc.) must prompt on dismiss.
   // Options-group dirty stays on the #3572 hold path (dismissDisabled).
@@ -366,7 +387,9 @@ export function MenuItemSheet({
     const baseAvailable = item?.isAvailable ?? true;
     const baseAllowsNotes = item?.allowsNotes ?? true;
     const basePrep = item?.prepStation ?? null;
+    const basePhoto = item?.photoUrl ?? null;
     return (
+      photoUrl !== basePhoto ||
       name !== baseName ||
       description !== baseDescription ||
       priceDraft !== basePrice ||
@@ -386,6 +409,7 @@ export function MenuItemSheet({
     isAvailable,
     allowsNotes,
     prepStation,
+    photoUrl,
   ]);
 
   const snap = useMemo<number>(() => 0.9, []);
@@ -429,8 +453,11 @@ export function MenuItemSheet({
       allowsNotes,
       prepStation,
       costCents: costResult.cents,
+      photoUrl,
     });
+    savedPhotoRef.current = photoUrl;
   }, [
+    photoUrl,
     canSave,
     nameValidation,
     descriptionValidation,
@@ -501,6 +528,19 @@ export function MenuItemSheet({
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.groupLabel}>Item</Text>
+          {brandId !== undefined ? (
+            <MenuItemPhotoField
+              brandId={brandId}
+              value={photoUrl}
+              onChange={(next) => {
+                onClearSaveFailure?.();
+                setPhotoUrl(next);
+              }}
+              onBusyChange={setPhotoBusy}
+              onUploaded={(url) => uploadedPhotosRef.current.add(url)}
+              disabled={saving}
+            />
+          ) : null}
           <MenuTextField
             label="Item name"
             labelId={itemNameIds.labelId}

@@ -254,3 +254,24 @@ export function estimateSmsCost(
     estimatedCostMinor: totalSegments * segmentCostMinor,
   };
 }
+
+/**
+ * #4656 design — the SMS card's one counter, in a host's words. One text:
+ * "118 / 160 · 1 text each" (70 when emoji or other symbols are in it). More
+ * than one: "214 characters · 2 texts each", shown in the warning colour.
+ * A picture message is one message whatever the length. Pure; exported for tests.
+ */
+export function smsCounterLine(estimate: {
+  encoding: "GSM-7" | "UCS-2" | "MMS";
+  charCount: number;
+  segmentsPerRecipient: number;
+}): { text: string; warn: boolean } {
+  if (estimate.encoding === "MMS") {
+    return { text: `${estimate.charCount} characters · 1 picture message each`, warn: false };
+  }
+  const n = estimate.segmentsPerRecipient;
+  if (n > 1) return { text: `${estimate.charCount} characters · ${n} texts each`, warn: true };
+  const single = estimate.encoding === "GSM-7" ? 160 : 70;
+  const emoji = estimate.encoding === "UCS-2" ? " with emoji" : "";
+  return { text: `${estimate.charCount} / ${single}${emoji} · 1 text each`, warn: false };
+}

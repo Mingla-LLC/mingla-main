@@ -15,6 +15,7 @@ import {
 import { libraryPhotos, uploadFormPhoto } from "../../services/formsService";
 import { LimitedText, Panel, Seg, ToggleRow } from "./formsUi";
 import { FormPreviewFrame } from "./FormPreviewFrame";
+import { VideoHeroPanel } from "./VideoHeroPanel";
 
 const TICK_NAMES = { orange: "Orange", white: "White", sand: "Sand" };
 
@@ -89,6 +90,9 @@ export function DesignTab({ def, edit, canEdit, form }) {
             </div>
             <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">From the brand library, or upload. Faces never sit under text.</p>
           </div>
+
+          {/* #4238: the form page's hero, a photo (above) or a video. */}
+          <VideoHeroPanel hero={d.hero} canEdit={canEdit} setHero={(patch) => set({ hero: { ...d.hero, ...patch } })} />
 
           <div>
             <span className="mb-1.5 block text-[12.5px] font-semibold text-[var(--a-text2)]">Where the text sits on the photo</span>

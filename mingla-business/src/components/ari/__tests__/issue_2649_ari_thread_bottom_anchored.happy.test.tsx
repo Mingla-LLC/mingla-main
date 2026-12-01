@@ -151,11 +151,10 @@ jest.mock("react-native", () => {
 // ToolProposalCard pulls the brand hooks and Supabase — neither loads under a
 // node runner, and neither is what this suite is proving.)
 jest.mock("../ChatBubble", () => ({
-  ChatBubble: (props: { text: string; hideOrb?: boolean; tail?: boolean }) =>
+  ChatBubble: (props: { text: string; tail?: boolean }) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("react").createElement("ChatBubbleStub", {
       text: props.text,
-      hideOrb: props.hideOrb,
       tail: props.tail,
     }),
 }));
@@ -188,6 +187,20 @@ jest.mock("lucide-react-native", () => ({
   Check: () =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("react").createElement("CheckStub", null),
+}));
+// #4599 — each Ari turn draws ONE header (orb + step / trail) and, on the
+// latest answer, an action row. Both are boundaries here: this suite proves
+// ordering and gaps, the turn header has its own suites.
+jest.mock("../AriTurnHeader", () => ({
+  AriTurnHeader: () =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("react").createElement("AriTurnHeaderStub", null),
+}));
+jest.mock("../AriAnswerActions", () => ({
+  AriAnswerActions: () =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("react").createElement("AriAnswerActionsStub", null),
+  AriNextPrompts: () => null,
 }));
 
 // The repository intentionally omits @types/react-test-renderer.
@@ -366,10 +379,19 @@ describe("#2649 T-1 — the Ari thread is bottom-anchored by construction", () =
     // Read off the container's rendered props, not off the source file.
     expect(list.props.inverted).toBe(true);
 
-    const data = list.props.data as { message: { content: { text: string } } }[];
+    // #4599 — an Ari answer is one turn item (its rows inside); a user
+    // message is its own row. Twelve messages are still twelve items here.
+    type Item =
+      | { kind: "message"; message: { content: { text: string } } }
+      | { kind: "turn"; rows: { message: { content: { text: string } } }[] };
+    const textOf = (item: Item): string =>
+      item.kind === "turn"
+        ? item.rows[0].message.content.text
+        : item.message.content.text;
+    const data = list.props.data as Item[];
     expect(data).toHaveLength(12);
-    expect(data[0].message.content.text).toBe("a-12"); // newest first
-    expect(data[data.length - 1].message.content.text).toBe("u-01"); // oldest last
+    expect(textOf(data[0])).toBe("a-12"); // newest first
+    expect(textOf(data[data.length - 1])).toBe("u-01"); // oldest last
   });
 
   it("paints the thread oldest-at-top, newest-at-bottom against the composer", () => {
@@ -447,31 +469,31 @@ describe("#2649 T-2 — ORCH-1101 speaker-grouping rhythm survives inversion", (
     expect(visualBubbleText(list)).toEqual(["u1", "a1", "a2", "u2", "u3", "a3"]);
 
     // The load-bearing assertion — resolved heights off the rendered separator
-    // elements, in visual order. Under the predicate this replaced these come
-    // back [4, 10, 4, 10, 10]: every cluster gap one boundary off.
+    // elements, in visual order. #4599: a1 and a2 answer ONE owner message, so
+    // they are one turn (their spacing lives inside it); the user run u2 → u3
+    // keeps the cluster gap. Under the pre-#2649 predicate the cluster gap
+    // lands one boundary off.
     expect(visualSeparatorHeights(list)).toEqual([
-      ariThread.gapTurn, // u1 → a1
-      ariThread.gapGroup, // a1 → a2   (cluster)
-      ariThread.gapTurn, // a2 → u2
+      ariThread.gapTurn, // u1 → turn(a1, a2)
+      ariThread.gapTurn, // turn → u2
       ariThread.gapGroup, // u2 → u3   (cluster)
-      ariThread.gapTurn, // u3 → a3
+      ariThread.gapTurn, // u3 → turn(a3)
     ]);
   });
 
-  it("keeps the orb on the first Ari bubble of a cluster and the tail on the last", () => {
+  it("draws one turn header per Ari turn and keeps the user tail on the run's last bubble", () => {
     const list = renderThread({ ...baseProps, messages: withRuns });
+    // #4599 — the orb lives in the turn header: one per turn, never per bubble.
+    expect(collect(list, "AriTurnHeaderStub")).toHaveLength(2);
     const bubbles = collect(list, "ChatBubbleStub");
     const byText = (t: string): JsonElement => {
       const hit = bubbles.find((b) => b.props.text === t);
       if (!hit) throw new Error(`no bubble ${t}`);
       return hit;
     };
-    // a1 opens the Ari cluster: orb shown, tail dropped (interior bubble).
-    expect(byText("a1").props.hideOrb).toBe(false);
-    expect(byText("a1").props.tail).toBe(false);
-    // a2 closes it: orb suppressed, tail restored.
-    expect(byText("a2").props.hideOrb).toBe(true);
-    expect(byText("a2").props.tail).toBe(true);
+    // u2 is interior to the user run: tail dropped; u3 closes it.
+    expect(byText("u2").props.tail).toBe(false);
+    expect(byText("u3").props.tail).toBe(true);
   });
 
   it("gives a bubble following a tool ribbon the full turn gap", () => {

@@ -137,7 +137,8 @@ describe("#4541 R4.2 the '+ Form' buttons", () => {
     const hint = sms.root.findAll((n) => n.props.accessibilityLabel === "SMS message body")[0]?.props.accessibilityHint as string;
     const plain = mount(<SmsComposeCard value="Open mic Sat" onChangeText={jest.fn()} reachableSms={10} currencyCode="USD" />);
     const plainHint = plain.root.findAll((n) => n.props.accessibilityLabel === "SMS message body")[0]?.props.accessibilityHint as string;
-    const chars = (h: string): number => Number(/^(\d+) characters/.exec(h)?.[1] ?? "0");
+    // #4656 design — the hint is the card's counter ("118 / 160 · 1 text each").
+    const chars = (h: string): number => Number(/^(\d+)/.exec(h)?.[1] ?? "0");
     expect(chars(hint) - chars(plainHint)).toBe(BLAST_FORM_SMS_LINE.length);
     sms.unmount();
     plain.unmount();

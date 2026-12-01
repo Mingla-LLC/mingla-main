@@ -60,6 +60,15 @@ const TRACK_EVENTS = new Set([
   "popup_closed",
   "success_viewed",
   "next_step",
+  // #4238 video hero (the CHECK on form_funnel_events lists the same names).
+  "video_assigned",
+  "video_preview_seen",
+  "video_play",
+  "video_progress_25",
+  "video_progress_50",
+  "video_progress_75",
+  "video_progress_100",
+  "video_cta_click",
 ]);
 
 export interface LiveForm {
@@ -338,9 +347,13 @@ function socialParts(
 ): { social_platform?: string; social_handle?: string; website?: string } {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const v = value as Record<string, unknown>;
-    if (typeof v.platform !== "string" || typeof v.url !== "string") {
-      return {};
+    if (typeof v.platform !== "string") return {};
+    // #4238: an answer kept as typed ("Sirocco Lagos") goes to the booking page
+    // as typed; the booking accepts it and the team looks it up.
+    if (typeof v.text === "string") {
+      return { social_platform: v.platform, social_handle: v.text };
     }
+    if (typeof v.url !== "string") return {};
     return v.platform === "website"
       ? {
         social_platform: "website",

@@ -36,6 +36,13 @@ import { OfferingRoutedImage } from "@mingla/offering-rendering/useOfferingImage
 
 type Surface = ReturnType<typeof offeringSurfaceStyles>;
 
+/** #4685 — the guest dish-photo square (Menu tab and ordering list share it). */
+export const MENU_PHOTO_SIZE = 68;
+
+/** #4685 — only a non-blank URL earns a photo; anything else renders no box. */
+export const hasMenuPhoto = (url: string | null | undefined): url is string =>
+  typeof url === "string" && url.trim().length > 0;
+
 // ORCH-1186-C SC-9: currency-aware price formatting. Prices are stored in the
 // currency's MINOR unit (cents/pence), but zero-decimal currencies (JPY, KRW,
 // XOF, …) store the MAJOR unit directly, per the Stripe minor-unit
@@ -138,6 +145,18 @@ const MenuTab: React.FC<{
                   },
                 ]}
               >
+                {/* #4685 — the dish photo, when the venue added one: a 68
+                    rounded square at the row's START (the explainer-video
+                    layout Seth approved). No photo ⇒ nothing renders, so a
+                    row never shows an empty box. */}
+                {hasMenuPhoto(item.photoUrl) ? (
+                  <OfferingRoutedImage
+                    source={{ uri: item.photoUrl }}
+                    style={styles.menuItemPhoto}
+                    accessibilityIgnoresInvertColors
+                    testID={`issue-4685-menu-photo-${item.id}`}
+                  />
+                ) : null}
                 <View style={styles.menuItemLeft}>
                   <Text
                     style={[styles.menuItemName, { color: palette.primaryText }]}
@@ -178,16 +197,6 @@ const MenuTab: React.FC<{
                     ) : null}
                   </View>
                 ) : null}
-                {/* issue #4420 wave 2 (D-V5) — the dish photo, when the
-                    venue added one: a 76 square at the row's end. */}
-                {typeof item.photoUrl === "string" && item.photoUrl.length > 0 ? (
-                  <OfferingRoutedImage
-                    source={{ uri: item.photoUrl }}
-                    style={styles.menuItemPhoto}
-                    accessibilityIgnoresInvertColors
-                    testID={`issue-4420-menu-photo-${item.id}`}
-                  />
-                ) : null}
               </View>
             );
           })}
@@ -219,11 +228,11 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     padding: 14,
   },
+  // #4685 — 68 square, radius 12, at the row's start (the row's gap spaces it).
   menuItemPhoto: {
-    width: 76,
-    height: 76,
-    borderRadius: 16,
-    marginLeft: 12,
+    width: MENU_PHOTO_SIZE,
+    height: MENU_PHOTO_SIZE,
+    borderRadius: 12,
     flexShrink: 0,
   },
   menuItemRow: {

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_4599_empty_read_followup_arithmetic.tester.adversarial.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4599-empty-read-followup-arithmetic-tester",
+  "profile": "deno-2-unit"
+}

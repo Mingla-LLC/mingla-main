@@ -79,7 +79,6 @@ import {
   type AriFlowPlaceMode,
   type AriFlowUploadKind,
 } from "./ariFlowCards";
-import type { PendingActionView } from "../../hooks/useAgentChat";
 import type { AriFeedbackReason } from "../../services/ariFeedbackService";
 
 // #3429 TRIM — this used to be a `React.lazy` "to keep the file-card module off
@@ -101,11 +100,20 @@ import type { ConfirmOutcome } from "./toolProposalTypes";
 // sentence #3184 owns, not a second wording of its own.
 import { ARI_CHAT_CONNECTION_COPY } from "../../screens/ari/ariChatErrorCopy";
 import { friendlyWebsiteSetupAnswer } from "./websiteSetupProposalCopy";
+import type {
+  AriActiveTurn,
+  PendingActionView,
+} from "../../hooks/useAgentChat";
+import { AriTurnHeader } from "./AriTurnHeader";
+import { AriAnswerActions, AriNextPrompts } from "./AriAnswerActions";
 import {
-  AriWorkTrail,
+  ariMessageSuggestedPrompts,
+  ariOwnerKeyOf,
+  ariTurnKeyOf,
   ariWorkTrailElapsedMs,
+  isLocalAriMessage,
   parseAriWorkTrail,
-} from "./AriWorkTrail";
+} from "./ariTurnModel";
 
 /** #3355 — inverted-list tolerance (px) for "still at newest". */
 const NEWEST_PIN_TOLERANCE_PX = 48;
@@ -158,8 +166,25 @@ export interface MessageListProps {
    * the host can overlay it onto the receipt (the executed row's cover is null).
    */
   onAttachDone?: (cover?: { url: string | null; type: string | null }) => void;
-  isThinking?: boolean;
-  renderThinking?: () => React.ReactNode;
+  /**
+   * #4599 — the turn Ari is working on. Its header (orb, live step, trail)
+   * renders INSIDE that turn, above the answer, never as a row below it.
+   */
+  activeTurn?: AriActiveTurn | null;
+  /** #4599 — Stop from the long-wait card / the 45 s recovery. */
+  onStopTurn?: (clientTurnId: string) => Promise<void> | void;
+  /** #4637 pace: the live step queue drained; the answer may reveal. */
+  onActivityPlaybackComplete?: (clientTurnId: string) => void;
+  /** #4599 — "Try again" on a quiet turn re-checks without cancelling it. */
+  onCheckTurnAgain?: () => Promise<void> | void;
+  /** #4599 — "Ask something else" after a Stop focuses the composer. */
+  onFocusComposer?: () => void;
+  /** #4599 — Try again on the latest finished answer (a new turn). */
+  onTryAgainAnswer?: (ownerText: string) => void;
+  /** #4599 — a server next prompt was tapped (sent as the owner's words). */
+  onSendPrompt?: (prompt: string) => void;
+  /** #4599 — Copy / Share could not complete. */
+  onActionError?: (message: string) => void;
   /** ORCH-1103 — brand name lookup (prompt-known brands) for delete/update display. */
   brandNamesById?: Record<string, string>;
   /** ORCH-1103 — signed-in account id, needed to build the brand CoverTarget. */
@@ -255,26 +280,118 @@ export interface MessageListProps {
  * `pending`, `thinking` and tool ribbons take the full turn gap via the
  * separator's `?? ariThread.gapTurn` fallback.
  */
-type ListItem =
-  | {
-      kind: "message";
-      message: AgentMessage;
-      speaker: "user" | "ari";
-      hideOrb: boolean;
-      tail: boolean;
-      gapAbove: number;
-    }
-  | { kind: "pending"; pendingAction: PendingActionView; gapAbove?: number }
-  | { kind: "thinking"; gapAbove?: number };
+type MessageRow = {
+  kind: "message";
+  message: AgentMessage;
+  speaker: "user" | "ari";
+  tail: boolean;
+  gapAbove: number;
+};
 
-/** The speaker lane of a rendered row, or null for non-bubble rows (ribbons,
- *  cards, thinking) — those always take the full turn gap. */
-function speakerOf(item: ListItem | null | undefined): "user" | "ari" | null {
-  if (!item) return null;
-  if (item.kind === "message") return item.speaker;
-  if (item.kind === "pending") return "ari";
-  if (item.kind === "thinking") return "ari";
-  return null;
+/**
+ * #4599 — ONE Ari turn: every Ari-side row (streamed draft, committed answer,
+ * cards, receipts) for one owner message, plus its live activity and its
+ * pending proposal. Keyed by the client turn id so the header and its orb are
+ * one mounted element from "Sending…" to the finished answer.
+ */
+type TurnItem = {
+  kind: "turn";
+  key: string;
+  rows: MessageRow[];
+  pending: PendingActionView | null;
+  live: AriActiveTurn | null;
+  gapAbove: number;
+};
+
+type ListItem = MessageRow | TurnItem;
+
+/**
+ * #4599 — one turn per owner message. Consecutive user rows keep the tight
+ * cluster gap and only the last keeps its tail; every Ari-side row joins the
+ * turn of its client turn id (or, for history without ids, of the owner row it
+ * follows). The pending proposal joins its proposal's turn and the live
+ * activity joins its own turn (or opens one at the tail), so the header and
+ * its orb are ONE element from "Sending…" to the answer.
+ */
+function buildAriTurnItems(
+  raw: MessageRow[],
+  messages: AgentMessage[],
+  pendingAction: PendingActionView | null,
+  activeTurn: AriActiveTurn | null,
+): ListItem[] {
+  const items: ListItem[] = [];
+  let ownerKey: string | null = null;
+  for (const row of raw) {
+    if (row.speaker === "user") {
+      const previous = items[items.length - 1];
+      if (previous?.kind === "message" && previous.speaker === "user") {
+        previous.tail = false;
+        row.gapAbove = ariThread.gapGroup;
+      }
+      items.push(row);
+      ownerKey = ariOwnerKeyOf(row.message);
+      continue;
+    }
+    const key = ariTurnKeyOf(row.message, ownerKey);
+    const previous = items[items.length - 1];
+    if (previous?.kind === "turn" && previous.key === key) {
+      previous.rows.push(row);
+      continue;
+    }
+    items.push({
+      kind: "turn",
+      key,
+      rows: [row],
+      pending: null,
+      live: null,
+      gapAbove: ariThread.gapTurn,
+    });
+  }
+  const tailTurn = (): TurnItem | null => {
+    const last = items[items.length - 1];
+    return last?.kind === "turn" ? last : null;
+  };
+  if (pendingAction) {
+    const proposalTurnId =
+      messages.find(
+        (message) =>
+          message.role === "assistant" &&
+          (message.tool_calls as { pending_action_id?: unknown } | null)
+            ?.pending_action_id === pendingAction.pending_action_id,
+      )?.client_turn_id ?? null;
+    const tail = tailTurn();
+    if (tail && (proposalTurnId === null || tail.key === proposalTurnId)) {
+      tail.pending = pendingAction;
+    } else {
+      items.push({
+        kind: "turn",
+        key: proposalTurnId ?? `pending:${pendingAction.pending_action_id}`,
+        rows: [],
+        pending: pendingAction,
+        live: null,
+        gapAbove: ariThread.gapTurn,
+      });
+    }
+  }
+  if (activeTurn) {
+    const owner = items.find(
+      (item): item is TurnItem =>
+        item.kind === "turn" && item.key === activeTurn.clientTurnId,
+    );
+    if (owner) {
+      owner.live = activeTurn;
+    } else {
+      items.push({
+        kind: "turn",
+        key: activeTurn.clientTurnId,
+        rows: [],
+        pending: null,
+        live: activeTurn,
+        gapAbove: ariThread.gapTurn,
+      });
+    }
+  }
+  return items;
 }
 
 export const MessageList: React.FC<MessageListProps> = ({
@@ -283,8 +400,6 @@ export const MessageList: React.FC<MessageListProps> = ({
   isExecuting,
   onConfirm,
   onCancel,
-  isThinking = false,
-  renderThinking,
   brandNamesById = {},
   accountId = null,
   onSeedMessage,
@@ -294,6 +409,14 @@ export const MessageList: React.FC<MessageListProps> = ({
   onContinueTurn,
   choicesDisabled = false,
   onAttachDone,
+  activeTurn = null,
+  onStopTurn,
+  onActivityPlaybackComplete,
+  onCheckTurnAgain,
+  onFocusComposer,
+  onTryAgainAnswer,
+  onSendPrompt,
+  onActionError,
   attachedCovers = {},
   onEditTurn,
   onDiscardTurn,
@@ -324,9 +447,6 @@ export const MessageList: React.FC<MessageListProps> = ({
   const [dismissedRenditionIds, setDismissedRenditionIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
-  const [feedbackState, setFeedbackState] = useState<
-    Record<string, "positive" | "negative" | "choose_reason">
-  >({});
   const [expandedCorrectionIds, setExpandedCorrectionIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -429,7 +549,7 @@ export const MessageList: React.FC<MessageListProps> = ({
     ),
   );
 
-  const raw: ListItem[] = [];
+  const raw: MessageRow[] = [];
   for (const m of messages) {
     if (m.role === "assistant" && m.tool_calls && !(m.content as any)?.text) {
       const pendingId = (m.tool_calls as any).pending_action_id;
@@ -481,7 +601,6 @@ export const MessageList: React.FC<MessageListProps> = ({
         kind: "message",
         message: m,
         speaker: "ari",
-        hideOrb: false,
         tail: true,
         gapAbove: ariThread.gapTurn,
       });
@@ -507,38 +626,33 @@ export const MessageList: React.FC<MessageListProps> = ({
       kind: "message",
       message: m,
       speaker: m.role === "user" ? "user" : "ari",
-      hideOrb: false,
       tail: true,
       gapAbove: ariThread.gapTurn,
     });
   }
 
-  // Grouping pass: a bubble is grouped with its previous sibling when the same
-  // speaker AND both are bubble rows (tool ribbons break a group). For an Ari
-  // group, follow-ups hideOrb; the non-last bubble in a group drops its tail.
-  const isBubble = (it: ListItem): boolean =>
-    it.kind === "message" && it.message.role !== "tool";
-  for (let i = 0; i < raw.length; i++) {
-    const cur = raw[i];
-    if (cur.kind !== "message" || cur.message.role === "tool") continue;
-    const prev = raw[i - 1];
-    const next = raw[i + 1];
-    const groupedWithPrev =
-      !!prev && isBubble(prev) && speakerOf(prev) === cur.speaker;
-    const groupedWithNext =
-      !!next && isBubble(next) && speakerOf(next) === cur.speaker;
-    if (groupedWithPrev && cur.speaker === "ari") cur.hideOrb = true;
-    if (groupedWithNext) cur.tail = false; // interior bubble — smooth column
-    // #2649 — the gap ABOVE this bubble is the tight cluster gap when it
-    // continues the previous speaker's run, the turn gap otherwise. Stamping it
-    // here (rather than deriving it in the separator from a neighbour-relative
-    // flag) is what survives inversion.
-    cur.gapAbove = groupedWithPrev ? ariThread.gapGroup : ariThread.gapTurn;
-  }
+  // #4599 — one turn per owner message. Consecutive user rows keep the tight
+  // cluster gap and only the last keeps its tail; every Ari-side row joins the
+  // turn of its client turn id (or, for history without ids, of the owner row
+  // it follows).
+  const items = buildAriTurnItems(raw, messages, pendingAction, activeTurn);
 
-  const items: ListItem[] = [...raw];
-  if (pendingAction) items.push({ kind: "pending", pendingAction });
-  if (isThinking) items.push({ kind: "thinking" });
+  // #4599 §5.8 — the action row and next prompts belong to the latest
+  // finished answer only.
+  const lastItem = items[items.length - 1];
+  const latestAnswerTurnKey =
+    lastItem?.kind === "turn" &&
+    !lastItem.live &&
+    !lastItem.pending &&
+    lastItem.rows.some(
+      (row) =>
+        row.message.role === "assistant" &&
+        !isLocalAriMessage(row.message) &&
+        typeof (row.message.content as { text?: unknown }).text === "string" &&
+        (row.message.content as { text: string }).text.trim().length > 0,
+    )
+      ? lastItem.key
+      : null;
 
   // #2649 — the thread is bottom-anchored by construction: an `inverted`
   // FlatList paints data[0] at the BOTTOM of the frame, so the newest message
@@ -562,12 +676,9 @@ export const MessageList: React.FC<MessageListProps> = ({
     // A choice is live only when its message is the actual visible tail. Merely
     // being the most recent choices-bearing message is not enough: a later user
     // turn, receipt, cancellation or answer has already superseded it.
-    for (let index = raw.length - 1; index >= 0; index -= 1) {
-      const item = raw[index];
-      if (item.kind !== "message") continue;
-      lastChoiceMessageId = choicesOf(item.message) ? item.message.id : null;
-      break;
-    }
+    const tailRow = raw[raw.length - 1];
+    lastChoiceMessageId =
+      tailRow && choicesOf(tailRow.message) ? tailRow.message.id : null;
   }
 
   // #3355 settled thread — pin only while the host is at the newest row (or
@@ -657,9 +768,659 @@ export const MessageList: React.FC<MessageListProps> = ({
       return;
     }
     setHasUnseenTail(true);
-    // Intentionally omit isThinking: thinking / reveal / card growth must not
-    // animate to offset 0 while the host is reading history (#3355).
+    // Intentionally omit the live turn: activity / reveal / card growth must
+    // not animate to offset 0 while the host is reading history (#3355).
   }, [items.length, newestId, newestRole, pendingId, scrollToNewestOnce]);
+
+  const renderTurn = (turn: TurnItem): React.ReactElement => {
+    const assistantRows = turn.rows.filter(
+      (row) => row.message.role === "assistant",
+    );
+    const showHeader =
+      !!turn.live || assistantRows.length > 0 || !!turn.pending;
+    const hasText =
+      assistantRows.some((row) => {
+        const content = row.message.content as {
+          text?: unknown;
+          structured?: { rendition?: unknown };
+        };
+        return (
+          (typeof content.text === "string" &&
+            content.text.trim().length > 0) ||
+          renditionsByMessageId.get(row.message.id) != null
+        );
+      }) || !!turn.pending;
+    const streaming = assistantRows.some(
+      (row) =>
+        (row.message.content as { local_streaming?: unknown })
+          .local_streaming === true,
+    );
+    const answer = [...assistantRows]
+      .reverse()
+      .find((row) => !isLocalAriMessage(row.message));
+    const persistedTrail = answer
+      ? parseAriWorkTrail(
+          (answer.message.content as { structured?: { work_trail?: unknown } })
+            .structured?.work_trail,
+        )
+      : null;
+    const owner = messages.find(
+      (candidate) =>
+        candidate.role === "user" && ariOwnerKeyOf(candidate) === turn.key,
+    );
+    const persistedElapsedMs = answer
+      ? ariWorkTrailElapsedMs({
+          ownerCreatedAt: owner?.created_at,
+          assistantCreatedAt: answer.message.created_at,
+          fallbackMs: persistedTrail?.elapsed_ms ?? Number.NaN,
+        })
+      : null;
+    const isLatestAnswer = latestAnswerTurnKey === turn.key && !!answer;
+    const answerText = answer
+      ? String((answer.message.content as { text?: unknown }).text ?? "")
+      : "";
+    const prompts =
+      isLatestAnswer && answer
+        ? ariMessageSuggestedPrompts(answer.message)
+        : [];
+    const ownerText = owner
+      ? String((owner.content as { text?: unknown }).text ?? "")
+      : "";
+    return (
+      <View>
+        {showHeader ? (
+          <AriTurnHeader
+            live={turn.live}
+            hasText={hasText}
+            streaming={streaming}
+            persistedTrail={persistedTrail}
+            persistedElapsedMs={
+              persistedElapsedMs !== null && Number.isFinite(persistedElapsedMs)
+                ? persistedElapsedMs
+                : null
+            }
+            surface={surface}
+            onStop={onStopTurn}
+            onRetry={onRetryTurn}
+            onCheckAgain={onCheckTurnAgain}
+            onPlaybackComplete={onActivityPlaybackComplete}
+            onAskSomethingElse={onFocusComposer}
+          />
+        ) : null}
+        {turn.rows.map((row, index) => (
+          <View
+            key={row.message.id}
+            style={
+              index === 0
+                ? showHeader
+                  ? styles.turnBodyFirst
+                  : undefined
+                : styles.turnBodyNext
+            }
+          >
+            {renderMessageRow(row)}
+          </View>
+        ))}
+        {turn.pending ? (
+          <View
+            style={
+              turn.rows.length > 0 ? styles.turnBodyNext : styles.turnBodyFirst
+            }
+          >
+            <ToolProposalCard
+              toolName={turn.pending.tool_name}
+              args={turn.pending.tool_args}
+              isExecuting={isExecuting}
+              onConfirm={onConfirm}
+              onCancel={onCancel}
+              brandNamesById={brandNamesById}
+              accountId={accountId}
+              onAttachDone={onAttachDone}
+              // #3040 B-C14 — the persisted proposal id keys Ari's ad video.
+              proposalId={turn.pending.pending_action_id}
+              batch={turn.pending.batch}
+            />
+          </View>
+        ) : null}
+        {isLatestAnswer && answer && answerText.trim() ? (
+          <AriAnswerActions
+            messageId={answer.message.id}
+            text={answerText}
+            canTryAgain={
+              !!ownerText.trim() &&
+              !turn.rows.some((row) => row.message.role === "tool")
+            }
+            onTryAgain={
+              onTryAgainAnswer ? () => onTryAgainAnswer(ownerText) : undefined
+            }
+            onFeedback={onFeedback}
+            onError={onActionError}
+          />
+        ) : null}
+        {prompts.length > 0 ? (
+          <AriNextPrompts
+            prompts={prompts}
+            disabled={choicesDisabled || !online}
+            onSend={onSendPrompt}
+            onFill={onSeedMessage}
+          />
+        ) : null}
+      </View>
+    );
+  };
+
+  const renderMessageRow = (item: MessageRow): React.ReactElement | null => {
+    const m = item.message;
+    if (m.role === "tool") {
+      return renderToolResult(m, onSeedMessage, attachedCovers, onOpenRoute);
+    }
+    const text = (m.content as any)?.text ?? "";
+    const attachments = ((m.content as { attachments?: unknown }).attachments ??
+      []) as import("../../services/ariAttachmentService").AriSentAttachment[];
+    const rendition =
+      m.role === "assistant" &&
+      !dismissedRenditionIds.has(m.id) &&
+      !earlierFlowCopies.has(m.id)
+        ? (renditionsByMessageId.get(m.id) ?? null)
+        : null;
+    const localDelivery = (m.content as { local_delivery?: string })
+      .local_delivery;
+    const localStreamHold =
+      (m.content as { local_stream_hold?: boolean }).local_stream_hold === true;
+    const localStreamInterrupted =
+      (m.content as { local_stream_interrupted?: boolean })
+        .local_stream_interrupted === true;
+    const localStreaming =
+      (m.content as { local_streaming?: boolean }).local_streaming === true;
+    const persistedStream = (
+      m.content as {
+        structured?: {
+          stream?: { state?: unknown; corrected?: unknown };
+        };
+      }
+    ).structured?.stream;
+    const localStreamStopped =
+      (m.content as { local_stream_stopped?: boolean }).local_stream_stopped ===
+        true || persistedStream?.state === "stopped";
+    const localStreamCorrected =
+      (m.content as { local_stream_corrected?: boolean })
+        .local_stream_corrected === true || persistedStream?.corrected === true;
+    const localStreamFailure = (m.content as { local_stream_failure?: unknown })
+      .local_stream_failure;
+    if (
+      !text &&
+      attachments.length === 0 &&
+      !rendition &&
+      !localStreamHold &&
+      !localStreamInterrupted &&
+      !localStreamStopped &&
+      !localStreamCorrected &&
+      typeof localStreamFailure !== "string"
+    ) {
+      return null;
+    }
+
+    // ORCH-1103 REWORK 2 — render disambiguation / no-brand-handoff chips
+    // beneath an Ari bubble that carries a choices payload (SPEC §6.ii/§6.v,
+    // DESIGN §5/§7). Only the latest such row is interactive; tapping a chip
+    // sends its label as a normal user turn (Q2 conversational feedback).
+    const choices = choicesOf(m);
+    const AriRenditionCard = rendition ? getAriRenditionCard() : null;
+    // #2830 P4 — a form-shaped flow card: its rendition IS the answer
+    // control, so the server's current card (not the newest rendition)
+    // decides whether it can still be answered.
+    const earlyFlow = flowArtefactOf(m);
+    const formFlow = earlyFlow?.answer_mode === "form" ? earlyFlow : null;
+    const formFlowStatus = formFlow
+      ? flowCardStatus({
+          artefact: formFlow,
+          flowState,
+          answered: answeredFlowIds,
+          fallbackCurrentId: fallbackFlowArtefactId,
+        })
+      : null;
+    // #4599 §1.4 — an answer is never a bare card: when the server sends a
+    // card with no prose, the card's own sentence is the prose above it.
+    const proseText: string =
+      text ||
+      (m.role === "assistant" && rendition
+        ? rendition.body.trim() || rendition.title.trim()
+        : "");
+    const renditionSuperseded = rendition
+      ? formFlow
+        ? formFlowStatus !== "live" || !online
+        : isAnswerableAriRendition(rendition) && m.id !== liveRenditionMessageId
+      : false;
+    const bubble = (
+      <View>
+        {m.role === "user" && attachments.length ? (
+          <AriSentAttachments attachments={attachments} surface={surface} />
+        ) : null}
+        {proseText ? (
+          <ChatBubble
+            role={m.role === "user" ? "user" : "assistant"}
+            text={
+              m.role === "user"
+                ? friendlyWebsiteSetupAnswer(proseText)
+                : proseText
+            }
+            tail={item.tail}
+            reveal={
+              m.role === "assistant" &&
+              (m.content as { local_reveal?: boolean }).local_reveal === true
+            }
+            revealSkipSignal={revealSkipSignal}
+            streaming={localStreaming}
+            surface={surface}
+          />
+        ) : null}
+        {localStreamHold || localStreamInterrupted ? (
+          <Text style={styles.streamState} accessibilityLiveRegion="polite">
+            {localStreamInterrupted
+              ? "Reconnecting to Ari…"
+              : "Checking the facts…"}
+          </Text>
+        ) : null}
+        {localStreamStopped ? (
+          <View style={styles.streamActionRow}>
+            <Text style={styles.streamActionLabel}>
+              You stopped this answer
+            </Text>
+            <Text style={styles.streamActionLabel}> · </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Continue Ari's answer"
+              hitSlop={STREAM_CONTINUE_HIT_SLOP}
+              onPress={onContinueTurn}
+            >
+              <Text style={styles.streamAction}>Continue</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {typeof localStreamFailure === "string" ? (
+          <Text style={styles.streamFailure} accessibilityLiveRegion="polite">
+            {localStreamFailure}
+          </Text>
+        ) : null}
+        {localStreamCorrected ? (
+          <View
+            style={styles.streamCorrectionWrap}
+            accessibilityLiveRegion="polite"
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Why Ari corrected this answer"
+              hitSlop={STREAM_CORRECTION_HIT_SLOP}
+              onPress={() =>
+                setExpandedCorrectionIds((current) => {
+                  const next = new Set(current);
+                  if (next.has(m.id)) next.delete(m.id);
+                  else next.add(m.id);
+                  return next;
+                })
+              }
+              style={styles.streamCorrectionChip}
+            >
+              <Text style={styles.streamCorrectionChipText}>Corrected</Text>
+            </Pressable>
+            {expandedCorrectionIds.has(m.id) ? (
+              <Text style={styles.streamCorrectionNote}>
+                Ari double-checked and replaced the draft with the checked
+                answer.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {rendition && AriRenditionCard ? (
+          <View style={proseText ? styles.renditionAfterText : undefined}>
+            <AriRenditionCard
+              rendition={rendition}
+              showOrb={false}
+              superseded={renditionSuperseded}
+              onAction={(interaction) => {
+                if (
+                  renditionSuperseded &&
+                  !isSupersededRenditionTapAllowed(interaction.action)
+                ) {
+                  return; // answered/replaced card — never submits
+                }
+                if (formFlow && interaction.action.behavior.type === "submit") {
+                  // #2830 P4 — a bound answer with the control's values,
+                  // never a scripted message in the owner's name.
+                  const built = buildFlowFormAnswer({
+                    artefact: formFlow,
+                    choiceLabels: ariRenditionSelectedLabels(
+                      interaction.rendition,
+                      interaction.selectedOptionIds,
+                    ),
+                    fieldValue: interaction.fieldValue,
+                    fieldCountryIso: interaction.fieldCountryIso,
+                  });
+                  if (built) onFlowAnswer?.(built.answer, built.label);
+                  return;
+                }
+                if (
+                  interaction.action.behavior.type === "local" &&
+                  interaction.action.behavior.command === "dismiss"
+                ) {
+                  setDismissedRenditionIds(
+                    (current) => new Set([...current, m.id]),
+                  );
+                }
+                onRenditionAction?.(m, interaction);
+              }}
+            />
+          </View>
+        ) : null}
+        {m.role === "user" && localDelivery && localDelivery !== "failed" ? (
+          localDelivery === "sending" ? (
+            <Text style={styles.deliveryMeta}>Sending…</Text>
+          ) : (
+            // P2-1: Sent (with its check) as soon as the turn is accepted.
+            <View
+              style={styles.deliverySent}
+              accessible
+              accessibilityRole="text"
+              accessibilityLabel="Sent"
+            >
+              <Check size={12} color={color.text3} strokeWidth={2.25} />
+              <Text style={styles.deliverySentText}>Sent</Text>
+            </View>
+          )
+        ) : null}
+        {m.role === "user" && localDelivery === "failed" && m.client_turn_id ? (
+          <View style={styles.deliveryFailure} accessibilityRole="alert">
+            <Text style={styles.deliveryFailureCopy}>
+              {(m.content as { local_error?: string }).local_error ??
+                ARI_CHAT_CONNECTION_COPY}
+            </Text>
+            <View style={styles.deliveryActions}>
+              {/* #3355 P1 (D-1): a deterministic refusal (cap before its
+                        reset, stale choice, typed refusal) never offers a
+                        Retry that would replay the same refusal. */}
+              {(m.content as { local_retryable?: boolean }).local_retryable ===
+              false ? null : (
+                <Pressable
+                  onPress={() => onRetryTurn?.(m.client_turn_id as string)}
+                  style={styles.retryTurn}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Retry sending ${text}`}
+                >
+                  <Text style={styles.retryTurnText}>Retry</Text>
+                </Pressable>
+              )}
+              <Pressable
+                onPress={() => onEditTurn?.(m.client_turn_id as string)}
+                style={styles.retryTurn}
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${text}`}
+              >
+                <Text style={styles.retryTurnText}>Edit</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => onDiscardTurn?.(m.client_turn_id as string)}
+                style={styles.retryTurn}
+                accessibilityRole="button"
+                accessibilityLabel={`Discard ${text}`}
+              >
+                <Text style={styles.retryTurnText}>Discard</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+      </View>
+    );
+    const flow = flowArtefactOf(m);
+    if (flow) {
+      const status = flowCardStatus({
+        artefact: flow,
+        flowState,
+        answered: answeredFlowIds,
+        fallbackCurrentId: fallbackFlowArtefactId,
+      });
+      if (status === "info") return bubble;
+      if (earlierFlowCopies.has(m.id)) {
+        // Shown again below: this copy is words only.
+        return (
+          <View>
+            {bubble}
+            <Text
+              style={styles.flowLockedLabel}
+              accessibilityRole="text"
+              accessibilityState={{ disabled: true }}
+              accessibilityLabel={`${flow.title}. ${ARI_FLOW_CONTINUED_COPY}.`}
+            >
+              {ARI_FLOW_CONTINUED_COPY}
+            </Text>
+          </View>
+        );
+      }
+      if (status === "answered" || status === "replaced") {
+        const label = ARI_FLOW_LOCKED_COPY[status];
+        return (
+          <View>
+            {bubble}
+            <Text
+              style={styles.flowLockedLabel}
+              accessibilityRole="text"
+              accessibilityState={{ disabled: true }}
+              accessibilityLabel={`${flow.title}. ${label}.`}
+            >
+              {label}
+            </Text>
+          </View>
+        );
+      }
+      if (status === "view_only") {
+        return (
+          <View>
+            {bubble}
+            <Text
+              style={styles.flowLockedLabel}
+              accessibilityState={{ disabled: true }}
+            >
+              {flowViewOnlyCopy(flowState)}
+            </Text>
+          </View>
+        );
+      }
+      const isResolvedFlow = resolvedChoice?.messageId === m.id;
+      // #3355 P7 — "Where is it?" is answered with the address search.
+      if (isFlowPlaceCard(flow) && renderFlowPlace) {
+        return (
+          <View>
+            {bubble}
+            {isResolvedFlow
+              ? null
+              : renderFlowPlace({
+                  mode: flowPlaceMode(flow) ?? "venue",
+                  disabled: choicesDisabled || !online,
+                  onPicked: (place) => {
+                    const bound = buildFlowPlaceAnswer(flow, place);
+                    if (!bound) return;
+                    setResolvedChoice({
+                      messageId: m.id,
+                      optionId: "answer",
+                    });
+                    onFlowAnswer?.(bound.answer, bound.label);
+                  },
+                })}
+            {!online ? (
+              <Text
+                style={styles.flowLockedLabel}
+                accessibilityLiveRegion="polite"
+              >
+                {ARI_FLOW_OFFLINE_COPY}
+              </Text>
+            ) : null}
+          </View>
+        );
+      }
+      if (flow.options.length === 0) return bubble;
+      // #3355 — a logo / cover handoff takes the upload in the chat;
+      // the card's own buttons ("Open Brand details", check) stay.
+      const uploadKind = flowUploadKind(flow);
+      const upload =
+        uploadKind && renderFlowUpload && !isResolvedFlow
+          ? renderFlowUpload({
+              kind: uploadKind,
+              subjectId: flow.subject_id ?? null,
+              disabled: choicesDisabled || !online,
+              onUploaded: () => {
+                const bound = flowUploadAnswer(flow, uploadKind);
+                if (!bound) return;
+                setResolvedChoice({ messageId: m.id, optionId: "check" });
+                onFlowAnswer?.(bound.answer, bound.label);
+              },
+            })
+          : null;
+      return (
+        <View>
+          {bubble}
+          {upload}
+          <View style={styles.choicesRow}>
+            <QuickReplyChips
+              options={flow.options.map((option) => ({
+                id: option.id,
+                label: option.label,
+              }))}
+              selectedId={isResolvedFlow ? resolvedChoice?.optionId : undefined}
+              state={isResolvedFlow ? "submitted" : "default"}
+              disabled={choicesDisabled || !online}
+              onSelectId={(optionId) => {
+                const option = flow.options.find(
+                  (candidate) => candidate.id === optionId,
+                );
+                if (!option || !flow.question_id) return;
+                // #2830 P4 — a route button opens the page; it is not
+                // an answer and never posts an owner message.
+                if (option.route && onFlowRoute) {
+                  onFlowRoute(option.route);
+                  return;
+                }
+                setResolvedChoice({ messageId: m.id, optionId });
+                onFlowAnswer?.(
+                  {
+                    run_id: flow.run_id,
+                    step_key: flow.step_key,
+                    question_id: flow.question_id,
+                    choice_id: option.id,
+                    display_text: option.label,
+                  },
+                  option.label,
+                );
+              }}
+            />
+            {!online ? (
+              <Text
+                style={styles.flowLockedLabel}
+                accessibilityLiveRegion="polite"
+              >
+                {ARI_FLOW_OFFLINE_COPY}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      );
+    }
+    if (!choices) return bubble;
+
+    const isResolved = resolvedChoice?.messageId === m.id;
+    const isLatest = lastChoiceMessageId === m.id;
+    // Stale rows (superseded by a newer turn / pending proposal) collapse to
+    // nothing extra — just the bubble — so they can't be tapped again.
+    if (!isLatest && !isResolved) return bubble;
+    if (choices.kind === "clarifying" && choices.options.length === 0) {
+      const typed = clarifyDraft[m.id] ?? "";
+      const clarifyState = isResolved
+        ? "submitted"
+        : choicesDisabled
+          ? "disabled"
+          : typed.trim().length > 0
+            ? "typed"
+            : "default";
+      return (
+        <View>
+          {bubble}
+          <View style={styles.choicesRow}>
+            <ClarifyingCard
+              question={choices.prompt}
+              value={typed}
+              state={clarifyState}
+              onChange={(next) =>
+                setClarifyDraft((prev) => ({ ...prev, [m.id]: next }))
+              }
+              onSubmit={() => {
+                const label = typed.trim();
+                if (!label) return;
+                const submission = buildChoiceSubmission(choices, [], label);
+                if (!submission) return;
+                setResolvedChoice({ messageId: m.id, optionId: "typed" });
+                onSendChoice?.(submission, label);
+              }}
+            />
+          </View>
+        </View>
+      );
+    }
+    if (choices.kind === "multi_select") {
+      const selectedIds = multiDraft[m.id] ?? [];
+      return (
+        <View>
+          {bubble}
+          <View style={styles.choicesRow}>
+            <MultiSelectPrompt
+              title={choices.prompt}
+              options={choices.options}
+              selectedIds={selectedIds}
+              state={isResolved ? "submitted" : "default"}
+              disabled={choicesDisabled}
+              onToggle={(id) => {
+                setMultiDraft((prev) => {
+                  const cur = prev[m.id] ?? [];
+                  const next = cur.includes(id)
+                    ? cur.filter((x) => x !== id)
+                    : [...cur, id];
+                  return { ...prev, [m.id]: next };
+                });
+              }}
+              onConfirm={() => {
+                const ids = multiDraft[m.id] ?? [];
+                const submission = buildChoiceSubmission(choices, ids);
+                if (!submission) return;
+                const label = choiceLabel(choices, ids);
+                setResolvedChoice({
+                  messageId: m.id,
+                  optionId: ids.join(","),
+                });
+                onSendChoice?.(submission, label);
+              }}
+            />
+          </View>
+        </View>
+      );
+    }
+    return (
+      <View>
+        {bubble}
+        <View style={styles.choicesRow}>
+          <QuickReplyChips
+            options={choices.options}
+            selectedId={isResolved ? resolvedChoice?.optionId : undefined}
+            state={isResolved ? "submitted" : "default"}
+            disabled={choicesDisabled}
+            onSelectId={(optionId) => {
+              const submission = buildChoiceSubmission(choices, [optionId]);
+              if (!submission) return;
+              const label = choiceLabel(choices, [optionId]);
+              setResolvedChoice({ messageId: m.id, optionId });
+              onSendChoice?.(submission, label);
+            }}
+          />
+        </View>
+      </View>
+    );
+  };
 
   // #1841 — residual in-row edit field tracked by #1873.
   return (
@@ -674,12 +1435,9 @@ export const MessageList: React.FC<MessageListProps> = ({
         // height, no listener and no scroll call is involved in holding it there.
         inverted
         data={invertedItems}
-        keyExtractor={(item, idx) => {
-          if (item.kind === "message") return `m-${item.message.id}`;
-          if (item.kind === "pending")
-            return `p-${item.pendingAction.pending_action_id}`;
-          return `t-${idx}`;
-        }}
+        keyExtractor={(item) =>
+          item.kind === "message" ? `m-${item.message.id}` : `turn-${item.key}`
+        }
         contentContainerStyle={styles.content}
         ItemSeparatorComponent={({ leadingItem }) => {
           // FlatList supplies only leadingItem — the item BEFORE this separator in
@@ -711,715 +1469,9 @@ export const MessageList: React.FC<MessageListProps> = ({
           }
           if (atNewest) setHasUnseenTail(false);
         }}
-        renderItem={({ item }) => {
-          if (item.kind === "thinking") {
-            return <View>{renderThinking?.()}</View>;
-          }
-          if (item.kind === "pending") {
-            return (
-              <ToolProposalCard
-                toolName={item.pendingAction.tool_name}
-                args={item.pendingAction.tool_args}
-                isExecuting={isExecuting}
-                onConfirm={onConfirm}
-                onCancel={onCancel}
-                brandNamesById={brandNamesById}
-                accountId={accountId}
-                onAttachDone={onAttachDone}
-                // #3040 B-C14 — the persisted proposal id keys Ari's ad video.
-                proposalId={item.pendingAction.pending_action_id}
-                batch={item.pendingAction.batch}
-              />
-            );
-          }
-          const m = item.message;
-          if (m.role === "tool") {
-            return renderToolResult(
-              m,
-              onSeedMessage,
-              attachedCovers,
-              onOpenRoute,
-            );
-          }
-          const text = (m.content as any)?.text ?? "";
-          const attachments = ((m.content as { attachments?: unknown })
-            .attachments ??
-            []) as import("../../services/ariAttachmentService").AriSentAttachment[];
-          const rendition =
-            m.role === "assistant" &&
-            !dismissedRenditionIds.has(m.id) &&
-            !earlierFlowCopies.has(m.id)
-              ? (renditionsByMessageId.get(m.id) ?? null)
-              : null;
-          const workTrail =
-            m.role === "assistant"
-              ? parseAriWorkTrail(
-                  (m.content as { structured?: { work_trail?: unknown } })
-                    .structured?.work_trail,
-                )
-              : null;
-          const workTrailOwner = workTrail
-            ? messages.find(
-                (candidate) =>
-                  candidate.role === "user" &&
-                  candidate.client_turn_id === m.client_turn_id,
-              )
-            : null;
-          const workTrailWallElapsedMs = workTrail
-            ? ariWorkTrailElapsedMs({
-                ownerCreatedAt: workTrailOwner?.created_at,
-                assistantCreatedAt: m.created_at,
-                fallbackMs: workTrail.elapsed_ms,
-              })
-            : undefined;
-          const localDelivery = (m.content as { local_delivery?: string })
-            .local_delivery;
-          const localStreamHold =
-            (m.content as { local_stream_hold?: boolean }).local_stream_hold ===
-            true;
-          const localStreamInterrupted =
-            (m.content as { local_stream_interrupted?: boolean })
-              .local_stream_interrupted === true;
-          const localStreaming =
-            (m.content as { local_streaming?: boolean }).local_streaming ===
-            true;
-          const persistedStream = (
-            m.content as {
-              structured?: {
-                stream?: { state?: unknown; corrected?: unknown };
-              };
-            }
-          ).structured?.stream;
-          const localStreamStopped =
-            (m.content as { local_stream_stopped?: boolean })
-              .local_stream_stopped === true ||
-            persistedStream?.state === "stopped";
-          const localStreamCorrected =
-            (m.content as { local_stream_corrected?: boolean })
-              .local_stream_corrected === true ||
-            persistedStream?.corrected === true;
-          const localStreamFailure = (
-            m.content as { local_stream_failure?: unknown }
-          ).local_stream_failure;
-          if (
-            !text &&
-            attachments.length === 0 &&
-            !rendition &&
-            !workTrail &&
-            !localStreamHold &&
-            !localStreamInterrupted &&
-            !localStreamStopped &&
-            !localStreamCorrected &&
-            typeof localStreamFailure !== "string"
-          ) {
-            return null;
-          }
-
-          // ORCH-1103 REWORK 2 — render disambiguation / no-brand-handoff chips
-          // beneath an Ari bubble that carries a choices payload (SPEC §6.ii/§6.v,
-          // DESIGN §5/§7). Only the latest such row is interactive; tapping a chip
-          // sends its label as a normal user turn (Q2 conversational feedback).
-          const choices = choicesOf(m);
-          const AriRenditionCard = rendition ? getAriRenditionCard() : null;
-          // #2830 P4 — a form-shaped flow card: its rendition IS the answer
-          // control, so the server's current card (not the newest rendition)
-          // decides whether it can still be answered.
-          const earlyFlow = flowArtefactOf(m);
-          const formFlow = earlyFlow?.answer_mode === "form" ? earlyFlow : null;
-          const formFlowStatus = formFlow
-            ? flowCardStatus({
-                artefact: formFlow,
-                flowState,
-                answered: answeredFlowIds,
-                fallbackCurrentId: fallbackFlowArtefactId,
-              })
-            : null;
-          const renditionSuperseded = rendition
-            ? formFlow
-              ? formFlowStatus !== "live" || !online
-              : isAnswerableAriRendition(rendition) &&
-                m.id !== liveRenditionMessageId
-            : false;
-          const bubble = (
-            <View>
-              {m.role === "user" && attachments.length ? (
-                <AriSentAttachments
-                  attachments={attachments}
-                  surface={surface}
-                />
-              ) : null}
-              {text ? (
-                <ChatBubble
-                  role={m.role === "user" ? "user" : "assistant"}
-                  text={
-                    m.role === "user" ? friendlyWebsiteSetupAnswer(text) : text
-                  }
-                  hideOrb={item.hideOrb}
-                  tail={item.tail}
-                  reveal={
-                    m.role === "assistant" &&
-                    (m.content as { local_reveal?: boolean }).local_reveal ===
-                      true
-                  }
-                  revealSkipSignal={revealSkipSignal}
-                  streaming={localStreaming}
-                  surface={surface}
-                />
-              ) : null}
-              {localStreamHold || localStreamInterrupted ? (
-                <Text
-                  style={styles.streamState}
-                  accessibilityLiveRegion="polite"
-                >
-                  {localStreamInterrupted
-                    ? "Reconnecting to Ari…"
-                    : "Checking the facts…"}
-                </Text>
-              ) : null}
-              {localStreamStopped ? (
-                <View style={styles.streamActionRow}>
-                  <Text style={styles.streamActionLabel}>
-                    You stopped this answer
-                  </Text>
-                  <Text style={styles.streamActionLabel}> · </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Continue Ari's answer"
-                    hitSlop={STREAM_CONTINUE_HIT_SLOP}
-                    onPress={onContinueTurn}
-                  >
-                    <Text style={styles.streamAction}>Continue</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-              {typeof localStreamFailure === "string" ? (
-                <Text
-                  style={styles.streamFailure}
-                  accessibilityLiveRegion="polite"
-                >
-                  {localStreamFailure}
-                </Text>
-              ) : null}
-              {localStreamCorrected ? (
-                <View
-                  style={styles.streamCorrectionWrap}
-                  accessibilityLiveRegion="polite"
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Why Ari corrected this answer"
-                    hitSlop={STREAM_CORRECTION_HIT_SLOP}
-                    onPress={() =>
-                      setExpandedCorrectionIds((current) => {
-                        const next = new Set(current);
-                        if (next.has(m.id)) next.delete(m.id);
-                        else next.add(m.id);
-                        return next;
-                      })
-                    }
-                    style={styles.streamCorrectionChip}
-                  >
-                    <Text style={styles.streamCorrectionChipText}>
-                      Corrected
-                    </Text>
-                  </Pressable>
-                  {expandedCorrectionIds.has(m.id) ? (
-                    <Text style={styles.streamCorrectionNote}>
-                      Ari double-checked and replaced the draft with the checked
-                      answer.
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
-              {rendition && AriRenditionCard ? (
-                <View style={text ? styles.renditionAfterText : undefined}>
-                  <AriRenditionCard
-                    rendition={rendition}
-                    showOrb={!text && !item.hideOrb}
-                    superseded={renditionSuperseded}
-                    onAction={(interaction) => {
-                      if (
-                        renditionSuperseded &&
-                        !isSupersededRenditionTapAllowed(interaction.action)
-                      ) {
-                        return; // answered/replaced card — never submits
-                      }
-                      if (
-                        formFlow &&
-                        interaction.action.behavior.type === "submit"
-                      ) {
-                        // #2830 P4 — a bound answer with the control's values,
-                        // never a scripted message in the owner's name.
-                        const built = buildFlowFormAnswer({
-                          artefact: formFlow,
-                          choiceLabels: ariRenditionSelectedLabels(
-                            interaction.rendition,
-                            interaction.selectedOptionIds,
-                          ),
-                          fieldValue: interaction.fieldValue,
-                          fieldCountryIso: interaction.fieldCountryIso,
-                        });
-                        if (built) onFlowAnswer?.(built.answer, built.label);
-                        return;
-                      }
-                      if (
-                        interaction.action.behavior.type === "local" &&
-                        interaction.action.behavior.command === "dismiss"
-                      ) {
-                        setDismissedRenditionIds(
-                          (current) => new Set([...current, m.id]),
-                        );
-                      }
-                      onRenditionAction?.(m, interaction);
-                    }}
-                  />
-                </View>
-              ) : null}
-              {workTrail ? (
-                <AriWorkTrail
-                  trail={workTrail}
-                  wallElapsedMs={workTrailWallElapsedMs}
-                />
-              ) : null}
-              {m.role === "assistant" && onFeedback ? (
-                <View style={styles.feedbackWrap}>
-                  <View style={styles.feedbackActions}>
-                    <Text style={styles.feedbackPrompt}>Was this useful?</Text>
-                    <Pressable
-                      hitSlop={5}
-                      onPress={() => {
-                        const previous = feedbackState[m.id];
-                        setFeedbackState((current) => ({
-                          ...current,
-                          [m.id]: "positive",
-                        }));
-                        void onFeedback(m.id, "positive").catch(() => {
-                          setFeedbackState((current) => {
-                            const next = { ...current };
-                            if (previous) next[m.id] = previous;
-                            else delete next[m.id];
-                            return next;
-                          });
-                        });
-                      }}
-                      style={({ pressed }) => [
-                        styles.feedbackButton,
-                        feedbackState[m.id] === "positive" &&
-                          styles.feedbackButtonSelected,
-                        pressed && styles.feedbackPressed,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel="This Ari reply was helpful"
-                    >
-                      <Text
-                        style={[
-                          styles.feedbackButtonText,
-                          feedbackState[m.id] === "positive" &&
-                            styles.feedbackPositiveText,
-                        ]}
-                      >
-                        Yes
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      hitSlop={5}
-                      onPress={() =>
-                        setFeedbackState((current) => ({
-                          ...current,
-                          [m.id]: "choose_reason",
-                        }))
-                      }
-                      style={({ pressed }) => [
-                        styles.feedbackButton,
-                        ["negative", "choose_reason"].includes(
-                          feedbackState[m.id],
-                        ) && styles.feedbackButtonSelected,
-                        pressed && styles.feedbackPressed,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel="This Ari reply needs improvement"
-                    >
-                      <Text
-                        style={[
-                          styles.feedbackButtonText,
-                          ["negative", "choose_reason"].includes(
-                            feedbackState[m.id],
-                          ) && styles.feedbackNegativeText,
-                        ]}
-                      >
-                        Improve
-                      </Text>
-                    </Pressable>
-                    {feedbackState[m.id] === "positive" ||
-                    feedbackState[m.id] === "negative" ? (
-                      <Text style={styles.feedbackSaved}>Feedback saved</Text>
-                    ) : null}
-                  </View>
-                  {feedbackState[m.id] === "choose_reason" ? (
-                    <View style={styles.feedbackReasons}>
-                      {(
-                        [
-                          ["inaccurate", "Inaccurate"],
-                          ["missed_request", "Missed request"],
-                          ["hard_to_use", "Hard to use"],
-                          ["unsafe", "Unsafe"],
-                        ] as const
-                      ).map(([reason, label]) => (
-                        <Pressable
-                          key={reason}
-                          onPress={() => {
-                            setFeedbackState((current) => ({
-                              ...current,
-                              [m.id]: "negative",
-                            }));
-                            void onFeedback(m.id, "negative", reason).catch(
-                              () => {
-                                setFeedbackState((current) => ({
-                                  ...current,
-                                  [m.id]: "choose_reason",
-                                }));
-                              },
-                            );
-                          }}
-                          style={({ pressed }) => [
-                            styles.feedbackReason,
-                            pressed && styles.feedbackPressed,
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Ari feedback: ${label}`}
-                        >
-                          <Text style={styles.feedbackReasonText}>{label}</Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-              {m.role === "user" &&
-              localDelivery &&
-              localDelivery !== "failed" ? (
-                localDelivery === "sending" ? (
-                  <Text style={styles.deliveryMeta}>Sending…</Text>
-                ) : (
-                  // P2-1: Sent (with its check) as soon as the turn is accepted.
-                  <View
-                    style={styles.deliverySent}
-                    accessible
-                    accessibilityRole="text"
-                    accessibilityLabel="Sent"
-                  >
-                    <Check size={12} color={color.text3} strokeWidth={2.25} />
-                    <Text style={styles.deliverySentText}>Sent</Text>
-                  </View>
-                )
-              ) : null}
-              {m.role === "user" &&
-              localDelivery === "failed" &&
-              m.client_turn_id ? (
-                <View style={styles.deliveryFailure} accessibilityRole="alert">
-                  <Text style={styles.deliveryFailureCopy}>
-                    {(m.content as { local_error?: string }).local_error ??
-                      ARI_CHAT_CONNECTION_COPY}
-                  </Text>
-                  <View style={styles.deliveryActions}>
-                    {/* #3355 P1 (D-1): a deterministic refusal (cap before its
-                        reset, stale choice, typed refusal) never offers a
-                        Retry that would replay the same refusal. */}
-                    {(m.content as { local_retryable?: boolean })
-                      .local_retryable === false ? null : (
-                      <Pressable
-                        onPress={() =>
-                          onRetryTurn?.(m.client_turn_id as string)
-                        }
-                        style={styles.retryTurn}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Retry sending ${text}`}
-                      >
-                        <Text style={styles.retryTurnText}>Retry</Text>
-                      </Pressable>
-                    )}
-                    <Pressable
-                      onPress={() => onEditTurn?.(m.client_turn_id as string)}
-                      style={styles.retryTurn}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit ${text}`}
-                    >
-                      <Text style={styles.retryTurnText}>Edit</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() =>
-                        onDiscardTurn?.(m.client_turn_id as string)
-                      }
-                      style={styles.retryTurn}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Discard ${text}`}
-                    >
-                      <Text style={styles.retryTurnText}>Discard</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          );
-          const flow = flowArtefactOf(m);
-          if (flow) {
-            const status = flowCardStatus({
-              artefact: flow,
-              flowState,
-              answered: answeredFlowIds,
-              fallbackCurrentId: fallbackFlowArtefactId,
-            });
-            if (status === "info") return bubble;
-            if (earlierFlowCopies.has(m.id)) {
-              // Shown again below: this copy is words only.
-              return (
-                <View>
-                  {bubble}
-                  <Text
-                    style={styles.flowLockedLabel}
-                    accessibilityRole="text"
-                    accessibilityState={{ disabled: true }}
-                    accessibilityLabel={`${flow.title}. ${ARI_FLOW_CONTINUED_COPY}.`}
-                  >
-                    {ARI_FLOW_CONTINUED_COPY}
-                  </Text>
-                </View>
-              );
-            }
-            if (status === "answered" || status === "replaced") {
-              const label = ARI_FLOW_LOCKED_COPY[status];
-              return (
-                <View>
-                  {bubble}
-                  <Text
-                    style={styles.flowLockedLabel}
-                    accessibilityRole="text"
-                    accessibilityState={{ disabled: true }}
-                    accessibilityLabel={`${flow.title}. ${label}.`}
-                  >
-                    {label}
-                  </Text>
-                </View>
-              );
-            }
-            if (status === "view_only") {
-              return (
-                <View>
-                  {bubble}
-                  <Text
-                    style={styles.flowLockedLabel}
-                    accessibilityState={{ disabled: true }}
-                  >
-                    {flowViewOnlyCopy(flowState)}
-                  </Text>
-                </View>
-              );
-            }
-            const isResolvedFlow = resolvedChoice?.messageId === m.id;
-            // #3355 P7 — "Where is it?" is answered with the address search.
-            if (isFlowPlaceCard(flow) && renderFlowPlace) {
-              return (
-                <View>
-                  {bubble}
-                  {isResolvedFlow
-                    ? null
-                    : renderFlowPlace({
-                        mode: flowPlaceMode(flow) ?? "venue",
-                        disabled: choicesDisabled || !online,
-                        onPicked: (place) => {
-                          const bound = buildFlowPlaceAnswer(flow, place);
-                          if (!bound) return;
-                          setResolvedChoice({
-                            messageId: m.id,
-                            optionId: "answer",
-                          });
-                          onFlowAnswer?.(bound.answer, bound.label);
-                        },
-                      })}
-                  {!online ? (
-                    <Text
-                      style={styles.flowLockedLabel}
-                      accessibilityLiveRegion="polite"
-                    >
-                      {ARI_FLOW_OFFLINE_COPY}
-                    </Text>
-                  ) : null}
-                </View>
-              );
-            }
-            if (flow.options.length === 0) return bubble;
-            // #3355 — a logo / cover handoff takes the upload in the chat;
-            // the card's own buttons ("Open Brand details", check) stay.
-            const uploadKind = flowUploadKind(flow);
-            const upload =
-              uploadKind && renderFlowUpload && !isResolvedFlow
-                ? renderFlowUpload({
-                    kind: uploadKind,
-                    subjectId: flow.subject_id ?? null,
-                    disabled: choicesDisabled || !online,
-                    onUploaded: () => {
-                      const bound = flowUploadAnswer(flow, uploadKind);
-                      if (!bound) return;
-                      setResolvedChoice({ messageId: m.id, optionId: "check" });
-                      onFlowAnswer?.(bound.answer, bound.label);
-                    },
-                  })
-                : null;
-            return (
-              <View>
-                {bubble}
-                {upload}
-                <View style={styles.choicesRow}>
-                  <QuickReplyChips
-                    options={flow.options.map((option) => ({
-                      id: option.id,
-                      label: option.label,
-                    }))}
-                    selectedId={
-                      isResolvedFlow ? resolvedChoice?.optionId : undefined
-                    }
-                    state={isResolvedFlow ? "submitted" : "default"}
-                    disabled={choicesDisabled || !online}
-                    onSelectId={(optionId) => {
-                      const option = flow.options.find(
-                        (candidate) => candidate.id === optionId,
-                      );
-                      if (!option || !flow.question_id) return;
-                      // #2830 P4 — a route button opens the page; it is not
-                      // an answer and never posts an owner message.
-                      if (option.route && onFlowRoute) {
-                        onFlowRoute(option.route);
-                        return;
-                      }
-                      setResolvedChoice({ messageId: m.id, optionId });
-                      onFlowAnswer?.(
-                        {
-                          run_id: flow.run_id,
-                          step_key: flow.step_key,
-                          question_id: flow.question_id,
-                          choice_id: option.id,
-                          display_text: option.label,
-                        },
-                        option.label,
-                      );
-                    }}
-                  />
-                  {!online ? (
-                    <Text
-                      style={styles.flowLockedLabel}
-                      accessibilityLiveRegion="polite"
-                    >
-                      {ARI_FLOW_OFFLINE_COPY}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-            );
-          }
-          if (!choices) return bubble;
-
-          const isResolved = resolvedChoice?.messageId === m.id;
-          const isLatest = lastChoiceMessageId === m.id;
-          // Stale rows (superseded by a newer turn / pending proposal) collapse to
-          // nothing extra — just the bubble — so they can't be tapped again.
-          if (!isLatest && !isResolved) return bubble;
-          if (choices.kind === "clarifying" && choices.options.length === 0) {
-            const typed = clarifyDraft[m.id] ?? "";
-            const clarifyState = isResolved
-              ? "submitted"
-              : choicesDisabled
-                ? "disabled"
-                : typed.trim().length > 0
-                  ? "typed"
-                  : "default";
-            return (
-              <View>
-                {bubble}
-                <View style={styles.choicesRow}>
-                  <ClarifyingCard
-                    question={choices.prompt}
-                    value={typed}
-                    state={clarifyState}
-                    onChange={(next) =>
-                      setClarifyDraft((prev) => ({ ...prev, [m.id]: next }))
-                    }
-                    onSubmit={() => {
-                      const label = typed.trim();
-                      if (!label) return;
-                      const submission = buildChoiceSubmission(
-                        choices,
-                        [],
-                        label,
-                      );
-                      if (!submission) return;
-                      setResolvedChoice({ messageId: m.id, optionId: "typed" });
-                      onSendChoice?.(submission, label);
-                    }}
-                  />
-                </View>
-              </View>
-            );
-          }
-          if (choices.kind === "multi_select") {
-            const selectedIds = multiDraft[m.id] ?? [];
-            return (
-              <View>
-                {bubble}
-                <View style={styles.choicesRow}>
-                  <MultiSelectPrompt
-                    title={choices.prompt}
-                    options={choices.options}
-                    selectedIds={selectedIds}
-                    state={isResolved ? "submitted" : "default"}
-                    disabled={choicesDisabled}
-                    onToggle={(id) => {
-                      setMultiDraft((prev) => {
-                        const cur = prev[m.id] ?? [];
-                        const next = cur.includes(id)
-                          ? cur.filter((x) => x !== id)
-                          : [...cur, id];
-                        return { ...prev, [m.id]: next };
-                      });
-                    }}
-                    onConfirm={() => {
-                      const ids = multiDraft[m.id] ?? [];
-                      const submission = buildChoiceSubmission(choices, ids);
-                      if (!submission) return;
-                      const label = choiceLabel(choices, ids);
-                      setResolvedChoice({
-                        messageId: m.id,
-                        optionId: ids.join(","),
-                      });
-                      onSendChoice?.(submission, label);
-                    }}
-                  />
-                </View>
-              </View>
-            );
-          }
-          return (
-            <View>
-              {bubble}
-              <View style={styles.choicesRow}>
-                <QuickReplyChips
-                  options={choices.options}
-                  selectedId={isResolved ? resolvedChoice?.optionId : undefined}
-                  state={isResolved ? "submitted" : "default"}
-                  disabled={choicesDisabled}
-                  onSelectId={(optionId) => {
-                    const submission = buildChoiceSubmission(choices, [
-                      optionId,
-                    ]);
-                    if (!submission) return;
-                    const label = choiceLabel(choices, [optionId]);
-                    setResolvedChoice({ messageId: m.id, optionId });
-                    onSendChoice?.(submission, label);
-                  }}
-                />
-              </View>
-            </View>
-          );
-        }}
+        renderItem={({ item }) =>
+          item.kind === "turn" ? renderTurn(item) : renderMessageRow(item)
+        }
       />
       {hasUnseenTail && !pinnedToNewest ? (
         <View style={styles.newReplyOverlay} pointerEvents="box-none">
@@ -1805,89 +1857,20 @@ const styles = StyleSheet.create({
     maxWidth: ariThread.threadMaxWidth,
     alignSelf: "center",
   },
-  feedbackWrap: {
-    alignSelf: "flex-start",
-    marginLeft: ariThread.orbGap,
-    marginTop: space[1],
-    gap: space[1],
-  },
-  feedbackActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[1],
-  },
-  feedbackPrompt: {
-    marginRight: space[1],
-    color: color.text3,
-    fontSize: type.caption.fontSize,
-  },
-  feedbackButton: {
-    minHeight: 34,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: space[2],
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: color.line,
-  },
-  feedbackButtonSelected: {
-    backgroundColor: color.fill.tile,
-  },
-  feedbackPressed: {
-    opacity: 0.68,
-  },
-  feedbackButtonText: {
-    color: color.text2,
-    fontSize: type.caption.fontSize,
-    fontWeight: "600",
-  },
-  feedbackPositiveText: {
-    color: color.success,
-  },
-  feedbackNegativeText: {
-    color: color.danger,
-  },
-  feedbackSaved: {
-    marginLeft: space[1],
-    color: color.text3,
-    fontSize: type.caption.fontSize,
-  },
-  feedbackReasons: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space[1],
-  },
-  feedbackReason: {
-    minHeight: 36,
-    justifyContent: "center",
-    paddingHorizontal: space[2],
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: color.line,
-  },
-  feedbackReasonText: {
-    color: color.text2,
-    fontSize: type.caption.fontSize,
-    fontWeight: "600",
-  },
-  // ORCH-1103 REWORK 2 — chips sit under the Ari bubble, indented past the orb
-  // gutter (24px orb + orbGap, matching ChatBubble's orbWrap) so they align with
-  // the bubble text, with a small breath above.
+  // #4599 — Ari's rows sit flush with the unboxed answer (the turn header
+  // owns the orb), with a small breath above.
   flowLockedLabel: {
     marginTop: space[1],
-    marginLeft: 24 + ariThread.orbGap,
     color: color.text3,
     fontSize: type.caption.fontSize,
   },
   streamState: {
     marginTop: space[1],
-    marginLeft: 24 + ariThread.orbGap,
     color: color.text3,
     fontSize: type.caption.fontSize,
   },
   streamActionRow: {
     marginTop: space[1],
-    marginLeft: 24 + ariThread.orbGap,
     flexDirection: "row",
     alignItems: "center",
   },
@@ -1902,14 +1885,12 @@ const styles = StyleSheet.create({
   },
   streamFailure: {
     marginTop: space[1],
-    marginLeft: 24 + ariThread.orbGap,
     color: color.errorText,
     fontSize: type.caption.fontSize,
     lineHeight: 18,
   },
   streamCorrectionWrap: {
     marginTop: space[1],
-    marginLeft: 24 + ariThread.orbGap,
     alignItems: "flex-start",
     gap: space[1],
   },
@@ -1935,10 +1916,16 @@ const styles = StyleSheet.create({
   },
   choicesRow: {
     marginTop: ariThread.gapGroup,
-    marginLeft: 24 + ariThread.orbGap,
+  },
+  // #4599 §2 — header → body 6; between a turn's rows (prose → card) 12.
+  turnBodyFirst: {
+    marginTop: ariThread.headerToBody,
+  },
+  turnBodyNext: {
+    marginTop: ariThread.proseToCard,
   },
   renditionAfterText: {
-    marginTop: ariThread.gapGroup,
+    marginTop: ariThread.proseToCard,
   },
   retryTurn: {
     alignSelf: "flex-end",

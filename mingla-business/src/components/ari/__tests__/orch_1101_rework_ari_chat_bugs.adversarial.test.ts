@@ -142,17 +142,19 @@ describe("ORCH-1101 REWORK ADV-R2 · thinking bubble unmounts the moment the rep
     // what makes the callout end with its work (D-1). The invariant this
     // assertion exists for — derived, never a standalone useState that can get
     // stuck true — is unchanged and still pinned.
-    expect(chatScreen).toMatch(/isThinking=\{!!chat\.activeTurn\}/);
+    // #4599 — the thread is handed the live turn itself (derived from the
+    // hook), never a standalone flag that could stick.
+    expect(chatScreen).toMatch(/activeTurn=\{chat\.activeTurn\}/);
     expect(chatScreen).not.toMatch(/useState[^\n]*[iI]sThinking/);
   });
 
-  it("MessageList appends the thinking row ONLY while isThinking (conditional push)", () => {
+  it("MessageList draws the live turn ONLY while there is one (conditional)", () => {
     const messageList = stripComments(
       read(path.join(ARI_DIR, "MessageList.tsx")),
     );
-    expect(messageList).toMatch(
-      /if \(isThinking\) items\.push\(\{ kind: "thinking" \}\)/,
-    );
+    // #4599 — the live header joins its own turn, or opens one at the tail.
+    expect(messageList).toMatch(/if \(activeTurn\) \{/);
+    expect(messageList).not.toMatch(/kind: "thinking"/);
   });
 });
 

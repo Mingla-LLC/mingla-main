@@ -175,8 +175,14 @@ export interface BookingSocial {
   platform: SocialPlatform;
   /** The handle as shown ("@name"), or the pasted URL when there was no handle to read. */
   display: string;
-  /** A working https profile link. */
+  /** A working https profile link (a search link when `lookup`). */
   url: string;
+  /**
+   * #4238: true when what was typed is not a link or handle we can read
+   * ("Sirocco Lagos"). `display` is then exactly what was typed and `url` a
+   * web search for it, so the team can look it up before the call.
+   */
+  lookup?: true;
 }
 
 /** A pasted profile URL on the platform's own domain, kept as typed (https added when there was no scheme). */
@@ -234,6 +240,60 @@ export function parseSocial(
     platform,
     display: `@${handle}`,
     url: RULES[platform].profile(handle),
+  };
+}
+
+/** Characters that never belong in a one-line answer (they could break the invite text). */
+/** A script or file link is never kept, even as typed text (mirrors booking-social.ts). */
+const UNSAFE_SCHEME = /^(javascript|data|vbscript|file):/i;
+const ANSWER_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
+
+/** A web search for what was typed, kept within the 300-character link limit. */
+export function socialLookupUrl(
+  platform: SocialPlatform,
+  value: string,
+): string {
+  let chars = [...value];
+  for (;;) {
+    const words = chars.join("");
+    const q = platform === "website"
+      ? words
+      : `${words} ${SOCIAL_LABELS[platform]}`;
+    const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+    if (url.length <= MAX_SOCIAL_INPUT || chars.length <= 1) {
+      return url.slice(0, MAX_SOCIAL_INPUT);
+    }
+    chars = chars.slice(0, Math.max(1, chars.length - 10));
+  }
+}
+
+/**
+ * #4238: the booker's main social as the booking accepts it. A link or handle
+ * we can read becomes its profile link (parseSocial); anything else that is
+ * not empty is kept as typed, with a search link, so a real lead is never
+ * refused over how they wrote their page. Null only when empty, over-long,
+ * multi-line, a script or file link, or on an unknown platform.
+ */
+export function parseSocialAnswer(
+  platformRaw: unknown,
+  handleRaw: unknown,
+): BookingSocial | null {
+  const read = parseSocial(platformRaw, handleRaw);
+  if (read !== null) return read;
+  const platform = parseSocialPlatform(platformRaw);
+  if (platform === null || typeof handleRaw !== "string") return null;
+  const value = handleRaw.trim();
+  if (
+    value === "" || value.length > MAX_SOCIAL_INPUT ||
+    ANSWER_CONTROL_CHARS.test(value) || UNSAFE_SCHEME.test(value)
+  ) {
+    return null;
+  }
+  return {
+    platform,
+    display: value,
+    url: socialLookupUrl(platform, value),
+    lookup: true,
   };
 }
 
@@ -378,10 +438,13 @@ export function parseBookingContext(
   if (audience === "host") {
     const icp = parseIcp(body.icp);
     if (icp === null) return { ok: false, field: "icp" };
-    const social = parseSocial(body.social_platform, body.social_handle);
+    const social = parseSocialAnswer(body.social_platform, body.social_handle);
     if (social === null) return { ok: false, field: "social" };
     const website = parseWebsite(
-      body.website ?? (social.platform === "website" ? social.url : undefined),
+      body.website ??
+        (social.platform === "website" && !social.lookup
+          ? social.url
+          : undefined),
     );
     if (!website.ok) return { ok: false, field: "website" };
     return {
@@ -391,7 +454,7 @@ export function parseBookingContext(
   }
   const city = parseCity(body.city);
   if (city === null) return { ok: false, field: "city" };
-  const social = parseSocial(body.social_platform, body.social_handle);
+  const social = parseSocialAnswer(body.social_platform, body.social_handle);
   if (social === null || social.platform === "website") {
     return { ok: false, field: "social" };
   }

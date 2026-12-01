@@ -301,6 +301,26 @@ export function fireMarketingLabelled(
   safe(() => w.rdt?.('track', names.reddit, { conversionId: eventId, products: [{ id: category, name: v.name, category }] }))
 }
 
+/**
+ * #4238: a video hero milestone as a Meta custom event (VideoPlay,
+ * VideoWatched25/50/75/100, VideoCta), for retargeting audiences of viewers.
+ * Meta only, and only with the ads choice on (bootMissing); never on a private page.
+ */
+export const MARKETING_VIDEO_EVENTS = ['VideoPlay', 'VideoWatched25', 'VideoWatched50', 'VideoWatched75', 'VideoWatched100', 'VideoCta'] as const
+export type MarketingVideoEvent = typeof MARKETING_VIDEO_EVENTS[number]
+
+export function fireMarketingVideo(
+  name: MarketingVideoEvent,
+  props: { form_key: string; title: string },
+  ids: MarketingPixelIds = marketingPixelIds(),
+): void {
+  if (typeof window === 'undefined' || !MARKETING_VIDEO_EVENTS.includes(name)) return
+  if (isPixelPrivatePage(window.location.pathname, window.location.search)) return
+  if (!bootMissing(ids)) return
+  const w = pixelWindow()
+  safe(() => w.fbq?.('trackCustom', name, { content_name: props.title.slice(0, 48), content_category: props.form_key.slice(0, 48) }))
+}
+
 export function fireMarketingLead(label: MarketingLeadLabel, eventId: string): void {
   fireMarketingLabelled('lead', label, eventId)
 }

@@ -29,6 +29,8 @@ export interface AriActivityDetailV1 {
   index?: number;
   total?: number;
   outcome?: AriActivityOutcome;
+  /** #4599 B3: a brand-scoped read's brand is the chat's brand (ids only). */
+  brand_matches_active?: boolean;
 }
 
 export interface AriWorkTrailV1 {

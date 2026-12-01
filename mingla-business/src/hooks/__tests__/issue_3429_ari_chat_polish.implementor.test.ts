@@ -159,7 +159,9 @@ describe("#3429 approved cross-surface polish remains shared", () => {
     );
     expect(screen).toContain("chat.setSurface(surface)");
     expect(screen).toContain("<MessageList");
-    expect(screen).toContain("<AriActivity");
+    // #4599 — the live activity renders inside the turn (MessageList), fed
+    // the one active turn; the boxed AriActivity callout is retired.
+    expect(screen).toContain("activeTurn={chat.activeTurn}");
     expect(screen).toContain("<AriAttachmentTray");
     expect(screen).toContain("<InputBar");
     expect(screen).toContain("styles.websiteAriPane");
@@ -198,12 +200,14 @@ describe("#3429 approved cross-surface polish remains shared", () => {
 
   it("ships exact context-limit recovery and truthful activity copy", () => {
     const attachments = read("services/ariAttachmentService.ts");
-    const activity = read("components/ari/AriActivity.tsx");
+    // #4599 — the step copy lives in ariActivityLabel (event copy) and the
+    // turn model (lifecycle copy); the long-wait threshold is a token.
+    const activity = read("components/ari/ariActivityLabel.ts");
+    const turnModel = read("components/ari/ariTurnModel.ts");
     expect(attachments).toContain(
       "Ari couldn’t use this file because it contains too much information for one message. Remove it and attach a shorter version.",
     );
     for (const copy of [
-      "Sending your message…",
       "Ari is reading your attachments…",
       "Ari is thinking…",
       "Ari is checking your workspace…",
@@ -212,6 +216,7 @@ describe("#3429 approved cross-surface polish remains shared", () => {
       "Ari is finishing up…",
     ])
       expect(activity).toContain(copy);
-    expect(activity).toContain("15_000");
+    expect(turnModel).toContain('sending: "Sending…"');
+    expect(read("constants/designSystem.ts")).toContain("longWaitMs: 15000");
   });
 });

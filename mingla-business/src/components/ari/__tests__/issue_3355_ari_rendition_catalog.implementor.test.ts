@@ -121,11 +121,17 @@ describe("#3355 Ari rendition foundation", () => {
     expect(orb).toContain("styles.outerRing");
     expect(orb).toContain("styles.middleRing");
     expect(orb).toContain("styles.core");
-    expect(orb).toContain("const translateY = thinking");
-    expect(orb).toContain("if (thinking)");
+    // #4599 — one `state` prop drives the motion (contract §5.1).
+    expect(orb).toContain('state === "think"');
+    expect(orb).toContain('if (state === "listen")');
     expect(orb).toContain("withRepeat(");
     expect(orb).toContain("withSpring(1");
-    expect(orb).toContain("lg: 7");
+    expect(
+      fs.readFileSync(
+        path.join(root, "src/components/ari/ariOrbShared.ts"),
+        "utf8",
+      ),
+    ).toContain("lg: 7");
     expect(orb).not.toContain("shadowColor");
     expect(orb).not.toContain("Image");
     expect(orb).not.toContain("ari-orb-dimensional-v1.png");

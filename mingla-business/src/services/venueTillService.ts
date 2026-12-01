@@ -226,6 +226,8 @@ export interface TillMenuItem {
   stockLeft: number | null;
   /** #4490 O5 part C: "Warn me at"; null = no warning. */
   stockWarnAt: number | null;
+  /** #4685: the dish photo; null = no photo (the tile keeps today's look). */
+  photoUrl?: string | null;
 }
 
 export interface TillCatalog {
@@ -483,6 +485,7 @@ export function mapTillCatalog(v: unknown): TillCatalog {
             station: strOrNull(item.station),
             stockLeft: numOrNull(item.stockLeft),
             stockWarnAt: numOrNull(item.stockWarnAt),
+            photoUrl: typeof item.photoUrl === "string" && item.photoUrl.trim().length > 0 ? item.photoUrl.trim() : null,
             modifierGroups: arr(item.modifierGroups).map((g) => {
               const group = obj(g);
               return {

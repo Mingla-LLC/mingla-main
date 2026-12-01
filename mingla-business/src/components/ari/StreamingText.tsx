@@ -57,7 +57,7 @@ export const StreamingText: React.FC<StreamingTextProps> = ({ visible }) => {
       accessibilityLabel="Ari is thinking"
     >
       <View style={styles.orbWrap}>
-        <AriOrb size="sm" thinking decorative />
+        <AriOrb size="sm" state="think" decorative />
       </View>
       <View style={styles.bubble} testID="ari-thinking-dots">
         <Animated.View style={[styles.dot, cursorStyle]} />

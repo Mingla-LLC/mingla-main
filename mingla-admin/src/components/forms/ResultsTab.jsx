@@ -13,8 +13,9 @@ import { LeadsList } from "../leads/LeadsList";
 import { LABEL_NAME, RESULTS_FOOTNOTE, RESULT_RANGES, SPEND_UNMATCHED, funnelSteps, money, perUnit, rangeBounds } from "../../lib/formsModel";
 import { formResults, formsErrorWords } from "../../services/formsService";
 import { Panel, Seg } from "./formsUi";
+import { VideoReport } from "./VideoReport";
 
-export function ResultsTab({ form }) {
+export function ResultsTab({ form, def = null }) {
   const [range, setRange] = useState("30d");
   const load = useCallback(() => { const b = rangeBounds(range); return formResults(form.id, b.from, b.to); }, [form.id, range]);
   const { status, data, error, retry } = useServerRead(load);
@@ -74,6 +75,8 @@ export function ResultsTab({ form }) {
               </div>
             )}
           </Panel>
+          {/* #4238: shown when the form has (or had) a video hero. */}
+          {def?.design?.hero?.kind === "video" ? <VideoReport form={form} range={range} /> : null}
         </>
       )}
       <Panel title="Submissions">
