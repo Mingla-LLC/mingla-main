@@ -43,7 +43,7 @@ SET LOCAL lock_timeout = '10s';
 -- ---------------------------------------------------------------------------
 -- 1. The contract
 -- ---------------------------------------------------------------------------
--- MINGLA-INVARIANT: I-4238-ONE-VIDEO-HERO-RULE | issue #4238 | videoHeroOk (formsContract.ts) and
+-- One hero rule (I-4238-ONE-VIDEO-HERO-RULE, declared in the #4238 video hero pg17 suite): videoHeroOk (formsContract.ts) and
 -- forms_video_hero_ok agree on every vector (issue_4452_forms_contract_parity + issue_4452_forms_core pg17 T-1.9b).
 CREATE FUNCTION public.forms_video_hero_ok(h jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp

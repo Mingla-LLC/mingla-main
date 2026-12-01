@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4238-ONE-VIDEO-HERO-RULE | issue #4238 | videoHeroOk (formsContract.ts) and the SQL forms_video_hero_ok accept and refuse exactly the same video heroes on every shared contract vector, so a hero the builder saves is a hero publish accepts.
 -- #4238 video hero (20281220104238_issue_4238_video_hero.sql), against the replayed schema.
 --
 -- VH-S1  forms_validate_definition accepts a video hero and refuses a bad one (bad_video_hero, last)
