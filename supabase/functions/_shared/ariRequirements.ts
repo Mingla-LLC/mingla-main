@@ -20,6 +20,40 @@ export interface AriStatedScope {
   primaryTargetId?: string;
   /** Exclusions cannot be represented by today's positive discount targets. */
   mode?: "include" | "exclude";
+  /** #4599 retest 18 (P1c): the event each named ticket type belongs to. */
+  tierEventIds?: Readonly<Record<string, string>>;
+  /** #4599 retest 18 (P1c): events the owner's words name. */
+  eventIds?: readonly string[];
+}
+
+/**
+ * #4599 retest 18 (P1c): a targeted ticket type belongs to the event the
+ * code is for: the proposal's own event, else the event the owner named,
+ * else the one event that has the named type. A same-named type on another
+ * event of the brand never passes; several candidate events fail closed.
+ */
+function ticketTargetsOnCodeEvent(
+  targetIds: readonly string[],
+  stated: AriStatedScope,
+  codeEventIds?: readonly string[],
+): boolean {
+  const tierEvents = stated.tierEventIds;
+  if (!tierEvents) return true;
+  const candidates = new Set(
+    (stated.targetIds ?? []).map((id) => tierEvents[id]).filter(Boolean),
+  );
+  const allowed = codeEventIds && codeEventIds.length > 0
+    ? new Set(codeEventIds)
+    : stated.eventIds && stated.eventIds.length > 0
+    ? new Set(stated.eventIds)
+    : candidates.size === 1
+    ? candidates
+    : null;
+  if (!allowed) return false;
+  return targetIds.every((id) => {
+    const event = tierEvents[id];
+    return typeof event === "string" && allowed.has(event);
+  });
 }
 
 export interface AriScopeIssue {
@@ -83,6 +117,7 @@ export function ariStructuredReconciliation(
 export function ariProposalMatchesStatedScope(
   args: Record<string, unknown>,
   stated: AriStatedScope | null,
+  codeEventIds?: readonly string[],
 ): boolean {
   const canonical = new Set(
     (stated?.targetIds ?? []).filter((id) => typeof id === "string" && id),
@@ -120,7 +155,8 @@ export function ariProposalMatchesStatedScope(
   // #4599 B4: a named ticket type can exist once per event; targeting it on
   // the event the code is for is the stated scope.
   if (stated.kind === "ticket_type") {
-    return [...proposal].every((id) => canonical.has(id));
+    return [...proposal].every((id) => canonical.has(id)) &&
+      ticketTargetsOnCodeEvent([...proposal], stated, codeEventIds);
   }
   return proposal.size === canonical.size &&
     [...proposal].every((id) => canonical.has(id));
@@ -448,6 +484,47 @@ function ticketScopeName(value: string | undefined): string | undefined {
   return meaningful ? name : undefined;
 }
 
+const EVENT_TITLE_COMMON = new Set([
+  "the",
+  "and",
+  "event",
+  "events",
+  "night",
+  "party",
+  "weekend",
+  "show",
+  "live",
+  "edition",
+  "special",
+  "ticket",
+  "tickets",
+  "regular",
+  "vip",
+]);
+
+/** #4599 retest 18 (P1c): events whose title (or a distinctive title word) the words name. */
+function eventsNamedIn(
+  text: string,
+  events: ReadonlyArray<{ id: string; title: string }>,
+): string[] {
+  const words = ` ${
+    normalizedName(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+  } `;
+  return events.filter((event) => {
+    const title = normalizedName(event.title).replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+    if (!title) return false;
+    if (words.includes(` ${title} `)) return true;
+    return title.split(" ").some((token) =>
+      token.length >= 4 && !EVENT_TITLE_COMMON.has(token) &&
+      words.includes(` ${token} `) &&
+      events.filter((other) =>
+          ` ${normalizedName(other.title)} `.includes(` ${token} `)
+        ).length === 1
+    );
+  }).map((event) => event.id);
+}
+
 /** Resolve a named owner scope against canonical rows; ambiguity fails closed. */
 export async function resolveAriStatedScope(
   client: SupabaseClient,
@@ -505,33 +582,46 @@ export async function resolveAriStatedScope(
     const eventIds = events.map((event) => event.id);
     if (eventIds.length === 0) return { ...stated, targetIds: [] };
     const { data: tiers, error: tierError } = await client.from("ticket_types")
-      .select("id,name")
+      .select("id,name,event_id")
       .in("event_id", eventIds)
       .is("deleted_at", null)
       .limit(500);
     if (tierError) return { ...stated, targetIds: [] };
     const rows = (tiers ?? []).flatMap((row) =>
       typeof row.id === "string" && typeof row.name === "string" &&
-        normalizedName(row.name)
-        ? [{ id: row.id, name: normalizedName(row.name) }]
+        typeof row.event_id === "string" && normalizedName(row.name)
+        ? [{
+          id: row.id,
+          name: normalizedName(row.name),
+          event_id: row.event_id,
+        }]
         : []
     );
     // #4599 B4: the stated words may carry more than the tier name ("work
-    // for the regular"), and a brand with several events has one "Regular"
-    // per event. Every tier with the named name is the scope; a proposal
-    // must target only tiers from that set (it never widens past the name).
+    // for the regular"); a brand with several events has one "Regular" per
+    // event, so each match keeps its event (retest 18 P1c).
     const exact = rows.filter((row) => row.name === name);
     const words = ` ${name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
     const contained = rows.filter((row) =>
       words.includes(` ${row.name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `)
     );
     const longest = Math.max(0, ...contained.map((row) => row.name.length));
+    const namedEvents = eventsNamedIn(text, events);
     const matches = (exact.length > 0
       ? exact
       : contained.filter((row) =>
         row.name.length === longest
-      )).map((row) => row.id);
-    return { ...stated, targetIds: matches };
+      )).filter((
+        row,
+      ) => namedEvents.length === 0 || namedEvents.includes(row.event_id));
+    const tierEventIds: Record<string, string> = {};
+    for (const row of matches) tierEventIds[row.id] = row.event_id;
+    return {
+      ...stated,
+      targetIds: matches.map((row) => row.id),
+      tierEventIds,
+      eventIds: namedEvents,
+    };
   }
   return stated;
 }
@@ -625,6 +715,7 @@ export function deterministicStatedScope(text: string): AriStatedScope | null {
 function discountHonoursScope(
   args: Record<string, unknown>,
   stated: AriStatedScope,
+  codeEventIds?: readonly string[],
 ): boolean {
   const targets = Array.isArray(args.targets)
     ? args.targets.filter((target): target is Record<string, unknown> =>
@@ -644,7 +735,13 @@ function discountHonoursScope(
         target.target_kind === "ticket_type" &&
         typeof target.target_id === "string" &&
         (!namedIds || namedIds.has(target.target_id))
-      );
+      ) &&
+      (!namedIds ||
+        ticketTargetsOnCodeEvent(
+          targets.map((target) => String(target.target_id)),
+          stated,
+          codeEventIds,
+        ));
   }
   if (stated.kind === "event") {
     if (!namedIds) {
@@ -722,6 +819,8 @@ export function proposalScopeIssue(input: {
   hostText?: string;
   statedScope?: AriStatedScope | null;
   scopeReadFailed?: boolean;
+  /** #4599 retest 18 (P1c): the events the proposal was for, before narrowing. */
+  codeEventIds?: readonly string[];
 }): AriScopeIssue | null {
   if (
     ![
@@ -746,7 +845,7 @@ export function proposalScopeIssue(input: {
   const safe = stated.mode === "exclude"
     ? false
     : ["create_discount", "update_discount"].includes(input.toolName)
-    ? discountHonoursScope(input.args, stated)
+    ? discountHonoursScope(input.args, stated, input.codeEventIds)
     : referralHonoursScope(input.args, stated);
   return safe ? null : {
     code: "SCOPE_BROADER_THAN_STATED",

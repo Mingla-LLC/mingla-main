@@ -1833,7 +1833,17 @@ export async function bindDiscountTicketScope(
         : []
     );
   }
-  const verdict = discountTicketScope({ args, hostText, tiers });
+  let eventTitles: string[] = [];
+  if (eventIds.size > 0) {
+    const { data, error } = await client.from("events")
+      .select("id,title")
+      .in("id", [...eventIds]);
+    if (error) readFailed();
+    eventTitles = ((data ?? []) as Array<Record<string, unknown>>).flatMap((
+      row,
+    ) => typeof row.title === "string" ? [row.title] : []);
+  }
+  const verdict = discountTicketScope({ args, hostText, tiers, eventTitles });
   // Ids and counts only: the next case can be proven without owner words.
   console.log(
     "[agent-chat] discount ticket scope",

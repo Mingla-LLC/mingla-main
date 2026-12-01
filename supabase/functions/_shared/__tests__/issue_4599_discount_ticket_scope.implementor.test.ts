@@ -120,7 +120,7 @@ Deno.test("#4599 B4: no ticket type named keeps the whole-event code unchanged",
       "Create TOPZY, 100% off for the event, 5 people can use it",
       "Create a code FREE5 for 100% off, 5 free tickets",
       "Make EARLY20 20% off for the first 20 tickets only",
-      "Give our regular customers 10% off with TOPZY",
+      "Create TOPZY 100% off only for Night One, 5 uses",
     ]
   ) {
     assertEquals(
@@ -128,6 +128,7 @@ Deno.test("#4599 B4: no ticket type named keeps the whole-event code unchanged",
         args: wholeEventCode(),
         hostText: text,
         tiers: TIERS,
+        eventTitles: ["Night One"],
       }).kind,
       "unchanged",
       text,
@@ -171,14 +172,17 @@ Deno.test("#4599 B4: a ticket_type target on a listings code is canonicalised to
 });
 
 type Row = Record<string, unknown>;
+const EVENT_ROWS: Row[] = [
+  { id: EVENT, title: "Night One" },
+  { id: OTHER_EVENT, title: "Night Two" },
+];
 function fakeClient(
   rows: Row[],
   options: { fail?: boolean } = {},
 ): SupabaseClient {
   return {
     from(table: string) {
-      assertEquals(table, "ticket_types");
-      let out = [...rows];
+      let out = table === "events" ? [...EVENT_ROWS] : [...rows];
       const chain = {
         select: () => chain,
         in: (column: string, values: string[]) => {
@@ -264,15 +268,10 @@ Deno.test("#4599 B4: the server binder asks (DISCOUNT_PROPOSAL_INVALID) for an u
   assertEquals(failed.code, DISCOUNT_PROPOSAL_REFUSED_CODE);
 });
 
-Deno.test("#4599 B4: the stated-scope backstop accepts the narrowed Regular code on a multi-event brand", async () => {
-  const client = {
+function scopeClient(events: Row[], tiers: Row[]): SupabaseClient {
+  return {
     from(table: string) {
-      const rows: Row[] = table === "events"
-        ? [{ id: EVENT, title: "Night One" }, {
-          id: OTHER_EVENT,
-          title: "Night Two",
-        }]
-        : DB_ROWS;
+      const rows: Row[] = table === "events" ? events : tiers;
       const chain = {
         select: () => chain,
         eq: () => chain,
@@ -285,44 +284,99 @@ Deno.test("#4599 B4: the stated-scope backstop accepts the narrowed Regular code
       return chain;
     },
   } as unknown as SupabaseClient;
+}
+
+// Retest 18 (P1c): Detty and Amapiano both sell "Regular".
+const DETTY = EVENT;
+const AMAPIANO = OTHER_EVENT;
+const DETTY_REGULAR = REGULAR;
+const AMAPIANO_REGULAR = OTHER_REGULAR;
+const TWO_EVENTS: Row[] = [
+  { id: DETTY, title: "Detty December Weekend" },
+  { id: AMAPIANO, title: "Amapiano Sundays" },
+];
+const TWO_EVENT_TIERS: Row[] = [
+  { id: DETTY_REGULAR, name: "Regular", event_id: DETTY },
+  { id: VIP, name: "VIP", event_id: DETTY },
+  { id: AMAPIANO_REGULAR, name: "Regular", event_id: AMAPIANO },
+];
+const tierCode = (id: string) => ({
+  ...wholeEventCode(),
+  scope_kind: "items",
+  targets: [{ target_kind: "ticket_type", target_id: id }],
+});
+
+Deno.test("#4599 B4 retest 18 (P1c): the narrowed Regular code passes on its own event; the whole-event code does not", async () => {
   const stated = await resolveAriStatedScope(
-    client,
+    scopeClient(TWO_EVENTS, TWO_EVENT_TIERS),
     BRAND,
     "let the code only work for the regular ticket",
   );
   assert(stated);
   assertEquals(
-    [...(stated.targetIds ?? [])].sort(),
-    [OTHER_REGULAR, REGULAR].sort(),
-  );
-  const narrowed = {
-    ...wholeEventCode(),
-    scope_kind: "items",
-    targets: [{ target_kind: "ticket_type", target_id: REGULAR }],
-  };
-  assertEquals(
     proposalScopeIssue({
       toolName: "create_discount",
-      args: narrowed,
+      args: tierCode(DETTY_REGULAR),
       statedScope: stated,
+      codeEventIds: [DETTY],
     }),
     null,
   );
-  assertEquals(ariProposalMatchesStatedScope(narrowed, stated), true);
-  // The whole-event code is still refused by the backstop.
+  assertEquals(
+    ariProposalMatchesStatedScope(tierCode(DETTY_REGULAR), stated, [DETTY]),
+    true,
+  );
   assert(
     proposalScopeIssue({
       toolName: "create_discount",
       args: wholeEventCode(),
       statedScope: stated,
+      codeEventIds: [DETTY],
+    }) !== null,
+  );
+});
+
+Deno.test("#4599 B4 retest 18 (P1c): a Detty Regular code put on Amapiano's Regular is refused", async () => {
+  const stated = await resolveAriStatedScope(
+    scopeClient(TWO_EVENTS, TWO_EVENT_TIERS),
+    BRAND,
+    "Make it only for the Detty Regular tickets.",
+  );
+  assert(stated);
+  assertEquals(stated.targetIds, [DETTY_REGULAR]);
+  assert(
+    proposalScopeIssue({
+      toolName: "create_discount",
+      args: tierCode(AMAPIANO_REGULAR),
+      statedScope: stated,
     }) !== null,
   );
   assertEquals(
-    ariProposalMatchesStatedScope({
-      ...narrowed,
-      targets: [{ target_kind: "ticket_type", target_id: VIP }],
-    }, stated),
+    ariProposalMatchesStatedScope(tierCode(AMAPIANO_REGULAR), stated),
     false,
+  );
+  // The code was for Detty, the model picked Amapiano's Regular: refused.
+  const unnamed = await resolveAriStatedScope(
+    scopeClient(TWO_EVENTS, TWO_EVENT_TIERS),
+    BRAND,
+    "Make it only for the Regular tickets.",
+  );
+  assert(unnamed);
+  assert(
+    proposalScopeIssue({
+      toolName: "create_discount",
+      args: tierCode(AMAPIANO_REGULAR),
+      statedScope: unnamed,
+      codeEventIds: [DETTY],
+    }) !== null,
+  );
+  // No event anywhere and two events sell Regular: fail closed.
+  assert(
+    proposalScopeIssue({
+      toolName: "create_discount",
+      args: tierCode(AMAPIANO_REGULAR),
+      statedScope: unnamed,
+    }) !== null,
   );
 });
 
@@ -337,4 +391,130 @@ Deno.test("#4599 B4: every proposal path runs the ticket-scope check and the car
   const resolve = base.indexOf("await resolveAriStatedScope(");
   assert(bind > 0 && bind < resolve);
   assertMatch(source, /`\$\{row\.name\} tickets\$\{eventTitle\}`/);
+});
+
+// Retest 18: event tiers Regular, VIP, Regular Early Bird, Table for 4;
+// the proposal is the whole event.
+const REB = "33333333-3333-4333-8333-333333333334";
+const TABLE = "33333333-3333-4333-8333-333333333335";
+const TIERS4: DiscountEventTier[] = [
+  ...TIERS,
+  { id: REB, name: "Regular Early Bird", event_id: EVENT },
+  { id: TABLE, name: "Table for 4", event_id: EVENT },
+];
+
+function scope(text: string, tiers: DiscountEventTier[] = TIERS4) {
+  return discountTicketScope({
+    args: wholeEventCode({ code: "FREE5" }),
+    hostText: text,
+    tiers,
+    eventTitles: ["Detty December Weekend"],
+  });
+}
+
+function targetIds(text: string): string[] | string {
+  const verdict = scope(text);
+  if (verdict.kind === "retarget") {
+    return (verdict.args.targets as Array<{ target_id: string }>).map((t) =>
+      t.target_id
+    ).sort();
+  }
+  return verdict.kind;
+}
+
+Deno.test("#4599 B4 retest 18 (P1a): any exclusion asks, listing the event's ticket types", () => {
+  for (
+    const text of [
+      "100% off all but VIP tickets",
+      "free code for every ticket but VIP",
+      "100% off everything except regular",
+      "free for tickets other than VIP",
+      "make it free, not for VIP tickets",
+      "free for all tickets apart from VIP",
+      "free for everyone besides the VIP tickets",
+      "free for all tickets excluding Table for 4",
+      "not only regular tickets, all of them",
+    ]
+  ) {
+    const verdict = scope(text);
+    assertEquals(verdict.kind, "ask", text);
+    if (verdict.kind !== "ask") continue;
+    assertMatch(verdict.message, /Which ticket types should FREE5 cover\?/);
+    assertMatch(
+      verdict.message,
+      /Regular, VIP, Regular Early Bird or Table for 4/,
+    );
+  }
+});
+
+Deno.test("#4599 B4 retest 18 (P1b): plurals and possessives of a ticket type resolve to it", () => {
+  for (
+    const text of [
+      "100% off regulars only",
+      "free for the regular ones",
+      "make it free for regular's tickets",
+      "Create a 100% code for regular tickets for five people only",
+      "100% off, only for the regular ticket",
+      "NGN 5,000 off regular tickets",
+    ]
+  ) assertEquals(targetIds(text), [REGULAR], text);
+  assertEquals(targetIds("free code, VIP only"), [VIP]);
+  assertEquals(targetIds("VIPs only"), [VIP]);
+  assertEquals(targetIds("free Table for 4 tickets only"), [TABLE]);
+  assertEquals(targetIds("free code for Regular Early Bird tickets"), [REB]);
+  assertEquals(targetIds("100% off only regular early bird tickets"), [REB]);
+});
+
+Deno.test("#4599 B4 retest 18 (P1b): a ticket-type word that names no one type asks; never a whole-event code", () => {
+  for (
+    const text of [
+      "only early bird tickets free",
+      "Give our regular customers 10% off",
+      "a regular discount of 10%",
+      "free for VIP or regular",
+      "100% off only student tickets",
+      "students only",
+      "free for the General tickets",
+      "free for the early bird tickets",
+    ]
+  ) assertEquals(scope(text).kind, "ask", text);
+  assertEquals(
+    scope("free for the General tickets", [
+      ...TIERS4,
+      {
+        id: "33333333-3333-4333-8333-333333333336",
+        name: "General Admission",
+        event_id: EVENT,
+      },
+    ]).kind,
+    "ask",
+  );
+});
+
+Deno.test("#4599 B4 retest 18 (P2): several named types are all covered", () => {
+  for (
+    const text of [
+      "free for VIP and regular tickets",
+      "regular and VIP tickets free",
+      "only VIP and Regular",
+      "free for VIP, Regular and Table for 4 tickets",
+    ]
+  ) {
+    const ids = targetIds(text);
+    assert(Array.isArray(ids), text);
+    assert(ids.includes(VIP) && ids.includes(REGULAR), text);
+  }
+  assertEquals(
+    targetIds("free for VIP, Regular and Table for 4 tickets"),
+    [REGULAR, VIP, TABLE].sort(),
+  );
+});
+
+Deno.test("#4599 B4 retest 18: no ticket words keeps the whole-event code (unchanged)", () => {
+  for (
+    const text of [
+      "Create a 100% code for Detty, 5 uses",
+      "100% off only for Detty",
+    ]
+  ) assertEquals(scope(text).kind, "unchanged", text);
 });

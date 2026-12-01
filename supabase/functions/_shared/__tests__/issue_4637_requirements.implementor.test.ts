@@ -1,6 +1,7 @@
 // MINGLA-INVARIANT: I-ARI-DISCOUNT-SCOPE-NOT-BROADER-THAN-STATED | issue #4637 | A discount proposal's targets are never broader than a scope the host stated.
 
 import {
+  assert,
   assertEquals,
   assertExists,
   assertStringIncludes,
@@ -226,9 +227,10 @@ Deno.test("agent-chat resolves and reuses canonical scope identity", async () =>
   assertStringIncludes(source, "turnRoute.statedValues.applies_to");
   assertStringIncludes(source, "ariProposalMatchesStatedScope(");
   assertStringIncludes(source, "statedScope: proposalStatedScope");
-  assertStringIncludes(
-    source,
-    "ariProposalMatchesStatedScope(args.toolArgs, proposalStatedScope)",
+  // #4599 retest 18 (P1c): the proposal's own events ride along.
+  assert(
+    /ariProposalMatchesStatedScope\(\s*args\.toolArgs,\s*proposalStatedScope,\s*codeEventIds\.get\(0\)/
+      .test(source),
   );
 });
 

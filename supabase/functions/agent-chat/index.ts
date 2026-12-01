@@ -10631,6 +10631,28 @@ async function commitPendingTurnBase(args: {
   // #4599 B4 (I-ARI-DISCOUNT-NAMED-TIER-ONLY): every discount proposal path
   // ends here. A code the host limited to a ticket type targets only that
   // ticket type, or Ari asks; a whole-event code is never built for it.
+  // #4599 retest 18 (P1c): the events each proposal is for, read before any
+  // narrowing, so the scope backstop can hold a ticket type to its event.
+  const codeEventIdsOf = (item: Record<string, unknown>): string[] =>
+    Array.isArray(item.targets)
+      ? item.targets.flatMap((raw) => {
+        const target = raw && typeof raw === "object" && !Array.isArray(raw)
+          ? raw as Record<string, unknown>
+          : null;
+        return target?.target_kind === "event" &&
+            typeof target.target_id === "string"
+          ? [target.target_id]
+          : [];
+      })
+      : [];
+  const codeEventIds = new Map<number, string[]>(
+    (args.batchItems?.length
+      ? args.batchItems
+      : [{ index: 0, args: args.toolArgs }]).map((item) => [
+        item.index,
+        codeEventIdsOf(item.args),
+      ]),
+  );
   if (args.toolName === "create_discount") {
     try {
       if (args.batchItems?.length) {
@@ -10699,6 +10721,7 @@ async function commitPendingTurnBase(args: {
           hostText: scopeText,
           statedScope: proposalStatedScope,
           scopeReadFailed: Boolean(scopeRowsError),
+          codeEventIds: codeEventIds.get(item.index) ?? [],
         })
       ).find((issue) => issue !== null) ?? null;
   if (scopeIssue) {
@@ -10754,7 +10777,11 @@ async function commitPendingTurnBase(args: {
     { ...args.toolArgs, ...baseProposalContext },
     {
       satisfiedKeys: !scopeRowsError &&
-          ariProposalMatchesStatedScope(args.toolArgs, proposalStatedScope)
+          ariProposalMatchesStatedScope(
+            args.toolArgs,
+            proposalStatedScope,
+            codeEventIds.get(0) ?? [],
+          )
         ? (args.requirements ?? []).filter((item) => item.kind === "scope").map(
           (item) => item.key,
         )
