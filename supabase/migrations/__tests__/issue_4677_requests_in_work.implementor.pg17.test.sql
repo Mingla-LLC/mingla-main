@@ -1,6 +1,8 @@
 -- MINGLA-INVARIANT: I-4677-APP-ERROR-AUTHENTICATED-ONLY | issue #4677 | report_app_error acts only for signed-in Host brand members and teammates, refuses tokens with a colon, drops a non-member brand, caps 30 reports per user an hour, 5 new errors per user a day and 200 per error an hour, titles from a server map only, and never raises (T-AUTH, T-VALID, T-BRAND, T-RATE, T-CAPS, T-TITLE).
 -- MINGLA-INVARIANT: I-4677-REQUEST-ALWAYS-PEOPLED | issue #4677 | an automatic request (app error or host conversation) is owned by every listed request owner on the team (Seth and Taofeek; whoever is left when one is not) with one watcher who is not an owner, making one never fails the host's write, and with no owner on the team the conversation or app error is still listed unowned in the Support panel (T-CREATE, T-NOFAIL, T-PEOPLE, T-UNOWNED here).
--- MINGLA-INVARIANT: I-4677-REQUEST-TITLE-FROM-HOST | issue #4677 | a host's request is titled from the host's first message (first line with words, links removed, at most 80 characters with an ellipsis), else "Message from {first name} ({brand})"; staff-typed, internal and app error titles are never replaced, nor a title someone retyped (T-TITLE-MSG here).
+-- MINGLA-INVARIANT: I-4677-REQUEST-TITLE-FROM-HOST | issue #4677 | a host's request card is titled "Message from {first name} ({brand})" and never carries the host's words; the Support panel shows admins and Support staff the host's first message instead (first line with words, links removed, at most 80 characters with an ellipsis) and Work-board-only teammates the card title; staff-typed, internal and app error titles are never replaced, nor a title someone retyped (T-TITLE-MSG, T-TITLE-ROLE here).
+-- MINGLA-INVARIANT: I-4677-SAFE-TAKEOVER | issue #4677 | claim_support_ticket refuses (PT409 claimed_by_other, the holder's name) a conversation another staff member holds unless take_over is true, the two-argument form never takes over, a takeover writes an internal note, and the host sees "{name} from Mingla joined" (T-CLAIM here).
+-- MINGLA-INVARIANT: I-4677-ONE-ASSIGNEE | issue #4677 | a request's conversation holder (assigned_staff_id) is its first owner and the owners move the holder: claim or takeover makes the claimer an owner and drops a previous holder who is not a default owner, default owners stay co-owners, taking the holder off hands it on or back to the queue, adding a Support owner to an unclaimed request makes them the holder (T-ASSIGN here).
 -- MINGLA-INVARIANT: I-4677-STATUS-COLUMN-SYNC | issue #4677 | a request with one host conversation is Waiting on us (To do, conversation open), Waiting on host (In progress, conversation pending) or Closed (Done); Send and wait, a host reply, a board move and the Status picker keep the two in step both ways, quietly, and a plain Send keeps it Waiting on us; bug tickets with several conversations and internal requests are never synced (T-SYNC here).
 -- MINGLA-INVARIANT: I-4677-REQUESTS-STAFF-ONLY | issue #4677 | the Support panel and request rows are read only by Support staff and Work board users, and host words only by Support staff (T-RLS, T-LIST here).
 --
@@ -39,6 +41,12 @@
 --   T-TITLE-MSG walkthrough: titles from the host's first message (links,
 --              empty, long), the fallback, staff-typed and retyped titles
 --              kept, the pre-walkthrough title backfilled.
+--   T-CLAIM    live support: Take it, refusal with the holder's name,
+--              takeover with its note, "{name} from Mingla joined", the
+--              unclaimed queue first and counted, the old two-argument claim.
+--   T-ASSIGN   live support: one assignee, owners and holder in step both ways.
+--   T-TITLE-ROLE the host's first line reaches admins and Support staff
+--              only; the card title never carries it.
 --   T-SYNC     walkthrough: status and board column in step both ways;
 --              Send keeps Waiting on us; Send and wait, host reply, board
 --              moves (quiet), close and reopen; bug tickets and internal
@@ -173,7 +181,12 @@ begin
                            'public.issue_4677_team_candidates()', 'public.issue_4677_conversation_title(uuid)', 'public.issue_4677_code_label(text)',
                            'public.issue_4677_screen_label(text)', 'public.issue_4677_app_error_title(text,text)',
                            'public.issue_4677_message_title(text)', 'public.issue_4677_host_fallback_title(uuid)', 'public.issue_4677_request_title_follow(uuid)',
-                           'public.issue_4677_request_conversation(uuid)', 'public.issue_4677_request_card_follow(uuid,text,text)'] loop
+                           'public.issue_4677_request_conversation(uuid)', 'public.issue_4677_request_card_follow(uuid,text,text)',
+                           'public.issue_4677_host_words_title(uuid)', 'public.issue_4677_display_title(text,boolean,text,boolean,uuid,integer)',
+                           'public.issue_4677_staff_name(uuid)', 'public.issue_4677_user_team_email(uuid)', 'public.issue_4677_team_user(text)',
+                           'public.issue_4677_is_default_owner(text)', 'public.issue_4677_joined_line(uuid,uuid)',
+                           'public.issue_4677_assignee_to_cards(uuid,uuid,uuid)', 'public.issue_4677_owners_to_assignee(uuid,text)',
+                           'public.claim_support_ticket(uuid,uuid,boolean)'] loop
     perform pg_temp.chk('T-AUTH', f || ': internal, authenticated cannot execute', has_function_privilege('authenticated', f, 'EXECUTE')::text, 'false');
   end loop;
 end;
@@ -331,8 +344,8 @@ begin
   perform pg_temp.chk('T-CONV', 'request: ticket, question, Payouts, from a conversation',
     (select w.kind || '/' || t.ticket_type || '/' || t.product_area || '/' || t.created_from from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where w.id = v_card),
     'ticket/question/Payouts/conversation');
-  -- Walkthrough (Seth): the title is the host's first message.
-  perform pg_temp.chk('T-CONV', 'title is the host''s first message', (select title from public.ops_work_cards where id = v_card), 'My payout account still says pending.');
+  -- Walkthrough (Seth), then his privacy call: the card is titled plainly; the host's words are not on it.
+  perform pg_temp.chk('T-CONV', 'the card title is the plain one, never the host''s words', (select title from public.ops_work_cards where id = v_card), public.issue_4677_host_fallback_title(v_st));
   perform pg_temp.chk('T-CONV', 'no host words in the instructions', (select (instructions like '%pending%')::text from public.ops_work_cards where id = v_card), 'false');
   perform pg_temp.chk('T-CONV', 'owners Seth and Taofeek, watcher a teammate',
     pg_temp.ppl(v_card, 'owner') || '/' || pg_temp.ppl(v_card, 'watcher'),
@@ -814,11 +827,16 @@ begin
   insert into public.conversations (id, type, linked_entity_type, name, created_by) values (v_conv9, 'group', 'support', 'No name', pg_temp.uid('cus2'));
   insert into public.support_tickets (id, requester_user_id, requester_segment, subject, status, conversation_id, origin, visibility, created_by, last_sender_kind)
   values (v_st9, pg_temp.uid('cus2'), 'business', 'No name', 'new', v_conv9, 'customer', 'person', pg_temp.uid('cus2'), 'customer');
+  -- (an earlier open "Message from a host" makes this one "Message from a host (Conversation N)")
   perform pg_temp.chk('T-TITLE-MSG', 'no name, no brand, no message yet: Message from a host',
-    (select w.title from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st9), 'Message from a host');
+    (select w.title from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st9),
+    public.issue_4677_free_title('Message from a host', v_st9));
   insert into public.messages (conversation_id, sender_id, content, message_type) values (v_conv9, pg_temp.uid('cus2'), E'Refunds for the no-name host\nI need help', 'text');
-  perform pg_temp.chk('T-TITLE-MSG', 'the first message, when it comes, names the request',
-    (select w.title from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st9), 'Refunds for the no-name host');
+  perform pg_temp.lk('T-TITLE-MSG', 'the first message, when it comes, never goes on the card',
+    (select w.title from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st9), 'Message from a host (Conversation %)');
+  perform pg_temp.chk('T-TITLE-MSG', 'Support staff read the request by that first message',
+    (select x->>'title' from jsonb_array_elements((pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb)->'rows') x
+      where (x->>'support_ticket_id')::uuid = v_st9), 'Refunds for the no-name host');
   -- A later host message never renames a request that has its title.
   select conversation_id into v_conv from public.support_tickets where id = v_st;
   update public.ops_work_cards set title = 'Bisi: dec 13 link question' where id = v_card;
@@ -828,18 +846,30 @@ begin
   update public.ops_work_cards set title = format('Host request from Harmattan Club T4677 (Conversation %s)', (select ticket_number from public.support_tickets where id = pg_temp.id('ST')))
    where id = pg_temp.id('REQ');
   v_n := public.issue_4677_request_title_follow(pg_temp.id('ST'));
-  perform pg_temp.chk('T-TITLE-MSG', 'backfill: the old automatic title becomes the first message (even on a closed request)',
-    v_n::text || '/' || (select title from public.ops_work_cards where id = pg_temp.id('REQ')), '1/My payout account still says pending.');
+  perform pg_temp.chk('T-TITLE-MSG', 'backfill: the old automatic title becomes the plain title (even on a closed request)',
+    v_n::text || '/' || (select title from public.ops_work_cards where id = pg_temp.id('REQ')), '1/' || public.issue_4677_host_fallback_title(pg_temp.id('ST')));
   perform pg_temp.chk('T-TITLE-MSG', 'backfill is idempotent', public.issue_4677_request_title_follow(pg_temp.id('ST'))::text, '0');
-  -- Two hosts open with the same words: both get a request; the second is told apart by its number.
+  -- An earlier build stored the host's words on the card: the data step puts the plain title back.
+  update public.ops_work_cards set title = 'Bisi asks about the Dec 13 link' where id = v_card;
+  update public.ops_work_cards set title = 'Refunds for the no-name host'
+   where id = (select l.card_id from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st9);
+  v_n := public.issue_4677_request_title_follow(v_st9);
+  perform pg_temp.lk('T-TITLE-MSG', 'backfill: a card carrying the host''s first line takes the plain title',
+    v_n::text || '/' || (select w.title from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st9),
+    '1/Message from a host (Conversation %)');
+  perform pg_temp.chk('T-TITLE-MSG', 'a retyped title that is not the first line stays', public.issue_4677_request_title_follow(v_st)::text, '0');
+  -- One host writes twice: both get a request; the second is told apart by its number.
   v_st9 := gen_random_uuid();
   perform pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st9, 'host', 'events', 'Hi', 'Hello there'));
   v_st := gen_random_uuid();
-  perform pg_temp.as_('cus2', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st, 'host', 'events', 'Hi', 'Hello there'));
-  perform pg_temp.chk('T-TITLE-MSG', 'same first words: both requests made, the second with its conversation number',
+  perform pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st, 'host', 'events', 'Hi', 'Hello there'));
+  perform pg_temp.chk('T-TITLE-MSG', 'same host twice: both requests made, the second with its conversation number',
     (select string_agg(w.title, ' | ' order by w.created_at, w.number) from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id
       where l.kind = 'support_conversation' and l.target_id in (v_st9, v_st)),
-    'Hello there | Hello there (Conversation ' || (select ticket_number from public.support_tickets where id = v_st) || ')');
+    'Message from Bisi | Message from Bisi (Conversation ' || (select ticket_number from public.support_tickets where id = v_st) || ')');
+  perform pg_temp.chk('T-TITLE-MSG', 'Support staff read both by the host''s words',
+    (select string_agg(x->>'title', ' | ') from jsonb_array_elements((pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb)->'rows') x
+      where (x->>'support_ticket_id')::uuid in (v_st9, v_st)), 'Hello there | Hello there');
   -- Internal and staff-started titles stay.
   perform pg_temp.chk('T-TITLE-MSG', 'internal: the staff subject', (select title like 'Internal: Check the refund rule before Friday (Conversation %)' from public.ops_work_cards where id = pg_temp.id('INT'))::text, 'true');
   perform pg_temp.chk('T-TITLE-MSG', 'internal: never retitled', public.issue_4677_request_title_follow(
@@ -941,6 +971,166 @@ begin
   values (v_st3, pg_temp.uid('cus'), 'business', 'Old one', 'pending', v_st2, 'staff', 'person', pg_temp.uid('tao'), 'staff', pg_temp.id('BRAND'));
   v_card := public.issue_4677_request_for_conversation(v_st3, false);
   perform pg_temp.chk('T-SYNC', 'backfill: a pending conversation starts In progress', (select status from public.ops_work_cards where id = v_card), 'doing');
+end;
+$t$;
+
+-- ───────────────────────────── T-CLAIM / T-ASSIGN / T-TITLE-ROLE ─────────────────────────────
+-- Live support (Seth's walkthrough additions 1, 2, 3, 5): Take it, safe
+-- takeover, one assignee, "{name} from Mingla joined", the host's words for
+-- admins and Support staff only.
+do $t$
+declare
+  v text; j jsonb; r jsonb; v_st uuid; v_card uuid; v_conv uuid; v_state text; v_detail text; v_msgs bigint; v_rev bigint;
+  v_kun_email text := pg_temp.email('kun'); v_tao_email text := pg_temp.email('tao'); v_sth_email text := pg_temp.email('sth');
+begin
+  insert into public.profiles (id, display_name) values (pg_temp.uid('kun'), 'Kunle Adeyemi') on conflict (id) do update set display_name = excluded.display_name;
+  update public.support_staff set display_name = 'Taofeek B' where user_id = pg_temp.uid('tao');
+  v_st := gen_random_uuid();
+  v := pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L, %L::uuid[], %L::jsonb, %L::uuid)::text',
+    v_st, 'host', 'payouts', 'Claim', E'Payout to the wrong bank\nPlease help', '{}', '{}', pg_temp.id('BRAND')));
+  if v is distinct from v_st::text then raise exception 'T-CLAIM setup: %', v; end if;
+  select l.card_id into v_card from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st;
+  select conversation_id into v_conv from public.support_tickets where id = v_st;
+
+  -- The queue.
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  select x into r from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card;
+  perform pg_temp.chk('T-CLAIM', 'a new host request is unclaimed and Take it applies', (r->>'unclaimed') || '/' || (r->>'claimable') || '/' || coalesce(r->>'assignee', 'none'), 'true/true/none');
+  perform pg_temp.chk('T-CLAIM', 'unclaimed requests come first in Open',
+    (select bool_and(not (x->>'unclaimed')::boolean) from jsonb_array_elements(j->'rows') with ordinality x(x, o)
+      where o > (select coalesce(max(o2), 0) from jsonb_array_elements(j->'rows') with ordinality y(y, o2) where (y->>'unclaimed')::boolean))::text
+    || '/' || (j->'rows'->0->>'unclaimed'), 'true/true');
+  perform pg_temp.chk('T-CLAIM', 'the Unclaimed count matches the unclaimed rows',
+    (j->'counts'->>'unclaimed'), (select count(*)::text from jsonb_array_elements(j->'rows') x where (x->>'unclaimed')::boolean));
+  perform pg_temp.chk('T-TITLE-ROLE', 'Support staff read the request by the host''s first line', r->>'title', 'Payout to the wrong bank');
+  j := pg_temp.person('ray', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-TITLE-ROLE', 'a Work-board-only teammate reads "Message from {first name} ({brand})"',
+    (select x->>'title' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), 'Message from Bisi (Harmattan Club T4677)');
+  j := pg_temp.person('sth', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-TITLE-ROLE', 'an admin reads the host''s first line',
+    (select x->>'title' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), 'Payout to the wrong bank');
+  v := pg_temp.person('ray', format('select public.ops_work_get(%L::uuid, null)::text', v_card));
+  perform pg_temp.chk('T-TITLE-ROLE', 'the Work card itself never carries the host''s words', (v like '%wrong bank%')::text || '/' || (v::jsonb->'card'->>'title'), 'false/Message from Bisi (Harmattan Club T4677)');
+  perform pg_temp.chk('T-TITLE-ROLE', 'nor its "New request" notice',
+    (select count(*)::text from public.team_mentions n where n.body_excerpt like '%wrong bank%'), '0');
+
+  -- Take it.
+  select count(*) into v_msgs from public.messages where conversation_id = v_conv;
+  j := public.claim_support_ticket(v_st, pg_temp.uid('kun'), false);
+  perform pg_temp.chk('T-CLAIM', 'Take it: claimed', j->>'status', 'claimed');
+  perform pg_temp.chk('T-CLAIM', 'the conversation is Kunle''s, open, Kunle a participant',
+    (select (assigned_staff_id = pg_temp.uid('kun'))::text || '/' || status from public.support_tickets where id = v_st)
+    || '/' || exists (select 1 from public.conversation_participants where conversation_id = v_conv and user_id = pg_temp.uid('kun'))::text, 'true/open/true');
+  perform pg_temp.chk('T-CLAIM', 'the host sees "Kunle Adeyemi from Mingla joined" (a system line, no sender)',
+    (select string_agg(content || ':' || message_type || ':' || coalesce(sender_id::text, 'none') || ':' || coalesce(is_internal, false)::text, ' | ')
+       from public.messages where conversation_id = v_conv and created_at >= now() and message_type = 'system'),
+    'Kunle Adeyemi from Mingla joined:system:none:false');
+  perform pg_temp.chk('T-CLAIM', 'Take it writes no note', (select count(*)::text from public.messages where conversation_id = v_conv and is_internal), '0');
+  perform pg_temp.chk('T-ASSIGN', 'the claimer is an owner beside the default owners', pg_temp.ppl(v_card, 'owner'), v_kun_email || ',' || v_sth_email || ',' || v_tao_email);
+  perform pg_temp.chk('T-ASSIGN', 'a watcher is kept who is not an owner', (pg_temp.ppl(v_card, 'watcher') is not null and not (v_kun_email = any (public.ops_card_people(v_card, 'watcher'))))::text, 'true');
+  perform pg_temp.chk('T-ASSIGN', 'the change is on the card as Mingla',
+    (select count(*)::text from public.ops_work_events where card_id = v_card and action = 'people' and body = 'Kunle Adeyemi has this request now.'), '1');
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  select x into r from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card;
+  perform pg_temp.chk('T-CLAIM', 'the panel: Kunle has it, first owner, no longer unclaimed',
+    (r->'assignee'->>'name') || '/' || (r->'owners'->0->>'email') || '/' || (r->>'unclaimed') || '/' || (r->'assignee'->>'me'), 'Kunle Adeyemi/' || v_kun_email || '/false/false');
+  j := pg_temp.person('kun', 'select public.issue_4677_requests(''mine'')::text')::jsonb;
+  perform pg_temp.chk('T-CLAIM', 'Kunle sees it in Mine, marked his',
+    (select x->'assignee'->>'me' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), 'true');
+
+  -- Someone else: refused with the holder's name; nothing changes.
+  select count(*) into v_msgs from public.messages where conversation_id = v_conv;
+  begin
+    perform public.claim_support_ticket(v_st, pg_temp.uid('tao'), false);
+    v_state := 'no error';
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate, v_detail = pg_exception_detail;
+    v_state := v_state || ':' || sqlerrm;
+  end;
+  perform pg_temp.chk('T-CLAIM', 'another staff member is refused: PT409 claimed_by_other', v_state, 'PT409:claimed_by_other');
+  perform pg_temp.chk('T-CLAIM', 'the refusal names the holder', v_detail, 'Kunle Adeyemi');
+  perform pg_temp.chk('T-CLAIM', 'a refusal changes nothing',
+    (select (assigned_staff_id = pg_temp.uid('kun'))::text from public.support_tickets where id = v_st) || '/'
+    || ((select count(*) from public.messages where conversation_id = v_conv) - v_msgs)::text || '/' || pg_temp.ppl(v_card, 'owner'),
+    'true/0/' || v_kun_email || ',' || v_sth_email || ',' || v_tao_email);
+  begin
+    perform public.claim_support_ticket(v_st, pg_temp.uid('tao'));
+    v_state := 'no error';
+  exception when others then
+    v_state := sqlstate || ':' || sqlerrm;
+  end;
+  perform pg_temp.chk('T-CLAIM', 'the old two-argument claim never takes over', v_state, 'PT409:claimed_by_other');
+  perform pg_temp.chk('T-AUTH', 'claim_support_ticket (both forms) stays service-role only',
+    has_function_privilege('authenticated', 'public.claim_support_ticket(uuid,uuid,boolean)', 'EXECUTE')::text || '/'
+    || has_function_privilege('anon', 'public.claim_support_ticket(uuid,uuid,boolean)', 'EXECUTE')::text || '/'
+    || has_function_privilege('authenticated', 'public.claim_support_ticket(uuid,uuid)', 'EXECUTE')::text, 'false/false/false');
+
+  -- Take over: a note, the host told, the owners follow (Kunle, not a default owner, leaves; Seth stays).
+  j := public.claim_support_ticket(v_st, pg_temp.uid('tao'), true);
+  perform pg_temp.chk('T-CLAIM', 'Take over: took over from Kunle', (j->>'status') || '/' || (j->>'took_over_from_name'), 'took_over/Kunle Adeyemi');
+  perform pg_temp.chk('T-CLAIM', 'the takeover note: internal, from Taofeek',
+    (select string_agg(content || ':' || is_internal::text || ':' || (sender_id = pg_temp.uid('tao'))::text, ' | ') from public.messages where conversation_id = v_conv and is_internal),
+    'Taofeek B took over from Kunle Adeyemi.:true:true');
+  perform pg_temp.chk('T-CLAIM', 'the host sees Taofeek joined',
+    (select count(*)::text from public.messages where conversation_id = v_conv and message_type = 'system' and content = 'Taofeek B from Mingla joined'), '1');
+  perform pg_temp.chk('T-ASSIGN', 'takeover: the previous holder leaves the owners, default owners stay', pg_temp.ppl(v_card, 'owner'), v_sth_email || ',' || v_tao_email);
+  j := pg_temp.person('kun', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-ASSIGN', 'the new holder is listed first',
+    (select (x->'owners'->0->>'email') || '/' || (x->'assignee'->>'name') from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), v_tao_email || '/Taofeek B');
+  -- Claiming what is already yours changes nothing.
+  select count(*) into v_msgs from public.messages where conversation_id = v_conv;
+  j := public.claim_support_ticket(v_st, pg_temp.uid('tao'), false);
+  perform pg_temp.chk('T-CLAIM', 'claiming your own: already_yours, nothing written',
+    (j->>'status') || '/' || ((select count(*) from public.messages where conversation_id = v_conv) - v_msgs)::text, 'already_yours/0');
+
+  -- Owners to holder: an admin puts Kunle back and takes Taofeek off; Kunle holds it.
+  select revision into v_rev from public.ops_work_cards where id = v_card;
+  v := pg_temp.person('sth', format('select public.ops_work_update(%L::uuid, %L::jsonb, %s, %L)::text', v_card,
+    jsonb_build_object('owners', jsonb_build_array(v_sth_email, v_kun_email)), v_rev, 'T4677-assign-0001'));
+  perform pg_temp.chk('T-ASSIGN', 'owners changed by a person', pg_temp.ppl(v_card, 'owner'), v_kun_email || ',' || v_sth_email);
+  perform pg_temp.chk('T-ASSIGN', 'the holder taken off: the Support owner added takes the conversation',
+    (select (assigned_staff_id = pg_temp.uid('kun'))::text from public.support_tickets where id = v_st), 'true');
+  perform pg_temp.chk('T-ASSIGN', 'and the host sees Kunle joined again',
+    (select count(*)::text from public.messages where conversation_id = v_conv and message_type = 'system' and content = 'Kunle Adeyemi from Mingla joined'), '2');
+  -- Only default owners left: back in the queue.
+  select revision into v_rev from public.ops_work_cards where id = v_card;
+  v := pg_temp.person('sth', format('select public.ops_work_update(%L::uuid, %L::jsonb, %s, %L)::text', v_card,
+    jsonb_build_object('owners', jsonb_build_array(v_sth_email)), v_rev, 'T4677-assign-0002'));
+  perform pg_temp.chk('T-ASSIGN', 'only a default owner left: nobody holds it, it is unclaimed again',
+    (select coalesce(assigned_staff_id::text, 'none') from public.support_tickets where id = v_st) || '/'
+    || (select x->>'unclaimed' from jsonb_array_elements((pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb)->'rows') x where (x->>'card_id')::uuid = v_card),
+    'none/true');
+  -- A default owner listed never becomes the holder; a Support owner added to an unclaimed request does.
+  perform pg_temp.chk('T-ASSIGN', 'a default owner is never made the holder by being listed', public.issue_4677_owners_to_assignee(v_card, v_sth_email)::text, null);
+  select revision into v_rev from public.ops_work_cards where id = v_card;
+  v := pg_temp.person('sth', format('select public.ops_work_update(%L::uuid, %L::jsonb, %s, %L)::text', v_card,
+    jsonb_build_object('owners', jsonb_build_array(v_sth_email, v_kun_email)), v_rev, 'T4677-assign-0003'));
+  perform pg_temp.chk('T-ASSIGN', 'adding a Support owner to an unclaimed request makes them the holder',
+    (select (assigned_staff_id = pg_temp.uid('kun'))::text from public.support_tickets where id = v_st), 'true');
+  -- The two triggers never echo: the guard is reset.
+  perform pg_temp.chk('T-ASSIGN', 'the sync guard is left as it was found', coalesce(current_setting('mingla.support_assign_sync', true), ''), '');
+end;
+$t$;
+
+-- T-CLAIM: a conversation listed unowned (no request yet) opens its request when claimed, owned by the claimer.
+do $t$
+declare v_st uuid; v_conv uuid; v_card uuid; v_list text[];
+begin
+  select owner_emails into v_list from public.ops_request_settings where id;
+  update public.ops_request_settings set owner_emails = array['nobody.t4677@test.local'] where id;
+  v_st := gen_random_uuid(); v_conv := gen_random_uuid();
+  insert into public.conversations (id, type, linked_entity_type, name, created_by) values (v_conv, 'group', 'support', 'Unowned', pg_temp.uid('cus'));
+  insert into public.support_tickets (id, requester_user_id, requester_segment, subject, status, conversation_id, origin, visibility, created_by, last_sender_kind)
+  values (v_st, pg_temp.uid('cus'), 'business', 'Unowned', 'new', v_conv, 'customer', 'person', pg_temp.uid('cus'), 'customer');
+  perform pg_temp.chk('T-CLAIM', 'with no default owner on the team, the conversation waits unowned',
+    (select count(*)::text from public.ops_work_links where kind = 'support_conversation' and target_id = v_st), '0');
+  perform pg_temp.chk('T-CLAIM', 'the unowned row is unclaimed and Take it applies',
+    (select (x->>'unclaimed') || '/' || (x->>'claimable') from jsonb_array_elements((pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb)->'rows') x
+      where (x->>'support_ticket_id')::uuid = v_st), 'true/true');
+  perform public.claim_support_ticket(v_st, pg_temp.uid('kun'), false);
+  select l.card_id into v_card from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st;
+  perform pg_temp.chk('T-CLAIM', 'claimed: its request opens, owned by the claimer', coalesce(pg_temp.ppl(v_card, 'owner'), 'no card'), pg_temp.email('kun'));
+  update public.ops_request_settings set owner_emails = v_list where id;
 end;
 $t$;
 

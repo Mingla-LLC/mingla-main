@@ -13,6 +13,7 @@
     "next_update": "Next update {{when}}",
     "updated": "Updated {{when}}",
     "online": "Support is online",
+    "online_reply_time": "Usually replies within a few minutes",
     "away": "Support is away. We'll reply when we're back."
   },
   "status": {

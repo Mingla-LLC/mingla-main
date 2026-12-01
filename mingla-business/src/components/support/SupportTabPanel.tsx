@@ -77,21 +77,29 @@ export type SupportTabPanelProps = {
   singleColumn?: boolean;
 };
 
-/** #3720 — "Support is online" / away, from `useSupportIsOnline`. */
+/**
+ * #3720 — "Support is online" / away, from `useSupportIsOnline`. #4677: online
+ * adds "Usually replies within a few minutes"; the away line is unchanged.
+ */
+export function supportOnlineLine(online: boolean): string {
+  return online
+    ? `${supportCopy("panel.online")} · ${supportCopy("panel.online_reply_time")}`
+    : supportCopy("panel.away");
+}
+
 export const SupportOnlineBanner: React.FC = () => {
   const { online, isLoading } = useSupportIsOnline();
   if (isLoading) return null;
+  const line = supportOnlineLine(online);
   return (
     <View
       style={[styles.banner, online ? styles.bannerOnline : styles.bannerAway]}
       accessibilityRole="text"
-      accessibilityLabel={online ? supportCopy("panel.online") : supportCopy("panel.away")}
+      accessibilityLabel={line}
       testID="support-online-banner"
     >
       <View style={[styles.bannerDot, online ? styles.bannerDotOnline : styles.bannerDotAway]} />
-      <Text style={styles.bannerText}>
-        {online ? supportCopy("panel.online") : supportCopy("panel.away")}
-      </Text>
+      <Text style={styles.bannerText}>{line}</Text>
     </View>
   );
 };

@@ -18,6 +18,13 @@
 // request with no conversation. Nothing is stored in the browser.
 // The "Available for support" switch (the support rota, alerts) moved here
 // from the retired Support page header, unchanged.
+// Live support (Seth's walkthrough additions, lib/supportLive.js): unclaimed
+// requests come first (the queue) with an Unclaimed count; "Take it" claims a
+// request's conversation (support-claim; the server makes the claimer its
+// first owner), "Take over" asks first ("Kunle has this. Take over?"); the
+// list and the open thread follow realtime changes (polling stays the
+// fallback); presence shows "Ray is viewing"; Send warns when another staff
+// reply arrived since the thread was loaded.
 // Reported enquiries (#4111) stay with Support: Support staff see them under
 // the list, with Dismiss and Block everywhere (the same RPCs as before).
 const REPORTED_SERVICE = Object.freeze({ listReportedEnquiries, dismissEnquiryReport, blockEnquirySenderEverywhere });
@@ -31,7 +38,10 @@ import { Spinner } from "../ui/Spinner";
 import { LoadError } from "../ui/LoadError";
 import { useToast } from "../../context/ToastContext";
 import * as ops from "../../services/opsService";
-import { getSupportTicket, listTicketThread, loadInboxLookups, markWebsiteRequestReady, sendSupportMessage, signAttachmentUrls } from "../../services/supportDeskService";
+import { claimSupportConversation, getSupportTicket, listTicketThread, loadInboxLookups, markWebsiteRequestReady, sendSupportMessage, signAttachmentUrls } from "../../services/supportDeskService";
+import { supabase } from "../../lib/supabase";
+import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
+import { assigneeWords, claimAction, claimedWords, latestMessageAt, newerReplyWords, newerStaffReply, subscribeConversation, takeOverWords, unclaimedCount, viewingWords } from "../../lib/supportLive";
 import { SupportThread } from "../support/SupportThread";
 import { SupportComposer } from "../support/SupportComposer";
 import { WebsiteRequestBox } from "../support/WebsiteRequestBox";
@@ -114,6 +124,64 @@ function OwnerInitials({ people }) {
   );
 }
 
+/**
+ * #4677 live support: who has a request. "Unclaimed" (the queue) when its
+ * conversation has nobody yet, "Kunle has this" / "You have this" when
+ * someone does, else the owners (a request with no conversation).
+ */
+function AssigneeTag({ row }) {
+  const words = assigneeWords(row);
+  if (words === "Unclaimed") return <span data-unclaimed="" className={`${TAG} ${TAG_TONE.us}`}>Unclaimed</span>;
+  if (words) return <span data-assignee="" className="text-[11.5px] font-medium text-[var(--color-text-secondary)]">{words}</span>;
+  return <OwnerInitials people={row?.owners} />;
+}
+
+/**
+ * #4677 live support: "Take it" on an unclaimed request; "Take over" on one
+ * someone else has, which asks first. Calls support-claim; the server makes
+ * the claimer the request's first owner, writes the takeover note and tells
+ * the host "{name} from Mingla joined". A claim that loses a race to someone
+ * else asks to take over with their name.
+ */
+function ClaimControl({ row, online = true, onClaimed, size = "sm" }) {
+  const { addToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(null);
+  const action = claimAction(row);
+  if (!action) return null;
+  const hostFirst = reachesHost(row) ? firstName(row.host_name) : "";
+  const claim = async (takeOver) => {
+    setBusy(true);
+    const res = await claimSupportConversation(row.support_ticket_id, { takeOver });
+    setBusy(false);
+    if (res.ok) {
+      setAsking(null);
+      addToast({ variant: "success", title: claimedWords(res.data, hostFirst) });
+      await logAdminAction(takeOver ? "support.take_over" : "support.claim", "support_ticket", row.support_ticket_id);
+      onClaimed?.(res.data);
+      return;
+    }
+    if (res.held) { setAsking(res.holderName || row.assignee?.name || ""); onClaimed?.(null); return; }
+    addToast({ variant: "error", title: takeOver ? "Couldn’t take this over" : "Couldn’t take this request", description: res.error });
+  };
+  const asked = asking !== null ? asking : null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5" data-claim-control={action}>
+      {asked !== null ? (
+        <>
+          <span role="alert" className="text-[12.5px] text-[var(--color-text-primary)]">{takeOverWords(asked)}</span>
+          <Button size={size} variant="primary" loading={busy} disabled={!online || busy} onClick={() => void claim(true)}>Take over</Button>
+          <Button size={size} variant="ghost" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
+        </>
+      ) : action === "take" ? (
+        <Button size={size} variant="primary" loading={busy} disabled={!online || busy} onClick={() => void claim(false)}>Take it</Button>
+      ) : (
+        <Button size={size} variant="secondary" disabled={!online || busy} onClick={() => setAsking(row.assignee?.name || "")}>Take over</Button>
+      )}
+    </span>
+  );
+}
+
 const CLOSE_BUTTON = "flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors duration-150 hover:bg-[var(--gray-100)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]";
 const LINK_CHIP = `inline-flex min-h-8 max-w-full items-center gap-1 rounded-full bg-[var(--gray-100)] px-2.5 text-[12.5px] font-medium text-[var(--color-text-primary)] hover:underline ${FOCUS}`;
 
@@ -156,6 +224,9 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
           actions={read?.data?.can_set_default_owners ? <DefaultOwners read={read} /> : null}>
           {ownerWarning && <p role="alert" data-default-owners-warning="" className="rounded-lg bg-[var(--color-warning-50)] px-2.5 py-1.5 text-[12.5px] text-[var(--color-warning-700)]">{ownerWarning}</p>}
           {read?.data?.support && <AvailabilitySwitch />}
+          {unclaimedCount(read?.data) > 0 && filter !== "closed" && (
+            <p data-unclaimed-count="" className="text-[12.5px] font-semibold text-[var(--color-warning-700)]">{`Unclaimed ${unclaimedCount(read.data)}`}</p>
+          )}
           <div role="group" aria-label="Show requests" className="flex flex-wrap gap-1.5">
             {REQUEST_FILTERS.map((f) => (
               <button key={f.value} type="button" data-request-filter={f.value} aria-pressed={filter === f.value ? "true" : "false"} onClick={() => onFilter(f.value)}
@@ -190,6 +261,7 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
                     <span className={`${TAG} ${TAG_TONE.us}`}>No owner yet</span>
                   </span>
                   <span className="text-[11.5px] text-[var(--color-text-tertiary)]">{UNOWNED_WORDS}</span>
+                  {read?.data?.support && claimAction(r) && <ClaimControl row={r} onClaimed={() => read?.refetch?.({ quiet: true })} />}
                 </li>
               ) : (
                 <li key={r.card_id}>
@@ -206,7 +278,7 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
                     <span className="flex flex-wrap items-center gap-1.5">
                       <WaitingTag row={r} />
                       <SourceTag row={r} />
-                      <OwnerInitials people={r.owners} />
+                      <AssigneeTag row={r} />
                     </span>
                   </button>
                 </li>
@@ -260,6 +332,15 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   }, [cardId, canBoard]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the Support inbox did
   useEffect(() => { void loadCard(); }, [loadCard]);
+  // #4677 live support: the owners follow a claim made anywhere (the list
+  // re-reads on every conversation change), so read the card again.
+  const assigneeId = listRow?.assignee?.id || null;
+  const seenAssignee = useRef(assigneeId);
+  useEffect(() => {
+    if (seenAssignee.current === assigneeId) return;
+    seenAssignee.current = assigneeId;
+    void loadCard();
+  }, [assigneeId, loadCard]);
 
   const row = useMemo(() => {
     const fromCard = card ? {
@@ -270,6 +351,8 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
       support_ticket_id: (card.links || []).find((l) => l.kind === "support_conversation")?.id || null,
     } : {};
     const merged = { ...(listRow || {}), ...Object.fromEntries(Object.entries(fromCard).filter(([, v]) => v !== undefined)) };
+    // #4677: the list's title is the one this reader may see (the host's first line for admins and Support staff).
+    if (listRow?.title) merged.title = listRow.title;
     if (!merged.source) merged.source = merged.support_ticket_id ? "host" : "internal";
     // The card's column is the one truth (#4677 walkthrough), so the tag follows a move at once.
     if (card) merged.waiting = card.status === "done" ? "closed" : card.status === "doing" && reachesHost(merged) ? "host" : "us";
@@ -316,7 +399,13 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   // own update path with its revision.
   const directory = usePeopleDirectory();
   const people = team && team.length ? team : directory.people;
-  const ownerEmails = (card?.owners || []).map((p) => p.email);
+  // #4677 live support: the assignee is the first owner.
+  const assigneeEmail = listRow?.assignee?.email || null;
+  const cardOwners = useMemo(() => {
+    const list = Array.isArray(card?.owners) ? [...card.owners] : [];
+    return assigneeEmail ? [...list.filter((p) => p.email === assigneeEmail), ...list.filter((p) => p.email !== assigneeEmail)] : list;
+  }, [card, assigneeEmail]);
+  const ownerEmails = cardOwners.map((p) => p.email);
   const watcherEmails = (card?.watchers || []).map((p) => p.email);
   const nameOf = (email) => firstName(people.find((p) => p.email === email)?.name || [...(card?.owners || []), ...(card?.watchers || [])].find((p) => p.email === email)?.name) || email;
   const savePeople = (role, next) => {
@@ -353,6 +442,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
         <div className="flex flex-wrap items-center gap-1.5">
           <WaitingTag row={row} />
           <SourceTag row={row} />
+          {!closed && <AssigneeTag row={{ ...row, owners: [] }} />}
           {row.number != null && <span className={`${TAG} ${TAG_TONE.internal}`}>{ticketNumber(row.number)}</span>}
           {canBoard && (
             <SideLink side={{ kind: "card", id: cardId }} href={sideHref({ kind: "card", id: cardId })} data-open-card="" className={`inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>
@@ -360,6 +450,9 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
             </SideLink>
           )}
         </div>
+        {support && !closed && claimAction(row) && (
+          <ClaimControl row={row} online={online} onClaimed={() => { void loadCard(); onChanged?.(); }} />
+        )}
       </PanelHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -378,7 +471,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
           <dt className="text-[var(--color-text-tertiary)]">Owners</dt>
           <dd data-request-owners="" className="min-w-0">
             {canBoard && card && !closed ? (
-              <PeopleChip id={`request-${cardId}-owners-pop`} label="Owners" people={card.owners || []} field={
+              <PeopleChip id={`request-${cardId}-owners-pop`} label="Owners" people={cardOwners} field={
                 <PeopleField id={`request-${cardId}-owners`} label="Owners" value={ownerEmails} team={people} me={directory.me}
                   suggested={suggestedPeople(directory.me, ownerEmails)} exclude={watcherEmails} min={1} max={10}
                   minWords={lastOwnerWords} hint={OWNERS_HINT} disabled={!online} busy={!!busy}
@@ -461,7 +554,8 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
         )}
 
         {cardError ? null : row.support_ticket_id && support ? (
-          <ConversationThread supportTicketId={row.support_ticket_id} closed={closed} reloadSignal={threadVersion} onSent={() => onChanged?.()} />
+          <ConversationThread supportTicketId={row.support_ticket_id} closed={closed} reloadSignal={threadVersion} onSent={() => onChanged?.()}
+            myName={people.find((p) => p.email === directory.me)?.name || ""} />
         ) : row.support_ticket_id ? (
           <p className="px-4 py-6 text-[12.5px] text-[var(--color-text-tertiary)]">Support access is needed to read this conversation.</p>
         ) : (
@@ -473,17 +567,29 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   );
 }
 
-/** The host conversation: messages and team-only notes, then Reply / Internal note. */
-function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent }) {
+/**
+ * The host conversation: messages and team-only notes, then Reply / Internal
+ * note. #4677 live support: new messages arrive by realtime (the
+ * conversation channel, removed on close), presence shows the other staff
+ * viewing it, and Send warns when another staff reply arrived since the
+ * thread was loaded.
+ */
+function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent, myName = "" }) {
   const { addToast } = useToast();
+  const { session } = useAuth();
+  const myUserId = session?.user?.id || null;
   const [ticket, setTicket] = useState(null);
   const [messages, setMessages] = useState([]);
   const [urls, setUrls] = useState({});
   const [lookups, setLookups] = useState({ profilesById: {}, brandsById: {} });
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [viewers, setViewers] = useState([]);
+  const [warning, setWarning] = useState(null);
   const bottomRef = useRef(null);
-  const load = useCallback(async () => {
+  // The thread as this person loaded it: the send warning compares against it.
+  const baselineRef = useRef(null);
+  const load = useCallback(async ({ baseline = true } = {}) => {
     try {
       const t = await getSupportTicket(supportTicketId);
       if (!t) { setError("This conversation is not here any more."); return; }
@@ -497,6 +603,7 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent 
       setMessages(rows);
       setUrls(signed);
       setLookups({ profilesById: found.profilesById || {}, brandsById: found.brandsById || {} });
+      if (baseline || baselineRef.current === null) baselineRef.current = latestMessageAt(rows) || new Date(0).toISOString();
       setError(null);
     } catch (loadError) {
       setError(loadError?.message || "Couldn’t load the conversation");
@@ -508,12 +615,41 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the Support inbox did
   useEffect(() => { void load(); }, [load, reloadSignal]);
   useEffect(() => { bottomRef.current?.scrollIntoView?.({ block: "end" }); }, [messages.length]);
+  // Realtime and presence on the conversation channel; the request list's poll stays the fallback.
+  const conversationId = ticket?.conversation_id || null;
+  const liveLoad = useRef(load);
+  useEffect(() => { liveLoad.current = load; }, [load]);
+  useEffect(() => {
+    if (!conversationId) return undefined;
+    const stop = subscribeConversation(supabase, {
+      conversationId, ticketId: supportTicketId, me: myUserId, name: myName,
+      onChange: () => { void liveLoad.current({ baseline: false }); },
+      onViewers: (names) => setViewers(names),
+    });
+    return () => { stop(); setViewers([]); };
+  }, [conversationId, supportTicketId, myUserId, myName]);
+
+  // Before a reply goes: another staff reply since this thread was loaded? Ask.
+  const beforeSend = useCallback(async ({ mode }) => {
+    if (mode === "note" || !ticket) return true;
+    let fresh = messages;
+    try { fresh = await listTicketThread(ticket); } catch { fresh = messages; }
+    const newer = newerStaffReply(fresh, { since: baselineRef.current, myUserId });
+    if (!newer) return true;
+    return new Promise((resolve) => setWarning({ words: newerReplyWords(newer), resolve }));
+  }, [ticket, messages, myUserId]);
+  const answerWarning = (go) => {
+    warning?.resolve(go);
+    setWarning(null);
+    if (!go) void load();
+  };
 
   if (loading) return <div className="flex justify-center py-8"><Spinner /></div>;
   if (error) return <div className="p-4"><LoadError title="Couldn’t load the conversation" message={error} onRetry={() => { setLoading(true); void load(); }} /></div>;
   const requester = ticket.requester_user_id ? lookups.profilesById[ticket.requester_user_id] : null;
   const brand = ticket.brand_id ? lookups.brandsById[ticket.brand_id] : null;
   const target = replyTargetLabel(ticket, { personName: firstName(requester?.display_name || requester?.username || ""), brandName: brand?.name });
+  const viewing = viewingWords(viewers);
   return (
     <div className="flex flex-col">
       {isWebsiteRequestTicket(ticket) && (
@@ -527,6 +663,11 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent 
           return result;
         }} />
       )}
+      {viewing && (
+        <p data-request-viewers="" role="status" className="mx-4 mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--color-info-50)] px-2.5 py-1 text-[12px] font-medium text-[var(--color-info-700)]">
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--color-info-700)]" />{viewing}
+        </p>
+      )}
       <div data-request-thread="" className="space-y-3 p-4">
         <SupportThread ticket={ticket} messages={messages} urls={urls} profilesById={lookups.profilesById} myUserId={null} />
         <div ref={bottomRef} />
@@ -534,6 +675,7 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent 
       {!closed && (
         <div className="sticky bottom-0 border-t border-[var(--gray-200)] bg-[var(--color-background-primary)]">
           <SupportComposer key={ticket.id} ticket={ticket} customerName={target} waitName={firstName(requester?.display_name || requester?.username || "")}
+            beforeSend={beforeSend}
             onSent={async (_data, { mode, waiting }) => {
               await logAdminAction(mode === "note" ? "support.note" : "support.reply", "support_ticket", ticket.id, { waiting });
               addToast({ variant: "success", title: mode === "note" ? "Note added. Only the team sees it." : `Sent to ${target} in the Host app` });
@@ -544,6 +686,17 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent 
             onSessionExpired={() => addToast({ variant: "error", title: "Your session ended. Sign in again to send." })} />
         </div>
       )}
+      <Modal open={!!warning} onClose={() => answerWarning(false)} title="A teammate replied" size="sm">
+        {warning && (
+          <>
+            <ModalBody><p data-newer-reply-warning="" className="text-sm text-[var(--color-text-primary)]">{warning.words}</p></ModalBody>
+            <ModalFooter>
+              <Button variant="secondary" onClick={() => answerWarning(false)}>Read it first</Button>
+              <Button variant="primary" onClick={() => answerWarning(true)}>Send anyway</Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

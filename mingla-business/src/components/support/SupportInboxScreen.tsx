@@ -62,7 +62,9 @@ import { IconChrome } from "../ui/IconChrome";
 import { Switch } from "../ui/Switch";
 import { Pill, type PillVariant } from "../ui/Pill";
 import { Toast } from "../ui/Toast";
+import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { formatTicketNumber, supportCopy } from "./supportRequestModel";
+import { staffClaimLabel, staffOpenPlan, takeOverTitle } from "./staffInboxClaim";
 
 // #4382: who opened the ticket — the Host or Explorer customer, or staff
 // (with who can see it).
@@ -133,6 +135,9 @@ export function SupportInboxScreen(): React.ReactElement {
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  // #4677: "Kunle has this. Take over?" — asked before any takeover.
+  const [takeOver, setTakeOver] = useState<{ ticketId: string; holderName: string } | null>(null);
+  const [takeOverBusy, setTakeOverBusy] = useState(false);
   const [toast, setToast] = useState<{ visible: boolean; message: string }>({
     visible: false,
     message: "",
@@ -187,18 +192,37 @@ export function SupportInboxScreen(): React.ReactElement {
     [queue, showToast],
   );
 
+  // #4677: Claim never takes a chat someone else has. The server refuses
+  // with who has it; this asks "Kunle has this. Take over?" first.
   const handleClaim = useCallback(
     async (ticketId: string): Promise<void> => {
       setActionBusyId(ticketId);
       try {
         const res = await claimSupportTicket(ticketId);
+        if (!res.ok && res.code === "held") {
+          setTakeOver({ ticketId, holderName: res.holderName ?? "" });
+          void queue.refetch();
+          return;
+        }
         await handleFnResult(res, "Claimed — you're on this one.");
       } finally {
         setActionBusyId(null);
       }
     },
-    [handleFnResult],
+    [handleFnResult, queue],
   );
+
+  const handleConfirmTakeOver = useCallback(async (): Promise<void> => {
+    if (takeOver === null) return;
+    setTakeOverBusy(true);
+    try {
+      const res = await claimSupportTicket(takeOver.ticketId, { takeOver: true });
+      setTakeOver(null);
+      await handleFnResult(res, "You took this over. The host sees you joined.");
+    } finally {
+      setTakeOverBusy(false);
+    }
+  }, [takeOver, handleFnResult]);
 
   const handleCycleStatus = useCallback(
     async (ticket: SupportQueueTicket): Promise<void> => {
@@ -234,16 +258,19 @@ export function SupportInboxScreen(): React.ReactElement {
 
   const handleOpenChat = useCallback(
     async (ticket: SupportQueueTicket): Promise<void> => {
-      // Claim-then-open: an unclaimed ticket (or one assigned to someone else)
-      // is claimed by THIS staffer first (seeds the participant so the thread's
-      // staff INSERT/SELECT RLS passes), then we open the shared thread. A
-      // claim 404 (fn undeployed) still lets us open read-only.
-      const mine = ticket.assigned_staff_id === myUserId;
-      if (!mine) {
+      // #4677: claim-on-open only takes a chat nobody has (seeding the
+      // participant). A chat another staff member has opens to read (staff
+      // read every support chat); taking it over is the explicit Take over,
+      // which asks first. A claim 404 (fn undeployed) still opens read-only;
+      // losing a race to someone else opens it to read too.
+      const plan = staffOpenPlan(ticket, myUserId);
+      if (plan === "claim_then_open") {
         setActionBusyId(ticket.id);
         const res = await claimSupportTicket(ticket.id);
         setActionBusyId(null);
-        if (!res.ok && res.code !== "not_deployed") {
+        if (!res.ok && res.code === "held") {
+          showToast(res.message ?? "Someone else has this.");
+        } else if (!res.ok && res.code !== "not_deployed") {
           showToast(res.message ?? "Couldn't claim this chat.");
           return;
         }
@@ -415,9 +442,9 @@ export function SupportInboxScreen(): React.ReactElement {
                               size="sm"
                               onPress={() => void handleOpenChat(ticket)}
                             />
-                            {!mine ? (
+                            {staffClaimLabel(ticket, myUserId) !== null ? (
                               <Button
-                                label="Claim"
+                                label={staffClaimLabel(ticket, myUserId) ?? "Claim"}
                                 variant="secondary"
                                 size="sm"
                                 onPress={() => void handleClaim(ticket.id)}
@@ -450,6 +477,16 @@ export function SupportInboxScreen(): React.ReactElement {
       )}
 
       <View style={styles.toastWrap} pointerEvents="box-none">
+        <SimpleConfirmDialog
+          visible={takeOver !== null}
+          onClose={() => setTakeOver(null)}
+          onConfirm={() => void handleConfirmTakeOver()}
+          title={takeOverTitle(takeOver?.holderName)}
+          description="They stop being the one on it. The team sees a note, and the host sees you joined."
+          confirmLabel="Take over"
+          confirmLoading={takeOverBusy}
+          testID="support-take-over-dialog"
+        />
         <Toast
           visible={toast.visible}
           kind="info"

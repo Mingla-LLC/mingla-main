@@ -33,7 +33,7 @@
 // (components/ops/RequestForm: Message a host or Internal only). The old
 // Support page addresses open this panel (lib/adminRoutes.js). Someone with
 // Support access but not the Work board sees the panel alone.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { AlertCard, SectionCard } from "../components/ui/Card";
 import { STALE_PAUSED_WORDS } from "../lib/requestCeiling";
@@ -71,6 +71,8 @@ import { addDays, cardReasons, mondayOf, opsErrorWords, parseWorkSearch, todayIs
 import { canChangeColumns, liveColumns, moveErrorWords, moveLocally, planMove } from "../lib/workBoardModel";
 import { pageFiltersActive, parseWorkView, periodWindow, splitDrafts, standupPeople, standupRows, standupText, workFilter } from "../lib/workViews";
 import { openCount, supportPanelFromParams } from "../lib/supportRequests";
+import { subscribeRequestList } from "../lib/supportLive";
+import { supabase } from "../lib/supabase";
 import { AREA } from "../lib/access";
 
 // Panel one is one of these at a time; opening one closes the others and panel two.
@@ -155,6 +157,17 @@ export function WorkBoardPage() {
   useEffect(() => {
     if (supportPanel.open) refetchRequests?.({ quiet: true });
   }, [supportPanel.open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #4677 live support: while the list is on screen, a support conversation
+  // change (a host message, a claim, a status) reads it again at once; the
+  // poll above stays as the fallback. The channel is removed on close.
+  const requestsLive = supportPanel.open || !canBoard;
+  const refetchRequestsRef = useRef(refetchRequests);
+  useEffect(() => { refetchRequestsRef.current = refetchRequests; }, [refetchRequests]);
+  useEffect(() => {
+    if (!requestsLive) return undefined;
+    return subscribeRequestList(supabase, () => { refetchRequestsRef.current?.({ quiet: true }); });
+  }, [requestsLive]);
 
   // #4677: an old Support address named a conversation: open its request.
   const conversationParam = UUID_RE.test(params.get("conversation") || "") ? params.get("conversation").toLowerCase() : null;

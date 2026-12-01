@@ -94,9 +94,26 @@ export async function setSupportAvailable(available: boolean): Promise<boolean> 
 /** Structured edge-fn result — never throws; UI shows a toast on !ok. */
 export interface SupportFnResult {
   ok: boolean;
-  /** 'not_deployed' (404) | 'forbidden' (403) | 'error' | undefined on ok. */
-  code?: "not_deployed" | "forbidden" | "error";
+  /**
+   * 'not_deployed' (404) | 'forbidden' (403) | 'held' (409: #4677, another
+   * staff member has this conversation) | 'error' | undefined on ok.
+   */
+  code?: "not_deployed" | "forbidden" | "held" | "error";
   message?: string;
+  /** #4677: on 'held', who has it (never an email). */
+  holderName?: string;
+}
+
+/** #4677: read a 409 claimed_by_other body ({ holder_name }) from the edge fn error. */
+async function heldBy(error: unknown): Promise<string> {
+  const context = (error as { context?: { json?: () => Promise<unknown> } }).context;
+  try {
+    const body = typeof context?.json === "function" ? await context.json() : null;
+    const name = (body as { holder_name?: unknown } | null)?.holder_name;
+    return typeof name === "string" && name.trim().length > 0 && !name.includes("@") ? name.trim() : "Someone else";
+  } catch {
+    return "Someone else";
+  }
 }
 
 /**
@@ -132,6 +149,10 @@ async function invokeSupportFn(
           message: "You don't have permission for that.",
         };
       }
+      if (status === 409 && fnName === "support-claim") {
+        const holderName = await heldBy(error);
+        return { ok: false, code: "held", holderName, message: `${holderName} has this.` };
+      }
       return { ok: false, code: "error", message: error.message };
     }
     const errField = (data as { error?: unknown } | null)?.error;
@@ -154,11 +175,19 @@ async function invokeSupportFn(
  * the `support-claim` edge fn → `claim_support_ticket` SECURITY DEFINER RPC. The
  * staff id is ALWAYS the verified JWT caller, never a client-supplied id (SPEC
  * §3.2 #6, T-3.5).
+ *
+ * #4677: a ticket another staff member holds is refused (`code: 'held'`,
+ * `holderName`) unless `takeOver` is true; a takeover leaves an internal note
+ * and the host sees "{name} from Mingla joined".
  */
 export async function claimSupportTicket(
   ticketId: string,
+  options: { takeOver?: boolean } = {},
 ): Promise<SupportFnResult> {
-  return invokeSupportFn("support-claim", { ticketId });
+  return invokeSupportFn(
+    "support-claim",
+    options.takeOver === true ? { ticketId, takeOver: true } : { ticketId },
+  );
 }
 
 /** Set a legal status transition (server-enforced legality, SPEC §2.1). */

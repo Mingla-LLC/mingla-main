@@ -16,13 +16,16 @@
 --    would fail the host's whole write) no card is made, the skip is logged,
 --    and the conversation is still listed in the Support panel's Open filter
 --    as a request with no owner yet (section 4), so it is never dropped.
---    Titles (Seth's call on the walkthrough, #4677): a host's request is
---    titled from the host's first message (first line with text, links
---    removed, at most 80 characters with an ellipsis), set when that
---    message arrives; before it, or when it has no usable words, "Message
---    from {first name} ({brand})". Staff-created requests keep their typed
---    title, internal ones their staff subject, app errors their plain map
---    title. Instructions never carry customer text.
+--    Titles (Seth's calls on the walkthrough, #4677): a host's request
+--    card is titled "Message from {first name} ({brand})", so the Work
+--    board, its notices and its search never carry the host's words. The
+--    Support panel shows admins and Support staff (is_support_staff) the
+--    host's first message instead (first line with text, links removed, at
+--    most 80 characters with an ellipsis), computed when it is read
+--    (section 4, issue_4677_display_title); Work-board-only teammates see
+--    the card title. Staff-created requests keep their typed title,
+--    internal ones their staff subject, app errors their plain map title.
+--    Instructions never carry customer text.
 -- 1b. One status vocabulary: a request with one host conversation is
 --    Waiting on us (card in a To do column, conversation open), Waiting on
 --    host (card in an In progress column, conversation pending) or Closed
@@ -43,7 +46,11 @@
 --    us (waiting on us), mine, app, closed. Every admin and Support staff
 --    member (ops_4420_ticket_ctx: Support staff or Work board users) reads
 --    the rows; host names and the last message are returned to Support staff
---    only. Anyone else is refused. Each row's source is app (the app opened
+--    only, and so is a host request's title from the host's first line
+--    (everyone else reads the plain card title). Anyone else is refused.
+--    Live support: each row carries its assignee and whether it is
+--    unclaimed (nobody has taken its host conversation); unclaimed rows
+--    come first and are counted (counts.unclaimed). Each row's source is app (the app opened
 --    it), host (a host wrote in), staff (Mingla wrote to a host: Message a
 --    host) or internal. An open conversation that never had a request, or an
 --    app error that never got one (only when no request owner was on the
@@ -60,6 +67,10 @@
 -- 5b. issue_4677_default_owners_set(p_emails): an admin, in person, sets
 --    who owns new requests (ops_request_settings.owner_emails): 1 to 10
 --    active teammates, logged. Nobody else, and no agent key, can.
+-- 7. Live support (section 7): Take it and safe takeover
+--    (claim_support_ticket with p_take_over, an internal takeover note,
+--    "{name} from Mingla joined" for the host) and one assignee
+--    (assigned_staff_id and the request's owners kept in step both ways).
 -- 6. Data: every open support conversation with no open request gets one
 --    (idempotent: run twice, it adds nothing). This moves the open
 --    "Internal only" staff conversations (#1026 to #1030 in production) and
@@ -68,7 +79,9 @@
 --
 -- issue_4382_create_staff_ticket is kept (Message a host uses it with
 -- visibility person or brand); Admin no longer offers its Internal only
--- path. Nothing is dropped; no existing function body is replaced.
+-- path. Nothing is dropped. One existing function body is replaced:
+-- claim_support_ticket(uuid, uuid) now calls the three-argument form, so it
+-- never takes a conversation someone else holds (section 7).
 
 -- ─────────────────────────────────────────────────────────────────────────
 -- 1. Create or attach
@@ -122,22 +135,35 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_host_fallback_title(uuid) FROM PUBLIC, anon, authenticated;
 
--- The request title for a conversation: an internal staff conversation keeps
--- its staff subject; one Mingla started (Message a host) its typed subject;
--- a host's conversation the host's first message, else the fallback.
+-- The host's first message as a title (NULL when it has no usable words or
+-- the conversation is not a host's). Read only by the Support panel for
+-- admins and Support staff (issue_4677_display_title); never stored on a
+-- card, so no Work-board-only read path can carry it.
+CREATE FUNCTION public.issue_4677_host_words_title(p_support_ticket_id uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT public.issue_4677_message_title((
+           SELECT m.content FROM public.messages m
+            WHERE m.conversation_id = st.conversation_id AND m.deleted_at IS NULL AND m.is_internal IS NOT TRUE
+              AND m.sender_id IS NOT NULL AND m.message_type IS DISTINCT FROM 'system'
+              AND (m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false))
+            ORDER BY m.created_at, m.id LIMIT 1))
+    FROM public.support_tickets st
+   WHERE st.id = p_support_ticket_id AND st.visibility <> 'internal' AND st.origin <> 'staff'
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_host_words_title(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The request title for a conversation (the card title every Work board
+-- user reads): an internal staff conversation keeps its staff subject; one
+-- Mingla started (Message a host) its typed subject; a host's conversation
+-- "Message from {first name} ({brand})", never the host's words.
 CREATE FUNCTION public.issue_4677_conversation_title(p_support_ticket_id uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT CASE
     WHEN st.visibility = 'internal' THEN left(btrim(format('Internal: %s (Conversation %s)', left(public.ops_one_line(st.subject), 110), st.ticket_number)), 160)
     WHEN st.origin = 'staff' AND char_length(COALESCE(public.ops_one_line(st.subject), '')) >= 3 THEN left(public.ops_one_line(st.subject), 160)
-    ELSE COALESCE(public.issue_4677_message_title((
-           SELECT m.content FROM public.messages m
-            WHERE m.conversation_id = st.conversation_id AND m.deleted_at IS NULL AND m.is_internal IS NOT TRUE
-              AND m.sender_id IS NOT NULL AND m.message_type IS DISTINCT FROM 'system'
-              AND (m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false))
-            ORDER BY m.created_at, m.id LIMIT 1)),
-         public.issue_4677_host_fallback_title(st.id)) END
+    ELSE public.issue_4677_host_fallback_title(st.id) END
     FROM public.support_tickets st WHERE st.id = p_support_ticket_id
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_conversation_title(uuid) FROM PUBLIC, anon, authenticated;
@@ -159,23 +185,27 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_free_title(text, uuid, uuid) FROM PUBLIC, anon, authenticated;
 
--- The host's first message arrives after its conversation (and so its
--- request) was made: an automatic request still titled with the fallback
--- (or the pre-walkthrough "Host request from … (Conversation N)" title)
--- takes the title from the message. A title someone typed is never touched.
+-- An automatic host request keeps the plain card title: one still carrying
+-- an older automatic title (the pre-walkthrough "Host request from …
+-- (Conversation N)", or the host's own first line, which an earlier build
+-- of this branch stored on the card) takes "Message from {first name}
+-- ({brand})". Run when the host writes and by the data step. A title
+-- someone typed is never touched.
 CREATE FUNCTION public.issue_4677_request_title_follow(p_support_ticket_id uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE v_title text; v_fallback text; v_n integer := 0; w record; v_free text;
+DECLARE v_title text; v_fallback text; v_words text; v_n integer := 0; w record; v_free text;
 BEGIN
   v_title := public.issue_4677_conversation_title(p_support_ticket_id);
   v_fallback := public.issue_4677_host_fallback_title(p_support_ticket_id);
+  v_words := public.issue_4677_host_words_title(p_support_ticket_id);
   IF v_title IS NULL OR NOT EXISTS (SELECT 1 FROM public.support_tickets st WHERE st.id = p_support_ticket_id AND st.visibility <> 'internal' AND st.origin <> 'staff') THEN
     RETURN 0;
   END IF;
   FOR w IN SELECT x.id, x.title FROM public.ops_work_cards x
             WHERE x.auto_key = 'support_request:' || p_support_ticket_id::text AND x.kind = 'ticket' AND x.archived_at IS NULL
               AND (x.title = v_fallback OR x.title = public.issue_4677_free_title(v_fallback, p_support_ticket_id, x.id)
+                   OR x.title = v_words OR x.title = public.issue_4677_free_title(v_words, p_support_ticket_id, x.id)
                    OR x.title ~ '^(Host|Explorer) request( from .+)? \(Conversation [0-9]+\)$')
             FOR UPDATE OF x LOOP
     v_free := public.issue_4677_free_title(v_title, p_support_ticket_id, w.id);
@@ -393,7 +423,7 @@ BEGIN
   IF NEW.sender_id IS NULL OR COALESCE(public.is_support_staff(NEW.sender_id), false) THEN RETURN NULL; END IF;
   BEGIN
     PERFORM public.issue_4677_request_for_conversation(st.id, true);
-    -- The host's first message names the request (section 1).
+    -- An older automatic title gives way to the plain one (section 1).
     PERFORM public.issue_4677_request_title_follow(st.id);
     v_who := COALESCE(NULLIF(btrim((SELECT pr.display_name FROM public.profiles pr WHERE pr.id = NEW.sender_id)), ''), 'The host');
     FOR w IN SELECT x.* FROM public.ops_work_links l JOIN public.ops_work_cards x ON x.id = l.card_id
@@ -430,7 +460,7 @@ CREATE FUNCTION public.issue_4677_request_rows(p_actor text, p_support boolean, 
 RETURNS TABLE (card_id uuid, number bigint, title text, status text, column_name text, created_at timestamptz, updated_at timestamptz,
   closed_at timestamptz, revision bigint, source text, waiting text, mine boolean, seen_count integer, support_ticket_id uuid,
   ticket_number bigint, conv_status text, host_user_id uuid, brand_id uuid, conversation_count integer,
-  last_at timestamptz, last_text text, last_kind text, unowned boolean)
+  last_at timestamptz, last_text text, last_kind text, unowned boolean, assigned_staff_id uuid, auto_title boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT w.id, w.number, w.title, w.status, s.name, w.created_at, w.updated_at, w.closed_at, w.revision,
@@ -449,7 +479,11 @@ AS $$
          m.created_at, left(m.content, 240),
          CASE WHEN m.id IS NULL THEN NULL WHEN m.is_internal THEN 'note'
               WHEN m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false) THEN 'host' ELSE 'team' END,
-         false
+         false, st.assigned_staff_id,
+         -- Still the automatic plain title (section 1), so the panel may show its reader the host's words.
+         w.auto_key = 'support_request:' || st.id::text
+           AND w.title IN (public.issue_4677_host_fallback_title(st.id),
+                           public.issue_4677_free_title(public.issue_4677_host_fallback_title(st.id), st.id, w.id))
     FROM public.ops_work_cards w
     JOIN public.ops_work_tickets t ON t.card_id = w.id
     LEFT JOIN public.ops_work_statuses s ON s.id = w.status_id
@@ -471,7 +505,7 @@ AS $$
          m.created_at, left(m.content, 240),
          CASE WHEN m.id IS NULL THEN NULL WHEN m.is_internal THEN 'note'
               WHEN m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false) THEN 'host' ELSE 'team' END,
-         true
+         true, st.assigned_staff_id, true
     FROM public.support_tickets st
     LEFT JOIN LATERAL (SELECT m0.* FROM public.messages m0
                         WHERE p_support AND m0.conversation_id = st.conversation_id AND m0.deleted_at IS NULL
@@ -485,7 +519,7 @@ AS $$
   -- An app error seen while no owner could be found: listed until one is.
   SELECT NULL::uuid, NULL::bigint, public.issue_4677_app_error_title(r.screen, r.code), 'todo', NULL::text, r.first_seen_at,
          r.last_seen_at, NULL::timestamptz, NULL::bigint, 'app', 'us', false, r.seen_count, NULL::uuid, NULL::bigint, NULL::text,
-         NULL::uuid, NULL::uuid, 0, NULL::timestamptz, NULL::text, NULL::text, true
+         NULL::uuid, NULL::uuid, 0, NULL::timestamptz, NULL::text, NULL::text, true, NULL::uuid, false
     FROM public.ops_app_error_reports r
    WHERE r.card_id IS NULL AND r.seen_count > 0
 $$;
@@ -505,6 +539,25 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_default_owners() FROM PUBLIC, anon, authenticated;
 
+-- The title a reader sees in the Support panel: admins and Support staff
+-- (p_support) read an automatic host request by the host's first message;
+-- everyone else reads the card title ("Message from {first name}
+-- ({brand})"). Seth's privacy call on the walkthrough (#4677).
+CREATE FUNCTION public.issue_4677_display_title(p_title text, p_support boolean, p_source text, p_auto boolean,
+  p_support_ticket_id uuid, p_conversation_count integer) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT CASE WHEN p_support AND p_auto AND p_source = 'host' AND p_support_ticket_id IS NOT NULL AND COALESCE(p_conversation_count, 0) <= 1
+              THEN COALESCE(public.issue_4677_host_words_title(p_support_ticket_id), p_title)
+              ELSE p_title END
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_display_title(text, boolean, text, boolean, uuid, integer) FROM PUBLIC, anon, authenticated;
+
+-- Live support (Seth's walkthrough additions): a request whose one host
+-- conversation nobody has taken yet (assigned_staff_id is null), or an
+-- unowned row, is "unclaimed": the queue. Open, Waiting on us and Mine list
+-- the queue first. Each row carries its assignee (who has it; also its
+-- first owner, section 7) and whether "Take it" applies (one conversation).
 CREATE FUNCTION public.issue_4677_requests(p_filter text DEFAULT 'open') RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
@@ -518,31 +571,43 @@ BEGIN
     'open', count(*),
     'us', count(*) FILTER (WHERE q.waiting = 'us'),
     'mine', count(*) FILTER (WHERE q.mine),
-    'app', count(*) FILTER (WHERE q.source = 'app')) INTO v_counts
+    'app', count(*) FILTER (WHERE q.source = 'app'),
+    'unclaimed', count(*) FILTER (WHERE q.unowned OR (q.support_ticket_id IS NOT NULL AND q.assigned_staff_id IS NULL AND q.conversation_count = 1))) INTO v_counts
     FROM public.issue_4677_request_rows(v.actor_email, false, false) q;
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-      'card_id', q.card_id, 'number', q.number, 'title', q.title, 'status', q.status, 'column', q.column_name,
+      'card_id', q.card_id, 'number', q.number,
+      'title', public.issue_4677_display_title(q.title, v.is_support, q.source, q.auto_title, q.support_ticket_id, q.conversation_count),
+      'status', q.status, 'column', q.column_name,
       'revision', q.revision, 'created_at', q.created_at, 'quiet_since', q.updated_at, 'closed_at', q.closed_at,
       'source', q.source, 'waiting', q.waiting, 'mine', q.mine, 'seen_count', q.seen_count,
       'support_ticket_id', q.support_ticket_id, 'conversation_number', q.ticket_number, 'conversation_status', q.conv_status,
       'conversation_count', q.conversation_count, 'brand_id', q.brand_id, 'unowned', q.unowned,
+      'unclaimed', q.unclaimed,
+      'claimable', q.support_ticket_id IS NOT NULL AND q.conversation_count = 1 AND q.status <> 'done',
+      'assignee', CASE WHEN q.assigned_staff_id IS NOT NULL THEN jsonb_build_object(
+                    'id', q.assigned_staff_id, 'name', public.issue_4677_staff_name(q.assigned_staff_id),
+                    'email', public.issue_4677_user_team_email(q.assigned_staff_id), 'me', q.assigned_staff_id = auth.uid()) END,
       'brand_name', CASE WHEN q.brand_id IS NOT NULL THEN public.ops_link_label('brand', q.brand_id) END,
       'host_name', CASE WHEN v.is_support AND q.host_user_id IS NOT NULL AND q.source IN ('host','staff')
                         THEN (SELECT NULLIF(btrim(pr.display_name), '') FROM public.profiles pr WHERE pr.id = q.host_user_id) END,
       'last_message', CASE WHEN v.is_support AND q.last_at IS NOT NULL THEN jsonb_build_object('at', q.last_at, 'text', q.last_text, 'kind', q.last_kind) END,
-      'owners', COALESCE((SELECT jsonb_agg(jsonb_build_object('email', p.email, 'name', public.ops_name(p.email)) ORDER BY p.added_at, p.email)
+      -- The assignee is the first owner (section 7), then the order they were added.
+      'owners', COALESCE((SELECT jsonb_agg(jsonb_build_object('email', p.email, 'name', public.ops_name(p.email))
+                                   ORDER BY (p.email IS NOT DISTINCT FROM public.issue_4677_user_team_email(q.assigned_staff_id)) DESC, p.added_at, p.email)
                             FROM public.ops_work_people p WHERE p.card_id = q.card_id AND p.role = 'owner'), '[]'::jsonb),
       'watchers', COALESCE((SELECT jsonb_agg(jsonb_build_object('email', p.email, 'name', public.ops_name(p.email)) ORDER BY p.added_at, p.email)
                               FROM public.ops_work_people p WHERE p.card_id = q.card_id AND p.role = 'watcher'), '[]'::jsonb))
-      ORDER BY q.sort_at DESC NULLS LAST, q.number DESC), '[]'::jsonb) INTO v_rows
-    FROM (SELECT x.*, CASE WHEN v_filter = 'closed' THEN x.closed_at ELSE GREATEST(x.updated_at, COALESCE(x.last_at, x.updated_at)) END AS sort_at
+      ORDER BY q.unclaimed DESC, q.sort_at DESC NULLS LAST, q.number DESC), '[]'::jsonb) INTO v_rows
+    FROM (SELECT x.*, CASE WHEN v_filter = 'closed' THEN x.closed_at ELSE GREATEST(x.updated_at, COALESCE(x.last_at, x.updated_at)) END AS sort_at,
+                 (v_filter <> 'closed' AND x.status <> 'done'
+                  AND (x.unowned OR (x.support_ticket_id IS NOT NULL AND x.assigned_staff_id IS NULL AND x.conversation_count = 1))) AS unclaimed
             FROM public.issue_4677_request_rows(v.actor_email, v.is_support, v_filter = 'closed') x
            WHERE CASE v_filter WHEN 'closed' THEN x.status = 'done'
                                WHEN 'us' THEN x.status <> 'done' AND x.waiting = 'us'
                                WHEN 'mine' THEN x.status <> 'done' AND x.mine
                                WHEN 'app' THEN x.status <> 'done' AND x.source = 'app'
                                ELSE x.status <> 'done' END
-           ORDER BY sort_at DESC NULLS LAST, x.number DESC
+           ORDER BY unclaimed DESC, sort_at DESC NULLS LAST, x.number DESC
            LIMIT 200) q;
   RETURN jsonb_build_object('filter', v_filter, 'counts', v_counts, 'rows', v_rows, 'support', v.is_support,
     'default_owners', public.issue_4677_default_owners(),
@@ -552,7 +617,7 @@ $$;
 REVOKE ALL ON FUNCTION public.issue_4677_requests(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.issue_4677_requests(text) TO authenticated;
 COMMENT ON FUNCTION public.issue_4677_requests(text) IS
-  '#4677: the Work Support panel. Open requests (Work cards of kind ticket, and open conversations with no request yet, unowned) with waiting on us / on the host, source (app, host, staff, internal), seen count, owners, watchers and quiet timer; host names and the last message for Support staff only. Support staff and Work board users only.';
+  '#4677: the Work Support panel. Open requests (Work cards of kind ticket, and open conversations with no request yet, unowned) with waiting on us / on the host, source (app, host, staff, internal), seen count, owners (assignee first), watchers, assignee, unclaimed (listed first) and quiet timer; host names, the last message and a host request titled by the host''s first line for admins and Support staff only, everyone else reads the plain card title. Support staff and Work board users only.';
 
 -- ─────────────────────────────────────────────────────────────────────────
 -- 5. New request: Message a host
@@ -627,6 +692,11 @@ BEGIN
       (SELECT string_agg(f->>'message', ' ') FROM jsonb_array_elements(COALESCE(v_ticket->'fixes', '[]'::jsonb)) f),
       'The request was not made.') USING ERRCODE = '22023';
   END IF;
+  -- Section 7, one assignee: the conversation is held by an owner of its
+  -- request (the first chosen owner who is Support staff and not a default
+  -- owner, when the creator does not own it).
+  PERFORM public.issue_4677_owners_to_assignee((v_ticket->'card'->>'id')::uuid,
+    public.ops_team_email(CASE WHEN jsonb_typeof(p_request->'owners') = 'array' THEN p_request->'owners'->>0 END));
   -- 1b: Mingla wrote first, so the request waits on the host (its conversation is pending).
   IF (SELECT st.status FROM public.support_tickets st WHERE st.id = v_conv) = 'pending' THEN
     PERFORM public.issue_4677_request_card_follow((v_ticket->'card'->>'id')::uuid, 'doing', 'Mingla wrote to the host');
@@ -685,6 +755,307 @@ COMMENT ON FUNCTION public.issue_4677_default_owners_set(text[]) IS
   '#4677: an admin, in person, sets who owns new requests (ops_request_settings.owner_emails): 1 to 10 active teammates, logged.';
 
 -- ─────────────────────────────────────────────────────────────────────────
+-- 7. Live support: Take it, safe takeover, one assignee
+-- ─────────────────────────────────────────────────────────────────────────
+-- Seth's walkthrough additions (#4677), restoring what retiring the desk
+-- lost:
+--   * claim_support_ticket(ticket, staff, take_over) refuses (PT409
+--     claimed_by_other, DETAIL the holder's name) when another staff member
+--     holds the conversation, unless take_over is true; a takeover writes an
+--     internal note "Ray took over from Kunle."; a claim or takeover tells
+--     the host "{name} from Mingla joined" (a system line, no push). The
+--     two-argument form stays for callers that predate take_over and never
+--     takes over.
+--   * One assignee: support_tickets.assigned_staff_id and the request card's
+--     owners stay in step both ways. The assignee is made an owner (and
+--     listed first); a previous holder who is not a default owner leaves
+--     the owners. Taking the holder off the owners hands the conversation to
+--     the most recently added owner who is Support staff and not a default
+--     owner (else nobody: it is back in the queue); adding such an owner to
+--     an unclaimed request makes them its assignee. Default owners stay
+--     co-owners and never become the assignee by being listed. A claim on
+--     a conversation that never had a request opens its request, owned by
+--     the claimer. Neither side fails the write that moved the other; a
+--     GUC (mingla.support_assign_sync) keeps the two triggers from echoing.
+
+-- A staff member's name for the host and the team: their Support display
+-- name, else their profile name; never an email address.
+CREATE FUNCTION public.issue_4677_staff_name(p_user uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE((
+    SELECT left(btrim(x.v), 80) FROM unnest(ARRAY[
+        (SELECT s.display_name FROM public.support_staff s WHERE s.user_id = p_user),
+        (SELECT pr.display_name FROM public.profiles pr WHERE pr.id = p_user),
+        (SELECT concat_ws(' ', pr.first_name, pr.last_name) FROM public.profiles pr WHERE pr.id = p_user),
+        (SELECT pr.username FROM public.profiles pr WHERE pr.id = p_user)]) WITH ORDINALITY x(v, o)
+     WHERE btrim(COALESCE(x.v, '')) <> '' AND position('@' IN x.v) = 0
+     ORDER BY x.o LIMIT 1), 'A Mingla teammate')
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_staff_name(uuid) FROM PUBLIC, anon, authenticated;
+
+-- A user's Work team email (NULL when they are not an active teammate).
+CREATE FUNCTION public.issue_4677_user_team_email(p_user uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$ SELECT public.ops_team_email(u.email) FROM auth.users u WHERE u.id = p_user $$;
+REVOKE ALL ON FUNCTION public.issue_4677_user_team_email(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The Support staff member (or admin) behind a team email, else NULL.
+CREATE FUNCTION public.issue_4677_team_user(p_email text) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT u.id FROM auth.users u
+   WHERE p_email IS NOT NULL AND lower(btrim(u.email)) = p_email AND public.issue_4382_is_staff(u.id)
+   ORDER BY u.created_at, u.id LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_team_user(text) FROM PUBLIC, anon, authenticated;
+
+-- Is this team email one of the default request owners (ops_request_settings)?
+CREATE FUNCTION public.issue_4677_is_default_owner(p_email text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT p_email IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.ops_request_settings s, unnest(s.owner_emails) x
+     WHERE s.id AND public.ops_team_email(x) = p_email)
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_is_default_owner(text) FROM PUBLIC, anon, authenticated;
+
+-- "Ray from Mingla joined": the host sees who is helping. A system line (no
+-- sender, so no push and no host-reply notice), on a conversation a host
+-- can read only.
+CREATE FUNCTION public.issue_4677_joined_line(p_support_ticket_id uuid, p_user uuid) RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  INSERT INTO public.messages (conversation_id, sender_id, content, message_type, created_at)
+  SELECT st.conversation_id, NULL, format('%s from Mingla joined', public.issue_4677_staff_name(p_user)), 'system', clock_timestamp()
+    FROM public.support_tickets st
+   WHERE st.id = p_support_ticket_id AND p_user IS NOT NULL AND st.visibility <> 'internal' AND st.conversation_id IS NOT NULL
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_joined_line(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+-- The assignee moved (a claim, a takeover, a hand-off): every open request
+-- that follows this one conversation makes the new holder an owner, first,
+-- and drops a previous holder who is not a default owner (kept as the
+-- watcher when nobody else watches). A card that would be left with no
+-- watcher is left as it was (logged). Returns the cards changed.
+CREATE FUNCTION public.issue_4677_assignee_to_cards(p_support_ticket_id uuid, p_old uuid, p_new uuid) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  w record; n public.ops_work_cards; v_new text := public.issue_4677_user_team_email(p_new);
+  v_old text := public.issue_4677_user_team_email(p_old); v_owners text[]; v_watchers text[]; v_before jsonb;
+  v_guard text := current_setting('mingla.support_assign_sync', true); v_n integer := 0;
+BEGIN
+  IF v_new IS NULL AND v_old IS NULL THEN RETURN 0; END IF;
+  PERFORM set_config('mingla.support_assign_sync', 'on', true);
+  FOR w IN SELECT x.* FROM public.ops_work_links l JOIN public.ops_work_cards x ON x.id = l.card_id
+            WHERE l.kind = 'support_conversation' AND l.target_id = p_support_ticket_id AND x.kind = 'ticket'
+              AND x.status <> 'done' AND x.archived_at IS NULL
+              AND public.issue_4677_request_conversation(x.id) = p_support_ticket_id
+            FOR UPDATE OF x LOOP
+    SELECT COALESCE(array_agg(p.email ORDER BY p.added_at, p.email), ARRAY[]::text[]) INTO v_owners
+      FROM public.ops_work_people p WHERE p.card_id = w.id AND p.role = 'owner';
+    SELECT COALESCE(array_agg(p.email ORDER BY p.added_at, p.email), ARRAY[]::text[]) INTO v_watchers
+      FROM public.ops_work_people p WHERE p.card_id = w.id AND p.role = 'watcher';
+    IF v_new IS NOT NULL THEN
+      v_owners := ARRAY[v_new] || array_remove(v_owners, v_new);
+      v_watchers := array_remove(v_watchers, v_new);
+    END IF;
+    IF v_old IS NOT NULL AND v_old IS DISTINCT FROM v_new AND v_old = ANY (v_owners)
+       AND NOT public.issue_4677_is_default_owner(v_old) AND cardinality(v_owners) > 1 THEN
+      v_owners := array_remove(v_owners, v_old);
+      IF cardinality(v_watchers) = 0 THEN v_watchers := ARRAY[v_old]; END IF;
+    END IF;
+    IF cardinality(v_watchers) = 0 THEN
+      SELECT COALESCE(array_agg(t.email), ARRAY[]::text[]) INTO v_watchers
+        FROM (SELECT c.email FROM public.issue_4677_team_candidates() c WHERE NOT (c.email = ANY (v_owners))
+               ORDER BY c.rank, c.since NULLS LAST, c.email LIMIT 1) t;
+    END IF;
+    v_owners := v_owners[1:10];
+    IF cardinality(v_watchers) = 0 THEN
+      PERFORM public.ops_log_write('system@usemingla.com', 'system', 'auto_added', 'info', w.id, 'work_card', w.id,
+        format('T%s keeps its owners: nobody would be left to watch it.', w.number), jsonb_build_object('support_ticket_id', p_support_ticket_id));
+      CONTINUE;
+    END IF;
+    CONTINUE WHEN ARRAY(SELECT x FROM unnest(v_owners) x ORDER BY x) = public.ops_card_people(w.id, 'owner')
+              AND ARRAY(SELECT x FROM unnest(v_watchers) x ORDER BY x) = public.ops_card_people(w.id, 'watcher');
+    v_before := public.ops_card_snapshot(w.id);
+    PERFORM public.ops_people_set(w.id, v_owners, v_watchers, 'system@usemingla.com', NULL);
+    UPDATE public.ops_work_cards x SET revision = x.revision + 1, updated_at = now(),
+           updated_by = 'system@usemingla.com', updated_via = 'system'
+     WHERE x.id = w.id RETURNING x.* INTO n;
+    PERFORM public.ops_card_event(w.id, 'system@usemingla.com', 'system', 'people',
+      CASE WHEN p_new IS NULL THEN 'Nobody has this request now.'
+           ELSE format('%s has this request now.', public.issue_4677_staff_name(p_new)) END,
+      v_before, public.ops_card_snapshot(w.id), w.revision, n.revision);
+    v_n := v_n + 1;
+  END LOOP;
+  PERFORM set_config('mingla.support_assign_sync', COALESCE(v_guard, ''), true);
+  RETURN v_n;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_assignee_to_cards(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+-- The owners moved: the conversation's assignee follows (one assignee). The
+-- holder stays while they own the request; taken off, the conversation goes
+-- to p_prefer when that is a non-default Support owner, else the most
+-- recently added one, else nobody. An unclaimed request takes p_prefer
+-- (an owner just added who is Support staff and not a default owner). A
+-- holder who is not on the Work team is never moved by the owners. Returns
+-- the new assignee when it changed.
+CREATE FUNCTION public.issue_4677_owners_to_assignee(p_card_id uuid, p_prefer text) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  st public.support_tickets; v_holder text; v_user uuid; v_owners text[];
+  v_guard text := current_setting('mingla.support_assign_sync', true);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.ops_work_cards w WHERE w.id = p_card_id AND w.kind = 'ticket'
+                    AND w.status <> 'done' AND w.archived_at IS NULL) THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO st FROM public.support_tickets x WHERE x.id = public.issue_4677_request_conversation(p_card_id) FOR UPDATE;
+  IF st.id IS NULL OR st.status = 'closed' THEN RETURN NULL; END IF;
+  v_owners := public.ops_card_people(p_card_id, 'owner');
+  IF p_prefer IS NOT NULL AND p_prefer = ANY (v_owners) AND NOT public.issue_4677_is_default_owner(p_prefer) THEN
+    v_user := public.issue_4677_team_user(p_prefer);
+  END IF;
+  IF st.assigned_staff_id IS NOT NULL THEN
+    v_holder := public.issue_4677_user_team_email(st.assigned_staff_id);
+    IF v_holder IS NULL OR v_holder = ANY (v_owners) THEN RETURN NULL; END IF;
+    IF v_user IS NULL THEN
+      SELECT public.issue_4677_team_user(p.email) INTO v_user FROM public.ops_work_people p
+       WHERE p.card_id = p_card_id AND p.role = 'owner' AND NOT public.issue_4677_is_default_owner(p.email)
+         AND public.issue_4677_team_user(p.email) IS NOT NULL
+       ORDER BY p.added_at DESC, p.email LIMIT 1;
+    END IF;
+  ELSIF v_user IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF v_user IS NOT DISTINCT FROM st.assigned_staff_id THEN RETURN NULL; END IF;
+  PERFORM set_config('mingla.support_assign_sync', 'on', true);
+  UPDATE public.support_tickets x SET assigned_staff_id = v_user,
+         status = CASE WHEN v_user IS NOT NULL AND x.status = 'new' THEN 'open' ELSE x.status END
+   WHERE x.id = st.id;
+  PERFORM set_config('mingla.support_assign_sync', COALESCE(v_guard, ''), true);
+  IF v_user IS NOT NULL THEN
+    INSERT INTO public.conversation_participants (conversation_id, user_id) VALUES (st.conversation_id, v_user)
+    ON CONFLICT (conversation_id, user_id) DO NOTHING;
+    PERFORM public.issue_4677_joined_line(st.id, v_user);
+  END IF;
+  INSERT INTO public.support_audit_log (actor_user_id, action, ticket_id, metadata)
+  VALUES (COALESCE(v_user, auth.uid()), 'ticket_claimed', st.id,
+          jsonb_build_object('from_owners', true, 'from', st.assigned_staff_id, 'to', v_user));
+  RETURN v_user;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_owners_to_assignee(uuid, text) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.issue_4677_assignee_follow() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF current_setting('mingla.support_assign_sync', true) = 'on' THEN RETURN NULL; END IF;
+  BEGIN
+    IF NEW.assigned_staff_id IS NOT NULL AND NEW.status NOT IN ('resolved','closed')
+       AND NOT EXISTS (SELECT 1 FROM public.ops_work_links l JOIN public.ops_work_cards w ON w.id = l.card_id
+                        WHERE l.kind = 'support_conversation' AND l.target_id = NEW.id AND w.kind = 'ticket') THEN
+      -- Claimed before it ever had a request (listed unowned): it opens now, the claimer owning it.
+      PERFORM public.issue_4677_request_for_conversation(NEW.id, true);
+    ELSE
+      PERFORM public.issue_4677_assignee_to_cards(NEW.id, OLD.assigned_staff_id, NEW.assigned_staff_id);
+    END IF;
+  EXCEPTION WHEN others THEN
+    RAISE WARNING 'issue_4677: request owners not moved for support ticket % (% %)', NEW.id, SQLSTATE, SQLERRM;
+  END;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_assignee_follow() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER issue_4677_assignee_follow AFTER UPDATE OF assigned_staff_id ON public.support_tickets
+  FOR EACH ROW WHEN (NEW.assigned_staff_id IS DISTINCT FROM OLD.assigned_staff_id)
+  EXECUTE FUNCTION public.issue_4677_assignee_follow();
+
+CREATE FUNCTION public.issue_4677_owner_follow() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF current_setting('mingla.support_assign_sync', true) = 'on' THEN RETURN NULL; END IF;
+  BEGIN
+    IF TG_OP = 'DELETE' THEN
+      IF OLD.role = 'owner' THEN PERFORM public.issue_4677_owners_to_assignee(OLD.card_id, NULL); END IF;
+    ELSIF NEW.role = 'owner' THEN
+      PERFORM public.issue_4677_owners_to_assignee(NEW.card_id, NEW.email);
+    ELSIF TG_OP = 'UPDATE' AND OLD.role = 'owner' THEN
+      PERFORM public.issue_4677_owners_to_assignee(NEW.card_id, NULL);
+    END IF;
+  EXCEPTION WHEN others THEN
+    RAISE WARNING 'issue_4677: request assignee not moved for card % (% %)',
+      CASE WHEN TG_OP = 'DELETE' THEN OLD.card_id ELSE NEW.card_id END, SQLSTATE, SQLERRM;
+  END;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_owner_follow() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER issue_4677_owner_follow AFTER INSERT OR DELETE OR UPDATE OF role ON public.ops_work_people
+  FOR EACH ROW EXECUTE FUNCTION public.issue_4677_owner_follow();
+
+-- From its latest definition (20260921000000, META-ORCH-1104), with safe
+-- takeover. Service role only (the support-claim edge function, which
+-- passes the verified caller as p_staff_id).
+CREATE FUNCTION public.claim_support_ticket(p_ticket_id uuid, p_staff_id uuid, p_take_over boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE st public.support_tickets; v_name text; v_old_name text;
+BEGIN
+  IF p_staff_id IS NULL THEN
+    RAISE EXCEPTION 'staff_required' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO st FROM public.support_tickets x WHERE x.id = p_ticket_id FOR UPDATE;
+  IF st.id IS NULL OR st.conversation_id IS NULL THEN
+    RAISE EXCEPTION 'ticket_not_found' USING ERRCODE = 'P0001';
+  END IF;
+  INSERT INTO public.conversation_participants (conversation_id, user_id) VALUES (st.conversation_id, p_staff_id)
+  ON CONFLICT (conversation_id, user_id) DO NOTHING;
+  IF st.assigned_staff_id = p_staff_id THEN
+    RETURN jsonb_build_object('status', 'already_yours', 'ticket_id', st.id, 'assigned_staff_id', p_staff_id);
+  END IF;
+  IF st.assigned_staff_id IS NOT NULL AND NOT COALESCE(p_take_over, false) THEN
+    RAISE EXCEPTION 'claimed_by_other' USING ERRCODE = 'PT409',
+      DETAIL = public.issue_4677_staff_name(st.assigned_staff_id), HINT = st.assigned_staff_id::text;
+  END IF;
+  v_name := public.issue_4677_staff_name(p_staff_id);
+  UPDATE public.support_tickets x
+     SET assigned_staff_id = p_staff_id, status = CASE WHEN x.status = 'new' THEN 'open' ELSE x.status END
+   WHERE x.id = st.id;
+  IF st.assigned_staff_id IS NOT NULL THEN
+    v_old_name := public.issue_4677_staff_name(st.assigned_staff_id);
+    INSERT INTO public.messages (conversation_id, sender_id, content, message_type, is_internal,
+                                 sender_display_name_snapshot, sender_role_snapshot, created_at)
+    VALUES (st.conversation_id, p_staff_id, format('%s took over from %s.', v_name, v_old_name), 'text', true,
+            v_name, 'Mingla Support', clock_timestamp());
+  END IF;
+  PERFORM public.issue_4677_joined_line(st.id, p_staff_id);
+  RETURN jsonb_build_object('status', CASE WHEN st.assigned_staff_id IS NULL THEN 'claimed' ELSE 'took_over' END,
+    'ticket_id', st.id, 'assigned_staff_id', p_staff_id,
+    'took_over_from', st.assigned_staff_id, 'took_over_from_name', v_old_name);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.claim_support_ticket(uuid, uuid, boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.claim_support_ticket(uuid, uuid, boolean) FROM anon, authenticated;
+COMMENT ON FUNCTION public.claim_support_ticket(uuid, uuid, boolean) IS
+  '#4677: claim a support conversation for p_staff_id (service role only). Refuses (PT409 claimed_by_other, DETAIL holder name) when another staff member holds it unless p_take_over; a takeover adds an internal note; tells the host "{name} from Mingla joined". The request card owners follow (issue_4677_assignee_follow).';
+
+-- The two-argument form (callers that predate take_over) never takes over.
+CREATE OR REPLACE FUNCTION public.claim_support_ticket(p_ticket_id uuid, p_staff_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $function$
+BEGIN
+  PERFORM public.claim_support_ticket(p_ticket_id, p_staff_id, false);
+END; $function$;
+REVOKE ALL ON FUNCTION public.claim_support_ticket(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.claim_support_ticket(uuid, uuid) FROM anon, authenticated;
+
+-- ─────────────────────────────────────────────────────────────────────────
 -- 6. Data: open conversations move onto Work (idempotent)
 -- ─────────────────────────────────────────────────────────────────────────
 DO $$
@@ -701,8 +1072,9 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'issue_4677: % open conversations moved onto Work as requests, % skipped (no owner and watcher).', v_made, v_skipped;
   -- Titles and columns of requests made before the walkthrough corrections
-  -- (idempotent): host requests take the host's first message as title, and
-  -- the card's column matches its conversation (pending: In progress).
+  -- (idempotent): host requests carry the plain "Message from …" title
+  -- (never the host's words), and the card's column matches its
+  -- conversation (pending: In progress).
   v_made := 0;
   FOR r IN SELECT st.id FROM public.support_tickets st
             WHERE st.visibility <> 'internal' AND st.origin <> 'staff'
@@ -718,6 +1090,14 @@ BEGIN
     IF public.issue_4677_request_card_follow(r.id, CASE WHEN r.conv_status = 'pending' THEN 'doing' ELSE 'todo' END,
          'lined up with its conversation') THEN v_skipped := v_skipped + 1; END IF;
   END LOOP;
-  RAISE NOTICE 'issue_4677: % request titles taken from the host''s first message, % request columns lined up.', v_made, v_skipped;
+  RAISE NOTICE 'issue_4677: % request titles set to the plain title, % request columns lined up.', v_made, v_skipped;
+  -- Section 7 (idempotent): an open request's conversation holder who is
+  -- on the team owns the request, first.
+  v_made := 0;
+  FOR r IN SELECT st.id, st.assigned_staff_id FROM public.support_tickets st
+            WHERE st.assigned_staff_id IS NOT NULL AND st.status NOT IN ('resolved','closed') LOOP
+    v_made := v_made + public.issue_4677_assignee_to_cards(r.id, NULL, r.assigned_staff_id);
+  END LOOP;
+  RAISE NOTICE 'issue_4677: % requests now owned by the person who has their conversation.', v_made;
 END;
 $$;

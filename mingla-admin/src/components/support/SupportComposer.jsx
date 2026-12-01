@@ -68,8 +68,10 @@ export function SendWaitModal({ open, onBack, waitName = "", ...props }) {
  * ticket: the open ticket. customerName: who a reply goes to. waitName: the
  * host's first name for "Send and wait for Bisi…" (empty: "Send and wait…").
  * onSent(result): reload after a send. onError(message), onSessionExpired().
+ * beforeSend({ mode, waiting }) (optional, #4677): resolves false to hold the
+ * send (the request panel asks "Kunle replied 1 min ago. Send anyway?").
  */
-export function SupportComposer({ ticket, customerName, waitName = "", onSent, onError, onSessionExpired }) {
+export function SupportComposer({ ticket, customerName, waitName = "", onSent, onError, onSessionExpired, beforeSend = null }) {
   const internalOnly = ticket.visibility === "internal";
   const closed = ticket.status === "closed";
   const [mode, setMode] = useState(internalOnly ? "note" : "reply");
@@ -87,6 +89,10 @@ export function SupportComposer({ ticket, customerName, waitName = "", onSent, o
   async function send(waiting = null) {
     if (!canSend) return;
     setSending(true);
+    if (beforeSend && !(await beforeSend({ mode, waiting: Boolean(waiting) }))) {
+      setSending(false);
+      return;
+    }
     const body = buildSendBody({ ticketId: ticket.id, mode, content: text, attachmentIds: uploads.attachmentIds, waiting });
     const result = await sendSupportMessage(body);
     setSending(false);
