@@ -9,9 +9,14 @@
 --       ordering; R-5 switching it on again reactivates them.
 --   R-6 a non-Stay venue cannot have Room service, even by cascade.
 --   R-7 the stay preset applies menu, room_service, kitchen_screens, till.
+--   R-8 the spot kind decides: a room spot needs Room service, other spots
+--       and the no-spot page need Table ordering.
+--   R-9 the Orders switch (direct legacy write) moves both features.
+--   R-10 a room back in service gets its QR spot back.
 --   FD-1..FD-12 the front desk: arrivals, room taken, assign, stale version,
 --       check in (and retry), undo, invalid transition, no-show, check out,
---       stranger refused.
+--       stranger refused; free rooms carry freeThrough, and an early
+--       check-out or no-show releases the room's nights from today.
 BEGIN;
 
 -- Lives in public (not pg_temp) because the checks run as `authenticated`;
@@ -200,6 +205,74 @@ SELECT public.issue_4691_r_assert(
         WHERE venue_id = '00000000-4691-4100-8000-000000000004'),
   'R-5 on again reactivates the three self-serving spots and reopens ordering');
 
+-- R-8 the spot kind decides: with Room service on and Table ordering off,
+-- a room spot orders, a custom (bar) spot and the no-spot page do not.
+INSERT INTO public.qr_spots (
+  brand_id, venue_id, kind, label, serving_venue_id, serving_menu_id,
+  code, is_active, auto_provisioned, sort_order
+) VALUES (
+  '00000000-4691-4100-8000-000000000002', '00000000-4691-4100-8000-000000000004', 'custom', 'Pool bar',
+  '00000000-4691-4100-8000-000000000004', NULL, 'pending0aa', true, false, 0
+);
+SELECT public.issue_4691_r_assert(
+  public.issue_4691_guest_ordering_serves('00000000-4691-4100-8000-000000000004', 'room_unit', '00000000-4691-4100-8000-000000000004')
+  AND NOT public.issue_4691_guest_ordering_serves('00000000-4691-4100-8000-000000000004', 'custom', '00000000-4691-4100-8000-000000000004')
+  AND NOT public.issue_4691_guest_ordering_serves('00000000-4691-4100-8000-000000000004', 'table', '00000000-4691-4100-8000-000000000004')
+  AND NOT public.issue_4691_guest_ordering_serves('00000000-4691-4100-8000-000000000004', NULL, NULL)
+  AND public.issue_4691_guest_ordering_serves('00000000-4691-4100-8000-000000000005', 'room_unit', '00000000-4691-4100-8000-000000000004'),
+  'R-8 a hotel''s own room spot needs Room service; other spots and no spot need Table ordering; a re-pointed room spot is its kitchen''s call');
+SELECT public.issue_4691_r_assert(
+  (SELECT ordering_enabled FROM public.venue_ordering_settings WHERE venue_id = '00000000-4691-4100-8000-000000000004')
+  AND (SELECT r->>'state' = 'on'
+         FROM (SELECT public.pg_public_venue_ordering_state(
+                 'issue-4691-rooms-brand', 'issue4691rooms',
+                 (SELECT s.code FROM public.qr_spots s JOIN public.stay_units u ON u.id = s.stay_unit_id
+                   WHERE u.venue_id = '00000000-4691-4100-8000-000000000004' AND u.name = 'Room 101')) AS r) x)
+  AND (SELECT r->>'state' = 'off' AND r->>'spot_state' = 'ok' AND r#>>'{spot,kind}' = 'custom'
+         FROM (SELECT public.pg_public_venue_ordering_state(
+                 'issue-4691-rooms-brand', 'issue4691rooms',
+                 (SELECT s.code FROM public.qr_spots s
+                   WHERE s.venue_id = '00000000-4691-4100-8000-000000000004' AND s.label = 'Pool bar')) AS r) x)
+  AND (SELECT r->>'state' = 'off' AND r->>'spot_state' = 'none'
+         FROM (SELECT public.pg_public_venue_ordering_state(
+                 'issue-4691-rooms-brand', 'issue4691rooms', NULL) AS r) x),
+  'R-8 Room service on, Table ordering off: Room 101 reads on, the pool bar spot and the no-spot page read off');
+
+-- R-9 the Orders switch (a direct write of the legacy column) keeps both
+-- features consistent. Fixture: Table ordering's row was last written
+-- earlier than Room service's (the suite runs in one transaction, so now()
+-- never moves on its own).
+UPDATE public.venue_features SET updated_at = now() - interval '1 day'
+ WHERE venue_id = '00000000-4691-4100-8000-000000000004' AND feature_key = 'table_ordering';
+UPDATE public.venue_ordering_settings SET ordering_enabled = false WHERE venue_id = '00000000-4691-4100-8000-000000000004';
+SELECT public.issue_4691_r_assert(
+  NOT (SELECT enabled FROM public.venue_features WHERE venue_id = '00000000-4691-4100-8000-000000000004' AND feature_key = 'room_service')
+  AND NOT (SELECT enabled FROM public.venue_features WHERE venue_id = '00000000-4691-4100-8000-000000000004' AND feature_key = 'table_ordering')
+  AND (SELECT count(*) FROM public.qr_spots s JOIN public.stay_units u ON u.id = s.stay_unit_id
+        WHERE u.venue_id = '00000000-4691-4100-8000-000000000004' AND s.serving_venue_id = '00000000-4691-4100-8000-000000000004' AND s.is_active) = 0,
+  'R-9 Orders off turns Room service (and its room spots) off with Table ordering');
+UPDATE public.venue_ordering_settings SET ordering_enabled = true WHERE venue_id = '00000000-4691-4100-8000-000000000004';
+SELECT public.issue_4691_r_assert(
+  (SELECT enabled FROM public.venue_features WHERE venue_id = '00000000-4691-4100-8000-000000000004' AND feature_key = 'room_service')
+  AND NOT (SELECT enabled FROM public.venue_features WHERE venue_id = '00000000-4691-4100-8000-000000000004' AND feature_key = 'table_ordering')
+  AND (SELECT count(*) FROM public.qr_spots s JOIN public.stay_units u ON u.id = s.stay_unit_id
+        WHERE u.venue_id = '00000000-4691-4100-8000-000000000004' AND s.serving_venue_id = '00000000-4691-4100-8000-000000000004' AND s.is_active) = 3,
+  'R-9 Orders on restores Room service (the one that was on), not Table ordering, and its room spots');
+
+-- R-10 a room back in service gets its QR spot back.
+UPDATE public.stay_units SET status = 'out_of_service'
+ WHERE venue_id = '00000000-4691-4100-8000-000000000004' AND name = 'Room 102';
+SELECT public.issue_4691_r_assert(
+  NOT (SELECT s.is_active FROM public.qr_spots s JOIN public.stay_units u ON u.id = s.stay_unit_id
+        WHERE u.venue_id = '00000000-4691-4100-8000-000000000004' AND u.name = 'Room 102'),
+  'R-10 Room 102 out of service: its spot is off');
+UPDATE public.stay_units SET status = 'active'
+ WHERE venue_id = '00000000-4691-4100-8000-000000000004' AND name = 'Room 102';
+SELECT public.issue_4691_r_assert(
+  (SELECT s.is_active FROM public.qr_spots s JOIN public.stay_units u ON u.id = s.stay_unit_id
+    WHERE u.venue_id = '00000000-4691-4100-8000-000000000004' AND u.name = 'Room 102'),
+  'R-10 Room 102 back in service with Room service on: its spot is active again');
+
 -- R-6 / R-7.
 SELECT set_config('role', 'authenticated', true);
 DO $other$
@@ -231,6 +304,7 @@ $other$;
 --   Ada   arrives today for 2 nights, Room 101.
 --   Bola  arrives today for 2 nights, Room 102.
 --   Chidi arrived 2 nights ago, leaves today, Room 103, already in house.
+--   Dayo  arrives tomorrow for 2 nights, Room 103.
 RESET ROLE;
 -- Ids travel to the `authenticated` blocks as transaction-local settings.
 SELECT
@@ -268,7 +342,10 @@ INSERT INTO public.stay_reservation_groups (
    'NGN', 'instant', 'confirmed', '{"name":"Bola Ade"}'::jsonb, 0, 0, 0, 0, 'issue4691-fd-bola', repeat('2', 64)),
   ('00000000-4691-4100-a000-000000000003', 'ST-4691A0000000000000C3', gen_random_uuid(), repeat('a', 64),
    '00000000-4691-4100-8000-000000000004', '00000000-4691-4100-8000-000000000002',
-   'NGN', 'instant', 'confirmed', '{"name":"Chidi Eze"}'::jsonb, 0, 0, 0, 0, 'issue4691-fd-chidi', repeat('3', 64));
+   'NGN', 'instant', 'confirmed', '{"name":"Chidi Eze"}'::jsonb, 0, 0, 0, 0, 'issue4691-fd-chidi', repeat('3', 64)),
+  ('00000000-4691-4100-a000-000000000004', 'ST-4691A0000000000000D4', gen_random_uuid(), repeat('a', 64),
+   '00000000-4691-4100-8000-000000000004', '00000000-4691-4100-8000-000000000002',
+   'NGN', 'instant', 'confirmed', '{"name":"Dayo Ola"}'::jsonb, 0, 0, 0, 0, 'issue4691-fd-dayo', repeat('4', 64));
 INSERT INTO public.stay_reservation_lines (
   id, group_id, quote_line_id, offering_id, kind, state,
   room_check_in, room_check_out, room_quantity, adults, children,
@@ -282,7 +359,8 @@ FROM fd_ids f
 CROSS JOIN (VALUES
   ('00000000-4691-4100-b000-000000000001'::uuid, '00000000-4691-4100-a000-000000000001'::uuid, 0, 2),
   ('00000000-4691-4100-b000-000000000002'::uuid, '00000000-4691-4100-a000-000000000002'::uuid, 0, 2),
-  ('00000000-4691-4100-b000-000000000003'::uuid, '00000000-4691-4100-a000-000000000003'::uuid, -2, 0)
+  ('00000000-4691-4100-b000-000000000003'::uuid, '00000000-4691-4100-a000-000000000003'::uuid, -2, 0),
+  ('00000000-4691-4100-b000-000000000004'::uuid, '00000000-4691-4100-a000-000000000004'::uuid, 1, 3)
 ) AS v(line_id, group_id, in_offset, out_offset);
 INSERT INTO public.stay_inventory_commitments (
   group_id, reservation_line_id, resource_type, offering_id,
@@ -298,7 +376,9 @@ CROSS JOIN (VALUES
   ('00000000-4691-4100-a000-000000000002'::uuid, '00000000-4691-4100-b000-000000000002'::uuid, 102, 0),
   ('00000000-4691-4100-a000-000000000002'::uuid, '00000000-4691-4100-b000-000000000002'::uuid, 102, 1),
   ('00000000-4691-4100-a000-000000000003'::uuid, '00000000-4691-4100-b000-000000000003'::uuid, 103, -2),
-  ('00000000-4691-4100-a000-000000000003'::uuid, '00000000-4691-4100-b000-000000000003'::uuid, 103, -1)
+  ('00000000-4691-4100-a000-000000000003'::uuid, '00000000-4691-4100-b000-000000000003'::uuid, 103, -1),
+  ('00000000-4691-4100-a000-000000000004'::uuid, '00000000-4691-4100-b000-000000000004'::uuid, 103, 1),
+  ('00000000-4691-4100-a000-000000000004'::uuid, '00000000-4691-4100-b000-000000000004'::uuid, 103, 2)
 ) AS v(group_id, line_id, room, night_offset);
 SET LOCAL session_replication_role = origin;
 INSERT INTO public.stay_room_occupancies (
@@ -353,6 +433,13 @@ BEGIN
     (SELECT jsonb_agg(e->>'name' ORDER BY e->>'name') FROM jsonb_array_elements(v->'freeUnits') e)
       = '["Room 103", "Room 104"]'::jsonb,
     'FD-1 free tonight: Room 103 (Chidi leaves) and Room 104: ' || (v->'freeUnits')::text);
+  PERFORM public.issue_4691_r_assert(
+    (SELECT e->>'freeThrough' FROM jsonb_array_elements(v->'freeUnits') e WHERE e->>'name' = 'Room 103')
+      = (v_today + 1)::text
+    AND (SELECT e->'freeThrough' FROM jsonb_array_elements(v->'freeUnits') e WHERE e->>'name' = 'Room 104')
+      = 'null'::jsonb,
+    'FD-1 Room 103 is free only through tonight (Dayo arrives tomorrow); Room 104 has nothing ahead: '
+      || (v->'freeUnits')::text);
 
   -- FD-2 a room another booking holds is refused.
   BEGIN
@@ -363,6 +450,14 @@ BEGIN
   END;
   PERFORM public.issue_4691_r_assert(v_state = 'front_desk_unit_taken' AND v_code = 'PT409',
     'FD-2 giving Ada Bola''s Room 102 is refused as taken (PT409): ' || v_state);
+  BEGIN
+    PERFORM public.issue_4691_front_desk_action('assign', v_ada, 1, current_setting('issue4691.u103')::uuid, 1);
+    v_state := 'ok'; v_code := NULL;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLERRM; v_code := SQLSTATE;
+  END;
+  PERFORM public.issue_4691_r_assert(v_state = 'front_desk_unit_taken' AND v_code = 'PT409',
+    'FD-2 Room 103 (free tonight, taken tomorrow, so not free through Ada''s stay) is refused: ' || v_state);
 
   -- FD-3 move Ada to Room 104.
   v := public.issue_4691_front_desk_action('assign', v_ada, 1, v_u104, 1);
@@ -427,6 +522,10 @@ BEGIN
   PERFORM public.issue_4691_r_assert(jsonb_array_length(v->'inHouse') = 0
     AND (v#>>'{totals,occupiedTonight}')::int = 0,
     'FD-11 Ada checked out; nobody is in tonight');
+  PERFORM public.issue_4691_r_assert(
+    (v#>>'{totals,freeTonight}')::int = 4 AND jsonb_array_length(v->'freeUnits') = 4,
+    'FD-11 the early check-out and the no-show freed their rooms: freeTonight and freeUnits agree on 4: '
+      || (v->'totals')::text || ' ' || (v->'freeUnits')::text);
 END;
 $front_desk$;
 
@@ -438,8 +537,25 @@ SELECT public.issue_4691_r_assert(
       AND c.release_reason = 'unit_reassigned') = 2
   AND (SELECT count(*) FROM public.stay_inventory_commitments c, fd_ids f
         WHERE c.reservation_line_id = '00000000-4691-4100-b000-000000000001'
-          AND c.exclusive_unit_id = f.u104 AND c.state = 'active') = 2,
+          AND c.exclusive_unit_id = f.u104) = 2,
   'FD-3 the move released Ada''s two Room 101 nights and committed two Room 104 nights');
+SELECT public.issue_4691_r_assert(
+  (SELECT count(*) FROM public.stay_inventory_commitments c, fd_ids f
+    WHERE c.reservation_line_id = '00000000-4691-4100-b000-000000000001'
+      AND c.exclusive_unit_id = f.u104 AND c.state = 'released'
+      AND c.release_reason = 'checked_out_early' AND c.released_at IS NOT NULL
+      AND c.room_date >= f.today) = 2
+  AND (SELECT count(*) FROM public.stay_inventory_commitments c, fd_ids f
+        WHERE c.reservation_line_id = '00000000-4691-4100-b000-000000000002'
+          AND c.exclusive_unit_id = f.u102 AND c.state = 'released'
+          AND c.release_reason = 'no_show' AND c.room_date >= f.today) = 2
+  AND (SELECT count(*) FROM public.stay_inventory_commitments c
+        WHERE c.reservation_line_id = '00000000-4691-4100-b000-000000000003'
+          AND c.state = 'active') = 2
+  AND (SELECT count(*) FROM public.stay_inventory_commitments c
+        WHERE c.reservation_line_id = '00000000-4691-4100-b000-000000000004'
+          AND c.state = 'active') = 2,
+  'FD-9/FD-11 Ada''s early check-out and Bola''s no-show released their nights from today; Chidi''s past nights and Dayo''s booking are untouched');
 SELECT public.issue_4691_r_assert(
   (SELECT array_agg(e.event_type ORDER BY e.created_at, e.event_type)
      FROM public.stay_reservation_events e

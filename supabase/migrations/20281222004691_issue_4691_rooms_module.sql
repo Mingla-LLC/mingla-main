@@ -12,16 +12,23 @@
 --    `venue_ordering_settings.ordering_enabled` becomes
 --    `table_ordering OR room_service`. The first time Room service is written,
 --    Table ordering's derived value is frozen as a stored row, so the legacy
---    column stops being Table ordering's source.
+--    column stops being Table ordering's source. The reverse mirror (a direct
+--    write of the column, e.g. the Orders switch) moves both features. The
+--    spot kind decides which feature serves a guest order: a hotel's own room
+--    spot needs Room service, anything else Table ordering
+--    (issue_4691_guest_ordering_serves; pg_public_venue_ordering_state and
+--    venue-order-create).
 -- 3. Room QR spots serve their own hotel: an auto-provisioned room spot is
 --    created ACTIVE when its venue has Room service on, and switching Room
 --    service on / off activates / deactivates the venue's self-serving room
 --    spots (a trigger on venue_features, so every writer of the stored row is
 --    covered). Spots re-pointed at another venue's kitchen are left alone.
+--    A room back in service gets its own spot back while Room service is on.
 -- 4. Front desk: `stay_room_occupancies` (one row per room of a room line,
 --    created lazily) and two signed-in RPCs, `issue_4691_front_desk_day` and
 --    `issue_4691_front_desk_action` (assign a room, check in, undo check-in,
---    check out, no-show).
+--    check out, no-show). An early check-out or a no-show releases the
+--    room's nights from today; free rooms carry the night they are next taken.
 --
 -- Static SQL. Conflicts raise PT409. Seth applies before merge.
 
@@ -215,6 +222,108 @@ BEGIN
     END IF;
   END IF;
   PERFORM pg_catalog.set_config('mingla.issue_4490_mirror', '', true);
+END;
+$function$;
+
+-- Reverse mirror, kept consistent with the combined rule above
+-- (ordering_enabled = table_ordering OR room_service). A writer that moves
+-- the legacy switch directly (the Orders switch in venue-order-staff, an old
+-- Host build) moves the features too:
+--   off: Table ordering and Room service both go off, with their dependents.
+--   on:  restores whichever of the two went off most recently (the stored
+--        rows written off together by the last "off" share one updated_at),
+--        so a hotel with only Room service gets Room service back, not Table
+--        ordering. With no stored row of either, Table ordering reads the
+--        legacy column itself (issue_4490_venue_feature_rows), as before.
+-- Restored features turn on their missing parents. Reservations are
+-- unchanged from 20281203004490.
+CREATE OR REPLACE FUNCTION public.issue_4490_mirror_legacy_switch()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_keys text[];
+  v_key text;
+  v_enabled boolean;
+  v_old boolean;
+  v_other text;
+  v_last timestamptz;
+BEGIN
+  IF COALESCE(pg_catalog.current_setting('mingla.issue_4490_mirror', true), '') = 'on' THEN
+    RETURN NULL;
+  END IF;
+  IF TG_TABLE_NAME = 'venue_reservation_settings' THEN
+    v_enabled := NEW.reservations_enabled;
+    v_old := CASE WHEN TG_OP = 'UPDATE' THEN OLD.reservations_enabled END;
+  ELSE
+    v_enabled := NEW.ordering_enabled;
+    v_old := CASE WHEN TG_OP = 'UPDATE' THEN OLD.ordering_enabled END;
+  END IF;
+  IF TG_OP = 'UPDATE' AND v_old IS NOT DISTINCT FROM v_enabled THEN
+    RETURN NULL;
+  END IF;
+
+  IF TG_TABLE_NAME = 'venue_reservation_settings' THEN
+    v_keys := ARRAY['table_reservations'];
+  ELSIF NOT v_enabled THEN
+    v_keys := ARRAY['table_ordering', 'room_service'];
+  ELSIF EXISTS (
+    SELECT 1 FROM public.venue_features f
+    WHERE f.venue_id = NEW.venue_id
+      AND f.feature_key IN ('table_ordering', 'room_service')
+      AND f.enabled
+  ) THEN
+    -- Already open through a feature: nothing to restore.
+    v_keys := '{}'::text[];
+  ELSE
+    SELECT max(f.updated_at) INTO v_last
+    FROM public.venue_features f
+    WHERE f.venue_id = NEW.venue_id
+      AND f.feature_key IN ('table_ordering', 'room_service');
+    IF v_last IS NULL THEN
+      v_keys := ARRAY['table_ordering'];
+    ELSE
+      SELECT COALESCE(array_agg(f.feature_key ORDER BY f.feature_key DESC), '{}'::text[])
+        INTO v_keys
+      FROM public.venue_features f
+      WHERE f.venue_id = NEW.venue_id
+        AND f.feature_key IN ('table_ordering', 'room_service')
+        AND f.updated_at = v_last;
+    END IF;
+  END IF;
+
+  FOREACH v_key IN ARRAY v_keys LOOP
+    -- A venue with no stored row reads the legacy column itself
+    -- (issue_4490_venue_feature_rows), so only a stored row needs moving.
+    IF EXISTS (
+      SELECT 1 FROM public.venue_features
+      WHERE venue_id = NEW.venue_id AND feature_key = v_key AND enabled IS DISTINCT FROM v_enabled
+    ) THEN
+      PERFORM public.issue_4490_write_feature_row(NEW.venue_id, v_key, v_enabled, NULL, NULL, true);
+    END IF;
+    IF v_enabled THEN
+      FOREACH v_other IN ARRAY public.issue_4490_feature_ancestors(v_key) LOOP
+        IF NOT EXISTS (
+          SELECT 1 FROM public.issue_4490_venue_feature_rows(NEW.venue_id) r
+          WHERE r.feature_key = v_other AND r.enabled
+        ) THEN
+          PERFORM public.issue_4490_write_feature_row(NEW.venue_id, v_other, true, NULL, NULL, true);
+        END IF;
+      END LOOP;
+    ELSE
+      FOREACH v_other IN ARRAY public.issue_4490_feature_dependents(v_key) LOOP
+        IF EXISTS (
+          SELECT 1 FROM public.venue_features
+          WHERE venue_id = NEW.venue_id AND feature_key = v_other AND enabled
+        ) THEN
+          PERFORM public.issue_4490_write_feature_row(NEW.venue_id, v_other, false, NULL, NULL, true);
+        END IF;
+      END LOOP;
+    END IF;
+  END LOOP;
+  RETURN NULL;
 END;
 $function$;
 
@@ -652,6 +761,202 @@ CREATE TRIGGER issue_4691_room_service_spots
   WHEN (NEW.feature_key = 'room_service')
   EXECUTE FUNCTION public.issue_4691_room_service_spots();
 
+-- A room back in service (status returns to 'active') gets its own QR spot
+-- back when its hotel has Room service on: the auto-provisioned spot that
+-- serves its own venue is reactivated (tg_issue_1789_sync_spot_from_unit
+-- deactivated it when the room left service). A spot re-pointed at another
+-- venue's kitchen is left for the operator, as when Room service switches.
+CREATE OR REPLACE FUNCTION public.issue_4691_room_back_in_service()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.status = 'active'
+     AND OLD.status IS DISTINCT FROM 'active'
+     AND public.issue_4490_venue_feature_on(NEW.venue_id, 'room_service') THEN
+    UPDATE public.qr_spots spot
+       SET is_active = true
+     WHERE spot.stay_unit_id = NEW.id
+       AND spot.kind = 'room_unit'
+       AND spot.auto_provisioned
+       AND spot.venue_id = NEW.venue_id
+       AND spot.serving_venue_id = NEW.venue_id
+       AND NOT spot.is_active;
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS issue_4691_room_back_in_service ON public.stay_units;
+CREATE TRIGGER issue_4691_room_back_in_service
+  AFTER UPDATE OF status ON public.stay_units
+  FOR EACH ROW
+  WHEN (NEW.status = 'active' AND OLD.status IS DISTINCT FROM 'active')
+  EXECUTE FUNCTION public.issue_4691_room_back_in_service();
+
+-- ---------------------------------------------------------------------------
+-- 3b. The spot kind decides which feature serves a guest order.
+-- ---------------------------------------------------------------------------
+-- The legacy switch is open when either feature is on, so it alone would let
+-- Room service open table, zone and counter ordering for the whole hotel. A
+-- room spot served by its own hotel needs Room service; every other request
+-- (a table, zone or custom spot, counter pickup, no spot) needs Table
+-- ordering. A room spot re-pointed at another venue's kitchen (D-3b) is that
+-- kitchen's own ordering switch's call (checked by the caller, unchanged).
+-- One home for the rule: pg_public_venue_ordering_state and the guest order
+-- write path (venue-order-create, via the service role) both call it.
+CREATE OR REPLACE FUNCTION public.issue_4691_guest_ordering_serves(
+  p_serving_venue_id uuid,
+  p_spot_kind text,
+  p_spot_venue_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT CASE
+    WHEN p_spot_kind = 'room_unit' AND p_spot_venue_id IS DISTINCT FROM p_serving_venue_id THEN true
+    WHEN p_spot_kind = 'room_unit' THEN public.issue_4490_venue_feature_on(p_serving_venue_id, 'room_service')
+    ELSE public.issue_4490_venue_feature_on(p_serving_venue_id, 'table_ordering')
+  END;
+$function$;
+
+-- The guest ordering page state. As 20281203264490 except: the spot arm also
+-- reads the spot's kind and venue, and an open (or paused) venue reads `off`
+-- for a request it does not serve (issue_4691_guest_ordering_serves). An
+-- unknown code is judged as a request with no spot. Response shape unchanged.
+CREATE OR REPLACE FUNCTION public.pg_public_venue_ordering_state(
+  p_brand_slug text,
+  p_venue_slug text,
+  p_spot_code  text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_venue_id   uuid;
+  v_brand_id   uuid;
+  v_venue_name text;
+  v_settings   public.venue_ordering_settings%ROWTYPE;
+  v_state      text;
+  v_spot_state text := 'none';
+  v_spot       jsonb := NULL;
+  v_label      text;
+  v_kind       text;
+  v_menu       uuid;
+  v_spot_venue uuid;
+BEGIN
+  IF p_brand_slug IS NULL OR p_venue_slug IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('state', 'unavailable', 'spot_state', 'none');
+  END IF;
+
+  -- The SAME public gate `venue_public_view` and `public_menus_view` apply:
+  -- verified claim, live brand. A venue that is not public here is not
+  -- orderable anywhere, and says so in the same words.
+  SELECT v.id, v.brand_id, v.name
+    INTO v_venue_id, v_brand_id, v_venue_name
+    FROM public.venue_listings v
+    JOIN public.brands b
+      ON b.id = v.brand_id
+     AND b.deleted_at IS NULL
+   WHERE b.slug = p_brand_slug
+     AND v.slug = p_venue_slug
+     AND v.claim_status = 'verified'
+   LIMIT 1;
+
+  IF v_venue_id IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('state', 'unavailable', 'spot_state', 'none');
+  END IF;
+
+  SELECT * INTO v_settings
+    FROM public.venue_ordering_settings
+   WHERE venue_id = v_venue_id;
+
+  IF NOT FOUND OR v_settings.ordering_enabled IS NOT TRUE THEN
+    v_state := 'off';
+  ELSIF v_settings.paused_at IS NOT NULL THEN
+    v_state := 'paused';
+  ELSE
+    v_state := 'on';
+  END IF;
+
+  -- The spot arm. Resolved even when the venue is paused or off, because
+  -- "Table 12 — ordering is paused right now" is the honest state and
+  -- "this code isn't active" would be a lie about a code that is.
+  IF p_spot_code IS NOT NULL AND pg_catalog.btrim(p_spot_code) <> '' THEN
+    SELECT s.label, s.kind, s.serving_menu_id, s.venue_id
+      INTO v_label, v_kind, v_menu, v_spot_venue
+      FROM public.qr_spots s
+     WHERE s.code = pg_catalog.btrim(p_spot_code)
+       AND s.is_active
+       AND s.brand_id = v_brand_id
+       -- D-3b: a room spot orders from its SERVING venue's kitchen, and the
+       -- printed URL points at that venue's page. A code whose serving venue is
+       -- not the page being read is not this page's code.
+       AND s.serving_venue_id = v_venue_id
+     LIMIT 1;
+    -- FOUND, never `v_label IS NULL`: `qr_spots.label` is NULLABLE, so a real
+    -- unlabelled spot would otherwise be reported to its own guest as a code
+    -- that does not exist.
+    IF NOT FOUND THEN
+      v_spot_state := 'unknown';
+      v_kind := NULL;
+      v_spot_venue := NULL;
+    ELSE
+      v_spot_state := 'ok';
+      v_spot := pg_catalog.jsonb_build_object(
+        'label',           v_label,
+        'kind',            v_kind,
+        'serving_menu_id', v_menu
+      );
+    END IF;
+  END IF;
+
+  -- #4691: the spot kind decides which feature serves this request.
+  IF v_state IN ('on', 'paused')
+     AND NOT public.issue_4691_guest_ordering_serves(v_venue_id, v_kind, v_spot_venue) THEN
+    v_state := 'off';
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'state',                  v_state,
+    'venue_id',               v_venue_id,
+    'venue_name',             v_venue_name,
+    'spot_state',             v_spot_state,
+    'spot',                   v_spot,
+    -- D-9 / P-19 — the venue's own service charge. Returned so the guest can be
+    -- TOLD about it before they commit to a cart; the MONEY still comes from
+    -- venue-order-create, which is the only thing that may compute it (P-20).
+    'service_charge_bps',     COALESCE(v_settings.service_charge_bps, 0),
+    'service_charge_label',   COALESCE(v_settings.service_charge_label, 'Service charge'),
+    -- D-2 / P-18 — tips. Where a service charge is set, the guest surface
+    -- defaults the tip to NONE rather than stacking; the flag and the presets
+    -- are what let it render that without guessing.
+    'tips_enabled',           COALESCE(v_settings.tips_enabled, false),
+    'tip_presets_bps',        v_settings.tip_presets_bps,
+    -- D-3a — counter pickup: may a guest with no scanned spot order at all?
+    'counter_pickup_enabled', COALESCE(v_settings.counter_pickup_enabled, false),
+    -- #4490 07-D — may a scanned spot order to the table? Mode is derived from
+    -- the two switches, never stored twice: table | counter | both.
+    'table_service_enabled',  COALESCE(v_settings.table_service_enabled, true),
+    'order_mode',             CASE
+                                WHEN COALESCE(v_settings.table_service_enabled, true)
+                                     AND COALESCE(v_settings.counter_pickup_enabled, false) THEN 'both'
+                                WHEN COALESCE(v_settings.table_service_enabled, true) THEN 'table'
+                                ELSE 'counter'
+                              END,
+    'prep_time_minutes',      v_settings.prep_time_minutes
+  );
+END;
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- 4. Front desk: who is arriving, in house and leaving, room by room.
 -- ---------------------------------------------------------------------------
@@ -835,6 +1140,8 @@ DECLARE
   v_taken uuid[];
   v_rooms integer;
   v_free_units jsonb;
+  v_free_named integer;
+  v_free integer;
 BEGIN
   IF v_uid IS NULL
      OR p_venue_id IS NULL
@@ -947,39 +1254,113 @@ BEGIN
     AND offering.kind = 'room'
     AND offering.status <> 'archived';
 
+  -- Free rooms tonight, each with `freeThrough`: the first later night it is
+  -- taken (an active commitment, a live hold, or a front-desk occupancy of a
+  -- confirmed line), NULL when nothing ahead takes it. The front desk offers
+  -- a room to a guest only when it is free through that guest's check-out,
+  -- the same nights `assign` checks.
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-      'unitId', unit_row.id,
-      'name', unit_row.name,
-      'offeringId', offering.id,
-      'offeringName', offering.name
-    ) ORDER BY offering.name, unit_row.name, unit_row.id), '[]'::jsonb)
-  INTO v_free_units
-  FROM public.stay_units unit_row
-  JOIN public.stay_offerings offering ON offering.id = unit_row.offering_id
-  WHERE unit_row.venue_id = p_venue_id
-    AND unit_row.status = 'active'
+      'unitId', f.unit_id,
+      'name', f.unit_name,
+      'offeringId', f.offering_id,
+      'offeringName', f.offering_name,
+      'freeThrough', f.free_through
+    ) ORDER BY f.offering_name, f.unit_name, f.unit_id), '[]'::jsonb),
+    count(*) FILTER (WHERE f.named)::integer
+  INTO v_free_units, v_free_named
+  FROM (
+    SELECT
+      unit_row.id AS unit_id,
+      unit_row.name AS unit_name,
+      offering.id AS offering_id,
+      offering.name AS offering_name,
+      offering.unit_naming_mode = 'named' AS named,
+      LEAST(
+        (SELECT min(commitment.room_date)
+           FROM public.stay_inventory_commitments commitment
+          WHERE commitment.exclusive_unit_id = unit_row.id
+            AND commitment.resource_type = 'room_night'
+            AND commitment.state = 'active'
+            AND commitment.room_date > v_date),
+        (SELECT min(slice_row.room_date)
+           FROM public.stay_inventory_hold_slices slice_row
+           JOIN public.stay_inventory_holds hold_row ON hold_row.id = slice_row.hold_id
+          WHERE slice_row.exclusive_unit_id = unit_row.id
+            AND slice_row.resource_type = 'room_night'
+            AND slice_row.room_date > v_date
+            AND (
+              (hold_row.state = 'active' AND hold_row.expires_at > now())
+              OR hold_row.state = 'reconciliation_required'
+            )),
+        (SELECT min(GREATEST(other_line.room_check_in, v_date + 1))
+           FROM public.stay_room_occupancies other
+           JOIN public.stay_reservation_lines other_line ON other_line.id = other.line_id
+          WHERE other.unit_id = unit_row.id
+            AND other.status IN ('expected', 'in_house')
+            AND other_line.state = 'confirmed'
+            AND other_line.room_check_out > v_date + 1)
+      ) AS free_through
+    FROM public.stay_units unit_row
+    JOIN public.stay_offerings offering ON offering.id = unit_row.offering_id
+    WHERE unit_row.venue_id = p_venue_id
+      AND unit_row.status = 'active'
+      AND offering.kind = 'room'
+      AND offering.status <> 'archived'
+      AND NOT (unit_row.id = ANY(v_taken))
+      AND NOT EXISTS (
+        SELECT 1 FROM public.stay_inventory_commitments commitment
+        WHERE commitment.exclusive_unit_id = unit_row.id
+          AND commitment.resource_type = 'room_night'
+          AND commitment.room_date = v_date
+          AND commitment.state = 'active'
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.stay_inventory_hold_slices slice_row
+        JOIN public.stay_inventory_holds hold_row ON hold_row.id = slice_row.hold_id
+        WHERE slice_row.exclusive_unit_id = unit_row.id
+          AND slice_row.resource_type = 'room_night'
+          AND slice_row.room_date = v_date
+          AND (
+            (hold_row.state = 'active' AND hold_row.expires_at > now())
+            OR hold_row.state = 'reconciliation_required'
+          )
+      )
+  ) f;
+
+  -- freeTonight comes from the same availability as freeUnits: a named room
+  -- type counts its free rooms above; an interchangeable one its quantity
+  -- less tonight's active commitments and live holds.
+  SELECT v_free_named + COALESCE(sum(GREATEST(
+      COALESCE(offering.quantity, 0)
+      - COALESCE((
+          SELECT sum(commitment.quantity)
+          FROM public.stay_inventory_commitments commitment
+          WHERE commitment.offering_id = offering.id
+            AND commitment.resource_type = 'room_night'
+            AND commitment.state = 'active'
+            AND commitment.room_date = v_date
+        ), 0)
+      - COALESCE((
+          SELECT sum(slice_row.quantity)
+          FROM public.stay_inventory_hold_slices slice_row
+          JOIN public.stay_inventory_holds hold_row ON hold_row.id = slice_row.hold_id
+          WHERE slice_row.offering_id = offering.id
+            AND slice_row.resource_type = 'room_night'
+            AND slice_row.room_date = v_date
+            AND (
+              (hold_row.state = 'active' AND hold_row.expires_at > now())
+              OR hold_row.state = 'reconciliation_required'
+            )
+        ), 0),
+      0)), 0)::integer
+  INTO v_free
+  FROM public.stay_offerings offering
+  WHERE offering.venue_id = p_venue_id
     AND offering.kind = 'room'
     AND offering.status <> 'archived'
-    AND NOT (unit_row.id = ANY(v_taken))
-    AND NOT EXISTS (
-      SELECT 1 FROM public.stay_inventory_commitments commitment
-      WHERE commitment.exclusive_unit_id = unit_row.id
-        AND commitment.resource_type = 'room_night'
-        AND commitment.room_date = v_date
-        AND commitment.state = 'active'
-    )
-    AND NOT EXISTS (
-      SELECT 1
-      FROM public.stay_inventory_hold_slices slice_row
-      JOIN public.stay_inventory_holds hold_row ON hold_row.id = slice_row.hold_id
-      WHERE slice_row.exclusive_unit_id = unit_row.id
-        AND slice_row.resource_type = 'room_night'
-        AND slice_row.room_date = v_date
-        AND (
-          (hold_row.state = 'active' AND hold_row.expires_at > now())
-          OR hold_row.state = 'reconciliation_required'
-        )
-    );
+    AND offering.unit_naming_mode IS DISTINCT FROM 'named';
+  v_free := LEAST(v_free, v_rooms);
 
   RETURN jsonb_build_object(
     'venueId', p_venue_id,
@@ -989,8 +1370,8 @@ BEGIN
     'checkOutTime', left(COALESCE(v_settings.check_out_time, '11:00'::time)::text, 5),
     'totals', jsonb_build_object(
       'rooms', v_rooms,
-      'occupiedTonight', v_occupied,
-      'freeTonight', GREATEST(v_rooms - v_occupied, 0),
+      'occupiedTonight', GREATEST(v_rooms - v_free, 0),
+      'freeTonight', v_free,
       'arriving', jsonb_array_length(v_arriving),
       'inHouse', jsonb_array_length(v_in_house),
       'leaving', jsonb_array_length(v_leaving)
@@ -1253,6 +1634,38 @@ BEGIN
    WHERE occ.id = v_occ.id
   RETURNING occ.version INTO v_version;
 
+  -- An early check-out or a no-show frees the room for the rest of the stay:
+  -- this room's active room-nights from the hotel's today onward are
+  -- released (commitments allow only active -> released). A named room's
+  -- nights carry its unit. An interchangeable line's nights are shared by its
+  -- rooms (one row per night for room_quantity), so they are released only
+  -- once no room of the line is still expected or in house.
+  IF v_action IN ('check_out', 'no_show') THEN
+    UPDATE public.stay_inventory_commitments commitment
+       SET state = 'released',
+           released_at = now(),
+           release_reason = CASE v_action
+             WHEN 'check_out' THEN 'checked_out_early'
+             ELSE 'no_show' END
+     WHERE commitment.reservation_line_id = v_line.id
+       AND commitment.resource_type = 'room_night'
+       AND commitment.state = 'active'
+       AND commitment.room_date >= v_today
+       AND (
+         (v_named AND v_new_unit IS NOT NULL AND commitment.exclusive_unit_id = v_new_unit)
+         OR (
+           NOT v_named
+           AND commitment.exclusive_unit_id IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM public.stay_room_occupancies other
+             WHERE other.line_id = v_line.id
+               AND other.ordinal <> p_ordinal
+               AND other.status IN ('expected', 'in_house')
+           )
+         )
+       );
+  END IF;
+
   IF v_unit_changed THEN
     INSERT INTO public.stay_reservation_events (
       group_id, line_id, event_type, actor_type, actor_user_id,
@@ -1293,6 +1706,9 @@ $function$;
 -- Grants: the two front-desk RPCs are signed-in only; the helpers and the
 -- trigger function are internal.
 REVOKE ALL ON FUNCTION public.issue_4691_room_service_spots() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4691_room_back_in_service() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4691_guest_ordering_serves(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4691_guest_ordering_serves(uuid, text, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.issue_4691_front_desk_allowed(uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.issue_4691_line_units(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4691_front_desk_allowed(uuid, uuid) TO service_role;
