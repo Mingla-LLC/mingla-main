@@ -32,6 +32,10 @@ jest.mock("expo-haptics", () => ({
   selectionAsync: jest.fn(),
 }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
+// The native keyboard-aware scroller needs the native keyboard module; the
+// tests below exercise ComposerMethodCards' reveal helper, not the scroller.
+jest.mock("../../../wrappers/SmartScrollView", () => ({ ScrollView: () => null }));
+jest.mock("expo-constants", () => ({ __esModule: true, default: { expoConfig: { extra: { EXPO_PUBLIC_MINGLA_BUSINESS_WEB_URL: "https://host.usemingla.com" } } } }));
 jest.mock("../../../services/supabase", () => ({
   supabase: { functions: { invoke: jest.fn() }, from: jest.fn() },
 }));
@@ -41,8 +45,18 @@ jest.mock("../../../services/marketing/marketingBookSendService", () => {
 });
 
 import { ComposerEditTabs, editTabMeta } from "../ComposerEditTabs";
+import { SmsComposeCard } from "../SmsComposeCard";
+import {
+  linkableEventUrl,
+  listLinkableEvents,
+  toLinkableEvents,
+  type LinkableEventRow,
+} from "../../../services/marketing/smsEventLinks";
+import { revealFocusedField, TYPING_REVEAL_HEADROOM } from "../ComposerMethodCards";
+import { supabase } from "../../../services/supabase";
 import { ComposerSentConfirmation } from "../ComposerSentConfirmation";
 import {
+  appendEventLink,
   sentChannelRow,
   sentGroupTitle,
   type SentChannelResult,
@@ -231,5 +245,206 @@ describe("#4656 the methods sent after the lead report their own outcome", () =>
     });
     expect(sent[0]).toMatchObject({ channel: "sms", ok: true, delivered: 0, deferred: 2, scheduled: false });
     expect(sent[1]).toMatchObject({ channel: "push", ok: true, scheduled: true });
+  });
+});
+
+const composeSource = (): string =>
+  fs.readFileSync(path.join(__dirname, "../../../../app/(tabs)/marketing/campaigns/compose.tsx"), "utf8");
+
+describe("#4656 typing mode: the message gets the screen while the keyboard is up", () => {
+  it("is on for phones while the keyboard is up, from the approved keyboard hook", () => {
+    const source = composeSource();
+    expect(source).toContain('import { useKeyboardIsVisible } from "../../../../src/wrappers/useKeyboardIsVisible";');
+    expect(source).toMatch(/const keyboardUp = useKeyboardIsVisible\(\);\s*const typingMode = !methodCardsFlow && keyboardUp;/);
+    expect(source).not.toMatch(/Keyboard\s*\.\s*addListener/);
+  });
+
+  it("hides the audience and Send by rows, never the editor", () => {
+    const source = composeSource();
+    const topRows = source.slice(source.indexOf("styles.topRows,"), source.indexOf('testID="composer-top-rows"'));
+    expect(topRows).toContain("typingMode ? styles.typingModeHidden : null");
+    // The editor slot is never hidden by typing mode (that would rebuild its WebView).
+    const slot = source.slice(source.indexOf('testID="composer-editor-slot"') - 1200, source.indexOf('testID="composer-editor-slot"'));
+    expect(slot).not.toContain("typingMode");
+  });
+
+  it("steps the Send bar aside and keeps it in the file for the layout gate", () => {
+    const source = composeSource();
+    expect(source).toMatch(/\{!typingMode \? \(\s*<>\s*(\{\/\*[\s\S]*?\*\/\}\s*)*<ComposerCommitScrim \/>[\s\S]*?<ComposerCommitBar/);
+  });
+
+  it("slims the method tabs and drops their counts while typing", () => {
+    const source = composeSource();
+    expect(source).toMatch(/<ComposerEditTabs\s*slim=\{typingMode\}/);
+    const renderer = mount(
+      <ComposerEditTabs slim channels={["email", "sms"]} active="email" onSelect={jest.fn()} reachFor={() => 3} />,
+    );
+    const row = byTestId(renderer, "composer-edit-tabs")[0];
+    expect(StyleSheet.flatten(row.props.style).padding).toBe(3);
+    const tabs = renderer.root.findAll((node: any) => node.props.accessibilityRole === "tab" && node.props.onPress);
+    expect(StyleSheet.flatten(tabs[0].props.style({ pressed: false })).minHeight).toBe(36);
+    expect(treeText(renderer.toJSON())).not.toContain("3 people");
+  });
+});
+
+describe("#4656 SMS + Event adds an event link", () => {
+  const row = (over: Partial<LinkableEventRow>): LinkableEventRow => ({
+    id: "e1",
+    title: "Detty December",
+    slug: "detty-dec",
+    event_type: "event",
+    status: "scheduled",
+    visibility: "public",
+    master_start_at: null,
+    ...over,
+  });
+
+  it("links only events a guest can open, on the right public path", () => {
+    expect(linkableEventUrl(row({}), "harmattan")).toMatch(/\/e\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ visibility: "hidden" }), "harmattan")).toMatch(/\/e\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ event_type: "trip" }), "harmattan")).toMatch(/\/t\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ event_type: "experience" }), "harmattan")).toMatch(/\/exp\/harmattan\/detty-dec$/);
+    expect(linkableEventUrl(row({ status: "draft" }), "harmattan")).toBeNull();
+    expect(linkableEventUrl(row({ status: "cancelled" }), "harmattan")).toBeNull();
+    expect(linkableEventUrl(row({ visibility: "private" }), "harmattan")).toBeNull();
+    expect(linkableEventUrl(row({}), null)).toBeNull();
+    expect(linkableEventUrl(row({ slug: " " }), "harmattan")).toBeNull();
+    expect(toLinkableEvents([row({}), row({ id: "e2", status: "draft" })], "harmattan").map((e) => e.id)).toEqual(["e1"]);
+  });
+
+  it("appends the link once, after the text", () => {
+    expect(appendEventLink("Doors 8 PM.  ", "https://x/e/a/b")).toBe("Doors 8 PM. https://x/e/a/b");
+    expect(appendEventLink("", "https://x/e/a/b")).toBe("https://x/e/a/b");
+    expect(appendEventLink("See https://x/e/a/b", "https://x/e/a/b")).toBe("See https://x/e/a/b");
+  });
+
+  it("shows + Event beside + Form on the SMS card", () => {
+    const onAddEvent = jest.fn();
+    const renderer = mount(
+      <SmsComposeCard
+        value="Hi"
+        onChangeText={jest.fn()}
+        reachableSms={2}
+        currencyCode="NGN"
+        onAddEvent={onAddEvent}
+        onAddForm={jest.fn()}
+      />,
+    );
+    expect(byTestId(renderer, "sms-add-event")).toHaveLength(1);
+    expect(byTestId(renderer, "sms-add-form")).toHaveLength(1);
+    const button = renderer.root.find((node: any) => node.props.testID === "sms-add-event" && node.props.onPress);
+    act(() => button.props.onPress());
+    expect(onAddEvent).toHaveBeenCalled();
+  });
+
+  it("wires + Event to the picker and appends through the SMS edit path", () => {
+    const source = composeSource();
+    expect(source).toContain("onAddEvent={() => setEventLinkPickerOpen(true)}");
+    expect(source).toContain("setSmsBody(appendEventLink(smsBody, event.url));");
+    expect(source).toMatch(/const SmsEventLinkPicker = React\.lazy\(/);
+  });
+});
+
+// Device check on an iPhone 13 simulator (Lantern Room, 30 Nov 2026) found two
+// faults the unit tests above could not see. These pin both fixes.
+describe("#4656 device check: typing mode keeps the focused SMS or push field in view", () => {
+  const field = (y: number | null) => ({
+    measureLayout: (_relativeTo: unknown, onSuccess: (x: number, y: number, w: number, h: number) => void, onFail?: () => void) => {
+      if (y === null) onFail?.();
+      else onSuccess(0, y, 300, 120);
+    },
+  });
+
+  it("scrolls the focused field back near the top once the rows collapse", () => {
+    const scrollTo = jest.fn();
+    revealFocusedField({ scrollTo }, {} as never, field(300) as never);
+    expect(scrollTo).toHaveBeenCalledWith({ y: 300 - TYPING_REVEAL_HEADROOM, animated: true });
+  });
+
+  it("never scrolls past the top, and leaves fields outside the cards alone", () => {
+    const scrollTo = jest.fn();
+    revealFocusedField({ scrollTo }, {} as never, field(20) as never);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: true });
+    scrollTo.mockClear();
+    revealFocusedField({ scrollTo }, {} as never, field(null) as never);
+    revealFocusedField({ scrollTo }, {} as never, null);
+    revealFocusedField(null, {} as never, field(300) as never);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("runs when typing mode turns on, measured against the cards' own content", () => {
+    expect(composeSource()).toMatch(/<ComposerMethodCards\s*inFlow=\{methodCardsFlow\}\s*typingMode=\{typingMode\}/);
+    const cards = fs.readFileSync(path.join(__dirname, "../ComposerMethodCards.tsx"), "utf8");
+    expect(cards).toMatch(/if \(inFlow \|\| !typingMode\) return undefined;/);
+    expect(cards).toContain("TextInput.State.currentlyFocusedInput()");
+    expect(cards).toMatch(/<View ref=\{contentRef\} collapsable=\{false\}/);
+  });
+});
+
+describe("#4656 device check: + Event loads the brand's events", () => {
+  type Result = { data: unknown; error: unknown };
+  const chain = (result: Result) => {
+    const node: Record<string, jest.Mock> & { then?: unknown } = {};
+    for (const method of ["select", "eq", "is", "in", "order", "limit"]) node[method] = jest.fn(() => node);
+    node.then = (resolve: (value: Result) => unknown, reject: (reason: unknown) => unknown) =>
+      Promise.resolve(result).then(resolve, reject);
+    return node;
+  };
+  const from = supabase.from as unknown as jest.Mock;
+  afterEach(() => from.mockReset());
+
+  it("never asks the dates view for event_type, and reads each kind from events", async () => {
+    const view = chain({
+      data: [
+        { id: "e1", title: "Review Night", slug: "review-night", status: "scheduled", visibility: "public", master_start_at: null },
+        { id: "t1", title: "Wythe Weekender", slug: "wythe", status: "scheduled", visibility: "hidden", master_start_at: null },
+      ],
+      error: null,
+    });
+    const kinds = chain({ data: [{ id: "e1", event_type: "event" }, { id: "t1", event_type: "trip" }], error: null });
+    from.mockImplementation((relation: string) => (relation === "events" ? kinds : view));
+
+    const events = await listLinkableEvents("brand-1", "lanternroom");
+
+    expect(from).toHaveBeenCalledWith("events_with_master_date_view");
+    expect(String(view.select.mock.calls[0][0])).not.toContain("event_type");
+    expect(kinds.select).toHaveBeenCalledWith("id, event_type");
+    expect(kinds.in).toHaveBeenCalledWith("id", ["e1", "t1"]);
+    expect(events.map((event) => event.url)).toEqual([
+      expect.stringMatching(/\/e\/lanternroom\/review-night$/),
+      expect.stringMatching(/\/t\/lanternroom\/wythe$/),
+    ]);
+  });
+
+  it("surfaces a failed read instead of an empty list", async () => {
+    from.mockImplementation(() => chain({ data: null, error: new Error("column does not exist") }));
+    await expect(listLinkableEvents("brand-1", "lanternroom")).rejects.toThrow("column does not exist");
+  });
+});
+
+describe("#4656 device check: the line being typed in an email is never behind the keyboard", () => {
+  // The keyboard-avoiding wrapper measures against its parent (the route root),
+  // so the status bar and brand bar above the root were never counted and the
+  // last ~1 line of the email plus its toolbar sat behind the keyboard.
+  it("adds the route root's measured top on screen to the keyboard offset", () => {
+    const source = composeSource();
+    expect(source).toContain(
+      "keyboardVerticalOffset={DONE_BAR_OCCUPIED + MIN_VISIBLE_CLEARANCE + hostWindowTop}",
+    );
+    expect(source).toMatch(/<View\s+ref=\{hostRef\}\s+onLayout=\{measureHostTop\}/);
+    expect(source).toMatch(/hostRef\.current\?\.measureInWindow\(\(_x, y\) => setHostWindowTop\(Math\.max\(0, Math\.round\(y\)\)\)\)/);
+    // Web keeps its viewport pin; the native measurement never runs there.
+    expect(source).toMatch(/const measureHostTop = useCallback\(\(\): void => \{\s*if \(Platform\.OS === "web"\) return;/);
+  });
+});
+
+describe("#4656 device check: the phone preview opens on the method being edited", () => {
+  it("sets the preview tab to the edit tab before opening, and labels to match", () => {
+    const source = composeSource();
+    expect(source).toMatch(
+      /const openPreviewOnEditTab = \(\): void => \{\s*if \(editTabsOn\) setPreviewTab\(activeEditTab\);\s*setShowPreview\(true\);\s*\};/,
+    );
+    expect(source).toContain("onPreview={openPreviewOnEditTab}");
+    expect(source).toContain('previewOpensOn === "email" ? "Preview email" : "Preview message"');
   });
 });
