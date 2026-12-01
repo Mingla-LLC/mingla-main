@@ -4216,17 +4216,19 @@ async function handle(req: Request): Promise<Response> {
     // #4599 (I-ARI-EVENT-READ-MATCHES-NAMED-EVENT): every event-scoped read
     // this turn is bound by the server to the event the host named, resolved
     // from the brand's real events, never from a model-guessed id.
-    const brandEventsByBrand = new Map<
-      string,
-      Promise<readonly AriBrandEvent[]>
-    >();
+    type NamedEventCandidates = {
+      brandName: string | null;
+      events: readonly AriBrandEvent[];
+    };
+    const brandEventsByBrand = new Map<string, Promise<NamedEventCandidates>>();
     const loadNamedEventCandidates = async (
       eventId: string | null,
-    ): Promise<readonly AriBrandEvent[]> => {
+    ): Promise<NamedEventCandidates> => {
       let brandId = activeBrand?.id ?? null;
+      let brandName = activeBrand?.name ?? null;
       if (!brandId && eventId) {
         const { data, error } = await userClient.from("events")
-          .select("brand_id")
+          .select("brand_id, brands(name)")
           .eq("id", eventId)
           .maybeSingle();
         if (error) {
@@ -4236,8 +4238,14 @@ async function handle(req: Request): Promise<Response> {
           );
         }
         brandId = typeof data?.brand_id === "string" ? data.brand_id : null;
+        const joined = (data as { brands?: unknown } | null)?.brands;
+        const brandRow = Array.isArray(joined) ? joined[0] : joined;
+        brandName = typeof (brandRow as { name?: unknown } | null)?.name ===
+            "string"
+          ? (brandRow as { name: string }).name
+          : null;
       }
-      if (!brandId) return [];
+      if (!brandId) return { brandName, events: [] };
       let pending = brandEventsByBrand.get(brandId);
       if (!pending) {
         pending = (async () => {
@@ -4252,12 +4260,15 @@ async function handle(req: Request): Promise<Response> {
               "Couldn't confirm which event this is.",
             );
           }
-          return ((data ?? []) as Array<{ id: unknown; title: unknown }>)
-            .flatMap((row) =>
-              typeof row.id === "string" && typeof row.title === "string"
-                ? [{ id: row.id, title: row.title }]
-                : []
-            );
+          return {
+            brandName,
+            events: ((data ?? []) as Array<{ id: unknown; title: unknown }>)
+              .flatMap((row) =>
+                typeof row.id === "string" && typeof row.title === "string"
+                  ? [{ id: row.id, title: row.title }]
+                  : []
+              ),
+          };
         })();
         brandEventsByBrand.set(brandId, pending);
         pending.catch(() => brandEventsByBrand.delete(brandId!));

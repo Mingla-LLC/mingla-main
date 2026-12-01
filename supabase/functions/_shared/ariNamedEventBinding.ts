@@ -43,48 +43,124 @@ export type AriEventReadBinding =
   }
   | { kind: "ask"; text: string; candidates: AriBrandEvent[] };
 
-/** Words that never identify one event on their own. */
+/**
+ * Words that never identify one event on their own: function words, the
+ * everyday words hosts use about sales, and words common in event titles
+ * (retest 14: "only", "team", "payment" and "fresh" each moved a correct read).
+ */
 const GENERIC_TOKENS = new Set([
   "a",
   "an",
   "and",
+  "any",
+  "are",
   "at",
+  "be",
   "by",
+  "do",
+  "does",
+  "did",
   "for",
+  "from",
+  "has",
+  "have",
+  "how",
+  "i",
   "in",
+  "is",
+  "it",
+  "its",
+  "me",
+  "my",
   "of",
   "on",
-  "the",
-  "to",
-  "with",
-  "my",
+  "or",
   "our",
-  "vol",
+  "so",
+  "the",
+  "this",
+  "that",
+  "to",
+  "we",
+  "what",
+  "with",
+  "you",
+  "your",
+  "only",
+  "team",
+  "test",
+  "testing",
+  "payment",
+  "payments",
+  "paid",
+  "live",
   "event",
   "events",
-  "ticket",
-  "tickets",
-  "party",
+  "weekend",
   "night",
   "nights",
-  "live",
-  "weekend",
+  "party",
+  "show",
+  "draft",
+  "drafts",
+  "fresh",
+  "issue",
+  "vol",
+  "volume",
+  "part",
+  "edition",
+  "special",
+  "ticket",
+  "tickets",
+  "sale",
+  "sales",
+  "sold",
+  "sell",
+  "selling",
+  "count",
+  "numbers",
+  "status",
+  "guest",
+  "guests",
+  "list",
+  "new",
+  "next",
+  "last",
+  "first",
+  "upcoming",
   "day",
   "days",
-  "show",
   "session",
   "sessions",
-  "test",
-  "draft",
   "untitled",
   "trip",
+  "trips",
   "experience",
+  "experiences",
   "rsvp",
   "online",
   "club",
   "room",
   "stream",
-  "edition",
+  "table",
+  "members",
+  "member",
+  "upload",
+  "capture",
+  "matrix",
+  "brunch",
+  "dinner",
+  "lunch",
+  "concert",
+  "festival",
+  "gig",
+  "tour",
+  "launch",
+  "evening",
+  "morning",
+  "afternoon",
+  "social",
+  "meetup",
   "monday",
   "tuesday",
   "wednesday",
@@ -104,12 +180,27 @@ const GENERIC_TOKENS = new Set([
   "october",
   "november",
   "december",
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "sept",
+  "oct",
+  "nov",
+  "dec",
+  "xmas",
+  "christmas",
+  "easter",
 ]);
 
 function normalize(value: string): string {
   return value.normalize("NFKC").toLocaleLowerCase()
-    .replace(/[’‘`]/g, "'")
-    .replace(/[^\p{L}\p{N}']+/gu, " ")
+    .replace(/['’‘`]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -128,75 +219,113 @@ function cleanEvents(events: readonly AriBrandEvent[]): AriBrandEvent[] {
   );
 }
 
-/** Longest contiguous run of title tokens (not all generic) found in text. */
-function longestRun(text: string, tokens: readonly string[]): number {
-  let best = 0;
-  for (let start = 0; start < tokens.length; start += 1) {
-    for (let end = start + 2; end <= tokens.length; end += 1) {
-      const run = tokens.slice(start, end);
-      if (run.every((token) => GENERIC_TOKENS.has(token))) continue;
-      if (containsPhrase(text, run.join(" ")) && run.length > best) {
-        best = run.length;
-      }
-    }
-  }
-  return best;
+/** Title words that can identify an event: not generic, not the brand's. */
+function meaningfulTokens(
+  title: string,
+  brandTokens: ReadonlySet<string>,
+): string[] {
+  return [
+    ...new Set(
+      normalize(title).split(" ").filter((token) =>
+        token.length >= 3 && !/^\d+$/.test(token) &&
+        !GENERIC_TOKENS.has(token) && !brandTokens.has(token)
+      ),
+    ),
+  ];
 }
 
 /**
- * Which of the brand's events the host's words name, strongest tier first:
- * the whole title; then the longest run of two or more title words; then one
- * distinctive title word. Generic words (event, tickets, months…) never name
- * an event alone.
+ * The brand events the words name STRONGLY: the whole title (case and
+ * punctuation insensitive; a longer named title beats one it contains), else
+ * two or more meaningful title words, else one meaningful word that appears
+ * in exactly one of the brand's titles. The brand's own name is never
+ * evidence; a lone common word never names an event.
+ */
+function strongMatches(
+  text: string,
+  events: readonly AriBrandEvent[],
+  brandTokens: ReadonlySet<string>,
+): AriBrandEvent[] {
+  if (!text) return [];
+  // A title that is only the brand's name, or one common word, is not a name.
+  const weakTitle = (title: string) => {
+    const tokens = normalize(title).split(" ");
+    return tokens.every((token) => brandTokens.has(token)) ||
+      (tokens.length === 1 && GENERIC_TOKENS.has(tokens[0]));
+  };
+  const whole = events.filter((event) =>
+    !weakTitle(event.title) && containsPhrase(text, normalize(event.title))
+  );
+  if (whole.length > 0) {
+    const titles = whole.map((event) => normalize(event.title));
+    return whole.filter((event) => {
+      const title = normalize(event.title);
+      return !titles.some((other) =>
+        other.length > title.length && containsPhrase(other, title)
+      );
+    });
+  }
+  const words = new Set(text.split(" "));
+  const tokenOwners = new Map<string, number>();
+  for (const event of events) {
+    for (const token of meaningfulTokens(event.title, brandTokens)) {
+      tokenOwners.set(token, (tokenOwners.get(token) ?? 0) + 1);
+    }
+  }
+  return events.filter((event) => {
+    const hits = meaningfulTokens(event.title, brandTokens).filter((token) =>
+      words.has(token)
+    );
+    return hits.length >= 2 ||
+      hits.some((token) => token.length >= 4 && tokenOwners.get(token) === 1);
+  });
+}
+
+/** "X, sorry I mean Y", "actually Y", "no, Y": the words after the last cue. */
+const CORRECTION_CUE =
+  /\b(?:(?:sorry,?\s+)?i\s+meant?|actually|rather|correction)[,:]?\s+|\bno,\s+/gi;
+
+/** "not X" (up to the next punctuation) names an event the host ruled out. */
+const NEGATED_SEGMENT = /\bnot\s+([^,.;:!?]+)/gi;
+
+/**
+ * Which of the brand's events the host's words name. A correction names the
+ * LAST event; an event after "not" is ruled out while another stays named.
  */
 export function resolveAriNamedEvent(
   ownerText: string,
   brandEvents: readonly AriBrandEvent[],
+  brandName: string | null = null,
 ): AriNamedEventResolution {
-  const text = normalize(ownerText);
   const events = cleanEvents(brandEvents);
-  if (!text || events.length === 0) return { kind: "none" };
-
-  const whole = events.filter((event) =>
-    containsPhrase(text, normalize(event.title))
+  if (!ownerText.trim() || events.length === 0) return { kind: "none" };
+  const brandTokens = new Set(
+    brandName ? normalize(brandName).split(" ").filter(Boolean) : [],
   );
-  if (whole.length > 0) {
-    // "Highlife Live: Room + Stream" beats a shorter title it contains.
-    const titles = whole.map((event) => normalize(event.title));
-    return {
-      kind: "named",
-      candidates: whole.filter((event) => {
-        const title = normalize(event.title);
-        return !titles.some((other) =>
-          other !== title && other.length > title.length &&
-          containsPhrase(other, title)
-        );
-      }),
-    };
+  const cues = [...ownerText.matchAll(CORRECTION_CUE)];
+  const lastCue = cues.at(-1);
+  if (lastCue && lastCue.index !== undefined) {
+    const corrected = strongMatches(
+      normalize(ownerText.slice(lastCue.index + lastCue[0].length)),
+      events,
+      brandTokens,
+    );
+    if (corrected.length > 0) return { kind: "named", candidates: corrected };
   }
-
-  const runs = events.map((event) => ({
-    event,
-    run: longestRun(text, normalize(event.title).split(" ")),
-  }));
-  const bestRun = Math.max(0, ...runs.map((item) => item.run));
-  if (bestRun >= 2) {
-    return {
-      kind: "named",
-      candidates: runs.filter((item) => item.run === bestRun).map((item) =>
-        item.event
+  let candidates = strongMatches(normalize(ownerText), events, brandTokens);
+  if (candidates.length > 1) {
+    const ruledOut = new Set(
+      [...ownerText.matchAll(NEGATED_SEGMENT)].flatMap((match) =>
+        strongMatches(normalize(match[1]), events, brandTokens).map((event) =>
+          event.id
+        )
       ),
-    };
+    );
+    const kept = candidates.filter((event) => !ruledOut.has(event.id));
+    if (kept.length > 0) candidates = kept;
   }
-
-  const words = new Set(text.split(" "));
-  const single = events.filter((event) =>
-    normalize(event.title).split(" ").some((token) =>
-      token.length >= 4 && !GENERIC_TOKENS.has(token) && words.has(token)
-    )
-  );
-  return single.length > 0
-    ? { kind: "named", candidates: single }
+  return candidates.length > 0
+    ? { kind: "named", candidates }
     : { kind: "none" };
 }
 
@@ -218,14 +347,16 @@ export function ariEventChoiceQuestion(
 
 /**
  * MINGLA-INVARIANT: I-ARI-EVENT-READ-MATCHES-NAMED-EVENT | issue #4599
- * When the host names an event, an event-scoped read runs only on a brand
- * event that name resolves to; otherwise Ari asks which event.
+ * When the host names an event strongly, an event-scoped read runs only on a
+ * brand event that name resolves to (several: Ari asks); weak or no evidence
+ * keeps the model's id.
  */
 export function bindAriEventScopedRead(input: {
   toolName: string;
   args: Record<string, unknown>;
   ownerText: string;
   brandEvents: readonly AriBrandEvent[];
+  brandName?: string | null;
 }): AriEventReadBinding {
   const events = cleanEvents(input.brandEvents);
   const requestedId = typeof input.args.event_id === "string"
@@ -235,7 +366,11 @@ export function bindAriEventScopedRead(input: {
   if (!ARI_EVENT_SCOPED_READS.has(input.toolName)) {
     return { kind: "pass", title: requested?.title ?? null };
   }
-  const named = resolveAriNamedEvent(input.ownerText, events);
+  const named = resolveAriNamedEvent(
+    input.ownerText,
+    events,
+    input.brandName ?? null,
+  );
   if (named.kind === "none") {
     return { kind: "pass", title: requested?.title ?? null };
   }
@@ -286,7 +421,19 @@ export function ariReplyNamesEvent(text: string, result: unknown): string {
     : "";
   const trimmed = text.trim();
   if (!title || !trimmed) return text;
-  if (normalize(trimmed).includes(normalize(title))) return text;
+  // Already named, even partly or in another case ("Detty December has…").
+  const reply = normalize(trimmed);
+  if (containsPhrase(reply, normalize(title))) return text;
+  const replyWords = new Set(reply.split(" "));
+  if (
+    meaningfulTokens(title, new Set()).some((token) =>
+      token.length >= 4 && replyWords.has(token)
+    )
+  ) return text;
+  // Never glue the title onto a markdown list, heading, table or quote.
+  if (/^(?:[-*+]\s|\d+[.)]\s|#|\||>)/.test(trimmed)) {
+    return `${title}\n\n${trimmed}`;
+  }
   return `${title}: ${trimmed}`;
 }
 
@@ -307,7 +454,9 @@ export function wrapAriEventScopedTool(
     ownerText: string;
     loadBrandEvents: (
       eventId: string | null,
-    ) => Promise<readonly AriBrandEvent[]>;
+    ) => Promise<
+      { brandName: string | null; events: readonly AriBrandEvent[] }
+    >;
   },
 ): AgentTool | undefined {
   if (!tool || !ARI_EVENT_SCOPED_READS.has(tool.name)) return tool;
@@ -317,12 +466,13 @@ export function wrapAriEventScopedTool(
       const requestedId = typeof args.event_id === "string"
         ? args.event_id
         : null;
-      const brandEvents = await input.loadBrandEvents(requestedId);
+      const brand = await input.loadBrandEvents(requestedId);
       const binding = bindAriEventScopedRead({
         toolName: tool.name,
         args,
         ownerText: input.ownerText,
-        brandEvents,
+        brandEvents: brand.events,
+        brandName: brand.brandName,
       });
       if (binding.kind === "ask") {
         throw new ToolError(ARI_EVENT_CHOICE_REQUIRED, binding.text, {
