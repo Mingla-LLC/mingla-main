@@ -191,10 +191,10 @@ INSERT INTO public.stay_inventory_commitments (
   id, group_id, reservation_line_id, resource_type, offering_id,
   room_date, quantity, state
 )
-SELECT '00000000-4691-4000-8000-000000000091', gen_random_uuid(), gen_random_uuid(),
+SELECT '00000000-4691-4000-8000-000000000091'::uuid, gen_random_uuid(), gen_random_uuid(),
        'room_night', (SELECT id FROM public.stay_offerings WHERE venue_id = '00000000-4691-4000-8000-000000000004' AND name = 'Deluxe Lagoon Room'), current_date + 2, 1, 'active'
 UNION ALL
-SELECT '00000000-4691-4000-8000-000000000092', gen_random_uuid(), gen_random_uuid(),
+SELECT '00000000-4691-4000-8000-000000000092'::uuid, gen_random_uuid(), gen_random_uuid(),
        'room_night', (SELECT id FROM public.stay_offerings WHERE venue_id = '00000000-4691-4000-8000-000000000004' AND name = 'Garden Room'), current_date + 2, 3, 'active';
 SET LOCAL session_replication_role = origin;
 SELECT set_config('role', 'authenticated', true);
@@ -247,10 +247,14 @@ BEGIN
 END;
 $guards$;
 
+-- Released the same way it was made: with replication triggers off, because the
+-- fixture has no reservation behind it and the #1388 scope trigger would refuse it.
 RESET ROLE;
+SET LOCAL session_replication_role = replica;
 UPDATE public.stay_inventory_commitments
   SET state = 'released', released_at = now(), release_reason = 'test'
   WHERE id = '00000000-4691-4000-8000-000000000091';
+SET LOCAL session_replication_role = origin;
 SELECT set_config('role', 'authenticated', true);
 
 DO $released$

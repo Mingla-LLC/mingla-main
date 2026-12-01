@@ -12,6 +12,10 @@
 -- branches of site_media_uses fails VH-S5; joining on anything but the form key fails VH-S6.
 \set ON_ERROR_STOP on
 BEGIN;
+-- The baseline replay's auth.users stub has no email_confirmed_at, which the team-role check
+-- (admin_team_caller_email, #3802) reads for a signed-in non-admin. Added inside this rolled-back
+-- transaction only, so the outsider check exercises the real refusal.
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
 
 CREATE OR REPLACE FUNCTION pg_temp.v_assert(p_ok boolean, p_label text)
 RETURNS void LANGUAGE plpgsql AS $a$
@@ -54,6 +58,7 @@ DECLARE
   k_none  uuid := gen_random_uuid();
   k_saw   uuid := gen_random_uuid();
   v_sub   uuid;
+  v_outsider uuid;
 BEGIN
   -- Media library items (rows only: register normally checks storage, the trigger reads the rows).
   INSERT INTO public.site_media (id, kind, bucket, path, thumb_path, bytes, thumb_bytes, width, height, duration_seconds, alt, uploaded_by) VALUES
@@ -93,20 +98,20 @@ BEGIN
   INSERT INTO public.forms (id, key, name, audience, status, draft, created_by, updated_by)
   VALUES (v_form, 'harmattan-video-demo', 'Harmattan Club demo', 'host', 'draft', v_def, v_admin, v_admin);
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, v_base || '{"design":{"hero":{"kind":"video"}}}', v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, v_base || '{"design":{"hero":{"kind":"video"}}}', v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '22023 publish_check_failed%video_hero_missing%', 'VH-S2 a video hero with no video cannot go live: ' || v_state);
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,video}', to_jsonb('m:' || v_big)), v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, jsonb_set(v_def, '{design,hero,video}', to_jsonb('m:' || v_big)), v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '%video_hero_too_big%', 'VH-S2 a full video over 10 MB is refused');
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,preview}', to_jsonb('m:' || v_old)), v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, jsonb_set(v_def, '{design,hero,preview}', to_jsonb('m:' || v_old)), v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '%"code": "video_hero_media", "path": "design.hero.preview"%', 'VH-S2 an archived preview loop is refused');
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_loop)), v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_loop)), v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '%"code": "video_hero_media", "path": "design.hero.poster"%', 'VH-S2 a poster must be a photo');
   PERFORM pg_temp.v_assert(jsonb_array_length(public.forms_video_hero_publish_errors(v_base)) = 0, 'VH-S2 a form with no hero is never checked');
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-  VALUES (v_form, 1, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_pic)), 'x', v_admin) RETURNING id INTO v_ver;
+  VALUES (v_form, 1, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_pic)), repeat('a', 64), v_admin) RETURNING id INTO v_ver;
   UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_form;
   PERFORM pg_temp.v_assert(true, 'VH-S2 a valid video hero publishes');
 
@@ -151,7 +156,7 @@ BEGIN
   VALUES ('gcal:vh4238', 'Harmattan Club', 'ops@harmattan-club.example', 'Harmattan Club', 'restaurants', 'instagram', '@harmattanclub',
           'https://instagram.com/harmattanclub', now() + interval '2 days', 'host_demo_form', v_sub);
 
-  INSERT INTO auth.users(id, email, email_confirmed_at) VALUES (v_admin, 'vh4238-admin@mingla-fixture.org', now());
+  INSERT INTO auth.users(id, email) VALUES (v_admin, 'vh4238-admin@mingla-fixture.org');
   INSERT INTO public.admin_users(email, role, status) VALUES ('vh4238-admin@mingla-fixture.org', 'admin', 'active')
   ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role, status = EXCLUDED.status;
   SET LOCAL ROLE authenticated;
@@ -167,10 +172,14 @@ BEGIN
   PERFORM pg_temp.v_assert(v->'missing' = '["showed_up","paying_host"]'::jsonb, 'VH-S6 the report names what it cannot join yet');
   RESET ROLE;
   SET LOCAL ROLE authenticated;
-  PERFORM set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  -- A signed-in person with no staff seat: one id for both claim forms, and no email claim.
+  v_outsider := gen_random_uuid();
+  PERFORM set_config('request.jwt.claim.sub', v_outsider::text, true);
+  PERFORM set_config('request.jwt.claim.email', '', true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_outsider, 'role', 'authenticated')::text, true);
   v_state := pg_temp.v_state(format($$SELECT public.admin_form_video_report(%L, NULL, NULL)$$, v_form));
-  PERFORM pg_temp.v_assert(v_state LIKE '42501%', 'VH-S6 a non-staff user is refused');
+  PERFORM pg_temp.v_assert(v_state LIKE '42501%',
+    format('VH-S6 a non-staff user is refused (got %s)', v_state));
   RESET ROLE;
   PERFORM pg_temp.v_assert(NOT has_function_privilege('anon', 'public.admin_form_video_report(uuid,timestamptz,timestamptz)', 'EXECUTE'), 'VH-S6 anon cannot read the report');
 END

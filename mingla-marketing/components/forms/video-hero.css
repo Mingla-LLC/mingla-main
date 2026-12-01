@@ -30,7 +30,7 @@
 }
 
 /* The player: a full-screen sheet on phones, a large centred dialog on computers. */
-.vh-scrim { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: #000; font-family: var(--font-landing-sans, Geist, Helvetica, Arial, sans-serif); }
+.vh-scrim { position: fixed; inset: 0 0 var(--mingla-privacy-strip, 0px) 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: #000; font-family: var(--font-landing-sans, Geist, Helvetica, Arial, sans-serif); }
 .vh-dialog { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: #000; color: #fff; }
 .vh-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: max(12px, env(safe-area-inset-top)) 16px 8px; }
 .vh-title { margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
