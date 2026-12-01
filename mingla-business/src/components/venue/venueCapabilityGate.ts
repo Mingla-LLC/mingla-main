@@ -87,32 +87,16 @@ export function filterVenueModulesForCapabilities(
   if (capabilities.includes("stay.view_availability")) {
     allowed.add("availability");
   }
-  if (scopedStaffSeesRoomRequests(scoped, capabilities)) {
+  if (
+    capabilities.includes("stay.view_reservations") ||
+    capabilities.includes("stay.create_reservations") ||
+    capabilities.includes("stay.manage_reservations")
+  ) {
     allowed.add("requests");
   }
   return modules.filter((module) => allowed.has(module));
 }
 
-/** #4691 — scoped staff who see room availability (the staff read of the Rooms tab). */
-export function scopedStaffSeesRoomAvailability(
-  scoped: boolean,
-  capabilities: readonly VenueCapability[],
-): boolean {
-  return scoped && capabilities.includes("stay.view_availability");
-}
-
-/** #4691 — scoped staff who see room reservations (Requests › Rooms). */
-export function scopedStaffSeesRoomRequests(
-  scoped: boolean,
-  capabilities: readonly VenueCapability[],
-): boolean {
-  return (
-    scoped &&
-    (capabilities.includes("stay.view_reservations") ||
-      capabilities.includes("stay.create_reservations") ||
-      capabilities.includes("stay.manage_reservations"))
-  );
-}
 
 /**
  * #4490 spec 08 O1 — the Till shows only to someone the server lets sell at

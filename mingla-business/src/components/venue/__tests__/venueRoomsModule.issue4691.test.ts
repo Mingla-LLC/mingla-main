@@ -24,19 +24,21 @@ import { featureSwitchConfirm } from "../features/featureSwitchModel";
 import { spotNeedsServingChoice, type QrSpot } from "../qrSpots";
 import {
   filterVenueModulesForCapabilities,
-  scopedStaffSeesRoomAvailability,
-  scopedStaffSeesRoomRequests,
 } from "../venueCapabilityGate";
 import {
   VENUE_MODULES,
   deriveVenueNav,
-  hotelAvailabilityView,
   navFeatures,
   parseVenueModuleParam,
-  sellsMoreThanRooms,
   venueModuleGroupLabel,
   venueUsesSpaces,
 } from "../venueModules";
+import {
+  hotelAvailabilityView,
+  scopedStaffSeesRoomAvailability,
+  scopedStaffSeesRoomRequests,
+  sellsMoreThanRooms,
+} from "../hotelVenueModel";
 import { deriveVenueRailModules } from "../venueRail";
 import { moduleSelfScrolls } from "../venueShellScroll";
 import { defaultStayRequestsTab } from "../../stay/stayRequestsTabModel";

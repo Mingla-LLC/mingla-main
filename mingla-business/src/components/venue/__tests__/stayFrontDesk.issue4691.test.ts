@@ -35,7 +35,7 @@ import {
   frontDeskTiles,
   roomLabel,
   searchFrontDesk,
-} from "../features/today/todayModel";
+} from "../features/today/stayFrontDeskModel";
 
 const rpc = supabase.rpc as unknown as jest.Mock;
 

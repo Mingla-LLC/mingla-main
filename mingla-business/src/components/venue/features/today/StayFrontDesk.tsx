@@ -49,7 +49,7 @@ import {
   frontDeskTiles,
   roomLabel,
   searchFrontDesk,
-} from "./todayModel";
+} from "./stayFrontDeskModel";
 
 const LazyToast = React.lazy(async () => {
   const mod = await import("../../../ui/Toast");

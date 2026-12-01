@@ -462,7 +462,7 @@ export function hasNoStoredFeatures(features: VenueFeatureSet): boolean {
   return Object.values(features).every((f) => f.version === 0);
 }
 
-const BOOKING_FEATURES: readonly VenueFeatureKey[] = [
+export const BOOKING_FEATURES: readonly VenueFeatureKey[] = [
   "entry",
   "group_packages",
   "private_hire",
@@ -470,7 +470,7 @@ const BOOKING_FEATURES: readonly VenueFeatureKey[] = [
   "events_here",
 ];
 
-function featureOn(features: VenueFeatureSet, key: VenueFeatureKey): boolean {
+export function featureOn(features: VenueFeatureSet, key: VenueFeatureKey): boolean {
   return BUILT_FEATURES.has(key) && features[key].enabled;
 }
 
@@ -570,39 +570,6 @@ export function deriveVenueNav(input: VenueNavInput): readonly VenueModule[] {
     .map(([module]) => module);
 }
 
-/**
- * #4691 — a venue that sells rooms also sells something else (a space, or
- * another booking feature). A hotel that sells only rooms shows Availability &
- * pricing as its Rooms view alone, with no tabs.
- */
-export function sellsMoreThanRooms(features: VenueFeatureSet, activeSpaceCount: number): boolean {
-  return (
-    activeSpaceCount > 0 ||
-    BOOKING_FEATURES.some((key) => featureOn(features, key)) ||
-    featureOn(features, "table_reservations") ||
-    featureOn(features, "memberships") ||
-    featureOn(features, "guest_list")
-  );
-}
-
-/**
- * #4691 — what Availability & pricing shows:
- *  - "venue": the venue's hours, special days and table times (as before);
- *  - "rooms": room availability and prices only;
- *  - "tabs": both, as "Rooms" and "Spaces and offers".
- * `roomsAllowed`: an owner or admin, or staff with stay.view_availability.
- * `venueAllowed`: an owner or admin, or staff who manage offers or tables.
- */
-export function hotelAvailabilityView(input: {
-  sellsRooms: boolean;
-  roomsAllowed: boolean;
-  venueAllowed: boolean;
-  sellsMoreThanRooms: boolean;
-}): "venue" | "rooms" | "tabs" {
-  if (!input.sellsRooms || !input.roomsAllowed) return "venue";
-  if (!input.venueAllowed || !input.sellsMoreThanRooms) return "rooms";
-  return "tabs";
-}
 
 /** Label for a module given the list it sits in (the classic list keeps "Availability"). */
 export function venueModuleLabel(

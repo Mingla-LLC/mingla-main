@@ -81,8 +81,6 @@ import { featureSetupNeeds, type SetupRefusal, type SetupTarget } from "./featur
 import {
   filterVenueModulesForCapabilities,
   scopedStaffManagesOffers,
-  scopedStaffSeesRoomAvailability,
-  scopedStaffSeesRoomRequests,
   withCloseAccess,
   withStationsAccess,
   withTillAccess,
@@ -124,14 +122,18 @@ import { moduleSelfScrolls, venueScrollBottomPad } from "./venueShellScroll";
 import {
   deriveVenueNav,
   hasNoStoredFeatures,
-  hotelAvailabilityView,
   resolveTablesAlias,
-  sellsMoreThanRooms,
   shouldLeaveHiddenModule,
   venueOrderEntry,
   venueUsesSpaces,
   withVenueReviewsModule,
 } from "./venueModules";
+import {
+  hotelAvailabilityView,
+  scopedStaffSeesRoomAvailability,
+  scopedStaffSeesRoomRequests,
+  sellsMoreThanRooms,
+} from "./hotelVenueModel";
 
 export { deriveVenueRailModules } from "./venueRail";
 
