@@ -1158,6 +1158,7 @@
         "mingla-business/src/components/ari/ariSetupCopy.ts",
         "mingla-business/src/components/ari/ariWaitLabel.ts",
         "mingla-business/src/components/ari/eventProposalDisplay.ts",
+        "mingla-business/src/components/ari/renditions/AriChipRow.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionGraphic.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionPreview.tsx",
         "mingla-business/src/components/ari/renditions/ariRenditionProtocol.ts",
@@ -2069,7 +2070,8 @@
         "mingla-business/src/services/marketing/eventRosterService.ts",
         "mingla-business/src/services/marketing/marketingAudienceService.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
-        "mingla-business/src/components/marketing/ComposerEditTabs.tsx"
+        "mingla-business/src/components/marketing/ComposerEditTabs.tsx",
+        "mingla-business/src/components/marketing/ComposerMethodRow.tsx"
       ]
     },
     {
@@ -2481,7 +2483,8 @@
         "mingla-admin/src/lib/toastPage.js",
         "mingla-admin/src/components/LoginScreen.jsx",
         "mingla-admin/src/components/InviteSetupScreen.jsx",
-        "supabase/migrations/20281130014571_issue_4571_w1_people_and_goals.sql"
+        "supabase/migrations/20281130014571_issue_4571_w1_people_and_goals.sql",
+        "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql"
       ]
     },
     {
@@ -2536,7 +2539,7 @@
         "mingla-marketing/components/forms/video-hero.css",
         "mingla-marketing/lib/forms/page-visit.ts",
         "mingla-marketing/lib/forms/video-hero.ts",
-        "supabase/migrations/20281220004238_issue_4238_video_hero.sql",
+        "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
         "mingla-admin/src/components/forms/FieldsTab.jsx",
         "mingla-admin/src/components/forms/FormBuilder.jsx",
         "mingla-admin/src/components/forms/AfterSendTab.jsx",
@@ -7340,6 +7343,7 @@
         "supabase/functions/_shared/ariFailureCopy.ts",
         "supabase/functions/_shared/ariInlineState.ts",
         "supabase/functions/_shared/ariModelDeadline.ts",
+        "supabase/functions/_shared/ariNamedEventBinding.ts",
         "supabase/functions/_shared/ariOwnerEmit.ts",
         "supabase/functions/_shared/ariPace.ts",
         "supabase/functions/_shared/ariPresentation/activityLabels.ts",
@@ -7357,6 +7361,27 @@
         "supabase/migrations/20281207044637_issue_4637_ari_batch_receipts.sql",
         "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
         "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
+      ]
+    },
+    {
+      "capability_key": "ari-host-assistant",
+      "paths": [
+        "mingla-business/__manual_mocks__/react-native-reanimated.js",
+        "mingla-business/src/components/ari/AriAnswerActions.tsx",
+        "mingla-business/src/components/ari/AriOrb.web.tsx",
+        "mingla-business/src/components/ari/AriTurnHeader.tsx",
+        "mingla-business/src/components/ari/ariAnswerIcons.ts",
+        "mingla-business/src/components/ari/ariAnswerIcons.web.ts",
+        "mingla-business/src/components/ari/ariOrbShared.ts",
+        "mingla-business/src/components/ari/ariTurnModel.ts",
+        "mingla-business/src/shims/lucideReactNativeWebStub.js"
+      ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-site-cms/package.json",
+        "mingla-sites/package.json"
       ]
     }
   ]

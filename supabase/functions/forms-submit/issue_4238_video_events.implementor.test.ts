@@ -1,5 +1,5 @@
 // #4238 video hero: forms-submit accepts the video funnel events (the same names
-// as the form_funnel_events CHECK in 20281220004238_issue_4238_video_hero.sql)
+// as the form_funnel_events CHECK in 20281220104238_issue_4238_video_hero.sql)
 // with the form page's key as the visit id, keeps the arm / split properties,
 // and still refuses names it does not know.
 //

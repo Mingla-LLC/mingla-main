@@ -90,7 +90,7 @@ const createLucideIcon = iconOf(
 // real imports; the INV-4 drift gate fails CI if a `lucide-react-native` import
 // names an icon missing from this map.
 //
-//   AlertCircle      src/components/ari/{AriActivity,AriAttachmentCards}.tsx (#3429)
+//   AlertCircle      src/components/ari/AriAttachmentCards.tsx (#3429)
 //   AlertTriangle    src/components/ari/ToolProposalCard.tsx
 //   ArrowLeft        src/components/venue/* (ORCH-1196)
 //   ArrowUp          src/components/ari/InputBar.tsx
@@ -108,12 +108,11 @@ const createLucideIcon = iconOf(
 //   Circle           src/components/stay/StaySuiteShell.tsx
 //   Clock            src/components/venue/* (ORCH-1196)
 //   ClipboardList    src/components/venue/VenueOrdersModule.tsx (#1791)
-//   Cloud            src/components/ari/AriActivity.tsx (#3429)
 //   CreditCard       src/components/stay/StaySuiteShell.tsx
 //   Ellipsis         src/components/ari/ConversationDrawer.tsx (#3429)
 //   FileCheck2       src/components/stay/StaySuiteShell.tsx
 //   FileText         src/components/ari/{AriAttachmentCards,AriAttachmentSourceSheet}.tsx (#3429)
-//   Files            src/components/ari/AriActivity.tsx (#3429)
+//   Files            src/components/ari/{AriAttachmentCards,AriAttachmentSourceSheet}.tsx (#3429)
 //   Flag             src/components/venue/* (ORCH-1196)
 //   Home             src/components/stay/StaySuiteShell.tsx
 //   Image            src/components/ari/{AriAttachmentCards,AriAttachmentSourceSheet}.tsx (#3429)
@@ -126,8 +125,8 @@ const createLucideIcon = iconOf(
 //   Play             src/components/ari/ToolProposalCard.tsx
 //   Plus             src/components/ari/{ToolProposalCard,EmptyState}.tsx
 //   Radio            src/components/marketing/AudiencePickerSheet.tsx (#1778)
-//   RotateCw         src/components/ari/{AriActivity,AriAttachmentCards}.tsx (#3429)
-//   Search           src/components/ari/AriActivity.tsx (#3429)
+//   RotateCw         src/components/ari/{AriAnswerActions,AriAttachmentCards}.tsx (#3429, #4599)
+//   Search           src/components/{stay,venue}/*
 //   Settings         src/screens/ari/AriChatScreen.tsx
 //   ShoppingBag      src/components/marketing/AudiencePickerSheet.tsx (#1778)
 //   Square           src/components/ari/MultiSelectPrompt.tsx
@@ -196,8 +195,6 @@ const USED_ICONS = {
     require("lucide-react/dist/esm/icons/clipboard-list.js"),
   ),
   Clock: iconOf(require("lucide-react/dist/esm/icons/clock.js")),
-  // Issue #3429 — Ari "Reconnecting to Ari…" callout.
-  Cloud: iconOf(require("lucide-react/dist/esm/icons/cloud.js")),
   // Issue #3429 — Ari conversation More control.
   Ellipsis: iconOf(require("lucide-react/dist/esm/icons/ellipsis.js")),
   // Issue #2534 — PublicBrandPage social chips.

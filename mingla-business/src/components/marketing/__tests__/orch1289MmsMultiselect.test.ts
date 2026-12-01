@@ -125,15 +125,11 @@ describe("ORCH-1289 fix #2 — multi-select up to the safe MMS limit (10)", () =
   });
 });
 
-describe("ORCH-1289 fix #4 — SMS cost hidden behind a restorable flag", () => {
-  it("hides the $ estimate behind SHOW_SMS_COST = false", () => {
-    expect(CARD).toMatch(/const SHOW_SMS_COST = false/);
-    // The $ figure only renders inside the SHOW_SMS_COST branch.
-    expect(CARD).toMatch(/SHOW_SMS_COST \? \(/);
-    const flagIdx = CARD.indexOf("SHOW_SMS_COST ? (");
-    const costIdx = CARD.indexOf("~{formatCurrency(");
-    expect(flagIdx).toBeGreaterThan(-1);
-    expect(costIdx).toBeGreaterThan(flagIdx); // cost figure sits inside the flag gate
+describe("ORCH-1289 fix #4 — no SMS money on the card (#4656: cost is on Ready to send)", () => {
+  it("shows no $ estimate on the card", () => {
+    // #4656 design replaced the hidden-cost flag and the Encoding box with one
+    // plain counter; totals and cost are on the Ready to send sheet.
+    expect(CARD).not.toMatch(/SHOW_SMS_COST|formatCurrency|Est\. cost/);
   });
 
   it("keeps the cost-computation logic intact (trivially restorable)", () => {

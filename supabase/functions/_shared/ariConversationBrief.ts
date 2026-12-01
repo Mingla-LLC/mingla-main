@@ -304,6 +304,48 @@ function boundedHistoryValue(value: unknown, maxChars = 1_500): unknown {
   return { summary: `${serialized.slice(0, maxChars - 40)}…` };
 }
 
+/**
+ * #4599: an oversized list_events result used to become `{ summary }`, which
+ * dropped `tool_name`, so the whole read vanished from the model's history and
+ * the next turn had no id for any event the host then named. Keep the tool
+ * name and the id/title pairs, still within the same per-payload cap.
+ */
+function boundedToolResults(value: unknown, maxChars = 1_500): unknown {
+  if (value === undefined) return value;
+  if (JSON.stringify(value).length <= maxChars) return value;
+  const row = value && typeof value === "object" && !Array.isArray(value)
+    ? value as { tool_name?: unknown; result?: unknown }
+    : null;
+  const events = row && typeof row.tool_name === "string" &&
+      row.result && typeof row.result === "object" &&
+      Array.isArray((row.result as { events?: unknown }).events)
+    ? (row.result as { events: unknown[] }).events
+    : null;
+  if (!row || !events) return boundedHistoryValue(value, maxChars);
+  const pairs: Array<{ id: string; title: string }> = [];
+  const compact = () => ({
+    tool_name: row.tool_name,
+    result: {
+      events: pairs,
+      ...(pairs.length < events.length
+        ? { omitted: events.length - pairs.length }
+        : {}),
+      note: "Only event ids and titles are kept from this earlier read.",
+    },
+  });
+  for (const event of events) {
+    const id = (event as { id?: unknown } | null)?.id;
+    const title = (event as { title?: unknown } | null)?.title;
+    if (typeof id !== "string" || typeof title !== "string") continue;
+    pairs.push({ id: id.slice(0, 64), title: title.trim().slice(0, 80) });
+    if (JSON.stringify(compact()).length > maxChars) {
+      pairs.pop();
+      break;
+    }
+  }
+  return compact();
+}
+
 /** Last eight owner turns and their following rows, within 24k characters. */
 export function selectAriHistoryWindow(
   rows: readonly AriHistoryRow[],
@@ -325,7 +367,7 @@ export function selectAriHistoryWindow(
       row.role === "user" ? 1_200 : 1_500,
     ),
     tool_calls: boundedHistoryValue(row.tool_calls),
-    tool_results: boundedHistoryValue(row.tool_results),
+    tool_results: boundedToolResults(row.tool_results),
   }));
   let chars = selected.reduce(
     (sum, row) => sum + JSON.stringify(row).length,
