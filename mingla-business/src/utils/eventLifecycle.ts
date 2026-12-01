@@ -194,7 +194,7 @@ const toLifecycle = (detail: EventPhaseDetail): EventLifecycleStatus => {
  * NEVER derive a start from `event.date` directly (a date-only string);
  * the occurrences come from `liveEventPhaseOccurrences`, which is
  * timezone-aware. Enforced by the `forbid-new-Date-on-date-only-string`
- * strict-grep CI gate.
+ * strict-grep CI gate (`.github/workflows/strict-grep-mingla-business.yml`).
  */
 export const deriveLiveStatus = (
   event: LiveEvent,
