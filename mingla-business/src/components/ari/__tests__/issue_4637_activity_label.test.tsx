@@ -1,10 +1,15 @@
 import React from "react";
 import { activityLabelForEvent } from "../ariActivityLabel";
-import {
-  AriWorkTrail,
-  ariWorkTrailElapsedMs,
-  parseAriWorkTrail,
-} from "../AriWorkTrail";
+import { ariWorkTrailElapsedMs, parseAriWorkTrail } from "../ariTurnModel";
+// #4599 — the trail line now lives in the turn header (AriWorkTrail retired).
+import { AriTurnHeader } from "../AriTurnHeader";
+
+jest.mock("../AriOrb", () => ({ AriOrb: "AriOrb" }));
+jest.mock("lucide-react-native", () => ({
+  Check: "Check",
+  ChevronRight: "ChevronRight",
+  X: "X",
+}));
 import { isOrdinaryTurnActivityVisible } from "../../../services/ariTurnView";
 
 interface TestInstance {
@@ -116,12 +121,18 @@ describe("#4637 Ari activity detail", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     TestRenderer.act(() => {
       renderer = TestRenderer.create(
-        <AriWorkTrail trail={trail} wallElapsedMs={5_700} />,
+        <AriTurnHeader
+          live={null}
+          hasText
+          streaming={false}
+          persistedTrail={trail}
+          persistedElapsedMs={5_700}
+        />,
       );
     });
     expect(JSON.stringify(renderer.toJSON())).toContain("in 6 seconds");
-    expect(JSON.stringify(renderer.toJSON())).toContain("›");
-    expect(JSON.stringify(renderer.toJSON())).not.toContain("Show");
+    expect(JSON.stringify(renderer.toJSON())).toContain("Checked 1 thing · 6s");
+    expect(JSON.stringify(renderer.toJSON())).toContain("ChevronRight");
     expect(JSON.stringify(renderer.toJSON())).not.toContain(
       "Finding your events",
     );

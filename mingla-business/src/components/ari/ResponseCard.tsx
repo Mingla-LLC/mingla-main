@@ -24,7 +24,6 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { ariPalette, ariThread, color, radius, space, type } from "../../constants/designSystem";
-import { AriOrb } from "./AriOrb";
 import { GlassChrome } from "../ui/GlassChrome";
 
 export interface ResponseRow {
@@ -56,8 +55,6 @@ export interface ResponseCardProps {
   thumbnail?: string;
   actions?: ResponseAction[];
   state: ResponseCardState;
-  /** Whether to prefix the row with the Ari orb (first-of-group). Default true. */
-  showOrb?: boolean;
   onAction?: (id: string) => void;
   onRetry?: () => void;
 }
@@ -94,7 +91,6 @@ export const ResponseCard: React.FC<ResponseCardProps> = ({
   thumbnail,
   actions,
   state,
-  showOrb = true,
   onAction,
   onRetry,
 }) => {
@@ -186,14 +182,9 @@ export const ResponseCard: React.FC<ResponseCardProps> = ({
   })();
 
   return (
+    // #4599 — every card lives inside an Ari turn whose header owns the one
+    // orb, so the card draws no orb (or orb gutter) of its own.
     <View style={styles.host}>
-      <View style={styles.orbWrap}>
-        {showOrb ? (
-          <AriOrb size="sm" decorative />
-        ) : (
-          <View style={styles.orbSpacer} />
-        )}
-      </View>
       <GlassChrome
         intensity="cardElevated"
         tintColor={color.fill.tile}
@@ -213,14 +204,6 @@ const styles = StyleSheet.create({
   host: {
     flexDirection: "row",
     alignItems: "flex-start",
-  },
-  orbWrap: {
-    marginTop: 2,
-    marginRight: ariThread.orbGap,
-  },
-  orbSpacer: {
-    width: 24,
-    height: 24,
   },
   card: {
     flexShrink: 1,

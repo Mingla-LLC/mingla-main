@@ -185,7 +185,7 @@ describe("#4677 app error requests A-4: wiring", () => {
     assert.deepEqual(offenders, []);
   });
   it("the server titles a request by its screen with no ref suffix", () => {
-    const sql = readRepo("supabase/migrations/20281218004677_issue_4677_app_error_requests.sql");
+    const sql = readRepo("supabase/migrations/20281223004677_issue_4677_app_error_requests.sql");
     const body = sql.slice(sql.indexOf("CREATE FUNCTION public.report_app_error"), sql.indexOf("REVOKE ALL ON FUNCTION public.report_app_error"));
     assert.ok(body.length > 1000);
     assert.doesNotMatch(body, /\(ref /);

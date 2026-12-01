@@ -10,9 +10,11 @@ import {
   publishChecks,
   validateDefinition,
   validateFlow,
+  VIDEO_HERO_LIMITS,
+  videoHeroOf,
 } from "../../../supabase/functions/_shared/formsContract.ts";
 
-export { FIELD_TYPES, LABEL_NAME, emailKinds, formTokens };
+export { FIELD_TYPES, LABEL_NAME, emailKinds, formTokens, VIDEO_HERO_LIMITS, videoHeroOf };
 
 // ---------------------------------------------------------------------------
 // The field palette (design TYPES) and the Validation line (design `val` map)
@@ -215,6 +217,8 @@ export function designOf(raw) {
     small: text("small", DESIGN_LIMITS.small),
     columns: d.columns === 2 ? 2 : 1,
     phone_steps: d.phone_steps === true,
+    // #4238: the form page's hero, a photo (above) or a video (the shared contract checks it).
+    hero: videoHeroOf(d.hero),
   };
 }
 
@@ -376,6 +380,12 @@ const ERROR_COPY = Object.freeze({
   bad_id: "has a broken step id",
   duplicate_id: "Two steps share an id. Remove one and add it again",
   bad_flow: "The flow could not be read. Reload the page",
+  // #4238 video hero (Design › Hero)
+  bad_video_hero: "The hero video settings could not be read. Choose Photo, then Video again",
+  video_hero_missing: "The hero is set to Video: choose the full video",
+  video_hero_media: "A hero video or poster is no longer in the media library. Choose it again",
+  video_hero_too_big: "The full hero video is over 10 MB. Export it at 720p (about 8 MB) and upload it again",
+  video_hero_preview_too_big: "The preview loop must be at most 1 MB and 10 seconds",
 });
 
 /** A contract error as a line the builder lists ("Your city: needs a label…"). */
@@ -416,6 +426,9 @@ export function publishReview(def, flow, testedAt, { cardOn, stages = [] } = {})
     return { ...c, title, detail };
   });
   const defErrors = validateDefinition(def);
+  // #4238: the server also checks the library items at publish; the builder can see this one first.
+  const hero = def?.design?.hero;
+  if (hero && hero.kind === "video" && !hero.video) defErrors.push({ path: "design.hero.video", code: "video_hero_missing" });
   const flowErrors = flow && Array.isArray(flow.steps) && flow.steps.length
     ? validateFlow(flow, { def, cardOn: cardOn ?? Boolean(def?.routing?.card?.on), stages })
     : [];
@@ -606,7 +619,7 @@ export function formsRoute(hash) {
   const m = /^#\/forms(?:\/([0-9a-f-]{36}))?(?:\?(.*))?$/i.exec(String(hash || ""));
   if (!m) return { id: null, tab: null };
   const tab = new URLSearchParams(m[2] || "").get("tab");
-  const tabs = m[1] ? BUILDER_TABS.map((t) => t.id) : ["submissions"];
+  const tabs = m[1] ? BUILDER_TABS.map((t) => t.id) : ["submissions", "unfinished"];
   return { id: m[1] ? m[1].toLowerCase() : null, tab: tabs.includes(tab) ? tab : null };
 }
 export function formsHash(id, tab) {
@@ -670,4 +683,74 @@ export function functionErrorWords(error, payload) {
   if (code) return FUNCTION_CODE_WORDS[code] || "That did not go through. Try again.";
   if (error?.name === "FunctionsFetchError" || error?.name === "FunctionsRelayError") return FUNCTION_UNREACHABLE;
   return "That did not go through. Try again.";
+}
+
+// ── #4238 "Save unfinished answers" and the Unfinished tab ─────────────────
+export const CAPTURE_TITLE = "Save unfinished answers";
+export const CAPTURE_HINT = "Keeps what people type before they press Send, so the team can follow up if they stop. The form shows a short notice.";
+
+/** The switch lives in the definition as capture.unfinished (off removes it). */
+export function setCapture(def, on) {
+  const next = { ...def };
+  if (on) next.capture = { unfinished: true };
+  else delete next.capture;
+  return next;
+}
+
+/** Status badge words for a session (admin_form_sessions badge). */
+export const SESSION_BADGES = {
+  card_made: ["success", "Card made"],
+  noted_existing: ["brand", "Noted on existing"],
+  no_number: ["default", "No number"],
+  finished: ["info", "Finished"],
+  in_progress: ["warning", "Filling in"],
+  unfinished: ["warning", "Unfinished"],
+  expired: ["default", "Expired"],
+};
+
+export const TIMELINE_WORDS = {
+  opened: "Opened the form",
+  contact_saved: "Name and number saved",
+  last_answer: "Last answer",
+  marked_unfinished: "Marked unfinished",
+  card_made: "Work card made",
+  finished: "Finished the form",
+};
+
+/** "n of m" and the bar width (0–100). */
+export function sessionProgress(s) {
+  const n = Math.max(0, Number(s?.answered_count) || 0);
+  const m = Math.max(n, Number(s?.field_count) || 0);
+  return { n, m, pct: m ? Math.round((n / m) * 100) : 0, words: `${n} of ${m}` };
+}
+
+/** A wa.me link for an E.164 number (no message is sent: staff write it). */
+export function whatsappHref(phone) {
+  const digits = String(phone || "").replace(/[^0-9]/g, "");
+  return digits.length >= 7 ? `https://wa.me/${digits}` : null;
+}
+
+/** One saved answer as words (the server stores the normalised value). */
+export function answerWords(v) {
+  if (v === null || v === undefined || v === "") return "";
+  if (Array.isArray(v)) return v.join(", ");
+  if (typeof v === "object") {
+    if (v.label) return String(v.label);
+    if (v.url) return String(v.url);
+    if (v.from) return v.to ? `${v.from} to ${v.to}` : String(v.from);
+    return JSON.stringify(v);
+  }
+  return String(v);
+}
+
+/** The Hosts pipeline card Add to Hosts pipeline creates from a session. */
+export function sessionCardFields(s) {
+  const fields = { name: (s?.name || "").trim() || s?.phone || s?.email || "New lead", source: "inbound" };
+  const ids = [];
+  if (s?.phone) ids.push({ kind: "phone", value: s.phone });
+  if (s?.email) ids.push({ kind: "email", value: s.email });
+  if (ids.length) fields.identifiers = ids;
+  if (s?.phone) { fields.channel = "whatsapp"; fields.contact = s.phone; }
+  else if (s?.email) { fields.channel = "email"; fields.contact = s.email; }
+  return fields;
 }

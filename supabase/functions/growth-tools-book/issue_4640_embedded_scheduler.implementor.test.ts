@@ -15,8 +15,13 @@ const SUBMISSION = "46400200-0000-4000-8000-000000000001";
 const CLAIM = "46400200-0000-4000-8000-000000000002";
 const BOOKING = "46400200-0000-4000-8000-000000000003";
 const START = (() => {
+  // [TEST-MOD #4238] a weekday at 17:00 UTC (noon in New York): inside every scheduler window,
+  // whatever time CI runs ("now + 3 days at this hour" fell outside the #4238 booker window).
   const date = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-  date.setUTCMinutes(0, 0, 0);
+  while (date.getUTCDay() === 0 || date.getUTCDay() === 6) {
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  date.setUTCHours(17, 0, 0, 0);
   return date.toISOString();
 })();
 

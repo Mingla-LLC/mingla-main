@@ -2,10 +2,12 @@
 // MINGLA-INVARIANT: I-ARI-W1-USEFUL-ANSWER | issue #4637 | A successful read may not end in empty or filler-only prose; an action that stopped after a read is repaired or falls back to a specific truthful result.
 // MINGLA-INVARIANT: I-ARI-W1-HEDGES-STAY-HEDGED | issue #4637 | A requirement whose value was marked uncertain is excluded from firm requirements, so words such as probably or proposed cannot become confirmed facts or actions.
 // MINGLA-INVARIANT: I-ARI-W1-MODEL-SELECTED-FLOW | issue #4637 | A structured intent-model decision naming a registered setup starts that setup directly; keyword hints alone never start one and instead require the bounded model loop.
+// MINGLA-INVARIANT: I-ARI-EMPTY-READ-SAYS-NONE | issue #4599 | A successful read that returned no rows is answered with an absence sentence the claim check cannot drop, never with an offer question alone or a card claiming a find.
 
 import {
   assert,
   assertEquals,
+  assertFalse,
   assertMatch,
   assertNotMatch,
   assertStringIncludes,
@@ -19,11 +21,16 @@ import {
   eventSettingsInitialRead,
   eventSettingsReadAfterList,
   isAriFillerOnly,
+  isAriFillerOrOfferOnly,
   isDirectEventSettingsRequest,
   isEventSettingsRequest,
   preserveOwnerUncertainty,
+  previousEventSettingsSelection,
+  repairReadReply,
+  splitBackedAbsence,
 } from "../ariAnswerShape.ts";
 import { runAgentLoop } from "../agentLoop.ts";
+import { reconcileClaims } from "../ariClaimCheck.ts";
 import {
   composeAriCapabilitiesAnswer,
   composeAriCapabilityGap,
@@ -191,6 +198,237 @@ Deno.test("#4637 production regression: settings reads cannot collapse to filler
   });
   assertMatch(fallback, /event settings/i);
   assertEquals(isAriFillerOnly(fallback), false);
+});
+
+// The live production follow-up (2026-11-30), verbatim.
+const LIVE_REFERENTIAL_FOLLOW_UP =
+  "Which exact event did you inspect, and what evidence supports each setting: door sales, transfers, refunds, deposits or instalments, and payouts? If a setting is not in the records, say that plainly. Do not change anything.";
+
+Deno.test("#4599 referential settings follow-ups keep the inspected event identity", () => {
+  const previous = previousEventSettingsSelection([{
+    role: "tool",
+    tool_results: {
+      tool_name: "get_event_settings",
+      result: { event: { id: "event-2", title: "Sunday Rooftop Sessions" } },
+    },
+  }]);
+  assertEquals(previous, {
+    eventId: "event-2",
+    title: "Sunday Rooftop Sessions",
+  });
+  const planned = eventSettingsReadAfterList(
+    LIVE_REFERENTIAL_FOLLOW_UP,
+    {
+      events: [
+        { id: "event-1", title: "Untitled draft" },
+        { id: "event-2", title: "Sunday Rooftop Sessions" },
+      ],
+    },
+    previous,
+  );
+  assertEquals(planned, {
+    kind: "read",
+    eventId: "event-2",
+    title: "Sunday Rooftop Sessions",
+  });
+
+  const removed = eventSettingsReadAfterList(
+    LIVE_REFERENTIAL_FOLLOW_UP,
+    { events: [{ id: "event-1", title: "Untitled draft" }] },
+    previous,
+  );
+  assertEquals(removed?.kind, "clarify");
+});
+
+function realisticSettingsRows() {
+  const tiers = ["Early bird", "General", "VIP table", "Group of four"].map((
+    name,
+    index,
+  ) => ({
+    id: `tier-${index + 1}-0b7f3c5e-6a1d-4d8e-9f2a-3c4b5d6e7f80`,
+    name,
+    price_cents: 1_200_000 + index * 300_000,
+    currency: "NGN",
+    is_free: false,
+    quantity_total: 15,
+    is_unlimited: false,
+    sale_start_at: "2026-11-01T09:00:00Z",
+    sale_end_at: "2026-12-06T17:00:00Z",
+    sells_online: true,
+    sells_at_door: index === 1,
+    allow_transfers: false,
+    requires_approval: index === 2,
+    hidden: false,
+    disabled: false,
+    payment_plan: null,
+  }));
+  return [
+    {
+      role: "user",
+      content: { text: "What are the settings for Sunday Rooftop Sessions?" },
+      created_at: "2026-11-30T13:00:00Z",
+    },
+    {
+      role: "tool",
+      tool_results: {
+        tool_name: "get_event_settings",
+        outcome: "executed",
+        result: {
+          event: {
+            id: "event-2",
+            brand_id: "brand-1",
+            title: "Sunday Rooftop Sessions",
+            type: "event",
+            status: "live",
+            starts_at: "2026-12-06T18:00:00Z",
+            ends_at: "2026-12-06T22:00:00Z",
+            timezone: "Africa/Lagos",
+          },
+          refund_policy: {
+            mode: "until_days_before",
+            days_before: 3,
+            note:
+              "Full refunds until three days before the event. After that, tickets can be resold through support but are not refunded.",
+          },
+          refund_policy_set: true,
+          tiers,
+          headcount: {
+            capacity_total: 60,
+            tickets_held: 47,
+            tickets_held_known: true,
+          },
+        },
+      },
+      created_at: "2026-11-30T13:00:05Z",
+    },
+    {
+      role: "assistant",
+      content: { text: "Sunday Rooftop Sessions settings are below." },
+      created_at: "2026-11-30T13:00:06Z",
+    },
+  ];
+}
+
+Deno.test("#4599 the previous settings selection survives a real (>1,500 char) settings row", async () => {
+  const rows = realisticSettingsRows();
+  assert(JSON.stringify(rows[1].tool_results).length > 1_500);
+  // The model window bounds each tool_results value; a real settings read
+  // loses tool_name there, so a selection derived from it is lost.
+  const windowed = selectAriHistoryWindow(rows);
+  assertEquals(previousEventSettingsSelection(windowed), null);
+  // The untruncated rows the edge function now passes keep the identity.
+  const previous = previousEventSettingsSelection(rows);
+  assertEquals(previous, {
+    eventId: "event-2",
+    title: "Sunday Rooftop Sessions",
+  });
+  assertEquals(
+    eventSettingsReadAfterList(LIVE_REFERENTIAL_FOLLOW_UP, {
+      events: [
+        { id: "event-1", title: "Untitled draft" },
+        { id: "event-2", title: "Sunday Rooftop Sessions" },
+      ],
+    }, previous),
+    { kind: "read", eventId: "event-2", title: "Sunday Rooftop Sessions" },
+  );
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const calls = [
+    ...source.matchAll(/previousEventSettingsSelection\((\w+)\)/g),
+  ].map((match) => match[1]);
+  assert(calls.length >= 2, "both settings planners use the prior selection");
+  for (const arg of calls) assertEquals(arg, "mergedHistory");
+});
+
+const EMPTY_EVENTS_REPLY =
+  "I checked your events and found none. Want me to help with the next step?";
+
+Deno.test("#4599 production regression: an empty list_events read keeps its absence sentence", () => {
+  const observations = [{ tool: "list_events", result: { events: [] } }];
+  // What production did: the model claim check judged the absence sentence
+  // unbacked and dropped it, leaving only the offer question.
+  const dropped = reconcileClaims({
+    text: EMPTY_EVENTS_REPLY,
+    claims: [{
+      quote: "I checked your events and found none.",
+      action: "live",
+      object: null,
+      kind: "event",
+    }],
+    evidence: [],
+    askedWriteThisTurn: false,
+  });
+  assertEquals(dropped.text, "Want me to help with the next step?");
+  assert(isAriFillerOrOfferOnly(dropped.text));
+
+  // (a) The empty, successful read backs the absence sentence; it is kept
+  // outside the claim check.
+  const split = splitBackedAbsence(EMPTY_EVENTS_REPLY, observations);
+  assertEquals(split.backed, ["I checked your events and found none."]);
+  assertEquals(split.rest, "Want me to help with the next step?");
+  // A failed read, or a read with rows, backs nothing.
+  assertEquals(
+    splitBackedAbsence(EMPTY_EVENTS_REPLY, [{
+      tool: "list_events",
+      result: { events: [] },
+      error: "READ_FAILED",
+    }]).backed,
+    [],
+  );
+  assertEquals(
+    splitBackedAbsence(EMPTY_EVENTS_REPLY, [{
+      tool: "list_events",
+      result: { events: [{ id: "e1", title: "Party" }] },
+    }]).backed,
+    [],
+  );
+  // An absence sentence carrying another claim is still checked.
+  assertEquals(
+    splitBackedAbsence(
+      "You have no events yet, but your Lagos party is live.",
+      observations,
+    ).backed,
+    [],
+  );
+
+  // (b) Whatever the check leaves, a filler or offer-only reply becomes the
+  // read's own answer, naming the brand.
+  const repaired = repairReadReply({
+    text: dropped.text,
+    toolName: "list_events",
+    result: { events: [] },
+    brandName: "Lagos Live",
+  });
+  assertEquals(repaired, "I couldn't find any events for Lagos Live.");
+  assertEquals(
+    deterministicReadAnswer("list_events", { events: [] }, "Lagos Live"),
+    "I couldn't find any events for Lagos Live.",
+  );
+  assertFalse(isAriFillerOrOfferOnly(repaired));
+  assertEquals(
+    repairReadReply({
+      text: "You have 2 events.",
+      toolName: "list_events",
+      result: { events: [{}, {}] },
+    }),
+    "You have 2 events.",
+  );
+});
+
+Deno.test("#4599 every read-answer path wraps the claim check with absence and filler repair", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  const guard = source.slice(
+    source.indexOf("async function guardReplyClaims("),
+    source.indexOf("async function guardReplyClaimsChecked("),
+  );
+  assertStringIncludes(guard, "splitBackedAbsence(");
+  assert(
+    (source.match(/repairReadReply\(\{/g) ?? []).length >= 2,
+    "direct read and loop read paths repair filler-only replies",
+  );
 });
 
 Deno.test("#4637 a discount loop cap asks for missing proposal inputs instead of generic failure", () => {
@@ -497,8 +735,15 @@ Deno.test("#4637 production regression: recent and exact-title settings resolve 
     },
   });
   assertMatch(answer, /Sunday Rooftop Sessions/);
-  assertMatch(answer, /door yes/);
-  assertMatch(answer, /Capacity: 60; tickets issued: 47/);
+  // #4599: the settings answer is now the shared evidence rows (the same
+  // rows the key_value card shows), not the old "door yes" prose.
+  assertStringIncludes(answer, "- Door sales: Set on all tiers");
+  assertStringIncludes(answer, "- Refunds: Policy set");
+  assertStringIncludes(answer, "- Transfers: Unavailable in Mingla Host");
+  assertStringIncludes(answer, "- Payouts: Not in this event-settings read");
+  assertStringIncludes(answer, "- Capacity: 60");
+  assertStringIncludes(answer, "- Tickets issued: 47");
+  assertNotMatch(answer, /door yes/);
   assertEquals(isAriFillerOnly(answer), false);
 });
 

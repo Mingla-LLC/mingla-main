@@ -131,7 +131,7 @@ REVOKE ALL ON FUNCTION public.issue_4677_default_owner_guess(text[]) FROM PUBLIC
 
 -- Seed: Seth and Taofeek (Seth's call on #4677).
 INSERT INTO public.ops_request_settings (id, owner_emails, updated_by)
-SELECT true, public.issue_4677_default_owner_guess(ARRAY['seth', 'taofeek']), 'migration:20281218004677'
+SELECT true, public.issue_4677_default_owner_guess(ARRAY['seth', 'taofeek']), 'migration:20281223004677'
 ON CONFLICT (id) DO NOTHING;
 
 -- Loud when the seed did not find both: the apply log says so, and the

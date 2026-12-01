@@ -1,7 +1,9 @@
 // #4452 §7.3 — Admin › Outreach › Forms. The list (status filter, KPIs, the
 // table with Edit / Duplicate / Archive), New form, the Google conversions
-// setup card (admins only, §7.8), and Submissions (the Leads list filtered to
-// forms, A1.8). A form opens its builder at #/forms/<id>?tab=<tab>.
+// setup card (admins only, §7.8), Submissions (the Leads list filtered to
+// forms, A1.8) and #4238 Unfinished (people who started a form with "Save
+// unfinished answers" on and stopped). A form opens its builder at
+// #/forms/<id>?tab=<tab>.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Archive, ArchiveRestore, ClipboardList, Copy, Inbox, Mail, Pencil, PhoneCall, Plus } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -18,12 +20,13 @@ import { useServerRead } from "../hooks/useServerRead";
 import { LeadsList } from "../components/leads/LeadsList";
 import { FormBuilder } from "../components/forms/FormBuilder";
 import { GoogleConversionsCard } from "../components/forms/GoogleConversionsCard";
+import { UnfinishedTab } from "../components/forms/UnfinishedTab";
 import { LabelPill, ReadOnlyHint } from "../components/forms/formsUi";
 import {
   ARCHIVED_TOAST, UNARCHIVED_TOAST, unarchiveQuestion, DUPLICATED_TOAST, STATUS_FILTERS, STATUS_PILL, archiveQuestion, TOOL_FORM_BADGE, formSubLine, formsHash, isToolForm, formsRoute,
   placementTags, weekChange,
 } from "../lib/formsModel";
-import { archiveForm, unarchiveForm, createForm, duplicateForm, formsErrorWords, listForms, siteRefreshWarning } from "../services/formsService";
+import { archiveForm, unarchiveForm, createForm, duplicateForm, formsErrorWords, listForms, listFormSessions, siteRefreshWarning } from "../services/formsService";
 
 function useFormsRoute() {
   const [route, setRoute] = useState(() => formsRoute(window.location.hash));
@@ -145,6 +148,10 @@ function FormsList({ onOpen, tab, onTab }) {
   const status = STATUS_FILTERS.find((s) => s.id === filter)?.status ?? null;
   const load = useCallback(() => listForms(status), [status]);
   const { status: st, data, error, retry } = useServerRead(load);
+  // #4238: the Unfinished tab's read (its count shows on the tab).
+  const loadSessions = useCallback(() => listFormSessions(), []);
+  const sessions = useServerRead(loadSessions);
+  const unfinishedCount = sessions.data?.count ?? 0;
   const [creating, setCreating] = useState(false);
   const [archiving, setArchiving] = useState(null);
   const [unarchiving, setUnarchiving] = useState(null);
@@ -195,7 +202,7 @@ function FormsList({ onOpen, tab, onTab }) {
         description="Forms on usemingla.com, what they collect and who follows up."
         actions={(
           <>
-            {tab !== "submissions" && (
+            {tab !== "submissions" && tab !== "unfinished" && (
               <div role="group" aria-label="Status" className="flex rounded-xl bg-[var(--a-soft)] p-1">
                 {STATUS_FILTERS.map((s) => (
                   <button key={s.id} type="button" aria-pressed={filter === s.id} onClick={() => setFilter(s.id)}
@@ -206,11 +213,17 @@ function FormsList({ onOpen, tab, onTab }) {
             <Button icon={Plus} onClick={() => setCreating(true)} disabled={!canEdit} title={canEdit ? undefined : "Ask an admin for the Website editor role"}>New form</Button>
           </>
         )}
-        tabs={<Tabs tabs={[{ id: "forms", label: "Forms" }, { id: "submissions", label: "Submissions" }]} activeTab={tab === "submissions" ? "submissions" : "forms"} onChange={(t) => onTab(t === "submissions" ? "submissions" : null)} />}
+        tabs={<Tabs tabs={[
+          { id: "forms", label: "Forms" },
+          { id: "submissions", label: "Submissions" },
+          { id: "unfinished", label: <span className="inline-flex items-center gap-1.5" data-unfinished-tab-label="">Unfinished{unfinishedCount > 0 ? <span className="rounded-full bg-[var(--a-soft)] px-1.5 text-xs tabular-nums text-[var(--a-text2)]">{unfinishedCount}</span> : null}</span> },
+        ]} activeTab={tab === "submissions" || tab === "unfinished" ? tab : "forms"} onChange={(t) => onTab(t === "forms" ? null : t)} />}
       />
       {!canEdit && data && <ReadOnlyHint />}
 
-      {tab === "submissions" ? (
+      {tab === "unfinished" ? (
+        <UnfinishedTab sessions={sessions} forms={(data?.rows || []).map((r) => ({ id: r.id, name: r.name }))} />
+      ) : tab === "submissions" ? (
         <LeadsList search="" onSearch={() => {}} fixed={{ sources: ["form"] }} forms={(data?.rows || []).map((r) => ({ id: r.id, name: r.name }))} />
       ) : (
         <>

@@ -7,7 +7,7 @@
     "class": "admin-node20-install",
     "originPaths": [
       "mingla-admin/src/**",
-      "supabase/migrations/20281218004677_issue_4677_app_error_requests.sql"
+      "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql"
     ],
     "steps": [
       {
@@ -40,7 +40,7 @@
       "mingla-admin/src/__tests__/issue4677_app_error_requests.implementor.test.js"
     ],
     "externalReferenceFiles": [
-      "supabase/migrations/20281218004677_issue_4677_app_error_requests.sql"
+      "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql"
     ],
     "requiredContext": "CI batch: admin-node20-install",
     "timingSeconds": {

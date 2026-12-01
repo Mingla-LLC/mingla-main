@@ -10,6 +10,8 @@ import { buildSystemPrompt, PROMPT_VERSION } from "../agentSystemPrompt.ts";
 import { ariPromptVersionFor } from "../agentSystemPromptLegacy.ts";
 import { ariNextStepSuggestions } from "../ariPresentation/registry.ts";
 import { ariStructuredReconciliation } from "../ariRequirements.ts";
+import { deterministicEventSettingsAnswer } from "../ariAnswerShape.ts";
+import { isOwnerSafe } from "../ariOwnerCopy.ts";
 import {
   ARI_RENDITION_BLOCK_TYPES,
   ariAnswerShapeForRendition,
@@ -99,6 +101,105 @@ Deno.test("#4637 Wave 3 turns a three-event comparison into a real table", () =>
   assertFalse(rendition.body.includes("|"));
 });
 
+Deno.test("#4599 event settings prose and visuals use the same evidence rows", () => {
+  const result = {
+    event: { id: "event-1", title: "Untitled draft" },
+    refund_policy_set: false,
+    tiers: [],
+    headcount: {
+      capacity_total: 0,
+      tickets_held: 0,
+      tickets_held_known: true,
+    },
+  };
+  const rendition = buildToolReadRendition({
+    toolName: "get_event_settings",
+    capabilities: CAPABILITIES,
+    shapesEnabled: true,
+    result,
+  });
+  assertExists(rendition);
+  const rows = (rendition.blocks[0] as {
+    rows: Array<{ label: string; value: string }>;
+  }).rows;
+  const prose = deterministicEventSettingsAnswer(result);
+  for (const row of rows) {
+    assertStringIncludes(prose, `${row.label}: ${row.value}`);
+  }
+  assertStringIncludes(prose, "Payouts: Not in this event-settings read");
+  assertStringIncludes(
+    prose,
+    "Deposits or instalments: Not in records: no ticket tiers returned",
+  );
+  assertFalse(prose.includes("—"));
+  for (const row of rows) {
+    assert(isOwnerSafe(row.label), row.label);
+    assert(isOwnerSafe(row.value), row.value);
+  }
+});
+
+Deno.test("#4599 deposits on a non-trip event read as not offered, not as unset", () => {
+  const tiers = [{ name: "General", sells_at_door: true, payment_plan: null }];
+  const party = deterministicEventSettingsAnswer({
+    event: { id: "e1", title: "Party Night", type: "event" },
+    refund_policy_set: true,
+    tiers,
+  });
+  assertStringIncludes(
+    party,
+    "- Deposits or instalments: Not offered for this event type",
+  );
+  assertFalse(party.includes("Not set on any tier"));
+  const trip = deterministicEventSettingsAnswer({
+    event: { id: "t1", title: "Lagos to Accra", type: "trip" },
+    refund_policy_set: true,
+    tiers,
+  });
+  assertStringIncludes(trip, "- Deposits or instalments: Not set on any tier");
+});
+
+Deno.test("#4599 an empty list read never renders a 'found' card over zero rows", () => {
+  for (const shapesEnabled of [true, false]) {
+    assertEquals(
+      buildToolReadRendition({
+        toolName: "list_events",
+        capabilities: CAPABILITIES,
+        shapesEnabled,
+        result: { events: [] },
+      }),
+      null,
+    );
+    for (
+      const [toolName, result] of [
+        ["list_brands", { brands: [] }],
+        ["list_discounts", { discounts: [], total: 0 }],
+        ["list_event_orders", []],
+      ] as const
+    ) {
+      assertEquals(
+        buildToolReadRendition({
+          toolName,
+          capabilities: CAPABILITIES,
+          shapesEnabled,
+          result,
+        }),
+        null,
+        toolName,
+      );
+    }
+  }
+  // A populated list still renders its card.
+  const populated = buildToolReadRendition({
+    toolName: "list_events",
+    capabilities: CAPABILITIES,
+    shapesEnabled: false,
+    result: { events: [{ id: "e1", title: "Party Night", status: "live" }] },
+  });
+  assertExists(populated);
+  assertEquals(populated.title, "Your events");
+  assert(populated.blocks.length > 0);
+});
+
 Deno.test("#4637 Wave 3 update proposals show caller-read before and requested after", () => {
   const rendition = buildGenericProposalRendition({
     toolName: "update_event",
@@ -172,7 +273,7 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
   ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   assertEquals(
     offDigest,
-    "7b304ce1469c43baada8220fcf21a83a6d4ffcfb5cd809f3f9abe5aded83ff20",
+    "d75512e6a73bbfdd23328bc227667455d8ec9f2be1fb681b86ce3b4c64e302b2",
   );
 });
 

@@ -55,6 +55,11 @@ import {
   upsertStayRoomNights,
 } from "../../services/stayInventoryService";
 import {
+  activeUnitNames,
+  inventoryBasisFor,
+  planStayUnitSave,
+} from "./stayUnitSavePlan";
+import {
   pickStayOfferingPhotos,
   stayOfferingMediaUrl,
   uploadStayOfferingPhoto,
@@ -140,6 +145,14 @@ function mutationCopy(error: unknown): string {
   const code = error instanceof Error ? error.message : "";
   if (code.includes("stay_version_conflict")) {
     return "This Stay changed elsewhere. Reload before trying again.";
+  }
+  // #4691 — switching between "Any one will do" and "Each one is named", or
+  // lowering the count, is refused while guests are booked into the old shape.
+  if (code.includes("stay_inventory_has_bookings")) {
+    return "This has upcoming bookings, so it can't switch between named and unnamed yet. Try again once those stays are over.";
+  }
+  if (code.includes("stay_room_count_below_bookings")) {
+    return "More of these are already booked on some nights than the new count. Keep the count at least as high as those bookings.";
   }
   if (
     code.includes("paid_currency_not_ready") ||
@@ -794,8 +807,9 @@ export function OfferingEditor({
   const [amenities, setAmenities] = useState<string[]>(
     existing?.amenities ?? [],
   );
+  // #4691 — archived units are history, not rooms: only active names load.
   const [unitNames, setUnitNames] = useState<string[]>(
-    (existing?.units ?? []).map((unit) => unit.name),
+    existing ? activeUnitNames(existing) : [],
   );
   const [confirmationMode, setConfirmationMode] = useState<StayBookingMode>(
     existing?.confirmation_mode ?? "request",
@@ -917,12 +931,13 @@ export function OfferingEditor({
         name: itemName,
         description: description.trim(),
         confirmationMode,
-        inventoryBasis:
-          kind === "room"
-            ? "pooled_units"
-            : sharedCapacity
-              ? "shared_capacity"
-              : "exclusive_units",
+        // #4691 — named rooms are exclusive units; the database refuses names
+        // on pooled rooms, which is why no hotel could ever name its rooms.
+        inventoryBasis: inventoryBasisFor({
+          kind,
+          named: namedUnitsActive,
+          sharedCapacity,
+        }),
         unitNamingMode: namedUnitsActive ? "named" : "interchangeable",
         quantity: sharedCapacity ? undefined : count,
         capacity: sharedCapacity ? asPositiveInteger(capacity) : undefined,
@@ -954,12 +969,52 @@ export function OfferingEditor({
             action: "get",
             venueId,
           }));
+        const nextVersion = (): number => {
+          const current = inventory.offerings.find(
+            (item) => item.id === existing.id,
+          );
+          if (!current) throw new Error("stay_offering_not_found");
+          return current.version;
+        };
+        // #4691 — the shape (pooled vs named, and the count) is written here
+        // too. The first write checks the version this editor opened with, so
+        // a change made elsewhere is still caught; every later call reads the
+        // version the previous call returned.
+        let openedVersionUsed = false;
+        const writeVersion = (): number => {
+          if (openedVersionUsed) return nextVersion();
+          openedVersionUsed = true;
+          return existing.version;
+        };
+        const unitPlan = canManageInventory
+          ? planStayUnitSave({
+              existing,
+              named: namedUnitsActive,
+              names: parsedUnits,
+              quantity: count,
+              sharedCapacity,
+            })
+          : null;
+        const writeUnits = async (): Promise<void> => {
+          if (!unitPlan?.replaceUnits) return;
+          inventory = (
+            await replaceStayUnits({
+              venueId,
+              offeringId: existing.id,
+              expectedVersion: writeVersion(),
+              units: unitPlan.replaceUnits.map((unitName) => ({
+                name: unitName,
+              })),
+            })
+          ).inventory;
+        };
+        if (unitPlan?.unitsFirst) await writeUnits();
         if (canManageInventory) {
           inventory = (
             await updateStayOffering({
               venueId,
               offeringId: existing.id,
-              expectedVersion: existing.version,
+              expectedVersion: writeVersion(),
               patch: {
                 name: names[0],
                 description: description.trim(),
@@ -969,17 +1024,12 @@ export function OfferingEditor({
                   kind === "place" && overnightOnly
                     ? "overnight_guests_only"
                     : "public",
+                ...(unitPlan?.shapePatch ?? {}),
               },
             })
           ).inventory;
         }
-        const nextVersion = (): number => {
-          const current = inventory.offerings.find(
-            (item) => item.id === existing.id,
-          );
-          if (!current) throw new Error("stay_offering_not_found");
-          return current.version;
-        };
+        if (unitPlan && !unitPlan.unitsFirst) await writeUnits();
         if (canManageFinance && priceInput) {
           inventory = (
             await setStayOfferingPrice({
@@ -1007,16 +1057,6 @@ export function OfferingEditor({
               offeringId: existing.id,
               expectedVersion: nextVersion(),
               fees,
-            })
-          ).inventory;
-        }
-        if (canManageInventory && namedUnitsActive) {
-          inventory = (
-            await replaceStayUnits({
-              venueId,
-              offeringId: existing.id,
-              expectedVersion: nextVersion(),
-              units: parsedUnits.map((unitName) => ({ name: unitName })),
             })
           ).inventory;
         }

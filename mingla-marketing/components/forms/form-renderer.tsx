@@ -9,10 +9,13 @@
 //   the value is valid (R-24). The rules are the shared contract's.
 // - Success shows only after the server confirms (200).
 // - Save and resume: answers are kept on this device for 7 days, consent never.
+// - #4238: a form with "Save unfinished answers" on also saves its answers to
+//   the server as the visitor types (lib/forms/unfinished.ts), with a notice
+//   under the contact fields and a Saved tick once a contact answer is kept.
 
 import { CalendarInput } from '@mingla/calendar-web'
 import '@mingla/calendar-web/calendar.css'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   type FormDefinition,
   type FormField,
@@ -27,6 +30,7 @@ import {
   clearDraft,
   FAILURE_COPY,
   postForm,
+  postSave,
   readDraft,
   sessionUtm,
   submitBody,
@@ -35,7 +39,10 @@ import {
   type SubmitOutcome,
 } from '@/lib/forms/submit'
 import { formEvent } from './form-events'
+import { CONTACT_TYPES, SAVE_NOTICE, createUnfinishedSaver, isPrivateFormPage, saveBody, unfinishedAnswers, unfinishedOn, type UnfinishedSaver } from '@/lib/forms/unfinished'
+import { marketingAdContext } from '@/lib/marketing-ad-context'
 import { designOf } from '@/lib/forms/design'
+import { formPageKey } from '@/lib/forms/page-visit'
 import { type BookingBasics, bookingFromAnswers } from '@/lib/forms/booking'
 import type { FormContext } from '@/lib/forms/events'
 import { fireMarketingLead } from '@/lib/marketing-pixels'
@@ -54,6 +61,8 @@ export interface RendererForm {
   slug?: string | null
   preview?: boolean
   after_submit?: AfterSubmit
+  /** #4238: present (and true) only when "Save unfinished answers" is on. */
+  capture?: { unfinished?: boolean }
 }
 
 type Answers = Record<string, unknown>
@@ -89,9 +98,11 @@ interface FieldProps {
   showErrors: boolean
   onValue: (key: string, value: unknown, structural: boolean) => void
   phoneCountryHint: string | null
+  /** #4238: the server kept this contact answer. */
+  saved?: boolean
 }
 
-function FieldShell({ field, error, children, id }: { field: FormField; error: string | null; children: React.ReactNode; id: string }) {
+function FieldShell({ field, error, children, id, saved = false }: { field: FormField; error: string | null; children: React.ReactNode; id: string; saved?: boolean }) {
   return (
     <div className={`fk-field${error ? ' fk-bad' : ''}`} data-field={field.key}>
       {field.type !== 'consent' ? (
@@ -105,6 +116,11 @@ function FieldShell({ field, error, children, id }: { field: FormField; error: s
       {error ? (
         <p className="fk-error" role="alert" id={`${id}-error`}>
           <span aria-hidden="true">!</span> {error}
+        </p>
+      ) : saved ? (
+        <p className="fk-saved" role="status" data-saved-tick="">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          Saved
         </p>
       ) : null}
     </div>
@@ -140,7 +156,7 @@ function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'lon
     placeholder: field.placeholder,
   }
   return (
-    <FieldShell field={field} error={err?.message ?? null} id={id}>
+    <FieldShell field={field} error={err?.message ?? null} id={id} saved={props.saved}>
       {props.kind === 'long' ? (
         <>
           <textarea className="fk-input fk-area" rows={4} maxLength={limit} onChange={(e) => set(e.target.value)} {...common} />
@@ -193,7 +209,7 @@ function PhoneField(props: FieldProps) {
   }, [props.phoneCountryHint])
   const list = matchCountries(q)
   return (
-    <FieldShell field={field} error={err?.message ?? null} id={id}>
+    <FieldShell field={field} error={err?.message ?? null} id={id} saved={props.saved}>
       <div className="fk-phone">
         <button type="button" className="fk-country" aria-expanded={open} aria-label={`Country code ${country.name} ${country.dial}`} onClick={() => setOpen((o) => !o)}>
           <span aria-hidden="true">{country.flag}</span> {country.dial}
@@ -470,6 +486,12 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const honeypot = useRef<HTMLInputElement>(null)
   const started = useRef(false)
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // #4238: "Save unfinished answers".
+  const saveOn = useMemo(() => unfinishedOn(form), [form])
+  const contactKeys = useMemo(() => new Set(form.fields.filter((f) => (CONTACT_TYPES as readonly string[]).includes(f.type)).map((f) => f.key)), [form])
+  const [savedKeys, setSavedKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const saver = useRef<UnfinishedSaver | null>(null)
+  const lastField = useRef<string | null>(null)
   const consentKeys = useMemo(() => form.fields.filter((f) => f.type === 'consent').map((f) => f.key), [form])
   // #4452 §8: the fixed properties every forms event carries.
   const ctx = useMemo<FormContext>(() => ({ form_key: form.key, form_version: form.version, label: form.audience, placement, spot: spotKey ?? null }), [form, placement, spotKey])
@@ -510,8 +532,37 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   }, [ctx, form.id, placement])
 
   useEffect(() => {
-    idem.current = crypto.randomUUID()
-    visitId.current = crypto.randomUUID()
+    if (!saveOn) return
+    let live = true
+    const s = createUnfinishedSaver({
+      send: () => {
+        if ((honeypot.current?.value ?? '') !== '') return
+        if (isPrivateFormPage(window.location.pathname, window.location.search)) return
+        const sent = unfinishedAnswers(form.fields, answers.current)
+        let zone: string | undefined
+        try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { zone = undefined }
+        void postSave(saveBody({
+          formId: form.id, sessionKey: idem.current, answers: sent, lastField: lastField.current, placement,
+          honeypot: '', utm: sessionUtm(), ad: marketingAdContext(),
+          pageUrl: `${window.location.origin}${window.location.pathname}`, timeZone: zone,
+        })).then((res) => {
+          if (!live || !res || res.saved !== true || !Array.isArray(res.accepted)) return
+          // A tick only for a contact answer the server kept and that has not changed since.
+          const kept = (res.accepted as unknown[]).filter((k): k is string =>
+            typeof k === 'string' && contactKeys.has(k) && JSON.stringify(answers.current[k]) === JSON.stringify(sent[k]))
+          setSavedKeys((prev) => (kept.every((k) => prev.has(k)) ? prev : new Set([...prev, ...kept])))
+        })
+      },
+    })
+    saver.current = s
+    return () => { live = false; s.cancel(); if (saver.current === s) saver.current = null }
+  }, [saveOn, form, placement, contactKeys])
+
+  useEffect(() => {
+    // #4238: on a form's own page the key is shared with the video hero (lib/forms/page-visit.ts).
+    const pageKey = placement === 'form_page' ? formPageKey(form.id) : null
+    idem.current = pageKey ?? crypto.randomUUID()
+    visitId.current = pageKey ?? crypto.randomUUID()
     openedAt.current = Date.now()
     const d = readDraft(form.id, Date.now())
     if (d && Object.keys(d).length) setResume(d)
@@ -554,6 +605,17 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     if (structural) setStructure((n) => n + 1)
     if (draftTimer.current) clearTimeout(draftTimer.current)
     draftTimer.current = setTimeout(() => writeDraft(form.id, answers.current, consentKeys, Date.now()), 400)
+    if (saver.current) {
+      lastField.current = key
+      // A changed contact answer loses its tick until the next save keeps it.
+      setSavedKeys((prev) => {
+        if (!prev.has(key)) return prev
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+      saver.current.schedule()
+    }
   }, [form, placement, consentKeys, onDirty, ctx])
 
   const send = async () => {
@@ -583,6 +645,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       spotKey, blockId, openedAt: openedAt.current, honeypot: honeypot.current?.value ?? '',
     }))
     if (outcome.ok) {
+      saver.current?.cancel()
       clearDraft(form.id)
       if (outcome.leadEventId) fireMarketingLead(form.audience, outcome.leadEventId)
       formEvent('form_submitted', ctx, { deduped: outcome.deduped })
@@ -667,6 +730,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
             schedulerKey={schedulerHandoff.scheduler_key}
             handoffToken={schedulerHandoff.booked ? undefined : schedulerHandoff.token}
             formSubmissionId={schedulerHandoff.submission_id}
+            businessIcp={form.after_submit?.action === 'book_call' ? form.after_submit.icp : undefined}
             onBooked={() => {
               const booked = { ...schedulerHandoff, token: undefined, booked: true }
               setSchedulerHandoff(booked)
@@ -679,8 +743,27 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   }
   if (state === 'done') return null
 
+  const fieldElement = (f: FormField, p: FieldProps) => {
+    switch (f.type) {
+      case 'name': return <TextField key={f.key} {...p} kind="name" />
+      case 'email': return <TextField key={f.key} {...p} kind="email" />
+      case 'short': return <TextField key={f.key} {...p} kind="short" />
+      case 'long': return <TextField key={f.key} {...p} kind="long" />
+      case 'phone': return <PhoneField key={f.key} {...p} />
+      case 'single': return <ChoiceField key={f.key} {...p} multi={false} />
+      case 'multi': return <ChoiceField key={f.key} {...p} multi />
+      case 'dropdown': return f.source === 'google_city'
+        ? <CityField key={f.key} {...p} onCountry={setCityCountry} />
+        : <ChoiceField key={f.key} {...p} multi={false} />
+      case 'social': return <SocialField key={f.key} {...p} />
+      case 'date': return <DateField key={f.key} {...p} />
+      case 'consent': return <ConsentField key={f.key} {...p} />
+    }
+  }
+  const noticeKey = saveOn ? [...shownFields].reverse().find((f) => contactKeys.has(f.key))?.key ?? null : null
+
   return (
-    <form ref={rootRef} className="fk-form" noValidate onSubmit={(e) => { e.preventDefault(); if (lastStep) void send(); else next() }} data-columns={String(design.columns)} data-steps={stepMode ? `${at + 1}/${visibleFields.length}` : undefined}>
+    <form ref={rootRef} className="fk-form" noValidate onBlur={saveOn ? () => saver.current?.flush() : undefined} onSubmit={(e) => { e.preventDefault(); if (lastStep) void send(); else next() }} data-columns={String(design.columns)} data-steps={stepMode ? `${at + 1}/${visibleFields.length}` : undefined}>
       {resume ? (
         <div className="fk-resume" role="status">
           <p>Pick up where you left off{firstName || typeof resume.name === 'string' ? `, ${String(resume.name ?? firstName).split(' ')[0]}` : ''}?</p>
@@ -706,22 +789,15 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
           </div>
         ) : null}
         {shownFields.map((f) => {
-          const p: FieldProps = { field: f, def, answers, showErrors, onValue, phoneCountryHint: cityCountry }
-          switch (f.type) {
-            case 'name': return <TextField key={f.key} {...p} kind="name" />
-            case 'email': return <TextField key={f.key} {...p} kind="email" />
-            case 'short': return <TextField key={f.key} {...p} kind="short" />
-            case 'long': return <TextField key={f.key} {...p} kind="long" />
-            case 'phone': return <PhoneField key={f.key} {...p} />
-            case 'single': return <ChoiceField key={f.key} {...p} multi={false} />
-            case 'multi': return <ChoiceField key={f.key} {...p} multi />
-            case 'dropdown': return f.source === 'google_city'
-              ? <CityField key={f.key} {...p} onCountry={setCityCountry} />
-              : <ChoiceField key={f.key} {...p} multi={false} />
-            case 'social': return <SocialField key={f.key} {...p} />
-            case 'date': return <DateField key={f.key} {...p} />
-            case 'consent': return <ConsentField key={f.key} {...p} />
-          }
+          const p: FieldProps = { field: f, def, answers, showErrors, onValue, phoneCountryHint: cityCountry, saved: savedKeys.has(f.key) }
+          const el = fieldElement(f, p)
+          // #4238: the notice sits under the last contact field shown.
+          return f.key === noticeKey ? (
+            <Fragment key={f.key}>
+              {el}
+              <p className="fk-save-note" data-save-notice="">{SAVE_NOTICE} <a href="/privacy-policy">Privacy policy</a></p>
+            </Fragment>
+          ) : el
         })}
       </div>
       {/* The bot trap: after the fields, never focusable, hidden from assistive tech (#4452 rework 1, P0-2). */}

@@ -4,7 +4,7 @@
  * The implementor suite proves the wording owner never shows a code and never
  * sends message text. This suite attacks a different seam: what the app sends
  * must pass `report_app_error`'s own validation (migration
- * 20281218004677_issue_4677_app_error_requests.sql), or the server answers
+ * 20281223004677_issue_4677_app_error_requests.sql), or the server answers
  * {ok:false, reason:"invalid"} and the "We've told the team" promise is
  * silently false.
  *

@@ -141,6 +141,8 @@ export interface ComposerV2EditorProps {
   onErrorToast: (msg: string) => void;
   /** #4541 R4.2 — the toolbar's "+ Form" (passed through to InsertionBar). */
   onAddForm?: () => void;
+  /** #4656 design — show the formatting buttons (phone: only while typing). */
+  formattingShown?: boolean;
 }
 
 export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2EditorProps>(
@@ -158,6 +160,7 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
       currentDraftIsDirty,
       onErrorToast,
       onAddForm,
+      formattingShown = true,
     } = props;
 
     const richEditorRef = useRef<RichEditorHandle>(null);
@@ -666,6 +669,7 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
           onInsertEvent={handleInsertEventLocal}
           onInsertPersonalization={handleInsertPersonalizationLocal}
           onAddForm={onAddForm}
+          formattingShown={formattingShown}
           onOpenLink={handleToggleLinkLocal}
           onInsertDivider={handleInsertDividerLocal}
           onInsertImage={() =>

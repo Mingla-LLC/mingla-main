@@ -75,6 +75,8 @@ export type SiteCampaign =
   | 'business_download'
   // #4264 — the /host/get one-tap redirect (the Host launch post's button).
   | 'business_get'
+  // #4238 — the "You're booked" page's Get Mingla Host button (form → demo booked).
+  | 'business_booked'
 
 /**
  * #4137 — campaigns for the free growth tools' "create it on Mingla" CTAs. The

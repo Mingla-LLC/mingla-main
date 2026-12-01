@@ -202,6 +202,10 @@ function errorResponse(
     "stay_named_unit_not_allowed",
     "stay_unit_quantity_exceeded",
     "stay_units_require_archive",
+    // #4691: a room type cannot switch between pooled and named rooms while
+    // it has live holds or bookings, nor drop below what is already booked.
+    "stay_inventory_has_bookings",
+    "stay_room_count_below_bookings",
     "stay_settings_required",
     "stay_authoring_disabled",
     "stay_venue_not_approved",

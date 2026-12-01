@@ -2,6 +2,8 @@
 // Public callers may name a profile key. Calendar ids, notification addresses
 // and saved form answers are read only with the service role.
 
+import { type BookerWindow, parseBookerWindow } from "./bookerWindow.ts";
+
 export type SchedulerAudience = "host" | "creator" | "local";
 
 export interface SchedulerProfile {
@@ -18,6 +20,8 @@ export interface SchedulerProfile {
   minNoticeMinutes: number;
   lookaheadDays: number;
   maxOpenDays: number;
+  /** #4238: availability.booker_window, in the booker's own time zone; null = none. */
+  bookerWindow?: BookerWindow | null;
 }
 
 export interface SchedulerConfig {
@@ -102,8 +106,12 @@ export function legacySchedulerProfile(
     startMinute: 300,
     endMinute: 1200,
     minNoticeMinutes: 720,
-    lookaheadDays: 45,
+    // #4238: the host demo matches its registry row (11:00–20:00 booker time, 14 days).
+    lookaheadDays: audience === "host" ? 14 : 45,
     maxOpenDays: 31,
+    bookerWindow: audience === "host"
+      ? { startMinute: 660, endMinute: 1200 }
+      : null,
   };
 }
 
@@ -118,6 +126,7 @@ function availability(
     | "minNoticeMinutes"
     | "lookaheadDays"
     | "maxOpenDays"
+    | "bookerWindow"
   >
   | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -148,6 +157,7 @@ function availability(
     minNoticeMinutes,
     lookaheadDays,
     maxOpenDays,
+    bookerWindow: parseBookerWindow(a.booker_window),
   };
 }
 

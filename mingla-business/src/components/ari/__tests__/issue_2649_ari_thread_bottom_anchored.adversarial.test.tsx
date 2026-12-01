@@ -135,13 +135,23 @@ jest.mock("react-native", () => {
 // Leaf presentation is a boundary: what is under test is MessageList's own
 // ordering, tail composition and content-container geometry.
 jest.mock("../ChatBubble", () => ({
-  ChatBubble: (props: { text: string; hideOrb?: boolean; tail?: boolean }) =>
+  ChatBubble: (props: { text: string; tail?: boolean }) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("react").createElement("ChatBubbleStub", {
       text: props.text,
-      hideOrb: props.hideOrb,
       tail: props.tail,
     }),
+}));
+// #4599 — the turn header (one orb, live step / trail) is a boundary here;
+// the stub reports only whether it is drawing a LIVE turn.
+jest.mock("../AriTurnHeader", () => ({
+  AriTurnHeader: (props: { live: unknown }) =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("react").createElement("AriTurnHeaderStub", { live: !!props.live }),
+}));
+jest.mock("../AriAnswerActions", () => ({
+  AriAnswerActions: () => null,
+  AriNextPrompts: () => null,
 }));
 jest.mock("../ToolProposalCard", () => ({
   ToolProposalCard: () =>
@@ -225,15 +235,32 @@ function renderThread(props: Record<string, unknown>): JsonElement {
   return list;
 }
 
-/** Every rendered row, in VISUAL top-to-bottom order, labelled by kind. */
+/**
+ * Every rendered row, in VISUAL top-to-bottom order, labelled by kind. #4599:
+ * an Ari turn cell holds its live header, its rows and its proposal card, so a
+ * cell can yield several labels, in the order the turn paints them.
+ */
 function visualRows(list: JsonElement): string[] {
-  return collect(list, "AdvCell").map((cell) => {
-    const bubble = findFirst(cell, "ChatBubbleStub");
-    if (bubble) return `msg:${String(bubble.props.text)}`;
-    if (findFirst(cell, "ToolProposalCardStub")) return "pending";
-    const kids = cell.children ?? [];
-    if (kids.length === 0 || kids.every((k) => k === null)) return "empty";
-    return "thinking";
+  const walk = (node: JsonNode, out: string[]): string[] => {
+    if (!isElement(node)) return out;
+    if (node.type === "ChatBubbleStub") {
+      out.push(`msg:${String(node.props.text)}`);
+      return out;
+    }
+    if (node.type === "ToolProposalCardStub") {
+      out.push("pending");
+      return out;
+    }
+    if (node.type === "AriTurnHeaderStub") {
+      if (node.props.live === true) out.push("live");
+      return out;
+    }
+    for (const child of node.children ?? []) walk(child, out);
+    return out;
+  };
+  return collect(list, "AdvCell").flatMap((cell) => {
+    const labels = walk(cell, []);
+    return labels.length > 0 ? labels : ["empty"];
   });
 }
 
@@ -295,6 +322,19 @@ const pendingFixture = {
   pending_action_id: "pa-1",
   tool_name: "create_event",
   tool_args: { title: "Rooftop set" },
+};
+
+const activeTurnFixture = {
+  clientTurnId: "ct-live",
+  accepted: true,
+  delivery: "sending",
+  event: null,
+  events: [],
+  errorCode: null,
+  errorMessage: null,
+  reconciling: false,
+  startedAt: 1_700_000_000_000,
+  stoppable: true,
 };
 
 // The node lane has no rAF and MessageList's auto-scroll effect schedules
@@ -395,16 +435,15 @@ describe("#2649 T-3 — an empty thread renders nothing and crashes nothing", ()
     expect(scrollCalls()).toEqual([]);
   });
 
-  it("renders a lone thinking row on an otherwise empty thread, with no separator", () => {
+  it("renders a lone live turn on an otherwise empty thread, with no separator", () => {
     const list = renderThread({
       ...baseProps,
       messages: [],
-      isThinking: true,
-      renderThinking: () => React.createElement("ThinkingStub", null),
+      activeTurn: activeTurnFixture,
     });
     expect(collect(list, "AdvCell")).toHaveLength(1);
     expect(collect(list, "AdvSeparatorSlot")).toHaveLength(0);
-    expect(findFirst(list, "ThinkingStub")).not.toBeNull();
+    expect(visualRows(list)).toEqual(["live"]);
   });
 });
 
@@ -420,68 +459,70 @@ describe("#2649 T-4 — a single message renders with no separator and sits at t
 
   it("feeds that single message as data[0], the row pinned to the frame's bottom edge", () => {
     const list = renderThread({ ...baseProps, messages: [msg("assistant", "only")] });
-    const data = list.props.data as { kind: string; message: { id: string } }[];
+    const data = list.props.data as { kind: string }[];
     expect(data).toHaveLength(1);
-    expect(data[0].kind).toBe("message");
+    // #4599 — an Ari answer is one turn item.
+    expect(data[0].kind).toBe("turn");
     expect(list.props.inverted).toBe(true);
   });
 });
 
 // ═══════════════════════════════════ T-5 ════════════════════════════════════
-describe("#2649 T-5 — pending and thinking compose the tail in the right order", () => {
+describe("#2649 T-5 — the live turn composes the tail in the right order (#4599)", () => {
+  // #4599 — the live header, the answer and the proposal belong to ONE turn:
+  // the header (orb + step) sits ABOVE the answer and the card below it. Before
+  // #4599 the activity row was appended LAST, under the streaming answer.
+  const turnId = "ct-1";
   const threadProps = {
     ...baseProps,
-    messages: [msg("user", "u1"), msg("assistant", "a1")],
+    messages: [
+      msg("user", "u1", { client_turn_id: turnId }),
+      msg("assistant", "a1", { client_turn_id: turnId }),
+    ],
     pendingAction: pendingFixture,
-    isThinking: true,
-    renderThinking: () => React.createElement("ThinkingStub", null),
+    activeTurn: { ...activeTurnFixture, clientTurnId: turnId },
   };
 
-  it("puts thinking bottom-most, pending directly above it, newest message above that", () => {
+  it("puts the live header above the answer and the proposal below it, in one turn", () => {
     const list = renderThread(threadProps);
-    expect(visualRows(list)).toEqual(["msg:u1", "msg:a1", "pending", "thinking"]);
+    expect(visualRows(list)).toEqual(["msg:u1", "live", "msg:a1", "pending"]);
+    expect(collect(list, "AdvCell")).toHaveLength(2);
   });
 
-  it("gives the non-bubble tail rows the full turn gap, never the cluster gap", () => {
-    // The adversarial shape: the newest bubble is Ari, and `speakerOf()` also
-    // reports "ari" for BOTH pending and thinking. Anything that let the
-    // grouping pass reach those two rows would collapse these boundaries to
-    // gapGroup and quietly retune the ORCH-1101 rhythm at the tail. Pinned at
-    // the turn gap so that change cannot land silently.
+  it("gives the turn the full turn gap, never the cluster gap", () => {
     const list = renderThread(threadProps);
     const heights = visualSeparatorHeights(list);
-    expect(heights).toEqual([
-      ariThread.gapTurn, // u1 → a1 (speaker changes)
-      ariThread.gapTurn, // a1 → pending
-      ariThread.gapTurn, // pending → thinking
-    ]);
+    expect(heights).toEqual([ariThread.gapTurn]); // u1 → the turn
     expect(heights).not.toContain(ariThread.gapGroup);
   });
 
-  it("keeps the tail rows out of the newest bubble's cluster even mid-Ari-run", () => {
-    // Two consecutive Ari bubbles form a genuine cluster (gapGroup between
-    // them), and the pending card must NOT join it.
+  it("keeps a second answer row inside the same turn", () => {
     const list = renderThread({
       ...threadProps,
-      messages: [msg("user", "u1"), msg("assistant", "a1"), msg("assistant", "a2")],
+      messages: [
+        msg("user", "u1", { client_turn_id: turnId }),
+        msg("assistant", "a1", { client_turn_id: turnId }),
+        msg("assistant", "a2", { client_turn_id: turnId }),
+      ],
     });
-    expect(visualRows(list)).toEqual(["msg:u1", "msg:a1", "msg:a2", "pending", "thinking"]);
-    expect(visualSeparatorHeights(list)).toEqual([
-      ariThread.gapTurn, // u1 → a1
-      ariThread.gapGroup, // a1 → a2, the same-speaker cluster
-      ariThread.gapTurn, // a2 → pending
-      ariThread.gapTurn, // pending → thinking
+    expect(visualRows(list)).toEqual([
+      "msg:u1",
+      "live",
+      "msg:a1",
+      "msg:a2",
+      "pending",
     ]);
+    expect(visualSeparatorHeights(list)).toEqual([ariThread.gapTurn]);
   });
 
-  it("still composes the tail correctly when pending is present without thinking", () => {
+  it("still composes the tail correctly when pending is present without a live turn", () => {
     const list = renderThread({
       ...baseProps,
       messages: [msg("assistant", "a1")],
       pendingAction: pendingFixture,
     });
     expect(visualRows(list)).toEqual(["msg:a1", "pending"]);
-    expect(visualSeparatorHeights(list)).toEqual([ariThread.gapTurn]);
+    expect(visualSeparatorHeights(list)).toEqual([]);
   });
 });
 

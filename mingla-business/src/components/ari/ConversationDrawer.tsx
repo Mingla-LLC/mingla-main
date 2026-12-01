@@ -313,7 +313,7 @@ export const ConversationDrawer: React.FC<ConversationDrawerProps> = ({
           <View style={styles.titleWithStatus}>
             <Text style={styles.rowTitle} numberOfLines={3}>{title}</Text>
             {c.title_source === "provisional" ? (
-              <AriOrb size="xs" thinking accessibilityLabel="Ari is naming this conversation" />
+              <AriOrb size="xs" state="think" accessibilityLabel="Ari is naming this conversation" />
             ) : null}
           </View>
           <Text style={styles.rowDate}>{date}</Text>

@@ -11,8 +11,8 @@
 -- MINGLA-INVARIANT: I-4677-REQUESTS-STAFF-ONLY | issue #4677 | the Support panel and request rows are read only by Support staff and Work board users, and host words only by Support staff (T-RLS, T-LIST here).
 --
 -- Issue #4677 (parts B and E, server) -- implementor suite for
--- 20281218004677_issue_4677_app_error_requests.sql and
--- 20281218014677_issue_4677_support_requests_in_work.sql on the fully
+-- 20281223004677_issue_4677_app_error_requests.sql and
+-- 20281223014677_issue_4677_support_requests_in_work.sql on the fully
 -- replayed PG17 schema. Everything is rolled back.
 --
 --   T-AUTH     grants: authenticated only, SECURITY DEFINER, search_path pinned.

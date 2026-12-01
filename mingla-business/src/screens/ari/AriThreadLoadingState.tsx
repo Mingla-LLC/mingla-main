@@ -53,7 +53,7 @@ export const AriThreadLoadingState: React.FC<AriThreadLoadingStateProps> = ({
       accessibilityLabel="Opening Ari conversation"
       accessibilityLiveRegion="polite"
     >
-      <AriOrb size="md" thinking decorative />
+      <AriOrb size="md" state="think" decorative />
       <Text style={styles.copy}>Opening conversation…</Text>
     </View>
   );

@@ -1158,6 +1158,7 @@
         "mingla-business/src/components/ari/ariSetupCopy.ts",
         "mingla-business/src/components/ari/ariWaitLabel.ts",
         "mingla-business/src/components/ari/eventProposalDisplay.ts",
+        "mingla-business/src/components/ari/renditions/AriChipRow.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionGraphic.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionPreview.tsx",
         "mingla-business/src/components/ari/renditions/ariRenditionProtocol.ts",
@@ -1967,6 +1968,7 @@
         "mingla-business/src/components/marketing/EmailPreviewPane.tsx",
         "mingla-business/src/components/marketing/PushComposeCard.tsx",
         "mingla-business/src/components/marketing/SmsComposeCard.tsx",
+        "mingla-business/src/components/marketing/SmsEventLinkPicker.tsx",
         "mingla-business/src/components/ui/DesktopCanvas.tsx",
         "mingla-business/src/features/marketing/blastSendModel.ts",
         "mingla-business/src/features/marketing/useAutoFilledText.ts",
@@ -1981,6 +1983,7 @@
         "mingla-business/src/services/marketing/marketingCombinedAudienceService.ts",
         "mingla-business/src/services/marketing/marketingOverviewService.ts",
         "mingla-business/src/services/marketing/marketingReportService.ts",
+        "mingla-business/src/services/marketing/smsEventLinks.ts",
         "mingla-business/src/types/marketing.ts",
         "mingla-business/src/utils/smsCost.ts",
         "packages/brand-rendering/emailFooter.ts",
@@ -2067,7 +2070,8 @@
         "mingla-business/src/services/marketing/eventRosterService.ts",
         "mingla-business/src/services/marketing/marketingAudienceService.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
-        "mingla-business/src/components/marketing/ComposerEditTabs.tsx"
+        "mingla-business/src/components/marketing/ComposerEditTabs.tsx",
+        "mingla-business/src/components/marketing/ComposerMethodRow.tsx"
       ]
     },
     {
@@ -2479,7 +2483,8 @@
         "mingla-admin/src/lib/toastPage.js",
         "mingla-admin/src/components/LoginScreen.jsx",
         "mingla-admin/src/components/InviteSetupScreen.jsx",
-        "supabase/migrations/20281130014571_issue_4571_w1_people_and_goals.sql"
+        "supabase/migrations/20281130014571_issue_4571_w1_people_and_goals.sql",
+        "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql"
       ]
     },
     {
@@ -2525,6 +2530,16 @@
         "mingla-admin/public/forms-kit/.gitignore",
         "mingla-admin/scripts/build-forms-kit.mjs",
         "mingla-admin/src/components/forms/DesignTab.jsx",
+        "mingla-admin/src/components/forms/VideoHeroPanel.jsx",
+        "mingla-admin/src/components/forms/VideoReport.jsx",
+        "mingla-admin/src/lib/videoHeroAdmin.js",
+        "mingla-admin/src/services/videoHeroService.js",
+        "mingla-marketing/components/forms/video-hero-card.tsx",
+        "mingla-marketing/components/forms/video-hero-player.tsx",
+        "mingla-marketing/components/forms/video-hero.css",
+        "mingla-marketing/lib/forms/page-visit.ts",
+        "mingla-marketing/lib/forms/video-hero.ts",
+        "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
         "mingla-admin/src/components/forms/FieldsTab.jsx",
         "mingla-admin/src/components/forms/FormBuilder.jsx",
         "mingla-admin/src/components/forms/AfterSendTab.jsx",
@@ -2580,6 +2595,10 @@
         "supabase/functions/forms-submit/submit.ts",
         "supabase/migrations/20280712004452_issue_4452_forms_core.sql",
         "supabase/migrations/20280712044452_issue_4452_leads.sql",
+        "supabase/migrations/20281217004238_issue_4238_unfinished_forms.sql",
+        "supabase/migrations/20281219004238_issue_4238_form_sessions_no_pipeline_fk.sql",
+        "mingla-admin/src/components/forms/UnfinishedTab.jsx",
+        "mingla-marketing/lib/forms/unfinished.ts",
         "mingla-admin/scripts/verify-forms-kit-dist.mjs",
         "mingla-marketing/app/apply/[slug]/resolve.ts",
         "mingla-admin/src/components/crm/AddRecordForm.jsx",
@@ -5010,6 +5029,12 @@
         "supabase/functions/growth-tools-book/bookingContext.ts",
         "supabase/functions/growth-tools-book/bookingLead.ts",
         "supabase/functions/growth-tools-book/schedulerProfile.ts",
+        "supabase/functions/growth-tools-book/bookerWindow.ts",
+        "supabase/migrations/20281218004238_issue_4238_host_demo_booker_window.sql",
+        "mingla-marketing/lib/forms/business-type.ts",
+        "mingla-marketing/lib/forms/booked-nudge-copy.ts",
+        "mingla-marketing/components/forms/booked-nudge.tsx",
+        "mingla-marketing/components/forms/booked-nudge-client.tsx",
         "supabase/functions/growth-tools-booking-reminders/index.ts",
         "supabase/functions/growth-tools-booking-reminders/function-policy.json",
         "supabase/functions/growth-tools-calendar-sync/function-policy.json",
@@ -5399,8 +5424,8 @@
         "mingla-admin/src/lib/supportAvailability.js",
         "mingla-admin/src/lib/supportRequests.js",
         "mingla-admin/src/pages/SupportDeskPage.jsx",
-        "supabase/migrations/20281218004677_issue_4677_app_error_requests.sql",
-        "supabase/migrations/20281218014677_issue_4677_support_requests_in_work.sql"
+        "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql",
+        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql"
       ]
     },
     {
@@ -6097,8 +6122,8 @@
         "mingla-admin/src/lib/supportAvailability.js",
         "mingla-admin/src/lib/supportRequests.js",
         "mingla-admin/src/pages/SupportDeskPage.jsx",
-        "supabase/migrations/20281218004677_issue_4677_app_error_requests.sql",
-        "supabase/migrations/20281218014677_issue_4677_support_requests_in_work.sql"
+        "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql",
+        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql"
       ]
     },
     {
@@ -6344,8 +6369,8 @@
         "mingla-admin/src/lib/supportAvailability.js",
         "mingla-admin/src/lib/supportRequests.js",
         "mingla-admin/src/pages/SupportDeskPage.jsx",
-        "supabase/migrations/20281218004677_issue_4677_app_error_requests.sql",
-        "supabase/migrations/20281218014677_issue_4677_support_requests_in_work.sql"
+        "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql",
+        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql"
       ]
     },
     {
@@ -7341,6 +7366,7 @@
         "supabase/functions/_shared/ariFailureCopy.ts",
         "supabase/functions/_shared/ariInlineState.ts",
         "supabase/functions/_shared/ariModelDeadline.ts",
+        "supabase/functions/_shared/ariNamedEventBinding.ts",
         "supabase/functions/_shared/ariOwnerEmit.ts",
         "supabase/functions/_shared/ariPace.ts",
         "supabase/functions/_shared/ariPresentation/activityLabels.ts",
@@ -7358,6 +7384,43 @@
         "supabase/migrations/20281207044637_issue_4637_ari_batch_receipts.sql",
         "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
         "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
+      ]
+    },
+    {
+      "capability_key": "ari-host-assistant",
+      "paths": [
+        "mingla-business/__manual_mocks__/react-native-reanimated.js",
+        "mingla-business/src/components/ari/AriAnswerActions.tsx",
+        "mingla-business/src/components/ari/AriOrb.web.tsx",
+        "mingla-business/src/components/ari/AriTurnHeader.tsx",
+        "mingla-business/src/components/ari/ariAnswerIcons.ts",
+        "mingla-business/src/components/ari/ariAnswerIcons.web.ts",
+        "mingla-business/src/components/ari/ariOrbShared.ts",
+        "mingla-business/src/components/ari/ariTurnModel.ts",
+        "mingla-business/src/shims/lucideReactNativeWebStub.js"
+      ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-site-cms/package.json",
+        "mingla-sites/package.json"
+      ]
+    },
+    {
+      "capability_key": "venues-menu",
+      "paths": [
+        "mingla-business/src/components/venue/MenuItemPhotoField.tsx",
+        "mingla-business/src/hooks/useMenus.ts",
+        "mingla-business/src/services/menuItemPhotoService.ts",
+        "mingla-business/src/services/menusService.ts",
+        "mingla-business/src/services/publicMenusService.ts"
+      ]
+    },
+    {
+      "capability_key": "venues-claim-or-add",
+      "paths": [
+        "mingla-business/src/services/venueGalleryService.ts"
       ]
     }
   ]

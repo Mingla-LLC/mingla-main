@@ -96,6 +96,13 @@ jest.mock("../../../constants/designSystem", () => {
   typography: { bodySm: { fontSize: 13 }, caption: { fontSize: 12 } },
   };
 });
+// #4599 — the Ari turn header (orb, live step, trail) and the answer action
+// row are boundaries for this suite; each has its own render suite.
+jest.mock("../AriTurnHeader", () => ({ AriTurnHeader: () => null }));
+jest.mock("../AriAnswerActions", () => ({
+  AriAnswerActions: () => null,
+  AriNextPrompts: () => null,
+}));
 jest.mock("../ChatBubble", () => ({
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   ChatBubble: () => require("react").createElement("chat-bubble"),

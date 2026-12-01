@@ -40,7 +40,13 @@ import type {
   ThemePalette,
 } from "@mingla/offering-rendering";
 
-import { formatMenuPrice } from "../PublicMenuSections";
+import {
+  formatMenuPrice,
+  hasMenuPhoto,
+  MENU_PHOTO_SIZE,
+} from "../PublicMenuSections";
+// #4685 — the dish photo takes the same picture road as the Menu tab.
+import { OfferingRoutedImage } from "@mingla/offering-rendering/useOfferingImageUri";
 import type { PublicMenuItem } from "../types";
 import type {
   VenueOrderCartLine,
@@ -198,6 +204,17 @@ const VenueOrderingMenuRow: React.FC<{
       ]}
     >
       <View style={styles.rowTop}>
+        {/* #4685 — photo at the row's start, text in the middle, price and
+            Add on the right (the explainer-video layout). No photo ⇒ nothing
+            renders, so a row never shows an empty box. */}
+        {hasMenuPhoto(item.photoUrl) ? (
+          <OfferingRoutedImage
+            source={{ uri: item.photoUrl }}
+            style={styles.photo}
+            accessibilityIgnoresInvertColors
+            testID={`issue-4685-order-photo-${item.id}`}
+          />
+        ) : null}
         <View style={styles.rowLeft}>
           <Text style={[styles.itemName, { color: palette.primaryText }]}>
             {item.name}
@@ -457,6 +474,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   rowLeft: { flex: 1, minWidth: 0, gap: 2 },
+  photo: {
+    width: MENU_PHOTO_SIZE,
+    height: MENU_PHOTO_SIZE,
+    borderRadius: 12,
+    flexShrink: 0,
+  },
   rowRight: { alignItems: "flex-end", gap: 8 },
   itemName: { fontSize: 16, lineHeight: 21, fontWeight: "700" },
   itemDesc: { fontSize: 14, lineHeight: 19 },
