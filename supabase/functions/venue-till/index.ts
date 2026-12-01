@@ -754,19 +754,25 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
             item.stockLeft = typeof row?.stock_count === "number" ? row.stock_count : null;
           }
         }
-        // "Warn me at" levels, read only when something is tracked.
-        const trackedIds = menus.flatMap((m) => (m.items ?? []))
-          .filter((i) => typeof i.stockLeft === "number").map((i) => String(i.id));
-        if (trackedIds.length > 0) {
-          const { data: warnRows } = await client.from("menu_items")
-            .select("id, stock_warn_at").in("id", trackedIds);
+        // "Warn me at" levels and (#4685) dish photos, in ONE read of the
+        // Till's own items. A warn level is kept only for a tracked item.
+        if (itemIds.length > 0) {
+          const { data: extraRows } = await client.from("menu_items")
+            .select("id, stock_warn_at, photo_url").in("id", itemIds);
           const warnById = new Map<string, number | null>();
-          for (const w of (warnRows ?? []) as Array<Record<string, unknown>>) {
+          const photoById = new Map<string, string>();
+          for (const w of (extraRows ?? []) as Array<Record<string, unknown>>) {
             warnById.set(String(w.id), typeof w.stock_warn_at === "number" ? w.stock_warn_at : null);
+            if (typeof w.photo_url === "string" && w.photo_url.trim().length > 0) {
+              photoById.set(String(w.id), w.photo_url.trim());
+            }
           }
           for (const menu of menus) {
             for (const item of menu.items ?? []) {
-              item.stockWarnAt = warnById.get(String(item.id)) ?? null;
+              item.stockWarnAt = typeof item.stockLeft === "number"
+                ? warnById.get(String(item.id)) ?? null
+                : null;
+              item.photoUrl = photoById.get(String(item.id)) ?? null;
             }
           }
         }

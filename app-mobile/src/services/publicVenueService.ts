@@ -153,6 +153,8 @@ interface MenuRow {
   service_window_start?: string | null;
   service_window_end?: string | null;
   service_days?: number[] | null;
+  /** #4685 — the dish photo; optional for a view that predates it. */
+  photo_url?: string | null;
 }
 
 interface MenuSaleRow {
@@ -210,6 +212,11 @@ const groupMenus = (
       // Issue #1793 — `=== true` rather than a truthy read, so a NULL from a
       // pre-#1789 row is "no notes" instead of "notes, probably".
       allowsNotes: row.allows_notes === true,
+      // #4685 — blank reads as no photo, so a row never shows an empty image.
+      photoUrl:
+        typeof row.photo_url === "string" && row.photo_url.trim().length > 0
+          ? row.photo_url.trim()
+          : null,
     });
   }
   return groups;
@@ -304,7 +311,7 @@ export async function fetchConsumerPublicVenue(
         : supabase
           .from("public_menus_view")
           .select(
-            "id, menu_id, menu_name, menu_description, item_name, item_description, price_cents, currency, menu_sort_order, item_sort_order, allows_notes, service_window_start, service_window_end, service_days",
+            "id, menu_id, menu_name, menu_description, item_name, item_description, price_cents, currency, menu_sort_order, item_sort_order, allows_notes, service_window_start, service_window_end, service_days, photo_url",
           )
           .eq("brand_slug", brandSlug)
           .eq("venue_slug", venueSlug)
