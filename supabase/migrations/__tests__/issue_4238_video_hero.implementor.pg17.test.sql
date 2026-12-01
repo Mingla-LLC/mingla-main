@@ -1,4 +1,4 @@
--- #4238 video hero (20281219004238_issue_4238_video_hero.sql), against the replayed schema.
+-- #4238 video hero (20281220004238_issue_4238_video_hero.sql), against the replayed schema.
 --
 -- VH-S1  forms_validate_definition accepts a video hero and refuses a bad one (bad_video_hero, last)
 -- VH-S2  publishing a video hero needs live library items of the right kind and size (the trigger)

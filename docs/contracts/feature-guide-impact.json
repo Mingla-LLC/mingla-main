@@ -2536,7 +2536,7 @@
         "mingla-marketing/components/forms/video-hero.css",
         "mingla-marketing/lib/forms/page-visit.ts",
         "mingla-marketing/lib/forms/video-hero.ts",
-        "supabase/migrations/20281219004238_issue_4238_video_hero.sql",
+        "supabase/migrations/20281220004238_issue_4238_video_hero.sql",
         "mingla-admin/src/components/forms/FieldsTab.jsx",
         "mingla-admin/src/components/forms/FormBuilder.jsx",
         "mingla-admin/src/components/forms/AfterSendTab.jsx",
