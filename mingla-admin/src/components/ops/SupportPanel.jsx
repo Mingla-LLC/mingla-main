@@ -40,7 +40,6 @@ import { useToast } from "../../context/ToastContext";
 import * as ops from "../../services/opsService";
 import { claimSupportConversation, getSupportTicket, listTicketThread, loadInboxLookups, markWebsiteRequestReady, sendSupportMessage, signAttachmentUrls } from "../../services/supportDeskService";
 import { supabase } from "../../lib/supabase";
-import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { assigneeWords, claimAction, claimedWords, latestMessageAt, newerReplyWords, newerStaffReply, subscribeConversation, takeOverWords, unclaimedCount, viewingWords } from "../../lib/supportLive";
 import { SupportThread } from "../support/SupportThread";
 import { SupportComposer } from "../support/SupportComposer";
@@ -84,6 +83,7 @@ import {
   requestStatusValue,
   requestWho,
   sourceTag,
+  titleLead,
   UNOWNED_WORDS,
   waitingLabel,
   watchersSavedWords,
@@ -252,7 +252,7 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
                     <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
                   </span>
                   <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
-                    {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{r.title}. </b> : null}
+                    {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{titleLead(r.title)}</b> : null}
                     {lastLine(r)}
                   </span>
                   <span className="flex flex-wrap items-center gap-1.5">
@@ -272,7 +272,7 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, o
                       <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
                     </span>
                     <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
-                      {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{r.title}. </b> : null}
+                      {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{titleLead(r.title)}</b> : null}
                       {lastLine(r)}
                     </span>
                     <span className="flex flex-wrap items-center gap-1.5">
@@ -334,13 +334,18 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   useEffect(() => { void loadCard(); }, [loadCard]);
   // #4677 live support: the owners follow a claim made anywhere (the list
   // re-reads on every conversation change), so read the card again.
+  // #4677 retest P3-1: so does a status change made elsewhere (the board, a
+  // teammate's picker, the host replying): the list row is live, and when its
+  // status, column or revision moves the open request reads its card again,
+  // so the header tag and the Status picker follow without a reload.
   const assigneeId = listRow?.assignee?.id || null;
-  const seenAssignee = useRef(assigneeId);
+  const liveKey = `${assigneeId || ""}|${listRow?.status || ""}|${listRow?.column || ""}|${listRow?.revision ?? ""}|${listRow?.conversation_status || ""}`;
+  const seenLive = useRef(liveKey);
   useEffect(() => {
-    if (seenAssignee.current === assigneeId) return;
-    seenAssignee.current = assigneeId;
+    if (seenLive.current === liveKey) return;
+    seenLive.current = liveKey;
     void loadCard();
-  }, [assigneeId, loadCard]);
+  }, [liveKey, loadCard]);
 
   const row = useMemo(() => {
     const fromCard = card ? {
@@ -674,6 +679,18 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent,
       </div>
       {!closed && (
         <div className="sticky bottom-0 border-t border-[var(--gray-200)] bg-[var(--color-background-primary)]">
+          {/* #4677 retest P2-2: the newer-reply check asks inside the panel (the Work-panel pattern), not in a Modal. */}
+          {warning && (
+            <div role="alertdialog" aria-labelledby={`newer-reply-${ticket.id}`} data-newer-reply-confirm=""
+              className="flex flex-col gap-2 border-b border-[var(--color-warning-100)] bg-[var(--color-warning-50)] px-4 py-3">
+              <p id={`newer-reply-${ticket.id}`} className="text-[13px] font-semibold text-[var(--color-warning-700)]">A teammate replied</p>
+              <p data-newer-reply-warning="" className="text-[12.5px] text-[var(--color-text-primary)]">{warning.words}</p>
+              <span className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => answerWarning(false)}>Read it first</Button>
+                <Button size="sm" variant="primary" onClick={() => answerWarning(true)}>Send anyway</Button>
+              </span>
+            </div>
+          )}
           <SupportComposer key={ticket.id} ticket={ticket} customerName={target} waitName={firstName(requester?.display_name || requester?.username || "")}
             beforeSend={beforeSend}
             onSent={async (_data, { mode, waiting }) => {
@@ -686,17 +703,6 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent,
             onSessionExpired={() => addToast({ variant: "error", title: "Your session ended. Sign in again to send." })} />
         </div>
       )}
-      <Modal open={!!warning} onClose={() => answerWarning(false)} title="A teammate replied" size="sm">
-        {warning && (
-          <>
-            <ModalBody><p data-newer-reply-warning="" className="text-sm text-[var(--color-text-primary)]">{warning.words}</p></ModalBody>
-            <ModalFooter>
-              <Button variant="secondary" onClick={() => answerWarning(false)}>Read it first</Button>
-              <Button variant="primary" onClick={() => answerWarning(true)}>Send anyway</Button>
-            </ModalFooter>
-          </>
-        )}
-      </Modal>
     </div>
   );
 }

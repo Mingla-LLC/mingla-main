@@ -483,7 +483,9 @@ AS $$
          -- Still the automatic plain title (section 1), so the panel may show its reader the host's words.
          w.auto_key = 'support_request:' || st.id::text
            AND w.title IN (public.issue_4677_host_fallback_title(st.id),
-                           public.issue_4677_free_title(public.issue_4677_host_fallback_title(st.id), st.id, w.id))
+                           public.issue_4677_free_title(public.issue_4677_host_fallback_title(st.id), st.id, w.id),
+                           -- (still suffixed after the request it clashed with closed)
+                           left(public.issue_4677_host_fallback_title(st.id), 130) || format(' (Conversation %s)', st.ticket_number))
     FROM public.ops_work_cards w
     JOIN public.ops_work_tickets t ON t.card_id = w.id
     LEFT JOIN public.ops_work_statuses s ON s.id = w.status_id
@@ -549,6 +551,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT CASE WHEN p_support AND p_auto AND p_source = 'host' AND p_support_ticket_id IS NOT NULL AND COALESCE(p_conversation_count, 0) <= 1
               THEN COALESCE(public.issue_4677_host_words_title(p_support_ticket_id), p_title)
+              -- #4677 retest P4: the " (Conversation N)" that keeps a second open request from the same
+              -- host unique on the board (ops_work_cards_open_title_key) is not shown in the panel.
+              WHEN p_auto AND p_source = 'host' THEN regexp_replace(p_title, ' \(Conversation [0-9]+\)$', '')
               ELSE p_title END
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_display_title(text, boolean, text, boolean, uuid, integer) FROM PUBLIC, anon, authenticated;
@@ -597,17 +602,19 @@ BEGIN
                             FROM public.ops_work_people p WHERE p.card_id = q.card_id AND p.role = 'owner'), '[]'::jsonb),
       'watchers', COALESCE((SELECT jsonb_agg(jsonb_build_object('email', p.email, 'name', public.ops_name(p.email)) ORDER BY p.added_at, p.email)
                               FROM public.ops_work_people p WHERE p.card_id = q.card_id AND p.role = 'watcher'), '[]'::jsonb))
-      ORDER BY q.unclaimed DESC, q.sort_at DESC NULLS LAST, q.number DESC), '[]'::jsonb) INTO v_rows
+      ORDER BY q.unclaimed DESC, q.assigned_me DESC, q.sort_at DESC NULLS LAST, q.number DESC), '[]'::jsonb) INTO v_rows
     FROM (SELECT x.*, CASE WHEN v_filter = 'closed' THEN x.closed_at ELSE GREATEST(x.updated_at, COALESCE(x.last_at, x.updated_at)) END AS sort_at,
                  (v_filter <> 'closed' AND x.status <> 'done'
-                  AND (x.unowned OR (x.support_ticket_id IS NOT NULL AND x.assigned_staff_id IS NULL AND x.conversation_count = 1))) AS unclaimed
+                  AND (x.unowned OR (x.support_ticket_id IS NOT NULL AND x.assigned_staff_id IS NULL AND x.conversation_count = 1))) AS unclaimed,
+                 -- #4677 retest P3-4: the same order as the Host app's staff inbox: unclaimed, then yours, then the rest.
+                 COALESCE(x.assigned_staff_id = auth.uid(), false) AS assigned_me
             FROM public.issue_4677_request_rows(v.actor_email, v.is_support, v_filter = 'closed') x
            WHERE CASE v_filter WHEN 'closed' THEN x.status = 'done'
                                WHEN 'us' THEN x.status <> 'done' AND x.waiting = 'us'
                                WHEN 'mine' THEN x.status <> 'done' AND x.mine
                                WHEN 'app' THEN x.status <> 'done' AND x.source = 'app'
                                ELSE x.status <> 'done' END
-           ORDER BY unclaimed DESC, sort_at DESC NULLS LAST, x.number DESC
+           ORDER BY unclaimed DESC, assigned_me DESC, sort_at DESC NULLS LAST, x.number DESC
            LIMIT 200) q;
   RETURN jsonb_build_object('filter', v_filter, 'counts', v_counts, 'rows', v_rows, 'support', v.is_support,
     'default_owners', public.issue_4677_default_owners(),
@@ -793,6 +800,22 @@ AS $$
      ORDER BY x.o LIMIT 1), 'A Mingla teammate')
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_staff_name(uuid) FROM PUBLIC, anon, authenticated;
+
+-- #4677 retest P3-2: the Host app's staff inbox names who has a conversation
+-- ("Seth has this"), like Admin. Support staff and admins only; only names
+-- of people who hold a support conversation; never an email.
+CREATE FUNCTION public.issue_4677_support_holder_names(p_users uuid[]) RETURNS TABLE (user_id uuid, name text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT u.id, public.issue_4677_staff_name(u.id)
+    FROM (SELECT DISTINCT x AS id FROM unnest(COALESCE(p_users, '{}'::uuid[])) x WHERE x IS NOT NULL LIMIT 200) u
+   WHERE (COALESCE(public.is_support_staff(auth.uid()), false) OR COALESCE(public.is_admin_user(), false))
+     AND EXISTS (SELECT 1 FROM public.support_tickets st WHERE st.assigned_staff_id = u.id)
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_support_holder_names(uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.issue_4677_support_holder_names(uuid[]) TO authenticated;
+COMMENT ON FUNCTION public.issue_4677_support_holder_names(uuid[]) IS
+  '#4677: names of the staff who hold support conversations, for the Host app staff inbox ("Seth has this"). Support staff and admins only; never an email.';
 
 -- A user's Work team email (NULL when they are not an active teammate).
 CREATE FUNCTION public.issue_4677_user_team_email(p_user uuid) RETURNS text

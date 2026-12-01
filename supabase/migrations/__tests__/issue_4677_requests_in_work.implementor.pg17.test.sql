@@ -169,7 +169,7 @@ $s$;
 do $t$
 declare f text;
 begin
-  foreach f in array array['public.report_app_error(jsonb)', 'public.issue_4677_requests(text)', 'public.issue_4677_request_create(jsonb,text)'] loop
+  foreach f in array array['public.report_app_error(jsonb)', 'public.issue_4677_requests(text)', 'public.issue_4677_request_create(jsonb,text)', 'public.issue_4677_support_holder_names(uuid[])'] loop
     perform pg_temp.chk('T-AUTH', f || ': anon cannot execute', has_function_privilege('anon', f, 'EXECUTE')::text, 'false');
     perform pg_temp.chk('T-AUTH', f || ': authenticated can execute', has_function_privilege('authenticated', f, 'EXECUTE')::text, 'true');
     perform pg_temp.chk('T-AUTH', f || ': security definer with search_path pinned',
@@ -867,6 +867,10 @@ begin
     (select string_agg(w.title, ' | ' order by w.created_at, w.number) from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id
       where l.kind = 'support_conversation' and l.target_id in (v_st9, v_st)),
     'Message from Bisi | Message from Bisi (Conversation ' || (select ticket_number from public.support_tickets where id = v_st) || ')');
+  -- #4677 retest P4: the panel never shows the clash suffix to a Work-board-only reader.
+  perform pg_temp.chk('T-TITLE-MSG', 'a Work-board-only teammate reads both without "(Conversation N)"',
+    (select string_agg(x->>'title', ' | ') from jsonb_array_elements((pg_temp.person('ray', 'select public.issue_4677_requests(''open'')::text')::jsonb)->'rows') x
+      where (x->>'support_ticket_id')::uuid in (v_st9, v_st)), 'Message from Bisi | Message from Bisi');
   perform pg_temp.chk('T-TITLE-MSG', 'Support staff read both by the host''s words',
     (select string_agg(x->>'title', ' | ') from jsonb_array_elements((pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb)->'rows') x
       where (x->>'support_ticket_id')::uuid in (v_st9, v_st)), 'Hello there | Hello there');
@@ -1034,6 +1038,21 @@ begin
   select x into r from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card;
   perform pg_temp.chk('T-CLAIM', 'the panel: Kunle has it, first owner, no longer unclaimed',
     (r->'assignee'->>'name') || '/' || (r->'owners'->0->>'email') || '/' || (r->>'unclaimed') || '/' || (r->'assignee'->>'me'), 'Kunle Adeyemi/' || v_kun_email || '/false/false');
+  -- #4677 retest P3-4: unclaimed first, then the ones assigned to you, then the rest (same order as the Host app inbox).
+  j := pg_temp.person('kun', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-CLAIM', 'Kunle''s Open: unclaimed, then his, then others',
+    (select bool_and(k >= coalesce(lag_k, k)) from (
+       select k, lag(k) over (order by o) as lag_k from (
+         select o, case when (x->>'unclaimed')::boolean then 0 when (x->'assignee'->>'me')::boolean then 1 else 2 end as k
+           from jsonb_array_elements(j->'rows') with ordinality t(x, o)) a) b)::text
+    || '/' || (select (x->>'unclaimed')::boolean or (x->'assignee'->>'me')::boolean from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card)::text,
+    'true/true');
+  -- #4677 retest P3-2: the Host app inbox reads the holder's name (staff and admins only, holders only).
+  perform pg_temp.chk('T-CLAIM', 'holder names: Support staff read who has a conversation',
+    pg_temp.person('tao', format('select string_agg(name, '','') from public.issue_4677_support_holder_names(array[%L::uuid, %L::uuid])', pg_temp.uid('kun'), pg_temp.uid('cus'))),
+    'Kunle Adeyemi');
+  perform pg_temp.chk('T-CLAIM', 'holder names: a host reads none',
+    coalesce(pg_temp.as_('cus', format('select count(*)::text from public.issue_4677_support_holder_names(array[%L::uuid])', pg_temp.uid('kun'))), 'null'), '0');
   j := pg_temp.person('kun', 'select public.issue_4677_requests(''mine'')::text')::jsonb;
   perform pg_temp.chk('T-CLAIM', 'Kunle sees it in Mine, marked his',
     (select x->'assignee'->>'me' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), 'true');

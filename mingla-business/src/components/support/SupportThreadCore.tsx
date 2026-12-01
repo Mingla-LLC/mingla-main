@@ -79,6 +79,13 @@ import {
   type SupportProductStage,
 } from "./supportRequestModel";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import {
+  claimSupportTicket,
+  getSupportTicketHolder,
+  listSupportHolderNames,
+} from "../../services/supportStaffService";
+import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
+import { heldByWords, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
 
 /**
  * Platform-injected keyboard wrapper. On native this is the
@@ -113,11 +120,20 @@ interface ThreadData {
   messages: SupportThreadMessage[];
   signed: Record<string, string>;
   productStage: SupportProductStage | null;
+  /** #4677: staff view only: who has this conversation, and their name. */
+  holderId?: string | null;
+  holderName?: string | null;
 }
 
-async function loadThread(ticketId: string): Promise<ThreadData> {
+async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadData> {
   const ticket = await getOwnSupportTicket(ticketId);
   if (ticket === null) return { ticket: null, messages: [], signed: {}, productStage: null };
+  let holderId: string | null = null;
+  let holderName: string | null = null;
+  if (staffMode) {
+    holderId = await getSupportTicketHolder(ticket.id);
+    if (holderId !== null) holderName = (await listSupportHolderNames([holderId]))[holderId] ?? null;
+  }
   const messages = await listSupportThread(ticket);
   const paths = messages.flatMap((message) =>
     message.attachments.filter((a) => a.kind === "image").map((a) => a.storage_path),
@@ -138,7 +154,7 @@ async function loadThread(ticketId: string): Promise<ThreadData> {
       console.warn("[support] reading the Product stage failed", err instanceof Error ? err.message : err);
     }
   }
-  return { ticket, messages, signed, productStage };
+  return { ticket, messages, signed, productStage, holderId, holderName };
 }
 
 export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
@@ -172,7 +188,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
 
   const { data, isLoading, isError, error, refetch } = useQuery<ThreadData>({
     queryKey: threadKey,
-    queryFn: () => loadThread(ticketId),
+    queryFn: () => loadThread(ticketId, staffMode),
     staleTime: 15 * 1000,
   });
   const ticket = data?.ticket ?? null;
@@ -263,6 +279,34 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       );
     }
   }, [images]);
+
+  // #4677 retest P3-3: someone else's chat reads only, until Take over (which asks first).
+  const readOnlyForStaff = staffMode && staffThreadReadOnly(data?.holderId ?? null, currentUserId);
+  const [askTakeOver, setAskTakeOver] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
+  const handleTakeOver = useCallback(async (): Promise<void> => {
+    if (ticket == null) return;
+    setTakingOver(true);
+    try {
+      const res = await claimSupportTicket(ticket.id, { takeOver: true });
+      setAskTakeOver(false);
+      if (res.ok) {
+        showAlert("You took this over. The host sees you joined.", undefined, undefined, { kind: "success" });
+      } else {
+        showAlert(
+          res.code === "error" || !res.message
+            ? describeUserFacingError(res.cause ?? null, { screen: "support_thread_core", fallback: "Couldn't take this over. Try again." })
+            : res.message,
+          undefined,
+          undefined,
+          { kind: "warn" },
+        );
+      }
+      await refresh();
+    } finally {
+      setTakingOver(false);
+    }
+  }, [ticket, refresh]);
 
   const isInternalTicket = ticket?.visibility === "internal";
   const sendingNote = staffMode && (noteMode || isInternalTicket);
@@ -479,6 +523,16 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                 <Text style={styles.stateText}>{supportCopy("thread.banner_closed")}</Text>
               )}
             </View>
+          ) : readOnlyForStaff ? (
+            <View
+              style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}
+              testID="support-staff-read-only"
+            >
+              <Text style={styles.stateText}>
+                {`${heldByWords(data?.holderName)}. Take over to reply or add a note.`}
+              </Text>
+              <Button label="Take over" variant="secondary" onPress={() => setAskTakeOver(true)} />
+            </View>
           ) : (
             <KeyboardWrap>
               <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}>
@@ -581,6 +635,18 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         threadColumn
       )}
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
+      {staffMode ? (
+        <SimpleConfirmDialog
+          visible={askTakeOver}
+          onClose={() => setAskTakeOver(false)}
+          onConfirm={() => void handleTakeOver()}
+          title={takeOverTitle(data?.holderName)}
+          description="They stop being the one on it. The team sees a note, and the host sees you joined."
+          confirmLabel="Take over"
+          confirmLoading={takingOver}
+          testID="support-thread-take-over-dialog"
+        />
+      ) : null}
     </SafeScreen>
   );
 };

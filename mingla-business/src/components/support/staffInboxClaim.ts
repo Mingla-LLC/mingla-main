@@ -33,3 +33,39 @@ export function takeOverTitle(holderName: string | null | undefined): string {
   const first = String(holderName ?? "").trim().split(/\s+/)[0];
   return `${first || "Someone else"} has this. Take over?`;
 }
+
+/** "Seth has this" / "Someone else has this" (first name only, never an email). */
+export function heldByWords(holderName: string | null | undefined): string {
+  const first = String(holderName ?? "").trim().split(/\s+/)[0];
+  return `${first && !first.includes("@") ? first : "Someone else"} has this`;
+}
+
+/**
+ * #4677 retest P3-4: the staff inbox orders like Admin's Support panel:
+ * unclaimed (nobody has it, still open) first, then the ones assigned to
+ * you, then everyone else's; newest activity first inside each group.
+ */
+export function staffQueueOrder<T extends { assigned_staff_id: string | null; status: string; last_message_at: string }>(
+  tickets: readonly T[],
+  myUserId: string | null,
+): T[] {
+  const group = (t: T): number => {
+    if (t.assigned_staff_id === null && t.status !== "resolved" && t.status !== "closed") return 0;
+    if (myUserId !== null && t.assigned_staff_id === myUserId) return 1;
+    return 2;
+  };
+  return [...tickets].sort(
+    (a, b) => group(a) - group(b) || Date.parse(b.last_message_at) - Date.parse(a.last_message_at),
+  );
+}
+
+/**
+ * #4677 retest P3-3: a staff member reading a chat another staff member has
+ * reads it only: no Reply and no Internal note until they Take over.
+ */
+export function staffThreadReadOnly(
+  assignedStaffId: string | null | undefined,
+  myUserId: string | null,
+): boolean {
+  return typeof assignedStaffId === "string" && assignedStaffId.length > 0 && assignedStaffId !== myUserId;
+}

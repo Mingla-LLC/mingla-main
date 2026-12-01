@@ -344,6 +344,8 @@ async function readSendError(error: FunctionErrorLike): Promise<SupportSendError
     );
   }
   if (status === 403) return new SupportSendError("forbidden", "You can't reply to this request.");
+  // #4677 retest P4: still 401 after one refresh: the session really ended (the wording owner says "You're signed out").
+  if (status === 401) return new SupportSendError("failed", "not_authenticated");
   return new SupportSendError("failed", code ?? error.message ?? "We couldn't send your message. Try again.");
 }
 
@@ -371,7 +373,15 @@ export async function sendSupportMessage(
   if (attachmentIds.length > 0) body.attachmentIds = attachmentIds;
   if (actorMode === "staff" && options.isInternal === true) body.isInternal = true;
 
-  const { data, error } = await supabase.functions.invoke("support-send", { body });
+  let { data, error } = await supabase.functions.invoke("support-send", { body });
+  // #4677 retest P4: a first send after the tab sat idle can carry an access
+  // token that expired before the background refresh ran; support-send (and
+  // the gateway's verify_jwt) answer 401 before writing anything. Refresh the
+  // session once and send again; a second 401 is reported as usual.
+  if (error && (error as FunctionErrorLike).context?.status === 401) {
+    const { error: refreshError } = await supabase.auth.refreshSession();
+    if (!refreshError) ({ data, error } = await supabase.functions.invoke("support-send", { body }));
+  }
   if (error) throw await readSendError(error as FunctionErrorLike);
   if (data && typeof data === "object" && "error" in data) {
     const errVal = (data as { error?: unknown }).error;

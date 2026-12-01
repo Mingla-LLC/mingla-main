@@ -234,3 +234,29 @@ describe("#4677 live support L-6: wiring", () => {
     assert.match(panel, /data-unclaimed-count=""/);
   });
 });
+
+// #4677 retest (comment 7302330670): P2-2, P3-1, P4 on the Admin side.
+describe("#4677 retest: Admin Support panel fixes", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const src = (rel) => fs.readFileSync(path.join(here, "..", rel), "utf8");
+  const panel = src("components/ops/SupportPanel.jsx");
+  it("P2-2: the newer-reply check asks inside the panel, never in a Modal", () => {
+    assert.doesNotMatch(panel, /from "\.\.\/ui\/Modal"/);
+    assert.match(panel, /role="alertdialog"[^>]*data-newer-reply-confirm=""/);
+    assert.match(panel, /onClick=\{\(\) => answerWarning\(false\)\}>Read it first<\/Button>/);
+    assert.match(panel, /onClick=\{\(\) => answerWarning\(true\)\}>Send anyway<\/Button>/);
+  });
+  it("P3-1: an open request reads its card again when its live list row's status, column or revision moves", () => {
+    assert.match(panel, /const liveKey = `\$\{assigneeId \|\| ""\}\|\$\{listRow\?\.status \|\| ""\}\|\$\{listRow\?\.column \|\| ""\}\|\$\{listRow\?\.revision \?\? ""\}/);
+    assert.match(panel, /if \(seenLive\.current === liveKey\) return;\s*seenLive\.current = liveKey;\s*void loadCard\(\);/);
+  });
+  it("P4: one full stop between a row's title and its last line", async () => {
+    const { titleLead } = await import("../lib/supportRequests.js");
+    assert.equal(titleLead("My guest list export for Harmattan Club is empty."), "My guest list export for Harmattan Club is empty. ");
+    assert.equal(titleLead("Refund is late"), "Refund is late. ");
+    assert.equal(titleLead("Is the event live?"), "Is the event live? ");
+    assert.equal(titleLead(""), "");
+    assert.doesNotMatch(panel, /\{r\.title\}\. <\/b>/);
+    assert.equal((panel.match(/\{titleLead\(r\.title\)\}<\/b>/g) || []).length, 2);
+  });
+});

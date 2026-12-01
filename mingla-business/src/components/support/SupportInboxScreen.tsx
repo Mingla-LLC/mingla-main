@@ -30,7 +30,7 @@
  * Per SPEC §7.1 (Lane C Findings 2.4, 3, 4; journey 3).
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -40,6 +40,7 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { color, space } from "../../constants/designSystem";
@@ -48,6 +49,7 @@ import { useSupportStaff } from "../../hooks/useSupportStaff";
 import { useSupportQueue } from "../../hooks/useSupportQueue";
 import {
   claimSupportTicket,
+  listSupportHolderNames,
   setSupportAvailable,
   setSupportTicketPriority,
   setSupportTicketStatus,
@@ -64,7 +66,11 @@ import { Pill, type PillVariant } from "../ui/Pill";
 import { Toast } from "../ui/Toast";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { formatTicketNumber, supportCopy } from "./supportRequestModel";
-import { staffClaimLabel, staffOpenPlan, takeOverTitle } from "./staffInboxClaim";
+import { heldByWords, staffClaimLabel, staffOpenPlan, staffQueueOrder, takeOverTitle } from "./staffInboxClaim";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
+
+const INBOX_SCREEN = "support_staff_inbox";
+const ACTION_FALLBACK = "That didn't work. Try again.";
 
 // #4382: who opened the ticket — the Host or Explorer customer, or staff
 // (with who can see it).
@@ -143,6 +149,21 @@ export function SupportInboxScreen(): React.ReactElement {
     message: "",
   });
 
+  // #4677 retest P3-4: unclaimed first, then yours, then everyone else's (Admin's order).
+  const tickets = useMemo(() => staffQueueOrder(queue.data, myUserId), [queue.data, myUserId]);
+  // #4677 retest P3-2: "Seth has this", not just "Claimed".
+  const holderIds = useMemo(
+    () => [...new Set(tickets.map((t) => t.assigned_staff_id).filter((id): id is string => id !== null && id !== myUserId))].sort(),
+    [tickets, myUserId],
+  );
+  const holders = useQuery<Record<string, string>>({
+    queryKey: ["support", "holders", holderIds.join(",")],
+    enabled: staff.isStaff && holderIds.length > 0,
+    staleTime: 60 * 1000,
+    queryFn: () => listSupportHolderNames(holderIds),
+  });
+  const holderNames = holders.data ?? {};
+
   // Hydrate the local toggle from the staff row once it loads.
   useEffect(() => {
     setAvailable(staff.available);
@@ -167,9 +188,10 @@ export function SupportInboxScreen(): React.ReactElement {
       } catch (err) {
         setAvailable(!value); // revert on failure — never lie about shift state
         showToast(
-          err instanceof Error
-            ? err.message
-            : "Couldn't update your availability. Tap to try again.",
+          describeUserFacingError(err, {
+            screen: INBOX_SCREEN,
+            fallback: "Couldn't update your availability. Try again.",
+          }),
         );
       } finally {
         setAvailabilityBusy(false);
@@ -187,7 +209,13 @@ export function SupportInboxScreen(): React.ReactElement {
         await queue.refetch();
         return;
       }
-      showToast(res.message ?? "That action isn't available right now.");
+      // #4677 retest P2-1: plain words only. A failure the service could not
+      // name goes through the wording owner (no raw server text, reported).
+      showToast(
+        res.code === "error" || !res.message
+          ? describeUserFacingError(res.cause ?? null, { screen: INBOX_SCREEN, fallback: ACTION_FALLBACK })
+          : res.message,
+      );
     },
     [queue, showToast],
   );
@@ -271,7 +299,11 @@ export function SupportInboxScreen(): React.ReactElement {
         if (!res.ok && res.code === "held") {
           showToast(res.message ?? "Someone else has this.");
         } else if (!res.ok && res.code !== "not_deployed") {
-          showToast(res.message ?? "Couldn't claim this chat.");
+          showToast(
+            res.code === "error" || !res.message
+              ? describeUserFacingError(res.cause ?? null, { screen: INBOX_SCREEN, fallback: "Couldn't claim this chat. Try again." })
+              : res.message,
+          );
           return;
         }
         void queue.refetch();
@@ -366,7 +398,7 @@ export function SupportInboxScreen(): React.ReactElement {
                 onPress={() => void queue.refetch()}
               />
             </GlassCard>
-          ) : queue.data.length === 0 ? (
+          ) : tickets.length === 0 ? (
             <GlassCard variant="elevated" radius="md" padding={space[6]}>
               <Text style={styles.emptyTitle}>Queue&apos;s clear</Text>
               <Text style={styles.cardBody}>
@@ -376,7 +408,7 @@ export function SupportInboxScreen(): React.ReactElement {
             </GlassCard>
           ) : (
             <View style={styles.list}>
-              {queue.data.map((ticket) => {
+              {tickets.map((ticket) => {
                 const pill = statusPill(ticket.status);
                 const mine = ticket.assigned_staff_id === myUserId;
                 const expanded = expandedId === ticket.id;
@@ -413,7 +445,7 @@ export function SupportInboxScreen(): React.ReactElement {
                           {mine
                             ? "Assigned to you"
                             : ticket.assigned_staff_id !== null
-                              ? "Claimed"
+                              ? heldByWords(holderNames[ticket.assigned_staff_id])
                               : "Unassigned"}
                           {" · Updated "}
                           {new Date(

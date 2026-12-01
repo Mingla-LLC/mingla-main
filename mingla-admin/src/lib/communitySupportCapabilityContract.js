@@ -71,7 +71,10 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
     ]),
     // The request list itself is issue_4677_requests, read by the Work page
     // (services/opsService.js listRequests) and handed to this panel.
-    functions: Object.freeze(["support-send"]),
+    // #4677 live support: Take it and Take over call support-claim
+    // (services/supportDeskService.js claimSupportConversation), which
+    // re-checks Support staff or admin on the server: the same area.
+    functions: Object.freeze(["support-claim", "support-send"]),
   }),
   // #4420: its own Communications screen (was a Community tab), same area.
   "feature-guide": Object.freeze({

@@ -137,6 +137,16 @@ export function requestWho(row) {
   return row?.title || "Request";
 }
 
+/**
+ * #4677 retest P4: the bold title before a row's last line, with one full
+ * stop: "Refund is late. " but "My export is empty. " (never "empty.. ").
+ */
+export function titleLead(title) {
+  const t = String(title ?? "").trim();
+  if (!t) return "";
+  return /[.!?…]$/.test(t) ? `${t} ` : `${t}. `;
+}
+
 /** The last line under a row: "You: …", "Note: …", or the host's words. */
 export function lastLine(row) {
   const m = row?.last_message;
