@@ -40,7 +40,12 @@ import {
   VenueOrderingNoticeCard,
   VenueOrderingSpotChip,
 } from "@mingla/brand-rendering/venueOrdering/VenueOrderingNoticeCard";
-import { VenueOrderingStickyBar } from "@mingla/brand-rendering/venueOrdering/VenueOrderingStickyBar";
+import {
+  VenueOrderingStickyBar,
+  venueOrderBarHandedToPage,
+  venueOrderBarReport,
+  type VenueOrderBarReport,
+} from "@mingla/brand-rendering/venueOrdering/VenueOrderingStickyBar";
 import { VenueOrderReviewPane } from "@mingla/brand-rendering/venueOrdering/VenueOrderReviewPane";
 import { VenueOrderStatusPane } from "@mingla/brand-rendering/venueOrdering/VenueOrderStatusPane";
 
@@ -94,6 +99,12 @@ export interface BuyerVenueOrderingBarPlacement {
   isDesktop?: boolean;
   bottomInset?: number;
   onBottomBarChange?: (owned: boolean) => void;
+  /**
+   * #4686 — the page's own bottom bar (PublicVenueScreen's `onOrderBarChange`).
+   * When the screen passes it, phone and tablet web hand the order bar to the
+   * page instead of drawing a `position: fixed` dock (see BuyerVenueOrderingBar).
+   */
+  onOrderBarChange?: (bar: VenueOrderBarReport | null) => void;
 }
 
 /** The venue's OWN clock — never the visitor's. */
@@ -395,11 +406,10 @@ export const BuyerVenueOrderingMenu: React.FC<
  * over the 12 KB a single PR may add (ORCH-1083).
  *
  * So the hook lives HERE, inside the one lazily-imported module, and the route
- * imports nothing of ordering at module scope. The bar that carries a guest
- * from browsing to paying rides at the top of the pane instead of the bottom of
- * the viewport, which is the one visible difference from the native surface and
- * a cheap price for a boot payload that does not grow for people who will never
- * order anything.
+ * imports nothing of ordering at module scope. #4686: on a phone the bar that
+ * carries a guest from browsing to paying is handed to the page's own floating
+ * bottom bar (`onOrderBarChange`), so it stays above the privacy strip at every
+ * scroll position without the page importing any of this module.
  */
 export const BuyerVenueOrderingSurface: React.FC<{
   palette: ThemePalette;
@@ -427,6 +437,7 @@ export const BuyerVenueOrderingSurface: React.FC<{
   isDesktop = false,
   bottomInset = 0,
   onBottomBarChange,
+  onOrderBarChange,
 }) => {
   /**
    * The service WINDOWS are read HERE rather than by the route, and that is not
@@ -495,6 +506,7 @@ export const BuyerVenueOrderingSurface: React.FC<{
       isDesktop={isDesktop}
       bottomInset={bottomInset}
       onBottomBarChange={onBottomBarChange}
+      onOrderBarChange={onOrderBarChange}
     />
   );
   return (
@@ -578,7 +590,14 @@ export const BuyerVenueOrderStatusView: React.FC<{
  */
 export const BuyerVenueOrderingBar: React.FC<
   BuyerVenueOrderingSlotProps & BuyerVenueOrderingBarPlacement
-> = ({ ordering, palette, isDesktop = false, bottomInset = 0, onBottomBarChange }) => {
+> = ({
+  ordering,
+  palette,
+  isDesktop = false,
+  bottomInset = 0,
+  onBottomBarChange,
+  onOrderBarChange,
+}) => {
   const canOrder = venueOrderingCanOrder(ordering.config);
   const shown = canOrder && ordering.cart.state.view === "browse";
   // #4490 W3 fix 4 (W3-N36): ordering keeps the Menu tab's bottom edge while
@@ -598,22 +617,58 @@ export const BuyerVenueOrderingBar: React.FC<
     onBottomBarChange(owned);
     return () => onBottomBarChange(false);
   }, [owned, onBottomBarChange]);
-  if (!shown) return null;
   const spotLabel =
     ordering.config.spotState === "ok" && !venueOrderingIsCounterPickup(ordering.config, ordering.pickup)
       ? ordering.config.spot?.label ?? null
       : null;
+  const totalCents =
+    ordering.previewStatus === "ready" && ordering.preview !== null
+      ? ordering.preview.totalCents
+      : null;
+  const currency = ordering.preview?.currency ?? null;
+  // #4686 — on a phone or tablet the page draws the order bar in its own
+  // floating bottom bar (sticky inside the page's scroller, ending above the
+  // "Privacy & ad choices" strip), the same bar "Book a table" uses on the
+  // other tabs. A `position: fixed` dock here sat inside the scroller's
+  // transform, so it landed under the tabs and scrolled away with the menu.
+  const handsOff =
+    venueOrderBarHandedToPage({ platform: Platform.OS, isDesktop }) &&
+    onOrderBarChange !== undefined;
+  const setView = ordering.cart.setView;
+  const openReview = React.useCallback(() => setView("review"), [setView]);
+  const report = venueOrderBarReport({
+    shown,
+    count: ordering.cart.count,
+    totalCents,
+    currency,
+    spotLabel,
+    onPress: openReview,
+  });
+  // Report only when the words change (the object is new every render, and
+  // the page re-renders this slot when it stores the report).
+  const reportTitle = report?.title ?? null;
+  const reportSubtitle = report?.subtitle ?? null;
+  const reportCta = report?.ctaLabel ?? null;
+  const reportSpoken = report?.ctaAccessibilityLabel ?? null;
+  const reportRef = React.useRef(report);
+  reportRef.current = report;
+  React.useEffect(() => {
+    if (!handsOff || onOrderBarChange === undefined) return undefined;
+    onOrderBarChange(reportRef.current);
+    return undefined;
+  }, [handsOff, reportTitle, reportSubtitle, reportCta, reportSpoken, onOrderBarChange]);
+  React.useEffect(() => {
+    if (!handsOff || onOrderBarChange === undefined) return undefined;
+    return () => onOrderBarChange(null);
+  }, [handsOff, onOrderBarChange]);
+  if (!shown || handsOff) return null;
   return (
     <VenueOrderingStickyBar
       count={ordering.cart.count}
-      totalCents={
-        ordering.previewStatus === "ready" && ordering.preview !== null
-          ? ordering.preview.totalCents
-          : null
-      }
-      currency={ordering.preview?.currency ?? null}
+      totalCents={totalCents}
+      currency={currency}
       palette={palette}
-      onPress={() => ordering.cart.setView("review")}
+      onPress={openReview}
       spotLabel={spotLabel}
       placement="screen"
       isDesktop={isDesktop}

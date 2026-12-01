@@ -90,6 +90,58 @@ export function venueOrderingBarCopy(input: {
   };
 }
 
+/**
+ * #4686 — whether the venue PAGE draws the order bar (phone and tablet web)
+ * instead of the ordering slot. A slot's own `position: fixed` dock sits inside
+ * the page scroller's transform, which makes the scroller its containing block:
+ * the bar landed under the floating tabs and scrolled away with the menu. The
+ * page's bottom bar is sticky inside that scroller and ends above the
+ * "Privacy & ad choices" strip, so it stays on screen. Desktop web keeps its
+ * sticky dock in the menu column; native keeps the bar in the pane's flow.
+ */
+export function venueOrderBarHandedToPage(input: {
+  platform: string;
+  isDesktop: boolean;
+}): boolean {
+  return input.platform === "web" && !input.isDesktop;
+}
+
+/** #4686 — the order bar as the venue page draws it (its bottom bar's shape). */
+export interface VenueOrderBarReport {
+  title: string;
+  subtitle: string | null;
+  /** null: an empty basket ("Add something to start"), drawn with no button. */
+  ctaLabel: string | null;
+  enabled: boolean;
+  onPress: () => void;
+  ctaAccessibilityLabel?: string;
+}
+
+/**
+ * #4686 — what the slot hands the page: the same words as the slot's own bar
+ * (venueOrderingBarCopy), or null when no bar shows (ordering off, or the
+ * review / order status is open).
+ */
+export function venueOrderBarReport(input: {
+  shown: boolean;
+  count: number;
+  totalCents: number | null;
+  currency: string | null;
+  spotLabel?: string | null;
+  onPress: () => void;
+}): VenueOrderBarReport | null {
+  if (!input.shown) return null;
+  const copy = venueOrderingBarCopy(input);
+  return {
+    title: copy.title,
+    subtitle: copy.subtitle,
+    ctaLabel: copy.ctaLabel,
+    enabled: true,
+    onPress: input.onPress,
+    ...(copy.spoken === null ? {} : { ctaAccessibilityLabel: copy.spoken }),
+  };
+}
+
 export const VenueOrderingStickyBar: React.FC<VenueOrderingStickyBarProps> = ({
   count,
   totalCents,

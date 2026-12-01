@@ -953,6 +953,9 @@ function PublicVenueRouteBody(): React.ReactElement {
               isDesktop={context.isDesktop ?? false}
               bottomInset={context.bottomInset ?? 0}
               onBottomBarChange={context.onBottomBarChange}
+              // #4686 — on a phone the page floats the order bar above the
+              // privacy strip, in its own bottom bar.
+              onOrderBarChange={context.onOrderBarChange}
             />
           </React.Suspense>
         ),
