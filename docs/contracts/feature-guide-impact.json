@@ -7373,6 +7373,22 @@
         "mingla-site-cms/package.json",
         "mingla-sites/package.json"
       ]
+    },
+    {
+      "capability_key": "venues-menu",
+      "paths": [
+        "mingla-business/src/components/venue/MenuItemPhotoField.tsx",
+        "mingla-business/src/hooks/useMenus.ts",
+        "mingla-business/src/services/menuItemPhotoService.ts",
+        "mingla-business/src/services/menusService.ts",
+        "mingla-business/src/services/publicMenusService.ts"
+      ]
+    },
+    {
+      "capability_key": "venues-claim-or-add",
+      "paths": [
+        "mingla-business/src/services/venueGalleryService.ts"
+      ]
     }
   ]
 }

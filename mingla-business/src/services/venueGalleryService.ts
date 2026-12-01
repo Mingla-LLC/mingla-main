@@ -123,10 +123,14 @@ export async function pickGalleryPhotos(
 /**
  * Upload one picked image to the gallery path and return its public URL.
  * Throws VenueGalleryError on unsupported type / too large / read / upload fail.
+ *
+ * #4685 — `folder` lets dish photos reuse this exact path under
+ * `{brandId}/menu/` (same bucket, same brand-scoped write policy).
  */
 export async function uploadGalleryPhoto(
   brandId: string,
   asset: GalleryPickAsset,
+  folder: "gallery" | "menu" = "gallery",
 ): Promise<string> {
   const contentType = resolveGalleryContentType(asset);
   if (contentType === null) {
@@ -159,7 +163,7 @@ export async function uploadGalleryPhoto(
     );
   }
 
-  const path = `${brandId}/gallery/${generateBrandAvatarPathToken()}.${EXT_BY_MIME[contentType]}`;
+  const path = `${brandId}/${folder}/${generateBrandAvatarPathToken()}.${EXT_BY_MIME[contentType]}`;
   const { error } = await supabase.storage
     .from(VENUE_GALLERY_BUCKET)
     .upload(path, bytes, { contentType, upsert: true });

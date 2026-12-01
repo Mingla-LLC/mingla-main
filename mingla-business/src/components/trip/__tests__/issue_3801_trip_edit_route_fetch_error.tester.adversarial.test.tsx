@@ -255,6 +255,12 @@ const openEditor = async (): Promise<Renderer> => {
   });
   mounted.push(tree);
   await settle();
+  // #4685: on a loaded full-suite CI worker a fixed 40 ms can end before the
+  // trip read lands (case (a) failed twice that way with `sessions` still
+  // empty). Wait, bounded at ~2 s, until no read is in flight.
+  for (let i = 0; i < 100 && queryClient.isFetching() > 0; i += 1) {
+    await settle(20);
+  }
   return tree;
 };
 const closeEditor = async (tree: Renderer): Promise<void> => {
