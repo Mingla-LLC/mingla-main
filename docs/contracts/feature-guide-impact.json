@@ -7348,6 +7348,22 @@
         "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
         "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
       ]
+    },
+    {
+      "capability_key": "venues-menu",
+      "paths": [
+        "mingla-business/src/components/venue/MenuItemPhotoField.tsx",
+        "mingla-business/src/hooks/useMenus.ts",
+        "mingla-business/src/services/menuItemPhotoService.ts",
+        "mingla-business/src/services/menusService.ts",
+        "mingla-business/src/services/publicMenusService.ts"
+      ]
+    },
+    {
+      "capability_key": "venues-claim-or-add",
+      "paths": [
+        "mingla-business/src/services/venueGalleryService.ts"
+      ]
     }
   ]
 }
