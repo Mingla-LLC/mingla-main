@@ -339,9 +339,12 @@ describe("ORCH-0892-B v2 form-screen migrations — SmartScrollView contract", (
       // bespoke Keyboard.addListener. Both are deleted; the budget now comes
       // from the one derived source (53 on iOS 26+, 42 elsewhere, 0 on web).
       expect(source).toMatch(/wrappers\/keyboardClearance/);
+      // #4656 adds the route root's MEASURED top (status bar + brand bar), never
+      // a typed number, so the line being typed clears the keyboard.
       expect(source).toMatch(
-        /keyboardVerticalOffset=\{DONE_BAR_OCCUPIED \+ MIN_VISIBLE_CLEARANCE\}/,
+        /keyboardVerticalOffset=\{DONE_BAR_OCCUPIED \+ MIN_VISIBLE_CLEARANCE \+ hostWindowTop\}/,
       );
+      expect(source).not.toMatch(/keyboardVerticalOffset=\{[^}]*\d{2,}/);
       expect(source).not.toMatch(/Keyboard\.addListener/);
     });
   });

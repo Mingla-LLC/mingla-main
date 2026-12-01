@@ -1,10 +1,17 @@
 // #4452 §2.8 — the booked page of a form page (a real address, noindex).
+// #4238 — after "You're booked." it nudges the host into Mingla Host
+// (components/forms/booked-nudge.tsx). The form's ICP (site_public_form
+// after_submit.icp) picks the business type on the server, so the right words
+// are in the first HTML; only a form without one falls back on the client
+// (the in-tab handoff's ICP, then the ad's utm_content prefix).
 import type { Metadata } from 'next'
 import { notFound, permanentRedirect } from 'next/navigation'
 import { resolveApplySlug } from '../resolve'
-import Link from 'next/link'
 import { SitePage } from '@/components/site/site-page'
+import { AppQr } from '@/components/site/app-qr'
 import '@/components/forms/forms.css'
+import { typeFromIcp } from '@/lib/forms/business-type'
+import { BookedNudge, HOST_GET_URL, QrBlock } from '@/components/forms/booked-nudge'
 import { BookedLine } from './booked-client'
 
 // #4452 follow-up (B14): the root template adds " — Mingla" once.
@@ -17,16 +24,16 @@ export default async function ApplyBookedPage({ params }: { params: Promise<{ sl
   const r = await resolveApplySlug(slug)
   if (!r) notFound()
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}/booked`)
+  const type = typeFromIcp(r.form.after_submit?.icp)
   return (
     <SitePage surface="explorer">
       <section className="ap-sec" style={{ background: '#15171c', color: '#fff' }}>
-        <div className="wrap ap-done fk-success">
-          <h1>You&rsquo;re <em>booked.</em></h1>
-          <BookedLine />
-          <div className="fk-actions">
-            <Link className="fk-send" href="/">Done</Link>
-            <Link className="fk-link-btn" href="/download">Get the Mingla app while you wait</Link>
+        <div className="wrap ap-booked bk-grid">
+          <div className="ap-done fk-success bk-head">
+            <h1>You&rsquo;re <em>booked.</em></h1>
+            <BookedLine />
           </div>
+          <BookedNudge type={type} qr={<QrBlock><AppQr value={HOST_GET_URL} title="Mingla Host app" size={96} /></QrBlock>} />
         </div>
       </section>
     </SitePage>

@@ -10,6 +10,10 @@ import { requireRouteContract, type SearchReadyRouteContract } from '@/lib/searc
 import { SITE_ORIGIN } from '@/lib/site'
 import { SkipLink } from '@/components/marketing/skip-link'
 import { DEVICE_PLATFORM_BOOT_SCRIPT } from '@/lib/device-platform-boot'
+import { metaPixelBootScript } from '@/lib/meta-pixel-boot'
+
+// #4238: the Meta pixel from first paint (ads-on visitors only; see lib/meta-pixel-boot.ts).
+const META_PIXEL_BOOT_SCRIPT = metaPixelBootScript(process.env.NEXT_PUBLIC_META_PIXEL_ID)
 
 // META-ORCH-1187 [Growth Analytics Hub] Phase 1 — LEG 1 (marketing web).
 // GA4 Measurement ID — public by design (web-only). Single shared stream.
@@ -73,6 +77,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         {/* #4137: device-aware CTA labels from first paint; see lib/device-platform-boot.ts. */}
         <script dangerouslySetInnerHTML={{ __html: DEVICE_PLATFORM_BOOT_SCRIPT }} />
+        {META_PIXEL_BOOT_SCRIPT ? <script dangerouslySetInnerHTML={{ __html: META_PIXEL_BOOT_SCRIPT }} /> : null}
       </head>
       <body>
         <noscript>

@@ -3,8 +3,9 @@
 // Public (verify_jwt = false). Strict origin echo (usemingla.com, www and the
 // mingla-marketing Vercel previews); any other origin is 403. Rate-limited per
 // salted IP hash; the raw IP is never stored. Service-role DB access only,
-// through forms_submit_core / forms_track_event and the M1 tables. The logic
-// and its order of operations live in ./submit.ts.
+// through forms_submit_core / forms_track_event / forms_session_save (#4238,
+// action "save") and the M1 tables. The logic and its order of operations
+// live in ./submit.ts.
 //
 // Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (platform), optional
 // FORMS_KILL_SWITCH ("1" → 503 paused). No new secret.
@@ -105,6 +106,13 @@ export function restSubmitDb(supabase: Client): SubmitDb {
           `[forms-submit] lead_event_write_failed sub=${submissionId}`,
         );
       }
+    },
+    async saveSession(payload: Record<string, unknown>) {
+      const { data, error } = await supabase.rpc("forms_session_save", {
+        p: payload,
+      });
+      if (error) throw new Error(String(error.message ?? "save_failed"));
+      return (data ?? {}) as Record<string, unknown>;
     },
     async trackEvent(payload: Record<string, unknown>) {
       const { error } = await supabase.rpc("forms_track_event", { p: payload });

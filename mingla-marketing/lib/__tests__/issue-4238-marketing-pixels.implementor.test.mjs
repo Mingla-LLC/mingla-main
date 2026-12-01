@@ -11,7 +11,9 @@
 //   d. a turn-off removes every marker, revokes, and expires the five cookies;
 //   e. a private page (#4273 paths, tool reports with a token) loads nothing;
 //   f. the host lead fires the catalogue's names with the server's event id;
-//   g. the root analytics owner loads the module lazily and stops it on a turn-off.
+//   g. the root analytics owner loads the module lazily and stops it on a turn-off;
+//   h. the <head> Meta boot (lib/meta-pixel-boot.ts) sends PageView before
+//      hydration under the same ads choice and private-page rules, once.
 //
 // Run from mingla-marketing/ (Node 22.13+):
 //   node --test lib/__tests__/issue-4238-marketing-pixels.implementor.test.mjs
@@ -180,4 +182,66 @@ test('g. the root analytics owner loads the pixels lazily, per route, and stops 
   for (const file of ['app/layout.tsx', 'components/marketing/consent-banner.tsx']) {
     assert.doesNotMatch(fs.readFileSync(path.join(MARKETING, file), 'utf8'), /marketing-pixels/, `${file} does not load the pixels`)
   }
+})
+
+// #4238 (30 Nov): Meta counted ~30% of ad clicks as landing page views because
+// its PageView waited for hydration. lib/meta-pixel-boot.ts sends it from <head>.
+test('h. the <head> Meta boot sends PageView before hydration, honours the ads choice, and is not doubled', async () => {
+  const boot = await loader.load('lib/meta-pixel-boot.ts')
+  const run = (script) => new Function(script)()
+  const script = boot.metaPixelBootScript(IDS.meta)
+  assert.equal(boot.META_PIXEL_SCRIPT_URL, pixels.MARKETING_PIXEL_SCRIPTS.meta, 'same loader URL as bootMeta')
+  assert.equal(boot.metaPixelBootScript(''), '', 'no id, no script')
+  assert.equal(boot.metaPixelBootScript('12";alert(1)//'), '', 'a non-numeric id never reaches the page')
+
+  // Ads on (no saved choice, no GPC): the marker, init and one PageView, before any React code.
+  browser = installFakeBrowser({ url: 'https://usemingla.com/apply/host-demo-restaurants?utm_source=meta&fbclid=x' })
+  capture.setMarketingPageChoice(undefined)
+  run(script)
+  assert.deepEqual(browser.markers(), ['meta'])
+  assert.deepEqual(browser.scripts(), [pixels.MARKETING_PIXEL_SCRIPTS.meta])
+  assert.equal(browser.window.fbq.disablePushState, true)
+  assert.deepEqual(vendorCalls(browser.window).fbq, [['init', IDS.meta], ['track', 'PageView']])
+  assert.equal(browser.window.__minglaMetaEarlyPage, '/apply/host-demo-restaurants')
+
+  // Hydration then boots the rest: Meta is not re-inited and its PageView is not repeated.
+  pixels.bootMarketingPixels('/apply/host-demo-restaurants', '?utm_source=meta&fbclid=x', IDS)
+  assert.deepEqual(browser.markers().sort(), ['meta', 'reddit', 'snap', 'tiktok'])
+  assert.deepEqual(vendorCalls(browser.window).fbq, [['init', IDS.meta], ['track', 'PageView']])
+  assert.deepEqual(vendorCalls(browser.window).snaptr.at(-1), ['track', 'PAGE_VIEW'], 'the other pixels still send theirs')
+  // A later route still gets its own Meta PageView.
+  pixels.bootMarketingPixels('/schedule', '', IDS)
+  assert.deepEqual(vendorCalls(browser.window).fbq.at(-1), ['track', 'PageView'])
+
+  // A turn-off still removes it.
+  pixels.stopMarketingPixels()
+  assert.deepEqual(browser.markers(), [])
+  assert.equal(browser.window.__minglaMetaEarlyPage, undefined)
+
+  // Ads off (saved, legacy denied, or GPC with no choice), or a private page: nothing at all.
+  const cases = [
+    [{ url: 'https://usemingla.com/apply/host-demo-hotels' }, (w) => savePrivacy(w, { ads: false })],
+    [{ url: 'https://usemingla.com/apply/host-demo-hotels' }, (w) => w.localStorage.setItem('mingla_consent_v1', JSON.stringify({ value: 'denied' }))],
+    [{ url: 'https://usemingla.com/apply/host-demo-hotels', gpc: true }, () => {}],
+    [{ url: 'https://usemingla.com/unsubscribe/sms/abc.def' }, () => {}],
+    [{ url: 'https://usemingla.com/tools/venues/report' }, () => {}],
+    [{ url: 'https://usemingla.com/anything?id=1&t=tok' }, () => {}],
+  ]
+  for (const [opts, prep] of cases) {
+    browser = installFakeBrowser(opts)
+    prep(browser.window)
+    run(script)
+    assert.deepEqual(browser.markers(), [], opts.url)
+    assert.equal(browser.window.fbq, undefined, opts.url)
+  }
+  // GPC on but the visitor saved ads on: their choice wins, as in isMarketingAdsOn.
+  browser = installFakeBrowser({ url: 'https://usemingla.com/', gpc: true })
+  savePrivacy(browser.window, { ads: true })
+  run(script)
+  assert.deepEqual(browser.markers(), ['meta'])
+
+  // The root layout renders it in <head>.
+  const layout = fs.readFileSync(path.join(MARKETING, 'app/layout.tsx'), 'utf8')
+  assert.match(layout, /metaPixelBootScript\(process\.env\.NEXT_PUBLIC_META_PIXEL_ID\)/)
+  assert.match(layout, /<head>[\s\S]*META_PIXEL_BOOT_SCRIPT[\s\S]*<\/head>/)
 })
