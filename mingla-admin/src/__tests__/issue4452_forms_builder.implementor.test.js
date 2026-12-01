@@ -81,6 +81,9 @@ export const flowList = (steps, errors) => r(<FlowList steps={steps} path={[]} c
       // lacks) is built at import time.
       "services/leadsService": "export const listLeads = () => new Promise(() => {}); export const exportLeads = async () => ({}); export const createLeadSelection = async () => ({}); export const getLead = () => new Promise(() => {}); export const linkLeadToCard = async () => ({}); export const stopFormEmails = async () => ({});",
       "services/crmService": "export const createRecord = async () => ({}); export const newRequestKey = () => 'k';",
+      // [TEST-MOD #4238] DesignTab (VideoHeroPanel) and ResultsTab (VideoReport) now import the video hero
+      // service, which builds the Supabase client at import; stub it like the other services (Node 20 has no WebSocket).
+      "services/videoHeroService": "export const heroCms = { mediaList: () => new Promise(() => {}) }; export const HERO_SUPABASE_URL = 'http://stub.local'; export const formVideoReport = () => new Promise(() => {});",
     },
   });
 });
