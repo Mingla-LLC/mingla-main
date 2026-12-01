@@ -171,7 +171,7 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
     assert.equal(globalThis.__issue4640IntegratedBookCalls, 1)
     // [TEST-MOD #4238] the in-place confirmation carries the Mingla Host nudge with the form's ICP.
     assert.match(renderedText(mounted), /Get Mingla Host and let Ari set up your next event/)
-    assert.match(renderedText(mounted), /Selling tickets in naira with Paystack/)
+    assert.match(renderedText(mounted), /Selling tickets in naira, paid out to your bank/)
     assert.doesNotMatch(renderedText(mounted), /Lantern Room/)
     assert.equal(mounted.root.findAll((n) => n.props['data-booked-type'] === 'events').length, 1)
     assert.equal(globalThis.__issue4640IntegratedBookInput.social_platform, 'website')

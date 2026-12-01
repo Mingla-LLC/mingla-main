@@ -32,7 +32,7 @@ export const BOOKED_NUDGE: Record<BusinessType, BookedNudgeCopy> = {
     sub: 'Tell Ari about your next show. It drafts the event, tickets and page, so on the call we can walk through your own event.',
     prompt: 'Create a ticketed event: Harmattan Club Live, Sat 13 Dec, 8pm. Early bird ₦5,000, regular ₦8,000.',
     reply: 'Here’s the draft: Harmattan Club Live, Sat 13 Dec, 8pm, with 2 ticket types. Check it, then tap Confirm.',
-    bullets: ['Selling tickets in naira with Paystack', 'Your guest list, door check-in and scanner team', 'Ads and Blasts that fill the room'],
+    bullets: ['Selling tickets in naira, paid out to your bank', 'Your guest list, door check-in and scanner team', 'Ads and Blasts that fill the room'],
   },
   restaurants: {
     headline: 'Get Mingla Host and let Ari set up your restaurant',
