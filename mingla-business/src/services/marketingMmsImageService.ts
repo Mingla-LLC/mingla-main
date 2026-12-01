@@ -58,7 +58,7 @@ const EXT_BY_MIME: Record<string, string> = {
 export const uploadMarketingMmsImage = async (
   brandId: string,
   input: BrandCoverAssetInput,
-): Promise<string> => uploadMarketingImage(brandId, input, "marketing-mms");
+): Promise<string> => uploadMarketingImage(brandId, input, "marketing-mms/");
 
 /**
  * #4656 — a photo for an EMAIL Blast. Same bucket, size and type rules as a
@@ -70,7 +70,7 @@ export const uploadMarketingMmsImage = async (
 export const uploadMarketingEmailImage = async (
   brandId: string,
   input: BrandCoverAssetInput,
-): Promise<string> => uploadMarketingImage(brandId, input, "marketing-email");
+): Promise<string> => uploadMarketingImage(brandId, input, "marketing-email/");
 
 /** The public folder an email Blast image must live in (the send path checks it). */
 export const MARKETING_EMAIL_IMAGE_FOLDER = "marketing-email";
@@ -78,7 +78,8 @@ export const MARKETING_EMAIL_IMAGE_FOLDER = "marketing-email";
 const uploadMarketingImage = async (
   brandId: string,
   input: BrandCoverAssetInput,
-  folder: "marketing-mms" | "marketing-email",
+  // The key prefix, slash included (the ORCH-1282 gate reads `marketing-mms/`).
+  folder: "marketing-mms/" | "marketing-email/",
 ): Promise<string> => {
   const contentType = resolveBrandCoverContentType(input);
   if (contentType === null || !MMS_ALLOWED_MIME_TYPES.has(contentType)) {
@@ -111,7 +112,7 @@ const uploadMarketingImage = async (
 
   const token = generateBrandCoverPathToken();
   const ext = EXT_BY_MIME[contentType] ?? "jpg";
-  const storagePath = `${brandId}/${folder}/${token}.${ext}`;
+  const storagePath = `${brandId}/${folder}${token}.${ext}`;
 
   const { error: uploadError } = await supabase.storage
     .from(BRAND_COVERS_BUCKET)
