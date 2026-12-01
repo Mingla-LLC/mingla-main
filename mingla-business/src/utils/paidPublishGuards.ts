@@ -281,6 +281,8 @@ export const EVENT_SPACE_TAKEN_COPY =
 export const isEventSpaceTakenRefusal = (raw: string | null | undefined): boolean =>
   typeof raw === "string" && /(?:^|[^a-z0-9_])event_space_taken(?:$|[^a-z0-9_])/.test(raw);
 
+const UNMAPPED_GUARD_TOKEN_SHAPE = /^[a-z][a-z0-9_]{2,63}$/;
+
 // ---------------------------------------------------------------------------
 // issue #4677 A/B — the ONE wording owner for user-facing errors.
 //
@@ -418,12 +420,18 @@ export const describeReportedError = (input: {
 }): string => {
   const screen = reportToken(input.screen);
   const reference = referenceFor(input.cause, screen);
+  // A bare guard token is its own code (no need to wait for the table).
+  const givenCode =
+    input.code ??
+    (typeof input.cause === "string" && UNMAPPED_GUARD_TOKEN_SHAPE.test(input.cause)
+      ? input.cause
+      : undefined);
   if (!loggedReferences.has(reference)) {
     loggedReferences.add(reference);
     if (loggedReferences.size > 200) loggedReferences.delete(loggedReferences.values().next().value!);
     const send = (w: UserFacingErrorWording | null): void => {
       try {
-        const code = reportToken(input.code ?? w?.userFacingErrorCode(input.cause) ?? "unrecognised_error");
+        const code = reportToken(givenCode ?? w?.userFacingErrorCode(input.cause) ?? "unrecognised_error");
         if (input.alreadyLogged !== true) {
           console.error(`[#4677] user-facing error on ${screen}: ${code} (${reference})`);
         }
@@ -433,7 +441,7 @@ export const describeReportedError = (input: {
       }
     };
     const w = wordingNow();
-    if (w !== null || input.code !== undefined) send(w);
+    if (w !== null || givenCode !== undefined) send(w);
     else void loadUserFacingErrorWording().then(send);
   }
   const fallback = input.fallback.trim();
