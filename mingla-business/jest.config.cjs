@@ -423,6 +423,17 @@ module.exports = {
     // mapping, and an inline jest.mock() remains authoritative per suite.
     "^react-native-keyboard-controller$":
       "<rootDir>/node_modules/react-native-keyboard-controller/jest",
+    // #4599 — the Ari thread's turn header draws the animated orb, so every
+    // suite that mounts the real MessageList now reaches
+    // react-native-reanimated, whose package entry is ESM this node runner
+    // cannot parse. A static stand-in with the Business web stub's behaviour
+    // (shared values hold their value, animations jump to their end).
+    // Resolution boundary only, like the entries around it: a suite that
+    // loaded reanimated could not parse it before, so this clears red loads
+    // and cannot red a green suite; a suite's own
+    // jest.mock("react-native-reanimated") still wins.
+    "^react-native-reanimated$":
+      "<rootDir>/__manual_mocks__/react-native-reanimated.js",
     // The @mingla/offering-rendering barrel eagerly re-exports RN component .tsx —
     // map to a mock that re-exports the REAL pure helpers + stubs the components.
     "^@mingla/offering-rendering$": "<rootDir>/__manual_mocks__/offering-rendering.js",

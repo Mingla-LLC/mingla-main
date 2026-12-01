@@ -1,4 +1,11 @@
-/** #3355 — Ari feedback is explicit, compact, and independent of icon shims. */
+/**
+ * #3355 — Ari feedback is explicit, compact, and independent of icon shims.
+ *
+ * #4599 — "Was this useful? Yes / Improve" on every message is retired by the
+ * approved design contract (§5.8): the latest answer carries one action row
+ * (Copy, Share, Good, Not good, Try again) wired to the SAME
+ * `ari-message-feedback` path. This suite now proves that row instead.
+ */
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
@@ -48,7 +55,15 @@ jest.mock("../MultiSelectPrompt", () => ({
 }));
 jest.mock("lucide-react-native", () => ({
   Check: () => React.createElement("CheckStub"),
+  ChevronRight: () => React.createElement("ChevronRightStub"),
+  Copy: () => React.createElement("CopyStub"),
+  RotateCw: () => React.createElement("RotateCwStub"),
+  Share2: () => React.createElement("ShareStub"),
+  ThumbsDown: () => React.createElement("ThumbsDownStub"),
+  ThumbsUp: () => React.createElement("ThumbsUpStub"),
+  X: () => React.createElement("XStub"),
 }));
+jest.mock("../AriOrb", () => ({ AriOrb: () => null }));
 
 // The repository intentionally omits @types/react-test-renderer.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -111,6 +126,16 @@ const responseCardSource = fs.readFileSync(
   path.join(__dirname, "../ResponseCard.tsx"),
   "utf8",
 );
+const actionsSource = fs.readFileSync(
+  path.join(__dirname, "../AriAnswerActions.tsx"),
+  "utf8",
+);
+// #4599: the action-row icons left the eager web shim; on web they resolve
+// through the platform sibling `ariAnswerIcons.web.ts` (lazy Ari chunk).
+const webActionIcons = fs.readFileSync(
+  path.join(__dirname, "../ariAnswerIcons.web.ts"),
+  "utf8",
+);
 
 describe("#3355 mounted Ari reply feedback", () => {
   test("shows named actions and saves a positive decision in the real thread", async () => {
@@ -141,47 +166,77 @@ describe("#3355 mounted Ari reply feedback", () => {
     const rendered = (): JsonNode =>
       (tree as unknown as { toJSON: () => JsonNode }).toJSON();
     const controls = collect(rendered());
-    const helpful = controls.find(
-      (node) => node.props.accessibilityLabel === "This Ari reply was helpful",
+    const good = controls.find(
+      (node) => node.props.accessibilityLabel === "Good answer",
     );
-    const improve = controls.find(
-      (node) =>
-        node.props.accessibilityLabel === "This Ari reply needs improvement",
+    const notGood = controls.find(
+      (node) => node.props.accessibilityLabel === "Not a good answer",
     );
 
-    expect(textOf(rendered())).toContain("Was this useful?");
-    expect(textOf(rendered())).toContain("Yes");
-    expect(textOf(rendered())).toContain("Improve");
-    expect(helpful?.props.accessibilityRole).toBe("button");
-    expect(improve?.props.accessibilityRole).toBe("button");
+    expect(textOf(rendered())).not.toContain("Was this useful?");
+    expect(good?.props.accessibilityRole).toBe("button");
+    expect(notGood?.props.accessibilityRole).toBe("button");
 
     await act(async () => {
-      (helpful?.props.onPress as (() => void))();
+      (good?.props.onPress as () => void)();
       await Promise.resolve();
     });
-    expect(onFeedback).toHaveBeenCalledWith("assistant-1", "positive");
-    expect(textOf(rendered())).toContain("Feedback saved");
+    expect(onFeedback).toHaveBeenCalledWith("assistant-1", "positive", undefined);
+    expect(
+      collect(rendered()).find(
+        (node) => node.props.accessibilityLabel === "Good answer",
+      )?.props.accessibilityState,
+    ).toEqual({ selected: true });
+
+    // Not good opens the reason chips; a reason saves through the same path.
+    await act(async () => {
+      (notGood?.props.onPress as () => void)();
+    });
+    const reason = collect(rendered()).find(
+      (node) => node.props.accessibilityLabel === "Ari feedback: Wrong numbers",
+    );
+    await act(async () => {
+      (reason?.props.onPress as () => void)();
+      await Promise.resolve();
+    });
+    expect(onFeedback).toHaveBeenLastCalledWith(
+      "assistant-1",
+      "negative",
+      "inaccurate",
+    );
+    expect(textOf(rendered())).toContain("Thanks, this helps Ari improve.");
   });
 });
 
 describe("#3355 Ari reply feedback controls", () => {
-  test("names the decision and both actions in visible text", () => {
-    expect(source).toContain("Was this useful?");
-    expect(source).toMatch(/>\s*Yes\s*<\/Text>/);
-    expect(source).toMatch(/>\s*Improve\s*<\/Text>/);
+  test("the retired 'Was this useful?' block is gone from the thread", () => {
+    expect(source).not.toContain("Was this useful?");
+    expect(source).not.toContain("feedbackButton");
   });
 
-  test("does not depend on thumbs icons that degrade to question marks on web", () => {
-    expect(source).not.toMatch(/ThumbsUp|ThumbsDown/);
-    expect(source).toContain('accessibilityLabel="This Ari reply was helpful"');
-    expect(source).toContain(
-      'accessibilityLabel="This Ari reply needs improvement"',
+  test("thumbs icons are real on web, never the question-mark fallback", () => {
+    expect(actionsSource).toMatch(/ThumbsUp/);
+    expect(actionsSource).toMatch(
+      /import \{[^}]*\bThumbsUp\b[^}]*\} from "\.\/ariAnswerIcons";/,
     );
+    expect(webActionIcons).toMatch(
+      /export const ThumbsUp = iconOf\(\s*require\("lucide-react\/dist\/esm\/icons\/thumbs-up\.js"\)/,
+    );
+    expect(webActionIcons).toMatch(
+      /export const ThumbsDown = iconOf\(\s*require\("lucide-react\/dist\/esm\/icons\/thumbs-down\.js"\)/,
+    );
+    // Never the whole icon barrel.
+    expect(webActionIcons).not.toMatch(/require\("lucide-react"\)/);
+    expect(actionsSource).toContain('accessibilityLabel="Good answer"');
+    expect(actionsSource).toContain('accessibilityLabel="Not a good answer"');
   });
 
   test("keeps a compact visual control with a 44px effective hit target", () => {
-    expect(source).toMatch(/feedbackButton:\s*\{[\s\S]*?minHeight: 34/);
-    expect(source.match(/hitSlop=\{5\}/g)).toHaveLength(2);
+    // 36 visible + 4 hitSlop each side = 44.
+    expect(actionsSource).toMatch(/width: ariThread\.actionBtn/);
+    expect(actionsSource).toMatch(
+      /HIT_SLOP = \{ top: 4, bottom: 4, left: 4, right: 4 \}/,
+    );
   });
 
   test("does not render generic tool-completion badges", () => {

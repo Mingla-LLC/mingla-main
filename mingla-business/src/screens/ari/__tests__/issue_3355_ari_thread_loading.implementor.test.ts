@@ -69,7 +69,8 @@ describe("#3355 Ari thread loading transition", () => {
 
     expect(progress?.props.accessibilityRole).toBe("progressbar");
     expect(progress?.props.accessibilityLiveRegion).toBe("polite");
-    expect(orb?.props).toMatchObject({ size: "md", thinking: true, decorative: true });
+    // #4599 — the orb takes one `state` prop (thinking → "think").
+    expect(orb?.props).toMatchObject({ size: "md", state: "think", decorative: true });
     expect(text).toContain("Opening conversation…");
   });
 

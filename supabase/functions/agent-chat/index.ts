@@ -31,6 +31,21 @@ import {
   buildAriTurnSystemPrompt,
 } from "../_shared/agentSystemPromptLegacy.ts";
 import {
+  ARI_EVENT_CHOICE_REQUIRED,
+  ARI_EVENT_SCOPED_READS,
+  type AriActiveBrand,
+  type AriBrandChoicePayload,
+  type AriBrandEvent,
+  ariBrandScopeDetail,
+  ariConfirmedBrandChoice,
+  ariConfirmedEventChoice,
+  type AriEventChoicePayload,
+  ariHostNamesBrand,
+  ariOfferingsWithNamedEvents,
+  wrapAriBrandScopedTool,
+  wrapAriEventScopedTool,
+} from "../_shared/ariNamedEventBinding.ts";
+import {
   ariTurnAgentTools,
   ariTurnToolDeclarations,
   ariTurnToolError,
@@ -101,6 +116,7 @@ import {
 } from "../_shared/money/proposeReadiness.ts";
 import {
   bindDiscountTargetDefault,
+  bindDiscountTicketScope,
   bindOwnerNoteProposal,
   bindProposalTimezone,
 } from "../_shared/agentAri10xTools.ts";
@@ -271,6 +287,7 @@ import {
   ariProposalMatchesStatedScope,
   ariRequirementClarification,
   type AriRequirementReconciliation,
+  ariScopeHistoryLine,
   ariScopeTextForTurn,
   ariStructuredReconciliation,
   blockingAriRequirement,
@@ -389,6 +406,9 @@ import {
   isDirectEventSettingsRequest,
   isEventSettingsRequest,
   preserveOwnerUncertainty,
+  previousEventSettingsSelection,
+  repairReadReply,
+  splitBackedAbsence,
 } from "../_shared/ariAnswerShape.ts";
 import {
   composeAriCapabilitiesAnswer,
@@ -430,11 +450,13 @@ import {
   memoryClaimWithoutSave,
   previousTurnText,
   recentRecordEvidence,
+  REPLY_EMPTY_AFTER_CHECK,
   replyClaimsMemorySave,
   verifyAriTruthClaims,
 } from "../_shared/ariClaimCheck.ts";
 import { objectStatusReadPlan } from "../_shared/ariStatusRead.ts";
 import {
+  DISCOUNT_PROPOSAL_REFUSED_CODE,
   groundedDiscountProposalArgs,
   withHostStatedDiscountCode,
 } from "../_shared/ariDiscountArgs.ts";
@@ -2281,6 +2303,9 @@ async function handle(req: Request): Promise<Response> {
     commitPendingTurnBase({
       ...args,
       callerClient: userClient,
+      activeBrand: activeBrand?.id
+        ? { id: activeBrand.id, name: activeBrand.name ?? null }
+        : null,
       brief: args.brief ?? conversationBriefForCommit,
       briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
       requirements: args.requirements ?? turnRequirements,
@@ -4203,14 +4228,150 @@ async function handle(req: Request): Promise<Response> {
     const history = standaloneResearch
       ? chronologicalHistory
       : selectAriHistoryWindow(mergedHistory); // oldest -> newest
-    const proposalScopeText = ariScopeTextForTurn(
-      history.map((row) => ({
-        role: row.role,
-        text: typeof (row.content as { text?: unknown } | null)?.text ===
+    // #4599 (I-ARI-EVENT-READ-MATCHES-NAMED-EVENT): every event-scoped read
+    // this turn is bound by the server to the event the host named, resolved
+    // from the brand's real events, never from a model-guessed id.
+    type NamedEventCandidates = {
+      brandName: string | null;
+      events: ReadonlyArray<AriBrandEvent & { kind: string; status: string }>;
+    };
+    const brandEventsByBrand = new Map<string, Promise<NamedEventCandidates>>();
+    const loadNamedEventCandidates = async (
+      eventId: string | null,
+    ): Promise<NamedEventCandidates> => {
+      let brandId = activeBrand?.id ?? null;
+      let brandName = activeBrand?.name ?? null;
+      if (!brandId && eventId) {
+        const { data, error } = await userClient.from("events")
+          .select("brand_id, brands(name)")
+          .eq("id", eventId)
+          .maybeSingle();
+        if (error) {
+          throw new ToolError(
+            "TENANT_SCOPE_UNAVAILABLE",
+            "Couldn't confirm which event this is.",
+          );
+        }
+        brandId = typeof data?.brand_id === "string" ? data.brand_id : null;
+        const joined = (data as { brands?: unknown } | null)?.brands;
+        const brandRow = Array.isArray(joined) ? joined[0] : joined;
+        brandName = typeof (brandRow as { name?: unknown } | null)?.name ===
             "string"
-          ? String((row.content as { text: string }).text)
-          : "",
-      })),
+          ? (brandRow as { name: string }).name
+          : null;
+      }
+      if (!brandId) return { brandName, events: [] };
+      let pending = brandEventsByBrand.get(brandId);
+      if (!pending) {
+        pending = (async () => {
+          const { data, error } = await userClient.from("events")
+            .select("id, title, event_type, status")
+            .eq("brand_id", brandId)
+            .is("deleted_at", null)
+            .limit(500);
+          if (error) {
+            throw new ToolError(
+              "TENANT_SCOPE_UNAVAILABLE",
+              "Couldn't confirm which event this is.",
+            );
+          }
+          return {
+            brandName,
+            events: ((data ?? []) as Array<
+              {
+                id: unknown;
+                title: unknown;
+                event_type: unknown;
+                status: unknown;
+              }
+            >).flatMap((row) =>
+              typeof row.id === "string" && typeof row.title === "string"
+                ? [{
+                  id: row.id,
+                  title: row.title,
+                  kind: typeof row.event_type === "string"
+                    ? row.event_type
+                    : "event",
+                  status: typeof row.status === "string"
+                    ? row.status
+                    : "unknown",
+                }]
+                : []
+            ),
+          };
+        })();
+        brandEventsByBrand.set(brandId, pending);
+        pending.catch(() => brandEventsByBrand.delete(brandId!));
+      }
+      return await pending;
+    };
+    // A plain "yes" to "Did you mean X?" reads X, whatever id the model
+    // passes; a new ask this turn is stored with Ari's question.
+    const confirmedEventChoice = ariConfirmedEventChoice(
+      semanticMessage,
+      mergedHistory,
+    );
+    let pendingEventChoice: AriEventChoicePayload | null = null;
+    // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a brand-scoped read
+    // naming another brand the host didn't name asks "Did you mean <this
+    // brand>?"; a plain "yes" reads this chat's brand.
+    let pendingBrandChoice: AriBrandChoicePayload | null = null;
+    const confirmedBrandChoice = activeBrand?.id
+      ? ariConfirmedBrandChoice(semanticMessage, mergedHistory)
+      : null;
+    const eventChoiceStructured = (): Record<string, unknown> | undefined =>
+      pendingEventChoice || pendingBrandChoice
+        ? {
+          ...(pendingEventChoice
+            ? { ari_event_choice: pendingEventChoice }
+            : {}),
+          ...(pendingBrandChoice
+            ? { ari_brand_choice: pendingBrandChoice }
+            : {}),
+        }
+        : undefined;
+    const loadOtherBrandName = async (
+      brandId: string,
+    ): Promise<string | null> => {
+      const { data, error } = await userClient.from("brands")
+        .select("name")
+        .eq("id", brandId)
+        .maybeSingle();
+      return !error && typeof data?.name === "string" ? data.name : null;
+    };
+    const findTurnTool = (name: string, understandFirstOn: boolean) =>
+      wrapAriBrandScopedTool(
+        wrapAriEventScopedTool(findAriTurnTool(name, understandFirstOn), {
+          ownerText: semanticMessage,
+          confirmedEventId: confirmedEventChoice?.event_id ?? null,
+          loadBrandEvents: loadNamedEventCandidates,
+          onChoice: (choice) => {
+            pendingEventChoice = choice;
+          },
+        }),
+        {
+          ownerText: semanticMessage,
+          activeBrand: activeBrand?.id
+            ? { id: activeBrand.id, name: activeBrand.name ?? null }
+            : null,
+          confirmedActive: confirmedBrandChoice?.brand_id === activeBrand?.id,
+          loadBrandName: loadOtherBrandName,
+          onChoice: (choice) => {
+            pendingBrandChoice = choice;
+          },
+          onCheck: (check) => {
+            // Brand ids only, so the next wrong-brand case can be proven.
+            console.log(
+              "[agent-chat] brand scope check",
+              JSON.stringify({ attempt_id: attemptId, ...check }),
+            );
+          },
+        },
+      );
+    // #4599 retest 19: the owner words since the last discount card, so a
+    // ticket type named before the model's "Which event?" still counts.
+    const proposalScopeText = ariScopeTextForTurn(
+      mergedHistory.map(ariScopeHistoryLine),
       semanticMessage,
     );
     const brandIds = activeBrand ? [activeBrand.id] : [];
@@ -4447,6 +4608,41 @@ async function handle(req: Request): Promise<Response> {
           : null;
       } else {
         payoutReady = null;
+      }
+    }
+    // #4599 root fix: the prompt lists only the 12 newest events. Add every
+    // brand event the host's words refer to, with its id, so the model can
+    // pass the right one (production: Detty December Weekend was missing).
+    if (activeBrand) {
+      try {
+        const brandEvents = await loadNamedEventCandidates(null);
+        const withNamed = ariOfferingsWithNamedEvents({
+          offerings,
+          brandEvents: brandEvents.events,
+          ownerText: semanticMessage,
+          brandName: brandEvents.brandName,
+          toOffering: (event) => ({
+            id: event.id,
+            title: String(event.title).slice(0, 80),
+            kind: event.kind,
+            status: event.status,
+            ticketSummary: null,
+            pricingSummary: null,
+          }),
+        });
+        offerings.push(...withNamed.slice(offerings.length));
+      } catch (namedEventsError) {
+        // The verify guard still checks every event read; only the prompt
+        // hint is missing.
+        console.warn(
+          "[agent-chat] named-event prompt context unavailable",
+          JSON.stringify({
+            issue: "4599",
+            code: namedEventsError instanceof ToolError
+              ? namedEventsError.code
+              : "READ_FAILED",
+          }),
+        );
       }
     }
     const namedOffering = findAriNamedOffering(
@@ -5365,7 +5561,7 @@ async function handle(req: Request): Promise<Response> {
       : null;
     let capabilityGap = initialCapabilityGap;
     if (initialCapabilityGap) {
-      const guideTool = findAriTurnTool("search_mingla_guide", understandFirst);
+      const guideTool = findTurnTool("search_mingla_guide", understandFirst);
       if (guideTool) {
         try {
           turnMeter.startPhase("tools");
@@ -5463,7 +5659,7 @@ async function handle(req: Request): Promise<Response> {
       });
     }
     const hintedRegisteredTool = w1ToolSelection.on && requestToolHint
-      ? findAriTurnTool(requestToolHint, understandFirst)
+      ? findTurnTool(requestToolHint, understandFirst)
       : undefined;
     const turnTargetToolName = turnRoute.targetTool ??
       hintedRegisteredTool?.name ?? null;
@@ -6128,7 +6324,7 @@ ${boundedAgentContext}
           if (!selectedTools.some((tool) => tool.name === call.name)) {
             return "unknown";
           }
-          const tool = findAriTurnTool(call.name, understandFirst);
+          const tool = findTurnTool(call.name, understandFirst);
           if (!tool) return "unknown";
           if (isAriTurnAgentStateCall(call.name, understandFirst)) {
             return "agent_state";
@@ -6347,7 +6543,7 @@ ${boundedAgentContext}
             }
             : null),
         executeTool: async (call) => {
-          const tool = findAriTurnTool(call.name, understandFirst);
+          const tool = findTurnTool(call.name, understandFirst);
           if (!tool) {
             throw new ToolError(
               "UNKNOWN_TOOL",
@@ -6641,7 +6837,7 @@ ${boundedAgentContext}
             resumed: true,
           });
         }
-        const tool = findAriTurnTool(loopResult.toolCall.name, understandFirst);
+        const tool = findTurnTool(loopResult.toolCall.name, understandFirst);
         if (!tool) {
           return errorResponse(
             500,
@@ -7074,7 +7270,7 @@ ${boundedAgentContext}
       // plan, honest stop words, the copy fallback) is already true state.
       const modelAuthoredLoopText = !websiteSetupPresentation && !launchPlan &&
         loopResult.kind === "text" && copyLint.ok;
-      const safeLoopText = modelAuthoredLoopText
+      const checkedLoopText = modelAuthoredLoopText
         ? await guardReplyClaims({
           understandFirst,
           text: lintedLoopText,
@@ -7094,6 +7290,20 @@ ${boundedAgentContext}
           onVerification: emitTurnVerification,
         })
         : lintedLoopText;
+      // #4599: the host named an event the server could not pin down and no
+      // event-scoped read succeeded: the reply is the server's question.
+      const loopEventChoice = loopResult.observations.find((observation) =>
+        observation.error?.code === ARI_EVENT_CHOICE_REQUIRED
+      );
+      const loopAsksEventChoice = Boolean(
+        loopEventChoice?.error &&
+          !loopResult.observations.some((observation) =>
+            !observation.error && ARI_EVENT_SCOPED_READS.has(observation.tool)
+          ),
+      );
+      const safeLoopText = loopAsksEventChoice && loopEventChoice?.error
+        ? loopEventChoice.error.message
+        : checkedLoopText;
       const guideCitations = ariGuideCitations(loopResult.observations);
       const resumedState = interruptionState.status === "interrupted"
         ? resumeInterruption(interruptionState)
@@ -7177,6 +7387,7 @@ ${boundedAgentContext}
         // #3355 Wave A: the parked run's Resume card stays the current one.
         ...(flowParked ? { flowState: flowParked.state } : {}),
         structuredData: {
+          ...(loopAsksEventChoice ? eventChoiceStructured() : {}),
           ...(loopRendition ? { rendition: loopRendition } : {}),
           ...(w3ShapesOn
             ? {
@@ -7250,7 +7461,7 @@ ${boundedAgentContext}
       })
       : null;
     if (directRead) {
-      const directTool = findAriTurnTool(directRead.name, understandFirst);
+      const directTool = findTurnTool(directRead.name, understandFirst);
       const directActivity = readToolActivity(directRead.name);
       if (
         directTool &&
@@ -7271,6 +7482,11 @@ ${boundedAgentContext}
                 step_key: "read",
                 ...directActivity,
                 ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                ...ariBrandScopeDetail(
+                  directRead.name,
+                  directRead.args,
+                  activeBrand?.id,
+                ),
               }
               : null,
           })
@@ -7285,6 +7501,7 @@ ${boundedAgentContext}
         );
         turnMeter.startPhase("tools");
         let directResult: unknown;
+        let directEventChoice: string | null = null;
         try {
           directResult = await directTool.executor(
             directRead.args,
@@ -7292,8 +7509,33 @@ ${boundedAgentContext}
             userId,
             { operationId: null },
           );
+        } catch (directError) {
+          // #4599: a named event the server cannot pin down gets a question.
+          if (
+            !(directError instanceof ToolError) ||
+            directError.code !== ARI_EVENT_CHOICE_REQUIRED
+          ) throw directError;
+          directEventChoice = directError.message;
         } finally {
           turnMeter.endPhase("tools");
+        }
+        if (directEventChoice !== null) {
+          return await commitTextTurn({
+            understandFirst,
+            client: serviceClient,
+            userId,
+            conversationId,
+            clientTurnId: body.client_turn_id,
+            previousState: taskState,
+            nextState: taskState,
+            expectedRevision: taskStateRevision,
+            previousSummary: conversationSummary,
+            text: directEventChoice,
+            classification: "event_choice_required",
+            startedAt: turnStartedAt,
+            meter: turnMeter,
+            structuredData: eventChoiceStructured(),
+          });
         }
         if (directActivity) {
           finishAriActivityStep(attemptId, directActivity.label_key, "ok");
@@ -7354,8 +7596,12 @@ ${boundedAgentContext}
             }),
         });
         const directText = answer.textResponse?.trim() ||
-          deterministicReadAnswer(directTool.name, directResult);
-        const safeDirectText = await guardReplyClaims({
+          deterministicReadAnswer(
+            directTool.name,
+            directResult,
+            activeBrand?.name ?? null,
+          );
+        const checkedDirectText = await guardReplyClaims({
           understandFirst,
           text: directText,
           history,
@@ -7377,6 +7623,14 @@ ${boundedAgentContext}
           turnStartedAt,
           meter: turnMeter,
           onVerification: emitTurnVerification,
+        });
+        // #4599: a reply the claim check left with no fact is not an answer.
+        const safeDirectText = repairReadReply({
+          text: checkedDirectText,
+          toolName: directTool.name,
+          result: directResult,
+          brandName: activeBrand?.name ?? null,
+          emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
         });
         const directRendition = buildToolReadRendition({
           toolName: directTool.name,
@@ -7481,7 +7735,7 @@ ${boundedAgentContext}
               },
             });
           }
-          const readTool = findAriTurnTool(toolName, understandFirst);
+          const readTool = findTurnTool(toolName, understandFirst);
           if (!readTool || !isReadOnlyAgentToolCall(toolName, args)) {
             throw new ToolError(
               "TOOL_UNAVAILABLE",
@@ -7539,7 +7793,14 @@ ${boundedAgentContext}
           upcoming_only: false,
           limit: 50,
         });
-        const planned = eventSettingsReadAfterList(semanticMessage, listed);
+        const planned = eventSettingsReadAfterList(
+          semanticMessage,
+          listed,
+          // #4599: the untruncated rows. The model window bounds each
+          // tool_results value to 1,500 chars, which drops tool_name for any
+          // real settings read; the fresh list above still authorizes reuse.
+          previousEventSettingsSelection(mergedHistory),
+        );
         if (!planned || planned.kind === "clarify") {
           const text = planned?.kind === "clarify"
             ? planned.text
@@ -7865,7 +8126,7 @@ ${boundedAgentContext}
       return await commitModelFlowStart(gemini.toolCall.args);
     }
     if (gemini.toolCall && w1ToolSelection.on) {
-      const registered = findAriTurnTool(gemini.toolCall.name, understandFirst);
+      const registered = findTurnTool(gemini.toolCall.name, understandFirst);
       const needsReselect = gemini.toolCall.name === "request_tools" ||
         Boolean(registered && !singleOfferedToolNames.has(registered.name));
       if (needsReselect) {
@@ -7992,7 +8253,7 @@ ${boundedAgentContext}
         (gemini.toolCalls?.length ?? 0) <= 3
       ? (gemini.toolCalls ?? []).map((call, index, calls) => ({
         call,
-        tool: findAriTurnTool(call.name, understandFirst),
+        tool: findTurnTool(call.name, understandFirst),
         activityIndex: index + 1,
         activityTotal: calls.length,
       }))
@@ -8025,6 +8286,11 @@ ${boundedAgentContext}
                 index: activityIndex,
                 total: activityTotal,
                 ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                ...ariBrandScopeDetail(
+                  readTool.name,
+                  call.args,
+                  activeBrand?.id,
+                ),
               }
               : null,
           });
@@ -8219,7 +8485,7 @@ ${boundedAgentContext}
         };
       }
       const modelToolCall = gemini.toolCall;
-      let tool = findAriTurnTool(modelToolCall.name, understandFirst);
+      let tool = findTurnTool(modelToolCall.name, understandFirst);
       if (!tool) {
         return errorResponse(
           500,
@@ -8375,6 +8641,11 @@ ${boundedAgentContext}
                   step_key: "read",
                   ...toolActivity,
                   ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                  ...ariBrandScopeDetail(
+                    tool.name,
+                    modelToolCall.args,
+                    activeBrand?.id,
+                  ),
                 }
                 : null,
             })
@@ -8545,7 +8816,7 @@ ${boundedAgentContext}
           let answerTextOverride: string | null = null;
           const modelSecondCall = followup?.toolCall;
           const modelSecondTool = modelSecondCall
-            ? findAriTurnTool(modelSecondCall.name, understandFirst)
+            ? findTurnTool(modelSecondCall.name, understandFirst)
             : null;
           const modelSecondRead = modelSecondTool && modelSecondCall &&
               isReadOnlyAgentToolCall(
@@ -8560,7 +8831,11 @@ ${boundedAgentContext}
             }
             : null;
           const plannedSettings = tool.name === "list_events"
-            ? eventSettingsReadAfterList(semanticMessage, result)
+            ? eventSettingsReadAfterList(
+              semanticMessage,
+              result,
+              previousEventSettingsSelection(mergedHistory),
+            )
             : null;
           if (plannedSettings?.kind === "clarify" && !modelSecondRead) {
             answerTextOverride = plannedSettings.text;
@@ -8569,7 +8844,7 @@ ${boundedAgentContext}
             ? modelSecondRead
             : plannedSettings?.kind === "read"
             ? {
-              tool: findAriTurnTool("get_event_settings", understandFirst),
+              tool: findTurnTool("get_event_settings", understandFirst),
               args: { event_id: plannedSettings.eventId },
               thoughtSignature: undefined,
               fromModel: false,
@@ -8597,6 +8872,11 @@ ${boundedAgentContext}
                     step_key: "read",
                     ...secondActivity,
                     ...(activeBrand?.name ? { subject: activeBrand.name } : {}),
+                    ...ariBrandScopeDetail(
+                      secondTool.name,
+                      requestedSecondArgs,
+                      activeBrand?.id,
+                    ),
                   },
                 });
               }
@@ -8723,7 +9003,11 @@ ${boundedAgentContext}
                 answerTextOverride = secondTool.name ===
                     "get_event_settings"
                   ? deterministicEventSettingsAnswer(secondResult)
-                  : deterministicReadAnswer(secondTool.name, secondResult);
+                  : deterministicReadAnswer(
+                    secondTool.name,
+                    secondResult,
+                    activeBrand?.name ?? null,
+                  );
               }
             } catch (error) {
               const code = error instanceof ToolError
@@ -8761,9 +9045,16 @@ ${boundedAgentContext}
                 nextState: taskState,
                 expectedRevision: taskStateRevision,
                 previousSummary: conversationSummary,
-                text:
-                  "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
-                classification: "event_settings_read_failed",
+                text: code === ARI_EVENT_CHOICE_REQUIRED &&
+                    error instanceof ToolError
+                  ? error.message
+                  : "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
+                classification: code === ARI_EVENT_CHOICE_REQUIRED
+                  ? "event_choice_required"
+                  : "event_settings_read_failed",
+                structuredData: code === ARI_EVENT_CHOICE_REQUIRED
+                  ? eventChoiceStructured()
+                  : undefined,
                 startedAt: turnStartedAt,
                 meter: turnMeter,
               });
@@ -8861,12 +9152,16 @@ ${boundedAgentContext}
           if (answerIssue) {
             answerText = answerTool.name === "get_event_settings"
               ? deterministicEventSettingsAnswer(answerResult)
-              : deterministicReadAnswer(answerTool.name, answerResult);
+              : deterministicReadAnswer(
+                answerTool.name,
+                answerResult,
+                activeBrand?.name ?? null,
+              );
           }
           // #3355 rework 2 (I-ARI-CLAIM-MATCHES-RECEIPT, structural): the
           // read's own card shows the data; the model's words about it never
           // state a write's status.
-          const text = answerText
+          const checkedAnswerText = answerText
             ? await guardReplyClaims({
               understandFirst,
               text: answerText,
@@ -8890,9 +9185,23 @@ ${boundedAgentContext}
               meter: turnMeter,
               onVerification: emitTurnVerification,
             })
-            : answerTool.name === "get_event_settings"
-            ? deterministicEventSettingsAnswer(answerResult)
-            : deterministicReadAnswer(answerTool.name, answerResult);
+            : "";
+          // #4599: after the claim check, a reply with no fact left in it
+          // (empty, filler or only an offer) becomes the read's own answer.
+          // #4599: when the turn read one named event and then a lookup, the
+          // reply is repaired from (and names) the event read, not the lookup.
+          const eventRead = ARI_EVENT_SCOPED_READS.has(answerTool.name)
+            ? { toolName: answerTool.name, result: answerResult }
+            : ARI_EVENT_SCOPED_READS.has(tool.name)
+            ? { toolName: tool.name, result }
+            : { toolName: answerTool.name, result: answerResult };
+          const text = repairReadReply({
+            text: checkedAnswerText,
+            toolName: eventRead.toolName,
+            result: eventRead.result,
+            brandName: activeBrand?.name ?? null,
+            emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
+          });
           await assertAttemptRunning(
             serviceClient,
             attemptId,
@@ -8974,6 +9283,26 @@ ${boundedAgentContext}
                 "TURN_STOPPED",
                 "Ari stopped. Your message is still here.",
               );
+            }
+            // #4599: the host named an event the server could not pin to
+            // one of the brand's events. Ask; never answer about another.
+            if (err.code === ARI_EVENT_CHOICE_REQUIRED) {
+              return await commitTextTurn({
+                understandFirst,
+                client: serviceClient,
+                userId,
+                conversationId,
+                clientTurnId: body.client_turn_id,
+                previousState: taskState,
+                nextState: taskState,
+                expectedRevision: taskStateRevision,
+                previousSummary: conversationSummary,
+                text: err.message,
+                classification: "event_choice_required",
+                startedAt: turnStartedAt,
+                meter: turnMeter,
+                structuredData: eventChoiceStructured(),
+              });
             }
             if (readInterruption) {
               const { data: failureToolMessageId } = await serviceClient.rpc(
@@ -9673,7 +10002,29 @@ async function statedSlotStage(args: {
  * failed or slow check is the narrow fallback strip. It is one of the
  * turn's model calls and runs inside the 55 s deadline.
  */
-async function guardReplyClaims(args: {
+type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0];
+
+/**
+ * #4599: an absence sentence that an empty, successful read in this turn
+ * backs ("I couldn't find any events for Lagos Live.") is evidence, not a
+ * claim; it stays verbatim and only the rest of the reply is checked.
+ */
+async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+  const { backed, rest } = splitBackedAbsence(
+    args.text,
+    args.observations ?? [],
+  );
+  if (backed.length === 0) return await guardReplyClaimsChecked(args);
+  const checkedRest = rest.trim()
+    ? await guardReplyClaimsChecked({ ...args, text: rest })
+    : "";
+  const restText = checkedRest.trim() === REPLY_EMPTY_AFTER_CHECK
+    ? ""
+    : checkedRest.trim();
+  return [backed.join(" "), restText].filter(Boolean).join(" ");
+}
+
+async function guardReplyClaimsChecked(args: {
   /** #3355 rework 8: off skips model-backed checking but keeps deterministic truth and uncertainty safety. */
   understandFirst: boolean;
   text: string;
@@ -9972,11 +10323,27 @@ async function discountTargetTitles(
       }),
     ),
   ].slice(0, 20);
-  if (ids.length === 0) return null;
-  const { data, error } = await client.from("events")
-    .select("id,title")
-    .eq("brand_id", brandId)
-    .in("id", ids);
+  const tierIds = [
+    ...new Set(
+      targets.flatMap((raw) => {
+        const target = raw && typeof raw === "object" && !Array.isArray(raw)
+          ? raw as Record<string, unknown>
+          : null;
+        return target?.target_kind === "ticket_type" &&
+            typeof target.target_id === "string" &&
+            /^[0-9a-f-]{36}$/i.test(target.target_id)
+          ? [target.target_id]
+          : [];
+      }),
+    ),
+  ].slice(0, 20);
+  if (ids.length === 0 && tierIds.length === 0) return null;
+  const { data, error } = ids.length === 0
+    ? { data: [], error: null }
+    : await client.from("events")
+      .select("id,title")
+      .eq("brand_id", brandId)
+      .in("id", ids);
   if (error || !data) {
     console.warn(
       "[agent-chat] discount target titles unavailable",
@@ -9988,6 +10355,34 @@ async function discountTargetTitles(
   for (const row of data as Array<Record<string, unknown>>) {
     if (typeof row.id === "string" && typeof row.title === "string") {
       out[row.id] = row.title.slice(0, 120);
+    }
+  }
+  // #4599 B4: the card names the ticket types a code covers ("Regular
+  // tickets, Tinoe's Night"), not just "One ticket type".
+  if (tierIds.length > 0) {
+    const { data: tiers, error: tierError } = await client.from("ticket_types")
+      .select("id,name,events!inner(title,brand_id)")
+      .in("id", tierIds)
+      .eq("events.brand_id", brandId);
+    if (tierError || !tiers) {
+      console.warn(
+        "[agent-chat] discount ticket titles unavailable",
+        JSON.stringify({ code: tierError?.code ?? null }),
+      );
+    } else {
+      for (const row of tiers as Array<Record<string, unknown>>) {
+        const joined = row.events as unknown;
+        const event = (Array.isArray(joined) ? joined[0] : joined) as
+          | { title?: unknown }
+          | null;
+        if (typeof row.id !== "string" || typeof row.name !== "string") {
+          continue;
+        }
+        const eventTitle = typeof event?.title === "string"
+          ? `, ${event.title}`
+          : "";
+        out[row.id] = `${row.name} tickets${eventTitle}`.slice(0, 120);
+      }
     }
   }
   return Object.keys(out).length > 0 ? out : null;
@@ -10091,6 +10486,8 @@ async function commitPendingTurnBase(args: {
   pendingClient: SupabaseClient;
   /** Caller JWT client: proposal previews must obey the same RLS as Host. */
   callerClient: SupabaseClient;
+  /** #4599 B3: the chat's brand; a proposal for another brand asks first. */
+  activeBrand?: AriActiveBrand | null;
   userId: string;
   conversationId: string;
   clientTurnId: string;
@@ -10149,20 +10546,159 @@ async function commitPendingTurnBase(args: {
   const { data: scopeRows, error: scopeRowsError } = await args.client.from(
     "agent_messages",
   )
-    .select("role,content,client_turn_id,created_at")
+    .select("role,content,tool_calls,tool_results,client_turn_id,created_at")
     .eq("conversation_id", args.conversationId)
     .or(`client_turn_id.is.null,client_turn_id.neq.${args.clientTurnId}`)
     .order("created_at", { ascending: false })
-    .limit(4);
+    .limit(128);
+  // #4599 retest 19: owner words since the last discount card (bounded).
   const scopeText = ariScopeTextForTurn(
-    (scopeRows ?? []).reverse().map((row) => ({
-      role: row.role,
-      text: typeof (row.content as { text?: unknown } | null)?.text === "string"
-        ? String((row.content as { text: string }).text)
-        : "",
-    })),
+    (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
     args.scopeText,
   );
+  // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a proposal for a
+  // brand other than the chat's, which the host didn't name, asks first.
+  const otherBrandIds = args.activeBrand
+    ? [
+      ...new Set(
+        [
+          args.toolArgs,
+          ...(args.batchItems ?? []).map((item) => item.args),
+        ].flatMap((item) =>
+          typeof item?.brand_id === "string" &&
+            item.brand_id !== args.activeBrand?.id
+            ? [item.brand_id]
+            : []
+        ),
+      ),
+    ]
+    : [];
+  for (const otherBrandId of otherBrandIds) {
+    const { data: otherBrand, error: otherBrandError } = await args
+      .callerClient.from("brands").select("name").eq("id", otherBrandId)
+      .maybeSingle();
+    const otherName = !otherBrandError &&
+        typeof otherBrand?.name === "string"
+      ? otherBrand.name
+      : null;
+    const named = ariHostNamesBrand(
+      scopeText,
+      otherName,
+      args.activeBrand?.name ?? null,
+    );
+    console.log(
+      "[agent-chat] brand scope check",
+      JSON.stringify({
+        tool_name: args.toolName,
+        active_brand_id: args.activeBrand?.id ?? null,
+        requested_brand_id: otherBrandId,
+        outcome: named ? "run_named" : "ask",
+      }),
+    );
+    if (named) continue;
+    const active = args.activeBrand?.name?.trim() || "this brand";
+    return await commitTextTurnBase({
+      understandFirst: args.understandFirst,
+      client: args.client,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      clientTurnId: args.clientTurnId,
+      previousState: args.previousState,
+      nextState: args.previousState,
+      expectedRevision: args.expectedRevision,
+      previousSummary: args.previousSummary,
+      text:
+        `Did you mean ${active}? This chat is on ${active}, so I haven't set up a change for another brand.`,
+      classification: `${args.classification}_brand_question`,
+      brief: args.brief,
+      briefBrandId: args.briefBrandId,
+      startedAt: args.startedAt,
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      pace: args.pace,
+      legacyPaceHold: args.legacyPaceHold,
+      clientStreams: args.clientStreams,
+      scheduleHousekeeping: args.scheduleHousekeeping,
+    });
+  }
+  // #4599 B4 (I-ARI-DISCOUNT-NAMED-TIER-ONLY): every discount proposal path
+  // ends here. A code the host limited to a ticket type targets only that
+  // ticket type, or Ari asks; a whole-event code is never built for it.
+  // #4599 retest 18 (P1c): the events each proposal is for, read before any
+  // narrowing, so the scope backstop can hold a ticket type to its event.
+  const codeEventIdsOf = (item: Record<string, unknown>): string[] =>
+    Array.isArray(item.targets)
+      ? item.targets.flatMap((raw) => {
+        const target = raw && typeof raw === "object" && !Array.isArray(raw)
+          ? raw as Record<string, unknown>
+          : null;
+        return target?.target_kind === "event" &&
+            typeof target.target_id === "string"
+          ? [target.target_id]
+          : [];
+      })
+      : [];
+  const codeEventIds = new Map<number, string[]>(
+    (args.batchItems?.length
+      ? args.batchItems
+      : [{ index: 0, args: args.toolArgs }]).map((item) => [
+        item.index,
+        codeEventIdsOf(item.args),
+      ]),
+  );
+  if (args.toolName === "create_discount") {
+    try {
+      if (args.batchItems?.length) {
+        const bound: AriBatchProposal["items"] = [];
+        for (const item of args.batchItems) {
+          bound.push({
+            index: item.index,
+            args: await bindDiscountTicketScope(
+              args.toolName,
+              item.args,
+              args.callerClient,
+              scopeText,
+            ),
+          });
+        }
+        args.batchItems = bound;
+      } else {
+        args.toolArgs = await bindDiscountTicketScope(
+          args.toolName,
+          args.toolArgs,
+          args.callerClient,
+          scopeText,
+        );
+      }
+    } catch (err: unknown) {
+      if (
+        !(err instanceof ToolError) ||
+        err.code !== DISCOUNT_PROPOSAL_REFUSED_CODE
+      ) throw err;
+      return await commitTextTurnBase({
+        understandFirst: args.understandFirst,
+        client: args.client,
+        userId: args.userId,
+        conversationId: args.conversationId,
+        clientTurnId: args.clientTurnId,
+        previousState: args.previousState,
+        nextState: args.previousState,
+        expectedRevision: args.expectedRevision,
+        previousSummary: args.previousSummary,
+        text: err.message,
+        classification: `${args.classification}_ticket_scope_question`,
+        brief: args.brief,
+        briefBrandId: args.briefBrandId,
+        startedAt: args.startedAt,
+        meter: args.meter,
+        activityDetail: args.activityDetail,
+        pace: args.pace,
+        legacyPaceHold: args.legacyPaceHold,
+        clientStreams: args.clientStreams,
+        scheduleHousekeeping: args.scheduleHousekeeping,
+      });
+    }
+  }
   const proposalStatedScope = await resolveAriStatedScope(
     args.client,
     args.brandId ?? null,
@@ -10178,6 +10714,7 @@ async function commitPendingTurnBase(args: {
           hostText: scopeText,
           statedScope: proposalStatedScope,
           scopeReadFailed: Boolean(scopeRowsError),
+          codeEventIds: codeEventIds.get(item.index) ?? [],
         })
       ).find((issue) => issue !== null) ?? null;
   if (scopeIssue) {
@@ -10233,7 +10770,11 @@ async function commitPendingTurnBase(args: {
     { ...args.toolArgs, ...baseProposalContext },
     {
       satisfiedKeys: !scopeRowsError &&
-          ariProposalMatchesStatedScope(args.toolArgs, proposalStatedScope)
+          ariProposalMatchesStatedScope(
+            args.toolArgs,
+            proposalStatedScope,
+            codeEventIds.get(0) ?? [],
+          )
         ? (args.requirements ?? []).filter((item) => item.kind === "scope").map(
           (item) => item.key,
         )

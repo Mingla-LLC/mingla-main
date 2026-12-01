@@ -65,9 +65,12 @@ describe("ORCH-1057 · Item A — Ember Send button", () => {
     expect(inputBar).toMatch(
       /const\s+canSend\s*=\s*isAriSendReady\(text,\s*hasReadyAttachments,\s*disabled,\s*sendDisabled\)/,
     );
-    // ...and that drives both the Pressable disabled prop and a11y state.
-    expect(inputBar).toContain("disabled={!canSend}");
-    expect(inputBar).toContain("accessibilityState={{ disabled: !canSend }}");
+    // ...and that drives both the Pressable disabled prop and a11y state
+    // (Stop is the one live control while Ari works).
+    expect(inputBar).toContain("disabled={!showStop && !canSend}");
+    expect(inputBar).toContain(
+      "accessibilityState={{ disabled: !showStop && !canSend }}",
+    );
   });
 
   it("gates the send-moment micro-interaction behind useReducedMotion()", () => {

@@ -95,11 +95,10 @@ describe("ORCH-1101 REWORK · #1 guard — separator never reads undefined trail
     expect(messageList).not.toMatch(/lead\.tail === false/); // superseded predicate stays gone
   });
 
-  it("guards speakerOf against null/undefined items", () => {
-    expect(messageList).toMatch(
-      /function speakerOf\(item: ListItem \| null \| undefined\)/,
-    );
-    expect(messageList).toMatch(/if \(!item\) return null/);
+  it("guards the separator against a null/undefined leading item", () => {
+    // #4599 — speakerOf() went with the per-bubble orb grouping; the
+    // separator's own guard is what keeps an undefined lead from crashing.
+    expect(messageList).toMatch(/lead\?\.gapAbove \?\? ariThread\.gapTurn/);
   });
 });
 
@@ -187,15 +186,15 @@ describe("ORCH-1101 REWORK · #3 — thinking signal shows while sending", () =>
     // truthful activity callout, driven by the live turn rather than by the
     // mutation flag — the point of D-1 (the callout ends with its work). Still
     // derived, never a standalone useState (see ADV-R2).
-    expect(chatScreen).toMatch(/isThinking=\{!!chat\.activeTurn\}/);
-    expect(chatScreen).toMatch(
-      /renderThinking=\{\(\) =>\s*chat\.activeTurn\s*\?\s*\(/,
-    );
-    expect(chatScreen).toMatch(/<AriActivity/);
+    // #4599 — the live turn is handed to the thread, which draws it INSIDE
+    // its turn (header above the answer), not as a row below it.
+    expect(chatScreen).toMatch(/activeTurn=\{chat\.activeTurn\}/);
+    expect(chatScreen).not.toMatch(/<AriActivity/);
   });
 
   it("MessageList renders the thinking row and StreamingText respects reduced motion", () => {
-    expect(messageList).toMatch(/if \(item\.kind === "thinking"\)/);
+    expect(messageList).toMatch(/owner\.live = activeTurn/);
+    expect(messageList).toMatch(/<AriTurnHeader/);
     const streaming = read(path.join(ARI_DIR, "StreamingText.tsx"));
     expect(streaming).toMatch(/useReducedMotion\(\)/);
     expect(streaming).toMatch(/if \(visible && !reduceMotion\)/);

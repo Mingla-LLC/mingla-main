@@ -1158,6 +1158,7 @@
         "mingla-business/src/components/ari/ariSetupCopy.ts",
         "mingla-business/src/components/ari/ariWaitLabel.ts",
         "mingla-business/src/components/ari/eventProposalDisplay.ts",
+        "mingla-business/src/components/ari/renditions/AriChipRow.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionGraphic.tsx",
         "mingla-business/src/components/ari/renditions/AriRenditionPreview.tsx",
         "mingla-business/src/components/ari/renditions/ariRenditionProtocol.ts",
@@ -7331,6 +7332,7 @@
         "supabase/functions/_shared/ariFailureCopy.ts",
         "supabase/functions/_shared/ariInlineState.ts",
         "supabase/functions/_shared/ariModelDeadline.ts",
+        "supabase/functions/_shared/ariNamedEventBinding.ts",
         "supabase/functions/_shared/ariOwnerEmit.ts",
         "supabase/functions/_shared/ariPace.ts",
         "supabase/functions/_shared/ariPresentation/activityLabels.ts",
@@ -7348,6 +7350,20 @@
         "supabase/migrations/20281207044637_issue_4637_ari_batch_receipts.sql",
         "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
         "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
+      ]
+    },
+    {
+      "capability_key": "ari-host-assistant",
+      "paths": [
+        "mingla-business/__manual_mocks__/react-native-reanimated.js",
+        "mingla-business/src/components/ari/AriAnswerActions.tsx",
+        "mingla-business/src/components/ari/AriOrb.web.tsx",
+        "mingla-business/src/components/ari/AriTurnHeader.tsx",
+        "mingla-business/src/components/ari/ariAnswerIcons.ts",
+        "mingla-business/src/components/ari/ariAnswerIcons.web.ts",
+        "mingla-business/src/components/ari/ariOrbShared.ts",
+        "mingla-business/src/components/ari/ariTurnModel.ts",
+        "mingla-business/src/shims/lucideReactNativeWebStub.js"
       ]
     },
     {
