@@ -99,6 +99,11 @@ export interface SmsComposeCardProps {
   autoFillLabel?: string | null;
   /** #4273 — sits in a stack with other cards, so it takes its natural height. */
   stacked?: boolean;
+  /**
+   * #4656 — "+ Event" under the body: the parent opens the event picker and
+   * adds the chosen event's link to the text. Absent: no button.
+   */
+  onAddEvent?: () => void;
 }
 
 export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
@@ -120,6 +125,7 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
   onRemoveMedia,
   autoFillLabel = null,
   stacked = false,
+  onAddEvent,
 }) => {
   const hasMedia = media.length > 0;
   const bodyForEstimate = useMemo(
@@ -179,6 +185,22 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
         accessibilityHint={`${estimate.charCount} characters, ${perRecipientUnit} per recipient`}
         textAlignVertical="top"
       />
+
+      {onAddEvent !== undefined ? (
+        <View style={styles.addRow}>
+          <Pressable
+            onPress={onAddEvent}
+            disabled={!editable}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Add an event link"
+            style={({ pressed }) => [styles.addForm, pressed ? styles.pressed : null]}
+            testID="sms-add-event"
+          >
+            <Text style={styles.addFormLabel}>+ Event</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Cost guard — segment/message + cost estimate before send. */}
       <View style={styles.estimateBox}>
@@ -390,6 +412,17 @@ const styles = StyleSheet.create({
     paddingVertical: space[1],
   },
   inputStacked: { flex: 0, minHeight: 96 },
+  addRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  addForm: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: space[3],
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  addFormLabel: { ...type.btnSm, color: color.text1 },
   estimateBox: {
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,

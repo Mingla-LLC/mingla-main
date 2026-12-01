@@ -98,3 +98,13 @@ export function sentGroupTitle(results: readonly SentChannelResult[]): string {
   if (results.some((row) => row.deferred > 0)) return "Sending started.";
   return "On the way.";
 }
+
+/**
+ * #4656 — the SMS card's "+ Event": add the event's link to the end of the
+ * text. A link already in the text is never added twice.
+ */
+export function appendEventLink(body: string, url: string): string {
+  if (body.includes(url)) return body;
+  const trimmed = body.replace(/\s+$/, "");
+  return trimmed.length === 0 ? url : `${trimmed} ${url}`;
+}
