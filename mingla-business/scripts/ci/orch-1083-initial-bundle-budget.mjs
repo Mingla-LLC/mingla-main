@@ -285,7 +285,7 @@ if (process.argv.includes("--self-test")) {
     ]);
   }
 
-  // 4 — the one-time allowances for #4596, #4490 and #3493 are exactly three
+  // 4 — the one-time allowances for #4596, #4490, #3493 and #4677 are exactly four
   // named entries. Each matches exactly one pull request; everyone else keeps
   // the normal limit. Adding an entry, widening a cap or loosening a match fails.
   {
@@ -293,7 +293,7 @@ if (process.argv.includes("--self-test")) {
     const only = E[0] ?? {};
     checks.push(["one-time allowance: the general allowance is still 12,000 / 25,000",
       PR_DELTA_ALLOWANCE.common === 12_000 && PR_DELTA_ALLOWANCE.eager === 25_000]);
-    checks.push(["one-time allowance: the table holds exactly three entries (#4596, #4490, #3493)", E.length === 3]);
+    checks.push(["one-time allowance: the table holds exactly four entries (#4596, #4490, #3493, #4677)", E.length === 4]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&
@@ -340,6 +340,17 @@ if (process.argv.includes("--self-test")) {
         typeof third.reason === "string" && third.reason.length > 40 &&
         Object.keys(third).sort().join(",") === "approvedBy,common,expiresAfter,headRef,issue,pr,reason" &&
         Object.isFrozen(third)]);
+    const fourth = E[3] ?? {};
+    checks.push(["one-time allowance: the fourth entry is PR #4701 / issue #4677 on its exact branch, capped at 11,000 B, dated and frozen",
+      fourth.pr === 4701 && fourth.issue === 4677 &&
+        fourth.headRef === "4677-host-polish" &&
+        fourth.common === 11_000 && fourth.expiresAfter === "2026-12-15" &&
+        fourth.approvedBy === "Seth, 2026-12-01" &&
+        typeof fourth.reason === "string" && fourth.reason.length > 40 &&
+        Object.keys(fourth).sort().join(",") === "approvedBy,common,expiresAfter,headRef,issue,pr,reason" &&
+        Object.isFrozen(fourth) &&
+        decide(prEnv("4677-host-polish", "refs/pull/4701/merge"), none, "2026-12-01") === fourth &&
+        decide(prEnv("4677-host-polish", "refs/pull/4702/merge"), none, "2026-12-01") === null]);
     checks.push(["one-time allowance: PR #4610 gets only its 3,000 B movement cap",
       decide(prEnv("3493-common-raw-ceiling", "refs/pull/4610/merge"), none, "2026-11-25") === third &&
         decide(prEnv("3493-common-raw-ceiling", "refs/pull/46100/merge"), none, "2026-11-25") === null &&
