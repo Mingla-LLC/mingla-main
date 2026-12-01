@@ -500,7 +500,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   // status, column or revision moves the open request reads its card again,
   // so the header tag and the Status picker follow without a reload.
   const assigneeId = listRow?.assignee?.id || null;
-  const liveKey = `${assigneeId || ""}|${listRow?.status || ""}|${listRow?.column || ""}|${listRow?.revision ?? ""}|${listRow?.conversation_status || ""}`;
+  const liveKey = `${assigneeId || ""}|${listRow?.status || ""}|${listRow?.column || ""}|${listRow?.revision ?? ""}|${listRow?.conversation_status || ""}|${listRow?.seen_count ?? ""}`;
   const seenLive = useRef(liveKey);
   useEffect(() => {
     if (seenLive.current === liveKey) return;
@@ -519,6 +519,8 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
     const merged = { ...(listRow || {}), ...Object.fromEntries(Object.entries(fromCard).filter(([, v]) => v !== undefined)) };
     // #4677: the list's title is the one this reader may see (the host's first line for admins and Support staff).
     if (listRow?.title) merged.title = listRow.title;
+    // #4677 P3: the live list's count is the newest; the card's copy is read once and goes stale.
+    if (listRow?.seen_count != null) merged.seen_count = Math.max(Number(listRow.seen_count) || 0, Number(card?.ticket?.app_error?.seen_count) || 0);
     if (!merged.source) merged.source = merged.support_ticket_id ? "host" : "internal";
     // The card's column is the one truth (#4677 walkthrough), so the tag follows a move at once.
     if (card) merged.waiting = card.status === "done" ? "closed" : card.status === "doing" && reachesHost(merged) ? "host" : "us";
@@ -529,6 +531,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   const hostFacing = reachesHost(row);
   const hostFirst = firstName(row.host_name);
   const appError = card?.ticket?.app_error || null;
+  const appErrorShown = appError && row.seen_count != null ? { ...appError, seen_count: row.seen_count } : appError;
   const links = useMemo(() => requestLinks({ cardId, card, row, rows, canBoard }), [cardId, card, row, rows, canBoard]);
 
   const act = async (name, task, success) => {
@@ -686,7 +689,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
 
         {appError && (
           <div data-app-error-box="" className="m-4 rounded-xl bg-[var(--color-info-50)] p-3 text-[12.5px] text-[var(--color-info-700)]">
-            <b>From the app.</b> {seenWords(appError.seen_count)} on this screen
+            <b>From the app.</b> {seenWords(appErrorShown.seen_count)} on this screen
             {appError.app_version ? `, last on version ${appError.app_version}` : ""}.
             <span className="mt-1 block">Where: {appError.screen_label || "a screen the app does not name yet"} <span className="font-mono">({appError.screen})</span></span>
             {appErrorCodeLines(appError).length > 0 && (
