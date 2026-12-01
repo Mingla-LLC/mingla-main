@@ -1485,12 +1485,16 @@ const AriRenditionBlocks: React.FC<{
         );
       }
       if (block.type === "metrics") {
+        // #4599 §5.6.1: only the ticket-sales card uses the new tiles (label
+        // above a large tabular value, two per row); every other metrics card
+        // (website setup, analytics) keeps its look.
+        const sales = block.id === "event-sales";
         return (
           <View key={block.id} style={styles.metricGrid}>
             {block.items.map((item) => (
               <View
                 key={item.id}
-                style={styles.metricCard}
+                style={sales ? styles.salesTile : styles.metricCard}
                 accessible
                 accessibilityLabel={[
                   item.label,
@@ -1502,10 +1506,19 @@ const AriRenditionBlocks: React.FC<{
                   .filter(Boolean)
                   .join(", ")}
               >
-                <Text style={styles.metricLabel}>{item.label}</Text>
-                <Text style={styles.metricValue} numberOfLines={1}>
-                  {item.value}
-                </Text>
+                {sales ? (
+                  <>
+                    <Text style={styles.salesLabel}>{item.label}</Text>
+                    <Text style={styles.salesValue} numberOfLines={1}>
+                      {item.value}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.metricValue}>{item.value}</Text>
+                    <Text style={styles.metricLabel}>{item.label}</Text>
+                  </>
+                )}
                 {item.delta ? (
                   <Text
                     style={[
@@ -2788,8 +2801,31 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  // #4599 §5.6.1: tiles two per row, label above a large tabular value.
   metricCard: {
+    flexGrow: 1,
+    flexBasis: 132,
+    minHeight: 88,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.fill.tile,
+    padding: space[4],
+    gap: 2,
+  },
+  metricValue: {
+    color: color.text1,
+    fontSize: 21,
+    lineHeight: 27,
+    fontWeight: "800",
+  },
+  metricLabel: {
+    color: color.text2,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "600",
+  },
+  // #4599 §5.6.1: the ticket-sales tiles, two per row, label above value.
+  salesTile: {
     flexGrow: 1,
     flexBasis: "40%",
     minWidth: 0,
@@ -2798,7 +2834,7 @@ const styles = StyleSheet.create({
     padding: space[3],
     gap: space[1],
   },
-  metricValue: {
+  salesValue: {
     color: color.text1,
     fontSize: 26,
     lineHeight: 30,
@@ -2806,7 +2842,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.65,
     fontVariant: ["tabular-nums"],
   },
-  metricLabel: {
+  salesLabel: {
     color: color.text2,
     fontSize: 13,
     lineHeight: 18,

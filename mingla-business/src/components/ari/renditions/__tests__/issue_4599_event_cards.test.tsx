@@ -1,6 +1,6 @@
 // MINGLA-INVARIANT: I-ARI-READ-CARD-NO-BANNER | issue #4599 | A read card (kind "result") renders the §5.6 shared header (icon well, title, one-line meta) with no eyebrow and no decorative graphic, including read cards stored in older messages; an events-list row opens its event through routeForEventRow.
 import React from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import {
   AriRenditionCard,
@@ -470,5 +470,81 @@ describe("#4599 Ari event cards", () => {
     );
     expect(header.length).toBeGreaterThan(0);
     act(() => renderer.unmount());
+  });
+
+  it("J7 a website-setup card keeps main's tile look (only the sales card is restyled)", () => {
+    const tileStyle = (value: unknown, label: string) => {
+      const renderer = render(value);
+      const tile = renderer.root.findAll(
+        (node) =>
+          node.props.accessible === true &&
+          typeof node.props.accessibilityLabel === "string" &&
+          (node.props.accessibilityLabel as string).startsWith(label),
+      )[0];
+      const style = StyleSheet.flatten(tile.props.style as never) as Record<
+        string,
+        unknown
+      >;
+      const text = allText(renderer.toJSON());
+      act(() => renderer.unmount());
+      return { style, text };
+    };
+    const setup = tileStyle(
+      {
+        schema_version: 2,
+        rendition_id: "website-setup:summary",
+        kind: "website-setup",
+        eyebrow: "Website setup",
+        title: "5 ready · 2 need attention",
+        body: "Ari checked every required and recommended Website field.",
+        tone: "warning",
+        state: "ready",
+        blocks: [
+          {
+            type: "metrics",
+            version: 1,
+            id: "setup-summary",
+            items: [
+              { id: "verified", label: "Verified", value: "5" },
+              { id: "remaining", label: "Remaining", value: "2" },
+            ],
+          },
+        ],
+      },
+      "Verified",
+    );
+    // Main's metricCard: bordered, 132 basis, 88 tall, value above label.
+    expect(setup.style).toMatchObject({
+      flexBasis: 132,
+      minHeight: 88,
+      borderWidth: 1,
+      padding: 16,
+    });
+    expect(setup.text.indexOf("5")).toBeLessThan(
+      setup.text.indexOf("Verified"),
+    );
+    const sales = tileStyle(
+      card(
+        [
+          {
+            type: "metrics",
+            version: 1,
+            id: "event-sales",
+            items: [
+              { id: "sold", label: "Tickets sold", value: "4" },
+              { id: "net-ngn", label: "Net revenue", value: "₦300" },
+            ],
+          },
+        ],
+        {
+          rendition_id: "read:get_event_order_reconciliation",
+          title: "Live payment test (team only)",
+          body: "Ticket sales · from orders",
+        },
+      ),
+      "Tickets sold",
+    );
+    expect(sales.style).toMatchObject({ flexBasis: "40%", padding: 12 });
+    expect(sales.style.borderWidth).toBeUndefined();
   });
 });

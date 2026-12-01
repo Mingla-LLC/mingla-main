@@ -16,6 +16,7 @@ import {
   eventTitleLookup,
   selectAnsweringRead,
 } from "../ariEventCards.ts";
+import { labelEventTickets, withTicketsSold } from "../ariEventSales.ts";
 import {
   deterministicReadAnswer,
   isAriFillerOrOfferOnly,
@@ -652,4 +653,70 @@ Deno.test("T11 agent-chat builds the card from the answering read on both paths"
   );
   assertFalse(source.includes("lastSuccessfulObservation"));
   assert(source.includes("toolName: answeringRead.tool,"));
+});
+
+Deno.test("T12 an unlimited ticket type means no capacity: Highlife Live shows '15 sold'", async () => {
+  // Production (1 Dec): Highlife Live: Room + Stream has two tiers, one with
+  // quantity_total null; the RPC's sum() skipped it and reported 80.
+  const highlife = id(7);
+  const rpcRow = {
+    ...HARMATTAN.events[6],
+    tickets: { count: 2, capacity: 80, free: false },
+  };
+  const client = {
+    from: (table: string) => {
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        in: () => builder,
+        not: () => builder,
+        is: () => builder,
+        range: () =>
+          Promise.resolve({
+            data: table === "ticket_types"
+              ? [{ event_id: highlife }]
+              : Array.from({ length: 15 }, () => ({ event_id: highlife })),
+            error: null,
+          }),
+      };
+      return builder;
+    },
+  } as unknown as Parameters<typeof withTicketsSold>[1];
+  const labelled = await withTicketsSold({ events: [rpcRow] }, client) as {
+    events: Array<{ tickets: Record<string, unknown> }>;
+  };
+  assertEquals(labelled.events[0].tickets.total_capacity, null);
+  assertEquals(labelled.events[0].tickets.tickets_sold, 15);
+  const card = eventsCard(RICH_CAPS, false, labelled);
+  const row = (card?.blocks[0] as { groups: { rows: Row[] }[] }).groups[0]
+    .rows[0];
+  assertEquals(row.sold, "15 sold");
+  // A failed unlimited check trusts no capacity either (never understated).
+  const failing = {
+    from: (table: string) => {
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        in: () => builder,
+        not: () => builder,
+        is: () => builder,
+        range: () =>
+          Promise.resolve(
+            table === "ticket_types"
+              ? { data: null, error: { message: "denied" } }
+              : { data: [{ event_id: highlife }], error: null },
+          ),
+      };
+      return builder;
+    },
+  } as unknown as Parameters<typeof withTicketsSold>[1];
+  const unsure = await withTicketsSold({ events: [rpcRow] }, failing) as {
+    events: Array<{ tickets: Record<string, unknown> }>;
+  };
+  assertEquals(unsure.events[0].tickets.total_capacity, null);
+  // Every tier capped: capacity stays.
+  assertEquals(
+    (labelEventTickets(rpcRow, new Map([[highlife, 15]]), new Set()) as {
+      tickets: Record<string, unknown>;
+    }).tickets.total_capacity,
+    80,
+  );
 });
