@@ -298,6 +298,11 @@ export interface VenueSuiteShellProps {
   isStay?: boolean;
   /** #4691 — Mingla approved the venue listing (the hotel readiness check). */
   venueApproved?: boolean;
+  /**
+   * #4691 — the link used the retired Stay workspace's `?module=reservations`
+   * (its room bookings). Opens Requests when Table reservations is off.
+   */
+  legacyStayBookings?: boolean;
 }
 
 export function VenueSuiteShell({
@@ -312,6 +317,7 @@ export function VenueSuiteShell({
   onModuleChange,
   isStay = false,
   venueApproved = false,
+  legacyStayBookings = false,
 }: VenueSuiteShellProps): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
@@ -765,10 +771,16 @@ export function VenueSuiteShell({
     setSpacesView("tables");
     setActiveModule(tablesAlias.module);
   }, [tablesAlias]);
+  // #4691 — an old Stay `?module=reservations` link meant room bookings.
+  const stayBookingsAlias =
+    legacyStayBookings && featuresResolved && activeModule === "reservations" && !tableReservationsOn;
+  useEffect(() => {
+    if (stayBookingsAlias) setActiveModule("requests");
+  }, [stayBookingsAlias]);
 
   useEffect(() => {
     if (venueAccess.scoped) return; // scoped staff fall to their first module below
-    if (tablesAlias !== null) return;
+    if (tablesAlias !== null || stayBookingsAlias) return;
     if (
       shouldLeaveHiddenModule({
         activeModule,
@@ -778,7 +790,7 @@ export function VenueSuiteShell({
     ) {
       selectModule("overview");
     }
-  }, [activeModule, featuresResolved, selectModule, tablesAlias, venueAccess.scoped, visibleModules]);
+  }, [activeModule, featuresResolved, selectModule, stayBookingsAlias, tablesAlias, venueAccess.scoped, visibleModules]);
 
   // #4420 — a `?module=reviews` link to a venue with no reviews panel (not
   // verified, or no place) lands on Overview instead of an empty module.

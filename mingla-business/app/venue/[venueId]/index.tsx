@@ -422,11 +422,10 @@ export default function VenueManagementPage(): React.ReactElement {
   // re-inline this comparison and do NOT quote it anywhere in this file.
   const isStayVenue = venue.venueCategory === "stay";
   // #4691 — hotels open in the venue layout. The retired Stay workspace's
-  // `?module=reservations` meant its room bookings, which live in Requests
-  // (its Rooms tab) now; `rooms_places` and `availability_pricing` are mapped
-  // by `parseVenueModuleParam` for every venue.
-  const initialModule =
-    isStayVenue && parsedModule === "reservations" ? "requests" : parsedModule;
+  // `?module=reservations` meant its room bookings (Requests now): the shell
+  // opens Requests for it only when Table reservations is off. Its old
+  // `table_reservations` is mapped by `parseVenueModuleParam`.
+  const initialModule = parsedModule;
 
   // #4420 B8 — the Local reviews panel scrolls WITH the suite's Overview (its
   // header) instead of sitting in this page's fixed header stack, where a long
@@ -570,6 +569,7 @@ export default function VenueManagementPage(): React.ReactElement {
         initialModule={initialModule ?? "overview"}
         // #4691 — a hotel reads as Rooms on while its features load.
         isStay={isStayVenue}
+        legacyStayBookings={isStayVenue && requestedModule === "reservations"}
         venueApproved={venue.claimStatus === "verified"}
         initialItemId={initialItemId}
         onModuleChange={handleModuleChange}
