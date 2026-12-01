@@ -47,8 +47,13 @@ describe("#3682 push campaign channel", () => {
     });
     const text = treeText(renderer.toJSON());
     expect(text).toContain("Harmattan Club");
-    expect(text).toContain("Doors at 9. You follow Harmattan Club.");
-    expect(text).toContain("Free and unlimited");
+    // #4656 design — the host types into the notification: the message is the
+    // bubble's own field, with the true reason line under it.
+    const field = renderer.root.find((node: any) => node.props.accessibilityLabel === "Push message" && typeof node.props.onChangeText === "function");
+    expect(field.props.value).toBe("Doors at 9.");
+    expect(text).toContain("You follow Harmattan Club.");
+    expect(text).toContain("PUSH · FREE");
+    expect(text).toContain("Mingla accounts only");
     expect(pushReasonLine("extended", "X")).toBe("A friend of yours follows X.");
     expect(pushReasonLine("book", "X")).toBe("You're on X's guest list.");
     expect(pushBodyIssue("")).not.toBeNull();
