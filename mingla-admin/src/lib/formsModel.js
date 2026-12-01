@@ -10,9 +10,11 @@ import {
   publishChecks,
   validateDefinition,
   validateFlow,
+  VIDEO_HERO_LIMITS,
+  videoHeroOf,
 } from "../../../supabase/functions/_shared/formsContract.ts";
 
-export { FIELD_TYPES, LABEL_NAME, emailKinds, formTokens };
+export { FIELD_TYPES, LABEL_NAME, emailKinds, formTokens, VIDEO_HERO_LIMITS, videoHeroOf };
 
 // ---------------------------------------------------------------------------
 // The field palette (design TYPES) and the Validation line (design `val` map)
@@ -215,6 +217,8 @@ export function designOf(raw) {
     small: text("small", DESIGN_LIMITS.small),
     columns: d.columns === 2 ? 2 : 1,
     phone_steps: d.phone_steps === true,
+    // #4238: the form page's hero, a photo (above) or a video (the shared contract checks it).
+    hero: videoHeroOf(d.hero),
   };
 }
 
@@ -376,6 +380,12 @@ const ERROR_COPY = Object.freeze({
   bad_id: "has a broken step id",
   duplicate_id: "Two steps share an id. Remove one and add it again",
   bad_flow: "The flow could not be read. Reload the page",
+  // #4238 video hero (Design › Hero)
+  bad_video_hero: "The hero video settings could not be read. Choose Photo, then Video again",
+  video_hero_missing: "The hero is set to Video: choose the full video",
+  video_hero_media: "A hero video or poster is no longer in the media library. Choose it again",
+  video_hero_too_big: "The full hero video is over 10 MB. Export it at 720p (about 8 MB) and upload it again",
+  video_hero_preview_too_big: "The preview loop must be at most 1 MB and 10 seconds",
 });
 
 /** A contract error as a line the builder lists ("Your city: needs a label…"). */
@@ -416,6 +426,9 @@ export function publishReview(def, flow, testedAt, { cardOn, stages = [] } = {})
     return { ...c, title, detail };
   });
   const defErrors = validateDefinition(def);
+  // #4238: the server also checks the library items at publish; the builder can see this one first.
+  const hero = def?.design?.hero;
+  if (hero && hero.kind === "video" && !hero.video) defErrors.push({ path: "design.hero.video", code: "video_hero_missing" });
   const flowErrors = flow && Array.isArray(flow.steps) && flow.steps.length
     ? validateFlow(flow, { def, cardOn: cardOn ?? Boolean(def?.routing?.card?.on), stages })
     : [];
