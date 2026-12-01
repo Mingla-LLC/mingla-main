@@ -38,12 +38,18 @@
 --    host) or internal. An open conversation that never had a request, or an
 --    app error that never got one (only when no request owner was on the
 --    team), is listed in Open and Waiting on us as a row with no card
---    (unowned), so nothing is hidden.
+--    (unowned), so nothing is hidden. It also returns default_owners (the
+--    listed request owners who are active on the team now, so the panel can
+--    warn when fewer than two would own a new request) and
+--    can_set_default_owners (an admin, in person).
 -- 5. issue_4677_request_create(p_request, p_request_key): New request,
 --    "Message a host": one transaction that opens the host conversation
 --    through issue_4382_create_staff_ticket (visibility person or brand) and
 --    the request card through ops_ticket_create linked to it. Support staff,
 --    in person. "Internal only" keeps using ops_ticket_create directly.
+-- 5b. issue_4677_default_owners_set(p_emails): an admin, in person, sets
+--    who owns new requests (ops_request_settings.owner_emails): 1 to 10
+--    active teammates, logged. Nobody else, and no agent key, can.
 -- 6. Data: every open support conversation with no open request gets one
 --    (idempotent: run twice, it adds nothing). This moves the open
 --    "Internal only" staff conversations (#1026 to #1030 in production) and
@@ -281,6 +287,20 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_request_rows(text, boolean, boolean) FROM PUBLIC, anon, authenticated;
 
+-- The listed request owners who are active on the team now, in order, with
+-- their names: who would own a request opened now (the same resolver as
+-- issue_4677_request_people).
+CREATE FUNCTION public.issue_4677_default_owners() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('email', z.e, 'name', public.ops_name(z.e)) ORDER BY z.o), '[]'::jsonb)
+    FROM (SELECT DISTINCT ON (public.ops_team_email(c.x)) public.ops_team_email(c.x) AS e, c.o
+            FROM public.ops_request_settings s, unnest(s.owner_emails) WITH ORDINALITY c(x, o)
+           WHERE s.id AND public.ops_team_email(c.x) IS NOT NULL
+           ORDER BY public.ops_team_email(c.x), c.o) z
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_default_owners() FROM PUBLIC, anon, authenticated;
+
 CREATE FUNCTION public.issue_4677_requests(p_filter text DEFAULT 'open') RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
@@ -320,7 +340,9 @@ BEGIN
                                ELSE x.status <> 'done' END
            ORDER BY sort_at DESC NULLS LAST, x.number DESC
            LIMIT 200) q;
-  RETURN jsonb_build_object('filter', v_filter, 'counts', v_counts, 'rows', v_rows, 'support', v.is_support);
+  RETURN jsonb_build_object('filter', v_filter, 'counts', v_counts, 'rows', v_rows, 'support', v.is_support,
+    'default_owners', public.issue_4677_default_owners(),
+    'can_set_default_owners', COALESCE(public.is_admin_user(), false) AND v.via IS NULL);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_requests(text) FROM PUBLIC, anon;
@@ -410,6 +432,47 @@ REVOKE ALL ON FUNCTION public.issue_4677_request_create(jsonb, text) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.issue_4677_request_create(jsonb, text) TO authenticated;
 COMMENT ON FUNCTION public.issue_4677_request_create(jsonb, text) IS
   '#4677: New request, Message a host. One transaction: the host conversation (issue_4382_create_staff_ticket, person or brand) and its request card (ops_ticket_create, linked). Support staff in person; replays on the same request key.';
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- 5b. Default owners (admin only)
+-- ─────────────────────────────────────────────────────────────────────────
+CREATE FUNCTION public.issue_4677_default_owners_set(p_emails text[]) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE v_actor text; v_list text[]; v_bad text;
+BEGIN
+  IF auth.uid() IS NULL OR NOT COALESCE(public.is_admin_user(), false) OR public.ops_4420_agent_via() IS NOT NULL THEN
+    RAISE EXCEPTION 'forbidden: Only an admin can choose who owns new requests.' USING ERRCODE = '42501';
+  END IF;
+  SELECT lower(btrim(u.email)) INTO v_actor FROM auth.users u WHERE u.id = auth.uid();
+  SELECT COALESCE(array_agg(z.e ORDER BY z.o), ARRAY[]::text[]) INTO v_list
+    FROM (SELECT DISTINCT ON (lower(btrim(c.x))) lower(btrim(c.x)) AS e, c.o
+            FROM unnest(COALESCE(p_emails, ARRAY[]::text[])) WITH ORDINALITY c(x, o)
+           WHERE btrim(COALESCE(c.x, '')) <> ''
+           ORDER BY lower(btrim(c.x)), c.o) z;
+  IF cardinality(v_list) = 0 THEN
+    RAISE EXCEPTION 'invalid_setting: Pick at least one person to own new requests.' USING ERRCODE = '22023';
+  END IF;
+  IF cardinality(v_list) > 10 THEN
+    RAISE EXCEPTION 'invalid_setting: Pick at most 10 people to own new requests.' USING ERRCODE = '22023';
+  END IF;
+  SELECT x INTO v_bad FROM unnest(v_list) x
+   WHERE NOT EXISTS (SELECT 1 FROM public.admin_team_directory() d WHERE d.email = x AND d.status = 'active') LIMIT 1;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'invalid_setting: % is not an active teammate.', v_bad USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.ops_request_settings (id, owner_emails, updated_at, updated_by) VALUES (true, v_list, now(), v_actor)
+  ON CONFLICT (id) DO UPDATE SET owner_emails = EXCLUDED.owner_emails, updated_at = now(), updated_by = EXCLUDED.updated_by;
+  PERFORM public.ops_log_write(v_actor, NULL, 'setting_changed', 'info', NULL, NULL, NULL,
+    format('%s set who owns new requests: %s.', public.ops_name(v_actor), (SELECT string_agg(public.ops_name(x), ', ') FROM unnest(v_list) x)),
+    jsonb_build_object('key', 'request_owners'));
+  RETURN jsonb_build_object('ok', true, 'default_owners', public.issue_4677_default_owners());
+END;
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_default_owners_set(text[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.issue_4677_default_owners_set(text[]) TO authenticated;
+COMMENT ON FUNCTION public.issue_4677_default_owners_set(text[]) IS
+  '#4677: an admin, in person, sets who owns new requests (ops_request_settings.owner_emails): 1 to 10 active teammates, logged.';
 
 -- ─────────────────────────────────────────────────────────────────────────
 -- 6. Data: open conversations move onto Work (idempotent)

@@ -168,7 +168,8 @@ export function TicketForm({ heading = "New ticket", submitLabel = "Make ticket"
 
   return (
     <form onSubmit={submit} noValidate data-ticket-form="" className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-4 shadow-[var(--shadow-sm)]">
-      <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">{heading}</h2>
+      {/* #4677: New request's drawer already names it, so it passes no heading (never "New request" twice). */}
+      {heading ? <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">{heading}</h2> : null}
 
       <fieldset className="flex min-w-0 flex-col gap-1">
         <legend className={LABEL}>Type</legend>
@@ -188,6 +189,7 @@ export function TicketForm({ heading = "New ticket", submitLabel = "Make ticket"
         <textarea
           id="new-ticket-title"
           aria-labelledby="new-ticket-title-label"
+          aria-label="Title"
           aria-describedby={wordsFor("title") ? "ticket-title-error" : undefined}
           value={title}
           ref={titleGrow}

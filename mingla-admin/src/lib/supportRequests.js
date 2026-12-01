@@ -212,3 +212,43 @@ export function requestLinks({ cardId, card, row, rows = [], canBoard = true }) 
     : [];
   return { items, others };
 }
+
+// #4677 retest P2-1/P2-2: the people on a request, and who owns new ones.
+function namesAnd(names) {
+  const n = (Array.isArray(names) ? names : []).map((x) => String(x || "").trim()).filter(Boolean);
+  return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+}
+
+/** The toast after the owners changed: "Taofeek owns this now" / "Seth and Taofeek own this". */
+export function ownersSavedWords(names) {
+  const n = (Array.isArray(names) ? names : []).filter(Boolean);
+  if (n.length === 0) return "Owners saved";
+  return n.length === 1 ? `${n[0]} owns this now` : `${namesAnd(n)} own this`;
+}
+
+/** The toast after the watchers changed: "Kunle watches this now" / "Kunle and Ray watch this" / "Nobody watches this now". */
+export function watchersSavedWords(names) {
+  const n = (Array.isArray(names) ? names : []).filter(Boolean);
+  if (n.length === 0) return "Nobody watches this now";
+  return n.length === 1 ? `${n[0]} watches this now` : `${namesAnd(n)} watch this`;
+}
+
+/**
+ * The Support panel's warning when fewer than two people would own a new
+ * request (answer.default_owners: the listed owners active on the team now).
+ * null when two or more do, or when the server did not say.
+ */
+export function defaultOwnersWarning(answer) {
+  const list = Array.isArray(answer?.default_owners) ? answer.default_owners : null;
+  if (!list || list.length >= 2) return null;
+  const fix = answer?.can_set_default_owners ? "Add someone in Default owners." : "Ask an admin to add someone in Default owners.";
+  if (list.length === 0) return `Nobody is set to own new requests, so they wait with no owner. ${fix}`;
+  return `Only ${firstName(list[0]?.name) || list[0]?.email || "one person"} is set to own new requests. ${fix}`;
+}
+
+/** The toast after Default owners changed: "Seth owns new requests now" / "Seth and Taofeek own new requests now". */
+export function defaultOwnersSavedWords(names) {
+  const n = (Array.isArray(names) ? names : []).filter(Boolean);
+  if (n.length === 0) return "Default owners saved";
+  return n.length === 1 ? `${n[0]} owns new requests now` : `${namesAnd(n)} own new requests now`;
+}

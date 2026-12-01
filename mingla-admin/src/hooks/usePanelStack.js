@@ -7,7 +7,9 @@
 //   trail       the items panel two showed before, for its Back button
 //   thirdTrail  #4677: the same for panel three
 //   openSide    open an item in panel two (a new history entry, so the
-//               browser's Back closes it again); panel three closes
+//               browser's Back closes it again); panel three closes. With
+//               { fresh: true } (#4677: a row in a panel-one list) it
+//               replaces panel two with no Back trail
 //   openFrom    #4677: open an item from a link in panel `slot`: from the page
 //               or panel one it opens panel two; from panel two or three it
 //               opens panel three (from three it keeps a Back trail)
@@ -53,12 +55,12 @@ export function usePanelStack(search, setSearch, { kinds = SIDE_KINDS } = {}) {
   useTrailSync(third ? `${third.kind}:${third.id}` : "", setThirdTrail);
 
   const openSide = useCallback(
-    (next) => {
+    (next, { fresh = false } = {}) => {
       const clean = cleanSide(next, kinds);
       if (!clean) return;
       const current = parseSide(searchRef.current, kinds);
       if (sameSide(current, clean, kinds)) return;
-      setTrail((list) => pushTrail(list, current ? { side: current, title: titles.current[2] } : null, clean, kinds));
+      setTrail((list) => (fresh ? [] : pushTrail(list, current ? { side: current, title: titles.current[2] } : null, clean, kinds)));
       setThirdTrail([]);
       setSearch(withThird(withSide(searchRef.current, clean, kinds), null, kinds));
     },

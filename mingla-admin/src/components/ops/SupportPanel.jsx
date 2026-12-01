@@ -6,7 +6,8 @@
 //   * the list: Support requests with the filters Open, Waiting on us, Mine,
 //     From the app and Closed; each row shows the host and brand, the last
 //     message, its status, source, owner and age;
-//   * a request: Status and Owner pickers, watchers and the quiet timer, the
+//   * a request: the Status picker, Owners and Watching (the Work card's
+//     people fields: add and remove), the quiet timer, the
 //     app error box for a request the app opened, one thread mixing the host's
 //     messages with team-only notes, the inline reply (support-send), and
 //     Close, which offers an editable "tell the host" reply and never sends
@@ -46,16 +47,24 @@ import { isWebsiteRequestTicket } from "../../lib/websiteRequestModel";
 import { opsErrorWords, requestKey } from "../../lib/opsModel";
 import { logAdminAction } from "../../lib/auditLog";
 import { ticketNumber } from "../../lib/ticketModel";
+import { PeopleField } from "../people/PeopleField";
+import { PeopleChip } from "./WorkDetail";
+import { Popover } from "./Popover";
+import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
+import { OWNERS_HINT, WATCHERS_HINT, lastOwnerWords, lastWatcherWords, suggestedPeople } from "../../lib/peopleField";
 import {
   REQUEST_FILTERS,
   ageWords,
   closeAnswerWords,
   closeProof,
   closeReplyDraft,
+  defaultOwnersSavedWords,
+  defaultOwnersWarning,
   filterChipLabel,
   firstName,
   isUnowned,
   lastLine,
+  ownersSavedWords,
   reachesHost,
   requestLinks,
   requestRowKey,
@@ -63,6 +72,7 @@ import {
   sourceTag,
   UNOWNED_WORDS,
   waitingLabel,
+  watchersSavedWords,
 } from "../../lib/supportRequests";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
@@ -133,10 +143,13 @@ function PanelHeader({ title, closeLabel, onClose, actions = null, children = nu
 export function SupportPanel({ read, filter, onFilter, onOpenRequest, onClose, openId = null }) {
   const rows = Array.isArray(read?.data?.rows) ? read.data.rows : [];
   const counts = read?.data?.counts || null;
+  const ownerWarning = defaultOwnersWarning(read?.data);
   return (
     <Drawer open onClose={onClose} title="Support requests" bare>
       <div id="support-panel" data-support-panel="" className="flex min-h-0 flex-1 flex-col">
-        <PanelHeader title="Support requests" closeLabel="Close the Support panel" onClose={onClose}>
+        <PanelHeader title="Support requests" closeLabel="Close panel" onClose={onClose}
+          actions={read?.data?.can_set_default_owners ? <DefaultOwners read={read} /> : null}>
+          {ownerWarning && <p role="alert" data-default-owners-warning="" className="rounded-lg bg-[var(--color-warning-50)] px-2.5 py-1.5 text-[12.5px] text-[var(--color-warning-700)]">{ownerWarning}</p>}
           {read?.data?.support && <AvailabilitySwitch />}
           <div role="group" aria-label="Show requests" className="flex flex-wrap gap-1.5">
             {REQUEST_FILTERS.map((f) => (
@@ -285,19 +298,18 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
     const to = openColumns.find((c) => c.id === statusId);
     void act("status", () => ops.moveWork(card.id, statusId, card.revision), `Moved to ${to?.name || "that column"}`);
   };
-  const ownerOptions = useMemo(() => {
-    const seen = new Map();
-    for (const p of [...(card?.owners || []), ...(team || []).filter((t) => !t.invited)]) if (p?.email && !seen.has(p.email)) seen.set(p.email, p.name || p.email);
-    return [...seen.entries()].map(([email, name]) => ({ email, name }));
-  }, [card, team]);
-  const setOwner = (email) => {
-    if (!card || !email) return;
-    const before = (card.owners || []).map((p) => p.email);
-    const watchers = (card.watchers || []).map((p) => p.email);
-    // One owner and one watcher who differ: picking the watcher swaps them.
-    const changes = watchers.includes(email) ? { owners: [email], watchers: [...watchers.filter((w) => w !== email), ...before.filter((o) => o !== email)] } : { owners: [email] };
-    void act("owner", () => ops.updateWork(card.id, changes, card.revision, requestKey("web_req_owner")),
-      () => `${ownerOptions.find((p) => p.email === email)?.name || "They"} own this now and were told in Work.`);
+  // #4677 retest P2-1: owners and watchers are the Work card's people
+  // fields (add and remove, never a silent swap), saved through the card's
+  // own update path with its revision.
+  const directory = usePeopleDirectory();
+  const people = team && team.length ? team : directory.people;
+  const ownerEmails = (card?.owners || []).map((p) => p.email);
+  const watcherEmails = (card?.watchers || []).map((p) => p.email);
+  const nameOf = (email) => firstName(people.find((p) => p.email === email)?.name || [...(card?.owners || []), ...(card?.watchers || [])].find((p) => p.email === email)?.name) || email;
+  const savePeople = (role, next) => {
+    if (!card) return;
+    void act(role, () => ops.updateWork(card.id, { [role]: next }, card.revision, requestKey(`web_req_${role}`)),
+      () => (role === "owners" ? ownersSavedWords(next.map(nameOf)) : watchersSavedWords(next.map(nameOf))));
   };
   const finishClose = async (told) => {
     if (!card) return;
@@ -319,7 +331,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
   return (
     <Drawer open onClose={onClose} title={title} bare>
       <div data-request-panel={cardId} className="flex min-h-0 flex-1 flex-col">
-      <PanelHeader title={title} closeLabel="Close this request" onClose={onClose}
+      <PanelHeader title={title} closeLabel="Close panel" onClose={onClose}
         actions={canBoard && card ? (closed ? (
           <Button size="sm" variant="secondary" loading={busy === "reopen"} disabled={!online || !!busy} onClick={reopen}>Reopen</Button>
         ) : (
@@ -350,16 +362,28 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
           </dd>
           <dt className="text-[var(--color-text-tertiary)]">Host</dt>
           <dd className="min-w-0 break-words">{row.source === "internal" ? <span className="text-[var(--color-text-tertiary)]">Internal only. No host sees this.</span> : requestWho(row)}</dd>
-          <dt className="text-[var(--color-text-tertiary)]">Owner</dt>
-          <dd>
+          <dt className="text-[var(--color-text-tertiary)]">Owners</dt>
+          <dd data-request-owners="" className="min-w-0">
             {canBoard && card && !closed ? (
-              <select aria-label="Owner" className={SELECT} value={(card.owners || [])[0]?.email || ""} disabled={!online || !!busy} onChange={(e) => setOwner(e.target.value)}>
-                {ownerOptions.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}
-              </select>
+              <PeopleChip id={`request-${cardId}-owners-pop`} label="Owners" people={card.owners || []} field={
+                <PeopleField id={`request-${cardId}-owners`} label="Owners" value={ownerEmails} team={people} me={directory.me}
+                  suggested={suggestedPeople(directory.me, ownerEmails)} exclude={watcherEmails} min={1} max={10}
+                  minWords={lastOwnerWords} hint={OWNERS_HINT} disabled={!online} busy={!!busy}
+                  onChange={(next) => savePeople("owners", next)} />
+              } />
             ) : <OwnerInitials people={row.owners} />}
           </dd>
           <dt className="text-[var(--color-text-tertiary)]">Watching</dt>
-          <dd><OwnerInitials people={row.watchers} /></dd>
+          <dd data-request-watchers="" className="min-w-0">
+            {canBoard && card && !closed ? (
+              <PeopleChip id={`request-${cardId}-watchers-pop`} label="Watching" people={card.watchers || []} field={
+                <PeopleField id={`request-${cardId}-watchers`} label="Watching" value={watcherEmails} team={people} me={directory.me}
+                  suggested={[directory.me].filter(Boolean)} exclude={ownerEmails} min={1} max={10}
+                  minWords={lastWatcherWords} hint={WATCHERS_HINT} disabled={!online} busy={!!busy}
+                  onChange={(next) => savePeople("watchers", next)} />
+              } />
+            ) : <OwnerInitials people={row.watchers} />}
+          </dd>
           <dt className="text-[var(--color-text-tertiary)]">Quiet for</dt>
           <dd>{ageWords(row.quiet_since) || "—"}</dd>
           {links.items.length > 0 && (
@@ -567,6 +591,45 @@ function CardNotes({ cardId, canBoard, closed, online, onPosted }) {
         </form>
       )}
     </div>
+  );
+}
+
+/**
+ * #4677 retest P2-2: who owns new requests (app errors, host conversations).
+ * Admins only (the server says can_set_default_owners and checks again):
+ * a small popover with the people field, saved by
+ * issue_4677_default_owners_set.
+ */
+function DefaultOwners({ read }) {
+  const { addToast } = useToast();
+  const directory = usePeopleDirectory();
+  const [busy, setBusy] = useState(false);
+  const current = (Array.isArray(read?.data?.default_owners) ? read.data.default_owners : []).map((p) => p.email);
+  const save = async (next) => {
+    setBusy(true);
+    try {
+      const answer = await ops.setDefaultRequestOwners(next);
+      const names = (answer?.default_owners || []).map((p) => firstName(p.name) || p.email);
+      addToast({ variant: "success", title: defaultOwnersSavedWords(names) });
+      await logAdminAction("support.default_owners", "ops_request_settings", null, { count: next.length });
+      read?.refetch?.({ quiet: true });
+    } catch (error) {
+      addToast({ variant: "error", title: "That didn’t save", description: opsErrorWords(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Popover label="Default owners" width="w-80" align="right" dataAttr="default-owners"
+      button={<span className="text-[12.5px] font-semibold">Default owners</span>}
+      buttonClassName={`min-h-9 rounded-lg px-2 text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)] ${FOCUS}`}>
+      <div className="flex flex-col gap-2 p-1">
+        <p className="text-[12px] text-[var(--color-text-secondary)]">They own every new request nobody picked people for: app errors and host messages.</p>
+        <PeopleField id="support-default-owners" label="Default owners" value={current} team={directory.people} me={directory.me}
+          suggested={suggestedPeople(directory.me, current)} min={1} max={10} minWords="New requests need at least one owner." busy={busy}
+          onChange={(next) => void save(next)} />
+      </div>
+    </Popover>
   );
 }
 

@@ -149,6 +149,13 @@ export function WorkBoardPage() {
     return () => window.removeEventListener("mingla:drafts-changed", refresh);
   }, [refetchDrafts]);
 
+  // #4677 retest P3-1: opening the Support panel reads the requests again,
+  // so a request made or changed since the last poll shows at once.
+  const refetchRequests = requests.refetch;
+  useEffect(() => {
+    if (supportPanel.open) refetchRequests?.({ quiet: true });
+  }, [supportPanel.open]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // #4677: an old Support address named a conversation: open its request.
   const conversationParam = UUID_RE.test(params.get("conversation") || "") ? params.get("conversation").toLowerCase() : null;
   const requestRows = requests.data?.rows;
@@ -329,7 +336,8 @@ export function WorkBoardPage() {
       filter={supportPanel.filter}
       openId={stack.side?.kind === "request" ? stack.side.id : null}
       onFilter={(f) => { const p = new URLSearchParams(search); p.set("support", f); setSearch(p.toString(), { replace: true }); }}
-      onOpenRequest={(id) => stack.openSide({ kind: "request", id })}
+      // #4677: a row in panel one replaces panel two (no Back trail).
+      onOpenRequest={(id) => stack.openSide({ kind: "request", id }, { fresh: true })}
       onClose={() => (canBoard ? go({ support: null, side: null, third: null }, { replace: true }) : go({ side: null, third: null }, { replace: true }))}
     />
   ) : null;

@@ -266,6 +266,13 @@ describe("P-2 the hook opens, replaces and goes back in every panel", () => {
     assert.deepEqual(s.side, { kind: "host", id: C });
     assert.equal(s.trail.length, 1);
   });
+  it("retest P3-3: a row in the panel-one list replaces panel two with no Back trail", () => {
+    const page = hook.makePage(`support=open&side=request:${A}`);
+    page.stack.openSide({ kind: "request", id: B }, { fresh: true });
+    const s = page.render();
+    assert.deepEqual(s.side, { kind: "request", id: B });
+    assert.equal(s.trail.length, 0, "no Back to the previous request");
+  });
 });
 
 describe("P-3 the stack draws three panels without losing anything", () => {
@@ -345,7 +352,7 @@ describe("P-4 Support on the shared panels; Calendar and Hosts and creators gain
   });
   it("Work: the list is panel one, a request opens next, and links open the panel after", () => {
     assert.match(work, /const FIRST_PANEL_KEYS = \[[^\]]*"support", "request"\]/);
-    assert.match(work, /onOpenRequest=\{\(id\) => stack\.openSide\(\{ kind: "request", id \}\)\}/);
+    assert.match(work, /onOpenRequest=\{\(id\) => stack\.openSide\(\{ kind: "request", id \}, \{ fresh: true \}\)\}/);
     assert.match(work, /second=\{stack\.side \? sidePanel\(stack\.side, stack\.closeSide\) : null\}/);
     assert.match(work, /third=\{stack\.third \? sidePanel\(stack\.third, stack\.closeThird\) : null\}/);
     assert.match(work, /p\.set\("side", `request:\$\{oldRequestParam\}`\)/, "an old ?req= address still opens the request");

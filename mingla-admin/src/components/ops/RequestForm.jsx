@@ -82,7 +82,7 @@ function InternalRequestForm({ config, online, onCancel, onCreated, onOpenCard }
     if (!answer.ok) addToast({ variant: "warning", title: "The request was made, but a photo didn’t upload", description: `${answer.error} Add it from the request’s Files.` });
   };
   return (
-    <TicketForm key="internal" config={config} online={online} heading="New request" submitLabel="Create request" initialType="task"
+    <TicketForm key="internal" config={config} online={online} heading={null} submitLabel="Create request" initialType="task"
       wrongSuffix={linksAppendix(links, "markdown")} onPasteFiles={uploads.onPaste} submitBlocked={uploads.busy || !uploads.ready} afterCreate={afterCreate}
       extraFields={<RequestAttachments uploads={uploads} links={links} onLinks={setLinks} photosHint="Photos stay on the request for the team. No host sees them." />}
       onCancel={onCancel} onCreated={onCreated} onOpenCard={onOpenCard} />
@@ -138,7 +138,6 @@ function HostRequestForm({ config, online, onCreated, onCancel }) {
 
   return (
     <form onSubmit={submit} noValidate data-request-form="host" className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-4 shadow-[var(--shadow-sm)]">
-      <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">New request</h2>
       <div className="flex min-w-0 flex-col gap-1">
         <span className={LABEL}>Who reads it</span>
         <div role="radiogroup" aria-label="Who reads it" className="flex flex-wrap gap-1.5">
@@ -156,7 +155,7 @@ function HostRequestForm({ config, online, onCreated, onCancel }) {
       </div>
       <label className="flex min-w-0 flex-col gap-1">
         <span className={LABEL}>Title</span>
-        <input value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} className={INPUT} aria-invalid={problems.title ? "true" : undefined} />
+        <input aria-label="Title" value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} className={INPUT} aria-invalid={problems.title ? "true" : undefined} />
         <FieldError words={problems.title} />
       </label>
       <label className="flex min-w-0 flex-col gap-1">

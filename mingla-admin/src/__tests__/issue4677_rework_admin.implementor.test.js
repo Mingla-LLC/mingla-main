@@ -10,6 +10,14 @@
 //   U-4  an unknown request id shows the error and no composer or Add note
 //   U-5  the reply hint starts with a capital when there is no name
 //   U-6  the app error box shows the server's plain labels, code as metadata
+// Retest verdict 7299023605:
+//   R-1  (P2-1) owners and watchers are the card's people fields: add and
+//        remove, never one select that drops a co-owner; toast grammar
+//   R-2  (P2-2) Default owners: admins only, through
+//        issue_4677_default_owners_set; a warning when fewer than two resolve
+//   R-3  (P3) the list re-reads when the panel opens; the X says Close
+//        panel; the Title fields are labelled; links in a card's
+//        conversation are links; New request is said once
 //
 // Run: node --test src/__tests__/issue4677_rework_admin.implementor.test.js (from mingla-admin).
 import { describe, it } from "node:test";
@@ -18,7 +26,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { UNOWNED_WORDS, closeReplyDraft, isUnowned, reachesHost, requestRowKey, sourceTag } from "../lib/supportRequests.js";
+import { UNOWNED_WORDS, closeReplyDraft, defaultOwnersSavedWords, defaultOwnersWarning, isUnowned, ownersSavedWords, reachesHost, requestRowKey, sourceTag, watchersSavedWords } from "../lib/supportRequests.js";
 import { replyPlaceholder } from "../components/support/supportComposerModel.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -77,5 +85,57 @@ describe("#4677 rework U-5/U-6: words", () => {
     assert.match(panel, /appError\.screen_label \|\| "a screen the app does not name yet"/);
     assert.match(panel, /appError\.code_label \|\| "an error with no plain name yet"/);
     assert.doesNotMatch(panel, /String\(appError\.screen \|\| ""\)\.replace/);
+  });
+});
+
+describe("#4677 retest R-1: request owners and watchers keep everyone", () => {
+  it("toast grammar", () => {
+    assert.equal(ownersSavedWords(["Taofeek"]), "Taofeek owns this now");
+    assert.equal(ownersSavedWords(["Seth", "Taofeek"]), "Seth and Taofeek own this");
+    assert.equal(ownersSavedWords(["Seth", "Taofeek", "Kunle"]), "Seth, Taofeek and Kunle own this");
+    assert.equal(watchersSavedWords(["Kunle"]), "Kunle watches this now");
+    assert.equal(watchersSavedWords(["Kunle", "Ray"]), "Kunle and Ray watch this");
+    assert.equal(defaultOwnersSavedWords(["Seth"]), "Seth owns new requests now");
+    assert.equal(defaultOwnersSavedWords(["Seth", "Taofeek"]), "Seth and Taofeek own new requests now");
+  });
+  it("the panel uses the Work card's people fields and saves the whole list with the revision", () => {
+    assert.ok(!/<select aria-label="Owner"/.test(panel), "no single-owner select");
+    assert.ok(!/owners: \[email\]/.test(panel), "never replaces every owner with one");
+    assert.match(panel, /<PeopleField id=\{`request-\$\{cardId\}-owners`\} label="Owners" value=\{ownerEmails\}[^>]*exclude=\{watcherEmails\} min=\{1\} max=\{10\}/);
+    assert.match(panel, /<PeopleField id=\{`request-\$\{cardId\}-watchers`\} label="Watching" value=\{watcherEmails\}[^>]*exclude=\{ownerEmails\}/);
+    assert.match(panel, /ops\.updateWork\(card\.id, \{ \[role\]: next \}, card\.revision, requestKey\(`web_req_\$\{role\}`\)\)/);
+  });
+});
+
+describe("#4677 retest R-2: who owns new requests", () => {
+  it("warns when fewer than two would own a new request", () => {
+    assert.equal(defaultOwnersWarning({ default_owners: [{ email: "s@x", name: "Seth Ogieva" }, { email: "t@x", name: "Taofeek" }] }), null);
+    assert.equal(defaultOwnersWarning({ default_owners: [{ email: "s@x", name: "Seth Ogieva" }], can_set_default_owners: true }), "Only Seth is set to own new requests. Add someone in Default owners.");
+    assert.match(defaultOwnersWarning({ default_owners: [{ email: "s@x", name: "Seth" }] }), /^Only Seth is set to own new requests\. Ask an admin/);
+    assert.match(defaultOwnersWarning({ default_owners: [] }), /^Nobody is set to own new requests/);
+    assert.equal(defaultOwnersWarning({}), null, "an older server that does not say shows nothing");
+  });
+  it("the control shows for admins only and writes through the admin RPC", () => {
+    assert.match(panel, /actions=\{read\?\.data\?\.can_set_default_owners \? <DefaultOwners read=\{read\} \/> : null\}/);
+    assert.match(panel, /data-default-owners-warning=""/);
+    assert.match(panel, /ops\.setDefaultRequestOwners\(next\)/);
+    assert.match(read("services/opsService.js"), /supabase\.rpc\("issue_4677_default_owners_set", \{ p_emails: emails \}\)/);
+    assert.ok(!/ops_setting_set/.test(panel));
+  });
+});
+
+describe("#4677 retest R-3: list refresh and labels", () => {
+  it("the list re-reads when the panel opens", () => {
+    assert.match(read("pages/WorkBoardPage.jsx"), /if \(supportPanel\.open\) refetchRequests\?\.\(\{ quiet: true \}\);/);
+  });
+  it("the panel X says Close panel, never close a request", () => {
+    assert.ok(!/Close this request/.test(panel));
+    assert.equal((panel.match(/closeLabel="Close panel"/g) || []).length, 2);
+  });
+  it("the Title fields have a name, New request is said once, card conversations link", () => {
+    assert.match(read("components/ops/TicketForm.jsx"), /aria-labelledby="new-ticket-title-label"\s+aria-label="Title"/);
+    assert.match(read("components/ops/RequestForm.jsx"), /<input aria-label="Title" value=\{title\}/);
+    assert.ok(!/New request<\/h2>/.test(read("components/ops/RequestForm.jsx")));
+    assert.match(read("components/ops/TicketConversations.jsx"), /<LinkedText text=\{message\.content\} \/>/);
   });
 });

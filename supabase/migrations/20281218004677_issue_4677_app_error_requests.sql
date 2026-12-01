@@ -6,9 +6,10 @@
 --    request nobody picked people for (app errors, and in the next migration
 --    host conversations and the backfilled ones). Emails, read through the
 --    team directory at use time; not a secret, no user ids. Seeded from the
---    active team directory by address prefix (Seth and Taofeek, Seth's call
---    on #4677): each listed owner still on the team owns the request; if
---    only one is, that one owns it. The #4571 invariant
+--    active team directory by plain address prefix (Seth and Taofeek, Seth's
+--    call on #4677; issue_4677_default_owner_guess), with a WARNING in the
+--    apply log when fewer than two are found. Each listed owner still on
+--    the team owns the request; if only one is, that one owns it. The #4571 invariant
 --    (ops-card-owners-and-watchers) still needs one watcher who is not an
 --    owner on an open card: issue_4677_request_people picks the first other
 --    active teammate (Support lead, Support staff, admin, anyone); only when
@@ -66,17 +67,50 @@ GRANT ALL ON public.ops_request_settings TO service_role;
 COMMENT ON TABLE public.ops_request_settings IS
   '#4677: the one row listing who owns a Work request nobody picked people for (app errors, host conversations). Emails, checked against the active team at use time. Not a secret.';
 
--- Seed from the team directory: for each name, the one active person whose
--- address starts with it (none, or two, adds nobody). Order kept.
+-- The default owners guessed from the team directory: for each name, the
+-- active person whose address (before the @) starts with it, plainly, so
+-- 'taofeek' finds taofeek@, taofeek.x@ and taofeekobafemibabatunde@ alike.
+-- Invited, removed and suspended people never count. When several active
+-- addresses start with a name, the exact one wins, then one with a separator
+-- straight after the name, then the shortest. One person is listed once,
+-- order kept. An admin changes the list later in the Support panel (Default
+-- owners, issue_4677_default_owners_set in the next migration).
+CREATE FUNCTION public.issue_4677_default_owner_guess(p_names text[]) RETURNS text[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE((SELECT array_agg(z.email ORDER BY z.o) FROM (
+    SELECT DISTINCT ON (g.email) g.email, g.o FROM (
+      SELECT u.o, (SELECT d.email FROM public.admin_team_directory() d
+                    WHERE d.status = 'active' AND starts_with(lower(split_part(d.email, '@', 1)), n.name)
+                    ORDER BY (lower(split_part(d.email, '@', 1)) = n.name) DESC,
+                             (lower(split_part(d.email, '@', 1)) ~ ('^' || n.name || '[._+-]')) DESC,
+                             length(d.email), d.email
+                    LIMIT 1) AS email
+        FROM unnest(COALESCE(p_names, ARRAY[]::text[])) WITH ORDINALITY u(raw, o)
+        CROSS JOIN LATERAL (SELECT lower(btrim(COALESCE(u.raw, ''))) AS name) n
+       WHERE n.name ~ '^[a-z0-9]+$') g
+     WHERE g.email IS NOT NULL
+     ORDER BY g.email, g.o) z), ARRAY[]::text[])
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_default_owner_guess(text[]) FROM PUBLIC, anon, authenticated;
+
+-- Seed: Seth and Taofeek (Seth's call on #4677).
 INSERT INTO public.ops_request_settings (id, owner_emails, updated_by)
-SELECT true,
-  COALESCE((SELECT array_agg(e.email ORDER BY e.o) FROM (
-    SELECT n.o, (SELECT min(d.email) FROM public.admin_team_directory() d
-                  WHERE d.status = 'active' AND split_part(d.email, '@', 1) ~ ('^' || n.name || '([._+-]|$)')
-                 HAVING count(*) = 1) AS email
-      FROM unnest(ARRAY['seth', 'taofeek']) WITH ORDINALITY n(name, o)) e WHERE e.email IS NOT NULL), ARRAY[]::text[]),
-  'migration:20281218004677'
+SELECT true, public.issue_4677_default_owner_guess(ARRAY['seth', 'taofeek']), 'migration:20281218004677'
 ON CONFLICT (id) DO NOTHING;
+
+-- Loud when the seed did not find both: the apply log says so, and the
+-- Support panel shows a warning until an admin sets Default owners.
+DO $$
+DECLARE v_list text[];
+BEGIN
+  SELECT x.owner_emails INTO v_list FROM public.ops_request_settings x WHERE x.id;
+  IF cardinality(COALESCE(v_list, ARRAY[]::text[])) < 2 THEN
+    RAISE WARNING '#4677: only % default request owner(s) found (%); set Default owners in the Support panel.',
+      cardinality(COALESCE(v_list, ARRAY[]::text[])), COALESCE(array_to_string(v_list, ', '), 'none');
+  END IF;
+END;
+$$;
 
 -- Everyone active on the team who could watch a request, best first: Support
 -- leads, other Support staff, admins (owners first), then anyone active.

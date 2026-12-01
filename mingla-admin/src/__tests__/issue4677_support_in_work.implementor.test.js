@@ -197,7 +197,7 @@ describe("R-4 the panel's writes, and Close", () => {
   it("replies and notes go through support-send; card changes through the ops_work_* functions", () => {
     assert.match(panel, /<SupportComposer key=\{ticket\.id\}/);
     assert.match(panel, /ops\.moveWork\(card\.id, statusId, card\.revision\)/);
-    assert.match(panel, /ops\.updateWork\(card\.id, changes, card\.revision, requestKey\("web_req_owner"\)\)/);
+    assert.match(panel, /ops\.updateWork\(card\.id, \{ \[role\]: next \}, card\.revision, requestKey\(`web_req_\$\{role\}`\)\)/);
     assert.match(panel, /ops\.closeWork\(card\.id, closeProof\(told\),/);
     assert.match(panel, /ops\.reopenWork\(card\.id, null, card\.revision\)/);
     assert.doesNotMatch(panel, /\.from\("[a-z_]+"\)\s*\.(insert|update|upsert|delete)/);
@@ -216,7 +216,7 @@ describe("R-4 the panel's writes, and Close", () => {
     const form = read("components/ops/RequestForm.jsx");
     assert.match(form, /ops\.createRequest\(payload, keyRef\.current\.key\)/);
     assert.match(read("services/opsService.js"), /supabase\.rpc\("issue_4677_request_create", \{ p_request: request, p_request_key: requestKey \}\)/);
-    assert.match(form, /<TicketForm key="internal"[^>]*heading="New request" submitLabel="Create request"/);
+    assert.match(form, /<TicketForm key="internal"[^>]*heading=\{null\} submitLabel="Create request"/);
   });
 });
 

@@ -26,6 +26,14 @@
 --   T-LIST     Support staff read host names and the last message; a Work board user reads rows without them; a request Mingla started is source staff, not host.
 --   T-RLS      a customer is refused the panel and reads no request rows or report rows.
 --   T-NEWREQ   Message a host: one conversation and one linked card; replay returns the same; non-support refused.
+--   T-DEFAULTS who owns new requests (retest 7299023605 P2-2): the seed
+--              guess matches a plain address prefix (a full-name address
+--              like taofeekobafemibabatunde@ counts), never an inactive or
+--              invited person; issue_4677_default_owners_set is admin-only
+--              and in person, refuses inactive people and an empty list;
+--              the panel's default_owners drops an inactive owner (the
+--              fewer-than-two warning state) and can_set_default_owners is
+--              true for an admin only.
 --   T-GUARD    regression guard: a person's and an agent's add_work and
 --              update_work (the mingla connector's path) still make and change
 --              ordinary cards in To do; add_work still refuses kind ticket; the
@@ -682,6 +690,78 @@ begin
   perform pg_temp.chk('T-TITLE', 'a second unknown error keeps the plain title, told apart by a short ref',
     (select w.title ~ '^A Host app screen showed an error \(ref [0-9a-f]{6}\)$' from public.ops_work_cards w join public.ops_app_error_reports r on r.card_id = w.id
       where r.fingerprint = 'host:zz_other_screen:pg_23505')::text, 'true');
+end;
+$t$;
+
+-- ───────────────────────────── T-DEFAULTS ─────────────────────────────
+do $t$
+declare j jsonb; v text;
+begin
+  -- The guess: plain prefix, active only.
+  perform pg_temp.chk('T-DEFAULTS', 'the seed guess finds Seth and Taofeek by prefix',
+    array_to_string(public.issue_4677_default_owner_guess(array['seth', 'taofeek']), ','), 'seth.t4677@test.local,taofeek.t4677@test.local');
+  insert into public.admin_team_members (email, role, status, accepted_at) values ('taofeekobafemibabatunde@t4677.test', 'growth', 'active', now());
+  update public.admin_team_members set status = 'revoked' where email = 'taofeek.t4677@test.local';
+  perform pg_temp.chk('T-DEFAULTS', 'a full-name address (taofeekobafemibabatunde@) matches the plain prefix',
+    array_to_string(public.issue_4677_default_owner_guess(array['seth', 'taofeek']), ','), 'seth.t4677@test.local,taofeekobafemibabatunde@t4677.test');
+  update public.admin_team_members set status = 'invited', accepted_at = null where email = 'taofeekobafemibabatunde@t4677.test';
+  perform pg_temp.chk('T-DEFAULTS', 'an invited (not active) person never counts',
+    array_to_string(public.issue_4677_default_owner_guess(array['seth', 'taofeek']), ','), 'seth.t4677@test.local');
+  update public.admin_team_members set status = 'revoked' where email = 'taofeekobafemibabatunde@t4677.test';
+  perform pg_temp.chk('T-DEFAULTS', 'a removed person never counts',
+    array_to_string(public.issue_4677_default_owner_guess(array['seth', 'taofeek']), ','), 'seth.t4677@test.local');
+  update public.admin_team_members set status = 'active' where email = 'taofeek.t4677@test.local';
+  insert into public.admin_team_members (email, role, status, accepted_at) values ('taofeekobafemibabatunde@t4677.test', 'growth', 'active', now())
+    on conflict do nothing;
+  update public.admin_team_members set status = 'active', accepted_at = now() where email = 'taofeekobafemibabatunde@t4677.test';
+  perform pg_temp.chk('T-DEFAULTS', 'two active matches: the one with a separator after the name wins, listed once',
+    array_to_string(public.issue_4677_default_owner_guess(array['seth', 'taofeek', 'Seth', '', 'x;drop']), ','), 'seth.t4677@test.local,taofeek.t4677@test.local');
+  update public.admin_team_members set status = 'revoked' where email = 'taofeekobafemibabatunde@t4677.test';
+  perform pg_temp.chk('T-DEFAULTS', 'the guess is not callable by a signed-in person',
+    (select has_function_privilege('authenticated', 'public.issue_4677_default_owner_guess(text[])', 'execute')::text), 'false');
+
+  -- The panel says who owns new requests, and who may change it.
+  j := pg_temp.person('sth', $q$select public.issue_4677_requests('open')::text$q$)::jsonb;
+  perform pg_temp.chk('T-DEFAULTS', 'the panel lists the two default owners',
+    (select string_agg(x->>'email', ',' order by o) from jsonb_array_elements(j->'default_owners') with ordinality e(x, o)), 'seth.t4677@test.local,taofeek.t4677@test.local');
+  perform pg_temp.chk('T-DEFAULTS', 'an admin may set them', j->>'can_set_default_owners', 'true');
+  j := pg_temp.person('tao', $q$select public.issue_4677_requests('open')::text$q$)::jsonb;
+  perform pg_temp.chk('T-DEFAULTS', 'Support staff who are not admins may not', j->>'can_set_default_owners', 'false');
+  j := pg_temp.person('ray', $q$select public.issue_4677_requests('open')::text$q$)::jsonb;
+  perform pg_temp.chk('T-DEFAULTS', 'a Work board user who is not an admin may not', j->>'can_set_default_owners', 'false');
+  update public.admin_team_members set status = 'revoked' where email = 'taofeek.t4677@test.local';
+  j := pg_temp.person('sth', $q$select public.issue_4677_requests('open')::text$q$)::jsonb;
+  perform pg_temp.chk('T-DEFAULTS', 'an inactive default owner drops out: one left (the warning state)',
+    (select string_agg(x->>'email', ',') from jsonb_array_elements(j->'default_owners') x), 'seth.t4677@test.local');
+  update public.admin_team_members set status = 'active' where email = 'taofeek.t4677@test.local';
+
+  -- Setting them: admins only, in person.
+  perform pg_temp.lk('T-DEFAULTS', 'Support staff (not admin) are refused',
+    pg_temp.person('tao', $q$select public.issue_4677_default_owners_set(array['taofeek.t4677@test.local'])::text$q$), 'ERR:42501:forbidden:%');
+  perform pg_temp.lk('T-DEFAULTS', 'a Work board user is refused',
+    pg_temp.person('ray', $q$select public.issue_4677_default_owners_set(array['ray.t4677@test.local'])::text$q$), 'ERR:42501:forbidden:%');
+  perform pg_temp.lk('T-DEFAULTS', 'a host is refused',
+    pg_temp.person('cus', $q$select public.issue_4677_default_owners_set(array['cus.t4677@test.local'])::text$q$), 'ERR:42501:%');
+  perform pg_temp.lk('T-DEFAULTS', 'an admin through an agent key is refused',
+    pg_temp.agent('sth', $q$select public.issue_4677_default_owners_set(array['seth.t4677@test.local'])::text$q$), 'ERR:42501:forbidden:%');
+  perform pg_temp.chk('T-DEFAULTS', 'anon cannot run it',
+    (select has_function_privilege('anon', 'public.issue_4677_default_owners_set(text[])', 'execute')::text), 'false');
+  perform pg_temp.chk('T-DEFAULTS', 'nothing changed after the refusals',
+    (select array_to_string(owner_emails, ',') from public.ops_request_settings where id), 'seth.t4677@test.local,taofeek.t4677@test.local');
+  perform pg_temp.lk('T-DEFAULTS', 'an empty list is refused',
+    pg_temp.person('sth', $q$select public.issue_4677_default_owners_set(array[]::text[])::text$q$), 'ERR:22023:invalid_setting: Pick at least one%');
+  update public.admin_team_members set status = 'revoked' where email = 'ray.t4677@test.local';
+  perform pg_temp.lk('T-DEFAULTS', 'an inactive person is refused',
+    pg_temp.person('sth', $q$select public.issue_4677_default_owners_set(array['seth.t4677@test.local', 'ray.t4677@test.local'])::text$q$), 'ERR:22023:invalid_setting: ray.t4677@test.local is not an active teammate.%');
+  update public.admin_team_members set status = 'active' where email = 'ray.t4677@test.local';
+  v := pg_temp.person('sth', $q$select public.issue_4677_default_owners_set(array[' Kunle.T4677@test.local ', 'seth.t4677@test.local', 'kunle.t4677@test.local'])::text$q$);
+  perform pg_temp.chk('T-DEFAULTS', 'an admin sets them: trimmed, lower-cased, each once, order kept',
+    (select string_agg(x->>'email', ',' order by o) from jsonb_array_elements(v::jsonb->'default_owners') with ordinality e(x, o)), 'kunle.t4677@test.local,seth.t4677@test.local');
+  perform pg_temp.chk('T-DEFAULTS', 'stored with who changed it',
+    (select array_to_string(owner_emails, ',') || '/' || updated_by from public.ops_request_settings where id), 'kunle.t4677@test.local,seth.t4677@test.local/seth.t4677@test.local');
+  perform pg_temp.chk('T-DEFAULTS', 'the change is logged',
+    (select count(*)::text from public.ops_agent_log where action = 'setting_changed' and detail->>'key' = 'request_owners'), '1');
+  update public.ops_request_settings set owner_emails = array['seth.t4677@test.local', 'taofeek.t4677@test.local'] where id;
 end;
 $t$;
 
