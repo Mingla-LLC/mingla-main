@@ -18,6 +18,7 @@ import {
   selectAnsweringRead,
 } from "../ariEventCards.ts";
 import { deterministicReadAnswer } from "../ariAnswerShape.ts";
+import { withTicketsSold } from "../ariEventSales.ts";
 
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 const CAPS: AriUiCapabilitiesV2 = {
@@ -498,4 +499,92 @@ Deno.test("A8 older clients: grouped plain strings, 12 items then 'and N more', 
     assertFalse(wire.includes(banned), banned);
   }
   for (const item of items) assertFalse(/\b[A-Z][A-Za-z ]+: /.test(item), item);
+});
+
+// ── Retest 1: capacity with unlimited tiers (P2-1 rework) ───────────────────
+
+type Client = Parameters<typeof withTicketsSold>[1];
+function mockClient(
+  tables: Record<string, { data: unknown; error: unknown } | "throw">,
+): Client {
+  return {
+    from: (table: string) => {
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        in: () => builder,
+        not: () => builder,
+        is: () => builder,
+        range: () => {
+          const answer = tables[table];
+          if (answer === "throw") return Promise.reject(new Error("network"));
+          return Promise.resolve(answer);
+        },
+      };
+      return builder;
+    },
+  } as unknown as Client;
+}
+const rpcRow = (n: number, capacity: number | null, free = false) => ({
+  id: uid(n),
+  event_type: "event",
+  title: `Cap ${n}`,
+  status: "scheduled",
+  visibility: "public",
+  timezone: "Africa/Lagos",
+  when: dates("2026-12-12T18:00:00Z"),
+  // The RPC's raw shape: count of types, sum of non-null capacities.
+  tickets: { count: 2, capacity, free },
+});
+const soldRows = (counts: Record<number, number>) => ({
+  data: Object.entries(counts).flatMap(([n, count]) =>
+    Array.from({ length: count }, () => ({ event_id: uid(Number(n)) }))
+  ),
+  error: null,
+});
+const soldLabels = async (client: Client) => {
+  const labelled = await withTicketsSold({
+    events: [rpcRow(1, 100), rpcRow(2, 80), rpcRow(3, 40, true)],
+  }, client);
+  const groups = rows(eventListCard(labelled, CAPS, NOW));
+  return [1, 2, 3].map((n) => row(groups, `Cap ${n}`).sold ?? null);
+};
+
+Deno.test("A9 capacity: all tiers capped keeps it, one unlimited tier drops it, free events say claimed", async () => {
+  assertEquals(
+    await soldLabels(mockClient({
+      tickets: soldRows({ 1: 10, 2: 15, 3: 5 }),
+      // Event 2 (paid, mixed tiers) and event 3 (free) each have an unlimited tier.
+      ticket_types: {
+        data: [{ event_id: uid(2) }, { event_id: uid(3) }],
+        error: null,
+      },
+    })),
+    ["10 of 100 sold", "15 sold", "5 claimed"],
+  );
+});
+
+Deno.test("A10 a failed or throwing tier check trusts no capacity, and the sold count still shows", async () => {
+  for (
+    const ticketTypes of [
+      { data: null, error: { message: "permission denied" } },
+      { data: "not-an-array", error: null },
+      "throw" as const,
+    ]
+  ) {
+    assertEquals(
+      await soldLabels(mockClient({
+        tickets: soldRows({ 1: 10, 2: 15, 3: 5 }),
+        ticket_types: ticketTypes,
+      })),
+      ["10 sold", "15 sold", "5 claimed"],
+    );
+  }
+  // A failed sold read shows nothing at all, whatever the capacity check says.
+  assertEquals(
+    await soldLabels(mockClient({
+      tickets: { data: null, error: { message: "denied" } },
+      ticket_types: { data: [], error: null },
+    })),
+    [null, null, null],
+  );
 });
