@@ -66,12 +66,20 @@ describe("#4080 SMS Follow opt-in", () => {
         />,
       );
     });
+    // #4656 design — the Follow link is a toggle chip (role switch), off by default.
     const toggle = tree.root.findAll(
       (node) =>
-        node.props.accessibilityLabel === "Add a Follow link to this text",
+        node.props.accessibilityLabel === "Add a Follow link to this text" &&
+        typeof node.props.onPress === "function",
     )[0];
-    expect(toggle?.props.value).toBe(false);
-    TestRenderer.act(() => toggle?.props.onValueChange?.(true));
+    const props = toggle?.props as {
+      accessibilityRole?: string;
+      accessibilityState?: { checked?: boolean };
+      onPress?: () => void;
+    };
+    expect(props.accessibilityRole).toBe("switch");
+    expect(props.accessibilityState?.checked).toBe(false);
+    TestRenderer.act(() => props.onPress?.());
     expect(onChange).toHaveBeenCalledWith(true);
   });
 

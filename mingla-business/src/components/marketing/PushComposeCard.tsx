@@ -1,7 +1,7 @@
 /**
- * PushComposeCard — #3682 wave 2. The push line of a campaign: a short
- * message under the brand name, with a live preview of the notification and
- * the receive reason Mingla adds for the guest. Push is free and unlimited;
+ * PushComposeCard — #3682 wave 2; #4656 design. The push line of a campaign:
+ * the host types straight into a notification-shaped bubble (brand title, the
+ * message, the receive reason Mingla adds), so there is no separate preview. Push is free and unlimited;
  * it reaches Mingla accounts only and respects each guest's mute and push
  * switch for this brand.
  */
@@ -92,43 +92,65 @@ export const PushComposeCard: React.FC<PushComposeCardProps> = ({
   onAddForm,
 }) => {
   const remaining = PUSH_BODY_MAX - body.length;
+  const shownTitle = title && title.length > 0 ? title : brandName;
   return (
     <View style={styles.host} testID="push-compose-card">
       <View style={styles.headerRow}>
-        <Text style={styles.label}>PUSH MESSAGE</Text>
-        <Text style={[styles.counter, remaining < 0 ? styles.counterOver : null]}>
-          {`${remaining}`}
+        <Text style={styles.label}>PUSH · FREE</Text>
+        {autoFillLabel ? (
+          <Text style={styles.autoFill} testID="push-autofill-label" numberOfLines={1}>
+            {autoFillLabel}
+          </Text>
+        ) : null}
+      </View>
+      {/* #4656 design — the host types straight into the notification, so what
+          they write is what guests see. The reason line Mingla adds sits under
+          the text, as it will on the phone. */}
+      <View style={styles.bubble} testID="push-bubble">
+        <View style={styles.appMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={styles.appMarkText}>M</Text>
+        </View>
+        <View style={styles.bubbleText}>
+          <View style={styles.bubbleHead}>
+            <Text style={styles.bubbleTitle} numberOfLines={1}>{shownTitle}</Text>
+            <Text style={styles.bubbleNow}>now</Text>
+          </View>
+          <TextInput
+            value={body}
+            onChangeText={onChangeBody}
+            placeholder="Doors open at 9. New dates just added."
+            placeholderTextColor={color.text3}
+            multiline
+            maxLength={PUSH_BODY_MAX + 40}
+            accessibilityLabel="Push message"
+            accessibilityHint={`${remaining} characters left`}
+            style={styles.input}
+          />
+          <Text style={styles.reasonLine} numberOfLines={2}>{pushReasonLine(reason, brandName)}</Text>
+        </View>
+      </View>
+      <View style={styles.footRow}>
+        {onAddForm !== undefined ? (
+          <Pressable
+            onPress={onAddForm}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Add a form"
+            style={({ pressed }) => [styles.chip, pressed ? styles.chipPressed : null]}
+            testID="push-add-form"
+          >
+            <Text style={styles.chipLabel}>+ Form</Text>
+          </Pressable>
+        ) : <View />}
+        <Text
+          style={[styles.counter, remaining < 0 ? styles.counterOver : null]}
+          testID="push-counter"
+        >
+          {remaining < 0 ? `${-remaining} over` : `${remaining} left`}
         </Text>
       </View>
-      {autoFillLabel ? (
-        <Text style={styles.autoFill} testID="push-autofill-label">{autoFillLabel}</Text>
-      ) : null}
-      <TextInput
-        value={body}
-        onChangeText={onChangeBody}
-        placeholder="Doors open at 9. New dates just added."
-        placeholderTextColor={color.text3}
-        multiline
-        maxLength={PUSH_BODY_MAX + 40}
-        accessibilityLabel="Push message"
-        style={styles.input}
-      />
-      {onAddForm !== undefined ? (
-        <Pressable
-          onPress={onAddForm}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Add a form"
-          style={({ pressed }) => [styles.addForm, pressed ? styles.addFormPressed : null]}
-          testID="push-add-form"
-        >
-          <Text style={styles.addFormLabel}>+ Form</Text>
-        </Pressable>
-      ) : null}
-      <PushPreview body={body} brandName={brandName} reason={reason} title={title} />
       <Text style={styles.note}>
-        {unavailableReason ??
-          "Free and unlimited. Sent to Mingla accounts in this audience; muted guests and anyone who switched push off for your brand are skipped."}
+        {unavailableReason ?? "Mingla accounts only. Muted guests are skipped."}
       </Text>
     </View>
   );
@@ -140,24 +162,63 @@ const styles = StyleSheet.create({
     marginHorizontal: space[4],
     marginTop: space[2],
     padding: space[4],
-    gap: space[2],
+    gap: space[3],
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: color.line,
     backgroundColor: color.fill.inset,
   },
-  headerRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  headerRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space[2] },
   label: { ...type.label, color: color.text3 },
-  counter: { color: color.text3, fontSize: 12, fontWeight: "600" },
-  counterOver: { color: color.text1 },
-  autoFill: { color: color.text1, fontSize: 11, fontWeight: "700" },
+  autoFill: { flexShrink: 1, color: color.text2, fontSize: 12, fontWeight: "600" },
+  // The notification itself: the app mark, the title, the editable message.
+  bubble: {
+    flexDirection: "row",
+    gap: space[3],
+    padding: space[3],
+    borderRadius: radius.lg,
+    backgroundColor: color.fill.tabOn,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.lineStrong,
+  },
+  appMark: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: color.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  appMarkText: { color: color.textStrong, fontSize: 16, fontWeight: "800" },
+  bubbleText: { flex: 1, minWidth: 0, gap: 2 },
+  bubbleHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space[2] },
+  bubbleTitle: { flexShrink: 1, color: color.text1, fontSize: 15, fontWeight: "700" },
+  bubbleNow: { color: color.text3, fontSize: 13 },
   input: {
-    minHeight: 72,
+    minHeight: 66,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
     color: color.text1,
     fontSize: 16,
     lineHeight: 22,
     textAlignVertical: "top",
   },
+  reasonLine: { color: color.text2, fontSize: 13, lineHeight: 18 },
+  footRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space[2] },
+  chip: {
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: space[3],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.lineStrong,
+  },
+  chipPressed: { opacity: 0.72 },
+  chipLabel: { ...type.btnSm, color: color.text1 },
+  counter: { ...type.label, color: color.text3 },
+  counterOver: { color: color.warningText },
+  note: { color: color.text3, fontSize: 12, lineHeight: 16 },
+  // PushPreview (sent views and the phone preview) — unchanged look.
   preview: {
     borderRadius: radius.md,
     padding: space[2],
@@ -169,16 +230,4 @@ const styles = StyleSheet.create({
   previewApp: { color: color.text3, fontSize: 11, fontWeight: "700" },
   previewTitle: { color: color.text1, fontSize: 14, fontWeight: "800" },
   previewBody: { color: color.text2, fontSize: 13, lineHeight: 18 },
-  note: { color: color.text3, fontSize: 12, lineHeight: 16 },
-  addForm: {
-    alignSelf: "flex-start",
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: space[3],
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: color.line,
-  },
-  addFormPressed: { opacity: 0.72 },
-  addFormLabel: { ...type.btnSm, color: color.text1 },
 });
