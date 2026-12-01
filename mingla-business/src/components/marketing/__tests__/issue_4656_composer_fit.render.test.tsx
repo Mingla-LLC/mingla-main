@@ -480,7 +480,7 @@ describe("#4656 design: compact SMS card", () => {
     expect(smsCounterLine({ encoding: "MMS", charCount: 300, segmentsPerRecipient: 1 }).text).toBe("300 characters · 1 picture message each");
   });
 
-  it("has no Encoding / Per recipient box and puts + Event, + Form, Photo and Follow link in one row", () => {
+  it("has no Encoding / Per recipient box and puts + Event, + Form, + Photo and + Follow in one row", () => {
     const onFollow = jest.fn();
     const renderer = mount(
       <SmsComposeCard
@@ -511,12 +511,12 @@ describe("#4656 design: compact SMS card", () => {
     expect(onFollow).toHaveBeenCalledWith(true);
   });
 
-  it("shows ✓ Follow link when it is on, and the counter warns past one text", () => {
+  it("shows ✓ Follow when the Follow link is on, and the counter warns past one text", () => {
     const renderer = mount(
       <SmsComposeCard value={"x".repeat(200)} onChangeText={jest.fn()} reachableSms={3} currencyCode="NGN" includeFollowCta onIncludeFollowCtaChange={jest.fn()} />,
     );
     const text = treeText(renderer.toJSON());
-    expect(text).toContain("✓ Follow link");
+    expect(text).toContain("✓ Follow");
     expect(text).toMatch(/characters · 2 texts each/);
     const counter = renderer.root.findAll((node: any) => node.props.testID === "sms-counter" && typeof node.type === "string")[0];
     expect(StyleSheet.flatten(counter.props.style).color).toBeDefined();

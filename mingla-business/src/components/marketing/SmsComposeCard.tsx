@@ -266,7 +266,8 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
 
       <View style={styles.rule} />
 
-      {/* #4656 design — one row of chips: + Event, + Form, Photo, Follow link. */}
+      {/* #4656 design — one row of chips: + Event, + Form, + Photo, + Follow (the
+          Follow link; its full name is the accessibility label). */}
       <View style={styles.chipRow} testID="sms-chip-row">
         {onAddEvent !== undefined ? (
           <Pressable
@@ -309,12 +310,8 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
             ]}
             testID="sms-add-photo"
           >
-            {uploading ? (
-              <ActivityIndicator size="small" color={color.text2} />
-            ) : (
-              <Icon name="upload" size={16} color={color.text1} />
-            )}
-            <Text style={styles.chipLabel}>{uploading ? "Uploading…" : "Photo"}</Text>
+            {uploading ? <ActivityIndicator size="small" color={color.text2} /> : null}
+            <Text style={styles.chipLabel}>{uploading ? "Uploading…" : "+ Photo"}</Text>
           </Pressable>
         ) : null}
         {onIncludeFollowCtaChange !== undefined ? (
@@ -334,7 +331,7 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
             testID="sms-follow-link"
           >
             <Text style={[styles.chipLabel, followOn ? null : styles.chipLabelQuiet]}>
-              {followOn ? "✓ Follow link" : "+ Follow link"}
+              {followOn ? "✓ Follow" : "+ Follow"}
             </Text>
           </Pressable>
         ) : null}
@@ -457,7 +454,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space[1],
-    paddingHorizontal: space[3],
+    // 10, not space[3]: four chips fit one row on a 393-402pt phone.
+    paddingHorizontal: 10,
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: color.lineStrong,
