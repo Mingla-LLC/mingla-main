@@ -184,7 +184,9 @@ describe("#1509 adversarial — the ways someone would try to make this stop com
     // Proves the customer-felt limit is real and not decoration. This __common is
     // 77% UNDER the raw ceiling but does not compress, so what a guest actually
     // downloads is over the brotli limit — and that is the number that matters.
-    const r = run(makeBuild({ commonRaw: 600_000, incompressibleCommon: true }));
+    // 600,000 -> 615,000 after Seth raised the __common brotli ceiling to 607,000
+    // on 2026-12-01, so the payload still sits above it. [TEST-MOD-APPROVED #3493]
+    const r = run(makeBuild({ commonRaw: 615_000, incompressibleCommon: true }));
     assert.equal(r.status, 1, "an incompressible payload must fail on brotli alone");
     assert.match(r.stderr, /__common/, "the failure must name the scope that actually broke");
     assert.match(r.stderr, /brotli/);
