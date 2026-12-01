@@ -8,6 +8,8 @@
 // Pure module: no React, no Supabase. The panel, the Work page and the node
 // tests read it.
 
+import { cleanSide, linkSide } from "./panelStack.js";
+
 /** The panel's filters, in order. Open is the default. */
 export const REQUEST_FILTERS = Object.freeze([
   Object.freeze({ value: "open", label: "Open" }),
@@ -152,4 +154,37 @@ export function hostRequestPayload(form) {
     watchers: [...(form.watchers || [])],
     ...(form.productArea && String(form.productArea).trim() ? { product_area: String(form.productArea).trim() } : {}),
   };
+}
+
+/**
+ * #4677: what a request links to, each opening as the next panel: the
+ * card's own links that have a panel (host, creator, brand, event, post,
+ * another work card) and the request's brand when the card does not name it;
+ * plus the brand's other requests in the list. Work-board links need the
+ * Work board (canBoard); other requests are always there.
+ */
+const LINK_PREFIX = Object.freeze({ host: "Host", creator: "Creator", brand: "Brand", event: "Event", expected: "Promised event", content: "Post", card: "Work card" });
+
+export function requestLinks({ cardId, card, row, rows = [], canBoard = true }) {
+  const items = [];
+  const seen = new Set();
+  const add = (side, label, prefix) => {
+    if (!side) return;
+    const key = `${side.kind}:${side.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push({ side, label: label || side.kind, prefix });
+  };
+  if (canBoard) {
+    for (const l of card?.links || []) {
+      if (!l || l.exists === false) continue;
+      const side = linkSide(l);
+      if (side && !(side.kind === "card" && side.id === String(cardId).toLowerCase())) add(side, l.label, LINK_PREFIX[side.kind] || "");
+    }
+    if (row?.brand_id) add(cleanSide({ kind: "brand", id: row.brand_id }), row.brand_name || "Brand", "Brand");
+  }
+  const others = row?.brand_id
+    ? (Array.isArray(rows) ? rows : []).filter((r) => r && r.card_id && r.card_id !== cardId && r.brand_id === row.brand_id).slice(0, 5)
+    : [];
+  return { items, others };
 }

@@ -731,15 +731,13 @@ export function ContentCalendarPage() {
         onOpenCard={(id) => id && stack.openSide({ kind: "card", id })} />
     </Drawer>
   ) : null;
-  const second = stack.side ? (
-    <SidePanel side={stack.side} onClose={stack.closeSide} onChanged={() => { calendar.refetch({ quiet: true }); opsCal.refetch?.({ quiet: true }); }}
-      eventActions={stack.side.kind === "event" || stack.side.kind === "expected" ? actionsFor(stack.side) : null} />
-  ) : null;
-  // #4677: a link inside panel two opens panel three.
-  const third = stack.third ? (
-    <SidePanel key={`${stack.third.kind}:${stack.third.id}`} side={stack.third} onClose={stack.closeThird} onChanged={() => { calendar.refetch({ quiet: true }); opsCal.refetch?.({ quiet: true }); }}
-      eventActions={stack.third.kind === "event" || stack.third.kind === "expected" ? actionsFor(stack.third) : null} />
-  ) : null;
+  // #4677: panel two, and panel three from a link inside panel two.
+  const sidePanel = (side, onClose) => (
+    <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={() => { calendar.refetch({ quiet: true }); opsCal.refetch?.({ quiet: true }); }}
+      eventActions={side.kind === "event" || side.kind === "expected" ? actionsFor(side) : null} />
+  );
+  const second = stack.side ? sidePanel(stack.side, stack.closeSide) : null;
+  const third = stack.third ? sidePanel(stack.third, stack.closeThird) : null;
 
   const box = (
     <div className="@container min-w-0 overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)]">

@@ -25,7 +25,7 @@ import { ExternalLink, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Drawer";
 import { SideLink } from "../ui/PanelStack";
-import { cleanSide, linkSide, sideHref } from "../../lib/panelStack";
+import { sideHref } from "../../lib/panelStack";
 import { Spinner } from "../ui/Spinner";
 import { LoadError } from "../ui/LoadError";
 import { useToast } from "../../context/ToastContext";
@@ -56,6 +56,7 @@ import {
   firstName,
   lastLine,
   reachesHost,
+  requestLinks,
   requestWho,
   sourceTag,
   waitingLabel,
@@ -407,39 +408,6 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
       </div>
     </Drawer>
   );
-}
-
-/**
- * #4677: what a request links to, each opening as the next panel: the
- * card's own links that have a panel (host, creator, brand, event, post,
- * another work card) and the request's brand when the card does not name it;
- * plus the brand's other requests in the list. Work-board links need the
- * Work board (canBoard); other requests are always there.
- */
-const LINK_PREFIX = Object.freeze({ host: "Host", creator: "Creator", brand: "Brand", event: "Event", expected: "Promised event", content: "Post", card: "Work card" });
-
-export function requestLinks({ cardId, card, row, rows = [], canBoard = true }) {
-  const items = [];
-  const seen = new Set();
-  const add = (side, label, prefix) => {
-    if (!side) return;
-    const key = `${side.kind}:${side.id}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    items.push({ side, label: label || side.kind, prefix });
-  };
-  if (canBoard) {
-    for (const l of card?.links || []) {
-      if (!l || l.exists === false) continue;
-      const side = linkSide(l);
-      if (side && !(side.kind === "card" && side.id === String(cardId).toLowerCase())) add(side, l.label, LINK_PREFIX[side.kind] || "");
-    }
-    if (row?.brand_id) add(cleanSide({ kind: "brand", id: row.brand_id }), row.brand_name || "Brand", "Brand");
-  }
-  const others = row?.brand_id
-    ? (Array.isArray(rows) ? rows : []).filter((r) => r && r.card_id && r.card_id !== cardId && r.brand_id === row.brand_id).slice(0, 5)
-    : [];
-  return { items, others };
 }
 
 /** The host conversation: messages and team-only notes, then Reply / Internal note. */
