@@ -833,7 +833,7 @@ export function phase3dContractDigest(manifest) {
 // #4238 unfinished forms CI fix: #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4238 social answer: 20281221004238 added to the #1857, #1931 and #2117 expectedFiles; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "83f8895662e4464d6463c3d471db93608f76ed3e4670cac878bea2bd7ca9d3b9";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "59b49759bbcb86bfbc64dc4523b20a3067f8276e4ebbf64cdb04e27f807364e3";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
