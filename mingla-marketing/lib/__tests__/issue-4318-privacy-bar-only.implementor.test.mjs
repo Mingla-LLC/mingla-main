@@ -94,3 +94,22 @@ test('the privacy policy names Google Fonts as a service the pages load fonts fr
   assert.match(policy, /Google Fonts, which supplies some of the fonts on Mingla pages and event screens/)
   assert.match(policy, /requests it from Google, which receives your IP address/)
 })
+
+// #1243 (Seth approved the wording 1 Dec 2026): Cloudinary is no longer used
+// (no media in the database points to it), so it leaves both legal pages, and
+// the providers that took its place or were missing are named.
+test('the privacy policy and terms drop Cloudinary and name the providers in use', () => {
+  const policy = read('lib/privacyContent.ts')
+  const terms = read('lib/termsContent.ts')
+  assert.doesNotMatch(policy, /Cloudinary/)
+  assert.doesNotMatch(terms, /Cloudinary/)
+  for (const name of ['Bunny — ', 'Paystack — ', 'PostHog — ', 'Termii — ', 'OpenAI — ', 'Open-Meteo — ']) {
+    assert.ok(policy.includes(`'${name}`), `privacy policy names ${name.trim()}`)
+  }
+  assert.match(policy, /Gemini, which powers Ari/)
+  assert.match(policy, /'Stripe — payment processing for tickets, orders and Mingla Plus subscriptions, and payouts to hosts\./)
+  assert.match(policy, /including Supabase, Mixpanel, PostHog, Sentry, AppsFlyer, OneSignal, Resend, Bunny, Google, OpenAI, Stripe, and RevenueCat/)
+  for (const name of ['Bunny', 'Termii', 'OpenAI', 'Open-Meteo', 'PostHog', 'Paystack']) {
+    assert.ok(terms.includes(name), `terms name ${name}`)
+  }
+})
