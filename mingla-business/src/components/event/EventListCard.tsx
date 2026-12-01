@@ -38,7 +38,7 @@ import { formatDraftDateLine } from "../../utils/eventDateDisplay";
 import { buildEventSalesSummary } from "../../utils/eventSalesSummary";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import { formatRsvpGoingLabel } from "../../utils/rsvpHubMetrics";
-import { deriveEventPhase } from "../../utils/eventLifecycle";
+import { deriveEventPhase, withActiveDateFirst } from "../../utils/eventLifecycle";
 import { useEventOrders } from "../../hooks/useEventOrders";
 
 import { EventCoverMedia } from "../ui/EventCoverMedia";
@@ -115,8 +115,10 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
   const title = event.name.trim().length > 0 ? event.name : "Untitled event";
   const dateLine = useMemo<string>((): string => {
     // Drafts have all the same date fields as LiveEvent (whenMode, date, etc.)
-    return formatDraftDateLine(event);
-  }, [event]);
+    // #4677 rework — a live multi-date / recurring event shows its running or
+    // next date, never the first (already past) one.
+    return formatDraftDateLine(isLiveEvent(event, kind) ? withActiveDateFirst(event) : event);
+  }, [event, kind]);
   const venue = useMemo<string | null>((): string | null => {
     if (kind === "draft") {
       const draft = event as DraftEvent;

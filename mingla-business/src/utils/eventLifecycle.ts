@@ -135,6 +135,39 @@ export const deriveEventPhase = (
     nowMs,
   });
 
+/**
+ * #4677 rework (P3) — the event with its running or NEXT date first, for the
+ * one-line date displays (Hub card). Between dates of a multi-date or
+ * recurring event the card read the first, already-past date under an
+ * "UPCOMING · NEXT DATE" pill. Single dates, ended and cancelled events, and
+ * events already on their first date come back unchanged.
+ */
+export const withActiveDateFirst = (event: LiveEvent, nowMs: number = Date.now()): LiveEvent => {
+  const { activeStartMs } = deriveEventPhase(event, nowMs);
+  if (activeStartMs === null || event.whenMode === "single") return event;
+  const occurrences = liveEventPhaseOccurrences(event);
+  const i = occurrences.findIndex((o) => Date.parse(o.startAt ?? "") === activeStartMs);
+  if (i <= 0) return event;
+  if (event.whenMode === "multi_date") {
+    const list = event.multiDates ?? [];
+    return { ...event, multiDates: [list[i]!, ...list.filter((_, j) => j !== i)] };
+  }
+  const date = computeActiveDates({
+    whenMode: "recurring",
+    date: event.date,
+    recurrenceRule: event.recurrenceRule,
+    multiDates: null,
+  })[i];
+  return date === undefined
+    ? event
+    : {
+        ...event,
+        date,
+        masterStartAtUtc: occurrences[i]!.startAt ?? null,
+        masterEndAtUtc: occurrences[i]!.endAt ?? null,
+      };
+};
+
 const toLifecycle = (detail: EventPhaseDetail): EventLifecycleStatus => {
   switch (detail.phase) {
     case "happening_now":

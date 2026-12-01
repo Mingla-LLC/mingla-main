@@ -26,7 +26,7 @@ export default function ReferralInviteRoute(): React.ReactElement {
       await acceptReferralInvite(token);
       setState("done");
     } catch (error) {
-      setDetail(describeUserFacingError(error, { screen: "token", fallback: "Try again." }));
+      setDetail(describeUserFacingError(error, { screen: "join_referral_accept", fallback: "We couldn't accept this invite. Try again." }));
       setState("error");
     }
   };

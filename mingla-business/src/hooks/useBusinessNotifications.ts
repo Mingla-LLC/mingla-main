@@ -34,6 +34,7 @@ import {
 import { supabase } from "../services/supabase";
 import { clearNotificationBadge } from "../services/oneSignalService";
 import { useAuth } from "../context/AuthContext";
+import { notificationInBrandScope } from "../utils/brandEnquiryWaiting";
 
 export interface BusinessNotification {
   id: string;
@@ -260,12 +261,23 @@ export interface BusinessNotificationsInbox {
  */
 export function useBusinessNotificationsInbox(
   userId: string | null,
+  /**
+   * #4677 D — the brand picked in the top bar. When given (null = no brand),
+   * the bell count, the list, "Mark all read" and "Clear read" all cover that
+   * brand's alerts plus Mingla-wide ones (brand_id null) only. Omitted: every
+   * row (the pre-#4677 behaviour, kept for isolated callers).
+   */
+  brandId?: string | null,
 ): BusinessNotificationsInbox {
   const queryClient = useQueryClient();
   const query = useBusinessNotifications(userId);
+  const scoped = brandId !== undefined;
   const notifications = useMemo(
-    () => query.data ?? [],
-    [query.data],
+    () =>
+      scoped
+        ? (query.data ?? []).filter((n) => notificationInBrandScope(n, brandId ?? null))
+        : query.data ?? [],
+    [query.data, scoped, brandId],
   );
 
   const unreadCount = useMemo(
@@ -331,19 +343,28 @@ export function useBusinessNotificationsInbox(
     const key = businessNotificationKeys.all(userId);
     const prev = queryClient.getQueryData<readonly BusinessNotification[]>(key);
     const nowIso = new Date().toISOString();
+    // #4677 D — with a brand scope, only the rows this brand's list shows.
+    const ids = notifications.filter((n) => n.read_at === null).map((n) => n.id);
+    if (scoped && ids.length === 0) return;
+    const inScope = (n: BusinessNotification): boolean =>
+      !scoped || ids.includes(n.id);
     queryClient.setQueryData<readonly BusinessNotification[]>(key, (old = []) =>
-      old.map((n) => ({ ...n, read_at: n.read_at ?? nowIso })),
+      old.map((n) => (inScope(n) ? { ...n, read_at: n.read_at ?? nowIso } : n)),
     );
-    clearNotificationBadge();
+    if ((queryClient.getQueryData<readonly BusinessNotification[]>(key) ?? []).every((n) => n.read_at !== null)) {
+      clearNotificationBadge();
+    }
     // Scope the bulk update to business types so it never marks a consumer
     // row read (I-PROPOSED-W intent at the mutation layer). PostgREST update
     // docs: https://supabase.com/docs/reference/javascript/update
-    const { error } = await supabase
+    let update = supabase
       .from("notifications")
       .update({ read_at: nowIso })
       .eq("user_id", userId)
       .is("read_at", null)
       .or("type.like.stripe.%,type.like.business.%");
+    if (scoped) update = update.in("id", ids);
+    const { error } = await update;
     if (error) {
       if (prev !== undefined) {
         queryClient.setQueryData(key, prev);
@@ -355,7 +376,7 @@ export function useBusinessNotificationsInbox(
         console.warn("[useBusinessNotifications] markAllAsRead failed:", error.message);
       }
     }
-  }, [userId, queryClient]);
+  }, [userId, queryClient, notifications, scoped]);
 
   // ORCH-1142 — per-row soft-delete (swipe-to-delete native / web trash).
   // Supersedes META-ORCH-1074 SUB-C_DESIGN §4.4 "NO swipe-to-dismiss" for the
@@ -409,19 +430,24 @@ export function useBusinessNotificationsInbox(
     const key = businessNotificationKeys.all(userId);
     const prev = queryClient.getQueryData<readonly BusinessNotification[]>(key);
     const nowIso = new Date().toISOString();
+    // #4677 D — with a brand scope, only the read rows this brand's list shows.
+    const ids = notifications.filter((n) => n.read_at !== null).map((n) => n.id);
+    if (scoped && ids.length === 0) return;
     // Optimistically remove all READ rows from cache (unread stay).
     queryClient.setQueryData<readonly BusinessNotification[]>(key, (old = []) =>
-      old.filter((n) => n.read_at === null),
+      old.filter((n) => n.read_at === null || (scoped && !ids.includes(n.id))),
     );
     // Bulk update scoped to read + business-type. `.update(` is gate-exempt
     // (I-PROPOSED-W); the `.or(...)` keeps it from ever hitting consumer rows.
-    const { error } = await supabase
+    let update = supabase
       .from("notifications")
       .update({ deleted_at: nowIso })
       .eq("user_id", userId)
       .not("read_at", "is", null)
       .is("deleted_at", null)
       .or("type.like.stripe.%,type.like.business.%");
+    if (scoped) update = update.in("id", ids);
+    const { error } = await update;
     if (error) {
       if (prev !== undefined) {
         queryClient.setQueryData(key, prev);
@@ -433,7 +459,7 @@ export function useBusinessNotificationsInbox(
         console.warn("[useBusinessNotifications] clearRead failed:", error.message);
       }
     }
-  }, [userId, queryClient]);
+  }, [userId, queryClient, notifications, scoped]);
 
   return {
     query,

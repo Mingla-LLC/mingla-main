@@ -57,7 +57,7 @@ export default function DiscountsRoute(): React.ReactElement {
         .catch((error: unknown) => {
           showAlert(
             "Couldn't create the Blast",
-            describeUserFacingError(error, { screen: "discounts", fallback: "Try again in a moment." }),
+            describeUserFacingError(error, { screen: "brand_discounts_blast", fallback: "Try again in a moment." }),
           );
         })
         .finally(() => {

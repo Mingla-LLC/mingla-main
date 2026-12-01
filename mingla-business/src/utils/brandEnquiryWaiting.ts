@@ -56,9 +56,16 @@ export function brandScopedUnreadCount(
   notifications: ReadonlyArray<{ brand_id: string | null; read_at: string | null }>,
   brandId: string | null,
 ): number {
-  return notifications.filter(
-    (n) => n.read_at === null && (n.brand_id === null || n.brand_id === brandId),
-  ).length;
+  return notifications.filter((n) => n.read_at === null && notificationInBrandScope(n, brandId)).length;
+}
+
+/**
+ * #4677 D — the ONE brand-scope rule for alerts, shared by the bell and the
+ * notifications list: the selected brand's alerts plus Mingla-wide ones
+ * (brand_id null), which show on every brand.
+ */
+export function notificationInBrandScope(n: { brand_id: string | null }, brandId: string | null): boolean {
+  return n.brand_id === null || n.brand_id === brandId;
 }
 
 /** "now", "5m", "2h", "1d", "3w" — how long the guest has been waiting. */

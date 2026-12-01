@@ -28,10 +28,7 @@
  */
 
 import { draftCurrencyRefusalCopy } from "./draftCurrencyPublishRefusal";
-import {
-  reportUserFacingError,
-  type UserFacingErrorReport,
-} from "../diagnostics/reportNonFatal";
+import { reportUserFacingError } from "../diagnostics/reportNonFatal";
 
 export type PaidPublishGuardReason =
   | "stripe_charges_disabled"
@@ -284,143 +281,69 @@ export const EVENT_SPACE_TAKEN_COPY =
 export const isEventSpaceTakenRefusal = (raw: string | null | undefined): boolean =>
   typeof raw === "string" && /(?:^|[^a-z0-9_])event_space_taken(?:$|[^a-z0-9_])/.test(raw);
 
-const UNMAPPED_GUARD_TOKEN_SHAPE = /^[a-z][a-z0-9_]{2,63}$/;
-
 // ---------------------------------------------------------------------------
 // issue #4677 A/B — the ONE wording owner for user-facing errors.
 //
-// Hosts never see a server code. A known code gets its sentence from the
-// shared table below; a human sentence a service already wrote passes through;
-// anything else (a code nobody mapped, a Postgres or PostgREST message, JSON,
-// a stack fragment) gets the caller's plain fallback plus "We've told the
-// team" and a short reference the host can quote. That reference is reported
+// Hosts never see a server code. A known code gets its sentence; a human
+// sentence a service already wrote passes through; anything else (a code
+// nobody mapped, a Postgres or PostgREST message or error object, JSON, a
+// stack fragment) gets the caller's plain fallback plus "We've told the team"
+// and a short reference the host can quote. That reference is reported
 // (Sentry + the report_app_error RPC, through the reporter the app installs at
 // its root) so the team can find it. The reference is shown even when the
 // report fails.
+//
+// #4677 P1-1 — only this small synchronous shim is in the boot payload. The
+// code → sentence table and the error readers live in ./userFacingErrorWording,
+// loaded by the ONE `import()` below as soon as this module is evaluated (long
+// before any server answer can fail). Until it has arrived, an error shows the
+// plain fallback + reference, and its report waits for the table so it still
+// carries the right code. Jest loads it synchronously (no web chunks there).
 // ---------------------------------------------------------------------------
 
-/**
- * Shared code → sentence table. Every sentence names what happened and what to
- * do; none contains a code. Codes with richer handling of their own (the paid
- * publish guards, the Organiser Terms sheet, tier edits) keep their owners and
- * are listed here only so a stray one never reaches a host as a token.
- */
-export const USER_FACING_CODE_COPY: Readonly<Record<string, string>> = Object.assign(
-  Object.create(null) as Record<string, string>,
-  {
-    not_authenticated: "You're signed out. Sign in again to carry on.",
-    authentication_required: "You're signed out. Sign in again to carry on.",
-    insufficient_event_permission: "You don't have permission to do that for this brand.",
-    insufficient_brand_permission: "You don't have permission to do that for this brand.",
-    permission_denied: "You don't have permission to do that for this brand.",
-    forbidden: "You don't have permission to do that.",
-    not_a_member: "You're not on this brand's team any more.",
-    brand_not_found: "We couldn't find this brand. It may have been removed.",
-    event_not_found: "We couldn't find this event. It may have been deleted.",
-    event_deleted: "This event has been deleted.",
-    conversation_not_found: "We couldn't find this conversation.",
-    rate_limited: "That's a lot of requests in a row. Wait a minute, then carry on.",
-    stale_client_revision: "Someone else updated this a moment ago. Reload to see their changes.",
-    event_not_editable_race: "Someone else updated this a moment ago. Reload to see their changes.",
-    event_not_editable_status: "This event can't be edited. It may have ended or been cancelled.",
-    mingla_tos_not_accepted: "Accept the Organiser Terms to sell tickets.",
-    stripe_charges_disabled: PAID_PUBLISH_GUARD_COPY.stripe_charges_disabled.body,
-    payment_collection_unavailable:
-      "You can’t take payments until this brand’s payout account is ready. Finish payment setup first.",
-    event_currency_required: PAID_PUBLISH_GUARD_COPY.event_currency_required.body,
-    offering_date_past: PAID_PUBLISH_GUARD_COPY.offering_date_past.body,
-    city_required: "Pick the venue address from the suggestions so we have a city.",
-    paid_ticket_price_required: PAID_TICKET_PRICE_REQUIRED_COPY,
-    event_space_taken: EVENT_SPACE_TAKEN_COPY,
-    tax_registration_required:
-      "Set up an active tax registration in your brand's Payments settings before passing tax to buyers.",
-    unsafe_link: "That link can't be shared here.",
-    network_error: "You're offline or the connection dropped. Check your connection, then try again.",
-  },
-);
+type UserFacingErrorWording = typeof import("./userFacingErrorWording");
 
-/** A whole snake_case token (2+ parts) anywhere in a string. */
-const SNAKE_CASE_TOKEN = /\b[a-z0-9]+(?:_[a-z0-9]+)+\b/;
+let wording: UserFacingErrorWording | null = null;
+let wordingLoad: Promise<UserFacingErrorWording | null> | null = null;
 
-/**
- * True when a message reads as words written for a person, not a machine:
- * starts with a capital, has a space, no snake_case token, no JSON/markup, no
- * Postgres or PostgREST vocabulary, and is short enough to be a toast.
- */
-export const isHumanErrorSentence = (raw: string | null | undefined): boolean => {
-  if (typeof raw !== "string") return false;
-  const s = raw.trim();
-  if (s.length < 6 || s.length > 240) return false;
-  if (!/^[A-Z“"'‘]/.test(s) || !/\s/.test(s)) return false;
-  if (SNAKE_CASE_TOKEN.test(s)) return false;
-  if (/[{}<>\[\]\\]|https?:\/\//.test(s)) return false;
-  if (
-    /\b(?:PGRST\d*|SQLSTATE|violates|constraint|duplicate key|relation|column|function|syntax error|null value|JWT|jwt|TypeError|ReferenceError|undefined|NaN|stack|Edge Function|FunctionsHttpError|non-2xx|status code)\b/.test(s)
-  ) {
-    return false;
+/** Starts (or joins) loading the wording table; resolves null if it failed. */
+export const loadUserFacingErrorWording = (): Promise<UserFacingErrorWording | null> => {
+  if (wording !== null) return Promise.resolve(wording);
+  if (wordingLoad !== null) return wordingLoad;
+  if (process.env.NODE_ENV === "test") {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    wording = require("./userFacingErrorWording") as UserFacingErrorWording;
+    return Promise.resolve(wording);
   }
-  return true;
+  wordingLoad = import("./userFacingErrorWording").then(
+    (m) => (wording = m),
+    () => {
+      wordingLoad = null; // try again on the next error
+      return null;
+    },
+  );
+  return wordingLoad;
 };
 
-/** The known code inside a raw message (whole-token match), or null. */
-export const knownUserFacingCode = (raw: string | null | undefined): string | null => {
-  if (typeof raw !== "string") return null;
-  const s = raw.trim();
-  if (s.length === 0) return null;
-  if (USER_FACING_CODE_COPY[s] !== undefined) return s;
-  const tokens = s.match(/[a-z0-9]+(?:_[a-z0-9]+)+/g) ?? [];
-  for (const token of tokens) {
-    if (USER_FACING_CODE_COPY[token] !== undefined) return token;
-  }
-  return null;
+const wordingNow = (): UserFacingErrorWording | null => {
+  if (wording === null) void loadUserFacingErrorWording();
+  return wording;
 };
 
-/**
- * The code a report carries. Never message text: a bare guard token, a known
- * code inside the message, a Postgres/PostgREST error code, or a fixed label.
- */
-export const userFacingErrorCode = (cause: unknown): string => {
-  const raw =
-    typeof cause === "string"
-      ? cause.trim()
-      : cause instanceof Error
-        ? cause.message.trim()
-        : "";
-  if (UNMAPPED_GUARD_TOKEN_SHAPE.test(raw)) return raw;
-  const known = knownUserFacingCode(raw);
-  if (known !== null) return known;
-  const pgCode =
-    cause !== null && typeof cause === "object"
-      ? (cause as { code?: unknown }).code
-      : undefined;
-  if (typeof pgCode === "string" && /^[A-Z0-9]{3,10}$/.test(pgCode)) {
-    return `pg_${pgCode.toLowerCase()}`;
-  }
-  // Tokens buried in prose are NOT lifted out: they can be constraint names or
-  // pieces of an email address. Message text never leaves the device.
-  return raw.length === 0 ? "empty_error" : "unrecognised_error";
+/** Test seam: forget the loaded table; `pending` stands in for a load in flight. */
+export const __resetUserFacingErrorWordingForTest = (
+  pending?: Promise<UserFacingErrorWording>,
+): void => {
+  wording = null;
+  wordingLoad = pending === undefined ? null : pending.then((m) => (wording = m));
 };
 
-/** Fire-and-forget, throw-proof; a mocked or missing reporter changes nothing. */
-const fireUserFacingErrorReport = (report: UserFacingErrorReport): void => {
-  try {
-    reportUserFacingError(report);
-  } catch {
-    // Reporting must never change what the host sees.
-  }
-};
+/** Report names: lower-case words joined by "_" (never ":"; the server key joins on it). */
+const reportToken = (value: string): string =>
+  value.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64) ||
+  "unknown";
 
 const loggedReferences = new Set<string>();
-/** True when this reference was already logged and reported (then marks it). */
-const reportedReferenceSeen = (reference: string): boolean => {
-  if (loggedReferences.has(reference)) return true;
-  loggedReferences.add(reference);
-  if (loggedReferences.size > 200) {
-    const oldest = loggedReferences.values().next().value;
-    if (oldest !== undefined) loggedReferences.delete(oldest);
-  }
-  return false;
-};
 
 const REFERENCE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 let referenceCounter = 0;
@@ -452,50 +375,39 @@ export const newErrorReference = (): string => {
 };
 
 /** "We've told the team. Reference ABC123." */
-export const toldTheTeamLine = (reference: string): string =>
+const toldTheTeamLine = (reference: string): string =>
   `We've told the team. Reference ${reference}.`;
+
+/**
+ * The same error object (or the same text within a few minutes) shown again
+ * on the same screen, e.g. a re-render of an error state, keeps its reference
+ * and is reported once, not once per render.
+ */
+const referenceByCause = new WeakMap<object, Map<string, string>>();
+const referenceByText = new Map<string, { reference: string; at: number }>();
+
+const referenceFor = (cause: unknown, screen: string): string => {
+  if (cause !== null && typeof cause === "object") {
+    let byScreen = referenceByCause.get(cause);
+    if (byScreen === undefined) referenceByCause.set(cause, (byScreen = new Map()));
+    let reference = byScreen.get(screen);
+    if (reference === undefined) byScreen.set(screen, (reference = newErrorReference()));
+    return reference;
+  }
+  const key = `${screen}|${String(cause)}`;
+  const now = Date.now();
+  const hit = referenceByText.get(key);
+  if (hit !== undefined && now - hit.at < 300_000) return hit.reference;
+  const reference = newErrorReference();
+  referenceByText.set(key, { reference, at: now });
+  if (referenceByText.size > 100) referenceByText.delete(referenceByText.keys().next().value!);
+  return reference;
+};
 
 /**
  * The plain fallback for an error nothing explains: the caller's sentence,
  * "We've told the team", and a reference. Reports the code (never the text).
  */
-/**
- * The same error object shown again (a re-render of an error state) keeps its
- * reference and is reported once, not once per render.
- */
-const referenceByCause = new WeakMap<object, Map<string, string>>();
-
-/** A string shown again within a few minutes keeps its reference too. */
-const referenceByText = new Map<string, { reference: string; at: number }>();
-const TEXT_REFERENCE_TTL_MS = 5 * 60 * 1000;
-
-const referenceFor = (cause: unknown, screen: string): string => {
-  if (typeof cause === "string") {
-    const key = `${screen}|${cause}`;
-    const now = Date.now();
-    const hit = referenceByText.get(key);
-    if (hit !== undefined && now - hit.at < TEXT_REFERENCE_TTL_MS) return hit.reference;
-    const reference = newErrorReference();
-    referenceByText.set(key, { reference, at: now });
-    if (referenceByText.size > 100) {
-      const oldest = referenceByText.keys().next().value;
-      if (oldest !== undefined) referenceByText.delete(oldest);
-    }
-    return reference;
-  }
-  if (cause === null || typeof cause !== "object") return newErrorReference();
-  let byScreen = referenceByCause.get(cause);
-  if (byScreen === undefined) {
-    byScreen = new Map<string, string>();
-    referenceByCause.set(cause, byScreen);
-  }
-  const existing = byScreen.get(screen);
-  if (existing !== undefined) return existing;
-  const created = newErrorReference();
-  byScreen.set(screen, created);
-  return created;
-};
-
 export const describeReportedError = (input: {
   cause: unknown;
   screen: string;
@@ -504,39 +416,46 @@ export const describeReportedError = (input: {
   /** The caller already logged the raw value (the #2333 guard log). */
   alreadyLogged?: boolean;
 }): string => {
-  const reference = referenceFor(input.cause, input.screen);
-  const code = input.code ?? userFacingErrorCode(input.cause);
-  if (!reportedReferenceSeen(reference)) {
-    if (input.alreadyLogged !== true) {
-      console.error(`[#4677] user-facing error on ${input.screen}: ${code} (${reference})`);
-    }
-    fireUserFacingErrorReport({ reference, code, screen: input.screen });
+  const screen = reportToken(input.screen);
+  const reference = referenceFor(input.cause, screen);
+  if (!loggedReferences.has(reference)) {
+    loggedReferences.add(reference);
+    if (loggedReferences.size > 200) loggedReferences.delete(loggedReferences.values().next().value!);
+    const send = (w: UserFacingErrorWording | null): void => {
+      try {
+        const code = reportToken(input.code ?? w?.userFacingErrorCode(input.cause) ?? "unrecognised_error");
+        if (input.alreadyLogged !== true) {
+          console.error(`[#4677] user-facing error on ${screen}: ${code} (${reference})`);
+        }
+        reportUserFacingError({ reference, code, screen });
+      } catch {
+        // Reporting must never change what the host sees.
+      }
+    };
+    const w = wordingNow();
+    if (w !== null || input.code !== undefined) send(w);
+    else void loadUserFacingErrorWording().then(send);
   }
   const fallback = input.fallback.trim();
   return `${fallback.length > 0 ? fallback : "Something went wrong."} ${toldTheTeamLine(reference)}`;
 };
 
 /**
- * issue #4677 A — route EVERY error a host sees through here.
- *  - a known code (whole token) → its sentence;
+ * issue #4677 A — route EVERY error a host sees through here (strings, Errors
+ * and Supabase / PostgREST error objects alike).
+ *  - a known code (whole token, in the message, details or hint) → its sentence;
  *  - a sentence a service already wrote for people → as is;
  *  - anything else → `fallback` + "We've told the team. Reference X." (reported).
  */
 export const describeUserFacingError = (
   cause: unknown,
   opts: { screen: string; fallback: string },
-): string => {
-  const raw =
-    typeof cause === "string"
-      ? cause
-      : cause instanceof Error
-        ? cause.message
-        : "";
-  const known = knownUserFacingCode(raw);
-  if (known !== null) return USER_FACING_CODE_COPY[known] as string;
-  if (isHumanErrorSentence(raw)) return raw.trim();
-  return describeReportedError({ cause, screen: opts.screen, fallback: opts.fallback });
-};
+): string =>
+  wordingNow()?.explainedErrorText(cause) ??
+  describeReportedError({ cause, screen: opts.screen, fallback: opts.fallback });
+
+// Start loading the table now, long before any server answer can fail.
+if (process.env.NODE_ENV !== "test") void loadUserFacingErrorWording();
 
 export const describeUnmappedPublishGuard = (
   raw: string | null | undefined,
@@ -656,9 +575,9 @@ export const ORGANISER_TERMS_UNREADABLE_COPY =
  * #4677 A — the live-edit versions: nothing was published or lost; the host's
  * edits are still on screen.
  */
-export const ORGANISER_TERMS_UNCONFIRMED_EDIT_COPY =
+const ORGANISER_TERMS_UNCONFIRMED_EDIT_COPY =
   "We couldn't confirm your Organiser Terms, so your changes weren't saved. Your edits are still here. Contact support@usemingla.com and we'll sort it out.";
-export const ORGANISER_TERMS_UNREADABLE_EDIT_COPY =
+const ORGANISER_TERMS_UNREADABLE_EDIT_COPY =
   "We couldn't check your Organiser Terms just now, so your changes weren't saved. Your edits are still here. Check your connection, then press Save changes again.";
 
 export const organiserTermsUnresolvedEditCopy = (
@@ -703,15 +622,21 @@ export const organiserTermsUnresolvedCopy = (
  * Stay publish answers with) is the Organiser Terms refusal. The token is
  * matched whole, so a longer token that merely contains it does not count.
  */
-export const isOrganiserTermsRefusalMessage = (
-  raw: string | null | undefined,
-): boolean =>
-  typeof raw === "string" &&
-  /(?:^|[^a-z0-9_])mingla_tos_not_accepted(?:$|[^a-z0-9_])/.test(raw);
+export const isOrganiserTermsRefusalMessage = (raw: unknown): boolean =>
+  // #4677 P2-1: a Supabase / PostgREST error object is read too (message,
+  // details, hint), so a raw `error` opens the sheet like its message would.
+  (typeof raw === "string"
+    ? [raw]
+    : raw !== null && typeof raw === "object"
+      ? [(raw as Record<string, unknown>).message, (raw as Record<string, unknown>).details, (raw as Record<string, unknown>).hint]
+      : []
+  ).some(
+    (t) => typeof t === "string" && /(?:^|[^a-z0-9_])mingla_tos_not_accepted(?:$|[^a-z0-9_])/.test(t),
+  );
 
 /** The acceptance copy for a raw server message, or null when it is not this refusal. */
 export const resolveOrganiserTermsRefusalCopy = (
-  raw: string | null | undefined,
+  raw: unknown,
 ): OrganiserTermsRefusalCopy | null =>
   isOrganiserTermsRefusalMessage(raw) ? ORGANISER_TERMS_REFUSAL_COPY : null;
 

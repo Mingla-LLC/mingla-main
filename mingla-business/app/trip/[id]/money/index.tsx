@@ -454,7 +454,7 @@ export default function TripMoneyRoute(): React.ReactElement {
       <SafeScreen style={styles.stateHost}>
         <Text style={styles.title}>Couldn&apos;t load trip</Text>
         <Text style={styles.emptyText}>
-          {describeUserFacingError(tripQuery.error, { screen: "index", fallback: "Try again." })}
+          {describeUserFacingError(tripQuery.error, { screen: "trip_money_load", fallback: "We couldn't load this trip's money." })}
         </Text>
       </SafeScreen>
     );

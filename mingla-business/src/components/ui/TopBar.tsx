@@ -37,7 +37,6 @@ import { useBrandGroups } from "../../hooks/useBrandGroups";
 import { useBrandEnquiries } from "../../hooks/useBrandEnquiries";
 import {
   brandGroupUnreadForBrand,
-  brandScopedUnreadCount,
   messagesBadgeCount,
 } from "../../utils/brandEnquiryWaiting";
 import type { Brand } from "../../types/brand";
@@ -219,8 +218,10 @@ const DefaultRightSlotInner: React.FC<{ unreadCount: number | undefined }> = ({
   // bar (another brand's enquiries, groups and alerts are not counted). The
   // Mingla team "M" below stays global.
   const currentBrandId = useCurrentBrand()?.id ?? null;
-  const { notifications } = useBusinessNotificationsInbox(user?.id ?? null);
-  const derivedUnread = brandScopedUnreadCount(notifications, currentBrandId);
+  const { unreadCount: derivedUnread } = useBusinessNotificationsInbox(
+    user?.id ?? null,
+    currentBrandId,
+  );
   const { groups } = useBrandGroups();
   const groupUnread = brandGroupUnreadForBrand(groups, currentBrandId);
   // #4111 D4 — the enquiry count needs the app's query client. The top bar is

@@ -117,7 +117,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
       setPendingDelete(null);
       await campaignsQuery.refetch();
     } catch (err) {
-      setDeleteError(describeUserFacingError(err, { screen: "index", fallback: "Couldn't delete. Try again in a moment." }));
+      setDeleteError(describeUserFacingError(err, { screen: "marketing_campaigns_delete", fallback: "Couldn't delete. Try again in a moment." }));
     } finally {
       setDeleting(false);
     }

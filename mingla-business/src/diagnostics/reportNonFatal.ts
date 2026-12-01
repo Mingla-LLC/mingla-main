@@ -75,11 +75,10 @@ export function reportNonFatal(
 // issue #4677 B — reports for errors a host was SHOWN ("We've told the team").
 //
 // The wording owner (utils/paidPublishGuards.ts) calls `reportUserFacingError`
-// every time it shows the plain fallback with a reference. The app root
-// installs the sender (Sentry via reportNonFatal + the report_app_error RPC,
-// loaded lazily); pure callers and tests run with none. Fire-and-forget,
-// throw-proof, once per reference, and never message text: a report is the
-// reference, a code and the screen.
+// once per reference when it shows the plain fallback. The app root installs
+// the sender (Sentry via reportNonFatal + the report_app_error RPC, loaded
+// lazily); pure callers and tests run with none. Throw-proof, and never
+// message text: a report is the reference, a code and the screen.
 // ---------------------------------------------------------------------------
 
 export interface UserFacingErrorReport {
@@ -88,26 +87,17 @@ export interface UserFacingErrorReport {
   screen: string;
 }
 
-type UserFacingErrorReporter = (report: UserFacingErrorReport) => void;
-
-let userFacingErrorReporter: UserFacingErrorReporter | null = null;
-const reportedUserFacingReferences = new Set<string>();
+let userFacingErrorReporter: ((report: UserFacingErrorReport) => void) | null = null;
 
 /** Installed once at the app root; `null` uninstalls (tests). */
 export function installUserFacingErrorReporter(
-  reporter: UserFacingErrorReporter | null,
+  reporter: ((report: UserFacingErrorReport) => void) | null,
 ): void {
   userFacingErrorReporter = reporter;
 }
 
 export function reportUserFacingError(report: UserFacingErrorReport): void {
   try {
-    if (reportedUserFacingReferences.has(report.reference)) return;
-    reportedUserFacingReferences.add(report.reference);
-    if (reportedUserFacingReferences.size > 200) {
-      const oldest = reportedUserFacingReferences.values().next().value;
-      if (oldest !== undefined) reportedUserFacingReferences.delete(oldest);
-    }
     userFacingErrorReporter?.(report);
   } catch {
     // Silent by design (#1044): reporting never changes what the host sees.

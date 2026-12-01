@@ -16,7 +16,9 @@ import {
   deriveEventPhase,
   deriveLiveStatus,
   deriveLiveStatusFromWindow,
+  withActiveDateFirst,
 } from "../eventLifecycle";
+import { formatDraftDateLine } from "../eventDateDisplay";
 
 const BASE: Partial<LiveEvent> = {
   id: "evt-big-party",
@@ -155,5 +157,44 @@ describe("issue #4677 C — LIVE reads the end time", () => {
     expect(
       deriveLiveStatusFromWindow({ ...row, status: "cancelled" }, at("2026-11-30T03:00:00.000Z")),
     ).toBe("cancelled");
+  });
+});
+
+describe("#4677 rework — the Hub card's date line follows the running or next date", () => {
+  const D = (id: string, date: string) => ({
+    id,
+    date,
+    startTime: "20:00",
+    endTime: "23:00",
+    overrides: { title: null, description: null, location: null },
+  });
+  const multi = cast({
+    whenMode: "multi_date",
+    timezone: "Africa/Lagos",
+    multiDates: [D("d1", "2026-12-06"), D("d2", "2026-12-13"), D("d3", "2026-12-20")] as unknown as LiveEvent["multiDates"],
+  });
+  const lineOf = (date: string): string =>
+    formatDraftDateLine(cast({ ...multi, multiDates: [D("x", date)] as unknown as LiveEvent["multiDates"] }));
+
+  test("between dates: the NEXT date, not the first (past) one", () => {
+    const now = at("2026-12-08T12:00:00.000Z");
+    expect(deriveEventPhase(multi, now).betweenDates).toBe(true);
+    expect(formatDraftDateLine(withActiveDateFirst(multi, now))).toBe(lineOf("2026-12-13"));
+    expect(formatDraftDateLine(withActiveDateFirst(multi, now))).not.toBe(lineOf("2026-12-06"));
+  });
+
+  test("during a later date: that date; before the first: the first", () => {
+    expect(formatDraftDateLine(withActiveDateFirst(multi, at("2026-12-20T20:30:00.000Z")))).toBe(
+      lineOf("2026-12-20"),
+    );
+    expect(withActiveDateFirst(multi, at("2026-12-01T00:00:00.000Z"))).toBe(multi);
+  });
+
+  test("ended, cancelled and single events are unchanged", () => {
+    expect(withActiveDateFirst(multi, at("2026-12-21T00:00:00.000Z"))).toBe(multi);
+    const cancelled = cast({ ...multi, status: "cancelled" });
+    expect(withActiveDateFirst(cancelled, at("2026-12-08T12:00:00.000Z"))).toBe(cancelled);
+    const single = cast({});
+    expect(withActiveDateFirst(single, at("2026-05-14T05:00:00.000Z"))).toBe(single);
   });
 });

@@ -69,6 +69,7 @@ import {
   useBusinessNotificationsInbox,
   type BusinessNotification,
 } from "../../hooks/useBusinessNotifications";
+import { useCurrentBrand } from "../../hooks/useCurrentBrand";
 import {
   resolveNotificationVisual,
   type NotificationFamily,
@@ -700,8 +701,10 @@ export function BusinessNotificationsScreen({
   userId,
   onOpenDeepLink,
 }: BusinessNotificationsScreenProps): React.ReactElement {
+  // #4677 D — the same brand scope as the bell and the route's header.
+  const brandId = useCurrentBrand()?.id ?? null;
   const { query, notifications, markAsRead, softDelete } =
-    useBusinessNotificationsInbox(userId);
+    useBusinessNotificationsInbox(userId, brandId);
 
   // ORCH-1142: per-row expand state (ephemeral). Multiple rows may be expanded
   // at once (SPEC §10 Q1 / DESIGN §1.1 — no surprise auto-collapse of siblings).

@@ -28,7 +28,8 @@ jest.mock("expo-constants", () => ({
 }));
 jest.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
-import { userFacingErrorCode, newErrorReference } from "../paidPublishGuards";
+import { newErrorReference } from "../paidPublishGuards";
+import { userFacingErrorCode } from "../userFacingErrorWording";
 import { buildReportAppErrorPayload } from "../../diagnostics/userFacingErrorReport";
 
 // Copied from report_app_error (server is the authority; keep in step).

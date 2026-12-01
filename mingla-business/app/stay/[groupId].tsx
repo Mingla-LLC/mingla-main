@@ -179,7 +179,7 @@ export default function StayReservationRoute(): React.ReactElement {
         group_id: group.groupId,
       });
       setError(
-        describeUserFacingError(caught, { screen: "group_id", fallback: "Payment could not start." }),
+        describeUserFacingError(caught, { screen: "stay_group_payment_start", fallback: "Payment could not start." }),
       );
     } finally {
       setBusy(false);

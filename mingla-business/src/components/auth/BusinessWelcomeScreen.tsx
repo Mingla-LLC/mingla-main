@@ -20,6 +20,7 @@ import { AppleLogo } from "../ui/BrandIcons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
 import { HapticFeedback } from "../../utils/hapticFeedback";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 // #2211 — the app's one Dynamic Type ceiling. These CTAs are hand-rolled
 // TouchableOpacitys and never touch the shared `Button` primitive, so capping
 // the primitive does nothing for THIS screen.
@@ -412,7 +413,13 @@ export default function BusinessWelcomeScreen({
     try {
       const { error } = await onEmailSignIn(emailInput);
       if (error) {
-        setAuthError({ title: "Couldn't send code", body: error.message });
+        setAuthError({
+          title: "Couldn't send code",
+          body: describeUserFacingError(error, {
+            screen: "sign_in_send_code",
+            fallback: "Check your email address and connection, then try again.",
+          }),
+        });
         return;
       }
       setMode("otp-input");
@@ -433,7 +440,13 @@ export default function BusinessWelcomeScreen({
       try {
         const { error } = await onVerifyEmailOtp(emailInput, code);
         if (error) {
-          setAuthError({ title: "Couldn't sign in", body: error.message });
+          setAuthError({
+            title: "Couldn't sign in",
+            body: describeUserFacingError(error, {
+              screen: "sign_in_verify_code",
+              fallback: "Check the code, or ask for a new one.",
+            }),
+          });
           setMode("otp-input");
           setOtpInput("");
           return;
@@ -469,7 +482,13 @@ export default function BusinessWelcomeScreen({
     try {
       const { error } = await onEmailSignIn(emailInput);
       if (error) {
-        setAuthError({ title: "Couldn't resend code", body: error.message });
+        setAuthError({
+          title: "Couldn't resend code",
+          body: describeUserFacingError(error, {
+            screen: "sign_in_resend_code",
+            fallback: "Wait a moment, then try again.",
+          }),
+        });
         return;
       }
       setResendCooldownEnd(Date.now() + RESEND_COOLDOWN_MS);

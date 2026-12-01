@@ -771,7 +771,7 @@ export default function ExperienceDashboardRoute(): React.ReactElement {
             setToast({
               visible: true,
               kind: "error",
-              message: describeUserFacingError(e, { screen: "index", fallback: "Couldn't return this experience to draft." }),
+              message: describeUserFacingError(e, { screen: "experience_return_to_draft", fallback: "Couldn't return this experience to draft." }),
             });
           } finally {
             setUnpublishSubmitting(false);

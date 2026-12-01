@@ -26,6 +26,7 @@ import { ConfirmDialog } from "../src/components/ui/ConfirmDialog";
 import { BusinessNotificationsScreen } from "../src/components/notifications/BusinessNotificationsScreen";
 import { useBusinessNotificationsInbox } from "../src/hooks/useBusinessNotifications";
 import { useAuth } from "../src/context/AuthContext";
+import { useCurrentBrand } from "../src/hooks/useCurrentBrand";
 import {
   resolveBusinessNavTarget,
   type BusinessPushData,
@@ -42,8 +43,11 @@ export default function NotificationsRoute(): React.ReactElement {
   const router = useRouter();
   const { user } = useAuth();
   const userId = user?.id ?? null;
+  // #4677 D — the list, its counts and the bulk actions follow the brand
+  // picked in the top bar, like the bell (Mingla-wide alerts show on every brand).
+  const brandId = useCurrentBrand()?.id ?? null;
   const { unreadCount, markAllAsRead, notifications, clearRead, hasRead } =
-    useBusinessNotificationsInbox(userId);
+    useBusinessNotificationsInbox(userId, brandId);
 
   // ORCH-1142: "Clear read" opens a confirm (unlike "Mark all read", which is
   // non-destructive + immediate). The read count is FROZEN at open time so a

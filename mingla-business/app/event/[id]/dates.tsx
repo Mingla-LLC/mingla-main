@@ -111,6 +111,8 @@ export default function EventDatesScreen(): React.ReactElement {
   const [refreshing, setRefreshing] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** #4677 P3: the first load failed; show "Try again", never "No dates". */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelPreview, setCancelPreview] = useState<CancelPreview | null>(
     null,
   );
@@ -150,14 +152,17 @@ export default function EventDatesScreen(): React.ReactElement {
     else setLoading(false);
     if (error) {
       // #4677 A — one wording owner: never a server code on screen.
-      setToast(
-        describeUserFacingError(error, {
-          screen: "event_dates_load",
-          fallback: "We couldn't load this event's dates.",
-        }),
-      );
+      const message = describeUserFacingError(error, {
+        screen: "event_dates_load",
+        fallback: "We couldn't load this event's dates.",
+      });
+      // A failed refresh keeps the dates already on screen (toast only); a
+      // failed first load shows the error state with Try again.
+      if (opts?.soft === true) setToast(message);
+      else setLoadError(message);
       return;
     }
+    setLoadError(null);
     const list = (data ?? []) as DateRow[];
     const dirty = dirtyIdsRef.current;
     setRows(list);
@@ -340,7 +345,19 @@ export default function EventDatesScreen(): React.ReactElement {
             Titles and places you save here show on the guest date picker when
             guests choose days.
           </Text>
-          {rows.length === 0 ? (
+          {loadError !== null && rows.length === 0 ? (
+            <View style={styles.card} testID="event-dates-load-error">
+              <Text style={styles.when}>Couldn{"'"}t load the dates</Text>
+              <Text style={styles.mutedInline}>{loadError}</Text>
+              <View style={styles.rowActions}>
+                <Button
+                  label="Try again"
+                  onPress={() => void load()}
+                  testID="event-dates-try-again"
+                />
+              </View>
+            </View>
+          ) : rows.length === 0 ? (
             <Text style={styles.muted}>No dates on this event yet.</Text>
           ) : (
             rows.map((r) => {

@@ -28,14 +28,19 @@ jest.mock("expo-constants", () => ({
 jest.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import {
+  __resetUserFacingErrorWordingForTest,
   describeReportedError,
   describeUnmappedEditGuard,
   describeUnmappedPublishGuard,
   describeUserFacingError,
+  isOrganiserTermsRefusalMessage,
+  loadUserFacingErrorWording,
+} from "../paidPublishGuards";
+import {
   isHumanErrorSentence,
   USER_FACING_CODE_COPY,
   userFacingErrorCode,
-} from "../paidPublishGuards";
+} from "../userFacingErrorWording";
 import {
   installUserFacingErrorReporter,
   type UserFacingErrorReport,
@@ -251,5 +256,179 @@ describe("#4677 B — the sender", () => {
       p_payload: buildReportAppErrorPayload(report, context),
     });
     warn.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4677 rework (tester FAIL P2-1 / P3-1 / P1-1)
+// ---------------------------------------------------------------------------
+
+/** A Supabase / PostgREST error: a plain object, NOT an Error instance. */
+const pgError = (fields: {
+  message: string;
+  code?: string;
+  details?: string | null;
+  hint?: string | null;
+}) => ({ details: null, hint: null, code: "P0001", ...fields });
+
+describe("#4677 P2-1 — Supabase / PostgREST error objects", () => {
+  test("a RAISE token in .message gets its sentence (no reference, no report)", () => {
+    expect(
+      describeUserFacingError(pgError({ message: "mingla_tos_not_accepted" }), {
+        screen: "event_live_edit",
+        fallback: "x",
+      }),
+    ).toBe("Accept the Organiser Terms to sell tickets.");
+    expect(reports).toHaveLength(0);
+  });
+
+  test("a known code in .details or .hint gets its sentence too", () => {
+    expect(
+      describeUserFacingError(
+        pgError({ message: "update refused", details: "insufficient_event_permission" }),
+        { screen: "s", fallback: "x" },
+      ),
+    ).toBe(USER_FACING_CODE_COPY.insufficient_event_permission);
+    expect(
+      describeUserFacingError(
+        pgError({ message: "refused", code: "42501", hint: "not_a_member" }),
+        { screen: "s", fallback: "x" },
+      ),
+    ).toBe(USER_FACING_CODE_COPY.not_a_member);
+  });
+
+  test("a human sentence in .message passes through", () => {
+    expect(
+      describeUserFacingError(pgError({ message: "That date is already full." }), {
+        screen: "s",
+        fallback: "x",
+      }),
+    ).toBe("That date is already full.");
+  });
+
+  test("P0001 with a token-shaped message reports the token, not pg_p0001", () => {
+    expect(userFacingErrorCode(pgError({ message: "event_dates_locked" }))).toBe(
+      "event_dates_locked",
+    );
+    expect(
+      userFacingErrorCode(pgError({ message: "Refused.", details: "seat_map_frozen" })),
+    ).toBe("seat_map_frozen");
+    // Prose keeps the Postgres code; never the text.
+    expect(
+      userFacingErrorCode(pgError({ message: "something bad happened to ada@example.com" })),
+    ).toBe("pg_p0001");
+  });
+
+  test("the Dates screen load (dates.tsx passes the raw PostgREST error)", () => {
+    // Unknown RAISE token: fallback + reference, reported under its own token.
+    const out = describeUserFacingError(pgError({ message: "event_dates_unavailable" }), {
+      screen: "event_dates_load",
+      fallback: "We couldn't load this event's dates.",
+    });
+    expect(out).toMatch(/^We couldn't load this event's dates\. /);
+    expect(out).toMatch(REF);
+    expect(reports).toEqual([
+      expect.objectContaining({ code: "event_dates_unavailable", screen: "event_dates_load" }),
+    ]);
+    // A PostgREST permission error (no token): the Postgres code, never text.
+    describeUserFacingError(
+      { message: 'permission denied for table event_dates', code: "42501", details: null, hint: null },
+      { screen: "event_dates_load", fallback: "We couldn't load this event's dates." },
+    );
+    expect(reports[1]).toEqual(expect.objectContaining({ code: "pg_42501" }));
+    // A known refusal reads as its sentence.
+    expect(
+      describeUserFacingError(pgError({ message: "insufficient_event_permission" }), {
+        screen: "event_dates_load",
+        fallback: "We couldn't load this event's dates.",
+      }),
+    ).toBe(USER_FACING_CODE_COPY.insufficient_event_permission);
+  });
+
+  test("the Organiser Terms sheet check reads error objects", () => {
+    expect(isOrganiserTermsRefusalMessage(pgError({ message: "mingla_tos_not_accepted" }))).toBe(true);
+    expect(isOrganiserTermsRefusalMessage(pgError({ message: "x", details: "mingla_tos_not_accepted" }))).toBe(true);
+    expect(isOrganiserTermsRefusalMessage(pgError({ message: "xmingla_tos_not_accepted" }))).toBe(false);
+    expect(isOrganiserTermsRefusalMessage(null)).toBe(false);
+  });
+});
+
+describe("#4677 P3-1 — report names never carry ':'", () => {
+  test("screen and code are lower-case tokens", () => {
+    describeReportedError({ cause: "a", screen: "a:b", code: "c", fallback: "x" });
+    describeReportedError({ cause: "b", screen: "a", code: "b:c", fallback: "x" });
+    expect(reports.map((r) => `${r.screen}|${r.code}`)).toEqual(["a_b|c", "a|b_c"]);
+  });
+});
+
+describe("#4677 P1-1 — the wording table loads on demand", () => {
+  test("before the table arrives: fallback + reference, then the report carries the real code", async () => {
+    let arrive!: (m: typeof import("../userFacingErrorWording")) => void;
+    __resetUserFacingErrorWordingForTest(
+      new Promise((resolve) => {
+        arrive = resolve;
+      }),
+    );
+    try {
+      const out = describeUserFacingError(pgError({ message: "brand_payout_locked" }), {
+        screen: "brand_payments",
+        fallback: "We couldn't open payments.",
+      });
+      expect(out).toMatch(/^We couldn't open payments\. /);
+      expect(out).toMatch(REF);
+      expect(reports).toHaveLength(0); // waits for the table
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      arrive(require("../userFacingErrorWording"));
+      await loadUserFacingErrorWording();
+      await Promise.resolve();
+      expect(reports).toEqual([
+        expect.objectContaining({ code: "brand_payout_locked", screen: "brand_payments" }),
+      ]);
+      // Loaded now: a known code reads as its sentence again.
+      expect(
+        describeUserFacingError(pgError({ message: "mingla_tos_not_accepted" }), {
+          screen: "s",
+          fallback: "x",
+        }),
+      ).toBe("Accept the Organiser Terms to sell tickets.");
+    } finally {
+      __resetUserFacingErrorWordingForTest();
+    }
+  });
+});
+
+describe("#4677 P3-1 — every screen name is specific and stable", () => {
+  // A route file's own name ("index", "[id]", "[token]") says nothing about
+  // which screen failed and merges unrelated errors into one request.
+  const GENERIC = new Set(["index", "id", "token", "group_id", "slug", "screen", "s", "x", "layout"]);
+  test("no generic or route-param names, no ':'", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("path") as typeof import("path");
+    const root = path.resolve(__dirname, "../../..");
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.name === "node_modules" || e.name === "__tests__") continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full, out);
+        else if (/\.(ts|tsx)$/.test(e.name)) out.push(full);
+      }
+      return out;
+    };
+    const names: string[] = [];
+    for (const file of [...walk(path.join(root, "app")), ...walk(path.join(root, "src"))]) {
+      const src = fs.readFileSync(file, "utf8");
+      if (!/describe(UserFacing|Reported)/.test(src)) continue;
+      for (const m of src.matchAll(/describe(?:UserFacingError|ReportedError)\s*\([\s\S]{0,400}?screen:\s*"([^"]*)"/g)) {
+        names.push(`${path.relative(root, file)} → ${m[1]}`);
+      }
+    }
+    expect(names.length).toBeGreaterThanOrEqual(40);
+    const bad = names.filter((n) => {
+      const screen = n.split(" → ")[1] as string;
+      return GENERIC.has(screen) || screen.includes(":") || !/^[a-z][a-z0-9_]{2,63}$/.test(screen);
+    });
+    expect(bad).toEqual([]);
   });
 });
