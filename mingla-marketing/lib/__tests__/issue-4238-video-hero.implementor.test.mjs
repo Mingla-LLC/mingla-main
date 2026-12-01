@@ -21,7 +21,10 @@ import { loader } from './issue-4452-ts-loader.mjs'
 import { tsxRenderer } from './issue-4452-tsx-render.mjs'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+// act exists only in React's development build; prebuild runs this file with NODE_ENV=development
+// because Vercel builds with NODE_ENV=production (the #4693 deploy failed on that).
 const { act } = TestRenderer
+if (typeof act !== 'function') throw new Error('react-test-renderer act is missing: run with NODE_ENV=development')
 
 const lib = loader('issue-4238-video-hero-')
 const contract = await lib.load('forms/contract')

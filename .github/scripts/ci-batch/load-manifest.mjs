@@ -578,7 +578,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4677 rework: registered the tester adversarial pg17 suite issue_4677_requests_in_work.tester.adversarial and its sidecar beside the implementor suite in the #1931 and #2117 inventories; re-sealed.
 // #4677 merge of origin/main 7b78417604: kept every main registration and renumbered the #4677 migrations to 20281223004677 and 20281223014677 (after the queued 20281222004691) in the #1857, #1931 and #2117 lanes; re-sealed.
-export const BOOTSTRAP_SHA256 = "4fd797a0be72ba3befb1389425956aa22fcbbaf2ef2f5e50755cc7e5fcb07071";
+// #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; the #4677 migrations still sort last (20281223004677, 20281223014677); re-sealed.
+export const BOOTSTRAP_SHA256 = "e4128c14aa0871e246edffb5cacfa34f41d0a51eaef7f51818d1603120b0a3d8";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
