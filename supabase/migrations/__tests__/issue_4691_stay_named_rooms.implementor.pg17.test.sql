@@ -247,10 +247,14 @@ BEGIN
 END;
 $guards$;
 
+-- Released the same way it was made: with replication triggers off, because the
+-- fixture has no reservation behind it and the #1388 scope trigger would refuse it.
 RESET ROLE;
+SET LOCAL session_replication_role = replica;
 UPDATE public.stay_inventory_commitments
   SET state = 'released', released_at = now(), release_reason = 'test'
   WHERE id = '00000000-4691-4000-8000-000000000091';
+SET LOCAL session_replication_role = origin;
 SELECT set_config('role', 'authenticated', true);
 
 DO $released$
