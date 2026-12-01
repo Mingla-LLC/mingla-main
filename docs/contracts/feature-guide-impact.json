@@ -2069,7 +2069,8 @@
         "mingla-business/src/services/marketing/eventRosterService.ts",
         "mingla-business/src/services/marketing/marketingAudienceService.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
-        "mingla-business/src/components/marketing/ComposerEditTabs.tsx"
+        "mingla-business/src/components/marketing/ComposerEditTabs.tsx",
+        "mingla-business/src/components/marketing/ComposerMethodRow.tsx"
       ]
     },
     {
@@ -7347,6 +7348,13 @@
         "supabase/migrations/20281207044637_issue_4637_ari_batch_receipts.sql",
         "supabase/migrations/20281207054637_issue_4637_ari_stream_stop.sql",
         "supabase/migrations/20281208014637_issue_4637_ari_trip_truth_read.sql"
+      ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-site-cms/package.json",
+        "mingla-sites/package.json"
       ]
     },
     {
