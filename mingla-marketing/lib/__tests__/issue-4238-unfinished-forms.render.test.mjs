@@ -6,8 +6,8 @@
 // analytics event is sent for a save. Off, a preview, a filled honeypot or a
 // private page: nothing is saved.
 //
-// Needs node_modules (react, react-test-renderer, typescript):
-//   npm run test:issue-4238-forms
+// Needs node_modules (react, react-test-renderer, typescript); from mingla-marketing/:
+//   node --test lib/__tests__/issue-4238-unfinished-forms.render.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as TestRenderer from 'react-test-renderer'

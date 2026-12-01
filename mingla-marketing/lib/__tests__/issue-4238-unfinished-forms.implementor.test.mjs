@@ -15,7 +15,7 @@
 //      Saved tick, the blur flush, the honeypot and private-page guards, and
 //      the save path imports no pixel module.
 // The React render proof is issue-4238-unfinished-forms.render.test.mjs
-// (needs node_modules; npm run test:issue-4238-forms).
+// (needs node_modules: node --test lib/__tests__/issue-4238-unfinished-forms.render.test.mjs).
 //
 // Run from mingla-marketing/ (Node 22.13+):
 //   node --test lib/__tests__/issue-4238-unfinished-forms.implementor.test.mjs
