@@ -380,7 +380,9 @@ function SocialField(props: FieldProps) {
   const { err, touch, refresh } = useFieldError(props)
   const push = (p: typeof platform, v: string) => { props.onValue(field.key, v.trim() ? { platform: p, value: v } : null, false); refresh() }
   const valid = !fieldError(props.def, { ...props.answers.current }, field.key) && value.trim() !== ''
-  const preview = valid ? (validateAnswers({ ...props.def, fields: [field] }, { [field.key]: { platform, value } }, localToday()).values[field.key] as { url?: string } | undefined)?.url : null
+  const read = valid ? (validateAnswers({ ...props.def, fields: [field] }, { [field.key]: { platform, value } }, localToday()).values[field.key] as { url?: string; text?: string } | undefined) : undefined
+  // #4238: a link we can read is shown; anything else is kept as typed and looked up by the team.
+  const preview = read?.url ? `${read.url} · The team opens this before your call.` : read?.text ? 'Got it. The team looks this up before your call.' : null
   return (
     <FieldShell field={field} error={err?.message ?? null} id={id}>
       <div className="fk-seg" role="radiogroup" aria-label="Platform">
@@ -395,7 +397,7 @@ function SocialField(props: FieldProps) {
         <span aria-hidden="true">{platform === 'website' ? 'https://' : '@'}</span>
         <input id={id} className="fk-input" value={value} onBlur={touch} onChange={(e) => { setValue(e.target.value); push(platform, e.target.value) }} />
       </div>
-      {preview ? <p className="fk-help">{preview} · The team opens this before your call.</p> : null}
+      {preview ? <p className="fk-help">{preview}</p> : null}
     </FieldShell>
   )
 }

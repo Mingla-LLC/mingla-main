@@ -76,11 +76,16 @@ test('required and optional fields', () => {
   assert.deepEqual(social.bookingErrors(ok), {})
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, icp: '' })), ['icp'])
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, socialHandle: '' })), ['social'])
-  assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, socialHandle: 'blue note' })), ['social'])
+  // #4238: a name the booker typed is kept as typed (the team looks it up), never refused.
+  assert.deepEqual(social.bookingErrors({ ...ok, socialHandle: 'blue note' }), {})
+  assert.deepEqual(social.bookingErrors({ ...ok, socialHandle: 'blue-note' }), {})
+  assert.deepEqual(social.bookingErrors({ ...ok, socialPlatform: 'website', socialHandle: 'Blue Note Lagos' }), {})
+  assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, socialHandle: 'x'.repeat(301) })), ['social'])
+  assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, socialPlatform: 'website', socialHandle: 'javascript:alert(1)' })), ['social'])
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, website: 'not a site' })), ['website'])
   assert.deepEqual(social.bookingErrors({ ...ok, website: 'bluenote.com', venue: 'Blue Note' }), {}, 'venue and website are optional')
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, name: 'A', email: 'x' })), ['name', 'email'])
-  assert.match(social.bookingErrors({ ...ok, socialPlatform: 'tiktok', socialHandle: 'blue note' }).social, /TikTok/)
+  assert.equal(social.bookingErrors({ ...ok, socialPlatform: 'tiktok', socialHandle: '' }).social, 'Add your Instagram, website or page name.')
 })
 
 test('the page sends the new fields and the #3601 source through bookCall, and reads ?icp', () => {
@@ -157,11 +162,11 @@ test('built + Chrome: the whole booking flow at 375 px, growth-tools-book stubbe
     await page.until(`!!document.querySelector('[data-schedule-form]')`, 'details did not open')
     assert.equal(await page.evaluate(`document.querySelector('[data-field="icp"]').value`), 'hotels', '?icp preselects')
     assert.equal(await page.evaluate(`[...document.querySelectorAll('[data-schedule-form] input')].find(i=>i.placeholder==='Optional').value`), 'Blue Note', '?venue prefills')
-    // A bad handle is caught before anything is sent.
+    // A missing handle is caught before anything is sent (#4238: any typed name is accepted).
     await page.evaluate(typeExpr('[data-field="name"]', 'Ada Lovelace'))
     await page.evaluate(typeExpr('[data-field="email"]', 'ada@bluenote.com'))
     await page.evaluate(typeExpr('[data-field="phone"]', '+2348012345678'))
-    await page.evaluate(typeExpr('[data-field="social"]', 'blue note'))
+    await page.evaluate(typeExpr('[data-field="social"]', ''))
     await page.evaluate(`document.querySelector('[data-schedule-confirm]').click()`)
     await page.until(`document.querySelector('[data-field="social"]').getAttribute('aria-invalid')==='true'`, 'the bad handle was not flagged')
     assert.equal(booked.length, 0, 'nothing sent with a bad handle')
