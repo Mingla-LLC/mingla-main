@@ -1,0 +1,155 @@
+// Issue #4677 — Support lives in Work. A request is one object: a Work card
+// of kind "ticket" with its linked host conversation(s). The Support toggle in
+// the Work header opens a side panel of requests (issue_4677_requests); a
+// request opens in the same panel with its thread, inline reply (support-send)
+// and Close, which offers an editable "tell the host" reply and never sends
+// one by itself.
+//
+// Pure module: no React, no Supabase. The panel, the Work page and the node
+// tests read it.
+
+/** The panel's filters, in order. Open is the default. */
+export const REQUEST_FILTERS = Object.freeze([
+  Object.freeze({ value: "open", label: "Open" }),
+  Object.freeze({ value: "us", label: "Waiting on us" }),
+  Object.freeze({ value: "mine", label: "Mine" }),
+  Object.freeze({ value: "app", label: "From the app" }),
+  Object.freeze({ value: "closed", label: "Closed" }),
+]);
+const FILTER_VALUES = REQUEST_FILTERS.map((f) => f.value);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The panel state an address asks for: { open, filter, requestId }.
+ *   ?support=open        the list, Open filter
+ *   ?support=app         the list, From the app
+ *   ?support=1           the list, Open (old shorthand)
+ *   ?support=open&req=ID that request
+ * Anything else: closed, so a stale address never opens a blank panel.
+ */
+export function supportPanelFromParams(params) {
+  const raw = typeof params?.get === "function" ? params.get("support") : null;
+  if (!raw) return { open: false, filter: "open", requestId: null };
+  const filter = FILTER_VALUES.includes(raw) ? raw : "open";
+  const req = params.get("req");
+  return { open: true, filter, requestId: req && UUID_RE.test(req) ? req.toLowerCase() : null };
+}
+
+/** The label of a filter chip, with its count when the server gave one. */
+export function filterChipLabel(filter, counts) {
+  const base = REQUEST_FILTERS.find((f) => f.value === filter)?.label || "Open";
+  const n = counts && Number.isFinite(Number(counts[filter])) ? Number(counts[filter]) : null;
+  return filter !== "closed" && n !== null && filter === "open" ? `${base} ${n}` : base;
+}
+
+/** "Waiting on us" / "Waiting on host" / "Closed". */
+export function waitingLabel(row) {
+  if (row?.waiting === "closed" || row?.status === "done") return "Closed";
+  return row?.waiting === "host" ? "Waiting on host" : "Waiting on us";
+}
+
+/** The source tag: from the app (with its count), a host wrote in, or internal only. */
+export function sourceTag(row) {
+  if (row?.source === "app") {
+    const n = Number(row.seen_count) || 0;
+    return { kind: "app", text: n > 0 ? `From the app · seen ${n} ${n === 1 ? "time" : "times"}` : "From the app" };
+  }
+  if (row?.source === "host") return { kind: "host", text: "Host wrote in" };
+  return { kind: "internal", text: "Internal only" };
+}
+
+/** Who the row is about: "Bisi Martins · Harmattan Club", the brand, or the title. */
+export function requestWho(row) {
+  const parts = [row?.host_name, row?.brand_name].filter((x) => typeof x === "string" && x.trim());
+  if (parts.length) return parts.join(" · ");
+  if (row?.source === "internal") return "Internal";
+  return row?.title || "Request";
+}
+
+/** The last line under a row: "You: …", "Note: …", or the host's words. */
+export function lastLine(row) {
+  const m = row?.last_message;
+  if (!m || typeof m.text !== "string" || !m.text.trim()) return "";
+  const text = m.text.replace(/\s+/g, " ").trim();
+  return m.kind === "note" ? `Note: ${text}` : m.kind === "team" ? `You: ${text}` : text;
+}
+
+/** A short age: "now", "12m", "6h", "2d". */
+export function ageWords(iso, now = Date.now()) {
+  const t = Date.parse(iso || "");
+  if (!Number.isFinite(t)) return "";
+  const mins = Math.max(0, Math.floor((now - t) / 60000));
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+/** The first word of a name, for "Reply to Bisi". */
+export function firstName(name) {
+  const first = String(name || "").trim().split(/\s+/)[0];
+  return first || "";
+}
+
+/** Does this request reach a host (so Close may offer to tell them)? */
+export function reachesHost(row) {
+  return row?.source === "host" && !!row?.support_ticket_id;
+}
+
+/** The editable reply Close offers. Never sent unless the person presses Send and close. */
+export function closeReplyDraft(row) {
+  const name = firstName(row?.host_name);
+  return `Hi${name ? ` ${name}` : ""}, this is sorted now. Thanks for telling us.`;
+}
+
+/** The proof line a close from the panel carries (ops_work_close needs one). */
+export function closeProof(told) {
+  return [{ kind: "text", text: told ? "Closed from Support in Work; the host was told." : "Closed from Support in Work; nobody outside the team was told." }];
+}
+
+/** What the server's close answer means for the person. */
+export function closeAnswerWords(answer, told) {
+  const done = answer?.card?.status === "done";
+  if (!done) return told ? "Sent. The watcher confirms the close." : "Sent to the watcher to confirm the close.";
+  return told ? "Closed and sent." : "Closed.";
+}
+
+/** The panel's open count for the Support toggle (never negative, never NaN). */
+export function openCount(answer) {
+  const n = Number(answer?.counts?.open);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** New request: the kinds, in order. */
+export const REQUEST_KINDS = Object.freeze([
+  Object.freeze({ value: "host", title: "Message a host", body: "Starts a conversation they see in the Host app" }),
+  Object.freeze({ value: "internal", title: "Internal only", body: "Team work. No host sees it" }),
+]);
+
+/** Problems in the Message a host form, by field (empty when it can be sent). */
+export function hostRequestProblems(form) {
+  const out = {};
+  if (!form?.host && !form?.brand) out.host = "Pick the host, or the brand whose team should read it.";
+  const title = String(form?.title || "").trim();
+  if (title.length < 3 || title.length > 160) out.title = "Say what the request is in 3 to 160 characters.";
+  const message = String(form?.message || "").trim();
+  if (!message) out.message = "Write the message to the host.";
+  else if (message.length > 8000) out.message = "Keep the message to 8,000 characters.";
+  if (!Array.isArray(form?.owners) || form.owners.length === 0) out.owners = "Pick an owner.";
+  if (!Array.isArray(form?.watchers) || form.watchers.length === 0) out.watchers = "Pick a watcher who is not the owner.";
+  return out;
+}
+
+/** The Message a host payload issue_4677_request_create takes. */
+export function hostRequestPayload(form) {
+  return {
+    title: String(form.title || "").replace(/[\r\n]+/g, " ").trim(),
+    message: String(form.message || "").trim(),
+    ...(form.host ? { user_id: form.host.id } : {}),
+    ...(form.brand ? { brand_id: form.brand.id } : {}),
+    owners: [...(form.owners || [])],
+    watchers: [...(form.watchers || [])],
+    ...(form.productArea && String(form.productArea).trim() ? { product_area: String(form.productArea).trim() } : {}),
+  };
+}

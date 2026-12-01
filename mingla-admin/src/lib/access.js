@@ -96,6 +96,10 @@ export const PAGE_ADDITIONAL_AREAS = Object.freeze({
   // admins through admin_console). Writing evidence stays admin-only inside
   // the screen (canManage), as before.
   "feature-guide": Object.freeze([SUPPORT_OPERATIONS_AREA]),
+  // #4677: Support lives in Work. Support staff without the Work board open
+  // Work to see the Support panel alone (the board itself stays crm-only:
+  // ops_work_list refuses them, and WorkBoardPage does not ask).
+  "work-board": Object.freeze([SUPPORT_OPERATIONS_AREA]),
   // #4452 §7.0: Forms and Website pages open to forms_can_view (admins and
   // partners through admin_console, the Website editor role, and growth /
   // beta_leads read-only). Every write RPC checks forms_can_edit again; the
@@ -144,7 +148,7 @@ export const PAGE_ACCESS_UNION = Object.freeze({
   // the console's access exactly. A teammate who only writes email and blog
   // no longer sees a Support entry: nothing left in it was theirs.
   // #4420: Community is retired (its old addresses redirect).
-  support: Object.freeze(["community-support"]),
+  // #4677: the Support page is retired too (Support lives in Work).
   // #4383: the Communications Overview is open to whoever can open any of
   // its screens, and lists only the kinds that person may open. #4420: the
   // Roadmap screen is retired. The Overview keeps its own access: Roadmap was

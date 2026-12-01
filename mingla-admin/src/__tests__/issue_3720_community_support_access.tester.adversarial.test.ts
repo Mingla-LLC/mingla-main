@@ -52,6 +52,8 @@ Deno.test("additional page exceptions stay one-to-one with server capabilities",
     "feature-guide": [SUPPORT_OPERATIONS_AREA],
     forms: [AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS],
     "website-pages": [AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS],
+    // [TEST-MOD #4677] Support lives in Work: the Support area opens Work for its Support panel.
+    "work-board": [SUPPORT_OPERATIONS_AREA],
   });
   const candidate = access(COMMUNITY_SUPPORT_AREA, SUPPORT_OPERATIONS_AREA);
   assertEquals(canOpenPage(candidate, "community-support"), true);
