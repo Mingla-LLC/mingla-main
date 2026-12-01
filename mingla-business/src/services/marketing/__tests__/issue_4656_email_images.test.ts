@@ -25,9 +25,9 @@ import {
 import { previewBlocks } from "../marketingRenderingService";
 import { emailBodyToPlainText } from "../../../features/marketing/blastSendModel";
 import {
-  EMAIL_IMAGE_LONG_EDGE,
-  keepsOriginalEmailImage,
-} from "../../../components/marketing/emailImagePrepareRules";
+  MARKETING_IMAGE_LONG_EDGE,
+  keepsOriginalMarketingImage,
+} from "../../../components/marketing/marketingImagePrepareRules";
 
 const BRAND = "1b2c3d4e-0000-4000-8000-000000004656";
 const GOOD = `https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/brand_covers/${BRAND}/marketing-email/mabc123xyz.jpg`;
@@ -120,26 +120,33 @@ describe("#4656 the ⋮ Image item is wired, not 'coming soon'", () => {
   });
 });
 
-describe("#4656 an iPhone photo (HEIC) is re-saved as a JPEG before upload", () => {
+describe("#4656 an iPhone photo (HEIC) is re-saved as a JPEG before upload (email and SMS)", () => {
   const root = path.join(__dirname, "../../../..");
   const compose = fs.readFileSync(path.join(root, "app/(tabs)/marketing/campaigns/compose.tsx"), "utf8");
-  const native = fs.readFileSync(path.join(root, "src/components/marketing/emailImagePrepare.native.ts"), "utf8");
+  const native = fs.readFileSync(path.join(root, "src/components/marketing/marketingImagePrepare.native.ts"), "utf8");
 
   it("only GIF and PNG keep their original file; HEIC and camera JPEGs are re-saved", () => {
-    expect(keepsOriginalEmailImage({ uri: "file:///a.heic", mimeType: "image/heic", fileName: "IMG_0111.heic" })).toBe(false);
-    expect(keepsOriginalEmailImage({ uri: "file:///a.jpg", mimeType: "image/jpeg" })).toBe(false);
-    expect(keepsOriginalEmailImage({ uri: "file:///a.HEIC", mimeType: null, fileName: null })).toBe(false);
-    expect(keepsOriginalEmailImage({ uri: "file:///a.gif", mimeType: "image/gif" })).toBe(true);
-    expect(keepsOriginalEmailImage({ uri: "file:///a.png", mimeType: "IMAGE/PNG" })).toBe(true);
-    expect(keepsOriginalEmailImage({ uri: "file:///x", mimeType: null, fileName: "logo.png" })).toBe(true);
-    expect(EMAIL_IMAGE_LONG_EDGE).toBe(1600);
+    expect(keepsOriginalMarketingImage({ uri: "file:///a.heic", mimeType: "image/heic", fileName: "IMG_0111.heic" })).toBe(false);
+    expect(keepsOriginalMarketingImage({ uri: "file:///a.jpg", mimeType: "image/jpeg" })).toBe(false);
+    expect(keepsOriginalMarketingImage({ uri: "file:///a.HEIC", mimeType: null, fileName: null })).toBe(false);
+    expect(keepsOriginalMarketingImage({ uri: "file:///a.gif", mimeType: "image/gif" })).toBe(true);
+    expect(keepsOriginalMarketingImage({ uri: "file:///a.png", mimeType: "IMAGE/PNG" })).toBe(true);
+    expect(keepsOriginalMarketingImage({ uri: "file:///x", mimeType: null, fileName: "logo.png" })).toBe(true);
+    expect(MARKETING_IMAGE_LONG_EDGE).toBe(1600);
   });
 
   it("the native composer prepares the picked photo before uploading it", () => {
-    expect(compose).toContain("const prepared = await prepareEmailImageAsset({");
-    expect(compose.indexOf("prepareEmailImageAsset({")).toBeLessThan(compose.indexOf("uploadMarketingEmailImage(brandId, {"));
+    expect(compose).toContain("const prepared = await prepareMarketingImageAsset({");
+    expect(compose.indexOf("prepareMarketingImageAsset({")).toBeLessThan(compose.indexOf("uploadMarketingEmailImage(brandId, {"));
     expect(native).toContain("format: Manipulator.SaveFormat.JPEG");
     expect(native).toContain('mimeType: "image/jpeg"');
+  });
+
+  it("SMS picture messages run every picked photo through the same JPEG step before upload", () => {
+    const mms = compose.slice(compose.indexOf("const handlePickMms = useCallback"), compose.indexOf("const handlePickEmailImage = useCallback"));
+    expect(mms).toContain("result.assets.map(async (picked) => ({");
+    expect(mms).toContain("...(await prepareMarketingImageAsset({");
+    expect(mms.indexOf("prepareMarketingImageAsset({")).toBeLessThan(mms.indexOf("uploadMarketingMmsImage(brandId, {"));
   });
 
   it("a successful photo clears an earlier photo error", () => {

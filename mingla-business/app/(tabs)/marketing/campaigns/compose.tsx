@@ -263,7 +263,7 @@ import {
   uploadMarketingEmailImage,
   uploadMarketingMmsImage,
 } from "../../../../src/services/marketingMmsImageService";
-import { prepareEmailImageAsset } from "../../../../src/components/marketing/emailImagePrepare";
+import { prepareMarketingImageAsset } from "../../../../src/components/marketing/marketingImagePrepare";
 import {
   launchImageLibraryAsync,
   requestMediaLibraryPermissionsAsync,
@@ -1950,13 +1950,19 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           selectionLimit: remaining,
         });
         if (result.canceled || result.assets.length === 0) return;
-        assets = result.assets.map((picked) => ({
-          uri: picked.uri,
-          mimeType: picked.mimeType,
-          fileName: picked.fileName,
-          fileSize: picked.fileSize,
-          objectUrl: null,
-        }));
+        // #4656 — iPhone photos are HEIC (no carrier shows them) and camera
+        // photos can pass 5 MB: re-save each as a JPEG before upload.
+        assets = await Promise.all(
+          result.assets.map(async (picked) => ({
+            ...(await prepareMarketingImageAsset({
+              uri: picked.uri,
+              mimeType: picked.mimeType,
+              fileName: picked.fileName,
+              fileSize: picked.fileSize,
+            })),
+            objectUrl: null,
+          })),
+        );
       }
 
       // Clamp to the remaining slots (selectionLimit / maxFiles clamp already,
@@ -2065,7 +2071,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         const asset = result.assets?.[0];
         if (result.canceled || asset === undefined) return null;
         // iPhone photos are HEIC and camera photos can pass 5 MB: re-save as an email-friendly JPEG.
-        const prepared = await prepareEmailImageAsset({
+        const prepared = await prepareMarketingImageAsset({
           uri: asset.uri,
           mimeType: asset.mimeType,
           fileName: asset.fileName,
