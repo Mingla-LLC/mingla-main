@@ -575,7 +575,7 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // issue #4490 venue refund reference: registered migration 20281215004490 in the #1857, #1931 and #2117 replay inventories after 20281214004490; the #1931 and #2117 filtered replays skip both (EXACT filenames), as they skip the ops_stock and ops_o5 migrations whose function bodies they patch; covered by the unfiltered full-chain lanes and the #3645 D1 implementor suite; re-sealed.
 // #3969 step 3 profile access: listed migration 20281216003969 (renamed from 20281214003969 to sort after 20281215004490) after 20281215004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4238 unfinished forms CI fix: the #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename (they reference forms tables and site_public_form that only skipped #4452/#4640 migrations define); covered by the unfiltered full-chain lanes and the two #4238 pg17 suites; re-sealed.
-export const BOOTSTRAP_SHA256 = "090dc5803ee7945132b2fbe7b850298f87febc08fbb35e357b80c40b8c4e6f46";
+export const BOOTSTRAP_SHA256 = "7cb9f9a0c3b85fc2a348f09e3375102ec3f96d1394c4e74821cc84d244e49693";
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
