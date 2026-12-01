@@ -19,7 +19,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { color, space, type } from "../../constants/designSystem";
 import { smsBlastBodyWithFollow } from "../../utils/marketing/blastFollow";
-import { bodyWithFooter, estimateSmsCost } from "../../utils/smsCost";
+import { bodyWithFooter, estimateSmsCost, smsCounterLine } from "../../utils/smsCost";
 
 // Phone-canvas palette — a dark iMessage-like screen, drawn from the
 // Graphite tokens (#4420: no literal colours outside designSystem.ts).
@@ -132,10 +132,9 @@ export const SmsPreviewPane: React.FC<SmsPreviewPaneProps> = ({
     undefined,
     hasMedia,
   );
-  const countUnit = est.encoding === "MMS"
-    ? "1 message"
-    : `${est.segmentsPerRecipient} ${est.segmentsPerRecipient === 1 ? "segment" : "segments"}`;
-  const countLine = countLineOverride ?? `${est.encoding} · ${est.charCount} chars · ${countUnit}`;
+  // #4656 design — the same plain words as the composer's counter, not
+  // "GSM-7 · 123 chars · 1 segment".
+  const countLine = countLineOverride ?? smsCounterLine(est).text;
 
   const content = (
     <>
