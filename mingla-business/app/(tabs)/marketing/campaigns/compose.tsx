@@ -263,6 +263,7 @@ import {
   uploadMarketingEmailImage,
   uploadMarketingMmsImage,
 } from "../../../../src/services/marketingMmsImageService";
+import { prepareEmailImageAsset } from "../../../../src/components/marketing/emailImagePrepare";
 import {
   launchImageLibraryAsync,
   requestMediaLibraryPermissionsAsync,
@@ -2063,7 +2064,14 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         });
         const asset = result.assets?.[0];
         if (result.canceled || asset === undefined) return null;
-        picked = { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName, fileSize: asset.fileSize, objectUrl: null };
+        // iPhone photos are HEIC and camera photos can pass 5 MB: re-save as an email-friendly JPEG.
+        const prepared = await prepareEmailImageAsset({
+          uri: asset.uri,
+          mimeType: asset.mimeType,
+          fileName: asset.fileName,
+          fileSize: asset.fileSize,
+        });
+        picked = { ...prepared, objectUrl: null };
       }
       try {
         const url = await uploadMarketingEmailImage(brandId, {
@@ -2073,6 +2081,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           fileSize: picked.fileSize,
         });
         setIsDirty(true);
+        setErrorBanner(null);
         return url;
       } finally {
         if (picked.objectUrl !== null) revokeBrowserPickedFiles([{ objectUrl: picked.objectUrl }]);

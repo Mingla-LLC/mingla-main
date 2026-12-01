@@ -24,6 +24,10 @@ import {
 } from "../tenTapTokenBridge";
 import { previewBlocks } from "../marketingRenderingService";
 import { emailBodyToPlainText } from "../../../features/marketing/blastSendModel";
+import {
+  EMAIL_IMAGE_LONG_EDGE,
+  keepsOriginalEmailImage,
+} from "../../../components/marketing/emailImagePrepareRules";
 
 const BRAND = "1b2c3d4e-0000-4000-8000-000000004656";
 const GOOD = `https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/brand_covers/${BRAND}/marketing-email/mabc123xyz.jpg`;
@@ -115,3 +119,31 @@ describe("#4656 the ⋮ Image item is wired, not 'coming soon'", () => {
     expect(web).toContain('insertContent({ type: "emailImage", attrs: { src } })');
   });
 });
+
+describe("#4656 an iPhone photo (HEIC) is re-saved as a JPEG before upload", () => {
+  const root = path.join(__dirname, "../../../..");
+  const compose = fs.readFileSync(path.join(root, "app/(tabs)/marketing/campaigns/compose.tsx"), "utf8");
+  const native = fs.readFileSync(path.join(root, "src/components/marketing/emailImagePrepare.native.ts"), "utf8");
+
+  it("only GIF and PNG keep their original file; HEIC and camera JPEGs are re-saved", () => {
+    expect(keepsOriginalEmailImage({ uri: "file:///a.heic", mimeType: "image/heic", fileName: "IMG_0111.heic" })).toBe(false);
+    expect(keepsOriginalEmailImage({ uri: "file:///a.jpg", mimeType: "image/jpeg" })).toBe(false);
+    expect(keepsOriginalEmailImage({ uri: "file:///a.HEIC", mimeType: null, fileName: null })).toBe(false);
+    expect(keepsOriginalEmailImage({ uri: "file:///a.gif", mimeType: "image/gif" })).toBe(true);
+    expect(keepsOriginalEmailImage({ uri: "file:///a.png", mimeType: "IMAGE/PNG" })).toBe(true);
+    expect(keepsOriginalEmailImage({ uri: "file:///x", mimeType: null, fileName: "logo.png" })).toBe(true);
+    expect(EMAIL_IMAGE_LONG_EDGE).toBe(1600);
+  });
+
+  it("the native composer prepares the picked photo before uploading it", () => {
+    expect(compose).toContain("const prepared = await prepareEmailImageAsset({");
+    expect(compose.indexOf("prepareEmailImageAsset({")).toBeLessThan(compose.indexOf("uploadMarketingEmailImage(brandId, {"));
+    expect(native).toContain("format: Manipulator.SaveFormat.JPEG");
+    expect(native).toContain('mimeType: "image/jpeg"');
+  });
+
+  it("a successful photo clears an earlier photo error", () => {
+    expect(compose).toMatch(/const url = await uploadMarketingEmailImage[\s\S]{0,400}setErrorBanner\(null\);/);
+  });
+});
+
