@@ -2607,6 +2607,7 @@
         "supabase/migrations/20280712044452_issue_4452_leads.sql",
         "supabase/migrations/20281217004238_issue_4238_unfinished_forms.sql",
         "supabase/migrations/20281219004238_issue_4238_form_sessions_no_pipeline_fk.sql",
+        "supabase/migrations/20281221004238_issue_4238_social_answer_any_text.sql",
         "mingla-admin/src/components/forms/UnfinishedTab.jsx",
         "mingla-marketing/lib/forms/unfinished.ts",
         "mingla-admin/scripts/verify-forms-kit-dist.mjs",

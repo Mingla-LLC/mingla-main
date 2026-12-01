@@ -78,6 +78,19 @@ const SOCIALS: unknown[] = [
   { platform: "myspace", value: "@ada" },
   { platform: "instagram", value: "@a" },
   null,
+  // #4238: what real Host demo leads typed.
+  { platform: "website", value: "siroccolagos.com" },
+  { platform: "website", value: "www.siroccolagos.com" },
+  { platform: "website", value: "Sirocco Lagos" },
+  { platform: "instagram", value: "instagram.com/sirocco_lagos" },
+  { platform: "instagram", value: "  @sirocco_lagos " },
+  { platform: "instagram", value: "sirocco lagos" },
+  { platform: "instagram", value: "sirocco-lagos" },
+  { platform: "instagram", value: "siroccolagos.com" },
+  { platform: "tiktok", value: "tiktok.com/@sirocco" },
+  { platform: "youtube", value: "youtube.com/@sirocco" },
+  { platform: "instagram", value: "x".repeat(301) },
+  { platform: "instagram", value: "   " },
 ];
 const CITIES: unknown[] = [
   { label: "Lagos, Nigeria", city: "Lagos", region: "Lagos", country: "NG" },

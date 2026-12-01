@@ -144,8 +144,9 @@ export const ERROR_MESSAGES: Record<string, string> = {
   "dropdown.invalid": "Choose one.",
   "multi.required": "Pick at least one.",
   "multi.bad_option": "Pick at least one.",
-  "social.required": "Use @handle or paste your profile link.",
-  "social.invalid": "Use @handle or paste your profile link.",
+  "social.required": "Add your Instagram, website or page name.",
+  "social.invalid": "Add your Instagram, website or page name.",
+  "social.too_long": "That's too long. Paste just the link or the name.",
   "date.required": "Pick a date from today on.",
   "date.invalid": "Pick a date from today on.",
   "date.past_date": "Pick a date from today on.",
@@ -170,8 +171,16 @@ const SCHEDULER_KEY_RE = /^[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?$/;
 const SAFE_AFTER_LINK_RE = /^(?:https:\/\/[^\s]+|\/[A-Za-z0-9][^\s]*)$/;
 const CHOICE_TYPES: FieldType[] = ["single", "multi", "dropdown"];
 const EMAIL_RE = /^[^ \t\n\r\f\u000B@]+@[^ \t\n\r\f\u000B@]+\.[a-z]{2,}$/;
-const HANDLE_RE = /^@?[A-Za-z0-9_.]{2,30}$/;
-const URL_RE = /^https?:\/\//;
+const HANDLE_RE = /^[A-Za-z0-9_.]{2,30}$/;
+// #4238 social field: what counts as a link. Only a plain space is treated as
+// whitespace (cleanText already removed tabs and newlines), so the SQL mirror
+// (forms_social_value) can use the same patterns.
+const SOCIAL_URL_RE = /^https?:\/\/[^ ]+$/i;
+const BARE_DOMAIN_RE = /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}(\/[^ ]*)?$/i;
+// A website typed on a social tab ("siroccolagos.com"): a domain ending in a
+// common web suffix. Handles with dots ("ada.films") are left as handles.
+const WEB_SUFFIX_RE = /\.(com|ng|net|org|co|io|africa|biz|info|uk)$/i;
+const PROFILE_HOST_RE = /^(www\.|m\.)?(instagram\.com|tiktok\.com|youtube\.com|youtu\.be)(\/[^ ]*)?$/i;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Code-point length (matches SQL length()). */
@@ -506,16 +515,37 @@ export function phoneE164(v: unknown): { e164: string; country: string } | null 
   return { e164: `+${digits}`, country: v.country };
 }
 
-function socialOf(v: unknown): string | null {
-  if (!isObj(v) || !SOCIAL_PLATFORMS.includes(v.platform as SocialPlatform) || !isStr(v.value)) return null;
+/**
+ * #4238: the social / website answer. Never rejects a real answer: a link (with
+ * or without https://), a domain, an @name or a profile link becomes a working
+ * link; anything else ("Sirocco Lagos", "sirocco-lagos") is kept as typed in
+ * `text` so the team can look it up. Only an empty or over-long answer fails.
+ */
+export function socialOf(v: unknown): { url: string } | { text: string } | { code: "invalid" | "too_long" } {
+  if (!isObj(v) || !SOCIAL_PLATFORMS.includes(v.platform as SocialPlatform) || !isStr(v.value)) {
+    return { code: "invalid" };
+  }
   const value = cleanText(v.value, false);
-  if (URL_RE.test(value)) return cpLength(value) <= 300 ? value : null;
-  if (v.platform === "website") return null;
-  if (!HANDLE_RE.test(value)) return null;
-  const h = value.replace(/^@/, "");
-  if (v.platform === "instagram") return `https://instagram.com/${h}`;
-  if (v.platform === "tiktok") return `https://tiktok.com/@${h}`;
-  return `https://youtube.com/@${h}`;
+  if (value === "") return { code: "invalid" };
+  if (cpLength(value) > 300) return { code: "too_long" };
+  if (SOCIAL_URL_RE.test(value)) return { url: value };
+  if (v.platform === "website") {
+    return BARE_DOMAIN_RE.test(value) ? { url: `https://${value}` } : { text: value };
+  }
+  // A pasted profile link without https://, or any other link with a path.
+  if (
+    PROFILE_HOST_RE.test(value) ||
+    (BARE_DOMAIN_RE.test(value) && (value.includes("/") || WEB_SUFFIX_RE.test(value)))
+  ) {
+    return { url: `https://${value}` };
+  }
+  const h = value.replace(/^@+/, "");
+  if (HANDLE_RE.test(h)) {
+    if (v.platform === "instagram") return { url: `https://instagram.com/${h}` };
+    if (v.platform === "tiktok") return { url: `https://tiktok.com/@${h}` };
+    return { url: `https://youtube.com/@${h}` };
+  }
+  return { text: value };
 }
 
 function realDate(s: string): boolean {
@@ -648,9 +678,9 @@ export function validateAnswers(def: FormDefinition, answers: unknown, today: st
         break;
       }
       case "social": {
-        const url = socialOf(v);
-        if (!url) err(f.key, "invalid");
-        else out.values[f.key] = { platform: (v as Record<string, unknown>).platform, url };
+        const r = socialOf(v);
+        if ("code" in r) err(f.key, r.code);
+        else out.values[f.key] = { platform: (v as Record<string, unknown>).platform, ...r };
         break;
       }
       case "date": {

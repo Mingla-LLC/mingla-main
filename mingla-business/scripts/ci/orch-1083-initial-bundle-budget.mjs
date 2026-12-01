@@ -178,13 +178,17 @@ const HARD_CEILING = {
   // #4601 main payload left less than one normal allowance (Seth approved).
   // 2026-11-27 — __common raw 2_943_000 → 2_953_000 after main measured
   // 2,931,330 B (Seth approved).
-  common: { raw: 2_953_000, brotli: 597_000 },
+  // 2026-12-01 — __common brotli 597_000 → 607_000 after main's committed
+  // baseline (585,600 B) passed the 585,000 B refusal margin (Seth approved).
+  common: { raw: 2_953_000, brotli: 607_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.
   // 2026-11-27 — eager raw 4_000_000 → 4_015_000 (Seth approved); main
   // measures 3,973,258 B.
-  eager: { raw: 4_015_000, brotli: 838_000 },
+  // 2026-12-01 — eager brotli 838_000 → 848_000 after main's committed
+  // baseline (813,863 B) passed the 813,000 B refusal margin (Seth approved).
+  eager: { raw: 4_015_000, brotli: 848_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
