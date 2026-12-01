@@ -5015,6 +5015,8 @@
         "supabase/migrations/20281218004238_issue_4238_host_demo_booker_window.sql",
         "mingla-marketing/lib/forms/business-type.ts",
         "mingla-marketing/lib/forms/booked-nudge-copy.ts",
+        "mingla-marketing/components/forms/booked-nudge.tsx",
+        "mingla-marketing/components/forms/booked-nudge-client.tsx",
         "supabase/functions/growth-tools-booking-reminders/index.ts",
         "supabase/functions/growth-tools-booking-reminders/function-policy.json",
         "supabase/functions/growth-tools-calendar-sync/function-policy.json",
