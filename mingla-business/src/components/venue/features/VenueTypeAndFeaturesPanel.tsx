@@ -237,7 +237,8 @@ export function VenueTypeAndFeaturesPanel({
 
   const renderRow = (key: VenueFeatureKey): React.ReactElement => {
     const feature = state.features[key];
-    const needsVerified = key === "table_ordering" && !verified && !feature.enabled;
+    // #4691: Room service orders by QR like Table ordering, so it waits for approval too.
+    const needsVerified = (key === "table_ordering" || key === "room_service") && !verified && !feature.enabled;
     const disabled = !canSwitch || setFeature.isPending || needsVerified;
     const saving = savingKey === key;
     return (

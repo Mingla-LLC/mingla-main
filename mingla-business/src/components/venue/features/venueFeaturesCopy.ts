@@ -47,7 +47,7 @@ export function venueWriteErrorCopy(
     case "feature_managed":
       return "Rooms come with the Hotel & resort type, so they stay on.";
     case "venue_not_orderable":
-      return "Table ordering can be switched on once Mingla has approved this venue.";
+      return "Ordering by QR (Table ordering and Room service) can be switched on once Mingla has approved this venue.";
     case "stale_write":
       return "Someone else changed this a moment ago. We've loaded the latest, so try again.";
     case "space_name_taken":

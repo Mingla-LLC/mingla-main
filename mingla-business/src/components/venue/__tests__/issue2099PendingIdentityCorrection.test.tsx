@@ -196,8 +196,10 @@ describe("#2099 Check P — placement", () => {
     expect(slotIndex()).toBeLessThan(pills);
   });
 
-  test("P-5: the slot is OUTSIDE both suite branches", () => {
-    const ternary = host.text.indexOf("{isStayVenue && brandId !== null ?");
+  // [TEST-MOD-APPROVED #4691] one suite now (hotels open in the venue layout):
+  // the slot stays above it, outside the workspace.
+  test("P-5: the slot is OUTSIDE the suite", () => {
+    const ternary = host.text.indexOf("<VenueSuiteShell");
     expect(ternary).toBeGreaterThan(-1);
     expect(slotIndex()).toBeLessThan(ternary);
   });
