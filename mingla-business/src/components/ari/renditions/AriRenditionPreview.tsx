@@ -31,6 +31,7 @@ import {
 } from "../../../constants/designSystem";
 import type { PhoneCountry } from "../../ui/Input";
 import { AriOrb } from "../AriOrb";
+import { AriChipRow } from "./AriChipRow";
 import { AriPremiumButton as Button } from "../AriPremiumButton";
 import type {
   AriRenditionFixture,
@@ -50,6 +51,9 @@ import type {
   AriRenditionV1,
   AriRenditionV2,
 } from "./ariRenditionProtocol";
+
+/** #4599 A1.1 — a choice tile's fixed width inside its sideways row. */
+const CHOICE_TILE_WIDTH = 200;
 
 type Tone = "default" | "warning" | "danger" | "success";
 
@@ -1588,7 +1592,7 @@ const AriRenditionBlocks: React.FC<{
       }
       if (block.type === "choices") {
         return (
-          <View
+          <AriChipRow
             key={block.id}
             style={styles.choiceGrid}
             accessibilityRole="radiogroup"
@@ -1625,7 +1629,7 @@ const AriRenditionBlocks: React.FC<{
                 </Pressable>
               );
             })}
-          </View>
+          </AriChipRow>
         );
       }
       if (block.type === "input" && block.field.kind === "phone") {
@@ -1940,8 +1944,10 @@ export const AriRenditionCard: React.FC<{
         {showOrb ? (
           <AriOrb
             size="sm"
-            thinking={
+            state={
               visualState === "loading" || visualState === "transitioning"
+                ? "think"
+                : "idle"
             }
             decorative
           />
@@ -2052,7 +2058,10 @@ export const AriRenditionCard: React.FC<{
           ) : null}
 
           {rendition.schema_version === 1 && rendition.choices?.length ? (
-            <View style={styles.choiceGrid} accessibilityRole="radiogroup">
+            <AriChipRow
+              style={styles.choiceGrid}
+              accessibilityRole="radiogroup"
+            >
               {rendition.choices.map((choice) => {
                 const selected = selectedOptionIds.includes(choice.id);
                 return (
@@ -2080,7 +2089,7 @@ export const AriRenditionCard: React.FC<{
                   </Pressable>
                 );
               })}
-            </View>
+            </AriChipRow>
           ) : null}
 
           {rendition.schema_version === 1 && rendition.field ? (
@@ -2112,18 +2121,18 @@ export const AriRenditionCard: React.FC<{
           ) : null}
 
           {rendition.schema_version === 1 && rendition.sources?.length ? (
-            <View style={styles.chips}>
+            <AriChipRow>
               {rendition.sources.map((source) => (
                 <View key={source.id} style={styles.sourceChip}>
                   <Text style={styles.sourceChipText}>{source.label}</Text>
                 </View>
               ))}
-            </View>
+            </AriChipRow>
           ) : null}
         </View>
 
         {rendition.schema_version === 1 && rendition.chips?.length ? (
-          <View style={styles.chips}>
+          <AriChipRow>
             {rendition.chips.map((chip) => {
               const selected = selectedOptionIds.includes(chip.id);
               return (
@@ -2156,7 +2165,7 @@ export const AriRenditionCard: React.FC<{
                 </Pressable>
               );
             })}
-          </View>
+          </AriChipRow>
         ) : null}
 
         {rendition.actions?.length &&
@@ -2338,7 +2347,7 @@ export const AriRenditionPreview: React.FC<{
             ) : null}
 
             {model.choices?.length ? (
-              <View style={styles.choiceGrid}>
+              <AriChipRow style={styles.choiceGrid}>
                 {model.choices.map((choice) => (
                   <Pressable
                     key={choice.title}
@@ -2356,7 +2365,7 @@ export const AriRenditionPreview: React.FC<{
                     <Text style={styles.choiceDetail}>{choice.detail}</Text>
                   </Pressable>
                 ))}
-              </View>
+              </AriChipRow>
             ) : null}
 
             {model.fieldLabel ? (
@@ -2381,19 +2390,19 @@ export const AriRenditionPreview: React.FC<{
             ) : null}
 
             {model.sources?.length ? (
-              <View style={styles.chips}>
+              <AriChipRow>
                 {model.sources.map((source) => (
                   <View key={source} style={styles.sourceChip}>
                     <Text style={styles.sourceChipText}>{source}</Text>
                   </View>
                 ))}
-              </View>
+              </AriChipRow>
             ) : null}
           </View>
         ) : null}
 
         {model.chips?.length ? (
-          <View style={styles.chips}>
+          <AriChipRow>
             {model.chips.map((chip, index) => (
               <Pressable
                 key={chip}
@@ -2425,7 +2434,7 @@ export const AriRenditionPreview: React.FC<{
                 </Text>
               </Pressable>
             ))}
-          </View>
+          </AriChipRow>
         ) : null}
 
         {model.primaryAction || model.secondaryAction || model.dangerAction ? (
@@ -3042,14 +3051,10 @@ const styles = StyleSheet.create({
   stepDetail: { color: color.text2, fontSize: 11, lineHeight: 16 },
   stepState: { color: color.text3, fontSize: 10, lineHeight: 14 },
   choiceGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space[2],
     marginTop: space[1],
   },
   choice: {
-    flexGrow: 1,
-    flexBasis: 180,
+    width: CHOICE_TILE_WIDTH,
     minHeight: 74,
     borderRadius: ariThread.bubbleRadius,
     borderWidth: 1,
@@ -3119,7 +3124,6 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginBottom: space[1],
   },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   chip: {
     minHeight: 44,
     justifyContent: "center",

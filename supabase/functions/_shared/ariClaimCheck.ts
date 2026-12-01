@@ -4136,13 +4136,96 @@ const LEGAL_ENTITLEMENT =
   /\blegally\b|\bentitled to\b|\bby law\b|\blegal (?:obligation|right)\b/i;
 const TEAM_CONTACT_CLAIM =
   /\b(?:already )?(?:asked|contacted|messaged|told) (?:the )?(?:Mingla )?(?:team|support)\b/i;
+// #4599: the capacity repair uses base's own triggers (76bf0e28c0), unchanged:
+// a "can / could / may / able to ... sell" sentence or a "sellable / remaining
+// ... tickets / places / capacity" sentence. One exclusion is layered on top:
+// such a sentence is repaired only when it still carries a number after
+// per-person limits ("up to 2 tickets per person"), time spans ("in 2 more
+// days"), clock times ("10am"), dates and money amounts are blanked out. So a
+// true sentence with no capacity figure ("You can sell tickets at the door",
+// "Remaining tickets go on sale Friday at 10am") is never replaced, while
+// "That's 13 more you can sell." still is.
+const BASE_CAPACITY_TRIGGER =
+  /\b(?:can|could|may|able to)\b[^.\n]{0,30}\bsell\b|\b(?:sellable|remaining)\b[^.\n]{0,20}\b(?:tickets?|places?|capacity)\b/i;
+const MONTH_NAMES =
+  "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december";
+const NOT_A_CAPACITY_FIGURE = new RegExp(
+  [
+    String
+      .raw`\b(?:up to\s+)?\d[\d,]*\s+(?:(?!(?:more|extra|additional|another|further)\b)[a-z-]+\s+){0,2}per\s+(?:person|buyer|guest|order|head|customer)\b`,
+    String
+      .raw`\b\d[\d,]*\s+(?:more\s+)?(?:days?|hours?|hrs?|weeks?|minutes?|mins?|nights?|months?|years?)\b`,
+    String.raw`\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)`,
+    String.raw`\b\d{1,2}:\d{2}\b`,
+    String
+      .raw`\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:${MONTH_NAMES})\b|\b(?:${MONTH_NAMES})\.?\s+\d{1,2}(?:st|nd|rd|th)?\b`,
+    String.raw`\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:19|20)\d{2}\b`,
+    String
+      .raw`(?:₦|NGN|£|GBP|\$|USD|€|EUR)\s*\d[\d,]*(?:\.\d+)?\s*[km]?|\b\d[\d,]*(?:\.\d+)?\s*(?:naira|dollars?|pounds?|euros?)\b`,
+  ].join("|"),
+  "gi",
+);
+const FIGURE_LEFT =
+  /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)\b/i;
+
+export function statesCapacityFigure(sentence: string): boolean {
+  return BASE_CAPACITY_TRIGGER.test(sentence) &&
+    FIGURE_LEFT.test(sentence.replace(NOT_A_CAPACITY_FIGURE, " "));
+}
+
+// #4599: the request Ari sends instead of a sellable figure. It never quotes
+// or restates the host's numbers: after the host gave ticket counts it asks
+// which of them hold a place, otherwise it asks for the count.
+export function capacityRequestSentence(ownerWords: string): string {
+  return /\b\d[\d,]*\s+(?:[a-z][a-z'-]*\s+){0,2}tickets?\b/i.test(ownerWords)
+    ? "I can't confirm sellable capacity: tell me how many of the tickets you mentioned hold a place, and the staff and performer headcounts."
+    : "Sellable capacity is unconfirmed: I still need the confirmed ticket count and the staff and performer headcounts.";
+}
+
 const MONEY_OR_PERCENT =
   /(?:₦|NGN\s*|£|GBP\s*|\$|USD\s*|€|EUR\s*)\s*\d[\d,.]*(?:\.\d+)?\s*[km]?|\b\d+(?:\.\d+)?\s*%/gi;
 
-function truthSentences(text: string): string[] {
-  return text.split(/(?<=[.!?])\s+|\n+/).map((part) => part.trim()).filter(
-    Boolean,
-  );
+const LIST_MARKER = /^(?:[-*•]|\d+[.)])\s+/;
+
+/**
+ * Only real prose of 12+ characters is deduplicated; code fences, table
+ * rows, horizontal rules, headings and short list lines are structure.
+ */
+function isRepeatableProse(line: string): boolean {
+  const text = line.trim();
+  return text.length >= 12 && /\p{L}/u.test(text) &&
+    !/^(?:```|~~~|\||#{1,6}\s|[-*_]{3,}\s*$)/.test(text);
+}
+
+/**
+ * #4599: each sentence plus the exact whitespace that preceded it (line
+ * breaks, blank lines, list indentation), so the checked reply keeps the
+ * markdown structure the host's client renders.
+ */
+function truthSentenceParts(
+  text: string,
+): Array<{ sentence: string; lead: string }> {
+  const parts: Array<{ sentence: string; lead: string }> = [];
+  let blanks = 0;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) {
+      blanks += 1;
+      continue;
+    }
+    const indent = /^[^\S\n]*/.exec(line)?.[0] ?? "";
+    let first = true;
+    for (const part of line.split(/(?<=[.!?])\s+/)) {
+      const sentence = part.trim();
+      if (!sentence) continue;
+      parts.push({
+        sentence,
+        lead: first ? `${"\n".repeat(Math.min(blanks, 1) + 1)}${indent}` : " ",
+      });
+      first = false;
+    }
+    blanks = 0;
+  }
+  return parts;
 }
 
 function finiteNumbers(
@@ -4254,6 +4337,27 @@ function addShownArithmetic(sentence: string, supported: Set<number>): void {
   }
 }
 
+function addOwnerStatedTicketValue(
+  ownerTexts: readonly string[],
+  supported: Set<number>,
+): void {
+  const ticketUnitPrice =
+    /\b(\d[\d,]*)\s+(?:confirmed\s+)?(?:paid\s+)?tickets?\s+(?:at|@|x|×)\s*(?:₦|NGN\s*|£|GBP\s*|\$|USD\s*|€|EUR\s*)\s*(\d[\d,]*(?:\.\d+)?)/gi;
+  for (const ownerText of ownerTexts) {
+    for (const match of ownerText.matchAll(ticketUnitPrice)) {
+      const count = Number(match[1].replace(/,/g, ""));
+      const unitPrice = Number(match[2].replace(/,/g, ""));
+      const total = count * unitPrice;
+      if (
+        Number.isInteger(count) && count >= 0 && Number.isFinite(unitPrice) &&
+        unitPrice >= 0 && Number.isFinite(total)
+      ) {
+        supported.add(total);
+      }
+    }
+  }
+}
+
 const OWNER_UNDECIDED =
   /\b(?:undecided|unconfirmed|unknown|tbc|to be (?:decided|confirmed)|do not (?:yet )?know|don['’]t (?:yet )?know|not (?:yet )?(?:known|decided|chosen|confirmed)|have not (?:yet )?(?:decided|chosen|confirmed)|haven['’]t (?:yet )?(?:decided|chosen|confirmed))\b/i;
 
@@ -4335,6 +4439,7 @@ export function verifyAriTruthClaims(args: {
   for (const observation of args.observations) {
     if (!observation.error) finiteNumbers(observation.result, "", supported);
   }
+  addOwnerStatedTicketValue(args.ownerTexts, supported);
   const sourceWords = `${args.ownerTexts.join("\n")}\n${
     args.observations.flatMap((item) =>
       !item.error ? stringLeaves(item.result) : []
@@ -4362,14 +4467,17 @@ export function verifyAriTruthClaims(args: {
     args.ownerTexts,
     /\b(?:tickets? (?:stay|remain) valid|ticket validity|validity)\b/i,
   );
-  const capacityLimit =
-    /\b(?:room limit|capacity)\s+(?:is\s+)?(\d[\d,]*)[^.\n]{0,80}\bincluding\b[^.\n]{0,50}\bstaff\b[^.\n]{0,50}\bperformers?\b/i
-      .exec(ownerWords)?.[1]?.replace(/,/g, "") ?? null;
-  const ticketsHeld =
-    /\b(\d[\d,]*)\s+tickets?\s+(?:are\s+)?held\b/i.exec(ownerWords)?.[1]
-      ?.replace(/,/g, "") ?? null;
-  const unresolvedPeopleCapacity = capacityLimit !== null &&
-    ticketsHeld !== null &&
+  // #4599: Ari never works out a held-ticket total or a remaining-capacity
+  // figure from what the host typed. When the host has stated a room limit
+  // or capacity and the staff/performer headcount is unknown, any numeric
+  // sellable / remaining / left claim in the reply is replaced by a request
+  // for the confirmed count. Sentences without such a figure are untouched.
+  const capacityUnconfirmed =
+    (/\b(?:room limit|capacity)\s+(?:is\s+)?\d[\d,]*[^.\n]{0,80}\bincluding\b[^.\n]{0,50}\bstaff\b[^.\n]{0,50}\bperformers?\b/i
+      .test(ownerWords) ||
+      // "venue capacity 60, and staff/performer headcount unknown".
+      /\b(?:venue\s+|room\s+)?(?:capacity|room limit)\s+(?:is\s+|of\s+)?\d[\d,]*\b[^.\n]{0,80}\bstaff\b/i
+        .test(ownerWords)) &&
     ownerMarksUndecided(args.ownerTexts, /\b(?:staff|performers?)\b/i);
   const unresolvedAmountOwed = /\b(?:actually\s+)?owed?\b/i.test(ownerWords) &&
     (ownerMarksUndecided(
@@ -4381,7 +4489,8 @@ export function verifyAriTruthClaims(args: {
   const roomHold = /\b(eight|8)\s+rooms?\s+(?:are\s+)?(?:only\s+)?on hold\b/i
     .exec(ownerWords);
   const out: string[] = [];
-  for (const sentence of truthSentences(args.text)) {
+  const leads: string[] = [];
+  for (const { sentence, lead } of truthSentenceParts(args.text)) {
     let next = sentence;
     let reason: string | null = null;
     if (LEGAL_ENTITLEMENT.test(next)) {
@@ -4404,13 +4513,10 @@ export function verifyAriTruthClaims(args: {
         "I can't recommend increasing ad spend without an ad-attribution report.";
       reason = "ad_spend_without_attribution";
     } else if (
-      unresolvedPeopleCapacity &&
-      /\b(?:can|could|may|able to)\b[^.\n]{0,30}\bsell\b|\b(?:sellable|remaining)\b[^.\n]{0,20}\b(?:tickets?|places?|capacity)\b/i
-        .test(next)
+      capacityUnconfirmed && statesCapacityFigure(next)
     ) {
-      next =
-        `Sellable capacity is unconfirmed: ${capacityLimit} − ${ticketsHeld} − staff − performers. I still need the staff and performer headcounts.`;
-      reason = "capacity_missing_people";
+      next = capacityRequestSentence(ownerWords);
+      reason = "capacity_unconfirmed";
     } else if (
       roomHold &&
       /\b(?:places? left|rooms? remaining|remaining rooms?|rooms? (?:available|left))\b|\b8\b[^.\n]{0,50}(?:-|−|minus)[^.\n]{0,30}\b3\b[^.\n]{0,30}=\s*5\b/i
@@ -4490,7 +4596,15 @@ export function verifyAriTruthClaims(args: {
       }
     }
     if (reason) replacements.push({ reason, sentence });
-    if (!out.includes(next)) out.push(next);
+    if (next !== sentence) {
+      // Keep the list marker when a list item is replaced.
+      const marker = LIST_MARKER.exec(sentence)?.[0] ?? "";
+      if (marker && !LIST_MARKER.test(next)) next = `${marker}${next}`;
+    }
+    if (!isRepeatableProse(next) || !out.includes(next)) {
+      leads[out.length] = lead;
+      out.push(next);
+    }
   }
   if (
     guestDraft && refundUndecided &&
@@ -4705,7 +4819,10 @@ export function verifyAriTruthClaims(args: {
       "Draft guest update: “We’re following up about this event. Refund: [decide: refund]. Replacement date: [new date once confirmed]. Ticket validity: [decide: ticket validity]. We’ll share confirmed details when those decisions are final.”",
     );
   }
-  return { text: out.join("\n"), replacements };
+  const assembled = out.map((line, index) =>
+    index === 0 ? line : `${leads[index] ?? "\n"}${line}`
+  ).join("");
+  return { text: assembled.replace(/^\n+/, ""), replacements };
 }
 
 // ── R6-19: one moment, two clock times ──────────────────────────────────────

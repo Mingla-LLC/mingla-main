@@ -129,8 +129,9 @@ export const QuickReplyChips: React.FC<QuickReplyChipsProps> = ({
 
   // LEGACY mode — unchanged.
   if (!chips || chips.length === 0) return null;
-  return (
-    <View style={[layout === "row" ? styles.row : styles.stack]}>
+  // #4599 A1.1 — a chip row scrolls sideways; it never wraps to a second row.
+  const legacyChips = (
+    <>
       {chips.map((chip) => (
         <Pressable
           key={chip}
@@ -151,8 +152,20 @@ export const QuickReplyChips: React.FC<QuickReplyChipsProps> = ({
           </Text>
         </Pressable>
       ))}
-    </View>
+    </>
   );
+  if (layout === "row") {
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.row}
+      >
+        {legacyChips}
+      </ScrollView>
+    );
+  }
+  return <View style={styles.stack}>{legacyChips}</View>;
 };
 
 const styles = StyleSheet.create({
@@ -162,7 +175,6 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     gap: space[2],
-    flexWrap: "wrap",
   },
   chip: {
     backgroundColor: color.fill.inset,
