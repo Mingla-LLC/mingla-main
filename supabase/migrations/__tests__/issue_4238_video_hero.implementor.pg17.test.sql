@@ -151,7 +151,7 @@ BEGIN
   VALUES ('gcal:vh4238', 'Harmattan Club', 'ops@harmattan-club.example', 'Harmattan Club', 'restaurants', 'instagram', '@harmattanclub',
           'https://instagram.com/harmattanclub', now() + interval '2 days', 'host_demo_form', v_sub);
 
-  INSERT INTO auth.users(id, email, email_confirmed_at) VALUES (v_admin, 'vh4238-admin@mingla-fixture.org', now());
+  INSERT INTO auth.users(id, email) VALUES (v_admin, 'vh4238-admin@mingla-fixture.org');
   INSERT INTO public.admin_users(email, role, status) VALUES ('vh4238-admin@mingla-fixture.org', 'admin', 'active')
   ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role, status = EXCLUDED.status;
   SET LOCAL ROLE authenticated;
