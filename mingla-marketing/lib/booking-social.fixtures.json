@@ -50,7 +50,7 @@
     ["creator", {"social_platform": "tiktok", "social_handle": "@adashoots", "makes": "video"}, "city"],
     ["creator", {"city": " ", "social_platform": "tiktok", "social_handle": "@adashoots", "makes": "video"}, "city"],
     ["creator", {"city": "Lagos", "social_platform": "tiktok", "social_handle": "", "makes": "video"}, "social"],
-    ["creator", {"city": "Lagos", "social_platform": "tiktok", "social_handle": "ada shoots", "makes": "video"}, "social"],
+    ["creator", {"city": "Lagos", "social_platform": "tiktok", "social_handle": "ada shoots", "makes": "video"}, null],
     ["creator", {"city": "Lagos", "social_platform": "tiktok", "social_handle": "@adashoots"}, "makes"],
     ["creator", {"city": "Lagos", "social_platform": "tiktok", "social_handle": "@adashoots", "makes": "audio"}, "makes"],
     ["creator", {"city": "Lagos", "social_platform": "tiktok", "social_handle": "@adashoots", "makes": "video", "work_url": "not a link"}, "work_url"],

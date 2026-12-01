@@ -10,7 +10,8 @@
 //     ICPs plus "Something else"). `?icp=<slug>` from a landing page preselects it.
 //   - Main social: platform + handle. A leading @ is stripped, no spaces, only
 //     the characters that platform allows; a pasted full profile URL is kept,
-//     but only from that platform's own domain.
+//     but only from that platform's own domain. #4238: anything else that is
+//     not empty is still accepted, kept as typed (socialAnswerError).
 //   - Website: optional; a public http(s) address when given.
 //
 // React-free and pure, so node's type stripping can run it in the tests.
@@ -115,6 +116,24 @@ export function socialProfileUrl(platform: string, raw: string): string | null {
   return RULES[platform].handle.test(handle) ? RULES[platform].profile(handle) : null
 }
 
+/**
+ * #4238: the main social is accepted whenever something was typed. A link or
+ * handle we can read becomes its profile link; anything else ("Sirocco Lagos")
+ * is kept as typed and the team looks it up (the server's parseSocialAnswer).
+ * Returns the problem, or null.
+ */
+/** A script or file link is never kept, even as typed text. */
+const UNSAFE_SCHEME = /^(javascript|data|vbscript|file):/i
+
+export function socialAnswerError(platform: string, raw: string): string | null {
+  const value = raw.trim()
+  if (!isSocialPlatform(platform) || value === '') return 'Add your Instagram, website or page name.'
+  if (value.length > MAX_SOCIAL_INPUT) return 'That’s too long. Paste just the link or the name.'
+  if (/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/.test(value)) return 'Keep it to one line.'
+  if (UNSAFE_SCHEME.test(value)) return platform === 'website' ? 'Use a web address, like yourplace.com.' : 'Type your page name or paste its link.'
+  return null
+}
+
 /** True when the optional website is empty or a public http(s) address. */
 export function websiteIsValid(raw: string): boolean {
   const value = raw.trim()
@@ -142,16 +161,8 @@ export function bookingErrors(details: BookingDetails): Partial<Record<BookingFi
   if (details.name.trim().length < 2) errors.name = 'Add your name.'
   if (!EMAIL_REGEX.test(details.email.trim()) || details.email.trim().length > 254) errors.email = 'Add an email we can send the invite to.'
   if (icpFromParam(details.icp) === '') errors.icp = 'Choose what you run.'
-  if (socialProfileUrl(details.socialPlatform, details.socialHandle) === null) {
-    const label = SOCIAL_PLATFORMS.find((p) => p.value === details.socialPlatform)?.label ?? 'social'
-    errors.social = details.socialPlatform === 'website'
-      ? details.socialHandle.trim() === ''
-        ? 'Add your website.'
-        : 'Use a web address, like yourplace.com.'
-      : details.socialHandle.trim() === ''
-        ? `Add your ${label} handle.`
-        : `That doesn’t look like a handle for ${label}. Use the handle, like @yourplace, or paste your profile link.`
-  }
+  const socialProblem = socialAnswerError(details.socialPlatform, details.socialHandle)
+  if (socialProblem) errors.social = socialProblem
   const websiteRepeatsMainPage = details.socialPlatform === 'website' && details.website.trim() === details.socialHandle.trim()
   if (!websiteRepeatsMainPage && !websiteIsValid(details.website)) errors.website = 'Use a web address, like yourplace.com.'
   return errors
@@ -244,11 +255,11 @@ export function programBookingErrors(details: ProgramBookingDetails): Partial<Re
   if (details.name.trim().length < 2) errors.name = 'Add your name.'
   if (!EMAIL_REGEX.test(details.email.trim()) || details.email.trim().length > 254) errors.email = 'Add an email we can send the invite to.'
   if (!cityIsValid(details.city)) errors.city = 'Choose your city.'
-  if (details.socialPlatform === 'website' || socialProfileUrl(details.socialPlatform, details.socialHandle) === null) {
-    const label = SOCIAL_PLATFORMS.find((p) => p.value === details.socialPlatform)?.label ?? 'social'
-    errors.social = details.socialHandle.trim() === ''
-      ? `Add your ${label} handle.`
-      : `That doesn’t look like a handle for ${label}. Use the handle, like @yourname, or paste your profile link.`
+  if (details.socialPlatform === 'website') {
+    errors.social = 'Add a social profile, like your Instagram or TikTok.'
+  } else {
+    const socialProblem = socialAnswerError(details.socialPlatform, details.socialHandle)
+    if (socialProblem) errors.social = socialProblem
   }
   if (details.audience === 'creator') {
     if (!isCreatorMakes(details.makes)) errors.makes = 'Choose what you make.'

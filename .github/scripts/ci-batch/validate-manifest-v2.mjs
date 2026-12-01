@@ -835,7 +835,8 @@ export function phase3dContractDigest(manifest) {
 // #4677 rework: re-sealed after registering the tester adversarial pg17 suite and sidecar beside the implementor suite; MANIFEST.json phase3eContractSha256 matches.
 // #4677 merge of origin/main 7b78417604: kept every main registration and renumbered the #4677 migrations to 20281223004677 and 20281223014677 (after the queued 20281222004691) in the #1857, #1931 and #2117 lanes; re-sealed.
 // #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "e00ab20a9a2d389c02121de29bd97ed3b2632c5e74d97b6c4c76e68346a3ad9b";
+// #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "7f4d9c25dd4d137d9104d6ba169a618f1636feea5b0d468423729452d7c03ec9";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
