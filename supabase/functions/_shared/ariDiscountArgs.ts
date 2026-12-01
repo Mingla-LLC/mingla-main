@@ -1407,6 +1407,56 @@ export function discountTicketScope(input: {
   };
 }
 
+/**
+ * #4599 hotfix: a brand-wide create_discount (no event or ticket-type
+ * targets) whose owner words name a ticket type of the brand, exclude one,
+ * use a ticket-type word that names no single type, or restrict to a class
+ * the brand doesn't sell, asks which event's tickets before any card. It
+ * never narrows a brand-wide code by itself (a ticket type belongs to one
+ * event). Plain codes with no ticket-type words stay unchanged.
+ */
+export function brandWideTicketScope(input: {
+  args: Record<string, unknown>;
+  hostText: string;
+  /** Every live ticket type of the brand's events. */
+  tiers: readonly DiscountEventTier[];
+  /** Titles of the brand's events (never class words). */
+  eventTitles?: readonly string[];
+}): { kind: "unchanged" } | { kind: "ask"; reason: string; message: string } {
+  const code = typeof input.args.code === "string" && input.args.code.trim()
+    ? normaliseAriDiscountCode(input.args.code)
+    : null;
+  const subject = code ?? "this discount";
+  const words = scopeWords(input.hostText);
+  const named = hostNamedTicketTiers(input.hostText, input.tiers);
+  const ask = (reason: string, tiers: readonly DiscountEventTier[]) => {
+    const names = [
+      ...new Set(tiers.map((tier) => tier.name.trim()).filter(Boolean)),
+    ];
+    return {
+      kind: "ask" as const,
+      reason,
+      message: names.length > 0
+        ? `Which event's ${listInWords(names)} tickets should ${subject} cover?`
+        : `Which event and ticket types should ${subject} cover?`,
+    };
+  };
+  if (
+    named.exclude.length > 0 ||
+    (EXCLUSION_CUE.test(words) &&
+      (TICKET_WORD.test(words) || named.include.length > 0 ||
+        named.unresolved))
+  ) return ask("excluded_tier", []);
+  if (named.include.length > 0) return ask("named_tier", named.include);
+  if (named.unresolved) return ask("unknown_tier", []);
+  if (
+    unknownTicketClass(input.hostText, input.tiers, [
+      ...(input.eventTitles ?? []),
+    ])
+  ) return ask("unknown_tier", []);
+  return { kind: "unchanged" };
+}
+
 /** The owner sentence a ticket-scope ask is said with (before any card). */
 export function refuseDiscountTicketScope(message: string): never {
   return refuse(message);

@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-ARI-PLAIN-DISCOUNT-CODE-NO-TIER-QUESTION | issue #4599 | A discount code whose owner words (the current turn and the scope window since the last discount card) name no ticket type gets its card on the whole event or brand, including on a brand with zero events; generic ticket words ("when purchasing tickets", "discounts on tickets", "their tickets") never read as a ticket type.
+// MINGLA-INVARIANT: I-ARI-PLAIN-DISCOUNT-CODE-NO-TIER-QUESTION | issue #4599 | A discount code whose owner words (the current turn and the scope window since the last discount card) name no ticket type gets its card on the whole event or brand, including on a brand with zero events; generic ticket words ("when purchasing tickets", "discounts on tickets", "their tickets") are tickets in general unless a real ticket-type name of the brand is in the words, and a brand-wide code whose words name, exclude or misname a ticket type asks before any card.
 
 // Regression (governed live eval of main ebe1ffb0a8, replay thread
 // host_thread_2026_11_10): after #4683 the scope window carries every owner
@@ -142,7 +142,7 @@ const FAVY10_WHOLE_EVENT = {
   targets: [{ target_kind: "event", target_id: EVENT }],
 };
 
-Deno.test("#4599 hotfix: generic ticket words are never a ticket-type name", () => {
+Deno.test("#4599 hotfix: generic ticket words are never a ticket-type name", async () => {
   for (
     const text of [
       HOST_INFLUENCER_SENTENCE,
@@ -151,7 +151,23 @@ Deno.test("#4599 hotfix: generic ticket words are never a ticket-type name", () 
       "a code my followers can use for their tickets",
     ]
   ) {
-    assertEquals(deterministicStatedScope(text), null, text);
+    // Kept as a possible scope, then resolved against the brand's real
+    // ticket types: none of them is in the words, so no stated scope.
+    assertEquals(deterministicStatedScope(text)?.generic, true, text);
+    assertEquals(
+      await resolveAriStatedScope(
+        client(ONE_EVENT, ONE_EVENT_TIERS),
+        BRAND,
+        text,
+      ),
+      null,
+      text,
+    );
+    assertEquals(
+      await resolveAriStatedScope(client([], []), BRAND, text),
+      null,
+      text,
+    );
     assertEquals(
       discountTicketScope({
         args: FAVY10_WHOLE_EVENT,
@@ -286,14 +302,31 @@ Deno.test("#4599 hotfix keeps B4: a named tier still narrows, through generic wo
   assertEquals(carried.card?.targets, [
     { target_kind: "ticket_type", target_id: REGULAR },
   ]);
-  // A brand-wide code for a named tier is still refused by the backstop.
+  // A brand-wide code for a named tier asks which event's tickets.
   const brandWide = await serverCheck({
     history: [],
     say: "Make a free code for regular tickets only",
     args: FAVY10_BRAND_WIDE,
     db,
   });
-  assertEquals(brandWide.question, SCOPE_QUESTION);
+  assertEquals(
+    brandWide.question,
+    "Which event's Regular tickets should FAVY10 cover?",
+  );
+  // The backstop alone still refuses it (zero-event read: no binder tiers).
+  assertEquals(
+    proposalScopeIssue({
+      toolName: "create_discount",
+      args: FAVY10_BRAND_WIDE,
+      hostText: "Make a free code for regular tickets only",
+      statedScope: await resolveAriStatedScope(
+        db,
+        BRAND,
+        "Make a free code for regular tickets only",
+      ),
+    })?.code,
+    "SCOPE_BROADER_THAN_STATED",
+  );
   // Exclusions still ask.
   const excluded = await serverCheck({
     history: [],
@@ -310,4 +343,94 @@ Deno.test("#4599 hotfix keeps B4: a named tier still narrows, through generic wo
     db,
   });
   assert(unknown.question?.includes('no "student" ticket type'));
+});
+
+// Tester P0-1 (#4599, comment 7328741684): on a BRAND-WIDE code the
+// "buying tickets" rule must not throw away a real ticket type the owner
+// named before it, nor a tier whose own name ends in a lead word.
+const WALK_IN = "33333333-3333-4333-8333-333333333333";
+const GET_IN = "33333333-3333-4333-8333-333333333334";
+const LEAD_WORD_TIERS: Row[] = [
+  ...ONE_EVENT_TIERS,
+  { id: WALK_IN, name: "Walk In", event_id: EVENT, deleted_at: null },
+  { id: GET_IN, name: "Get In", event_id: EVENT, deleted_at: null },
+];
+const X10_BRAND_WIDE = {
+  brand_id: BRAND,
+  code: "X10",
+  kind: "code",
+  value_type: "percent",
+  value_bps: 1000,
+};
+const NAMED_TIER_BUYING_CLAUSE = [
+  "X10 10% off for VIP guests buying tickets",
+  "X10 10% off for VIP holders when buying tickets",
+  "X10 10% off for VIP members to get tickets",
+  "X10 10% off VIP for their tickets",
+  "Give VIP buyers 10% off when they purchase tickets, code X10",
+  "X10 discount for the regular crowd when purchasing tickets",
+  "X10 10% off for walk in tickets",
+  "X10 10% off for get in tickets",
+];
+
+for (const text of NAMED_TIER_BUYING_CLAUSE) {
+  Deno.test(`#4599 hotfix P0-1: a brand-wide code is not whole-brand when a tier is named: ${text}`, async () => {
+    // The tester's shape: the backstop alone, given the tier's ids.
+    const stated = deterministicStatedScope(text);
+    assert(
+      proposalScopeIssue({
+        toolName: "create_discount",
+        args: X10_BRAND_WIDE,
+        hostText: text,
+        statedScope: stated ? { ...stated, targetIds: [VIP] } : null,
+      }) !== null,
+      text,
+    );
+    // The whole server check, against the brand's real ticket types.
+    const out = await serverCheck({
+      history: [],
+      say: text,
+      args: X10_BRAND_WIDE,
+      db: client(ONE_EVENT, LEAD_WORD_TIERS),
+    });
+    assert(out.question, `expected a question, got a brand-wide card: ${text}`);
+  });
+}
+
+Deno.test("#4599 hotfix: a brand-wide code that names, excludes or misnames a ticket type asks", async () => {
+  for (
+    const text of [
+      "X10 10% off regular tickets",
+      "X10 10% off when buying VIP tickets",
+      "X10 10% off all tickets but VIP",
+      "X10 10% off VIP and regular tickets",
+      "X10 10% off student tickets",
+    ]
+  ) {
+    const out = await serverCheck({
+      history: [],
+      say: text,
+      args: X10_BRAND_WIDE,
+      db: client(ONE_EVENT, ONE_EVENT_TIERS),
+    });
+    assert(out.question, `expected a question, got a brand-wide card: ${text}`);
+  }
+  // Plain brand-wide codes are untouched, with or without events.
+  for (const db of [client(ONE_EVENT, ONE_EVENT_TIERS), client([], [])]) {
+    for (
+      const text of [
+        "X10, 10% off",
+        "X10 10% off all tickets",
+        "X10 10% off for anyone buying tickets",
+      ]
+    ) {
+      const out = await serverCheck({
+        history: [],
+        say: text,
+        args: X10_BRAND_WIDE,
+        db,
+      });
+      assertEquals(out.card, X10_BRAND_WIDE, text);
+    }
+  }
 });

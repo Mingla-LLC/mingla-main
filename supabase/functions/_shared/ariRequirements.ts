@@ -25,6 +25,13 @@ export interface AriStatedScope {
   tierEventIds?: Readonly<Record<string, string>>;
   /** #4599 retest 18 (P1c): events the owner's words name. */
   eventIds?: readonly string[];
+  /**
+   * #4599 hotfix: the "for … tickets" words end in a buying verb,
+   * preposition or possessive ("when purchasing tickets"), so they may mean
+   * tickets in general. resolveAriStatedScope decides against the brand's
+   * real ticket types.
+   */
+  generic?: boolean;
 }
 
 /**
@@ -485,7 +492,10 @@ export function ariScopeTextForTurn(
   window: number = ARI_SCOPE_MAX_OWNER_TURNS,
 ): string {
   const own = deterministicStatedScope(currentText);
-  if (own && (own.kind === "ticket_type" || own.mode === "exclude")) {
+  if (
+    own &&
+    ((own.kind === "ticket_type" && !own.generic) || own.mode === "exclude")
+  ) {
     return currentText;
   }
   const prior = [...history];
@@ -515,9 +525,6 @@ function normalizedName(value: string): string {
 function ticketScopeName(value: string | undefined): string | undefined {
   const name = value?.trim().replace(/^(?:all|every|only|just)\s+/i, "");
   if (!name) return undefined;
-  // #4599 hotfix: "to get discounts when purchasing tickets" names no ticket
-  // type; a name never ends in a buying verb, preposition or possessive.
-  if (isGenericTicketLead(name.split(/\s+/).at(-1))) return undefined;
   const noise = new Set([
     "all",
     "each",
@@ -643,7 +650,9 @@ export async function resolveAriStatedScope(
   }
   if (stated.kind === "ticket_type") {
     const eventIds = events.map((event) => event.id);
-    if (eventIds.length === 0) return { ...stated, targetIds: [] };
+    if (eventIds.length === 0) {
+      return stated.generic ? null : { ...stated, targetIds: [] };
+    }
     const { data: tiers, error: tierError } = await client.from("ticket_types")
       .select("id,name,event_id")
       .in("event_id", eventIds)
@@ -663,15 +672,26 @@ export async function resolveAriStatedScope(
     // #4599 B4: the stated words may carry more than the tier name ("work
     // for the regular"); a brand with several events has one "Regular" per
     // event, so each match keeps its event (retest 18 P1c).
-    const exact = rows.filter((row) => row.name === name);
-    const words = ` ${name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    // #4599 hotfix: generic ticket words ("…when purchasing tickets") are
+    // tickets in general unless a real ticket-type name of the brand is in
+    // the owner's words ("for VIP guests buying tickets").
+    const exact = stated.generic ? [] : rows.filter((row) => row.name === name);
+    const words = ` ${
+      normalizedName(stated.generic ? text : name).replace(
+        /[^\p{L}\p{N}]+/gu,
+        " ",
+      ).trim()
+    } `;
     const contained = rows.filter((row) =>
       words.includes(` ${row.name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `)
     );
+    if (stated.generic && contained.length === 0) return null;
     const longest = Math.max(0, ...contained.map((row) => row.name.length));
     const namedEvents = eventsNamedIn(text, events);
     const matches = (exact.length > 0
       ? exact
+      : stated.generic
+      ? contained
       : contained.filter((row) =>
         row.name.length === longest
       )).filter((
@@ -736,7 +756,10 @@ export function deterministicStatedScope(text: string): AriStatedScope | null {
     };
     if (/\b(?:tickets?|tiers?)\b/i.test(direct)) {
       const name = directName("ticket");
-      return name ? { kind: "ticket_type", name, mode: "include" } : null;
+      if (!name) return null;
+      return isGenericTicketLead(name.split(/\s+/).at(-1))
+        ? { kind: "ticket_type", name, mode: "include", generic: true }
+        : { kind: "ticket_type", name, mode: "include" };
     }
     const name = directName("event");
     return name ? { kind: "event", name, mode: "include" } : null;
@@ -902,8 +925,11 @@ export function proposalScopeIssue(input: {
         "I couldn't safely verify the scope from the prior turn. Ask which event, listing, or ticket type should receive the change.",
     };
   }
-  const stated = input.statedScope ??
-    deterministicStatedScope(input.hostText ?? "");
+  // #4599 hotfix: a resolved null (generic ticket words, no ticket type of
+  // the brand named) is no stated scope; only an unresolved call re-reads.
+  const stated = input.statedScope !== undefined
+    ? input.statedScope
+    : deterministicStatedScope(input.hostText ?? "");
   if (!stated) return null;
   const safe = stated.mode === "exclude"
     ? false
