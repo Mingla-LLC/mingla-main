@@ -75,6 +75,9 @@ export const flowList = (steps, errors) => r(<FlowList steps={steps} path={[]} c
     stubs: {
       "context/ToastContext": "export const useToast = () => ({ addToast() {} });",
       "services/formsService": STUB_SERVICES,
+      // #4238: the Design tab loads the video hero panel; its service creates the Supabase
+      // client on import, which needs native WebSocket (absent on the Node 20 admin lane).
+      "services/videoHeroService": "export const heroCms = { mediaList: () => new Promise(() => {}) }; export const HERO_SUPABASE_URL = 'https://example.supabase.co'; export const formVideoReport = () => new Promise(() => {});",
       "services/websitePagesService": "export const revalidatePages = async () => true; export const formPlacements = () => new Promise(() => {});",
       // FormsPage and ResultsTab embed the Leads list (and its drawer): stub their
       // services too, so no Supabase client (and no realtime socket, which Node 20
