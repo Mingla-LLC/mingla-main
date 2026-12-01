@@ -62,6 +62,8 @@ export interface PublicForm {
     action: 'thank_you' | 'book_call' | 'link'
     scheduler_key?: string
     url?: string
+    /** #4238: the booking default's ICP (an allowed value only; booking_defaults stays private). */
+    icp?: 'events' | 'trips' | 'experiences' | 'restaurants' | 'hotels' | 'art' | 'play' | 'other'
   }
   preview?: boolean
 }

@@ -42,8 +42,9 @@ BEGIN
     v_public ?& ARRAY['v','audience','fields','design','own_page','prefill','ads','after_submit'],
     'the public projection contains every definition key read by PublicForm and RendererForm');
   PERFORM pg_temp.issue_4640e_assert(
-    v_public->'after_submit'=jsonb_build_object('action','book_call','scheduler_key','host-demo'),
-    'the public projection exposes only the scheduler route');
+    -- [TEST-MOD #4238] the projection also carries the booking default's ICP (an allowed value only), never booking_defaults.
+    v_public->'after_submit'=jsonb_build_object('action','book_call','scheduler_key','host-demo','icp','events'),
+    'the public projection exposes only the scheduler route and the business ICP');
   PERFORM pg_temp.issue_4640e_assert(
     NOT (v_public::text LIKE '%booking_defaults%'),
     'private booking defaults never enter public form JSON');

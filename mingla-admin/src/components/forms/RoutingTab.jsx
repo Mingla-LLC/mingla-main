@@ -2,11 +2,12 @@
 // with its label (locked); "Also create a pipeline card" is off by default and,
 // when on, fixes the pipeline by the label (never for Local, R-25), offers the
 // owner (R-26) and matches people by email. The lead label, the Lead to ad
-// platforms toggle, the end goal and the privacy note.
+// platforms toggle, the end goal and the privacy note. #4238: "Save unfinished
+// answers" (off by default) keeps what people type before Send.
 import { useEffect, useState } from "react";
 import { Select } from "../ui/Input";
 import { LabelPill, Panel, ToggleRow } from "./formsUi";
-import { GOALS, GOAL_LATER_HINT, NO_LOCALS_PIPELINE, PIPELINE_FOR, setAudience, setCard } from "../../lib/formsModel";
+import { CAPTURE_HINT, CAPTURE_TITLE, GOALS, GOAL_LATER_HINT, NO_LOCALS_PIPELINE, PIPELINE_FOR, setAudience, setCapture, setCard } from "../../lib/formsModel";
 import { crmChoices } from "../../services/formsService";
 
 export function RoutingTab({ def, edit, canEdit }) {
@@ -55,6 +56,10 @@ export function RoutingTab({ def, edit, canEdit }) {
               <ToggleRow title="Match people by email" hint="An existing card gets a note, not a duplicate." checked disabled onChange={() => {}} />
             </>
           )}
+          <div data-capture-switch="">
+            <ToggleRow title={CAPTURE_TITLE} hint={CAPTURE_HINT}
+              checked={def.capture?.unfinished === true} disabled={!canEdit} onChange={(v) => edit(setCapture(def, v))} />
+          </div>
         </div>
       </Panel>
       <Panel title="Lead label for ads">

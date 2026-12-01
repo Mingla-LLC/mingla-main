@@ -33,7 +33,8 @@ function browserGlobals(storage) {
     cancelAnimationFrame() {},
     setTimeout,
   }
-  globalThis.document = { getElementById: () => null }
+  // [TEST-MOD #4238] the booked nudge's device link reads <html data-platform> after mount.
+  globalThis.document = { getElementById: () => null, documentElement: { hasAttribute: () => true, getAttribute: () => 'ios', setAttribute() {} } }
   return locationCalls
 }
 
@@ -70,7 +71,8 @@ const SITE_PUBLIC_LARGE_EVENTS = {
   design: { layout: 'page', phone_steps: false },
   own_page: { on: true, slug: 'large-events' },
   ads: { lead_on: true, goal: 'call_booked' },
-  after_submit: { action: 'book_call', scheduler_key: 'host-demo' },
+  // [TEST-MOD #4238] site_public_form now projects the booking default's ICP.
+  after_submit: { action: 'book_call', scheduler_key: 'host-demo', icp: 'events' },
 }
 
 test('#4640 real-data form send mounts the scheduler in place and restores it after booking', async () => {
@@ -155,6 +157,7 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
     assert.doesNotMatch(renderedText(mounted), /You’re in|Send application/)
     assert.match(renderedText(mounted), /Pick a time, Ada\./)
     assert.match(renderedText(mounted), /Ada Hall.*Events/)
+    assert.doesNotMatch(renderedText(mounted), /Let Ari/, '[TEST-MOD #4238] no nudge before the booking')
 
     await TestRenderer.act(async () => {
       root.findByProps({ 'data-schedule-slots': '' }).findByType('button').props.onClick()
@@ -166,6 +169,11 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
     })
     assert.match(renderedText(mounted), /You’re booked, Ada\s*\./)
     assert.equal(globalThis.__issue4640IntegratedBookCalls, 1)
+    // [TEST-MOD #4238] the in-place confirmation carries the Mingla Host nudge with the form's ICP.
+    assert.match(renderedText(mounted), /Get Mingla Host and let Ari set up your next event/)
+    assert.match(renderedText(mounted), /Selling tickets in naira, paid out to your bank/)
+    assert.doesNotMatch(renderedText(mounted), /Lantern Room/)
+    assert.equal(mounted.root.findAll((n) => n.props['data-booked-type'] === 'events').length, 1)
     assert.equal(globalThis.__issue4640IntegratedBookInput.social_platform, 'website')
     assert.equal(globalThis.__issue4640IntegratedBookInput.social_handle, 'https://somethingelse.live')
     assert.equal(globalThis.__issue4640IntegratedBookInput.website, 'https://somethingelse.live')
