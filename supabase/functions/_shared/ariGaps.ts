@@ -245,6 +245,10 @@ export function classifyAriOwnerTurn(args: {
 const DIDNT_UNDERSTAND =
   /\bI (?:didn['’]t|did not|couldn['’]t|could not) (?:catch|understand|follow) (?:that|what you)\b/i;
 
+/** The host's own words already say the fact is not confirmed. */
+const HOST_SAID_UNCONFIRMED =
+  /\b(?:not|un)\s*confirmed\b|\bnot (?:yet )?(?:been )?confirmed\b|\bto be confirmed\b|\btbc\b|\bdon['’]?t (?:yet )?know\b|\bdo not know\b/i;
+
 /** Signals carried by the reply Ari committed. */
 export function classifyAriReplyGaps(args: {
   replyText: string;
@@ -266,7 +270,12 @@ export function classifyAriReplyGaps(args: {
       detail: { reply: scrubAriExcerpt(reply, 160) },
     });
   }
-  if (/\bI couldn['’]t confirm\b/i.test(reply)) {
+  // #4599 B5: an honest "I couldn't confirm" about a fact the host already
+  // said is unconfirmed is not a gap.
+  if (
+    /\bI couldn['’]t confirm\b/i.test(reply) &&
+    !HOST_SAID_UNCONFIRMED.test(String(args.ownerText ?? ""))
+  ) {
     signals.push({ type: "unconfirmed", excerpt });
   }
   if (!reply.trim() && !args.hasRendition) {

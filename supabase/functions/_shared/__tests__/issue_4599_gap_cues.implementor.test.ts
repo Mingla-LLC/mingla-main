@@ -3,6 +3,7 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   classifyAriOwnerTurn,
+  classifyAriReplyGaps,
   decideAriEscalation,
   detectAriFrustration,
 } from "../ariGaps.ts";
@@ -53,4 +54,39 @@ Deno.test("#4599 B1: the read-my-brief turn never escalates on its own", () => {
     decideAriEscalation({ ownerSignals, recentGaps: [] }).escalate,
     false,
   );
+});
+
+// Production shape (G18, demo brand, paraphrased): the host said the crew
+// headcount was not confirmed; Ari answered correctly and said it couldn't
+// confirm it, which logged an "unconfirmed" gap.
+Deno.test("#4599 B5: no unconfirmed gap when the host already said it is unconfirmed", () => {
+  const reply =
+    "You've made NGN 504,000 so far and 13 places are left before crew. I couldn't confirm the crew headcount, so check that number.";
+  for (
+    const ownerText of [
+      "We've sold 42 of 60 places, but the crew and performer count is not confirmed yet. How much have we made and how many places are left?",
+      "The performer numbers are unconfirmed. How many places are left?",
+      "I don't know the crew number yet. How many places are left?",
+    ]
+  ) {
+    const signals = classifyAriReplyGaps({
+      replyText: reply,
+      ownerText,
+      hasRendition: false,
+    });
+    assertEquals(
+      signals.some((signal) => signal.type === "unconfirmed"),
+      false,
+      ownerText,
+    );
+  }
+});
+
+Deno.test("#4599 B5: an unprompted 'I couldn't confirm' still logs", () => {
+  const signals = classifyAriReplyGaps({
+    replyText: "I couldn't confirm the refund policy for this event.",
+    ownerText: "What's the refund policy for Friday?",
+    hasRendition: false,
+  });
+  assertEquals(signals.some((signal) => signal.type === "unconfirmed"), true);
 });
