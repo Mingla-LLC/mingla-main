@@ -199,6 +199,56 @@ const user = (turn: string) =>
     client_turn_id: turn,
   }) as unknown as AgentMessage;
 
+const OTHER = "97150470-b078-49b9-b724-6d294b2c7aea";
+const SALES_CARD = {
+  schema_version: 2,
+  rendition_id: "read:get_event_order_reconciliation",
+  kind: "result",
+  title: "Live payment test (team only)",
+  body: "Ticket sales · from orders",
+  state: "ready",
+  blocks: [
+    {
+      type: "metrics",
+      version: 1,
+      id: "event-sales",
+      items: [
+        { id: "sold", label: "Tickets sold", value: "4" },
+        { id: "net-ngn", label: "Net revenue", value: "₦300" },
+      ],
+    },
+  ],
+};
+const DETTY = {
+  ...RECONCILIATION,
+  event_id: OTHER,
+  event_title: "Detty December Weekend",
+  sold_count: 2,
+};
+/** The production 1 Dec 11:08 Detty turn: an older read card with the field dump. */
+const OLD_DUMP = {
+  schema_version: 2,
+  rendition_id: "read:get_event_order_reconciliation",
+  kind: "result",
+  eyebrow: "Mingla workspace",
+  title: "Here are the matching records from your Mingla workspace.",
+  body: "Here are the matching records from your Mingla workspace.",
+  state: "ready",
+  blocks: [
+    {
+      type: "key_value",
+      version: 1,
+      id: "facts",
+      rows: [
+        { label: "Sold Count", value: "2" },
+        { label: "NGN", value: "0" },
+        { label: "NGN", value: "0" },
+        { label: "NGN", value: "0" },
+      ],
+    },
+  ],
+};
+
 describe("#4599 tester: the one-card rule never hides information", () => {
   test("a sales read with no card (title unresolved) keeps its row", () => {
     const messages = [
@@ -224,6 +274,98 @@ describe("#4599 tester: the one-card rule never hides information", () => {
       toolRow("t1", 1, "get_event_order_reconciliation", RECONCILIATION),
       ari("t1", proposal),
     ];
+    expect(cards(messages)).toEqual({ responses: 1, renditions: 1 });
+  });
+  test("the answering sales read is hidden under its card (one card)", () => {
+    const messages = [
+      user("t1"),
+      toolRow("t1", 1, "get_event_order_reconciliation", RECONCILIATION),
+      ari("t1", SALES_CARD),
+    ];
+    expect(cards(messages)).toEqual({ responses: 0, renditions: 1 });
+  });
+
+  test("two sales reads in one turn: the earlier event keeps its row", () => {
+    const messages = [
+      user("t1"),
+      toolRow("t1", 1, "get_event_order_reconciliation", DETTY),
+      toolRow("t1", 2, "get_event_order_reconciliation", RECONCILIATION),
+      ari("t1", SALES_CARD),
+    ];
+    expect(cards(messages)).toEqual({ responses: 1, renditions: 1 });
+  });
+
+  test("an older stored turn with the field-dump read card keeps its labelled row", () => {
+    const messages = [
+      user("t1"),
+      toolRow("t1", 1, "get_event_order_reconciliation", DETTY),
+      ari("t1", OLD_DUMP),
+    ];
+    expect(cards(messages)).toEqual({ responses: 1, renditions: 1 });
+  });
+
+  test("an analytics read under a generic read card (shapes off) keeps its analytics row", () => {
+    const dump = {
+      ...OLD_DUMP,
+      rendition_id: "read:get_brand_analytics",
+      title: "Brand analytics",
+    };
+    const messages = [
+      user("t1"),
+      toolRow("t1", 1, "get_brand_analytics", {
+        range: "30d",
+        views: 120,
+        orders: 4,
+        revenue_cents_by_currency: { NGN: 30000 },
+      }),
+      ari("t1", dump),
+    ];
+    expect(cards(messages)).toEqual({ responses: 1, renditions: 1 });
+  });
+
+  test("a sales row from an earlier turn stays under a later turn's sales card", () => {
+    const messages = [
+      user("t1"),
+      toolRow("t1", 1, "get_event_order_reconciliation", DETTY),
+      ari("t1", null),
+      user("t2"),
+      toolRow("t2", 1, "get_event_order_reconciliation", RECONCILIATION),
+      ari("t2", SALES_CARD),
+    ];
+    expect(cards(messages)).toEqual({ responses: 1, renditions: 1 });
+  });
+
+  test("an older (superseded) sales answer and a newer one each show only their card", () => {
+    const messages = [
+      user("t1"),
+      toolRow("t1", 1, "get_event_order_reconciliation", DETTY),
+      ari("t1", { ...SALES_CARD, title: "Detty December Weekend" }),
+      user("t2"),
+      toolRow("t2", 1, "get_event_order_reconciliation", RECONCILIATION),
+      ari("t2", SALES_CARD),
+    ];
+    expect(cards(messages)).toEqual({ responses: 0, renditions: 2 });
+  });
+
+  test("a failed sales read after a good one never hides the good one's row", () => {
+    const messages = [
+      user("t1"),
+      toolRow("t1", 1, "get_event_order_reconciliation", DETTY),
+      toolRow("t1", 2, "get_event_order_reconciliation", undefined, "failed"),
+      ari("t1", SALES_CARD),
+    ];
+    expect(cards(messages).responses).toBe(1);
+  });
+
+  test("rows without a turn id (old stored rows) are never hidden", () => {
+    const messages = [
+      { ...user("t1"), client_turn_id: null },
+      {
+        ...toolRow("t1", 1, "get_event_order_reconciliation", DETTY),
+        client_turn_id: null,
+      },
+      { ...ari("t1", SALES_CARD), client_turn_id: null },
+    ] as unknown as AgentMessage[];
     expect(cards(messages)).toEqual({ responses: 1, renditions: 1 });
   });
 });
