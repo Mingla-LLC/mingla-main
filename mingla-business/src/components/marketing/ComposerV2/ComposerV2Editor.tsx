@@ -71,6 +71,7 @@ import {
   bodyHtmlToTenTapDoc,
   docToHtml,
   htmlToTokenString,
+  emailImageHtml,
   type PersonalizationToken,
 } from "../../../services/marketing/tenTapTokenBridge";
 import type { EventCardOption } from "../../../services/marketing/brandEvents";
@@ -139,6 +140,12 @@ export interface ComposerV2EditorProps {
   brandName: string | null;
   currentDraftIsDirty: boolean;
   onErrorToast: (msg: string) => void;
+  /**
+   * #4656 — the ⋮ menu's "Image": the composer picks and uploads a photo and
+   * resolves its public URL (null when the host cancels or it failed — the
+   * composer has already said why). The editor inserts it where the cursor is.
+   */
+  onPickImage?: () => Promise<string | null>;
   /** #4656 design — show the formatting buttons (phone: only while typing). */
   formattingShown?: boolean;
 }
@@ -157,6 +164,7 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
       brandName,
       currentDraftIsDirty,
       onErrorToast,
+      onPickImage,
       formattingShown = true,
     } = props;
 
@@ -468,6 +476,30 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
       richEditorRef.current?.sendAction(actions.setUnderline, "result");
     }, []);
 
+    // #4656 — "Image" in the ⋮ menu: the composer picks + uploads, the editor
+    // inserts the photo at the cursor as its own line.
+    const [imageBusy, setImageBusy] = useState(false);
+    const handleInsertImageLocal = useCallback(async (): Promise<void> => {
+      if (onPickImage === undefined) {
+        onErrorToast("Photos can only be added once your brand is set up.");
+        return;
+      }
+      if (imageBusy) return;
+      setImageBusy(true);
+      try {
+        const url = await onPickImage();
+        if (url === null) return;
+        const html = emailImageHtml(url);
+        if (html === null) {
+          onErrorToast("That photo couldn't be added. Try another.");
+          return;
+        }
+        richEditorRef.current?.insertHTML(html);
+      } finally {
+        setImageBusy(false);
+      }
+    }, [imageBusy, onErrorToast, onPickImage]);
+
     const handleToggleLinkLocal = useCallback((): void => {
       setLinkPromptValue("");
       setLinkPromptText("");
@@ -668,9 +700,9 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
           formattingShown={formattingShown}
           onOpenLink={handleToggleLinkLocal}
           onInsertDivider={handleInsertDividerLocal}
-          onInsertImage={() =>
-            onErrorToast("Image insertion coming in a future update.")
-          }
+          onInsertImage={() => {
+            void handleInsertImageLocal();
+          }}
           onOpenTemplateDrawer={() => setShowTemplateDrawer(true)}
           onToggleBold={handleToggleBoldLocal}
           onToggleItalic={handleToggleItalicLocal}

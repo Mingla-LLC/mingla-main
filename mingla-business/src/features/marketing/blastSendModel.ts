@@ -409,6 +409,8 @@ export function emailBodyToPlainText(bodyHtml: string): string {
   return decodeEntities(
     bodyHtml
       .replace(/\{\{event:[^}]*\}\}/g, " ")
+      // #4656 — a photo has no words for a text or a push.
+      .replace(/\{\{image:[^}]*\}\}/g, " ")
       .replace(/<\s*(style|script)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, " ")
       .replace(/<[^>]+>/g, " "),
   )
