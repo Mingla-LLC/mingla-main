@@ -186,7 +186,8 @@ jobs:
       - name: Scoped lint
         run: >-
           npx eslint
-          src/components/stay/StaySuiteShell.tsx
+          src/components/stay/StayReadinessCard.tsx
+          src/components/stay/StayRulesSettings.tsx
           src/components/stay/StayInventoryManager.tsx
           src/components/stay/StayReservationsModule.tsx
           src/components/stay/StayChipRow.tsx
