@@ -77,6 +77,7 @@ export const calendarDown = (audience: 'host' | 'creator' | 'local') =>
   `We couldn't reach the calendar. Try again, or book at /schedule${audience === 'host' ? '' : audience === 'creator' ? '/creators' : '/locals'}.`
 
 /** In-memory hand-off from a form page to its thanks page (never stored, never in the URL). */
-let HANDOFF: { basics: BookingBasics | null; submissionId: string; first: string | null; audience: 'host' | 'creator' | 'local'; booked?: string } | null = null
+// #4238: `icp` (the booking handoff's business type, when known) picks the booked page's copy.
+let HANDOFF: { basics: BookingBasics | null; submissionId: string; first: string | null; audience: 'host' | 'creator' | 'local'; booked?: string; icp?: string } | null = null
 export function setBookingHandoff(v: typeof HANDOFF): void { HANDOFF = v }
 export function bookingHandoff(): typeof HANDOFF { return HANDOFF }

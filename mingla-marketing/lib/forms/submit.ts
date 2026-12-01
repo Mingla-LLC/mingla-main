@@ -68,7 +68,29 @@ export function trackFunnel(event: string, input: { formId: string; visitId: str
   }).catch(() => {})
 }
 
-// Save and resume (§2.7): never sent anywhere, 7 days, consent never restored.
+/**
+ * #4238: one unfinished-answers save (lib/forms/unfinished.ts builds the body).
+ * Fire-and-forget with keepalive: resolves the server's answer or null, never
+ * throws, never fires a pixel.
+ */
+export async function postSave(body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch(`${FUNCTIONS_URL}/forms-submit`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', ...(ANON_KEY ? { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` } : {}) },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) return null
+    return (await res.json().catch(() => null)) as Record<string, unknown> | null
+  } catch {
+    return null
+  }
+}
+
+// Save and resume (§2.7): the local draft below is never sent anywhere, 7 days,
+// consent never restored. (#4238's server-side save is the separate postSave,
+// on only for forms with "Save unfinished answers" switched on.)
 export const DRAFT_MS = 7 * 24 * 3_600_000
 
 export function readDraft(formId: string, nowMs: number): Record<string, unknown> | null {

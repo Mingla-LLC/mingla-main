@@ -15,7 +15,11 @@ export interface BookingSlot {
 export async function fetchBookingSlots(schedulerKey: string): Promise<
   { ok: true; slots: BookingSlot[]; durationMinutes: number } | { ok: false; error: GrowthToolsError }
 > {
-  const result = await postGrowthTools('growth-tools-book', { action: 'slots', scheduler_key: schedulerKey })
+  // #4238: the booker's own zone, so a scheduler with a booker window (host demo:
+  // 11:00–20:00 local) offers only times that suit them.
+  let timeZone: string | undefined
+  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { timeZone = undefined }
+  const result = await postGrowthTools('growth-tools-book', { action: 'slots', scheduler_key: schedulerKey, ...(timeZone ? { time_zone: timeZone } : {}) })
   if (!result.ok) return result
   const slots =
     result.body && typeof result.body === 'object' && 'slots' in result.body
