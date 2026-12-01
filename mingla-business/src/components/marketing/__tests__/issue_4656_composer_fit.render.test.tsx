@@ -44,7 +44,7 @@ jest.mock("../../../services/marketing/marketingBookSendService", () => {
   return { ...actual, confirmMarketingBook: jest.fn() };
 });
 
-import { ComposerEditTabs, editTabMeta } from "../ComposerEditTabs";
+import { ComposerMethodRow, methodRowModel } from "../ComposerMethodRow";
 import { SmsComposeCard } from "../SmsComposeCard";
 import {
   linkableEventUrl,
@@ -52,7 +52,8 @@ import {
   toLinkableEvents,
   type LinkableEventRow,
 } from "../../../services/marketing/smsEventLinks";
-import { revealFocusedField, TYPING_REVEAL_HEADROOM } from "../ComposerMethodCards";
+import { revealFocusedField, revealOffset, TYPING_REVEAL_HEADROOM } from "../ComposerMethodCards";
+import { smsCounterLine } from "../../../utils/smsCost";
 import { supabase } from "../../../services/supabase";
 import { ComposerSentConfirmation } from "../ComposerSentConfirmation";
 import {
@@ -85,40 +86,53 @@ const smsHeld: SentChannelResult = { channel: "sms", delivered: 0, deferred: 2, 
 const pushNow: SentChannelResult = { channel: "push", delivered: 2, deferred: 0, failed: 0, scheduled: false };
 
 describe("#4656 edit tabs: one message on screen at a time", () => {
-  it("shows nothing for a single method", () => {
-    const renderer = mount(<ComposerEditTabs channels={["email"]} active="email" onSelect={jest.fn()} />);
-    expect(renderer.toJSON()).toBeNull();
+  // #4656 design — one row is both "Send by" and the edit tabs.
+  it("lists the methods that are on as tabs and the allowed ones that are off as + chips", () => {
+    const model = methodRowModel(new Set(["email", "sms"]), {});
+    expect(model.on).toEqual(["email", "sms"]);
+    expect(model.addable).toEqual(["push"]);
+    // A method this audience cannot use is neither a tab nor a + chip.
+    expect(methodRowModel(new Set(["email"]), { push: "no Mingla accounts" })).toEqual({ on: ["email"], addable: ["sms"] });
   });
 
-  it("shows one tab per ticked method, marks the active one and switches", () => {
+  it("marks the active tab, switches, and adds a method with its + chip", () => {
     const onSelect = jest.fn();
+    const onToggle = jest.fn();
     const renderer = mount(
-      <ComposerEditTabs
-        channels={["email", "sms", "push"]}
-        active="email"
-        onSelect={onSelect}
-        reachFor={(kind) => (kind === "email" ? 3 : kind === "sms" ? 2 : null)}
-      />,
+      <ComposerMethodRow selected={new Set(["email", "sms"])} active="email" onSelect={onSelect} onToggle={onToggle} />,
     );
     const text = treeText(renderer.toJSON());
     expect(text).toContain("Email");
     expect(text).toContain("SMS");
-    expect(text).toContain("Push");
-    expect(text).toContain("3 people");
-    expect(text).toContain("2 people");
+    expect(text).toContain("+ Push · free");
+    expect(text).not.toContain("SEND BY");
     const tabs = renderer.root.findAll((node: any) => node.props.accessibilityRole === "tab" && node.props.onPress);
-    expect(tabs).toHaveLength(3);
+    expect(tabs).toHaveLength(2);
     expect(tabs[0].props.accessibilityState).toEqual({ selected: true });
     expect(tabs[1].props.accessibilityState).toEqual({ selected: false });
     act(() => tabs[1].props.onPress());
     expect(onSelect).toHaveBeenCalledWith("sms");
+    act(() => renderer.root.findAll((node: any) => node.props.testID === "composer-add-method-push" && node.props.onPress)[0].props.onPress());
+    expect(onToggle).toHaveBeenCalledWith("push");
+    expect(onSelect).toHaveBeenLastCalledWith("push");
   });
 
-  it("only shows a count it actually has", () => {
-    expect(editTabMeta(null)).toBeNull();
-    expect(editTabMeta(1)).toBe("1 person");
-    expect(editTabMeta(0)).toBe("0 people");
-    expect(editTabMeta(Number.NaN)).toBeNull();
+  it("removes a method with the active tab's ✕ or a long press, but never the last one", () => {
+    const onToggle = jest.fn();
+    const two = mount(
+      <ComposerMethodRow selected={new Set(["email", "sms"])} active="sms" onSelect={jest.fn()} onToggle={onToggle} />,
+    );
+    act(() => two.root.findAll((node: any) => node.props.testID === "composer-remove-method-sms" && node.props.onPress)[0].props.onPress());
+    expect(onToggle).toHaveBeenCalledWith("sms");
+    const emailTab = two.root.findAll((node: any) => node.props.testID === "composer-edit-tab-email" && node.props.onLongPress)[0];
+    act(() => emailTab.props.onLongPress());
+    expect(onToggle).toHaveBeenLastCalledWith("email");
+    const one = mount(
+      <ComposerMethodRow selected={new Set(["sms"])} active="sms" onSelect={jest.fn()} onToggle={jest.fn()} />,
+    );
+    expect(byTestId(one, "composer-remove-method-sms")).toHaveLength(0);
+    const only = one.root.findAll((node: any) => node.props.testID === "composer-edit-tab-sms" && node.props.onPress)[0];
+    expect(only.props.onLongPress).toBeUndefined();
   });
 
   it("the composer hides the email editor without unmounting it, and never stacks the cards under it on a phone", () => {
@@ -126,9 +140,10 @@ describe("#4656 edit tabs: one message on screen at a time", () => {
       path.join(__dirname, "../../../../app/(tabs)/marketing/campaigns/compose.tsx"),
       "utf8",
     );
-    // Tabs are on for native only, with Email plus SMS or Push.
-    expect(source).toMatch(/const editTabsOn = !methodCardsFlow &&\s*sendChannels\.has\("email"\) &&\s*\(sendChannels\.has\("sms"\) \|\| sendChannels\.has\("push"\)\);/);
-    expect(source).toContain("<ComposerEditTabs");
+    // #4656 design — tabs are on for native only, whenever two or more methods
+    // are on; the method row is both "Send by" and the tabs.
+    expect(source).toMatch(/const editTabsOn = !methodCardsFlow && sendChannels\.size > 1;/);
+    expect(source).toContain("<ComposerMethodRow");
     // The editor stays mounted AND keeps its native WebView. Found on device:
     // display:none (and a flattened slot) make Fabric rebuild the WebView, so
     // the email body came back empty after visiting the SMS tab.
@@ -143,7 +158,7 @@ describe("#4656 edit tabs: one message on screen at a time", () => {
     // Switching tabs drops the keyboard so it never stays on a hidden editor.
     expect(source).toMatch(/onSelect=\{\(kind\) => \{\s*(\/\/[^\n]*\n\s*)*Keyboard\.dismiss\(\);\s*setEditTab\(kind\);/);
     // No per-tab counts on the composer: before the quote they overstate SMS.
-    const tabs = source.slice(source.indexOf("<ComposerEditTabs"), source.indexOf("/>", source.indexOf("<ComposerEditTabs")));
+    const tabs = source.slice(source.indexOf("<ComposerMethodRow"), source.indexOf("/>", source.indexOf("<ComposerMethodRow")));
     expect(tabs).not.toContain("reachFor=");
     // Under tabs the cards are not squeezed under the editor and only the active card renders.
     expect(source).toContain('sendChannels.has("email") && !editTabsOn ? styles.methodCardsUnderEditor : null');
@@ -275,15 +290,17 @@ describe("#4656 typing mode: the message gets the screen while the keyboard is u
 
   it("slims the method tabs and drops their counts while typing", () => {
     const source = composeSource();
-    expect(source).toMatch(/<ComposerEditTabs\s*slim=\{typingMode\}/);
+    expect(source).toMatch(/<ComposerMethodRow\s*slim=\{typingMode\}/);
     const renderer = mount(
-      <ComposerEditTabs slim channels={["email", "sms"]} active="email" onSelect={jest.fn()} reachFor={() => 3} />,
+      <ComposerMethodRow slim selected={new Set(["email", "sms"])} active="email" onSelect={jest.fn()} onToggle={jest.fn()} />,
     );
     const row = byTestId(renderer, "composer-edit-tabs")[0];
     expect(StyleSheet.flatten(row.props.style).padding).toBe(3);
     const tabs = renderer.root.findAll((node: any) => node.props.accessibilityRole === "tab" && node.props.onPress);
     expect(StyleSheet.flatten(tabs[0].props.style({ pressed: false })).minHeight).toBe(36);
-    expect(treeText(renderer.toJSON())).not.toContain("3 people");
+    // While typing: tabs only, no + chips and no remove buttons.
+    expect(byTestId(renderer, "composer-add-method-push")).toHaveLength(0);
+    expect(byTestId(renderer, "composer-remove-method-email")).toHaveLength(0);
   });
 });
 
@@ -318,7 +335,7 @@ describe("#4656 SMS + Event adds an event link", () => {
     expect(appendEventLink("See https://x/e/a/b", "https://x/e/a/b")).toBe("See https://x/e/a/b");
   });
 
-  it("shows + Event on the SMS card (1.3.0 OTA: no + Form on this base)", () => {
+  it("shows + Event beside + Form on the SMS card", () => {
     const onAddEvent = jest.fn();
     const renderer = mount(
       <SmsComposeCard
@@ -327,10 +344,11 @@ describe("#4656 SMS + Event adds an event link", () => {
         reachableSms={2}
         currencyCode="NGN"
         onAddEvent={onAddEvent}
+        onAddForm={jest.fn()}
       />,
     );
     expect(byTestId(renderer, "sms-add-event")).toHaveLength(1);
-    expect(byTestId(renderer, "sms-add-form")).toHaveLength(0);
+    expect(byTestId(renderer, "sms-add-form")).toHaveLength(1);
     const button = renderer.root.find((node: any) => node.props.testID === "sms-add-event" && node.props.onPress);
     act(() => button.props.onPress());
     expect(onAddEvent).toHaveBeenCalled();
@@ -354,10 +372,13 @@ describe("#4656 device check: typing mode keeps the focused SMS or push field in
     },
   });
 
-  it("scrolls the focused field back near the top once the rows collapse", () => {
+  it("scrolls the focused field's card back near the top once the rows collapse", () => {
     const scrollTo = jest.fn();
-    revealFocusedField({ scrollTo }, {} as never, field(300) as never);
-    expect(scrollTo).toHaveBeenCalledWith({ y: 300 - TYPING_REVEAL_HEADROOM, animated: true });
+    // #4656 design — the card's top (with its heading), not the field, goes
+    // just under the tabs: the field at 300 sits in the card that starts at 260.
+    revealFocusedField({ scrollTo }, {} as never, field(300) as never, [0, 260, 600]);
+    expect(scrollTo).toHaveBeenCalledWith({ y: 260 - TYPING_REVEAL_HEADROOM, animated: true });
+    expect(TYPING_REVEAL_HEADROOM).toBe(12);
   });
 
   it("never scrolls past the top, and leaves fields outside the cards alone", () => {
@@ -445,5 +466,96 @@ describe("#4656 device check: the phone preview opens on the method being edited
     );
     expect(source).toContain("onPreview={openPreviewOnEditTab}");
     expect(source).toContain('previewOpensOn === "email" ? "Preview email" : "Preview message"');
+  });
+});
+
+// #4656 design (approved by Seth, 1 Dec 2026): compact SMS card, typing reveal
+// by card, SMS-only single box, preview clear of the Android status bar, quiet
+// email toolbar. These pin each part of the design.
+describe("#4656 design: compact SMS card", () => {
+  it("says the count in plain words instead of an Encoding box", () => {
+    expect(smsCounterLine({ encoding: "GSM-7", charCount: 118, segmentsPerRecipient: 1 })).toEqual({ text: "118 / 160 · 1 text each", warn: false });
+    expect(smsCounterLine({ encoding: "UCS-2", charCount: 40, segmentsPerRecipient: 1 })).toEqual({ text: "40 / 70 with emoji · 1 text each", warn: false });
+    expect(smsCounterLine({ encoding: "GSM-7", charCount: 214, segmentsPerRecipient: 2 })).toEqual({ text: "214 characters · 2 texts each", warn: true });
+    expect(smsCounterLine({ encoding: "MMS", charCount: 300, segmentsPerRecipient: 1 }).text).toBe("300 characters · 1 picture message each");
+  });
+
+  it("has no Encoding / Per recipient box and puts + Event, + Form, + Photo and + Follow in one row", () => {
+    const onFollow = jest.fn();
+    const renderer = mount(
+      <SmsComposeCard
+        value="Hi"
+        onChangeText={jest.fn()}
+        reachableSms={3}
+        currencyCode="NGN"
+        brandId="b1"
+        onAddEvent={jest.fn()}
+        onAddForm={jest.fn()}
+        onPickMedia={jest.fn()}
+        onIncludeFollowCtaChange={onFollow}
+      />,
+    );
+    const text = treeText(renderer.toJSON());
+    expect(text).not.toContain("Encoding");
+    expect(text).not.toContain("Per recipient");
+    expect(text).not.toContain("GSM-7");
+    expect(text).toContain("TEXT MESSAGE");
+    expect(text).toContain("3 can get this");
+    expect(text).toMatch(/\d+ \/ 160 · 1 text each/);
+    const row = byTestId(renderer, "sms-chip-row")[0];
+    const ids = row.findAll((node: any) => typeof node.props.testID === "string" && node.props.onPress).map((node: any) => node.props.testID);
+    expect(ids).toEqual(["sms-add-event", "sms-add-form", "sms-add-photo", "sms-follow-link"]);
+    const follow = renderer.root.findAll((node: any) => node.props.testID === "sms-follow-link" && node.props.onPress)[0];
+    expect(follow.props.accessibilityState).toEqual({ checked: false, disabled: false });
+    act(() => follow.props.onPress());
+    expect(onFollow).toHaveBeenCalledWith(true);
+  });
+
+  it("shows ✓ Follow when the Follow link is on, and the counter warns past one text", () => {
+    const renderer = mount(
+      <SmsComposeCard value={"x".repeat(200)} onChangeText={jest.fn()} reachableSms={3} currencyCode="NGN" includeFollowCta onIncludeFollowCtaChange={jest.fn()} />,
+    );
+    const text = treeText(renderer.toJSON());
+    expect(text).toContain("✓ Follow");
+    expect(text).toMatch(/characters · 2 texts each/);
+    const counter = renderer.root.findAll((node: any) => node.props.testID === "sms-counter" && typeof node.type === "string")[0];
+    expect(StyleSheet.flatten(counter.props.style).color).toBeDefined();
+  });
+});
+
+describe("#4656 design: typing keeps the card's heading in view", () => {
+  it("scrolls to the top of the card that holds the field, just under the tabs", () => {
+    expect(revealOffset([0, 260, 600], 300)).toBe(260 - TYPING_REVEAL_HEADROOM);
+    expect(revealOffset([0, 260, 600], 120)).toBe(0);
+    expect(revealOffset([], 400)).toBe(0);
+  });
+});
+
+describe("#4656 design: SMS only is one message box", () => {
+  it("hides the shared Title / message box when SMS is the only method", () => {
+    const source = composeSource();
+    expect(source).toContain('const sharedMessageShown = !(sendChannels.size === 1 && sendChannels.has("sms"));');
+    expect(source).toMatch(/\) : sharedMessageShown \? \(\s*\/\* Email off/);
+  });
+});
+
+describe("#4656 design: the preview clears the Android status bar", () => {
+  it("puts a top safe-area spacer above the preview header on Android", () => {
+    const source = composeSource();
+    expect(source).toMatch(/Platform\.OS === "android" \? \(\s*<SafeAreaView edges=\{\["top"\]\} style=\{styles\.previewTopInset\}/);
+    const header = source.indexOf("<View style={styles.previewHeader}>");
+    expect(source.indexOf("composer-preview-top-inset")).toBeLessThan(header);
+  });
+});
+
+describe("#4656 design: a quieter email toolbar on the phone", () => {
+  it("shows Bold / Italic / Underline / Link only while typing on a phone", () => {
+    const source = composeSource();
+    expect(source).toContain("formattingShown={methodCardsFlow || typingMode}");
+    const bar = fs.readFileSync(path.join(__dirname, "../ComposerV2/InsertionBar.tsx"), "utf8");
+    expect(bar).toMatch(/\{formattingShown \? \(<>\s*<Glyph\s*label="B"/);
+    expect(bar).toContain("formattingShown = true,");
+    const editor = fs.readFileSync(path.join(__dirname, "../ComposerV2/ComposerV2Editor.tsx"), "utf8");
+    expect(editor).toContain("formattingShown={formattingShown}");
   });
 });

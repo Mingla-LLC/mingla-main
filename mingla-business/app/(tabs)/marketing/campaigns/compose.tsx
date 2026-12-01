@@ -87,6 +87,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 // #2262: the dead `SmartScrollView` import that used to sit here is DELETED,
 // not made real. `grep -c "<ScrollView"` in this file was 0 and eslint already
 // reported it unused — the screen was recorded as migrated to the keyboard-aware
@@ -181,7 +182,7 @@ import {
 } from "../../../../src/components/marketing/PushComposeCard";
 import { useAutoFilledText } from "../../../../src/features/marketing/useAutoFilledText";
 import { ComposerPreviewTabs } from "../../../../src/components/marketing/ComposerPreviewTabs";
-import { ComposerEditTabs } from "../../../../src/components/marketing/ComposerEditTabs";
+import { ComposerMethodRow } from "../../../../src/components/marketing/ComposerMethodRow";
 import {
   audienceButtonName,
   audienceSourceDetail,
@@ -2024,12 +2025,16 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         ? smsReachNote("unavailable")
         : smsReachNote("loading");
 
-  // #4656 — on native, Email plus SMS or Push shows one editor at a time under
-  // tabs. Web keeps the #4273 in-flow stack (Band B scrolls there).
-  const editTabsOn = !methodCardsFlow &&
-    sendChannels.has("email") &&
-    (sendChannels.has("sms") || sendChannels.has("push"));
-  const activeEditTab: CampaignChannel = sendChannels.has(editTab) ? editTab : "email";
+  // #4656 — on native, any two or more methods show one editor at a time under
+  // the method row's tabs. Web keeps the #4273 in-flow stack (Band B scrolls there).
+  const editTabsOn = !methodCardsFlow && sendChannels.size > 1;
+  const activeEditTab: CampaignChannel = sendChannels.has(editTab)
+    ? editTab
+    : sortBlastChannels(sendChannels)[0] ?? "email";
+  // #4656 design — with SMS as the only method, the SMS card is the one message
+  // box: the shared "Title / Write to your people" box (which only pre-fills
+  // the SMS and carries the Push title) would be a second box for one text.
+  const sharedMessageShown = !(sendChannels.size === 1 && sendChannels.has("sms"));
   // #4656 — the phone preview opens on the method being edited, not on
   // whichever preview tab was picked last.
   const openPreviewOnEditTab = (): void => {
@@ -2493,27 +2498,34 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                     />
                   </View>
 
-                  {/* META-ORCH-1161 Sub-B — channel selector (Email · SMS). */}
-                  <View
-                    style={[
-                      styles.channelRow,
-                      isShort ? styles.channelRowShort : null,
-                    ]}
-                  >
-                    <ChannelTabs
-                      selected={sendChannels}
-                      onToggle={handleToggleChannel}
-                      unavailable={channelUnavailable}
-                      fallbackSentence={fallbackSentence}
-                    />
-                  </View>
+                  {/* META-ORCH-1161 Sub-B — channel selector (Email · SMS). Web
+                      only since #4656: on a phone the method row below is both
+                      "Send by" and the edit tabs. */}
+                  {methodCardsFlow ? (
+                    <View
+                      style={[
+                        styles.channelRow,
+                        isShort ? styles.channelRowShort : null,
+                      ]}
+                    >
+                      <ChannelTabs
+                        selected={sendChannels}
+                        onToggle={handleToggleChannel}
+                        unavailable={channelUnavailable}
+                        fallbackSentence={fallbackSentence}
+                      />
+                    </View>
+                  ) : null}
                 </View>
 
-                {editTabsOn ? (
-                  <ComposerEditTabs
+                {!methodCardsFlow ? (
+                  <ComposerMethodRow
                     slim={typingMode}
-                    channels={sortBlastChannels(sendChannels)}
+                    selected={sendChannels}
                     active={activeEditTab}
+                    onToggle={handleToggleChannel}
+                    unavailable={channelUnavailable}
+                    fallbackSentence={fallbackSentence}
                     onSelect={(kind) => {
                       // The email WebView may hold focus; never leave the
                       // keyboard attached to a hidden editor.
@@ -2559,10 +2571,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                       brandName={brandName}
                       currentDraftIsDirty={isDirty}
                       onErrorToast={(msg) => setErrorBanner(msg)}
+                      formattingShown={methodCardsFlow || typingMode}
                     />
                   </View>
-                ) : (
-                  /* Email off: the same one message, without the email toolbar. */
+                ) : sharedMessageShown ? (
+                  /* Email off: the same one message, without the email toolbar.
+                     #4656 — not shown when SMS is the only method. */
                   <View style={styles.plainMessage} testID="composer-plain-message">
                     <TextInput
                       value={subject}
@@ -2582,7 +2596,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                       style={styles.plainBody}
                     />
                   </View>
-                )}
+                ) : null}
                 {(sendChannels.has("sms") || sendChannels.has("push")) &&
                 !(editTabsOn && activeEditTab === "email") ? (
                   <ComposerMethodCards
@@ -2891,6 +2905,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           onRequestClose={() => setShowPreview(false)}
         >
           <View style={styles.previewModal}>
+            {/* #4656 design — on Android the sheet draws under the status bar,
+                so the title and Done ran into the clock. The spacer takes the
+                window's own top inset; iOS pageSheet already sits below it. */}
+            {Platform.OS === "android" ? (
+              <SafeAreaView edges={["top"]} style={styles.previewTopInset} testID="composer-preview-top-inset" />
+            ) : null}
             <View style={styles.previewHeader}>
               {/* ORCH-1281 — title tracks the channel. */}
               <Text style={styles.previewTitle}>
@@ -3111,6 +3131,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.paper,
   },
+  previewTopInset: { backgroundColor: color.paper },
   previewHeader: {
     flexDirection: "row",
     alignItems: "center",

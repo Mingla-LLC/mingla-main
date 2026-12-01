@@ -139,6 +139,8 @@ export interface ComposerV2EditorProps {
   brandName: string | null;
   currentDraftIsDirty: boolean;
   onErrorToast: (msg: string) => void;
+  /** #4656 design — show the formatting buttons (phone: only while typing). */
+  formattingShown?: boolean;
 }
 
 export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2EditorProps>(
@@ -155,6 +157,7 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
       brandName,
       currentDraftIsDirty,
       onErrorToast,
+      formattingShown = true,
     } = props;
 
     const richEditorRef = useRef<RichEditorHandle>(null);
@@ -662,6 +665,7 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
           formatState={formatState ?? undefined}
           onInsertEvent={handleInsertEventLocal}
           onInsertPersonalization={handleInsertPersonalizationLocal}
+          formattingShown={formattingShown}
           onOpenLink={handleToggleLinkLocal}
           onInsertDivider={handleInsertDividerLocal}
           onInsertImage={() =>

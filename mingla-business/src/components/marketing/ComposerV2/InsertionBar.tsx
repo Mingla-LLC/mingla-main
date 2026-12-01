@@ -112,6 +112,14 @@ export interface InsertionBarProps {
 
   /** Optional style override on the root for embedding in keyboard accessory. */
   style?: StyleProp<ViewStyle>;
+
+  /**
+   * #4656 design — show Bold / Italic / Underline / Link. On a phone they show
+   * only while the host is typing (the bar then sits just above the keyboard);
+   * at rest the bar is just the + Event / + Form / Personalize chips and ⋮.
+   * Default true: web and every other caller keep the full bar.
+   */
+  formattingShown?: boolean;
 }
 
 /** #2262 10.10 — live mark state of the selection. */
@@ -140,6 +148,7 @@ export function InsertionBar(props: InsertionBarProps): React.ReactElement {
     onToggleUnderline,
     onToggleLink,
     formatState,
+    formattingShown = true,
     style,
   } = props;
   // #2262 — the missing overflow AFFORDANCE. The rail genuinely scrolls
@@ -249,6 +258,7 @@ export function InsertionBar(props: InsertionBarProps): React.ReactElement {
             onContentSizeChange={handleRailContentSize}
             scrollEventThrottle={16}
           >
+            {formattingShown ? (<>
             <Glyph
               label="B"
               accessibilityLabel="Bold"
@@ -279,6 +289,7 @@ export function InsertionBar(props: InsertionBarProps): React.ReactElement {
               onPress={onToggleLink}
               testID="composer-v2-format-link"
             />
+            </>) : null}
             {/* #2262 — DESIGN §4.2 wanted these two moved into the `⋮` menu
                 below `bpCompact`. `⋮`'s item list lives in `InsertionBarState.ts`,
                 which is DO-NOT-TOUCH on this issue, and the alternative loses
@@ -636,14 +647,15 @@ const styles = StyleSheet.create({
   glyphTextUnderline: {
     textDecorationLine: "underline",
   },
+  // #4656 design — the same chip as the SMS and Push cards' + Event / + Form.
   textBtn: {
     height: 32,
-    paddingHorizontal: space[2],
-    borderRadius: radius.sm,
+    paddingHorizontal: space[3],
+    borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "transparent",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.lineStrong,
     backgroundColor: "transparent",
   },
   textBtnOpen: {
@@ -656,7 +668,7 @@ const styles = StyleSheet.create({
   },
   textBtnLabel: {
     ...type.btnSm,
-    color: color.text2,
+    color: color.text1,
   },
   textBtnLabelOpen: {
     color: color.text1,
