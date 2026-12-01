@@ -2483,7 +2483,8 @@
         "mingla-admin/src/lib/toastPage.js",
         "mingla-admin/src/components/LoginScreen.jsx",
         "mingla-admin/src/components/InviteSetupScreen.jsx",
-        "supabase/migrations/20281130014571_issue_4571_w1_people_and_goals.sql"
+        "supabase/migrations/20281130014571_issue_4571_w1_people_and_goals.sql",
+        "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql"
       ]
     },
     {
