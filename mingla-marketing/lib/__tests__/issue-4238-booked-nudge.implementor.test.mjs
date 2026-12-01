@@ -54,7 +54,23 @@ test('the page wiring: Mingla Host only, device words by CSS, no pixel', () => {
   assert.match(page, /typeFromIcp\(r\.form\.after_submit\?\.icp\)/)
   assert.match(client, /https:\/\/usemingla\.com\/host\/get/)
   assert.match(read('lib/links-src.ts'), /\| 'business_booked'/)
-  assert.match(read('components/forms/forms.css'), /@media \(min-width: 900px\) \{\n  :is\(\[data-landing\], :root\) \.bk-grid \{ grid-template-columns:/)
+  const css = read('components/forms/forms.css')
+  assert.match(css, /@media \(min-width: 900px\) \{[\s\S]*?\.bk-grid \{ grid-template-columns:/)
+})
+
+test('wave 4 layout: left column at 900px+, orange dots, a one-line button, a frameless nudge in the form on phones', () => {
+  const css = read('components/forms/forms.css')
+  const wide = css.slice(css.indexOf('@media (min-width: 900px) {\n  /* The heading'), css.indexOf('}\n', css.indexOf(".bk-head h1 { font-size: clamp(64px")) + 2)
+  assert.match(wide, /\.bk-grid > \.bk-side \{ display: contents; \}/)
+  assert.match(wide, /\.bk-grid \.bk-call \{ grid-column: 1; grid-row: 2; \}/)
+  assert.match(wide, /\.bk-grid \.bk-later \{ grid-column: 1; grid-row: 3;/)
+  assert.match(wide, /\.bk-grid \.bk-card \{ grid-column: 2; grid-row: 1 \/ span 3;/)
+  assert.match(wide, /\.bk-grid \.bk-head h1 \{ font-size: clamp\(64px, 6vw, 80px\)/)
+  assert.match(css, /\.bk-bullets li::before \{[^}]*background: #eb7825;/)
+  assert.match(css, /\.bk-bullets \{[^}]*list-style: none;/)
+  assert.match(css, /\.bk-cta \{[^}]*min-height: 52px;[^}]*font-size: 15px; white-space: nowrap;/)
+  const phone = css.slice(css.lastIndexOf('@media (max-width: 599px) {'))
+  assert.match(phone, /\.bk-light \.bk-card \{ border: 0; border-radius: 0; padding: 20px 0 0; border-top: 1px solid #e7e3da; \}/)
 })
 
 test('the slot list asks with the booker’s own time zone (host demo booker window)', () => {

@@ -210,8 +210,16 @@
 :is([data-landing], :root) .bk-head { max-width: none; }
 :is([data-landing], :root) .bk-side { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 @media (min-width: 900px) {
-  :is([data-landing], :root) .bk-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 48px; }
-  :is([data-landing], :root) .bk-head { position: sticky; top: calc(var(--ap-nav, 72px) + 24px); }
+  /* The heading, then "On the call we'll show you" and "I'll do it later" fill the
+     left column; the card spans the right. .bk-side steps aside (display: contents)
+     so its parts become grid items; the DOM order (and phone order) is unchanged. */
+  :is([data-landing], :root) .bk-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); grid-template-rows: auto auto 1fr; column-gap: 56px; row-gap: 28px; }
+  :is([data-landing], :root) .bk-grid > .bk-side { display: contents; }
+  :is([data-landing], :root) .bk-grid .bk-head { grid-column: 1; grid-row: 1; }
+  :is([data-landing], :root) .bk-grid .bk-card { grid-column: 2; grid-row: 1 / span 3; align-self: start; }
+  :is([data-landing], :root) .bk-grid .bk-call { grid-column: 1; grid-row: 2; }
+  :is([data-landing], :root) .bk-grid .bk-later { grid-column: 1; grid-row: 3; align-self: start; }
+  :is([data-landing], :root) .bk-grid .bk-head h1 { font-size: clamp(64px, 6vw, 80px); line-height: 0.98; margin: 0 0 16px; }
 }
 :is([data-landing], :root) [data-booked-type] [data-bt] { display: none; }
 :is([data-landing], :root) [data-booked-type="generic"] [data-bt="generic"],
@@ -233,7 +241,7 @@
 :is([data-landing], :root) .bk-pill { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px; border: 1px solid #d8d3c8; font-size: 13px; font-weight: 600; }
 :is([data-landing], :root) .bk-pill-on { background: #111110; border-color: #111110; color: #fff; }
 :is([data-landing], :root) .bk-note { margin: 0; font-size: 13px; color: #66625a; }
-:is([data-landing], :root) .bk-cta { width: 100%; box-sizing: border-box; min-height: 52px; padding: 8px 16px; text-align: center; line-height: 1.25; }
+:is([data-landing], :root) .bk-cta { width: 100%; box-sizing: border-box; min-height: 52px; padding: 8px 12px; text-align: center; line-height: 1.25; font-size: 15px; white-space: nowrap; letter-spacing: -0.005em; }
 :is([data-landing], :root) .bk-qr { display: flex; align-items: center; gap: 12px; font-size: 13px; color: #4d4943; }
 :is([data-landing], :root) .bk-qr svg { flex: none; }
 /* The QR's room is held on a computer (the embedded scheduler loads it after mount). */
@@ -243,7 +251,11 @@
 :is([data-landing], :root) .bk-help p { margin: 0; }
 :is([data-landing], :root) .bk-help strong { color: #111110; }
 :is([data-landing], :root) .bk-call-title { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
-:is([data-landing], :root) .bk-bullets { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.5; opacity: 0.9; }
+:is([data-landing], :root) .bk-bullets { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.5; opacity: 0.9; }
+:is([data-landing], :root) .bk-bullets li { position: relative; padding-left: 18px; }
+:is([data-landing], :root) .bk-bullets li + li { margin-top: 4px; }
+/* An orange dot centred on the first line (line-height 1.5 → its middle is 0.75em down). */
+:is([data-landing], :root) .bk-bullets li::before { content: ''; position: absolute; left: 2px; top: calc(0.75em - 3.5px); width: 7px; height: 7px; border-radius: 999px; background: #eb7825; }
 :is([data-landing], :root) .bk-later { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: inherit; text-decoration: underline; }
 /* #4238 — the same nudge inside the in-form embedded scheduler (a light form
    card): the white card gets an edge, and the text below it is ink. */
@@ -252,3 +264,11 @@
 :is([data-landing], :root) .bk-light .bk-call, :is([data-landing], :root) .bk-light .bk-later { color: #111110; }
 :is([data-landing], :root) .bk-light .bk-bullets { opacity: 1; color: #2f2c27; }
 :is([data-landing], :root) .embedded-done .bk-side { align-self: stretch; width: 100%; box-sizing: border-box; }
+/* #4238 wave 4 — phones: room for the one-line button; inside the embedded
+   form (already white) the nudge drops its card frame below 600px and is set
+   off by a divider instead. */
+@media (max-width: 599px) {
+  :is([data-landing], :root) .bk-card { padding: 18px; }
+  :is([data-landing], :root) .bk-light .bk-card { border: 0; border-radius: 0; padding: 20px 0 0; border-top: 1px solid #e7e3da; }
+  :is([data-landing], :root) .bk-light { margin-top: 8px; }
+}
