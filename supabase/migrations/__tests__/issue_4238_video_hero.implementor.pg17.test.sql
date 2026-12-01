@@ -93,20 +93,20 @@ BEGIN
   INSERT INTO public.forms (id, key, name, audience, status, draft, created_by, updated_by)
   VALUES (v_form, 'harmattan-video-demo', 'Harmattan Club demo', 'host', 'draft', v_def, v_admin, v_admin);
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, v_base || '{"design":{"hero":{"kind":"video"}}}', v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, v_base || '{"design":{"hero":{"kind":"video"}}}', v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '22023 publish_check_failed%video_hero_missing%', 'VH-S2 a video hero with no video cannot go live: ' || v_state);
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,video}', to_jsonb('m:' || v_big)), v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, jsonb_set(v_def, '{design,hero,video}', to_jsonb('m:' || v_big)), v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '%video_hero_too_big%', 'VH-S2 a full video over 10 MB is refused');
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,preview}', to_jsonb('m:' || v_old)), v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, jsonb_set(v_def, '{design,hero,preview}', to_jsonb('m:' || v_old)), v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '%"code": "video_hero_media", "path": "design.hero.preview"%', 'VH-S2 an archived preview loop is refused');
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-    VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_loop)), v_admin));
+    VALUES (%L, 1, %L, repeat('a', 64), %L)$$, v_form, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_loop)), v_admin));
   PERFORM pg_temp.v_assert(v_state LIKE '%"code": "video_hero_media", "path": "design.hero.poster"%', 'VH-S2 a poster must be a photo');
   PERFORM pg_temp.v_assert(jsonb_array_length(public.forms_video_hero_publish_errors(v_base)) = 0, 'VH-S2 a form with no hero is never checked');
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
-  VALUES (v_form, 1, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_pic)), 'x', v_admin) RETURNING id INTO v_ver;
+  VALUES (v_form, 1, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_pic)), repeat('a', 64), v_admin) RETURNING id INTO v_ver;
   UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_form;
   PERFORM pg_temp.v_assert(true, 'VH-S2 a valid video hero publishes');
 
