@@ -18114,6 +18114,7 @@
         "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql",
         "supabase/migrations/20281220004691_issue_4691_stay_room_shape_change_guard.sql",
         "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
+        "supabase/migrations/20281221004238_issue_4238_social_answer_any_text.sql",
         "supabase/migrations/20281222004691_issue_4691_rooms_module.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
@@ -20170,6 +20171,7 @@
         "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql",
         "supabase/migrations/20281220004691_issue_4691_stay_room_shape_change_guard.sql",
         "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
+        "supabase/migrations/20281221004238_issue_4238_social_answer_any_text.sql",
         "supabase/migrations/20281222004691_issue_4691_rooms_module.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -26351,6 +26353,7 @@
         "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql",
         "supabase/migrations/20281220004691_issue_4691_stay_room_shape_change_guard.sql",
         "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
+        "supabase/migrations/20281221004238_issue_4238_social_answer_any_text.sql",
         "supabase/migrations/20281222004691_issue_4691_rooms_module.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -55815,5 +55818,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "a73ca6bba9d804bd1cf67858a16674bfed32ab0f8224c6dd20b9dd9268d17ad5"
+  "phase3eContractSha256": "59b49759bbcb86bfbc64dc4523b20a3067f8276e4ebbf64cdb04e27f807364e3"
 }

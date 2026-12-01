@@ -831,8 +831,9 @@ export function phase3dContractDigest(manifest) {
 // issue #4490 venue refund reference: registered migration 20281215004490 in the #1857, #1931 and #2117 replay inventories after 20281214004490; the #1931 and #2117 filtered replays skip both (EXACT filenames), as they skip the ops_stock and ops_o5 migrations whose function bodies they patch; covered by the unfiltered full-chain lanes and the #3645 D1 implementor suite; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #3969 step 3 profile access: listed migration 20281216003969 (renamed from 20281214003969 to sort after 20281215004490) after 20281215004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4238 unfinished forms CI fix: #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "a73ca6bba9d804bd1cf67858a16674bfed32ab0f8224c6dd20b9dd9268d17ad5";
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4238 social answer: 20281221004238 added to the #1857, #1931 and #2117 expectedFiles; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "59b49759bbcb86bfbc64dc4523b20a3067f8276e4ebbf64cdb04e27f807364e3";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
