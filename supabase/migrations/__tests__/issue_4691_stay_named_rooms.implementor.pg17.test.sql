@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-4691-STAY-SHAPE-SWITCH-GUARD | issue #4691 | A Stay offering cannot switch inventory_basis or unit_naming_mode while it has a live hold or an active booking that has not ended, a room type's count cannot drop below what is held or booked on any night from today, and open room-night availability above a lowered count is lowered to it.
+-- MINGLA-INVARIANT: I-4691-STAY-SHAPE-SWITCH-GUARD | issue #4691 | A Stay offering cannot switch inventory_basis or unit_naming_mode while it has a live hold or a booking that has not ended, a room type's count cannot drop below what is held or booked on any night from today, and open room-night availability above a lowered count is lowered to it.
 \set ON_ERROR_STOP on
 -- #4691: hotels can name their rooms. Executable proof after the full replay:
 --   N-1 positive control: names on a pooled room are refused (the old editor).
