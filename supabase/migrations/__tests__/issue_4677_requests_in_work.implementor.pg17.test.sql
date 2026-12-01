@@ -1,5 +1,7 @@
 -- MINGLA-INVARIANT: I-4677-APP-ERROR-AUTHENTICATED-ONLY | issue #4677 | report_app_error acts only for signed-in Host brand members and teammates, refuses tokens with a colon, drops a non-member brand, caps 30 reports per user an hour, 5 new errors per user a day and 200 per error an hour, titles from a server map only, and never raises (T-AUTH, T-VALID, T-BRAND, T-RATE, T-CAPS, T-TITLE).
 -- MINGLA-INVARIANT: I-4677-REQUEST-ALWAYS-PEOPLED | issue #4677 | an automatic request (app error or host conversation) is owned by every listed request owner on the team (Seth and Taofeek; whoever is left when one is not) with one watcher who is not an owner, making one never fails the host's write, and with no owner on the team the conversation or app error is still listed unowned in the Support panel (T-CREATE, T-NOFAIL, T-PEOPLE, T-UNOWNED here).
+-- MINGLA-INVARIANT: I-4677-REQUEST-TITLE-FROM-HOST | issue #4677 | a host's request is titled from the host's first message (first line with words, links removed, at most 80 characters with an ellipsis), else "Message from {first name} ({brand})"; staff-typed, internal and app error titles are never replaced, nor a title someone retyped (T-TITLE-MSG here).
+-- MINGLA-INVARIANT: I-4677-STATUS-COLUMN-SYNC | issue #4677 | a request with one host conversation is Waiting on us (To do, conversation open), Waiting on host (In progress, conversation pending) or Closed (Done); Send and wait, a host reply, a board move and the Status picker keep the two in step both ways, quietly, and a plain Send keeps it Waiting on us; bug tickets with several conversations and internal requests are never synced (T-SYNC here).
 -- MINGLA-INVARIANT: I-4677-REQUESTS-STAFF-ONLY | issue #4677 | the Support panel and request rows are read only by Support staff and Work board users, and host words only by Support staff (T-RLS, T-LIST here).
 --
 -- Issue #4677 (parts B and E, server) -- implementor suite for
@@ -34,6 +36,13 @@
 --              the panel's default_owners drops an inactive owner (the
 --              fewer-than-two warning state) and can_set_default_owners is
 --              true for an admin only.
+--   T-TITLE-MSG walkthrough: titles from the host's first message (links,
+--              empty, long), the fallback, staff-typed and retyped titles
+--              kept, the pre-walkthrough title backfilled.
+--   T-SYNC     walkthrough: status and board column in step both ways;
+--              Send keeps Waiting on us; Send and wait, host reply, board
+--              moves (quiet), close and reopen; bug tickets and internal
+--              requests untouched; Message a host starts Waiting on host.
 --   T-GUARD    regression guard: a person's and an agent's add_work and
 --              update_work (the mingla connector's path) still make and change
 --              ordinary cards in To do; add_work still refuses kind ticket; the
@@ -162,7 +171,9 @@ begin
     (select exists (select 1 from aclexplode((select proacl from pg_proc where oid = 'public.report_app_error(jsonb)'::regprocedure)) a where a.grantee = 0)::text), 'false');
   foreach f in array array['public.issue_4677_request_for_conversation(uuid,boolean)', 'public.issue_4677_request_people(text,text[])', 'public.issue_4677_request_rows(text,boolean,boolean)',
                            'public.issue_4677_team_candidates()', 'public.issue_4677_conversation_title(uuid)', 'public.issue_4677_code_label(text)',
-                           'public.issue_4677_screen_label(text)', 'public.issue_4677_app_error_title(text,text)'] loop
+                           'public.issue_4677_screen_label(text)', 'public.issue_4677_app_error_title(text,text)',
+                           'public.issue_4677_message_title(text)', 'public.issue_4677_host_fallback_title(uuid)', 'public.issue_4677_request_title_follow(uuid)',
+                           'public.issue_4677_request_conversation(uuid)', 'public.issue_4677_request_card_follow(uuid,text,text)'] loop
     perform pg_temp.chk('T-AUTH', f || ': internal, authenticated cannot execute', has_function_privilege('authenticated', f, 'EXECUTE')::text, 'false');
   end loop;
 end;
@@ -320,8 +331,9 @@ begin
   perform pg_temp.chk('T-CONV', 'request: ticket, question, Payouts, from a conversation',
     (select w.kind || '/' || t.ticket_type || '/' || t.product_area || '/' || t.created_from from public.ops_work_cards w join public.ops_work_tickets t on t.card_id = w.id where w.id = v_card),
     'ticket/question/Payouts/conversation');
-  perform pg_temp.lk('T-CONV', 'title names the brand and number, never the host''s words', (select title from public.ops_work_cards where id = v_card), 'Host request from Harmattan Club T4677 (Conversation %)');
-  perform pg_temp.chk('T-CONV', 'no host words on the card', (select (title || instructions like '%pending%')::text from public.ops_work_cards where id = v_card), 'false');
+  -- Walkthrough (Seth): the title is the host's first message.
+  perform pg_temp.chk('T-CONV', 'title is the host''s first message', (select title from public.ops_work_cards where id = v_card), 'My payout account still says pending.');
+  perform pg_temp.chk('T-CONV', 'no host words in the instructions', (select (instructions like '%pending%')::text from public.ops_work_cards where id = v_card), 'false');
   perform pg_temp.chk('T-CONV', 'owners Seth and Taofeek, watcher a teammate',
     pg_temp.ppl(v_card, 'owner') || '/' || pg_temp.ppl(v_card, 'watcher'),
     pg_temp.email('sth') || ',' || pg_temp.email('tao') || '/' || pg_temp.email('kun'));
@@ -336,7 +348,7 @@ begin
   select conversation_id into v_conv from public.support_tickets where id = v_st;
   -- (a later transaction in real life: the card was made "before now")
   update public.ops_work_cards set created_at = now() - interval '2 days' where id = v_card;
-  insert into public.messages (conversation_id, sender_id, content, message_type) values (v_conv, pg_temp.uid('cus'), 'It shows active now. Will Saturday''s money come?', 'text');
+  insert into public.messages (conversation_id, sender_id, content, message_type, created_at) values (v_conv, pg_temp.uid('cus'), 'It shows active now. Will Saturday''s money come?', 'text', now() + interval '30 seconds');
   perform pg_temp.chk('T-REPLY', 'the host reply resets the quiet timer', (select (updated_at = now())::text from public.ops_work_cards where id = v_card), 'true');
   perform pg_temp.chk('T-REPLY', 'it is recorded on the card', (select count(*)::text from public.ops_work_events where card_id = v_card and action = 'updated' and body like '%replied in Conversation%'), '1');
   perform pg_temp.chk('T-REPLY', 'owners and watcher get a Work notice',
@@ -457,6 +469,12 @@ begin
     (select count(*)::text from public.ops_work_links where kind = 'support_conversation' and target_id = v_st) || '/' ||
     array_to_string(public.ops_card_people(v_card, 'owner'), ',') || '/' || array_to_string(public.ops_card_people(v_card, 'watcher'), ','),
     '1/' || pg_temp.email('tao') || '/' || pg_temp.email('kun'));
+  -- Walkthrough: Mingla wrote first, so it waits on the host; the typed title stays when the host answers.
+  perform pg_temp.chk('T-NEWREQ', 'Message a host starts Waiting on host (In progress), the answer says so',
+    (select status from public.ops_work_cards where id = v_card) || '/' || (j->'card'->>'status'), 'doing/doing');
+  perform public.issue_4382_post_support_message(v_st, pg_temp.uid('cus2'), false, 'Which account should I use?');
+  perform pg_temp.chk('T-NEWREQ', 'the host answers: Waiting on us, the typed title kept',
+    (select status || '/' || title from public.ops_work_cards where id = v_card), 'todo/Your Dec 13 draft needs a payout account');
   j := pg_temp.person('tao', format('select public.issue_4677_request_create(%L::jsonb, %L)::text', v_req, 'T4677-newreq-0001'))::jsonb;
   perform pg_temp.chk('T-NEWREQ', 'the same request key replays, nothing new', (j->>'replayed') || '/' || (j->'card'->>'id'), 'true/' || v_card);
   j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
@@ -594,7 +612,7 @@ begin
   select x into r from jsonb_array_elements(j->'rows') x where (x->>'support_ticket_id')::uuid = v_st;
   perform pg_temp.chk('T-UNOWNED', 'it is listed in Open, unowned, as a host request waiting on us, with no card',
     (r->>'unowned') || '/' || (r->>'source') || '/' || (r->>'waiting') || '/' || coalesce(r->>'card_id', 'none'), 'true/host/us/none');
-  perform pg_temp.lk('T-UNOWNED', 'its title is the number, never the host''s words', r->>'title', 'Host request (Conversation %)');
+  perform pg_temp.chk('T-UNOWNED', 'its title is the host''s first message, as a carded request''s would be', r->>'title', 'Where is my door list?');
   perform pg_temp.chk('T-UNOWNED', 'Support reads the host''s last message on it', r->'last_message'->>'text', 'Where is my door list?');
   perform pg_temp.chk('T-UNOWNED', 'it counts in Open and Waiting on us',
     (select (j->'counts'->>'open')::int = jsonb_array_length(j->'rows') and (j->'counts'->>'us')::int >= 1)::text, 'true');
@@ -762,6 +780,167 @@ begin
   perform pg_temp.chk('T-DEFAULTS', 'the change is logged',
     (select count(*)::text from public.ops_agent_log where action = 'setting_changed' and detail->>'key' = 'request_owners'), '1');
   update public.ops_request_settings set owner_emails = array['seth.t4677@test.local', 'taofeek.t4677@test.local'] where id;
+end;
+$t$;
+
+-- ───────────────────────────── T-TITLE-MSG ─────────────────────────────
+do $t$
+declare v text; v_st uuid; v_card uuid; v_conv uuid; v_n integer; v_long text; v_st9 uuid; v_conv9 uuid;
+begin
+  -- The derivation.
+  perform pg_temp.chk('T-TITLE-MSG', 'first line, trimmed', public.issue_4677_message_title(E'  Payout still pending  \nSecond line'), 'Payout still pending');
+  perform pg_temp.chk('T-TITLE-MSG', 'links removed, spaces collapsed', public.issue_4677_message_title('Check https://usemingla.com/e/abc?x=1 and www.example.com/p now'), 'Check and now');
+  perform pg_temp.chk('T-TITLE-MSG', 'a first line that is only a link is skipped', public.issue_4677_message_title(E'https://usemingla.com/e/abc\r\n\r\n  Tickets are not showing'), 'Tickets are not showing');
+  v_long := repeat('word ', 30);
+  perform pg_temp.chk('T-TITLE-MSG', 'long: 79 characters and an ellipsis (80 in all)',
+    char_length(public.issue_4677_message_title(v_long))::text || '/' || right(public.issue_4677_message_title(v_long), 1), '80/…');
+  perform pg_temp.chk('T-TITLE-MSG', 'long: no space before the ellipsis', (public.issue_4677_message_title(v_long) like '% …')::text, 'false');
+  perform pg_temp.chk('T-TITLE-MSG', 'exactly 80 is kept whole', public.issue_4677_message_title(repeat('a', 80)), repeat('a', 80));
+  perform pg_temp.chk('T-TITLE-MSG', 'empty: null (the caller falls back)', coalesce(public.issue_4677_message_title(''), 'null') || '/' || coalesce(public.issue_4677_message_title(null), 'null')
+    || '/' || coalesce(public.issue_4677_message_title(E'  \n https://a.b/c  '), 'null') || '/' || coalesce(public.issue_4677_message_title('ok'), 'null'), 'null/null/null/null');
+  perform pg_temp.chk('T-TITLE-MSG', 'a control character is a space, never a broken title', public.issue_4677_message_title(E'Door\tlist\u0007 please'), 'Door list please');
+
+  -- The fallback: a first message with no usable words.
+  insert into public.profiles (id, display_name) values (pg_temp.uid('cus'), 'Bisi Martins') on conflict (id) do update set display_name = excluded.display_name;
+  v_st := gen_random_uuid();
+  v := pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L, %L::uuid[], %L::jsonb, %L::uuid)::text',
+    v_st, 'host', 'events', 'Link', 'https://usemingla.com/e/harmattan/dec-13', '{}', '{}', pg_temp.id('BRAND')));
+  perform pg_temp.chk('T-TITLE-MSG', 'the host writes in with only a link', v, v_st::text);
+  if v is distinct from v_st::text then raise exception 'T-TITLE-MSG setup: %', v; end if;
+  select l.card_id into v_card from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st;
+  perform pg_temp.chk('T-TITLE-MSG', 'only a link: Message from {first name} ({brand})', (select title from public.ops_work_cards where id = v_card), 'Message from Bisi (Harmattan Club T4677)');
+  delete from public.profiles where id = pg_temp.uid('cus2');
+  v_st9 := gen_random_uuid(); v_conv9 := gen_random_uuid();
+  insert into public.conversations (id, type, linked_entity_type, name, created_by) values (v_conv9, 'group', 'support', 'No name', pg_temp.uid('cus2'));
+  insert into public.support_tickets (id, requester_user_id, requester_segment, subject, status, conversation_id, origin, visibility, created_by, last_sender_kind)
+  values (v_st9, pg_temp.uid('cus2'), 'business', 'No name', 'new', v_conv9, 'customer', 'person', pg_temp.uid('cus2'), 'customer');
+  perform pg_temp.chk('T-TITLE-MSG', 'no name, no brand, no message yet: Message from a host',
+    (select w.title from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st9), 'Message from a host');
+  insert into public.messages (conversation_id, sender_id, content, message_type) values (v_conv9, pg_temp.uid('cus2'), E'Refunds for the no-name host\nI need help', 'text');
+  perform pg_temp.chk('T-TITLE-MSG', 'the first message, when it comes, names the request',
+    (select w.title from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id where l.kind = 'support_conversation' and l.target_id = v_st9), 'Refunds for the no-name host');
+  -- A later host message never renames a request that has its title.
+  select conversation_id into v_conv from public.support_tickets where id = v_st;
+  update public.ops_work_cards set title = 'Bisi: dec 13 link question' where id = v_card;
+  insert into public.messages (conversation_id, sender_id, content, message_type) values (v_conv, pg_temp.uid('cus'), 'Is the event live?', 'text');
+  perform pg_temp.chk('T-TITLE-MSG', 'a title someone retyped is kept', (select title from public.ops_work_cards where id = v_card), 'Bisi: dec 13 link question');
+  -- Backfill: a request made before the walkthrough (old title) takes the first message.
+  update public.ops_work_cards set title = format('Host request from Harmattan Club T4677 (Conversation %s)', (select ticket_number from public.support_tickets where id = pg_temp.id('ST')))
+   where id = pg_temp.id('REQ');
+  v_n := public.issue_4677_request_title_follow(pg_temp.id('ST'));
+  perform pg_temp.chk('T-TITLE-MSG', 'backfill: the old automatic title becomes the first message (even on a closed request)',
+    v_n::text || '/' || (select title from public.ops_work_cards where id = pg_temp.id('REQ')), '1/My payout account still says pending.');
+  perform pg_temp.chk('T-TITLE-MSG', 'backfill is idempotent', public.issue_4677_request_title_follow(pg_temp.id('ST'))::text, '0');
+  -- Two hosts open with the same words: both get a request; the second is told apart by its number.
+  v_st9 := gen_random_uuid();
+  perform pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st9, 'host', 'events', 'Hi', 'Hello there'));
+  v_st := gen_random_uuid();
+  perform pg_temp.as_('cus2', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st, 'host', 'events', 'Hi', 'Hello there'));
+  perform pg_temp.chk('T-TITLE-MSG', 'same first words: both requests made, the second with its conversation number',
+    (select string_agg(w.title, ' | ' order by w.created_at, w.number) from public.ops_work_links l join public.ops_work_cards w on w.id = l.card_id
+      where l.kind = 'support_conversation' and l.target_id in (v_st9, v_st)),
+    'Hello there | Hello there (Conversation ' || (select ticket_number from public.support_tickets where id = v_st) || ')');
+  -- Internal and staff-started titles stay.
+  perform pg_temp.chk('T-TITLE-MSG', 'internal: the staff subject', (select title like 'Internal: Check the refund rule before Friday (Conversation %)' from public.ops_work_cards where id = pg_temp.id('INT'))::text, 'true');
+  perform pg_temp.chk('T-TITLE-MSG', 'internal: never retitled', public.issue_4677_request_title_follow(
+    (select l.target_id from public.ops_work_links l where l.card_id = pg_temp.id('INT') and l.kind = 'support_conversation'))::text, '0');
+end;
+$t$;
+
+-- ───────────────────────────── T-SYNC ─────────────────────────────
+do $t$
+declare v text; j jsonb; v_st uuid; v_card uuid; v_rev bigint; v_alerts bigint; v_bug uuid; v_st2 uuid; v_st3 uuid;
+begin
+  v_st := gen_random_uuid();
+  v := pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L, %L::uuid[], %L::jsonb, %L::uuid)::text',
+    v_st, 'host', 'payouts', 'Sync', 'Where is my Saturday payout?', '{}', '{}', pg_temp.id('BRAND')));
+  select l.card_id into v_card from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st;
+  perform pg_temp.chk('T-SYNC', 'a new host request: To do, waiting on us',
+    (select w.status || '/' || s.name from public.ops_work_cards w join public.ops_work_statuses s on s.id = w.status_id where w.id = v_card), 'todo/To do');
+
+  -- Plain Send: stays Waiting on us (it used to flip to the host on any staff reply).
+  perform public.issue_4382_post_support_message(v_st, pg_temp.uid('tao'), true, 'Looking now.');
+  perform pg_temp.chk('T-SYNC', 'plain Send keeps To do', (select status from public.ops_work_cards where id = v_card), 'todo');
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-SYNC', 'plain Send keeps Waiting on us in the panel',
+    (select x->>'waiting' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), 'us');
+
+  -- Send and wait: conversation pending, card In progress, panel Waiting on host.
+  perform public.issue_4382_post_support_message(v_st, pg_temp.uid('tao'), true, 'Can you send your bank name?', array[]::uuid[], false, now() + interval '1 day', 'We will check back.');
+  perform pg_temp.chk('T-SYNC', 'Send and wait: conversation pending, card In progress',
+    (select st.status || '/' || w.status || '/' || s.name from public.support_tickets st, public.ops_work_cards w join public.ops_work_statuses s on s.id = w.status_id where st.id = v_st and w.id = v_card), 'pending/doing/In progress');
+  perform pg_temp.chk('T-SYNC', 'the move is recorded on the card as Mingla',
+    (select count(*)::text from public.ops_work_events where card_id = v_card and action = 'status' and actor_email = 'system@usemingla.com' and body like 'Waiting on host:%'), '1');
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''us'')::text')::jsonb;
+  perform pg_temp.chk('T-SYNC', 'Waiting on host leaves the Waiting on us filter',
+    (select count(*)::text from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), '0');
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-SYNC', 'the panel says Waiting on host',
+    (select x->>'waiting' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), 'host');
+
+  -- The host writes back: open again, To do.
+  perform public.issue_4382_post_support_message(v_st, pg_temp.uid('cus'), false, 'GTBank.');
+  perform pg_temp.chk('T-SYNC', 'host reply: conversation open, card To do',
+    (select st.status || '/' || w.status from public.support_tickets st, public.ops_work_cards w where st.id = v_st and w.id = v_card), 'open/todo');
+
+  -- The board (or the Status picker, same RPC): In progress sets the conversation pending, quietly.
+  perform set_config('mingla.support_quiet', '', true);
+  select count(*) into v_alerts from public.notification_outbox where category_key like '%support_status_changed';
+  select revision into v_rev from public.ops_work_cards where id = v_card;
+  v := pg_temp.person('kun', format('select public.ops_work_move(%L::uuid, %L::uuid, %s)::text', v_card, public.ops_status_default('doing'), v_rev));
+  perform pg_temp.chk('T-SYNC', 'board move to In progress: conversation pending',
+    (select st.status || '/' || w.status from public.support_tickets st, public.ops_work_cards w where st.id = v_st and w.id = v_card), 'pending/doing');
+  perform pg_temp.chk('T-SYNC', 'a board move never pushes the host',
+    ((select count(*) from public.notification_outbox where category_key like '%support_status_changed') - v_alerts)::text, '0');
+  perform pg_temp.chk('T-SYNC', 'and leaves the quiet switch as it found it', coalesce(current_setting('mingla.support_quiet', true), ''), '');
+  select revision into v_rev from public.ops_work_cards where id = v_card;
+  v := pg_temp.person('kun', format('select public.ops_work_move(%L::uuid, %L::uuid, %s)::text', v_card, public.ops_status_default('todo'), v_rev));
+  perform pg_temp.chk('T-SYNC', 'board move back to To do: conversation open',
+    (select st.status || '/' || w.status from public.support_tickets st, public.ops_work_cards w where st.id = v_st and w.id = v_card), 'open/todo');
+
+  -- Closed: through the close flow; the panel says Closed; reopen is Waiting on us.
+  perform set_config('ops.review_confirmed', 'on', true);
+  update public.ops_work_cards set status = 'done', closed_at = now(), closed_by = 'kunle.t4677@test.local', close_kind = 'done' where id = v_card;
+  perform set_config('ops.review_confirmed', '', true);
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''closed'')::text')::jsonb;
+  perform pg_temp.chk('T-SYNC', 'Done reads Closed',
+    (select x->>'waiting' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_card), 'closed');
+
+  -- A bug ticket with two conversations and an internal request are never synced.
+  v_st2 := gen_random_uuid(); v_st3 := gen_random_uuid();
+  v := pg_temp.as_('cus', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st2, 'host', 'payouts', 'Bug a', 'The scanner freezes.'));
+  if v is distinct from v_st2::text then raise exception 'T-SYNC setup a: %', v; end if;
+  v := pg_temp.as_('cus2', format('select public.issue_4382_create_customer_ticket(%L::uuid, %L, %L, %L, %L)::text', v_st3, 'host', 'payouts', 'Bug b', 'Scanner froze again.'));
+  if v is distinct from v_st3::text then raise exception 'T-SYNC setup b: %', v; end if;
+  select l.card_id into v_bug from public.ops_work_links l where l.kind = 'support_conversation' and l.target_id = v_st2;
+  insert into public.ops_work_links (card_id, kind, target_id, label, added_by) values (v_bug, 'support_conversation', v_st3, 'Conversation', 'kunle.t4677@test.local');
+  update public.support_tickets set status = 'open' where id in (v_st2, v_st3);
+  select revision into v_rev from public.ops_work_cards where id = v_bug;
+  v := pg_temp.person('kun', format('select public.ops_work_move(%L::uuid, %L::uuid, %s)::text', v_bug, public.ops_status_default('doing'), v_rev));
+  perform pg_temp.chk('T-SYNC', 'a ticket with two conversations moves alone',
+    (select string_agg(status, ',' order by id) from public.support_tickets where id in (v_st2, v_st3)) || '/' || (select status from public.ops_work_cards where id = v_bug), 'open,open/doing');
+  update public.support_tickets set status = 'pending' where id = v_st2;
+  perform pg_temp.chk('T-SYNC', 'and one of them waiting does not move it', (select status from public.ops_work_cards where id = v_bug), 'doing');
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-SYNC', 'a ticket with two conversations in progress is not Waiting on host',
+    (select x->>'waiting' from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = v_bug), 'us');
+  select revision into v_rev from public.ops_work_cards where id = pg_temp.id('INT');
+  v := pg_temp.person('kun', format('select public.ops_work_move(%L::uuid, %L::uuid, %s)::text', pg_temp.id('INT'), public.ops_status_default('doing'), v_rev));
+  perform pg_temp.chk('T-SYNC', 'an internal request moves; its conversation stays open',
+    (select st.status from public.ops_work_links l join public.support_tickets st on st.id = l.target_id where l.card_id = pg_temp.id('INT') and l.kind = 'support_conversation')
+    || '/' || (select status from public.ops_work_cards where id = pg_temp.id('INT')), 'open/doing');
+  j := pg_temp.person('tao', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-SYNC', 'internal in progress: waiting us, status doing',
+    (select x->>'waiting' || ':' || (x->>'status') from jsonb_array_elements(j->'rows') x where (x->>'card_id')::uuid = pg_temp.id('INT')), 'us:doing');
+
+  -- A conversation already waiting on the host when its request is made starts In progress.
+  v_st2 := gen_random_uuid();
+  insert into public.conversations (id, type, linked_entity_type, name, created_by) values (v_st2, 'group', 'support', 'Waiting', pg_temp.uid('cus'));
+  v_st3 := gen_random_uuid();
+  insert into public.support_tickets (id, requester_user_id, requester_segment, subject, status, conversation_id, origin, visibility, created_by, last_sender_kind, brand_id)
+  values (v_st3, pg_temp.uid('cus'), 'business', 'Old one', 'pending', v_st2, 'staff', 'person', pg_temp.uid('tao'), 'staff', pg_temp.id('BRAND'));
+  v_card := public.issue_4677_request_for_conversation(v_st3, false);
+  perform pg_temp.chk('T-SYNC', 'backfill: a pending conversation starts In progress', (select status from public.ops_work_cards where id = v_card), 'doing');
 end;
 $t$;
 

@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-4677-UNOWNED-REQUEST-VISIBLE | issue #4677 | an open conversation or app error the server could not give an owner is listed in the Support panel as an unowned row (never dropped, never a dead tap), and a request Mingla started is never tagged "Host wrote in".
+// MINGLA-INVARIANT: I-4677-ONE-STATUS-VOCABULARY | issue #4677 | the request panel speaks Waiting on us / Waiting on host / Closed only (never a board column name such as To do): Waiting on us moves the card to its To do column, Waiting on host to In progress, Closed opens the close flow; Send keeps Waiting on us and "Send and wait for {first name}…" waits on the host (W-1..W-5 here; the server keeps column and conversation in step, T-SYNC in the #4677 SQL suite).
 //
 // Issue #4677 rework (tester verdict 7297558789, P2-2 and P3), Admin side:
 //   U-1  unowned rows: isUnowned / requestRowKey, the panel draws them as a
@@ -18,6 +19,15 @@
 //   R-3  (P3) the list re-reads when the panel opens; the X says Close
 //        panel; the Title fields are labelled; links in a card's
 //        conversation are links; New request is said once
+// Seth's walkthrough corrections:
+//   W-1  one status vocabulary: the Status picker offers Waiting on us /
+//        Waiting on host / Closed, mapped to the board's To do / In progress
+//        column; Closed opens the close flow; no "To do" in the panel
+//   W-2  "Send and wait for {first name}…" opens the check-back dialog
+//   W-3  (server, SQL suite T-TITLE-MSG) request titles from the host's
+//        first message
+//   W-4  no "Host wrote in" tag; origin cues only for app, staff, internal
+//   W-5  "Other open requests from {brand}", open requests only
 //
 // Run: node --test src/__tests__/issue4677_rework_admin.implementor.test.js (from mingla-admin).
 import { describe, it } from "node:test";
@@ -26,8 +36,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { UNOWNED_WORDS, closeReplyDraft, defaultOwnersSavedWords, defaultOwnersWarning, isUnowned, ownersSavedWords, reachesHost, requestRowKey, sourceTag, watchersSavedWords } from "../lib/supportRequests.js";
-import { replyPlaceholder } from "../components/support/supportComposerModel.js";
+import { UNOWNED_WORDS, closeReplyDraft, columnForStatus, defaultOwnersSavedWords, defaultOwnersWarning, isUnowned, otherRequestsLabel, ownersSavedWords, reachesHost, requestLinks, requestRowKey, requestStatusOptions, requestStatusValue, sourceTag, waitingLabel, watchersSavedWords } from "../lib/supportRequests.js";
+import { replyPlaceholder, sendAndWaitLabel } from "../components/support/supportComposerModel.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(here, "..", rel), "utf8");
@@ -53,7 +63,7 @@ describe("#4677 rework U-1: unowned rows are listed, never dropped", () => {
 describe("#4677 rework U-2: a request Mingla started is not 'Host wrote in'", () => {
   it("source staff reads We wrote to the host, and Close may still tell the host", () => {
     assert.deepEqual(sourceTag({ source: "staff" }), { kind: "staff", text: "We wrote to the host" });
-    assert.equal(sourceTag({ source: "host" }).text, "Host wrote in");
+    assert.equal(sourceTag({ source: "host" }), null);
     assert.equal(reachesHost({ source: "staff", support_ticket_id: "x" }), true);
     assert.equal(reachesHost({ source: "internal", support_ticket_id: "x" }), false);
     assert.match(closeReplyDraft({ host_name: "Bisi Martins" }), /^Hi Bisi,/);
@@ -137,5 +147,99 @@ describe("#4677 retest R-3: list refresh and labels", () => {
     assert.match(read("components/ops/RequestForm.jsx"), /<input aria-label="Title" value=\{title\}/);
     assert.ok(!/New request<\/h2>/.test(read("components/ops/RequestForm.jsx")));
     assert.match(read("components/ops/TicketConversations.jsx"), /<LinkedText text=\{message\.content\} \/>/);
+  });
+});
+
+describe("#4677 walkthrough W-1: one status vocabulary", () => {
+  const columns = [
+    { id: "c-done", name: "Done", grp: "done", position: 9 },
+    { id: "c-doing-2", name: "Blocked", grp: "doing", position: 5 },
+    { id: "c-todo", name: "To do", grp: "todo", position: 0 },
+    { id: "c-doing", name: "In progress", grp: "doing", position: 1 },
+    { id: "c-old", name: "Old", grp: "todo", position: 0, archived_at: "2026-01-01T00:00:00Z" },
+  ];
+  it("a host request offers Waiting on us, Waiting on host and Closed, never a column name", () => {
+    const host = { source: "host", support_ticket_id: "x" };
+    assert.deepEqual(requestStatusOptions(host).map((o) => [o.value, o.label]), [["todo", "Waiting on us"], ["doing", "Waiting on host"], ["done", "Closed"]]);
+    assert.deepEqual(requestStatusOptions({ source: "staff", support_ticket_id: "x" }).map((o) => o.label), ["Waiting on us", "Waiting on host", "Closed"]);
+    // A request with no host can't wait on one.
+    assert.deepEqual(requestStatusOptions({ source: "internal" }).map((o) => o.label), ["Waiting on us", "In progress", "Closed"]);
+    assert.deepEqual(requestStatusOptions({ source: "app" }).map((o) => o.label), ["Waiting on us", "In progress", "Closed"]);
+  });
+  it("the picker's value is the card's group; the retired person status reads as Waiting on us", () => {
+    assert.equal(requestStatusValue({ status: "todo" }), "todo");
+    assert.equal(requestStatusValue({ status: "doing" }), "doing");
+    assert.equal(requestStatusValue({ status: "done" }), "done");
+    assert.equal(requestStatusValue({ status: "person" }), "todo");
+    assert.equal(requestStatusValue(null), "todo");
+  });
+  it("Waiting on us moves to the first live To do column, Waiting on host to the first In progress column", () => {
+    assert.equal(columnForStatus(columns, "todo").id, "c-todo");
+    assert.equal(columnForStatus(columns, "doing").id, "c-doing");
+    assert.equal(columnForStatus([], "doing"), null);
+    assert.equal(columnForStatus(undefined, "todo"), null);
+  });
+  it("the tag reads the same words as the picker", () => {
+    assert.equal(waitingLabel({ waiting: "us", status: "todo" }), "Waiting on us");
+    assert.equal(waitingLabel({ waiting: "host", status: "doing" }), "Waiting on host");
+    assert.equal(waitingLabel({ waiting: "us", status: "doing", source: "internal" }), "In progress");
+    assert.equal(waitingLabel({ waiting: "closed", status: "done" }), "Closed");
+  });
+  it("the panel's picker uses these words, opens the close flow for Closed and never lists board columns", () => {
+    const moveTo = panel.slice(panel.indexOf("const moveTo"), panel.indexOf("// #4677 retest P2-1"));
+    assert.match(moveTo, /if \(value === "done"\) \{ setTell\(closeReplyDraft\(row\)\); setClosing\(true\); return; \}/);
+    assert.match(moveTo, /const to = columnForStatus\(columns, value\);/);
+    assert.match(moveTo, /ops\.moveWork\(card\.id, to\.id, card\.revision\)/);
+    assert.match(panel, /value=\{requestStatusValue\(card\)\}/);
+    assert.match(panel, /statusOptions\.map\(\(o\) => <option key=\{o\.value\} value=\{o\.value\}>\{o\.label\}<\/option>\)/);
+    assert.doesNotMatch(panel, /openColumns/);
+    assert.doesNotMatch(panel, /"To do"|>To do</);
+    assert.doesNotMatch(panel, /row\.column \|\| "Open"/);
+  });
+  it("the request's tag follows the card's column as soon as the card loads", () => {
+    assert.match(panel, /if \(card\) merged\.waiting = card\.status === "done" \? "closed" : card\.status === "doing" && reachesHost\(merged\) \? "host" : "us";/);
+  });
+});
+
+describe("#4677 walkthrough W-2: Send and wait for the host", () => {
+  const composer = read("components/support/SupportComposer.jsx");
+  it("names the host's first name and keeps the ellipsis (it opens a dialog)", () => {
+    assert.equal(sendAndWaitLabel("Bisi"), "Send and wait for Bisi…");
+    assert.equal(sendAndWaitLabel("  Bisi Martins "), "Send and wait for Bisi…");
+    assert.equal(sendAndWaitLabel(""), "Send and wait…");
+    assert.equal(sendAndWaitLabel(null), "Send and wait…");
+  });
+  it("the button opens the check-back dialog; plain Send sends with no wait", () => {
+    assert.match(composer, /onClick=\{\(\) => setWaitOpen\(true\)\}>\s*\{sendAndWaitLabel\(waitName\)\}/);
+    assert.match(composer, /onClick=\{\(\) => void send\(\)\}>\s*\{note \? "Add note" : "Send"\}/);
+    assert.match(composer, /onConfirm=\{\(waiting\) => void send\(waiting\)\}/);
+    assert.match(composer, /it goes back to Waiting on us/);
+    assert.doesNotMatch(composer, /Needs reply/);
+  });
+  it("the request panel passes the host's first name", () => {
+    assert.match(panel, /waitName=\{firstName\(requester\?\.display_name \|\| requester\?\.username \|\| ""\)\}/);
+  });
+});
+
+describe("#4677 walkthrough W-4/W-5: tags and other requests", () => {
+  it("no Host wrote in anywhere in the panel; app, staff and internal keep their cue", () => {
+    assert.doesNotMatch(panel, /Host wrote in/);
+    assert.match(panel, /if \(!tag\) return null;/);
+    assert.equal(sourceTag({ source: "app" }).text, "From the app");
+    assert.equal(sourceTag({ source: "internal" }).text, "Internal only");
+  });
+  it("Other open requests from the brand, open ones only", () => {
+    assert.equal(otherRequestsLabel("Harmattan Club"), "Other open requests from Harmattan Club");
+    assert.equal(otherRequestsLabel(""), "Other open requests from this brand");
+    assert.match(panel, /\{otherRequestsLabel\(row\.brand_name\)\}/);
+    assert.doesNotMatch(panel, /Also from/);
+    const rows = [
+      { card_id: "a", brand_id: "b1", status: "todo" },
+      { card_id: "b", brand_id: "b1", status: "done" },
+      { card_id: "c", brand_id: "b1", status: "doing" },
+      { card_id: "d", brand_id: "b2", status: "todo" },
+    ];
+    const { others } = requestLinks({ cardId: "a", card: null, row: { brand_id: "b1" }, rows, canBoard: false });
+    assert.deepEqual(others.map((r) => r.card_id), ["c"]);
   });
 });

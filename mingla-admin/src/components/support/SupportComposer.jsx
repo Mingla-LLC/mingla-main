@@ -1,8 +1,8 @@
 // #4382 Wave 2 — the Reply / Internal note composer.
 //
 // Reply: the customer (or brand team) gets a push. Send replies straight
-// away with no promise; "Send and wait" sets Waiting on customer and asks when
-// Support will check back. Internal note: yellow and dashed, only staff see
+// away with no promise and keeps it Waiting on us; "Send and wait for
+// {first name}…" sets Waiting on host and asks when Support will check back. Internal note: yellow and dashed, only staff see
 // it, it can carry images and it sends no push. On an internal ticket only
 // notes exist. Images: paste, drop or the picker; Send waits for every upload.
 import { useMemo, useState } from "react";
@@ -13,7 +13,7 @@ import { TEXTAREA_CLASS } from "../crm/fields";
 import { AddImagesButton, UploadThumbnails } from "./AttachmentUploader";
 import { useSupportUploads } from "./useSupportUploads";
 import { sendSupportMessage } from "../../services/supportDeskService";
-import { buildSendBody, replyPlaceholder } from "./supportComposerModel";
+import { buildSendBody, replyPlaceholder, sendAndWaitLabel } from "./supportComposerModel";
 
 function localInput(date) {
   const copy = new Date(date.getTime());
@@ -42,7 +42,7 @@ function SendWaitForm({ customerName, sending, onBack, onConfirm }) {
           <Input label="When will you check back?" type="datetime-local" min={localInput(new Date(openedAt))} value={at} onChange={(event) => setAt(event.target.value)} />
           <Input label="What you'll do before then" value={note} onChange={(event) => setNote(event.target.value)} />
           <p className="rounded-lg bg-[var(--gray-50)] p-3 text-sm text-[var(--color-text-secondary)]">
-            Shown to {customerName} as "Waiting on you · we'll check back by {shown}". If they reply first, the ticket goes back to Needs reply. If the time passes with no reply, it moves to Overdue for the owner.
+            Shown to {customerName} as "Waiting on you · we'll check back by {shown}". If they reply first, it goes back to Waiting on us. If the time passes with no reply, it moves to Overdue for the owner.
           </p>
         </div>
       </ModalBody>
@@ -56,19 +56,20 @@ function SendWaitForm({ customerName, sending, onBack, onConfirm }) {
   );
 }
 
-export function SendWaitModal({ open, onBack, ...props }) {
+export function SendWaitModal({ open, onBack, waitName = "", ...props }) {
   return (
-    <Modal open={open} onClose={onBack} title="Send and wait" size="sm">
+    <Modal open={open} onClose={onBack} title={sendAndWaitLabel(waitName).replace(/…$/, "")} size="sm">
       {open && <SendWaitForm onBack={onBack} {...props} />}
     </Modal>
   );
 }
 
 /**
- * ticket: the open ticket. customerName: who a reply goes to.
+ * ticket: the open ticket. customerName: who a reply goes to. waitName: the
+ * host's first name for "Send and wait for Bisi…" (empty: "Send and wait…").
  * onSent(result): reload after a send. onError(message), onSessionExpired().
  */
-export function SupportComposer({ ticket, customerName, onSent, onError, onSessionExpired }) {
+export function SupportComposer({ ticket, customerName, waitName = "", onSent, onError, onSessionExpired }) {
   const internalOnly = ticket.visibility === "internal";
   const closed = ticket.status === "closed";
   const [mode, setMode] = useState(internalOnly ? "note" : "reply");
@@ -164,7 +165,7 @@ export function SupportComposer({ ticket, customerName, onSent, onError, onSessi
         <div className="flex gap-2">
           {!note && (
             <Button variant="secondary" size="sm" disabled={!canSend} onClick={() => setWaitOpen(true)}>
-              Send and wait
+              {sendAndWaitLabel(waitName)}
             </Button>
           )}
           <Button variant="primary" size="sm" loading={sending && !waitOpen} disabled={!canSend} onClick={() => void send()}>
@@ -176,6 +177,7 @@ export function SupportComposer({ ticket, customerName, onSent, onError, onSessi
       <SendWaitModal
         open={waitOpen}
         customerName={customerName}
+        waitName={waitName}
         sending={sending}
         onBack={() => setWaitOpen(false)}
         onConfirm={(waiting) => void send(waiting)}

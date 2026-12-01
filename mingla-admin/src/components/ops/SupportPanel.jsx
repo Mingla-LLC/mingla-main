@@ -58,16 +58,20 @@ import {
   closeAnswerWords,
   closeProof,
   closeReplyDraft,
+  columnForStatus,
   defaultOwnersSavedWords,
   defaultOwnersWarning,
   filterChipLabel,
   firstName,
   isUnowned,
   lastLine,
+  otherRequestsLabel,
   ownersSavedWords,
   reachesHost,
   requestLinks,
   requestRowKey,
+  requestStatusOptions,
+  requestStatusValue,
   requestWho,
   sourceTag,
   UNOWNED_WORDS,
@@ -90,12 +94,13 @@ const SELECT = `min-h-9 w-full rounded-lg border border-[var(--gray-300)] bg-[va
 
 function WaitingTag({ row }) {
   const words = waitingLabel(row);
-  const tone = words === "Closed" ? TAG_TONE.closed : words === "Waiting on host" ? TAG_TONE.host_wait : TAG_TONE.us;
+  const tone = words === "Closed" ? TAG_TONE.closed : words === "Waiting on us" ? TAG_TONE.us : TAG_TONE.host_wait;
   return <span className={`${TAG} ${tone}`}>{words}</span>;
 }
 
 function SourceTag({ row }) {
   const tag = sourceTag(row);
+  if (!tag) return null;
   return <span data-source-tag={tag.kind} className={`${TAG} ${TAG_TONE[tag.kind]}`}>{tag.text}</span>;
 }
 
@@ -266,7 +271,9 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
     } : {};
     const merged = { ...(listRow || {}), ...Object.fromEntries(Object.entries(fromCard).filter(([, v]) => v !== undefined)) };
     if (!merged.source) merged.source = merged.support_ticket_id ? "host" : "internal";
-    if (merged.status === "done") merged.waiting = "closed";
+    // The card's column is the one truth (#4677 walkthrough), so the tag follows a move at once.
+    if (card) merged.waiting = card.status === "done" ? "closed" : card.status === "doing" && reachesHost(merged) ? "host" : "us";
+    else if (merged.status === "done") merged.waiting = "closed";
     return merged;
   }, [card, listRow]);
   const closed = row.status === "done";
@@ -292,11 +299,17 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
     }
   };
 
-  const openColumns = columns.filter((c) => c.grp !== "done");
-  const moveTo = (statusId) => {
-    if (!card || statusId === card.status_id) return;
-    const to = openColumns.find((c) => c.id === statusId);
-    void act("status", () => ops.moveWork(card.id, statusId, card.revision), `Moved to ${to?.name || "that column"}`);
+  // #4677 walkthrough: one status vocabulary. Waiting on us / Waiting on
+  // host move the card to its To do / In progress column (the server moves
+  // the conversation with it); Closed opens the close flow.
+  const statusOptions = requestStatusOptions(row);
+  const statusWords = (value) => statusOptions.find((o) => o.value === value)?.label || "";
+  const moveTo = (value) => {
+    if (!card || value === requestStatusValue(card)) return;
+    if (value === "done") { setTell(closeReplyDraft(row)); setClosing(true); return; }
+    const to = columnForStatus(columns, value);
+    if (!to) { addToast({ variant: "error", title: "That didn’t save", description: "The board has no column for that. Reload, then try again." }); return; }
+    void act("status", () => ops.moveWork(card.id, to.id, card.revision), statusWords(value));
   };
   // #4677 retest P2-1: owners and watchers are the Work card's people
   // fields (add and remove, never a silent swap), saved through the card's
@@ -355,10 +368,10 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
           <dt className="text-[var(--color-text-tertiary)]">Status</dt>
           <dd>
             {canBoard && card && !closed ? (
-              <select aria-label="Status" className={SELECT} value={card.status_id || ""} disabled={!online || !!busy} onChange={(e) => moveTo(e.target.value)}>
-                {openColumns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <select aria-label="Status" data-request-status="" className={SELECT} value={requestStatusValue(card)} disabled={!online || !!busy || closing} onChange={(e) => moveTo(e.target.value)}>
+                {statusOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
-            ) : <span>{closed ? "Closed" : row.column || "Open"}</span>}
+            ) : <span>{waitingLabel(row)}</span>}
           </dd>
           <dt className="text-[var(--color-text-tertiary)]">Host</dt>
           <dd className="min-w-0 break-words">{row.source === "internal" ? <span className="text-[var(--color-text-tertiary)]">Internal only. No host sees this.</span> : requestWho(row)}</dd>
@@ -400,7 +413,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
           )}
           {links.others.length > 0 && (
             <>
-              <dt className="self-start pt-1.5 text-[var(--color-text-tertiary)]">Also from {row.brand_name || "this brand"}</dt>
+              <dt className="self-start pt-1.5 text-[var(--color-text-tertiary)]">{otherRequestsLabel(row.brand_name)}</dt>
               <dd data-request-others="" className="flex min-w-0 flex-col items-start gap-1">
                 {links.others.map((r) => (
                   <SideLink key={r.card_id} side={{ kind: "request", id: r.card_id }} href={sideHref({ kind: "request", id: r.card_id })} className={`min-h-8 max-w-full truncate rounded-md px-1 text-left text-[12.5px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>
@@ -520,7 +533,7 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent 
       </div>
       {!closed && (
         <div className="sticky bottom-0 border-t border-[var(--gray-200)] bg-[var(--color-background-primary)]">
-          <SupportComposer key={ticket.id} ticket={ticket} customerName={target}
+          <SupportComposer key={ticket.id} ticket={ticket} customerName={target} waitName={firstName(requester?.display_name || requester?.username || "")}
             onSent={async (_data, { mode, waiting }) => {
               await logAdminAction(mode === "note" ? "support.note" : "support.reply", "support_ticket", ticket.id, { waiting });
               addToast({ variant: "success", title: mode === "note" ? "Note added. Only the team sees it." : `Sent to ${target} in the Host app` });

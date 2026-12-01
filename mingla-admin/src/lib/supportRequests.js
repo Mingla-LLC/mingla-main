@@ -44,25 +44,70 @@ export function filterChipLabel(filter, counts) {
   return filter !== "closed" && n !== null && filter === "open" ? `${base} ${n}` : base;
 }
 
-/** "Waiting on us" / "Waiting on host" / "Closed". */
+/**
+ * #4677 walkthrough: one status vocabulary. A request is "Waiting on us"
+ * (its card in a To do column), "Waiting on host" (In progress, for a
+ * request that reaches a host), "In progress" (In progress, a request with
+ * no host: internal or from the app) or "Closed" (Done). The server keeps
+ * the card's column and the conversation's status in step both ways.
+ */
 export function waitingLabel(row) {
   if (row?.waiting === "closed" || row?.status === "done") return "Closed";
-  return row?.waiting === "host" ? "Waiting on host" : "Waiting on us";
+  if (row?.waiting === "host") return "Waiting on host";
+  if (row?.status === "doing") return "In progress";
+  return "Waiting on us";
 }
 
 /**
- * The source tag: from the app (with its count), a host wrote in, Mingla
- * wrote to the host (a request started from Work: never "Host wrote in"), or
- * internal only.
+ * The request's Status picker: value (the card's group) and options, each
+ * with the group it moves the card to. Closed is a choice, not a move: it
+ * opens the close flow (with the optional tell-the-host reply).
+ */
+export function requestStatusOptions(row) {
+  const host = reachesHost(row);
+  return [
+    { value: "todo", label: "Waiting on us" },
+    { value: "doing", label: host ? "Waiting on host" : "In progress" },
+    { value: "done", label: "Closed" },
+  ];
+}
+
+/** The Status picker's value for a card: todo, doing or done (the retired person status reads as todo). */
+export function requestStatusValue(card) {
+  const s = card?.status;
+  return s === "doing" || s === "done" ? s : "todo";
+}
+
+/**
+ * The board column a Status choice moves the card to: the first live column
+ * of that group, by position (the board's own default). null when the board
+ * has none (never a guess).
+ */
+export function columnForStatus(columns, value) {
+  const list = (Array.isArray(columns) ? columns : []).filter((c) => c && c.grp === value && !c.archived_at);
+  list.sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0));
+  return list[0] || null;
+}
+
+/**
+ * The origin cue, only where it adds to the status: from the app (with its
+ * count), Mingla wrote to the host, or internal only. A host's own request
+ * has none: "Waiting on us" already says it (#4677 walkthrough).
  */
 export function sourceTag(row) {
   if (row?.source === "app") {
     const n = Number(row.seen_count) || 0;
     return { kind: "app", text: n > 0 ? `From the app · seen ${n} ${n === 1 ? "time" : "times"}` : "From the app" };
   }
-  if (row?.source === "host") return { kind: "host", text: "Host wrote in" };
+  if (row?.source === "host") return null;
   if (row?.source === "staff") return { kind: "staff", text: "We wrote to the host" };
   return { kind: "internal", text: "Internal only" };
+}
+
+/** "Other open requests from Harmattan Club". */
+export function otherRequestsLabel(brandName) {
+  const name = String(brandName || "").trim();
+  return `Other open requests from ${name || "this brand"}`;
 }
 
 /**
@@ -208,7 +253,7 @@ export function requestLinks({ cardId, card, row, rows = [], canBoard = true }) 
     if (row?.brand_id) add(cleanSide({ kind: "brand", id: row.brand_id }), row.brand_name || "Brand", "Brand");
   }
   const others = row?.brand_id
-    ? (Array.isArray(rows) ? rows : []).filter((r) => r && r.card_id && r.card_id !== cardId && r.brand_id === row.brand_id).slice(0, 5)
+    ? (Array.isArray(rows) ? rows : []).filter((r) => r && r.card_id && r.card_id !== cardId && r.brand_id === row.brand_id && r.status !== "done").slice(0, 5)
     : [];
   return { items, others };
 }

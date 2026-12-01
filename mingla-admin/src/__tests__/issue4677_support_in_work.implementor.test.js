@@ -76,7 +76,8 @@ describe("R-1 the request model", () => {
     assert.equal(waitingLabel({ status: "done", waiting: "us" }), "Closed");
     assert.deepEqual(sourceTag({ source: "app", seen_count: 14 }), { kind: "app", text: "From the app · seen 14 times" });
     assert.deepEqual(sourceTag({ source: "app", seen_count: 1 }), { kind: "app", text: "From the app · seen 1 time" });
-    assert.deepEqual(sourceTag({ source: "host" }), { kind: "host", text: "Host wrote in" });
+    // #4677 walkthrough: a host's own request has no origin tag ("Waiting on us" already says it).
+    assert.equal(sourceTag({ source: "host" }), null);
     assert.deepEqual(sourceTag({ source: "internal" }), { kind: "internal", text: "Internal only" });
     assert.equal(requestWho({ host_name: "Bisi Martins", brand_name: "Harmattan Club" }), "Bisi Martins · Harmattan Club");
     assert.equal(requestWho({ source: "internal", title: "x" }), "Internal");
@@ -196,7 +197,7 @@ describe("R-4 the panel's writes, and Close", () => {
   const panel = read("components/ops/SupportPanel.jsx");
   it("replies and notes go through support-send; card changes through the ops_work_* functions", () => {
     assert.match(panel, /<SupportComposer key=\{ticket\.id\}/);
-    assert.match(panel, /ops\.moveWork\(card\.id, statusId, card\.revision\)/);
+    assert.match(panel, /ops\.moveWork\(card\.id, to\.id, card\.revision\)/);
     assert.match(panel, /ops\.updateWork\(card\.id, \{ \[role\]: next \}, card\.revision, requestKey\(`web_req_\$\{role\}`\)\)/);
     assert.match(panel, /ops\.closeWork\(card\.id, closeProof\(told\),/);
     assert.match(panel, /ops\.reopenWork\(card\.id, null, card\.revision\)/);
