@@ -38,6 +38,8 @@ export { BookingTermsSection } from "../features/offers/BookingTermsSection";
 export { VenueTodayModule } from "../features/today/VenueTodayModule";
 export { VenueTodayOverview } from "../features/today/VenueTodayOverview";
 export { EventsHereCard } from "../features/today/EventsHereCard";
+// #4691 — the hotel front desk's Overview tiles (Today and Check-in import theirs).
+export { StayFrontDeskOverviewTiles } from "../features/today/StayFrontDesk";
 export { VenueCheckInModule } from "../features/checkin/VenueCheckInModule";
 export { VenueGuestListModule } from "../features/guestlist/VenueGuestListModule";
 export { VenueRequestsModule } from "../features/requests/VenueRequestsModule";

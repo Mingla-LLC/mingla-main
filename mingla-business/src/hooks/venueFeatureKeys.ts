@@ -61,6 +61,11 @@ export const venueFeatureKeys = {
     ["venueFloor", brandId, venueId, at] as const,
   tableSuggestions: (brandId: string, venueId: string, reservationId: string): readonly string[] =>
     ["venueTableSuggestions", brandId, venueId, reservationId] as const,
+  // #4691 — the hotel front desk (rooms arriving, in house and leaving).
+  frontDeskAll: (brandId: string, venueId: string): readonly string[] =>
+    ["venueFrontDesk", brandId, venueId] as const,
+  frontDesk: (brandId: string, venueId: string, localDate: string): readonly string[] =>
+    ["venueFrontDesk", brandId, venueId, localDate] as const,
   // #4490 P6 — memberships: plans, the members list (by server filter) and one member.
   membershipPlans: (brandId: string, venueId: string): readonly string[] =>
     ["venueMembershipPlans", brandId, venueId] as const,

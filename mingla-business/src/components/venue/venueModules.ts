@@ -372,7 +372,8 @@ export function shouldLeaveBookingModule(input: {
 // Modules whose phase has not shipped stay hidden through BUILT_FEATURES /
 // BUILT_MODULES (P6 ships Members). P2 ships Offers, Today and Check-in; P4
 // ships Calendar and Requests (private hire); Today and Check-in show only for a booking feature (entry, group
-// packages, private hire, by the hour, events here — reconciliation 34).
+// packages, private hire, by the hour, events here — reconciliation 34), members,
+// the guest list, or Rooms (#4691: the hotel front desk).
 // ---------------------------------------------------------------------------
 
 /** Modules whose host surfaces have shipped (P1; P2 adds Offers, Today and Check-in). */
@@ -506,8 +507,13 @@ export function deriveVenueNav(input: VenueNavInput): readonly VenueModule[] {
   const orders = featureOn(features, "menu") || featureOn(features, "table_ordering");
   const tables = featureOn(features, "table_reservations");
   const anyBooking = BOOKING_FEATURES.some((key) => featureOn(features, key));
+  // #4691: Rooms, and room requests in Requests, when the venue sells rooms.
+  const rooms = featureOn(features, "stays");
   // P6: members come in through the same door (Check-in) and count on Today.
-  const door = anyBooking || featureOn(features, "memberships") || featureOn(features, "guest_list");
+  // #4691: a hotel runs its front desk (arrivals, check-in, check-out) from
+  // Today and Check-in.
+  const door =
+    anyBooking || featureOn(features, "memberships") || featureOn(features, "guest_list") || rooms;
   const usesSpaces = venueUsesSpaces(input);
   // 08-O1: the Till, first under Operations (floor design rail).
   const till = input.tillReleased === true && featureOn(features, "till");
@@ -515,8 +521,6 @@ export function deriveVenueNav(input: VenueNavInput): readonly VenueModule[] {
   const stations = input.tillReleased === true && featureOn(features, "kitchen_screens");
   // 08-O5B: Close the day, right after Kitchen and bar (same release switch as the Till).
   const close = till;
-  // #4691: Rooms, and room requests in Requests, when the venue sells rooms.
-  const rooms = featureOn(features, "stays");
 
   const candidates: Array<[VenueModule, boolean]> = usesSpaces
     ? [

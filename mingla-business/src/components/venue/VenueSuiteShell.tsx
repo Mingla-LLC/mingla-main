@@ -216,6 +216,11 @@ const LazyEventsHereCard = React.lazy(async () => {
 const LazyVenueTodayOverview = React.lazy(async () => {
   return { default: (await loadVenueHostScreens()).VenueTodayOverview };
 });
+// #4691 — the hotel front desk's four room tiles on Overview (Arriving, In
+// house, Leaving, Free tonight), same owner chunk as Today.
+const LazyStayFrontDeskOverviewTiles = React.lazy(async () => {
+  return { default: (await loadVenueHostScreens()).StayFrontDeskOverviewTiles };
+});
 // #4691 — hotels open in this workspace (the Stay workspace is retired). Its
 // Stay screens load from the same Host venue owner: Rooms (the inventory
 // manager), the Rooms tabs of Availability & pricing and Requests, the
@@ -950,6 +955,15 @@ export function VenueSuiteShell({
             <View style={styles.setupNeeds}>
               <FeatureSetupNeedsCard needs={setupNeeds} onOpen={openSetupTarget} />
             </View>
+          ) : null}
+          {sellsRooms && !venueAccess.scoped ? (
+            <React.Suspense fallback={null}>
+              <LazyStayFrontDeskOverviewTiles
+                brandId={brandId}
+                venueId={venueId}
+                onOpenToday={visibleModules.includes("today") ? () => selectModule("today") : undefined}
+              />
+            </React.Suspense>
           ) : null}
           {sellsOffers && !venueAccess.scoped ? (
             <React.Suspense fallback={null}>
