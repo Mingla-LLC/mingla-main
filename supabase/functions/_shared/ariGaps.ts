@@ -69,7 +69,9 @@ const STRONG_CUES: ReadonlyArray<[string, RegExp]> = [
   ["already_said", /\bi (?:already|just) (?:said|told|asked|typed)\b/i],
   [
     "listen",
-    /\b(?:are you (?:even )?listening|you(?:['’]re| are) not listening|read (?:my|what i))\b/i,
+    // #4599 B1: an instruction to read ("Please read my brief") is not
+    // frustration; only "did you even read my…" / "read what I said" is.
+    /\b(?:are you (?:even )?listening|you(?:['’]re| are) not listening|listen to me|(?:did|do) you (?:even )?read (?:my|what i)|read what i (?:said|wrote|typed|asked))\b/i,
   ],
   ["give_up", /\b(?:give up|forget it|never ?mind)\b/i],
 ];
