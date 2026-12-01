@@ -496,6 +496,8 @@ export function VenueMenuModule({
           allowsNotes: input.allowsNotes,
           prepStation: input.prepStation,
           costCents: input.costCents,
+          // #4685 — the dish photo (null removes it).
+          photoUrl: input.photoUrl,
         },
         {
           onSuccess: () => {

@@ -379,7 +379,91 @@ export function validateDefinition(def: unknown): ContractError[] {
       if (own.index !== undefined && typeof own.index !== "boolean") push("own_page.index", "bad_own_page");
     }
   }
+  // #4238: the form page's hero card, a photo (the design's photo) or a video.
+  if (isObj(def.design) && !videoHeroOk(def.design.hero)) push("design.hero", "bad_video_hero");
   return errors;
+}
+
+// ---------------------------------------------------------------------------
+// #4238 video hero (design.hero). Media are media library refs (m:<uuid>, the
+// #4636 site-video bucket); the database checks at publish that each one is a
+// live library item of the right kind and size (issue_4238_video_hero_check).
+// ---------------------------------------------------------------------------
+export const VIDEO_HERO_KINDS = ["photo", "video"] as const;
+export type VideoHeroKind = typeof VIDEO_HERO_KINDS[number];
+export const VIDEO_HERO_SHOW_TO = ["all", "half"] as const;
+export type VideoHeroShowTo = typeof VIDEO_HERO_SHOW_TO[number];
+export const VIDEO_HERO_LIMITS = { title: 48, cta: 24, captions: 12000, seconds: 60 } as const;
+export const VIDEO_HERO_KEYS = [
+  "kind", "video", "preview", "poster", "duration_s", "title", "captions", "cta", "show_to",
+] as const;
+const MEDIA_REF_RE = /^m:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HERO_TEXT_BAD_RE = /[<>\u0000-\u001F\u007F]/;
+const VTT_BAD_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+export interface VideoHero {
+  kind: VideoHeroKind;
+  video: string | null;
+  preview: string | null;
+  poster: string | null;
+  duration_s: number | null;
+  title: string;
+  captions: string | null;
+  cta: string;
+  show_to: VideoHeroShowTo;
+}
+
+export const VIDEO_HERO_DEFAULTS: VideoHero = {
+  kind: "photo", video: null, preview: null, poster: null, duration_s: null,
+  title: "", captions: null, cta: "Book a free demo", show_to: "all",
+};
+
+function heroText(v: unknown, max: number): boolean {
+  return v === undefined || v === null || (isStr(v) && cpLength(v) <= max && !HERO_TEXT_BAD_RE.test(v));
+}
+
+/** design.hero: absent, or an object with only the known keys, each in its list and limit. */
+export function videoHeroOk(h: unknown): boolean {
+  if (h === undefined || h === null) return true;
+  if (!isObj(h)) return false;
+  if (Object.keys(h).some((k) => !(VIDEO_HERO_KEYS as readonly string[]).includes(k))) return false;
+  if (h.kind !== undefined && !VIDEO_HERO_KINDS.includes(h.kind as VideoHeroKind)) return false;
+  for (const k of ["video", "preview", "poster"]) {
+    const v = h[k];
+    if (v !== undefined && v !== null && !(isStr(v) && MEDIA_REF_RE.test(v))) return false;
+  }
+  const d = h.duration_s;
+  if (d !== undefined && d !== null && !(typeof d === "number" && Number.isFinite(d) && d > 0 && d <= VIDEO_HERO_LIMITS.seconds)) {
+    return false;
+  }
+  if (!heroText(h.title, VIDEO_HERO_LIMITS.title) || !heroText(h.cta, VIDEO_HERO_LIMITS.cta)) return false;
+  const c = h.captions;
+  if (c !== undefined && c !== null && !(isStr(c) && cpLength(c) <= VIDEO_HERO_LIMITS.captions &&
+    c.startsWith("WEBVTT") && !VTT_BAD_RE.test(c))) return false;
+  if (h.show_to !== undefined && !VIDEO_HERO_SHOW_TO.includes(h.show_to as VideoHeroShowTo)) return false;
+  return true;
+}
+
+/** design.hero with every value checked and every default filled (a bad hero is a photo hero). */
+export function videoHeroOf(raw: unknown): VideoHero {
+  if (!isObj(raw) || !videoHeroOk(raw)) return { ...VIDEO_HERO_DEFAULTS };
+  const ref = (v: unknown) => (isStr(v) ? v : null);
+  return {
+    kind: raw.kind === "video" ? "video" : "photo",
+    video: ref(raw.video),
+    preview: ref(raw.preview),
+    poster: ref(raw.poster),
+    duration_s: typeof raw.duration_s === "number" ? raw.duration_s : null,
+    title: isStr(raw.title) ? raw.title : VIDEO_HERO_DEFAULTS.title,
+    captions: isStr(raw.captions) ? raw.captions : null,
+    cta: isStr(raw.cta) && raw.cta.trim() !== "" ? raw.cta : VIDEO_HERO_DEFAULTS.cta,
+    show_to: raw.show_to === "half" ? "half" : "all",
+  };
+}
+
+/** True when the hero should play a video (a video hero with its full video chosen). */
+export function videoHeroOn(h: VideoHero): boolean {
+  return h.kind === "video" && h.video !== null;
 }
 
 // ---------------------------------------------------------------------------

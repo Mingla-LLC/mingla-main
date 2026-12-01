@@ -97,8 +97,9 @@ describe("#4273 cards and previews", () => {
     const text = treeText(renderer.toJSON());
     expect(text).toContain("Filled in from your email · edit anytime");
     expect(text).toContain("Highlife Live");
-    expect(text).toContain("PUSH MESSAGE");
-    expect(text).toContain("Free and unlimited");
+    // #4656 design — the heading says it is free; the note says who gets it.
+    expect(text).toContain("PUSH · FREE");
+    expect(text).toContain("Mingla accounts only");
   });
 
   it("the preview has a tab per ticked method, and no tabs for one", () => {

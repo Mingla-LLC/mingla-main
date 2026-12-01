@@ -110,19 +110,19 @@ describe("ORCH-1101 ADV-1 · send button carries NO two-layer composition (any k
 describe("ORCH-1101 ADV-2 · send disc has EXACTLY ONE JSX child (boundary)", () => {
   const sendJsx = extractSendPressable(inputBarCode);
 
-  it("the Animated.View wrapping the glyph contains exactly one JSX element child", () => {
-    // Grab the Animated.View body.
-    const open = sendJsx.indexOf("<Animated.View");
-    const bodyStart = sendJsx.indexOf(">", open) + 1;
-    const bodyEnd = sendJsx.indexOf("</Animated.View>");
-    expect(bodyStart).toBeGreaterThan(0);
-    expect(bodyEnd).toBeGreaterThan(bodyStart);
-    const body = stripComments(sendJsx.slice(bodyStart, bodyEnd));
-    // Count opening JSX element tags inside the disc body.
-    const childTags = body.match(/<[A-Z][A-Za-z]*/g) ?? [];
-    expect(childTags.length).toBe(1);
-    // …and that single child is the lucide ArrowUp glyph.
-    expect(childTags[0]).toBe("<ArrowUp");
+  it("the disc draws only flat glyphs: the ArrowUp and (#4599) the Stop square", () => {
+    // #4599 — the disc now carries two cross-morphing glyph layers (Send's
+    // ArrowUp and Stop's square). The ORCH-1101 invariant this guards is "no
+    // gradient / SVG sibling under the glyph" (the web blob): every element in
+    // the disc is a plain View layer, the lucide ArrowUp, or the square.
+    const body = stripComments(sendJsx);
+    const tags = new Set(body.match(/<[A-Z][A-Za-z.]*/g) ?? []);
+    expect(tags.has("<ArrowUp")).toBe(true);
+    for (const tag of tags) {
+      expect(["<Pressable", "<Animated.View", "<View", "<ArrowUp"]).toContain(tag);
+    }
+    expect(body).not.toMatch(/Svg|Gradient|Circle/);
+    expect(body).toContain("styles.stopSquare");
   });
 });
 

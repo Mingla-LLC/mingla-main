@@ -60,6 +60,15 @@ const TRACK_EVENTS = new Set([
   "popup_closed",
   "success_viewed",
   "next_step",
+  // #4238 video hero (the CHECK on form_funnel_events lists the same names).
+  "video_assigned",
+  "video_preview_seen",
+  "video_play",
+  "video_progress_25",
+  "video_progress_50",
+  "video_progress_75",
+  "video_progress_100",
+  "video_cta_click",
 ]);
 
 export interface LiveForm {

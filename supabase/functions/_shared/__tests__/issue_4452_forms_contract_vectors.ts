@@ -199,6 +199,25 @@ export function definitionVectors(): DefinitionVector[] {
     ["own page ok", (d) => (d.own_page = { on: true, slug: "creators", index: false, h: "Join the", em: "creator list.", bg: "night" })],
     ["own page headline too long", (d) => (d.own_page = { on: false, h: "x".repeat(29) })],
     ["no fields", (d) => (d.fields = [])],
+    // #4238 video hero (design.hero)
+    ["video hero ok", (d) => (d.design = { layout: "page", hero: {
+      kind: "video", video: "m:11111111-2222-4333-8444-555555555555", preview: "m:11111111-2222-4333-8444-666666666666",
+      poster: null, duration_s: 40.5, title: "Mingla for restaurants", cta: "Book a free demo", show_to: "half",
+      captions: "WEBVTT\n\n00:00.000 --> 00:02.000\nThursday is quiet.\n" } })],
+    ["video hero without a video yet is a valid draft", (d) => (d.design = { hero: { kind: "video" } })],
+    ["photo hero ok", (d) => (d.design = { hero: { kind: "photo" } })],
+    ["video hero not an object", (d) => (d.design = { hero: "video" })],
+    ["video hero unknown key", (d) => (d.design = { hero: { kind: "video", autoplay: true } })],
+    ["video hero bad kind", (d) => (d.design = { hero: { kind: "gif" } })],
+    ["video hero bad ref", (d) => (d.design = { hero: { kind: "video", video: "https://example.org/a.mp4" } })],
+    ["video hero too long", (d) => (d.design = { hero: { kind: "video", duration_s: 61 } })],
+    ["video hero zero length", (d) => (d.design = { hero: { kind: "video", duration_s: 0 } })],
+    ["video hero title too long", (d) => (d.design = { hero: { title: "x".repeat(49) } })],
+    ["video hero title with markup", (d) => (d.design = { hero: { title: "<b>Watch</b>" } })],
+    ["video hero cta too long", (d) => (d.design = { hero: { cta: "x".repeat(25) } })],
+    ["video hero captions not vtt", (d) => (d.design = { hero: { captions: "1\n00:00:00,000 --> 00:00:02,000\nHi\n" } })],
+    ["video hero captions too long", (d) => (d.design = { hero: { captions: "WEBVTT\n" + "x".repeat(12000) } })],
+    ["video hero bad split", (d) => (d.design = { hero: { show_to: "some" } })],
   ];
   return cases.map(([name, mutate]) => {
     const d = clone(CREATORS_DEF) as unknown as Record<string, any>;

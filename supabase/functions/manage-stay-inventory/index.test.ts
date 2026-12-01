@@ -303,3 +303,43 @@ Deno.test("#4490 R4J-N21: a list field sent as an object, string or null is a pl
   }
   assertEquals(calls, 3);
 });
+
+// #4691 — the shape-change guard's refusals reach the Host editor as their
+// own codes (422), never as a generic 500 the editor cannot explain.
+for (
+  const code of [
+    "stay_inventory_has_bookings",
+    "stay_room_count_below_bookings",
+  ]
+) {
+  Deno.test(`#4691 maps ${code} to a 422 the editor can explain`, async () => {
+    const response = await handleManageStayInventory(
+      new Request("http://local/manage-stay-inventory", {
+        method: "POST",
+        headers: { authorization: "Bearer test-token" },
+        body: JSON.stringify({
+          action: "update_offering",
+          venueId,
+          expectedVersion: 3,
+          payload: {
+            offeringId: "00000000-4691-4000-8000-000000000011",
+            inventoryBasis: "exclusive_units",
+            unitNamingMode: "named",
+            quantity: 20,
+          },
+        }),
+      }),
+      {
+        createRpcClient: () => ({
+          rpc: () =>
+            Promise.resolve({
+              data: null,
+              error: { message: code, code: "55000" },
+            }),
+        }),
+      },
+    );
+    assertEquals(response.status, 422);
+    assertObjectMatch(await response.json(), { kind: "error", code });
+  });
+}

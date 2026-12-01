@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4685",
+  "suite": {
+    "id": "issue-4685-dish-photos-render",
+    "class": "business-node22-ignore-scripts",
+    "originPaths": [
+      "packages/brand-rendering/**",
+      "packages/offering-rendering/**",
+      "mingla-business/jest.issue679.cfg.cjs"
+    ],
+    "steps": [
+      {
+        "name": "Dish photos on the guest menu and ordering list RN-web render",
+        "cwd": "mingla-business",
+        "run": "npx jest --config ../packages/brand-rendering/__tests__/jest.issue4685.dish-photos.cjs --runInBand",
+        "commandId": "assert:issue-4685-dish-photos-render:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "npx jest --config ../packages/brand-rendering/__tests__/jest.issue4685.dish-photos.cjs --runInBand"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4685",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "business-node22-ignore-scripts",
+    "cwd": "mingla-business",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "packages/brand-rendering/__tests__/issue_4685_dish_photos.render.test.tsx",
+      "packages/brand-rendering/__tests__/jest.issue4685.dish-photos.cjs"
+    ],
+    "externalReferenceFiles": [
+      "mingla-business/jest.issue679.cfg.cjs"
+    ],
+    "requiredContext": "CI batch: business-node22-ignore-scripts",
+    "timingSeconds": {
+      "p50": 40,
+      "p95": 60,
+      "evidence": "Local targeted run 2026-12-01"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 180
+  }
+}

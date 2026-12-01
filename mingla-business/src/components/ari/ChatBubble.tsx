@@ -16,6 +16,11 @@
  *   - Lightweight line-segment renderer (§2.5): `\n\n` → gapGroup space between
  *     paragraph segments; a leading "• " / "- " → a hanging bullet row. No
  *     markdown engine — that's smart-Ari ORCH territory.
+ *
+ * #4599 — Ari prose is UNBOXED (design contract §5.5): no tile, no hairline,
+ * no orb (the turn header owns the one orb), no fake cursor. Paragraphs sit
+ * 12 apart, headings are text1 600 with 20 above and 6 below, list items 6
+ * apart with a 20 px hanging indent. User bubbles are unchanged.
  */
 
 import React from "react";
@@ -25,9 +30,9 @@ import {
   ariPalette,
   ariThread,
   color,
-  materials,
+  monoFontFamily,
+  type,
 } from "../../constants/designSystem";
-import { AriOrb } from "./AriOrb";
 import {
   parseInlineRuns,
   toAccessibleText,
@@ -41,9 +46,6 @@ import { ariUserFacingReplyText } from "./renditions/ariRenditionProtocol";
 export interface ChatBubbleProps {
   role: "user" | "assistant";
   text: string;
-  /** When true, no orb is rendered (e.g. a sequence of consecutive Ari
-   *  messages can omit the orb on follow-ups). */
-  hideOrb?: boolean;
   /** When false, the speaker-facing corner stays square-ish (16) instead of
    *  the 4pt tail — used for interior bubbles in a same-speaker group so the
    *  cluster reads as one smooth column. Default true (last/only bubble). */
@@ -115,18 +117,28 @@ const SegmentView: React.FC<{
   seg: AriBubbleSegment;
   style: object;
   topGap: number;
-}> = ({ seg, style, topGap }) => {
+  prose: boolean;
+}> = ({ seg, style, topGap, prose }) => {
   if (seg.kind === "section_label") {
     return (
       <View accessibilityRole="header" style={{ marginTop: topGap }}>
-        <InlineRuns text={seg.text} style={[style, styles.sectionLabel]} />
+        <InlineRuns
+          text={seg.text}
+          style={[style, prose ? styles.heading : styles.sectionLabel]}
+        />
       </View>
     );
   }
   if (seg.kind === "bullet") {
     return (
       <View style={[styles.bulletRow, { marginTop: topGap }]}>
-        <Text style={[style, styles.bulletGlyph]}>•</Text>
+        {prose ? (
+          <View style={styles.bulletColumn}>
+            <View style={styles.bulletDot} />
+          </View>
+        ) : (
+          <Text style={[style, styles.bulletGlyph]}>•</Text>
+        )}
         <View style={styles.bulletText}>
           <InlineRuns text={seg.text} style={style} />
         </View>
@@ -136,7 +148,9 @@ const SegmentView: React.FC<{
   if (seg.kind === "numbered") {
     return (
       <View style={[styles.bulletRow, { marginTop: topGap }]}>
-        <Text style={[style, styles.numberGlyph]}>{seg.n ?? 1}.</Text>
+        <Text style={[style, prose ? styles.numberColumn : styles.numberGlyph]}>
+          {seg.n ?? 1}.
+        </Text>
         <View style={styles.bulletText}>
           <InlineRuns text={seg.text} style={style} />
         </View>
@@ -150,10 +164,26 @@ const SegmentView: React.FC<{
   );
 };
 
-const BubbleText: React.FC<{ text: string; style: object }> = ({
-  text,
-  style,
-}) => {
+const isListItem = (seg: AriBubbleSegment | undefined): boolean =>
+  seg?.kind === "bullet" || seg?.kind === "numbered";
+
+/** §2 — the gap above a block, from the block before it. */
+export function ariProseGapAbove(
+  previous: AriBubbleSegment | undefined,
+  current: AriBubbleSegment,
+): number {
+  if (!previous) return 0;
+  if (current.kind === "section_label") return ariThread.gapHeadingAbove;
+  if (previous.kind === "section_label") return ariThread.gapHeadingBelow;
+  if (isListItem(previous) && isListItem(current)) return ariThread.gapListItem;
+  return ariThread.gapParagraph;
+}
+
+const BubbleText: React.FC<{
+  text: string;
+  style: object;
+  prose?: boolean;
+}> = ({ text, style, prose = false }) => {
   const segments = toSegments(text);
   // Fast path: a single plain paragraph with no inline markup.
   if (
@@ -173,7 +203,14 @@ const BubbleText: React.FC<{ text: string; style: object }> = ({
           key={i}
           seg={seg}
           style={style}
-          topGap={i === 0 ? 0 : ariThread.gapGroup}
+          prose={prose}
+          topGap={
+            prose
+              ? ariProseGapAbove(segments[i - 1], seg)
+              : i === 0
+                ? 0
+                : ariThread.gapGroup
+          }
         />
       ))}
     </View>
@@ -183,7 +220,6 @@ const BubbleText: React.FC<{ text: string; style: object }> = ({
 export const ChatBubble: React.FC<ChatBubbleProps> = ({
   role,
   text,
-  hideOrb = false,
   tail = true,
   accessibilityLabel,
   reveal = false,
@@ -209,38 +245,30 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
     );
   }
   const publicText = ariUserFacingReplyText(text);
-  const displayText = streaming ? `${publicText} ▍` : publicText;
   return (
     <View
-      style={styles.ariRow}
+      style={styles.ariProse}
       accessible={!reveal}
       accessibilityRole="text"
-      accessibilityLiveRegion={streaming ? "polite" : "none"}
+      // §7 — never announce word by word; the turn header announces once.
+      accessibilityLiveRegion="none"
+      aria-busy={streaming ? true : undefined}
       accessibilityLabel={
         !reveal
           ? (accessibilityLabel ?? `Ari said: ${toAccessibleText(publicText)}`)
           : undefined
       }
     >
-      <View style={styles.orbWrap}>
-        {!hideOrb ? (
-          <AriOrb size="sm" decorative />
-        ) : (
-          <View style={styles.orbSpacer} />
-        )}
-      </View>
-      <View style={[styles.ariBubble, tail ? styles.ariTail : styles.noTail]}>
-        {reveal ? (
-          <SemanticRevealText
-            text={publicText}
-            textStyle={styles.ariText}
-            skipSignal={revealSkipSignal}
-            surface={surface}
-          />
-        ) : (
-          <BubbleText text={displayText} style={styles.ariText} />
-        )}
-      </View>
+      {reveal ? (
+        <SemanticRevealText
+          text={publicText}
+          textStyle={styles.ariText}
+          skipSignal={revealSkipSignal}
+          surface={surface}
+        />
+      ) : (
+        <BubbleText text={publicText} style={styles.ariText} prose />
+      )}
     </View>
   );
 };
@@ -249,18 +277,6 @@ const styles = StyleSheet.create({
   userRow: {
     flexDirection: "row",
     justifyContent: "flex-end",
-  },
-  ariRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-  },
-  orbWrap: {
-    marginTop: 2,
-    marginRight: ariThread.orbGap, // 6 (was spacing.sm 8)
-  },
-  orbSpacer: {
-    width: 24,
-    height: 24,
   },
   userBubble: {
     backgroundColor: ariPalette.userBubble,
@@ -285,29 +301,10 @@ const styles = StyleSheet.create({
   userTail: {
     borderBottomRightRadius: ariThread.bubbleTail, // 4
   },
-  ariBubble: {
-    // Android opaque equivalent of glass.tint.profileBase (composited #16181b)
-    // satisfies ANDROID_GLASS_USES_OPAQUE_FALLBACK; iOS/web keep the translucent
-    // glass tint + hairline border.
-    backgroundColor:
-      Platform.OS === "android" ? materials.pane.solidFill : color.fill.inset,
-    borderRadius: ariThread.bubbleRadius, // 16 base
-    paddingHorizontal: ariThread.bubblePadH,
-    paddingVertical: ariThread.bubblePadV,
+  // #4599 §5.5 — Ari prose is unboxed: no fill, no hairline, no tail.
+  ariProse: {
+    alignSelf: "stretch",
     maxWidth: ariThread.bubbleMaxWidth,
-    flexShrink: 1,
-    overflow: "hidden",
-    ...Platform.select({
-      android: {},
-      default: {
-        borderWidth: 1,
-        borderColor: color.line,
-      },
-    }),
-  },
-  // Tail = top-left for Ari.
-  ariTail: {
-    borderTopLeftRadius: ariThread.bubbleTail, // 4
   },
   // Interior grouped bubble: keep all four corners at the 16 base (no tail).
   noTail: {},
@@ -344,14 +341,42 @@ const styles = StyleSheet.create({
     color: color.text2,
     letterSpacing: 0.2,
   },
+  // §3 — prose headings 17/22 600 in text1 (were dimmer text2).
+  heading: {
+    fontSize: type.h2.fontSize,
+    lineHeight: ariThread.proseHeadingLine,
+    fontWeight: "600",
+    color: color.text1,
+    letterSpacing: type.h2.letterSpacing,
+  },
+  // §2 — bullet: 5 px dot at x=6, y=10 inside a 20 px hanging indent.
+  bulletColumn: {
+    width: ariThread.bulletIndent,
+  },
+  bulletDot: {
+    position: "absolute",
+    left: ariThread.bulletDotLeft,
+    top: ariThread.bulletDotTop,
+    width: ariThread.bulletDot,
+    height: ariThread.bulletDot,
+    borderRadius: ariThread.bulletDot / 2,
+    backgroundColor: color.text2,
+  },
+  numberColumn: {
+    minWidth: ariThread.numberColMin,
+    marginRight: ariThread.numberGap,
+    textAlign: "right",
+    color: color.text2,
+    fontVariant: ["tabular-nums"],
+  },
   strong: {
-    fontWeight: "700",
+    fontWeight: "600",
   },
   em: {
     fontStyle: "italic",
   },
   code: {
-    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+    fontFamily: monoFontFamily,
   },
 });
 
