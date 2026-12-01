@@ -31,7 +31,7 @@ export interface AriBrandEvent {
 
 export type AriNamedEventResolution =
   | { kind: "none" }
-  | { kind: "named"; candidates: AriBrandEvent[] };
+  | { kind: "named"; candidates: AriBrandEvent[]; confirm: boolean };
 
 export type AriEventReadBinding =
   | { kind: "pass"; title: string | null }
@@ -234,18 +234,43 @@ function meaningfulTokens(
   ];
 }
 
+type AriEvidence = "exact" | "multi" | "single";
+
 /**
- * The brand events the words name STRONGLY: the whole title (case and
- * punctuation insensitive; a longer named title beats one it contains), else
- * two or more meaningful title words, else one meaningful word that appears
- * in exactly one of the brand's titles. The brand's own name is never
- * evidence; a lone common word never names an event.
+ * Two adjacent title words in the text, the second possibly shortened
+ * ("Detty Dec", "sunday rooftop"), with at least one meaningful word.
  */
-function strongMatches(
+function hasTitleRun(
+  textTokens: readonly string[],
+  titleTokens: readonly string[],
+  meaningful: ReadonlySet<string>,
+): boolean {
+  for (let i = 0; i + 1 < titleTokens.length; i += 1) {
+    const [first, second] = [titleTokens[i], titleTokens[i + 1]];
+    if (!meaningful.has(first) && !meaningful.has(second)) continue;
+    for (let j = 0; j + 1 < textTokens.length; j += 1) {
+      const next = textTokens[j + 1];
+      if (
+        textTokens[j] === first &&
+        (next === second || (next.length >= 3 && second.startsWith(next)))
+      ) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The brand events the words name, with how strongly: the whole title (case
+ * and punctuation insensitive; a longer named title beats one it contains) is
+ * "exact"; two meaningful title words, or two adjacent title words, are
+ * "multi"; one meaningful word only that title has is "single". The brand's
+ * own name is never evidence; a lone common word never names an event.
+ */
+function namedEvents(
   text: string,
   events: readonly AriBrandEvent[],
   brandTokens: ReadonlySet<string>,
-): AriBrandEvent[] {
+): Array<{ event: AriBrandEvent; evidence: AriEvidence }> {
   if (!text) return [];
   // A title that is only the brand's name, or one common word, is not a name.
   const weakTitle = (title: string) => {
@@ -263,34 +288,78 @@ function strongMatches(
       return !titles.some((other) =>
         other.length > title.length && containsPhrase(other, title)
       );
-    });
+    }).map((event) => ({ event, evidence: "exact" as const }));
   }
-  const words = new Set(text.split(" "));
+  const textTokens = text.split(" ");
+  const words = new Set(textTokens);
   const tokenOwners = new Map<string, number>();
   for (const event of events) {
     for (const token of meaningfulTokens(event.title, brandTokens)) {
       tokenOwners.set(token, (tokenOwners.get(token) ?? 0) + 1);
     }
   }
-  return events.filter((event) => {
-    const hits = meaningfulTokens(event.title, brandTokens).filter((token) =>
-      words.has(token)
-    );
-    return hits.length >= 2 ||
-      hits.some((token) => token.length >= 4 && tokenOwners.get(token) === 1);
+  return events.flatMap((
+    event,
+  ): Array<{ event: AriBrandEvent; evidence: AriEvidence }> => {
+    const meaningful = meaningfulTokens(event.title, brandTokens);
+    const hits = meaningful.filter((token) => words.has(token));
+    if (
+      hits.length >= 2 ||
+      hasTitleRun(
+        textTokens,
+        normalize(event.title).split(" "),
+        new Set(meaningful),
+      )
+    ) return [{ event, evidence: "multi" }];
+    return hits.some((token) =>
+        token.length >= 4 && tokenOwners.get(token) === 1
+      )
+      ? [{ event, evidence: "single" }]
+      : [];
   });
 }
 
-/** "X, sorry I mean Y", "actually Y", "no, Y": the words after the last cue. */
+/**
+ * A self-correction cue that STARTS a clause ("…, sorry I mean Y", "Actually
+ * Y", "no, it's Y"). Mid-sentence "actually" ("It's actually bigger than…")
+ * is not one.
+ */
 const CORRECTION_CUE =
-  /\b(?:(?:sorry,?\s+)?i\s+meant?|actually|rather|correction)[,:]?\s+|\bno,\s+/gi;
+  /(?:^|[,.;:!?\u2014]\s*|\s[-\u2013]\s*)(?:(?:sorry,?\s+)?i\s+meant?|actually|rather|correction|no)\b[,:]?\s*(?:i\s+meant?\s+|it'?s\s+|it\s+is\s+|the\s+)?/gi;
 
 /** "not X" (up to the next punctuation) names an event the host ruled out. */
 const NEGATED_SEGMENT = /\bnot\s+([^,.;:!?]+)/gi;
 
 /**
+ * The event a correction introduces: the clause right after the cue must
+ * START with that event's name ("actually Detty…"), not merely mention it.
+ */
+function correctedEvents(
+  ownerText: string,
+  events: readonly AriBrandEvent[],
+  brandTokens: ReadonlySet<string>,
+): AriBrandEvent[] {
+  const cues = [...ownerText.matchAll(CORRECTION_CUE)];
+  for (const cue of cues.reverse()) {
+    if (cue.index === undefined) continue;
+    const clause = normalize(
+      ownerText.slice(cue.index + cue[0].length).split(/[.;!?\n]/)[0] ?? "",
+    );
+    const first = clause.split(" ")[0] ?? "";
+    if (!first) continue;
+    const introduced = namedEvents(clause, events, brandTokens).filter(
+      (item) => normalize(item.event.title).split(" ").includes(first),
+    ).map((item) => item.event);
+    if (introduced.length > 0) return introduced;
+  }
+  return [];
+}
+
+/**
  * Which of the brand's events the host's words name. A correction names the
  * LAST event; an event after "not" is ruled out while another stays named.
+ * `confirm` is true when the only evidence is one title word ("rooftop"):
+ * Ari asks before moving a read on that alone.
  */
 export function resolveAriNamedEvent(
   ownerText: string,
@@ -302,30 +371,28 @@ export function resolveAriNamedEvent(
   const brandTokens = new Set(
     brandName ? normalize(brandName).split(" ").filter(Boolean) : [],
   );
-  const cues = [...ownerText.matchAll(CORRECTION_CUE)];
-  const lastCue = cues.at(-1);
-  if (lastCue && lastCue.index !== undefined) {
-    const corrected = strongMatches(
-      normalize(ownerText.slice(lastCue.index + lastCue[0].length)),
-      events,
-      brandTokens,
-    );
-    if (corrected.length > 0) return { kind: "named", candidates: corrected };
+  const corrected = correctedEvents(ownerText, events, brandTokens);
+  if (corrected.length > 0) {
+    return { kind: "named", candidates: corrected, confirm: false };
   }
-  let candidates = strongMatches(normalize(ownerText), events, brandTokens);
-  if (candidates.length > 1) {
+  let named = namedEvents(normalize(ownerText), events, brandTokens);
+  if (named.length > 1) {
     const ruledOut = new Set(
       [...ownerText.matchAll(NEGATED_SEGMENT)].flatMap((match) =>
-        strongMatches(normalize(match[1]), events, brandTokens).map((event) =>
-          event.id
+        namedEvents(normalize(match[1]), events, brandTokens).map((item) =>
+          item.event.id
         )
       ),
     );
-    const kept = candidates.filter((event) => !ruledOut.has(event.id));
-    if (kept.length > 0) candidates = kept;
+    const kept = named.filter((item) => !ruledOut.has(item.event.id));
+    if (kept.length > 0) named = kept;
   }
-  return candidates.length > 0
-    ? { kind: "named", candidates }
+  return named.length > 0
+    ? {
+      kind: "named",
+      candidates: named.map((item) => item.event),
+      confirm: named.every((item) => item.evidence === "single"),
+    }
     : { kind: "none" };
 }
 
@@ -380,6 +447,13 @@ export function bindAriEventScopedRead(input: {
       args: input.args,
       event: requested,
       rebound: false,
+    };
+  }
+  if (named.candidates.length === 1 && named.confirm) {
+    return {
+      kind: "ask",
+      text: `Did you mean ${named.candidates[0].title}?`,
+      candidates: named.candidates,
     };
   }
   if (named.candidates.length === 1) {

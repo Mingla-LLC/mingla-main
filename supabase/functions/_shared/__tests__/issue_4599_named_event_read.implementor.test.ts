@@ -270,7 +270,8 @@ const BINDING_CASES: Array<[string, string, Expect]> = [
     LIVE_PAYMENT_TEST,
     DETTY,
   ],
-  ["how many tickets has detty sold", LIVE_PAYMENT_TEST, DETTY],
+  // Retest 15 decision: one title word alone confirms first, never moves.
+  ["how many tickets has detty sold", LIVE_PAYMENT_TEST, "ask"],
   ["sales for Detty Dec?", LIVE_PAYMENT_TEST, DETTY],
   ["HOW IS DETTY-DECEMBER WEEKEND DOING", SUNDAY, DETTY],
   ["Harmattan Nights vol. 1 sales", LIVE_PAYMENT_TEST, NIGHTS],
@@ -313,6 +314,32 @@ const BINDING_CASES: Array<[string, string, Expect]> = [
   ["Not Amapiano Live, Detty December Weekend sales", AMAPIANO, DETTY],
   ["How's Amapiano doing? Actually, Detty", AMAPIANO, DETTY],
   ["Amapiano Live, no, Sunday Rooftop Sessions", AMAPIANO, SUNDAY],
+  // Retest 15 P1: a mid-sentence "actually" is not a correction.
+  [
+    "How is Amapiano Live doing? It's actually bigger than Detty December Weekend.",
+    AMAPIANO,
+    "keep",
+  ],
+  [
+    "Amapiano Live is actually selling better than Detty December Weekend",
+    AMAPIANO,
+    "keep",
+  ],
+  [
+    "Actually, how does Amapiano Live compare with Detty December Weekend?",
+    AMAPIANO,
+    "keep",
+  ],
+  ["Rather than Detty, check Amapiano Live", AMAPIANO, "keep"],
+  ["Sales for Amapiano Live, actually Detty December Weekend", AMAPIANO, DETTY],
+  ["Amapiano Live? Actually it's Detty December Weekend", AMAPIANO, DETTY],
+  // Retest 15 P2: one title word alone asks "Did you mean…?" and reads nothing.
+  ["The rooftop is wet tonight, how are sales?", AMAPIANO, "ask"],
+  ["Is the rooftop bar open tonight? How many tickets sold?", AMAPIANO, "ask"],
+  ["Highlife sales?", LIVE_PAYMENT_TEST, "ask"],
+  ["how is amapiano", LIVE_PAYMENT_TEST, "ask"],
+  ["Sunday rooftop sales?", AMAPIANO, SUNDAY],
+  ["rooftop sales for Amapiano", AMAPIANO, "keep"],
   // Several strongly named events and a model pick outside them: ask.
   ["settings for Untitled draft", SUNDAY, "ask"],
   ["Compare Highlife and Amapiano ticket sales", SUNDAY, "ask"],
@@ -366,4 +393,19 @@ Deno.test("#4599 the reply names the event once and never glues onto a list or h
     ariReplyNamesEvent("You've sold 2 tickets so far.", result),
     "Detty December Weekend: You've sold 2 tickets so far.",
   );
+});
+
+Deno.test("#4599 retest 15: one title word alone asks to confirm and reads nothing", async () => {
+  const calls: string[] = [];
+  const tool = wrapped("The rooftop is wet tonight, how are sales?", calls);
+  const error = await assertRejects(
+    () => tool.executor({ event_id: AMAPIANO }, CLIENT, "user-1"),
+    ToolError,
+  );
+  assertEquals((error as ToolError).code, ARI_EVENT_CHOICE_REQUIRED);
+  assertEquals(
+    (error as ToolError).message,
+    "Did you mean Sunday Rooftop Sessions?",
+  );
+  assertEquals(calls, []);
 });
