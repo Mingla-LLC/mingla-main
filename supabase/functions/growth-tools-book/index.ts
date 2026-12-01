@@ -115,6 +115,7 @@ import {
   type SchedulerProfile,
   startBookingLifecycle,
 } from "./schedulerProfile.ts";
+import { insideBookerWindow, withinLookahead } from "./bookerWindow.ts";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -266,10 +267,11 @@ async function fetchBusy(
   }));
 }
 
-function computeFreeSlots(
+export function computeFreeSlots(
   busy: Busy[],
   now: number,
   profile?: SchedulerProfile,
+  bookerTimeZone?: string | null,
 ): { start: string; end: string }[] {
   const slots: { start: string; end: string }[] = [];
   const tz = profile?.timeZone ?? TZ;
@@ -279,6 +281,9 @@ function computeFreeSlots(
   const lookahead = profile?.lookaheadDays ?? LOOKAHEAD_DAYS;
   const maxDays = profile?.maxOpenDays ?? MAX_DAYS;
   const weekdays = new Set(profile?.weekdays ?? [1, 2, 3, 4, 5]);
+  // #4238: the booker's own window (in their zone, else the scheduler's).
+  const bookerWindow = profile?.bookerWindow ?? null;
+  const bookerTz = bookerTimeZone || tz;
   const earliest = now +
     (profile?.minNoticeMinutes ?? MIN_NOTICE_MS / 60_000) * 60_000;
   // Cap by DISTINCT open days, not a flat slot count: a flat cap fills up on the
@@ -293,6 +298,9 @@ function computeFreeSlots(
       const startMs = wallToUtc(y, mo, d, Math.floor(m / 60), m % 60, tz);
       const endMs = startMs + slotMinutes * 60 * 1000;
       if (startMs < earliest) continue;
+      if (!insideBookerWindow(startMs, slotMinutes, bookerWindow, bookerTz)) {
+        continue;
+      }
       const overlaps = busy.some((b) => startMs < b.end && endMs > b.start);
       if (overlaps) continue;
       if (!dayHasSlot) {
@@ -515,6 +523,7 @@ export async function sendBookingEmails(input: {
 async function handleSlots(
   token: string,
   profile: SchedulerProfile,
+  bookerTimeZone: string | null = null,
 ): Promise<Response> {
   const now = Date.now();
   const timeMax = new Date(
@@ -529,7 +538,7 @@ async function handleSlots(
   );
   if (busy === null) return json({ error: "calendar_unavailable" }, 502);
   return json({
-    slots: computeFreeSlots(busy, now, profile),
+    slots: computeFreeSlots(busy, now, profile, bookerTimeZone),
     tz: profile.timeZone,
     duration_minutes: profile.durationMinutes,
   });
@@ -609,6 +618,20 @@ async function handleBook(
   // Slot must be in the future (min notice) and land on a valid grid boundary.
   if (startMs < Date.now() + profile.minNoticeMinutes * 60_000) {
     return await failBeforeEvent(json({ error: "validation" }, 400));
+  }
+  // #4238: the same booker window and horizon the slot list uses, so a crafted
+  // request cannot book outside them.
+  if (
+    !insideBookerWindow(
+      startMs,
+      profile.durationMinutes,
+      profile.bookerWindow ?? null,
+      timeZone || profile.timeZone,
+    ) || !withinLookahead(startMs, Date.now(), profile.lookaheadDays)
+  ) {
+    return await failBeforeEvent(
+      json({ error: "validation", field: "start" }, 400),
+    );
   }
   const endMs = startMs + profile.durationMinutes * 60 * 1000;
 
@@ -880,7 +903,9 @@ export async function handler(req: Request): Promise<Response> {
   }
 
   try {
-    if (body.action === "slots") return await handleSlots(token, profile);
+    if (body.action === "slots") {
+      return await handleSlots(token, profile, parseTimeZone(body.time_zone));
+    }
     if (body.action === "book") {
       return await handleBook(
         token,

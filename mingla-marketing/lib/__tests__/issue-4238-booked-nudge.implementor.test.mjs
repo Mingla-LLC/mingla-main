@@ -54,3 +54,9 @@ test('the page wiring: Mingla Host only, device words by CSS, no pixel', () => {
   assert.match(read('lib/links-src.ts'), /\| 'business_booked'/)
   assert.match(read('components/forms/forms.css'), /@media \(min-width: 900px\) \{\n  :is\(\[data-landing\], :root\) \.bk-grid \{ grid-template-columns:/)
 })
+
+test('the slot list asks with the booker’s own time zone (host demo booker window)', () => {
+  const src = read('lib/booking-call.ts')
+  assert.match(src, /action: 'slots', scheduler_key: schedulerKey, \.\.\.\(timeZone \? \{ time_zone: timeZone \} : \{\}\)/)
+  assert.match(src, /Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone/)
+})
