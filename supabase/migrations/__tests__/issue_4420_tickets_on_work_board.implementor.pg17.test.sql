@@ -726,9 +726,11 @@ begin
   perform pg_temp.chk('T-MORE', 'similar gives titles and counts only', (select string_agg(k, ',' order by k) from jsonb_object_keys(v::jsonb->0) k), 'id,number,reporter_count,title,type');
   v := pg_temp.person('sue', format('select public.issue_4420_conversation_tickets(array[%L, %L]::uuid[])::text', pg_temp.id('ST1'), pg_temp.id('ST2')));
   -- 4: TK on ST1 and ST2, TK2 on ST2, and the rework 2 self-owned ticket on ST2.
-  -- #4677: plus the request each host-created conversation opens by itself
-  -- (issue_4677_support_ticket_request), one on ST1 and one on ST2: 6.
-  perform pg_temp.chk('T-MORE', 'inbox chips: one per ticket per conversation', jsonb_array_length(v::jsonb)::text, '6');
+  -- [TEST-MOD #4677] A host-created conversation opens its own request only
+  -- when a request owner (ops_request_settings.owner_emails) is on the team.
+  -- Nobody in this suite is one, so ST1 and ST2 wait unowned in the Support
+  -- panel and add no chip: still 4 (the #4677 build had pinned 6).
+  perform pg_temp.chk('T-MORE', 'inbox chips: one per ticket per conversation', jsonb_array_length(v::jsonb)::text, '4');
   v := pg_temp.person('sue', format('select public.issue_4420_conversation_search(%L)::text', (select ticket_number::text from public.support_tickets where id = pg_temp.id('ST2'))));
   perform pg_temp.chk('T-MORE', 'search by conversation number', v::jsonb->0->>'id', pg_temp.id('ST2')::text);
   v := pg_temp.person('seth', format('select public.issue_4420_ticket_signal_ensure(%L)::text', pg_temp.id('TK3')));

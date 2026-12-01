@@ -50,15 +50,39 @@ export function waitingLabel(row) {
   return row?.waiting === "host" ? "Waiting on host" : "Waiting on us";
 }
 
-/** The source tag: from the app (with its count), a host wrote in, or internal only. */
+/**
+ * The source tag: from the app (with its count), a host wrote in, Mingla
+ * wrote to the host (a request started from Work: never "Host wrote in"), or
+ * internal only.
+ */
 export function sourceTag(row) {
   if (row?.source === "app") {
     const n = Number(row.seen_count) || 0;
     return { kind: "app", text: n > 0 ? `From the app · seen ${n} ${n === 1 ? "time" : "times"}` : "From the app" };
   }
   if (row?.source === "host") return { kind: "host", text: "Host wrote in" };
+  if (row?.source === "staff") return { kind: "staff", text: "We wrote to the host" };
   return { kind: "internal", text: "Internal only" };
 }
+
+/**
+ * #4677: a row with no Work card yet. The server lists an open conversation
+ * or app error it could not give an owner (no request owner on the team) so
+ * nothing is hidden; it gets its card, owned by the request owners, as soon
+ * as one is back (the next host message or report).
+ */
+export function isUnowned(row) {
+  return row?.unowned === true || !row?.card_id;
+}
+
+/** The React key of a list row (an unowned row has no card id). */
+export function requestRowKey(row) {
+  if (row?.card_id) return row.card_id;
+  return row?.support_ticket_id ? `conversation:${row.support_ticket_id}` : `app:${row?.title || ""}:${row?.created_at || ""}`;
+}
+
+/** Why an unowned row has no card, in plain words. */
+export const UNOWNED_WORDS = "No owner yet. It gets a Work card as soon as a request owner is on the team.";
 
 /** Who the row is about: "Bisi Martins · Harmattan Club", the brand, or the title. */
 export function requestWho(row) {
@@ -96,7 +120,7 @@ export function firstName(name) {
 
 /** Does this request reach a host (so Close may offer to tell them)? */
 export function reachesHost(row) {
-  return row?.source === "host" && !!row?.support_ticket_id;
+  return (row?.source === "host" || row?.source === "staff") && !!row?.support_ticket_id;
 }
 
 /** The editable reply Close offers. Never sent unless the person presses Send and close. */

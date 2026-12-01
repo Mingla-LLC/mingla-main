@@ -22296,6 +22296,8 @@
         "supabase/migrations/__tests__/issue_4640_host_demo_conversion.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4677_requests_in_work.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4677_requests_in_work.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -28462,6 +28464,8 @@
         "supabase/migrations/__tests__/issue_4640_host_demo_conversion.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4677_requests_in_work.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4677_requests_in_work.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -55780,5 +55784,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "e325dd36235d00b5a13be7bf2cc9e99bf8dcc4ba51c322cce27d81aac25e2939"
+  "phase3eContractSha256": "53d2d57d9d541cb9bc4e35354d94ba9275c5a742bbb94e6b01183c45c8661a11"
 }

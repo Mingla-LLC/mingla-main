@@ -6,14 +6,18 @@
 --
 -- 1. issue_4677_request_for_conversation(support ticket, notify): create or
 --    attach. Returns the open request card linked to that conversation, or
---    opens one (owner and watcher from ops_request_settings through
---    issue_4677_request_people; one open request per conversation through
---    the open auto_key index). Never made without one owner and one watcher
---    who differ (the #4571 deferred check would otherwise fail the host's
---    whole write at commit): when the team cannot supply both, nothing is
---    made and the skip is logged. Card titles and instructions never carry
---    customer text (the card is read by every Work board user); the host's
---    words stay in the conversation, read by Support staff only.
+--    opens one (owners: every listed request owner on the team, Seth and
+--    Taofeek, plus the conversation's assignee; watcher: the conversation's
+--    creator when not an owner, else the first other active teammate,
+--    through issue_4677_request_people; one open request per conversation
+--    through the open auto_key index). When no owner can be found (an open
+--    card must have an owner and a watcher, #4571
+--    ops-card-owners-and-watchers, checked at commit, so making one anyway
+--    would fail the host's whole write) no card is made, the skip is logged,
+--    and the conversation is still listed in the Support panel's Open filter
+--    as a request with no owner yet (section 4), so it is never dropped. Card titles and instructions never carry customer text (the
+--    card is read by every Work board user); the host's words stay in the
+--    conversation, read by Support staff only.
 -- 2. A host-created conversation (support_tickets origin 'customer', from
 --    issue_4382_create_customer_ticket and the website request path) opens
 --    or attaches its request automatically (AFTER INSERT trigger).
@@ -29,7 +33,12 @@
 --    us (waiting on us), mine, app, closed. Every admin and Support staff
 --    member (ops_4420_ticket_ctx: Support staff or Work board users) reads
 --    the rows; host names and the last message are returned to Support staff
---    only. Anyone else is refused.
+--    only. Anyone else is refused. Each row's source is app (the app opened
+--    it), host (a host wrote in), staff (Mingla wrote to a host: Message a
+--    host) or internal. An open conversation that never had a request, or an
+--    app error that never got one (only when no request owner was on the
+--    team), is listed in Open and Waiting on us as a row with no card
+--    (unowned), so nothing is hidden.
 -- 5. issue_4677_request_create(p_request, p_request_key): New request,
 --    "Message a host": one transaction that opens the host conversation
 --    through issue_4382_create_staff_ticket (visibility person or brand) and
@@ -59,11 +68,26 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_topic_label(text) FROM PUBLIC, anon, authenticated;
 
+-- The request title for a conversation: the brand and number, never the
+-- host's words (an internal staff conversation keeps its staff subject).
+CREATE FUNCTION public.issue_4677_conversation_title(p_support_ticket_id uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT left(btrim(CASE
+    WHEN st.visibility = 'internal' THEN format('Internal: %s (Conversation %s)', left(public.ops_one_line(st.subject), 110), st.ticket_number)
+    ELSE format('%s request%s (Conversation %s)',
+      CASE WHEN st.requester_segment = 'explorer' THEN 'Explorer' ELSE 'Host' END,
+      CASE WHEN st.brand_id IS NOT NULL AND public.ops_link_label('brand', st.brand_id) IS NOT NULL
+           THEN ' from ' || left(public.ops_link_label('brand', st.brand_id), 80) ELSE '' END, st.ticket_number) END), 160)
+    FROM public.support_tickets st WHERE st.id = p_support_ticket_id
+$$;
+REVOKE ALL ON FUNCTION public.issue_4677_conversation_title(uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE FUNCTION public.issue_4677_request_for_conversation(p_support_ticket_id uuid, p_notify boolean DEFAULT true) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-  st public.support_tickets; c public.ops_work_cards; v_card uuid; v_people record; v_owner text; v_watcher text;
+  st public.support_tickets; c public.ops_work_cards; v_card uuid; v_people record; v_owners text[]; v_watcher text;
   v_internal boolean; v_brand text; v_title text; v_area text; v_assignee text; v_creator text; v_event uuid;
   v_today date := public.ops_today(NULL);
 BEGIN
@@ -76,28 +100,24 @@ BEGIN
   IF v_card IS NOT NULL THEN RETURN v_card; END IF;
 
   v_internal := st.visibility = 'internal';
-  SELECT * INTO v_people FROM public.issue_4677_request_people();
   IF st.assigned_staff_id IS NOT NULL THEN
     SELECT public.ops_team_email(u.email) INTO v_assignee FROM auth.users u WHERE u.id = st.assigned_staff_id;
   END IF;
   IF st.created_by IS NOT NULL THEN
     SELECT public.ops_team_email(u.email) INTO v_creator FROM auth.users u WHERE u.id = st.created_by;
   END IF;
-  v_owner := COALESCE(v_assignee, v_people.owner_email);
-  v_watcher := public.ops_default_watcher(v_owner, ARRAY[(SELECT s.default_watcher_email FROM public.ops_request_settings s WHERE s.id), v_creator, v_people.owner_email]::text[]);
-  IF v_owner IS NULL OR v_watcher IS NULL OR v_owner = v_watcher THEN
+  SELECT * INTO v_people FROM public.issue_4677_request_people(v_assignee, ARRAY[v_creator]::text[]);
+  v_owners := v_people.owners;
+  v_watcher := v_people.watcher_email;
+  IF cardinality(v_owners) = 0 OR v_watcher IS NULL OR v_watcher = ANY (v_owners) THEN
+    -- No listed owner on the team (or nobody to watch): the panel lists it as unowned (section 4).
     PERFORM public.ops_log_write('system@usemingla.com', 'system', 'auto_added', 'info', NULL, NULL, NULL,
-      format('No request made for Conversation %s: the team has no owner and watcher to give it.', st.ticket_number), '{}'::jsonb);
+      format('Conversation %s waits in Support with no owner: none of the request owners is on the team.', st.ticket_number), '{}'::jsonb);
     RETURN NULL;
   END IF;
 
   IF st.brand_id IS NOT NULL THEN v_brand := public.ops_link_label('brand', st.brand_id); END IF;
-  v_title := CASE
-    WHEN v_internal THEN format('Internal: %s (Conversation %s)', left(public.ops_one_line(st.subject), 110), st.ticket_number)
-    ELSE format('%s request%s (Conversation %s)',
-      CASE WHEN st.requester_segment = 'explorer' THEN 'Explorer' ELSE 'Host' END,
-      CASE WHEN v_brand IS NOT NULL THEN ' from ' || left(v_brand, 80) ELSE '' END, st.ticket_number) END;
-  v_title := left(btrim(v_title), 160);
+  v_title := public.issue_4677_conversation_title(st.id);
   v_area := left(COALESCE(NULLIF(btrim(st.product_area), ''), public.issue_4677_topic_label(st.topic), 'Support'), 120);
 
   INSERT INTO public.ops_work_cards (title, instructions, done_means, status, kind, due_on, due_source, sprint_id, plan,
@@ -113,7 +133,7 @@ BEGIN
   RETURNING * INTO c;
   INSERT INTO public.ops_work_tickets (card_id, ticket_type, product_area, created_from)
   VALUES (c.id, CASE WHEN v_internal THEN 'task' ELSE 'question' END, v_area, 'conversation');
-  PERFORM public.ops_people_set(c.id, ARRAY[v_owner], ARRAY[v_watcher], 'system@usemingla.com', NULL);
+  PERFORM public.ops_people_set(c.id, v_owners, ARRAY[v_watcher], 'system@usemingla.com', NULL);
   INSERT INTO public.ops_work_links (card_id, kind, target_id, label, added_by, added_via)
   VALUES (c.id, 'support_conversation', st.id, 'Conversation ' || st.ticket_number, 'system@usemingla.com', NULL)
   ON CONFLICT DO NOTHING;
@@ -123,7 +143,7 @@ BEGIN
   END IF;
   v_event := public.ops_card_event(c.id, 'system@usemingla.com', 'system', 'added', NULL, NULL, public.ops_card_snapshot(c.id), NULL, c.revision);
   IF p_notify THEN
-    PERFORM public.ops_notify_people(c.id, v_event, ARRAY[v_owner, v_watcher], 'system@usemingla.com',
+    PERFORM public.ops_notify_people(c.id, v_event, v_owners || v_watcher, 'system@usemingla.com',
       format('New request: %s', c.title), 'alert');
   END IF;
   PERFORM public.ops_log_write('system@usemingla.com', 'system', 'auto_added', 'info', c.id, 'work_card', c.id,
@@ -192,17 +212,21 @@ CREATE TRIGGER issue_4677_host_reply AFTER INSERT ON public.messages
 -- ─────────────────────────────────────────────────────────────────────────
 -- 4. The Support panel
 -- ─────────────────────────────────────────────────────────────────────────
--- One row per request (top-level ticket card) with what the panel shows.
--- Internal: the caller decides who may see host names and message text.
+-- One row per request (top-level ticket card) with what the panel shows,
+-- plus one unowned row (no card) per open conversation that never had a
+-- request and per app error that never got one (no owner could be found). Internal: the caller decides who may see host names and message
+-- text.
 CREATE FUNCTION public.issue_4677_request_rows(p_actor text, p_support boolean, p_closed boolean)
 RETURNS TABLE (card_id uuid, number bigint, title text, status text, column_name text, created_at timestamptz, updated_at timestamptz,
   closed_at timestamptz, revision bigint, source text, waiting text, mine boolean, seen_count integer, support_ticket_id uuid,
   ticket_number bigint, conv_status text, host_user_id uuid, brand_id uuid, conversation_count integer,
-  last_at timestamptz, last_text text, last_kind text)
+  last_at timestamptz, last_text text, last_kind text, unowned boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT w.id, w.number, w.title, w.status, s.name, w.created_at, w.updated_at, w.closed_at, w.revision,
-         CASE WHEN t.created_from = 'app_error' THEN 'app' WHEN st.id IS NOT NULL AND st.visibility <> 'internal' THEN 'host' ELSE 'internal' END,
+         CASE WHEN t.created_from = 'app_error' THEN 'app'
+              WHEN st.id IS NOT NULL AND st.visibility <> 'internal' AND st.origin = 'staff' THEN 'staff'
+              WHEN st.id IS NOT NULL AND st.visibility <> 'internal' THEN 'host' ELSE 'internal' END,
          CASE WHEN w.status = 'done' THEN 'closed'
               WHEN st.id IS NULL OR st.visibility = 'internal' THEN 'us'
               WHEN st.status IN ('pending','resolved') OR st.last_sender_kind = 'staff' THEN 'host'
@@ -214,7 +238,8 @@ AS $$
          (SELECT count(*)::integer FROM public.ops_work_links l WHERE l.card_id = w.id AND l.kind = 'support_conversation'),
          m.created_at, left(m.content, 240),
          CASE WHEN m.id IS NULL THEN NULL WHEN m.is_internal THEN 'note'
-              WHEN m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false) THEN 'host' ELSE 'team' END
+              WHEN m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false) THEN 'host' ELSE 'team' END,
+         false
     FROM public.ops_work_cards w
     JOIN public.ops_work_tickets t ON t.card_id = w.id
     LEFT JOIN public.ops_work_statuses s ON s.id = w.status_id
@@ -226,6 +251,33 @@ AS $$
                         ORDER BY m0.created_at DESC, m0.id DESC LIMIT 1) m ON true
    WHERE w.kind = 'ticket' AND w.archived_at IS NULL AND w.parent_id IS NULL
      AND (w.status <> 'done' OR (p_closed AND w.closed_at > now() - interval '90 days'))
+  UNION ALL
+  -- Never dropped: an open conversation the team was too small to people.
+  SELECT NULL::uuid, NULL::bigint, public.issue_4677_conversation_title(st.id), 'todo', NULL::text, st.created_at,
+         COALESCE(st.last_message_at, st.created_at), NULL::timestamptz, NULL::bigint,
+         CASE WHEN st.visibility = 'internal' THEN 'internal' WHEN st.origin = 'staff' THEN 'staff' ELSE 'host' END,
+         CASE WHEN st.visibility <> 'internal' AND (st.status = 'pending' OR st.last_sender_kind = 'staff') THEN 'host' ELSE 'us' END,
+         false, NULL::integer, st.id, st.ticket_number, st.status, st.requester_user_id, st.brand_id, 1,
+         m.created_at, left(m.content, 240),
+         CASE WHEN m.id IS NULL THEN NULL WHEN m.is_internal THEN 'note'
+              WHEN m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false) THEN 'host' ELSE 'team' END,
+         true
+    FROM public.support_tickets st
+    LEFT JOIN LATERAL (SELECT m0.* FROM public.messages m0
+                        WHERE p_support AND m0.conversation_id = st.conversation_id AND m0.deleted_at IS NULL
+                        ORDER BY m0.created_at DESC, m0.id DESC LIMIT 1) m ON true
+   -- Never had a request: one closed in Work is done (a later host message
+   -- opens a new one through the trigger).
+   WHERE st.status NOT IN ('resolved','closed')
+     AND NOT EXISTS (SELECT 1 FROM public.ops_work_links l JOIN public.ops_work_cards w ON w.id = l.card_id
+                      WHERE l.kind = 'support_conversation' AND l.target_id = st.id AND w.kind = 'ticket')
+  UNION ALL
+  -- An app error seen while no owner could be found: listed until one is.
+  SELECT NULL::uuid, NULL::bigint, public.issue_4677_app_error_title(r.screen, r.code), 'todo', NULL::text, r.first_seen_at,
+         r.last_seen_at, NULL::timestamptz, NULL::bigint, 'app', 'us', false, r.seen_count, NULL::uuid, NULL::bigint, NULL::text,
+         NULL::uuid, NULL::uuid, 0, NULL::timestamptz, NULL::text, NULL::text, true
+    FROM public.ops_app_error_reports r
+   WHERE r.card_id IS NULL AND r.seen_count > 0
 $$;
 REVOKE ALL ON FUNCTION public.issue_4677_request_rows(text, boolean, boolean) FROM PUBLIC, anon, authenticated;
 
@@ -249,9 +301,9 @@ BEGIN
       'revision', q.revision, 'created_at', q.created_at, 'quiet_since', q.updated_at, 'closed_at', q.closed_at,
       'source', q.source, 'waiting', q.waiting, 'mine', q.mine, 'seen_count', q.seen_count,
       'support_ticket_id', q.support_ticket_id, 'conversation_number', q.ticket_number, 'conversation_status', q.conv_status,
-      'conversation_count', q.conversation_count, 'brand_id', q.brand_id,
+      'conversation_count', q.conversation_count, 'brand_id', q.brand_id, 'unowned', q.unowned,
       'brand_name', CASE WHEN q.brand_id IS NOT NULL THEN public.ops_link_label('brand', q.brand_id) END,
-      'host_name', CASE WHEN v.is_support AND q.host_user_id IS NOT NULL AND q.source = 'host'
+      'host_name', CASE WHEN v.is_support AND q.host_user_id IS NOT NULL AND q.source IN ('host','staff')
                         THEN (SELECT NULLIF(btrim(pr.display_name), '') FROM public.profiles pr WHERE pr.id = q.host_user_id) END,
       'last_message', CASE WHEN v.is_support AND q.last_at IS NOT NULL THEN jsonb_build_object('at', q.last_at, 'text', q.last_text, 'kind', q.last_kind) END,
       'owners', COALESCE((SELECT jsonb_agg(jsonb_build_object('email', p.email, 'name', public.ops_name(p.email)) ORDER BY p.added_at, p.email)
@@ -266,7 +318,7 @@ BEGIN
                                WHEN 'mine' THEN x.status <> 'done' AND x.mine
                                WHEN 'app' THEN x.status <> 'done' AND x.source = 'app'
                                ELSE x.status <> 'done' END
-           ORDER BY 23 DESC NULLS LAST, x.number DESC
+           ORDER BY sort_at DESC NULLS LAST, x.number DESC
            LIMIT 200) q;
   RETURN jsonb_build_object('filter', v_filter, 'counts', v_counts, 'rows', v_rows, 'support', v.is_support);
 END;
@@ -274,7 +326,7 @@ $$;
 REVOKE ALL ON FUNCTION public.issue_4677_requests(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.issue_4677_requests(text) TO authenticated;
 COMMENT ON FUNCTION public.issue_4677_requests(text) IS
-  '#4677: the Work Support panel. Open requests (Work cards of kind ticket) with waiting on us / on the host, source (host, app, internal), seen count, owners, watchers and quiet timer; host names and the last message for Support staff only. Support staff and Work board users only.';
+  '#4677: the Work Support panel. Open requests (Work cards of kind ticket, and open conversations with no request yet, unowned) with waiting on us / on the host, source (app, host, staff, internal), seen count, owners, watchers and quiet timer; host names and the last message for Support staff only. Support staff and Work board users only.';
 
 -- ─────────────────────────────────────────────────────────────────────────
 -- 5. New request: Message a host
