@@ -69,7 +69,6 @@ import {
   useBusinessNotificationsInbox,
   type BusinessNotification,
 } from "../../hooks/useBusinessNotifications";
-import { useCurrentBrand } from "../../hooks/useCurrentBrand";
 import {
   resolveNotificationVisual,
   type NotificationFamily,
@@ -79,6 +78,11 @@ import { formatRelativeSpoken } from "./formatRelativeSpoken";
 
 interface BusinessNotificationsScreenProps {
   userId: string | null;
+  /**
+   * #4677 D — the brand picked in the top bar (null = none): the list shows
+   * that brand's alerts plus Mingla-wide ones, like the bell. Omitted: every row.
+   */
+  brandId?: string | null;
   /** Fired when the user taps a row with a non-null deep_link. */
   onOpenDeepLink?: (deepLink: string, notification: BusinessNotification) => void;
 }
@@ -699,10 +703,10 @@ const OfflineBanner: React.FC = () => (
 
 export function BusinessNotificationsScreen({
   userId,
+  brandId,
   onOpenDeepLink,
 }: BusinessNotificationsScreenProps): React.ReactElement {
   // #4677 D — the same brand scope as the bell and the route's header.
-  const brandId = useCurrentBrand()?.id ?? null;
   const { query, notifications, markAsRead, softDelete } =
     useBusinessNotificationsInbox(userId, brandId);
 

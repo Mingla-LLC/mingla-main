@@ -38,16 +38,17 @@ jest.mock("../../../hooks/useCurrentBrand", () => ({
   useCurrentBrand: () => ({ id: "b-4389", displayName: "Lantern Room" }),
 }));
 jest.mock("../../../hooks/useBusinessNotifications", () => ({
-  // #4677 D — the bell counts the selected brand's (and account-level) rows.
-  useBusinessNotificationsInbox: () => ({
-    unreadCount: 4,
-    notifications: [
+  // #4677 D — the bell counts the selected brand's (and account-level) rows;
+  // the hook applies the brand scope the top bar passes it.
+  useBusinessNotificationsInbox: (_userId: string | null, brandId?: string | null) => {
+    const rows = [
       { brand_id: null, read_at: null },
       { brand_id: "b-4389", read_at: null },
       { brand_id: "b-4389", read_at: null },
       { brand_id: "b-other", read_at: null },
-    ],
-  }),
+    ].filter((n) => brandId === undefined || n.brand_id === null || n.brand_id === brandId);
+    return { unreadCount: rows.filter((n) => n.read_at === null).length, notifications: rows };
+  },
 }));
 jest.mock("../../../hooks/useBrandGroups", () => ({
   // #4677 D — the chat badge counts the selected brand's groups only.

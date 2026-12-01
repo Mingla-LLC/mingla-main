@@ -172,6 +172,7 @@ export default function NotificationsRoute(): React.ReactElement {
 
       <BusinessNotificationsScreen
         userId={userId}
+        brandId={brandId}
         onOpenDeepLink={handleOpenDeepLink}
       />
 
