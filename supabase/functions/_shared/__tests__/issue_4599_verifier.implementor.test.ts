@@ -1,6 +1,7 @@
 // MINGLA-INVARIANT: I-ARI-EVENT-CLAIM-NEEDS-EVENT-READ | issue #4599 | A capability claim about an event survives only with a same-turn get_event_settings read that supports it.
 // MINGLA-INVARIANT: I-ARI-NO-UNSUPPORTED-MONEY-FIGURE | issue #4599 | Every money amount or percentage in a reply traces to host text, a tool result, or a shown arithmetic step whose operands trace to those sources.
 // MINGLA-INVARIANT: I-ARI-GUEST-DRAFT-NO-UNSTATED-PROMISE | issue #4599 | A guest-facing refund, date, or ticket-validity promise not stated by the host or returned by a read becomes a square-bracket placeholder.
+// MINGLA-INVARIANT: I-ARI-NO-CAPACITY-FROM-HOST-TEXT | issue #4599 | Ari never shows a held-ticket total or a remaining-capacity figure worked out from the host's text; with capacity stated and headcounts unknown, a numeric sellable claim becomes a request for the confirmed count.
 
 import {
   assertEquals,
@@ -382,7 +383,6 @@ Deno.test("#4599 plain truth replies do not fail on a model separator", () => {
   assertEquals(lintAriCopy(softened).ok, true);
 });
 
-// MINGLA-INVARIANT: I-ARI-NO-CAPACITY-FROM-HOST-TEXT | issue #4599 | Ari never shows a held-ticket total or a remaining-capacity figure worked out from the host's text; with capacity stated and headcounts unknown, a numeric sellable claim becomes a request for the confirmed count.
 // Every owner text from tester retests 1-6 (targets, subsets, batches,
 // multipliers, repeats, stock, leftovers, history, plain single counts).
 const DERIVED_CAPACITY_BATTERY: readonly string[] = [
