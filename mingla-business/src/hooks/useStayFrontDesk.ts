@@ -26,7 +26,17 @@ import {
 } from "../services/stayFrontDeskService";
 import { stayInventoryKeys } from "./useStayInventory";
 import { stayStaffReservationKeys } from "./useStayStaffReservations";
-import { venueFeatureKeys } from "./venueFeatureKeys";
+
+/**
+ * #4691 — the front desk's query keys live with its (lazily loaded) hook, not
+ * in `venueFeatureKeys`, which the boot chunk carries.
+ */
+export const stayFrontDeskKeys = {
+  all: (brandId: string, venueId: string): readonly string[] =>
+    ["venueFrontDesk", brandId, venueId] as const,
+  day: (brandId: string, venueId: string, localDate: string): readonly string[] =>
+    ["venueFrontDesk", brandId, venueId, localDate] as const,
+};
 
 export function useStayFrontDesk(
   brandId: string | null,
@@ -44,7 +54,7 @@ export function useStayFrontDesk(
     venueId.length > 0;
   return useQuery<StayFrontDeskDay, StayFrontDeskError>({
     queryKey: enabled
-      ? venueFeatureKeys.frontDesk(brandId as string, venueId as string, localDate ?? "today")
+      ? stayFrontDeskKeys.day(brandId as string, venueId as string, localDate ?? "today")
       : (["venueFrontDesk", "disabled"] as const),
     enabled,
     staleTime: 15_000,
@@ -79,8 +89,8 @@ export function useStayFrontDeskAction(
     onSuccess: (day) => {
       if (brandId === null || venueId === null) return;
       // The action answers with today's desk.
-      queryClient.setQueryData(venueFeatureKeys.frontDesk(brandId, venueId, "today"), day);
-      queryClient.setQueryData(venueFeatureKeys.frontDesk(brandId, venueId, day.localDate), day);
+      queryClient.setQueryData(stayFrontDeskKeys.day(brandId, venueId, "today"), day);
+      queryClient.setQueryData(stayFrontDeskKeys.day(brandId, venueId, day.localDate), day);
       // A check-out, no-show or room move changes what the Stay screens show:
       // the rooms' availability and the staff reservation lists and details.
       void queryClient.invalidateQueries({ queryKey: stayInventoryKeys.detail(venueId) });
@@ -89,7 +99,7 @@ export function useStayFrontDeskAction(
     onError: (error) => {
       if (brandId === null || venueId === null) return;
       if (frontDeskErrorRefetches(error.code)) {
-        void queryClient.invalidateQueries({ queryKey: venueFeatureKeys.frontDeskAll(brandId, venueId) });
+        void queryClient.invalidateQueries({ queryKey: stayFrontDeskKeys.all(brandId, venueId) });
       }
     },
   });

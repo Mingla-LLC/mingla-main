@@ -29,8 +29,7 @@ jest.mock("@tanstack/react-query", () => ({
 
 import { stayInventoryKeys } from "../useStayInventory";
 import { stayStaffReservationKeys } from "../useStayStaffReservations";
-import { useStayFrontDeskAction } from "../useStayFrontDesk";
-import { venueFeatureKeys } from "../venueFeatureKeys";
+import { stayFrontDeskKeys, useStayFrontDeskAction } from "../useStayFrontDesk";
 
 const day = { venueId: "v-1", localDate: "2026-12-01" };
 
@@ -40,7 +39,7 @@ describe("#4691 front desk action: the Stay screens refresh", () => {
     invalidateQueries.mockClear();
     useStayFrontDeskAction("b-1", "v-1");
     mutationOptions.onSuccess?.(day);
-    expect(setQueryData).toHaveBeenCalledWith(venueFeatureKeys.frontDesk("b-1", "v-1", "today"), day);
+    expect(setQueryData).toHaveBeenCalledWith(stayFrontDeskKeys.day("b-1", "v-1", "today"), day);
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: stayInventoryKeys.detail("v-1") });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: stayStaffReservationKeys.all });
     expect(stayStaffReservationKeys.venue("v-1").slice(0, 1)).toEqual([...stayStaffReservationKeys.all]);

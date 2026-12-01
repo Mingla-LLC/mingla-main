@@ -125,7 +125,7 @@ export const VENUE_MODULES: Readonly<Record<VenueModule, VenueModuleMeta>> = {
     label: "Rooms",
     band: "command",
     group: "offers",
-    summary: "Your room types and the rooms guests stay in.",
+    summary: "Your room types.",
   },
   // #4490 — feature-driven modules. `spaces` ships in P1; the others are
   // reserved and stay hidden until their phase ships (BUILT_FEATURES).
