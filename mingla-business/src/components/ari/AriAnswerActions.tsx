@@ -75,6 +75,9 @@ async function shareAnswer(text: string): Promise<"shared" | "copied"> {
     await copyTextToClipboard(text);
     return "copied";
   }
+  // The answer is plain generated text, not a Mingla content link: no canonical
+  // URL, no attribution. It exports like the guest CSV does (text as message).
+  // SHARE-NON-CONTENT:file-export
   await Share.share({ message: text });
   return "shared";
 }
