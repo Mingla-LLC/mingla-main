@@ -22,6 +22,11 @@
 --   T-LIST     Support staff read host names and the last message; a Work board user reads rows without them.
 --   T-RLS      a customer is refused the panel and reads no request rows or report rows.
 --   T-NEWREQ   Message a host: one conversation and one linked card; replay returns the same; non-support refused.
+--   T-GUARD    regression guard: a person's and an agent's add_work and
+--              update_work (the mingla connector's path) still make and change
+--              ordinary cards in To do; add_work still refuses kind ticket; the
+--              demo booking still makes its automatic card; ordinary cards and
+--              other tickets carry no app_error object and never list as requests.
 --
 -- Run from the repository root as supabase_admin.
 
@@ -92,6 +97,17 @@ language sql as $fn$ insert into tx_ids (k, id) values (p_k, p_id) on conflict (
 create function pg_temp.id(p_k text) returns uuid language sql as $fn$ select id from tx_ids where k = p_k $fn$;
 create function pg_temp.uid(p_who text) returns uuid language sql as $fn$ select id from tx_people where who = p_who $fn$;
 create function pg_temp.email(p_who text) returns text language sql as $fn$ select email from tx_people where who = p_who $fn$;
+create function pg_temp.agent(p_who text, p_sql text) returns text
+language plpgsql as $fn$
+declare v_id uuid; v_email text;
+begin
+  perform pg_temp.next_request();
+  select id, email into strict v_id, v_email from tx_people where who = p_who;
+  insert into public.team_agent_calls (key_id, owner_email, actor_uid, agent, tool, xact_id, started_at)
+  values (gen_random_uuid(), v_email, v_id, 'claude', 'add_work', pg_current_xact_id(), clock_timestamp());
+  return pg_temp.as_(p_who, p_sql);
+end;
+$fn$;
 create function pg_temp.report(p_who text, p_payload jsonb) returns jsonb
 language plpgsql as $fn$ begin return pg_temp.as_(p_who, format('select public.report_app_error(%L::jsonb)::text', p_payload))::jsonb; end; $fn$;
 
@@ -419,6 +435,54 @@ begin
   perform pg_temp.lk('T-NEWREQ', 'a card the server refuses is refused whole', v, 'ERR:22023:invalid_request:%');
   perform pg_temp.chk('T-NEWREQ', 'and leaves no conversation behind',
     (select count(*)::text from public.support_tickets where subject = 'Second payout nudge'), '0');
+end;
+$t$;
+
+
+-- ───────────────────────────── T-GUARD ─────────────────────────────
+do $t$
+declare v text; v_card uuid; v_agent_card uuid; v_rev bigint; v_booking uuid; j jsonb;
+begin
+  -- A person's add_work: an ordinary card, in To do.
+  v := pg_temp.person('kun', format('select public.ops_work_add(%L::jsonb, %L)::text',
+    jsonb_build_array(jsonb_build_object('title', 'T4677 guard ordinary card', 'instructions', 'Post the launch video for the guard check.',
+      'done_means', 'The video is posted.', 'owners', jsonb_build_array(pg_temp.email('tao')), 'watchers', jsonb_build_array(pg_temp.email('kun')),
+      'due_on', (current_date + 5)::text)), 'T4677-guard-0001'));
+  perform pg_temp.lk('T-GUARD', 'add_work by a person still adds an ordinary card', v, '%"added": 1%');
+  select id into v_card from public.ops_work_cards where title = 'T4677 guard ordinary card';
+  perform pg_temp.chk('T-GUARD', 'it is a task in To do (its column is the To do group)',
+    (select w.kind || '/' || w.status || '/' || s.grp from public.ops_work_cards w join public.ops_work_statuses s on s.id = w.status_id where w.id = v_card), 'task/todo/todo');
+  perform pg_temp.chk('T-GUARD', 'an ordinary card has no ticket object',
+    (select (public.ops_card_json(w, current_date) ? 'ticket')::text from public.ops_work_cards w where w.id = v_card), 'false');
+  -- The connector's agent path: add_work and update_work.
+  v := pg_temp.agent('tao', format('select public.ops_work_add(%L::jsonb, %L)::text',
+    jsonb_build_array(jsonb_build_object('title', 'T4677 guard agent card', 'instructions', 'An agent adds this through add_work.',
+      'done_means', 'The agent card exists.', 'owners', jsonb_build_array(pg_temp.email('tao')), 'watchers', jsonb_build_array(pg_temp.email('kun')),
+      'due_on', (current_date + 6)::text)), 'T4677-guard-0002'));
+  perform pg_temp.lk('T-GUARD', 'add_work by an agent still adds a card', v, '%"added": 1%');
+  select id, revision into v_agent_card, v_rev from public.ops_work_cards where title = 'T4677 guard agent card';
+  perform pg_temp.chk('T-GUARD', 'made by the agent, in To do', (select created_via || '/' || status from public.ops_work_cards where id = v_agent_card), 'claude/todo');
+  v := pg_temp.agent('tao', format('select public.ops_work_update(%L, %L::jsonb, %s)::text', v_agent_card,
+    jsonb_build_object('title', 'T4677 guard agent card renamed'), v_rev));
+  perform pg_temp.chk('T-GUARD', 'update_work by an agent still changes the card', (select title from public.ops_work_cards where id = v_agent_card), 'T4677 guard agent card renamed');
+  v := pg_temp.agent('tao', format('select public.ops_work_add(%L::jsonb, %L)::text',
+    jsonb_build_array(jsonb_build_object('title', 'T4677 guard agent ticket', 'instructions', 'An agent should never make a ticket.',
+      'done_means', 'Never made.', 'kind', 'ticket', 'owners', jsonb_build_array(pg_temp.email('tao')), 'watchers', jsonb_build_array(pg_temp.email('kun')),
+      'due_on', (current_date + 6)::text)), 'T4677-guard-0003'));
+  perform pg_temp.lk('T-GUARD', 'add_work still refuses kind ticket', v, '%Tickets are made with Create ticket in Admin.%');
+  -- The demo booking still makes its automatic card (#4640).
+  insert into public.book_call_leads(booking_key,audience,name,email,venue,icp,social_platform,social_handle,social_url,call_at,booker_time_zone,meet_url,phone_e164,scheduler_key)
+  values('gcal:issue-4677-guard','host','Ada Host','ada4677@example.com','Ada Hall','events','instagram','@adahall','https://instagram.com/adahall',now()+interval '30 hours','Africa/Lagos','https://meet.google.com/abc-defg-hij','+2348012345678','host-demo') returning id into v_booking;
+  j := public.booking_lifecycle_start('gcal:issue-4677-guard');
+  perform pg_temp.chk('T-GUARD', 'the demo booking still makes its demo_booked card',
+    (select count(*)::text from public.ops_work_cards where auto_key = 'demo_booked:' || v_booking and kind = 'task'), '1');
+  -- None of these is a request.
+  j := pg_temp.person('kun', 'select public.issue_4677_requests(''open'')::text')::jsonb;
+  perform pg_temp.chk('T-GUARD', 'ordinary, agent and demo cards never list as requests',
+    (select count(*)::text from jsonb_array_elements(j->'rows') x
+      where (x->>'card_id')::uuid in (v_card, v_agent_card, (select id from public.ops_work_cards where auto_key = 'demo_booked:' || v_booking))), '0');
+  perform pg_temp.chk('T-GUARD', 'a ticket that is not from the app carries no app_error object',
+    (select (public.ops_ticket_json(pg_temp.id('REQ')) ? 'app_error')::text), 'false');
 end;
 $t$;
 

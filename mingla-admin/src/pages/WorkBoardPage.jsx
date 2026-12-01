@@ -334,9 +334,7 @@ export function WorkBoardPage() {
       {!online && <AlertCard variant="warning" title="You’re offline">You’re offline. You can read Work; adding and changes need a connection.</AlertCard>}
 
       <div role="tabpanel" id={`tabpanel-${view.view}`} aria-labelledby={`tab-${view.view}`} className="min-w-0">
-        {!canBoard ? (
-          <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">You see Support requests here. The rest of Work needs a Work board role: ask an admin in Team and roles.</p></SectionCard>
-        ) : onBoard ? (
+        {onBoard ? (
           <div className="flex min-w-0 flex-col gap-2">
             <SprintBar
               sprint={sprint}
@@ -382,8 +380,11 @@ export function WorkBoardPage() {
               />
             )}
           </div>
-        ) : (
+        ) : canBoard ? (
           <PeriodView win={win} read={period} cards={periodCards} people={people.people} onOpenCard={openCard} filtersActive={pageFiltersActive(filters)} />
+        ) : (
+          // #4677: Support staff without the Work board see the Support panel alone.
+          <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">You see Support requests here. The rest of Work needs a Work board role: ask an admin in Team and roles.</p></SectionCard>
         )}
       </div>
 

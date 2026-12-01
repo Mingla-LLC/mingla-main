@@ -66,8 +66,11 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
       "admin_list_reported_enquiries",
       "admin_people_lookup",
       "issue_4453_website_request_ready",
-      "issue_4677_requests",
+      // The "Available for support" switch moved here from the Support page.
+      "support_set_available",
     ]),
+    // The request list itself is issue_4677_requests, read by the Work page
+    // (services/opsService.js listRequests) and handed to this panel.
     functions: Object.freeze(["support-send"]),
   }),
   // #4420: its own Communications screen (was a Community tab), same area.
@@ -207,10 +210,16 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
     page: "admin",
     area: ADMIN,
     panel: "pages/AdminPage.jsx",
+    // Team and roles' own reads and writes, plus the support role pair.
+    // (issue_3988_remove_orphan_staff stays on the server; nothing in Admin
+    // calls it since the People and roles tab was retired.)
     rpcs: Object.freeze([
+      "admin_team_invite_states",
+      "admin_team_list",
+      "admin_team_set_member",
       "issue_3988_admin_people",
-      "issue_3988_remove_orphan_staff",
       "issue_3988_set_permissions",
+      "team_agent_key_revoke",
     ]),
     functions: Object.freeze(["admin-team-invite"]),
   }),
@@ -222,10 +231,10 @@ export const SUPPORT_COMMUNITY_TAB_ROWS = Object.freeze(
     COMMUNITY_SUPPORT_TAB_CONTRACT[id].page === "support"),
 );
 
-/** #4383: the rows that are a Communications screen of their own. */
+/** #4383: the rows that are a Communications screen of their own (#4677: a row whose page is its own id). */
 export const COMMUNICATIONS_SCREEN_ROWS = Object.freeze(
   Object.keys(COMMUNITY_SUPPORT_TAB_CONTRACT).filter((id) =>
-    COMMUNITY_SUPPORT_TAB_CONTRACT[id].page !== "support"),
+    COMMUNITY_SUPPORT_TAB_CONTRACT[id].page === id),
 );
 
 /** tab id → the access area that shows it (used by communitySupportAccess). */

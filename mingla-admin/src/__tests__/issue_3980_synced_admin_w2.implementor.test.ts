@@ -76,7 +76,8 @@ Deno.test("#3980 W2: every new ops_ call lives in the one ops_ caller", () => {
     // [TEST-MOD #4420] RoadmapPanel, ProductInboxPanel and ProductCardPanel were
     // deleted (Roadmap screen and Product board retired); the ticket GitHub
     // section that replaced the board's card is checked in their place.
-    for (const file of ["pages/SupportDeskPage.jsx", "components/support/TicketPanel.jsx", "components/community/FeatureGuidePanel.jsx",
+    // [TEST-MOD #4677] the desk page is retired; the Work Support panel is checked in its place.
+    for (const file of ["components/ops/SupportPanel.jsx", "components/support/TicketPanel.jsx", "components/community/FeatureGuidePanel.jsx",
       "components/ops/TicketGithubSection.jsx", "components/ops/WorkDetail.jsx"]) {
       assertEquals(read(file).includes(`"${fn}"`), false, `${fn} in ${file}`);
     }

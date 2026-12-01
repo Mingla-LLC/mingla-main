@@ -17,7 +17,8 @@ import {
 // Product board; Brand groups and Support make tickets (ops_ticket_*) instead.
 
 const read = (relative: string) => Deno.readTextFile(new URL(`../${relative}`, import.meta.url));
-const page = await read("pages/SupportDeskPage.jsx");
+// [TEST-MOD #4677] the desk page is retired; Support is Work's Support panel.
+const page = await read("components/ops/SupportPanel.jsx");
 const panel = await read("components/support/TicketPanel.jsx");
 const composer = await read("components/support/SupportComposer.jsx");
 const model = await read("components/support/supportComposerModel.js");
@@ -37,7 +38,8 @@ Deno.test("the inbox tells customer tickets from staff tickets; staff threads ar
   assertMatch(panel, /No customer linked/);
   assertNotMatch(`${page}${panel}${desk}`, /support_internal_threads/);
   // [TEST-MOD #4420] the inbox no longer watches Product signals (no Product box in the thread).
-  assertMatch(page, /table: "support_tickets"/);
+  // [TEST-MOD #4677] the Support panel re-reads its requests on the Work poll (issue_4677_requests).
+  assertMatch(page, /<SupportThread/);
 });
 
 Deno.test("staff replies need no promise; Send and wait sets one", () => {

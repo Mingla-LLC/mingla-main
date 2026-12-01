@@ -27,7 +27,8 @@ Deno.test("#3720 availability: not on the support roster keeps the switch and sa
   assertEquals(
     NOT_ON_SUPPORT_ROSTER_MESSAGE,
     // #4130 Wave 6: People and roles is a tab of the Support page.
-    "Support isn't turned on for you yet. Ask an Owner or Admin to turn it on in Support → People and roles.",
+    // [TEST-MOD #4677] support roles are set in Team and roles now.
+    "Support isn't turned on for you yet. Ask an Owner or Admin to set your support role in Company → Team and roles.",
   );
 });
 
@@ -55,14 +56,15 @@ Deno.test("#3720 availability: a confirmed change shows the server's answer", as
 });
 
 Deno.test("#3720 availability: the header switch uses the guarded change and shows its message", async () => {
-  const page = await read("pages/SupportPage.jsx"); // [TEST-MOD #4420] Support's own file (Community retired)
-  assertMatch(page, /import \{ changeSupportAvailability \} from "\.\.\/lib\/supportAvailability"/);
-  const toggle = page.match(/async function toggleAvailability\(next\) \{[\s\S]*?\n  \}\n/)?.[0] ?? "";
-  assert(toggle, "toggleAvailability present");
+  // [TEST-MOD #4677] the switch moved from the retired Support page into Work's Support panel.
+  const page = await read("components/ops/SupportPanel.jsx");
+  assertMatch(page, /import \{ AVAILABLE_OFF_MESSAGE, AVAILABLE_ON_MESSAGE, changeSupportAvailability \} from "\.\.\/\.\.\/lib\/supportAvailability"/);
+  const toggle = page.match(/const toggle = async \(next\) => \{[\s\S]*?\n  \};\n/)?.[0] ?? "";
+  assert(toggle, "toggle present");
   assertMatch(toggle, /changeSupportAvailability\(\{/);
-  assertMatch(toggle, /setMyAvailable\(result\.available\)/);
-  assertMatch(toggle, /setAvailabilityError\(result\.message\)/);
-  assertNotMatch(toggle, /setMyAvailable\(next\)/);
+  assertMatch(toggle, /available: result\.available/);
+  assertMatch(toggle, /error: result\.message/);
+  assertNotMatch(toggle, /available: next/);
   assertNotMatch(toggle, /finally/);
-  assertMatch(page, /role="alert"[\s\S]{0,200}\{availabilityError\}/);
+  assertMatch(page, /role=\{state\.error \? "alert" : "status"\}/);
 });

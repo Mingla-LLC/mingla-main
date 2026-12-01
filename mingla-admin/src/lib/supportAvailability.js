@@ -9,7 +9,7 @@
  */
 
 export const NOT_ON_SUPPORT_ROSTER_MESSAGE =
-  "Support isn't turned on for you yet. Ask an Owner or Admin to turn it on in Support → People and roles.";
+  "Support isn't turned on for you yet. Ask an Owner or Admin to set your support role in Company → Team and roles.";
 export const AVAILABLE_ON_MESSAGE =
   "You're available. Hosts see Support is online and you'll get alerts.";
 export const AVAILABLE_OFF_MESSAGE =
