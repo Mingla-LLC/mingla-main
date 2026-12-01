@@ -18113,6 +18113,7 @@
         "supabase/migrations/20281219004238_issue_4238_form_sessions_no_pipeline_fk.sql",
         "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql",
         "supabase/migrations/20281220004691_issue_4691_stay_room_shape_change_guard.sql",
+        "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20167,6 +20168,7 @@
         "supabase/migrations/20281219004238_issue_4238_form_sessions_no_pipeline_fk.sql",
         "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql",
         "supabase/migrations/20281220004691_issue_4691_stay_room_shape_change_guard.sql",
+        "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -21516,6 +21518,8 @@
         "supabase/migrations/__tests__/issue_4238_tracking_health.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4238_unfinished_forms.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4238_unfinished_forms.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4238_video_hero.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4238_video_hero.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4250_drop_profiles_is_admin.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4250_drop_profiles_is_admin.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4250_drop_profiles_is_admin.tester_adversarial.pg17.test.sql",
@@ -26342,6 +26346,7 @@
         "supabase/migrations/20281219004238_issue_4238_form_sessions_no_pipeline_fk.sql",
         "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql",
         "supabase/migrations/20281220004691_issue_4691_stay_room_shape_change_guard.sql",
+        "supabase/migrations/20281220104238_issue_4238_video_hero.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -27691,6 +27696,8 @@
         "supabase/migrations/__tests__/issue_4238_tracking_health.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4238_unfinished_forms.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4238_unfinished_forms.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4238_video_hero.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4238_video_hero.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4250_drop_profiles_is_admin.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4250_drop_profiles_is_admin.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4250_drop_profiles_is_admin.tester_adversarial.pg17.test.sql",
@@ -55801,5 +55808,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "8d37cd00dfe9bdbd6daf3b0c09bdc7737c8d74661eaa01596fa9226bdd653a41"
+  "phase3eContractSha256": "4f421ee11a7750d122fbd4a89778c155d6dbabf9fe6f6bff17c5d23dc0ab8cd1"
 }

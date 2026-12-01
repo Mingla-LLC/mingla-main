@@ -11,6 +11,10 @@ import { ApplyClient } from './apply-client'
 import { CallAudienceProvider } from '@/components/site/call-audience'
 import { FormLook } from '@/components/forms/form-look'
 import { designOf } from '@/lib/forms/design'
+import { videoHeroOn } from '@/lib/forms/contract'
+import { videoHeroMedia } from '@/lib/forms/video-hero'
+import { libraryRoot } from '@/lib/landing-media-ref'
+import { VideoHeroCard } from '@/components/forms/video-hero-card'
 import '@/components/forms/forms.css'
 
 const BG: Record<string, string> = { night: '#15171c', moss: '#2f3a2e', clay: '#8c5a3c', paper: '#f5f4f0' }
@@ -40,6 +44,11 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   const form = r.form
   const own = (form.own_page ?? {}) as { h?: string; em?: string; lead?: string; bg?: string }
   const design = designOf(form.design)
+  // #4238: a video hero (Forms builder › Design › Hero) covers the photo card in the same box. For
+  // everyone, the photo is not loaded at all; in a half-and-half test it stays under the video for
+  // the half that gets no video.
+  const media = videoHeroOn(design.hero) ? videoHeroMedia(design.hero, libraryRoot()) : null
+  if (media && design.hero.show_to === 'all') design.photo_url = null
   const bg = BG[own.bg ?? 'night'] ?? BG.night
   const dark = (own.bg ?? 'night') !== 'paper'
   const terms = TERMS[form.audience]
@@ -48,9 +57,12 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
       <CallAudienceProvider audience={form.audience}>
       <SitePage surface={form.audience === 'host' ? 'host' : 'explorer'}>
         <section className="ap-sec" style={{ background: bg, color: dark ? '#fff' : '#111110' }}>
-          <div className="wrap ap-grid">
+          <div className="wrap ap-grid" data-video-hero={media ? '' : undefined}>
             <div className="ap-look">
               <FormLook design={design} />
+              {media ? (
+                <VideoHeroCard formId={form.id} formKey={form.key} hero={design.hero} media={media} head={design.head} em={design.em} />
+              ) : null}
             </div>
             <div className="ap-card">
               <div className="ap-copy">

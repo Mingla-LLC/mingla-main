@@ -3,6 +3,9 @@
 // which runs this same code) reads them through designOf, which checks every
 // value and fills every default. Mirrors mingla-admin/src/lib/formsModel.js
 // designOf (same keys, limits and defaults; parity is tested).
+// #4238: `hero` (photo or video) is checked by the shared contract's videoHeroOf.
+
+import { type VideoHero, videoHeroOf } from './contract'
 
 export type Layout = 'centre' | 'side' | 'inline' | 'page'
 export type Row = 'top' | 'centre' | 'bottom'
@@ -28,6 +31,7 @@ export interface FormDesign {
   small: string
   columns: 1 | 2
   phone_steps: boolean
+  hero: VideoHero
 }
 
 export const DESIGN_LIMITS = { title: 40, head: 24, em: 20, reason: 44, send: 24, dismiss: 16, small: 60 } as const
@@ -58,6 +62,7 @@ const DEFAULTS: FormDesign = {
   small: 'Takes 2 minutes · we reply in 3 days',
   columns: 1,
   phone_steps: false,
+  hero: videoHeroOf(null),
 }
 
 const ROWS: Row[] = ['top', 'centre', 'bottom']
@@ -102,6 +107,7 @@ export function designOf(raw: unknown): FormDesign {
     small: text('small', DESIGN_LIMITS.small),
     columns: d.columns === 2 ? 2 : 1,
     phone_steps: d.phone_steps === true,
+    hero: videoHeroOf(d.hero),
   }
 }
 
