@@ -2066,7 +2066,8 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           mediaTypes: ["images"],
           allowsEditing: false,
           quality: 0.85,
-          allowsMultipleSelection: false,
+          // One photo per insert: single selection is the picker default (ORCH-1289
+          // bans the explicit `false` flag in this file to keep SMS multi-select).
         });
         const asset = result.assets?.[0];
         if (result.canceled || asset === undefined) return null;

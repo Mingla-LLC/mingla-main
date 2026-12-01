@@ -111,7 +111,8 @@ describe("#4656 the ⋮ Image item is wired, not 'coming soon'", () => {
   it("the composer picks one photo, uploads it to marketing-email and hands back its URL", () => {
     expect(compose).toContain("onPickImage={brandId === null ? undefined : handlePickEmailImage}");
     expect(compose).toMatch(/const url = await uploadMarketingEmailImage\(brandId, \{/);
-    expect(compose).toContain("allowsMultipleSelection: false");
+    const emailPick = compose.slice(compose.indexOf("const handlePickEmailImage = useCallback"));
+    expect(emailPick.slice(0, emailPick.indexOf("uploadMarketingEmailImage("))).not.toMatch(/allowsMultipleSelection/);
   });
 
   it("the web editor has a photo node, so Tiptap keeps the <img>", () => {
