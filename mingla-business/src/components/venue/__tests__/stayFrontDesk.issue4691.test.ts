@@ -33,6 +33,9 @@ import {
   frontDeskKey,
   frontDeskRowMeta,
   frontDeskTiles,
+  NO_SHOW_CONFIRM,
+  noShowInput,
+  noShowSuccess,
   roomLabel,
   searchFrontDesk,
 } from "../features/today/stayFrontDeskModel";
@@ -72,8 +75,8 @@ const payload = (over: Record<string, unknown> = {}): Record<string, unknown> =>
   ],
   leaving: [guest({ lineId: "l-4", status: "in_house", unitId: "u-201", unitName: "Garden Suite", checkIn: "2026-11-28", checkOut: "2026-12-01", nights: 3 })],
   freeUnits: [
-    { unitId: "u-106", name: "106", offeringId: "o-1", offeringName: "Deluxe Double" },
-    { unitId: "u-301", name: "301", offeringId: "o-2", offeringName: "Family Room" },
+    { unitId: "u-106", name: "106", offeringId: "o-1", offeringName: "Deluxe Double", freeThrough: null },
+    { unitId: "u-301", name: "301", offeringId: "o-2", offeringName: "Family Room", freeThrough: null },
   ],
   ...over,
 });
@@ -135,7 +138,21 @@ describe("#4691 front desk: reading the day", () => {
       }),
     );
     expect(day.arriving).toHaveLength(1);
-    expect(day.freeUnits).toEqual([{ unitId: "u-1", name: "Room", offeringId: "o-1", offeringName: "Room" }]);
+    expect(day.freeUnits).toEqual([{ unitId: "u-1", name: "Room", offeringId: "o-1", offeringName: "Room", freeThrough: null }]);
+  });
+
+  it("reads freeThrough as a date or null (anything else is null)", () => {
+    const day = parseFrontDeskDay(
+      payload({
+        freeUnits: [
+          { unitId: "u-1", offeringId: "o-1", freeThrough: "2026-12-02" },
+          { unitId: "u-2", offeringId: "o-1", freeThrough: null },
+          { unitId: "u-3", offeringId: "o-1", freeThrough: "tomorrow" },
+          { unitId: "u-4", offeringId: "o-1", freeThrough: 20261202 },
+        ],
+      }),
+    );
+    expect(day.freeUnits.map((u) => u.freeThrough)).toEqual(["2026-12-02", null, null, null]);
   });
 
   it("fills missing totals from the lists, never negative; numeric strings read as numbers", () => {
@@ -272,8 +289,54 @@ describe("#4691 front desk: Today and Check-in helpers", () => {
   });
 
   it("free rooms are offered for the guest's room type only", () => {
-    expect(freeUnitsFor(day, "o-1").map((u) => u.unitId)).toEqual(["u-106"]);
-    expect(freeUnitsFor(day, "o-9")).toEqual([]);
+    const ada = day.arriving[0] as StayFrontDeskDay["arriving"][number];
+    expect(freeUnitsFor(day, ada).map((u) => u.unitId)).toEqual(["u-106"]);
+    expect(freeUnitsFor(day, { ...ada, offeringId: "o-9" })).toEqual([]);
+  });
+
+  it("a room is offered only when it is free through the guest's check-out (as assign checks)", () => {
+    // Ada stays 2026-12-01 .. 2026-12-03 (check-out morning).
+    const ada = day.arriving[0] as StayFrontDeskDay["arriving"][number];
+    const withThrough = parseFrontDeskDay(
+      payload({
+        freeUnits: [
+          { unitId: "u-a", name: "A", offeringId: "o-1", freeThrough: "2026-12-02" },
+          { unitId: "u-b", name: "B", offeringId: "o-1", freeThrough: "2026-12-03" },
+          { unitId: "u-c", name: "C", offeringId: "o-1", freeThrough: "2026-12-10" },
+          { unitId: "u-d", name: "D", offeringId: "o-1", freeThrough: null },
+        ],
+      }),
+    );
+    expect(freeUnitsFor(withThrough, ada).map((u) => u.unitId)).toEqual(["u-b", "u-c", "u-d"]);
+    // A one-night guest can take the room someone else holds from tomorrow.
+    expect(freeUnitsFor(withThrough, { ...ada, checkOut: "2026-12-02" }).map((u) => u.unitId)).toEqual([
+      "u-a",
+      "u-b",
+      "u-c",
+      "u-d",
+    ]);
+  });
+
+  it("no-show: the action for that room of the line, at the version read, with its confirm and toast words", async () => {
+    const ada = day.arriving[0] as StayFrontDeskDay["arriving"][number];
+    expect(noShowInput({ ...ada, ordinal: 2, version: 4 })).toEqual({
+      action: "no_show",
+      lineId: "l-1",
+      ordinal: 2,
+      expectedVersion: 4,
+    });
+    expect(NO_SHOW_CONFIRM).toBe("Mark as no-show? The room is freed for the rest of the stay.");
+    expect(noShowSuccess(ada)).toBe("Ada Obi marked as a no-show");
+    expect(noShowSuccess({ ...ada, guestName: null })).toBe("Guest marked as a no-show");
+    rpc.mockResolvedValueOnce({ data: payload({ arriving: [] }), error: null });
+    await runFrontDeskAction(noShowInput(ada));
+    expect(rpc).toHaveBeenLastCalledWith("issue_4691_front_desk_action", {
+      p_action: "no_show",
+      p_line_id: "l-1",
+      p_ordinal: 1,
+      p_unit_id: null,
+      p_expected_version: 1,
+    });
   });
 
   it("row words and room names", () => {

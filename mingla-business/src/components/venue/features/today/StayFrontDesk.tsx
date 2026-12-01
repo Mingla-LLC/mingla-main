@@ -47,6 +47,9 @@ import {
   frontDeskKey,
   frontDeskRowMeta,
   frontDeskTiles,
+  NO_SHOW_CONFIRM,
+  noShowInput,
+  noShowSuccess,
   roomLabel,
   searchFrontDesk,
 } from "./stayFrontDeskModel";
@@ -54,6 +57,12 @@ import {
 const LazyToast = React.lazy(async () => {
   const mod = await import("../../../ui/Toast");
   return { default: mod.Toast };
+});
+
+/** Lazy, like the toast: a static import pulls reanimated into this chunk. */
+const LazyConfirmDialog = React.lazy(async () => {
+  const mod = await import("../../../ui/ConfirmDialog");
+  return { default: mod.ConfirmDialog };
 });
 
 interface DeskProps {
@@ -102,6 +111,74 @@ function DeskToast({ toast, onDismiss, testID }: { toast: ToastState; onDismiss:
     <React.Suspense fallback={null}>
       <LazyToast visible kind={toast.kind} message={toast.message} onDismiss={onDismiss} testID={testID} />
     </React.Suspense>
+  );
+}
+
+/** Confirm before marking an arrival as a no-show (it frees the room). */
+function NoShowDialog({
+  guest,
+  onCancel,
+  onConfirm,
+  testID,
+}: {
+  guest: FrontDeskGuest | null;
+  onCancel: () => void;
+  onConfirm: (g: FrontDeskGuest) => void;
+  testID: string;
+}): React.ReactElement | null {
+  if (guest === null) return null;
+  return (
+    <React.Suspense fallback={null}>
+      <LazyConfirmDialog
+        visible
+        title={`${frontDeskGuestName(guest)}: no-show`}
+        description={NO_SHOW_CONFIRM}
+        confirmLabel="Mark no-show"
+        cancelLabel="Keep booking"
+        destructive
+        onClose={onCancel}
+        onConfirm={() => onConfirm(guest)}
+        confirmTestID={`${testID}-confirm`}
+        cancelTestID={`${testID}-cancel`}
+        testID={testID}
+      />
+    </React.Suspense>
+  );
+}
+
+/** An arrival's two actions: No-show (secondary) and Check in (primary). */
+function ArrivalActions({
+  guest,
+  checkIn,
+  size,
+  isWideDesktop,
+  busy,
+  rowBusy,
+  onNoShow,
+  testID,
+}: {
+  guest: FrontDeskGuest;
+  checkIn: React.ReactElement;
+  size: "sm" | "md";
+  isWideDesktop: boolean;
+  busy: boolean;
+  rowBusy: boolean;
+  onNoShow: () => void;
+  testID: string;
+}): React.ReactElement {
+  return (
+    <View style={isWideDesktop ? styles.arrivalActionsWide : styles.arrivalActions}>
+      <Button
+        label="No-show"
+        variant="secondary"
+        size={size}
+        disabled={busy || rowBusy}
+        onPress={onNoShow}
+        accessibilityLabel={`Mark ${frontDeskGuestName(guest)} as a no-show`}
+        testID={`${testID}-no-show`}
+      />
+      <View style={isWideDesktop ? null : styles.grow}>{checkIn}</View>
+    </View>
   );
 }
 
@@ -280,7 +357,7 @@ function GiveRoomSheet({
         ) : null}
         {units.length === 0 ? (
           <View style={styles.empty} testID="front-desk-room-sheet-empty">
-            <Text style={styles.emptyTitle}>No free {guest?.offeringName ?? "rooms"} tonight</Text>
+            <Text style={styles.emptyTitle}>No free {guest?.offeringName ?? "rooms"} for this stay</Text>
             <Text style={styles.meta}>Free a room by checking a guest out, or change the room type in Requests.</Text>
           </View>
         ) : (
@@ -296,7 +373,7 @@ function GiveRoomSheet({
                 testID={`front-desk-room-option-${u.unitId}`}
               >
                 <Text style={styles.rowTitle}>{roomLabel(u.name) ?? u.name}</Text>
-                <Text style={styles.meta}>Free tonight</Text>
+                <Text style={styles.meta}>Free for this stay</Text>
               </Pressable>
             ))}
           </View>
@@ -318,6 +395,7 @@ export function StayFrontDeskToday({ brandId, venueId }: DeskProps): React.React
   const query = useStayFrontDesk(brandId, venueId, null, { live: true });
   const desk = useDeskActions(brandId, venueId);
   const [picking, setPicking] = useState<FrontDeskGuest | null>(null);
+  const [noShow, setNoShow] = useState<FrontDeskGuest | null>(null);
   const [inHouseOpen, setInHouseOpen] = useState(false);
   const size = sizeFor(isWideDesktop);
 
@@ -411,21 +489,32 @@ export function StayFrontDeskToday({ brandId, venueId }: DeskProps): React.React
                       />
                     </View>
                   ) : (
-                    <Button
-                      label="Check in"
-                      variant="primary"
+                    <ArrivalActions
+                      guest={g}
                       size={size}
-                      fullWidth={!isWideDesktop}
-                      loading={rowBusy}
-                      disabled={busy && !rowBusy}
-                      onPress={() =>
-                        desk.run(
-                          { action: "check_in", lineId: g.lineId, ordinal: g.ordinal, expectedVersion: g.version },
-                          room !== null ? `${frontDeskGuestName(g)} checked in to ${room}` : `${frontDeskGuestName(g)} checked in`,
-                        )
+                      isWideDesktop={isWideDesktop}
+                      busy={busy}
+                      rowBusy={rowBusy}
+                      onNoShow={() => setNoShow(g)}
+                      testID={`front-desk-arriving-${key}`}
+                      checkIn={
+                        <Button
+                          label="Check in"
+                          variant="primary"
+                          size={size}
+                          fullWidth={!isWideDesktop}
+                          loading={rowBusy}
+                          disabled={busy && !rowBusy}
+                          onPress={() =>
+                            desk.run(
+                              { action: "check_in", lineId: g.lineId, ordinal: g.ordinal, expectedVersion: g.version },
+                              room !== null ? `${frontDeskGuestName(g)} checked in to ${room}` : `${frontDeskGuestName(g)} checked in`,
+                            )
+                          }
+                          accessibilityLabel={`Check in ${frontDeskGuestName(g)}${room !== null ? ` to ${room}` : ""}`}
+                          testID={`front-desk-check-in-${key}`}
+                        />
                       }
-                      accessibilityLabel={`Check in ${frontDeskGuestName(g)}${room !== null ? ` to ${room}` : ""}`}
-                      testID={`front-desk-check-in-${key}`}
                     />
                   )
                 }
@@ -515,7 +604,7 @@ export function StayFrontDeskToday({ brandId, venueId }: DeskProps): React.React
 
       <GiveRoomSheet
         guest={picking}
-        units={picking === null ? [] : freeUnitsFor(day, picking.offeringId)}
+        units={picking === null ? [] : freeUnitsFor(day, picking)}
         busy={busy}
         title="Give a room"
         onClose={() => setPicking(null)}
@@ -528,6 +617,15 @@ export function StayFrontDeskToday({ brandId, venueId }: DeskProps): React.React
             () => setPicking(null),
           );
         }}
+      />
+      <NoShowDialog
+        guest={noShow}
+        onCancel={() => setNoShow(null)}
+        onConfirm={(g) => {
+          setNoShow(null);
+          desk.run(noShowInput(g), noShowSuccess(g));
+        }}
+        testID="front-desk-today-no-show"
       />
       <DeskToast toast={desk.toast} onDismiss={desk.clearToast} testID="front-desk-today-toast" />
     </View>
@@ -542,6 +640,7 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
   const desk = useDeskActions(brandId, venueId);
   const [search, setSearch] = useState("");
   const [picking, setPicking] = useState<FrontDeskGuest | null>(null);
+  const [noShow, setNoShow] = useState<FrontDeskGuest | null>(null);
   const size = sizeFor(isWideDesktop);
   const found = useMemo(
     () => (query.data === undefined ? null : searchFrontDesk(query.data, search)),
@@ -613,21 +712,32 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
                   <RoomChip guest={g} canChange disabled={busy} onPick={() => setPicking(g)} testID={`front-desk-checkin-arriving-${key}`} />
                 }
                 action={
-                  <Button
-                    label={room !== null ? `Check in to ${room}` : "Check in"}
-                    variant="primary"
+                  <ArrivalActions
+                    guest={g}
                     size={size}
-                    fullWidth={!isWideDesktop}
-                    loading={rowBusy}
-                    disabled={busy && !rowBusy}
-                    onPress={() =>
-                      desk.run(
-                        { action: "check_in", lineId: g.lineId, ordinal: g.ordinal, expectedVersion: g.version },
-                        room !== null ? `${frontDeskGuestName(g)} checked in to ${room}` : `${frontDeskGuestName(g)} checked in`,
-                      )
+                    isWideDesktop={isWideDesktop}
+                    busy={busy}
+                    rowBusy={rowBusy}
+                    onNoShow={() => setNoShow(g)}
+                    testID={`front-desk-checkin-arriving-${key}`}
+                    checkIn={
+                      <Button
+                        label={room !== null ? `Check in to ${room}` : "Check in"}
+                        variant="primary"
+                        size={size}
+                        fullWidth={!isWideDesktop}
+                        loading={rowBusy}
+                        disabled={busy && !rowBusy}
+                        onPress={() =>
+                          desk.run(
+                            { action: "check_in", lineId: g.lineId, ordinal: g.ordinal, expectedVersion: g.version },
+                            room !== null ? `${frontDeskGuestName(g)} checked in to ${room}` : `${frontDeskGuestName(g)} checked in`,
+                          )
+                        }
+                        accessibilityLabel={`Check in ${frontDeskGuestName(g)}${room !== null ? ` to ${room}` : ""}`}
+                        testID={`front-desk-checkin-check-in-${key}`}
+                      />
                     }
-                    accessibilityLabel={`Check in ${frontDeskGuestName(g)}${room !== null ? ` to ${room}` : ""}`}
-                    testID={`front-desk-checkin-check-in-${key}`}
                   />
                 }
               />
@@ -680,7 +790,7 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
 
       <GiveRoomSheet
         guest={picking}
-        units={picking === null ? [] : freeUnitsFor(day, picking.offeringId)}
+        units={picking === null ? [] : freeUnitsFor(day, picking)}
         busy={busy}
         title={picking !== null && picking.unitId !== null ? "Change room" : "Give a room"}
         onClose={() => setPicking(null)}
@@ -693,6 +803,15 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
             () => setPicking(null),
           );
         }}
+      />
+      <NoShowDialog
+        guest={noShow}
+        onCancel={() => setNoShow(null)}
+        onConfirm={(g) => {
+          setNoShow(null);
+          desk.run(noShowInput(g), noShowSuccess(g));
+        }}
+        testID="front-desk-checkin-no-show"
       />
       <DeskToast toast={desk.toast} onDismiss={desk.clearToast} testID="front-desk-checkin-toast" />
     </View>
@@ -763,7 +882,9 @@ const styles = StyleSheet.create({
   rowBorder: { borderTopWidth: 1, borderTopColor: color.line },
   cellText: { flex: 1, minWidth: 0, gap: 2 },
   chipCell: { width: 150, alignItems: "flex-start" },
-  actionCell: { width: 200, alignItems: "flex-end" },
+  actionCell: { width: 280, alignItems: "flex-end" },
+  arrivalActions: { flexDirection: "row", alignItems: "center", gap: space[2] },
+  arrivalActionsWide: { flexDirection: "row", alignItems: "center", gap: space[2], justifyContent: "flex-end" },
   doneCell: { flexDirection: "row", alignItems: "center", gap: space[2], justifyContent: "flex-end" },
   grow: { flex: 1, minWidth: 0 },
   rowTitle: { ...type.row, color: color.text1 },

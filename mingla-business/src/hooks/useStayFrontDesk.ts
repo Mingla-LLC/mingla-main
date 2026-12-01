@@ -24,6 +24,8 @@ import {
   type StayFrontDeskDay,
   type StayFrontDeskError,
 } from "../services/stayFrontDeskService";
+import { stayInventoryKeys } from "./useStayInventory";
+import { stayStaffReservationKeys } from "./useStayStaffReservations";
 import { venueFeatureKeys } from "./venueFeatureKeys";
 
 export function useStayFrontDesk(
@@ -79,6 +81,10 @@ export function useStayFrontDeskAction(
       // The action answers with today's desk.
       queryClient.setQueryData(venueFeatureKeys.frontDesk(brandId, venueId, "today"), day);
       queryClient.setQueryData(venueFeatureKeys.frontDesk(brandId, venueId, day.localDate), day);
+      // A check-out, no-show or room move changes what the Stay screens show:
+      // the rooms' availability and the staff reservation lists and details.
+      void queryClient.invalidateQueries({ queryKey: stayInventoryKeys.detail(venueId) });
+      void queryClient.invalidateQueries({ queryKey: stayStaffReservationKeys.all });
     },
     onError: (error) => {
       if (brandId === null || venueId === null) return;

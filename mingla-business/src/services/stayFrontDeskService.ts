@@ -40,6 +40,11 @@ export interface FrontDeskFreeUnit {
   name: string;
   offeringId: string;
   offeringName: string;
+  /**
+   * "YYYY-MM-DD" — the first later night someone else holds this room (it is
+   * free for every night before it). null: nothing ahead takes it.
+   */
+  freeThrough: string | null;
 }
 
 export interface FrontDeskTotals {
@@ -196,7 +201,14 @@ function parseFreeUnit(v: unknown): FrontDeskFreeUnit | null {
   const unitId = strOrNull(r.unitId);
   const offeringId = strOrNull(r.offeringId);
   if (unitId === null || offeringId === null) return null;
-  return { unitId, name: str(r.name, "Room"), offeringId, offeringName: str(r.offeringName, "Room") };
+  const through = strOrNull(r.freeThrough);
+  return {
+    unitId,
+    name: str(r.name, "Room"),
+    offeringId,
+    offeringName: str(r.offeringName, "Room"),
+    freeThrough: through !== null && /^\d{4}-\d{2}-\d{2}$/.test(through) ? through : null,
+  };
 }
 
 /** The day as the server sent it; throws `front_desk_malformed` without a day shape. */

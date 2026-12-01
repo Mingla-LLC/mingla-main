@@ -3,7 +3,12 @@
  * tiles). Kept out of `todayModel.ts`, which venue cards on Home load eagerly,
  * so none of this lands in the boot chunk.
  */
-import type { FrontDeskFreeUnit, FrontDeskGuest, StayFrontDeskDay } from "../../../../services/stayFrontDeskService";
+import type {
+  FrontDeskActionInput,
+  FrontDeskFreeUnit,
+  FrontDeskGuest,
+  StayFrontDeskDay,
+} from "../../../../services/stayFrontDeskService";
 
 /** One stable key per room of a room line. */
 export function frontDeskKey(g: Pick<FrontDeskGuest, "lineId" | "ordinal">): string {
@@ -39,9 +44,30 @@ export function arrivalsToday(day: StayFrontDeskDay): FrontDeskGuest[] {
   return [...day.arriving, ...day.inHouse.filter((g) => g.checkIn === day.localDate)];
 }
 
-/** Free rooms of this room type tonight. */
-export function freeUnitsFor(day: StayFrontDeskDay, offeringId: string): FrontDeskFreeUnit[] {
-  return day.freeUnits.filter((u) => u.offeringId === offeringId);
+/**
+ * Rooms the desk can give this guest: the guest's room type, free tonight and
+ * free through the guest's check-out (the nights the server's `assign` checks).
+ * A room someone else holds from a later night (`freeThrough`) qualifies only
+ * when that night is on or after the guest's check-out morning.
+ */
+export function freeUnitsFor(
+  day: StayFrontDeskDay,
+  guest: Pick<FrontDeskGuest, "offeringId" | "checkOut">,
+): FrontDeskFreeUnit[] {
+  return day.freeUnits.filter(
+    (u) => u.offeringId === guest.offeringId && (u.freeThrough === null || u.freeThrough >= guest.checkOut),
+  );
+}
+
+/** The no-show action for one arrival (frees the room for the rest of the stay). */
+export function noShowInput(g: FrontDeskGuest): FrontDeskActionInput {
+  return { action: "no_show", lineId: g.lineId, ordinal: g.ordinal, expectedVersion: g.version };
+}
+
+export const NO_SHOW_CONFIRM = "Mark as no-show? The room is freed for the rest of the stay.";
+
+export function noShowSuccess(g: FrontDeskGuest): string {
+  return `${frontDeskGuestName(g)} marked as a no-show`;
 }
 
 /** The four room tiles, in order (Today, Overview). */
