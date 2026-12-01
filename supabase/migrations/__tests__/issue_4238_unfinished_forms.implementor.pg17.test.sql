@@ -114,6 +114,8 @@ BEGIN
   PERFORM pg_temp.u_assert(NOT has_function_privilege('authenticated', 'public.forms_sessions_sweep()', 'EXECUTE'), 'U-2 the sweep is service-role only');
   PERFORM pg_temp.u_assert(NOT has_function_privilege('anon', 'public.admin_form_sessions(uuid,text)', 'EXECUTE'), 'U-2 anon cannot read sessions');
   PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'forms-sessions-sweep' AND schedule = '*/5 * * * *'), 'U-2 the sweep runs every 5 minutes');
+  PERFORM pg_temp.u_assert(NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = 'public.form_sessions'::regclass
+                                       AND c.confrelid::regclass::text LIKE 'crm\_%'), 'U-2 form_sessions takes no foreign key to a pipeline table (issue_3802 W1-12)');
 
   -- Fixtures: a live Host form with the switch on, one with it off, and one with a routing owner.
   INSERT INTO auth.users(id, email, email_confirmed_at) VALUES
