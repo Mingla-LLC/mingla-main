@@ -122,6 +122,16 @@ async function press(node: TestNode | undefined): Promise<void> {
 async function type(root: TestNode, id: string, value: string): Promise<void> {
   await TestRenderer.act(async () => { (byId(root, id)?.props.onChangeText as (v: string) => void)(value); });
 }
+/** Steps the month grid from the device's month to `target` (YYYY-MM) with its own arrows. */
+async function showMonth(root: TestNode, target: string): Promise<void> {
+  const [cy, cm] = service.localIsoDay().slice(0, 7).split("-").map(Number);
+  const [ty, tm] = target.split("-").map(Number);
+  const steps = (ty - cy) * 12 + (tm - cm);
+  const label = steps < 0 ? "plan.prev_month_a11y" : "plan.next_month_a11y";
+  for (let i = 0; i < Math.abs(steps); i += 1) {
+    await press(root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]);
+  }
+}
 async function mountPanel(plan: unknown, query: Record<string, unknown> = {}): Promise<TestNode> {
   Object.assign(mockQuery, { data: plan, isLoading: false, isError: false, error: null, refetch: jest.fn() }, query);
   let renderer!: { root: TestNode };
@@ -709,6 +719,9 @@ describe("the plan panel", () => {
   it("a day in the month grid lists its items or says it is empty", async () => {
     const root = await mountPanel(plan([item()]));
     await press(byId(root, "brand-plan-seg-calendar"));
+    // The grid opens on the device's own month, so step it to the plan's month:
+    // this test pinned November 2026 and broke when the real date reached December.
+    await showMonth(root, TODAY.slice(0, 7));
     await press(byId(root, "brand-plan-day-2026-11-07"));
     expect(byId(root, "brand-plan-day-empty")).toBeDefined();
     await press(byId(root, "brand-plan-day-2026-11-06"));
