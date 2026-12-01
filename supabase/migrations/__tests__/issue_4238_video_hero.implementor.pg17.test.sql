@@ -24,11 +24,14 @@ $a$;
 
 CREATE OR REPLACE FUNCTION pg_temp.v_state(p_sql text)
 RETURNS text LANGUAGE plpgsql AS $a$
+DECLARE
+  v_detail text;
 BEGIN
   EXECUTE p_sql;
   RETURN 'ok';
 EXCEPTION WHEN OTHERS THEN
-  RETURN SQLSTATE || ' ' || SQLERRM || ' ' || COALESCE(PG_EXCEPTION_DETAIL, '');
+  GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+  RETURN SQLSTATE || ' ' || SQLERRM || ' ' || COALESCE(v_detail, '');
 END
 $a$;
 
@@ -96,10 +99,10 @@ BEGIN
   PERFORM pg_temp.v_assert(v_state LIKE '%video_hero_too_big%', 'VH-S2 a full video over 10 MB is refused');
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
     VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,preview}', to_jsonb('m:' || v_old)), v_admin));
-  PERFORM pg_temp.v_assert(v_state LIKE '%design.hero.preview%video_hero_media%', 'VH-S2 an archived preview loop is refused');
+  PERFORM pg_temp.v_assert(v_state LIKE '%"code": "video_hero_media", "path": "design.hero.preview"%', 'VH-S2 an archived preview loop is refused');
   v_state := pg_temp.v_state(format($$INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
     VALUES (%L, 1, %L, 'x', %L)$$, v_form, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_loop)), v_admin));
-  PERFORM pg_temp.v_assert(v_state LIKE '%design.hero.poster%video_hero_media%', 'VH-S2 a poster must be a photo');
+  PERFORM pg_temp.v_assert(v_state LIKE '%"code": "video_hero_media", "path": "design.hero.poster"%', 'VH-S2 a poster must be a photo');
   PERFORM pg_temp.v_assert(jsonb_array_length(public.forms_video_hero_publish_errors(v_base)) = 0, 'VH-S2 a form with no hero is never checked');
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
   VALUES (v_form, 1, jsonb_set(v_def, '{design,hero,poster}', to_jsonb('m:' || v_pic)), 'x', v_admin) RETURNING id INTO v_ver;
