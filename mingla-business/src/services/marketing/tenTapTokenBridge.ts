@@ -26,6 +26,12 @@
  * `editor.setContent()` and `editor.getJSON()` accept.
  */
 
+import {
+  EMAIL_IMAGE_TOKEN_SOURCE,
+  emailImageToken,
+  isMarketingEmailImageUrl,
+} from "./emailImageToken";
+
 export type PersonalizationToken =
   | "first_name"
   | "brand_name"
@@ -70,6 +76,8 @@ const PERSONALIZATION_TOKEN_RE = new RegExp(
 // Backwards-compat preserved by making the size group optional.
 const EVENT_TOKEN_RE =
   /\{\{event:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\|(compact|medium|large))?\}\}/gi;
+// #4656 — a photo in the email: `{{image:<public URL>}}` (see emailImageToken).
+const IMAGE_TOKEN_RE = new RegExp(EMAIL_IMAGE_TOKEN_SOURCE, "g");
 
 // ─── Document shape (matches Tiptap/ProseMirror JSON) ──────────────────────
 
@@ -90,6 +98,7 @@ export type InlineNode =
       attrs: { eventId: string; size?: "compact" | "medium" | "large" };
       marks?: TextMark[];
     }
+  | { type: "emailImage"; attrs: { src: string } }
   | { type: "hardBreak" };
 
 export type BlockNode = { type: "paragraph"; content?: InlineNode[] };
@@ -201,6 +210,16 @@ function parseInlineSegment(text: string): InlineNode[] {
     // Event chip detection (double-brace) — check before personalization
     // since both start with `{`.
     if (ch === "{" && text[i + 1] === "{") {
+      // #4656 — a photo token. Only an allowed URL becomes a photo; anything
+      // else in an image token is dropped, not shown as text.
+      IMAGE_TOKEN_RE.lastIndex = i;
+      const imageMatch = IMAGE_TOKEN_RE.exec(text);
+      if (imageMatch !== null && imageMatch.index === i) {
+        const src = imageMatch[1] ?? "";
+        if (isMarketingEmailImageUrl(src)) top().out.push({ type: "emailImage", attrs: { src } });
+        i += imageMatch[0].length;
+        continue;
+      }
       EVENT_TOKEN_RE.lastIndex = i;
       const eventMatch = EVENT_TOKEN_RE.exec(text);
       if (eventMatch !== null && eventMatch.index === i) {
@@ -374,6 +393,8 @@ export function toBodyHtml(doc: TenTapDocument): string {
         inlineParts.push(
           emitTextWithMarks(`{{event:${node.attrs.eventId}${sizeSuffix}}}`, node.marks ?? []),
         );
+      } else if (node.type === "emailImage") {
+        inlineParts.push(`{{image:${node.attrs.src}}}`);
       } else if (node.type === "hardBreak") {
         inlineParts.push("\n");
       } else {
@@ -470,6 +491,8 @@ export function docToHtml(doc: TenTapDocument): string {
       } else if (node.type === "eventChip") {
         const inner = renderEventChipPlaceholder(node.attrs.eventId, node.attrs.size);
         inlineParts.push(wrapMarks(inner, node.marks ?? []));
+      } else if (node.type === "emailImage") {
+        inlineParts.push(renderEmailImage(node.attrs.src));
       } else if (node.type === "hardBreak") {
         inlineParts.push("<br>");
       } else {
@@ -540,6 +563,14 @@ export function htmlToTokenString(html: string): string {
     (_, id: string) => `{{event:${id}}}`,
   );
 
+  // #4656 — a photo becomes `{{image:URL}}` on its own line. Only an `<img>`
+  // carrying an allowed URL survives; any other image is dropped.
+  out = out.replace(/<img\b[^>]*>/gi, (tag: string) => {
+    const src = /\bdata-image-src="([^"]*)"/i.exec(tag)?.[1] ?? /\bsrc="([^"]*)"/i.exec(tag)?.[1] ?? "";
+    const token = emailImageToken(src.replace(/&amp;/g, "&"));
+    return token === null ? "" : `\n${token}\n`;
+  });
+
   // Normalize pell's paragraph wrappers to newlines.
   out = out.replace(/<\/?(?:div|p)[^>]*>/gi, "\n");
   out = out.replace(/<br\s*\/?>/gi, "\n");
@@ -573,6 +604,23 @@ export function htmlToTokenString(html: string): string {
   out = out.replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
 
   return out;
+}
+
+/**
+ * #4656 — a photo as the editor shows it: a plain `<img>` (pell on native, the
+ * EmailImage node on web) carrying its URL twice so either reader finds it.
+ */
+function renderEmailImage(src: string): string {
+  const safe = src.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  return (
+    `<img class="mingla-email-image" contenteditable="false"` +
+    ` data-image-src="${safe}" src="${safe}" alt="">`
+  );
+}
+
+/** #4656 — the editor HTML for one uploaded photo (null when not allowed). */
+export function emailImageHtml(src: string): string | null {
+  return isMarketingEmailImageUrl(src) ? renderEmailImage(src) : null;
 }
 
 function renderPersonalizationChip(token: PersonalizationToken): string {

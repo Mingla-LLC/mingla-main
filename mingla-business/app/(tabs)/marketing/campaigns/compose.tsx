@@ -259,7 +259,10 @@ import type {
 } from "../../../../src/types/marketing";
 // ORCH-1282 — MMS photo attach: cross-platform pick (native picker / browser
 // file input), upload to the public brand_covers bucket, verified public URL.
-import { uploadMarketingMmsImage } from "../../../../src/services/marketingMmsImageService";
+import {
+  uploadMarketingEmailImage,
+  uploadMarketingMmsImage,
+} from "../../../../src/services/marketingMmsImageService";
 import {
   launchImageLibraryAsync,
   requestMediaLibraryPermissionsAsync,
@@ -2029,6 +2032,61 @@ export default function ComposeCampaignRoute(): React.ReactElement {
     }
   }, [brandId, mmsMedia.length]);
 
+  // #4656 — the email editor's ⋮ "Image": pick ONE photo, upload it to the
+  // brand's marketing-email folder, resolve its verified public URL (the editor
+  // inserts it). Null when cancelled or failed; the reason is already shown.
+  const handlePickEmailImage = useCallback(async (): Promise<string | null> => {
+    if (brandId === null) return null;
+    try {
+      let picked: { uri: string; mimeType?: string | null; fileName?: string | null; fileSize?: number | null; objectUrl: string | null } | null = null;
+      if (Platform.OS === "web") {
+        const result = await pickBrowserFiles({
+          accept: "image/jpeg,image/png,image/gif",
+          maxFiles: 1,
+          multiple: false,
+          validate: false,
+        });
+        const file: BrowserPickedFile | undefined = result.files[0];
+        if (result.canceled || file === undefined) return null;
+        picked = { uri: file.uri, mimeType: file.mimeType, fileName: file.name, fileSize: file.size, objectUrl: file.objectUrl };
+      } else {
+        const permission = await requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          setErrorBanner("Photo library permission is needed to add a photo.");
+          return null;
+        }
+        const result = await launchImageLibraryAsync({
+          mediaTypes: ["images"],
+          allowsEditing: false,
+          quality: 0.85,
+          allowsMultipleSelection: false,
+        });
+        const asset = result.assets?.[0];
+        if (result.canceled || asset === undefined) return null;
+        picked = { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName, fileSize: asset.fileSize, objectUrl: null };
+      }
+      try {
+        const url = await uploadMarketingEmailImage(brandId, {
+          uri: picked.uri,
+          mimeType: picked.mimeType,
+          fileName: picked.fileName,
+          fileSize: picked.fileSize,
+        });
+        setIsDirty(true);
+        return url;
+      } finally {
+        if (picked.objectUrl !== null) revokeBrowserPickedFiles([{ objectUrl: picked.objectUrl }]);
+      }
+    } catch (err) {
+      setErrorBanner(
+        err instanceof BrandCoverError || err instanceof Error
+          ? err.message
+          : "Couldn't add that photo. Try another.",
+      );
+      return null;
+    }
+  }, [brandId]);
+
   const handleRemoveMms = useCallback(
     (key: string): void => {
       const removed = mmsMedia.find((m) => m.key === key);
@@ -2634,6 +2692,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                       onErrorToast={(msg) => setErrorBanner(msg)}
                       onAddForm={embeddedForm === null ? openFormPicker : undefined}
                       formattingShown={methodCardsFlow || typingMode}
+                      onPickImage={brandId === null ? undefined : handlePickEmailImage}
                     />
                   </View>
                 ) : sharedMessageShown ? (

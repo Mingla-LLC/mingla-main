@@ -69,6 +69,8 @@ import {
 } from "./composerChipHtml";
 import { type EventChipSize } from "./tiptapNodes/EventChip.web";
 import { EventChipWithResize } from "./tiptapNodes/EventChipResizable.web";
+import { EmailImage } from "./tiptapNodes/EmailImage.web";
+import { isMarketingEmailImageUrl } from "../../../services/marketing/emailImageToken";
 import { PersonalizationChip } from "./tiptapNodes/PersonalizationChip.web";
 import { color } from "../../../constants/designSystem";
 
@@ -135,6 +137,15 @@ export interface RichEditorFormatState {
  * non-chip fragments (e.g., `insertLink` output).
  */
 function insertChipOrHtml(editor: Editor, html: string): void {
+  // #4656 — a photo. Its own node, so Tiptap keeps it (raw <img> is dropped).
+  const imageMatch = html.match(/<img\b[^>]*?\bdata-image-src="([^"]+)"[^>]*>/i);
+  if (imageMatch !== null && imageMatch[1] !== undefined) {
+    const src = imageMatch[1].replace(/&amp;/g, "&");
+    if (isMarketingEmailImageUrl(src)) {
+      editor.chain().focus().insertContent({ type: "emailImage", attrs: { src } }).run();
+    }
+    return;
+  }
   // Event chip — capture data-event-id, data-cta, data-size, title.
   //
   // ORCH-0891 M1 fix: use GREEDY match `[\s\S]*` (not lazy `[\s\S]*?`) for
@@ -298,6 +309,8 @@ export const RichEditor = React.forwardRef<RichEditorHandle, RichEditorProps>(
         // node's renderHTML — round-trip through htmlToTokenString
         // unaffected. Per SPEC §3.5.5 + DESIGN_SPEC §6.
         EventChipWithResize,
+        // #4656 — photos in the email (block atom; see EmailImage.web.ts).
+        EmailImage,
         PersonalizationChip,
       ],
       content: initialContent,
