@@ -1,6 +1,11 @@
 'use client'
 
 import type { ReactNode } from 'react'
+// #4238: the host demo's confirmation carries the Mingla Host nudge (same component as /apply/<slug>/booked).
+import { BookedNudge, HOST_GET_URL } from '@/components/forms/booked-nudge'
+import { ComputerQr } from '@/components/forms/booked-nudge-client'
+import { resolveBusinessType } from '@/lib/forms/business-type'
+import { sessionUtm } from '@/lib/forms/utm'
 
 export interface EmbeddedSummaryData {
   name: string
@@ -19,7 +24,7 @@ export type EmbeddedScheduleStateProps =
   | { kind: 'security'; name: string; email: string; phone: string; onEmail: (value: string) => void; onPhone: (value: string) => void }
   | { kind: 'unavailable'; firstName: string; phone: string; summary: EmbeddedSummaryData; onRetry: () => void }
   | { kind: 'confirming'; title: string; summary: EmbeddedSummaryData }
-  | { kind: 'done'; icon: ReactNode; firstName: string; when: string; durationMinutes: number; email: string; phone: string; headingRef: React.RefObject<HTMLHeadingElement | null> }
+  | { kind: 'done'; icon: ReactNode; firstName: string; when: string; durationMinutes: number; email: string; phone: string; headingRef: React.RefObject<HTMLHeadingElement | null>; audience?: 'host' | 'creator' | 'local'; formIcp?: string; handoffIcp?: string }
 
 function Summary({ summary }: { summary: EmbeddedSummaryData }) {
   return (
@@ -95,6 +100,16 @@ export function EmbeddedScheduleState(props: EmbeddedScheduleStateProps) {
       <p className="booked-when">{props.when} · {props.durationMinutes} minutes on Google Meet.</p>
       <p className="muted">We sent the invite to <b>{props.email}</b>. Kunle will call <b>{props.phone}</b> before the demo to confirm. Reminders arrive a day, two hours and 15 minutes before.</p>
       <p className="muted">Need another time? Use the link in your invite.</p>
+      {props.audience === undefined || props.audience === 'host' ? (
+        <BookedNudge light type={embeddedBusinessType(props.formIcp, props.handoffIcp)} qr={<ComputerQr value={HOST_GET_URL} />} />
+      ) : null}
     </div>
   )
+}
+
+/** The form's ICP first, then the booking handoff's, then the ad's utm_content prefix, else generic. */
+function embeddedBusinessType(formIcp?: string, handoffIcp?: string) {
+  let utmContent: string | undefined
+  try { utmContent = sessionUtm().content } catch { utmContent = undefined }
+  return resolveBusinessType({ handoffIcp: formIcp || handoffIcp, utmContent })
 }
