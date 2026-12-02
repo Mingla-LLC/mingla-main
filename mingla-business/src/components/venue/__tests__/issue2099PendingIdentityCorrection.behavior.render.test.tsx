@@ -213,32 +213,26 @@ jest.mock("../../ui/IconChrome", () => {
 jest.mock("../../ui/ShareModal", () => ({ __esModule: true, ShareModal: (): null => null }));
 jest.mock("../../ui/Toast", () => ({ __esModule: true, Toast: (): null => null }));
 
-// BOTH suite shells render identifiable host nodes, so H-1…H-5 can assert
-// WHICH BRANCH the page took. An unbound `brandId` fixture would silently drop
-// a "stay" case into the non-stay branch and prove nothing.
-// #4490 venue owners: the route mounts both shells through LazyVenueSuites
-// (the Host venue owner); hand it the shell stubs below, synchronously.
+// The suite shell renders an identifiable host node per venue kind, so H-1…H-5
+// can assert WHICH KIND the page mounted. An unbound `brandId` fixture would
+// silently drop a "stay" case into the non-stay branch and prove nothing.
+// #4490 venue owners: the route mounts the shell through LazyVenueSuites (the
+// Host venue owner); hand it the shell stub below, synchronously.
+// [TEST-MOD-APPROVED #4691] hotels open in VenueSuiteShell (the Stay workspace
+// is retired); the route tells it `isStay`, which the stub reports.
 jest.mock("../host/LazyVenueSuites", () => ({
   __esModule: true,
-  StaySuiteShell: (props: Record<string, unknown>) =>
-    (jest.requireMock("../../stay/StaySuiteShell") as { StaySuiteShell: (p: Record<string, unknown>) => unknown }).StaySuiteShell(props),
   VenueSuiteShell: (props: Record<string, unknown>) =>
     (jest.requireMock("../VenueSuiteShell") as { VenueSuiteShell: (p: Record<string, unknown>) => unknown }).VenueSuiteShell(props),
 }));
-jest.mock("../../stay/StaySuiteShell", () => {
-  const ReactActual = require("react") as typeof React;
-  return {
-    __esModule: true,
-    StaySuiteShell: () =>
-      ReactActual.createElement("StaySuiteShellStub", { testID: "stay-suite-shell-stub" }),
-  };
-});
 jest.mock("../VenueSuiteShell", () => {
   const ReactActual = require("react") as typeof React;
   return {
     __esModule: true,
-    VenueSuiteShell: () =>
-      ReactActual.createElement("VenueSuiteShellStub", { testID: "venue-suite-shell-stub" }),
+    VenueSuiteShell: (props: { isStay?: boolean }) =>
+      props.isStay === true
+        ? ReactActual.createElement("StayVenueSuiteShellStub", { testID: "stay-suite-shell-stub" })
+        : ReactActual.createElement("VenueSuiteShellStub", { testID: "venue-suite-shell-stub" }),
   };
 });
 jest.mock("../VenueModulePillRow", () => ({

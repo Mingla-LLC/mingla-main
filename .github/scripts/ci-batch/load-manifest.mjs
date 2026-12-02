@@ -576,11 +576,13 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3969 step 3 profile access: listed migration 20281216003969 (renamed from 20281214003969 to sort after 20281215004490) after 20281215004490 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4238 unfinished forms CI fix: the #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename (they reference forms tables and site_public_form that only skipped #4452/#4640 migrations define); covered by the unfiltered full-chain lanes and the two #4238 pg17 suites; re-sealed.
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+// #4238 social answer: 20281221004238 added to the #1857, #1931 and #2117 expectedFiles (it replays standalone: CREATE OR REPLACE only); re-sealed.
 // #4677 rework: registered the tester adversarial pg17 suite issue_4677_requests_in_work.tester.adversarial and its sidecar beside the implementor suite in the #1931 and #2117 inventories; re-sealed.
 // #4677 merge of origin/main 7b78417604: kept every main registration and renumbered the #4677 migrations to 20281223004677 and 20281223014677 (after the queued 20281222004691) in the #1857, #1931 and #2117 lanes; re-sealed.
 // #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; the #4677 migrations still sort last (20281223004677, 20281223014677); re-sealed.
 // #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations in the #1857, #1931 and #2117 lanes; re-sealed.
-export const BOOTSTRAP_SHA256 = "95b742620c1767e418bbd7dee32d869f98f8705391582f08ac96c30a13893518";
+// #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
+export const BOOTSTRAP_SHA256 = "21bc87356d30870441de30ac7f4e5f3dacb852cad5a06dadb8cb3ec1751e7076";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

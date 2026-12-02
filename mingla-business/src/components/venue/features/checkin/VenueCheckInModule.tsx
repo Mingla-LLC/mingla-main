@@ -10,6 +10,8 @@
  * Scan opens the camera screen. Results come from `venueCheckInResult`.
  * Usable end to end by the check-in-only role (no money buttons beyond the
  * gate sale it is allowed to make).
+ * #4691: a venue that sells rooms gets a "Rooms" section above the door
+ * scanner (find a room guest, give a room, check in, check out).
  */
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -40,6 +42,7 @@ import { Sheet } from "../../../ui/Sheet";
 import { Skeleton } from "../../../ui/Skeleton";
 import { ScrollView } from "../../../../wrappers/SmartScrollView";
 import { dayHeadline } from "../today/todayModel";
+import { StayFrontDeskCheckIn } from "../today/StayFrontDesk";
 import { ScanCamera, scanCameraSupported } from "./ScanCamera";
 import { checkInResultView, doorErrorCopy, matchTypedCode, memberIdFromCode, type CheckInAction } from "./venueCheckInResult";
 import { VenueMemberCheckIn } from "./VenueMemberCheckIn";
@@ -112,6 +115,8 @@ export function VenueCheckInModule({ brandId, venueId }: VenueCheckInModuleProps
   const hourOn = featureSet?.by_the_hour?.enabled === true;
   const membersOn = featureSet?.memberships?.enabled === true;
   const guestListOn = featureSet?.guest_list?.enabled === true;
+  // #4691 — a venue that sells rooms checks room guests in above the door scanner.
+  const roomsOn = featureSet?.stays?.enabled === true;
   // #4490 spec 08 §13: door sales work with or without the Till. The one
   // switch (venueOrderEntry, as for the order pad): Till off → the gate sale
   // sheet as before O1; Till on → the Till's Entry tab.
@@ -421,7 +426,7 @@ export function VenueCheckInModule({ brandId, venueId }: VenueCheckInModuleProps
   }
   if (listQuery.isError || list === undefined) {
     const err = listQuery.error === null ? null : toVenueOfferError(listQuery.error);
-    return (
+    const failed = (
       <CenteredState
         title="Couldn't load the gate list"
         body={err !== null && err.code !== "unknown" && err.code !== "network" ? doorErrorCopy(err.code) : "Check your connection and try again."}
@@ -430,6 +435,14 @@ export function VenueCheckInModule({ brandId, venueId }: VenueCheckInModuleProps
       >
         <Button label="Try again" variant="secondary" size="md" onPress={() => void listQuery.refetch()} />
       </CenteredState>
+    );
+    // #4691: the front desk reads its own day, so a hotel keeps it when the gate list fails.
+    if (!roomsOn) return failed;
+    return (
+      <View style={styles.host}>
+        <StayFrontDeskCheckIn brandId={brandId} venueId={venueId} />
+        {failed}
+      </View>
     );
   }
 
@@ -837,6 +850,8 @@ export function VenueCheckInModule({ brandId, venueId }: VenueCheckInModuleProps
       {liveOffers.length === 0 && !offersQuery.isLoading ? (
         <Text style={styles.hint}>Sell at the gate opens once an Entry offer is live.</Text>
       ) : null}
+
+      {roomsOn ? <StayFrontDeskCheckIn brandId={brandId} venueId={venueId} /> : null}
 
       <View style={styles.tiles}>
         <KpiTile label="In the venue" value={admitted + ticketsIn} sub={pool !== null ? `of ${pool.dailyLimit.toLocaleString("en-GB")} today` : undefined} style={styles.tile} testID="venue-checkin-tile-in" />

@@ -147,7 +147,6 @@ jest.mock("../../../src/components/brand/VenueClaimFeedbackSheet", () =>
 jest.mock("../../../src/components/brand/VenueClaimStatusBanner", () =>
   mockNullComponent("VenueClaimStatusBanner"),
 );
-jest.mock("../../../src/components/stay/StaySuiteShell", () => mockNullComponent("StaySuiteShell"));
 jest.mock("../../../src/components/venue/VenueIdentityBand", () =>
   mockNullComponent("VenueIdentityBand"),
 );

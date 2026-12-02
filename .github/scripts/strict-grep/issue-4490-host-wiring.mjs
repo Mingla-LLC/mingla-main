@@ -279,12 +279,13 @@ const PINS = [
     matches: [/\/\/ SHARE-NON-CONTENT:receipt\n\s*await Share\.share\(\{ message \}\);/],
     why: "the booking 'tell your group' share is classified for the #1615 gate",
   },
-  // venueClickTestFixes (Stay workspace round 4J)
+  // #4691: the Stay workspace is retired; a hotel opens in the venue shell,
+  // which reads Rooms as on while its features load (no flicker).
   {
-    id: "stay-settings-stacked",
-    file: `${BIZ}/src/components/stay/StaySuiteShell.tsx`,
-    contains: ['layout="stacked"', "setRequestLeave(requestLeave)", "setRequestLeave(null)", '"beforeunload"'],
-    why: "Stay Settings keeps the features panel single-column and registers and clears the page-exit gate",
+    id: "hotel-loading-frame-keeps-rooms",
+    file: `${BIZ}/src/components/venue/VenueSuiteShell.tsx`,
+    contains: ["backfilledFeatureSet({ reservationsEnabled, isStay })", "const sellsRooms = features.stays.enabled;"],
+    why: "a hotel's loading frame keeps Rooms on, so the Rooms module and tabs never flicker off",
   },
   {
     id: "features-panel-auto",
@@ -429,18 +430,6 @@ const PINS = [
     matches: [/=== "stations"[\s\S]{0,80}push\(stationHref\(venueId\)/],
     absentMatches: [/StationScreen/],
     why: "the venue shell opens the station route from the rail and ?module=stations, with a static launcher (O3 A2)",
-  },
-  {
-    id: "stations-shell-routing-stay",
-    file: `${BIZ}/src/components/stay/StaySuiteShell.tsx`,
-    contains: [
-      'import { stationHref, StationsLauncher } from "../venue/station/StationsLauncher";',
-      "stationsDeepLinkRef",
-      "venueAccess.canKitchen === true",
-    ],
-    matches: [/=== "stations"[\s\S]{0,80}push\(stationHref\(venueId\)/],
-    absentMatches: [/StationScreen/],
-    why: "the Stay shell opens the station route from the rail and ?module=stations, with a static launcher (O3 A2)",
   },
   // tillRequestIds (08-O3 fix 4, O3-S2): venue-till refuses a clientRequestId that
   // is not a UUID, and randomId() is not one on Hermes, so every Till payment and

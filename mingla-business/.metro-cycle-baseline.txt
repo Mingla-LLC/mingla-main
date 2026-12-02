@@ -78,8 +78,11 @@ src/hooks/useBrandListShim.ts | src/hooks/useBrands.ts | src/hooks/useCurrentBra
 # the chunk the shell is already part of, so nothing is evaluated twice; the
 # alternative (static imports in the shells) would load every feature module
 # in the shells' render suites. Remove when the shells stop being lazy hosts.
-src/components/stay/StaySuiteShell.tsx | src/components/venue/VenueMenuModule.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
-src/components/stay/StaySuiteShell.tsx | src/components/venue/VenueReservationsModule.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
-src/components/stay/StaySuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
+# #4691: the Stay workspace (StaySuiteShell) is retired and hotels open in
+# VenueSuiteShell, so the same two Menu / Reservations cycles are now walked
+# through the venue shell instead (no new edge: VenueSuiteShell already
+# imported both statically and is itself in the owner chunk).
+src/components/venue/VenueMenuModule.tsx | src/components/venue/VenueSuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
+src/components/venue/VenueReservationsModule.tsx | src/components/venue/VenueSuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
 src/components/venue/VenueSettingsModule.tsx | src/components/venue/VenueSuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
 src/components/venue/VenueSuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts

@@ -151,7 +151,8 @@ jobs:
           npx eslint
           src/components/suite/SuiteDesktopShell.tsx
           src/components/venue/VenueSuiteShell.tsx
-          src/components/stay/StaySuiteShell.tsx
+          src/components/stay/StayReadinessCard.tsx
+          src/components/stay/StayRulesSettings.tsx
           src/components/stay/StayReservationsModule.tsx
           src/components/stay/StayInventoryManager.tsx
           src/constants/designSystem.ts

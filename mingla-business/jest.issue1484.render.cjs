@@ -35,11 +35,12 @@ module.exports = {
     ],
   },
   testMatch: [
-    "**/__tests__/staySuiteShell.issue1484.desktopShell.render.test.tsx",
+    // #4691: the Stay workspace's own shell suites retired with it (hotels open
+    // in the venue layout); its readiness card and Settings form are covered
+    // in stayManagerUx.issue1532 and the venue suites.
     // #4490 08-O5 part A: the step-up PIN pad inside the sheet that asked.
     "**/__tests__/tillPin.issue4490.o5a.render.test.tsx",
     "**/__tests__/stayInventoryManager.issue1484.formMeasure.render.test.tsx",
-    "**/__tests__/stayLifecycleLayout.issue1944.render.test.tsx",
     // TESTER-owned adversarial suite (issue #1484 verdict). Registered here so
     // it runs in the SAME `Issue #1484 Stay Desktop Shell` workflow job and is
     // never dark — the exact failure mode this branch had to report for

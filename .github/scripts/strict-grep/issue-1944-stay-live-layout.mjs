@@ -9,12 +9,17 @@ const root = path.resolve(
   "../../..",
 );
 
+// #4691: the Stay workspace is retired; hotels open in the venue layout. The
+// live/not-live layout now lives in the Overview readiness card (hidden once
+// live, Publish in the card on desktop and pinned on phone) and Settings ›
+// Stay rules (an in-flow save inside the venue Settings scroll).
 const paths = {
-  shell: "mingla-business/src/components/stay/StaySuiteShell.tsx",
+  card: "mingla-business/src/components/stay/StayReadinessCard.tsx",
+  rules: "mingla-business/src/components/stay/StayRulesSettings.tsx",
   actionBar: "mingla-business/src/components/stay/StayActionBar.tsx",
   renderTest:
-    "mingla-business/src/components/stay/__tests__/stayLifecycleLayout.issue1944.render.test.tsx",
-  jestConfig: "mingla-business/jest.issue1484.render.cjs",
+    "mingla-business/src/components/stay/__tests__/stayManagerUx.issue1532.render.test.tsx",
+  jestConfig: "mingla-business/jest.issue1532.render.cjs",
 };
 
 function need(source, token, label, failures) {
@@ -27,31 +32,32 @@ function forbid(source, token, label, failures) {
 
 export function check(files) {
   const failures = [];
-  const shell = files.shell ?? "";
+  const card = files.card ?? "";
+  const rules = files.rules ?? "";
   const actionBar = files.actionBar ?? "";
   const renderTest = files.renderTest ?? "";
   const jestConfig = files.jestConfig ?? "";
 
   for (const token of [
     'settings?.booking_state === "active" && liveSupply',
-    "Manage your live Stay",
-    'testID="stay-live-management"',
-    'testID="stay-management-grid"',
-    "!isActive && isWideDesktop",
-    "!isActive && !isWideDesktop",
+    "} else if (!isActive) {",
+    'testID="stay-readiness-grid"',
+    "isWideDesktop ? (\n          <View style={styles.publishRow}>",
+    "!isWideDesktop &&\n    !isActive &&",
     'testID="stay-overview-action-bar"',
-    'testID="stay-settings-action-bar"',
-    'testID="stay-settings-scroll"',
-    'testID="stay-settings-save"',
+    'testID="stay-publish"',
   ]) {
-    need(shell, token, "Stay lifecycle/layout shell", failures);
+    need(card, token, "Stay lifecycle/layout card", failures);
   }
   forbid(
-    shell,
+    card,
     'label={isActive ? "Stay is live" : "Publish Stay"}',
     "live Stay publish pseudo-action",
     failures,
   );
+  need(rules, 'testID="stay-settings-save"', "Stay rules in-flow save", failures);
+  forbid(rules, "<StayActionBar", "Stay rules in-flow save", failures);
+  forbid(rules, "<ScrollView", "Stay rules in-flow save (the venue Settings scroll owns it)", failures);
 
   for (const token of [
     'position: "absolute"',
@@ -64,22 +70,15 @@ export function check(files) {
   }
 
   for (const token of [
-    "[1024, 1440, 1920]",
-    "suiteFormMaxWidth",
-    'hasAncestor(save as RenderTreeNode, "stay-settings-scroll")',
-    'byTestId(tree, "stay-settings-action-bar")',
-    'byTestId(tree, "stay-overview-action-bar")',
-    'byTestId(tree, "stay-publish")',
-    '"Manage your live Stay"',
-    '"Ready to publish"',
-    "mockSavePending = true",
-    "mockSaveError = true",
+    "<StayReadiness",
+    'const tree = await mount(<StayRulesSettings venueId="v" />);',
+    'testID === "stay-settings-summary"',
   ]) {
-    need(renderTest, token, "append-only issue #1944 render proof", failures);
+    need(renderTest, token, "issue #1944 render proof", failures);
   }
   need(
     jestConfig,
-    "stayLifecycleLayout.issue1944.render.test.tsx",
+    "stayManagerUx.issue1532.render.test.tsx",
     "issue #1944 CI-wired Jest registration",
     failures,
   );
@@ -103,31 +102,16 @@ function selfTest() {
     throw new Error(`baseline invalid:\n${baseline.join("\n")}`);
   }
   const reversions = [
-    [
-      "shell",
-      "Manage your live Stay",
-      "Ready to publish",
-      "Manage your live Stay",
-    ],
-    [
-      "shell",
-      "!isActive && isWideDesktop",
-      "!isActive",
-      "!isActive && isWideDesktop",
-    ],
-    [
-      "shell",
-      "!isActive && !isWideDesktop",
-      "!isActive",
-      "!isActive && !isWideDesktop",
-    ],
+    ["card", "} else if (!isActive) {", "} else {", "} else if (!isActive) {"],
+    ["card", 'testID="stay-overview-action-bar"', "", 'testID="stay-overview-action-bar"'],
+    ["rules", "  return (\n    <View style={styles.root}", "  return (\n    <ScrollView style={styles.root}", "<ScrollView"],
     [
       "actionBar",
       "if (keyboardVisible) return null",
       "",
       "if (keyboardVisible) return null",
     ],
-    ["renderTest", "[1024, 1440, 1920]", "[1440]", "[1024, 1440, 1920]"],
+    ["renderTest", 'const tree = await mount(<StayRulesSettings venueId="v" />);', "", "<StayRulesSettings venueId="],
   ];
   for (const [key, from, to, expected] of reversions) {
     const broken = { ...valid, [key]: valid[key].replace(from, to) };
