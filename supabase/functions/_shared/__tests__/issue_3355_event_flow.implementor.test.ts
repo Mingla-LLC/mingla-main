@@ -2147,3 +2147,27 @@ Deno.test("bundle 5: a swept approval is closed with the same tool row, once, so
     /\.filter\(\(message\) => message\.role === "tool"\)[\s\S]*?\?\.pending_action_id,/,
   );
 });
+
+// #4711 rework (tester P1-1): Nigeria saved as the bank country (the brand now
+// has NGN), but the payments step failed. The flow must pass on the not-ready
+// sentence, never "Saved and checked".
+Deno.test("#4711 Nigeria saved but payments not ready: the flow says so, not 'Saved and checked'", async () => {
+  const world = noCurrencyWorld();
+  const store = new MemoryStore();
+  await toTicketKind(world, store);
+  await answer(world, store, (r) => choice(r, "paid"));
+  await answer(world, store, (r) => choice(r, "continue"));
+  const pick = await answer(world, store, (r) => form(r, { choices: ["Nigeria (NGN)"] }));
+  assertEquals(pick.kind, "propose");
+  world.brand.default_currency = "NGN";
+  const next = await confirmFailed(
+    world,
+    store,
+    "set_brand_payout_country",
+    "Nigeria is saved as the bank country, but online payments for this brand aren't ready yet. Mingla has been told and will fix it.",
+  );
+  assert(next.kind === "artefact");
+  assertEquals(next.artefact.step_key, "event_ticket_details");
+  assertMatch(next.text, /Nigeria is saved as the bank country, but online payments for this brand aren't ready yet\. Mingla has been told/);
+  assertNotMatch(next.text, /Saved and checked|nothing was changed/i);
+});

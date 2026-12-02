@@ -67,6 +67,7 @@ import {
   saveBrandPaystackRecipient,
 } from "./recipient.ts";
 import { evaluateBusinessNativeVersion } from "../_shared/appVersionPolicy.ts";
+import { logError } from "../_shared/structuredLog.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1382,10 +1383,17 @@ export const brandPaystackOnboardHandler = async (
             ...(errorCode ? { error_code: errorCode } : {}),
             ...(safeReason ? { safe_reason: safeReason } : {}),
           };
+          // #4711: a failed or unproven stamp leaves the brand unable to sell
+          // online, so it goes to monitoring (structured log + Sentry).
           if (
             outcome === "stamp_failed" || outcome === "stamp_outcome_unknown"
-          ) console.error(JSON.stringify(event));
-          else console.info(JSON.stringify(event));
+          ) {
+            logError(
+              "paystack_onboarding_auto_stamp",
+              new Error(`paystack_onboarding_auto_stamp:${outcome}`),
+              { fn: "brand-paystack-onboard", brandId, ...event },
+            );
+          } else console.info(JSON.stringify(event));
         },
       },
     );

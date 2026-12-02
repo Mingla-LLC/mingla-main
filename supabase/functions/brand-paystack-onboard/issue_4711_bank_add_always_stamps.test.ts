@@ -28,7 +28,11 @@ interface Recorded {
   stampBodies: Array<Record<string, unknown>>;
   brandUpdates: Array<Record<string, unknown>>;
   logs: string[];
+  sentryPosts: string[];
 }
+
+// #4711 rework (P3-1): how the stamp RPC answers in the next run.
+const STAMP = { fail: false };
 
 function jsonRes(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -84,7 +88,14 @@ async function routedFetch(
   }
   if (path === "/rest/v1/rpc/stamp_payout_hold_cutover") {
     recorded.stampBodies.push(body);
+    if (STAMP.fail) {
+      return jsonRes({ code: "P0001", message: "stamp refused", details: null, hint: null }, 400);
+    }
     return jsonRes("flipped");
+  }
+  if (url.hostname === "sentry.issue4711.test") {
+    recorded.sentryPosts.push(text);
+    return jsonRes({ id: "x" });
   }
   if (url.hostname === "api.paystack.co" && path === "/bank/resolve") {
     return jsonRes({
@@ -115,7 +126,7 @@ async function runBankAdd(
   }
   Deno.env.delete("PAYSTACK_PAYOUT_HOLD_ONBOARD_FLIP");
 
-  const recorded: Recorded = { stampBodies: [], brandUpdates: [], logs: [] };
+  const recorded: Recorded = { stampBodies: [], brandUpdates: [], logs: [], sentryPosts: [] };
   const originalFetch = globalThis.fetch;
   const originalInfo = console.info;
   const originalError = console.error;
@@ -209,5 +220,34 @@ Deno.test({
       },
     }));
     assertStamped(status, recorded);
+  },
+});
+
+Deno.test({
+  name: "#4711 rework P3-1: a failed bank-add stamp goes to monitoring (structured error + Sentry), not only console.error",
+  ...SANITIZE,
+  fn: async () => {
+    STAMP.fail = true;
+    Deno.env.set("SENTRY_DSN", "https://publickey@sentry.issue4711.test/4711");
+    try {
+      const { status, recorded } = await runBankAdd(undefined);
+      assertEquals(status, 200, "the bank add still succeeds");
+      assertEquals(recorded.stampBodies.length, 1);
+      // Telemetry is fire-and-forget: let the Sentry post land.
+      for (let i = 0; i < 20 && recorded.sentryPosts.length === 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const structured = recorded.logs.find((line) =>
+        line.includes('"level":"error"') &&
+        line.includes('"message":"paystack_onboarding_auto_stamp"') &&
+        line.includes('"outcome":"stamp_failed"')
+      );
+      assert(structured, `expected a structured error log; logs: ${recorded.logs.join("\n")}`);
+      assertEquals(recorded.sentryPosts.length, 1, "one Sentry event");
+      assert(recorded.sentryPosts[0].includes("paystack_onboarding_auto_stamp:stamp_failed"));
+    } finally {
+      STAMP.fail = false;
+      Deno.env.delete("SENTRY_DSN");
+    }
   },
 });

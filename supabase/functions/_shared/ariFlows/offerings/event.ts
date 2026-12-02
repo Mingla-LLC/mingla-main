@@ -1575,9 +1575,23 @@ const ticketDetailsStep: StepDefinition = {
       };
     }
     const example = paid ? examplePrice(currency ?? "GBP") : "";
+    // #4711: the bank country saved but its payments step failed (Nigeria):
+    // say that, not "Saved and checked".
+    const partlyFailed = proposed && currency && ctx.trigger === "confirm" &&
+        ctx.failed?.tool_name === PAYOUT_COUNTRY_TOOL
+      ? assertOwnerCopy(ctx.failed.message, {
+        fallback: `${ctx.brandName}'s prices are in ${
+          currencyWords(currency)
+        }, but online payments aren't ready yet.`,
+        surface: "flow_text",
+        mode: "prose",
+      })
+      : null;
     return {
       done: false,
-      ...(proposed && currency && ctx.trigger === "confirm"
+      ...(partlyFailed
+        ? { note: partlyFailed }
+        : proposed && currency && ctx.trigger === "confirm"
         ? {
           note: `Saved and checked: ${ctx.brandName}'s prices are in ${
             currencyWords(currency)

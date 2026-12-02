@@ -19,7 +19,13 @@ import { RETIRED_PAGE_REDIRECTS, isRetiredPageId, redirectHash } from "../lib/ad
 import { canOpenPage, resolveRoute, visibleNavGroups } from "../lib/access.js";
 import { breadcrumbFor } from "../lib/shellNav.js";
 import { needsYouToday } from "../lib/dashboardToday.js";
-import { venueClaimsWaitingState, venueClaimsWaitingTitle } from "../lib/venueClaimsWaiting.js";
+import {
+  VENUE_CLAIMS_COUNT_EVENT,
+  latestVenueClaimsCount,
+  publishVenueClaimsCount,
+  venueClaimsWaitingState,
+  venueClaimsWaitingTitle,
+} from "../lib/venueClaimsWaiting.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
@@ -155,5 +161,47 @@ describe("#4711 5 — one count, refreshed after a review", () => {
     assert.ok(hook.includes("window.addEventListener(VENUE_CLAIMS_CHANGED, refresh);"));
     const claims = stripComments(read("pages/ClaimsPage.jsx"));
     assert.match(claims, /const data = await reviewClaim\(venueId, action, opts\);\s*announceVenueClaimsChange\(\);/);
+  });
+});
+
+// #4711 rework (tester P2-1): the menu badge and the Brands tab used to keep
+// their own answers, so after a review the copy that lost the in-flight race
+// kept the old number for up to 60 s. Now every answer goes to one count.
+// FAILS-ON-REVERT: a hook that shows only its own poll.data fails the source
+// check; a publish that does not tell every listener fails the store check.
+describe("#4711 6 — one shared count: after a review every badge updates together", () => {
+  it("a published count reaches every surface at once, and only real changes are announced", () => {
+    const hadWindow = Object.hasOwn(globalThis, "window");
+    const previous = globalThis.window;
+    globalThis.window = new EventTarget();
+    try {
+      const menuBadge = [];
+      const brandsTab = [];
+      window.addEventListener(VENUE_CLAIMS_COUNT_EVENT, (e) => menuBadge.push(e.detail));
+      window.addEventListener(VENUE_CLAIMS_COUNT_EVENT, (e) => brandsTab.push(e.detail));
+      publishVenueClaimsCount(3);
+      publishVenueClaimsCount(3); // the second copy's identical answer: no event
+      publishVenueClaimsCount(2); // a claim was approved
+      publishVenueClaimsCount("nope");
+      publishVenueClaimsCount(-1);
+      assert.deepEqual(menuBadge, [3, 2]);
+      assert.deepEqual(brandsTab, [3, 2]);
+      assert.equal(latestVenueClaimsCount(), 2);
+    } finally {
+      if (hadWindow) globalThis.window = previous;
+      else delete globalThis.window;
+    }
+  });
+  it("every copy of the hook publishes what it reads and shows the shared count", () => {
+    const hook = stripComments(read("hooks/useVenueClaimsWaiting.js"));
+    assert.match(hook, /async function loadAndPublish\(\) \{\s*const count = await countPendingClaims\(\);\s*publishVenueClaimsCount\(count\);\s*return count;\s*\}/);
+    assert.ok(hook.includes("useOpsPoll(loadAndPublish,"));
+    assert.ok(hook.includes("const [shared, setShared] = useState(latestVenueClaimsCount);"));
+    assert.ok(hook.includes("window.addEventListener(VENUE_CLAIMS_COUNT_EVENT, onCount);"));
+    assert.ok(hook.includes("data: shared ?? poll.data"));
+    // The menu, the Brands tab and the Dashboard all read this one hook.
+    for (const file of ["components/layout/Sidebar.jsx", "pages/BrandsPage.jsx", "pages/OverviewPage.jsx"]) {
+      assert.ok(read(file).includes("useVenueClaimsWaiting()"), file);
+    }
   });
 });

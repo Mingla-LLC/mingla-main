@@ -17,7 +17,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import type { AgentTool, AgentToolDefinition } from "./agentToolHelpers.ts";
-import { invokeFn, isUuid, ToolError } from "./agentToolHelpers.ts";
+import { isUuid, ToolError } from "./agentToolHelpers.ts";
 import { payoutRailFor } from "./payoutCountries.ts";
 import { brandSetupRoute } from "./readinessCatalog.ts";
 import { logError } from "./structuredLog.ts";
@@ -104,12 +104,23 @@ export async function executeSetBrandPayoutCountry(
 }
 
 export const NIGERIA_PAYMENTS_NOT_READY_MESSAGE =
-  "Nigeria is saved as the bank country, but online payments for this brand aren't ready yet. Mingla has been told and will fix it, so there's nothing the host needs to do.";
+  "Nigeria is saved as the bank country, but online payments for this brand aren't ready yet. Mingla has been told and will fix it.";
+
+/** #4711 rework (P3-2): select_provider refused the caller (401/403). */
+export const NIGERIA_PAYOUTS_NEED_OWNER_MESSAGE =
+  "Nigeria is saved as the bank country, but you can't turn on Nigerian payments for this brand. Ask a brand owner or admin to set the bank country.";
+
+function invokeStatus(error: unknown): number | null {
+  const status = (error as { context?: { status?: unknown } } | null)?.context?.status;
+  return typeof status === "number" ? status : null;
+}
 
 /**
  * #4711 — select_provider stamps the Nigerian payout-hold cutover, which is
  * what lets the brand sell online. It is tried twice; a second failure is a
- * server error (logged to monitoring) and a ToolError, never a success.
+ * server error (logged to monitoring) and a ToolError, never a success. A
+ * refusal of the caller (401/403) is a permission answer, not an outage: it
+ * is not retried and raises no alert.
  */
 async function selectNigerianProviderOrThrow(
   client: SupabaseClient,
@@ -118,13 +129,26 @@ async function selectNigerianProviderOrThrow(
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      await invokeFn(client, "brand-paystack-onboard", { action: "select_provider", brand_id: brandId });
-      return;
+      const { error } = await client.functions.invoke("brand-paystack-onboard", {
+        body: { action: "select_provider", brand_id: brandId },
+      });
+      if (!error) return;
+      const status = invokeStatus(error);
+      if (status === 401 || status === 403) {
+        throw new ToolError("NIGERIA_PAYOUTS_NEED_OWNER", NIGERIA_PAYOUTS_NEED_OWNER_MESSAGE, {
+          user_reason: "Only a brand owner or admin can turn on Nigerian payments.",
+        });
+      }
+      lastError = error;
     } catch (error) {
+      if (error instanceof ToolError && error.code === "NIGERIA_PAYOUTS_NEED_OWNER") throw error;
       lastError = error;
     }
   }
-  logError("ari_nigeria_select_provider_failed", lastError, {
+  const detail = lastError instanceof Error
+    ? lastError.message
+    : String((lastError as { message?: unknown } | null)?.message ?? lastError);
+  logError("ari_nigeria_select_provider_failed", new Error(`select_provider failed twice: ${detail}`), {
     fn: "set_brand_payout_country",
     brandId,
     attempts: 2,

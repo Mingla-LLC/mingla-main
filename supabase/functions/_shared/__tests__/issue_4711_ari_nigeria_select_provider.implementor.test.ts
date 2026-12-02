@@ -10,7 +10,7 @@ import { ToolError } from "../agentToolHelpers.ts";
 
 const BRAND = "47110000-0000-4000-b000-0000000000a1";
 
-function fakeClient(invokeOutcomes: Array<"ok" | "fail">) {
+function fakeClient(invokeOutcomes: Array<"ok" | "fail" | 401 | 403>) {
   const rpcCalls: string[] = [];
   const invoked: Array<{ name: string; body: unknown }> = [];
   let index = 0;
@@ -27,11 +27,12 @@ function fakeClient(invokeOutcomes: Array<"ok" | "fail">) {
           invoked.push({ name, body: options.body });
           const outcome = invokeOutcomes[Math.min(index, invokeOutcomes.length - 1)];
           index++;
-          return Promise.resolve(
-            outcome === "ok"
-              ? { data: { payment_provider: "paystack" }, error: null }
-              : { data: null, error: { message: "Edge Function returned a non-2xx status code" } },
-          );
+          if (outcome === "ok") return Promise.resolve({ data: { payment_provider: "paystack" }, error: null });
+          const status = outcome === "fail" ? 500 : outcome;
+          return Promise.resolve({
+            data: null,
+            error: { message: "Edge Function returned a non-2xx status code", context: { status } },
+          });
         },
       },
     },
@@ -95,3 +96,21 @@ Deno.test("#4711 4 — a non-Nigerian country never calls select_provider", asyn
   assertEquals(f.invoked.length, 0);
   assertEquals(result.payout_provider, "stripe");
 });
+
+for (const status of [401, 403] as const) {
+  Deno.test(`#4711 rework P3-2 — select_provider refusing the caller (${status}) asks for an owner or admin, with no retry and no alert`, async () => {
+    const f = fakeClient([status]);
+    const { lines, result } = await captureErrors(() =>
+      executeSetBrandPayoutCountry({ brand_id: BRAND, country_code: "NG" }, f.client as never)
+    );
+    const error = await assertRejects(() => result, ToolError);
+    assertEquals((error as ToolError).code, "NIGERIA_PAYOUTS_NEED_OWNER");
+    assert((error as ToolError).message.includes("Ask a brand owner or admin to set the bank country"));
+    assertEquals(f.invoked.length, 1, "a refusal is not retried");
+    assertEquals(
+      lines.filter((line) => line.includes("ari_nigeria_select_provider_failed")).length,
+      0,
+      "a permission refusal raises no payments-not-ready alert",
+    );
+  });
+}

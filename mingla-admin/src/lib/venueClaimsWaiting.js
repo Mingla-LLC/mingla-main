@@ -4,6 +4,28 @@
 
 export const VENUE_CLAIMS_CHANGED = "mingla:venue-claims-changed";
 
+// #4711 rework (P2): ONE count for every surface. Whichever copy of the hook
+// reads the server first publishes the answer here, and every copy (menu
+// badge, Brands tab, Dashboard) shows it, so they never disagree.
+export const VENUE_CLAIMS_COUNT_EVENT = "mingla:venue-claims-count";
+
+let latest = null;
+
+/** The last count any surface read from the server, or null before the first read. */
+export function latestVenueClaimsCount() {
+  return latest;
+}
+
+/** Store a count read from the server and tell every surface. */
+export function publishVenueClaimsCount(count) {
+  const n = Number(count);
+  if (!Number.isFinite(n) || n < 0) return;
+  const value = Math.floor(n);
+  if (value === latest) return;
+  latest = value;
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(VENUE_CLAIMS_COUNT_EVENT, { detail: value }));
+}
+
 /** The queue calls this after a review so every count refreshes now. */
 export function announceVenueClaimsChange() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(VENUE_CLAIMS_CHANGED));
