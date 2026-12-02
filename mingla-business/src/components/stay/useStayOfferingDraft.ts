@@ -24,11 +24,15 @@ import {
   readStayDraft,
   removeStayDraft,
   removeStayDrafts,
+  reopenStayDraft,
+  stayDraftEnded,
   writeStayDraft,
 } from "./stayDraftStorage";
 
 /** How long typing settles before the draft is written. */
 export const STAY_DRAFT_WRITE_DELAY_MS = 300;
+/** Typing that never pauses is still written at least this often. */
+export const STAY_DRAFT_MAX_WAIT_MS = 2_000;
 
 export type StayDraftNote =
   | { kind: "restored"; moneyDropped: boolean }
@@ -63,6 +67,11 @@ export function useStayOfferingDraft(input: {
     fields: StayOfferingDraftFields,
     restored?: { baseVersion: number | null },
   ) => void;
+  /**
+   * The form as it is saved now ("Start over" returns to it). Without it,
+   * the fields the editor opened with.
+   */
+  savedFields?: () => StayOfferingDraftFields;
 }): {
   note: StayDraftNote | null;
   dismissNote: () => void;
@@ -90,6 +99,10 @@ export function useStayOfferingDraft(input: {
   // leaves it on the old version (judged stale on the next open).
   const writtenBaseRef = useRef<number | null | undefined>(undefined);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The write the timer will make, so an unmount can make it now instead.
+  const pendingWriteRef = useRef<(() => void) | null>(null);
+  // When the oldest unwritten change was made (bounds the debounce).
+  const pendingSinceRef = useRef<number | null>(null);
   // Sign-out wiped the drafts after this editor opened: write nothing more.
   const wipesAtOpen = useRef(stayDraftWipeCount());
   const signedOutSinceOpen = (): boolean =>
@@ -103,10 +116,25 @@ export function useStayOfferingDraft(input: {
   // or loaded in this session is never touched here.
   const restoredMoneyCurrencyRef = useRef<string | null>(null);
   // Read inside the async restore without re-running it.
-  const latest = useRef({ dirty, currentVersion, currencyCode, fields, apply: input.apply });
-  latest.current = { dirty, currentVersion, currencyCode, fields, apply: input.apply };
+  const latest = useRef({
+    dirty,
+    currentVersion,
+    currencyCode,
+    fields,
+    apply: input.apply,
+    savedFields: input.savedFields,
+  });
+  latest.current = {
+    dirty,
+    currentVersion,
+    currencyCode,
+    fields,
+    apply: input.apply,
+    savedFields: input.savedFields,
+  };
 
   const cancelPendingWrite = (): void => {
+    pendingWriteRef.current = null;
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -116,6 +144,7 @@ export function useStayOfferingDraft(input: {
   // Restore once per open.
   useEffect(() => {
     let alive = true;
+    reopenStayDraft(key);
     void (async () => {
       const text = await readStayDraft(key);
       if (!alive) return;
@@ -167,7 +196,13 @@ export function useStayOfferingDraft(input: {
     })();
     return () => {
       alive = false;
+      // An unmount the host did not choose (a resize between the page and a
+      // sheet, navigating away) keeps the last keystrokes. A deliberate close
+      // ended the draft first, a landed save committed it, sign-out wiped it:
+      // the write itself checks the last two.
+      const pending = pendingWriteRef.current;
       cancelPendingWrite();
+      if (pending && !stayDraftEnded(key)) pending();
     };
     // `key` (from the venue and `offeringId`) identifies the draft; neither
     // changes while the editor is open.
@@ -202,16 +237,33 @@ export function useStayOfferingDraft(input: {
     // Any change settles the pending write first: an edit undone before it
     // fired must not store the undone text.
     cancelPendingWrite();
-    if (decision === "none") return;
+    if (decision === "none") {
+      pendingSinceRef.current = null;
+      return;
+    }
     if (decision === "clear") {
+      pendingSinceRef.current = null;
       wroteRef.current = false;
       void removeStayDraft(key);
       return;
     }
     const baseMoved =
       writtenBaseRef.current !== undefined && writtenBaseRef.current !== baseVersion;
-    timerRef.current = setTimeout(() => {
+    const now = Date.now();
+    if (pendingSinceRef.current === null) pendingSinceRef.current = now;
+    const delay = baseMoved
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            STAY_DRAFT_WRITE_DELAY_MS,
+            pendingSinceRef.current + STAY_DRAFT_MAX_WAIT_MS - now,
+          ),
+        );
+    const write = (): void => {
+      pendingWriteRef.current = null;
       timerRef.current = null;
+      pendingSinceRef.current = null;
       if (committedRef.current || signedOutSinceOpen()) return;
       wroteRef.current = true;
       writtenBaseRef.current = baseVersion;
@@ -222,7 +274,9 @@ export function useStayOfferingDraft(input: {
         fields: JSON.parse(serialized) as StayOfferingDraftFields,
       };
       void writeStayDraft(key, JSON.stringify(draft));
-    }, baseMoved ? 0 : STAY_DRAFT_WRITE_DELAY_MS);
+    };
+    pendingWriteRef.current = write;
+    timerRef.current = setTimeout(write, delay);
     // The host's own write (a save that half landed, a removed photo) moves
     // `baseVersion` and rewrites the draft against it, so their own change
     // never makes it "stale"; someone else's change never moves it.
@@ -239,7 +293,7 @@ export function useStayOfferingDraft(input: {
     restoredMoneyCurrencyRef.current = null;
     wroteRef.current = false;
     void removeStayDraft(key);
-    latest.current.apply(baselineRef.current);
+    latest.current.apply(latest.current.savedFields?.() ?? baselineRef.current);
     setNote(null);
   }, [key]);
 

@@ -121,7 +121,7 @@ import {
   stayOfferingDraftKey,
   type StayOfferingDraftFields,
 } from "./stayOfferingDraft";
-import { removeStayDraft } from "./stayDraftStorage";
+import { endStayDraft } from "./stayDraftStorage";
 import { useStayOfferingDraft } from "./useStayOfferingDraft";
 import {
   latestStayOwnRecord,
@@ -763,6 +763,54 @@ interface OfferingEditorProps {
  * directly through the REAL RNW style compiler is the only way to assert on the
  * CSS the browser actually applies.
  */
+/**
+ * #4718 — the form as a saved record shows it (a new room's defaults for
+ * null). The editor opens with this, and "Start over" returns to it for the
+ * record the host's own writes last left, never an older one.
+ */
+function stayEditorFieldsFromRecord(
+  record: StayOfferingRecord | null,
+  currencyCode: string | null,
+): StayOfferingDraftFields {
+  const fee = record?.currentFees?.[0] ?? null;
+  return {
+    kind: record?.kind ?? "room",
+    bulk: false,
+    name: record?.name ?? "",
+    bulkNames: [],
+    description: record?.description ?? "",
+    quantity: String(record?.quantity ?? 1),
+    capacity: String(record?.capacity ?? 10),
+    maxGuests: String(record?.max_guests ?? 2),
+    price:
+      record?.currentPrice && currencyCode
+        ? String(
+            majorFromMinor(
+              record.currentPrice.amount_minor,
+              record.currentPrice.currency_code,
+            ),
+          )
+        : "",
+    feeLabel: fee?.label ?? "",
+    feeAmount:
+      fee?.amount_minor && fee.currency_code
+        ? String(majorFromMinor(fee.amount_minor, fee.currency_code))
+        : "",
+    policy: record?.currentPolicy?.cancellation_policy ?? "",
+    noShowPercent: record?.currentPolicy
+      ? String(record.currentPolicy.no_show_refund_basis_points / 100)
+      : "0",
+    amenities: record?.amenities ?? [],
+    // #4691 — archived units are history, not rooms: only active names load.
+    unitNames: record ? activeUnitNames(record) : [],
+    confirmationMode: record?.confirmation_mode ?? "request",
+    namedUnits: record?.unit_naming_mode === "named",
+    sharedCapacity: record?.inventory_basis === "shared_capacity",
+    overnightOnly: record?.access_scope === "overnight_guests_only",
+    media: [],
+  };
+}
+
 export function OfferingEditor({
   brandId,
   venueId,
@@ -778,61 +826,31 @@ export function OfferingEditor({
   const queryClient = useQueryClient();
   const currency = useBrandDiscoveryCurrency(brandId);
   const currencyCode = currency.data?.currencyCode ?? null;
-  const [kind, setKind] = useState<StayOfferingKind>(existing?.kind ?? "room");
-  const [bulk, setBulk] = useState(false);
-  const [name, setName] = useState(existing?.name ?? "");
-  const [bulkNames, setBulkNames] = useState<string[]>([]);
-  const [description, setDescription] = useState(existing?.description ?? "");
-  const [quantity, setQuantity] = useState(String(existing?.quantity ?? 1));
-  const [capacity, setCapacity] = useState(String(existing?.capacity ?? 10));
-  const [maxGuests, setMaxGuests] = useState(String(existing?.max_guests ?? 2));
-  const [price, setPrice] = useState(
-    existing?.currentPrice && currencyCode
-      ? String(
-          majorFromMinor(
-            existing.currentPrice.amount_minor,
-            existing.currentPrice.currency_code,
-          ),
-        )
-      : "",
+  const [opening] = useState(() =>
+    stayEditorFieldsFromRecord(existing, currencyCode),
   );
-  const existingFee = existing?.currentFees?.[0] ?? null;
-  const [feeLabel, setFeeLabel] = useState(existingFee?.label ?? "");
-  const [feeAmount, setFeeAmount] = useState(
-    existingFee?.amount_minor && existingFee.currency_code
-      ? String(
-          majorFromMinor(existingFee.amount_minor, existingFee.currency_code),
-        )
-      : "",
-  );
-  const [policy, setPolicy] = useState(
-    existing?.currentPolicy?.cancellation_policy ?? "",
-  );
-  const [noShowPercent, setNoShowPercent] = useState(
-    existing?.currentPolicy
-      ? String(existing.currentPolicy.no_show_refund_basis_points / 100)
-      : "0",
-  );
-  const [amenities, setAmenities] = useState<string[]>(
-    existing?.amenities ?? [],
-  );
-  // #4691 — archived units are history, not rooms: only active names load.
-  const [unitNames, setUnitNames] = useState<string[]>(
-    existing ? activeUnitNames(existing) : [],
-  );
+  const [kind, setKind] = useState<StayOfferingKind>(opening.kind);
+  const [bulk, setBulk] = useState(opening.bulk);
+  const [name, setName] = useState(opening.name);
+  const [bulkNames, setBulkNames] = useState<string[]>(opening.bulkNames);
+  const [description, setDescription] = useState(opening.description);
+  const [quantity, setQuantity] = useState(opening.quantity);
+  const [capacity, setCapacity] = useState(opening.capacity);
+  const [maxGuests, setMaxGuests] = useState(opening.maxGuests);
+  const [price, setPrice] = useState(opening.price);
+  const [feeLabel, setFeeLabel] = useState(opening.feeLabel);
+  const [feeAmount, setFeeAmount] = useState(opening.feeAmount);
+  const [policy, setPolicy] = useState(opening.policy);
+  const [noShowPercent, setNoShowPercent] = useState(opening.noShowPercent);
+  const [amenities, setAmenities] = useState<string[]>(opening.amenities);
+  const [unitNames, setUnitNames] = useState<string[]>(opening.unitNames);
   const [confirmationMode, setConfirmationMode] = useState<StayBookingMode>(
-    existing?.confirmation_mode ?? "request",
+    opening.confirmationMode,
   );
-  const [namedUnits, setNamedUnits] = useState(
-    existing?.unit_naming_mode === "named",
-  );
-  const [sharedCapacity, setSharedCapacity] = useState(
-    existing?.inventory_basis === "shared_capacity",
-  );
-  const [overnightOnly, setOvernightOnly] = useState(
-    existing?.access_scope === "overnight_guests_only",
-  );
-  const [media, setMedia] = useState<StayMediaInput[]>([]);
+  const [namedUnits, setNamedUnits] = useState(opening.namedUnits);
+  const [sharedCapacity, setSharedCapacity] = useState(opening.sharedCapacity);
+  const [overnightOnly, setOvernightOnly] = useState(opening.overnightOnly);
+  const [media, setMedia] = useState<StayMediaInput[]>(opening.media);
   const [removedMediaIds, setRemovedMediaIds] = useState<string[]>([]);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -1355,8 +1373,11 @@ export function OfferingEditor({
     removedMediaIds.length,
   ]);
   const baselineSignatureRef = useRef<string | null>(null);
-  if (baselineSignatureRef.current === null) {
+  // #4718 — "Start over" puts the saved record back: that is the new clean.
+  const rebaselineRef = useRef(false);
+  if (baselineSignatureRef.current === null || rebaselineRef.current) {
     baselineSignatureRef.current = draftSignature;
+    rebaselineRef.current = false;
   }
   const dirty = draftSignature !== baselineSignatureRef.current;
 
@@ -1471,8 +1492,15 @@ export function OfferingEditor({
     baseVersion: ownVersion,
     currencyCode,
     apply: applyDraftFields,
+    // What is saved now: the record the host's own writes last left.
+    savedFields: () =>
+      stayEditorFieldsFromRecord(ownRecordRef.current, currencyCode),
   });
   commitDraftRef.current = keptDraft.commit;
+  const startOver = (): void => {
+    rebaselineRef.current = true;
+    keptDraft.startOver();
+  };
 
   const saveCta = (
     <Button
@@ -1681,7 +1709,7 @@ export function OfferingEditor({
                 label="Start over"
                 variant="secondary"
                 size="sm"
-                onPress={keptDraft.startOver}
+                onPress={startOver}
                 testID="stay-offering-draft-start-over"
               />
             ) : null}
@@ -2761,10 +2789,11 @@ export function StayInventoryManager({
   const closeEditor = (): void => {
     // #4718 — every deliberate close (discarded, nothing changed, or saved)
     // ends the kept draft. A crash, a reload or the app being killed never
-    // reaches here, which is exactly when the draft must survive. The
-    // editor's own pending write is cancelled when it unmounts.
+    // reaches here, which is exactly when the draft must survive. Ending it
+    // first means the unmounting editor does not flush its pending write
+    // back into it.
     if (editor !== null) {
-      void removeStayDraft(
+      void endStayDraft(
         stayOfferingDraftKey(venueId, editor === "new" ? null : editor.id),
       );
     }

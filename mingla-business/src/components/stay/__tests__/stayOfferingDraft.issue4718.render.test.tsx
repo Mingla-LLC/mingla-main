@@ -984,6 +984,98 @@ describe("#4718 the editor keeps what the host typed", () => {
     await unmount(tree);
   });
 
+  it("a resize inside the debounce keeps the last keystrokes", async () => {
+    mockIsWideDesktop = true;
+    const wide = await mount(editor());
+    await type(wide, "stay-offering-name", "Typed and resized at once");
+    // No settle: the editor moves to a sheet before the write would fire.
+    await unmount(wide);
+    mockIsWideDesktop = false;
+    const narrow = await mount(editor());
+    await settle();
+    expect(input(narrow, "stay-offering-name").props.value).toBe("Typed and resized at once");
+    await unmount(narrow);
+  });
+
+  it("typing that never pauses is still written within two seconds", async () => {
+    const tree = await mount(editor());
+    let typed = "";
+    for (let i = 0; i < 12; i += 1) {
+      typed += "a";
+      await type(tree, "stay-offering-name", typed);
+      await settle(200);
+    }
+    // 2.4 s of keystrokes 200 ms apart: the 300 ms debounce alone never fires.
+    const kept = await stored(NEW_KEY);
+    expect(kept).not.toBeNull();
+    expect(((kept?.fields as { name: string }).name).length).toBeGreaterThan(0);
+    await unmount(tree);
+  });
+
+  it("Start over returns to what the host's own writes saved, not the opening record", async () => {
+    mockCache = snapshot(5);
+    const first = await mount(editor(EXISTING_ROOM));
+    await type(first, "stay-offering-name", "Saved name");
+    await type(first, "stay-offering-price", "25000");
+    await settle();
+    // The name lands (v6); the price does not.
+    mockUpdateOffering.mockResolvedValueOnce({ inventory: snapshot(6, { name: "Saved name" }) });
+    mockSetPrice.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow();
+    });
+    await settle();
+    await unmount(first);
+    // A later open with the parent's opening record still in hand.
+    await TestRenderer.act(async () => {
+      const kept = await stored(ROOM_KEY);
+      await AsyncStorage.setItem(ROOM_KEY, JSON.stringify({ ...kept, savedAt: Date.now() - 60_000 }));
+    });
+    const second = await mount(editor(EXISTING_ROOM));
+    await settle();
+    await press(second, "stay-offering-draft-start-over");
+    await settle();
+    expect(input(second, "stay-offering-name").props.value).toBe("Saved name");
+    expect(input(second, "stay-offering-price").props.value).toBe("");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(await stored(ROOM_KEY)).toBeNull();
+    await unmount(second);
+  });
+
+  it("a resize before the first write answers still follows that write", async () => {
+    mockCache = snapshot(5);
+    const first = await mount(editor(EXISTING_ROOM));
+    await type(first, "stay-offering-name", "Slow network");
+    await type(first, "stay-offering-price", "25000");
+    await settle();
+    let landUpdate: (value: unknown) => void = () => undefined;
+    mockUpdateOffering.mockImplementationOnce(() => new Promise((resolve) => (landUpdate = resolve)));
+    mockSetPrice.mockRejectedValueOnce(new TypeError("Network request failed"));
+    let running: Promise<unknown> = Promise.resolve();
+    await TestRenderer.act(async () => {
+      running = latestSave().mutationFn();
+      running.catch(() => undefined);
+    });
+    await unmount(first);
+    const second = await mount(editor(EXISTING_ROOM));
+    await settle();
+    expect(input(second, "stay-offering-name").props.value).toBe("Slow network");
+    await TestRenderer.act(async () => {
+      landUpdate(landed(6));
+      await expect(running).rejects.toThrow("Network request failed");
+    });
+    await settle(30);
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(6);
+    mockUpdateOffering.mockResolvedValueOnce(landed(7));
+    mockSetPrice.mockResolvedValueOnce(landed(8));
+    mockReplaceFees.mockResolvedValueOnce(landed(9));
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockUpdateOffering.mock.calls[1][0]).toMatchObject({ expectedVersion: 6 });
+    await unmount(second);
+  });
+
   it("refuses an over-long room name before sending it", async () => {
     const tree = await mount(editor());
     await type(tree, "stay-offering-name", "Suite");
@@ -1135,6 +1227,22 @@ describe("#4718 the editor keeps what the host typed", () => {
 });
 
 describe("#4718 a deliberate close ends the draft", () => {
+  it("Discard right after typing (inside the debounce) still leaves nothing behind", async () => {
+    const tree = await mount(
+      <StayInventoryManager brandId="brand-4718" venueId={VENUE} mode="inventory" />,
+    );
+    await press(tree, "stay-inventory-empty-add");
+    await type(tree, "stay-offering-name", "Gone");
+    await settle();
+    await type(tree, "stay-offering-name", "Gone at once");
+    // No pause: the pending write is still waiting when the editor closes.
+    await press(tree, "stay-offering-cancel");
+    await press(tree, "stay-offering-discard-confirm");
+    await settle();
+    expect(await stored(NEW_KEY)).toBeNull();
+    await unmount(tree);
+  });
+
   it("Discard draft removes it; nothing writes it back", async () => {
     const tree = await mount(
       <StayInventoryManager brandId="brand-4718" venueId={VENUE} mode="inventory" />,

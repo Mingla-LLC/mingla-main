@@ -113,3 +113,23 @@ export async function removeStayDrafts(keys: readonly string[]): Promise<void> {
     // Pruning is housekeeping; the next open tries again.
   }
 }
+
+// Drafts a deliberate close ended (Discard, a landed save). An editor that
+// unmounts flushes its pending write so a resize or reload keeps the last
+// keystrokes, but never into a draft the host chose to end.
+const endedKeys = new Set<string>();
+
+/** The host closed the editor on purpose: delete the draft; nothing may write it back. */
+export function endStayDraft(key: string): Promise<void> {
+  endedKeys.add(key);
+  return removeStayDraft(key);
+}
+
+/** An editor opened on this draft again: it may be written. */
+export function reopenStayDraft(key: string): void {
+  endedKeys.delete(key);
+}
+
+export function stayDraftEnded(key: string): boolean {
+  return endedKeys.has(key);
+}
