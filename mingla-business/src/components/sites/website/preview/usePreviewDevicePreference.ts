@@ -10,6 +10,7 @@ import {
   defaultPreviewPreference,
   type PreviewDevicePreference,
 } from "../../../../sites/previewDevice";
+import { describeUserFacingError } from "../../../../utils/paidPublishGuards";
 
 /**
  * #2829 W9r (DESIGN_SPEC §1.7) — the preview size this member last chose,
@@ -54,7 +55,7 @@ export function usePreviewDevicePreference(
   const save = useMutation({
     mutationFn: (next: PreviewDevicePreference) => savePreviewPreference(userId!, next),
     onSuccess: (saved) => client.setQueryData(brandSiteKeys.previewDevice(userId), saved),
-    onError: (error) => onSaveError?.(error instanceof Error ? error.message : "Your preview size couldn’t be saved."),
+    onError: (error) => onSaveError?.(describeUserFacingError(error, { screen: "use_preview_device_preference", fallback: "Your preview size couldn’t be saved." })),
   });
 
   const setPreference = useCallback((next: PreviewDevicePreference) => {

@@ -13,34 +13,36 @@ const read = (relative: string) => Deno.readTextFile(new URL(`../${relative}`, i
 // Email, People and roles, the Feature guide and Brand groups.
 Deno.test("#3720 Admin Community and Support rebuild stays complete", async () => {
   const [page, tabs, announcements, support, email, composer, team, guide, groups, service] = await Promise.all([
-    read("pages/SupportPage.jsx"),
+    // [TEST-MOD #4677] the Support page and desk are retired: Support is the Work Support panel.
+    read("components/ops/SupportPanel.jsx"),
     read("lib/supportCommunityTabs.js"),
     read("components/community/AnnouncementsPanel.jsx"),
-    read("pages/SupportDeskPage.jsx"),
+    read("components/ops/SupportPanel.jsx"),
     read("pages/EmailPage.jsx"),
     Promise.all([read("components/email/EmailComposer.jsx"), read("lib/emailAudience.js")]).then((parts) => parts.join("\n")),
-    read("components/community/TeamRolesPanel.jsx"),
+    read("pages/AdminPage.jsx"), // [TEST-MOD #4677] People and roles moved to Team and roles
     read("components/community/FeatureGuidePanel.jsx"),
     Promise.all([read("components/community/BrandGroupsPanel.jsx"), read("components/community/BrandGroupList.jsx"), read("lib/brandGroupInbox.js")]).then((parts) => parts.join("\n")),
     read("services/communityService.js"),
   ]);
 
-  for (const tab of ["Inbox", "People and roles"]) assert(tabs.includes(`label: "${tab}"`), tab);
+  // [TEST-MOD #4677] the Support page's tabs are retired (their addresses redirect).
+  assert(tabs.includes("export const SUPPORT_PAGE_TABS = Object.freeze([]);"), "no Support page tabs");
   for (const gone of ["Ideas from hosts", "Moderation", "Product board", "Brand groups"]) assert(!tabs.includes(`label: "${gone}"`), gone);
   assert(tabs.includes('"brand-groups": "brand-groups"'), "the old Brand groups tab lands on its own screen");
   assertMatch(page, /Available for support/);
-  assertMatch(page, /Conversations with hosts and explorers. The ones that need a reply come first[.]/);
   assertNotMatch(page, /CutoverPanel|activeTab === "availability"|OverviewPanel/);
   assertMatch(announcements, /Sent and scheduled/);
   assertMatch(announcements, /Retry failed/);
-  assertMatch(support, /<InboxList/);
-  assertMatch(support, /<TicketPanel/);
-  assertMatch(support, /hidden lg:block/);
+  assertMatch(support, /<SupportThread/); // [TEST-MOD #4677] the thread and composer, in the Work Support panel
+  assertMatch(support, /<SupportComposer/);
+  // [TEST-MOD #4677] Support is drawn in the shared Work panels (a Drawer docked by PanelStack at 440px), not a bespoke 440px aside.
+  assertMatch(support, /<Drawer open onClose=\{onClose\} title="Support requests" bare>/);
   assertMatch(email, /emailViewsFor\(access\)/);
   assertMatch(composer, /userType: "host"/);
   assertMatch(composer, /Explorer users/);
   assertMatch(composer, /Insert ▾/);
-  assertMatch(team, /Community &amp; Support[\s\S]+Available[\s\S]+Last active/);
+  assertMatch(team, /Support<\/th>[\s\S]+Last active/); // [TEST-MOD #4677] the Support column in Team and roles
   assertNotMatch(team, />\{row[.]user_id\}</);
   assertMatch(guide, /Apply evidence packet/);
   assertMatch(guide, /pinned Mingla GitHub URL/);

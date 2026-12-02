@@ -87,7 +87,8 @@ describe("#4596 failure reasons in words", () => {
   it("maps every reason, never shows a bare code", () => {
     expect(campaignFailureCopy("no_recipients")).toBe("Not sent: no one in this audience could receive it.");
     expect(campaignFailureCopy("form_closed")).toBe("Not sent: form closed");
-    expect(campaignFailureCopy("audience_load")).toBe("Not sent: something went wrong (audience_load).");
+    // #4677 A — never a code on screen.
+    expect(campaignFailureCopy("audience_load")).toBe("Not sent: something went wrong. Contact support if it keeps happening.");
     expect(campaignFailureCopy(null)).toBeNull();
     expect(campaignFailureCopy(undefined)).toBeNull();
     expect(campaignFailureCopy("")).toBeNull();

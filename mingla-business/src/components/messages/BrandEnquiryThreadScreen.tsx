@@ -56,6 +56,7 @@ import { SafeScreen } from "../ui/SafeScreen";
 import { Toast } from "../ui/Toast";
 import { webPrivacyMaxHeight } from "./webViewportPin";
 import { BrandEnquiryStatusPill } from "./BrandEnquiryListSection";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 export const BRAND_ENQUIRY_REPORT_REASONS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "Spam or scam", label: "Spam or scam" },
@@ -119,7 +120,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   }, [queryClient]);
 
   const fail = useCallback((cause: unknown, fallback: string): void => {
-    setToast({ visible: true, kind: "error", message: cause instanceof Error ? cause.message : fallback });
+    setToast({ visible: true, kind: "error", message: describeUserFacingError(cause, { screen: "brand_enquiry_thread", fallback: fallback }) });
   }, []);
 
   async function send(): Promise<void> {
@@ -228,7 +229,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
       ) : thread.isError || !thread.data || !enquiry ? (
         <View style={styles.state}>
           <Text style={styles.stateText}>
-            {thread.error instanceof Error ? thread.error.message : "We couldn't open this enquiry."}
+            {describeUserFacingError(thread.error, { screen: "brand_enquiry_thread", fallback: "We couldn't open this enquiry." })}
           </Text>
           <Button label="Retry" variant="secondary" onPress={() => void thread.refetch()} />
         </View>

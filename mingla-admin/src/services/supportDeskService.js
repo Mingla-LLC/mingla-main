@@ -358,6 +358,38 @@ export async function invokeSupportFunction(name, body) {
   }
 }
 
+/**
+ * #4677 live support: Take it (and Take over) through support-claim. The
+ * server refuses a conversation someone else holds unless takeOver is true:
+ * that answer is { ok: false, held: true, holderName }, so the panel can ask
+ * "Kunle has this. Take over?". The claimer becomes the request's first
+ * owner on the server (claim_support_ticket and the owner sync).
+ */
+export async function claimSupportConversation(ticketId, { takeOver = false } = {}) {
+  const body = takeOver ? { ticketId, takeOver: true } : { ticketId };
+  try {
+    const { data, error } = await invokeWithRefresh("support-claim", { body });
+    if (error) {
+      const status = error?.context?.status ?? error?.status;
+      if (status === 409) {
+        let parsed = null;
+        try { parsed = typeof error?.context?.json === "function" ? await error.context.json() : null; } catch { parsed = null; }
+        const holderName = typeof parsed?.holder_name === "string" && parsed.holder_name.trim() ? parsed.holder_name.trim() : null;
+        return { ok: false, held: true, holderName, error: `${holderName || "Someone else"} has this.` };
+      }
+      if (status === 404) return { ok: false, error: notDeployed("support-claim") };
+      if (isSessionExpiredError(error) || status === 401) {
+        return { ok: false, sessionExpired: true, error: SESSION_EXPIRED_MESSAGE };
+      }
+      return { ok: false, error: await extractFunctionError(error, "support-claim failed") };
+    }
+    return { ok: true, data };
+  } catch (err) {
+    if (isSessionExpiredError(err)) return { ok: false, sessionExpired: true, error: SESSION_EXPIRED_MESSAGE };
+    return { ok: false, error: err?.message || "support-claim failed" };
+  }
+}
+
 /** People for the New ticket form: name, username or email contains `query`. */
 export async function searchPeople(query) {
   const text = String(query || "").trim();

@@ -36,6 +36,7 @@ import {
   CLAIM_GALLERY_MIN,
   CLAIM_GALLERY_MAX,
 } from "./claim/ClaimStepPhotos";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 export interface VenuePhotosStepProps {
   brandId: string | null;
@@ -113,7 +114,7 @@ export const VenuePhotosStep: React.FC<VenuePhotosStepProps> = ({ brandId }) => 
       );
     } catch (e) {
       setMessage(
-        e instanceof Error ? e.message : "Couldn't add photos. Try again.",
+        describeUserFacingError(e, { screen: "venue_photos_step", fallback: "Couldn't add photos. Try again." }),
       );
     } finally {
       setBusy(false);

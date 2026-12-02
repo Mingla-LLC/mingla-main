@@ -133,7 +133,8 @@ describe("META-ORCH-1104 supportStaffService — adversarial", () => {
   test("claimSupportTicket degrades gracefully on a 404 (edge fn undeployed) — no throw", async () => {
     invokeMock.mockResolvedValue({
       data: null,
-      error: { status: 404, message: "not found" },
+      // [TEST-MOD #4677] the real FunctionsHttpError keeps the status on its Response (context), never on the error.
+      error: { message: "Edge Function returned a non-2xx status code", context: { status: 404, json: async () => ({ error: "not found" }) } },
     });
     const res = await claimSupportTicket("ticket-1");
     expect(res.ok).toBe(false);
@@ -143,7 +144,8 @@ describe("META-ORCH-1104 supportStaffService — adversarial", () => {
   test("claimSupportTicket surfaces a 403 as forbidden (non-staff at the edge fn)", async () => {
     invokeMock.mockResolvedValue({
       data: null,
-      error: { status: 403, message: "forbidden" },
+      // [TEST-MOD #4677] the real FunctionsHttpError keeps the status on its Response (context), never on the error.
+      error: { message: "Edge Function returned a non-2xx status code", context: { status: 403, json: async () => ({ error: "forbidden" }) } },
     });
     const res = await claimSupportTicket("ticket-1");
     expect(res.ok).toBe(false);

@@ -63,17 +63,19 @@ const ids = (tabs) => tabs.map((tab) => tab.id);
 // now (a tab of none), and Community opens on Ideas.
 // [TEST-MOD #4420] each old tab -> its full new address (with x=1 carried);
 // retired tabs drop values their new page does not read.
+// [TEST-MOD #4677] the Support page is retired: its inbox (and every address
+// that opened it) is the Support panel in Work; People and roles is Team and roles.
 const OLD_TAB_HOME = {
-  support: "#/support?x=1",
+  support: "#/work-board?support=open",
   email: "#/email?x=1",
   blog: "#/blog?x=1",
-  team: "#/support?tab=team&x=1",
+  team: "#/admin",
   announcements: "#/announcements?x=1",
   roadmap: "#/announcements",
-  ideas: "#/support",
-  questions: "#/support",
-  moderation: "#/support",
-  "enquiry-reports": "#/support?filter=reported&x=1",
+  ideas: "#/work-board?support=open",
+  questions: "#/work-board?support=open",
+  moderation: "#/work-board?support=open",
+  "enquiry-reports": "#/work-board?support=open",
   "brand-groups": "#/brand-groups?x=1", // #4452 §7.2: its own screen
   "feature-guide": "#/feature-guide?x=1",
   product: "#/work-board?type=tickets",
@@ -89,48 +91,46 @@ describe("W6-1 old console addresses", () => {
 
   it("no tab, a retired tab or an unknown one opens Support's inbox", () => {
     for (const hash of ["#/community-support", "#/community-support?tab=overview", "#/community-support?tab=availability", "#/community-support?tab=cutover", "#/community-support?tab=__proto__"]) {
-      assert.equal(redirectHash(hash), "#/support", hash);
+      assert.equal(redirectHash(hash), "#/work-board?support=open", hash); // [TEST-MOD #4677]
     }
   });
 
   it("links already sent by email alerts and Work cards still open the right place", () => {
     const id = "00000000-0000-4000-8000-000000000001";
-    assert.equal(redirectHash(`#/community-support?tab=support&ticket=${id}`), `#/support?ticket=${id}`);
-    assert.equal(redirectHash(`#/community-support?tab=support&thread=${id}`), `#/support?thread=${id}`);
+    // [TEST-MOD #4677] the inbox is the Work Support panel; old #/support?conversation= links open their request.
+    assert.equal(redirectHash(`#/community-support?tab=support&ticket=${id}`), "#/work-board?support=open");
+    assert.equal(redirectHash(`#/support?conversation=${id}`), `#/work-board?support=open&conversation=${id}`);
     // [TEST-MOD #4420] the Product board and Roadmap screen are retired.
     assert.equal(redirectHash(`#/community-support?tab=product&signal=${id}`), "#/work-board?type=tickets");
     assert.equal(redirectHash(`#/community-support?tab=roadmap&card=${id}`), "#/announcements");
-    assert.equal(redirectHash("#/community-support?tab=team"), "#/support?tab=team");
+    assert.equal(redirectHash("#/community-support?tab=team"), "#/admin"); // [TEST-MOD #4677]
   });
 });
 
 describe("W6-2 Support is a real page; Community is retired (#4420)", () => {
   it("Support is not a redirect; community-support and (#4420) community are", () => {
-    assert.equal(isRetiredPageId("support"), false);
+    // [TEST-MOD #4677] Support is retired too: it redirects to Work and Team and roles.
+    assert.equal(isRetiredPageId("support"), true);
     assert.equal(isRetiredPageId("community"), true);
-    assert.equal(redirectHash("#/support?tab=team"), null);
-    assert.equal(redirectHash("#/community?tab=ideas"), "#/support");
+    assert.equal(redirectHash("#/support?tab=team"), "#/admin");
+    assert.equal(redirectHash("#/community?tab=ideas"), "#/work-board?support=open");
     assert.equal(isRetiredPageId("community-support"), true);
     assert.equal(redirectHash("#/email"), null);
   });
 
   it("App maps Support from its own file and no longer maps the console or Community", () => {
     const app = read("App.jsx");
-    assert.match(app, /\n\s+support: SupportPage,/);
+    // [TEST-MOD #4677] the Support page is retired: no route, no file.
+    assert.equal(/\n\s+support: SupportPage,/.test(app), false);
     assert.equal(/"community-support":|\bcommunity: CommunityPage/.test(app), false);
-    assert.match(app, /import \{ SupportPage \} from "\.\/pages\/SupportPage";/);
-    assert.match(read("pages/SupportPage.jsx"), /export function SupportPage\(\) \{/);
+    assert.equal(fs.existsSync(path.join(SRC, "pages/SupportPage.jsx")), false);
   });
 
   it("each page reads and writes its own tab; the default tab has a bare address", () => {
-    // #4383 (D1): Support keeps the inbox and People and roles.
-    assert.deepEqual(ids(SUPPORT_PAGE_TABS), ["support", "team"]);
-    assert.equal(pageTabFromHash("#/support", "support"), "support");
-    assert.equal(pageTabFromHash("#/support?tab=team", "support"), "team");
-    assert.equal(pageTabFromHash("#/support?tab=roadmap", "support"), "support");
+    // [TEST-MOD #4677] the Support page is retired: no page has console tabs.
+    assert.deepEqual(ids(SUPPORT_PAGE_TABS), []);
+    assert.equal(pageTabFromHash("#/support", "support"), null);
     assert.equal(pageTabFromHash("#/community", "community"), null); // [TEST-MOD #4420] no Community tabs
-    assert.equal(pageTabHash("support", "support"), "#/support");
-    assert.equal(pageTabHash("support", "roadmap"), "#/support");
   });
 });
 
@@ -153,10 +153,12 @@ describe("W6-3 access is unchanged", () => {
   // gone (ideas, questions, moderation, product; roadmap), Reported enquiries
   // arrive in the Support inbox, and the Feature guide is its own screen with
   // the access its tab had. Every surviving tab or screen is unchanged per person.
+  // [TEST-MOD #4677] the Support page's inbox and People and roles tabs are now
+  // Work's Support panel (the Support area and admins) and Team and roles.
   const NOW = {
-    admin: ["announcements", "blog", "brand-groups", "email", "feature-guide", "links", "support", "team"],
-    supportTeammate: ["blog", "brand-groups", "email", "feature-guide", "links", "support"],
-    supportOnly: ["blog", "brand-groups", "email", "feature-guide", "links", "support"],
+    admin: ["announcements", "blog", "brand-groups", "email", "feature-guide", "links"],
+    supportTeammate: ["blog", "brand-groups", "email", "feature-guide", "links"],
+    supportOnly: ["blog", "brand-groups", "email", "feature-guide", "links"],
     communityOnly: ["blog", "email"],
     salesOnly: ["blog", "email"],
   };
@@ -168,7 +170,8 @@ describe("W6-3 access is unchanged", () => {
     for (const [who, access] of Object.entries(PEOPLE)) {
       const support = ids(communitySupportTabsForAccess(access, SUPPORT_PAGE_TABS));
       const opensSupport = canOpenPage(access, "support");
-      assert.equal(opensSupport, canOpenPage(access, "community-support"), `${who}: Support carries the console's access exactly (#4383)`);
+      // [TEST-MOD #4677] the Support page is retired; the Support area opens Work for the Support panel.
+      if (canOpenPage(access, "community-support") && access.areas.includes(SUPPORT_OPERATIONS_AREA)) assert.equal(canOpenPage(access, "work-board"), true, who);
       const screens = SCREENS.filter((id) => canOpenPage(access, id));
       assert.deepEqual([...(opensSupport ? support : []), ...screens].sort(), NOW[who], who);
     }
@@ -180,9 +183,8 @@ describe("W6-3 access is unchanged", () => {
     }
     assert.equal(COMMUNITY_SUPPORT_TAB_CONTRACT.email.area, AREA.EMAIL_DRAFTS);
     assert.equal(COMMUNITY_SUPPORT_TAB_CONTRACT.blog.area, BLOG_AREA);
-    const page = read("pages/SupportPage.jsx"); // [TEST-MOD #4420] the Support page's own file
-    assert.match(page, /communitySupportTabsForAccess\(access, pageTabs\)/);
-    assert.match(page, /activeTab === "team" && capabilities\.isAdmin && <TeamRolesPanel/);
+    // [TEST-MOD #4677] the Support page is retired; the Support panel in Work draws Support.
+    const page = read("components/ops/SupportPanel.jsx");
     assert.equal(page.includes("ProductInboxPanel"), false); // [TEST-MOD #4420] the Product board is retired
     // #4383: the moved panels are no longer drawn here.
     for (const gone of ["<EmailPage", "<BlogPanel", "<LinksPagePanel", "<AnnouncementsPanel", "<RoadmapPanel", "<FailedPushBanner"]) {
@@ -208,7 +210,7 @@ describe("W6-4 Reported enquiries", () => {
     for (const rpc of ["admin_enquiry_block_everywhere", "admin_enquiry_dismiss_report", "admin_list_reported_enquiries"]) {
       assert.ok(COMMUNITY_SUPPORT_TAB_CONTRACT.support.rpcs.includes(rpc), rpc);
     }
-    assert.equal(redirectHash("#/community?tab=enquiry-reports"), "#/support?filter=reported");
+    assert.equal(redirectHash("#/community?tab=enquiry-reports"), "#/work-board?support=open"); // [TEST-MOD #4677] the Support panel lists them
   });
 });
 
@@ -238,12 +240,9 @@ describe("W6-5 the inbox counts match the inbox", () => {
   });
 
   it("the desk shows those counts and hands them to the page's Inbox badge", () => {
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /const inbox = useMemo\(\(\) => splitInbox\(allRows,/);
-    assert.match(desk, /needsReplyCount\(allRows\)/);
-    assert.match(desk, /onCounts\?\.\(\{ open: badge, needs: badge \}\)/);
-    assert.match(read("pages/SupportPage.jsx"), /onCounts=\{onInboxCounts\}/);
-    assert.equal(/support: Number\(data\.unanswered_tickets/.test(read("pages/SupportPage.jsx")), false);
+    // [TEST-MOD #4677] the desk and its Inbox badge are retired; the Support toggle in Work shows the server's open count.
+    assert.equal(fs.existsSync(path.join(SRC, "pages/SupportDeskPage.jsx")), false);
+    assert.match(read("pages/WorkBoardPage.jsx"), /supportCount=\{openCount\(requests\.data\)\}/);
   });
 });
 

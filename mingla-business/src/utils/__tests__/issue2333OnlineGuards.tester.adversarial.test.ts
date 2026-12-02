@@ -180,7 +180,9 @@ describe("issue #2333 Y-4 — unmapped-guard token shape, at the quantifier edge
     const s = spy();
     try {
       // /^[a-z][a-z0-9_]{2,63}$/ — three characters is the shortest legal token.
-      expect(describeUnmappedPublishGuard("abc")).toContain('"abc"');
+      // #4677 A — no token is ever named now, whatever its shape.
+      expect(describeUnmappedPublishGuard("abc")).not.toContain('"abc"');
+      expect(describeUnmappedPublishGuard("abc")).toMatch(/Reference [A-HJ-NP-Z2-9]{6}\.$/);
       // Two characters is one short, so it must degrade to the honest fallback.
       expect(describeUnmappedPublishGuard("ab")).not.toContain('"ab"');
       expect(describeUnmappedPublishGuard("ab")).toMatch(/your draft is saved/i);
@@ -189,14 +191,15 @@ describe("issue #2333 Y-4 — unmapped-guard token shape, at the quantifier edge
     }
   });
 
-  it("names a 64-character token and refuses a 65-character one", () => {
+  it("names neither a 64- nor a 65-character token (#4677)", () => {
     const s = spy();
     try {
       const at64 = "a" + "b".repeat(63);
       const at65 = "a" + "b".repeat(64);
       expect(at64).toHaveLength(64);
       expect(at65).toHaveLength(65);
-      expect(describeUnmappedPublishGuard(at64)).toContain(at64);
+      // #4677 A — not even a well-formed 64-character token is named.
+      expect(describeUnmappedPublishGuard(at64)).not.toContain(at64);
       expect(describeUnmappedPublishGuard(at65)).not.toContain(at65);
     } finally {
       s.mockRestore();

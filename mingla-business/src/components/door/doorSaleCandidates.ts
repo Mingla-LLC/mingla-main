@@ -26,7 +26,7 @@ export const doorSaleCandidates = (events: readonly LiveEvent[], nowMs: number):
   return events
     .flatMap((event): DoorSaleCandidate[] => {
       const startAtUtc = computeMasterStartAtUtc(event);
-      const status = deriveLiveStatus(event, startAtUtc);
+      const status = deriveLiveStatus(event, nowMs);
       if (status === "past" || status === "cancelled") return [];
       const startMs = startAtUtc === null ? Number.NaN : Date.parse(startAtUtc);
       const today = Number.isFinite(startMs) && sameLocalDay(new Date(startMs), now);

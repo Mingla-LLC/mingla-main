@@ -67,6 +67,7 @@ import {
 import { Button } from "../ui/Button";
 import { uploadExperienceStopImage } from "../../services/experienceStopImageService";
 import { BRAND_COVER_MAX_BYTES, BrandCoverError } from "../../utils/brandCoverRules";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 import { EventCoverProviderError } from "../../services/eventCoverProviderError";
 import {
   searchGiphyEventCovers,
@@ -354,10 +355,12 @@ export const ExperienceStopPhotoSheet: React.FC<
       if (error instanceof BrandCoverError) {
         onShowToast(error.message);
       } else {
+        // #4677 P2-3: never a raw service message on screen.
         onShowToast(
-          error instanceof Error
-            ? error.message
-            : "Couldn't upload that photo. Tap to retry.",
+          describeUserFacingError(error, {
+            screen: "experience_stop_photo_upload",
+            fallback: "Couldn't upload that photo. Tap to retry.",
+          }),
         );
       }
     } finally {

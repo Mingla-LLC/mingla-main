@@ -34,7 +34,6 @@ import { SubscriptionManagementPage } from "./pages/SubscriptionManagementPage";
 import { PricingPage } from "./pages/PricingPage";
 // #4420 — Support (the inbox and People and roles). Community is retired; its
 // old addresses redirect (lib/adminRoutes.js).
-import { SupportPage } from "./pages/SupportPage";
 // #4383 — Communications: what we tell hosts and explorers, each its own screen.
 import { CommunicationsOverviewPage } from "./pages/communications/CommunicationsOverviewPage";
 import { PushPage } from "./pages/communications/PushPage";
@@ -121,10 +120,9 @@ const PAGES = {
   inbound: InboundLeadsPage,
   "content-calendar": ContentCalendarPage,
   "team-dashboard": TeamDashboardPage,
-  // ── Support ── #4130 Wave 6 split the Community & Support console; #4420
-  // retired Community. #/community and #/community-support redirect by tab
-  // (lib/adminRoutes.js).
-  support: SupportPage,
+  // ── Support ── #4677: retired. Support lives in Work (the Support panel)
+  // and support roles in Team and roles; #/support, #/community and
+  // #/community-support redirect (lib/adminRoutes.js).
   // ── Communications ── #4383: Email, Blog and Links page came out of
   // Support, Announcements out of Community; their old tab addresses
   // redirect here (lib/adminRoutes.js). #4420: the Roadmap screen is retired

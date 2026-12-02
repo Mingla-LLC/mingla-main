@@ -39,25 +39,9 @@ function read(rel) {
 
 describe("META-ORCH-1104 Phase 2 — adversarial", () => {
   it("A. the support nav icon resolves (no silent LayoutDashboard fallback)", () => {
-    const support = NAV_ITEMS.find((i) => i.id === "support");
-    assert.ok(support, "support nav item exists");
-    const sidebar = read("src/components/layout/Sidebar.jsx");
-    const iconMapMatch = sidebar.match(/const ICON_MAP = \{([\s\S]*?)\};/);
-    assert.ok(iconMapMatch, "ICON_MAP must exist");
-    const iconMapBody = iconMapMatch[1];
-    // The exact icon string the NAV item declares must be a key in ICON_MAP.
-    // renderNavItem does `ICON_MAP[item.icon] || LayoutDashboard`, so a missing
-    // or mistyped key falls back silently. Assert the precise key is present.
-    assert.match(
-      iconMapBody,
-      new RegExp(`\\b${support.icon}\\b`),
-      `ICON_MAP must register the icon key "${support.icon}" the nav item declares`,
-    );
-    // And it must be imported from lucide-react (so the symbol is defined).
-    const importMatch = sidebar.match(/from\s*["']lucide-react["']/);
-    assert.ok(importMatch, "lucide-react import must exist");
-    assert.match(sidebar.slice(0, importMatch.index + 1), new RegExp(`\\b${support.icon}\\b`),
-      `${support.icon} must be imported from lucide-react before ICON_MAP`);
+    // [TEST-MOD #4677] the Support menu item is retired (Support lives in Work); its icon left the menu with it.
+    assert.equal(NAV_ITEMS.some((i) => i.id === "support"), false);
+    assert.match(read("src/components/ops/WorkHeader.jsx"), /import \{[^}]*\bLifeBuoy\b[^}]*\} from "lucide-react"/);
   });
 
   // #4130: segmentation moved to the server (admin_list_people classifies
@@ -97,8 +81,8 @@ describe("META-ORCH-1104 Phase 2 — adversarial", () => {
   it("D. support actions degrade gracefully when the edge fns are undeployed (404)", () => {
     // [TEST-MOD #4382] the helpers live in services/supportDeskService.js.
     const service = read("src/services/supportDeskService.js");
-    const page = read("src/pages/SupportDeskPage.jsx");
-    assert.match(page, /invokeSupportFunction\("support-claim"/);
+    // [TEST-MOD #4677] the desk page is retired; the Work Support panel is the page now.
+    const page = read("src/components/ops/SupportPanel.jsx");
     // The invoke helper must special-case 404 and return a clear message, never throw.
     assert.match(service, /status\s*===\s*404/);
     assert.match(service, /isn't deployed|aren't live yet/);
