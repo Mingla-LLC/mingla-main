@@ -1,7 +1,7 @@
 /**
  * issue #3281 S2 — Explorer's `addOns` slot for the shared offering bodies:
  * "Add at checkout:" under each ticket, package and option. Null while
- * FEATURE_FLAG_ADD_ONS is off (the default), so the screens render as before.
+ * FEATURE_FLAG_ADD_ONS is off (on by default since #3281 switch-on; "false" turns it off).
  * Thumbnails are the stored objects in the public `event_covers` bucket, never
  * an image transformation URL (the spend cap is armed).
  */
