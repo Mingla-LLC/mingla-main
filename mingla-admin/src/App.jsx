@@ -54,7 +54,7 @@ import { OfferingsConsolePage } from "./pages/OfferingsConsolePage";
 // #4130 (Wave 3) — People (Users + business People) and Brands (Brand Sites,
 // Venues and Venue claims inside each brand).
 import { PeoplePage } from "./pages/PeoplePage";
-import { BrandsPage } from "./pages/BrandsPage";
+import { BrandsPage, VenueClaimsPage } from "./pages/BrandsPage";
 // ORCH-1274 — Business Money console (READ-ONLY): Payments (#/business-payments),
 // Orders (#/business-orders), Money ledger (#/business-money-ledger).
 import { BusinessPaymentsPage } from "./pages/BusinessPaymentsPage";
@@ -145,6 +145,8 @@ const PAGES = {
   // Brand Sites, Venues and Venue claims inside each brand.
   people: PeoplePage,
   brands: BrandsPage,
+  // #4711: the Venue claims queue, in the menu under Brands with its count.
+  claims: VenueClaimsPage,
   // ORCH-1273: Business offerings console (READ-ONLY).
   "business-offerings": OfferingsConsolePage,
   // ── Money ── ORCH-1274 Business Money console; #4130 Mingla money (Wave 2a).

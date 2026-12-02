@@ -36,6 +36,7 @@ import { ScoreTunerPanel } from "../components/ScoreTunerPanel";
 import { getActiveSignals } from "../services/deckTunerService";
 import { collectClaimPhotos } from "../lib/claimPhotos";
 import { formatDateTime } from "../lib/formatters";
+import { announceVenueClaimsChange } from "../lib/venueClaimsWaiting";
 import { PageHeader } from "../components/ui/PageHeader";
 import { claimMapsUri } from "../lib/claimsMapsLink";
 
@@ -411,6 +412,8 @@ export function ClaimsPage() {
     setActing(true);
     try {
       const data = await reviewClaim(venueId, action, opts);
+      // #4711: the menu badge, Brands tab and Dashboard count refresh now.
+      announceVenueClaimsChange();
       try {
         await logAdminAction(`claim.${action}`, "venue_claim", venueId, {
           result: data?.result ?? null,

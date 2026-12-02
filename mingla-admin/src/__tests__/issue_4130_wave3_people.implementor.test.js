@@ -262,7 +262,9 @@ describe("#4130 W3: pages and old addresses", () => {
     assert.equal(redirectHash("#/business-brands?brandId=b1"), "#/brands?tab=brands&brandId=b1");
     assert.equal(redirectHash("#/brand-sites?siteId=s1"), "#/brands?tab=websites&siteId=s1");
     assert.equal(redirectHash("#/business-venues?venueId=v1"), "#/brands?tab=venues&venueId=v1");
-    assert.equal(redirectHash("#/claims"), "#/brands?tab=claims");
+    // #4711: Venue claims is its own page again; the Brands tab address moves to it.
+    assert.equal(redirectHash("#/claims"), null);
+    assert.equal(redirectHash("#/brands?tab=claims"), "#/claims");
     assert.equal(brandToolFor("websites").hosts, "brand-sites");
     assert.equal(brandToolFor("venues").hosts, "business-venues");
     assert.equal(brandToolFor("claims").hosts, "claims");

@@ -7,7 +7,8 @@
 //   - "Needs you today": Money, Platform health, Work, Support and Inbound
 //     leads, plus failed announcement pushes for admins, in one list
 //     (lib/dashboardToday.js). A source that failed to load
-//     says so with Retry; it is never read as "nothing needs you".
+//     says so with Retry; it is never read as "nothing needs you". #4711:
+//     venue claims waiting for review join it, with a Review claims button.
 //   - The last 8 weeks of sign-ups and paid tickets.
 // Place stats moved to Place pool; the raw table counts and the buttons to
 // pages that no longer exist are gone. Counts are read server-side
@@ -29,6 +30,7 @@ import { listAnnouncementDeliveries } from "../services/communityService";
 import { useAuth } from "../context/AuthContext";
 import { AREA } from "../lib/access";
 import { useReviewCount } from "../hooks/useReviewCount";
+import { useVenueClaimsWaiting } from "../hooks/useVenueClaimsWaiting";
 import { useServerRead } from "../hooks/useServerRead";
 import { headline } from "../lib/minglaMoney";
 import { formatMoneyMinor } from "../lib/moneyFormat";
@@ -87,6 +89,8 @@ export function OverviewPage() {
   const queue = useServerRead(loadQueue);
   const pushes = useServerRead(loadPushes);
   const review = useReviewCount();
+  // #4711: venue claims waiting for review (only for people who may open the queue).
+  const claims = useVenueClaimsWaiting();
   // #4130: a failed Work read is a "failed" item and a failed KPI, never a
   // skeleton forever and never 0.
   // #4270: the tile and the item say what is due today for you, and how much is overdue.
@@ -96,10 +100,10 @@ export function OverviewPage() {
   const signups = s ? weekTrend(s.signups?.last7, s.signups?.prev7) : null;
   const tickets = s ? weekTrend(s.paid_tickets?.last7, s.paid_tickets?.prev7) : null;
   const profitUsd = profit.data ? headline(profit.data).profit.usdTotal : null;
-  const items = needsYouToday({ work, money, health, queue, summary, announcements: isAdmin ? pushes : undefined });
-  const retryFor = { money: money.retry, health: health.retry, queue: queue.retry, summary: summary.retry, work: () => review.refetch?.(), announcements: pushes.retry };
+  const items = needsYouToday({ work, money, health, queue, summary, announcements: isAdmin ? pushes : undefined, claims });
+  const retryFor = { money: money.retry, health: health.retry, queue: queue.retry, summary: summary.retry, work: () => review.refetch?.(), announcements: pushes.retry, claims: () => claims.refetch?.() };
   const weekly = s ? weeklyRows(s) : [];
-  const stillChecking = [money, health, summary, work].some((x) => x.status === "loading");
+  const stillChecking = [money, health, summary, work, claims].some((x) => x.status === "loading");
 
   const date = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
@@ -167,10 +171,10 @@ export function OverviewPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <SectionCard title="Needs you today" subtitle="From Work, Money, Platform health, Support and Inbound leads" noPadding>
+        <SectionCard title="Needs you today" subtitle="From Work, Money, Platform health, Support, Inbound leads and Venue claims" noPadding>
           {items.length === 0 ? (
             <p className="p-5 text-sm text-[var(--color-text-secondary)]">
-              {stillChecking ? "Checking…" : "Nothing needs you today. Late payouts, platform problems, cards due today, unanswered tickets and quiet lead weeks show here."}
+              {stillChecking ? "Checking…" : "Nothing needs you today. Late payouts, platform problems, cards due today, unanswered tickets, venue claims and quiet lead weeks show here."}
             </p>
           ) : (
             <ul className="divide-y divide-[var(--gray-200)]">
@@ -184,7 +188,7 @@ export function OverviewPage() {
                   {item.retry ? (
                     <Button variant="secondary" size="sm" icon={RotateCcw} onClick={() => retryFor[item.retry]?.()}>Retry</Button>
                   ) : item.href ? (
-                    <a href={item.href} className="inline-flex min-h-8 items-center rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)]">Open</a>
+                    <a href={item.href} className="inline-flex min-h-8 items-center rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)]">{item.actionLabel || "Open"}</a>
                   ) : null}
                 </li>
               ))}
