@@ -17,8 +17,10 @@ const migration = fs.readFileSync(
     ),
   "utf8",
 );
-const shell = fs.readFileSync(
-  path.join(root, "mingla-business/src/components/stay/StaySuiteShell.tsx"),
+// [TEST-MOD-APPROVED #4691] the Stay workspace is retired; its settings form
+// lives on as Settings › Stay rules.
+const stayRules = fs.readFileSync(
+  path.join(root, "mingla-business/src/components/stay/StayRulesSettings.tsx"),
   "utf8",
 );
 const readiness = fs.readFileSync(
@@ -104,7 +106,7 @@ test("the tester-owned live SQL proof attacks all three tenancy boundaries in bl
 });
 
 test("descriptive property kind cannot become a save or publish requirement", () => {
-  assert.match(shell, /Property type \(optional\)/);
+  assert.match(stayRules, /Property type \(optional\)/);
   assert.doesNotMatch(readiness, /settings\.property_kind !== null/);
   assert.doesNotMatch(readiness, /propertyKind !== null &&/);
   assert.doesNotMatch(migration, /OR v_settings\.property_kind IS NULL/);

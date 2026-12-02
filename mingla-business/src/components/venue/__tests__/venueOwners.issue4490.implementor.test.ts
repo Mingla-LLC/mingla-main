@@ -119,13 +119,14 @@ describe("#4490 one Host venue owner and one Guest venue owner", () => {
   });
 
   it("the shells reach every #4490 module through the Host owner", () => {
-    for (const shell of ["src/components/venue/VenueSuiteShell.tsx", "src/components/stay/StaySuiteShell.tsx"]) {
+    // #4691 — one shell now: hotels open in VenueSuiteShell (Stay workspace retired).
+    for (const shell of ["src/components/venue/VenueSuiteShell.tsx"]) {
       const src = read(shell);
       expect(src).toContain("(await loadVenueHostScreens()).VenueOffersModule");
       expect(src).not.toMatch(/import\("[^"]*features\//);
     }
     expect(read("app/venue/[venueId]/index.tsx")).toContain(
-      'import { StaySuiteShell, VenueSuiteShell } from "../../../src/components/venue/host/LazyVenueSuites";',
+      'import { VenueSuiteShell } from "../../../src/components/venue/host/LazyVenueSuites";',
     );
     for (const route of ["till", "close", "till-settings", "station/[station]", "offer/[offerId]"]) {
       const src = strip(read(`app/venue/[venueId]/${route}.tsx`));

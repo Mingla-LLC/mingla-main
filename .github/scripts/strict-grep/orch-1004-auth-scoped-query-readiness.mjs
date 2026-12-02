@@ -50,6 +50,9 @@ const hooksDir = path.join(root, "mingla-business/src/hooks");
 // ── Auth-scoped hook files (relative to mingla-business/src/hooks). Each MUST
 //    fold isAuthReady into its query `enabled`. (SPEC ORCH-1004 Part 1.)
 const AUTH_SCOPED_HOOK_FILES = [
+  // #4691 — the hotel front desk (issue_4691_front_desk_day, auth.uid()
+  // check-in / Stay grant check). Folds isAuthReady into enabled.
+  "useStayFrontDesk.ts",
   // #4490 07 guest list — the Host guest list read (issue_4490 guest list RPCs,
   // auth.uid() venue grant check). Folds isAuthReady into enabled.
   "useVenueGuestList.ts",

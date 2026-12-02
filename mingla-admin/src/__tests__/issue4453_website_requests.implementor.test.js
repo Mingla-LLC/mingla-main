@@ -225,12 +225,12 @@ describe("#4453: Ready for review", () => {
     assert.match(service, /supabase\.rpc\("issue_4453_website_request_ready", \{\s*p_ticket_id: ticketId,\s*p_note: trimmed \|\| null,\s*\}\)/);
     assert.doesNotMatch(service, /from\("support_website_requests"\)\s*\.(insert|update|upsert|delete)/);
     assert.doesNotMatch(service, /from\("support_tickets"\)\s*\.(insert|update|upsert|delete)/);
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /const res = await markWebsiteRequestReady\(ticketId, note\);/);
-    assert.match(desk, /onWebsiteReady=\{handleWebsiteReady\}/);
-    assert.match(desk, /logAdminAction\("support\.website_request_ready", "support_ticket", ticketId,/);
-    // A refused press reaches the box (returned), a session expiry reaches the banner.
-    assert.match(desk, /\} else \{\s*noteResult\(res\);\s*\}\s*return res;/);
+    // [TEST-MOD #4677] the desk page is retired; the Work Support panel wires Ready for review.
+    const panel = read("components/ops/SupportPanel.jsx");
+    assert.match(panel, /const result = await markWebsiteRequestReady\(ticket\.id, note\);/);
+    assert.match(panel, /logAdminAction\("support\.website_request_ready", "support_ticket", ticket\.id,/);
+    // A refused press reaches the box (returned).
+    assert.match(panel, /onSent\?\.\(\);\s*\}\s*return result;/);
   });
 
   it("says a refusal in plain words", () => {

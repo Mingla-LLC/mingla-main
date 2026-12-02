@@ -203,7 +203,8 @@ Deno.test("#3980 the new screens: two columns, Undo, offline words, tokens only,
     if (!/export function CloseCardDialog|export function ImageViewer/.test(source)) {
       assertNotMatch(source, /from "\.\.\/(?:\.\.\/)?(?:components\/)?ui\/Modal"|from "\.\/Modal"/);
     }
-    if (!/export function WorkCardDrawer|export function WorkBoardPage|export function SprintPlanner|export function CardThread|export function CloseCardDialog|export function ImageViewer/.test(source)) {
+    // [TEST-MOD #4677] the Support list and a request are panels in the PanelStack too (each a docked Drawer).
+    if (!/export function WorkCardDrawer|export function WorkBoardPage|export function SprintPlanner|export function CardThread|export function CloseCardDialog|export function ImageViewer|export function SupportPanel/.test(source)) {
       assertNotMatch(source, /from "\.\.\/(?:\.\.\/)?(?:components\/)?ui\/(?:Modal|Drawer)"|from "\.\/(?:Modal|Drawer)"/);
     }
     assertNotMatch(source, /#[0-9a-fA-F]{6}\b/);

@@ -1,4 +1,4 @@
-export const PRIVACY_EFFECTIVE_DATE = 'November 9, 2026'
+export const PRIVACY_EFFECTIVE_DATE = 'December 1, 2026'
 
 export const PRIVACY_SECTIONS = [
   {
@@ -103,20 +103,25 @@ export const PRIVACY_SECTIONS = [
     ],
     bullets: [
       'Supabase — backend infrastructure (authentication, database, file storage, realtime sync, server-side edge functions)',
-      'Cloudinary — storage and delivery of user-uploaded photos and audio recordings',
+      'Bunny — storage and delivery of videos uploaded to Mingla, such as event cover videos and creator clips',
       'Twilio — SMS delivery for OTP verification and friend-invite messages',
+      'Termii — SMS delivery to Nigerian phone numbers',
       'Resend — transactional email delivery without open tracking (welcome messages, receipts, account notifications), plus delivery and measurement of consented marketing campaigns, including estimated open signals',
-      'Google — Sign-In authentication, and location services including address and place search, geocoding (converting addresses to coordinates and coordinates to city/country), map images, and Distance Matrix travel-time estimates',
+      'Google — Sign-In authentication, and location services including address and place search, geocoding (converting addresses to coordinates and coordinates to city/country), map images, and Distance Matrix travel-time estimates; and Google Fonts, which supplies some of the fonts on Mingla pages and event screens: when a page uses one of these fonts, your device requests it from Google, which receives your IP address and basic browser or device details; and Gemini, which powers Ari, Mingla’s assistant, and receives the messages and content you share with Ari',
       'Apple — Sign-In authentication',
       'OpenWeatherMap — weather data tied to a coordinate (no personal identifier sent)',
+      'Open-Meteo — weather data tied to a coordinate (no personal identifier sent)',
       'BestTime — foot-traffic forecasts for venues (no personal identifier sent)',
       'Ticketmaster — public event metadata (no personal identifier sent)',
       'Mixpanel — product analytics (in-app event tracking, retention metrics, funnel analysis); linked to a stable user identifier',
       'AppsFlyer — mobile install attribution and marketing performance measurement; receives the IDFA (iOS, after your App Tracking Transparency consent) or the Google Advertising ID (Android), plus a stable user identifier',
+      'PostHog — product analytics and a small sample of session replays to improve the apps and websites; linked to a stable user identifier',
       'OneSignal — push notification delivery; receives the push subscription token and a stable user identifier',
       'Sentry — application crash reporting, error monitoring, and a small sample of session replays for debugging; includes your IP address and account identifier so that engineers can correlate crashes with the affected account',
       'RevenueCat — subscription state management for Mingla Plus (entitlement tracking, trial management, receipt validation)',
-      'Stripe — payment processing for Mingla Plus subscriptions. Stripe handles all credit card data directly; Mingla never receives or stores your full card number or CVC. Stripe is integrated with RevenueCat for subscription processing',
+      'Stripe — payment processing for tickets, orders and Mingla Plus subscriptions, and payouts to hosts. Stripe handles all credit card data directly; Mingla never receives or stores your full card number or CVC. Stripe is integrated with RevenueCat for subscription processing',
+      'Paystack — payment processing for tickets and orders paid in Nigeria. Paystack handles card and bank details directly',
+      'OpenAI — automated safety checks on text and images people submit, and help writing event and venue descriptions',
       'Expo — application build, over-the-air update, and runtime infrastructure',
       'Meta — the Meta Pixel and Conversions API for advertising measurement',
       'Snap — the Snap Pixel and Conversions API for advertising measurement',
@@ -145,7 +150,7 @@ export const PRIVACY_SECTIONS = [
   {
     title: '6. International Data Transfers',
     paragraphs: [
-      'Mingla is operated from the United States, and several of our service providers (including Supabase, Mixpanel, Sentry, AppsFlyer, OneSignal, Resend, Cloudinary, Stripe, and RevenueCat) process data in the United States and other jurisdictions. If you use the Service from outside the United States, your information may be transferred to, stored in, and processed in countries other than your own, including the United States, where data protection laws may differ from those of your country.',
+      'Mingla is operated from the United States, and several of our service providers (including Supabase, Mixpanel, PostHog, Sentry, AppsFlyer, OneSignal, Resend, Bunny, Google, OpenAI, Stripe, and RevenueCat) process data in the United States and other jurisdictions. If you use the Service from outside the United States, your information may be transferred to, stored in, and processed in countries other than your own, including the United States, where data protection laws may differ from those of your country.',
       'By using the Service, you consent to the transfer, storage, and processing of your information in any such country. Where required by law, we rely on appropriate safeguards (such as Standard Contractual Clauses) for the international transfer of personal data.',
     ],
   },

@@ -1,6 +1,5 @@
-import { deriveLiveStatus } from "../utils/eventLifecycle";
+import { deriveLiveStatusFromWindow } from "../utils/eventLifecycle";
 import { newUuid } from "../lib/secureId";
-import type { LiveEvent } from "../store/liveEventStore";
 import { businessRecentDestination } from "../utils/routeForEventRow";
 import {
   mergeRecentPointers,
@@ -49,13 +48,13 @@ export const canonicalBusinessRecentLifecycle = (
 ): string | null => {
   if (row.entityType === "venue") return row.rawStatus;
   if (row.entityType === "trip") return row.rawStatus;
-  return deriveLiveStatus(
-    {
-      status: row.rawStatus,
-      endedAt: row.endedAt,
-    } as unknown as LiveEvent,
-    row.startsAt,
-  );
+  // issue #4677 C — reads the END (endsAt), not a start+24h window.
+  return deriveLiveStatusFromWindow({
+    status: row.rawStatus,
+    endedAt: row.endedAt,
+    startsAt: row.startsAt,
+    endsAt: row.endsAt,
+  });
 };
 
 const isLiveIndex = (row: BusinessRecentIndexRow): boolean =>

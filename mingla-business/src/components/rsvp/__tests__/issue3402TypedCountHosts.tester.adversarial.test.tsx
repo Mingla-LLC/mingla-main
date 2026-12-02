@@ -80,7 +80,11 @@ function loadHost(mode: "create" | "edit"): React.ComponentType<any> {
     // #4572 7e — the brand-zone default is pure, so it is supplied REAL.
     if (name.endsWith("/timezones")) return jest.requireActual("../../../utils/timezones");
     if (name.endsWith("/chipInPayoutReadiness")) return { isChipInPayoutReady: () => true };
-    if (name.endsWith("/paidPublishGuards") || name.endsWith("/rsvpRpcFailure")) return {};
+    // #4677 A — the live editor reads its Organiser Terms sheet words here.
+    if (name.endsWith("/paidPublishGuards")) {
+      return { organiserTermsLiveEditSheetCopy: jest.requireActual<typeof import("../../../utils/paidPublishGuards")>("../../../utils/paidPublishGuards").organiserTermsLiveEditSheetCopy };
+    }
+    if (name.endsWith("/rsvpRpcFailure")) return {};
     // #3645 — pure, so it is supplied REAL: the order of "save, then publish".
     if (name.endsWith("/rsvpPublishWithoutChipIns")) return jest.requireActual("../../../utils/rsvpPublishWithoutChipIns");
     if (name.endsWith("/eventOrdersService")) return { buildSoldCountContextFromOrders: () => ({ soldCountByTier: {}, capacityFloorByTier: {}, soldCountForEvent: 0 }) };
@@ -141,6 +145,16 @@ function loadHost(mode: "create" | "edit"): React.ComponentType<any> {
     if (exportName === "useUnsavedChangesGuard") return jest.requireActual("../../../hooks/useUnsavedChangesGuard");
     // [TEST-MOD-APPROVED #4490] 07-A: the wizards read whether the event is at a venue (server venue link); no venue in these hosts.
     if (exportName === "useEventAtVenue") return { useEventAtVenue: () => false };
+    // #4677 A — the live editor's Organiser Terms sheet; never opened in these hosts.
+    if (exportName === "useOrganiserTermsPublishGate") {
+      return {
+        useOrganiserTermsPublishGate: () => ({
+          blockPaidPublishUntilAccepted: () => false,
+          acceptTermsAfterServerRefusal: () => undefined,
+          gateElement: null,
+        }),
+      };
+    }
     throw new Error(`Unclassified host boundary: ${name}`);
   };
   const module = { exports: {} as Record<string, React.ComponentType<any>> };

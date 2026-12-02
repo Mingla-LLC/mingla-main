@@ -60,8 +60,9 @@ describe("#4111 boot payload — the eager importers", () => {
   });
 
   test("TopBar and Home read the badge and To-do rules from the small module", () => {
-    expect(source("src/components/ui/TopBar.tsx")).toContain(
-      'import { messagesBadgeCount } from "../../utils/brandEnquiryWaiting";',
+    // #4677 D — TopBar also reads the brand-scope badge rules from here.
+    expect(source("src/components/ui/TopBar.tsx")).toMatch(
+      /import \{[^}]*\bmessagesBadgeCount\b[^}]*\} from "\.\.\/\.\.\/utils\/brandEnquiryWaiting";/,
     );
     expect(source("src/hooks/useBusinessTodos.ts")).toContain(
       'import { brandEnquiryTodos } from "../utils/brandEnquiryWaiting";',

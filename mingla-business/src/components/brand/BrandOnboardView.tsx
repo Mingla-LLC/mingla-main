@@ -90,6 +90,7 @@ import {
 } from "../../hooks/useBrandStripeStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBrandStripeAccountSession } from "../../hooks/useBrandStripeAccountSession";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 // The two "add a bank" strings are restated here on purpose: importing them
 // from utils/brandPayoutVisibility makes that module (and the payout breakdown
 // it pulls in) shared between two lazily loaded screens, and the bundler then
@@ -933,7 +934,11 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
 
       await openBrowserSheetAndSettle(brand.id, result.onboarding_url);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      // #4677 A — one wording owner: never a server code on screen.
+      const message = describeUserFacingError(err, {
+        screen: "brand_payments_onboard_start",
+        fallback: "We couldn't start payment setup.",
+      });
       // #3208 — the decision lives in `classifyBrandOnboardingStartError` so it
       // is testable without mounting this screen; see its ORDER note. #1863
       // §4.6 still holds: a 403 is decided before any fallback.
@@ -1024,7 +1029,10 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
         announceForAccessibility("Onboarding cancelled. Your progress is saved.");
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = describeUserFacingError(err, {
+        screen: "brand_payments_onboard_status",
+        fallback: "We couldn't confirm your payout status.",
+      });
       setViewState("failed-network");
       setErrorMessage(message);
       fireHaptic("error");
@@ -1045,7 +1053,10 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     if (session === null) return;
     void openBrowserSheetAndSettle(session.brandId, session.onboardingUrl).catch(
       (err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = describeUserFacingError(err, {
+          screen: "brand_payments_onboard_browser",
+          fallback: "Onboarding failed. Tap try again.",
+        });
         setViewState("failed-network");
         setErrorMessage(message);
         fireHaptic("error");

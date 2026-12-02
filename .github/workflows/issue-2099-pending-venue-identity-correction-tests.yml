@@ -236,13 +236,17 @@ jobs:
               continue
             fi
             authorized="$expected"
-            dels="$(printf '%s\n' "$diff" | grep -c '^-[^-]' || true)"
-            if [ "$dels" -ne 0 ]; then
-              echo "::error::$f has $dels deletion line(s). No existing line may be edited, reordered, deleted or reformatted."
+            # #4691 retired StaySuiteShell, so its four-line stand-in mock is the
+            # one deletion these harnesses may carry. Anything else still fails.
+            authorized_dels=$'jest.mock("../../stay/StaySuiteShell", () => ({\n  __esModule: true,\n  StaySuiteShell: (): null => null,\n}));'
+            dels="$(printf '%s\n' "$diff" | grep '^-[^-]' | sed 's/^-//' || true)"
+            if [ -n "$dels" ] && [ "$dels" != "$authorized_dels" ]; then
+              echo "::error::$f deletes lines other than the retired StaySuiteShell mock. No existing line may be edited, reordered, deleted or reformatted."
+              printf 'deleted:\n%s\n' "$dels"
               exit 1
             fi
-            adds="$(printf '%s\n' "$diff" | grep '^+[^+]' | sed 's/^+//' | sed '/^[[:space:]]*$/d')"
-            if [ "$adds" != "$authorized" ]; then
+            adds="$(printf '%s\n' "$diff" | grep '^+[^+]' | sed 's/^+//' | sed '/^[[:space:]]*$/d' || true)"
+            if [ -n "$adds" ] && [ "$adds" != "$authorized" ]; then
               echo "::error::$f added lines are not exactly its authorized structural mock block."
               printf 'got:\n%s\n' "$adds"
               exit 1

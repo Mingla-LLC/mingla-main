@@ -49,6 +49,8 @@ describe("META-ORCH-1148 — venue shell scroll + bottom-nav clearance", () => {
     expect(moduleSelfScrolls("calendar")).toBe(true);
     // TEST-MOD-APPROVED #4490 P6-2 — Members owns its scroll (the plan editor pins Save / Publish).
     expect(moduleSelfScrolls("members")).toBe(true);
+    // TEST-MOD-APPROVED #4691 — Rooms (the Stay inventory manager) owns its list and editor scroll.
+    expect(moduleSelfScrolls("rooms")).toBe(true);
     for (
       const m of ALL_MODULES.filter(
         (x) =>
@@ -59,7 +61,8 @@ describe("META-ORCH-1148 — venue shell scroll + bottom-nav clearance", () => {
           x !== "offers" &&
           x !== "requests" &&
           x !== "calendar" &&
-          x !== "members",
+          x !== "members" &&
+          x !== "rooms",
       )
     ) {
       expect(moduleSelfScrolls(m)).toBe(false);

@@ -97,7 +97,8 @@ export function brandEnquiryContextOpen(context: BrandEnquiryContext | null | un
     case "reservation":
       return venueId ? { label: "Open reservations", route: `/venue/${venueId}?module=reservations` } : null;
     case "stay":
-      return venueId ? { label: "Open booking", route: `/venue/${venueId}?module=reservations` } : null;
+      // #4691 — room bookings live in the venue's Requests › Rooms.
+      return venueId ? { label: "Open booking", route: `/venue/${venueId}?module=requests` } : null;
     case "venue_order":
       return venueId ? { label: "Open order", route: `/venue/${venueId}?module=orders` } : null;
     case "offering":

@@ -833,7 +833,12 @@ export function phase3dContractDigest(manifest) {
 // #4238 unfinished forms CI fix: #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4238 social answer: 20281221004238 added to the #1857, #1931 and #2117 expectedFiles; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "59b49759bbcb86bfbc64dc4523b20a3067f8276e4ebbf64cdb04e27f807364e3";
+// #4677 rework: re-sealed after registering the tester adversarial pg17 suite and sidecar beside the implementor suite; MANIFEST.json phase3eContractSha256 matches.
+// #4677 merge of origin/main 7b78417604: kept every main registration and renumbered the #4677 migrations to 20281223004677 and 20281223014677 (after the queued 20281222004691) in the #1857, #1931 and #2117 lanes; re-sealed.
+// #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "f0ac0fbec771726f877446decf18fefb467a88105fafa3bfa2f5581768e24326";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

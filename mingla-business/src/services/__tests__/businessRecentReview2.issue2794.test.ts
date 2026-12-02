@@ -73,7 +73,8 @@ test("lifecycle is byte-aligned with Home: events and experiences derive, trips 
     entityId: "entity",
     lastOpenedAt: "2026-08-29T12:00:00.000Z",
     rawStatus: "scheduled",
-    startsAt: "2026-08-29T13:00:00.000Z",
+    // issue #4677 C — live from start to end (no 4h pre-window).
+    startsAt: "2026-08-29T11:00:00.000Z",
     endsAt: "2026-08-30T13:00:00.000Z",
     endedAt: null,
   };

@@ -41,6 +41,7 @@ import {
   useDuplicateTemplate,
   useUpdateUserTemplate,
 } from "../../../../src/hooks/marketing/useTemplateMutations";
+import { describeUserFacingError } from "../../../../src/utils/paidPublishGuards";
 
 export default function TemplateDetailRoute(): React.ReactElement {
   const router = useRouter();
@@ -155,7 +156,7 @@ export default function TemplateDetailRoute(): React.ReactElement {
     } catch (err) {
       showAlert(
         "Couldn't duplicate",
-        err instanceof Error ? err.message : "Try again in a moment.",
+        describeUserFacingError(err, { screen: "marketing_template_duplicate", fallback: "Try again in a moment." }),
       );
     }
   }, [accountId, brandId, template, duplicateMutation, router]);
@@ -179,7 +180,7 @@ export default function TemplateDetailRoute(): React.ReactElement {
             } catch (err) {
               showAlert(
                 "Couldn't delete",
-                err instanceof Error ? err.message : "Try again in a moment.",
+                describeUserFacingError(err, { screen: "marketing_template_delete", fallback: "Try again in a moment." }),
               );
             }
           },

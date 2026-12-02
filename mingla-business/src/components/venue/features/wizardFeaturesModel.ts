@@ -16,7 +16,8 @@ import {
 
 /** Switches a brand-new (not yet approved) venue can start with. */
 export function canStartWith(key: VenueFeatureKey): boolean {
-  return key !== "table_ordering";
+  // #4691: Room service orders by QR too, so it also waits for approval.
+  return key !== "table_ordering" && key !== "room_service";
 }
 
 /** What the type starts with (built, startable). */
@@ -31,9 +32,11 @@ export function wizardFeatureRows(category: VenueTypeKey | null): {
   more: VenueFeatureKey[];
 } {
   const preset = category === null ? [] : builtPreset(category);
+  // #4691: Room service needs Rooms, which only the Stay type has.
+  const offered = SWITCHABLE_FEATURES.filter((k) => k !== "room_service" || category === "stay");
   return {
-    usual: SWITCHABLE_FEATURES.filter((k) => preset.includes(k)),
-    more: SWITCHABLE_FEATURES.filter((k) => !preset.includes(k)),
+    usual: offered.filter((k) => preset.includes(k)),
+    more: offered.filter((k) => !preset.includes(k)),
   };
 }
 

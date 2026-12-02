@@ -33,9 +33,13 @@ module.exports = {
       { configFile: path.join(businessRoot, "jest.orch1118.babel.cjs") },
     ],
   },
+  // #4691: the only suite here measured the retired Stay workspace (hotels open
+  // in the venue layout now), so the config runs empty until a web-render Stay
+  // suite is added; the workflows that call it stay green meanwhile.
   testMatch: [
     "**/__tests__/stayDesktopWidth.issue1484.web.render.test.tsx",
   ],
+  passWithNoTests: true,
   transformIgnorePatterns: [
     "node_modules/(?!(jest-)?react-native|@react-native|react-native-web|@react-native-community|react-native-svg|lucide-react-native|expo|@expo)",
   ],

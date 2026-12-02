@@ -17,8 +17,10 @@ import { SUPPORT_PAGE_TABS } from "../lib/supportCommunityTabs.js";
 
 const read = (relative: string) =>
   Deno.readTextFile(new URL(`../${relative}`, import.meta.url));
-const page = await read("pages/SupportPage.jsx"); // [TEST-MOD #4420] Support's own file (Community retired)
-const support = await read("pages/SupportDeskPage.jsx");
+// [TEST-MOD #4677] the Support page and desk are retired: Support is Work's
+// Support panel, support roles are set in Team and roles.
+const page = await read("components/ops/SupportPanel.jsx");
+const team = await read("pages/AdminPage.jsx");
 const auth = await read("context/AuthContext.jsx");
 
 const tabs = [
@@ -94,30 +96,20 @@ Deno.test("full admins retain all tabs while scoped assignments see only safe ta
   );
   // #4130 Wave 6: a page opens on its first tab the person may see; for
   // Support staff that is the inbox.
-  assertEquals(
-    communitySupportTabsForAccess(access(SUPPORT_OPERATIONS_AREA), SUPPORT_PAGE_TABS)[0]?.id,
-    "support",
-  );
+  // [TEST-MOD #4677] the Support page has no tabs; Support staff open Work's Support panel.
+  assertEquals(SUPPORT_PAGE_TABS.length, 0);
+  assertEquals(canOpenPage(access(SUPPORT_OPERATIONS_AREA), "work-board"), true);
 });
 
 Deno.test("the page applies scoped tabs and keeps staff-management admin-only", () => {
-  assertMatch(
-    page,
-    // #4130 Wave 6: each page filters its own tab list.
-    /communitySupportTabsForAccess\(access, pageTabs\)/,
-  );
-  assertMatch(
-    page,
-    /<SupportDeskPage embedded canManageAgents=\{capabilities\.isAdmin\}/,
-  );
-  // [TEST-MOD-APPROVED #3988] The teammate Overview now shows their fused
-  // Community and Support role cards instead of the old Moderation-only note.
-  // [TEST-MOD #4420] Community is retired, so the teammate line names Support only.
-  assertMatch(page, /Your assigned Host support workspace\./);
-  assertNotMatch(page, /work both Community and Support/);
-  assertMatch(support, /canManageAgents\s*=\s*true/);
-  assertMatch(support, /\{canManageAgents && \(/);
-  assertNotMatch(support, /canManageAgents\s*\|\|\s*public\.is_admin_user/);
+  // [TEST-MOD #4677] the Support panel shows Support-only things (the rota switch,
+  // reported enquiries) only when the server says the reader is Support staff;
+  // support roles are set in Team and roles through the admin-only RPC.
+  assertMatch(page, /\{read\?\.data\?\.support && <AvailabilitySwitch \/>\}/);
+  // [TEST-MOD #4677 app error requests] reported enquiries step aside while a search shows its results.
+  assertMatch(page, /\{read\?\.data\?\.support && filter !== "closed" && !searching && <ReportedSection \/>\}/);
+  assertMatch(team, /setPeoplePermissions\(\{ userId: row\.user_id, role: value \}\)/);
+  assertNotMatch(team, /canManageAgents\s*\|\|\s*public\.is_admin_user/);
 });
 
 Deno.test("operational access stays server-owned and refreshes without sign-out", () => {

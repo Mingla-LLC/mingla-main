@@ -118,6 +118,15 @@ export const VENUE_MODULES: Readonly<Record<VenueModule, VenueModuleMeta>> = {
     group: "operations",
     summary: "Live tickets from every table, room, and counter.",
   },
+  // #4691 — Rooms: room types, named rooms and places (the Stay inventory).
+  // First under Offers, shown only when the venue sells rooms (`stays` on).
+  rooms: {
+    id: "rooms",
+    label: "Rooms",
+    band: "command",
+    group: "offers",
+    summary: "Your room types.",
+  },
   // #4490 — feature-driven modules. `spaces` ships in P1; the others are
   // reserved and stay hidden until their phase ships (BUILT_FEATURES).
   offers: {
@@ -301,10 +310,24 @@ export function parseVenueModuleParam(
   value: string | null | undefined,
 ): VenueModule | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
+  if (Object.prototype.hasOwnProperty.call(LEGACY_STAY_MODULE_PARAMS, value)) {
+    return LEGACY_STAY_MODULE_PARAMS[value];
+  }
   return Object.prototype.hasOwnProperty.call(VENUE_MODULES, value)
     ? (value as VenueModule)
     : undefined;
 }
+
+/**
+ * #4691 — the retired Stay workspace's `?module=` values, so old links,
+ * pushes and bookmarks open the same page in the venue layout. Stay
+ * `settings` is already a venue module (its Stay rules tab).
+ */
+export const LEGACY_STAY_MODULE_PARAMS: Readonly<Record<string, VenueModule>> = {
+  rooms_places: "rooms",
+  availability_pricing: "availability",
+  table_reservations: "reservations",
+};
 
 /**
  * #3389 — whether the shell must bounce a booking module back to Overview.
@@ -349,13 +372,16 @@ export function shouldLeaveBookingModule(input: {
 // Modules whose phase has not shipped stay hidden through BUILT_FEATURES /
 // BUILT_MODULES (P6 ships Members). P2 ships Offers, Today and Check-in; P4
 // ships Calendar and Requests (private hire); Today and Check-in show only for a booking feature (entry, group
-// packages, private hire, by the hour, events here — reconciliation 34).
+// packages, private hire, by the hour, events here — reconciliation 34), members,
+// the guest list, or Rooms (#4691: the hotel front desk).
 // ---------------------------------------------------------------------------
 
 /** Modules whose host surfaces have shipped (P1; P2 adds Offers, Today and Check-in). */
 export const BUILT_MODULES: ReadonlySet<VenueModule> = new Set<VenueModule>([
   "overview",
   "reviews",
+  // #4691: Rooms (shown only when the venue sells rooms).
+  "rooms",
   "offers",
   "spaces",
   "today",
@@ -422,6 +448,8 @@ export function navFeatures(input: VenueNavInput): VenueFeatureSet {
   if (preset.length === 0) return input.features;
   const on: Partial<Record<VenueFeatureKey, boolean>> = {};
   for (const key of preset) on[key] = true;
+  // #4691: Rooms is never in a switchable preset; the read says whether it is on.
+  if (input.features.stays.enabled) on.stays = true;
   if (input.features.table_reservations.enabled) {
     on.table_reservations = true;
     on.waitlist = input.features.waitlist.enabled || on.waitlist === true;
@@ -434,7 +462,7 @@ export function hasNoStoredFeatures(features: VenueFeatureSet): boolean {
   return Object.values(features).every((f) => f.version === 0);
 }
 
-const BOOKING_FEATURES: readonly VenueFeatureKey[] = [
+export const BOOKING_FEATURES: readonly VenueFeatureKey[] = [
   "entry",
   "group_packages",
   "private_hire",
@@ -442,7 +470,7 @@ const BOOKING_FEATURES: readonly VenueFeatureKey[] = [
   "events_here",
 ];
 
-function featureOn(features: VenueFeatureSet, key: VenueFeatureKey): boolean {
+export function featureOn(features: VenueFeatureSet, key: VenueFeatureKey): boolean {
   return BUILT_FEATURES.has(key) && features[key].enabled;
 }
 
@@ -463,7 +491,9 @@ export function venueUsesSpaces(rawInput: VenueNavInput): boolean {
     featureOn(input.features, "by_the_hour") ||
     featureOn(input.features, "floor_plan") ||
     // P6: plans are sold from Offers › Membership and members check in at the door.
-    featureOn(input.features, "memberships")
+    featureOn(input.features, "memberships") ||
+    // #4691: a venue that sells rooms (a hotel) gets Rooms under Offers.
+    featureOn(input.features, "stays")
   );
 }
 
@@ -477,8 +507,13 @@ export function deriveVenueNav(input: VenueNavInput): readonly VenueModule[] {
   const orders = featureOn(features, "menu") || featureOn(features, "table_ordering");
   const tables = featureOn(features, "table_reservations");
   const anyBooking = BOOKING_FEATURES.some((key) => featureOn(features, key));
+  // #4691: Rooms, and room requests in Requests, when the venue sells rooms.
+  const rooms = featureOn(features, "stays");
   // P6: members come in through the same door (Check-in) and count on Today.
-  const door = anyBooking || featureOn(features, "memberships") || featureOn(features, "guest_list");
+  // #4691: a hotel runs its front desk (arrivals, check-in, check-out) from
+  // Today and Check-in.
+  const door =
+    anyBooking || featureOn(features, "memberships") || featureOn(features, "guest_list") || rooms;
   const usesSpaces = venueUsesSpaces(input);
   // 08-O1: the Till, first under Operations (floor design rail).
   const till = input.tillReleased === true && featureOn(features, "till");
@@ -490,6 +525,7 @@ export function deriveVenueNav(input: VenueNavInput): readonly VenueModule[] {
   const candidates: Array<[VenueModule, boolean]> = usesSpaces
     ? [
         ["overview", true],
+        ["rooms", rooms],
         ["offers", BUILT_MODULES.has("offers")],
         ["spaces", true],
         ["availability", true],
@@ -497,7 +533,7 @@ export function deriveVenueNav(input: VenueNavInput): readonly VenueModule[] {
         ["calendar", anyBooking],
         [
           "requests",
-          featureOn(features, "private_hire") || input.hasRequestOffers === true,
+          featureOn(features, "private_hire") || input.hasRequestOffers === true || rooms,
         ],
         ["guestlist", featureOn(features, "guest_list")],
         // P5 (reconciliation 35): tables live under Spaces › Tables, so the
@@ -533,6 +569,7 @@ export function deriveVenueNav(input: VenueNavInput): readonly VenueModule[] {
     .filter(([module, visible]) => visible && BUILT_MODULES.has(module))
     .map(([module]) => module);
 }
+
 
 /** Label for a module given the list it sits in (the classic list keeps "Availability"). */
 export function venueModuleLabel(

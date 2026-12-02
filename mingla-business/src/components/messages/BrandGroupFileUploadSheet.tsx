@@ -23,6 +23,7 @@ import {
   type BrandGroupPickedFile,
   type BrandGroupPickOptions,
 } from "./brandGroupFilePickerShared";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 /**
  * #3720 picker sheet. #4304 (media speed): the sheet now only picks, shrinks
@@ -79,7 +80,7 @@ export function BrandGroupFileUploadSheet({
       if (cause instanceof BrandGroupFilePermissionError) {
         showAlert(cause.source === "camera" ? "Camera access is off" : "Photo access is off", "Allow access in device settings, then try again.", undefined, { kind: "warn" });
       } else {
-        showAlert("Files not added", cause instanceof Error ? cause.message : "Try again.");
+        showAlert("Files not added", describeUserFacingError(cause, { screen: "brand_group_file_upload_sheet", fallback: "Try again." }));
       }
     } finally {
       setPreparing(false);

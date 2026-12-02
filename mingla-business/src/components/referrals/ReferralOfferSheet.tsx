@@ -25,6 +25,7 @@ import type {
   ReferralTier,
 } from "../../services/referralService";
 import { Button } from "../ui/Button";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const AUDIENCES: {
   value: ReferralAudience;
@@ -311,7 +312,7 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
     } catch (error) {
       showAlert(
         "Couldn’t save the offer",
-        error instanceof Error ? error.message : "Try again.",
+        describeUserFacingError(error, { screen: "referral_offer_sheet", fallback: "Try again." }),
       );
     } finally {
       setSaving(false);

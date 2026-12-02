@@ -15,7 +15,9 @@ Deno.test("#4137 Blog sits beside Email and follows the blog area", () => {
   const comms = NAV_GROUPS.find((group: { label: string }) => group.label === "Communications")!.items.map((item: { id: string }) => item.id);
   assertEquals(comms.indexOf("blog"), comms.indexOf("email") + 1);
   assertEquals(comms.indexOf("links"), comms.indexOf("blog") + 1);
-  assertEquals(SUPPORT_PAGE_TABS.map((tab) => tab.id), ["support", "team"]);
+  // [TEST-MOD #4677] The Support page is retired (Support lives in Work, roles in
+  // Company > Team and roles), so it has no tabs left; this pinned ["support", "team"].
+  assertEquals(SUPPORT_PAGE_TABS.map((tab: { id: string }) => tab.id), []);
   // #4255: Blog follows the team-wide blog area that every teammate holds.
   assertEquals(COMMUNITY_SUPPORT_TAB_CONTRACT.blog.area, "blog");
   assertEquals(COMMUNITY_SUPPORT_TAB_CONTRACT.blog.panel, "components/blog/BlogPanel.jsx");
@@ -23,9 +25,10 @@ Deno.test("#4137 Blog sits beside Email and follows the blog area", () => {
   const support = { status: "active", role: "growth", areas: [SUPPORT_OPERATIONS_AREA, "email_drafts", "blog"] };
   const community = { status: "active", role: "growth", areas: ["community_support_community"] };
   const admin = { status: "active", role: "admin", areas: [AREA.ADMIN_CONSOLE] };
-  assertEquals(communitySupportTabsForAccess(support, SUPPORT_PAGE_TABS).map((tab: { id: string }) => tab.id), ["support"]);
+  // [TEST-MOD #4677] With no Support page tabs, no role is offered one (was ["support"] / ["support", "team"]).
+  assertEquals(communitySupportTabsForAccess(support, SUPPORT_PAGE_TABS), []);
   assertEquals(communitySupportTabsForAccess(community, SUPPORT_PAGE_TABS), []);
-  assertEquals(communitySupportTabsForAccess(admin, SUPPORT_PAGE_TABS).map((tab: { id: string }) => tab.id), ["support", "team"]);
+  assertEquals(communitySupportTabsForAccess(admin, SUPPORT_PAGE_TABS), []);
   assertEquals(canOpenPage(support, "blog"), true);
   assertEquals(canOpenPage(community, "blog"), false);
   assertEquals(canOpenPage(admin, "blog"), true);

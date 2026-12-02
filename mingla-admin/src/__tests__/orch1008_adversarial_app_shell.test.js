@@ -72,7 +72,8 @@ describe("ORCH-1008 adversarial — App.jsx PAGES map purity", () => {
       "brands",
       // #4130 Wave 6: the Community & Support console is two pages.
       // [TEST-MOD #4420] Community retired; Support remains.
-      "support",
+      // [TEST-MOD #4677] Support retired too (it lives in Work): Work is the page.
+      "work-board",
       "admin",
       "settings",
     ];

@@ -24,8 +24,8 @@ jest.mock("../../../context/AuthContext", () => ({
   useAuth: () => ({ user: { email: "seth@example.com", user_metadata: { full_name: "Seth" } } }),
 }));
 jest.mock("../../../hooks/useCurrentBrand", () => ({ useCurrentBrand: () => null }));
-jest.mock("../../../hooks/useBusinessNotifications", () => ({ useBusinessNotificationsInbox: () => ({ unreadCount: 0 }) }));
-jest.mock("../../../hooks/useBrandGroups", () => ({ useBrandGroups: () => ({ unreadCount: 0 }) }));
+jest.mock("../../../hooks/useBusinessNotifications", () => ({ useBusinessNotificationsInbox: () => ({ unreadCount: 0, notifications: [] }) }));
+jest.mock("../../../hooks/useBrandGroups", () => ({ useBrandGroups: () => ({ unreadCount: 0, groups: [] }) }));
 jest.mock("../../../hooks/useBrandEnquiries", () => ({ useBrandEnquiries: () => ({ data: undefined }) }));
 jest.mock("../BrandChip", () => ({ BrandChip: () => null }));
 jest.mock("../IconChrome", () => ({ IconChrome: () => null }));

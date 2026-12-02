@@ -32,6 +32,9 @@ export interface OrderContext {
   brandId: string;
   venueName: string;
   settings: OrderingSettings;
+  /** #4691 — the scanned spot's kind and own venue (null with no spot). */
+  spotKind?: string | null;
+  spotVenueId?: string | null;
 }
 
 export interface OrderingSettings {
@@ -125,12 +128,14 @@ export async function resolveOrderContext(
   let zone: string | null = null;
   let servingVenueId: string;
   let servingMenuId: string | null = null;
+  let spotKind: string | null = null;
+  let spotVenueId: string | null = null;
 
   if (input.spotCode !== null) {
     const { data: spot, error } = await supabase
       .from("qr_spots")
       .select(
-        "id, brand_id, venue_id, label, zone, venue_table_id, stay_unit_id, serving_venue_id, serving_menu_id, is_active",
+        "id, brand_id, venue_id, kind, label, zone, venue_table_id, stay_unit_id, serving_venue_id, serving_menu_id, is_active",
       )
       .eq("code", input.spotCode)
       .maybeSingle();
@@ -141,6 +146,10 @@ export async function resolveOrderContext(
       return { ok: false, failure: { code: "spot_unknown" } };
     }
     spotId = String(spot.id);
+    spotKind = typeof spot.kind === "string" ? spot.kind : null;
+    spotVenueId = spot.venue_id === null || spot.venue_id === undefined
+      ? null
+      : String(spot.venue_id);
     spotLabel = spot.label === null ? null : String(spot.label);
     venueTableId = spot.venue_table_id === null
       ? null
@@ -220,8 +229,38 @@ export async function resolveOrderContext(
       brandId: String(venue.brand_id),
       venueName,
       settings: settingsRow as OrderingSettings,
+      spotKind,
+      spotVenueId,
     },
   };
+}
+
+/**
+ * #4691 — does the serving venue serve THIS guest request? The legacy switch
+ * (gate 3) is open when Table ordering OR Room service is on, so on its own a
+ * hotel with only Room service would take table, zone and counter orders.
+ * The spot kind decides, by the one SQL rule pg_public_venue_ordering_state
+ * also uses (public.issue_4691_guest_ordering_serves): a hotel's own room
+ * spot needs Room service; every other spot, and no spot, needs Table
+ * ordering. Judged on the SCANNED spot (before routeGuestOrder). Guest path
+ * only; staff orders never pass through here. Fails closed on an RPC error.
+ */
+export async function guestOrderServed(
+  supabase: ServiceClient,
+  ctx: OrderContext,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc(
+    "issue_4691_guest_ordering_serves",
+    {
+      p_serving_venue_id: ctx.servingVenueId,
+      p_spot_kind: ctx.spotId === null ? null : (ctx.spotKind ?? null),
+      p_spot_venue_id: ctx.spotId === null ? null : (ctx.spotVenueId ?? null),
+    },
+  );
+  if (error) {
+    throw new Error(`guest_ordering_serves_failed: ${error.message}`);
+  }
+  return data === true;
 }
 
 /**

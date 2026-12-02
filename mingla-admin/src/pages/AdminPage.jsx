@@ -33,7 +33,13 @@ import { revokeKey } from "../services/teamAgentService";
 import { AgentStatusList } from "../components/agent/AgentTeamList";
 import { listProfiles, setProfile } from "../services/teamProfileService";
 import { opsErrorWords } from "../lib/opsModel";
+import { listPeopleAndPermissions, setPeoplePermissions } from "../services/communityService";
+import { SUPPORT_CHOICES, supportChoiceOf, supportColumnLabel, supportEditable, supportRowsByEmail, supportSaveError, supportSavedWords } from "../lib/supportRoles";
 
+// Issue #4677 — roles in one place: a Support column and, in a person's
+// drawer, the support picker (None / Support agent / Support lead) through the
+// existing issue_3988_set_permissions. Support > People and roles is gone.
+//
 // Issue #3802 — Team and roles. #4255 (D4): the owner, admins and Founding
 // partners manage everyone except the owner (and never themselves).
 //
@@ -150,6 +156,35 @@ export function AdminPage() {
   // { name, login, savedName, savedLogin, fallback, state, error }.
   const [profiles, setProfiles] = useState({});
   const [profilesError, setProfilesError] = useState("");
+
+  // #4677: support roles (issue_3988_admin_people), keyed by email. null:
+  // not loaded or not readable (only owners and admins read it).
+  const [supportRows, setSupportRows] = useState(null);
+  const [supportBusy, setSupportBusy] = useState("");
+  const loadSupport = useCallback(async () => {
+    try {
+      const rows = await listPeopleAndPermissions();
+      if (mountedRef.current) setSupportRows(supportRowsByEmail(rows));
+    } catch (err) {
+      if (mountedRef.current) setSupportRows(null);
+      console.warn("[team] support roles unavailable:", err?.message || err);
+    }
+  }, []);
+  useEffect(() => { if (canTeam) void loadSupport(); }, [canTeam, loadSupport]);
+  const setSupportRole = async (email, value) => {
+    const row = supportRows?.[email];
+    if (!row || supportChoiceOf(row) === value) return;
+    setSupportBusy(email);
+    try {
+      await setPeoplePermissions({ userId: row.user_id, role: value });
+      addToast({ variant: "success", title: supportSavedWords(email, value) });
+      await loadSupport();
+    } catch (err) {
+      addToast({ variant: "error", title: "Support role not changed", description: supportSaveError(err) });
+    } finally {
+      if (mountedRef.current) setSupportBusy("");
+    }
+  };
 
   // Activity modal
   const [activityTarget, setActivityTarget] = useState(null);
@@ -928,6 +963,9 @@ export function AdminPage() {
           </Badge>
         )}
       </td>
+      <td data-support-cell="" className="px-3 py-3 align-top text-sm text-[var(--color-text-secondary)]">
+        {supportColumnLabel(supportRows?.[row.email]) || "–"}
+      </td>
       <td className="px-3 py-3 align-top text-sm text-[var(--color-text-secondary)]">
         {row.status === "active"
           ? (agentRows.find((candidate) => candidate.email === row.email)?.agents || []).map((a) => a.label).filter(Boolean).join(", ") || "–"
@@ -1012,6 +1050,9 @@ export function AdminPage() {
               ))}
             </select>
           </div>
+          <p className="text-xs text-[var(--color-text-tertiary)]">
+            Support role (None, Support agent or Support lead): set it on their row once they accept the invite.
+          </p>
           <div>
             <Button type="submit" variant="primary" icon={UserPlus} loading={inviting} disabled={!canSend}>
               Send invite
@@ -1084,6 +1125,7 @@ export function AdminPage() {
                     <tr className="border-b border-[var(--gray-200)] text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)]">
                       <th scope="col" className="px-5 py-2.5">Person</th>
                       <th scope="col" className="px-3 py-2.5">Role</th>
+                      <th scope="col" className="px-3 py-2.5">Support</th>
                       <th scope="col" className="px-3 py-2.5">Agent</th>
                       <th scope="col" className="px-3 py-2.5">Last active</th>
                     </tr>
@@ -1106,6 +1148,10 @@ export function AdminPage() {
         {managed ? (
           <div className="-mx-5 flex flex-col gap-2">
             {renderRow(managed)}
+            {managed.status !== "revoked" && (
+              <SupportPicker email={managed.email} row={supportRows?.[managed.email] || null} loaded={supportRows !== null}
+                busy={supportBusy === managed.email} online={online} onPick={(value) => setSupportRole(managed.email, value)} />
+            )}
             {lastActive[managed.email] && (
               <p className="px-5 text-xs text-[var(--color-text-tertiary)]">{`Last active ${lastActiveLabel(lastActive[managed.email])}`}</p>
             )}
@@ -1160,6 +1206,37 @@ export function AdminPage() {
           <Button variant="ghost" onClick={closeActivity}>Close</Button>
         </ModalFooter>
       </Modal>
+    </div>
+  );
+}
+
+/** #4677: the support picker in a person's drawer (None / Support agent / Support lead). */
+function SupportPicker({ email, row, loaded, busy, online, onPick }) {
+  const value = supportChoiceOf(row);
+  const editable = supportEditable(row);
+  const does = SUPPORT_CHOICES.find((c) => c.value === value)?.does || "";
+  return (
+    <div className="flex flex-col gap-1.5 px-5 pb-3">
+      <span id={`support-role-${email}`} className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Support</span>
+      {!loaded ? (
+        <p className="text-xs text-[var(--color-text-tertiary)]">Support roles are set by owners and admins.</p>
+      ) : !editable ? (
+        <p className="text-xs text-[var(--color-text-tertiary)]">Set their support role once they accept the invite and sign in.</p>
+      ) : (
+        <>
+          <div role="radiogroup" aria-labelledby={`support-role-${email}`} className="flex flex-wrap gap-1.5">
+            {SUPPORT_CHOICES.map((c) => (
+              <button key={c.value} type="button" role="radio" aria-checked={value === c.value} data-support-choice={c.value}
+                disabled={busy || !online} onClick={() => onPick(c.value)}
+                className={`min-h-9 rounded-lg px-3 text-[13px] font-semibold disabled:opacity-60 ${value === c.value ? "bg-[var(--color-brand-800)] text-white" : "bg-[var(--gray-100)] text-[var(--color-text-secondary)] hover:bg-[var(--gray-200)]"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]`}>
+                {c.label}
+              </button>
+            ))}
+            {busy && <Loader2 className="h-4 w-4 animate-[spin_0.6s_linear_infinite] self-center" aria-label="Saving" />}
+          </div>
+          <p className="text-xs text-[var(--color-text-tertiary)]">{does}</p>
+        </>
+      )}
     </div>
   );
 }

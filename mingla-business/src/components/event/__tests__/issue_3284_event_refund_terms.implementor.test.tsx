@@ -128,6 +128,14 @@ const mockRouter = {
   canGoBack: jest.fn(() => true),
 };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
+// #4677 A — the live editor's Organiser Terms sheet (not under test here).
+jest.mock("../../../hooks/useOrganiserTermsPublishGate", () => ({
+  useOrganiserTermsPublishGate: () => ({
+    blockPaidPublishUntilAccepted: () => false,
+    acceptTermsAfterServerRefusal: () => undefined,
+    gateElement: null,
+  }),
+}));
 jest.mock("@tanstack/react-query", () => ({
   ...jest.requireActual<Record<string, unknown>>("@tanstack/react-query"),
   useQueryClient: () => ({ invalidateQueries: jest.fn() }),
