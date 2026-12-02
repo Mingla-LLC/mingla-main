@@ -33,7 +33,9 @@ const REASON = "A live room needs a photo. Add another first, or pause the room.
 
 describe("#4720 live room last photo", () => {
   test("the lock is computed from the live status and the remaining ready photos", () => {
-    expect(SOURCE).toContain('existing?.status === "live"');
+    // #4718 moved the editor onto the record it last saved (ownRecord).
+    expect(SOURCE).toContain('(ownRecord?.status ?? existing?.status) === "live"');
+    expect(SOURCE).toContain("const visibleMedia = (ownRecord?.media ?? [])");
     expect(SOURCE).toMatch(
       /visibleMedia\.filter\(\(item\) => item\.status === "ready"\)\.length <= 1/,
     );
