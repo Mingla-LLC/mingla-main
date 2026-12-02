@@ -363,6 +363,33 @@ export function threadScrollAction(input: {
   return input.nearBottom || input.newestIsMine ? "scroll" : "pill";
 }
 
+/**
+ * #4677 polish: the name over a message that is not the signed-in person's own
+ * (their own carry no name). The sender's saved name and role first; with
+ * neither, the host's own message reads with the host's name ("The host" when
+ * it is not known), never "You". A teammate's reply with no saved name reads
+ * "A teammate" in the staff view and "Mingla Support" to a host.
+ */
+export function supportMessageSenderLabel(input: {
+  senderName: string | null;
+  senderRole: string | null;
+  senderId: string | null;
+  requesterId: string | null;
+  requesterName: string | null;
+  staffMode: boolean;
+  agentLabel: string;
+}): string {
+  const name = (input.senderName ?? "").trim();
+  const role = (input.senderRole ?? "").trim();
+  if (name) return `${name} · ${role || input.agentLabel}`;
+  if (role) return role;
+  if (!input.staffMode) return input.agentLabel;
+  if (input.senderId !== null && input.senderId === input.requesterId) {
+    return (input.requesterName ?? "").trim() || "The host";
+  }
+  return "A teammate";
+}
+
 /** One label–value line of the desktop Ticket details pane. */
 export interface SupportTicketDetail {
   key: string;

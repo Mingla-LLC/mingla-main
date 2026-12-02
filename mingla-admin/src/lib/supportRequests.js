@@ -134,7 +134,14 @@ export function requestWho(row) {
   const parts = [row?.host_name, row?.brand_name].filter((x) => typeof x === "string" && x.trim());
   if (parts.length) return parts.join(" · ");
   if (row?.source === "internal") return "Internal";
+  // #4677 polish: an app error with no host or brand is the app's own, not its title said twice.
+  if (row?.source === "app") return "Host app";
   return row?.title || "Request";
+}
+
+/** Does the row's label (requestWho) say who, so the title leads the last line instead of being repeated? */
+export function titleLeadsLine(row) {
+  return !!(row?.host_name || row?.brand_name) || row?.source === "app";
 }
 
 /**
@@ -144,7 +151,8 @@ export function requestWho(row) {
 export function titleLead(title) {
   const t = String(title ?? "").trim();
   if (!t) return "";
-  return /[.!?…]$/.test(t) ? `${t} ` : `${t}. `;
+  // Any terminal punctuation (":" too) stands as it is; only a bare word gets a stop.
+  return /[.!?…:;,]$/.test(t) ? `${t} ` : `${t}. `;
 }
 
 /**
@@ -156,7 +164,36 @@ export function lastLine(row) {
   const m = row?.last_message;
   if (!m || m.kind === "system" || typeof m.text !== "string" || !m.text.trim()) return "";
   const text = m.text.replace(/\s+/g, " ").trim();
-  return m.kind === "note" ? `Note: ${text}` : m.kind === "team" ? `You: ${text}` : text;
+  if (m.kind === "note") return `Note: ${text}`;
+  if (m.kind === "team") return `${teamSenderLabel(m)}: ${text}`;
+  return text;
+}
+
+/**
+ * #4677 polish: who a team line is from. "You" only for the signed-in
+ * viewer's own message; a teammate's reads by first name ("Taofeek"), and
+ * "A teammate" when the server has no name.
+ */
+export function teamSenderLabel(message) {
+  if (message?.mine === true) return "You";
+  const first = firstName(message?.sender_name);
+  return first && !first.includes("@") ? first : "A teammate";
+}
+
+/**
+ * #4677 polish: a thread opens at the newest message, and a new one follows
+ * only while the reader is near the end or wrote it; otherwise it stays put.
+ * Same rule as the Host app's thread (threadScrollAction).
+ */
+export function threadScrollAction({ previousCount, count, nearBottom, newestIsMine }) {
+  if (previousCount === null || previousCount === undefined) return count > 0 ? "jump" : "none";
+  if (count <= previousCount) return "none";
+  return nearBottom || newestIsMine ? "scroll" : "stay";
+}
+
+/** True when a scroll box is within `slack` px of its end. */
+export function isNearBottom({ scrollTop, clientHeight, scrollHeight }, slack = 80) {
+  return scrollHeight - (scrollTop + clientHeight) <= slack;
 }
 
 /** A short age: "now", "12m", "6h", "2d". */

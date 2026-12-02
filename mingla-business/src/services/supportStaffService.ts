@@ -233,6 +233,22 @@ export async function listSupportHolderNames(userIds: readonly string[]): Promis
 }
 
 /**
+ * #4677 polish: the host's name for the staff thread ("Bisi", not "You").
+ * Best effort: a refused or failed read is null and the thread says "The host".
+ */
+export async function getSupportRequesterName(userId: string | null): Promise<string | null> {
+  if (!userId) return null;
+  try {
+    const { data, error } = await supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle();
+    if (error) return null;
+    const name = typeof data?.display_name === "string" ? data.display_name.trim() : "";
+    return name && !name.includes("@") ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Claim a ticket: assigns the caller as the staffer, flips new→open, and seeds
  * the staffer as a conversation participant (idempotent) — all server-side via
  * the `support-claim` edge fn → `claim_support_ticket` SECURITY DEFINER RPC. The

@@ -524,7 +524,7 @@ CREATE FUNCTION public.issue_4677_request_rows(p_actor text, p_support boolean, 
 RETURNS TABLE (card_id uuid, number bigint, title text, status text, column_name text, created_at timestamptz, updated_at timestamptz,
   closed_at timestamptz, revision bigint, source text, waiting text, mine boolean, seen_count integer, support_ticket_id uuid,
   ticket_number bigint, conv_status text, host_user_id uuid, brand_id uuid, conversation_count integer,
-  last_at timestamptz, last_text text, last_kind text, unowned boolean, assigned_staff_id uuid, auto_title boolean)
+  last_at timestamptz, last_text text, last_kind text, last_sender uuid, unowned boolean, assigned_staff_id uuid, auto_title boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT w.id, w.number, w.title, w.status, s.name, w.created_at, w.updated_at, w.closed_at, w.revision,
@@ -546,7 +546,7 @@ AS $$
          m.created_at, left(m.content, 240),
          CASE WHEN m.id IS NULL THEN NULL WHEN m.is_internal THEN 'note'
               WHEN m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false) THEN 'host' ELSE 'team' END,
-         false, st.assigned_staff_id,
+         m.sender_id, false, st.assigned_staff_id,
          -- Still the automatic plain title (section 1), so the panel may show its reader the host's words.
          w.auto_key = 'support_request:' || st.id::text
            AND w.title IN (public.issue_4677_host_fallback_title(st.id),
@@ -576,7 +576,7 @@ AS $$
          m.created_at, left(m.content, 240),
          CASE WHEN m.id IS NULL THEN NULL WHEN m.is_internal THEN 'note'
               WHEN m.sender_id = st.requester_user_id OR NOT COALESCE(public.is_support_staff(m.sender_id), false) THEN 'host' ELSE 'team' END,
-         true, st.assigned_staff_id, true
+         m.sender_id, true, st.assigned_staff_id, true
     FROM public.support_tickets st
     LEFT JOIN LATERAL (SELECT m0.* FROM public.messages m0
                         WHERE p_support AND m0.conversation_id = st.conversation_id AND m0.deleted_at IS NULL
@@ -592,7 +592,7 @@ AS $$
   -- A screen's app error seen while no owner could be found: listed until one is.
   SELECT NULL::uuid, NULL::bigint, public.issue_4677_app_error_title(g.screen), 'todo', NULL::text, g.first_seen_at,
          g.last_seen_at, NULL::timestamptz, NULL::bigint, 'app', 'us', false, g.seen_count, NULL::uuid, NULL::bigint, NULL::text,
-         NULL::uuid, NULL::uuid, 0, NULL::timestamptz, NULL::text, NULL::text, true, NULL::uuid, false
+         NULL::uuid, NULL::uuid, 0, NULL::timestamptz, NULL::text, NULL::text, NULL::uuid, true, NULL::uuid, false
     FROM public.ops_app_error_groups g
    WHERE g.card_id IS NULL AND g.seen_count > 0
 $$;
@@ -666,14 +666,17 @@ BEGIN
       'brand_name', CASE WHEN q.brand_id IS NOT NULL THEN public.ops_link_label('brand', q.brand_id) END,
       'host_name', CASE WHEN v.is_support AND q.host_user_id IS NOT NULL AND q.source IN ('host','staff')
                         THEN (SELECT NULLIF(btrim(pr.display_name), '') FROM public.profiles pr WHERE pr.id = q.host_user_id) END,
-      'last_message', CASE WHEN v.is_support AND q.last_at IS NOT NULL THEN jsonb_build_object('at', q.last_at, 'text', q.last_text, 'kind', q.last_kind) END,
+      'last_message', CASE WHEN v.is_support AND q.last_at IS NOT NULL THEN jsonb_build_object('at', q.last_at, 'text', q.last_text, 'kind', q.last_kind,
+                           -- #4677 polish: who a team line is from ("Taofeek: ..."), and whether it is the reader's own ("You: ...")
+                           'sender_name', CASE WHEN q.last_kind = 'team' THEN public.issue_4677_staff_name(q.last_sender) END,
+                           'mine', COALESCE(q.last_kind = 'team' AND q.last_sender = auth.uid(), false)) END,
       -- The assignee is the first owner (section 7), then the order they were added.
       'owners', COALESCE((SELECT jsonb_agg(jsonb_build_object('email', p.email, 'name', public.ops_name(p.email))
                                    ORDER BY (p.email IS NOT DISTINCT FROM public.issue_4677_user_team_email(q.assigned_staff_id)) DESC, p.added_at, p.email)
                             FROM public.ops_work_people p WHERE p.card_id = q.card_id AND p.role = 'owner'), '[]'::jsonb),
       'watchers', COALESCE((SELECT jsonb_agg(jsonb_build_object('email', p.email, 'name', public.ops_name(p.email)) ORDER BY p.added_at, p.email)
                               FROM public.ops_work_people p WHERE p.card_id = q.card_id AND p.role = 'watcher'), '[]'::jsonb))
-      ORDER BY q.unclaimed DESC, q.assigned_me DESC, q.sort_at DESC NULLS LAST, q.number DESC), '[]'::jsonb) INTO v_rows
+      ORDER BY q.unclaimed DESC, q.assigned_me DESC, q.sort_at DESC NULLS LAST, q.support_ticket_id DESC NULLS LAST, q.number DESC), '[]'::jsonb) INTO v_rows
     FROM (SELECT x.*, CASE WHEN v_filter = 'closed' THEN x.closed_at ELSE GREATEST(x.updated_at, COALESCE(x.last_at, x.updated_at)) END AS sort_at,
                  (v_filter <> 'closed' AND x.status <> 'done'
                   AND (x.unowned OR (x.support_ticket_id IS NOT NULL AND x.assigned_staff_id IS NULL AND x.conversation_count = 1))) AS unclaimed,
@@ -685,7 +688,7 @@ BEGIN
                                WHEN 'mine' THEN x.status <> 'done' AND x.mine
                                WHEN 'app' THEN x.status <> 'done' AND x.source = 'app'
                                ELSE x.status <> 'done' END
-           ORDER BY unclaimed DESC, assigned_me DESC, sort_at DESC NULLS LAST, x.number DESC
+           ORDER BY unclaimed DESC, assigned_me DESC, sort_at DESC NULLS LAST, x.support_ticket_id DESC NULLS LAST, x.number DESC
            LIMIT 200) q;
   RETURN jsonb_build_object('filter', v_filter, 'counts', v_counts, 'rows', v_rows, 'support', v.is_support,
     'default_owners', public.issue_4677_default_owners(),

@@ -94,6 +94,9 @@ import {
   reachesHost,
   requestLinks,
   requestRowKey,
+  threadScrollAction,
+  isNearBottom,
+  titleLeadsLine,
   requestStatusOptions,
   requestStatusValue,
   requestWho,
@@ -273,7 +276,7 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onOpenSear
                     <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
                   </span>
                   <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
-                    {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{titleLead(r.title)}</b> : null}
+                    {titleLeadsLine(r) ? <b className="font-semibold text-[var(--color-text-primary)]">{titleLead(r.title)}</b> : null}
                     {lastLine(r)}
                   </span>
                   <span className="flex flex-wrap items-center gap-1.5">
@@ -293,7 +296,7 @@ export function SupportPanel({ read, filter, onFilter, onOpenRequest, onOpenSear
                       <span className="shrink-0 text-[11.5px] text-[var(--color-text-tertiary)]">{ageWords(r.last_message?.at || r.quiet_since)}</span>
                     </span>
                     <span className="line-clamp-2 min-w-0 break-words text-[12.5px] text-[var(--color-text-secondary)]">
-                      {r.host_name || r.brand_name ? <b className="font-semibold text-[var(--color-text-primary)]">{titleLead(r.title)}</b> : null}
+                      {titleLeadsLine(r) ? <b className="font-semibold text-[var(--color-text-primary)]">{titleLead(r.title)}</b> : null}
                       {lastLine(r)}
                     </span>
                     <span className="flex flex-wrap items-center gap-1.5">
@@ -624,7 +627,7 @@ function RequestDetail({ cardId, listRow, rows = [], support, onClose, columns, 
         )}
       </PanelHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div data-request-scroll="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
         {cardError && <div className="p-4"><LoadError title="Couldn’t load this request" message={opsErrorWords(cardError)} onRetry={() => loadCard()} /></div>}
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-[var(--gray-200)] px-4 py-3 text-[12.5px]">
           <dt className="text-[var(--color-text-tertiary)]">Status</dt>
@@ -796,7 +799,33 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent,
   // Load on open, and again when the request says a message went (Send and close).
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the Support inbox did
   useEffect(() => { void load(); }, [load, reloadSignal]);
-  useEffect(() => { bottomRef.current?.scrollIntoView?.({ block: "end" }); }, [messages.length]);
+  // #4677 polish: opens at the newest message; a new one follows only while the
+  // reader is near the end (or wrote it). Images that load later keep it pinned.
+  const previousCount = useRef(null);
+  const pinned = useRef(true);
+  const scrollBox = useCallback(() => bottomRef.current?.closest?.("[data-request-scroll]") || null, []);
+  useEffect(() => { previousCount.current = null; pinned.current = true; }, [supportTicketId]);
+  useEffect(() => {
+    const box = scrollBox();
+    if (!box) return undefined;
+    const onScroll = () => { pinned.current = isNearBottom(box); };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => box.removeEventListener("scroll", onScroll);
+  }, [scrollBox, loading]);
+  const toEnd = useCallback(() => {
+    const box = scrollBox();
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [scrollBox]);
+  useEffect(() => {
+    if (loading) return;
+    const newest = messages[messages.length - 1];
+    const action = threadScrollAction({
+      previousCount: previousCount.current, count: messages.length, nearBottom: pinned.current,
+      newestIsMine: !!newest && !!myUserId && newest.sender_id === myUserId && !newest.is_internal,
+    });
+    previousCount.current = messages.length;
+    if (action === "jump" || action === "scroll") { pinned.current = true; toEnd(); requestAnimationFrame(toEnd); }
+  }, [messages, loading, myUserId, toEnd]);
   // Realtime and presence on the conversation channel; the request list's poll stays the fallback.
   const conversationId = ticket?.conversation_id || null;
   const liveLoad = useRef(load);
@@ -850,7 +879,7 @@ function ConversationThread({ supportTicketId, closed, reloadSignal = 0, onSent,
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--color-info-700)]" />{viewing}
         </p>
       )}
-      <div data-request-thread="" className="space-y-3 p-4">
+      <div data-request-thread="" className="space-y-3 p-4" onLoadCapture={() => { if (pinned.current) toEnd(); }}>
         <SupportThread ticket={ticket} messages={messages} urls={urls} profilesById={lookups.profilesById} myUserId={null} />
         <div ref={bottomRef} />
       </div>

@@ -41,11 +41,26 @@ export function heldByWords(holderName: string | null | undefined): string {
 }
 
 /**
+ * #4677 polish: newest activity first; requests with the same instant
+ * tie-break on id (largest first), exactly as Admin's list does on the server
+ * (support_ticket_id DESC), so both lists read the same.
+ */
+export function compareByNewestThenId(
+  a: { last_message_at: string; id: string },
+  b: { last_message_at: string; id: string },
+): number {
+  const byTime = (Date.parse(b.last_message_at) || 0) - (Date.parse(a.last_message_at) || 0);
+  if (byTime !== 0) return byTime;
+  if (a.id === b.id) return 0;
+  return a.id < b.id ? 1 : -1;
+}
+
+/**
  * #4677 retest P3-4: the staff inbox orders like Admin's Support panel:
  * unclaimed (nobody has it, still open) first, then the ones assigned to
  * you, then everyone else's; newest activity first inside each group.
  */
-export function staffQueueOrder<T extends { assigned_staff_id: string | null; status: string; last_message_at: string }>(
+export function staffQueueOrder<T extends { id: string; assigned_staff_id: string | null; status: string; last_message_at: string }>(
   tickets: readonly T[],
   myUserId: string | null,
 ): T[] {
@@ -55,7 +70,7 @@ export function staffQueueOrder<T extends { assigned_staff_id: string | null; st
     return 2;
   };
   return [...tickets].sort(
-    (a, b) => group(a) - group(b) || Date.parse(b.last_message_at) - Date.parse(a.last_message_at),
+    (a, b) => group(a) - group(b) || compareByNewestThenId(a, b),
   );
 }
 

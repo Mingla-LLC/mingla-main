@@ -184,12 +184,11 @@ export function TicketForm({ heading = "New ticket", submitLabel = "Make ticket"
         <FieldError id="ticket-type-error" words={wordsFor("type")} />
       </fieldset>
 
-      <label className="flex min-w-0 flex-col gap-1">
-        <span id="new-ticket-title-label" className={LABEL}>Title</span>
+      <div className="flex min-w-0 flex-col gap-1">
+        {/* #4677 polish: one label, tied by htmlFor, so a screen reader says "Title" once. */}
+        <label id="new-ticket-title-label" htmlFor="new-ticket-title" className={LABEL}>Title</label>
         <textarea
           id="new-ticket-title"
-          aria-labelledby="new-ticket-title-label"
-          aria-label="Title"
           aria-describedby={wordsFor("title") ? "ticket-title-error" : undefined}
           value={title}
           ref={titleGrow}
@@ -201,7 +200,7 @@ export function TicketForm({ heading = "New ticket", submitLabel = "Make ticket"
           className={`min-h-11 w-full whitespace-pre-wrap break-words rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 py-2.5 text-[13px] leading-snug text-[var(--color-text-primary)] ${AUTO_GROW_CLASS} ${FOCUS}`}
         />
         <FieldError id="ticket-title-error" words={wordsFor("title")} />
-      </label>
+      </div>
 
       {shouldSearchSimilar(searched) && (
         <div data-similar-tickets="" aria-live="polite" className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-secondary)] p-2">

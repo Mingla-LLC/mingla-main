@@ -81,11 +81,11 @@ describe("R-1 the request model", () => {
     assert.deepEqual(sourceTag({ source: "internal" }), { kind: "internal", text: "Internal only" });
     assert.equal(requestWho({ host_name: "Bisi Martins", brand_name: "Harmattan Club" }), "Bisi Martins · Harmattan Club");
     assert.equal(requestWho({ source: "internal", title: "x" }), "Internal");
-    assert.equal(requestWho({ source: "app", title: "From the app: x" }), "From the app: x");
+    assert.equal(requestWho({ source: "app", title: "From the app: x" }), "Host app"); // [TEST-MOD #4677 polish] no brand: Host app
   });
   it("words the last message and the age", () => {
     assert.equal(lastLine({ last_message: { kind: "note", text: "Bank  confirmed\nthe check" } }), "Note: Bank confirmed the check");
-    assert.equal(lastLine({ last_message: { kind: "team", text: "We asked the bank." } }), "You: We asked the bank.");
+    assert.equal(lastLine({ last_message: { kind: "team", mine: true, text: "We asked the bank." } }), "You: We asked the bank."); // [TEST-MOD #4677 polish] "You" only for the viewer's own
     assert.equal(lastLine({ last_message: { kind: "host", text: "Still pending." } }), "Still pending.");
     assert.equal(lastLine({}), "");
     const now = Date.parse("2026-11-30T12:00:00Z");

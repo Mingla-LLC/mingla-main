@@ -145,7 +145,7 @@ describe("#4677 retest R-3: list refresh and labels", () => {
     assert.equal((panel.match(/closeLabel="Close panel"/g) || []).length, 2);
   });
   it("the Title fields have a name, New request is said once, card conversations link", () => {
-    assert.match(read("components/ops/TicketForm.jsx"), /aria-labelledby="new-ticket-title-label"\s+aria-label="Title"/);
+    assert.match(read("components/ops/TicketForm.jsx"), /<label id="new-ticket-title-label" htmlFor="new-ticket-title"[^>]*>Title<\/label>/); // [TEST-MOD #4677 polish] one label tied by htmlFor, no aria-label twin
     assert.match(read("components/ops/RequestForm.jsx"), /<input aria-label="Title" value=\{title\}/);
     assert.ok(!/New request<\/h2>/.test(read("components/ops/RequestForm.jsx")));
     assert.match(read("components/ops/TicketConversations.jsx"), /<LinkedText text=\{message\.content\} \/>/);

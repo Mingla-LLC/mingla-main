@@ -77,6 +77,7 @@ import {
   supportBannerTitle,
   supportComposerMode,
   supportCopy,
+  supportMessageSenderLabel,
   supportProductBannerKeys,
   supportStatusBanner,
   supportSystemLine,
@@ -91,6 +92,7 @@ import { describeUserFacingError } from "../../utils/paidPublishGuards";
 import {
   claimSupportTicket,
   getSupportTicketHolder,
+  getSupportRequesterName,
   listSupportHolderNames,
 } from "../../services/supportStaffService";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
@@ -132,6 +134,8 @@ interface ThreadData {
   /** #4677: staff view only: who has this conversation, and their name. */
   holderId?: string | null;
   holderName?: string | null;
+  /** #4677 polish: staff view only: the host's name, over the host's own messages. */
+  requesterName?: string | null;
 }
 
 async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadData> {
@@ -139,7 +143,9 @@ async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadD
   if (ticket === null) return { ticket: null, messages: [], signed: {}, productStage: null };
   let holderId: string | null = null;
   let holderName: string | null = null;
+  let requesterName: string | null = null;
   if (staffMode) {
+    requesterName = await getSupportRequesterName(ticket.requester_user_id);
     holderId = await getSupportTicketHolder(ticket.id);
     if (holderId !== null) holderName = (await listSupportHolderNames([holderId]))[holderId] ?? null;
   }
@@ -163,7 +169,7 @@ async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadD
       console.warn("[support] reading the Product stage failed", err instanceof Error ? err.message : err);
     }
   }
-  return { ticket, messages, signed, productStage, holderId, holderName };
+  return { ticket, messages, signed, productStage, holderId, holderName, requesterName };
 }
 
 export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
@@ -535,9 +541,15 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                         <Text style={styles.noteLabel}>{supportCopy("thread.internal_note")}</Text>
                       ) : !mine ? (
                         <Text style={styles.agentLabel}>
-                          {message.sender_display_name_snapshot
-                            ? `${message.sender_display_name_snapshot} · ${message.sender_role_snapshot || SUPPORT_HOST_FACING_AGENT}`
-                            : message.sender_role_snapshot || (staffMode ? supportCopy("thread.you") : SUPPORT_HOST_FACING_AGENT)}
+                          {supportMessageSenderLabel({
+                            senderName: message.sender_display_name_snapshot,
+                            senderRole: message.sender_role_snapshot,
+                            senderId: message.sender_id,
+                            requesterId: ticket?.requester_user_id ?? null,
+                            requesterName: data?.requesterName ?? null,
+                            staffMode,
+                            agentLabel: SUPPORT_HOST_FACING_AGENT,
+                          })}
                         </Text>
                       ) : null}
                       {message.content.length > 0 ? (
