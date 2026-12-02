@@ -98,6 +98,10 @@ BEGIN
   INSERT INTO public.events (id, brand_id, title, slug, event_type, status, visibility, timezone)
     VALUES (v_event, v_brand, 'x live', 'x-live-'||v_event, 'event', 'draft', 'draft', 'UTC');
   PERFORM set_config('request.jwt.claim.sub', v_user::text, true);
+  -- #3281 switch-on (20281228013281) ships every switch on; these cases pin
+  -- the off-state rules, so the block sets them off first (rolled back).
+  UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+    plan_enabled = false, rsvp_enabled = false WHERE id;
   v_multi := jsonb_build_array(
     jsonb_build_object('id','md_fri','date',v_d1,'startTime','18:00','endTime','23:00'),
     jsonb_build_object('id','md_sat','date',v_d2,'startTime','14:00','endTime','23:00'));
@@ -141,12 +145,12 @@ BEGIN
     )), NULL);
   SELECT id INTO v_vip FROM public.ticket_types WHERE event_id=v_event AND name='Friday VIP';
   SELECT id INTO v_all FROM public.ticket_types WHERE event_id=v_event AND name='All dates';
-  SELECT id INTO v_dinner FROM public.ticket_add_ons WHERE ticket_type_id=v_vip;
-  IF (SELECT count(*) FROM public.ticket_add_ons WHERE ticket_type_id=v_all) <> 2
-     OR (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE ticket_type_id=v_all AND name='Shuttle')
+  SELECT id INTO v_dinner FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_vip);
+  IF (SELECT count(*) FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all)) <> 2
+     OR (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Shuttle')
         IS DISTINCT FROM ARRAY['md_fri','md_sat']
      OR (SELECT quantity_total FROM public.ticket_add_ons WHERE id=v_dinner) <> 40
-     OR (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE ticket_type_id=v_all AND name='Saturday brunch')
+     OR (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Saturday brunch')
         IS DISTINCT FROM ARRAY['md_sat'] THEN
     RAISE EXCEPTION 'publish must create each tier''s extras, without a deleted draft date';
   END IF;
@@ -179,7 +183,7 @@ BEGIN
       'visibility','public','displayOrder',tt.display_order,'availableAt','both'))
     INTO v_tiers FROM public.ticket_types tt WHERE tt.event_id=v_event AND tt.deleted_at IS NULL;
   PERFORM public.business_patch_event_ticket_tiers(v_event,v_tiers,NULL,NULL,gen_random_uuid(),'Edit without any extras key');
-  IF (SELECT count(*) FROM public.ticket_add_ons WHERE ticket_type_id=v_all AND is_active) <> 2 THEN
+  IF (SELECT count(*) FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND is_active) <> 2 THEN
     RAISE EXCEPTION 'an edit without the key must keep the extras';
   END IF;
   SELECT jsonb_agg(CASE WHEN x->>'id'=v_vip::text THEN x||jsonb_build_object('extras',jsonb_build_array(
@@ -187,7 +191,7 @@ BEGIN
       jsonb_build_object('id','x_new','name','Wristband','priceGbp',0,'capacity',3))) ELSE x END)
     INTO v_tiers FROM jsonb_array_elements(v_tiers) x;
   v_result := public.business_patch_event_ticket_tiers(v_event,v_tiers,NULL,NULL,gen_random_uuid(),'Add a wristband extra');
-  IF (SELECT count(*) FROM public.ticket_add_ons WHERE ticket_type_id=v_vip AND is_active) <> 2
+  IF (SELECT count(*) FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_vip) AND is_active) <> 2
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_result->'tiers') t, jsonb_array_elements(t->'extras') x
                      WHERE x->>'name'='Wristband' AND x->>'id' <> 'x_new') THEN
     RAISE EXCEPTION 'a live edit must add the new extra and return its id';
@@ -240,14 +244,14 @@ BEGIN
   INSERT INTO public.order_add_on_line_items(order_id,ticket_add_on_id,ticket_type_id,
       add_on_name_at_order,ticket_type_name_at_order,day_scope_at_order,quantity,unit_price_cents,total_cents)
     SELECT v_order,a.id,v_all,'Shuttle','All dates',ARRAY['md_sat'],1,0,0
-      FROM public.ticket_add_ons a WHERE a.ticket_type_id=v_all AND a.name='Shuttle';
+      FROM public.ticket_add_ons a WHERE a.id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND a.name='Shuttle';
   v_raised := NULL;
   BEGIN
     PERFORM public.issue_3281_sync_live_tier_extras(v_all,v_event,
       (SELECT jsonb_agg(jsonb_build_object('id',a.id,'name',a.name,'priceGbp',0,
           'isUnlimited',a.is_unlimited,'capacity',a.quantity_total,
           'validDayIds',CASE WHEN a.name='Shuttle' THEN '["md_fri"]'::jsonb ELSE to_jsonb(a.valid_occurrence_keys) END))
-         FROM public.ticket_add_ons a WHERE a.ticket_type_id=v_all),
+         FROM public.ticket_add_ons a WHERE a.id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all)),
       true,NULL);
   EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM; END;
   IF v_raised IS DISTINCT FROM 'extra_day_scope_drops_sold_day' THEN
@@ -257,9 +261,9 @@ BEGIN
   INSERT INTO public.order_add_on_line_items(order_id,ticket_add_on_id,ticket_type_id,
       add_on_name_at_order,ticket_type_name_at_order,day_scope_at_order,quantity,unit_price_cents,total_cents)
     SELECT v_order,a.id,v_all,'Shuttle','All dates',ARRAY['md_fri'],1,0,0
-      FROM public.ticket_add_ons a WHERE a.ticket_type_id=v_all AND a.name='Shuttle';
+      FROM public.ticket_add_ons a WHERE a.id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND a.name='Shuttle';
   UPDATE public.ticket_add_ons SET is_unlimited=false,quantity_total=1
-   WHERE ticket_type_id=v_all AND name='Shuttle';
+   WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Shuttle';
   IF (SELECT (x->>'capacityFloor')::integer FROM jsonb_array_elements(public.issue_3281_tier_extras_json(v_all)) x
        WHERE x->>'name'='Shuttle') <> 1
      OR (SELECT (x->>'soldCount')::integer FROM jsonb_array_elements(public.issue_3281_tier_extras_json(v_all)) x
@@ -274,7 +278,7 @@ BEGIN
       (SELECT jsonb_agg(jsonb_build_object('id',a.id,'name',a.name,'priceGbp',0,
           'isUnlimited',a.is_unlimited,'capacity',a.quantity_total,
           'validDayIds',CASE WHEN a.name='Shuttle' THEN 'null'::jsonb ELSE to_jsonb(a.valid_occurrence_keys) END))
-         FROM public.ticket_add_ons a WHERE a.ticket_type_id=v_all),
+         FROM public.ticket_add_ons a WHERE a.id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all)),
       true,NULL);
   EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM; END;
   IF v_raised IS DISTINCT FROM 'sold_extra_mutation_blocked' THEN
@@ -282,21 +286,21 @@ BEGIN
   END IF;
   -- An all-dates extra sold on Saturday can't narrow to Friday.
   UPDATE public.ticket_add_ons SET valid_occurrence_keys=NULL,quantity_total=2
-   WHERE ticket_type_id=v_all AND name='Shuttle';
+   WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Shuttle';
   v_raised := NULL;
   BEGIN
     PERFORM public.issue_3281_sync_live_tier_extras(v_all,v_event,
       (SELECT jsonb_agg(jsonb_build_object('id',a.id,'name',a.name,'priceGbp',0,
           'isUnlimited',a.is_unlimited,'capacity',a.quantity_total,
           'validDayIds',CASE WHEN a.name='Shuttle' THEN '["md_fri"]'::jsonb ELSE to_jsonb(a.valid_occurrence_keys) END))
-         FROM public.ticket_add_ons a WHERE a.ticket_type_id=v_all),
+         FROM public.ticket_add_ons a WHERE a.id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all)),
       true,NULL);
   EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM; END;
   IF v_raised IS DISTINCT FROM 'extra_day_scope_drops_sold_day' THEN
     RAISE EXCEPTION 'an all-dates extra must keep a date it sold on, got %',v_raised;
   END IF;
   UPDATE public.ticket_add_ons SET valid_occurrence_keys=ARRAY['md_fri','md_sat'],is_unlimited=true,quantity_total=NULL
-   WHERE ticket_type_id=v_all AND name='Shuttle';
+   WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Shuttle';
 
   -- A tier edited without its extras must still fit them.
   v_raised := NULL;
@@ -306,7 +310,7 @@ BEGIN
   IF v_raised IS DISTINCT FROM 'extra_day_scope_outside_ticket' THEN
     RAISE EXCEPTION 'a narrowed tier must not orphan a kept extra, got %',v_raised;
   END IF;
-  UPDATE public.ticket_add_ons SET price_cents=500 WHERE ticket_type_id=v_all AND name='Shuttle';
+  UPDATE public.ticket_add_ons SET price_cents=500 WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Shuttle';
   v_raised := NULL;
   BEGIN
     PERFORM public.issue_3281_assert_kept_extras_fit_tier(v_all,true,NULL);
@@ -314,7 +318,7 @@ BEGIN
   IF v_raised IS DISTINCT FROM 'paid_extra_on_free_ticket' THEN
     RAISE EXCEPTION 'a free tier must not keep a paid extra, got %',v_raised;
   END IF;
-  UPDATE public.ticket_add_ons SET price_cents=0 WHERE ticket_type_id=v_all AND name='Shuttle';
+  UPDATE public.ticket_add_ons SET price_cents=0 WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Shuttle';
   IF position('issue_3281_assert_kept_extras_fit_tier' IN pg_get_functiondef(
        'public.business_patch_event_ticket_tiers'::regproc)) = 0 THEN
     RAISE EXCEPTION 'an edit without extras must check the kept ones';
@@ -350,11 +354,11 @@ BEGIN
   IF v_raised IS DISTINCT FROM 'extra_day_scope_empty' THEN
     RAISE EXCEPTION 'an extra that loses its only date must block the change, got %',v_raised;
   END IF;
-  UPDATE public.ticket_add_ons SET is_active=false WHERE ticket_type_id=v_all AND name='Saturday brunch';
+  UPDATE public.ticket_add_ons SET is_active=false WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Saturday brunch';
   PERFORM public.business_patch_event_when(v_event, jsonb_build_object(
     'whenMode','multi_date','timezone','UTC','multiDates',jsonb_build_array(v_multi->0)),
     'Remove Saturday from this event',NULL);
-  IF (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE ticket_type_id=v_all AND name='Shuttle')
+  IF (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_all) AND name='Shuttle')
      IS DISTINCT FROM ARRAY['md_fri'] THEN
     RAISE EXCEPTION 'a removed date must leave the extra''s list';
   END IF;
