@@ -214,13 +214,15 @@ import {
   sourceKeyForOption,
   sourceKeysForDefinition,
   sortBlastChannels,
-  composerAudienceFigures,
-  previewGreetingFirstName,
-  resolveParamForPickedKeys,
   stripUnsupportedTokens,
   toggleBlastChannel,
   type BlastChannel,
 } from "../../../../src/features/marketing/blastSendModel";
+import {
+  composerAudienceFigures,
+  previewGreetingFirstName,
+  resolveParamForPickedKeys,
+} from "../../../../src/features/marketing/composerAudience";
 import {
   BLAST_APP_PROBLEM_COPY,
   isBlastAppProblemCode,

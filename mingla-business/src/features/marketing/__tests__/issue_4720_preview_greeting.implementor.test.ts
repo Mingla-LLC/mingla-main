@@ -2,7 +2,7 @@
  * #4720 — the email preview greets the first person of the PICKED audience,
  * else the neutral "[first name]"; never a stranger from the whole Book.
  */
-import { previewGreetingFirstName } from "../blastSendModel";
+import { PREVIEW_FIRST_NAME_LABEL, previewGreetingFirstName } from "../composerAudience";
 import { GUEST_LABELS } from "../sentPreviewModel";
 
 describe("#4720 preview greeting", () => {
@@ -38,5 +38,11 @@ describe("#4720 preview greeting", () => {
   });
   it("a blank name falls back to the label", () => {
     expect(previewGreetingFirstName({ pickedKeys: ["book"], firstAudienceName: "   ", firstBookName: null })).toBe(GUEST_LABELS.first_name);
+  });
+});
+
+describe("#4720 the preview stand-in matches the sent-preview label", () => {
+  it("is the same text as GUEST_LABELS.first_name", () => {
+    expect(PREVIEW_FIRST_NAME_LABEL).toBe(GUEST_LABELS.first_name);
   });
 });

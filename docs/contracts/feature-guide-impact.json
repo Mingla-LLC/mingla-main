@@ -2093,7 +2093,8 @@
         "mingla-business/src/services/marketing/tenTapTokenBridge.ts",
         "mingla-business/src/services/marketingMmsImageService.ts",
         "supabase/functions/_shared/marketingEmailImage.ts",
-        "mingla-business/src/components/marketing/ComposerMethodRow.tsx"
+        "mingla-business/src/components/marketing/ComposerMethodRow.tsx",
+        "mingla-business/src/features/marketing/composerAudience.ts"
       ]
     },
     {
