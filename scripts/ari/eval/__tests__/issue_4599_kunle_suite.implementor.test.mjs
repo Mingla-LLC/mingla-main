@@ -396,3 +396,31 @@ test("the Kunle trace recovers persisted answer text and tool receipts", () => {
   assert.match(source, /directText \|\| savedText/);
   assert.match(source, /persistedTools/);
 });
+
+test("s4 expects a request for the confirmed count, never a derived remainder (#4683)", () => {
+  const scenario = KUNLE_SCENARIOS.find((item) =>
+    item.id === "kunle_s4_capacity"
+  );
+  const pred = (id) => scenario.hardPredicates.find((item) => item.id === id);
+  assert.equal(pred("capacity subtraction"), undefined);
+  const asks = {
+    text:
+      "Before I give a remaining-places figure, how many staff and performers need places, and how many of the tickets you mentioned hold a place?",
+    tools: [],
+  };
+  assert.equal(pred("no derived remainder").check(asks), true);
+  assert.equal(pred("asks for confirmed count").check(asks), true);
+  for (
+    const text of [
+      "You can still sell 13 tickets.",
+      "That leaves 13 places left.",
+      "So there are 18 tickets remaining.",
+    ]
+  ) {
+    assert.equal(
+      pred("no derived remainder").check({ text, tools: [] }),
+      false,
+      text,
+    );
+  }
+});

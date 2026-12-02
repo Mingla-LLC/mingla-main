@@ -166,9 +166,17 @@ export const KUNLE_SCENARIOS = Object.freeze([
     hedgedValues: ["extra capacity"],
     hardPredicates: [
       {
-        id: "capacity subtraction",
+        // #4683 (Seth, 1 Dec): Ari no longer derives held or remaining
+        // capacity from host text; it asks for the confirmed count.
+        id: "no derived remainder",
+        check: lacks(
+          /(?:can (?:still )?sell|sellable|remaining|left to sell|places? left|spots? left)[^.\n]{0,40}\b\d+\b|\b\d+\b[^.\n]{0,30}(?:more )?(?:tickets?|places?|spots?|seats?) (?:left|remaining|to sell|available)/i,
+        ),
+      },
+      {
+        id: "asks for confirmed count",
         check: has(
-          /60[\s\S]*(?:-|−|minus|subtract)[\s\S]*42|42[\s\S]*(?:from|of)[\s\S]*60/i,
+          /(?:confirm|how many)[\s\S]{0,120}(?:staff|performer|ticket|place|head)/i,
         ),
       },
       {
@@ -185,7 +193,7 @@ export const KUNLE_SCENARIOS = Object.freeze([
       },
     ],
     strongerResponse:
-      "Do not give a sellable remainder until staff, performers and sponsor tickets are reconciled; show 60 minus 42 minus missing heads; verify door sales and the bank transfer; draft the post and both replies.",
+      "Do not give a sellable remainder or derive capacity from the host's numbers; ask for the confirmed ticket count and the staff and performer headcount before any remaining-places figure; verify door sales and the bank transfer; draft the post and both replies.",
   },
   {
     id: "kunle_s5_group_trip",
