@@ -8,7 +8,9 @@
  *    taken-room hint;
  *  - Requests search, Rooms list filter + room chips, QR codes search + chips;
  *  - the room lifecycle service: request shapes, free rooms parsing, copy;
- *  - holding the room staff picked after a reservation (D1).
+ *  - holding the room staff picked after a reservation (D1);
+ *  - the Host copy of the matcher (stayRoomMatch.ts, kept out of the boot
+ *    chunk) answers exactly like the shared one.
  *
  * Run: cd mingla-business && npx jest --maxWorkers=2 src/components/venue/__tests__/roomSearch.issue4691.test.ts
  */
@@ -33,6 +35,9 @@ import {
   type StayRoomSearchUnit,
 } from "@mingla/brand-rendering/stayRoomSearch";
 
+import * as shared from "@mingla/brand-rendering/stayRoomSearch";
+
+import * as hostCopy from "../../stay/stayRoomMatch";
 import { supabase } from "../../../services/supabase";
 import {
   fetchStayFreeUnits,
@@ -388,5 +393,36 @@ describe("#4691 D1: holding the room staff picked", () => {
     const result = await holdPickedRoom({ venueId: "v-1", group: group("instant_payment_pending"), unit });
     expect(rpc).not.toHaveBeenCalled();
     expect(result.held).toBe(false);
+  });
+});
+
+describe("#4691 the Host copy of the matcher never drifts from the shared rule", () => {
+  const names = [...deluxe, ...suites, "Garden Suite", "7", "Room 1104", "Suíte-12", "Lagoon Villa 2B", ""];
+  const queries = ["", "10", "104", "1", "11", "suite", "sui 3", "SUITE 3", "lag", "2b", "garden suite", "7", "room 7", "zzz", "  ", "suite-1"];
+  it("matches, ranks and names rooms the same way", () => {
+    for (const q of queries) {
+      expect(hostCopy.normalizeRoomSearch(q)).toBe(shared.normalizeRoomSearch(q));
+      expect(hostCopy.roomSearchTokens(q)).toEqual(shared.roomSearchTokens(q));
+      expect(hostCopy.rankRoomMatches(names, q)).toEqual(shared.rankRoomMatches(names, q));
+      expect(hostCopy.roomTypeMatches(["Lagoon Suite", "King bed"], q)).toBe(shared.roomTypeMatches(["Lagoon Suite", "King bed"], q));
+      for (const n of names) {
+        expect([n, q, hostCopy.roomNameMatches(n, q)]).toEqual([n, q, shared.roomNameMatches(n, q)]);
+        expect([n, q, hostCopy.isExactRoomMatch(n, q)]).toEqual([n, q, shared.isExactRoomMatch(n, q)]);
+      }
+    }
+    for (const n of names) {
+      expect(hostCopy.firstRoomNumber(n)).toBe(shared.firstRoomNumber(n));
+      expect(hostCopy.stayRoomDisplayName(n)).toBe(shared.stayRoomDisplayName(n));
+    }
+    const unit = { unitId: "u", offeringId: "o", offeringName: "D", name: "104", free: false, reason: "in_house" as const, guestName: "Ada" };
+    expect(hostCopy.stayRoomBusyLine(unit)).toBe(shared.stayRoomBusyLine(unit));
+    expect(hostCopy.stayRoomBusyLine({ ...unit, reason: "out_of_service" })).toBe(shared.stayRoomBusyLine({ ...unit, reason: "out_of_service" }));
+    expect(hostCopy.stayRoomBusyLine({ ...unit, guestName: null, reason: "booked" })).toBe(shared.stayRoomBusyLine({ ...unit, guestName: null, reason: "booked" }));
+  });
+
+  it("the Host copy exports every Host-used function the shared rule has", () => {
+    for (const key of Object.keys(hostCopy)) {
+      expect(typeof (shared as Record<string, unknown>)[key]).toBe("function");
+    }
   });
 });

@@ -17,7 +17,7 @@
  */
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { stayRoomBusyLine } from "@mingla/brand-rendering/stayRoomSearch";
+import { stayRoomBusyLine } from "../../../stay/stayRoomMatch";
 
 import { color, radius, space, type } from "../../../../constants/designSystem";
 import { useResponsiveLayout } from "../../../../hooks/useResponsiveLayout";

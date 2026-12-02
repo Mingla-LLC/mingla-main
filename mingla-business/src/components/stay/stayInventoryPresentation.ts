@@ -3,7 +3,7 @@ import {
   roomSearchTokens,
   roomTypeMatches,
   stayRoomDisplayName,
-} from "@mingla/brand-rendering/stayRoomSearch";
+} from "./stayRoomMatch";
 
 import type { StayOfferingRecord } from "../../types/stayInventory";
 

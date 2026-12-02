@@ -18,7 +18,7 @@ import {
   compareRoomNames,
   rankRoomMatches,
   stayRoomDisplayName,
-} from "@mingla/brand-rendering/stayRoomSearch";
+} from "./stayRoomMatch";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { stayInventoryKeys } from "../../hooks/useStayInventory";

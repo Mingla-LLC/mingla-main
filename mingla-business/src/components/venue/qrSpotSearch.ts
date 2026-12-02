@@ -2,7 +2,7 @@
  * #4691 — the QR codes sheet's search and Rooms / Tables chips. Loaded only by
  * the lazily loaded VenueSpotsSheet (qrSpots.ts is shared more widely).
  */
-import { roomNameMatches, roomSearchTokens } from "@mingla/brand-rendering/stayRoomSearch";
+import { roomNameMatches, roomSearchTokens } from "../stay/stayRoomMatch";
 
 import type { QrSpot } from "./qrSpots";
 

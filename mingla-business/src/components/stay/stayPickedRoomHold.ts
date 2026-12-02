@@ -1,7 +1,7 @@
 import {
   stayRoomDisplayName,
   type StayRoomSearchUnit,
-} from "@mingla/brand-rendering/stayRoomSearch";
+} from "./stayRoomMatch";
 
 import {
   fetchFrontDeskDay,

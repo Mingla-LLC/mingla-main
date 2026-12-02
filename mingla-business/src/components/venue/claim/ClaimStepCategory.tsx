@@ -22,7 +22,7 @@ import {
   useDraftVenueStore,
 } from "../../../store/draftVenueStore";
 import { VenueCategoryPicker } from "../../brand/VenueCategoryPicker";
-import { hoursAfterTypeChange } from "../../../utils/venueBrandHours";
+import { hoursAfterTypeChange } from "../../../utils/stayDefaultHours";
 import { useFeatureFlag } from "../../../hooks/useFeatureFlag";
 import { ProvenanceChip } from "../../ui/ProvenanceChip";
 import { VENUE_TYPES } from "../../../types/venueFeatures";

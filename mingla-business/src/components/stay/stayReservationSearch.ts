@@ -9,7 +9,7 @@ import {
   roomNameMatches,
   roomSearchTokens,
   stayRoomDisplayName,
-} from "@mingla/brand-rendering/stayRoomSearch";
+} from "./stayRoomMatch";
 
 import type { StayStaffReservationSummary } from "../../types/stayReservation";
 

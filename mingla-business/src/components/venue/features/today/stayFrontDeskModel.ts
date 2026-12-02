@@ -15,7 +15,7 @@ import {
   rankRoomMatches,
   roomNameMatches,
   roomSearchTokens,
-} from "@mingla/brand-rendering/stayRoomSearch";
+} from "../../../stay/stayRoomMatch";
 
 /** One stable key per room of a room line. */
 export function frontDeskKey(g: Pick<FrontDeskGuest, "lineId" | "ordinal">): string {
