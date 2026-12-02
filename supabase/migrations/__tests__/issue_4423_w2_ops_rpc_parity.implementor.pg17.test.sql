@@ -33,7 +33,12 @@
 --   COST     I-OPS-LIST-NO-PER-ROW-NAME-LOOKUP: a 300-card board makes at
 --            most one ops_name call and one crm_display_name call per
 --            distinct email (the old body made about ten ops_name calls per
---            card), and runs in at most 150 ms on the runner.
+--            card). Its cost is pinned by counts, not by the clock (#4571):
+--            the 300-card board makes at most 60 other function calls in all
+--            (nothing runs once per card), reads a bounded number of
+--            rows from the card and people tables (no per-card scan), and
+--            returns at most 250 KB (the #4423 board target). The time is
+--            printed for reading only; a shared runner's clock is not a check.
 --   GRANTS   the three builders are internal (no anon or authenticated
 --            EXECUTE); the RPCs keep their grants.
 --
@@ -44,7 +49,9 @@
 -- ops_plan_cards_json and ops_names_for do not exist and ops_work_list
 -- refuses shape; with ops_work_list's last statement put back to
 -- ops_card_json per row, GOLDEN stays green but COST fails (about 3,000
--- ops_name calls for 300 cards).
+-- ops_name calls for 300 cards). Proved locally for #4571 with ops_cards_json
+-- swapped for a per-card ops_card_json loop: every COST count fails (885
+-- ops_name, 2,415 other calls, 290,532 rows read for 964 rows, 524 KB).
 --
 -- Run from the repository root as supabase_admin.
 
@@ -813,9 +820,22 @@ end;
 $t$;
 
 -- ───────────────────────────── COST (I-OPS-LIST-NO-PER-ROW-NAME-LOOKUP) ─────────────────────────────
+-- #4571: deterministic. The old last check timed the call (at most 150 ms) and
+-- failed on a busy runner (299 ms) with the work unchanged. Every check below
+-- counts work instead, so a per-card loop or a per-card scan still fails it.
+create function pg_temp.fn_calls() returns bigint language sql as $fn$
+  select coalesce(sum(calls), 0)::bigint from pg_stat_xact_user_functions
+   where schemaname = 'public' and funcname <> 'crm_display_name'
+$fn$;
+create function pg_temp.rows_read() returns bigint language sql as $fn$
+  select coalesce(sum(seq_tup_read), 0)::bigint + coalesce(sum(idx_tup_fetch), 0)::bigint
+    from pg_stat_xact_user_tables where schemaname = 'public' and relname in ('ops_work_cards', 'ops_work_people')
+$fn$;
 do $t$
 declare v_mon date := public.ops_monday((now() at time zone 'UTC')::date); v_t0 timestamptz; v_ms numeric; v_best numeric := 1e9;
         v jsonb; v_names bigint; v_display bigint; v_people integer; i integer;
+        v_q300 jsonb := '{"who":"all","limit":300,"per_status":true,"subtasks":true,"shape":"board","status_id":["a4255000-0000-4000-8000-000000000001"]}';
+        v_c0 bigint; v_calls300 bigint; v_r0 bigint; v_reads300 bigint; v_table_rows bigint; v_kb integer;
 begin
   -- 300 more open cards in To do, each with an owner and a watcher drawn from the team.
   set local session_replication_role = replica;
@@ -832,7 +852,7 @@ begin
   set local session_replication_role = origin;
   perform pg_temp.login('own');
   set local track_functions = 'all';
-  v := public.ops_work_list('{"who":"all","limit":300,"per_status":true,"subtasks":true,"shape":"board","status_id":["a4255000-0000-4000-8000-000000000001"]}'::jsonb);
+  v := public.ops_work_list(v_q300);
   select coalesce(sum(calls) filter (where funcname = 'ops_name'), 0), coalesce(sum(calls) filter (where funcname = 'crm_display_name'), 0)
     into v_names, v_display from pg_stat_xact_user_functions where schemaname = 'public';
   select count(distinct p.email) into v_people from public.ops_work_people p
@@ -842,14 +862,38 @@ begin
   -- names (ops_sprint_json, unchanged). The old body made about ten per card.
   perform pg_temp.chk('COST', format('300 cards: ops_name calls stay constant (got %s, at most 5) and crm_display_name runs about once per distinct email (got %s for %s people)',
     v_names, v_display, v_people), (v_names <= 5 and v_display <= v_people + 12)::text, 'true');
-  for i in 1..5 loop
+
+  -- Nothing runs once per card: besides the name lookups above (once per
+  -- email), the whole 300-card board makes a fixed few function calls (about
+  -- 30: the caller's context, the sprint, and the anchor and release helpers
+  -- of the few fixture cards that carry one). A per-card helper adds 300.
+  v_c0 := pg_temp.fn_calls();
+  v_r0 := pg_temp.rows_read();
+  v := public.ops_work_list(v_q300);
+  v_calls300 := pg_temp.fn_calls() - v_c0;
+  v_reads300 := pg_temp.rows_read() - v_r0;
+  perform pg_temp.chk('COST', format('300 cards: at most 60 function calls besides the name lookups, well under one per card (got %s)', v_calls300),
+    (v_calls300 between 1 and 60)::text, 'true');
+
+  -- No per-card scan: the board reads the card and people tables a fixed
+  -- number of times. A per-card scan of either reads about 300 times its rows.
+  select (select count(*) from public.ops_work_cards) + (select count(*) from public.ops_work_people) into v_table_rows;
+  perform pg_temp.chk('COST', format('300 cards read %s card and people rows, at most 20 passes over the %s rows there', v_reads300, v_table_rows),
+    (v_reads300 <= 20 * v_table_rows)::text, 'true');
+
+  -- The #4423 board target: at most 250 KB for 300 cards.
+  v_kb := octet_length(v::text) / 1024;
+  perform pg_temp.chk('COST', format('a 300-card board is at most 250 KB (got %s KB)', v_kb), (v_kb <= 250)::text, 'true');
+
+  -- Time, printed for reading only (not a check; the runner's clock varies).
+  for i in 1..3 loop
     v_t0 := clock_timestamp();
-    v := public.ops_work_list('{"who":"all","limit":300,"per_status":true,"subtasks":true,"shape":"board","status_id":["a4255000-0000-4000-8000-000000000001"]}'::jsonb);
+    v := public.ops_work_list(v_q300);
     v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
     v_best := least(v_best, v_ms);
   end loop;
-  raise notice '#4423 COST: board of 300 cards best of 5 = % ms, % KB', round(v_best, 1), octet_length(v::text) / 1024;
-  perform pg_temp.chk('COST', format('a 300-card board runs in at most 150 ms (best of 5: %s ms)', round(v_best, 1)), (v_best <= 150)::text, 'true');
+  raise notice '#4423 COST: board of 300 cards best of 3 = % ms, % KB, % function calls, % rows read of %',
+    round(v_best, 1), v_kb, v_calls300, v_reads300, v_table_rows;
 end;
 $t$;
 

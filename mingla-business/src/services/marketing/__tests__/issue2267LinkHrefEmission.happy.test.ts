@@ -47,7 +47,8 @@ const parsedHrefs = (input: string): string[] => {
   const out: string[] = [];
   for (const block of bodyHtmlToTenTapDoc(input).content) {
     for (const node of block.content ?? []) {
-      for (const mark of node.type === "hardBreak" ? [] : (node.marks ?? [])) {
+      // #4656 — photos and line breaks carry no marks.
+      for (const mark of "marks" in node ? (node.marks ?? []) : []) {
         if (mark.type === "link") out.push(mark.attrs.href);
       }
     }

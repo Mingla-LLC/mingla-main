@@ -885,6 +885,66 @@ function singular(word: string): string {
     : word;
 }
 
+/**
+ * #4599 hotfix (plain codes): the word right before "tickets" that makes it
+ * tickets in general, never a ticket type's name: a buying verb ("when
+ * purchasing tickets", "people buying tickets"), a preposition ("discounts
+ * on tickets") or a possessive ("their tickets").
+ */
+const GENERIC_TICKET_LEAD: ReadonlySet<string> = new Set([
+  "buy",
+  "buys",
+  "buying",
+  "bought",
+  "purchase",
+  "purchases",
+  "purchasing",
+  "purchased",
+  "book",
+  "books",
+  "booking",
+  "booked",
+  "get",
+  "gets",
+  "getting",
+  "got",
+  "order",
+  "ordering",
+  "ordered",
+  "sell",
+  "selling",
+  "sold",
+  "grab",
+  "grabbing",
+  "pay",
+  "paying",
+  "redeem",
+  "redeeming",
+  "using",
+  "on",
+  "for",
+  "to",
+  "of",
+  "with",
+  "at",
+  "in",
+  "by",
+  "from",
+  "when",
+  "while",
+  "their",
+  "your",
+  "my",
+  "our",
+  "his",
+  "her",
+]);
+
+/** True when `word` (the one right before "tickets") means tickets in general. */
+export function isGenericTicketLead(word: string | undefined): boolean {
+  return GENERIC_TICKET_LEAD.has(scopeWords(word ?? ""));
+}
+
 const TIER_EXCLUDED_BEFORE =
   /\b(?:except|excluding|exclude|not|but not|apart from|other than|besides|but)\s+(?:(?:for|on|the|our|my|your)\s+)*$/;
 const TIER_TICKET_AFTER =
@@ -1175,10 +1235,13 @@ export function unknownTicketClass(
   ]);
   const classWord = (word: string) =>
     !CLASS_NOISE.has(word) && !/^\d+$/.test(word) &&
+    !isGenericTicketLead(word) &&
     !known.has(word) && !known.has(singular(word));
   const phrase =
     /\b([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)?) (?:tickets?|tiers?|ticket class(?:es)?|ticket types?)\b/gu;
   for (const match of words.matchAll(phrase)) {
+    // #4599 hotfix: "when purchasing tickets" is tickets in general.
+    if (isGenericTicketLead(match[1].split(" ").at(-1))) continue;
     const left = match[1].split(" ").filter(classWord);
     if (left.length > 0) return left.join(" ");
   }
@@ -1342,6 +1405,56 @@ export function discountTicketScope(input: {
     args: { ...input.args, scope_kind: "items", targets: deduped },
     tiers: named.include.filter((tier) => seen.has(tier.id)),
   };
+}
+
+/**
+ * #4599 hotfix: a brand-wide create_discount (no event or ticket-type
+ * targets) whose owner words name a ticket type of the brand, exclude one,
+ * use a ticket-type word that names no single type, or restrict to a class
+ * the brand doesn't sell, asks which event's tickets before any card. It
+ * never narrows a brand-wide code by itself (a ticket type belongs to one
+ * event). Plain codes with no ticket-type words stay unchanged.
+ */
+export function brandWideTicketScope(input: {
+  args: Record<string, unknown>;
+  hostText: string;
+  /** Every live ticket type of the brand's events. */
+  tiers: readonly DiscountEventTier[];
+  /** Titles of the brand's events (never class words). */
+  eventTitles?: readonly string[];
+}): { kind: "unchanged" } | { kind: "ask"; reason: string; message: string } {
+  const code = typeof input.args.code === "string" && input.args.code.trim()
+    ? normaliseAriDiscountCode(input.args.code)
+    : null;
+  const subject = code ?? "this discount";
+  const words = scopeWords(input.hostText);
+  const named = hostNamedTicketTiers(input.hostText, input.tiers);
+  const ask = (reason: string, tiers: readonly DiscountEventTier[]) => {
+    const names = [
+      ...new Set(tiers.map((tier) => tier.name.trim()).filter(Boolean)),
+    ];
+    return {
+      kind: "ask" as const,
+      reason,
+      message: names.length > 0
+        ? `Which event's ${listInWords(names)} tickets should ${subject} cover?`
+        : `Which event and ticket types should ${subject} cover?`,
+    };
+  };
+  if (
+    named.exclude.length > 0 ||
+    (EXCLUSION_CUE.test(words) &&
+      (TICKET_WORD.test(words) || named.include.length > 0 ||
+        named.unresolved))
+  ) return ask("excluded_tier", []);
+  if (named.include.length > 0) return ask("named_tier", named.include);
+  if (named.unresolved) return ask("unknown_tier", []);
+  if (
+    unknownTicketClass(input.hostText, input.tiers, [
+      ...(input.eventTitles ?? []),
+    ])
+  ) return ask("unknown_tier", []);
+  return { kind: "unchanged" };
 }
 
 /** The owner sentence a ticket-scope ask is said with (before any card). */

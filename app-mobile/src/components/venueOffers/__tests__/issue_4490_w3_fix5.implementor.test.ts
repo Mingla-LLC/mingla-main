@@ -100,9 +100,11 @@ describe('#4490 W3 fix 5 — the Menu tab\'s docked order bar (W3-N37)', () => {
     expect(screen).toMatch(/actionBar === undefined \|\| menuTabOrderBar !== null\s*\? null/);
     const route = read('app-mobile/app/b/[brandSlug]/v/[venueSlug].tsx');
     expect(route).toContain('onOrderBarChange={context.onOrderBarChange}');
-    // Buyer web docks its own bar and never reports one.
+    // #4686: buyer web on a phone reports its bar too (its fixed dock sat
+    // inside the page scroller's transform and scrolled away); desktop web
+    // still docks its own bar in the menu column.
     const web = read('mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx');
-    expect(web).not.toContain('onOrderBarChange');
+    expect(web).toContain('onOrderBarChange');
   });
 });
 
