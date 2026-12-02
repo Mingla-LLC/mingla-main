@@ -40,6 +40,9 @@ export const table = (p) => r(<FormsTable onEdit={() => {}} onDuplicate={() => {
     stubs: {
       "context/ToastContext": "export const useToast = () => ({ addToast() {} });",
       "services/formsService": STUB_SERVICES,
+      // #4238: the Design tab loads the video hero panel; its service creates the Supabase
+      // client on import, which needs native WebSocket (absent on the Node 20 admin lane).
+      "services/videoHeroService": "export const heroCms = { mediaList: () => new Promise(() => {}) }; export const HERO_SUPABASE_URL = 'https://example.supabase.co'; export const formVideoReport = () => new Promise(() => {});",
       "services/websitePagesService": "export const revalidatePages = async () => true; export const formPlacements = () => new Promise(() => {});",
       "services/leadsService": "export const listLeads = () => new Promise(() => {}); export const exportLeads = async () => ({}); export const createLeadSelection = async () => ({}); export const getLead = () => new Promise(() => {}); export const linkLeadToCard = async () => ({}); export const stopFormEmails = async () => ({});",
       "services/crmService": "export const createRecord = async () => ({}); export const newRequestKey = () => 'k';",

@@ -332,10 +332,16 @@ export interface PublicVenueReservationBar {
   title: string;
   /** "4 guests · Date night", "Deposit · …", "No tables this day". */
   subtitle: string | null;
-  ctaLabel: string;
+  /**
+   * The button's words. #4686: null draws the bar with no button (an empty
+   * order basket: "Order from your table · Add something to start").
+   */
+  ctaLabel: string | null;
   /** false greys the button out (no time picked, details missing, in flight). */
   enabled: boolean;
   onPress: () => void;
+  /** #4686: what a screen reader says for the button, when it differs from ctaLabel. */
+  ctaAccessibilityLabel?: string;
 }
 
 export type PublicVenueBookingSlotContext = PublicVenueThemedContext & {
@@ -467,8 +473,10 @@ export interface PublicVenueOrderingSlotContext
    * #4490 W3 fix 5 (W3-N37) — a host whose menu pane sits inside the page's
    * scroll view (Explorer) cannot pin a bar itself: it reports the order bar
    * here (null when there is none) and the screen docks it at the bottom edge
-   * on the Menu tab, where the venue's other bars sit. Buyer web docks its
-   * own bar and never calls this.
+   * on the Menu tab, where the venue's other bars sit. #4686: buyer web on a
+   * phone or tablet reports here too (its own `position: fixed` dock sat inside
+   * the page scroller's transform, so it scrolled away under the tabs); only
+   * desktop web still docks its own bar in the menu column.
    */
   onOrderBarChange?: (bar: PublicVenueReservationBar | null) => void;
 }
@@ -2727,10 +2735,14 @@ export const PublicVenueScreen = ({
                 ? preview.note
                 : reserveBarSubtitle
           }
-          ctaLabel={reservationTabBar?.ctaLabel ?? reserveVerb}
+          ctaLabel={reservationTabBar !== null ? reservationTabBar.ctaLabel : reserveVerb}
           onPress={reservationTabBar?.onPress ?? handlePrimaryCta}
           enabled={previewing ? false : reservationTabBar?.enabled ?? true}
-          ctaAccessibilityLabel={reservationTabBar?.ctaLabel ?? reserveVerb}
+          ctaAccessibilityLabel={
+            reservationTabBar !== null
+              ? reservationTabBar.ctaAccessibilityLabel ?? reservationTabBar.ctaLabel ?? undefined
+              : reserveVerb
+          }
           testID="issue-4420-venue-glass-bar"
           actionTestID="issue-2729-reserve-cta"
         />
@@ -2741,6 +2753,9 @@ export const PublicVenueScreen = ({
     // #4420 D-V2 — the docked basket bar is fixed, not in flow: clear it.
     // #4490 W3 fix 6 (W3-N41): the Menu pane now stays mounted (hidden) on
     // other tabs, so its report counts only while Menu is the open tab.
+    // #4686: when the order bar is handed to this page (menuTabOrderBar) it is
+    // the sticky reserve bar below, in flow, so it needs no clearance.
+    menuTabOrderBar === null &&
     orderingOwnsBar &&
     normalizedReservationUiState.activeTab === "menu" &&
     Platform.OS === "web" &&

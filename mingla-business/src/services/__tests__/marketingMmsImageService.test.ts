@@ -42,6 +42,7 @@ jest.mock("../../utils/brandCoverRules", () => {
 
 import {
   MMS_MAX_BYTES,
+  uploadMarketingEmailImage,
   uploadMarketingMmsImage,
 } from "../marketingMmsImageService";
 import { BrandCoverError } from "../../utils/brandCoverRules";
@@ -136,5 +137,36 @@ describe("uploadMarketingMmsImage", () => {
       }),
     ).rejects.toMatchObject({ code: "upload_failed" });
     expect(mockVerify).not.toHaveBeenCalled();
+  });
+});
+
+// #4656 — email Blast photos: same checks, their own folder (the send path only
+// renders images from `<brand>/marketing-email/`).
+describe("uploadMarketingEmailImage", () => {
+  it("uploads under marketing-email/, verifies, returns the public URL", async () => {
+    const publicUrl =
+      "https://x.supabase.co/storage/v1/object/public/brand_covers/brand-123/marketing-email/tok.jpg";
+    mockReadBytes.mockResolvedValue({ bytes: new Uint8Array([1, 2, 3]), byteLength: 3 });
+    mockUpload.mockResolvedValue({ error: null });
+    mockGetPublicUrl.mockReturnValue({ data: { publicUrl } });
+    mockVerify.mockResolvedValue(undefined);
+
+    const result = await uploadMarketingEmailImage(BRAND_ID, {
+      uri: "file:///pic.jpg",
+      mimeType: "image/jpeg",
+      fileSize: 1000,
+    });
+
+    expect(result).toBe(publicUrl);
+    const [storagePath] = mockUpload.mock.calls[0] as [string];
+    expect(storagePath).toMatch(/^brand-123\/marketing-email\/[a-z0-9]+\.jpg$/);
+    expect(mockVerify).toHaveBeenCalledWith(publicUrl);
+  });
+
+  it("refuses webp like MMS does (Outlook does not render it)", async () => {
+    await expect(
+      uploadMarketingEmailImage(BRAND_ID, { uri: "file:///p.webp", mimeType: "image/webp", fileSize: 10 }),
+    ).rejects.toMatchObject({ code: "unsupported_type" });
+    expect(mockUpload).not.toHaveBeenCalled();
   });
 });

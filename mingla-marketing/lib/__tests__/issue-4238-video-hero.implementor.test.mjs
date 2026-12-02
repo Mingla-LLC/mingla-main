@@ -9,13 +9,17 @@
 //   VH-7  tap: the player loads, preload none, captions on, video_play once, 25/50/75/100 once each
 //   VH-8  the CTA closes the player and focuses the first visible question (never the honeypot); Esc closes
 //   VH-9  half of visitors: the kept half is used, the other half sees the photo card; arm on the funnel
+//   VH-10 the play icon is dark on the white disc even inside a landing page (whose `button { color: inherit }`
+//         outranks .vh-play), no "Preview · no sound" label, and the strong shade + text shadow stay
 //
 // FAILS-ON-REVERT: rendering the full <video> in the card (or preload="auto" in the player) fails VH-5/VH-7;
-// dropping previewAllowed fails VH-6; focusing the first input regardless of tabIndex fails VH-8.
+// dropping previewAllowed fails VH-6; focusing the first input regardless of tabIndex fails VH-8;
+// moving the icon colour back onto .vh-play only, or bringing back the preview pill, fails VH-10.
 //
 // Run: node --test lib/__tests__/issue-4238-video-hero.implementor.test.mjs (from mingla-marketing).
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import * as TestRenderer from 'react-test-renderer'
 import { loader } from './issue-4452-ts-loader.mjs'
 import { tsxRenderer } from './issue-4452-tsx-render.mjs'
@@ -292,4 +296,28 @@ test('VH-9 half of visitors: the kept half decides; the other half keeps the pho
   assert.equal(shown.tree.root.findAll((n) => n.props['data-video-hero'] === '').length, 1)
   assert.deepEqual(globalThis.__track.map((e) => [e.event, e.props.arm]), [['video_assigned', 'video']])
   shown.tree.unmount()
+})
+
+test('VH-10 the play icon stays dark on its white disc, no preview label, and the words sit on a strong shade', async (t) => {
+  const css = readFileSync(new URL('../../components/forms/video-hero.css', import.meta.url), 'utf8')
+  const rule = (sel) => (css.match(new RegExp(`(^|\\n)${sel.replace('.', '\\.')} \\{([^}]*)\\}`)) || [])[2] || ''
+  // The colour lives on the disc span: [data-landing] button { color: inherit } (0,1,1) beats .vh-play (0,1,0).
+  assert.match(rule('.vh-disc'), /background: #fff;/)
+  assert.match(rule('.vh-disc'), /(^|;)\s*color: #111110;/)
+  assert.doesNotMatch(css, /vh-pill|vh-dot/)
+  assert.match(rule('.vh-shade'), /rgba\(0,0,0,\.94\) 100%/)
+  assert.match(rule('.vh-copy'), /text-shadow:/)
+  assert.match(rule('.vh-label'), /color: #fff;/)
+  const card = readFileSync(new URL('../../components/forms/video-hero-card.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(card, /no sound/i)
+  // Rendered: the play triangle draws in the disc's colour and no label appears while the loop plays.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { tree } = await mount({ hero: HERO })
+  await act(async () => { t.mock.timers.tick(1300) })
+  const loop = tree.root.findAll((n) => n.props['data-video-preview'] === '')
+  if (loop.length) await act(async () => { loop[0].props.onPlaying() })
+  const text = JSON.stringify(tree.toJSON())
+  assert.doesNotMatch(text, /no sound/i)
+  assert.match(text, /"fill":"currentColor"/)
+  tree.unmount()
 })
