@@ -365,18 +365,29 @@ const styles = StyleSheet.create({
   // Sized by its content: a zero basis clipped the chip row off the bottom.
   hostStacked: { flexGrow: 0, flexShrink: 0, flexBasis: "auto", minHeight: composerSheetMinHeight },
   autoFill: { color: color.text1, fontSize: 11, fontWeight: "700" },
+  /**
+   * #4656 design — the heading never shrinks; the reach note takes the width
+   * left, keeps a 12 px gap and wraps right-aligned. Without these the long
+   * "Pick who gets this to see reach" ran straight into "TEXT MESSAGE" on a
+   * narrow Android phone ("TEXT MESSAGEPick who…").
+   */
   headerRow: {
     flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "flex-start",
     justifyContent: "space-between",
+    gap: space[3],
   },
   label: {
     ...type.label,
     color: color.text3,
+    flexShrink: 0,
   },
   reach: {
     ...type.small,
     color: color.text2,
+    flexShrink: 1,
+    minWidth: 0,
+    textAlign: "right",
   },
   /**
    * #2262 — the body claims the space the sheet has left rather than declaring
