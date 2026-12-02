@@ -12,11 +12,12 @@
  * The smsAdapter appends "Reply STOP to opt out." server-side, so the brand
  * doesn't type it; the estimate accounts for it.
  *
- * ORCH-1282 — optional single-photo attach: turns the blast into an MMS to US
- * numbers (the cost box switches to the MMS per-message rate). NG numbers can't
- * receive MMS through our provider, so they get the words only — the composer
- * says so plainly. The parent owns pick + upload; this card only renders the
- * affordance + thumbnail + remove.
+ * ORCH-1282 — optional photo attach. #4656 — a number whose country has an
+ * MMS price (US, CA) gets the photo inside the text; every other number,
+ * Nigeria included, gets the words plus a "See the photo" link. The server
+ * decides per recipient and prices it; the composer says so plainly. The
+ * parent owns pick + upload; this card only renders the affordance +
+ * thumbnail + remove.
  *
  * Accessibility: input + helper text labelled; counter is announced via the
  * field's accessibilityHint; attach + remove controls are labelled buttons.
@@ -258,8 +259,9 @@ export const SmsComposeCard: React.FC<SmsComposeCardProps> = ({
             ) : null}
           </ScrollView>
           <Text style={styles.mmsCaption}>
-            {media.length}/{maxMedia} photos. They send as a picture message to US
-            numbers; Nigerian numbers get the words only.
+            {media.length}/{maxMedia} photos. US and Canadian numbers get the photo;
+            other countries, Nigeria included, get a link to it. Each photo text
+            counts as 3 of your monthly texts.
           </Text>
         </View>
       ) : null}

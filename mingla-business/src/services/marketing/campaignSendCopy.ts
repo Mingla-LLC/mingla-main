@@ -19,6 +19,31 @@ export function unpricedSmsLine(count: number | null | undefined): string | null
 }
 
 /**
+ * #4656 — the Ready to send line for a text with photos: who gets the photo
+ * inside the text, who gets a link to it, and the monthly texts it uses (a
+ * picture text counts 3). Null when the text carries no photo.
+ */
+export function smsPhotoSplitLine(quote: {
+  reachableCount: number;
+  mmsCount?: number;
+  photoLinkCount?: number;
+  allowanceUnits?: number;
+} | null | undefined): string | null {
+  if (quote === null || quote === undefined) return null;
+  const withPhoto = quote.mmsCount ?? 0;
+  const asLink = quote.photoLinkCount ?? 0;
+  if (withPhoto + asLink === 0) return null;
+  const units = quote.allowanceUnits ?? quote.reachableCount + 2 * withPhoto;
+  const parts = [
+    withPhoto > 0 ? `${withPhoto} with the photo` : null,
+    asLink > 0 ? `${asLink} with a link to it` : null,
+  ].filter((part): part is string => part !== null);
+  return `${parts.join(" · ")}. Uses ${units} of this month's texts${
+    withPhoto > 0 ? " (photo texts count as 3)" : ""
+  }.`;
+}
+
+/**
  * #4273 P2-a — one set of words for a Blast preview that failed on price, for
  * the lead method and for a method sent alongside it. Null when the code is
  * not a pricing failure (the caller keeps its own words).
@@ -33,8 +58,8 @@ export function bookPricingErrorCopy(code: string): string | null {
   if (code.includes("COST")) {
     return "Provider cost could not be verified. Refresh the preview before confirming.";
   }
-  if (code.includes("MMS")) {
-    return "MMS media could not be verified. Fix the media or refresh the preview.";
+  if (code.includes("MMS_MEDIA_INVALID")) {
+    return "One of the photos can't be sent. Remove it and add it again.";
   }
   return null;
 }

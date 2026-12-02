@@ -238,6 +238,7 @@ import { newUuid } from "../../../../src/lib/secureId";
 import { listGroupDrafts } from "../../../../src/services/marketing/marketingBookSendService";
 import {
   bookPricingErrorCopy,
+  smsPhotoSplitLine,
   unpricedSmsLine,
   appendEventLink,
   type SentChannelResult,
@@ -2973,7 +2974,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                         ? `${allowance.emailRemaining} of ${allowance.emailCap} emails left this month`
                         : "Unlimited",
                   error: kind === channel ? null : row?.error ?? null,
-                  note: kind === "sms" ? unpricedSmsLine(quote?.unpricedCount) ?? undefined : undefined,
+                  // #4656 — who gets the photo inside, who gets a link, and the texts it uses.
+                  note: kind === "sms"
+                    ? [unpricedSmsLine(quote?.unpricedCount), smsPhotoSplitLine(quote)]
+                        .filter((line): line is string => line !== null)
+                        .join(" ") || undefined
+                    : undefined,
                   // #4273 P2-a — a method whose preview failed can be refreshed here.
                   onRetry: kind !== channel && quote === null && !siblingsPending && campaignId !== null
                     ? () => {
