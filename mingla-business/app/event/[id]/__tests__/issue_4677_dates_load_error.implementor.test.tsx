@@ -62,7 +62,7 @@ import { WorkspaceRouteContext } from "../../../../src/components/ui/hostShellCo
 import {
   installUserFacingErrorReporter,
   type UserFacingErrorReport,
-} from "../../../../src/diagnostics/reportNonFatal";
+} from "../../../../src/diagnostics/userFacingErrorReporter";
 const dates = require("../dates") as typeof import("../dates");
 const EventDatesScreen = dates.default;
 

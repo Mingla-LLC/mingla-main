@@ -67,7 +67,7 @@ import { OtaAcknowledgementLayer } from "../src/components/ui/OtaAcknowledgement
 import { useCurrentBrandRecovery } from "../src/hooks/useCurrentBrandRecovery";
 import { useBrand } from "../src/hooks/useBrands";
 import { useCurrentBrandId, useCurrentBrandStore } from "../src/store/currentBrandStore";
-import { installUserFacingErrorReporter } from "../src/diagnostics/reportNonFatal";
+import { installUserFacingErrorReporter } from "../src/diagnostics/userFacingErrorReporter";
 import { clearBusinessRecentCachedUser } from "../src/services/businessRecentStorage";
 // ORCH-0892-A: KeyboardRoot wraps every downstream surface so
 // react-native-keyboard-controller primitives can subscribe to native
@@ -287,7 +287,7 @@ const userFacingErrorContext: { route: string; userId: string | null } = {
   route: "",
   userId: null,
 };
-// Guarded: suites that mock diagnostics/reportNonFatal load this file too.
+// Guarded: suites that mock diagnostics/userFacingErrorReporter load this file too.
 if (typeof installUserFacingErrorReporter === "function") {
   installUserFacingErrorReporter((report) => {
     const context = {

@@ -22,11 +22,13 @@
  * the device.
  */
 
-import {
-  EVENT_SPACE_TAKEN_COPY,
-  PAID_TICKET_PRICE_REQUIRED_COPY,
-  paidPublishGuardCopy,
-} from "./paidPublishGuards";
+// No import from ./paidPublishGuards: it loads this file, so importing it back
+// would be a require cycle (madge gate). The five refusal sentences below are
+// copies of the LOCKED ones there (paidPublishGuardCopy(...).body,
+// PAID_TICKET_PRICE_REQUIRED_COPY, EVENT_SPACE_TAKEN_COPY); the #4677 suite
+// pins each copy equal to its owner, so they cannot drift. Copying costs the
+// boot payload nothing (this file is its own lazy chunk); a shared leaf module
+// would add to __common.
 
 const SIGNED_OUT = "You're signed out. Sign in again to carry on.";
 const NO_PERMISSION = "You don't have permission to do that for this brand.";
@@ -57,14 +59,19 @@ export const USER_FACING_CODE_COPY: Readonly<Record<string, string>> = Object.as
     event_not_editable_race: SOMEONE_ELSE,
     event_not_editable_status: "This event can't be edited. It may have ended or been cancelled.",
     mingla_tos_not_accepted: "Accept the Organiser Terms to sell tickets.",
-    stripe_charges_disabled: paidPublishGuardCopy("stripe_charges_disabled").body,
+    stripe_charges_disabled:
+      "You can't publish a paid listing until your bank payouts are switched on. It takes a couple of minutes.",
     payment_collection_unavailable:
       "You can’t take payments until this brand’s payout account is ready. Finish payment setup first.",
-    event_currency_required: paidPublishGuardCopy("event_currency_required").body,
-    offering_date_past: paidPublishGuardCopy("offering_date_past").body,
+    event_currency_required:
+      "Paid listings need a payout currency, and that comes from your payment setup. Free listings publish any time.",
+    offering_date_past:
+      "This date has already passed. Choose a date that's still ahead so people can book it.",
     city_required: "Pick the venue address from the suggestions so we have a city.",
-    paid_ticket_price_required: PAID_TICKET_PRICE_REQUIRED_COPY,
-    event_space_taken: EVENT_SPACE_TAKEN_COPY,
+    paid_ticket_price_required:
+      "A paid ticket needs a price. Set a price on each paid ticket, or mark it free.",
+    event_space_taken:
+      "That space is already hired or blocked then. Pick another space, or let it stay open to others.",
     tax_registration_required:
       "Set up an active tax registration in your brand's Payments settings before passing tax to buyers.",
     unsafe_link: "That link can't be shared here.",

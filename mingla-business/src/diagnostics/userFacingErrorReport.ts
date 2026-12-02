@@ -14,7 +14,8 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 
-import { reportNonFatal, type UserFacingErrorReport } from "./reportNonFatal";
+import { reportNonFatal } from "./reportNonFatal";
+import type { UserFacingErrorReport } from "./userFacingErrorReporter";
 
 export interface UserFacingErrorContext {
   route: string;

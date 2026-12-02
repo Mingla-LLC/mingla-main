@@ -28,7 +28,7 @@
  */
 
 import { draftCurrencyRefusalCopy } from "./draftCurrencyPublishRefusal";
-import { reportUserFacingError } from "../diagnostics/reportNonFatal";
+import { reportUserFacingError } from "../diagnostics/userFacingErrorReporter";
 
 export type PaidPublishGuardReason =
   | "stripe_charges_disabled"

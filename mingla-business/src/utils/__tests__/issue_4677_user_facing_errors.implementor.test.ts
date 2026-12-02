@@ -34,7 +34,10 @@ import {
   describeUnmappedPublishGuard,
   describeUserFacingError,
   isOrganiserTermsRefusalMessage,
+  EVENT_SPACE_TAKEN_COPY,
   loadUserFacingErrorWording,
+  PAID_TICKET_PRICE_REQUIRED_COPY,
+  paidPublishGuardCopy,
 } from "../paidPublishGuards";
 import {
   isHumanErrorSentence,
@@ -44,7 +47,7 @@ import {
 import {
   installUserFacingErrorReporter,
   type UserFacingErrorReport,
-} from "../../diagnostics/reportNonFatal";
+} from "../../diagnostics/userFacingErrorReporter";
 import {
   buildReportAppErrorPayload,
   sendUserFacingErrorReport,
@@ -430,5 +433,46 @@ describe("#4677 P3-1 — every screen name is specific and stable", () => {
       return GENERIC.has(screen) || screen.includes(":") || !/^[a-z][a-z0-9_]{2,63}$/.test(screen);
     });
     expect(bad).toEqual([]);
+  });
+});
+
+// Regression (#4677 CI): screens import the wording owner, so the report slot it
+// calls must not load the Sentry SDK at module scope. When it lived in
+// diagnostics/reportNonFatal, the stay render suites died on Sentry's ESM
+// `export` the moment StayInventoryManager imported paidPublishGuards.
+describe("the report slot loads nothing with the screens", () => {
+  test("userFacingErrorReporter imports nothing; paidPublishGuards reaches no reporter or Sentry at module scope", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("path") as typeof import("path");
+    const slot = fs.readFileSync(path.join(__dirname, "../../diagnostics/userFacingErrorReporter.ts"), "utf8");
+    expect(slot).not.toMatch(/^\s*import\s/m);
+    expect(slot).not.toMatch(/\brequire\(/);
+    const guards = fs.readFileSync(path.join(__dirname, "../paidPublishGuards.ts"), "utf8");
+    const staticImports = [...guards.matchAll(/^import[^;]*?from\s+"([^"]+)";/gms)].map((m) => m[1]);
+    expect(staticImports).toContain("../diagnostics/userFacingErrorReporter");
+    expect(staticImports.filter((s) => /reportNonFatal|sentry/.test(s as string))).toEqual([]);
+  });
+});
+
+// The lazy table copies five LOCKED refusal sentences instead of importing
+// ./paidPublishGuards (that import was a require cycle). Pin each copy to its
+// owner so they cannot drift.
+describe("the table's refusal sentences match their owner", () => {
+  test("guard bodies, paid price and space taken are word for word", () => {
+    expect(USER_FACING_CODE_COPY.stripe_charges_disabled).toBe(paidPublishGuardCopy("stripe_charges_disabled").body);
+    expect(USER_FACING_CODE_COPY.event_currency_required).toBe(paidPublishGuardCopy("event_currency_required").body);
+    expect(USER_FACING_CODE_COPY.offering_date_past).toBe(paidPublishGuardCopy("offering_date_past").body);
+    expect(USER_FACING_CODE_COPY.paid_ticket_price_required).toBe(PAID_TICKET_PRICE_REQUIRED_COPY);
+    expect(USER_FACING_CODE_COPY.event_space_taken).toBe(EVENT_SPACE_TAKEN_COPY);
+  });
+  test("the wording table imports nothing from paidPublishGuards", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("path") as typeof import("path");
+    const src = fs.readFileSync(path.join(__dirname, "../userFacingErrorWording.ts"), "utf8");
+    expect(src).not.toMatch(/from\s+"\.\/paidPublishGuards"/);
   });
 });
