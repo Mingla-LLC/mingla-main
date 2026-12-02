@@ -87,7 +87,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 // #2262: the dead `SmartScrollView` import that used to sit here is DELETED,
 // not made real. `grep -c "<ScrollView"` in this file was 0 and eslint already
 // reported it unused — the screen was recorded as migrated to the keyboard-aware
@@ -717,6 +717,8 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // F.10b: preview modal + schedule-picker sheet — both live in compose.tsx
   // so the footer buttons can drive them directly.
   const [showPreview, setShowPreview] = useState(false);
+  // #4656 — the Android preview's top spacer: the screen's status-bar height.
+  const previewTopInset = useSafeAreaInsets().top;
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [showSentConfirmation, setShowSentConfirmation] = useState(false);
   // #4656 — what happened to each method, for the sent sheet's rows.
@@ -2977,14 +2979,21 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           visible={showPreview}
           animationType="slide"
           presentationStyle="pageSheet"
+          statusBarTranslucent
           onRequestClose={() => setShowPreview(false)}
         >
           <View style={styles.previewModal}>
-            {/* #4656 design — on Android the sheet draws under the status bar,
-                so the title and Done ran into the clock. The spacer takes the
-                window's own top inset; iOS pageSheet already sits below it. */}
+            {/* #4656 design — on Android the preview window draws under the
+                status bar, so the title and Done ran into the clock. A
+                <SafeAreaView> here measured its OWN window and read 0, so the
+                spacer takes the screen's top inset from the app's root
+                (useSafeAreaInsets, read outside the Modal), as the shared
+                Modal and Sheet do. iOS pageSheet already sits below it. */}
             {Platform.OS === "android" ? (
-              <SafeAreaView edges={["top"]} style={styles.previewTopInset} testID="composer-preview-top-inset" />
+              <View
+                style={[styles.previewTopInset, { height: previewTopInset }]}
+                testID="composer-preview-top-inset"
+              />
             ) : null}
             <View style={styles.previewHeader}>
               {/* ORCH-1281 — title tracks the channel. */}
