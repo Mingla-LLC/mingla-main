@@ -174,7 +174,7 @@ export function StayRoomUnitsPanel({
       ) : null}
       {shown.length === 0 ? (
         <View style={styles.empty} testID="stay-room-units-empty">
-          <Text style={styles.rowTitle}>No room matches "{query.trim()}"</Text>
+          <Text style={styles.rowTitle}>{`No room matches "${query.trim()}"`}</Text>
           <Text style={styles.helper}>Clear the search to see all rooms.</Text>
         </View>
       ) : (

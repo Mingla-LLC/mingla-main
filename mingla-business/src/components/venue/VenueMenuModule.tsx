@@ -146,8 +146,19 @@ const LazyMenuItemOptionsSection = React.lazy(async () => {
   return { default: mod.MenuItemOptionsSection };
 });
 const LazyVenueSpotsSheet = React.lazy(async () => {
-  const mod = await import("./VenueSpotsSheet");
-  return { default: mod.VenueSpotsSheet };
+  // #4691 — load the room search helpers with the sheet and hand them in.
+  const [mod, host] = await Promise.all([import("./VenueSpotsSheet"), loadVenueHostScreens()]);
+  const searchKit = {
+    filterQrSpots: host.filterQrSpots,
+    qrSpotChips: host.qrSpotChips,
+    qrSpotCountLine: host.qrSpotCountLine,
+  };
+  function VenueSpotsSheetWithSearch(
+    props: React.ComponentProps<typeof mod.VenueSpotsSheet>,
+  ): React.ReactElement {
+    return <mod.VenueSpotsSheet {...props} searchKit={searchKit} />;
+  }
+  return { default: VenueSpotsSheetWithSearch };
 });
 // #4490 — the ordering-mode card and the stock reads load the same way: their
 // hooks reach the auth context and the Supabase client at module scope, and

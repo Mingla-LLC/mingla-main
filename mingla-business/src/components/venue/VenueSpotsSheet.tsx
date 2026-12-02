@@ -22,7 +22,7 @@
  * body ScrollView is flex-bounded so the CTA clears the keyboard.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -53,44 +53,21 @@ import {
   type QrSpot,
 } from "./qrSpots";
 import type { QrSpotKindFilter } from "./qrSpotSearch";
-import { loadVenueHostScreens } from "./host/venueHostOwner";
+import type * as QrSpotSearch from "./qrSpotSearch";
 
 /**
- * #4691 — the search helpers come from the Host venue owner (already loaded
- * when this sheet opens from Menu or Tables), so the room matcher they use
- * stays in that one chunk instead of being shared by two lazy chunks and
- * hoisted into the eager `__common` chunk (#3493). Until they arrive the
- * sheet shows the full list without the search row.
+ * #4691 — the QR search helpers. The screen that opens this sheet passes them
+ * in from the Host venue owner it already loads, so the room matcher stays in
+ * that one chunk (not shared by two lazy chunks and hoisted into the eager
+ * `__common`, #3493), and this sheet imports nothing that leads back to the
+ * shell (the #I-PROPOSED-K require-cycle gate). Without them the sheet shows
+ * the full list with no search row.
  */
-type QrSpotSearchKit = Pick<
-  Awaited<ReturnType<typeof loadVenueHostScreens>>,
-  "filterQrSpots" | "qrSpotChips" | "qrSpotCountLine"
->;
-
-function useQrSpotSearchKit(enabled: boolean): QrSpotSearchKit | null {
-  const [kit, setKit] = useState<QrSpotSearchKit | null>(null);
-  useEffect(() => {
-    if (!enabled || kit !== null) return;
-    let live = true;
-    void loadVenueHostScreens()
-      .then((mod) => {
-        if (live) {
-          setKit({
-            filterQrSpots: mod.filterQrSpots,
-            qrSpotChips: mod.qrSpotChips,
-            qrSpotCountLine: mod.qrSpotCountLine,
-          });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [enabled, kit]);
-  return kit;
-}
+export type QrSpotSearchKit = Pick<typeof QrSpotSearch, "filterQrSpots" | "qrSpotChips" | "qrSpotCountLine">;
 
 export interface VenueSpotsSheetProps {
+  /** #4691 — search helpers from the opening screen; null = no search row. */
+  searchKit?: QrSpotSearchKit | null;
   visible: boolean;
   onClose: () => void;
   brandId: string | null;
@@ -113,6 +90,7 @@ export function VenueSpotsSheet({
   onClose,
   brandId,
   canMutate,
+  searchKit = null,
   venueId = null,
   onOpenSpaces,
   onOpenOrderingMode,
@@ -145,7 +123,7 @@ export function VenueSpotsSheet({
   // #4691 — find one code among many: search plus Rooms / Tables chips.
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<QrSpotKindFilter>("all");
-  const kit = useQrSpotSearchKit(visible);
+  const kit = searchKit;
   const allSpots = useMemo(() => groups.flatMap((group) => group.spots), [groups]);
   const chips = useMemo(() => (kit === null ? [] : kit.qrSpotChips(allSpots)), [kit, allSpots]);
   // A chip that no longer has codes falls back to All.
@@ -351,7 +329,7 @@ export function VenueSpotsSheet({
             </GlassCard>
           ) : shownGroups.length === 0 ? (
             <GlassCard variant="base" style={styles.emptyCard} testID="venue-spots-search-empty">
-              <Text style={styles.emptyTitle}>No QR code matches "{query.trim()}"</Text>
+              <Text style={styles.emptyTitle}>{`No QR code matches "${query.trim()}"`}</Text>
               <Text style={styles.emptyBody}>
                 Rooms get a code when they are named in Rooms.
               </Text>

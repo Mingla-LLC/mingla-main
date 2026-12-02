@@ -454,7 +454,7 @@ function GiveRoomSheet({
             ) : null}
             {found.units.length === 0 && found.taken === null ? (
               <View style={styles.empty} testID="front-desk-room-search-empty">
-                <Text style={styles.emptyTitle}>No free room matches "{query.trim()}"</Text>
+                <Text style={styles.emptyTitle}>{`No free room matches "${query.trim()}"`}</Text>
                 <Text style={styles.meta}>Check the number, or clear the search.</Text>
               </View>
             ) : found.units.length > 0 ? (

@@ -325,7 +325,7 @@ export function StayReservationsModule({
         ) : visible.length === 0 && searching && inView.length > 0 ? (
           <GlassCard variant="elevated" contentStyle={styles.emptyCard}>
             <Text style={styles.emptyTitle} testID="stay-reservations-search-empty">
-              No booking matches "{search.trim()}"
+              {`No booking matches "${search.trim()}"`}
             </Text>
             <Text style={styles.helper}>
               Try the surname, the last 4 of the booking code, or the room number.
