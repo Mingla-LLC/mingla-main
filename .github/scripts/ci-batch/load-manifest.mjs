@@ -582,7 +582,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; the #4677 migrations still sort last (20281223004677, 20281223014677); re-sealed.
 // #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations in the #1857, #1931 and #2117 lanes; re-sealed.
 // #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
-export const BOOTSTRAP_SHA256 = "21bc87356d30870441de30ac7f4e5f3dacb852cad5a06dadb8cb3ec1751e7076";
+// #4677 Work board cost fix: listed migration 20281225004677 after 20281223014677 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar beside the #4677 suites in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "183c319daca27682675dbc47ae4252d6ac8241504f08805a51aac70d3b1da0a9";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
