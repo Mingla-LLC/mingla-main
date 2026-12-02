@@ -53,8 +53,15 @@ export function useStayOfferingDraft(input: {
    */
   baseVersion: number | null;
   currencyCode: string | null;
-  /** Puts a draft's fields into the editor's state. */
-  apply: (fields: StayOfferingDraftFields) => void;
+  /**
+   * Puts a draft's fields into the editor's state. A restore also passes the
+   * version the draft sits on (validated equal to `currentVersion`), so the
+   * editor continues the host's own work from it.
+   */
+  apply: (
+    fields: StayOfferingDraftFields,
+    restored?: { baseVersion: number | null },
+  ) => void;
 }): {
   note: StayDraftNote | null;
   dismissNote: () => void;
@@ -88,9 +95,15 @@ export function useStayOfferingDraft(input: {
     stayDraftWipeCount() !== wipesAtOpen.current;
   // What the editor showed when it opened: "Start over" goes back to it.
   const baselineRef = useRef<StayOfferingDraftFields>(fields);
+  // The currency the price and fee on the form were typed in: a restored
+  // draft's own, or the brand's once known. Amounts never take on another
+  // currency's label: when the brand's currency resolves (it may still be
+  // loading when a draft restores) or changes to a different one, they are
+  // cleared, and the draft records the money's currency, not the brand's.
+  const moneyCurrencyRef = useRef<string | null>(currencyCode);
   // Read inside the async restore without re-running it.
-  const latest = useRef({ dirty, currentVersion, currencyCode, apply: input.apply });
-  latest.current = { dirty, currentVersion, currencyCode, apply: input.apply };
+  const latest = useRef({ dirty, currentVersion, currencyCode, fields, apply: input.apply });
+  latest.current = { dirty, currentVersion, currencyCode, fields, apply: input.apply };
 
   const cancelPendingWrite = (): void => {
     if (timerRef.current !== null) {
@@ -122,7 +135,12 @@ export function useStayOfferingDraft(input: {
         // The host started typing before storage answered: what they are
         // typing now wins, and the next write replaces the old draft.
         if (!latest.current.dirty) {
-          latest.current.apply(decision.draft.fields);
+          latest.current.apply(decision.draft.fields, {
+            baseVersion: decision.draft.baseVersion,
+          });
+          moneyCurrencyRef.current = decision.moneyDropped
+            ? latest.current.currencyCode
+            : (decision.draft.currencyCode ?? latest.current.currencyCode);
           if (
             decision.moneyDropped ||
             stayDraftAnnounceRestore(decision.draft.savedAt, now)
@@ -152,6 +170,24 @@ export function useStayOfferingDraft(input: {
     // `key` identifies the draft; it does not change while the editor is open.
   }, [key]);
 
+  // Before the write below, so a write in the same render already carries
+  // the reconciled money.
+  useEffect(() => {
+    if (currencyCode === null) return;
+    const held = moneyCurrencyRef.current;
+    moneyCurrencyRef.current = currencyCode;
+    const { price, feeAmount } = latest.current.fields;
+    if (
+      held === null ||
+      held === currencyCode ||
+      (price.trim() === "" && feeAmount.trim() === "")
+    ) {
+      return;
+    }
+    latest.current.apply({ ...latest.current.fields, price: "", feeAmount: "" });
+    setNote({ kind: "restored", moneyDropped: true });
+  }, [currencyCode]);
+
   const serialized = JSON.stringify(fields);
   useEffect(() => {
     const decision = stayDraftWriteDecision({
@@ -160,8 +196,10 @@ export function useStayOfferingDraft(input: {
       dirty,
       wroteThisSession: wroteRef.current,
     });
-    if (decision === "none") return;
+    // Any change settles the pending write first: an edit undone before it
+    // fired must not store the undone text.
     cancelPendingWrite();
+    if (decision === "none") return;
     if (decision === "clear") {
       wroteRef.current = false;
       void removeStayDraft(key);
@@ -177,7 +215,7 @@ export function useStayOfferingDraft(input: {
       const draft: StayOfferingDraft = {
         savedAt: Date.now(),
         baseVersion,
-        currencyCode,
+        currencyCode: moneyCurrencyRef.current ?? currencyCode,
         fields: JSON.parse(serialized) as StayOfferingDraftFields,
       };
       void writeStayDraft(key, JSON.stringify(draft));

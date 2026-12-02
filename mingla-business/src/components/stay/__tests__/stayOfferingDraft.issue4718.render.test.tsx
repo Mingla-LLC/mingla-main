@@ -21,6 +21,7 @@ interface RenderTreeNode {
 interface RenderTree {
   root: RenderTreeNode;
   unmount: () => void;
+  update: (element: React.ReactElement) => void;
 }
 const TestRenderer = require("react-test-renderer") as {
   create: (element: React.ReactElement) => RenderTree;
@@ -132,11 +133,12 @@ const mockReplaceUnits = jest.fn();
 const mockSetPrice = jest.fn();
 const mockSetPolicy = jest.fn();
 const mockRemoveMedia = jest.fn();
+const mockAttachMedia = jest.fn();
 jest.mock("../../../services/stayInventoryService", () => ({
   bulkCreateStayOfferings: (...args: unknown[]) => mockBulkCreate(...args),
   changeStayOfferingStatus: jest.fn(),
   createStayOffering: (...args: unknown[]) => mockCreateOffering(...args),
-  attachStayOfferingMedia: jest.fn(),
+  attachStayOfferingMedia: (...args: unknown[]) => mockAttachMedia(...args),
   manageStayInventory: (...args: unknown[]) => mockManageInventory(...args),
   materializeStayPlaceWindows: jest.fn(),
   replaceStayOfferingFees: (...args: unknown[]) => mockReplaceFees(...args),
@@ -171,9 +173,15 @@ jest.mock("../../../hooks/useStayInventory", () => ({
     refetch: jest.fn(),
   }),
 }));
+// The brand's currency; null while it is still loading.
+let mockCurrencyCode: string | null = "NGN";
 jest.mock("../../../hooks/useBrandDiscoveryCurrency", () => ({
   useBrandDiscoveryCurrency: () => ({
-    data: { authority: "settlement", canAcceptPaidReservations: true, currencyCode: "NGN" },
+    data: {
+      authority: "settlement",
+      canAcceptPaidReservations: true,
+      currencyCode: mockCurrencyCode,
+    },
     isLoading: false,
     isError: false,
     refetch: jest.fn(),
@@ -376,9 +384,11 @@ beforeEach(async () => {
     mockSetPrice,
     mockSetPolicy,
     mockRemoveMedia,
+    mockAttachMedia,
   ]) {
     mock.mockReset();
   }
+  mockCurrencyCode = "NGN";
   mockIsWideDesktop = false;
   onClose.mockReset();
   onDirtyChange.mockReset();
@@ -620,6 +630,197 @@ describe("#4718 the editor keeps what the host typed", () => {
     });
     expect(mockSetPrice.mock.calls[0][0]).toMatchObject({ expectedVersion: 5 });
     expect(mockUpdateOffering).not.toHaveBeenCalled();
+    await unmount(tree);
+  });
+
+  it("an edit undone before the write fires stores nothing", async () => {
+    const tree = await mount(editor());
+    await type(tree, "stay-offering-name", "Typo");
+    // Back to what the editor opened with, inside the 300 ms debounce.
+    await type(tree, "stay-offering-name", "");
+    await settle();
+    expect(await stored(NEW_KEY)).toBeNull();
+    await unmount(tree);
+  });
+
+  it("restored money keeps its own currency while the brand's loads, and clears if it resolves to another", async () => {
+    mockCurrencyCode = null;
+    await seed(NEW_KEY, {
+      currencyCode: "GBP",
+      fields: draftFields({ price: "120", feeLabel: "Cleaning", feeAmount: "15" }),
+    });
+    const tree = await mount(editor());
+    await settle();
+    expect(input(tree, "stay-offering-price").props.value).toBe("120");
+    // The draft never relabels the amounts while the currency is unknown.
+    expect((await stored(NEW_KEY))?.currencyCode).toBe("GBP");
+
+    mockCurrencyCode = "NGN";
+    await TestRenderer.act(() => tree.update(editor()));
+    await settle();
+    expect(input(tree, "stay-offering-price").props.value).toBe("");
+    expect(input(tree, "stay-offering-fee-amount").props.value).toBe("");
+    expect(text(tree)).toContain("The brand’s currency changed since");
+    const kept = await stored(NEW_KEY);
+    expect(kept?.currencyCode).toBe("NGN");
+    expect((kept?.fields as Record<string, unknown>).price).toBe("");
+    await unmount(tree);
+  });
+
+  it("restored money stays when the loading currency resolves to its own", async () => {
+    mockCurrencyCode = null;
+    await seed(NEW_KEY, { currencyCode: "GBP", fields: draftFields({ price: "120" }) });
+    const tree = await mount(editor());
+    await settle();
+    mockCurrencyCode = "GBP";
+    await TestRenderer.act(() => tree.update(editor()));
+    await settle();
+    expect(input(tree, "stay-offering-price").props.value).toBe("120");
+    expect(text(tree)).not.toContain("The brand’s currency changed since");
+    await unmount(tree);
+  });
+
+  it("a remount behind the host's own write continues from the draft's version", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await type(tree, "stay-offering-name", "Half saved");
+    await type(tree, "stay-offering-price", "25000");
+    await settle();
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockSetPrice.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow();
+    });
+    await settle();
+    await unmount(tree);
+
+    // A resize remounts it with the parent's record from when it opened (v5).
+    const remounted = await mount(editor(EXISTING_ROOM));
+    await settle();
+    expect(input(remounted, "stay-offering-name").props.value).toBe("Half saved");
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(6);
+    mockUpdateOffering.mockResolvedValueOnce(landed(7));
+    mockSetPrice.mockResolvedValueOnce(landed(8));
+    mockReplaceFees.mockResolvedValueOnce(landed(9));
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockUpdateOffering.mock.calls[1][0]).toMatchObject({ expectedVersion: 6 });
+    await unmount(remounted);
+  });
+
+  it("a retry after a half-landed switch to pooled rooms plans from what landed", async () => {
+    const named = {
+      ...EXISTING_ROOM,
+      unit_naming_mode: "named" as const,
+      inventory_basis: "exclusive_units" as const,
+      units: [
+        { id: "u-1", name: "101", status: "active" },
+        { id: "u-2", name: "102", status: "active" },
+      ],
+    };
+    mockCache = { settings: null, offerings: [named] };
+    const tree = await mount(editor(named as never));
+    await press(tree, "stay-units-pooled");
+    await type(tree, "stay-offering-price", "25000");
+    await settle();
+    // Units removed (v6) and the shape switched to pooled (v7); the price
+    // never reaches Mingla.
+    mockReplaceUnits.mockResolvedValueOnce({
+      inventory: snapshot(6, { ...named, version: 6, units: [] }),
+    });
+    mockUpdateOffering.mockResolvedValueOnce(landed(7));
+    mockSetPrice.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow();
+    });
+    expect(mockReplaceUnits).toHaveBeenCalledTimes(1);
+
+    mockUpdateOffering.mockResolvedValueOnce(landed(8));
+    mockSetPrice.mockResolvedValueOnce(landed(9));
+    mockReplaceFees.mockResolvedValueOnce(landed(10));
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    // The room is pooled now: no unit write, and no shape change to resend.
+    expect(mockReplaceUnits).toHaveBeenCalledTimes(1);
+    expect(mockUpdateOffering.mock.calls[1][0]).toMatchObject({ expectedVersion: 7 });
+    expect(mockUpdateOffering.mock.calls[1][0].patch).not.toHaveProperty("unitNamingMode");
+    await unmount(tree);
+  });
+
+  it("a retry never attaches a photo that already landed", async () => {
+    mockCache = snapshot(5);
+    await seed(ROOM_KEY, {
+      baseVersion: 5,
+      fields: draftFields({
+        media: [
+          { storageObjectId: "obj-1", isCover: true },
+          { storageObjectId: "obj-2", isCover: false },
+        ],
+      }),
+    });
+    const tree = await mount(editor(EXISTING_ROOM));
+    await settle();
+    const attachedOne = [
+      { id: "m-1", storage_object_id: "obj-1", storage_object_name: "a.jpg", sort_order: 0, is_cover: true, status: "ready" },
+    ];
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockReplaceFees.mockResolvedValueOnce(landed(7));
+    mockAttachMedia.mockResolvedValueOnce({ inventory: snapshot(8, { media: attachedOne }) });
+    mockAttachMedia.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow();
+    });
+    await settle();
+    // Only the photo that did not land is still pending, in the draft too.
+    const kept = await stored(ROOM_KEY);
+    expect(kept?.baseVersion).toBe(8);
+    expect((kept?.fields as { media: { storageObjectId: string }[] }).media.map((m) => m.storageObjectId)).toEqual(["obj-2"]);
+
+    mockUpdateOffering.mockResolvedValueOnce({ inventory: snapshot(9, { media: attachedOne }) });
+    mockReplaceFees.mockResolvedValueOnce({ inventory: snapshot(10, { media: attachedOne }) });
+    mockAttachMedia.mockResolvedValueOnce({ inventory: snapshot(11, { media: attachedOne }) });
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockAttachMedia.mock.calls.map((call) => call[0].media.storageObjectId)).toEqual([
+      "obj-1",
+      "obj-2",
+      "obj-2",
+    ]);
+    await unmount(tree);
+  });
+
+  it("a restored draft drops photos its own write already attached", async () => {
+    // Killed after photo 1 landed (v8) but before the draft was rewritten.
+    const attachedOne = [
+      { id: "m-1", storage_object_id: "obj-1", storage_object_name: "a.jpg", sort_order: 0, is_cover: true, status: "ready" },
+    ];
+    mockCache = snapshot(8, { media: attachedOne });
+    await seed(ROOM_KEY, {
+      baseVersion: 8,
+      fields: draftFields({
+        media: [
+          { storageObjectId: "obj-1", isCover: true },
+          { storageObjectId: "obj-2", isCover: false },
+        ],
+      }),
+    });
+    // The parent still holds the record from when the editor opened.
+    const tree = await mount(editor(EXISTING_ROOM));
+    await settle();
+    // One photo on the room and one still to send: never the landed one twice.
+    expect(text(tree)).toContain("2 photos");
+    expect(text(tree)).not.toContain("3 photos");
+    mockUpdateOffering.mockResolvedValueOnce({ inventory: snapshot(9, { media: attachedOne }) });
+    mockReplaceFees.mockResolvedValueOnce({ inventory: snapshot(10, { media: attachedOne }) });
+    mockAttachMedia.mockResolvedValueOnce({ inventory: snapshot(11, { media: attachedOne }) });
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockUpdateOffering.mock.calls[0][0]).toMatchObject({ expectedVersion: 8 });
+    expect(mockAttachMedia.mock.calls.map((call) => call[0].media.storageObjectId)).toEqual(["obj-2"]);
     await unmount(tree);
   });
 

@@ -873,19 +873,32 @@ export function OfferingEditor({
   // Each landed snapshot also goes into the cache straight away, so the list
   // (and the next open's `existing`) is at that version even if the network
   // drops before the save finishes.
-  const ownVersionRef = useRef<number | null>(existing?.version ?? null);
-  const [ownVersion, setOwnVersion] = useState<number | null>(
-    existing?.version ?? null,
-  );
+  // The whole record, not only its version: a retry plans its remaining
+  // unit changes and photos against what the host's own writes left (a
+  // half-landed switch to pooled rooms, a photo already attached), never
+  // against the record the editor opened with.
+  const ownRecordRef = useRef<StayOfferingRecord | null>(existing);
+  const [ownRecord, setOwnRecord] = useState<StayOfferingRecord | null>(existing);
+  const ownVersion = ownRecord?.version ?? null;
+  const adoptOwnRecord = (record: StayOfferingRecord): void => {
+    ownRecordRef.current = record;
+    setOwnRecord(record);
+  };
   const landOwnWrite = (snapshot: StayInventorySnapshot): void => {
     queryClient.setQueryData(stayInventoryKeys.detail(venueId), snapshot);
-    const version = snapshot.offerings.find(
+    const record = snapshot.offerings.find(
       (offering) => offering.id === existing?.id,
-    )?.version;
-    if (typeof version !== "number") return;
-    ownVersionRef.current = version;
-    setOwnVersion(version);
+    );
+    if (record) adoptOwnRecord(record);
   };
+  // Photos the host's own writes already attached: never send them again
+  // (the database refuses a second copy of the same upload).
+  const attachedObjectIds = (): Set<string> =>
+    new Set(
+      (ownRecordRef.current?.media ?? []).flatMap((item) =>
+        typeof item.storage_object_id === "string" ? [item.storage_object_id] : [],
+      ),
+    );
 
   const save = useMutation({
     // #1501 (spec §7 open question 2) — `resultCopy` was WRITE-ONCE. A bulk
@@ -1038,11 +1051,11 @@ export function OfferingEditor({
         const writeVersion = (): number => {
           if (ownVersionUsed) return nextVersion();
           ownVersionUsed = true;
-          return ownVersionRef.current ?? existing.version;
+          return ownRecordRef.current?.version ?? existing.version;
         };
         const unitPlan = canManageInventory
           ? planStayUnitSave({
-              existing,
+              existing: ownRecordRef.current ?? existing,
               named: namedUnitsActive,
               names: parsedUnits,
               quantity: count,
@@ -1119,7 +1132,9 @@ export function OfferingEditor({
           ).inventory;
           landOwnWrite(inventory);
         }
+        const attached = attachedObjectIds();
         for (const photo of canManageInventory ? media : []) {
+          if (attached.has(photo.storageObjectId)) continue;
           inventory = (
             await attachStayOfferingMedia({
               venueId,
@@ -1129,6 +1144,10 @@ export function OfferingEditor({
             })
           ).inventory;
           landOwnWrite(inventory);
+          // It is on the saved room now: off the pending list (and the draft).
+          setMedia((current) =>
+            current.filter((item) => item.storageObjectId !== photo.storageObjectId),
+          );
         }
         return inventory;
       }
@@ -1177,7 +1196,7 @@ export function OfferingEditor({
         venueId,
         mediaId,
         // #4718 — the host's own version, never a newer one from elsewhere.
-        expectedVersion: ownVersionRef.current ?? existing.version,
+        expectedVersion: ownRecordRef.current?.version ?? existing.version,
       });
     },
     onSuccess: ({ inventory }, mediaId) => {
@@ -1239,7 +1258,7 @@ export function OfferingEditor({
   // never describe the same requirement two different ways.
   const readiness = stayDraftReadiness({
     description,
-    photoCount: (existing?.media?.length ?? 0) + media.length,
+    photoCount: (ownRecord?.media?.length ?? 0) + media.length,
     hasPrice: canManageFinance && Number(price) > 0 && currencyCode !== null,
     hasPolicy: canManageFinance && policy.trim().length > 0,
     hasOpenAvailability: existing?.hasOpenAvailability ?? false,
@@ -1348,7 +1367,26 @@ export function OfferingEditor({
     overnightOnly,
     media,
   };
-  const applyDraftFields = (fields: StayOfferingDraftFields): void => {
+  const applyDraftFields = (
+    fields: StayOfferingDraftFields,
+    restored?: { baseVersion: number | null },
+  ): void => {
+    // A validated restore sits on the newest saved version (the hook refuses
+    // any other), which a remount's `existing` may be behind: the host's own
+    // work continues from that version, so take the cached record at exactly
+    // it. Never any other cached version: that is someone else's change.
+    if (
+      existing &&
+      restored &&
+      restored.baseVersion !== null &&
+      restored.baseVersion !== ownRecordRef.current?.version
+    ) {
+      const cached = queryClient
+        .getQueryData<StayInventorySnapshot>(stayInventoryKeys.detail(venueId))
+        ?.offerings.find((offering) => offering.id === existing.id);
+      if (cached?.version === restored.baseVersion) adoptOwnRecord(cached);
+    }
+    const attached = attachedObjectIds();
     setKind(fields.kind);
     setBulk(fields.bulk);
     setName(fields.name);
@@ -1368,7 +1406,7 @@ export function OfferingEditor({
     setNamedUnits(fields.namedUnits);
     setSharedCapacity(fields.sharedCapacity);
     setOvernightOnly(fields.overnightOnly);
-    setMedia(fields.media);
+    setMedia(fields.media.filter((item) => !attached.has(item.storageObjectId)));
   };
   // The newest version of the saved room this device knows of, from the same
   // cache the list (and so the next open's `existing`) reads. A draft whose
@@ -1441,8 +1479,8 @@ export function OfferingEditor({
             : "Nothing included yet"}
         </Text>
         <Text style={styles.summaryFact}>
-          {`${(existing?.media?.length ?? 0) + media.length} photo${
-            (existing?.media?.length ?? 0) + media.length === 1 ? "" : "s"
+          {`${(ownRecord?.media?.length ?? 0) + media.length} photo${
+            (ownRecord?.media?.length ?? 0) + media.length === 1 ? "" : "s"
           }`}
         </Text>
       </View>
@@ -1990,7 +2028,7 @@ export function OfferingEditor({
                 />
                 {existing ? (
                   <View style={styles.mediaStrip}>
-                    {(existing.media ?? [])
+                    {(ownRecord?.media ?? [])
                       .filter((item) => !removedMediaIds.includes(item.id))
                       .map((item) => (
                         <View key={item.id} style={styles.mediaThumbWrap}>
@@ -2020,7 +2058,7 @@ export function OfferingEditor({
                   </View>
                 ) : null}
                 <Text style={styles.helper}>
-                  {(existing?.media?.length ?? 0) + media.length} total after
+                  {(ownRecord?.media?.length ?? 0) + media.length} total after
                   save
                 </Text>
                 {mediaError ? (
