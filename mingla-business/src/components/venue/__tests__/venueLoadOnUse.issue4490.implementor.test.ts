@@ -27,9 +27,9 @@ describe("#4490 venue screens load their heavy dependencies on use", () => {
     expect(mod).not.toMatch(/hooks\/useBrandCurrency"/);
     expect(mod).toContain("floorPlanOn = false,");
     expect(mod).toContain("const floorOn = floorPlanOn;");
+    // #4691 — the Stay workspace is retired; hotels open in VenueSuiteShell.
     for (const shell of [
       "src/components/venue/VenueSuiteShell.tsx",
-      "src/components/stay/StaySuiteShell.tsx",
     ]) {
       expect(read(shell)).toContain(
         "floorPlanOn={featuresQuery.data?.features.floor_plan.enabled === true}",

@@ -10,6 +10,10 @@ import type { VenueModule } from "../../types/venueReservation";
  *  - venue.manage_bookings→ Today, Calendar, Requests, Check-in
  *  - venue.check_in       → Today, Check-in (the check-in-only role)
  *  - venue.manage_money   → no module of its own (money buttons inside them)
+ *  - stay.view_availability → Availability & pricing (its Rooms tab, read-only)
+ *  - stay.view/create/manage_reservations → Requests (its Rooms tab)
+ * #4691 — Rooms (room types and named rooms) has no staff capability: the
+ * retired Stay workspace showed Rooms & Places to owners and admins only.
  * Modules that are not visible for the venue (feature off, phase not shipped)
  * stay hidden whatever is granted: this only ever narrows `modules`.
  */
@@ -79,8 +83,20 @@ export function filterVenueModulesForCapabilities(
   if (capabilities.includes("venue.manage_money")) {
     allowed.add("close");
   }
+  // #4691 — the stay grants the retired Stay workspace read (see above).
+  if (capabilities.includes("stay.view_availability")) {
+    allowed.add("availability");
+  }
+  if (
+    capabilities.includes("stay.view_reservations") ||
+    capabilities.includes("stay.create_reservations") ||
+    capabilities.includes("stay.manage_reservations")
+  ) {
+    allowed.add("requests");
+  }
   return modules.filter((module) => allowed.has(module));
 }
+
 
 /**
  * #4490 spec 08 O1 — the Till shows only to someone the server lets sell at

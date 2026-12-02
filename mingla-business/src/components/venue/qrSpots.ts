@@ -50,13 +50,21 @@ export interface SpotVenueGroup {
 }
 
 /**
- * A room spot whose serving venue was never re-pointed is INERT by design: the
- * auto-provision trigger parks it inactive because a Stay venue has no menu of
- * its own, and printing it would laminate a dead link (SPEC P-7c). The Spots
- * list surfaces it as a to-do instead of hiding it.
+ * A room spot whose serving venue was never re-pointed and that is still
+ * parked inactive is INERT: the hotel has no room service of its own yet, and
+ * printing it would laminate a dead link (SPEC P-7c). The Spots list surfaces
+ * it as a to-do instead of hiding it.
+ *
+ * #4691 — a hotel with Menu and Room service on serves its own rooms: the
+ * trigger provisions the spot ACTIVE serving the hotel itself, which is live
+ * and needs nothing.
  */
 export function spotNeedsServingChoice(spot: QrSpot): boolean {
-  return spot.kind === "room_unit" && spot.servingVenueId === spot.venueId;
+  return (
+    spot.kind === "room_unit" &&
+    spot.servingVenueId === spot.venueId &&
+    !spot.isActive
+  );
 }
 
 export const SPOT_SERVING_TODO_LABEL = "Choose which kitchen serves this room";

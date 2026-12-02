@@ -79,6 +79,7 @@ import { readBrandPayoutHoldStamp } from "../_shared/payoutHoldStamp.ts";
 import {
   checkOrderRateLimit,
   findReplayableVenueOrder,
+  guestOrderServed,
   insertVenueOrderRow,
   loadMenuSnapshot,
   loadVenueTimezone,
@@ -293,6 +294,11 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
   });
   if (!resolved.ok) {
     return fail(resolved.failure.code, { venue: resolved.failure.venue });
+  }
+  // #4691 — the scanned spot's kind decides which feature serves the order
+  // (a hotel's own room: Room service; anything else: Table ordering).
+  if (!(await guestOrderServed(supabase, resolved.context))) {
+    return fail("ordering_disabled", { venue: resolved.context.venueName });
   }
   // #4490 07-D — the ordering mode: a scanned spot may become a counter order.
   const routed = routeGuestOrder(resolved.context, body.pickup === true);

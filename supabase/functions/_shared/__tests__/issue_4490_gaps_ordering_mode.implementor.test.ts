@@ -3,7 +3,12 @@
 // scanned spot always orders to the table) fails the counter and pickup cases.
 import { assertEquals } from "jsr:@std/assert@1";
 
-import { type OrderContext, routeGuestOrder } from "../venueOrderCore.ts";
+import {
+  guestOrderServed,
+  type OrderContext,
+  resolveOrderContext,
+  routeGuestOrder,
+} from "../venueOrderCore.ts";
 
 function ctx(table: boolean, counter: boolean, spot = true): OrderContext {
   return {
@@ -73,4 +78,86 @@ Deno.test("07-D a row from before the column (undefined) keeps table service", (
   const legacy = { ...c, settings: { ...c.settings, table_service_enabled: undefined as unknown as boolean } };
   const r = routeGuestOrder(legacy, false);
   assertEquals(r.ok && r.context.spotId, "spot-6");
+});
+
+// #4691: the spot kind decides which feature serves a guest order. The edge
+// asks the one SQL rule (issue_4691_guest_ordering_serves) with the SCANNED
+// spot's kind and venue; no spot sends nulls; an RPC error fails closed.
+// Fails-on-revert: dropping the kind from the spot read, or the arguments,
+// fails the first two cases.
+function rpcClient(answer: boolean | null, fail = false) {
+  const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const spotRow = {
+    id: "spot-204",
+    brand_id: "brand-1",
+    venue_id: "hotel-1",
+    kind: "room_unit",
+    label: "Room 204",
+    zone: null,
+    venue_table_id: null,
+    stay_unit_id: "unit-204",
+    serving_venue_id: "hotel-1",
+    serving_menu_id: null,
+    is_active: true,
+  };
+  const rows: Record<string, unknown> = {
+    qr_spots: spotRow,
+    venue_listings: { id: "hotel-1", brand_id: "brand-1", name: "Lagoon Hotel", claim_status: "verified" },
+    venue_ordering_settings: { ...ctx(true, false).settings },
+  };
+  const client = {
+    from(table: string) {
+      const self = {
+        select: () => self,
+        eq: () => self,
+        maybeSingle: () => Promise.resolve({ data: rows[table] ?? null, error: null }),
+      };
+      return self;
+    },
+    rpc(fn: string, args: Record<string, unknown>) {
+      calls.push({ fn, args });
+      return Promise.resolve(
+        fail ? { data: null, error: { message: "boom" } } : { data: answer, error: null },
+      );
+    },
+  };
+  return { client, calls };
+}
+
+Deno.test("#4691 a scanned room spot is judged as a room of its own hotel", async () => {
+  const { client, calls } = rpcClient(true);
+  const resolved = await resolveOrderContext(client, { spotCode: "abc", venueId: null });
+  assertEquals(resolved.ok, true);
+  if (!resolved.ok) return;
+  assertEquals(resolved.context.spotKind, "room_unit");
+  assertEquals(resolved.context.spotVenueId, "hotel-1");
+  assertEquals(await guestOrderServed(client, resolved.context), true);
+  assertEquals(calls, [{
+    fn: "issue_4691_guest_ordering_serves",
+    args: { p_serving_venue_id: "hotel-1", p_spot_kind: "room_unit", p_spot_venue_id: "hotel-1" },
+  }]);
+});
+
+Deno.test("#4691 a request the venue does not serve is refused (false answer)", async () => {
+  const { client, calls } = rpcClient(false);
+  const c = { ...ctx(true, false), spotKind: "table", spotVenueId: "venue-1" };
+  assertEquals(await guestOrderServed(client, c), false);
+  assertEquals(calls[0].args, { p_serving_venue_id: "venue-1", p_spot_kind: "table", p_spot_venue_id: "venue-1" });
+});
+
+Deno.test("#4691 no spot (counter / venue page) sends a null kind", async () => {
+  const { client, calls } = rpcClient(false);
+  assertEquals(await guestOrderServed(client, ctx(true, true, false)), false);
+  assertEquals(calls[0].args, { p_serving_venue_id: "venue-1", p_spot_kind: null, p_spot_venue_id: null });
+});
+
+Deno.test("#4691 an RPC error fails closed (throws)", async () => {
+  const { client } = rpcClient(true, true);
+  let threw = false;
+  try {
+    await guestOrderServed(client, ctx(true, false));
+  } catch {
+    threw = true;
+  }
+  assertEquals(threw, true);
 });

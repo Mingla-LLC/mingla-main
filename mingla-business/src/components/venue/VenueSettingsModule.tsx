@@ -104,15 +104,25 @@ const LazyVenueTypeAndFeaturesPanel = React.lazy(async () => {
 const LazyBookingTermsSection = React.lazy(async () => {
   return { default: (await loadVenueHostScreens()).BookingTermsSection };
 });
+// #4691 — Settings › Stay rules (hotels only), from the same Host venue owner.
+const LazyStayRulesSettings = React.lazy(async () => {
+  return { default: (await loadVenueHostScreens()).StayRulesSettings };
+});
 
-/** #4490 — Settings tabs (spec 02 §3 `set`). */
-type SettingsTab = "type" | "terms" | "details" | "team";
+/** #4490 — Settings tabs (spec 02 §3 `set`). #4691 adds Stay rules for hotels. */
+export type SettingsTab = "type" | "stay" | "terms" | "details" | "team";
 const SETTINGS_TABS: ReadonlyArray<{ key: SettingsTab; label: string }> = [
   { key: "type", label: "Venue type and features" },
+  { key: "stay", label: "Stay rules" },
   { key: "terms", label: "Terms and tax" },
   { key: "details", label: "Details and photos" },
   { key: "team", label: "Team" },
 ];
+
+/** #4691 — the Settings tabs a venue shows: Stay rules only when it sells rooms. */
+export function venueSettingsTabs(sellsRooms: boolean): readonly { key: SettingsTab; label: string }[] {
+  return sellsRooms ? SETTINGS_TABS : SETTINGS_TABS.filter((t) => t.key !== "stay");
+}
 
 const ItemDiscountControls = React.lazy(() =>
   import("../discounts/ItemDiscountControls").then((module) => ({
@@ -161,17 +171,19 @@ export interface VenueSettingsModuleProps {
    * second editor.
    */
   hoursLiveInAvailability?: boolean;
+  /** #4691 — the tab Settings opens on (the hotel Overview opens Stay rules). */
+  initialTab?: SettingsTab;
 }
 
 export const VenueSettingsModule = forwardRef<
   VenueSettingsLeaveHandle,
   VenueSettingsModuleProps
 >(function VenueSettingsModule(
-  { brandId, venueId = null, testID, hoursLiveInAvailability = false },
+  { brandId, venueId = null, testID, hoursLiveInAvailability = false, initialTab = "type" },
   forwardedRef,
 ): React.ReactElement {
   const router = useRouter();
-  const [tab, setTab] = useState<SettingsTab>("type");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const selectModule = useVenueSuiteStore((s) => s.selectModule);
   const brand = useCurrentBrand();
   const { rank } = useCurrentBrandRole(brandId);
@@ -182,6 +194,12 @@ export const VenueSettingsModule = forwardRef<
   const venueFeatures = useVenueFeatures(brandId, venueId);
   const sellingInPerson = tillReleased && venueId !== null && rank >= BRAND_ROLE_RANK.brand_admin
     && venueFeatures.data?.features.till.enabled === true;
+  // #4691 — a venue that sells rooms (a hotel) has a Stay rules tab.
+  const sellsRooms = venueFeatures.data?.features.stays.enabled === true;
+  const settingsTabs = venueSettingsTabs(sellsRooms);
+  useEffect(() => {
+    if (tab === "stay" && venueFeatures.data !== undefined && !sellsRooms) setTab("type");
+  }, [sellsRooms, tab, venueFeatures.data]);
   const setDirtyModule = useVenueSuiteStore((s) => s.setDirtyModule);
   // META-ORCH-1255 — the place pointer lives on the VENUE row (one owner per
   // truth); brands.place_pool_id is legacy-inert.
@@ -540,11 +558,17 @@ export const VenueSettingsModule = forwardRef<
       {/* #4490 — Settings tabs. The old "Take table reservations" switch is
           now the Table reservations feature (Venue type and features). */}
       <Tabs
-        items={SETTINGS_TABS}
+        items={settingsTabs}
         value={tab}
         onChange={setTab}
         testID="venue-settings-tabs"
       />
+
+      {tab === "stay" && sellsRooms && venueId !== null ? (
+        <React.Suspense fallback={<ActivityIndicator color={color.accent} />}>
+          <LazyStayRulesSettings venueId={venueId} canEdit={canMutate} />
+        </React.Suspense>
+      ) : null}
 
       {tab === "type" ? (
         <React.Suspense fallback={<ActivityIndicator color={color.accent} />}>

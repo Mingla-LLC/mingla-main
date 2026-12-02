@@ -56,9 +56,9 @@ import {
 // graph. TypeScript is served by the sibling `.d.ts` (the same shape
 // `useShareNetworkState.{web,native,d}.ts` already relies on).
 import PendingVenueIdentityCorrectionLauncher from "../../../src/components/venue/PendingVenueIdentityCorrectionLauncher";
-// #4490 — both workspaces load from the one Host venue owner (same names and
-// props as the shells; see LazyVenueSuites.tsx).
-import { StaySuiteShell, VenueSuiteShell } from "../../../src/components/venue/host/LazyVenueSuites";
+// #4490 — the workspace loads from the one Host venue owner (same name and
+// props as the shell; see LazyVenueSuites.tsx). #4691: hotels open in it too.
+import { VenueSuiteShell } from "../../../src/components/venue/host/LazyVenueSuites";
 import { loadVenueHostScreens } from "../../../src/components/venue/host/venueHostOwner";
 import { Button } from "../../../src/components/ui/Button";
 import { IconChrome } from "../../../src/components/ui/IconChrome";
@@ -142,7 +142,7 @@ export default function VenueManagementPage(): React.ReactElement {
   // module on a venue whose reservations are off is left for Overview by the
   // shell once its settings load (`shouldLeaveBookingModule`).
   const requestedModule = paramValue(params.module);
-  const initialModule = parseVenueModuleParam(requestedModule);
+  const parsedModule = parseVenueModuleParam(requestedModule);
   // #4490 — `&item=<id>` opens that offer on arrival (`?module=offers`).
   const initialItemId = parseVenueItemParam(params.item) ?? null;
 
@@ -160,8 +160,8 @@ export default function VenueManagementPage(): React.ReactElement {
     claimStatus: venue?.claimStatus,
   });
   // #4490 fix 2 (N74): a stay venue Mingla approved is not "Live" until its
-  // stay itself sells (the Stay overview's own rule: booking state active and
-  // a live room or place). The header says the same thing as the overview.
+  // stay itself sells (the Stay readiness card's own rule: booking state
+  // active and a live room or place). The header says the same as Overview.
   // Read through the query cache only for a stay venue (no extra hook, so the
   // route's module tests that mount without a query client are unchanged).
   const routeQueryClient = React.useContext(QueryClientContext);
@@ -199,7 +199,7 @@ export default function VenueManagementPage(): React.ReactElement {
   }, [stayVenueHeader, routeQueryClient, venueId]);
   const status =
     stayVenueHeader && listingStatus.label === "Live on Mingla" && stayLive === false
-      ? { ...listingStatus, label: "Approved · not live yet", tone: "info" as const, hint: "Mingla approved your venue. Finish the Stay overview to start taking bookings." }
+      ? { ...listingStatus, label: "Approved · not live yet", tone: "info" as const, hint: "Mingla approved your venue. Finish the Stay checklist on Overview to start taking bookings." }
       : listingStatus;
 
   // LOCKED DECISION 5 — suite store lifecycle moved to this page.
@@ -421,6 +421,11 @@ export default function VenueManagementPage(): React.ReactElement {
   // the gate green, and silently disarms the stay-authoring guard. Do NOT
   // re-inline this comparison and do NOT quote it anywhere in this file.
   const isStayVenue = venue.venueCategory === "stay";
+  // #4691 — hotels open in the venue layout. The retired Stay workspace's
+  // `?module=reservations` meant its room bookings (Requests now): the shell
+  // opens Requests for it only when Table reservations is off. Its old
+  // `table_reservations` is mapped by `parseVenueModuleParam`.
+  const initialModule = parsedModule;
 
   // #4420 B8 — the Local reviews panel scrolls WITH the suite's Overview (its
   // header) instead of sitting in this page's fixed header stack, where a long
@@ -517,8 +522,7 @@ export default function VenueManagementPage(): React.ReactElement {
       {/* #2099 §F3 — the pending-identity correction slot. It is a DIRECT
           sibling of the identity band, wrapped in exactly one expression
           container, and it sits ABOVE the pill row, the claim banner and BOTH
-          suite branches so a `stay` venue (which renders StaySuiteShell and
-          never reaches VenueSuiteShell) keeps the control after a play→stay
+          suite so a `stay` venue keeps the control after a play→stay
           correction — which is what the same-RPC rollback needs. The gate is
           the claim state and nothing else: no viewport conjunct, no
           feedback-round conjunct, no wrapper View (the native launcher returns
@@ -532,9 +536,8 @@ export default function VenueManagementPage(): React.ReactElement {
       ) : null}
 
 
-      {!isWideDesktop &&
-      venue.venueCategory !== "stay" &&
-      venueSelectModule !== null ? (
+      {/* #4691 — hotels use the same pill row (the Stay workspace is retired). */}
+      {!isWideDesktop && venueSelectModule !== null ? (
         <VenueModulePillRow
           modules={venueVisibleModules}
           activeModule={venueActiveModule}
@@ -556,49 +559,39 @@ export default function VenueManagementPage(): React.ReactElement {
         </View>
       ) : null}
 
-      {isStayVenue && brandId !== null ? (
-        <StaySuiteShell
-          brandId={brandId}
-          venueId={venueId}
-          venueName={venue.name}
-          venueApproved={venue.claimStatus === "verified"}
-          overviewHeader={localReviewsPanel}
-          initialModule={initialModule ?? "overview"}
-          initialItemId={initialItemId}
-          requestedModule={requestedModule ?? null}
-          onModuleChange={handleModuleChange}
-        />
-      ) : (
-        <VenueSuiteShell
-          brandId={brandId}
-          venueId={venueId}
-          focus={focus}
-          // #1735 G-3 — `?module=insights` lands with Insights active; the
-          // shell's store sync propagates it to the pill row/rail. Stays never
-          // reach this branch (Insights does not exist for stays in v1 — G-21).
-          initialModule={initialModule ?? "overview"}
-          initialItemId={initialItemId}
-          onModuleChange={handleModuleChange}
-          // #4420 (round-3 item 19) — Local reviews are their own Reviews
-          // module now, not a panel at the top of Overview.
-          reviewsPanel={renderLocalReviews("module")}
-          renderReviewsSummary={
-            localReviewsPanel !== null && brandId !== null && venue.placePoolId !== null
-              ? (openReviews) => (
-                  <OptionalFeatureBoundary name="venue-reviews-summary">
-                    <Suspense fallback={null}>
-                      <VenueReviewsSummaryRow
-                        brandId={brandId}
-                        placePoolId={venue.placePoolId as string}
-                        onOpen={openReviews}
-                      />
-                    </Suspense>
-                  </OptionalFeatureBoundary>
-                )
-              : undefined
-          }
-        />
-      )}
+      {/* #4691 — every venue, hotels included, opens in the venue layout. */}
+      <VenueSuiteShell
+        brandId={brandId}
+        venueId={venueId}
+        focus={focus}
+        // #1735 G-3 — `?module=insights` lands with Insights active; the
+        // shell's store sync propagates it to the pill row/rail.
+        initialModule={initialModule ?? "overview"}
+        // #4691 — a hotel reads as Rooms on while its features load.
+        isStay={isStayVenue}
+        legacyStayBookings={isStayVenue && requestedModule === "reservations"}
+        venueApproved={venue.claimStatus === "verified"}
+        initialItemId={initialItemId}
+        onModuleChange={handleModuleChange}
+        // #4420 (round-3 item 19) — Local reviews are their own Reviews
+        // module now, not a panel at the top of Overview.
+        reviewsPanel={renderLocalReviews("module")}
+        renderReviewsSummary={
+          localReviewsPanel !== null && brandId !== null && venue.placePoolId !== null
+            ? (openReviews) => (
+                <OptionalFeatureBoundary name="venue-reviews-summary">
+                  <Suspense fallback={null}>
+                    <VenueReviewsSummaryRow
+                      brandId={brandId}
+                      placePoolId={venue.placePoolId as string}
+                      onOpen={openReviews}
+                    />
+                  </Suspense>
+                </OptionalFeatureBoundary>
+              )
+            : undefined
+        }
+      />
 
       <VenueClaimFeedbackSheet
         visible={feedbackVisible}

@@ -142,6 +142,24 @@ describe("#1789 Spots inventory", () => {
     ).toBe("Room · Serving: The Brasserie · In-room dining");
   });
 
+  it("T-2b (#4691) — a room serving its own hotel with room service on is live and needs nothing", () => {
+    const room = spot({
+      id: "s-4",
+      label: "Room 104",
+      kind: "room_unit",
+      venueId: STAY,
+      venueTableId: null,
+      stayUnitId: "u-2",
+      servingVenueId: STAY,
+      isActive: true,
+    });
+    expect(spotNeedsServingChoice(room)).toBe(false);
+    // Parked inactive (no room service yet), the same room is the to-do again.
+    expect(spotNeedsServingChoice({ ...room, isActive: false })).toBe(true);
+    // A table never needs a serving choice, whatever its state.
+    expect(spotNeedsServingChoice(spot({ id: "s-5", label: "Table 1", isActive: false }))).toBe(false);
+  });
+
   it("T-3 — only ACTIVE spots are printable", () => {
     expect(isPrintable(spot({ id: "a", label: "Table 1" }))).toBe(true);
     expect(

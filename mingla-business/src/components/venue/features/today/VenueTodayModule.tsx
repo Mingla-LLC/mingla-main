@@ -3,6 +3,7 @@
  * from `issue_4490_venue_day`. Head line with Open check-in, four tiles, what
  * is on sale today and today's bookings (online and at the gate) with their
  * state. Phone: rows plus a pinned Scan a pass. Refreshes every 30 seconds.
+ * #4691: a venue that sells rooms gets its front desk ("Rooms") first.
  */
 import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -27,6 +28,7 @@ import { RequestsWaitingCard } from "../requests/RequestsWaitingCard";
 import { clockIn } from "../bookings/bookingModel";
 import { entryStyleLabel, money } from "../offers/offersModel";
 import { TodayMoneyTiles } from "./TodayMoneyTiles";
+import { StayFrontDeskToday } from "./StayFrontDesk";
 import { bookingSourceLabel, bookingStateLabel, dayBalances, dayHeadline, dayNumbers, shiftDay } from "./todayModel";
 import { shortBookingReference } from "../../../../utils/venueBookingReference";
 
@@ -49,6 +51,8 @@ export function VenueTodayModule({ brandId, venueId, onOpenModule, showRequests 
   const features = useVenueFeatures(brandId, venueId).data?.features;
   const membersOn = features?.memberships.enabled === true;
   const guestListOn = features?.guest_list.enabled === true;
+  // #4691 — a venue that sells rooms runs its front desk from Today.
+  const roomsOn = features?.stays.enabled === true;
   const [openGroup, setOpenGroup] = useState<string | null>(null);
 
   const openScan = (): void => {
@@ -73,10 +77,18 @@ export function VenueTodayModule({ brandId, venueId, onOpenModule, showRequests 
     );
   }
   if (dayQuery.isError || dayQuery.data === undefined) {
-    return (
+    const failed = (
       <CenteredState title="Couldn't load today" body="Your bookings are safe. Check your connection and try again." tone="error" testID="venue-today-error">
         <Button label="Try again" variant="secondary" size="md" onPress={() => void dayQuery.refetch()} />
       </CenteredState>
+    );
+    // #4691: the front desk reads its own day, so a hotel keeps it when the venue day fails.
+    if (!roomsOn || date !== null) return failed;
+    return (
+      <View style={styles.host}>
+        <StayFrontDeskToday brandId={brandId} venueId={venueId} />
+        {failed}
+      </View>
     );
   }
 
@@ -124,6 +136,8 @@ export function VenueTodayModule({ brandId, venueId, onOpenModule, showRequests 
           <Button label="Open check-in" variant="primary" size="sm" leadingIcon="scan" onPress={() => onOpenModule?.("checkin")} testID="venue-today-open-checkin" />
         ) : null}
       </View>
+
+      {roomsOn && isToday ? <StayFrontDeskToday brandId={brandId} venueId={venueId} /> : null}
 
       {day.closed ? <Text style={styles.closed}>The venue is closed today. Nothing is on sale.</Text> : null}
       {showRequests && isToday ? (

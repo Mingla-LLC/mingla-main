@@ -165,7 +165,8 @@ describe("#3645 PR11c — gate honesty + publish wiring", () => {
         "..",
         "components",
         "stay",
-        "StaySuiteShell.tsx",
+        // #4691 — the Stay publish moved to the hotel Overview's readiness card.
+        "StayReadinessCard.tsx",
       ),
       "utf8",
     );

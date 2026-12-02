@@ -45,7 +45,9 @@ export function moduleSelfScrolls(module: VenueModule): boolean {
     module === "requests" ||
     module === "calendar" ||
     // #4490 P6 — Members owns its scroll so the plan editor pins Save / Publish.
-    module === "members"
+    module === "members" ||
+    // #4691 — Rooms (the Stay inventory manager) owns its list and editor scroll.
+    module === "rooms"
   );
 }
 
