@@ -235,7 +235,7 @@ jest.mock("../useResponsiveLayout", () => ({
   useResponsiveLayout: () => ({ isWideDesktop: false }),
 }));
 jest.mock("../useBusinessNotifications", () => ({
-  useBusinessNotificationsInbox: () => ({ unreadCount: 0 }),
+  useBusinessNotificationsInbox: () => ({ unreadCount: 0, notifications: [] }),
   // #4255 W5: the top bar's Mingla team check keys its read with this.
   teamChatKey: (...parts: unknown[]) => ["team-chat", ...parts],
 }));

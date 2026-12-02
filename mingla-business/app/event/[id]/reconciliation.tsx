@@ -60,7 +60,6 @@ import {
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
-import { computeMasterStartAtUtc } from "../../../src/utils/eventDateMath";
 import {
   EMPTY_SUMMARY,
   computeReconciliation,
@@ -114,7 +113,7 @@ export default function ReconciliationRoute(): React.ReactElement {
     return computeReconciliation({
       eventId,
       // ORCH-0828: pass timezone-aware UTC instant (not date-only string).
-      status: deriveLiveStatus(event, computeMasterStartAtUtc(event)),
+      status: deriveLiveStatus(event),
       eventName: event.name,
       // #962 G4 — computation input only: a valid-or-undefined code so
       // computeReconciliation's mismatch math is unaffected (a pre-bank brand

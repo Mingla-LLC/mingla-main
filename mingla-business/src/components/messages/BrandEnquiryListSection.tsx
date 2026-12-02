@@ -21,6 +21,7 @@ import {
   type BrandEnquiryPillTone,
 } from "../../utils/brandEnquiryDisplay";
 import { Button } from "../ui/Button";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const PILL_COLORS: Record<BrandEnquiryPillTone, { background: string; color: string }> = {
   new: { background: color.infoTint, color: color.infoText },
@@ -85,7 +86,7 @@ export function BrandEnquiryListSection({
         <Text style={styles.sectionTitle}>Customer enquiries</Text>
         <View style={styles.errorRow}>
           <Text style={styles.preview}>
-            {open.error instanceof Error ? open.error.message : "Couldn't load customer enquiries"}
+            {describeUserFacingError(open.error, { screen: "brand_enquiry_list_section", fallback: "Couldn't load customer enquiries" })}
           </Text>
           <Button label="Retry" variant="secondary" size="sm" onPress={() => void open.refetch()} />
         </View>
@@ -121,7 +122,7 @@ export function BrandEnquiryListSection({
         resolved.isError ? (
           <View style={styles.errorRow}>
             <Text style={styles.preview}>
-              {resolved.error instanceof Error ? resolved.error.message : "Couldn't load resolved enquiries"}
+              {describeUserFacingError(resolved.error, { screen: "brand_enquiry_list_section", fallback: "Couldn't load resolved enquiries" })}
             </Text>
             <Button label="Retry" variant="secondary" size="sm" onPress={() => void resolved.refetch()} />
           </View>

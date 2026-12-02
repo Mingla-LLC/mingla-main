@@ -33,6 +33,7 @@ import { useDraftVenueStore } from "../../../store/draftVenueStore";
 import { Button } from "../../ui/Button";
 import { EventCoverMedia } from "../../ui/EventCoverMedia";
 import { ProvenanceChip } from "../../ui/ProvenanceChip";
+import { describeUserFacingError } from "../../../utils/paidPublishGuards";
 
 // Mirrors the deck-readiness gallery bounds (edge GALLERY_MIN/GALLERY_MAX —
 // duplicated because VenueDeckReadinessSetup is DO-NOT-TOUCH for this ORCH).
@@ -185,7 +186,7 @@ export const ClaimStepPhotos: React.FC<ClaimStepPhotosProps> = ({
       });
     } catch (e) {
       setMessage(
-        e instanceof Error ? e.message : "Couldn't add photos. Try again.",
+        describeUserFacingError(e, { screen: "claim_step_photos", fallback: "Couldn't add photos. Try again." }),
       );
     } finally {
       setBusy(false);

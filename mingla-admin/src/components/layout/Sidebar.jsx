@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
-  LifeBuoy,
   MessageSquare,
   MessageSquareText,
   Home,
@@ -95,7 +94,6 @@ const ICON_MAP = {
   Inbox,
   CalendarClock,
   BarChart3,
-  LifeBuoy,
   MessageSquare,
   MessageSquareText,
   Users,

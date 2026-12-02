@@ -120,6 +120,7 @@ import {
   buildBrandGroupThreadItems,
   type BrandGroupMenuActionKey,
 } from "../../src/utils/brandGroupThreadModel";
+import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
 
 // #4304 — /messages (app/messages/index.tsx) loads its inbox screen from THIS
 // module with import(), so on web the two Messages routes share this route's
@@ -272,7 +273,14 @@ function BrandGroupMessagesShellBody({ conversationId }: { conversationId: strin
           guestChats={guestChats.chats}
           guestActivity={guestChats.activity}
           loading={loading}
-          error={error ?? null}
+          error={
+            error === null || error === undefined
+              ? null
+              : describeUserFacingError(error, {
+                  screen: "brand_group_inbox",
+                  fallback: "Couldn't load Brand groups",
+                })
+          }
           onRetry={() => {
             void refresh();
             void guestChats.refresh();
@@ -636,7 +644,7 @@ function BrandGroupThreadScreen({
   // new tab (web); a refused or failed open says so.
   const openLink = useCallback((url: string): void => {
     void openMessageLink(url).catch((cause: unknown) => {
-      showError(cause instanceof Error && cause.message !== "unsafe_link" ? cause.message : t("messages.link_failed"));
+      showError(describeUserFacingError(cause, { screen: "brand_group_thread_link", fallback: t("messages.link_failed") }));
     });
   }, [showError, t]);
   const liveMessageIds = useMemo(
@@ -709,7 +717,7 @@ function BrandGroupThreadScreen({
       announceRead();
       await refreshGroups();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't load this Brand group");
+      setError(describeUserFacingError(cause, { screen: "brand_group_thread", fallback: "Couldn't load this Brand group" }));
     } finally {
       setLoading(false);
     }
@@ -880,7 +888,7 @@ function BrandGroupThreadScreen({
       setMessages((current) => threadSupport().prependEarlierPage(current, older.messages));
       setHasEarlier(threadSupport().mayHaveEarlier(older.messages.length));
     } catch (cause) {
-      showError(cause instanceof Error ? cause.message : t("messages.earlier_failed"));
+      showError(describeUserFacingError(cause, { screen: "brand_group_thread", fallback: t("messages.earlier_failed") }));
     } finally {
       setLoadingEarlier(false);
     }
@@ -922,7 +930,7 @@ function BrandGroupThreadScreen({
       autoFollowLatest.current = true;
       await refresh();
     } catch (cause) {
-      showAlert("Message not sent", cause instanceof Error ? cause.message : "Try again.");
+      showAlert("Message not sent", describeUserFacingError(cause, { screen: "brand_group_thread", fallback: "Try again." }));
     } finally {
       setSending(false);
     }
@@ -935,7 +943,7 @@ function BrandGroupThreadScreen({
     try {
       await setMuted(conversationId, muted);
     } catch (cause) {
-      showError(cause instanceof Error ? cause.message : "Couldn't update notifications. Try again.");
+      showError(describeUserFacingError(cause, { screen: "brand_group_thread", fallback: "Couldn't update notifications. Try again." }));
     } finally {
       setMuteBusy(false);
     }
@@ -958,7 +966,7 @@ function BrandGroupThreadScreen({
       await Clipboard.setStringAsync(message.content);
       setToast({ visible: true, message: "Message copied", kind: "success" });
     } catch (cause) {
-      showError(cause instanceof Error ? cause.message : "Couldn't copy the message");
+      showError(describeUserFacingError(cause, { screen: "brand_group_thread", fallback: "Couldn't copy the message" }));
     }
   }
 

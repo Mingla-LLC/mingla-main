@@ -17,19 +17,21 @@ const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
 const CONSTANTS = read("lib/constants.js");
 const APP = read("App.jsx");
 // [TEST-MOD #4420] the shared frame file was replaced by pages/SupportPage.jsx (Community retired).
-const PAGE = read("pages/SupportPage.jsx");
+// [TEST-MOD #4677] the Support page is retired too: Support lives in Work (components/ops/SupportPanel.jsx).
+const PAGE = read("components/ops/SupportPanel.jsx");
 const TABS = read("lib/supportCommunityTabs.js");
 // #4130: retired addresses (the old #/support and #/email among them) live here.
 const ROUTES = read("lib/adminRoutes.js");
 const SERVICE = read("services/communityService.js");
-const SUPPORT = read("pages/SupportDeskPage.jsx");
 const EMAIL = read("pages/EmailPage.jsx");
 
 describe("#3720 F — nav is one Community & Support item", () => {
   it("primary group has community-support; Growth no longer has email", () => {
     // #4130 Wave 6: the menu's Support group holds two pages, Support and
     // Community, split from this console; there is still no Email entry.
-    assert.match(CONSTANTS, /id:\s*"support",\s*label:\s*"Support"/);
+    // [TEST-MOD #4677] no Support menu item: Support lives in Work.
+    assert.equal(/id:\s*"support",/.test(CONSTANTS), false);
+    assert.match(ROUTES, /support: supportPageRedirectHash/);
     // [TEST-MOD #4420] Community is retired: no menu entry; its address redirects like the console's.
     assert.equal(/id:\s*"community",/.test(CONSTANTS), false);
     assert.match(ROUTES, /"community-support": consoleRedirectHash/);
@@ -43,8 +45,8 @@ describe("#3720 F — App routes and legacy aliases", () => {
   // #4130 Wave 6: was "PAGES maps community-support only".
   it("PAGES maps the Support and Community pages (not the desk page key)", () => {
     // [TEST-MOD #4420] Community retired: Support is the page, from pages/SupportPage.
-    assert.match(APP, /\bsupport: SupportPage,/);
-    assert.match(APP, /import \{ SupportPage \} from "\.\/pages\/SupportPage";/);
+    // [TEST-MOD #4677] the Support page is retired; #/support redirects to Work.
+    assert.equal(/\bsupport: SupportPage,/.test(APP), false);
     assert.equal(/CommunityPage/.test(APP), false);
     assert.equal(/\bsupport:\s*SupportDeskPage/.test(APP), false);
     // #4383: #/email is the Communications Email screen.
@@ -68,17 +70,18 @@ describe("#3720 F — console tabs and embeds", () => {
   // was retired and Availability is the Support header switch, not a tab.
   it("keeps the Phase 1 tabs across the two pages", () => {
     // #4383: announcements, roadmap and email are Communications screens.
-    for (const id of ["support", "team"]) {
-      assert.match(TABS, new RegExp(`id:\\s*"${id}"`));
-    }
+    // [TEST-MOD #4677] the Support page's tabs are retired (their addresses redirect);
+    // the rota switch moved into the Work Support panel.
+    assert.match(TABS, /support: TO_SUPPORT,/);
+    assert.match(TABS, /team: Object\.freeze\(\{ page: "admin"/);
     assert.match(PAGE, /Available for support/);
   });
 
   // #4383: Email is a screen of its own, so it no longer takes embedded chrome.
   it("the Support desk accepts embedded chrome; Email does not any more", () => {
-    assert.match(SUPPORT, /embedded\s*=\s*false/);
+    // [TEST-MOD #4677] the desk is retired; Email still takes no embedded chrome.
     assert.equal(/embedded/.test(EMAIL), false);
-    assert.match(PAGE, /<SupportDeskPage embedded/);
+    assert.equal(/SupportDeskPage/.test(PAGE), false);
   });
 });
 

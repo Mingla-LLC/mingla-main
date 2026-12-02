@@ -24,6 +24,7 @@ import {
   View,
 } from "react-native";
 import { showAlert } from "../../src/components/ui/showAlert";
+import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -300,7 +301,12 @@ export default function PartnerEarningsScreen(): React.ReactElement {
         ) : statusQuery.error ? (
           <GlassCard variant="elevated" radius="md" padding={space[6]}>
             <Text style={styles.cardTitle}>Couldn't load partner status</Text>
-            <Text style={styles.cardBody}>{statusQuery.error.message}</Text>
+            <Text style={styles.cardBody}>
+              {describeUserFacingError(statusQuery.error, {
+                screen: "partner_earnings_status",
+                fallback: "Pull down or tap Try again.",
+              })}
+            </Text>
             <View style={{ marginTop: space[4] }}>
               <Button
                 variant="secondary"
@@ -337,7 +343,12 @@ export default function PartnerEarningsScreen(): React.ReactElement {
           // ORCH-1331 — joins the same screen-level error branch (design §4.1).
           <GlassCard variant="elevated" radius="md" padding={space[6]}>
             <Text style={styles.cardTitle}>Couldn't load partner status</Text>
-            <Text style={styles.cardBody}>{paystackQuery.error.message}</Text>
+            <Text style={styles.cardBody}>
+              {describeUserFacingError(paystackQuery.error, {
+                screen: "partner_earnings_paystack",
+                fallback: "Pull down or tap Try again.",
+              })}
+            </Text>
             <View style={{ marginTop: space[4] }}>
               <Button
                 variant="secondary"
@@ -557,7 +568,12 @@ function PartnerSplitsSection(): React.ReactElement {
           <Text style={styles.statusLabelMuted}>SPLITS UNAVAILABLE</Text>
         </View>
         <Text style={styles.cardTitle}>Couldn't load splits</Text>
-        <Text style={styles.cardBody}>{summaryQuery.error.message}</Text>
+        <Text style={styles.cardBody}>
+          {describeUserFacingError(summaryQuery.error, {
+            screen: "partner_earnings_splits",
+            fallback: "Your splits will show here once they load.",
+          })}
+        </Text>
       </GlassCard>
     );
   }

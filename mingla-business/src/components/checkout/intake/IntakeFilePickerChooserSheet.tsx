@@ -41,6 +41,7 @@ import {
   requestMediaLibraryPermissionsAsync,
 } from "../../../utils/platformImagePicker";
 import { Sheet } from "../../ui/Sheet";
+import { describeUserFacingError } from "../../../utils/paidPublishGuards";
 
 export interface IntakePickedFile {
   filename: string;
@@ -115,7 +116,7 @@ export const IntakeFilePickerChooserSheet: React.FC<
       });
     } catch (e) {
       setErrorMessage(
-        e instanceof Error ? e.message : "Couldn't open camera. Try again.",
+        describeUserFacingError(e, { screen: "intake_file_picker_chooser_sheet", fallback: "Couldn't open camera. Try again." }),
       );
     }
   }, [onPick]);

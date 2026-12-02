@@ -36,6 +36,7 @@ import {
   scrim,
   type,
 } from "../../../src/constants/designSystem";
+import { describeUserFacingError } from "../../../src/utils/paidPublishGuards";
 
 // ConfirmDialog pulls reanimated — keep it off the Dates boot path.
 const LazyConfirmDialog = lazy(async () => {
@@ -110,6 +111,8 @@ export default function EventDatesScreen(): React.ReactElement {
   const [refreshing, setRefreshing] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** #4677 P3: the first load failed; show "Try again", never "No dates". */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelPreview, setCancelPreview] = useState<CancelPreview | null>(
     null,
   );
@@ -148,9 +151,18 @@ export default function EventDatesScreen(): React.ReactElement {
     if (opts?.soft === true) setRefreshing(false);
     else setLoading(false);
     if (error) {
-      setToast(error.message);
+      // #4677 A — one wording owner: never a server code on screen.
+      const message = describeUserFacingError(error, {
+        screen: "event_dates_load",
+        fallback: "We couldn't load this event's dates.",
+      });
+      // A failed refresh keeps the dates already on screen (toast only); a
+      // failed first load shows the error state with Try again.
+      if (opts?.soft === true) setToast(message);
+      else setLoadError(message);
       return;
     }
+    setLoadError(null);
     const list = (data ?? []) as DateRow[];
     const dirty = dirtyIdsRef.current;
     setRows(list);
@@ -204,7 +216,12 @@ export default function EventDatesScreen(): React.ReactElement {
     );
     setSavingId(null);
     if (previewError) {
-      setToast(previewError.message);
+      setToast(
+        describeUserFacingError(previewError, {
+          screen: "event_date_cancel_preview",
+          fallback: "We couldn't check what cancelling this date would do. Nothing changed.",
+        }),
+      );
       return;
     }
     setCancelPreview({
@@ -235,7 +252,12 @@ export default function EventDatesScreen(): React.ReactElement {
     });
     setConfirmingCancel(false);
     if (error) {
-      setToast(error.message);
+      setToast(
+        describeUserFacingError(error, {
+          screen: "event_date_cancel",
+          fallback: "We couldn't cancel this date. Nothing changed.",
+        }),
+      );
       return;
     }
     setCancelPreview(null);
@@ -269,7 +291,12 @@ export default function EventDatesScreen(): React.ReactElement {
     });
     setSavingId(null);
     if (error) {
-      setToast(error.message);
+      setToast(
+        describeUserFacingError(error, {
+          screen: "event_date_save",
+          fallback: "We couldn't save this date. Your edits are still here.",
+        }),
+      );
       return;
     }
     setToast("Saved");
@@ -318,7 +345,19 @@ export default function EventDatesScreen(): React.ReactElement {
             Titles and places you save here show on the guest date picker when
             guests choose days.
           </Text>
-          {rows.length === 0 ? (
+          {loadError !== null && rows.length === 0 ? (
+            <View style={styles.card} testID="event-dates-load-error">
+              <Text style={styles.when}>Couldn{"'"}t load the dates</Text>
+              <Text style={styles.mutedInline}>{loadError}</Text>
+              <View style={styles.rowActions}>
+                <Button
+                  label="Try again"
+                  onPress={() => void load()}
+                  testID="event-dates-try-again"
+                />
+              </View>
+            </View>
+          ) : rows.length === 0 ? (
             <Text style={styles.muted}>No dates on this event yet.</Text>
           ) : (
             rows.map((r) => {

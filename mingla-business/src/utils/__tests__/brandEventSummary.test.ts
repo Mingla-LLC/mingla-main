@@ -177,16 +177,15 @@ describe("buildBrandEventSummary", () => {
   });
 
   test("live-window events become the primary live item", () => {
-    // ORCH-0828: live status is instant-based (deriveLiveStatus live window =
-    // [masterStartAtUtc - 4h, +24h)), not date-only. NOW is 2026-05-08T12:00Z,
-    // so the event must actually be inside its live window — doors 15:00 London
-    // (14:00Z start) opens the window at 10:00Z, which contains NOW.
+    // ORCH-0828 + issue #4677 C: live is instant-based and runs from doors to
+    // the end (no 4h pre-window). NOW is 2026-05-08T12:00Z; doors 12:00 London
+    // (11:00Z) to 18:00 London (17:00Z) contains NOW.
     const summary = buildBrandEventSummary(
       [
         liveEvent({
           id: "tonight",
           date: "2026-05-08",
-          doorsOpen: "15:00",
+          doorsOpen: "12:00",
           endsAt: "18:00",
         }),
       ],
@@ -225,12 +224,12 @@ describe("buildBrandEventSummary", () => {
     const summary = buildBrandEventSummary(
       [
         liveEvent({ id: "upcoming", date: "2026-05-20" }),
-        // ORCH-0828: instant-based live window — doors 15:00 London (14:00Z)
-        // puts NOW (2026-05-08T12:00Z) inside [start-4h, +24h).
+        // issue #4677 C: doors 12:00 London (11:00Z) to 18:00 (17:00Z)
+        // contains NOW (2026-05-08T12:00Z).
         liveEvent({
           id: "live-now",
           date: "2026-05-08",
-          doorsOpen: "15:00",
+          doorsOpen: "12:00",
           endsAt: "18:00",
         }),
       ],

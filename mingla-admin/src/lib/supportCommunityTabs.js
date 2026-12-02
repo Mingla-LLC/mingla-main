@@ -15,12 +15,13 @@
 // and Work links to that tab land on the wrong page (the #4420 redirect test
 // walks every row).
 
-/** The Support page's tabs, in order. The first is the default. */
-export const SUPPORT_PAGE_TABS = Object.freeze([
-  Object.freeze({ id: "support", label: "Inbox" }),
-  // #4383 (D1): the Support team list stays next to the inbox.
-  Object.freeze({ id: "team", label: "People and roles" }),
-]);
+/**
+ * The Support page's tabs. #4677: the Support page is retired. Support lives
+ * in Work (the Support panel, #/work-board?support=open) and support roles in
+ * Company > Team and roles (#/admin), so the page has no tabs left; its old
+ * tab addresses redirect through RETIRED_TAB_REDIRECTS below.
+ */
+export const SUPPORT_PAGE_TABS = Object.freeze([]);
 
 /**
  * #4383 — an old Support / Community / console tab id -> the Communications
@@ -58,24 +59,28 @@ export function communicationsPageForTab(tabId) {
 //   - Reported enquiries: they arrive in the Support inbox, under Reported.
 //   - Feature guide: moved unchanged to its own Communications screen.
 //   - Roadmap: the screen is retired; what we tell hosts is Announcements.
-const TO_SUPPORT = Object.freeze({ page: "support", set: Object.freeze({}), keep: false });
+// #4677: "Support" is the Support panel in Work now.
+const TO_SUPPORT = Object.freeze({ page: "work-board", set: Object.freeze({ support: "open" }), keep: false });
 
 export const RETIRED_TAB_REDIRECTS = Object.freeze({
   ideas: TO_SUPPORT,
   questions: TO_SUPPORT,
   moderation: TO_SUPPORT,
-  product: Object.freeze({ page: "work-board", set: Object.freeze({ type: "tickets" }), keep: false, fallback: "support" }),
-  "enquiry-reports": Object.freeze({ page: "support", set: Object.freeze({ filter: "reported" }), keep: true }),
+  product: Object.freeze({ page: "work-board", set: Object.freeze({ type: "tickets" }), keep: false }),
+  "enquiry-reports": TO_SUPPORT,
   "feature-guide": Object.freeze({ page: "feature-guide", set: Object.freeze({}), keep: true }),
-  roadmap: Object.freeze({ page: "announcements", set: Object.freeze({}), keep: false, fallback: "support" }),
+  roadmap: Object.freeze({ page: "announcements", set: Object.freeze({}), keep: false, fallback: "work-board" }),
+  // #4677: the retired Support page's own tabs. The inbox is the Support panel
+  // in Work; People and roles moved to Company > Team and roles.
+  support: TO_SUPPORT,
+  team: Object.freeze({ page: "admin", set: Object.freeze({}), keep: false }),
 });
 
-/** Where an address with no usable tab lands: the Support inbox. */
-export const RETIRED_DEFAULT_REDIRECT = Object.freeze({ page: "support", set: Object.freeze({}), keep: true });
+/** Where an address with no usable tab lands: the Support panel in Work (#4677). */
+export const RETIRED_DEFAULT_REDIRECT = TO_SUPPORT;
 
-export const SUPPORT_COMMUNITY_PAGE_TABS = Object.freeze({
-  support: SUPPORT_PAGE_TABS,
-});
+// #4677: no page has console tabs any more (the Support page is retired).
+export const SUPPORT_COMMUNITY_PAGE_TABS = Object.freeze({});
 
 /** The tabs of the Support page, or null for any other page. */
 export function pageTabsFor(pageId) {
@@ -91,7 +96,6 @@ export function pageTabsFor(pageId) {
 export function pageForConsoleTab(tabId) {
   const screen = communicationsPageForTab(tabId);
   if (screen) return screen;
-  if (SUPPORT_PAGE_TABS.some((tab) => tab.id === tabId)) return "support";
   if (typeof tabId === "string" && Object.hasOwn(RETIRED_TAB_REDIRECTS, tabId)) return RETIRED_TAB_REDIRECTS[tabId].page;
   return null;
 }
@@ -117,8 +121,8 @@ function hashFor(page, setValues, rest) {
 /**
  * The new address of an old Support / Community / console address, from its
  * tab. Never null: an unknown or missing tab opens the Support inbox.
- *   "#/community-support?tab=support&ticket=t" -> "#/support?ticket=t"
- *   "#/community?tab=ideas&post=p"              -> "#/support"
+ *   "#/community-support?tab=support&ticket=t" -> "#/work-board?support=open"
+ *   "#/community?tab=ideas&post=p"              -> "#/work-board?support=open"
  *   "#/community?tab=product&signal=s"          -> "#/work-board?type=tickets" (Support without the Work board)
  *   "#/community?tab=feature-guide"             -> "#/feature-guide"
  */
@@ -129,10 +133,6 @@ export function consoleRedirectHash(hash) {
   // #4383: a Communications screen has no tabs, so its old tab is dropped.
   const screen = communicationsPageForTab(tab);
   if (screen) return hashFor(screen, null, params);
-  // Support's own tabs keep their tab (the inbox is its first, so it needs none).
-  if (SUPPORT_PAGE_TABS.some((t) => t.id === tab)) {
-    return hashFor("support", tab === SUPPORT_PAGE_TABS[0].id ? null : { tab }, params);
-  }
   if (Object.hasOwn(RETIRED_TAB_REDIRECTS, tab)) {
     const rule = RETIRED_TAB_REDIRECTS[tab];
     return hashFor(rule.page, rule.set, rule.keep ? params : null);
@@ -178,4 +178,21 @@ export function pageTabHash(pageId, tabId) {
   const tabs = pageTabsFor(pageId) || [];
   if (!tabs.some((tab) => tab.id === tabId) || tabs[0]?.id === tabId) return `#/${pageId}`;
   return `#/${pageId}?tab=${encodeURIComponent(tabId)}`;
+}
+
+/**
+ * #4677 — the retired Support page's address, from its tab. People and roles
+ * opens Team and roles; the inbox (and any other value) opens the Support
+ * panel in Work. A conversation it named is kept, so the panel opens that
+ * request:
+ *   "#/support"                         -> "#/work-board?support=open"
+ *   "#/support?conversation=c"          -> "#/work-board?support=open&conversation=c"
+ *   "#/support?ticket=c"                -> "#/work-board?support=open&conversation=c"
+ *   "#/support?tab=team"                -> "#/admin"
+ */
+export function supportPageRedirectHash(hash) {
+  const params = queryOf(hash);
+  if (params.get("tab") === "team") return "#/admin";
+  const conversation = params.get("conversation") || params.get("ticket");
+  return hashFor("work-board", { support: "open", ...(conversation ? { conversation } : {}) }, null);
 }

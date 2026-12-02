@@ -69,6 +69,7 @@ import {
   launchImageLibraryAsync,
   requestMediaLibraryPermissionsAsync,
 } from "../../src/utils/platformImagePicker";
+import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
 
 const NAME_MAX_LENGTH = 80;
 
@@ -213,7 +214,7 @@ export default function EditProfileRoute(): React.ReactElement {
         asset = result.assets[0];
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Couldn't open photos. Try again.");
+      showToast(describeUserFacingError(err, { screen: "account_edit_profile", fallback: "Couldn't open photos. Try again." }));
       return;
     }
     if (asset === undefined) return;
@@ -241,7 +242,7 @@ export default function EditProfileRoute(): React.ReactElement {
       showToast("Photo updated.");
     } catch (err) {
       if (err instanceof CreatorAvatarError) {
-        showToast(err.message);
+        showToast(describeUserFacingError(err, { screen: "account_edit_profile_photo", fallback: "Couldn't upload photo. Tap to try again." }));
       } else {
         showToast("Couldn't upload photo. Tap to try again.");
       }

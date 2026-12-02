@@ -318,7 +318,8 @@ describe("#4382 Host thread", () => {
   test("the banner follows status and shows only a future next update", () => {
     const now = Date.parse("2026-11-10T10:00:00Z");
     expect(supportStatusBanner({ status: "open", next_update_at: "2026-11-11T12:00:00Z" }, now)).toEqual({ kind: "waiting_mingla", nextUpdateAt: "2026-11-11T12:00:00Z" });
-    expect(supportStatusBanner({ status: "pending", next_update_at: "2026-11-09T12:00:00Z" }, now)).toEqual({ kind: "waiting_you", nextUpdateAt: null });
+    // [TEST-MOD #4677 round 2] the banner follows who spoke last; "Waiting on you" is gone.
+    expect(supportStatusBanner({ status: "pending", last_sender_kind: "staff", next_update_at: "2026-11-09T12:00:00Z" }, now)).toEqual({ kind: "mingla_replied", nextUpdateAt: null });
     expect(supportStatusBanner({ status: "resolved" }, now).kind).toBe("resolved");
     expect(supportStatusBanner({ status: "closed", next_update_at: "2026-11-11T12:00:00Z" }, now)).toEqual({ kind: "closed", nextUpdateAt: null });
   });

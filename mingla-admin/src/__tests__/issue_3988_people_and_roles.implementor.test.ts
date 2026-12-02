@@ -78,65 +78,44 @@ Deno.test("Invite teammate sends the real team invite and never throws", async (
   assertEquals(teamInviteErrorMessage({ outcome: "refused", code: "forbidden" }), "Only the Owner can invite new teammates.");
 });
 
+// [TEST-MOD #4677] People and roles (TeamRolesPanel on the Support page) is
+// retired: support roles are set in Company > Team and roles, per person,
+// through the same #3988 RPCs. Invites stay the Team and roles invite.
 Deno.test("People and roles reads and writes only through the #3988 RPCs", async () => {
-  const [panel, service, page] = await Promise.all([
-    read("components/community/TeamRolesPanel.jsx"),
-    read("services/communityService.js"),
-    read("pages/SupportPage.jsx") /* [TEST-MOD #4420] Support's own file */,
-  ]);
-  assertEquals(/profiles_with_segment|\.ilike\(|setCommunityStaff|listAdminTeamRoster/.test(panel), false);
-  assertEquals(/<option value="agent"|"Agent"|>Agent</.test(panel), false, "no human Agent role");
-  assertMatch(panel, /sendTeamInvite\(invokeWithRefresh, \{ email, role \}\)/);
-  assertMatch(panel, /role="radiogroup"/);
-  assertMatch(panel, /Only the Owner can invite new teammates|TEAM_INVITE_OWNER_ONLY/);
+  const [page, service] = await Promise.all([read("pages/AdminPage.jsx"), read("services/communityService.js")]);
+  assertEquals(/profiles_with_segment|\.ilike\(|setCommunityStaff|listAdminTeamRoster/.test(page), false);
+  // The support choices are None, Support agent and Support lead: no bare human "Agent" role
+  // (Team and roles' own Agent column is the connected AI agent).
+  assertEquals(/label: "Agent"|value: "agent"/.test(await read("lib/supportRoles.js")), false, "no human Agent role");
+  assertMatch(page, /role="radiogroup" aria-labelledby=\{`support-role-\$\{email\}`\}/);
+  assertMatch(page, /listPeopleAndPermissions\(\)/);
+  assertMatch(page, /setPeoplePermissions\(\{ userId: row\.user_id, role: value \}\)/);
   assertMatch(service, /rpc\("issue_3988_admin_people"\)/);
   assertMatch(service, /rpc\("issue_3988_set_permissions", \{\s*p_user_id: userId,\s*p_role: role,/);
-  assertMatch(service, /rpc\("issue_3988_remove_orphan_staff"/);
-  assertMatch(page, /canInvite = Array\.isArray\(access\?\.areas\) && access\.areas\.includes\(AREA\.TEAM_MANAGE\)/);
-  assertMatch(page, /activeTab === "team" && capabilities\.isAdmin && <TeamRolesPanel canInvite=\{canInvite\}/);
+  assertEquals((await read("components/community/TeamRolesPanel.jsx").catch(() => null)), null, "the panel is gone");
 });
 
 Deno.test("the Support desk no longer grants Support and links to People and roles", async () => {
-  const desk = await read("pages/SupportDeskPage.jsx");
-  assertEquals(desk.includes("support-grant-staff"), false);
-  assertEquals(/>\s*Agents\s*</.test(desk) || desk.includes("Support agents"), false, "no Agents button or modal");
-  assertMatch(desk, /Manage who's on Support/);
-  // #4130 Wave 6: People and roles is a tab of the Support page.
-  assertMatch(desk, /"#\/support\?tab=team"/);
+  // [TEST-MOD #4677] the desk is retired; nothing in the Support panel grants Support.
+  const panel = await read("components/ops/SupportPanel.jsx");
+  assertEquals(panel.includes("support-grant-staff"), false);
+  assertEquals(/>\s*Agents\s*</.test(panel) || panel.includes("Support agents"), false, "no Agents button or modal");
 });
 
 Deno.test("the availability refusal says where Support is turned on", () => {
-  assertMatch(NOT_ON_SUPPORT_ROSTER_MESSAGE, /People and roles/);
+  assertMatch(NOT_ON_SUPPORT_ROSTER_MESSAGE, /Team and roles/); // [TEST-MOD #4677] roles live in Team and roles
   assertMatch(NOT_ON_SUPPORT_ROSTER_MESSAGE, /Owner or Admin/);
 });
 
 // Rework (tester CONDITIONAL PASS): unique row keys, a described disabled
 // Invite button, and the People list refreshing after own availability.
+// [TEST-MOD #4677] the People and roles panel's row keys, Invite hint and
+// refresh-on-availability were properties of the retired TeamRolesPanel. Team
+// and roles keys its rows by email, and the rota switch lives in the Support panel.
 Deno.test("every People row has a key unique to its group and person", async () => {
   const { personRowKey } = await import("../lib/peopleAndRoles.js");
   const row = { user_id: "u1", email: "a@example.test" };
   assert(personRowKey("invited", row) !== personRowKey("former", row));
   assert(personRowKey("team", { email: "a@example.test" }) !== personRowKey("team", { email: "b@example.test" }));
-  const panel = await read("components/community/TeamRolesPanel.jsx");
-  assertEquals((panel.match(/<tr key=\{personRowKey\(/g) ?? []).length, 3, "three person row kinds");
-  assertEquals(/<tr key=\{(?:row\.|`)/.test(panel), false, "no ad-hoc person row keys");
-  for (const group of ["team", "invited", "former"]) {
-    assertMatch(panel, new RegExp(`<tr key=\\{personRowKey\\("${group}", row\\)\\}`));
-  }
-});
-
-Deno.test("the disabled Invite button is described by its hint", async () => {
-  const panel = await read("components/community/TeamRolesPanel.jsx");
-  assertMatch(panel, /aria-describedby=\{!canInvite \? INVITE_HINT_ID : undefined\}/);
-  assertMatch(panel, /<span id=\{INVITE_HINT_ID\}[^>]*>\{TEAM_INVITE_OWNER_ONLY\}<\/span>/);
-});
-
-Deno.test("own availability changes refresh the People list", async () => {
-  const [panel, page] = await Promise.all([
-    read("components/community/TeamRolesPanel.jsx"),
-    read("pages/SupportPage.jsx") /* [TEST-MOD #4420] Support's own file */,
-  ]);
-  assertMatch(panel, /useEffect\(\(\) => \{ void load\(\); \}, \[load, refreshKey\]\);/);
-  assertMatch(page, /if \(!result\.message\) setPeopleRefreshKey\(\(key\) => key \+ 1\);/);
-  assertMatch(page, /<TeamRolesPanel canInvite=\{canInvite\} refreshKey=\{peopleRefreshKey\} \/>/);
+  assertMatch(await read("pages/AdminPage.jsx"), /key=\{row\.email\}/);
 });

@@ -8,6 +8,7 @@ import { IconChrome } from "../ui/IconChrome";
 import { Sheet } from "../ui/Sheet";
 import { formatOccurrenceLine } from "../../utils/eventDateDisplay";
 import { newUuid } from "../../lib/secureId";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const loadLinks = () => import("../../services/ticketLinksService");
 const requestId = (): string => newUuid();
@@ -28,7 +29,7 @@ export const TicketLinkRequestsSheet: React.FC<{
     try {
       setRequests(await (await loadLinks()).listTicketLinkRequests(eventId));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Couldn't load requests.");
+      setMessage(describeUserFacingError(error, { screen: "ticket_link_requests_sheet", fallback: "Couldn't load requests." }));
     } finally {
       setLoading(false);
     }
@@ -48,7 +49,7 @@ export const TicketLinkRequestsSheet: React.FC<{
       await refresh();
       onChanged();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Couldn't decide this request.");
+      setMessage(describeUserFacingError(error, { screen: "ticket_link_requests_sheet", fallback: "Couldn't decide this request." }));
     } finally {
       setBusy(null);
     }

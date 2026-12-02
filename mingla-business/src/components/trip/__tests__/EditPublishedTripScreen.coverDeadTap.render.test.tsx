@@ -97,6 +97,19 @@ jest.mock("../../../hooks/useTripInstallmentCapability", () => ({
   useTripInstallmentCapability: () => ({ data: false }),
 }));
 
+// #4677 A — the live-edit Organiser Terms gate is unrelated to this harness.
+// Stub it at the hook boundary (as with payment-plan capability) so the screen
+// does not load AuthContext and its native Google-sign-in dependency.
+jest.mock("../../../hooks/useOrganiserTermsPublishGate", () => ({
+  useOrganiserTermsPublishGate: () => ({
+    blockPaidPublishUntilAccepted: () => false,
+    acceptTermsAfterServerRefusal: () => undefined,
+    gateElement: null,
+  }),
+}));
+jest.mock("../../../hooks/useBrands", () => ({
+  useBrand: () => ({ data: null }),
+}));
 jest.mock("../../../services/tripChangeNotifier", () => ({
   notifyTripChanged: jest.fn(),
   deriveTripChannelFlags: () => ({}),

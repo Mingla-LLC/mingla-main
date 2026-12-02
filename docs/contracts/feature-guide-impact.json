@@ -2717,7 +2717,9 @@
         "mingla-admin/src/lib/requestCeiling.js",
         "mingla-admin/src/lib/supabase.js",
         "mingla-admin/src/pages/RoleHomePage.jsx",
-        "supabase/migrations/20280707104423_issue_4423_w3_admin_request_limits.sql"
+        "supabase/migrations/20280707104423_issue_4423_w3_admin_request_limits.sql",
+        "mingla-admin/src/components/community/TeamRolesPanel.jsx",
+        "mingla-admin/src/lib/supportRoles.js"
       ]
     },
     {
@@ -5440,7 +5442,14 @@
         "supabase/migrations/20280613024382_issue_4382_product_pipeline.sql",
         "supabase/migrations/20280613044382_issue_4382_ticket_product_stage.sql",
         "supabase/migrations/20280613054382_issue_4382_support_write_guards.sql",
-        "supabase/migrations/20280622004382_issue_4382_retire_beta_feedback.sql"
+        "supabase/migrations/20280622004382_issue_4382_retire_beta_feedback.sql",
+        "mingla-admin/src/components/ops/RequestForm.jsx",
+        "mingla-admin/src/components/ops/SupportPanel.jsx",
+        "mingla-admin/src/lib/supportAvailability.js",
+        "mingla-admin/src/lib/supportRequests.js",
+        "mingla-admin/src/pages/SupportDeskPage.jsx",
+        "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql",
+        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql"
       ]
     },
     {
@@ -6131,7 +6140,14 @@
       "paths": [
         "mingla-admin/src/components/support/WebsiteRequestBox.jsx",
         "mingla-admin/src/lib/websiteRequestModel.js",
-        "supabase/migrations/20281119004453_issue_4453_website_team_requests.sql"
+        "supabase/migrations/20281119004453_issue_4453_website_team_requests.sql",
+        "mingla-admin/src/components/ops/RequestForm.jsx",
+        "mingla-admin/src/components/ops/SupportPanel.jsx",
+        "mingla-admin/src/lib/supportAvailability.js",
+        "mingla-admin/src/lib/supportRequests.js",
+        "mingla-admin/src/pages/SupportDeskPage.jsx",
+        "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql",
+        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql"
       ]
     },
     {
@@ -6371,7 +6387,14 @@
         "mingla-admin/src/components/support/InboxList.jsx",
         "mingla-admin/src/components/support/ReportedEnquiryThread.jsx",
         "mingla-admin/src/components/support/TicketSummaryPanel.jsx",
-        "mingla-admin/src/lib/supportInboxModel.js"
+        "mingla-admin/src/lib/supportInboxModel.js",
+        "mingla-admin/src/components/ops/RequestForm.jsx",
+        "mingla-admin/src/components/ops/SupportPanel.jsx",
+        "mingla-admin/src/lib/supportAvailability.js",
+        "mingla-admin/src/lib/supportRequests.js",
+        "mingla-admin/src/pages/SupportDeskPage.jsx",
+        "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql",
+        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql"
       ]
     },
     {
@@ -7422,6 +7445,64 @@
       "capability_key": "venues-claim-or-add",
       "paths": [
         "mingla-business/src/services/venueGalleryService.ts"
+      ]
+    },
+    {
+      "capability_key": "staff-support-desk",
+      "paths": [
+        "mingla-admin/src/components/ops/RequestAttachments.jsx",
+        "mingla-admin/src/components/ui/LinkedText.jsx",
+        "mingla-admin/src/lib/requestAttachments.js",
+        "mingla-admin/src/lib/safeLinks.js",
+        "mingla-admin/src/lib/supportLive.js",
+        "mingla-business/src/components/support/staffInboxClaim.ts",
+        "supabase/functions/support-claim/claimResult.ts"
+      ]
+    },
+    {
+      "capability_key": "help-support",
+      "paths": [
+        "mingla-business/src/diagnostics/reportNonFatal.ts",
+        "mingla-business/src/diagnostics/userFacingErrorReport.ts",
+        "mingla-business/src/diagnostics/userFacingErrorReporter.ts",
+        "mingla-business/src/utils/userFacingErrorWording.ts"
+      ]
+    },
+    {
+      "capability_key": "events-edit-live",
+      "paths": [
+        "mingla-business/app/(tabs)/hub/eventCardStatus.ts",
+        "mingla-business/src/utils/brandEventSummary.ts",
+        "mingla-business/src/utils/eventLifecycle.ts",
+        "mingla-business/src/utils/upcomingBuilder.ts",
+        "packages/offering-rendering/eventPhase.ts"
+      ]
+    },
+    {
+      "capability_key": "rsvp-create",
+      "paths": [
+        "mingla-business/src/components/event/RsvpStatusBanner.tsx",
+        "packages/offering-rendering/rsvpStatusBanner.ts"
+      ]
+    },
+    {
+      "capability_key": "brand-customer-enquiries",
+      "paths": [
+        "mingla-business/src/hooks/useBrandEnquiries.ts",
+        "mingla-business/src/services/brandEnquiryList.ts",
+        "mingla-business/src/utils/brandEnquiryWaiting.ts"
+      ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-business/src/components/sites/website/preview/usePreviewDevicePreference.ts"
+      ]
+    },
+    {
+      "capability_key": "account-delete",
+      "paths": [
+        "mingla-business/src/utils/accountDeletionPreview.ts"
       ]
     }
   ]

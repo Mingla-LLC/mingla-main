@@ -22,6 +22,7 @@ import {
 } from "../../utils/platformImagePicker";
 import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Icon";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 
@@ -69,7 +70,7 @@ export const MenuSnapInput: React.FC<MenuSnapInputProps> = ({
         onFilesReady([file]);
       } catch (e) {
         setErrorMessage(
-          e instanceof Error ? e.message : "Couldn't read that file. Try again.",
+          describeUserFacingError(e, { screen: "menu_snap_input", fallback: "Couldn't read that file. Try again." }),
         );
       } finally {
         setIsBusy(false);

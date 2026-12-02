@@ -8,11 +8,16 @@ import { uploadSupportImage } from "../../services/supportDeskService";
 
 let nextLocalId = 1;
 
-export function useSupportUploads({ ticketId, isInternal = false }) {
+// #4677: `deferred` prepares each image (canvas re-encode, no metadata) and
+// keeps it in memory instead of uploading, because New request has no
+// conversation to upload to until the request is made. `staged()` hands the
+// prepared images over; the form uploads them once it has somewhere to put them.
+export function useSupportUploads({ ticketId, isInternal = false, deferred = false }) {
   const [items, setItems] = useState([]);
   const [notice, setNotice] = useState("");
   const itemsRef = useRef(items);
   const mountedRef = useRef(true);
+  const stagedRef = useRef(new Map());
 
   useEffect(() => {
     itemsRef.current = items;
@@ -35,6 +40,11 @@ export function useSupportUploads({ ticketId, isInternal = false }) {
     patch(localId, { status: "preparing", progress: 0.05, error: null });
     try {
       const prepared = await reencodeImage(file);
+      if (deferred) {
+        stagedRef.current.set(localId, { ...prepared, name: file.name || "pasted-image.png" });
+        patch(localId, { status: "done", progress: 1, attachmentId: `staged:${localId}`, width: prepared.width, height: prepared.height });
+        return;
+      }
       patch(localId, { status: "uploading", progress: 0.1, width: prepared.width, height: prepared.height });
       const attachmentId = await uploadSupportImage({
         ticketId,
@@ -46,7 +56,7 @@ export function useSupportUploads({ ticketId, isInternal = false }) {
     } catch (error) {
       patch(localId, { status: "error", progress: 0, error: error?.message || "The upload didn't finish." });
     }
-  }, [ticketId, isInternal, patch]);
+  }, [ticketId, isInternal, deferred, patch]);
 
   const addFiles = useCallback((fileList) => {
     const { accepted, skipped } = planAddFiles(itemsRef.current.length, fileList);
@@ -82,10 +92,16 @@ export function useSupportUploads({ ticketId, isInternal = false }) {
   }, []);
 
   const clear = useCallback(() => {
+    stagedRef.current.clear();
     for (const item of itemsRef.current) URL.revokeObjectURL(item.previewUrl);
     setItems([]);
     setNotice("");
   }, []);
+
+  /** Deferred mode: the prepared images still on the list, in order. */
+  const staged = useCallback(() => itemsRef.current
+    .filter((item) => item.status === "done" && stagedRef.current.has(item.localId))
+    .map((item) => stagedRef.current.get(item.localId)), []);
 
   /** Paste handler: takes image files out of the clipboard. */
   const onPaste = useCallback((event) => {
@@ -106,6 +122,7 @@ export function useSupportUploads({ ticketId, isInternal = false }) {
     retry,
     remove,
     clear,
+    staged,
     onPaste,
     ready: uploadsReady(items),
     busy: uploadsBusy(items),

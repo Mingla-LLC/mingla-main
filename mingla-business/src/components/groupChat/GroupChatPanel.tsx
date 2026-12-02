@@ -67,6 +67,7 @@ import {
   compactGuestsChrome,
 } from "../../utils/brandGuestAudience";
 import type { BrandThreadSendTarget } from "../../utils/brandThreadSend";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 // #4420: the on-intent Messages helpers, handed over by the lazy loaders once
 // they resolve. Held here, in the Guest chat chunk, so this file never imports
 // LazyGroupChatPanel back (a require cycle) and no eager module has to hold them.
@@ -205,7 +206,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
       else setLocalDraft((current) => (current.trim() === content ? "" : current));
       await chat.refresh();
     } catch (err) {
-      showAlert("Message failed", err instanceof Error ? err.message : "Try again.");
+      showAlert("Message failed", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." }));
     } finally {
       setSending(false);
     }
