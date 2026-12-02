@@ -11,6 +11,8 @@
  * (preview)". Real event card rendering happens server-side.
  */
 
+import { EMAIL_IMAGE_TOKEN_SOURCE, isMarketingEmailImageUrl } from "./emailImageToken";
+
 export interface PreviewVariables {
   first_name?: string | null;
   event_name?: string | null;
@@ -28,8 +30,11 @@ export interface PreviewVariables {
 }
 
 export interface PreviewBlock {
-  kind: "paragraph" | "event_card";
-  /** For paragraph: the substituted text. For event_card: token event ID. */
+  kind: "paragraph" | "event_card" | "image";
+  /**
+   * For paragraph: the substituted text. For event_card: token event ID.
+   * For image (#4656): the photo's public URL.
+   */
   content: string;
 }
 
@@ -56,9 +61,17 @@ export function substituteVariables(
   });
 }
 
+// #4656 — event cards and photos are both their own preview blocks.
+const BLOCK_TOKEN_RE = new RegExp(
+  `${EVENT_TOKEN_RE.source}|${EMAIL_IMAGE_TOKEN_SOURCE}`,
+  "g",
+);
+
 /**
- * Split the composer body into preview blocks. Each `{{event:<id>}}` token
- * becomes its own block; everything between is a paragraph block.
+ * Split the composer body into preview blocks. Each `{{event:<id>}}` token and
+ * each `{{image:<url>}}` photo becomes its own block; everything between is a
+ * paragraph block. A photo whose URL is not allowed is dropped, as the send
+ * path drops it.
  */
 export function previewBlocks(
   bodyHtml: string,
@@ -68,13 +81,19 @@ export function previewBlocks(
   const blocks: PreviewBlock[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
-  EVENT_TOKEN_RE.lastIndex = 0;
-  while ((match = EVENT_TOKEN_RE.exec(substituted)) !== null) {
+  BLOCK_TOKEN_RE.lastIndex = 0;
+  while ((match = BLOCK_TOKEN_RE.exec(substituted)) !== null) {
     const before = substituted.slice(lastIndex, match.index).trim();
     if (before.length > 0) {
       blocks.push({ kind: "paragraph", content: before });
     }
-    blocks.push({ kind: "event_card", content: match[1] });
+    const eventId = match[1];
+    const imageUrl = match[3];
+    if (eventId !== undefined) {
+      blocks.push({ kind: "event_card", content: eventId });
+    } else if (imageUrl !== undefined && isMarketingEmailImageUrl(imageUrl)) {
+      blocks.push({ kind: "image", content: imageUrl });
+    }
     lastIndex = match.index + match[0].length;
   }
   const tail = substituted.slice(lastIndex).trim();

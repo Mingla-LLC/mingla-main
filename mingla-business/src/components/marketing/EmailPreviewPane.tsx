@@ -190,6 +190,19 @@ export const EmailPreviewPane: React.FC<EmailPreviewPaneProps> = ({
                   </Text>
                 );
               }
+              if (block.kind === "image") {
+                // #4656 — a photo, full width, as the email shows it.
+                return (
+                  <Image
+                    key={`img:${idx}`}
+                    source={{ uri: block.content }}
+                    style={styles.bodyImage}
+                    resizeMode="cover"
+                    accessibilityLabel="Photo in this email"
+                    testID="email-preview-image"
+                  />
+                );
+              }
               const event = eventLookup.get(block.content);
               return (
                 <PreviewEventCard
@@ -374,6 +387,14 @@ const styles = StyleSheet.create({
   bodyRegion: {
     padding: 24,
     gap: 14,
+  },
+  // #4656 — mirrors the send path's <img> (full width, rounded, 12px gap).
+  bodyImage: {
+    width: "100%",
+    aspectRatio: 4 / 3,
+    borderRadius: 12,
+    marginVertical: 12,
+    backgroundColor: INBOX_CANVAS,
   },
   paragraph: {
     ...type.body,

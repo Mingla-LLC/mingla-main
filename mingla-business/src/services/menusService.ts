@@ -50,6 +50,8 @@ export interface MenuItemRow {
   allows_notes: boolean;
   prep_station: "kitchen" | "bar" | "other" | null;
   cost_cents: number | null;
+  // #4685 — the dish photo (public URL in `brand_covers`); null = no photo.
+  photo_url: string | null;
 }
 
 // ---- camelCase domain shapes (what the builder UI consumes) ----
@@ -69,6 +71,8 @@ export interface MenuItem {
   prepStation: "kitchen" | "bar" | "other" | null;
   /** Issue #1789 — opt-in food cost. NEVER public; the only honest margin input. */
   costCents: number | null;
+  /** #4685 — the dish photo's public URL; null = no photo (rows show no box). */
+  photoUrl?: string | null;
 }
 
 export interface Menu {
@@ -93,7 +97,7 @@ export interface Menu {
 const MENU_SELECT =
   "id, brand_id, venue_id, name, description, sort_order, is_active, service_window_start, service_window_end, service_days";
 const MENU_ITEM_SELECT =
-  "id, menu_id, brand_id, name, description, price_cents, currency, is_available, sort_order, allows_notes, prep_station, cost_cents";
+  "id, menu_id, brand_id, name, description, price_cents, currency, is_available, sort_order, allows_notes, prep_station, cost_cents, photo_url";
 
 export const mapMenuRow = (row: MenuRow): Omit<Menu, "items"> => ({
   id: row.id,
@@ -121,7 +125,12 @@ export const mapMenuItemRow = (row: MenuItemRow): MenuItem => ({
   allowsNotes: row.allows_notes,
   prepStation: row.prep_station,
   costCents: row.cost_cents,
+  photoUrl: normalizeMenuPhotoUrl(row.photo_url),
 });
+
+/** #4685 — a blank or non-string photo reads as "no photo", never an empty image. */
+export const normalizeMenuPhotoUrl = (value: unknown): string | null =>
+  typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 
 /**
  * Builder read: all of a brand's menus + items, assembled into nested Menu[]

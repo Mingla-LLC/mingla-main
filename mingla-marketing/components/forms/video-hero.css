@@ -1,0 +1,64 @@
+/* #4238 — the video hero card and its player (components/forms/video-hero-*.tsx).
+   The card fills the same box as the photo card (.ap-look), so nothing moves. */
+.vh-box { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.vh-card { position: absolute; inset: 0; color: #fff; background: #111110; opacity: 1; transition: opacity .25s ease; }
+.vh-card--pending { opacity: 0; pointer-events: none; }
+.vh-poster, .vh-loop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vh-loop { opacity: 0; transition: opacity .4s ease; }
+.vh-loop.is-on { opacity: 1; }
+/* Strong shade (#4238 rework, Seth 1 Dec): the whole clip dims a little and the lower half goes near-black behind the words. */
+.vh-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.38) 0%, rgba(0,0,0,.22) 28%, rgba(0,0,0,.62) 52%, rgba(0,0,0,.94) 100%); }
+.vh-play { position: absolute; left: 50%; top: 44%; width: 84px; height: 84px; margin: -42px 0 0 -42px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #111110; cursor: pointer; }
+.vh-play:focus-visible { outline: 3px solid #eb7825; outline-offset: 6px; }
+.vh-play:disabled { cursor: default; }
+.vh-ring { position: absolute; inset: 0; border-radius: 999px; background: rgba(255,255,255,.55); animation: vh-pulse 1.8s ease-out infinite; }
+.vh-ring--late { animation-delay: .9s; }
+/* The play icon's colour sits on the disc (a span), not the button: the landing pages' `[data-landing] button { color: inherit }` outranks .vh-play. */
+.vh-disc { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 999px; background: #fff; color: #111110; box-shadow: 0 10px 30px rgba(0,0,0,.35); transition: transform .15s ease; }
+.vh-play:hover .vh-disc { transform: scale(1.05); }
+@keyframes vh-pulse { 0% { transform: scale(1); opacity: .55 } 70% { transform: scale(1.7); opacity: 0 } 100% { transform: scale(1.7); opacity: 0 } }
+.vh-copy { position: absolute; left: 20px; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; text-shadow: 0 1px 3px rgba(0,0,0,.7), 0 2px 22px rgba(0,0,0,.65); }
+.vh-head { margin: 0; font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: clamp(32px, 3.6vw, 54px); line-height: 1.02; letter-spacing: -0.01em; }
+.vh-head em { font-style: italic; color: #f4b383; }
+.vh-label { margin: 0; font-size: 14px; color: #fff; }
+.vh-label b { color: #fff; font-weight: 600; }
+.vh-wide { display: none; }
+@media (min-width: 860px) {
+  .vh-play { width: 96px; height: 96px; margin: -48px 0 0 -48px; }
+  .vh-copy { left: 28px; right: 28px; bottom: 26px; }
+  .vh-wide { display: inline; }
+}
+
+/* The player: a full-screen sheet on phones, a large centred dialog on computers. */
+.vh-scrim { position: fixed; inset: 0 0 var(--mingla-privacy-strip, 0px) 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: #000; font-family: var(--font-landing-sans, Geist, Helvetica, Arial, sans-serif); }
+.vh-dialog { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: #000; color: #fff; }
+.vh-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: max(12px, env(safe-area-inset-top)) 16px 8px; }
+.vh-title { margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vh-close { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: rgba(255,255,255,.16); color: #fff; cursor: pointer; }
+.vh-close:focus-visible, .vh-cta:focus-visible, .vh-again:focus-visible { outline: 3px solid #eb7825; outline-offset: 3px; }
+.vh-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.vh-full { width: 100%; height: 100%; max-height: 100%; object-fit: contain; background: #000; }
+.vh-full::cue { font-size: 18px; background: rgba(0,0,0,.62); }
+.vh-end { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0,0,0,.7); }
+.vh-bottom { display: flex; justify-content: flex-end; padding: 10px 16px max(16px, env(safe-area-inset-bottom)); }
+.vh-cta { min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: #eb7825; color: #111110; font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
+.vh-cta--big { min-height: 52px; padding: 0 26px; font-size: 17px; }
+.vh-again { min-height: 44px; padding: 0 16px; border: 1px solid rgba(255,255,255,.4); border-radius: 999px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
+@media (min-width: 860px) {
+  .vh-scrim { padding: 32px; background: rgba(10,10,9,.82); }
+  .vh-dialog { width: min(1120px, 100%); height: auto; max-height: 100%; border-radius: 20px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .vh-stage { aspect-ratio: 16 / 9; flex: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vh-ring { animation: none; opacity: 0; }
+  .vh-card, .vh-loop, .vh-disc { transition: none; }
+}
+
+/* The form page with a video hero: the video a little wider on computers (design board 4),
+   above the form on phones and tall enough to read (board 2). */
+:is([data-landing], :root) .ap-grid[data-video-hero] { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+:is([data-landing], :root) .ap-grid[data-video-hero] > .ap-look { position: relative; }
+@media (max-width: 860px) {
+  :is([data-landing], :root) .ap-grid[data-video-hero] { grid-template-columns: 1fr; }
+  :is([data-landing], :root) .ap-grid[data-video-hero] > .ap-look { min-height: clamp(360px, 56vh, 460px); }
+}

@@ -10685,6 +10685,7 @@ async function commitPendingTurnBase(args: {
               item.args,
               args.callerClient,
               scopeText,
+              args.brandId ?? null,
             ),
           });
         }
@@ -10695,6 +10696,7 @@ async function commitPendingTurnBase(args: {
           args.toolArgs,
           args.callerClient,
           scopeText,
+          args.brandId ?? null,
         );
       }
     } catch (err: unknown) {

@@ -25,7 +25,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -645,6 +645,17 @@ export function TillScreen({
                 style={({ pressed }) => [styles.tile, layout === "phone" && styles.tilePhone, !sellable && styles.tileOff, pressed && styles.tilePressed]}
                 testID={`till-item-${item.id}`}
               >
+                {/* #4685: the dish photo across the top of the tile (the
+                    explainer-video layout). No photo keeps today's tile. */}
+                {typeof item.photoUrl === "string" && item.photoUrl.length > 0 ? (
+                  <Image
+                    source={{ uri: item.photoUrl }}
+                    style={styles.tilePhoto}
+                    resizeMode="cover"
+                    accessibilityIgnoresInvertColors
+                    testID={`till-item-photo-${item.id}`}
+                  />
+                ) : null}
                 <Text style={styles.tileName} numberOfLines={2}>{item.name}</Text>
                 <View style={styles.tileFoot}>
                   <Text style={styles.tilePrice}>{item.priceMinor === null ? "--" : money(item.priceMinor)}</Text>
@@ -2125,6 +2136,8 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space[3] },
   tile: { width: 160, minHeight: 88, padding: space[3], borderRadius: radius.lg, backgroundColor: color.card, borderWidth: 1, borderColor: color.line, justifyContent: "space-between", gap: space[2], overflow: "hidden" },
   tilePhone: { width: "47%" },
+  // #4685: bleeds to the tile's edges (the tile clips its corners), ~40% of a photo tile.
+  tilePhoto: { height: 56, marginTop: -space[3], marginHorizontal: -space[3], backgroundColor: color.card2 },
   tilePressed: { backgroundColor: color.card2 },
   tileOff: { opacity: 0.5 },
   tileName: { ...type.body, color: color.text1 },

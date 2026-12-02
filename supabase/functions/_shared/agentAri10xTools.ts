@@ -17,6 +17,7 @@ import { DOMAIN_TOOLS } from "./agentDomainTools.ts";
 import {
   applyDiscountTargetDefault,
   applyStatedMinimumOrder,
+  brandWideTicketScope,
   codeClause,
   type DiscountEventTier,
   discountTargetsNeedDefault,
@@ -1785,6 +1786,8 @@ export async function bindDiscountTicketScope(
   args: Record<string, unknown>,
   client: SupabaseClient,
   hostText: string,
+  /** The chat's brand, for a brand-wide code with no brand_id of its own. */
+  brandId: string | null = null,
 ): Promise<Record<string, unknown>> {
   if (toolName !== "create_discount") return args;
   const targets = Array.isArray(args.targets)
@@ -1804,7 +1807,9 @@ export async function bindDiscountTicketScope(
       ? [String(target.target_id)]
       : []
   );
-  if (eventIds.size === 0 && tierIds.length === 0) return args;
+  if (eventIds.size === 0 && tierIds.length === 0) {
+    return await bindBrandWideTicketScope(args, client, hostText, brandId);
+  }
   const readFailed = (): never =>
     refuseDiscountTicketScope(
       "I couldn't check this event's ticket types, so nothing was set up. Ask me again in a moment.",
@@ -1859,6 +1864,82 @@ export async function bindDiscountTicketScope(
   );
   if (verdict.kind === "ask") return refuseDiscountTicketScope(verdict.message);
   return verdict.kind === "retarget" ? verdict.args : args;
+}
+
+/**
+ * #4599 hotfix: a brand-wide code (no targets) is checked against the
+ * brand's live ticket types: a named, excluded or unknown ticket type asks
+ * which event's tickets before any card. A failed read asks only when the
+ * owner's words mention tickets.
+ */
+async function bindBrandWideTicketScope(
+  args: Record<string, unknown>,
+  client: SupabaseClient,
+  hostText: string,
+  chatBrandId: string | null,
+): Promise<Record<string, unknown>> {
+  const brandId = isUuid(args.brand_id)
+    ? String(args.brand_id)
+    : isUuid(chatBrandId)
+    ? String(chatBrandId)
+    : null;
+  const mentionsTickets =
+    /\b(?:tickets?|tiers?|ticket (?:class|classes|type|types))\b/i.test(
+      hostText,
+    );
+  const readFailed = (): Record<string, unknown> =>
+    mentionsTickets
+      ? refuseDiscountTicketScope(
+        "I couldn't check this brand's ticket types, so nothing was set up. Ask me again in a moment.",
+      )
+      : args;
+  let tiers: DiscountEventTier[] = [];
+  let eventTitles: string[] = [];
+  if (brandId) {
+    const { data: events, error: eventError } = await client.from("events")
+      .select("id,title")
+      .eq("brand_id", brandId)
+      .is("deleted_at", null)
+      .limit(200);
+    if (eventError) return readFailed();
+    const rows = (events ?? []) as Array<Record<string, unknown>>;
+    eventTitles = rows.flatMap((row) =>
+      typeof row.title === "string" ? [row.title] : []
+    );
+    const eventIds = rows.flatMap((row) =>
+      typeof row.id === "string" ? [row.id] : []
+    );
+    if (eventIds.length > 0) {
+      const { data, error } = await client.from("ticket_types")
+        .select("id,name,event_id")
+        .in("event_id", eventIds)
+        .is("deleted_at", null)
+        .limit(500);
+      if (error) return readFailed();
+      tiers = ((data ?? []) as Array<Record<string, unknown>>).flatMap((
+        row,
+      ) =>
+        typeof row.id === "string" && typeof row.name === "string" &&
+          typeof row.event_id === "string"
+          ? [{ id: row.id, name: row.name, event_id: row.event_id }]
+          : []
+      );
+    }
+  }
+  const verdict = brandWideTicketScope({ args, hostText, tiers, eventTitles });
+  // Ids and counts only, as the event-scoped check logs.
+  console.log(
+    "[agent-chat] discount ticket scope",
+    JSON.stringify({
+      outcome: verdict.kind,
+      reason: verdict.kind === "ask" ? verdict.reason : null,
+      brand_wide: true,
+      tiers: tiers.length,
+    }),
+  );
+  return verdict.kind === "ask"
+    ? refuseDiscountTicketScope(verdict.message)
+    : args;
 }
 
 const getListingCapabilities: AgentToolDefinition = {
