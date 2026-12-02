@@ -4239,7 +4239,15 @@
         "mingla-business/src/components/stay/StayChipRow.tsx",
         "mingla-business/src/components/stay/StayInventoryManager.tsx",
         "mingla-business/src/components/stay/stayInventoryPresentation.ts",
-        "mingla-business/src/components/stay/stayLayoutContracts.ts"
+        "mingla-business/src/components/stay/stayLayoutContracts.ts",
+        "mingla-business/src/components/stay/stayDraftStorage.ts",
+        "mingla-business/src/components/stay/stayMutationCopy.ts",
+        "mingla-business/src/components/stay/stayOfferingDraft.ts",
+        "mingla-business/src/components/stay/useStayOfferingDraft.ts",
+        "mingla-business/src/services/stayInventoryService.ts",
+        "mingla-business/src/utils/clearStayOfferingDrafts.ts",
+        "mingla-business/src/utils/stayOfferingDraftStorageKey.ts",
+        "supabase/functions/manage-stay-inventory/index.ts"
       ]
     },
     {
