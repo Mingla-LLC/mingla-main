@@ -1122,6 +1122,17 @@ export function OfferingEditor({
       setRemovedMediaIds((current) => [...current, mediaId]);
     },
   });
+  // #4720: a live room's cover moves to the next photo on removal, but the
+  // server keeps the last ready photo of a live room. Its X is disabled with
+  // the reason instead of failing after the tap.
+  const LIVE_LAST_PHOTO_REASON =
+    "A live room needs a photo. Add another first, or pause the room.";
+  const visibleMedia = (existing?.media ?? []).filter(
+    (item) => !removedMediaIds.includes(item.id),
+  );
+  const liveLastPhotoLocked =
+    existing?.status === "live" &&
+    visibleMedia.filter((item) => item.status === "ready").length <= 1;
 
   const addPhotos = async (): Promise<void> => {
     setUploading(true);
@@ -1821,9 +1832,10 @@ export function OfferingEditor({
                 />
                 {existing ? (
                   <View style={styles.mediaStrip}>
-                    {(existing.media ?? [])
-                      .filter((item) => !removedMediaIds.includes(item.id))
-                      .map((item) => (
+                    {visibleMedia.map((item) => {
+                      const removeLocked =
+                        liveLastPhotoLocked && item.status === "ready";
+                      return (
                         <View key={item.id} style={styles.mediaThumbWrap}>
                           <Image
                             source={{
@@ -1839,16 +1851,34 @@ export function OfferingEditor({
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`Remove ${item.alt_text ?? "photo"}`}
-                            disabled={removeMedia.isPending}
+                            accessibilityHint={
+                              removeLocked ? LIVE_LAST_PHOTO_REASON : undefined
+                            }
+                            accessibilityState={{
+                              disabled: removeLocked || removeMedia.isPending,
+                            }}
+                            disabled={removeLocked || removeMedia.isPending}
                             onPress={() => removeMedia.mutate(item.id)}
-                            style={styles.mediaRemove}
+                            style={[
+                              styles.mediaRemove,
+                              removeLocked ? styles.mediaRemoveLocked : null,
+                            ]}
                             testID={`stay-media-remove-${item.id}`}
                           >
                             <X size={14} color={color.text1} />
                           </Pressable>
                         </View>
-                      ))}
+                      );
+                    })}
                   </View>
+                ) : null}
+                {existing && liveLastPhotoLocked && visibleMedia.length > 0 ? (
+                  <Text
+                    style={styles.helper}
+                    testID="stay-media-live-last-photo-reason"
+                  >
+                    {LIVE_LAST_PHOTO_REASON}
+                  </Text>
                 ) : null}
                 <Text style={styles.helper}>
                   {(existing?.media?.length ?? 0) + media.length} total after
@@ -3082,6 +3112,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: scrim.modal,
   },
+  mediaRemoveLocked: { opacity: 0.4 },
   error: { ...type.small, color: color.danger },
   warning: { ...type.small, color: color.warning },
   ready: {

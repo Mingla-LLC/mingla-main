@@ -838,7 +838,7 @@ export function phase3dContractDigest(manifest) {
 // #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "f0ac0fbec771726f877446decf18fefb467a88105fafa3bfa2f5581768e24326";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "c0f69a4046ce20338243a1e36ca96acec3742c2961d53a03d6e0c874ea27ff96";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

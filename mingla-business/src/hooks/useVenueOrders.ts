@@ -230,6 +230,14 @@ export function venueOrdersQueryOptions(
   };
 }
 
+let venueOrdersChannelSeq = 0;
+
+/** Issue #4720: a topic suffix unique to each realtime subscription. */
+export function nextVenueOrdersChannelSuffix(): string {
+  venueOrdersChannelSeq += 1;
+  return `${venueOrdersChannelSeq.toString(36)}-${Date.now().toString(36)}`;
+}
+
 export function useVenueOrders(
   brandId: string | null,
   venueId: string | null = null,
@@ -263,8 +271,15 @@ export function useVenueOrders(
     const realtimeFilter = venueId === null
       ? `brand_id=eq.${brandId}`
       : `venue_id=eq.${venueId}`;
+    // Issue #4720: the Till mounts several users of this hook at once (sold-out
+    // strip, order tabs, order pad, station board). `supabase.channel(name)`
+    // returns the EXISTING channel for a repeated name, and adding a callback to
+    // an already-subscribed channel throws, which crashed Orders > New order.
+    // Every subscription gets its own topic, like useGuestRoster/useBrandGroups.
     const channel = supabase
-      .channel(`venue-orders:${brandId}:${venueId ?? "brand"}`)
+      .channel(
+        `venue-orders:${brandId}:${venueId ?? "brand"}:${nextVenueOrdersChannelSuffix()}`,
+      )
       .on(
         "postgres_changes",
         {

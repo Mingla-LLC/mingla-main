@@ -6,6 +6,8 @@
  */
 
 import { gsmSeptets } from "../../utils/smsCost";
+import type { ParsedAudienceParam } from "../../hooks/marketing/parseAudienceParam";
+import { GUEST_LABELS } from "./sentPreviewModel";
 
 export type BlastChannel = "email" | "sms" | "push";
 
@@ -76,6 +78,70 @@ export function sourceKeyForOption(option: BlastAudienceOptionLike): string {
       return unreachable;
     }
   }
+}
+
+/**
+ * #4720 — the buyer lane whose rows and reach the composer reads, taken from
+ * the PICKED group, never the `?audience=` link it opened on. Only one buyer
+ * group has its own rows; the Book, saved groups, followers and any mix have
+ * none here (their figures come from the server's quote).
+ */
+export function resolveParamForPickedKeys(
+  pickedKeys: readonly string[],
+  brandId: string | null,
+): ParsedAudienceParam | null {
+  if (pickedKeys.length !== 1) return null;
+  const key = pickedKeys[0];
+  if (key === "brand_buyers") return brandId === null ? null : { kind: "brand", id: brandId };
+  if (key.startsWith("event:") && key.length > "event:".length) {
+    return { kind: "event", id: key.slice("event:".length) };
+  }
+  return null;
+}
+
+/**
+ * #4720 — the one place the Who row and the review sheet read "how many people"
+ * and "how many reachable", so both show the same owner's numbers.
+ */
+export function composerAudienceFigures(input: {
+  sealedAudienceKind: string | null;
+  isBookAudience: boolean;
+  combinedPeople: number | null;
+  circleTotal: number | null;
+  bookQuote: { selectedCount: number; reachableCount: number } | null;
+  groupReachable: number | null;
+  laneTotal: number | null;
+  laneReachable: number | null;
+}): { total: number | null; reachable: number | null } {
+  const kind = input.sealedAudienceKind;
+  const total = kind === "combined_sources"
+    ? input.combinedPeople
+    : kind === "brand_followers" || kind === "brand_circle_extended"
+      ? input.circleTotal
+      : input.isBookAudience
+        ? (input.bookQuote?.selectedCount ?? null)
+        : input.laneTotal;
+  const reachable = input.groupReachable !== null
+    ? input.groupReachable
+    : input.isBookAudience
+      ? (input.bookQuote?.reachableCount ?? null)
+      : input.laneReachable;
+  return { total, reachable };
+}
+
+/**
+ * #4720 — the email preview's {first_name}: the first person of the PICKED
+ * audience. The Book's first person counts only when the Book is picked
+ * (#3682); anyone else would be a stranger, so the neutral label stands in.
+ */
+export function previewGreetingFirstName(input: {
+  pickedKeys: readonly string[];
+  firstAudienceName: string | null;
+  firstBookName: string | null;
+}): string {
+  const bookName = input.pickedKeys.includes("book") ? input.firstBookName : null;
+  const first = (input.firstAudienceName ?? bookName ?? "").trim().split(/\s+/)[0] ?? "";
+  return first.length > 0 ? first : GUEST_LABELS.first_name;
 }
 
 /** The source key behind a saved audience's query definition. */

@@ -7,7 +7,7 @@
  * field ("Pay each creator up to"), sales share and the standard marketing licence. The footer
  * total never overflows; the keyboard rule hides it while typing.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -79,6 +79,17 @@ import { formatCurrencyRound } from "../../../utils/currency";
 import { blastHubHref } from "../../../components/marketing/marketingSubNavTabs";
 import { color, radius, space } from "../../../constants/designSystem";
 import { useUnsavedChangesGuard } from "../../../hooks/useUnsavedChangesGuard";
+import { useAuth } from "../../../context/AuthContext";
+import { showAlert } from "../../../components/ui/showAlert";
+import { nextToastEntryId, useToastStore } from "../../../components/ui/toastStore";
+import {
+  BRIEF_DRAFT_RESTORED,
+  BRIEF_DRAFT_SAVE_DELAY_MS,
+  briefDraftKey,
+  clearBriefDraft,
+  loadBriefDraft,
+  saveBriefDraft,
+} from "../../../components/programs/gigBriefDraft";
 
 /** #4453 — is the brief different from the one this screen opened with? */
 export function briefChanged(form: BriefForm, opened: BriefForm | null): boolean {
@@ -164,6 +175,11 @@ export default function GigBriefEditor(): React.ReactElement {
   const [formatOpen, setFormatOpen] = useState(false);
   const today = toIsoDay(new Date());
   const editingGigId = params.gigId ?? null;
+  // #4720 — the device draft: its key once the brief has loaded, and the
+  // write waiting for the save delay (form null = the draft should go).
+  const userId = useAuth().user?.id ?? null;
+  const [draftKey, setDraftKey] = useState<string | null>(null);
+  const pendingDraft = useRef<{ key: string; form: BriefForm | null } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -185,9 +201,6 @@ export default function GigBriefEditor(): React.ReactElement {
           ).catch(() => null)
         : null;
       if (!active) return;
-      setCities(nextCities);
-      setListingId(nextListingId);
-      setListing(nextListing);
       const opened = ((): BriefForm => {
         if (source) {
           const prefill = briefFromGig(source, currency);
@@ -210,9 +223,34 @@ export default function GigBriefEditor(): React.ReactElement {
             matchCity(nextCities, nextListing?.cityName ?? null)?.id ?? null,
         };
       })();
-      setForm(opened);
+      // #4720 — a draft left on this device for this brief comes back.
+      const key = briefDraftKey({
+        userId,
+        brandId,
+        listingKind: source?.listing_kind ?? listingKind,
+        listingId: nextListingId,
+        gigId: params.gigId ?? null,
+      });
+      const draft = key ? await loadBriefDraft(key, opened) : null;
+      if (!active) return;
+      const restored = draft !== null && briefChanged(draft, opened);
+      setCities(nextCities);
+      setListingId(nextListingId);
+      setListing(nextListing);
+      setForm(restored && draft !== null ? draft : opened);
       setOpenedForm(opened);
+      setDraftKey(key);
       setReady(true);
+      if (restored) {
+        const id = nextToastEntryId();
+        useToastStore.getState().upsert({
+          id,
+          kind: "info",
+          message: BRIEF_DRAFT_RESTORED,
+          onDismiss: () => useToastStore.getState().remove(id),
+          testID: "gig-brief-draft-restored",
+        });
+      }
     })();
     return () => {
       active = false;
@@ -220,6 +258,31 @@ export default function GigBriefEditor(): React.ReactElement {
     // Load once per screen open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brandId]);
+
+  // #4720 — write the draft a moment after the last change (or remove it once
+  // the brief is back to how it opened), and write anything pending on leave.
+  const flushDraft = useCallback((): Promise<void> => {
+    const pending = pendingDraft.current;
+    pendingDraft.current = null;
+    if (pending === null) return Promise.resolve();
+    return pending.form
+      ? saveBriefDraft(pending.key, pending.form)
+      : clearBriefDraft(pending.key);
+  }, []);
+  useEffect(() => {
+    if (!ready || draftKey === null) return undefined;
+    pendingDraft.current = {
+      key: draftKey,
+      form: briefChanged(form, openedForm) ? form : null,
+    };
+    const timer = setTimeout(() => void flushDraft(), BRIEF_DRAFT_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [ready, draftKey, form, openedForm, flushDraft]);
+  useEffect(() => () => void flushDraft(), [flushDraft]);
+  const discardDraft = (): void => {
+    pendingDraft.current = null;
+    if (draftKey !== null) void clearBriefDraft(draftKey);
+  };
 
   const update = <K extends keyof BriefForm>(key: K, value: BriefForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -295,6 +358,7 @@ export default function GigBriefEditor(): React.ReactElement {
         return;
       }
       const gigId = result.id ?? editingGigId;
+      discardDraft();
       if (gigId)
         router.replace(`/brand/${brandId}/creators/${gigId}/interest` as never);
       else router.back();
@@ -312,11 +376,46 @@ export default function GigBriefEditor(): React.ReactElement {
 
   // #4453 — a brief with unsaved writing holds a brand switch (the same screen
   // for another brand would open empty and this brief would be gone, unsaid).
-  // Close, Back and Android back keep the paths ProgramScreen gives them.
+  // #4720 — Close (and Android back) asks first: keep editing, discard, or
+  // keep a draft on this device. Step 2's Back still returns to step 1.
+  const dirty = ready && briefChanged(form, openedForm);
+  const leave = (): void => {
+    if (router.canGoBack()) router.back();
+    else router.replace(blastHubHref("creators") as never);
+  };
+  const requestLeave = (): void => {
+    if (!dirty) {
+      leave();
+      return;
+    }
+    showAlert(
+      "Leave this brief?",
+      "Save a draft on this device to finish later, or discard your changes.",
+      [
+        { text: "Keep editing", style: "cancel" },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: () => {
+            discardDraft();
+            leave();
+          },
+        },
+        {
+          text: "Save draft",
+          onPress: async () => {
+            await flushDraft();
+            leave();
+          },
+        },
+      ],
+    );
+  };
+  const onBack = step === 2 ? () => setStep(1) : requestLeave;
   useUnsavedChangesGuard({
-    dirty: ready && briefChanged(form, openedForm),
-    onRequestLeave: () => undefined,
-    hardwareBack: false,
+    dirty,
+    onRequestLeave: onBack,
+    hardwareBack: true,
   });
 
   const togglePlatform = (platform: BriefPlatform) =>
@@ -370,7 +469,7 @@ export default function GigBriefEditor(): React.ReactElement {
       desktopWidth="detail"
       title={editingGigId ? "Edit gig" : "Hire a creator"}
       leading={step === 1 ? "close" : "back"}
-      onBack={step === 2 ? () => setStep(1) : undefined}
+      onBack={onBack}
       fallback={blastHubHref("creators")}
       footer={
         ready ? (
