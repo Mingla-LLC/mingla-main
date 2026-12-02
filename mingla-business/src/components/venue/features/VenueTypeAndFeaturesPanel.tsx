@@ -113,7 +113,7 @@ export function VenueTypeAndFeaturesPanel({
   const usual = useMemo(() => (category === null ? [] : builtPreset(category)), [category]);
   // #4490 08 O1: the Till's switch appears only once its release flag is on.
   const tillReleased = useTillReleased();
-  // #4691: Room service needs Rooms, which only the Hotel & resort type has
+  // #4691: Room service needs Rooms, which only the Stay type has
   // (Rooms is not a switch), so it is offered only where Rooms is on.
   const roomsOn = state?.features.stays.enabled === true;
   const switchable = (tillReleased ? [...SWITCHABLE_FEATURES, ...RELEASE_GATED_FEATURES] : SWITCHABLE_FEATURES).filter(

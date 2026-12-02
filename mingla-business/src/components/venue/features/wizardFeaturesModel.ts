@@ -32,7 +32,7 @@ export function wizardFeatureRows(category: VenueTypeKey | null): {
   more: VenueFeatureKey[];
 } {
   const preset = category === null ? [] : builtPreset(category);
-  // #4691: Room service needs Rooms, which only the Hotel & resort type has.
+  // #4691: Room service needs Rooms, which only the Stay type has.
   const offered = SWITCHABLE_FEATURES.filter((k) => k !== "room_service" || category === "stay");
   return {
     usual: offered.filter((k) => preset.includes(k)),

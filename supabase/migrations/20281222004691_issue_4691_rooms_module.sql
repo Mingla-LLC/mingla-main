@@ -967,8 +967,9 @@ CREATE TABLE public.stay_room_occupancies (
   line_id uuid NOT NULL
     REFERENCES public.stay_reservation_lines(id) ON DELETE RESTRICT,
   ordinal integer NOT NULL CHECK (ordinal BETWEEN 1 AND 100),
-  venue_id uuid NOT NULL
-    REFERENCES public.venue_listings(id) ON DELETE RESTRICT,
+  -- No venue_id column and no foreign key to venue_listings: #2099 seals the
+  -- schema of every table that has one, and the venue is reachable through
+  -- offering_id (stay_offerings.venue_id).
   brand_id uuid NOT NULL REFERENCES public.brands(id) ON DELETE RESTRICT,
   offering_id uuid NOT NULL
     REFERENCES public.stay_offerings(id) ON DELETE RESTRICT,
@@ -992,8 +993,8 @@ CREATE TABLE public.stay_room_occupancies (
 CREATE INDEX stay_room_occupancies_unit_idx
   ON public.stay_room_occupancies (unit_id)
   WHERE unit_id IS NOT NULL;
-CREATE INDEX stay_room_occupancies_venue_status_idx
-  ON public.stay_room_occupancies (venue_id, status);
+CREATE INDEX stay_room_occupancies_offering_status_idx
+  ON public.stay_room_occupancies (offering_id, status);
 COMMENT ON TABLE public.stay_room_occupancies IS
   '#4691: front-desk state of one room of a confirmed Stay room line (line_id + ordinal 1..room_quantity): its room (unit) and expected / in_house / checked_out / no_show. Rows are created lazily by issue_4691_front_desk_action; RPC-only.';
 
@@ -1463,9 +1464,9 @@ BEGIN
   -- Freeze every room of the line before changing one, so a change to one
   -- ordinal can never move another ordinal's room.
   INSERT INTO public.stay_room_occupancies (
-    group_id, line_id, ordinal, venue_id, brand_id, offering_id, unit_id
+    group_id, line_id, ordinal, brand_id, offering_id, unit_id
   )
-  SELECT v_line.group_id, v_line.id, lu.line_ordinal, v_group.venue_id,
+  SELECT v_line.group_id, v_line.id, lu.line_ordinal,
          v_group.brand_id, v_line.offering_id, lu.line_unit_id
   FROM public.issue_4691_line_units(v_line.id) lu
   ON CONFLICT (line_id, ordinal) DO NOTHING;

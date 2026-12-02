@@ -492,8 +492,8 @@ function selfTest() {
     ["venueSettings", '{ key: "stay", label: "Stay rules" }', "", "Stay rules"],
     [
       "capabilityGate",
-      'allowed.add("availability");\n  }\n  if (scopedStaffSeesRoomRequests',
-      'allowed.add("availability");\n    allowed.add("rooms");\n  }\n  if (scopedStaffSeesRoomRequests',
+      'allowed.add("availability");\n  }\n  if (\n    capabilities.includes("stay.view_reservations")',
+      'allowed.add("availability");\n    allowed.add("rooms");\n  }\n  if (\n    capabilities.includes("stay.view_reservations")',
       "Rooms has no staff capability",
     ],
     [

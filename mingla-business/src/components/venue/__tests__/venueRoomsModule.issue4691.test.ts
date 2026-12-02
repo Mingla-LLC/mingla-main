@@ -121,9 +121,9 @@ describe("#4691 Room service and the Hotel & resort type", () => {
     );
   });
 
-  it("the stay type reads Hotel & resort and starts with the hotel's usual features", () => {
+  it("the Stay type reads Stay and starts with the hotel's usual features", () => {
     const stay = venueTypeOption("stay");
-    expect(stay?.label).toBe("Hotel & resort");
+    expect(stay?.label).toBe("Stay");
     expect(stay?.description).toBe("Hotels, resorts and short stays");
     expect(stay?.preset).toEqual(["stays", "menu", "room_service", "kitchen_screens", "till"]);
     // Rooms comes with the type, never as a preset switch.

@@ -245,7 +245,7 @@ jobs:
               printf 'deleted:\n%s\n' "$dels"
               exit 1
             fi
-            adds="$(printf '%s\n' "$diff" | grep '^+[^+]' | sed 's/^+//' | sed '/^[[:space:]]*$/d')"
+            adds="$(printf '%s\n' "$diff" | grep '^+[^+]' | sed 's/^+//' | sed '/^[[:space:]]*$/d' || true)"
             if [ -n "$adds" ] && [ "$adds" != "$authorized" ]; then
               echo "::error::$f added lines are not exactly its authorized structural mock block."
               printf 'got:\n%s\n' "$adds"

@@ -382,13 +382,13 @@ CROSS JOIN (VALUES
 ) AS v(group_id, line_id, room, night_offset);
 SET LOCAL session_replication_role = origin;
 INSERT INTO public.stay_room_occupancies (
-  group_id, line_id, ordinal, venue_id, brand_id, offering_id, unit_id,
+  group_id, line_id, ordinal, brand_id, offering_id, unit_id,
   status, checked_in_at, checked_in_by
 )
-SELECT '00000000-4691-4100-a000-000000000003', '00000000-4691-4100-b000-000000000003', 1,
-       '00000000-4691-4100-8000-000000000004', '00000000-4691-4100-8000-000000000002',
+SELECT '00000000-4691-4100-a000-000000000003'::uuid, '00000000-4691-4100-b000-000000000003'::uuid, 1,
+       '00000000-4691-4100-8000-000000000002'::uuid,
        f.offering_id, f.u103, 'in_house', now() - interval '2 days',
-       '00000000-4691-4100-8000-000000000001'
+       '00000000-4691-4100-8000-000000000001'::uuid
 FROM fd_ids f;
 
 SELECT set_config('role', 'authenticated', true);

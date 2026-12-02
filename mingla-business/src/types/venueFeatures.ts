@@ -89,7 +89,7 @@ export interface VenueFeatureState {
  * Features whose host and guest surfaces have shipped (mirror of
  * `issue_4490_built_features()`; reconciliation conflict 36). A switch, module
  * or offer kind appears only when its phase has shipped. `stays` (Rooms) is
- * managed by the venue type ("Hotel & resort") and never switched here.
+ * managed by the venue type (Stay) and never switched here.
  */
 export const BUILT_FEATURES: ReadonlySet<VenueFeatureKey> = new Set<VenueFeatureKey>([
   // P2: Entry (offers, passes, check-in, Today).
@@ -310,7 +310,7 @@ export const VENUE_TYPES: readonly VenueTypeOption[] = [
   {
     key: "stay",
     // #4691 — the host-side name; the shared label stays "Stay" for guests.
-    label: "Hotel & resort",
+    label: VENUE_TYPE_LABELS.stay,
     description: "Hotels, resorts and short stays",
     preset: ["stays", "menu", "room_service", "kitchen_screens", "till"],
   },
