@@ -99,6 +99,7 @@ import { LazyPublishedBanner } from "../../../src/components/offering/LazyPublis
 import { canOfferPublicLinks } from "../../../src/utils/offeringPublicLinks";
 // #3372 — naira shows "₦", not "NGN", on the host experience screen (#3341 rule).
 import { withCurrencyGlyph } from "@mingla/offering-rendering/currencyGlyph";
+import { describeUserFacingError } from "../../../src/utils/paidPublishGuards";
 
 function formatCurrency(cents: number, currency: string): string {
   try {
@@ -770,7 +771,7 @@ export default function ExperienceDashboardRoute(): React.ReactElement {
             setToast({
               visible: true,
               kind: "error",
-              message: e instanceof Error ? e.message : "Couldn't return this experience to draft.",
+              message: describeUserFacingError(e, { screen: "experience_return_to_draft", fallback: "Couldn't return this experience to draft." }),
             });
           } finally {
             setUnpublishSubmitting(false);

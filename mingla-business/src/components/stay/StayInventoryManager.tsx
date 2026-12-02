@@ -105,6 +105,7 @@ import {
   stayRoomNightCalendarKey,
   type StayPlaceScheduleMode,
 } from "./stayAvailabilityContracts";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const FILTERS: readonly { id: StayInventoryFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -1111,7 +1112,7 @@ export function OfferingEditor({
       setMedia((current) => [...current, ...uploaded]);
     } catch (error) {
       setMediaError(
-        error instanceof Error ? error.message : "Couldn’t open photos.",
+        describeUserFacingError(error, { screen: "stay_inventory_manager", fallback: "Couldn’t open photos." }),
       );
     } finally {
       setUploading(false);

@@ -41,6 +41,7 @@ import { useTeamMentions, useTeamPeople, useTeamRealtime, useTeamThreads } from 
 import { cardPeopleWords, filterWorkUpdates, localDay, localizeInstants, needsYou, workDueLabel, workUpdateCounts, type DueTone, type WorkUpdate, type WorkUpdateFilter } from "./workUpdates";
 
 import { TeamThreadScreen } from "./TeamThreadScreen";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 export { TeamLockedScreen } from "./TeamCommon";
 
 function threadPreview(thread: TeamThread, t: TeamT): string {
@@ -236,7 +237,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       setFind("");
       router.push(`/team?thread=${thread.id}` as never);
     },
-    onError: (error) => setToast(error instanceof Error ? error.message : t("team.try_again")),
+    onError: (error) => setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") })),
   });
 
   // #4398: a tap opens the read-only card sheet and marks the notice read.
@@ -248,7 +249,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "mentions") });
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "badge") });
     } catch (error) {
-      setToast(error instanceof Error ? error.message : t("team.try_again"));
+      setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") }));
     }
   }, [queryClient, t, userId]);
   const openAdmin = useCallback(async (mention: TeamMention) => {
@@ -264,7 +265,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "mentions") });
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "badge") });
     },
-    onError: (error) => setToast(error instanceof Error ? error.message : t("team.try_again")),
+    onError: (error) => setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") })),
   });
   const updates = (mentions.data ?? []) as WorkUpdate[];
   const counts = workUpdateCounts(updates);
@@ -291,7 +292,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
             <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
           ) : threads.isError ? (
             <View style={styles.state}>
-              <Text style={styles.stateText}>{threads.error instanceof Error ? threads.error.message : t("team.load_failed")}</Text>
+              <Text style={styles.stateText}>{describeUserFacingError(threads.error, { screen: "team_chat", fallback: t("team.load_failed") })}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={t("team.retry")} onPress={() => void threads.refetch()} style={styles.chipButton}>
                 <Text style={styles.chipButtonText}>{t("team.retry")}</Text>
               </Pressable>
@@ -333,7 +334,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
             <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
           ) : mentions.isError ? (
             <View style={styles.state}>
-              <Text style={styles.stateText}>{mentions.error instanceof Error ? mentions.error.message : t("team.load_failed")}</Text>
+              <Text style={styles.stateText}>{describeUserFacingError(mentions.error, { screen: "team_chat", fallback: t("team.load_failed") })}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={t("team.retry")} onPress={() => void mentions.refetch()} style={styles.chipButton}>
                 <Text style={styles.chipButtonText}>{t("team.retry")}</Text>
               </Pressable>
@@ -456,7 +457,7 @@ function TeamNewChat({ userId }: { userId: string }): React.ReactElement {
       if (mode === "add") back();
       else router.replace(`/team?thread=${threadId}` as never);
     },
-    onError: (error) => setToast(error instanceof Error ? error.message : t("team.try_again")),
+    onError: (error) => setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") })),
   });
 
   const choose = (person: TeamPerson): void => {
@@ -499,7 +500,7 @@ function TeamNewChat({ userId }: { userId: string }): React.ReactElement {
           <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
         ) : people.isError ? (
           <View style={styles.state}>
-            <Text style={styles.stateText}>{people.error instanceof Error ? people.error.message : t("team.load_failed")}</Text>
+            <Text style={styles.stateText}>{describeUserFacingError(people.error, { screen: "team_chat", fallback: t("team.load_failed") })}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={t("team.retry")} onPress={() => void people.refetch()} style={styles.chipButton}>
               <Text style={styles.chipButtonText}>{t("team.retry")}</Text>
             </Pressable>

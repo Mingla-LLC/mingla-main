@@ -18,6 +18,7 @@ import {
   space,
   type,
 } from "../../constants/designSystem";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const loadContactImportFlow = async () => {
   const module = await import("../../features/contact-import/ContactImportFlow");
@@ -174,7 +175,7 @@ export function ManualGroupFlow({
       setReviewPreview(preview);
       setStep("review");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "We couldn’t prepare an exact group review.");
+      setError(describeUserFacingError(caught, { screen: "manual_group_create", fallback: "We couldn’t prepare an exact group review." }));
     } finally {
       setReviewLoading(false);
     }
@@ -197,7 +198,7 @@ export function ManualGroupFlow({
       }
       requestIntent.current = null; onCompleted(result.group);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "We couldn't create this group. Nothing changed.");
+      setError(describeUserFacingError(caught, { screen: "manual_group_create", fallback: "We couldn't create this group. Nothing changed." }));
       capturePeople("manual_group_create_failed", { surface: editing ? "detail" : "groups_sheet", errorCode: manualGroupErrorCode(caught) });
     }
   };

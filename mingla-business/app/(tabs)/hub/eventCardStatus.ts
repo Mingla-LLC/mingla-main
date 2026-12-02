@@ -18,11 +18,10 @@
  */
 
 import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
-import { computeMasterStartAtUtc } from "../../../src/utils/eventDateMath";
 import type { LiveEvent } from "../../../src/store/liveEventStore";
 import type { EventCardStatus } from "../../../src/components/event/EventListCard";
 
 export const deriveCardStatus = (event: LiveEvent): EventCardStatus => {
-  const lifecycle = deriveLiveStatus(event, computeMasterStartAtUtc(event));
+  const lifecycle = deriveLiveStatus(event);
   return lifecycle === "cancelled" ? "past" : lifecycle;
 };

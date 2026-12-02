@@ -9,6 +9,7 @@ import {
   type EventGroupConversation,
   type EventGroupMessage,
 } from "../services/groupChatService";
+import { describeUserFacingError } from "../utils/paidPublishGuards";
 
 /** #4459: opened from a listing (its brand's Guest chat) or by brand id (Messages → Guests). */
 export function useEventGroupChat(eventId: string | null, brandId: string | null = null): {
@@ -44,7 +45,7 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
       setMessages(messageResult.messages);
       setError(null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to load group chat";
+      const message = describeUserFacingError(err, { screen: "use_event_group_chat", fallback: "Failed to load group chat" });
       setError(message);
     } finally {
       setLoading(false);

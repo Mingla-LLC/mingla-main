@@ -16,7 +16,7 @@ import {
   computeMasterStartAtUtc,
   computeMasterEndAtUtc,
 } from "./eventDateMath";
-import { deriveLiveStatus } from "./eventLifecycle";
+import { deriveEventPhase } from "./eventLifecycle";
 
 // ---------------------- Types ----------------------
 
@@ -78,13 +78,24 @@ export function mergeServerAndLegacyLive(
 
 // ---------------------- Normalisers ----------------------
 
-export function normaliseEventRow(event: LiveEvent): UpcomingItem | null {
-  const startAtStr = computeMasterStartAtUtc(event);
-  const lifecycle = deriveLiveStatus(event, startAtStr);
-  if (lifecycle === "cancelled" || lifecycle === "past") return null;
+export function normaliseEventRow(
+  event: LiveEvent,
+  nowMs: number = Date.now(),
+): UpcomingItem | null {
+  // issue #4677 C — the one phase owner: LIVE from doors to the end time;
+  // for a multi-date event the row follows the running or next date.
+  const phase = deriveEventPhase(event, nowMs);
+  if (phase.phase === "cancelled" || phase.phase === "ended") return null;
 
-  const status: UpcomingStatus = lifecycle === "live" ? "live" : "upcoming";
-  const endAtStr = computeMasterEndAtUtc(event);
+  const status: UpcomingStatus = phase.phase === "happening_now" ? "live" : "upcoming";
+  const startAtStr =
+    phase.activeStartMs !== null
+      ? new Date(phase.activeStartMs).toISOString()
+      : computeMasterStartAtUtc(event);
+  const endAtStr =
+    phase.activeEndMs !== null
+      ? new Date(phase.activeEndMs).toISOString()
+      : computeMasterEndAtUtc(event);
 
   const eventType =
     (event as LiveEvent & { event_type?: UpcomingKind }).event_type ?? "event";
@@ -206,7 +217,7 @@ export function buildUpcomingItems(
 
   const items: UpcomingItem[] = [];
   for (const event of mergedEvents) {
-    const item = normaliseEventRow(event);
+    const item = normaliseEventRow(event, now);
     if (item !== null) items.push(item);
   }
   for (const trip of trips) {

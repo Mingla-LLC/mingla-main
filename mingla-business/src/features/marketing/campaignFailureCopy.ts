@@ -13,5 +13,6 @@ export function campaignFailureCopy(reason: string | null | undefined): string |
   if (reason === "all_sends_failed") return null;
   if (reason === "no_recipients") return "Not sent: no one in this audience could receive it.";
   if (reason === "form_closed") return "Not sent: form closed";
-  return `Not sent: something went wrong (${reason}).`;
+  // #4677 A — never a code on screen (the reason stays on the campaign row).
+  return "Not sent: something went wrong. Contact support if it keeps happening.";
 }
