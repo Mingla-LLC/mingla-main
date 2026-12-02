@@ -468,6 +468,7 @@ export function mmsRatesFromRows(rows: unknown): MmsRateV1[] {
     const row = raw as Partial<SmsCountryPriceRow> | null;
     if (
       typeof row?.country !== "string" ||
+      // orch-strict-grep-allow stripe-country-out-of-scope — SMS/MMS pricing: Termii carries Nigeria's texts and has no picture texts; not a Stripe country.
       row.country === "NG" ||
       !MAPPED_COUNTRIES.includes(row.country) ||
       row.provider !== "twilio" ||

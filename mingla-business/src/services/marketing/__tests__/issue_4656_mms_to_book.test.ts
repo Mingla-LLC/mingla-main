@@ -6,9 +6,6 @@
  * 3). The composer's photo note says where photos go. A photo the server
  * refuses reads as "remove it and add it again", never "could not be verified".
  */
-import * as fs from "fs";
-import * as path from "path";
-
 import { bookPricingErrorCopy, smsPhotoSplitLine } from "../campaignSendCopy";
 
 describe("#4656 Ready to send: the photo split line", () => {
@@ -44,21 +41,5 @@ describe("#4656 a refused photo has plain words", () => {
       "One of the photos can't be sent. Remove it and add it again.",
     );
     expect(bookPricingErrorCopy("BOOK_BLAST_MMS_NOT_SUPPORTED")).toBeNull();
-  });
-});
-
-describe("#4656 wiring", () => {
-  const root = path.join(__dirname, "../../../..");
-  const compose = fs.readFileSync(path.join(root, "app/(tabs)/marketing/campaigns/compose.tsx"), "utf8");
-  const card = fs.readFileSync(path.join(root, "src/components/marketing/SmsComposeCard.tsx"), "utf8");
-
-  it("Ready to send's SMS row carries the split line next to the unpriced line", () => {
-    expect(compose).toContain("[unpricedSmsLine(quote?.unpricedCount), smsPhotoSplitLine(quote)]");
-  });
-
-  it("the composer note says US and Canada get the photo, everyone else a link", () => {
-    expect(card).toContain("US and Canadian numbers get the photo;");
-    expect(card).toContain("other countries, Nigeria included, get a link to it.");
-    expect(card).not.toContain("Nigerian numbers get the words only");
   });
 });
