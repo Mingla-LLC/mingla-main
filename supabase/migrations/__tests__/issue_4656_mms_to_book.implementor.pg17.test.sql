@@ -132,6 +132,9 @@ BEGIN
 END $mms$;
 
 -- M-10 the column guard: a picture-text count above the reachable count is refused.
+-- A sealed execution is immutable (#1995 trigger), so triggers are switched off
+-- for this one statement to reach the CHECK itself; CHECKs still apply.
+SET LOCAL session_replication_role = replica;
 DO $guard$
 BEGIN
   UPDATE public.marketing_book_send_executions SET mms_count = reachable_count + 1
@@ -139,6 +142,7 @@ BEGIN
   INSERT INTO t4656m_fail(line) VALUES ('M-10 mms_count above reachable_count was stored');
 EXCEPTION WHEN check_violation THEN NULL;
 END $guard$;
+SET LOCAL session_replication_role = origin;
 
 DO $report$
 DECLARE v_lines text;
