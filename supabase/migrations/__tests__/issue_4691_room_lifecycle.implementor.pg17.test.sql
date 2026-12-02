@@ -265,10 +265,10 @@ INSERT INTO public.stay_reservation_groups (
   currency_code, mode, state, guest_snapshot, source_subtotal_minor,
   fee_total_minor, tax_total_minor, total_minor, idempotency_key, request_hash
 ) VALUES
-  ('00000000-4691-4200-a000-000000000001', 'ST-4691L0000000000000A1', gen_random_uuid(), repeat('a', 64),
+  ('00000000-4691-4200-a000-000000000001', 'ST-4691D0000000000000A1', gen_random_uuid(), repeat('a', 64),
    '00000000-4691-4200-8000-000000000004', '00000000-4691-4200-8000-000000000002',
    'NGN', 'instant', 'confirmed', '{"name":"Ada Obi"}'::jsonb, 0, 0, 0, 0, 'issue4691-l-ada', repeat('1', 64)),
-  ('00000000-4691-4200-a000-000000000002', 'ST-4691L0000000000000B2', gen_random_uuid(), repeat('a', 64),
+  ('00000000-4691-4200-a000-000000000002', 'ST-4691D0000000000000B2', gen_random_uuid(), repeat('a', 64),
    '00000000-4691-4200-8000-000000000004', '00000000-4691-4200-8000-000000000002',
    'NGN', 'instant', 'confirmed', '{"name":"Bola Ade"}'::jsonb, 0, 0, 0, 0, 'issue4691-l-bola', repeat('2', 64));
 INSERT INTO public.stay_reservation_lines (
