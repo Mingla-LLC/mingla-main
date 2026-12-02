@@ -266,7 +266,10 @@ describe("#3645 — every publish surface offers the sheet before anything else"
     const service = source("services/stayInventoryService.ts");
     inOrder(service, [
       'if (typeof body.code === "string") {',
-      "return new Error(body.code);",
+      // #4718 — a check-constraint refusal may add `:field`; every other code,
+      // `mingla_tos_not_accepted` included, still passes through bare.
+      "return new Error(",
+      ": body.code,",
     ]);
   });
 
