@@ -442,9 +442,10 @@ describe("#2524 guard 4 — ceiling-locked", () => {
         // and eager brotli to 848,000 on 2026-12-01 (thresholds 595,000 and
         // 823,000). REPOINTED by issue #4677 [TEST-MOD-APPROVED #4677] after
         // Seth raised common raw to 2,960,000 on 2026-12-02 (threshold
-        // 2,948,000).
+        // 2,948,000), and eager raw to 4,025,000 the same day (threshold
+        // 4,000,000).
         common: { raw: 2_948_000, brotli: 595_000 },
-        eager: { raw: 3_990_000, brotli: 823_000 },
+        eager: { raw: 4_000_000, brotli: 823_000 },
       },
     );
   });
@@ -562,7 +563,7 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     const source = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8");
     assert.match(source, /const PR_DELTA_ALLOWANCE = \{ common: 12_000, eager: 25_000 \};/);
     assert.match(source, /common: \{ raw: 2_960_000, brotli: 607_000 \}/);
-    assert.match(source, /eager: \{ raw: 4_015_000, brotli: 848_000 \}/);
+    assert.match(source, /eager: \{ raw: 4_025_000, brotli: 848_000 \}/);
   });
 });
 

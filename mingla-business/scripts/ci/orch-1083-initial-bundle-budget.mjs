@@ -191,7 +191,10 @@ const HARD_CEILING = {
   // measures 3,973,258 B.
   // 2026-12-01 — eager brotli 838_000 → 848_000 after main's committed
   // baseline (813,863 B) passed the 813,000 B refusal margin (Seth approved).
-  eager: { raw: 4_015_000, brotli: 848_000 },
+  // 2026-12-02 — eager raw 4_015_000 → 4_025_000 after #4701 (#4677) was
+  // recorded at 3,986,980 B, leaving 3,020 B over one 25,000 B allowance
+  // (Seth approved in chat).
+  eager: { raw: 4_025_000, brotli: 848_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
