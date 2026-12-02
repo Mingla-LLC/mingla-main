@@ -21,10 +21,24 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   fee_label: `The fee name is too long. Keep it to ${STAY_TEXT_LIMITS.feeLabel} characters.`,
   policy: "Add a cancellation policy before saving.",
   quantity: "Use a number between 1 and 10,000 for how many you have.",
+  capacity: "Use a number between 1 and 100,000 for capacity.",
   max_guests: "Use a number between 1 and 1,000 for guests per booking.",
 };
 
-export function stayMutationCopy(error: unknown): string {
+/** Said only where the editor really keeps a draft (#4718). */
+const KEPT_ON_DEVICE = "What you typed is kept on this device.";
+
+export function stayMutationCopy(
+  error: unknown,
+  options: {
+    /**
+     * The Room / Place editor keeps what the host typed (#4718); no other
+     * Stay screen does, so only that save may promise it.
+     */
+    keptOnDevice?: boolean;
+  } = {},
+): string {
+  const kept = options.keptOnDevice === true;
   const code = error instanceof Error ? error.message : "";
   if (code.includes("stay_value_out_of_range")) {
     const field = code.split(":")[1] ?? "";
@@ -95,10 +109,52 @@ export function stayMutationCopy(error: unknown): string {
   if (code.includes("stay_idempotency_conflict")) {
     return "This was already sent with different details. Reload before trying again.";
   }
+  if (code.includes("stay_live_cover_required")) {
+    return "A live Room or Place needs its cover photo. Add another photo and make it the cover, or pause it, before removing this one.";
+  }
+  if (code.includes("stay_settings_required")) {
+    return "Set up the Stay first, then add Rooms and Places.";
+  }
+  if (code.includes("stay_date_outside_horizon")) {
+    return "That date is further ahead than this Stay takes bookings. Pick a nearer date, or book further ahead in Stay settings.";
+  }
+  if (code.includes("stay_date_range_too_large")) {
+    return "That is too many dates at once. Save a shorter range.";
+  }
+  if (code.includes("stay_dst_gap") || code.includes("stay_dst_fold")) {
+    return "The clocks change at that time on that date, so it doesn’t exist or happens twice. Pick another time.";
+  }
+  if (code.includes("stay_money_set_changed")) {
+    return "Prices or fees changed while you were editing. Reload, then check them before saving.";
+  }
+  if (code.includes("currency_reconciliation_required")) {
+    return "The brand’s currency changed. Set prices in the new currency, then save again.";
+  }
+  if (code.includes("fx_snapshot_stale") || code.includes("fx_unavailable")) {
+    return "Exchange rates couldn’t be checked just now. Try again in a moment.";
+  }
+  if (code.includes("mingla_tos_not_accepted")) {
+    return "Accept the Organiser Terms, then try again.";
+  }
+  if (code.includes("_not_found")) {
+    return "This was removed or changed elsewhere. Reload, then try again.";
+  }
+  if (code.includes("stay_invalid_")) {
+    return "Part of this change isn’t valid any more. Reload, then try again.";
+  }
+  if (code.includes("unauthorized")) {
+    return kept
+      ? `You were signed out. Sign in again to save. ${KEPT_ON_DEVICE}`
+      : "You were signed out. Sign in again, then try again.";
+  }
   if (code !== "" && SERVER_CODE.test(code)) {
     // The server answered and refused, or failed on its side. The host's
-    // connection is fine; their work is kept on this device (#4718).
-    return "That change didn’t save on our side. What you typed is kept on this device, so try again in a moment.";
+    // connection is fine, so never send them to check it.
+    return kept
+      ? `That change didn’t save on our side. ${KEPT_ON_DEVICE} Try again in a moment.`
+      : "That change didn’t save on our side. Try again in a moment.";
   }
-  return "That change didn’t save because Mingla couldn’t be reached. Check your connection and try again. What you typed is kept on this device.";
+  return kept
+    ? `That change didn’t save because Mingla couldn’t be reached. Check your connection and try again. ${KEPT_ON_DEVICE}`
+    : "That change didn’t save because Mingla couldn’t be reached. Check your connection and try again.";
 }

@@ -8,7 +8,10 @@
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { STAY_OFFERING_DRAFT_KEY_PREFIX } from "./stayOfferingDraftStorageKey";
+import {
+  noteStayDraftWipe,
+  STAY_OFFERING_DRAFT_KEY_PREFIX,
+} from "./stayOfferingDraftStorageKey";
 
 /** Every draft key stored on this device. */
 export async function listStayOfferingDraftKeys(): Promise<string[]> {
@@ -18,6 +21,9 @@ export async function listStayOfferingDraftKeys(): Promise<string[]> {
 
 /** Sign-out: remove every unsaved Room and Place draft from this device. */
 export async function clearStayOfferingDraftsFromDevice(): Promise<void> {
+  // First, and synchronously: an open editor's pending write sees it and
+  // stops, so nothing lands after the keys below are removed.
+  noteStayDraftWipe();
   const keys = await listStayOfferingDraftKeys();
   if (keys.length > 0) await AsyncStorage.multiRemove(keys);
 }

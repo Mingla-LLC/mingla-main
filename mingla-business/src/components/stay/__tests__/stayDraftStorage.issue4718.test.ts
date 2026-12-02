@@ -6,7 +6,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { clearStayOfferingDraftsFromDevice } from "../../../utils/clearStayOfferingDrafts";
-import { STAY_OFFERING_DRAFT_KEY_PREFIX } from "../../../utils/stayOfferingDraftStorageKey";
+import {
+  STAY_OFFERING_DRAFT_KEY_PREFIX,
+  stayDraftWipeCount,
+} from "../../../utils/stayOfferingDraftStorageKey";
 import {
   listStayDrafts,
   readStayDraft,
@@ -80,6 +83,25 @@ describe("#4718 sign-out wipes every kept draft (Constitution #6)", () => {
     const keys = await AsyncStorage.getAllKeys();
     expect(keys.filter((key) => key.startsWith(STAY_OFFERING_DRAFT_KEY_PREFIX))).toEqual([]);
     expect(keys).toContain("mingla-business-draft-venue-v3");
+  });
+
+  it("clearAllStores (the real sign-out reset) empties every kept draft", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { clearAllStores } = require("../../../utils/clearAllStores") as typeof import("../../../utils/clearAllStores");
+    await writeStayDraft(roomA, "{}");
+    await writeStayDraft(stayOfferingDraftKey("venue-9", null), "{}");
+    clearAllStores();
+    // The wipe is fire-and-forget; let it finish.
+    for (let tick = 0; tick < 5; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    const keys = await AsyncStorage.getAllKeys();
+    expect(keys.filter((key) => key.startsWith(STAY_OFFERING_DRAFT_KEY_PREFIX))).toEqual([]);
+  });
+
+  it("counts the wipe before it starts, so an open editor stops writing", async () => {
+    const before = stayDraftWipeCount();
+    const wiping = clearStayOfferingDraftsFromDevice();
+    expect(stayDraftWipeCount()).toBe(before + 1);
+    await wiping;
   });
 
   it("is wired into clearAllStores without loading the Stay editor", () => {

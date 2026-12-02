@@ -186,8 +186,12 @@ const STAY_CHECK_FIELDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^stay_units_name_check$/, "unit_name"],
   [/^stay_fee_versions_label_check$/, "fee_label"],
   [/^stay_policy_versions_cancellation_policy_check$/, "policy"],
-  [/^stay_offerings_(quantity|capacity)_check$/, "quantity"],
-  [/^stay_offerings_(min_guests|max_guests)_check$/, "max_guests"],
+  [/^stay_offerings_quantity_check$/, "quantity"],
+  [/^stay_offerings_capacity_check$/, "capacity"],
+  [/^stay_offerings_min_guests_check$/, "max_guests"],
+  // `max_guests BETWEEN min_guests AND 1000` names two columns, so Postgres
+  // calls it `<table>_check`; it is the only such check on stay_offerings.
+  [/^stay_offerings_check$/, "max_guests"],
 ];
 
 /** The editor field a Stay check violation refers to, or null when unknown. */
@@ -266,6 +270,16 @@ function errorResponse(
     CHECK_CONSTRAINT_NAME.test(raw)
   ) {
     const field = stayCheckViolationField(raw);
+    // The constraint NAME only (never the row text): a field-less refusal is
+    // a check the editor cannot point at, which usually means our own bug.
+    console.warn(JSON.stringify({
+      event: "stay_inventory_refusal",
+      code: "stay_value_out_of_range",
+      field,
+      constraint: raw.match(CHECK_CONSTRAINT_NAME)?.[1] ?? null,
+      dbCode: error.code,
+      requestId,
+    }));
     return json(422, {
       kind: "error",
       code: "stay_value_out_of_range",
@@ -280,6 +294,12 @@ function errorResponse(
     known === undefined &&
     (error.code === "22P05" || error.code === "22021")
   ) {
+    console.warn(JSON.stringify({
+      event: "stay_inventory_refusal",
+      code: "stay_text_unsupported_characters",
+      dbCode: error.code,
+      requestId,
+    }));
     return json(422, {
       kind: "error",
       code: "stay_text_unsupported_characters",

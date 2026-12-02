@@ -861,9 +861,31 @@ export function OfferingEditor({
   // #4718 — set once the draft hook is called (below the dirty signature);
   // the save's callbacks run long after, so they always reach the live one.
   const commitDraftRef = useRef<() => void>(() => undefined);
-  // #4718 — bumped when a refused save re-reads the room, so the draft is
-  // rewritten against the version the server moved to.
-  const [, setSyncedAfterError] = useState(0);
+  // #4718 — the version the host's own work sits on. It starts at the
+  // version this editor opened with and moves ONLY when one of this editor's
+  // own writes lands (a save step, a removed photo). The kept draft is
+  // written against it, and the next save's first write checks it, so:
+  // - a save that half landed (or a removed photo) never makes the host's
+  //   draft look stale, and retrying sends the version their own write made;
+  // - someone else's newer version (a refetch, another device) never moves
+  //   it, so their change is caught as a conflict and a restore never
+  //   silently overwrites it.
+  // Each landed snapshot also goes into the cache straight away, so the list
+  // (and the next open's `existing`) is at that version even if the network
+  // drops before the save finishes.
+  const ownVersionRef = useRef<number | null>(existing?.version ?? null);
+  const [ownVersion, setOwnVersion] = useState<number | null>(
+    existing?.version ?? null,
+  );
+  const landOwnWrite = (snapshot: StayInventorySnapshot): void => {
+    queryClient.setQueryData(stayInventoryKeys.detail(venueId), snapshot);
+    const version = snapshot.offerings.find(
+      (offering) => offering.id === existing?.id,
+    )?.version;
+    if (typeof version !== "number") return;
+    ownVersionRef.current = version;
+    setOwnVersion(version);
+  };
 
   const save = useMutation({
     // #1501 (spec §7 open question 2) — `resultCopy` was WRITE-ONCE. A bulk
@@ -1008,14 +1030,15 @@ export function OfferingEditor({
           return current.version;
         };
         // #4691 — the shape (pooled vs named, and the count) is written here
-        // too. The first write checks the version this editor opened with, so
-        // a change made elsewhere is still caught; every later call reads the
-        // version the previous call returned.
-        let openedVersionUsed = false;
+        // too. The first write checks the host's own version (#4718: the one
+        // this editor opened with, or its own last landed write), so a change
+        // made elsewhere is still caught; every later call reads the version
+        // the previous call returned.
+        let ownVersionUsed = false;
         const writeVersion = (): number => {
-          if (openedVersionUsed) return nextVersion();
-          openedVersionUsed = true;
-          return existing.version;
+          if (ownVersionUsed) return nextVersion();
+          ownVersionUsed = true;
+          return ownVersionRef.current ?? existing.version;
         };
         const unitPlan = canManageInventory
           ? planStayUnitSave({
@@ -1038,6 +1061,7 @@ export function OfferingEditor({
               })),
             })
           ).inventory;
+          landOwnWrite(inventory);
         };
         if (unitPlan?.unitsFirst) await writeUnits();
         if (canManageInventory) {
@@ -1059,6 +1083,7 @@ export function OfferingEditor({
               },
             })
           ).inventory;
+          landOwnWrite(inventory);
         }
         if (unitPlan && !unitPlan.unitsFirst) await writeUnits();
         if (canManageFinance && priceInput) {
@@ -1066,40 +1091,44 @@ export function OfferingEditor({
             await setStayOfferingPrice({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               price: priceInput,
             })
           ).inventory;
+          landOwnWrite(inventory);
         }
         if (canManageFinance && policyInput) {
           inventory = (
             await setStayOfferingPolicy({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               policy: policyInput,
             })
           ).inventory;
+          landOwnWrite(inventory);
         }
         if (canManageFinance) {
           inventory = (
             await replaceStayOfferingFees({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               fees,
             })
           ).inventory;
+          landOwnWrite(inventory);
         }
         for (const photo of canManageInventory ? media : []) {
           inventory = (
             await attachStayOfferingMedia({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               media: photo,
             })
           ).inventory;
+          landOwnWrite(inventory);
         }
         return inventory;
       }
@@ -1140,44 +1169,19 @@ export function OfferingEditor({
         onClose();
       }
     },
-    onError: (error) => {
-      // #4718 — editing a saved room is several writes, and each one that
-      // lands moves the room's version on. When a later one is refused, read
-      // the room again so the kept draft follows the version the server is
-      // really at; otherwise the host's own half-save would make their draft
-      // look out of date the next time they open it.
-      const refusedHere =
-        error instanceof Error &&
-        (error.name === "StayTextTooLong" ||
-          ["name_required", "named_units_incomplete", "stay_currency_required"].includes(
-            error.message,
-          ));
-      if (!existing || refusedHere) return;
-      void manageStayInventory<StayInventorySnapshot>({ action: "get", venueId })
-        .then((inventory) => {
-          queryClient.setQueryData(stayInventoryKeys.detail(venueId), inventory);
-          setSyncedAfterError((tick) => tick + 1);
-        })
-        .catch(() => undefined);
-    },
   });
   const removeMedia = useMutation({
     mutationFn: async (mediaId: string) => {
       if (!existing) throw new Error("stay_media_not_found");
-      const latest = queryClient.getQueryData<StayInventorySnapshot>(
-        stayInventoryKeys.detail(venueId),
-      );
-      const latestOffering = latest?.offerings.find(
-        (offering) => offering.id === existing.id,
-      );
       return removeStayOfferingMedia({
         venueId,
         mediaId,
-        expectedVersion: latestOffering?.version ?? existing.version,
+        // #4718 — the host's own version, never a newer one from elsewhere.
+        expectedVersion: ownVersionRef.current ?? existing.version,
       });
     },
     onSuccess: ({ inventory }, mediaId) => {
-      queryClient.setQueryData(stayInventoryKeys.detail(venueId), inventory);
+      landOwnWrite(inventory);
       setRemovedMediaIds((current) => [...current, mediaId]);
     },
   });
@@ -1227,7 +1231,7 @@ export function OfferingEditor({
         ? "Add a name for every Room or Place."
         : "Each one is named, so add at least one name below."
       : save.isError
-        ? mutationCopy(save.error)
+        ? mutationCopy(save.error, { keptOnDevice: true })
         : null;
 
   // #1501 §5 — the readiness checklist the summary rail shows, mirroring
@@ -1366,9 +1370,9 @@ export function OfferingEditor({
     setOvernightOnly(fields.overnightOnly);
     setMedia(fields.media);
   };
-  // The saved room's latest version, from the same cache the list (and so the
-  // next open's `existing`) reads: a removed photo or a half-landed save moves
-  // it, and the draft follows.
+  // The newest version of the saved room this device knows of, from the same
+  // cache the list (and so the next open's `existing`) reads. A draft whose
+  // base is older is stale.
   const savedVersion = existing
     ? (queryClient
         .getQueryData<StayInventorySnapshot>(stayInventoryKeys.detail(venueId))
@@ -1381,6 +1385,7 @@ export function OfferingEditor({
     fields: draftFields,
     dirty,
     currentVersion: savedVersion,
+    baseVersion: ownVersion,
     currencyCode,
     apply: applyDraftFields,
   });

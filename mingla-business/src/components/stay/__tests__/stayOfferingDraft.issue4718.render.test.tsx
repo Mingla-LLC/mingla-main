@@ -29,30 +29,32 @@ const TestRenderer = require("react-test-renderer") as {
 
 interface CapturedMutation {
   onMutate?: () => void;
-  mutationFn: () => Promise<unknown>;
+  mutationFn: (variables?: unknown) => Promise<unknown>;
   onSuccess?: (data: unknown, variables?: unknown) => void;
   onError?: (error: unknown) => void;
 }
 let mockCaptured: CapturedMutation[] = [];
-let mockCachedVersion: number | undefined;
+let mockSaveError: Error | null = null;
+// A one-entry query cache: what the list (and the next open) reads.
+let mockCache: unknown;
 jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
     invalidateQueries: jest.fn(),
-    setQueryData: jest.fn(),
-    getQueryData: jest.fn(() =>
-      mockCachedVersion === undefined
-        ? undefined
-        : { offerings: [{ id: "off-1", version: mockCachedVersion }] },
-    ),
+    setQueryData: jest.fn((_key: unknown, value: unknown) => {
+      mockCache = value;
+    }),
+    getQueryData: jest.fn(() => mockCache),
   }),
   useMutation: (options: CapturedMutation) => {
     mockCaptured.push(options);
+    // The save (the only one with onMutate) can be put in a failed state.
+    const error = typeof options.onMutate === "function" ? mockSaveError : null;
     return {
       mutate: jest.fn(),
       mutateAsync: jest.fn(),
       isPending: false,
-      isError: false,
-      error: null,
+      isError: error !== null,
+      error,
       reset: jest.fn(),
     };
   },
@@ -122,19 +124,27 @@ jest.mock("../../venue/VenueMenuModule", () => ({
 }));
 
 const mockCreateOffering = jest.fn();
+const mockBulkCreate = jest.fn();
+const mockManageInventory = jest.fn();
+const mockUpdateOffering = jest.fn();
+const mockReplaceFees = jest.fn();
+const mockReplaceUnits = jest.fn();
+const mockSetPrice = jest.fn();
+const mockSetPolicy = jest.fn();
+const mockRemoveMedia = jest.fn();
 jest.mock("../../../services/stayInventoryService", () => ({
-  bulkCreateStayOfferings: jest.fn(),
+  bulkCreateStayOfferings: (...args: unknown[]) => mockBulkCreate(...args),
   changeStayOfferingStatus: jest.fn(),
   createStayOffering: (...args: unknown[]) => mockCreateOffering(...args),
   attachStayOfferingMedia: jest.fn(),
-  manageStayInventory: jest.fn(() => new Promise(() => undefined)),
+  manageStayInventory: (...args: unknown[]) => mockManageInventory(...args),
   materializeStayPlaceWindows: jest.fn(),
-  replaceStayOfferingFees: jest.fn(),
-  replaceStayUnits: jest.fn(),
-  removeStayOfferingMedia: jest.fn(),
-  setStayOfferingPolicy: jest.fn(),
-  setStayOfferingPrice: jest.fn(),
-  updateStayOffering: jest.fn(),
+  replaceStayOfferingFees: (...args: unknown[]) => mockReplaceFees(...args),
+  replaceStayUnits: (...args: unknown[]) => mockReplaceUnits(...args),
+  removeStayOfferingMedia: (...args: unknown[]) => mockRemoveMedia(...args),
+  setStayOfferingPolicy: (...args: unknown[]) => mockSetPolicy(...args),
+  setStayOfferingPrice: (...args: unknown[]) => mockSetPrice(...args),
+  updateStayOffering: (...args: unknown[]) => mockUpdateOffering(...args),
   upsertStayPlaceSchedule: jest.fn(),
   upsertStayPlaceWindows: jest.fn(),
   upsertStayRoomNights: jest.fn(),
@@ -174,6 +184,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { OfferingEditor, StayInventoryManager } from "../StayInventoryManager";
 import { stayOfferingDraftKey } from "../stayOfferingDraft";
+import { clearStayOfferingDraftsFromDevice } from "../../../utils/clearStayOfferingDrafts";
 
 const VENUE = "venue-4718";
 const NEW_KEY = stayOfferingDraftKey(VENUE, null);
@@ -328,10 +339,43 @@ function text(tree: RenderTree): string {
   return chunks.join("\n");
 }
 
+/** The cache as the server last answered: room "off-1" at `version`. */
+function snapshot(version: number, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return { settings: null, offerings: [{ ...EXISTING_ROOM, version, ...over }] };
+}
+const landed = (version: number): { inventory: Record<string, unknown> } => ({
+  inventory: snapshot(version),
+});
+const cachedVersion = (): number | undefined =>
+  (mockCache as { offerings?: { version: number }[] } | undefined)?.offerings?.[0]?.version;
+
+/** The photo removal: declared right after the save in the editor. */
+function removeMediaMutation(): CapturedMutation {
+  const save = latestSave();
+  const removal = mockCaptured[mockCaptured.lastIndexOf(save) + 1];
+  expect(removal).toBeDefined();
+  expect(removal.onMutate).toBeUndefined();
+  return removal;
+}
+
 beforeEach(async () => {
   await AsyncStorage.clear();
   mockCaptured = [];
-  mockCachedVersion = undefined;
+  mockCache = undefined;
+  mockSaveError = null;
+  mockBulkCreate.mockReset();
+  mockManageInventory.mockReset();
+  mockManageInventory.mockImplementation(() => new Promise(() => undefined));
+  for (const mock of [
+    mockUpdateOffering,
+    mockReplaceFees,
+    mockReplaceUnits,
+    mockSetPrice,
+    mockSetPolicy,
+    mockRemoveMedia,
+  ]) {
+    mock.mockReset();
+  }
   mockIsWideDesktop = false;
   onClose.mockReset();
   onDirtyChange.mockReset();
@@ -401,7 +445,7 @@ describe("#4718 the editor keeps what the host typed", () => {
   });
 
   it("never restores over a saved room that changed since, and says why", async () => {
-    mockCachedVersion = 5;
+    mockCache = snapshot(5);
     await seed(ROOM_KEY, { baseVersion: 4, fields: draftFields({ name: "Old edit" }) });
     const tree = await mount(editor(EXISTING_ROOM));
     await settle();
@@ -411,14 +455,132 @@ describe("#4718 the editor keeps what the host typed", () => {
     await unmount(tree);
   });
 
-  it("restores a saved room's draft at the version the cache holds (a removed photo moved it)", async () => {
-    // The editor was opened with version 5, but a photo removal moved the
-    // cached room to 6 and the draft was written against 6.
-    mockCachedVersion = 6;
-    await seed(ROOM_KEY, { baseVersion: 6, fields: draftFields({ name: "After photo removal" }) });
-    const tree = await mount(editor(EXISTING_ROOM));
+  it("a conflict with another device leaves the draft on the host's own version", async () => {
+    mockCache = snapshot(5);
+    const first = await mount(editor(EXISTING_ROOM));
+    await type(first, "stay-offering-name", "A's edit");
     await settle();
-    expect(input(tree, "stay-offering-name").props.value).toBe("After photo removal");
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(5);
+    // Someone else saved v6; this device learns of it (a refetch, reconnect).
+    mockUpdateOffering.mockRejectedValueOnce(new Error("stay_version_conflict"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow("stay_version_conflict");
+    });
+    expect(mockUpdateOffering.mock.calls[0][0]).toMatchObject({ expectedVersion: 5 });
+    mockCache = snapshot(6, { name: "Renamed elsewhere", description: "B's text" });
+    await type(first, "stay-offering-name", "A's edit!");
+    await settle();
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(5);
+    await unmount(first);
+
+    // Reopened at v6 within seconds: B's change shows, A is told why.
+    const reopened = await mount(
+      editor({ ...EXISTING_ROOM, version: 6, name: "Renamed elsewhere", description: "B's text" }),
+    );
+    await settle();
+    expect(input(reopened, "stay-offering-name").props.value).toBe("Renamed elsewhere");
+    expect(input(reopened, "stay-offering-description").props.value).toBe("B's text");
+    expect(text(reopened)).toContain("This changed since you last edited it");
+    expect(await stored(ROOM_KEY)).toBeNull();
+    await unmount(reopened);
+  });
+
+  it("keeps everything when the network drops after part of the save landed", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await type(tree, "stay-offering-name", "Half saved");
+    await type(tree, "stay-offering-price", "25000");
+    await settle();
+    // The room's own fields land (v6); the next write never reaches Mingla.
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockSetPrice.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow("Network request failed");
+    });
+    await settle();
+    // The landed write is in the cache and under the draft at once.
+    expect(cachedVersion()).toBe(6);
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(6);
+
+    // Retrying here sends the version the host's own write made.
+    mockUpdateOffering.mockResolvedValueOnce(landed(7));
+    mockSetPrice.mockResolvedValueOnce(landed(8));
+    mockReplaceFees.mockResolvedValueOnce(landed(9));
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockUpdateOffering.mock.calls[1][0]).toMatchObject({ expectedVersion: 6 });
+    expect(mockSetPrice.mock.calls[1][0]).toMatchObject({ expectedVersion: 7 });
+    await unmount(tree);
+  });
+
+  it("restores the typed price after a dropped save, on the next open", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await type(tree, "stay-offering-price", "25000");
+    await settle();
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockSetPrice.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow();
+    });
+    await settle();
+    await unmount(tree);
+
+    // The list reads the cache, so the next open is at v6, like the draft.
+    const reopened = await mount(editor({ ...EXISTING_ROOM, version: cachedVersion() ?? 0 }));
+    await settle();
+    expect(input(reopened, "stay-offering-price").props.value).toBe("25000");
+    expect(text(reopened)).not.toContain("This changed since you last edited it");
+    await unmount(reopened);
+  });
+
+  it("a newer version learned in the background never moves the draft", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await type(tree, "stay-offering-name", "Mine");
+    await settle();
+    mockCache = snapshot(7);
+    await type(tree, "stay-offering-name", "Mine!");
+    await settle();
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(5);
+    await unmount(tree);
+  });
+
+  it("a photo the host removed moves the draft with it, and it restores", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await type(tree, "stay-offering-name", "After photo removal");
+    await settle();
+    mockRemoveMedia.mockResolvedValueOnce(landed(6));
+    const removal = removeMediaMutation();
+    let result: unknown;
+    await TestRenderer.act(async () => {
+      result = await removal.mutationFn("media-1" as never);
+      removal.onSuccess?.(result, "media-1");
+    });
+    expect(mockRemoveMedia.mock.calls[0][0]).toMatchObject({ expectedVersion: 5 });
+    await settle();
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(6);
+    await unmount(tree);
+
+    const reopened = await mount(editor({ ...EXISTING_ROOM, version: 6 }));
+    await settle();
+    expect(input(reopened, "stay-offering-name").props.value).toBe("After photo removal");
+    await unmount(reopened);
+  });
+
+  it("writes nothing back after sign-out wiped the drafts", async () => {
+    const tree = await mount(editor());
+    await type(tree, "stay-offering-name", "Before sign-out");
+    await settle();
+    await type(tree, "stay-offering-name", "Typed as sign-out starts");
+    // The write is pending (300 ms) when sign-out wipes.
+    await TestRenderer.act(async () => {
+      await clearStayOfferingDraftsFromDevice();
+    });
+    await settle();
+    expect(await stored(NEW_KEY)).toBeNull();
     await unmount(tree);
   });
 
@@ -437,6 +599,86 @@ describe("#4718 the editor keeps what the host typed", () => {
       "The description is 1 character too long. Keep it to 5,000 characters.",
     );
     expect(mockCreateOffering).not.toHaveBeenCalled();
+    await unmount(tree);
+  });
+
+  it("shows the exact too-long sentence on screen, never 'check your connection'", async () => {
+    const tooLong = new Error(
+      "The description is 1 character too long. Keep it to 5,000 characters.",
+    );
+    tooLong.name = "StayTextTooLong";
+    mockSaveError = tooLong;
+    const tree = await mount(editor());
+    expect(text(tree)).toContain(
+      "The description is 1 character too long. Keep it to 5,000 characters.",
+    );
+    expect(text(tree)).not.toContain("couldn’t be reached");
+    await unmount(tree);
+  });
+
+  it("a server refusal on the editor's save says the work is kept", async () => {
+    mockSaveError = new Error("internal_error");
+    const tree = await mount(editor());
+    expect(text(tree)).toContain(
+      "That change didn’t save on our side. What you typed is kept on this device. Try again in a moment.",
+    );
+    await unmount(tree);
+  });
+
+  it("refuses an over-long fee name before sending it", async () => {
+    const tree = await mount(editor());
+    await type(tree, "stay-offering-name", "Suite");
+    await type(tree, "stay-offering-fee-amount", "500");
+    await type(tree, "stay-offering-fee-label", "f".repeat(81));
+    await expect(latestSave().mutationFn()).rejects.toThrow(
+      "The fee name is 1 character too long. Keep it to 80 characters.",
+    );
+    expect(mockCreateOffering).not.toHaveBeenCalled();
+    await unmount(tree);
+  });
+
+  it("brings typed money back empty when the brand's currency changed since", async () => {
+    await seed(NEW_KEY, {
+      currencyCode: "GBP",
+      fields: draftFields({ price: "120", feeLabel: "Cleaning", feeAmount: "15" }),
+    });
+    const tree = await mount(editor());
+    await settle();
+    expect(input(tree, "stay-offering-name").props.value).toBe("Kept suite");
+    expect(input(tree, "stay-offering-price").props.value).toBe("");
+    expect(input(tree, "stay-offering-fee-amount").props.value).toBe("");
+    expect(text(tree)).toContain("The brand’s currency changed since");
+    await unmount(tree);
+  });
+
+  it("keeps only the names that failed after a partial bulk create, in the form and on disk", async () => {
+    const tree = await mount(editor());
+    await press(tree, "stay-add-bulk");
+    await type(tree, "stay-bulk-names-from", "1");
+    await type(tree, "stay-bulk-names-to", "3");
+    await press(tree, "stay-bulk-names-add-pattern");
+    await settle();
+    const typed = (await stored(NEW_KEY))?.fields as { bulkNames: string[] } | undefined;
+    expect(typed?.bulkNames).toHaveLength(3);
+    mockManageInventory.mockResolvedValue({ settings: null, offerings: [] });
+    mockBulkCreate.mockResolvedValueOnce({
+      job: { succeeded_count: 2, failed_count: 1 },
+      items: [
+        { item_index: 0, status: "succeeded" },
+        { item_index: 1, status: "failed" },
+        { item_index: 2, status: "succeeded" },
+      ],
+    });
+    await TestRenderer.act(async () => {
+      const save = latestSave();
+      save.onMutate?.();
+      save.onSuccess?.(await save.mutationFn());
+    });
+    await settle();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(((await stored(NEW_KEY))?.fields as { bulkNames: string[] }).bulkNames).toEqual([
+      typed?.bulkNames[1],
+    ]);
     await unmount(tree);
   });
 

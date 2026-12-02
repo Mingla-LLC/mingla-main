@@ -21,6 +21,7 @@ describe("#4718 refusal copy", () => {
     ["stay_value_out_of_range:fee_label", "The fee name is too long. Keep it to 80 characters."],
     ["stay_value_out_of_range:unit_name", "A room name is too long. Keep each to 120 characters."],
     ["stay_value_out_of_range:quantity", "Use a number between 1 and 10,000 for how many you have."],
+    ["stay_value_out_of_range:capacity", "Use a number between 1 and 100,000 for capacity."],
     ["stay_value_out_of_range:max_guests", "Use a number between 1 and 1,000 for guests per booking."],
   ])("names the field for %s", (code, expected) => {
     expect(copy(code)).toBe(expected);
@@ -67,7 +68,7 @@ describe("#4718 refusal copy", () => {
 
   it("never blames the connection when the server answered", () => {
     for (const code of ["internal_error", "stay_some_new_code", "invalid_json"]) {
-      const text = copy(code);
+      const text = stayMutationCopy(new Error(code), { keptOnDevice: true });
       expect(text).not.toMatch(CONNECTION);
       expect(text).toMatch(/kept on this device/);
     }
@@ -76,6 +77,45 @@ describe("#4718 refusal copy", () => {
   it("blames the connection only for a transport failure", () => {
     expect(copy("Failed to send a request to the Edge Function")).toMatch(CONNECTION);
     expect(stayMutationCopy("not an error")).toMatch(CONNECTION);
+  });
+
+  it("promises a kept draft only where the editor keeps one", () => {
+    // Status changes, availability and photo removal keep no draft.
+    for (const message of [
+      "internal_error",
+      "unauthorized",
+      "Failed to send a request to the Edge Function",
+    ]) {
+      expect(copy(message)).not.toMatch(/kept on this device/);
+      expect(stayMutationCopy(new Error(message), { keptOnDevice: true })).toMatch(
+        /What you typed is kept on this device\./,
+      );
+    }
+  });
+
+  it("gives every code manage-stay-inventory can return a sentence of its own", () => {
+    // Read from the edge function itself, so a code added there without
+    // copy here fails this test instead of reaching a host as a shrug.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("path") as typeof import("path");
+    const source = fs.readFileSync(
+      path.join(__dirname, "../../../../../supabase/functions/manage-stay-inventory/index.ts"),
+      "utf8",
+    );
+    const list = source.slice(
+      source.indexOf("const known = ["),
+      source.indexOf("].find((code) => raw.includes(code))"),
+    );
+    const codes = [...list.matchAll(/^\s+"([a-z0-9_]+)",$/gm)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThan(40);
+    const generic = copy("stay_some_new_code");
+    for (const code of [...codes, "stay_value_out_of_range", "stay_text_unsupported_characters"]) {
+      const text = copy(code);
+      expect({ code, generic: text === generic }).toEqual({ code, generic: false });
+      expect({ code, connection: CONNECTION.test(text) }).toEqual({ code, connection: false });
+    }
   });
 });
 

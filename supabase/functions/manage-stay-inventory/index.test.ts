@@ -375,8 +375,10 @@ for (
     ["stay_fee_versions_label_check", "fee_label"],
     ["stay_policy_versions_cancellation_policy_check", "policy"],
     ["stay_offerings_quantity_check", "quantity"],
-    ["stay_offerings_capacity_check", "quantity"],
-    ["stay_offerings_max_guests_check", "max_guests"],
+    ["stay_offerings_capacity_check", "capacity"],
+    ["stay_offerings_min_guests_check", "max_guests"],
+    // The real name: a check over two columns is `<table>_check`.
+    ["stay_offerings_check", "max_guests"],
   ]
 ) {
   Deno.test(`#4718 ${constraint} is a 422 naming ${field}`, async () => {
@@ -458,4 +460,38 @@ Deno.test("#4718 constraint-like text under another code stays a 500", async () 
     assertEquals(response.status, 500);
     assertEquals((await response.json()).code, "internal_error");
   }
+});
+
+Deno.test("#4718 every out-of-range refusal leaves a structured trace", async () => {
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (line: string) => void lines.push(line);
+  try {
+    await refuseWith({
+      code: "23514",
+      message:
+        'new row for relation "stay_offerings" violates check constraint "stay_offering_kind_shape" DETAIL: Failing row contains (secret text)',
+    });
+    await refuseWith({
+      code: "22P05",
+      message: "unsupported Unicode escape sequence",
+    });
+  } finally {
+    console.warn = original;
+  }
+  const events = lines.map((line) => JSON.parse(line));
+  assertObjectMatch(events[0], {
+    event: "stay_inventory_refusal",
+    code: "stay_value_out_of_range",
+    field: null,
+    constraint: "stay_offering_kind_shape",
+    dbCode: "23514",
+  });
+  assertEquals(typeof events[0].requestId, "string");
+  assertEquals(lines[0].includes("secret text"), false);
+  assertObjectMatch(events[1], {
+    event: "stay_inventory_refusal",
+    code: "stay_text_unsupported_characters",
+    dbCode: "22P05",
+  });
 });

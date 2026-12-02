@@ -7,3 +7,20 @@
  * bundle (`clearStayOfferingDrafts.ts`) can share it.
  */
 export const STAY_OFFERING_DRAFT_KEY_PREFIX = "mingla-business.stayOfferingDraft.v1:";
+
+let wipes = 0;
+
+/**
+ * How many times sign-out has wiped the drafts in this app run. An editor
+ * still on screen while the account signs out must not write its draft back
+ * after the wipe (Constitution #6): it compares this count with the one it
+ * opened with.
+ */
+export function stayDraftWipeCount(): number {
+  return wipes;
+}
+
+/** Called by sign-out before the wipe starts. */
+export function noteStayDraftWipe(): void {
+  wipes += 1;
+}

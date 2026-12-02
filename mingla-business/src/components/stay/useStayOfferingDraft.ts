@@ -17,6 +17,7 @@ import {
   type StayOfferingDraft,
   type StayOfferingDraftFields,
 } from "./stayOfferingDraft";
+import { stayDraftWipeCount } from "../../utils/stayOfferingDraftStorageKey";
 import {
   listStayDrafts,
   readStayDraft,
@@ -40,8 +41,17 @@ export function useStayOfferingDraft(input: {
   fields: StayOfferingDraftFields;
   /** The form differs from what is saved. */
   dirty: boolean;
-  /** The saved room's latest known version (query cache); null when new. */
+  /**
+   * The newest version of the saved room this device knows of, from anyone;
+   * null when new. A draft written on an older one is stale.
+   */
   currentVersion: number | null;
+  /**
+   * The version the host's own work sits on: what the editor opened with,
+   * moved on only by this editor's own writes. Never someone else's newer
+   * version, or a restore would quietly overwrite their change.
+   */
+  baseVersion: number | null;
   currencyCode: string | null;
   /** Puts a draft's fields into the editor's state. */
   apply: (fields: StayOfferingDraftFields) => void;
@@ -53,14 +63,25 @@ export function useStayOfferingDraft(input: {
   /** The save landed: delete the draft and never write again. */
   commit: () => void;
 } {
-  const { venueId, offeringId, fields, dirty, currentVersion, currencyCode } =
-    input;
+  const {
+    venueId,
+    offeringId,
+    fields,
+    dirty,
+    currentVersion,
+    baseVersion,
+    currencyCode,
+  } = input;
   const key = stayOfferingDraftKey(venueId, offeringId);
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState<StayDraftNote | null>(null);
   const committedRef = useRef(false);
   const wroteRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Sign-out wiped the drafts after this editor opened: write nothing more.
+  const wipesAtOpen = useRef(stayDraftWipeCount());
+  const signedOutSinceOpen = (): boolean =>
+    stayDraftWipeCount() !== wipesAtOpen.current;
   // What the editor showed when it opened: "Start over" goes back to it.
   const baselineRef = useRef<StayOfferingDraftFields>(fields);
   // Read inside the async restore without re-running it.
@@ -144,19 +165,20 @@ export function useStayOfferingDraft(input: {
     }
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      if (committedRef.current) return;
+      if (committedRef.current || signedOutSinceOpen()) return;
       wroteRef.current = true;
       const draft: StayOfferingDraft = {
         savedAt: Date.now(),
-        baseVersion: currentVersion,
+        baseVersion,
         currencyCode,
         fields: JSON.parse(serialized) as StayOfferingDraftFields,
       };
       void writeStayDraft(key, JSON.stringify(draft));
     }, STAY_DRAFT_WRITE_DELAY_MS);
-    // A new version (a save that half landed, a removed photo) rewrites the
-    // draft against it, so the host's own change never makes it "stale".
-  }, [ready, dirty, serialized, currentVersion, currencyCode, key]);
+    // The host's own write (a save that half landed, a removed photo) moves
+    // `baseVersion` and rewrites the draft against it, so their own change
+    // never makes it "stale"; someone else's change never moves it.
+  }, [ready, dirty, serialized, baseVersion, currencyCode, key]);
 
   const commit = useCallback((): void => {
     committedRef.current = true;
