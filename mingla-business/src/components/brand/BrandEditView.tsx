@@ -91,6 +91,7 @@ import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 // existing `accountId` prop (the signed-in operator) — no new auth dependency.
 import { canDeleteBrand } from "../../utils/brandDeletePermission";
 import { LazyBrandAvatarPickerSheet } from "./LazyBrandAvatarPickerSheet";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 // #2830 — Website setup uses this field too. Lazy at both importers, or sharing
 // it hoists it into __common for every Host (measured).
 const LazyBrandEditAddressField = React.lazy(() =>
@@ -584,9 +585,10 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
       setTimeout(() => onAfterSave(), POST_SAVE_NAV_DELAY_MS);
     } catch (error) {
       fireToast(
-        error instanceof Error
-          ? `Couldn't save: ${error.message}`
-          : "Couldn't save. Tap Save to try again.",
+        describeUserFacingError(error, {
+          screen: "brand_edit",
+          fallback: "Couldn't save. Tap Save to try again.",
+        }),
       );
     } finally {
       setSubmitting(false);

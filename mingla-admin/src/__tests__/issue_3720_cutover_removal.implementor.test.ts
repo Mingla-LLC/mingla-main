@@ -6,10 +6,12 @@ import { pageTabFromHash } from "../lib/supportCommunityTabs.js";
 Deno.test("#3720 retired Cutover links land on the Support inbox", () => {
   // #4130 Wave 6: was "land on Overview"; the console split into Support and
   // Community, and an unknown or retired console tab opens Support's inbox.
-  assertEquals(redirectHash("#/community-support?tab=cutover"), "#/support");
-  assertEquals(pageTabFromHash("#/support?tab=cutover", "support"), "support");
+  // [TEST-MOD #4677] the Support inbox is the Support panel in Work now.
+  assertEquals(redirectHash("#/community-support?tab=cutover"), "#/work-board?support=open");
+  assertEquals(redirectHash("#/support?tab=cutover"), "#/work-board?support=open");
+  assertEquals(pageTabFromHash("#/support?tab=cutover", "support"), null);
   // #4383: Community opens on Ideas.
   // [TEST-MOD #4420] Community is retired: its address (any tab) opens Support.
-  assertEquals(redirectHash("#/community?tab=cutover"), "#/support");
-  assertEquals(redirectHash("#/community-support?tab=support"), "#/support");
+  assertEquals(redirectHash("#/community?tab=cutover"), "#/work-board?support=open");
+  assertEquals(redirectHash("#/community-support?tab=support"), "#/work-board?support=open");
 });

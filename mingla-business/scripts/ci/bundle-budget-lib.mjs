@@ -163,6 +163,11 @@ export function assessCommonBaselineMovement(baselineRaw, measuredRaw, { oneTime
 // correction cannot pass the movement gate until it is banked. This entry is
 // exact to PR #4610 on its branch, expires by itself, changes no product ceiling
 // or permanent threshold, and grants nothing to the 12,000 B per-PR budget.
+//
+// #4701 (issue #4677): Seth approved in chat 2026-12-01 ("Approve exception") a
+// one-time 11,000 B movement allowance for the Host polish PR (+10,603 B measured).
+// Its cap sits under the 12,000 B per-PR limit, so only the 1,024 B movement gate
+// uses it; orch-1083 refuses it as granting nothing.
 // ═══════════════════════════════════════════════════════════════════════════
 export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
   Object.freeze({
@@ -204,6 +209,18 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "machine baseline is stale: the baseline cannot bank the measurement under the old " +
       "ceiling, and PR #4610 cannot pass the movement gate until that measurement is banked. " +
       "This cap is scoped only to #4610 and leaves the permanent threshold unchanged.",
+  }),
+  Object.freeze({
+    issue: 4677,
+    pr: 4701,
+    headRef: "4677-host-polish",
+    common: 11_000,
+    expiresAfter: "2026-12-15",
+    approvedBy: "Seth, 2026-12-01",
+    reason:
+      "#4677: event phase at render (resolveEventPhase), live-edit Organiser Terms step, brand " +
+      "scoping; deferred wording/reporting already lazy (+10,603 B measured against the bundle " +
+      "baseline). Splitting cohesive modules only to pass is not allowed.",
   }),
 ]);
 

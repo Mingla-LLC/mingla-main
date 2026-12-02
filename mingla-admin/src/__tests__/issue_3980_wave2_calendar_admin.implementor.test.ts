@@ -101,7 +101,8 @@ Deno.test("#3980 W2 the Calendar: new title, layer chips, two columns, the panel
   assertMatch(page, /<PageHeader title="Calendar" description="Events that need promoting, and the posts we are making\."/);
   // #4255: Month and Board only; the event, a day or a post opens in the side
   // panels instead of a second column, and the runway table and posts list are gone.
-  assertMatch(page, /<PanelStack stack=\{stack\} first=\{first\} second=\{second\} \/>/);
+  // [TEST-MOD #4677] the Calendar passes panel three too.
+  assertMatch(page, /<PanelStack stack=\{stack\} first=\{first\} second=\{second\} third=\{third\} \/>/);
   assertMatch(page, /<MonthGrid [\s\S]*<Legend /);
   assertNotMatch(page, /RunwayTable|PostsList|TwoColumn/);
   // [TEST-MOD-APPROVED #4571] W5 adds the Week view: Month, Week and Board; an unknown view still opens Month.

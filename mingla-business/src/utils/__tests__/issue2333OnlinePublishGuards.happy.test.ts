@@ -120,11 +120,15 @@ describe("issue #2333 S4b — an unmapped guard never invites a retry (T-15, T-1
     spy.mockRestore();
   });
 
-  it("NAMES a recognisable snake_case guard token (T-15)", () => {
+  // #4677 A — superseded: a host never sees a code. Plain words, "We've told
+  // the team" and a reference; the code goes to reporting.
+  const PUBLISH_FALLBACK =
+    /^We couldn't publish this yet\. Nothing was lost — your draft is saved\. We've told the team\. Reference [A-HJ-NP-Z2-9]{6}\.$/;
+
+  it("never names a snake_case guard token; gives a reference instead (T-15, #4677)", () => {
     const msg = describeUnmappedPublishGuard("some_new_guard");
-    expect(msg).toBe(
-      'We couldn\'t publish this yet — the server reported "some_new_guard". Contact support and quote that code.',
-    );
+    expect(msg).toMatch(PUBLISH_FALLBACK);
+    expect(msg).not.toContain("some_new_guard");
   });
 
   it("logs every unmapped guard so an engineer has a trace (T-15)", () => {
@@ -164,9 +168,7 @@ describe("issue #2333 S4b — an unmapped guard never invites a retry (T-15, T-1
     ];
     for (const raw of hostile) {
       const msg = describeUnmappedPublishGuard(raw);
-      expect(msg).toBe(
-        "We couldn't publish this yet. Nothing was lost — your draft is saved. Contact support if it keeps happening.",
-      );
+      expect(msg).toMatch(PUBLISH_FALLBACK);
       expect(msg).not.toContain(raw);
     }
   });
@@ -179,10 +181,10 @@ describe("issue #2333 S4b — an unmapped guard never invites a retry (T-15, T-1
     );
   });
 
-  it("trims before deciding, so a padded token is still named", () => {
-    expect(describeUnmappedPublishGuard("  some_new_guard  ")).toContain(
-      '"some_new_guard"',
-    );
+  it("trims before deciding; a padded token is not named either (#4677)", () => {
+    const msg = describeUnmappedPublishGuard("  some_new_guard  ");
+    expect(msg).toMatch(PUBLISH_FALLBACK);
+    expect(msg).not.toContain("some_new_guard");
   });
 });
 

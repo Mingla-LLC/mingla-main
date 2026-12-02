@@ -8,6 +8,7 @@ import {
   setBroadcastOnly,
   type EventGroupParticipant,
 } from "../services/groupChatService";
+import { describeUserFacingError } from "../utils/paidPublishGuards";
 
 export function useEventGroupChatModeration(conversationId: string | null): {
   participants: EventGroupParticipant[];
@@ -45,7 +46,7 @@ export function useEventGroupChatModeration(conversationId: string | null): {
     } catch (err) {
       // #4420: a failed roster is reported, not turned into an empty room.
       console.warn("[useEventGroupChatModeration] failed to load participants", err);
-      setError(err instanceof Error ? err.message : "Couldn't load the guest list.");
+      setError(describeUserFacingError(err, { screen: "use_event_group_chat_moderation", fallback: "Couldn't load the guest list." }));
     } finally {
       setLoading(false);
     }

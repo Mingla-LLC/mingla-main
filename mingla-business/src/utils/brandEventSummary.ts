@@ -1,7 +1,6 @@
 import type { DraftEvent } from "../store/draftEventStore";
 import type { LiveEvent } from "../store/liveEventStore";
 import { deriveLiveStatus } from "./eventLifecycle";
-import { computeMasterStartAtUtc } from "./eventDateMath";
 
 export type BrandEventSummaryStatus = "live" | "upcoming" | "past" | "draft";
 export type BrandEventSummaryKind = "live" | "draft";
@@ -38,7 +37,7 @@ const statusRank: Record<BrandEventSummaryStatus, number> = {
 
 const toSummaryStatus = (event: LiveEvent): BrandEventSummaryStatus => {
   // ORCH-0828: pass timezone-aware UTC instant (not date-only string).
-  const status = deriveLiveStatus(event, computeMasterStartAtUtc(event));
+  const status = deriveLiveStatus(event);
   return status === "cancelled" ? "past" : status;
 };
 

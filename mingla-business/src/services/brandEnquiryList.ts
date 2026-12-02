@@ -110,10 +110,17 @@ export function normalizeBrandEnquiryList(raw: unknown): BrandEnquiryList {
   };
 }
 
-/** All of the caller's brands (scanner-only brands are left out by the server). */
-export async function listBrandEnquiries(filter: BrandEnquiryListFilter): Promise<BrandEnquiryList> {
+/**
+ * One brand's enquiries (#4677 D: Home's To-do and the chat badge pass the
+ * selected brand), or all of the caller's brands when `brandId` is null (the
+ * Messages list). Scanner-only brands are left out by the server.
+ */
+export async function listBrandEnquiries(
+  filter: BrandEnquiryListFilter,
+  brandId: string | null,
+): Promise<BrandEnquiryList> {
   const { data, error } = await supabase.rpc("list_brand_enquiries", {
-    p_brand_id: null,
+    p_brand_id: brandId,
     p_status_filter: filter,
   });
   if (error) throw new Error(brandEnquiryErrorMessage(error, "Couldn't load customer enquiries"));

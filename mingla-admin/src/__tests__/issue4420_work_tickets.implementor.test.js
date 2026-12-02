@@ -272,7 +272,10 @@ describe("T-3 the ticket form: the creator chooses the owner", () => {
     assert.match(header, /onNewTicket\(\); close\(\);/);
     const page = code("pages/WorkBoardPage.jsx");
     assert.match(page, /onNewTicket=\{\(\) => go\(\{ newticket: true \}\)\}/);
-    assert.match(page, /<TicketForm/);
+    // [TEST-MOD #4677] "Ticket" is "Request" now: the page opens RequestForm,
+    // whose Internal only kind is this same TicketForm.
+    assert.match(page, /<RequestForm/);
+    assert.match(code("components/ops/RequestForm.jsx"), /<TicketForm/);
     assert.match(page, /"newticket"/);
   });
 });
@@ -674,7 +677,7 @@ describe("T-10 a refused submit is said beside Make ticket", () => {
 describe("T-11 the Title box is named like the other fields", () => {
   it("the textarea is labelled by the visible Title label", () => {
     const form = read("components/ops/TicketForm.jsx");
-    assert.match(form, /<span id="new-ticket-title-label" className=\{LABEL\}>Title<\/span>\s*<textarea\s+id="new-ticket-title"\s+aria-labelledby="new-ticket-title-label"/);
+    assert.match(form, /<label id="new-ticket-title-label" htmlFor="new-ticket-title" className=\{LABEL\}>Title<\/label>\s*<textarea\s+id="new-ticket-title"/); // [TEST-MOD #4677 polish] htmlFor pairs the label, once
   });
 });
 

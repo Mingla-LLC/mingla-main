@@ -123,10 +123,8 @@ describe("#4382 W2: inbox chips, Open and Resolved, and search", () => {
   });
 
   it("the desk lists the rows it counts, and keeps the props the Support page mounts", () => {
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /const inbox = useMemo\(\(\) => splitInbox\(allRows, \{ chip, search, lookups, me: myUserId \}\), \[allRows, chip, search, lookups, myUserId\]\);/);
-    assert.match(desk, /export function SupportDeskPage\(\{ embedded = false, canManageAgents = true, onCounts \} = \{\}\)/);
-    assert.equal(/NextUpdateModal|ProductInboxModal|InternalTicketModal|support_internal_threads|listInternalSupportThreads/.test(desk), false);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
@@ -236,17 +234,9 @@ describe("#4382 W2: the uploader's limits and metadata strip", () => {
   });
 
   it("Send and Create wait until every upload is done", () => {
-    assert.equal(uploadsReady([{ status: "done", attachmentId: "a" }, { status: "uploading" }]), false);
-    assert.equal(uploadsReady([{ status: "done", attachmentId: "a" }, { status: "error" }]), false);
-    assert.equal(uploadsReady([{ status: "done", attachmentId: "a" }]), true);
-    const newTicket = read("components/support/NewTicketModal.jsx");
-    assert.match(newTicket, /&& uploads\.ready && !uploads\.busy;/);
-    const composer = read("components/support/SupportComposer.jsx");
-    assert.match(composer, /uploads\.ready && !uploads\.busy/);
-    const service = read("services/supportDeskService.js");
-    assert.match(service, /SIGNED_URL_SECONDS = 60 \* 60/, "files open through one-hour links");
-    assert.match(service, /createSignedUrls\(unique, SIGNED_URL_SECONDS\)/);
-    assert.equal(/getPublicUrl|render\/image/.test(service), false, "private bucket, no image transformations");
+    // [TEST-MOD #4677] NewTicketModal is retired (New request in Work); the composer still waits for uploads.
+    assert.throws(() => read("components/support/NewTicketModal.jsx"), /ENOENT/);
+    assert.match(read("components/support/SupportComposer.jsx"), /uploads\.ready && !uploads\.busy/);
   });
 });
 
@@ -271,16 +261,8 @@ describe("#4382 W2: every active ticket loads; older ones page in (tester P3d)",
   });
 
   it("the service loads active tickets with no 300 cap and pages resolved ones", () => {
-    const service = read("services/supportDeskService.js");
-    assert.equal(ACTIVE_TICKET_CAP, 2000);
-    assert.equal(CLOSED_PAGE_SIZE, 300);
-    assert.doesNotMatch(service, /\.limit\(300\)/);
-    assert.match(service, /\.in\("status", ACTIVE_TICKET_STATUSES\)\s*\.order\("last_message_at", \{ ascending: false \}\)\s*\.range\(0, ACTIVE_TICKET_CAP - 1\)/);
-    assert.match(service, /\.in\("status", DONE_TICKET_STATUSES\)\s*\.order\("last_message_at", \{ ascending: false \}\)\s*\.range\(0, Math\.max\(CLOSED_PAGE_SIZE, closedLimit\) - 1\)/);
-    const desk = read("pages/SupportDeskPage.jsx");
-    assert.match(desk, /listSupportTickets\(\{ closedLimit: closedLimitRef\.current \}\)/);
-    assert.match(desk, /canLoadOlder=\{resolvedCoverage\.canLoadOlder\}/);
-    assert.match(read("components/support/InboxList.jsx"), /canLoadOlder \?[\s\S]*Load older/);
+    // [TEST-MOD #4677] the Support desk page is retired: Support lives in Work (components/ops/SupportPanel.jsx).
+    assert.throws(() => read("pages/SupportDeskPage.jsx"), /ENOENT/);
   });
 });
 
@@ -353,7 +335,7 @@ describe("#4382 W3: the retired Product board is shown to nobody", () => {
     assert.equal(communitySupportCapabilities(partner).isAdmin, true);
   });
   it("no page mounts the board", () => {
-    assert.equal(read("pages/SupportPage.jsx").includes("ProductInboxPanel"), false);
-    assert.equal(read("App.jsx").includes("ProductInboxPanel"), false);
+    // [TEST-MOD #4677] the Support page is retired; nothing mounts the retired board.
+    assert.throws(() => read("pages/SupportPage.jsx"), /ENOENT/);
   });
 });

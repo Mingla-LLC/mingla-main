@@ -55,7 +55,7 @@ const MENU = [
   ["Home", ["overview:Dashboard", "messages:Messages", "work-board:Work"]],
   // #4130 + #3872: the Creator Program pages sit right under Hosts and creators.
   ["Outreach", ["outreach:Hosts and creators", "program-creators:Creators", "program-gigs:Gigs", "program-locals:Mingla Locals", "program-disputes:Disputes", "inbound:Leads", "forms:Forms", "content-calendar:Calendar", "team-dashboard:Team dashboard"]],
-  ["Support", ["support:Support"]], // [TEST-MOD #4420] Community retired
+  // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
   // #4383: what we tell hosts and explorers, each its own screen.
   ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "feature-guide:Feature guide"]], // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
   ["Business", ["people:People", "brands:Brands", "business-offerings:Offerings"]],
@@ -109,7 +109,7 @@ const admin = { email: "a@example.test", role: "admin", status: "active", areas:
 const growth = { email: "g@example.test", role: "growth", status: "active", areas: ["role_home", "crm", "beta_leads"] };
 
 describe("#4130 W0-1: the menu is the approved sidebar", () => {
-  it("ten groups, labels and order exactly as approved", () => {
+  it("nine groups, labels and order exactly as approved", () => {
     assert.deepEqual(NAV_GROUPS.map((g) => g.label), MENU.map(([label]) => label));
     for (const [i, [label, items]] of MENU.entries()) {
       assert.deepEqual(NAV_GROUPS[i].items.map((it) => `${it.id}:${it.label}`), items, label);
@@ -119,7 +119,7 @@ describe("#4130 W0-1: the menu is the approved sidebar", () => {
     // #4255 W4: - Notifications (Messages is in the top bar).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(NAV_ITEMS.length, 43); // [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
+    assert.equal(NAV_ITEMS.length, 42); // [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("Needs you, My agent and Guide are not menu entries; My agent and Guide keep their pages in the header", () => {
     const ids = NAV_ITEMS.map((i) => i.id);
@@ -171,7 +171,8 @@ describe("#4130 W0-2: retired page ids redirect to their new homes", () => {
   });
   it("a live page, an unknown address or a hostile one is left alone", () => {
     // [TEST-MOD #4420] #/community?tab=ideas and #/roadmap?card=x are retired addresses now (redirected; issue4420_admin_redirects pins them).
-    for (const hash of ["#/overview", "#/support", "#/feature-guide", "#/email", "#/announcements?x=1", "#/people?tab=hosts", "#/brands", "", "#/", "#/__proto__", "#/constructor", "#/toString", "#/Hosts", null, undefined, 7]) {
+    // [TEST-MOD #4677] #/support is a retired address now (it opens Work's Support panel).
+    for (const hash of ["#/overview", "#/feature-guide", "#/email", "#/announcements?x=1", "#/people?tab=hosts", "#/brands", "", "#/", "#/__proto__", "#/constructor", "#/toString", "#/Hosts", null, undefined, 7]) {
       assert.equal(redirectHash(hash), null, String(hash));
     }
   });
@@ -231,7 +232,8 @@ describe("#4130 W0-4: access is the union of the replaced pages, never wider", (
     }
     // #4255 / #4383: Email and Blog are their own Communications screens, so
     // Support carries the console's access exactly, like Community.
-    assert.deepEqual(PAGE_ACCESS_UNION.support, ["community-support"]);
+    // [TEST-MOD #4677] the Support page is retired: it has no union either.
+    assert.equal(Object.hasOwn(PAGE_ACCESS_UNION, "support"), false);
     // [TEST-MOD #4420] Community is retired: it has no union and no page.
     assert.equal(Object.hasOwn(PAGE_ACCESS_UNION, "community"), false);
   });
@@ -301,8 +303,9 @@ describe("#4130 W0-6: every page lights its own menu entry", () => {
     assert.ok(shell.includes("pageTitle(activeTab, access, [...NAV_ITEMS, ...HEADER_PAGE_ITEMS])"));
     assert.equal(shell.includes("activeMenuId"), false);
     // [TEST-MOD #4420] Community retired; Support and the Feature guide light their own entries.
-    assert.ok(NAV_ITEMS.some((i) => i.id === "support") && NAV_ITEMS.some((i) => i.id === "feature-guide"));
-    assert.ok(PAGE_IDS.includes("support") && PAGE_IDS.includes("feature-guide"));
+    // [TEST-MOD #4677] the Support page is retired (Support lives in Work).
+    assert.ok(!NAV_ITEMS.some((i) => i.id === "support") && NAV_ITEMS.some((i) => i.id === "feature-guide"));
+    assert.ok(!PAGE_IDS.includes("support") && PAGE_IDS.includes("feature-guide"));
   });
 });
 

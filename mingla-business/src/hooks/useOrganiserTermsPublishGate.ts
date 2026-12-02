@@ -89,8 +89,17 @@ export interface OrganiserTermsPublishGate {
   gateElement: React.ReactElement | null;
 }
 
+/** #4677 A — the live-edit screens' wording for the same sheet. */
+export interface OrganiserTermsSheetCopy {
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  dismissLabel: string;
+}
+
 export function useOrganiserTermsPublishGate(
   brandId: string | null | undefined,
+  sheetCopy?: OrganiserTermsSheetCopy,
 ): OrganiserTermsPublishGate {
   const { user } = useAuth();
   const userId = user?.id ?? null;
@@ -275,7 +284,14 @@ export function useOrganiserTermsPublishGate(
       // N135 (#4490): Escape or a tap outside backs out of publishing; nothing
       // is accepted and the publish does not resume.
       onDismiss: handleDismiss,
-      subtitle: "A quick read before you publish a paid listing.",
+      subtitle: sheetCopy?.subtitle ?? "A quick read before you publish a paid listing.",
+      ...(sheetCopy !== undefined
+        ? {
+            title: sheetCopy.title,
+            ctaLabel: sheetCopy.ctaLabel,
+            dismissLabel: sheetCopy.dismissLabel,
+          }
+        : {}),
     });
   }
 

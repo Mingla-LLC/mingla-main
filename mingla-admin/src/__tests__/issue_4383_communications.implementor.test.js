@@ -77,11 +77,13 @@ const COMMUNICATIONS = [
 describe("C-1 the Communications menu group", () => {
   it("sits right after Support and holds its screens in order", () => {
     const labels = NAV_GROUPS.map((group) => group.label);
-    assert.equal(labels.indexOf("Communications"), labels.indexOf("Support") + 1);
+    // [TEST-MOD #4677] the Support group is retired, so Communications follows Outreach.
+    assert.equal(labels.includes("Support"), false);
+    assert.equal(labels.indexOf("Communications"), labels.indexOf("Outreach") + 1);
     const group = NAV_GROUPS.find((g) => g.label === "Communications");
     assert.deepEqual(group.items.map((item) => [item.id, item.label, item.icon]), COMMUNICATIONS);
     // #4255 W4 took Notifications out of the menu (Messages is in the top bar): 33 + 7.
-    assert.equal(NAV_ITEMS.length, 43, "[TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
+    assert.equal(NAV_ITEMS.length, 42, "[TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
   });
 
   it("each screen is a page App draws, and its icon is registered", () => {
@@ -93,12 +95,13 @@ describe("C-1 the Communications menu group", () => {
 
   // [TEST-MOD #4420] Community is retired; its address opens Support.
   it("Support keeps the inbox and People and roles; Community is retired", () => {
-    assert.deepEqual(SUPPORT_PAGE_TABS.map((t) => [t.id, t.label]), [["support", "Inbox"], ["team", "People and roles"]]);
-    assert.equal(redirectHash("#/community"), "#/support");
+    // [TEST-MOD #4677] the Support page is retired too: Support lives in Work, roles in Team and roles.
+    assert.deepEqual(SUPPORT_PAGE_TABS, []);
+    assert.equal(redirectHash("#/community"), "#/work-board?support=open");
   });
 
   it("the moved panels are drawn by their own screens, not by Support or Community", () => {
-    const console = read("pages/SupportPage.jsx"); // [TEST-MOD #4420] Support's own file
+    const console = read("components/ops/SupportPanel.jsx"); // [TEST-MOD #4677] the Support page is retired
     for (const gone of ["<EmailPage", "<BlogPanel", "<LinksPagePanel", "<AnnouncementsPanel", "<RoadmapPanel", "<FailedPushBanner", "community:new-announcement"]) {
       assert.equal(console.includes(gone), false, gone);
     }
@@ -130,7 +133,7 @@ describe("C-2 old addresses land on the new screens", () => {
     ["#/community-support?tab=links", "#/links"],
     ["#/community-support?tab=announcements", "#/announcements"],
     [`#/community-support?x=1&tab=roadmap&card=${CARD}`, "#/announcements"],
-    [`#/community-support?tab=support&ticket=${CARD}`, `#/support?ticket=${CARD}`],
+    [`#/community-support?tab=support&ticket=${CARD}`, "#/work-board?support=open"], // [TEST-MOD #4677]
     // #4452 §7.2: Brand groups' old Community tab keeps the group and the rest.
     [`#/community?tab=brand-groups&group=${CARD}`, `#/brand-groups?group=${CARD}`],
     [`#/community-support?tab=brand-groups&group=${CARD}`, `#/brand-groups?group=${CARD}`],
@@ -142,7 +145,7 @@ describe("C-2 old addresses land on the new screens", () => {
 
   // [TEST-MOD #4420] Community and Roadmap are retired addresses now; the Feature guide is live.
   it("the new screens, Support and #/email are live addresses", () => {
-    for (const live of ["#/email", "#/email?view=sent", "#/blog?view=editor&post=x", "#/links", "#/brand-groups", "#/brand-groups?group=x", "#/announcements", "#/feature-guide", "#/communications", "#/support", "#/support?tab=team"]) {
+    for (const live of ["#/email", "#/email?view=sent", "#/blog?view=editor&post=x", "#/links", "#/brand-groups", "#/brand-groups?group=x", "#/announcements", "#/feature-guide", "#/communications"]) { // [TEST-MOD #4677] #/support redirects now
       assert.equal(redirectHash(live), null, live);
     }
     assert.equal(isRetiredPageId("email"), false);
@@ -188,7 +191,7 @@ describe("C-4 nobody gains or loses a panel (I-4383-COMMS-ACCESS-UNCHANGED)", ()
   const person = (role, areas, status = "active") => normalizeAccess({ email: `${role}@example.test`, role, status, areas });
   const PERSONAS = {
     owner: person("owner", [AREA.ADMIN_CONSOLE, AREA.TEAM_MANAGE, AREA.CRM, AREA.BETA_LEADS, ...TEAM]),
-    admin: person("admin", [AREA.ADMIN_CONSOLE, AREA.CRM, AREA.BETA_LEADS, ...TEAM]),
+    admin: person("admin", [AREA.ADMIN_CONSOLE, AREA.TEAM_MANAGE, AREA.CRM, AREA.BETA_LEADS, ...TEAM]), // [TEST-MOD #4677] the server gives admins team_manage (#4255)
     partner: person("partner", [AREA.ADMIN_CONSOLE, AREA.TEAM_MANAGE, AREA.CRM, AREA.BETA_LEADS, ...TEAM]),
     growth: person("growth", [AREA.ROLE_HOME, AREA.CRM, AREA.BETA_LEADS, ...TEAM]),
     supportOnly: person("growth", [AREA.ROLE_HOME, COMMUNITY_SUPPORT_AREA, SUPPORT_OPERATIONS_AREA, ...TEAM]),
@@ -221,7 +224,12 @@ describe("C-4 nobody gains or loses a panel (I-4383-COMMS-ACCESS-UNCHANGED)", ()
   const after = (who) => BEFORE[who].filter((id) => !RETIRED.includes(id));
   function panelsAfter(access) {
     const out = [];
-    if (canOpenPage(access, "support")) out.push(...communitySupportTabsForAccess(access, SUPPORT_PAGE_TABS).map((t) => t.id));
+    // [TEST-MOD #4677] the Support page is retired: its inbox is Work's Support panel
+    // (the Support area and admins), its People and roles is Team and roles (admins).
+    const areas = access?.areas || [];
+    const admin = areas.includes(AREA.ADMIN_CONSOLE);
+    if (canOpenPage(access, "work-board") && (admin || areas.includes(SUPPORT_OPERATIONS_AREA))) out.push("support");
+    if (canOpenPage(access, "admin") && admin) out.push("team");
     for (const screen of [...Object.values(COMMUNICATIONS_TAB_PAGES), "feature-guide"]) if (canOpenPage(access, screen)) out.push(screen);
     return out.sort();
   }
@@ -258,10 +266,11 @@ describe("C-4 nobody gains or loses a panel (I-4383-COMMS-ACCESS-UNCHANGED)", ()
     // #4452 §7.2: the Support area keeps Brand groups, now as its own screen.
     assert.deepEqual(menu(PERSONAS.supportOnly).filter((id) => COMMUNICATIONS.some(([c]) => c === id)), ["communications", "email", "blog", "links", "brand-groups", "feature-guide"]);
     assert.deepEqual(menu(PERSONAS.communityOnly).filter((id) => COMMUNICATIONS.some(([c]) => c === id)), ["communications", "email", "blog"]);
-    // [TEST-MOD #4420] Community has no menu entry any more; Support stays.
+    // [TEST-MOD #4677] neither Community nor Support has a menu entry; the Support area finds Support in Work.
     for (const who of ["supportOnly", "communityOnly", "supportAndCommunity"]) {
-      assert.ok(menu(PERSONAS[who]).includes("support") && !menu(PERSONAS[who]).includes("community"), who);
+      assert.ok(!menu(PERSONAS[who]).includes("support") && !menu(PERSONAS[who]).includes("community"), who);
     }
+    assert.ok(menu(PERSONAS.supportOnly).includes("work-board"));
     assert.deepEqual(menu(PERSONAS.noAccess), []);
   });
 });
@@ -271,7 +280,7 @@ describe("C-5 unknown and hostile addresses", () => {
     for (const bad of ["#/__proto__", "#/constructor", "#/support?tab=__proto__", "#/community?tab=constructor", "#/communications?tab=x", "#/support?tab=%E0%A4%A", "", null, undefined, 7]) {
       assert.doesNotThrow(() => redirectHash(bad), String(bad));
     }
-    assert.equal(redirectHash("#/support?tab=__proto__"), null);
+    assert.equal(redirectHash("#/support?tab=__proto__"), "#/work-board?support=open"); // [TEST-MOD #4677]
     assert.equal(redirectHash("#/communications?tab=x"), null);
     const admin = normalizeAccess({ email: "a@example.test", role: "admin", status: "active", areas: [AREA.ADMIN_CONSOLE] });
     const known = NAV_ITEMS.map((i) => i.id);

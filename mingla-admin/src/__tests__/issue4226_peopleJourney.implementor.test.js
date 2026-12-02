@@ -261,8 +261,10 @@ describe("#4226 P2: saved groups, activity, one owner", () => {
     for (const file of walk(SRC)) {
       assert.equal(/profiles_with_segment|derive_user_segment/.test(fs.readFileSync(file, "utf8")), false, path.relative(SRC, file));
     }
-    const modal = read("components/support/NewTicketModal.jsx");
-    assert.match(modal, /\["host", "both"\]\.includes\(person\.app_status \|\| person\.segment\) \? "business" : "explorer"/);
+    // [TEST-MOD #4677] NewTicketModal is retired. New request (Message a host)
+    // finds the host through the same People classifier (searchPeople ->
+    // admin_people_lookup) and the server derives the conversation's segment.
+    assert.match(read("components/ops/RequestForm.jsx"), /await searchPeople\(q\)/);
   });
 });
 

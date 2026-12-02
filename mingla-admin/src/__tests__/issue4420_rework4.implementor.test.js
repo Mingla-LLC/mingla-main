@@ -17,7 +17,8 @@ const read = (rel) => fs.readFileSync(path.join(here, "..", rel), "utf8");
 describe("F1 Open opens, Link here links, nothing claims a link that did not happen", () => {
   const form = read("components/ops/TicketForm.jsx");
   const panel = read("components/support/CreateTicketPanel.jsx");
-  const page = read("pages/SupportDeskPage.jsx");
+  // [TEST-MOD #4677] the Support desk page is retired (Support lives in Work).
+  const deskRetired = !fs.existsSync(path.join(here, "..", "pages/SupportDeskPage.jsx"));
   it("the duplicate notice carries the title so Open can show the ticket", () => {
     const n = ticketDuplicateNotice({ existing: { id: "c1", number: 36, title: "Cannot find my ticket" } }, { hasSource: true });
     assert.equal(n.title, "Cannot find my ticket");
@@ -40,28 +41,17 @@ describe("F1 Open opens, Link here links, nothing claims a link that did not hap
     assert.match(panel, /onLinked=\{\(id\) => \{[^\n]*setDone\(\{ number: null, id \}\)[^\n]*onLinked\?\.\(id\)/);
   });
   it("the page shows the ticket summary for Open and reloads labels only on a real link", () => {
-    assert.match(page, /onOpenTicket=\{\(info\) => leaveSide\(\{ kind: "summary"/);
-    assert.match(page, /onLinked=\{\(\) => \{ void loadLinked\(tickets\); \}\}/);
+    // [TEST-MOD #4677] the desk page that wired this is retired.
+    assert.equal(deskRetired, true);
     assert.doesNotMatch(read("components/support/TicketSummaryPanel.jsx"), /Linked to/);
   });
 });
 
+// [TEST-MOD #4677] F2 tested the Support desk page's side panel, which is
+// retired with the page (Support lives in Work's Support panel).
 describe("F2 every close path uses the one discard decision", () => {
-  const page = read("pages/SupportDeskPage.jsx");
-  it("no side-panel close calls setSide(null) directly any more", () => {
-    const direct = (page.match(/setSide\(null\)/g) || []).length;
-    // only the decision itself (leaveSide uses setSide(next)) and switchSelection's already-decided close remain
-    assert.equal(direct, 1, "just switchSelection's close after its own decision");
-    assert.match(page, /if \(e\.key === "Escape" && !e\.defaultPrevented\) leaveSide\(null\)/);
-    assert.match(page, /data-side-backdrop="" onClick=\{\(\) => leaveSide\(null\)\}/);
-    assert.match(page, /<CreateTicketPanel[\s\S]{0,200}onClose=\{\(\) => leaveSide\(null\)\}/);
-    assert.match(page, /<TicketSummaryPanel linked=\{side\.linked\} onClose=\{\(\) => leaveSide\(null\)\}/);
-  });
-  it("leaveSide asks through sidePanelOnSwitch and keeps the form when the person cancels", () => {
-    const body = page.slice(page.indexOf("const leaveSide"), page.indexOf("const loadLinked"));
-    assert.match(body, /sidePanelOnSwitch\(\{ sideKind: open\?\.kind \|\| null, dirty: createDirtyRef\.current, same: false \}\)/);
-    assert.match(body, /decision === "ask" && !window\.confirm\(DISCARD_TICKET_WORDS\)\) return false/);
-    assert.ok(body.indexOf("return false") < body.indexOf("setSide(next)"), "the form is kept before anything closes");
+  it("the Support desk page it guarded is retired", () => {
+    assert.equal(fs.existsSync(path.join(here, "..", "pages/SupportDeskPage.jsx")), false);
   });
 });
 
@@ -79,8 +69,8 @@ describe("F5 the details line when names are hidden", () => {
   });
   it("the panel and page wire it", () => {
     assert.match(read("components/support/TicketPanel.jsx"), /customerFallbackLine\(\{ hasCustomer: Boolean\(ticket\.requester_user_id\), namesHidden \}\)/);
-    assert.match(read("pages/SupportDeskPage.jsx"), /setNamesHidden\(lookups\.missing\.includes\("people"\)\)/);
-    assert.match(read("pages/SupportDeskPage.jsx"), /namesHidden=\{namesHidden\}/);
+    // [TEST-MOD #4677] the desk page that passed namesHidden is retired.
+    assert.equal(fs.existsSync(path.join(here, "..", "pages/SupportDeskPage.jsx")), false);
   });
 });
 

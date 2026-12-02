@@ -7,6 +7,7 @@ import { Button } from "../../../src/components/ui/Button";
 import { color, edge, radius, space } from "../../../src/constants/designSystem";
 import { useAuth } from "../../../src/context/AuthContext";
 import { acceptReferralInvite } from "../../../src/services/referralInviteService";
+import { describeUserFacingError } from "../../../src/utils/paidPublishGuards";
 
 export default function ReferralInviteRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
@@ -25,7 +26,7 @@ export default function ReferralInviteRoute(): React.ReactElement {
       await acceptReferralInvite(token);
       setState("done");
     } catch (error) {
-      setDetail(error instanceof Error ? error.message : "Try again.");
+      setDetail(describeUserFacingError(error, { screen: "join_referral_accept", fallback: "We couldn't accept this invite. Try again." }));
       setState("error");
     }
   };

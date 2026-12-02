@@ -585,8 +585,9 @@ const RULES = [
   //      (issue_3645_cancelled_event_keeps_date_and_badge…)
   has("Ek-pill-label", F.statusPill, 'if (cancelled) return "CANCELLED";',
     "a cancelled event is not an ended one"),
+  // #4677 added a trailing `betweenDates` prop, so the pin stops after `cancelled = false`.
   ordered("Ek-pill-cancelled-first", F.statusPill, [
-    "> = ({ status, cancelled = false }) => {",
+    "> = ({ status, cancelled = false",
     "if (cancelled) {",
     'if (status === "live") {',
   ], "cancelled wins over every other state"),

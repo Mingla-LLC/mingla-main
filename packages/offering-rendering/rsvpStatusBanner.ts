@@ -14,7 +14,8 @@
  *
  * Precedence (first match wins):
  *   invalid / missing start      → null (render nothing rather than guess)
- *   now >= end                   → "Ended"
+ *   now >= end                   → "Ended" (issue #4677 C: no end time means
+ *                                  the end of the start's local day)
  *   now >= start                 → "Happening now"
  *   guest list full + waitlist   → "Guest list full · Join the waitlist"
  *   guest list full, no waitlist → "Guest list full"
@@ -26,6 +27,8 @@
  * Counts are floored, like a countdown clock: 1 day 23 hours reads "1 day", and
  * the unit only changes once a whole unit has elapsed.
  */
+
+import { endOfLocalDayMs } from "./eventPhase.ts";
 
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -49,6 +52,8 @@ export interface RsvpStatusBannerInput {
   startAtUtc: string | null | undefined;
   /** The event's master end instant (ISO 8601 with offset). */
   endAtUtc: string | null | undefined;
+  /** issue #4677 C — event zone, used only when there is no end time. */
+  timezone?: string | null;
   nowMs: number;
   /** Confirmed-going headcount has reached the RSVP capacity. */
   capacityFull: boolean;
@@ -64,6 +69,21 @@ const parseInstant = (value: string | null | undefined): number | null => {
   if (typeof value !== "string" || value.trim().length === 0) return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
+};
+
+/**
+ * issue #4677 C — the effective end: the stored end when it is after the
+ * start, else the end of the start's local day (never "Happening now" forever).
+ */
+const effectiveEndMs = (
+  startMs: number,
+  endAtUtc: string | null | undefined,
+  timezone: string | null | undefined,
+): number => {
+  const endMs = parseInstant(endAtUtc);
+  return endMs !== null && endMs > startMs
+    ? endMs
+    : endOfLocalDayMs(startMs, timezone);
 };
 
 /** "Starts in 3 days" / "Starts in 1 hour" / "Starts in 12 minutes" / "Starting soon". */
@@ -82,10 +102,10 @@ export const resolveRsvpStatusBanner = (
 ): RsvpStatusBanner | null => {
   const startMs = parseInstant(input.startAtUtc);
   if (startMs === null || !Number.isFinite(input.nowMs)) return null;
-  const endMs = parseInstant(input.endAtUtc);
+  const endMs = effectiveEndMs(startMs, input.endAtUtc, input.timezone);
   const now = input.nowMs;
 
-  if (endMs !== null && endMs > startMs && now >= endMs) {
+  if (now >= endMs) {
     return { kind: "ended", label: "Ended" };
   }
   if (now >= startMs) {
@@ -115,15 +135,18 @@ export const resolveRsvpStatusBanner = (
  * tab or a clock jump self-corrects within a minute.
  */
 export const rsvpStatusBannerRefreshDelayMs = (
-  input: Pick<RsvpStatusBannerInput, "startAtUtc" | "endAtUtc" | "nowMs">,
+  input: Pick<
+    RsvpStatusBannerInput,
+    "startAtUtc" | "endAtUtc" | "nowMs" | "timezone"
+  >,
 ): number => {
   const startMs = parseInstant(input.startAtUtc);
   if (startMs === null) return 60_000;
-  const endMs = parseInstant(input.endAtUtc);
+  const endMs = effectiveEndMs(startMs, input.endAtUtc, input.timezone);
   const now = input.nowMs;
   const clamp = (ms: number): number => Math.min(60_000, Math.max(1_000, ms));
   if (now >= startMs) {
-    return endMs !== null && endMs > now ? clamp(endMs - now) : 60_000;
+    return endMs > now ? clamp(endMs - now) : 60_000;
   }
   const until = startMs - now;
   const unit = until >= DAY_MS ? DAY_MS : until >= HOUR_MS ? HOUR_MS : MINUTE_MS;

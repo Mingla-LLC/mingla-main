@@ -1,0 +1,17 @@
+{
+  "_comment": "issue #4677 C — fixtures shared by the TS phase function and the SQL classifier issue_3426_offering_schedule. Each case: occurrences (start/end UTC, valid), now, expected SQL section (happening_now | upcoming | past).",
+  "cases": [
+    { "name": "single, before start", "now": "2026-12-06T18:00:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"]], "sql": "upcoming" },
+    { "name": "single, at start", "now": "2026-12-06T19:00:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"]], "sql": "happening_now" },
+    { "name": "single, during", "now": "2026-12-06T22:30:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"]], "sql": "happening_now" },
+    { "name": "single, exactly at end", "now": "2026-12-07T00:00:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"]], "sql": "past" },
+    { "name": "single, 1 min after end", "now": "2026-12-07T00:01:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"]], "sql": "past" },
+    { "name": "prod row 29 Nov, checked 30 Nov 10:00", "now": "2026-11-30T10:00:00Z", "occurrences": [["2026-11-29T23:00:00Z", "2026-11-30T04:00:00Z"]], "sql": "past" },
+    { "name": "multi, between dates", "now": "2026-12-07T12:00:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"], ["2026-12-13T19:00:00Z", "2026-12-14T00:00:00Z"]], "sql": "upcoming" },
+    { "name": "multi, second date running", "now": "2026-12-13T20:00:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"], ["2026-12-13T19:00:00Z", "2026-12-14T00:00:00Z"]], "sql": "happening_now" },
+    { "name": "multi, all over", "now": "2026-12-20T00:00:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"], ["2026-12-13T19:00:00Z", "2026-12-14T00:00:00Z"]], "sql": "past" },
+    { "name": "multi, overlapping running", "now": "2026-12-06T23:30:00Z", "occurrences": [["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"], ["2026-12-06T23:00:00Z", "2026-12-07T03:00:00Z"]], "sql": "happening_now" },
+    { "name": "multi, before all", "now": "2026-12-01T00:00:00Z", "occurrences": [["2026-12-13T19:00:00Z", "2026-12-14T00:00:00Z"], ["2026-12-06T19:00:00Z", "2026-12-07T00:00:00Z"]], "sql": "upcoming" },
+    { "name": "offset input", "now": "2026-12-06T18:30:00Z", "occurrences": [["2026-12-06T19:00:00+01:00", "2026-12-07T01:00:00+01:00"]], "sql": "happening_now" }
+  ]
+}

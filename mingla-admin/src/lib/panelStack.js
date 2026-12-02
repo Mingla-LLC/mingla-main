@@ -6,13 +6,18 @@
 // Hosts and creators). Panel two is the item a link inside panel one points
 // at, named `side=<kind>:<id>`, so a reload or a pasted link reopens both.
 //
+// #4677: up to three panels. Panel three is the item a link inside panel two
+// (or panel three) points at, named `third=<kind>:<id>`. It only counts while
+// panel two is open, so an old two-panel address reads exactly as before.
+//
 // Whatever is in the address is untrusted: a value that is not plainly
 // well-formed is dropped here and the panel simply does not open.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What panel two can show. */
-export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "drafts", "brand", "thread"]);
+// #4677: `request` is a Support request (a ticket card), drawn by Work.
+export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "drafts", "brand", "thread", "request"]);
 
 /**
  * #4270 W7: a Brand group's side panel also opens a brand's own Calendar
@@ -22,6 +27,16 @@ export const BRAND_GROUP_SIDE_KINDS = Object.freeze([...SIDE_KINDS, "calendar"])
 
 /** Below this width panel two covers panel one, with a Back button (D10). */
 export const PANEL_NARROW_PX = 1024;
+
+/**
+ * #4677: from this width three panels dock side by side. Between
+ * PANEL_NARROW_PX and this, panel three is drawn over panel two (with Back);
+ * below PANEL_NARROW_PX each panel covers the one before it (with Back).
+ */
+export const PANEL_WIDE_PX = 1600;
+
+/** The most panels a page shows at once. */
+export const PANEL_MAX = 3;
 
 /** The words of a kind, for "Open full page" and the Back button. */
 export const SIDE_KIND_WORDS = Object.freeze({
@@ -35,6 +50,7 @@ export const SIDE_KIND_WORDS = Object.freeze({
   brand: "brand",
   calendar: "calendar",
   thread: "thread",
+  request: "request",
 });
 
 function validId(kind, id) {
@@ -74,6 +90,54 @@ export function parseSide(search, kinds = SIDE_KINDS) {
     return null;
   }
   return parseSideValue(params.get("side"), kinds);
+}
+
+/** #4677: panel three named in a query string; null unless panel two is open too. */
+export function parseThird(search, kinds = SIDE_KINDS) {
+  if (!parseSide(search, kinds)) return null;
+  let params;
+  try {
+    params = new URLSearchParams(typeof search === "string" ? search : "");
+  } catch {
+    return null;
+  }
+  return parseSideValue(params.get("third"), kinds);
+}
+
+/** #4677: the same query string with panel three set (or removed with null). */
+export function withThird(search, side, kinds = SIDE_KINDS) {
+  const params = new URLSearchParams(typeof search === "string" ? search : "");
+  const value = sideValue(side, kinds);
+  if (value) params.set("third", value);
+  else params.delete("third");
+  return params.toString();
+}
+
+/**
+ * #4677: which panel a link opens into. A link in the page or panel one opens
+ * panel two (and closes three); a link in panel two or three opens panel three.
+ */
+export function targetSlot(fromSlot) {
+  return Number(fromSlot) >= 2 ? 3 : 2;
+}
+
+/**
+ * #4677: which panels show at a screen tier ("narrow" | "mid" | "wide").
+ * `present` is { 1, 2, 3 } booleans; `over` draws panel two over panel one at
+ * every width (Hosts and creators). Returns { 1, 2, 3 } booleans: a panel that
+ * is present but not shown stays mounted, hidden.
+ */
+export function visiblePanels(present, tier, over = false) {
+  const has = { 1: !!present?.[1], 2: !!present?.[2], 3: !!present?.[3] && !!present?.[2] };
+  const show = { ...has };
+  if (over && has[1] && has[2]) show[1] = false;
+  const top = has[3] ? 3 : has[2] ? 2 : has[1] ? 1 : 0;
+  if (tier === "narrow") {
+    for (const slot of [1, 2, 3]) show[slot] = has[slot] && slot === top;
+  } else if (tier === "mid" && has[3]) {
+    show[2] = false;
+  }
+  return show;
 }
 
 /** The same query string with panel two set (or removed with null). */
@@ -130,6 +194,9 @@ export function sideHref(side) {
       return s.id === "all" ? "#/drafts" : `#/drafts?record=${s.id}`;
     case "brand":
       return `#/brands?brandId=${s.id}`;
+    // #4677: a Support request opens beside the Support list in Work.
+    case "request":
+      return `#/work-board?support=open&side=request:${s.id}`;
     default:
       return "";
   }
@@ -141,7 +208,8 @@ export function sideHref(side) {
  */
 export function linkSide(link) {
   if (!link || typeof link !== "object") return null;
-  const kind = { host: "host", creator: "creator", event: "event", expected: "expected", content: "content", card: "card", work_card: "card" }[link.kind];
+  // #4677: a linked brand opens beside too.
+  const kind = { host: "host", creator: "creator", brand: "brand", event: "event", expected: "expected", content: "content", card: "card", work_card: "card" }[link.kind];
   return kind ? cleanSide({ kind, id: link.id }) : null;
 }
 

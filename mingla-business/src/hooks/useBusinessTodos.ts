@@ -347,7 +347,13 @@ export function useBusinessTodos(): BusinessTodo[] {
   );
 
   // #4111 D4 — one "Reply to {name}" row per enquiry waiting on the team.
-  const enquiries = useBrandEnquiries("open", { enabled: isAuthReady === true });
+  // #4677 D — only the selected brand's enquiries (Home reads as that brand).
+  const enquiryBrandId =
+    currentBrand !== null && !isBrandResolving ? currentBrand.id : null;
+  const enquiries = useBrandEnquiries("open", {
+    enabled: isAuthReady === true && enquiryBrandId !== null,
+    brandId: enquiryBrandId,
+  });
   const enquiryItems = enquiries.data?.items;
   const enquiryTodos = useMemo(
     () => brandEnquiryTodos(enquiryItems ?? []),

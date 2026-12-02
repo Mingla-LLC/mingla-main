@@ -138,11 +138,12 @@ describe("#3645 — what the host reads", () => {
     expect(ask).toBeGreaterThan(press);
   });
 
-  test("what an event host saw BEFORE: the last-resort copy quotes the code", () => {
+  test("#4677: even the last-resort copy never quotes the code", () => {
     const spy = jest.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      // This is why every surface asks the terms question first.
-      expect(describeUnmappedPublishGuard("mingla_tos_not_accepted")).toContain("mingla_tos_not_accepted");
+      // Every surface still asks the terms question first; the fallback is
+      // plain words and a reference, never the server's token.
+      expect(describeUnmappedPublishGuard("mingla_tos_not_accepted")).not.toContain("mingla_tos_not_accepted");
     } finally {
       spy.mockRestore();
     }
@@ -223,7 +224,8 @@ describe("#3645 — every publish surface offers the sheet before anything else"
       "(reason) => setToast(organiserTermsUnresolvedCopy(reason)),",
       "return;",
       "if (handlePaidPublishGuard(code)) {",
-      "experience: ${code}`",
+      // #4677 A — the fallback no longer prints the code; it is the wording owner.
+      "describeUserFacingError(code, {",
     ]);
   });
 

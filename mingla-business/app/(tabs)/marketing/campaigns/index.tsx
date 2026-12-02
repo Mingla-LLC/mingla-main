@@ -39,6 +39,7 @@ import {
   groupCampaignRows,
 } from "../../../../src/features/marketing/campaignListGroups";
 import type { CampaignStatus } from "../../../../src/types/marketing";
+import { describeUserFacingError } from "../../../../src/utils/paidPublishGuards";
 
 export default function MarketingCampaignsRoute(): React.ReactElement {
   const router = useRouter();
@@ -116,7 +117,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
       setPendingDelete(null);
       await campaignsQuery.refetch();
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "Couldn't delete. Try again in a moment.");
+      setDeleteError(describeUserFacingError(err, { screen: "marketing_campaigns_delete", fallback: "Couldn't delete. Try again in a moment." }));
     } finally {
       setDeleting(false);
     }

@@ -279,7 +279,8 @@ describe("#3355 Wave D — What Ari remembers", () => {
       await (dialog().props.onConfirm as () => Promise<void>)();
     });
     expect(dialog().props.visible).toBe(true);
-    expect(String(dialog().props.errorMessage)).toMatch(/Couldn't delete the note: offline/);
+    expect(String(dialog().props.errorMessage)).toMatch(/^Couldn't delete the note\. Try again\. We've told the team\. Reference [A-Z0-9]{6}\.$/); // #4677 A — no raw text
+    expect(String(dialog().props.errorMessage)).not.toContain("offline");
     expect(mockAlert).not.toHaveBeenCalled();
     r.unmount();
   });

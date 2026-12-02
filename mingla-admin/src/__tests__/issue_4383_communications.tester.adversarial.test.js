@@ -92,12 +92,21 @@ function landedBefore(access, page, tab) {
 // Support inbox) are no panels any more, and the Feature guide is a screen
 // with the access its tab had. Every surviving panel keeps the frozen rule.
 const RETIRED = ["enquiry-reports", "ideas", "moderation", "product", "questions", "roadmap"];
-const survivingBefore = (access) => panelsBefore(access).filter((t) => !RETIRED.includes(t));
+// [TEST-MOD #4677] the Support page is retired: its inbox is Work's Support
+// panel and People and roles is Team and roles (team_manage, which the server
+// gives every role that holds admin_console). The "team" panel is compared
+// only where team_manage is held.
+const survivingBefore = (access) => panelsBefore(access).filter((t) => !RETIRED.includes(t) && (t !== "team" || (access?.areas || []).includes(AREA.TEAM_MANAGE)));
 const COMMS_SCREENS = ["email", "blog", "links", "announcements", "brand-groups", "feature-guide"]; // #4452 §7.2: + Brand groups; #4420: + Feature guide
 const KNOWN = [...NAV_ITEMS.map((i) => i.id), "home"];
 function panelsAfter(access) {
   const out = new Set();
-  if (canOpenPage(access, "support")) communitySupportTabsForAccess(access, SUPPORT_PAGE_TABS).forEach((t) => out.add(t.id));
+  // [TEST-MOD #4677] Support: Work's Support panel; People and roles: Team and roles.
+  const areas = access?.areas || [];
+  const active = access?.status === "active";
+  const admin = active && areas.includes(AREA.ADMIN_CONSOLE);
+  if (active && (admin || areas.includes(SUPPORT_OPERATIONS_AREA)) && (canOpenPage(access, "work-board") || admin)) out.add("support");
+  if (admin && canOpenPage(access, "admin")) out.add("team");
   for (const screen of COMMS_SCREENS) if (canOpenPage(access, screen)) out.add(screen);
   return [...out].sort();
 }
@@ -145,13 +154,8 @@ describe("X-1 every server-reachable person opens exactly the panels they opened
 
   it("the only menu change is the Support entry, and only for people with no community_support area", () => {
     for (const { label, access } of everyone()) {
-      const before = oldCanOpen(access, "support");
-      const after = menuIds(access).includes("support");
-      if (before !== after) {
-        assert.equal(after, false, `${label}: Support appeared`);
-        assert.equal(access.areas.includes(COMMUNITY_SUPPORT_AREA), false, `${label}: lost Support while holding community_support`);
-        assert.equal(access.areas.includes(AREA.ADMIN_CONSOLE), false, label);
-      }
+      // [TEST-MOD #4677] the Support entry is retired for everyone (Support lives in Work).
+      assert.equal(menuIds(access).includes("support"), false, `${label}: Support entry (retired, #4677)`);
       assert.equal(menuIds(access).includes("community"), false, `${label}: Community entry (retired, #4420)`);
     }
   });
@@ -195,12 +199,15 @@ describe("X-2 every old address lands on the panel iff the person could open it 
       // nothing at all, before and after (resolveRoute); the server never sends that.
       if (access.status !== "active" || !homePageFor(access)) continue;
       // [TEST-MOD #4420] ideas and product are retired tabs (no panel to land on).
-      for (const [page, tab] of [["support", "support"], ["support", "team"], ["community", "brand-groups"], ["community", "feature-guide"]]) {
+      for (const [page, tab] of [["community", "brand-groups"], ["community", "feature-guide"]]) {
         const was = landedBefore(access, page, tab);
         const { panel } = landedAfter(access, `#/${page}?tab=${tab}`);
         if (was === tab) assert.equal(panel, tab, `${label} ${page}?tab=${tab}`);
         else assert.notEqual(panel, tab, `${label} ${page}?tab=${tab}`);
       }
+      // [TEST-MOD #4677] the Support page's own tabs moved: the inbox to Work, People and roles to Team and roles.
+      assert.equal(landedAfter(access, "#/support?tab=support").next, "#/work-board?support=open", label);
+      assert.equal(landedAfter(access, "#/support?tab=team").next, "#/admin", label);
     }
   });
   it("other query values survive, in any order", () => {
@@ -246,7 +253,7 @@ describe("X-4 hostile addresses", () => {
     }
   });
   it("a moved tab on the wrong page is not redirected to a screen", () => {
-    assert.equal(redirectHash("#/support?tab=announcements"), null);
+    assert.equal(redirectHash("#/support?tab=announcements"), "#/work-board?support=open"); // [TEST-MOD #4677] the Support page is retired
     // [TEST-MOD #4420] Community is retired, so every Community address is rewritten; Email opens Email.
     assert.equal(redirectHash("#/community?tab=email"), "#/email");
   });
