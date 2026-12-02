@@ -111,6 +111,18 @@ import {
   type StayPlaceScheduleMode,
 } from "./stayAvailabilityContracts";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import { stayMutationCopy } from "./stayMutationCopy";
+import {
+  STAY_TEXT_LIMITS,
+  stayBulkNamesStillToCreate,
+  stayCharCounter,
+  stayDraftLengthProblems,
+  stayLengthProblemCopy,
+  stayOfferingDraftKey,
+  type StayOfferingDraftFields,
+} from "./stayOfferingDraft";
+import { removeStayDraft } from "./stayDraftStorage";
+import { useStayOfferingDraft } from "./useStayOfferingDraft";
 
 const FILTERS: readonly { id: StayInventoryFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -141,38 +153,9 @@ const normalizeList = (values: readonly string[]): string[] => [
   ...new Set(values.map((item) => item.trim()).filter(Boolean)),
 ];
 
-function mutationCopy(error: unknown): string {
-  const code = error instanceof Error ? error.message : "";
-  if (code.includes("stay_version_conflict")) {
-    return "This Stay changed elsewhere. Reload before trying again.";
-  }
-  // #4691 — switching between "Any one will do" and "Each one is named", or
-  // lowering the count, is refused while guests are booked into the old shape.
-  if (code.includes("stay_inventory_has_bookings")) {
-    return "This has upcoming bookings, so it can't switch between named and unnamed yet. Try again once those stays are over.";
-  }
-  if (code.includes("stay_room_count_below_bookings")) {
-    return "More of these are already booked on some nights than the new count. Keep the count at least as high as those bookings.";
-  }
-  if (
-    code.includes("paid_currency_not_ready") ||
-    code.includes("stay_currency_required")
-  ) {
-    return "Connect a bank or choose the brand’s draft currency first.";
-  }
-  if (code.includes("currency_mismatch")) {
-    return "The price must use this brand’s currency.";
-  }
-  if (code.includes("forbidden")) {
-    return "Your staff permission does not allow this change.";
-  }
-  if (code.includes("stay_publish_incomplete")) {
-    // #4420 round 3: the server also refuses a room or place while the Stay
-    // itself is not published, which no readiness row lists. Say what to do.
-    return "Publish the Stay first. After that, this needs a cover photo, a price, a policy, a description and open availability.";
-  }
-  return "That change did not save. Check your connection and try again.";
-}
+// #4718 — the refusal copy lives in `stayMutationCopy.ts`, where it is proved,
+// and only a real transport failure mentions the connection.
+const mutationCopy = stayMutationCopy;
 
 /**
  * #1501 §3 — THE TERMINOLOGY CONTRACT. Approved by Seth 2026-08-03, verbatim.
@@ -673,6 +656,7 @@ function LabeledInput({
   keyboardType,
   testID,
   editable = true,
+  maxChars,
 }: {
   label: string;
   /**
@@ -690,7 +674,16 @@ function LabeledInput({
   keyboardType?: "default" | "numeric" | "decimal-pad";
   testID: string;
   editable?: boolean;
+  /**
+   * #4718 — the database's limit for this text. A counter appears from 80% of
+   * it and turns to a warning past it. Deliberately NOT `maxLength`: a hard
+   * cap silently cuts a pasted description, losing its end; the host keeps
+   * all of it and trims it themselves, and the save says how much to cut.
+   */
+  maxChars?: number;
 }): React.ReactElement {
+  const counter =
+    maxChars === undefined ? null : stayCharCounter(value.trim(), maxChars);
   return (
     // `-field` suffix: the WRAPPER carries the axis measure, and the axis
     // regression proof has to read the wrapper, not the input (#1501 §1.4).
@@ -721,6 +714,16 @@ function LabeledInput({
         ]}
         testID={testID}
       />
+      {counter ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={`${counter.label} characters${counter.over ? ", too long" : ""}`}
+          style={[styles.fieldHelper, styles.charCounter, counter.over && styles.warning]}
+          testID={`${testID}-counter`}
+        >
+          {counter.label}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -855,6 +858,12 @@ export function OfferingEditor({
     resultCopyRef.current = copy;
     setResultCopy(copy);
   };
+  // #4718 — set once the draft hook is called (below the dirty signature);
+  // the save's callbacks run long after, so they always reach the live one.
+  const commitDraftRef = useRef<() => void>(() => undefined);
+  // #4718 — bumped when a refused save re-reads the room, so the draft is
+  // rewritten against the version the server moved to.
+  const [, setSyncedAfterError] = useState(0);
 
   const save = useMutation({
     // #1501 (spec §7 open question 2) — `resultCopy` was WRITE-ONCE. A bulk
@@ -873,6 +882,28 @@ export function OfferingEditor({
       }
       if (canManageFinance && Number(price) > 0 && currencyCode === null) {
         throw new Error("stay_currency_required");
+      }
+      // #4718 — refuse text the database would refuse, here, with the exact
+      // amount to cut, instead of a round trip that ended in "check your
+      // connection".
+      const tooLong = stayDraftLengthProblems({
+        bulk,
+        name,
+        bulkNames,
+        description,
+        feeLabel,
+        unitNames,
+        sendsFeeLabel:
+          canManageFinance &&
+          feeLabel.trim().length > 0 &&
+          Number(feeAmount) > 0 &&
+          currencyCode !== null,
+        sendsUnitNames: canManageInventory && namedUnitsActive,
+      });
+      if (tooLong.length > 0) {
+        const lengthError = new Error(stayLengthProblemCopy(tooLong[0]));
+        lengthError.name = "StayTextTooLong";
+        throw lengthError;
       }
       const parsedUnits = normalizeList(unitNames);
       // D-5 (approved): "How many you have" is DERIVED from the named list, so
@@ -1083,6 +1114,10 @@ export function OfferingEditor({
           showResult(
             `${response.job.succeeded_count} created; ${response.job.failed_count} need review. Nothing was auto-published.`,
           );
+          // #4718 — only the names that failed stay in the form (and in the
+          // kept draft): pressing "Create drafts" again, or a restored draft,
+          // must never create the others twice.
+          setBulkNames(stayBulkNamesStillToCreate(names, response.items));
         }
         const refreshed = await manageStayInventory<StayInventorySnapshot>({
           action: "get",
@@ -1099,7 +1134,31 @@ export function OfferingEditor({
     },
     onSuccess: (inventory) => {
       queryClient.setQueryData(stayInventoryKeys.detail(venueId), inventory);
-      if (resultCopyRef.current === null) onClose();
+      if (resultCopyRef.current === null) {
+        // #4718 — everything landed: the kept draft goes, for good.
+        commitDraftRef.current();
+        onClose();
+      }
+    },
+    onError: (error) => {
+      // #4718 — editing a saved room is several writes, and each one that
+      // lands moves the room's version on. When a later one is refused, read
+      // the room again so the kept draft follows the version the server is
+      // really at; otherwise the host's own half-save would make their draft
+      // look out of date the next time they open it.
+      const refusedHere =
+        error instanceof Error &&
+        (error.name === "StayTextTooLong" ||
+          ["name_required", "named_units_incomplete", "stay_currency_required"].includes(
+            error.message,
+          ));
+      if (!existing || refusedHere) return;
+      void manageStayInventory<StayInventorySnapshot>({ action: "get", venueId })
+        .then((inventory) => {
+          queryClient.setQueryData(stayInventoryKeys.detail(venueId), inventory);
+          setSyncedAfterError((tick) => tick + 1);
+        })
+        .catch(() => undefined);
     },
   });
   const removeMedia = useMutation({
@@ -1160,7 +1219,9 @@ export function OfferingEditor({
   };
 
   const localValidation =
-    save.error instanceof Error &&
+    save.error instanceof Error && save.error.name === "StayTextTooLong"
+      ? save.error.message
+      : save.error instanceof Error &&
     ["name_required", "named_units_incomplete"].includes(save.error.message)
       ? save.error.message === "name_required"
         ? "Add a name for every Room or Place."
@@ -1257,6 +1318,73 @@ export function OfferingEditor({
     containerWidth: editorWidth,
   });
   const showRail = layout.showRail;
+
+  // ── #4718 — the host's work is kept on this device ───────────────────────
+  // Every field the host can type or pick, as the draft stores it. Removed
+  // photos are not here: removing one is already saved on the server.
+  const draftFields: StayOfferingDraftFields = {
+    kind,
+    bulk,
+    name,
+    bulkNames,
+    description,
+    quantity,
+    capacity,
+    maxGuests,
+    price,
+    feeLabel,
+    feeAmount,
+    policy,
+    noShowPercent,
+    amenities,
+    unitNames,
+    confirmationMode,
+    namedUnits,
+    sharedCapacity,
+    overnightOnly,
+    media,
+  };
+  const applyDraftFields = (fields: StayOfferingDraftFields): void => {
+    setKind(fields.kind);
+    setBulk(fields.bulk);
+    setName(fields.name);
+    setBulkNames(fields.bulkNames);
+    setDescription(fields.description);
+    setQuantity(fields.quantity);
+    setCapacity(fields.capacity);
+    setMaxGuests(fields.maxGuests);
+    setPrice(fields.price);
+    setFeeLabel(fields.feeLabel);
+    setFeeAmount(fields.feeAmount);
+    setPolicy(fields.policy);
+    setNoShowPercent(fields.noShowPercent);
+    setAmenities(fields.amenities);
+    setUnitNames(fields.unitNames);
+    setConfirmationMode(fields.confirmationMode);
+    setNamedUnits(fields.namedUnits);
+    setSharedCapacity(fields.sharedCapacity);
+    setOvernightOnly(fields.overnightOnly);
+    setMedia(fields.media);
+  };
+  // The saved room's latest version, from the same cache the list (and so the
+  // next open's `existing`) reads: a removed photo or a half-landed save moves
+  // it, and the draft follows.
+  const savedVersion = existing
+    ? (queryClient
+        .getQueryData<StayInventorySnapshot>(stayInventoryKeys.detail(venueId))
+        ?.offerings.find((offering) => offering.id === existing.id)?.version ??
+      existing.version)
+    : null;
+  const keptDraft = useStayOfferingDraft({
+    venueId,
+    offeringId: existing?.id ?? null,
+    fields: draftFields,
+    dirty,
+    currentVersion: savedVersion,
+    currencyCode,
+    apply: applyDraftFields,
+  });
+  commitDraftRef.current = keptDraft.commit;
 
   const saveCta = (
     <Button
@@ -1446,6 +1574,39 @@ export function OfferingEditor({
           details.
         </Text>
       ) : null}
+      {keptDraft.note ? (
+        <View
+          accessibilityRole="alert"
+          style={styles.draftNote}
+          testID="stay-offering-draft-note"
+        >
+          <Text style={styles.helper}>
+            {keptDraft.note.kind === "stale"
+              ? "This changed since you last edited it, so your unsaved edits from then weren’t brought back."
+              : keptDraft.note.moneyDropped
+                ? "We kept what you typed on this device. The brand’s currency changed since, so enter the price and fee again."
+                : "We kept what you typed on this device. Nothing is saved until you save."}
+          </Text>
+          <View style={styles.draftNoteActions}>
+            {keptDraft.note.kind === "restored" ? (
+              <Button
+                label="Start over"
+                variant="secondary"
+                size="sm"
+                onPress={keptDraft.startOver}
+                testID="stay-offering-draft-start-over"
+              />
+            ) : null}
+            <Button
+              label="OK"
+              variant="ghost"
+              size="sm"
+              onPress={keptDraft.dismissNote}
+              testID="stay-offering-draft-note-dismiss"
+            />
+          </View>
+        </View>
+      ) : null}
       <View
         style={layout.body}
         testID="stay-offering-layout"
@@ -1541,6 +1702,7 @@ export function OfferingEditor({
                   kind === "room" ? "Ocean-view double" : "Pool cabana"
                 }
                 editable={canManageInventory}
+                maxChars={STAY_TEXT_LIMITS.name}
                 testID="stay-offering-name"
               />
             )}
@@ -1553,6 +1715,7 @@ export function OfferingEditor({
               placeholder="What guests are reserving"
               multiline
               editable={canManageInventory}
+              maxChars={STAY_TEXT_LIMITS.description}
               testID="stay-offering-description"
             />
             <ChipInput
@@ -1760,6 +1923,7 @@ export function OfferingEditor({
                   value={feeLabel}
                   onChangeText={setFeeLabel}
                   placeholder="Resort fee"
+                  maxChars={STAY_TEXT_LIMITS.feeLabel}
                   testID="stay-offering-fee-label"
                 />
                 <LabeledInput
@@ -2507,6 +2671,15 @@ export function StayInventoryManager({
    * button on the surface that has no second chance.
    */
   const closeEditor = (): void => {
+    // #4718 — every deliberate close (discarded, nothing changed, or saved)
+    // ends the kept draft. A crash, a reload or the app being killed never
+    // reaches here, which is exactly when the draft must survive. The
+    // editor's own pending write is cancelled when it unmounts.
+    if (editor !== null) {
+      void removeStayDraft(
+        stayOfferingDraftKey(venueId, editor === "new" ? null : editor.id),
+      );
+    }
     setEditor(null);
     setEditorDirty(false);
     setDiscardOpen(false);
@@ -3084,6 +3257,17 @@ const styles = StyleSheet.create({
   },
   error: { ...type.small, color: color.danger },
   warning: { ...type.small, color: color.warning },
+  // #4718 — the character counter under a limited text field.
+  charCounter: { textAlign: "right" },
+  // #4718 — "We kept what you typed" above the form.
+  draftNote: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+    padding: space[3],
+    gap: space[2],
+  },
+  draftNoteActions: { flexDirection: "row", gap: space[2] },
   ready: {
     ...type.small,
     color: color.success,
