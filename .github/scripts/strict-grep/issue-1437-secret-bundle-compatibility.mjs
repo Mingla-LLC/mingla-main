@@ -37,7 +37,9 @@ const paths = {
 
 const EXPECTED_DELIVERY_RUNTIME_CLOSURE = [
   ["attendance-claim-backfill", false],
-  ["brand-paystack-onboard", true],
+  // #4711: brand-paystack-onboard left the closure. Adding a bank always runs
+  // the idempotent hold-cutover stamp, so it no longer reads the Paystack
+  // onboard-flip bundle field.
   ["brand-stripe-onboard", true],
   ["event-cancel-refund-fanout", false],
   ["guest-roster-actions", true],
@@ -228,7 +230,7 @@ function closureViolations(repoRoot) {
   const expectedNames = EXPECTED_DELIVERY_RUNTIME_CLOSURE.map(([name]) => name);
   const result = deriveDeliveryRuntimeClosure(trackedProductionFunctionFiles(repoRoot));
   const failures = compareClosure(result, expectedNames);
-  if (result.derived.length !== 19 || expectedNames.length !== 19) {
+  if (result.derived.length !== 18 || expectedNames.length !== 18) {
     failures.push(
       `runtime_closure:locked_count_mismatch:derived_${result.derived.length}:expected_${expectedNames.length}`,
     );
@@ -377,7 +379,6 @@ export function violations(files) {
   const paystackOnboard = files.paystackOnboard ?? "";
   for (
     const token of [
-      'import { resolvePaystackPayoutHoldOnboardFlip }',
       "await attemptPaystackOnboardStamp(",
       '"stamp_payout_hold_cutover"',
       "p_stripe_account_id: null",

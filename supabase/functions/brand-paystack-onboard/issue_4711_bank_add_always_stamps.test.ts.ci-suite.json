@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/brand-paystack-onboard/issue_4711_bank_add_always_stamps.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4711-bank-add-always-stamps",
+  "profile": "deno-2-unit"
+}

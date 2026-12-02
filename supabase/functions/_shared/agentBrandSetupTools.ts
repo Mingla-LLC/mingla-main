@@ -20,6 +20,7 @@ import type { AgentTool, AgentToolDefinition } from "./agentToolHelpers.ts";
 import { invokeFn, isUuid, ToolError } from "./agentToolHelpers.ts";
 import { payoutRailFor } from "./payoutCountries.ts";
 import { brandSetupRoute } from "./readinessCatalog.ts";
+import { logError } from "./structuredLog.ts";
 
 /** Countries whose name alone is ambiguous: always asked back as a choice (AR-4). */
 export const AMBIGUOUS_COUNTRY_NAMES: Readonly<Record<string, readonly string[]>> =
@@ -88,14 +89,9 @@ export async function executeSetBrandPayoutCountry(
   if (saved.payout_country !== rail.country) {
     throw new ToolError("PAYOUT_COUNTRY_NOT_SAVED", "The bank country didn't save, so nothing is shown as done.");
   }
-  let nigeriaPayoutsReady = true;
   if (rail.provider === "paystack") {
     // The Nigerian rail's payout-hold stamp (sell before a bank exists).
-    try {
-      await invokeFn(client, "brand-paystack-onboard", { action: "select_provider", brand_id: args.brand_id });
-    } catch (_error) {
-      nigeriaPayoutsReady = false;
-    }
+    await selectNigerianProviderOrThrow(client, String(args.brand_id));
   }
   return {
     brand_id: args.brand_id,
@@ -103,9 +99,39 @@ export async function executeSetBrandPayoutCountry(
     country_name: rail.name,
     currency: saved.default_currency ?? rail.currency,
     payout_provider: rail.provider,
-    ...(nigeriaPayoutsReady ? {} : { follow_up: "Finish the bank step in setup to turn on Nigerian payouts." }),
     next: { route: brandSetupRoute(String(args.brand_id), "pay") },
   };
+}
+
+export const NIGERIA_PAYMENTS_NOT_READY_MESSAGE =
+  "Nigeria is saved as the bank country, but online payments for this brand aren't ready yet. Mingla has been told and will fix it, so there's nothing the host needs to do.";
+
+/**
+ * #4711 — select_provider stamps the Nigerian payout-hold cutover, which is
+ * what lets the brand sell online. It is tried twice; a second failure is a
+ * server error (logged to monitoring) and a ToolError, never a success.
+ */
+async function selectNigerianProviderOrThrow(
+  client: SupabaseClient,
+  brandId: string,
+): Promise<void> {
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await invokeFn(client, "brand-paystack-onboard", { action: "select_provider", brand_id: brandId });
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  logError("ari_nigeria_select_provider_failed", lastError, {
+    fn: "set_brand_payout_country",
+    brandId,
+    attempts: 2,
+  });
+  throw new ToolError("NIGERIA_PAYMENTS_NOT_READY", NIGERIA_PAYMENTS_NOT_READY_MESSAGE, {
+    user_reason: "Online payments for this brand aren't ready yet. Mingla has been told.",
+  });
 }
 
 interface ChecklistItem {

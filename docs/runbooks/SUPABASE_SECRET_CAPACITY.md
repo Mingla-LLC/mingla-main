@@ -198,6 +198,10 @@ after all 19 pass may the bundle be transformed value-blindly to exact schema v3
 Paystack field false and all six pre-existing controls unchanged. Activation is a separate
 post-#1845 operation.
 
+Since #4711, `brand-paystack-onboard` no longer reads `paystack_payout_hold_onboard_flip`: adding a bank always
+runs the idempotent hold-cutover stamp. The guarded runtime closure is now 18 functions. The bundle field stays
+in schema v3 because the strict parser must keep accepting the live bundle.
+
 ### #2241 exact-90 readiness reconciliation
 
 `supabase/function-env.contract.json` is the checked inventory for every production Edge

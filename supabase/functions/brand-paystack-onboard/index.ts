@@ -66,7 +66,6 @@ import {
   hmacPaystackAccountFingerprint,
   saveBrandPaystackRecipient,
 } from "./recipient.ts";
-import { resolvePaystackPayoutHoldOnboardFlip } from "../_shared/secretBundle.ts";
 import { evaluateBusinessNativeVersion } from "../_shared/appVersionPolicy.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -1253,10 +1252,15 @@ export const brandPaystackOnboardHandler = async (
       }, 500);
     }
 
+    // #4711 — adding a bank always stamps the hold cutover, exactly like
+    // select_provider. A delivery flag used to gate this (dark_skip), which
+    // left a bank-ready brand unable to collect online when the earlier
+    // select_provider stamp had not landed. The stamp RPC is idempotent: an
+    // already-stamped brand records skipped_already_stamped and nothing else.
     let stampReconciliationStartedAt: number | null = null;
     await attemptPaystackOnboardStamp(
       {
-        resolveEnabled: resolvePaystackPayoutHoldOnboardFlip,
+        resolveEnabled: () => true,
         randomUuid: () => crypto.randomUUID(),
         stamp: async (attemptId) => {
           return await supabase.rpc(
