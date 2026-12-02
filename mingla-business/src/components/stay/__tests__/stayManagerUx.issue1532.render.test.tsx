@@ -302,6 +302,8 @@ import {
   reserveSheetTitle,
 } from "../../venue/venueReserveCopy";
 import { StayChipRow } from "../StayChipRow";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import { StayInventoryManager } from "../StayInventoryManager";
 // #4691 — the Stay workspace is retired; its Overview card and Settings form
 // live on as the hotel readiness card and Settings › Stay rules.
@@ -383,9 +385,14 @@ function renderedText(tree: RenderTree): string {
     .join(" | ");
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   mockIsWideDesktop = false;
   mockSettingsVersion = 3;
+  // #4718 — an editor unmounted mid-edit keeps its draft on the device (that
+  // is the feature); every case here starts on a device with none. The last
+  // case's unmount may still be writing: let it land, then clear.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await AsyncStorage.clear();
 });
 
 // ===========================================================================

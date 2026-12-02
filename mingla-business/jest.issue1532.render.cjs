@@ -26,7 +26,11 @@ module.exports = {
       { configFile: path.join(businessRoot, "jest.orch1118.babel.cjs") },
     ],
   },
-  testMatch: ["**/__tests__/stayManagerUx.issue1532.render.test.tsx"],
+  testMatch: [
+    "**/__tests__/stayManagerUx.issue1532.render.test.tsx",
+    // #4718 — the editor keeps the host's work on the device (same mounts).
+    "**/__tests__/stayOfferingDraft.issue4718.render.test.tsx",
+  ],
   transformIgnorePatterns: [
     "node_modules/(?!(jest-)?react-native|@react-native|@react-native-community|test-renderer|react-clone-referenced-element|@react-native-async-storage|expo|@expo|react-native-safe-area-context|@gorhom|react-native-svg|lucide-react-native|react-native-keyboard-controller)",
   ],
@@ -36,6 +40,16 @@ module.exports = {
     "^\\./venueHostScreens$": path.join(businessRoot, "jest.issue4490.venue-host-owner-stub.cjs"),
     "^\\./venueGuestScreens$": path.join(businessRoot, "jest.issue4490.venue-guest-owner-stub.cjs"),
     "^expo-haptics$": path.join(businessRoot, "jest.orch1147r2.haptics-stub.cjs"),
+    // #4718 — the shipped AsyncStorage jest mock, so the kept-draft proofs
+    // read and write real (in-memory) storage instead of a missing module.
+    "^@react-native-async-storage/async-storage$": path.join(
+      businessRoot,
+      "node_modules",
+      "@react-native-async-storage",
+      "async-storage",
+      "jest",
+      "async-storage-mock.js",
+    ),
     "^expo-blur$": path.join(businessRoot, "jest.orch1147r2.blur-stub.cjs"),
     "^react-native-gesture-handler$": path.join(
       businessRoot,
