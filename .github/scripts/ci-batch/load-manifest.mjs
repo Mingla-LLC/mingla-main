@@ -586,7 +586,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4718 stay constraint names (on top of main 50d8c2270c): registered the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories (no migration); re-sealed.
 // #3281 S8: listed migration 20281228003281 after 20281225004677 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
 // #3281 switch-on: listed migration 20281228013281 after 20281228003281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
-export const BOOTSTRAP_SHA256 = "eeb75283ef76b9cf4d9ed22aa4a7a22f8663d8973c84f175f369f78841bbf85a";
+// #3281 experience writer: listed migration 20281228023281 after 20281228013281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
+export const BOOTSTRAP_SHA256 = "3766e4e896a53ba26bcb2fdc41da71bcf2e3234a5f6d274b18a8d1164a9f8378";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
