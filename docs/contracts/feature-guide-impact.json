@@ -1140,7 +1140,7 @@
         "mingla-business/src/hooks/useStayRoomAction.ts",
         "mingla-business/src/services/stayInventoryService.ts",
         "mingla-business/src/types/stayInventory.ts",
-        "supabase/migrations/20281223024691_issue_4691_room_lifecycle.sql"
+        "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql"
       ]
     },
     {
@@ -2515,7 +2515,8 @@
         "mingla-admin/src/components/LoginScreen.jsx",
         "mingla-admin/src/components/InviteSetupScreen.jsx",
         "supabase/migrations/20281130014571_issue_4571_w1_people_and_goals.sql",
-        "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql"
+        "supabase/migrations/20281220004571_issue_4571_auto_card_routes_save.sql",
+        "supabase/migrations/20281225004677_issue_4677_work_board_cost.sql"
       ]
     },
     {
@@ -4249,7 +4250,17 @@
         "mingla-business/src/components/stay/StayChipRow.tsx",
         "mingla-business/src/components/stay/StayInventoryManager.tsx",
         "mingla-business/src/components/stay/stayInventoryPresentation.ts",
-        "mingla-business/src/components/stay/stayLayoutContracts.ts"
+        "mingla-business/src/components/stay/stayLayoutContracts.ts",
+        "mingla-business/src/components/stay/stayDraftStorage.ts",
+        "mingla-business/src/components/stay/stayOwnWrites.ts",
+        "mingla-business/src/components/stay/stayMutationCopy.ts",
+        "mingla-business/src/components/stay/stayOfferingDraft.ts",
+        "mingla-business/src/components/stay/useStayOfferingDraft.ts",
+        "mingla-business/src/services/stayInventoryService.ts",
+        "mingla-business/src/types/stayInventory.ts",
+        "mingla-business/src/utils/clearStayOfferingDrafts.ts",
+        "mingla-business/src/utils/stayOfferingDraftStorageKey.ts",
+        "supabase/functions/manage-stay-inventory/index.ts"
       ]
     },
     {

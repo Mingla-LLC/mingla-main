@@ -453,3 +453,155 @@ for (
     assertObjectMatch(await response.json(), { kind: "error", code });
   });
 }
+
+// #4718 — a real CHECK constraint violation (a description over 5,000
+// characters, a name over 120) is the host's input: a 422 that names the
+// field, never a 500 the editor can only explain as "check your connection",
+// and never the database's own text.
+async function refuseWith(error: { code: string; message: string }) {
+  return await handleManageStayInventory(
+    new Request("http://local/manage-stay-inventory", {
+      method: "POST",
+      headers: { authorization: "Bearer test-token" },
+      body: JSON.stringify({
+        action: "create_offering",
+        venueId,
+        payload: { kind: "room", name: "Suite" },
+      }),
+    }),
+    {
+      createRpcClient: () => ({
+        rpc: () => Promise.resolve({ data: null, error }),
+      }),
+    },
+  );
+}
+
+for (
+  const [constraint, field] of [
+    ["stay_offerings_description_check", "description"],
+    ["stay_offerings_name_check", "name"],
+    ["stay_units_name_check", "unit_name"],
+    ["stay_fee_versions_label_check", "fee_label"],
+    ["stay_policy_versions_cancellation_policy_check", "policy"],
+    ["stay_offerings_quantity_check", "quantity"],
+    ["stay_offerings_capacity_check", "capacity"],
+    ["stay_offerings_min_guests_check", "max_guests"],
+    // The real name: a check over two columns is `<table>_check`.
+    ["stay_offerings_check", "max_guests"],
+  ]
+) {
+  Deno.test(`#4718 ${constraint} is a 422 naming ${field}`, async () => {
+    const table = constraint.split("_check")[0];
+    const response = await refuseWith({
+      code: "23514",
+      message:
+        `new row for relation "${table}" violates check constraint "${constraint}"`,
+    });
+    const body = await response.json();
+    assertEquals(response.status, 422);
+    assertObjectMatch(body, {
+      kind: "error",
+      code: "stay_value_out_of_range",
+      field,
+    });
+    assertEquals(JSON.stringify(body).includes("violates"), false);
+    assertEquals(JSON.stringify(body).includes(constraint), false);
+  });
+}
+
+Deno.test("#4718 an unlisted constraint is still a 422, with no field", async () => {
+  const response = await refuseWith({
+    code: "23514",
+    message:
+      'new row for relation "stay_offerings" violates check constraint "stay_offering_kind_shape"',
+  });
+  const body = await response.json();
+  assertEquals(response.status, 422);
+  assertEquals(body.code, "stay_value_out_of_range");
+  assertEquals("field" in body, false);
+});
+
+Deno.test("#4718 a named refusal raised with 23514 keeps its own code", async () => {
+  // The guards raise e.g. `stay_unit_quantity_exceeded` USING ERRCODE 23514;
+  // the new mapping must never swallow them.
+  for (
+    const code of [
+      "stay_unit_quantity_exceeded",
+      "stay_named_unit_not_allowed",
+    ]
+  ) {
+    const response = await refuseWith({ code: "23514", message: code });
+    assertEquals(response.status, 422);
+    assertEquals((await response.json()).code, code);
+  }
+});
+
+Deno.test("#4718 a 23514 without Postgres's constraint text stays a 500", async () => {
+  // Only Postgres's own wording proves a real constraint; anything else is
+  // still an unexplained server failure, logged as before.
+  const response = await refuseWith({ code: "23514", message: "boom" });
+  assertEquals(response.status, 500);
+  assertEquals((await response.json()).code, "internal_error");
+});
+
+Deno.test("#4718 text the database cannot store is a 422 the host can act on", async () => {
+  for (const code of ["22P05", "22021"]) {
+    const response = await refuseWith({
+      code,
+      message: "unsupported Unicode escape sequence",
+    });
+    const body = await response.json();
+    assertEquals(response.status, 422);
+    assertEquals(body.code, "stay_text_unsupported_characters");
+    assertEquals(JSON.stringify(body).includes("Unicode"), false);
+  }
+});
+
+Deno.test("#4718 constraint-like text under another code stays a 500", async () => {
+  // Only 23514 is a check violation; a foreign-key or not-null failure that
+  // also names a constraint is a server fault, not the host's input.
+  for (const code of ["23503", "23502", "XX000"]) {
+    const response = await refuseWith({
+      code,
+      message:
+        'new row for relation "stay_offerings" violates check constraint "stay_offerings_name_check"',
+    });
+    assertEquals(response.status, 500);
+    assertEquals((await response.json()).code, "internal_error");
+  }
+});
+
+Deno.test("#4718 every out-of-range refusal leaves a structured trace", async () => {
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (line: string) => void lines.push(line);
+  try {
+    await refuseWith({
+      code: "23514",
+      message:
+        'new row for relation "stay_offerings" violates check constraint "stay_offering_kind_shape" DETAIL: Failing row contains (secret text)',
+    });
+    await refuseWith({
+      code: "22P05",
+      message: "unsupported Unicode escape sequence",
+    });
+  } finally {
+    console.warn = original;
+  }
+  const events = lines.map((line) => JSON.parse(line));
+  assertObjectMatch(events[0], {
+    event: "stay_inventory_refusal",
+    code: "stay_value_out_of_range",
+    field: null,
+    constraint: "stay_offering_kind_shape",
+    dbCode: "23514",
+  });
+  assertEquals(typeof events[0].requestId, "string");
+  assertEquals(lines[0].includes("secret text"), false);
+  assertObjectMatch(events[1], {
+    event: "stay_inventory_refusal",
+    code: "stay_text_unsupported_characters",
+    dbCode: "22P05",
+  });
+});

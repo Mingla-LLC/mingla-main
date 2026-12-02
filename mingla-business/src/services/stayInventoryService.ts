@@ -30,10 +30,19 @@ async function stayInventoryError(error: {
     try {
       const body = (await (context as Response).json()) as {
         code?: string;
+        field?: string;
         message?: string;
       };
       if (typeof body.code === "string") {
-        return new Error(body.code);
+        // #4718 — a check-constraint refusal names its field
+        // ("stay_value_out_of_range:description") so the editor can say which
+        // field is too long. Callers match codes with `includes`, so the
+        // suffix never hides the code.
+        return new Error(
+          typeof body.field === "string" && /^[a-z_]+$/.test(body.field)
+            ? `${body.code}:${body.field}`
+            : body.code,
+        );
       }
     } catch {
       // Preserve the provider-safe fallback below.

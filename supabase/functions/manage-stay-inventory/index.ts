@@ -173,6 +173,40 @@ function json(status: number, body: Record<string, unknown>): Response {
   });
 }
 
+/**
+ * #4718 — the Stay tables' CHECK constraints (a name of 1–120 characters, a
+ * description of up to 5,000, a fee label of up to 80, counts in range) used to
+ * reach the host as a 500 `internal_error`, which the editor could only explain
+ * as a connection problem. A check violation is the host's input, not a server
+ * fault: it is a 422 that names the field, and it never echoes database text.
+ * Postgres names an inline column check `<table>_<column>_check`.
+ */
+const CHECK_CONSTRAINT_NAME = /violates check constraint "([a-z0-9_]+)"/;
+const STAY_CHECK_FIELDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^stay_offerings_name_check$/, "name"],
+  [/^stay_offerings_description_check$/, "description"],
+  [/^stay_offerings_summary_check$/, "summary"],
+  [/^stay_units_name_check$/, "unit_name"],
+  [/^stay_fee_versions_label_check$/, "fee_label"],
+  [/^stay_policy_versions_cancellation_policy_check$/, "policy"],
+  [/^stay_offerings_quantity_check$/, "quantity"],
+  [/^stay_offerings_capacity_check$/, "capacity"],
+  [/^stay_offerings_min_guests_check$/, "max_guests"],
+  // `max_guests BETWEEN min_guests AND 1000` names two columns, so Postgres
+  // calls it `<table>_check`; it is the only such check on stay_offerings.
+  [/^stay_offerings_check$/, "max_guests"],
+];
+
+/** The editor field a Stay check violation refers to, or null when unknown. */
+export function stayCheckViolationField(
+  message: string | undefined,
+): string | null {
+  const constraint = message?.match(CHECK_CONSTRAINT_NAME)?.[1] ?? null;
+  if (constraint === null) return null;
+  return STAY_CHECK_FIELDS.find(([pattern]) => pattern.test(constraint))?.[1] ??
+    null;
+}
+
 function errorResponse(
   error: RpcError,
   requestId: string,
@@ -236,6 +270,52 @@ function errorResponse(
     // match it had; the Host app opens the acceptance sheet on this code.
     "mingla_tos_not_accepted",
   ].find((code) => raw.includes(code));
+  // #4718 — named refusals above also use SQLSTATE 23514, so only a REAL
+  // constraint violation (Postgres's own message) that matched no named code
+  // becomes `stay_value_out_of_range`.
+  if (
+    known === undefined &&
+    error.code === "23514" &&
+    CHECK_CONSTRAINT_NAME.test(raw)
+  ) {
+    const field = stayCheckViolationField(raw);
+    // The constraint NAME only (never the row text): a field-less refusal is
+    // a check the editor cannot point at, which usually means our own bug.
+    console.warn(JSON.stringify({
+      event: "stay_inventory_refusal",
+      code: "stay_value_out_of_range",
+      field,
+      constraint: raw.match(CHECK_CONSTRAINT_NAME)?.[1] ?? null,
+      dbCode: error.code,
+      requestId,
+    }));
+    return json(422, {
+      kind: "error",
+      code: "stay_value_out_of_range",
+      ...(field === null ? {} : { field }),
+      message: "stay value out of range",
+      requestId,
+    });
+  }
+  // #4718 — text Postgres cannot store (a NUL character, a lone half of an
+  // emoji pasted from another app) is also the host's input, not our fault.
+  if (
+    known === undefined &&
+    (error.code === "22P05" || error.code === "22021")
+  ) {
+    console.warn(JSON.stringify({
+      event: "stay_inventory_refusal",
+      code: "stay_text_unsupported_characters",
+      dbCode: error.code,
+      requestId,
+    }));
+    return json(422, {
+      kind: "error",
+      code: "stay_text_unsupported_characters",
+      message: "stay text unsupported characters",
+      requestId,
+    });
+  }
   const code = known ?? "internal_error";
   const status = code === "unauthorized"
     ? 401

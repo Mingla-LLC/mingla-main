@@ -239,6 +239,8 @@ export interface StayPolicyRecord {
 export interface StayMediaRecord {
   id: string;
   storage_bucket_id: "brand_covers";
+  /** The uploaded object this photo is (the host snapshot sends every column). */
+  storage_object_id?: string;
   storage_object_name: string;
   alt_text?: string | null;
   sort_order: number;
