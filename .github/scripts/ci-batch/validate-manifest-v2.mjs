@@ -838,8 +838,10 @@ export function phase3dContractDigest(manifest) {
 // #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
-// #4656 picture texts: listed migration 20281224004656 after main's 20281223004677 and 20281223014677 in the #1857, #1931 and #2117 lanes and its pg17 suite in the #1931 and #2117 inventories; merged origin/main 7bf23789e2; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "bf935e0f1d84b7bd81cc40876f723a9437cb695b445956f71cc069b626df3287";
+// #4677 Work board cost fix: listed migration 20281225004677 after 20281223014677 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4718 stay constraint names (on top of main 50d8c2270c): re-sealed after registering the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
+// #4656 picture texts: renumbered its migration to 20281227004656 (above main's 20281225004677) and listed it after 20281225004677 in the #1857, #1931 and #2117 lanes, with its pg17 suite in the #1931 and #2117 inventories; merged origin/main a233a3b631; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "42f9cdda5249f2a6a21d93473511d157ba4a5d980a1ceecf8e4edd252efcd12c";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
@@ -1371,11 +1373,13 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 // [TEST-MOD-APPROVED #4656] Re-banked app-mobile/package.json and package-lock.json: Explorer
 // now declares react-native-get-random-values (already linked in every live binary) and the
 // pure-JS @formatjs/intl-segmenter, and boots from index.js. mingla-business files unchanged.
+// [TEST-MOD-APPROVED #3643] Re-banked both package-lock.json files after the transitive
+// node-forge 1.4.2 -> 1.4.4 security patch; package.json files are unchanged.
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
   "app-mobile/package.json": "b3d7a8eb3ca27ceef058bdf261a7a174c97d69dca6fe5ff5cf9c5f22f49dd6e1",
-  "app-mobile/package-lock.json": "2273b6bc138effb11cb96ce181e8a9aaff172d499771d0cbaec377fa8316f3b1",
+  "app-mobile/package-lock.json": "8768777babc44896611258f563fe71008f54121ca2956f23bede747fdb84a18a",
   "mingla-business/package.json": "e8518598af7c216f02fce5e95e64c934f4a82e174dad41d79b3254654696ec24",
-  "mingla-business/package-lock.json": "e5f3cbcb077454c96de858374c2b6a15e968f276f1710d4601cc0874ff3d70cf",
+  "mingla-business/package-lock.json": "6de2f30af9983e1402cd81da12d7726d952f10e7ba9fd9cc1e993fb6b5db9e72",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other

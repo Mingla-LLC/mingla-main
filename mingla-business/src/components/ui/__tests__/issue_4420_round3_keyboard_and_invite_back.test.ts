@@ -111,11 +111,16 @@ describe("#4420 round 3: Back on the invite step is held only while saving", () 
 
 describe("#4420 round 3: a room's Make live refusal tells the host what to do", () => {
   test("stay_publish_incomplete names publishing the Stay first", () => {
-    const source = read("src/components/stay/StayInventoryManager.tsx");
-    const at = source.indexOf('code.includes("stay_publish_incomplete")');
-    expect(at).toBeGreaterThan(-1);
-    const branch = source.slice(at, at + 400);
-    expect(branch).toMatch(/return "Publish the Stay first\./);
-    expect(source).not.toMatch(/Finish the listed readiness items before making this live\./);
+    // #4718 moved the refusal copy out of the editor into stayMutationCopy,
+    // which the editor, the row's Make live and availability all use; prove
+    // the sentence itself rather than where it sits.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { stayMutationCopy } = require("../../stay/stayMutationCopy") as typeof import("../../stay/stayMutationCopy");
+    expect(stayMutationCopy(new Error("stay_publish_incomplete"))).toMatch(/^Publish the Stay first\./);
+    const editor = read("src/components/stay/StayInventoryManager.tsx");
+    expect(editor).toMatch(/const mutationCopy = stayMutationCopy;/);
+    for (const source of [editor, read("src/components/stay/stayMutationCopy.ts")]) {
+      expect(source).not.toMatch(/Finish the listed readiness items before making this live\./);
+    }
   });
 });
