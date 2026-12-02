@@ -7462,6 +7462,7 @@
       "paths": [
         "mingla-business/src/diagnostics/reportNonFatal.ts",
         "mingla-business/src/diagnostics/userFacingErrorReport.ts",
+        "mingla-business/src/diagnostics/userFacingErrorReporter.ts",
         "mingla-business/src/utils/userFacingErrorWording.ts"
       ]
     },
