@@ -77,6 +77,10 @@ export function useStayOfferingDraft(input: {
   const [note, setNote] = useState<StayDraftNote | null>(null);
   const committedRef = useRef(false);
   const wroteRef = useRef(false);
+  // The base the last write used: when the host's own write moves it, the
+  // draft is rewritten at once, so an app killed in the next moment never
+  // leaves it on the old version (judged stale on the next open).
+  const writtenBaseRef = useRef<number | null | undefined>(undefined);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Sign-out wiped the drafts after this editor opened: write nothing more.
   const wipesAtOpen = useRef(stayDraftWipeCount());
@@ -163,10 +167,13 @@ export function useStayOfferingDraft(input: {
       void removeStayDraft(key);
       return;
     }
+    const baseMoved =
+      writtenBaseRef.current !== undefined && writtenBaseRef.current !== baseVersion;
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       if (committedRef.current || signedOutSinceOpen()) return;
       wroteRef.current = true;
+      writtenBaseRef.current = baseVersion;
       const draft: StayOfferingDraft = {
         savedAt: Date.now(),
         baseVersion,
@@ -174,7 +181,7 @@ export function useStayOfferingDraft(input: {
         fields: JSON.parse(serialized) as StayOfferingDraftFields,
       };
       void writeStayDraft(key, JSON.stringify(draft));
-    }, STAY_DRAFT_WRITE_DELAY_MS);
+    }, baseMoved ? 0 : STAY_DRAFT_WRITE_DELAY_MS);
     // The host's own write (a save that half landed, a removed photo) moves
     // `baseVersion` and rewrites the draft against it, so their own change
     // never makes it "stale"; someone else's change never moves it.

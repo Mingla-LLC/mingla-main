@@ -214,12 +214,15 @@ const EXISTING_ROOM = {
 
 const onClose = jest.fn();
 const onDirtyChange = jest.fn();
-const editor = (existing: typeof EXISTING_ROOM | null = null): React.ReactElement => (
+const editor = (
+  existing: typeof EXISTING_ROOM | null = null,
+  { canManageInventory = true }: { canManageInventory?: boolean } = {},
+): React.ReactElement => (
   <OfferingEditor
     brandId="brand-4718"
     venueId={VENUE}
     existing={existing as never}
-    canManageInventory
+    canManageInventory={canManageInventory}
     canManageFinance
     onClose={onClose}
     onDirtyChange={onDirtyChange}
@@ -568,6 +571,77 @@ describe("#4718 the editor keeps what the host typed", () => {
     await settle();
     expect(input(reopened, "stay-offering-name").props.value).toBe("After photo removal");
     await unmount(reopened);
+  });
+
+  it("two photo removals in a row each send the host's latest own version", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await type(tree, "stay-offering-name", "Two photos out");
+    await settle();
+    for (const [mediaId, version] of [["media-1", 6], ["media-2", 7]] as const) {
+      mockRemoveMedia.mockResolvedValueOnce(landed(version));
+      const removal = removeMediaMutation();
+      await TestRenderer.act(async () => {
+        removal.onSuccess?.(await removal.mutationFn(mediaId as never), mediaId);
+      });
+    }
+    expect(mockRemoveMedia.mock.calls.map((call) => call[0].expectedVersion)).toEqual([5, 6]);
+    await settle();
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(7);
+    await unmount(tree);
+  });
+
+  it("rewrites the draft at once when the host's own write lands (no 300 ms gap)", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await type(tree, "stay-offering-name", "Killed right after");
+    await settle();
+    mockRemoveMedia.mockResolvedValueOnce(landed(6));
+    const removal = removeMediaMutation();
+    await TestRenderer.act(async () => {
+      removal.onSuccess?.(await removal.mutationFn("media-1" as never), "media-1");
+    });
+    // Well inside the 300 ms debounce.
+    await settle(30);
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(6);
+    await unmount(tree);
+  });
+
+  it("a finance-only editor's first write checks the host's own version", async () => {
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM, { canManageInventory: false }));
+    await type(tree, "stay-offering-price", "25000");
+    await settle();
+    // Another device moved the room on; this device learned of it.
+    mockCache = snapshot(8);
+    mockSetPrice.mockRejectedValueOnce(new Error("stay_version_conflict"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow("stay_version_conflict");
+    });
+    expect(mockSetPrice.mock.calls[0][0]).toMatchObject({ expectedVersion: 5 });
+    expect(mockUpdateOffering).not.toHaveBeenCalled();
+    await unmount(tree);
+  });
+
+  it("refuses an over-long room name before sending it", async () => {
+    const tree = await mount(editor());
+    await type(tree, "stay-offering-name", "Suite");
+    await press(tree, "stay-units-named");
+    await type(tree, "stay-unit-names", "r".repeat(121));
+    const field = nodes(tree).find(
+      (node) =>
+        node.props?.testID === "stay-unit-names" &&
+        typeof node.props?.onSubmitEditing === "function",
+    );
+    expect(field).toBeDefined();
+    await TestRenderer.act(() => {
+      ((field as RenderTreeNode).props.onSubmitEditing as () => void)();
+    });
+    await expect(latestSave().mutationFn()).rejects.toThrow(
+      /^The room name “r+…?” is 1 character too long\. Keep each to 120 characters\.$/,
+    );
+    expect(mockCreateOffering).not.toHaveBeenCalled();
+    await unmount(tree);
   });
 
   it("writes nothing back after sign-out wiped the drafts", async () => {
