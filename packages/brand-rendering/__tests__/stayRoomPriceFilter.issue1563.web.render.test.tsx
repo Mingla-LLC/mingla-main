@@ -44,6 +44,16 @@ import { BrandRenderingReact as React } from "../PublicVenueTabs";
 import { formatStayRate } from "../stayGuestMoney";
 import { stayPriceBandLabel } from "../stayRoomPriceFilter";
 
+// #4691 — six room types now also show the guest room search (D5: 4 or more),
+// a react-native-web TextInput whose layout effect reads
+// `document.activeElement`. This lane mounts through react-test-renderer in a
+// node environment (no DOM), so give it the one field it reads. `window` stays
+// undefined, so react-native-web still treats this as a non-DOM render.
+const globalWithDocument = globalThis as { document?: { activeElement: unknown } };
+if (globalWithDocument.document === undefined) {
+  globalWithDocument.document = { activeElement: null };
+}
+
 // `react-dom/server` and `react-test-renderer` ship no type declarations in
 // this workspace, so use the repo's typed-require idiom (same form as the
 // #1484 / #1503 render suites) instead of a bare import that would add a TS7016

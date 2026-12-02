@@ -4,6 +4,7 @@ import type {
   StayGuestCheckoutInput,
   StayQuote,
 } from "@mingla/brand-rendering/stayGuest";
+import type { StayRoomSearchUnit } from "@mingla/brand-rendering/stayRoomSearch";
 import {
   createThemePalette,
   offeringSurfaceStyles,
@@ -16,6 +17,8 @@ import {
   type,
 } from "../../constants/designSystem";
 import { useStaffStayDetail } from "../../hooks/useStaffStayDetail";
+import { useStayFreeUnits } from "../../hooks/useStayFrontDesk";
+import { holdPickedRoom } from "./stayPickedRoomHold";
 import { stayHostChromeTheme } from "./stayHostChromeTheme";
 import {
   StayReservationError,
@@ -93,6 +96,33 @@ export function StayStaffReservationCreateSheet({
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // #4691 D1 — the room staff picked, the dates it was checked for, and what
+  // happened when the reservation tried to hold it.
+  const [pickedUnit, setPickedUnit] = useState<StayRoomSearchUnit | null>(null);
+  const [stayRange, setStayRange] = useState<{ checkIn: string; checkOut: string } | null>(null);
+  const [roomHold, setRoomHold] = useState<{ held: boolean; message: string } | null>(null);
+  const freeUnits = useStayFreeUnits(visible ? venueId : null, stayRange, { enabled: visible });
+  const searchUnits = useMemo<StayRoomSearchUnit[] | null>(
+    () =>
+      freeUnits.data === undefined
+        ? null
+        : freeUnits.data.map((u) => ({
+            unitId: u.unitId,
+            offeringId: u.offeringId,
+            offeringName: u.offeringName,
+            name: u.name,
+            free: u.free,
+            reason: u.reason,
+            guestName: u.guestName,
+          })),
+    [freeUnits.data],
+  );
+  // New dates can make the held room busy: let it go rather than book it blind.
+  useEffect(() => {
+    if (pickedUnit === null || searchUnits === null) return;
+    const now = searchUnits.find((u) => u.unitId === pickedUnit.unitId);
+    if (now === undefined || !now.free) setPickedUnit(null);
+  }, [pickedUnit, searchUnits]);
   // #4420 — Host chrome draws in the app's face (see stayHostChromeTheme).
   const theme = useMemo(() => stayHostChromeTheme(), []);
   const palette = useMemo(() => createThemePalette(theme), [theme]);
@@ -111,6 +141,9 @@ export function StayStaffReservationCreateSheet({
     setCopied(false);
     setSubmitting(false);
     setError(null);
+    setPickedUnit(null);
+    setStayRange(null);
+    setRoomHold(null);
   }, [visible]);
 
   const detailState = detailQuery.isLoading
@@ -172,6 +205,9 @@ export function StayStaffReservationCreateSheet({
         sendSms,
         expectedQuoteVersion: quote.version,
       });
+      if (pickedUnit !== null) {
+        setRoomHold(await holdPickedRoom({ venueId, group, unit: pickedUnit }));
+      }
       setCreated(group);
     } catch (caught) {
       setError(createErrorCopy(caught));
@@ -193,6 +229,14 @@ export function StayStaffReservationCreateSheet({
               ? "Inventory is held for 24 hours while the guest pays through the secure link."
               : "The reservation is confirmed. Payment will be handled by the property."}
           </Text>
+          {roomHold !== null ? (
+            <Text
+              style={roomHold.held ? styles.helper : styles.warning}
+              testID="stay-staff-room-hold"
+            >
+              {roomHold.message}
+            </Text>
+          ) : null}
           {isLink ? (
             <View style={styles.sourceBlock}>
               <Text style={styles.fieldLabel}>Secure guest payment link</Text>
@@ -366,6 +410,19 @@ export function StayStaffReservationCreateSheet({
             errorMessage={error}
             quote={quote}
             onRetry={() => void detailQuery.refetch()}
+            staffRoomSearch={{
+              units: searchUnits,
+              loading: freeUnits.isLoading,
+              pickedUnitId: pickedUnit?.unitId ?? null,
+              onPickUnit: setPickedUnit,
+            }}
+            onRangeChange={(range) =>
+              setStayRange((current) =>
+                current !== null && current.checkIn === range.checkIn && current.checkOut === range.checkOut
+                  ? current
+                  : range,
+              )
+            }
             onSubmit={prepareQuote}
             onConfirmQuote={confirm}
             onEditQuote={() => {
@@ -430,6 +487,7 @@ const styles = StyleSheet.create({
   channelRow: { flexDirection: "row", flexWrap: "wrap", gap: space[1] },
   successPage: { flex: 1, padding: space[7], gap: space[6] },
   linkText: { ...type.small, color: color.accent },
+  warning: { ...type.small, color: color.warningText },
 });
 
 export default StayStaffReservationCreateSheet;

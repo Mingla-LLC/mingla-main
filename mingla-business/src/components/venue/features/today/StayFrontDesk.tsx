@@ -16,11 +16,12 @@
  * Loaded inside the Host venue owner chunk (venueHostScreens.ts).
  */
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { stayRoomBusyLine } from "@mingla/brand-rendering/stayRoomSearch";
 
 import { color, radius, space, type } from "../../../../constants/designSystem";
 import { useResponsiveLayout } from "../../../../hooks/useResponsiveLayout";
-import { useStayFrontDesk, useStayFrontDeskAction } from "../../../../hooks/useStayFrontDesk";
+import { useStayFreeUnits, useStayFrontDesk, useStayFrontDeskAction } from "../../../../hooks/useStayFrontDesk";
 import {
   frontDeskErrorCopy,
   type FrontDeskActionInput,
@@ -44,6 +45,7 @@ import {
   arrivalsToday,
   freeUnitsFor,
   frontDeskGuestName,
+  giveRoomCountLine,
   frontDeskKey,
   frontDeskRowMeta,
   frontDeskTiles,
@@ -52,6 +54,7 @@ import {
   noShowSuccess,
   roomLabel,
   searchFrontDesk,
+  searchGiveRoom,
 } from "./stayFrontDeskModel";
 
 const LazyToast = React.lazy(async () => {
@@ -284,18 +287,26 @@ function GuestRow({
   first,
   chip,
   action,
+  why,
   testID,
 }: {
   guest: FrontDeskGuest;
   first: boolean;
   chip: React.ReactNode;
   action: React.ReactNode;
+  /** #4691 — why this row matched the search (Name, Code or Room). */
+  why?: string;
   testID: string;
 }): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
   const text = (
     <View style={styles.cellText}>
-      <Text style={styles.rowTitle} numberOfLines={1}>{frontDeskGuestName(guest)}</Text>
+      <View style={styles.titleLine}>
+        <Text style={[styles.rowTitle, styles.shrink]} numberOfLines={1}>{frontDeskGuestName(guest)}</Text>
+        {why !== undefined ? (
+          <Pill variant="muted" testID={`${testID}-why`}>{why}</Pill>
+        ) : null}
+      </View>
       <Text style={styles.meta} numberOfLines={1}>
         {guest.reference.length > 0 ? `${shortBookingReference(guest.reference)} · ` : ""}
         {frontDeskRowMeta(guest)}
@@ -323,10 +334,58 @@ function GuestRow({
   );
 }
 
-/** Pick a free room of the guest's room type; picking it gives it. */
+/** A room this guest can't have for these nights, and why (the taken-room hint). */
+interface BusyRoom {
+  unitId: string;
+  name: string;
+  line: string;
+}
+
+/**
+ * The rooms of this guest's room type that are NOT free for the guest's
+ * nights: from `free_units` when staff may read it, else from today's desk.
+ */
+function useBusyRooms(
+  venueId: string | null,
+  day: StayFrontDeskDay | null,
+  guest: FrontDeskGuest | null,
+): BusyRoom[] {
+  const from = guest === null || day === null ? null : guest.checkIn > day.localDate ? guest.checkIn : day.localDate;
+  const freeUnits = useStayFreeUnits(
+    venueId,
+    guest === null || from === null ? null : { checkIn: from, checkOut: guest.checkOut },
+    { offeringId: guest?.offeringId ?? null, enabled: guest !== null },
+  );
+  return useMemo(() => {
+    if (guest === null || day === null) return [];
+    if (freeUnits.data !== undefined) {
+      return freeUnits.data
+        .filter((u) => !u.free && u.offeringId === guest.offeringId)
+        .map((u) => ({
+          unitId: u.unitId,
+          name: u.name,
+          line: stayRoomBusyLine({ ...u, reason: u.reason }),
+        }));
+    }
+    // Fallback: the rooms today's guests already have.
+    return [...day.arriving, ...day.inHouse]
+      .filter((g) => g.unitId !== null && g.offeringId === guest.offeringId && frontDeskKey(g) !== frontDeskKey(guest))
+      .map((g) => {
+        const room = roomLabel(g.unitName) ?? "This room";
+        return {
+          unitId: g.unitId as string,
+          name: g.unitName ?? room,
+          line: `${frontDeskGuestName(g)} ${g.status === "in_house" ? "is in" : "has"} ${room} until ${dayDateLabel(g.checkOut)}.`,
+        };
+      });
+  }, [day, freeUnits.data, guest]);
+}
+
+/** Pick a free room of the guest's room type; picking it gives it. Searchable (#4691). */
 function GiveRoomSheet({
   guest,
   units,
+  busyRooms,
   busy,
   onPick,
   onClose,
@@ -334,12 +393,23 @@ function GiveRoomSheet({
 }: {
   guest: FrontDeskGuest | null;
   units: FrontDeskFreeUnit[];
+  busyRooms: BusyRoom[];
   busy: boolean;
   onPick: (unit: FrontDeskFreeUnit) => void;
   onClose: () => void;
   title: string;
 }): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
+  const [query, setQuery] = useState("");
+  const guestKey = guest === null ? null : frontDeskKey(guest);
+  // A new guest starts a new search.
+  const [searchFor, setSearchFor] = useState<string | null>(guestKey);
+  if (searchFor !== guestKey) {
+    setSearchFor(guestKey);
+    setQuery("");
+  }
+  const searching = query.trim().length > 0;
+  const found = useMemo(() => searchGiveRoom(units, query, busyRooms), [units, query, busyRooms]);
   return (
     <Sheet
       visible={guest !== null}
@@ -361,22 +431,53 @@ function GiveRoomSheet({
             <Text style={styles.meta}>Free a room by checking a guest out, or change the room type in Requests.</Text>
           </View>
         ) : (
-          <View style={styles.unitList}>
-            {units.map((u, index) => (
-              <Pressable
-                key={u.unitId}
-                onPress={() => onPick(u)}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityLabel={`Give ${roomLabel(u.name) ?? u.name}`}
-                style={({ pressed }) => [styles.unitRow, index > 0 ? styles.rowBorder : null, pressed ? styles.pressed : null]}
-                testID={`front-desk-room-option-${u.unitId}`}
-              >
-                <Text style={styles.rowTitle}>{roomLabel(u.name) ?? u.name}</Text>
-                <Text style={styles.meta}>Free for this stay</Text>
-              </Pressable>
-            ))}
-          </View>
+          <>
+            <Input
+              value={query}
+              onChangeText={setQuery}
+              variant="search"
+              placeholder="Room number or name"
+              accessibilityLabel="Find a free room"
+              clearable
+              testID="front-desk-room-search"
+            />
+            <Text style={styles.meta} testID="front-desk-room-count">
+              {giveRoomCountLine(found.units.length, units.length, searching)}
+            </Text>
+            {found.taken !== null ? (
+              <Banner
+                tone="warning"
+                title={found.taken.line}
+                body="It can't be given for these nights."
+                testID="front-desk-room-taken"
+              />
+            ) : null}
+            {found.units.length === 0 && found.taken === null ? (
+              <View style={styles.empty} testID="front-desk-room-search-empty">
+                <Text style={styles.emptyTitle}>No free room matches "{query.trim()}"</Text>
+                <Text style={styles.meta}>Check the number, or clear the search.</Text>
+              </View>
+            ) : found.units.length > 0 ? (
+              <ScrollView style={styles.unitScroll} keyboardShouldPersistTaps="handled">
+                <View style={styles.unitList}>
+                  {found.units.map((u, index) => (
+                    <Pressable
+                      key={u.unitId}
+                      onPress={() => onPick(u)}
+                      disabled={busy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Give ${roomLabel(u.name) ?? u.name}`}
+                      style={({ pressed }) => [styles.unitRow, index > 0 ? styles.rowBorder : null, pressed ? styles.pressed : null]}
+                      testID={`front-desk-room-option-${u.unitId}`}
+                    >
+                      <Text style={styles.rowTitle}>{roomLabel(u.name) ?? u.name}</Text>
+                      <Text style={styles.meta}>Free for this stay</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+            ) : null}
+          </>
         )}
       </View>
     </Sheet>
@@ -398,6 +499,7 @@ export function StayFrontDeskToday({ brandId, venueId }: DeskProps): React.React
   const [noShow, setNoShow] = useState<FrontDeskGuest | null>(null);
   const [inHouseOpen, setInHouseOpen] = useState(false);
   const size = sizeFor(isWideDesktop);
+  const busyRooms = useBusyRooms(venueId, query.data ?? null, picking);
 
   if (query.error?.code === "front_desk_forbidden") return null;
 
@@ -605,6 +707,7 @@ export function StayFrontDeskToday({ brandId, venueId }: DeskProps): React.React
       <GiveRoomSheet
         guest={picking}
         units={picking === null ? [] : freeUnitsFor(day, picking)}
+        busyRooms={busyRooms}
         busy={busy}
         title="Give a room"
         onClose={() => setPicking(null)}
@@ -646,6 +749,7 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
     () => (query.data === undefined ? null : searchFrontDesk(query.data, search)),
     [query.data, search],
   );
+  const busyRooms = useBusyRooms(venueId, query.data ?? null, picking);
 
   if (query.error?.code === "front_desk_forbidden") return null;
 
@@ -685,8 +789,8 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
         value={search}
         onChangeText={setSearch}
         variant="search"
-        placeholder="Guest name or booking code"
-        accessibilityLabel="Find a room guest"
+        placeholder="Guest, booking code or room"
+        accessibilityLabel="Find a booking"
         clearable
         testID="front-desk-checkin-search"
       />
@@ -695,7 +799,9 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
         {found.arriving.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>{searching ? "No arrival matches" : "Nobody arriving today"}</Text>
-            {searching ? <Text style={styles.meta}>Check the spelling, or the booking code.</Text> : null}
+            {searching ? (
+              <Text style={styles.meta}>Try the surname, the last 4 of the booking code, or the room number.</Text>
+            ) : null}
           </View>
         ) : (
           found.arriving.map((g, index) => {
@@ -707,6 +813,7 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
                 key={key}
                 guest={g}
                 first={index === 0}
+                why={found.why[key]}
                 testID={`front-desk-checkin-arriving-${key}`}
                 chip={
                   <RoomChip guest={g} canChange disabled={busy} onPick={() => setPicking(g)} testID={`front-desk-checkin-arriving-${key}`} />
@@ -762,6 +869,7 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
                 key={key}
                 guest={g}
                 first={index === 0}
+                why={found.why[key]}
                 testID={`front-desk-checkin-in-house-${key}`}
                 chip={<RoomChip guest={g} canChange={false} disabled onPick={() => undefined} testID={`front-desk-checkin-in-house-${key}`} />}
                 action={
@@ -791,6 +899,7 @@ export function StayFrontDeskCheckIn({ brandId, venueId }: DeskProps): React.Rea
       <GiveRoomSheet
         guest={picking}
         units={picking === null ? [] : freeUnitsFor(day, picking)}
+        busyRooms={busyRooms}
         busy={busy}
         title={picking !== null && picking.unitId !== null ? "Change room" : "Give a room"}
         onClose={() => setPicking(null)}
@@ -881,6 +990,8 @@ const styles = StyleSheet.create({
   rowActions: { flexDirection: "row", alignItems: "center", gap: space[2] },
   rowBorder: { borderTopWidth: 1, borderTopColor: color.line },
   cellText: { flex: 1, minWidth: 0, gap: 2 },
+  titleLine: { flexDirection: "row", alignItems: "center", gap: space[2] },
+  shrink: { flexShrink: 1 },
   chipCell: { width: 150, alignItems: "flex-start" },
   actionCell: { width: 280, alignItems: "flex-end" },
   arrivalActions: { flexDirection: "row", alignItems: "center", gap: space[2] },
@@ -926,6 +1037,7 @@ const styles = StyleSheet.create({
     borderColor: color.line,
     overflow: "hidden",
   },
+  unitScroll: { flexGrow: 0, flexShrink: 1 },
   unitRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 48, paddingHorizontal: space[4] },
   pressed: { backgroundColor: color.fill.pressed },
 });

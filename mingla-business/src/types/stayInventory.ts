@@ -126,7 +126,10 @@ export type StayInventoryAction =
   | "upsert_place_schedule"
   | "materialize_place_windows"
   | "upsert_place_windows"
-  | "resolve_currency_reconciliation";
+  | "resolve_currency_reconciliation"
+  // #4691 — one room's lifecycle, and which named rooms are free for dates.
+  | "room_action"
+  | "free_units";
 
 export interface StayInventorySnapshot {
   venue: {
@@ -247,7 +250,8 @@ export interface StayUnitRecord {
   id: string;
   name: string;
   external_reference?: string | null;
-  status: "active" | "paused" | "archived";
+  /** #4691 — `out_of_service`: off sale for a while, QR code kept. */
+  status: "active" | "paused" | "out_of_service" | "archived";
   version: number;
 }
 

@@ -24,6 +24,10 @@ import {
   type StayFrontDeskDay,
   type StayFrontDeskError,
 } from "../services/stayFrontDeskService";
+import {
+  fetchStayFreeUnits,
+  type StayFreeUnit,
+} from "../services/stayInventoryService";
 import { stayInventoryKeys } from "./useStayInventory";
 import { stayStaffReservationKeys } from "./useStayStaffReservations";
 
@@ -102,5 +106,54 @@ export function useStayFrontDeskAction(
         void queryClient.invalidateQueries({ queryKey: stayFrontDeskKeys.all(brandId, venueId) });
       }
     },
+  });
+}
+
+// ------------------------------------------------------------------ #4691
+// Which named rooms are free for a date range: the Give a room sheet's
+// taken-room hint and the staff reservation's room search. Allowed for staff
+// the front desk allows or who manage Stay inventory; a refusal is not
+// retried, and both screens work without it.
+
+export const stayFreeUnitKeys = {
+  all: ["stay-free-units"] as const,
+  range: (venueId: string, checkIn: string, checkOut: string, offeringId: string | null) =>
+    ["stay-free-units", venueId, checkIn, checkOut, offeringId ?? "all"] as const,
+};
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Named rooms and whether each is free for [checkIn, checkOut). Disabled until both dates are real. */
+export function useStayFreeUnits(
+  venueId: string | null,
+  range: { checkIn: string; checkOut: string } | null,
+  options: { offeringId?: string | null; enabled?: boolean } = {},
+): UseQueryResult<StayFreeUnit[], Error> {
+  const { isAuthReady } = useAuth();
+  const offeringId = options.offeringId ?? null;
+  const enabled =
+    isAuthReady &&
+    options.enabled !== false &&
+    venueId !== null &&
+    venueId.length > 0 &&
+    range !== null &&
+    DATE.test(range.checkIn) &&
+    DATE.test(range.checkOut) &&
+    range.checkIn < range.checkOut;
+  return useQuery<StayFreeUnit[], Error>({
+    queryKey: enabled
+      ? stayFreeUnitKeys.range(venueId as string, range!.checkIn, range!.checkOut, offeringId)
+      : (["stay-free-units", "disabled"] as const),
+    enabled,
+    staleTime: 15_000,
+    // A refusal (no permission) stays a refusal; the screens work without it.
+    retry: false,
+    queryFn: () =>
+      fetchStayFreeUnits({
+        venueId: venueId as string,
+        checkIn: range!.checkIn,
+        checkOut: range!.checkOut,
+        offeringId,
+      }),
   });
 }
