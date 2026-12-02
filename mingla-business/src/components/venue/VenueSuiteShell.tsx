@@ -121,6 +121,7 @@ import { closeHref, DayCloseLauncher } from "./close/DayCloseLauncher";
 import { moduleSelfScrolls, venueScrollBottomPad } from "./venueShellScroll";
 import {
   deriveVenueNav,
+  featureOn,
   hasNoStoredFeatures,
   resolveTablesAlias,
   shouldLeaveHiddenModule,
@@ -1314,7 +1315,10 @@ export function VenueSuiteShell({
     // (independent of the reservations toggle). Renders inside the shell's
     // ScrollView (moduleSelfScrolls("menu") === false), like Settings.
     if (activeModule === "menu") {
-      return <VenueMenuModule brandId={brandId} venueId={venueId} />;
+      // #4691 — a hotel's guests scan rooms, so the ordering card says "room".
+      const rooms = featureOn(features, "room_service");
+      const spotNoun = rooms ? (featureOn(features, "table_ordering") ? "room or table" : "room") : "table";
+      return <VenueMenuModule brandId={brandId} venueId={venueId} spotNoun={spotNoun} />;
     }
     // Issue #1735 — the combined Insights suite (site check + competitor
     // watch; #1737 adds pricing). Command band, both derivation branches

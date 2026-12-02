@@ -167,6 +167,8 @@ export interface VenueMenuModuleProps {
   brandId: string | null;
   venueId?: string | null;
   testID?: string;
+  /** #4691 — what guests scan here ("room" for a hotel), for the ordering card. */
+  spotNoun?: "table" | "room" | "room or table";
 }
 
 const MENU_VISIBILITY_COPY = {
@@ -179,6 +181,7 @@ export function VenueMenuModule({
   brandId,
   venueId = null,
   testID,
+  spotNoun = "table",
 }: VenueMenuModuleProps): React.ReactElement {
   const visibilityCopy = MENU_VISIBILITY_COPY;
   const network = useNetInfoSafe();
@@ -1054,7 +1057,7 @@ export function VenueMenuModule({
       {/* #4490 07-D — how guests get their order (table, counter or both). */}
       {venueId !== null ? (
         <React.Suspense fallback={null}>
-          <LazyOrderingModeCard venueId={venueId} canMutate={canMutate} />
+          <LazyOrderingModeCard venueId={venueId} canMutate={canMutate} spotNoun={spotNoun} />
         </React.Suspense>
       ) : null}
 

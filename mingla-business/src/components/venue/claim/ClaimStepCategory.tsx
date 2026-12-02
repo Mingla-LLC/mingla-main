@@ -22,6 +22,7 @@ import {
   useDraftVenueStore,
 } from "../../../store/draftVenueStore";
 import { VenueCategoryPicker } from "../../brand/VenueCategoryPicker";
+import { hoursAfterTypeChange } from "../../../utils/venueBrandHours";
 import { useFeatureFlag } from "../../../hooks/useFeatureFlag";
 import { ProvenanceChip } from "../../ui/ProvenanceChip";
 import { VENUE_TYPES } from "../../../types/venueFeatures";
@@ -66,7 +67,11 @@ export const ClaimStepCategory: React.FC<ClaimStepCategoryProps> = ({
       </View>
       <VenueCategoryPicker
         value={draft.venueCategory}
-        onChange={(v: VenueCategory) => patch({ venueCategory: v })}
+        onChange={(v: VenueCategory) => {
+          // #4691 — a hotel starts open every day, all day.
+          const hours = hoursAfterTypeChange(draft.hours, v);
+          patch(hours === null ? { venueCategory: v } : { venueCategory: v, hours });
+        }}
         // #4420 (round-3 item 11) — Stay is always listed; the server flag
         // still decides whether it can be picked.
         includeStay
