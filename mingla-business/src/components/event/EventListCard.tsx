@@ -38,6 +38,7 @@ import { formatDraftDateLine } from "../../utils/eventDateDisplay";
 import { buildEventSalesSummary } from "../../utils/eventSalesSummary";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import { formatRsvpGoingLabel } from "../../utils/rsvpHubMetrics";
+import { deriveEventPhase, withActiveDateFirst } from "../../utils/eventLifecycle";
 import { useEventOrders } from "../../hooks/useEventOrders";
 
 import { EventCoverMedia } from "../ui/EventCoverMedia";
@@ -114,8 +115,10 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
   const title = event.name.trim().length > 0 ? event.name : "Untitled event";
   const dateLine = useMemo<string>((): string => {
     // Drafts have all the same date fields as LiveEvent (whenMode, date, etc.)
-    return formatDraftDateLine(event);
-  }, [event]);
+    // #4677 rework — a live multi-date / recurring event shows its running or
+    // next date, never the first (already past) one.
+    return formatDraftDateLine(isLiveEvent(event, kind) ? withActiveDateFirst(event) : event);
+  }, [event, kind]);
   const venue = useMemo<string | null>((): string | null => {
     if (kind === "draft") {
       const draft = event as DraftEvent;
@@ -271,7 +274,15 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
         <View style={styles.bodyCol}>
           {/* Status pill */}
           <View style={styles.pillRow}>
-            <StatusPill status={status} />
+            <StatusPill
+              status={status}
+              betweenDates={
+                // issue #4677 C — a multi-date event between its dates.
+                status === "upcoming" &&
+                isLiveEvent(event, kind) &&
+                deriveEventPhase(event).betweenDates
+              }
+            />
           </View>
 
           {/* Title */}
@@ -377,9 +388,11 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
 
 interface StatusPillProps {
   status: EventCardStatus;
+  /** issue #4677 C — reads "UPCOMING · NEXT DATE" between dates. */
+  betweenDates?: boolean;
 }
 
-const StatusPill: React.FC<StatusPillProps> = ({ status }) => {
+const StatusPill: React.FC<StatusPillProps> = ({ status, betweenDates = false }) => {
   if (status === "live") {
     return (
       <Pill variant="live" livePulse>
@@ -390,7 +403,9 @@ const StatusPill: React.FC<StatusPillProps> = ({ status }) => {
   if (status === "upcoming") {
     return (
       <Pill variant="accent">
-        <Text style={styles.pillText}>UPCOMING</Text>
+        <Text style={styles.pillText}>
+          {betweenDates ? "UPCOMING · NEXT DATE" : "UPCOMING"}
+        </Text>
       </Pill>
     );
   }

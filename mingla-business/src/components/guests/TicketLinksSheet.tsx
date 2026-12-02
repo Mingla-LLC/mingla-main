@@ -26,6 +26,7 @@ import { Pill } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { WebDateTimeInput } from "../ui/WebDateTimeInput";
 import { TicketLinkRequestsSheet } from "./TicketLinkRequestsSheet";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const loadLinks = () => import("../../services/ticketLinksService");
 type ExpiryPicker = "date" | "time" | null;
@@ -117,7 +118,7 @@ export const TicketLinksSheet: React.FC<TicketLinksSheetProps> = ({
       const service = await loadLinks();
       setLinks(await service.listTicketLinks(eventId));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't load links.");
+      setError(describeUserFacingError(cause, { screen: "ticket_links", fallback: "Couldn't load links." }));
     } finally {
       setLoading(false);
     }
@@ -202,7 +203,7 @@ export const TicketLinksSheet: React.FC<TicketLinksSheetProps> = ({
       await refresh();
       onChanged?.();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't save this link.");
+      setError(describeUserFacingError(cause, { screen: "ticket_links", fallback: "Couldn't save this link." }));
     } finally {
       setSubmitting(false);
     }
@@ -258,7 +259,7 @@ export const TicketLinksSheet: React.FC<TicketLinksSheetProps> = ({
                 setToast("New link ready. Copy it to share.");
                 await refresh();
               } catch (cause) {
-                setToast(cause instanceof Error ? cause.message : "Couldn't reset this link.");
+                setToast(describeUserFacingError(cause, { screen: "ticket_links", fallback: "Couldn't reset this link." }));
               }
             })();
           },
@@ -285,7 +286,7 @@ export const TicketLinksSheet: React.FC<TicketLinksSheetProps> = ({
                 await refresh();
                 onChanged?.();
               } catch (cause) {
-                setToast(cause instanceof Error ? cause.message : "Couldn't revoke this link.");
+                setToast(describeUserFacingError(cause, { screen: "ticket_links", fallback: "Couldn't revoke this link." }));
               }
             })();
           },

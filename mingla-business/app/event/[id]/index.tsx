@@ -43,8 +43,10 @@ import { useScanStore } from "../../../src/store/scanStore";
 import { useEventEditLogStore } from "../../../src/store/eventEditLogStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { eventUnpublishFailureCopy } from "../../../src/utils/eventUnpublishFailureCopy";
-import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
-import { computeMasterStartAtUtc } from "../../../src/utils/eventDateMath";
+import {
+  deriveEventPhase,
+  deriveLiveStatus,
+} from "../../../src/utils/eventLifecycle";
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
 import { summarizeEventMoney } from "../../../src/utils/moneySummary";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
@@ -151,8 +153,8 @@ const cancelSleep = (ms: number): Promise<void> =>
 type EventStatus = "live" | "upcoming" | "past";
 
 const deriveScreenStatus = (event: LiveEvent): EventStatus => {
-  // ORCH-0828: pass timezone-aware UTC instant (not date-only string).
-  const lifecycle = deriveLiveStatus(event, computeMasterStartAtUtc(event));
+  // issue #4677 C: the one phase owner (reads the end time; no 24h window).
+  const lifecycle = deriveLiveStatus(event);
   return lifecycle === "cancelled" ? "past" : lifecycle;
 };
 
@@ -996,6 +998,10 @@ export default function EventDetailScreen(): React.ReactElement {
                     <EventDetailHeroStatusPill
                       status={status}
                       cancelled={event.status === "cancelled"}
+                      betweenDates={
+                        status === "upcoming" &&
+                        deriveEventPhase(event).betweenDates
+                      }
                     />
                   </View>
                   <Text style={styles.headerTitle} numberOfLines={2}>

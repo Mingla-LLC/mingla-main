@@ -170,8 +170,12 @@ import {
 } from "../../utils/publishedExperienceEditGuards";
 import {
   brandPaymentOnboardingRoute,
+  describeUserFacingError,
   isOrganiserTermsRefusalMessage,
+  liveEditAddsFirstPaid,
+  organiserTermsLiveEditSheetCopy,
   organiserTermsUnresolvedCopy,
+  organiserTermsUnresolvedEditCopy,
   paidPriceHasMinorUnits,
   resolveProviderNeutralPaidPublishGuardCopy,
 } from "../../utils/paidPublishGuards";
@@ -443,7 +447,13 @@ export const ExperienceCreatorWizard: React.FC<
     blockPaidPublishUntilAccepted,
     acceptTermsAfterServerRefusal,
     gateElement: organiserTermsGateElement,
-  } = useOrganiserTermsPublishGate(brandId);
+  } = useOrganiserTermsPublishGate(
+    brandId,
+    // #4677 A — on a live edit the same sheet reads "Accept and save".
+    isLiveEdit ? organiserTermsLiveEditSheetCopy(brand?.displayName) : undefined,
+  );
+  // #4677 A — the live save the terms sheet interrupted, resumed on accept.
+  const resumeLiveSaveRef = useRef<() => void>(() => undefined);
   // ORCH-1165: this bare ScrollView has no KAS auto-scroll, so when the Done
   // bar (42pt) is up we add 42pt of bottom padding so the last field clears it.
   const keyboardVisible = useKeyboardIsVisible();
@@ -876,6 +886,13 @@ export const ExperienceCreatorWizard: React.FC<
     // units first), so "is it paid" and the Terms gate agree with publish.
     return perStopTotalMinor(stops) / 100;
   }, [isFree, pricingMode, stops, wholePriceMajor]);
+
+  // #4677 A — was the live experience already taking money when it loaded?
+  // A live edit that makes it paid for the first time asks for the terms.
+  const livePaidAtLoadRef = useRef<boolean | null>(null);
+  if (livePaidAtLoadRef.current === null) {
+    livePaidAtLoadRef.current = experienceDraftIsPaid({ isFree, resolvedTotalMajor });
+  }
 
   const turnoutSource = useMemo<TurnoutInputSource>(
     () => ({
@@ -1490,11 +1507,15 @@ export const ExperienceCreatorWizard: React.FC<
             return;
           }
           const mapped = RPC_ERROR_COPY[code];
+          // #4677 A — never a code on screen: plain words and a reference.
           throw new Error(
             mapped ??
-              (code.length > 0
-                ? `Couldn't ${publish ? "publish" : "save"} experience: ${code}`
-                : `Couldn't ${publish ? "publish" : "save"} experience. Tap to retry.`),
+              describeUserFacingError(code, {
+                screen: publish ? "experience_publish" : "experience_save_draft",
+                fallback: publish
+                  ? "We couldn't publish this yet. Nothing was lost — your draft is saved."
+                  : "We couldn't save your draft. Your edits are still here.",
+              }),
           );
         }
         const result = data as { event?: { id?: string } } | null;
@@ -1550,10 +1571,12 @@ export const ExperienceCreatorWizard: React.FC<
         }
         onComplete(savedId);
       } catch (e) {
+        // #4677 A — one wording owner: plain words, never a code.
         setToast(
-          e instanceof Error
-            ? e.message
-            : "Couldn't save experience. Tap to retry.",
+          describeUserFacingError(e, {
+            screen: publish ? "experience_publish" : "experience_save_draft",
+            fallback: "We couldn't save your experience. Your edits are still here.",
+          }),
         );
       } finally {
         setSubmitting(false);
@@ -1798,6 +1821,20 @@ export const ExperienceCreatorWizard: React.FC<
       return;
     }
 
+    // #4677 A — this edit makes the experience paid for the first time: the
+    // Organiser Terms sheet opens here and the save resumes once accepted.
+    if (
+      blockPaidPublishUntilAccepted(
+        liveEditAddsFirstPaid(
+          livePaidAtLoadRef.current === true,
+          experienceDraftIsPaid({ isFree, resolvedTotalMajor }),
+        ),
+        () => resumeLiveSaveRef.current(),
+      )
+    ) {
+      return;
+    }
+
     setSubmitting(true);
     try {
       // issue #3284 — changed refund terms go FIRST, through the gated owner with
@@ -1840,6 +1877,15 @@ export const ExperienceCreatorWizard: React.FC<
           : repick;
       if (error !== null) {
         const code = (error.message ?? "").trim();
+        // #4677 A — the server asks for the Organiser Terms: the sheet opens in
+        // place and this save resumes once accepted; never the code.
+        if (isOrganiserTermsRefusalMessage(code)) {
+          acceptTermsAfterServerRefusal(
+            () => resumeLiveSaveRef.current(),
+            (reason) => setToast(organiserTermsUnresolvedEditCopy(reason)),
+          );
+          return;
+        }
         // ORCH-1075 — paid-edit integrity guards (defense-in-depth: this RPC
         // returns them via data.reason, but a future RAISE path is covered too).
         if (handlePaidPublishGuard(code)) {
@@ -1847,9 +1893,10 @@ export const ExperienceCreatorWizard: React.FC<
         }
         throw new Error(
           RPC_ERROR_COPY[code] ??
-            (code.length > 0
-              ? `Couldn't save experience: ${code}`
-              : "Couldn't save experience. Tap to retry."),
+            describeUserFacingError(code, {
+              screen: "experience_live_edit",
+              fallback: "We couldn't save your changes. Your edits are still here.",
+            }),
         );
       }
       const result = data as {
@@ -1860,6 +1907,18 @@ export const ExperienceCreatorWizard: React.FC<
         // issue #3827 — what the server decided about emailing buyers.
         buyer_notice?: unknown;
       } | null;
+      // #4677 A — the terms refusal can also come back as a structured reason.
+      if (
+        result !== null &&
+        result.ok === false &&
+        isOrganiserTermsRefusalMessage(result.reason)
+      ) {
+        acceptTermsAfterServerRefusal(
+          () => resumeLiveSaveRef.current(),
+          (reason) => setToast(organiserTermsUnresolvedEditCopy(reason)),
+        );
+        return;
+      }
       // ORCH-1075 — Stripe-readiness / past-date guard (structured return).
       if (
         result !== null &&
@@ -1904,15 +1963,19 @@ export const ExperienceCreatorWizard: React.FC<
       }
       onComplete(savedId);
     } catch (e) {
+      // #4677 A — one wording owner: plain words, never a code.
       setToast(
-        e instanceof Error
-          ? e.message
-          : "Couldn't save experience. Tap to retry.",
+        describeUserFacingError(e, {
+          screen: "experience_live_edit",
+          fallback: "We couldn't save your changes. Your edits are still here.",
+        }),
       );
     } finally {
       setSubmitting(false);
     }
   }, [
+    acceptTermsAfterServerRefusal,
+    blockPaidPublishUntilAccepted,
     brand,
     buildPayload,
     capacity,
@@ -1937,6 +2000,12 @@ export const ExperienceCreatorWizard: React.FC<
     whenAdapter,
     writeRefundPolicyIfChanged,
   ]);
+
+  useEffect(() => {
+    resumeLiveSaveRef.current = (): void => {
+      void handleLiveSave();
+    };
+  }, [handleLiveSave]);
 
   return (
     <LazyTurnoutIntelProvider

@@ -52,6 +52,7 @@ import {
   type PickerCountState,
 } from "../../features/marketing/blastSendModel";
 import { color, radius, space, type } from "../../constants/designSystem";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 export type AudienceOptionKind =
   | "brand_buyers"
@@ -383,7 +384,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
       } catch (err) {
         if (cancelled) return;
         setErrorMessage(
-          err instanceof Error ? err.message : "Couldn't load audiences",
+          describeUserFacingError(err, { screen: "audience_picker_sheet", fallback: "Couldn't load audiences" }),
         );
         setOptions([]);
       } finally {

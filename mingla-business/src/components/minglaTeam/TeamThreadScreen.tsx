@@ -71,6 +71,7 @@ import { Toast } from "../ui/Toast";
 import { PersonAvatar, TeamAccessGate, TeamAvatar } from "./TeamCommon";
 import { teamTime, useTeamText, type TeamT } from "./teamText";
 import { useTeamAccess, useTeamMessages, useTeamRealtime } from "./useTeamChat";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const LazyMediaViewer = React.lazy(async () => {
   const module = await import("../media/MediaViewer");
@@ -197,7 +198,7 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
   }, [queryClient, threadId, userId]);
 
   const fail = useCallback((error: unknown, fallback?: string) => {
-    setToast(error instanceof Error ? error.message : fallback ?? t("team.try_again"));
+    setToast(describeUserFacingError(error, { screen: "team_chat_thread", fallback: fallback ?? t("team.try_again") }));
   }, [t]);
 
   // Read as you read it: once per newest message.
@@ -249,7 +250,7 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
       await uploadTeamFile(threadId, attachmentId, path, item.file, (fraction) => patch(item.key, { progress: fraction }));
       patch(item.key, { status: "ready", progress: 1 });
     } catch (error) {
-      patch(item.key, { status: "failed", error: error instanceof Error ? error.message : t("team.try_again") });
+      patch(item.key, { status: "failed", error: describeUserFacingError(error, { screen: "team_chat_thread", fallback: t("team.try_again") }) });
     }
   }, [t, threadId]);
 
@@ -404,7 +405,7 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
           <Text style={styles.title}>{t("team.title")}</Text>
         </View>
         <View style={styles.state}>
-          <Text style={styles.stateText}>{query.error instanceof Error ? query.error.message : t("team.chat_missing")}</Text>
+          <Text style={styles.stateText}>{describeUserFacingError(query.error, { screen: "team_chat_thread", fallback: t("team.chat_missing") })}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={t("team.retry")} onPress={() => void query.refetch()} style={styles.chip}><Text style={styles.chipText}>{t("team.retry")}</Text></Pressable>
         </View>
       </SafeScreen>

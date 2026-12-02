@@ -45,6 +45,11 @@ interface MinglaToSAcceptanceGateProps {
   /** Fired when acceptance succeeds OR if already-accepted on mount */
   onPassed: () => void;
   /**
+   * N135 (#4490, ported for #4677): when given, a tap outside (and the Not now
+   * button) close the sheet. Absent, the sheet stays non-dismissible.
+   */
+  onDismiss?: () => void;
+  /**
    * Optional context line under the title (defaults to a rail-neutral prompt).
    * Keep free of payout lies — #1180 scans this file.
    */
@@ -55,6 +60,15 @@ interface MinglaToSAcceptanceGateProps {
    * show the gate alone instead of a "loading" line behind it.
    */
   onShown?: () => void;
+  /** #4677 A — live-edit wording ("Accept the Organiser Terms to sell tickets"). */
+  title?: string;
+  /** #4677 A — the accept button ("Accept and save" on a live edit). */
+  ctaLabel?: string;
+  /**
+   * #4677 A — a secondary "Not now" button that closes the sheet through
+   * `onDismiss` (the host's edits stay on screen). Shown only with onDismiss.
+   */
+  dismissLabel?: string;
 }
 
 /** Short summary only — full text is on the website. Keep #1180 timing honest. */
@@ -77,6 +91,10 @@ export function MinglaToSAcceptanceGate({
   onPassed,
   subtitle = "A quick read before you sell or connect payouts.",
   onShown,
+  onDismiss,
+  title = "Accept Organiser Terms",
+  ctaLabel = "Accept and continue",
+  dismissLabel,
 }: MinglaToSAcceptanceGateProps): React.ReactElement | null {
   const acceptanceQuery = useMinglaToSAcceptance(brandId, userId);
   const acceptMutation = useAcceptMinglaToS();
@@ -116,7 +134,7 @@ export function MinglaToSAcceptanceGate({
 
   if (acceptanceQuery.isError) {
     return (
-      <Sheet visible onClose={() => undefined}>
+      <Sheet visible onClose={onDismiss ?? ((): void => undefined)}>
         <ScrollView style={styles.scrollArea} contentContainerStyle={styles.body} testID="tos-gate-error-scroll">
           <Text style={styles.title}>Couldn{"'"}t load Organiser Terms</Text>
           <Text style={styles.bodyText}>
@@ -139,7 +157,7 @@ export function MinglaToSAcceptanceGate({
   }
 
   return (
-    <Sheet visible onClose={() => undefined}>
+    <Sheet visible onClose={onDismiss ?? ((): void => undefined)}>
       <View style={styles.body}>
         {/* #4389 — everything but the agree row and the CTA scrolls, so at a
             large text size on a small phone the CTA stays inside the sheet. */}
@@ -148,7 +166,7 @@ export function MinglaToSAcceptanceGate({
           contentContainerStyle={styles.scrollAreaContent}
           testID="tos-gate-scroll"
         >
-          <Text style={styles.title}>Accept Organiser Terms</Text>
+          <Text style={styles.title}>{title}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
           <View style={[styles.scroll, styles.scrollContent]}>
           <Text style={styles.tosBody}>{ORGANISER_TERMS_SUMMARY}</Text>
@@ -186,7 +204,7 @@ export function MinglaToSAcceptanceGate({
 
         {acceptMutation.isError ? (
           <Text style={styles.error}>
-            Couldn{"'"}t save your acceptance. Tap Accept and continue to retry.
+            Couldn{"'"}t save your acceptance. Tap {ctaLabel} to retry.
           </Text>
         ) : null}
 
@@ -194,7 +212,7 @@ export function MinglaToSAcceptanceGate({
           onPress={handleAccept}
           disabled={!agreed || acceptMutation.isPending}
           accessibilityRole="button"
-          accessibilityLabel="Accept and continue"
+          accessibilityLabel={ctaLabel}
           accessibilityState={{ disabled: !agreed || acceptMutation.isPending }}
           style={({ pressed }) => [
             styles.cta,
@@ -205,9 +223,20 @@ export function MinglaToSAcceptanceGate({
           {acceptMutation.isPending ? (
             <Spinner size={24} color={color.textStrong} />
           ) : (
-            <Text style={styles.ctaText}>Accept and continue</Text>
+            <Text style={styles.ctaText}>{ctaLabel}</Text>
           )}
         </Pressable>
+        {dismissLabel !== undefined && onDismiss !== undefined ? (
+          <Pressable
+            onPress={onDismiss}
+            accessibilityRole="button"
+            accessibilityLabel={dismissLabel}
+            style={styles.secondaryCta}
+            testID="tos-gate-not-now"
+          >
+            <Text style={styles.secondaryCtaText}>{dismissLabel}</Text>
+          </Pressable>
+        ) : null}
       </View>
     </Sheet>
   );
@@ -322,6 +351,17 @@ const styles = StyleSheet.create({
     color: color.textStrong,
     fontWeight: "700",
     letterSpacing: 0.4,
+  },
+  // #4677 A — "Not now": a quiet text button under the CTA (44pt target).
+  secondaryCta: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryCtaText: {
+    fontSize: type.body.fontSize,
+    color: color.text2,
+    fontWeight: "600",
   },
 });
 

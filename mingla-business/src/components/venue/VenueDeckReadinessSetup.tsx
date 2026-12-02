@@ -67,6 +67,7 @@ import { Button } from "../ui/Button";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 import { CoverPickerSheet } from "../ui/LazyCoverPickerSheet";
 import type { CoverPatch } from "../ui/CoverPicker";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 /** #3655 — best-effort remove of staged/replaced cover storage objects. */
 async function removeCoverStorageUrls(
@@ -471,7 +472,7 @@ export function VenueDeckReadinessSetup({
       const next = Array.from(new Set([...gallery, ...uploaded])).slice(0, GALLERY_MAX);
       setGallery(next);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Couldn't add photos. Try again.");
+      setMessage(describeUserFacingError(e, { screen: "venue_deck_readiness_setup", fallback: "Couldn't add photos. Try again." }));
     } finally {
       setGalleryBusy(false);
     }

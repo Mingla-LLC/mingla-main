@@ -23,6 +23,7 @@ import {
   pruneDeliveredBrandGroupUploads,
   type BrandGroupPendingUpload,
 } from "../utils/brandGroupPendingUploads";
+import { describeUserFacingError } from "../utils/paidPublishGuards";
 
 export interface BrandGroupUploadQueue {
   uploads: BrandGroupPendingUpload[];
@@ -72,7 +73,7 @@ export function useBrandGroupUploadQueue({
     } catch (cause) {
       update(fileId, {
         state: "failed",
-        error: cause instanceof Error ? cause.message : "Couldn't share this file. Try again.",
+        error: describeUserFacingError(cause, { screen: "use_brand_group_upload_queue", fallback: "Couldn't share this file. Try again." }),
       });
     }
   }, [update]);

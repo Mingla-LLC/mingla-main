@@ -27,6 +27,7 @@ import {
   type BrandGroupReactionRow,
   type BrandGroupReadState,
 } from "../utils/brandGroupThreadModel";
+import { describeUserFacingError } from "../utils/paidPublishGuards";
 
 const TYPING_TTL_MS = 6_000;
 const TYPING_THROTTLE_MS = 2_500;
@@ -76,7 +77,7 @@ export function useBrandGroupLive(input: {
     listBrandGroupReactions(messageIds)
       .then((next) => { if (active) setRows(next); })
       .catch((cause: unknown) => {
-        if (active) onErrorRef.current(cause instanceof Error ? cause.message : "Couldn't load reactions");
+        if (active) onErrorRef.current(describeUserFacingError(cause, { screen: "use_brand_group_live", fallback: "Couldn't load reactions" }));
       });
     return () => { active = false; };
   }, [conversationId, idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -86,7 +87,7 @@ export function useBrandGroupLive(input: {
     try {
       setReads(await listBrandGroupReadState(conversationId));
     } catch (cause) {
-      onErrorRef.current(cause instanceof Error ? cause.message : "Couldn't load who has seen this");
+      onErrorRef.current(describeUserFacingError(cause, { screen: "use_brand_group_live", fallback: "Couldn't load who has seen this" }));
     }
   }, [conversationId]);
 
@@ -193,7 +194,7 @@ export function useBrandGroupLive(input: {
       setRows((current) => current.filter((row) => row.id !== decision.rowId));
       removeBrandGroupReaction(decision.rowId).catch((cause: unknown) => {
         if (removed) setRows((current) => current.some((row) => row.id === removed.id) ? current : [...current, removed]);
-        onErrorRef.current(cause instanceof Error ? cause.message : "Couldn't remove the reaction");
+        onErrorRef.current(describeUserFacingError(cause, { screen: "use_brand_group_live", fallback: "Couldn't remove the reaction" }));
       });
       return;
     }
@@ -208,7 +209,7 @@ export function useBrandGroupLive(input: {
       })
       .catch((cause: unknown) => {
         setRows((current) => current.filter((row) => row.id !== tempId));
-        onErrorRef.current(cause instanceof Error ? cause.message : "Couldn't add the reaction");
+        onErrorRef.current(describeUserFacingError(cause, { screen: "use_brand_group_live", fallback: "Couldn't add the reaction" }));
       });
   }, [viewerId]);
 

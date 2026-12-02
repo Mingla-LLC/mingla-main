@@ -65,8 +65,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
   brandPaymentOnboardingRoute,
+  describeUserFacingError,
+  isOrganiserTermsRefusalMessage,
+  liveEditAddsFirstPaid,
+  organiserTermsLiveEditSheetCopy,
+  organiserTermsUnresolvedEditCopy,
   resolveProviderNeutralPaidPublishGuardCopy,
 } from "../../utils/paidPublishGuards";
+import { useOrganiserTermsPublishGate } from "../../hooks/useOrganiserTermsPublishGate";
+import { useBrand } from "../../hooks/useBrands";
+import { tripDraftIsPaid } from "../offering/publishStripeReadiness";
 
 import {
   radius as radiusTokens,
@@ -782,6 +790,23 @@ export const EditPublishedTripScreen: React.FC<EditPublishedTripScreenProps> = (
   void paymentProvider;
   const paymentPlansAvailable =
     useTripInstallmentCapability(trip.brandId).data === true;
+  // #4677 A — the Organiser Terms sheet in place on a live trip edit: before a
+  // save that makes the trip paid for the first time, and on a server refusal.
+  const tripBrandQuery = useBrand(trip.brandId);
+  const {
+    blockPaidPublishUntilAccepted: blockPaidSaveUntilTermsAccepted,
+    acceptTermsAfterServerRefusal,
+    gateElement: organiserTermsGateElement,
+  } = useOrganiserTermsPublishGate(
+    trip.brandId,
+    organiserTermsLiveEditSheetCopy(tripBrandQuery.data?.displayName),
+  );
+  const tripPaidAtLoad = useMemo(
+    () => trip.pricingTiers.some((tier) => tier.priceCents > 0),
+    [trip.pricingTiers],
+  );
+  const resumeTripSavePressRef = useRef<() => void>(() => undefined);
+  const resumeTripConfirmSaveRef = useRef<(reason: string) => void>(() => undefined);
 
   // Local edit state — never persisted client-side; round-trip via RPC.
   const initialState = useMemo<LocalTripEditState>(
@@ -1264,6 +1289,16 @@ export const EditPublishedTripScreen: React.FC<EditPublishedTripScreenProps> = (
       showToast("Pick the trip's departure and destination from the suggestions.");
       return;
     }
+    // #4677 A — the first paid package on a live trip: Organiser Terms first,
+    // then this save picks up where it stopped. "Not now" keeps the edits.
+    if (
+      blockPaidSaveUntilTermsAccepted(
+        liveEditAddsFirstPaid(tripPaidAtLoad, tripDraftIsPaid(editState.pricing)),
+        () => resumeTripSavePressRef.current(),
+      )
+    ) {
+      return;
+    }
     const changedKeys = Object.keys(patch);
     // Refine severity using the per-section drop indicators we computed.
     const severity = classifyTripSeverity(changedKeys, {
@@ -1280,7 +1315,16 @@ export const EditPublishedTripScreen: React.FC<EditPublishedTripScreenProps> = (
       severity,
     });
     // ORCH-1339 — trip.id + router feed the toggle-only direct-persist branch.
-  }, [computed, tripFieldDiffs, showToast, editState, trip.id, router]);
+  }, [
+    blockPaidSaveUntilTermsAccepted,
+    tripPaidAtLoad,
+    computed,
+    tripFieldDiffs,
+    showToast,
+    editState,
+    trip.id,
+    router,
+  ]);
 
   // ---- Map rejection result to dialog content ----
   const buildRejectDialog = useCallback(
@@ -1554,11 +1598,23 @@ export const EditPublishedTripScreen: React.FC<EditPublishedTripScreenProps> = (
           showToast("You don't have permission to edit this trip.");
           return;
         }
-        const msg =
-          e instanceof Error && e.message.length > 0
-            ? e.message
-            : "Couldn't save your changes. Tap to try again.";
-        showToast(msg);
+        // #4677 A — the server asks for the Organiser Terms: open the sheet in
+        // place and resume this save once accepted; never the code.
+        if (e instanceof Error && isOrganiserTermsRefusalMessage(e.message)) {
+          const refusedReason = reason;
+          acceptTermsAfterServerRefusal(
+            () => resumeTripConfirmSaveRef.current(refusedReason),
+            (unresolved) => showToast(organiserTermsUnresolvedEditCopy(unresolved)),
+          );
+          return;
+        }
+        // #4677 A — one wording owner: plain words, never a code.
+        showToast(
+          describeUserFacingError(e, {
+            screen: "trip_live_edit",
+            fallback: "We couldn't save your changes. Your edits are still here.",
+          }),
+        );
         return;
       }
 
@@ -1630,8 +1686,17 @@ export const EditPublishedTripScreen: React.FC<EditPublishedTripScreenProps> = (
       buildRejectDialog,
       router,
       showToast,
+      acceptTermsAfterServerRefusal,
     ],
   );
+
+  // #4677 A — what the Organiser Terms sheet resumes once accepted.
+  useEffect(() => {
+    resumeTripSavePressRef.current = handleSavePress;
+    resumeTripConfirmSaveRef.current = (reason: string): void => {
+      void handleConfirmSave(reason);
+    };
+  }, [handleConfirmSave, handleSavePress]);
 
   const handleModalClose = useCallback((): void => {
     if (submitting) return;
@@ -2379,6 +2444,9 @@ export const EditPublishedTripScreen: React.FC<EditPublishedTripScreenProps> = (
         destructive
         testID="edit-published-trip-discard-dialog"
       />
+
+      {/* #4677 A — the Organiser Terms sheet, in place (null when closed). */}
+      {organiserTermsGateElement}
 
       {/* Toast */}
       <Toast

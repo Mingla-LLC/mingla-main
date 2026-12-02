@@ -52,6 +52,7 @@ import { formatCurrency as formatCurrencyAmount } from "../../../../src/utils/cu
 import { projectInstallmentSchedule } from "../../../../src/utils/installmentScheduleProjection";
 // #3372 — naira shows "₦", not "NGN", on the host trip money screen (#3341 rule).
 import { withCurrencyGlyph } from "@mingla/offering-rendering/currencyGlyph";
+import { describeUserFacingError } from "../../../../src/utils/paidPublishGuards";
 
 type MoneyFilter = "all" | "atRisk";
 type LastChargeStatus = OrderInstallmentStatus | "at_risk";
@@ -332,7 +333,7 @@ export default function TripMoneyRoute(): React.ReactElement {
       <SafeScreen style={styles.stateHost}>
         <Text style={styles.title}>Couldn&apos;t load trip</Text>
         <Text style={styles.emptyText}>
-          {tripQuery.error instanceof Error ? tripQuery.error.message : "Try again."}
+          {describeUserFacingError(tripQuery.error, { screen: "trip_money_load", fallback: "We couldn't load this trip's money." })}
         </Text>
       </SafeScreen>
     );

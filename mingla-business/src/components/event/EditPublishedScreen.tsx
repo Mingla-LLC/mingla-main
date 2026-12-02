@@ -97,9 +97,16 @@ import {
   validateLiveEventFieldUpdate,
 } from "../../utils/publishedEventEditGuards";
 import {
+  describeReportedError,
   describeUnmappedEditGuard,
+  eventPublishCarriesMoney,
+  isOrganiserTermsRefusalMessage,
+  liveEditAddsFirstPaid,
+  organiserTermsLiveEditSheetCopy,
+  organiserTermsUnresolvedEditCopy,
   resolvePaidPublishGuardCopy,
 } from "../../utils/paidPublishGuards";
+import { useOrganiserTermsPublishGate } from "../../hooks/useOrganiserTermsPublishGate";
 import { tierEditGuardMessage } from "../../services/tierEditGuardCopy";
 import type { EditSeverity } from "../../store/eventEditLogStore";
 import {
@@ -696,6 +703,24 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
   // Ungated: one extra CACHED read per mount, already warm in the wizards.
   const brandId = liveEvent?.brandId ?? null;
   const brandQuery = useBrand(brandId);
+  // #4677 A — the Organiser Terms sheet in place: before a save that adds the
+  // first paid ticket, and again if the server still refuses. RSVPs carry no
+  // ticket money (chip-in has its own bank gate), so they never open it.
+  const organiserTermsSheetCopy = useMemo(
+    () => organiserTermsLiveEditSheetCopy(brandQuery.data?.displayName),
+    [brandQuery.data?.displayName],
+  );
+  const {
+    blockPaidPublishUntilAccepted: blockPaidSaveUntilTermsAccepted,
+    acceptTermsAfterServerRefusal,
+    gateElement: organiserTermsGateElement,
+  } = useOrganiserTermsPublishGate(
+    rsvpMode ? null : brandId,
+    organiserTermsSheetCopy,
+  );
+  // The interrupted Save press / confirmed save, resumed after acceptance.
+  const resumeSavePressRef = useRef<() => void>(() => undefined);
+  const resumeConfirmSaveRef = useRef<(reason: string) => void>(() => undefined);
   const [themeSheetOpen, setThemeSheetOpen] = useState(false);
   const chipInBrandId = rsvpMode ? brandId : null;
   const chipInBrandQuery = brandQuery;
@@ -834,6 +859,22 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       showToast("No changes to save.");
       return;
     }
+    // #4677 A — the edit adds the first paid ticket: ask for the Organiser
+    // Terms here, then pick this save up where it stopped. "Not now" closes
+    // the sheet and every edit stays on screen.
+    if (
+      !rsvpMode &&
+      patch.tickets !== undefined &&
+      blockPaidSaveUntilTermsAccepted(
+        liveEditAddsFirstPaid(
+          eventPublishCarriesMoney(liveEvent.tickets),
+          eventPublishCarriesMoney(editState.tickets),
+        ),
+        () => resumeSavePressRef.current(),
+      )
+    ) {
+      return;
+    }
     // issue #2009 SC-11/SC-12 — Private fails closed at BOTH layers. #1931
     // shipped containment only (every transition primitive raises
     // `private_access_release_frozen`), so there is no invited-guest path to
@@ -876,6 +917,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       severity,
     });
   }, [
+    blockPaidSaveUntilTermsAccepted,
     currentPatch,
     coverVideoProcessing,
     disableLocalSaveReason,
@@ -888,6 +930,10 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     sectionErrors,
     showToast,
   ]);
+
+  useEffect(() => {
+    resumeSavePressRef.current = handleSavePress;
+  }, [handleSavePress]);
 
   // #4548 — "Save changes" saves a changed guest pack first (its own call, never
   // inside the live-edit payload). A failed pack save keeps the host here.
@@ -1028,9 +1074,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         }, TOAST_NAV_DELAY_MS);
       } catch (error) {
         setSubmitting(false);
-        const code = error instanceof Error ? error.message : "save_failed";
+        // #4677 A — never a code on screen; the code goes to reporting.
         showToast(
-          `Refunds attempted but the schedule change failed (${code}). Check Orders.`,
+          describeReportedError({
+            cause: error,
+            screen: "event_live_edit_refund_and_save",
+            fallback: "Refunds went through, but the schedule change didn't save. Check Orders.",
+          }),
         );
       }
     },
@@ -1621,6 +1671,18 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           return;
         }
         setModal((prev) => ({ ...prev, visible: false }));
+        // #4677 A — the server asks for the Organiser Terms (the first paid
+        // ticket on a live event, for a member who hasn't accepted). Open the
+        // sheet in place and resume this exact save once accepted; never the
+        // code. Checked before every other mapping.
+        if (isOrganiserTermsRefusalMessage(code)) {
+          const refusedReason = reason;
+          acceptTermsAfterServerRefusal(
+            () => resumeConfirmSaveRef.current(refusedReason),
+            (unresolved) => showToast(organiserTermsUnresolvedEditCopy(unresolved)),
+          );
+          return;
+        }
         const guardCopy = resolvePaidPublishGuardCopy(code);
         if (guardCopy !== null) {
           showToast(guardCopy.body);
@@ -1652,8 +1714,14 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
                 // no address field either. Branch on the live event's format so the
                 // copy is true for whoever actually sees it; the in_person/hybrid
                 // string is unchanged.
+                // #4677 A — no code on screen: plain words, a reference, reported.
                 liveEvent.format === "online"
-                ? "This online event can't be updated right now. Contact support and quote city_required."
+                ? describeReportedError({
+                    cause: code,
+                    code: "city_required",
+                    screen: "event_live_edit",
+                    fallback: "This online event can't be updated right now.",
+                  })
                 : "Pick the venue address from the suggestions so we have a city."
               : code.includes("party_types_required")
                 ? "Pick at least one party type before saving."
@@ -1784,8 +1852,15 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       rsvpMode,
       reasonOptional,
       onReasonRefused,
+      acceptTermsAfterServerRefusal,
     ],
   );
+
+  useEffect(() => {
+    resumeConfirmSaveRef.current = (reason: string): void => {
+      void handleConfirmSave(reason);
+    };
+  }, [handleConfirmSave]);
 
   const handleModalClose = useCallback((): void => {
     if (submitting) return;
@@ -2283,6 +2358,9 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         destructive
         testID="edit-published-discard-dialog"
       />
+
+      {/* #4677 A — the Organiser Terms sheet, in place (null when closed). */}
+      {organiserTermsGateElement}
 
       {/* Toast (self-positioning portal) */}
       <Toast

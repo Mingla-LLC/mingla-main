@@ -35,6 +35,7 @@ import { usePublicBrandIdentity } from "../../src/hooks/usePublicBrandEnquiry";
 import { showAlert } from "../../src/components/ui/showAlert";
 
 import { color } from "../../src/constants/designSystem";
+import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -177,7 +178,7 @@ export default function StayReservationRoute(): React.ReactElement {
         group_id: group.groupId,
       });
       setError(
-        caught instanceof Error ? caught.message : "Payment could not start.",
+        describeUserFacingError(caught, { screen: "stay_group_payment_start", fallback: "Payment could not start." }),
       );
     } finally {
       setBusy(false);

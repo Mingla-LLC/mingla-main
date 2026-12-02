@@ -29,21 +29,21 @@ import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 import { Pill, type PillVariant } from "../ui/Pill";
 import { SupportNewRequestForm } from "./SupportNewRequestForm";
-import { formatTicketNumber, supportCopy } from "./supportRequestModel";
+import { formatTicketNumber, supportCopy, supportListStatusKey } from "./supportRequestModel";
 
-function statusPill(status: string): { variant: PillVariant; label: string } {
-  switch (status) {
-    case "new":
-    case "open":
-      return { variant: "live", label: supportCopy("status.open") };
-    case "pending":
-      return { variant: "warn", label: supportCopy("status.pending") };
-    case "resolved":
-      return { variant: "info", label: supportCopy("status.resolved") };
-    case "closed":
-      return { variant: "draft", label: supportCopy("status.closed") };
+// #4677 round 2: the label follows who spoke last (as the thread's banner
+// does); there is no "Waiting on you".
+function statusPill(ticket: Pick<SupportTicket, "status" | "last_sender_kind">): { variant: PillVariant; label: string } {
+  const key = supportListStatusKey(ticket);
+  switch (key) {
+    case "status.closed":
+      return { variant: "draft", label: supportCopy(key) };
+    case "status.resolved":
+      return { variant: "info", label: supportCopy(key) };
+    case "status.mingla_replied":
+      return { variant: "info", label: supportCopy(key) };
     default:
-      return { variant: "draft", label: status };
+      return { variant: "live", label: supportCopy(key) };
   }
 }
 
@@ -66,6 +66,16 @@ export type SupportTabPanelProps = {
   onToast: (message: string) => void;
   /** Open straight on the new-request form (the closed thread's "Start a new request"). */
   startNew?: boolean;
+};
+
+/**
+ * #3720 — "Support is online" / away, from `useSupportIsOnline`. #4677: online
+ * adds "Usually replies within a few minutes"; the away line is unchanged.
+ */
+export function supportOnlineLine(online: boolean): string {
+  return online
+    ? `${supportCopy("panel.online")} · ${supportCopy("panel.online_reply_time")}`
+    : supportCopy("panel.away");
 };
 
 export const SupportTabPanel: React.FC<SupportTabPanelProps> = ({
@@ -103,7 +113,7 @@ export const SupportTabPanel: React.FC<SupportTabPanelProps> = ({
         <View
           style={[styles.banner, online ? styles.bannerOnline : styles.bannerAway]}
           accessibilityRole="text"
-          accessibilityLabel={online ? supportCopy("panel.online") : supportCopy("panel.away")}
+          accessibilityLabel={supportOnlineLine(online)}
         >
           <View
             style={[
@@ -112,7 +122,7 @@ export const SupportTabPanel: React.FC<SupportTabPanelProps> = ({
             ]}
           />
           <Text style={styles.bannerText}>
-            {online ? supportCopy("panel.online") : supportCopy("panel.away")}
+            {supportOnlineLine(online)}
           </Text>
         </View>
       ) : null}
@@ -166,7 +176,7 @@ export const SupportTabPanel: React.FC<SupportTabPanelProps> = ({
           ) : (
             <View style={styles.list}>
               {tickets.map((ticket: SupportTicket) => {
-                const pill = statusPill(ticket.status);
+                const pill = statusPill(ticket);
                 return (
                   <Pressable
                     key={ticket.id}

@@ -89,8 +89,17 @@ export interface OrganiserTermsPublishGate {
   gateElement: React.ReactElement | null;
 }
 
+/** #4677 A — the live-edit screens' wording for the same sheet. */
+export interface OrganiserTermsSheetCopy {
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  dismissLabel: string;
+}
+
 export function useOrganiserTermsPublishGate(
   brandId: string | null | undefined,
+  sheetCopy?: OrganiserTermsSheetCopy,
 ): OrganiserTermsPublishGate {
   const { user } = useAuth();
   const userId = user?.id ?? null;
@@ -255,6 +264,12 @@ export function useOrganiserTermsPublishGate(
     [],
   );
 
+  const handleDismiss = useCallback((): void => {
+    pendingResumeRef.current = null;
+    pendingResumeFromServerRef.current = false;
+    setGateOpen(false);
+  }, []);
+
   let gateElement: React.ReactElement | null = null;
   if (gateOpen && resolvedBrandId !== null && userId !== null) {
     // Lazy require keeps expo-haptics out of wizard suites that never open the gate.
@@ -266,7 +281,17 @@ export function useOrganiserTermsPublishGate(
       brandId: resolvedBrandId,
       userId,
       onPassed: handlePassed,
-      subtitle: "A quick read before you publish a paid listing.",
+      // N135 (#4490, ported for #4677 "Not now"): a tap outside or Not now
+      // backs out; nothing is accepted and the save does not resume.
+      onDismiss: handleDismiss,
+      subtitle: sheetCopy?.subtitle ?? "A quick read before you publish a paid listing.",
+      ...(sheetCopy !== undefined
+        ? {
+            title: sheetCopy.title,
+            ctaLabel: sheetCopy.ctaLabel,
+            dismissLabel: sheetCopy.dismissLabel,
+          }
+        : {}),
     });
   }
 

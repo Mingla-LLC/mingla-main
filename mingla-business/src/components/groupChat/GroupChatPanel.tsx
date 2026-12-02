@@ -52,6 +52,7 @@ import { SafeScreen } from "../ui/SafeScreen";
 import { GroupChatModerationSheet } from "./GroupChatModerationSheet";
 import { GroupChatMessageMedia } from "./GroupChatMessageMedia";
 import { groupChatMediaKind } from "../../utils/groupChatMedia";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 export interface GroupChatPanelProps {
   /** A listing: opens its brand's Guest chat (#4459). */
@@ -109,7 +110,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
       if (result.error) throw new Error(result.error);
       setComposer("");
     } catch (err) {
-      showAlert("Message failed", err instanceof Error ? err.message : "Try again.");
+      showAlert("Message failed", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." }));
     } finally {
       setSending(false);
     }

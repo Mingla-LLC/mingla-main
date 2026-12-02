@@ -13,6 +13,7 @@ import { createRetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
 import { useManualGroup, useManualGroupMutations } from "../../hooks/marketing/useManualGroupDetail";
 import { randomId } from "../../utils/randomId";
 import { color, space, type } from "../../constants/designSystem";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 // Loading the add/import workflow only when requested keeps its contact-import
 // dependency graph out of the eager web chunk shared by People routes.
@@ -113,7 +114,7 @@ export function ManualGroupDetail({
       }
       setDialog("none");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "We couldn't save this change. Nothing changed.");
+      setError(describeUserFacingError(caught, { screen: "manual_group_detail", fallback: "We couldn't save this change. Nothing changed." }));
     }
   };
 

@@ -18,15 +18,18 @@
  * (I-1104-NO-KBC-ON-WEB).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { showAlert } from "../ui/showAlert";
 import { useRouter } from "expo-router";
@@ -64,16 +67,32 @@ import { pickSupportImages, SupportPhotoAccessError } from "./supportImagePicker
 import {
   MAX_SUPPORT_IMAGES,
   addSupportImages,
+  composerEnterSends,
   formatTicketNumber,
+  isDesktopWebPointer,
+  supportBannerTitle,
   supportComposerMode,
   supportCopy,
+  supportMessageSenderLabel,
   supportProductBannerKeys,
   supportStatusBanner,
   supportSystemLine,
   supportTicketDetails,
+  threadNearBottom,
+  threadScrollAction,
+  visibleSupportMessages,
   type SupportPickedImage,
   type SupportProductStage,
 } from "./supportRequestModel";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import {
+  claimSupportTicket,
+  getSupportTicketHolder,
+  getSupportRequesterName,
+  listSupportHolderNames,
+} from "../../services/supportStaffService";
+import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
+import { heldByWords, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
 
 /**
  * Platform-injected keyboard wrapper. On native this is the
@@ -97,11 +116,24 @@ interface ThreadData {
   messages: SupportThreadMessage[];
   signed: Record<string, string>;
   productStage: SupportProductStage | null;
+  /** #4677: staff view only: who has this conversation, and their name. */
+  holderId?: string | null;
+  holderName?: string | null;
+  /** #4677 polish: staff view only: the host's name, over the host's own messages. */
+  requesterName?: string | null;
 }
 
-async function loadThread(ticketId: string): Promise<ThreadData> {
+async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadData> {
   const ticket = await getOwnSupportTicket(ticketId);
   if (ticket === null) return { ticket: null, messages: [], signed: {}, productStage: null };
+  let holderId: string | null = null;
+  let holderName: string | null = null;
+  let requesterName: string | null = null;
+  if (staffMode) {
+    requesterName = await getSupportRequesterName(ticket.requester_user_id);
+    holderId = await getSupportTicketHolder(ticket.id);
+    if (holderId !== null) holderName = (await listSupportHolderNames([holderId]))[holderId] ?? null;
+  }
   const messages = await listSupportThread(ticket);
   const paths = messages.flatMap((message) =>
     message.attachments.filter((a) => a.kind === "image").map((a) => a.storage_path),
@@ -122,7 +154,7 @@ async function loadThread(ticketId: string): Promise<ThreadData> {
       console.warn("[support] reading the Product stage failed", err instanceof Error ? err.message : err);
     }
   }
-  return { ticket, messages, signed, productStage };
+  return { ticket, messages, signed, productStage, holderId, holderName, requesterName };
 }
 
 export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
@@ -155,17 +187,73 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
 
   const { data, isLoading, isError, error, refetch } = useQuery<ThreadData>({
     queryKey: threadKey,
-    queryFn: () => loadThread(ticketId),
+    queryFn: () => loadThread(ticketId, staffMode),
     staleTime: 15 * 1000,
   });
   const ticket = data?.ticket ?? null;
-  const messages = useMemo(() => data?.messages ?? [], [data]);
+  // #4677 round 2: staff-only system lines ("Reopened automatically") never reach the host.
+  const messages = useMemo(() => visibleSupportMessages(data?.messages ?? [], staffMode), [data, staffMode]);
   const productStage = data?.productStage ?? null;
   const signed = data?.signed ?? {};
 
   const refresh = useCallback(async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: supportTicketKeys.thread(ticketId) });
   }, [queryClient, ticketId]);
+
+  // #4677 round 2: the thread opens on the newest message and follows new
+  // ones, unless the host has scrolled up to read history: then a "New
+  // message" pill shows and takes them down.
+  const scrollRef = useRef<{ scrollToEnd?: (options?: { animated?: boolean }) => void } | null>(null);
+  const nearBottomRef = useRef(true);
+  const seenCountRef = useRef<number | null>(null);
+  const pendingScrollRef = useRef<"jump" | "scroll" | null>(null);
+  const [newMessagePill, setNewMessagePill] = useState(false);
+  useEffect(() => {
+    seenCountRef.current = null;
+    nearBottomRef.current = true;
+    setNewMessagePill(false);
+  }, [ticketId]);
+  useEffect(() => {
+    if (data === undefined) return;
+    const newest = messages[messages.length - 1];
+    const action = threadScrollAction({
+      previousCount: seenCountRef.current,
+      count: messages.length,
+      nearBottom: nearBottomRef.current,
+      newestIsMine: !!newest && newest.message_type !== "system" && newest.sender_id === currentUserId,
+    });
+    seenCountRef.current = messages.length;
+    if (action === "jump" || action === "scroll") {
+      pendingScrollRef.current = action;
+      setNewMessagePill(false);
+      // The content may already be laid out (no size change to wait for).
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd?.({ animated: action === "scroll" }));
+    } else if (action === "pill") {
+      setNewMessagePill(true);
+    }
+  }, [data, messages, currentUserId]);
+  const handleContentSizeChange = useCallback((): void => {
+    const pending = pendingScrollRef.current;
+    if (pending === null) return;
+    pendingScrollRef.current = null;
+    scrollRef.current?.scrollToEnd?.({ animated: pending === "scroll" });
+  }, []);
+  const handleThreadScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    const near = threadNearBottom(e.nativeEvent);
+    nearBottomRef.current = near;
+    if (near) setNewMessagePill(false);
+  }, []);
+  const showNewest = useCallback((): void => {
+    setNewMessagePill(false);
+    nearBottomRef.current = true;
+    scrollRef.current?.scrollToEnd?.({ animated: true });
+  }, []);
+
+  // #4677 round 2: desktop web, Enter sends and Shift+Enter is a new line.
+  const desktopWeb = useMemo(
+    () => isDesktopWebPointer(Platform.OS, typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia.bind(window) : undefined),
+    [],
+  );
 
   // Realtime — pure JS SDK channel (web-safe). New messages and status
   // changes on this ticket re-read the thread.
@@ -239,6 +327,34 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     }
   }, [images]);
 
+  // #4677 retest P3-3: someone else's chat reads only, until Take over (which asks first).
+  const readOnlyForStaff = staffMode && staffThreadReadOnly(data?.holderId ?? null, currentUserId);
+  const [askTakeOver, setAskTakeOver] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
+  const handleTakeOver = useCallback(async (): Promise<void> => {
+    if (ticket == null) return;
+    setTakingOver(true);
+    try {
+      const res = await claimSupportTicket(ticket.id, { takeOver: true });
+      setAskTakeOver(false);
+      if (res.ok) {
+        showAlert("You took this over. The host sees you joined.", undefined, undefined, { kind: "success" });
+      } else {
+        showAlert(
+          res.code === "error" || !res.message
+            ? describeUserFacingError(res.cause ?? null, { screen: "support_thread_core", fallback: "Couldn't take this over. Try again." })
+            : res.message,
+          undefined,
+          undefined,
+          { kind: "warn" },
+        );
+      }
+      await refresh();
+    } finally {
+      setTakingOver(false);
+    }
+  }, [ticket, refresh]);
+
   const isInternalTicket = ticket?.visibility === "internal";
   const sendingNote = staffMode && (noteMode || isInternalTicket);
 
@@ -268,7 +384,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         // The message is NOT silently dropped: the words stay in the box.
         showAlert(
           supportCopy("thread.not_sent_title"),
-          err instanceof Error ? err.message : supportCopy("thread.not_sent_body"),
+          describeUserFacingError(err, { screen: "support_thread_core", fallback: supportCopy("thread.not_sent_body") }),
         );
       }
     } finally {
@@ -322,7 +438,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       ) : isError ? (
         <View style={styles.state}>
           <Text style={styles.stateText}>
-            {error instanceof Error ? error.message : supportCopy("thread.load_error")}
+            {describeUserFacingError(error, { screen: "support_thread_core", fallback: supportCopy("thread.load_error") })}
           </Text>
           <Button label={supportCopy("thread.retry")} onPress={() => void refetch()} variant="secondary" />
         </View>
@@ -342,15 +458,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               ]}
               accessibilityRole="summary"
             >
-              <Text style={styles.bannerTitle}>
-                {banner.kind === "waiting_mingla"
-                  ? supportCopy("thread.banner_waiting_mingla")
-                  : banner.kind === "waiting_you"
-                    ? supportCopy("thread.banner_waiting_you")
-                    : banner.kind === "resolved"
-                      ? supportCopy("thread.banner_resolved")
-                      : supportCopy("thread.banner_closed")}
-              </Text>
+              <Text style={styles.bannerTitle}>{supportBannerTitle(banner.kind)}</Text>
               {banner.nextUpdateAt !== null ? (
                 <Text style={styles.bannerBody}>
                   {supportCopy("thread.banner_next_update", { when: new Date(banner.nextUpdateAt).toLocaleString() })}
@@ -370,81 +478,105 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
             </View>
           ) : null}
 
-          <ScrollView
-            style={styles.messages}
-            contentContainerStyle={styles.messagesContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {messages.length === 0 ? (
-              <View style={styles.threadEmpty}>
-                <Text style={styles.threadEmptyText}>{supportCopy("thread.empty")}</Text>
-              </View>
-            ) : (
-              messages.map((message) => {
-                if (message.message_type === "system") {
+          <View style={styles.messagesWrap}>
+            <ScrollView
+              ref={scrollRef as never}
+              style={styles.messages}
+              contentContainerStyle={styles.messagesContent}
+              showsVerticalScrollIndicator={false}
+              onContentSizeChange={handleContentSizeChange}
+              onScroll={handleThreadScroll}
+              scrollEventThrottle={64}
+            >
+              {messages.length === 0 ? (
+                <View style={styles.threadEmpty}>
+                  <Text style={styles.threadEmptyText}>{supportCopy("thread.empty")}</Text>
+                </View>
+              ) : (
+                messages.map((message) => {
+                  if (message.message_type === "system") {
+                    return (
+                      <Text key={message.id} style={styles.systemLine} accessibilityRole="text">
+                        {supportSystemLine(message.content)}
+                      </Text>
+                    );
+                  }
+                  const mine = message.sender_id === currentUserId && !message.is_internal;
+                  const messageImages = message.attachments.filter((a) => a.kind === "image");
                   return (
-                    <Text key={message.id} style={styles.systemLine} accessibilityRole="text">
-                      {supportSystemLine(message.content)}
-                    </Text>
+                    <View
+                      key={message.id}
+                      style={[
+                        styles.messageRow,
+                        message.is_internal
+                          ? styles.messageRowNote
+                          : mine ? styles.messageRowMine : styles.messageRowOther,
+                      ]}
+                    >
+                      {message.is_internal ? (
+                        <Text style={styles.noteLabel}>{supportCopy("thread.internal_note")}</Text>
+                      ) : !mine ? (
+                        <Text style={styles.agentLabel}>
+                          {supportMessageSenderLabel({
+                            senderName: message.sender_display_name_snapshot,
+                            senderRole: message.sender_role_snapshot,
+                            senderId: message.sender_id,
+                            requesterId: ticket?.requester_user_id ?? null,
+                            requesterName: data?.requesterName ?? null,
+                            staffMode,
+                            agentLabel: SUPPORT_HOST_FACING_AGENT,
+                          })}
+                        </Text>
+                      ) : null}
+                      {message.content.length > 0 ? (
+                        <Text style={[styles.messageText, mine && styles.messageTextMine]}>
+                          {message.content}
+                        </Text>
+                      ) : null}
+                      {messageImages.length > 0 ? (
+                        <View style={styles.messageImages}>
+                          {messageImages.map((attachment, index) => {
+                            const url = signed[attachment.storage_path] ?? null;
+                            return (
+                              <Pressable
+                                key={attachment.id}
+                                onPress={() => url !== null && setViewerUrl(url)}
+                                disabled={url === null}
+                                accessibilityRole="imagebutton"
+                                accessibilityLabel={supportCopy("thread.image_open", { index: index + 1 })}
+                                style={styles.messageImage}
+                              >
+                                {url !== null ? (
+                                  <Image source={{ uri: url }} style={styles.messageImageFill} resizeMode="cover" />
+                                ) : (
+                                  <Icon name="eye" size={16} color={color.text3} />
+                                )}
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                      <Text style={styles.messageMeta}>
+                        {new Date(message.created_at).toLocaleString()}
+                      </Text>
+                    </View>
                   );
-                }
-                const mine = message.sender_id === currentUserId && !message.is_internal;
-                const messageImages = message.attachments.filter((a) => a.kind === "image");
-                return (
-                  <View
-                    key={message.id}
-                    style={[
-                      styles.messageRow,
-                      message.is_internal
-                        ? styles.messageRowNote
-                        : mine ? styles.messageRowMine : styles.messageRowOther,
-                    ]}
-                  >
-                    {message.is_internal ? (
-                      <Text style={styles.noteLabel}>{supportCopy("thread.internal_note")}</Text>
-                    ) : !mine ? (
-                      <Text style={styles.agentLabel}>
-                        {message.sender_display_name_snapshot
-                          ? `${message.sender_display_name_snapshot} · ${message.sender_role_snapshot || SUPPORT_HOST_FACING_AGENT}`
-                          : message.sender_role_snapshot || (staffMode ? supportCopy("thread.you") : SUPPORT_HOST_FACING_AGENT)}
-                      </Text>
-                    ) : null}
-                    {message.content.length > 0 ? (
-                      <Text style={[styles.messageText, mine && styles.messageTextMine]}>
-                        {message.content}
-                      </Text>
-                    ) : null}
-                    {messageImages.length > 0 ? (
-                      <View style={styles.messageImages}>
-                        {messageImages.map((attachment, index) => {
-                          const url = signed[attachment.storage_path] ?? null;
-                          return (
-                            <Pressable
-                              key={attachment.id}
-                              onPress={() => url !== null && setViewerUrl(url)}
-                              disabled={url === null}
-                              accessibilityRole="imagebutton"
-                              accessibilityLabel={supportCopy("thread.image_open", { index: index + 1 })}
-                              style={styles.messageImage}
-                            >
-                              {url !== null ? (
-                                <Image source={{ uri: url }} style={styles.messageImageFill} resizeMode="cover" />
-                              ) : (
-                                <Icon name="eye" size={16} color={color.text3} />
-                              )}
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    ) : null}
-                    <Text style={styles.messageMeta}>
-                      {new Date(message.created_at).toLocaleString()}
-                    </Text>
-                  </View>
-                );
-              })
-            )}
-          </ScrollView>
+                })
+              )}
+            </ScrollView>
+            {newMessagePill ? (
+              <Pressable
+                onPress={showNewest}
+                accessibilityRole="button"
+                accessibilityLabel={supportCopy("thread.new_message")}
+                style={styles.newMessagePill}
+                testID="support-thread-new-message"
+              >
+                <Icon name="chevD" size={14} color={color.ink} />
+                <Text style={styles.newMessagePillText}>{supportCopy("thread.new_message")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
 
           {composerMode === "start_new" ? (
             <View style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}>
@@ -453,6 +585,16 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               ) : (
                 <Text style={styles.stateText}>{supportCopy("thread.banner_closed")}</Text>
               )}
+            </View>
+          ) : readOnlyForStaff ? (
+            <View
+              style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}
+              testID="support-staff-read-only"
+            >
+              <Text style={styles.stateText}>
+                {`${heldByWords(data?.holderName)}. Take over to reply or add a note.`}
+              </Text>
+              <Button label="Take over" variant="secondary" onPress={() => setAskTakeOver(true)} />
             </View>
           ) : (
             <KeyboardWrap>
@@ -501,6 +643,12 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                     style={[styles.input, sendingNote && styles.inputNote]}
                     multiline
                     editable={!sending}
+                    onKeyPress={(e) => {
+                      const key = e as unknown as Parameters<typeof composerEnterSends>[0] & { preventDefault?: () => void };
+                      if (!composerEnterSends(key, desktopWeb)) return;
+                      key.preventDefault?.();
+                      if (canSend && !sending) void handleSend();
+                    }}
                     accessibilityLabel={sendingNote ? supportCopy("thread.mode_note") : supportCopy("thread.composer_placeholder")}
                   />
                   {/* #4420 round-3 item 6 — icon-only send inside the floating
@@ -547,6 +695,18 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         threadColumn
       )}
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
+      {staffMode ? (
+        <SimpleConfirmDialog
+          visible={askTakeOver}
+          onClose={() => setAskTakeOver(false)}
+          onConfirm={() => void handleTakeOver()}
+          title={takeOverTitle(data?.holderName)}
+          description="They stop being the one on it. The team sees a note, and the host sees you joined."
+          confirmLabel="Take over"
+          confirmLoading={takingOver}
+          testID="support-thread-take-over-dialog"
+        />
+      ) : null}
     </SafeScreen>
   );
 };
@@ -684,8 +844,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: color.text2,
   },
+  messagesWrap: {
+    flex: 1,
+  },
   messages: {
     flex: 1,
+  },
+  newMessagePill: {
+    position: "absolute",
+    bottom: space[2],
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[1],
+    paddingHorizontal: space[4],
+    paddingVertical: space[2],
+    borderRadius: radius.full,
+    backgroundColor: color.paper,
+  },
+  newMessagePillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: color.ink,
   },
   messagesContent: {
     padding: space[4],

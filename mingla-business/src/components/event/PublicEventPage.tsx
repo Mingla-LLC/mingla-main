@@ -1493,6 +1493,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         palette={palette}
         startAtUtc={event.masterStartAtUtc ?? null}
         endAtUtc={event.masterEndAtUtc ?? null}
+        timezone={event.timezone}
         // issue #3827 going-box (R-5) — the server's real-count flag (social proof); the
         // legacy compute is for older servers only, and a withheld (null)
         // count is never read as 0.

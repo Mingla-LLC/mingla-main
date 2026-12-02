@@ -1,5 +1,6 @@
 /**
  * #4111 — the Messages badge and Home To-do rules for Customer enquiries.
+ * #4677 D — plus the brand scope of the top bar's chat and bell badges.
  *
  * TopBar and Home run on every business-web visit, so this file is in the boot
  * chunk. It holds only those rules and imports types alone; the rest of the
@@ -25,6 +26,46 @@ export function messagesBadgeCount(brandGroupUnread: number, counts: Pick<BrandE
   const groups = Number.isFinite(brandGroupUnread) && brandGroupUnread > 0 ? Math.floor(brandGroupUnread) : 0;
   const enquiries = counts && Number.isFinite(counts.needs_reply) && counts.needs_reply > 0 ? Math.floor(counts.needs_reply) : 0;
   return groups + enquiries;
+}
+
+/**
+ * #4677 D — Brand-group unread for the selected brand only. The chat badge
+ * follows the brand picked in the top bar; another brand's groups are not
+ * counted. No brand selected → 0 (nothing reads as that brand).
+ */
+export function brandGroupUnreadForBrand(
+  groups: ReadonlyArray<{ brand_id: string; unread_count: number }>,
+  brandId: string | null,
+): number {
+  if (brandId === null) return 0;
+  let total = 0;
+  for (const group of groups) {
+    if (group.brand_id === brandId && Number.isFinite(group.unread_count) && group.unread_count > 0) {
+      total += Math.floor(group.unread_count);
+    }
+  }
+  return total;
+}
+
+/**
+ * #4677 D — the bell's unread count for the brand picked in the top bar:
+ * that brand's alerts plus account-level ones (brand_id null, e.g. Stripe).
+ * Another brand's alerts are not counted.
+ */
+export function brandScopedUnreadCount(
+  notifications: ReadonlyArray<{ brand_id: string | null; read_at: string | null }>,
+  brandId: string | null,
+): number {
+  return notifications.filter((n) => n.read_at === null && notificationInBrandScope(n, brandId)).length;
+}
+
+/**
+ * #4677 D — the ONE brand-scope rule for alerts, shared by the bell and the
+ * notifications list: the selected brand's alerts plus Mingla-wide ones
+ * (brand_id null), which show on every brand.
+ */
+export function notificationInBrandScope(n: { brand_id: string | null }, brandId: string | null): boolean {
+  return n.brand_id === null || n.brand_id === brandId;
 }
 
 /** "now", "5m", "2h", "1d", "3w" — how long the guest has been waiting. */

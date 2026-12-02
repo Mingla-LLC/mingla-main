@@ -29,6 +29,7 @@ import {
   PAYMENT_HANDOFF_FALLBACK_MS,
   openPaymentPage,
 } from "../../payments/openPaymentPage";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 export interface SecurePaymentHandoffProps {
   url: string;
@@ -61,7 +62,7 @@ export const SecurePaymentHandoff: React.FC<SecurePaymentHandoffProps> = ({
     openPaymentPage(url).catch((caught: unknown) => {
       if (cancelled) return;
       setOpenError(
-        caught instanceof Error ? caught.message : "The payment page could not open. Try again.",
+        describeUserFacingError(caught, { screen: "secure_payment_handoff", fallback: "The payment page could not open. Try again." }),
       );
       setStuck(true);
     });
