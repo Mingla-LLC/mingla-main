@@ -1087,7 +1087,9 @@
         "app-mobile/src/components/stay/ConsumerStayGuestExperience.tsx",
         "packages/brand-rendering/StayDateRangeField.native.tsx",
         "packages/brand-rendering/StayDateRangeField.tsx",
-        "packages/brand-rendering/package.json"
+        "packages/brand-rendering/package.json",
+        "packages/brand-rendering/StayRoomSearchPanel.tsx",
+        "packages/brand-rendering/stayRoomSearch.ts"
       ]
     },
     {
@@ -1129,7 +1131,16 @@
         "mingla-business/src/components/venue/hotelVenueModel.ts",
         "mingla-business/src/hooks/useStayFrontDesk.ts",
         "mingla-business/src/services/stayFrontDeskService.ts",
-        "supabase/migrations/20281222004691_issue_4691_rooms_module.sql"
+        "supabase/migrations/20281222004691_issue_4691_rooms_module.sql",
+        "mingla-business/src/components/stay/StayRoomUnitsPanel.tsx",
+        "mingla-business/src/components/stay/stayPickedRoomHold.ts",
+        "mingla-business/src/components/stay/stayReservationSearch.ts",
+        "mingla-business/src/components/stay/stayRoomMatch.ts",
+        "mingla-business/src/components/stay/stayUnitSavePlan.ts",
+        "mingla-business/src/hooks/useStayRoomAction.ts",
+        "mingla-business/src/services/stayInventoryService.ts",
+        "mingla-business/src/types/stayInventory.ts",
+        "supabase/migrations/20281223024691_issue_4691_room_lifecycle.sql"
       ]
     },
     {
@@ -4317,7 +4328,9 @@
         "supabase/functions/_shared/venueCardBillCancel.ts",
         "supabase/migrations/20281214004490_issue_4490_cash_close_phone_money.sql",
         "supabase/migrations/20281215004490_issue_4490_venue_refund_reference.sql",
-        "mingla-business/src/components/venue/qrSpots.ts"
+        "mingla-business/src/components/venue/qrSpots.ts",
+        "mingla-business/src/components/venue/qrSpotSearch.ts",
+        "mingla-business/src/components/venue/host/venueHostScreens.ts"
       ]
     },
     {
@@ -4390,7 +4403,9 @@
         "mingla-business/src/components/venue/claim/ClaimStepPitch.tsx",
         "mingla-business/src/components/venue/claim/ClaimStepPlace.tsx",
         "mingla-business/src/components/venue/claim/ClaimStepPrice.tsx",
-        "supabase/functions/run-business-place-authoring-pipeline/index.ts"
+        "supabase/functions/run-business-place-authoring-pipeline/index.ts",
+        "mingla-business/src/components/brand/VenueCategoryPicker.tsx",
+        "mingla-business/src/utils/stayDefaultHours.ts"
       ]
     },
     {
