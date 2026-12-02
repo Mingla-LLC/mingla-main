@@ -18,6 +18,7 @@ import {
   type StayOfferingDraftFields,
 } from "./stayOfferingDraft";
 import { stayDraftWipeCount } from "../../utils/stayOfferingDraftStorageKey";
+import { stayOwnRunReaches } from "./stayOwnWrites";
 import {
   listStayDrafts,
   readStayDraft,
@@ -95,12 +96,12 @@ export function useStayOfferingDraft(input: {
     stayDraftWipeCount() !== wipesAtOpen.current;
   // What the editor showed when it opened: "Start over" goes back to it.
   const baselineRef = useRef<StayOfferingDraftFields>(fields);
-  // The currency the price and fee on the form were typed in: a restored
-  // draft's own, or the brand's once known. Amounts never take on another
-  // currency's label: when the brand's currency resolves (it may still be
-  // loading when a draft restores) or changes to a different one, they are
-  // cleared, and the draft records the money's currency, not the brand's.
-  const moneyCurrencyRef = useRef<string | null>(currencyCode);
+  // A restored draft's money whose currency could not be checked yet (the
+  // brand's was still loading): the currency it was typed in. Until the
+  // brand's resolves, the draft keeps recording that currency; then the
+  // amounts stay if it matches and are cleared if it does not. Money typed
+  // or loaded in this session is never touched here.
+  const restoredMoneyCurrencyRef = useRef<string | null>(null);
   // Read inside the async restore without re-running it.
   const latest = useRef({ dirty, currentVersion, currencyCode, fields, apply: input.apply });
   latest.current = { dirty, currentVersion, currencyCode, fields, apply: input.apply };
@@ -130,6 +131,8 @@ export function useStayOfferingDraft(input: {
         now,
         currentVersion: latest.current.currentVersion,
         currencyCode: latest.current.currencyCode,
+        ownRun: (from, to) =>
+          offeringId !== null && stayOwnRunReaches(offeringId, from, to),
       });
       if (decision.kind === "restore") {
         // The host started typing before storage answered: what they are
@@ -138,9 +141,8 @@ export function useStayOfferingDraft(input: {
           latest.current.apply(decision.draft.fields, {
             baseVersion: decision.draft.baseVersion,
           });
-          moneyCurrencyRef.current = decision.moneyDropped
-            ? latest.current.currencyCode
-            : (decision.draft.currencyCode ?? latest.current.currencyCode);
+          restoredMoneyCurrencyRef.current =
+            latest.current.currencyCode === null ? decision.draft.currencyCode : null;
           if (
             decision.moneyDropped ||
             stayDraftAnnounceRestore(decision.draft.savedAt, now)
@@ -167,15 +169,16 @@ export function useStayOfferingDraft(input: {
       alive = false;
       cancelPendingWrite();
     };
-    // `key` identifies the draft; it does not change while the editor is open.
-  }, [key]);
+    // `key` (from the venue and `offeringId`) identifies the draft; neither
+    // changes while the editor is open.
+  }, [key, offeringId]);
 
   // Before the write below, so a write in the same render already carries
   // the reconciled money.
   useEffect(() => {
     if (currencyCode === null) return;
-    const held = moneyCurrencyRef.current;
-    moneyCurrencyRef.current = currencyCode;
+    const held = restoredMoneyCurrencyRef.current;
+    restoredMoneyCurrencyRef.current = null;
     const { price, feeAmount } = latest.current.fields;
     if (
       held === null ||
@@ -215,7 +218,7 @@ export function useStayOfferingDraft(input: {
       const draft: StayOfferingDraft = {
         savedAt: Date.now(),
         baseVersion,
-        currencyCode: moneyCurrencyRef.current ?? currencyCode,
+        currencyCode: restoredMoneyCurrencyRef.current ?? currencyCode,
         fields: JSON.parse(serialized) as StayOfferingDraftFields,
       };
       void writeStayDraft(key, JSON.stringify(draft));
@@ -233,6 +236,7 @@ export function useStayOfferingDraft(input: {
 
   const startOver = useCallback((): void => {
     cancelPendingWrite();
+    restoredMoneyCurrencyRef.current = null;
     wroteRef.current = false;
     void removeStayDraft(key);
     latest.current.apply(baselineRef.current);

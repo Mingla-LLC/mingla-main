@@ -74,6 +74,19 @@ describe("#4718 restore decision", () => {
   const resolve = (s: unknown, currentVersion: number | null = null, currencyCode: string | null = "GBP") =>
     resolveStayDraftRestore({ stored: s, now: NOW, currentVersion, currencyCode });
 
+  it("is not stale when only the host's own writes moved the room on", () => {
+    const draft = stored({ baseVersion: 6 });
+    const own = (from: number | null, to: number | null) => from === 6 && to === 7;
+    expect(
+      resolveStayDraftRestore({ stored: draft, now: NOW, currentVersion: 7, currencyCode: "GBP", ownRun: own }).kind,
+    ).toBe("restore");
+    // Anyone else's version in between: stale, as without the log.
+    expect(
+      resolveStayDraftRestore({ stored: draft, now: NOW, currentVersion: 8, currencyCode: "GBP", ownRun: own }).kind,
+    ).toBe("stale");
+    expect(resolve(draft, 7).kind).toBe("stale");
+  });
+
   it("restores a fresh draft for a new room exactly as typed", () => {
     const result = resolve(stored());
     expect(result).toEqual({

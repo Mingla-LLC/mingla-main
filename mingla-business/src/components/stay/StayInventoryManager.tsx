@@ -123,6 +123,12 @@ import {
 } from "./stayOfferingDraft";
 import { removeStayDraft } from "./stayDraftStorage";
 import { useStayOfferingDraft } from "./useStayOfferingDraft";
+import {
+  latestStayOwnRecord,
+  noteStayOwnWrite,
+  stayOwnRunReaches,
+  subscribeStayOwnWrites,
+} from "./stayOwnWrites";
 
 const FILTERS: readonly { id: StayInventoryFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -877,20 +883,53 @@ export function OfferingEditor({
   // unit changes and photos against what the host's own writes left (a
   // half-landed switch to pooled rooms, a photo already attached), never
   // against the record the editor opened with.
-  const ownRecordRef = useRef<StayOfferingRecord | null>(existing);
-  const [ownRecord, setOwnRecord] = useState<StayOfferingRecord | null>(existing);
+  // A save keeps running after a remount (react-query does not cancel it),
+  // so its writes are also logged outside React (`stayOwnWrites`): a
+  // remounted editor starts from, and follows, every write its own earlier
+  // instance lands, and only those.
+  const [openingOwnRecord] = useState<StayOfferingRecord | null>(() => {
+    if (!existing) return null;
+    const own = latestStayOwnRecord(existing.id);
+    return own && stayOwnRunReaches(existing.id, existing.version, own.version)
+      ? own
+      : existing;
+  });
+  const ownRecordRef = useRef<StayOfferingRecord | null>(openingOwnRecord);
+  const [ownRecord, setOwnRecord] = useState<StayOfferingRecord | null>(
+    openingOwnRecord,
+  );
   const ownVersion = ownRecord?.version ?? null;
   const adoptOwnRecord = (record: StayOfferingRecord): void => {
     ownRecordRef.current = record;
     setOwnRecord(record);
   };
-  const landOwnWrite = (snapshot: StayInventorySnapshot): void => {
+  const landOwnWrite = (
+    snapshot: StayInventorySnapshot,
+    expectedVersion: number,
+  ): void => {
     queryClient.setQueryData(stayInventoryKeys.detail(venueId), snapshot);
     const record = snapshot.offerings.find(
       (offering) => offering.id === existing?.id,
     );
-    if (record) adoptOwnRecord(record);
+    if (!record) return;
+    noteStayOwnWrite(record, expectedVersion);
+    adoptOwnRecord(record);
   };
+  const existingId = existing?.id ?? null;
+  useEffect(() => {
+    if (existingId === null) return undefined;
+    // Writes an earlier instance of this editor lands after a remount.
+    return subscribeStayOwnWrites((record) => {
+      const current = ownRecordRef.current?.version ?? null;
+      if (
+        record.id === existingId &&
+        record.version !== current &&
+        stayOwnRunReaches(existingId, current, record.version)
+      ) {
+        adoptOwnRecord(record);
+      }
+    });
+  }, [existingId]);
   // Photos the host's own writes already attached: never send them again
   // (the database refuses a second copy of the same upload).
   const attachedObjectIds = (): Set<string> =>
@@ -1048,10 +1087,13 @@ export function OfferingEditor({
         // made elsewhere is still caught; every later call reads the version
         // the previous call returned.
         let ownVersionUsed = false;
+        let expectedSent = existing.version;
         const writeVersion = (): number => {
-          if (ownVersionUsed) return nextVersion();
+          expectedSent = ownVersionUsed
+            ? nextVersion()
+            : (ownRecordRef.current?.version ?? existing.version);
           ownVersionUsed = true;
-          return ownRecordRef.current?.version ?? existing.version;
+          return expectedSent;
         };
         const unitPlan = canManageInventory
           ? planStayUnitSave({
@@ -1074,7 +1116,7 @@ export function OfferingEditor({
               })),
             })
           ).inventory;
-          landOwnWrite(inventory);
+          landOwnWrite(inventory, expectedSent);
         };
         if (unitPlan?.unitsFirst) await writeUnits();
         if (canManageInventory) {
@@ -1096,7 +1138,7 @@ export function OfferingEditor({
               },
             })
           ).inventory;
-          landOwnWrite(inventory);
+          landOwnWrite(inventory, expectedSent);
         }
         if (unitPlan && !unitPlan.unitsFirst) await writeUnits();
         if (canManageFinance && priceInput) {
@@ -1108,7 +1150,7 @@ export function OfferingEditor({
               price: priceInput,
             })
           ).inventory;
-          landOwnWrite(inventory);
+          landOwnWrite(inventory, expectedSent);
         }
         if (canManageFinance && policyInput) {
           inventory = (
@@ -1119,7 +1161,7 @@ export function OfferingEditor({
               policy: policyInput,
             })
           ).inventory;
-          landOwnWrite(inventory);
+          landOwnWrite(inventory, expectedSent);
         }
         if (canManageFinance) {
           inventory = (
@@ -1130,7 +1172,7 @@ export function OfferingEditor({
               fees,
             })
           ).inventory;
-          landOwnWrite(inventory);
+          landOwnWrite(inventory, expectedSent);
         }
         const attached = attachedObjectIds();
         for (const photo of canManageInventory ? media : []) {
@@ -1143,7 +1185,7 @@ export function OfferingEditor({
               media: photo,
             })
           ).inventory;
-          landOwnWrite(inventory);
+          landOwnWrite(inventory, expectedSent);
           // It is on the saved room now: off the pending list (and the draft).
           setMedia((current) =>
             current.filter((item) => item.storageObjectId !== photo.storageObjectId),
@@ -1192,15 +1234,17 @@ export function OfferingEditor({
   const removeMedia = useMutation({
     mutationFn: async (mediaId: string) => {
       if (!existing) throw new Error("stay_media_not_found");
-      return removeStayOfferingMedia({
+      // #4718 — the host's own version, never a newer one from elsewhere.
+      const expectedVersion = ownRecordRef.current?.version ?? existing.version;
+      const result = await removeStayOfferingMedia({
         venueId,
         mediaId,
-        // #4718 — the host's own version, never a newer one from elsewhere.
-        expectedVersion: ownRecordRef.current?.version ?? existing.version,
+        expectedVersion,
       });
+      return { ...result, expectedVersion };
     },
-    onSuccess: ({ inventory }, mediaId) => {
-      landOwnWrite(inventory);
+    onSuccess: ({ inventory, expectedVersion }, mediaId) => {
+      landOwnWrite(inventory, expectedVersion);
       setRemovedMediaIds((current) => [...current, mediaId]);
     },
   });
@@ -1371,10 +1415,11 @@ export function OfferingEditor({
     fields: StayOfferingDraftFields,
     restored?: { baseVersion: number | null },
   ): void => {
-    // A validated restore sits on the newest saved version (the hook refuses
-    // any other), which a remount's `existing` may be behind: the host's own
-    // work continues from that version, so take the cached record at exactly
-    // it. Never any other cached version: that is someone else's change.
+    // A validated restore sits on the newest saved version (or on one only
+    // the host's own writes moved on from, which `stayOwnWrites` already gave
+    // this editor), and a remount's `existing` may be behind it: take the
+    // cached record at exactly the draft's version. Never any other cached
+    // version: that is someone else's change, a conflict.
     if (
       existing &&
       restored &&

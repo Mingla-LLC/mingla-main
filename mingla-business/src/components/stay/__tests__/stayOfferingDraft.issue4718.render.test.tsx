@@ -193,6 +193,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { OfferingEditor, StayInventoryManager } from "../StayInventoryManager";
 import { stayOfferingDraftKey } from "../stayOfferingDraft";
 import { clearStayOfferingDraftsFromDevice } from "../../../utils/clearStayOfferingDrafts";
+import { noteStayDraftWipe } from "../../../utils/stayOfferingDraftStorageKey";
 
 const VENUE = "venue-4718";
 const NEW_KEY = stayOfferingDraftKey(VENUE, null);
@@ -371,6 +372,8 @@ function removeMediaMutation(): CapturedMutation {
 
 beforeEach(async () => {
   await AsyncStorage.clear();
+  // The own-writes log lives for the launch; a sign-out wipe empties it.
+  noteStayDraftWipe();
   mockCaptured = [];
   mockCache = undefined;
   mockSaveError = null;
@@ -821,6 +824,163 @@ describe("#4718 the editor keeps what the host typed", () => {
     });
     expect(mockUpdateOffering.mock.calls[0][0]).toMatchObject({ expectedVersion: 8 });
     expect(mockAttachMedia.mock.calls.map((call) => call[0].media.storageObjectId)).toEqual(["obj-2"]);
+    await unmount(tree);
+  });
+
+  it("a save still landing after a resize remount: the new editor keeps the draft and the version", async () => {
+    mockCache = snapshot(5);
+    const first = await mount(editor(EXISTING_ROOM));
+    await type(first, "stay-offering-name", "Mid-save");
+    await type(first, "stay-offering-price", "25000");
+    await type(first, "stay-offering-fee-label", "Cleaning");
+    await type(first, "stay-offering-fee-amount", "5000");
+    await settle();
+    let landPrice: (value: unknown) => void = () => undefined;
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockSetPrice.mockImplementationOnce(() => new Promise((resolve) => (landPrice = resolve)));
+    mockReplaceFees.mockRejectedValueOnce(new TypeError("Network request failed"));
+    let running: Promise<unknown> = Promise.resolve();
+    await TestRenderer.act(async () => {
+      running = latestSave().mutationFn();
+      running.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await settle();
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(6);
+    // The window crosses the breakpoint; react-query keeps the save running.
+    await unmount(first);
+    // It lands v7 before the new editor reads the draft, then fails.
+    await TestRenderer.act(async () => {
+      landPrice(landed(7));
+      await expect(running).rejects.toThrow("Network request failed");
+    });
+    expect(cachedVersion()).toBe(7);
+
+    const second = await mount(editor(EXISTING_ROOM));
+    await settle();
+    expect(text(second)).not.toContain("This changed since you last edited it");
+    expect(input(second, "stay-offering-name").props.value).toBe("Mid-save");
+    expect(input(second, "stay-offering-fee-amount").props.value).toBe("5000");
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(7);
+    mockUpdateOffering.mockResolvedValueOnce(landed(8));
+    mockSetPrice.mockResolvedValueOnce(landed(9));
+    mockReplaceFees.mockResolvedValueOnce(landed(10));
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockUpdateOffering.mock.calls[1][0]).toMatchObject({ expectedVersion: 7 });
+    await unmount(second);
+  });
+
+  it("a write the earlier editor lands after the remount moves the new editor with it", async () => {
+    mockCache = snapshot(5);
+    const first = await mount(editor(EXISTING_ROOM));
+    await type(first, "stay-offering-name", "Mid-save");
+    await type(first, "stay-offering-price", "25000");
+    await settle();
+    let landPrice: (value: unknown) => void = () => undefined;
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockSetPrice.mockImplementationOnce(() => new Promise((resolve) => (landPrice = resolve)));
+    mockReplaceFees.mockRejectedValueOnce(new TypeError("Network request failed"));
+    let running: Promise<unknown> = Promise.resolve();
+    await TestRenderer.act(async () => {
+      running = latestSave().mutationFn();
+      running.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await settle();
+    await unmount(first);
+    const second = await mount(editor(EXISTING_ROOM));
+    await settle();
+    expect(input(second, "stay-offering-name").props.value).toBe("Mid-save");
+    // Now the earlier editor's save lands v7, then fails.
+    await TestRenderer.act(async () => {
+      landPrice(landed(7));
+      await expect(running).rejects.toThrow("Network request failed");
+    });
+    await settle(30);
+    expect((await stored(ROOM_KEY))?.baseVersion).toBe(7);
+    mockUpdateOffering.mockResolvedValueOnce(landed(8));
+    mockSetPrice.mockResolvedValueOnce(landed(9));
+    mockReplaceFees.mockResolvedValueOnce(landed(10));
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockUpdateOffering.mock.calls[1][0]).toMatchObject({ expectedVersion: 7 });
+    await unmount(second);
+  });
+
+  it("a remount with nothing to restore still saves on the host's own version", async () => {
+    mockCache = snapshot(5);
+    const first = await mount(editor(EXISTING_ROOM));
+    // Save pressed with no edits: the room's fields land, the fees do not.
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockReplaceFees.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow();
+    });
+    await settle();
+    expect(await stored(ROOM_KEY)).toBeNull();
+    await unmount(first);
+    const second = await mount(editor(EXISTING_ROOM));
+    await settle();
+    mockUpdateOffering.mockResolvedValueOnce(landed(7));
+    mockReplaceFees.mockResolvedValueOnce(landed(8));
+    await TestRenderer.act(async () => {
+      await latestSave().mutationFn();
+    });
+    expect(mockUpdateOffering.mock.calls[1][0]).toMatchObject({ expectedVersion: 6 });
+    await unmount(second);
+  });
+
+  it("a version another device made between the host's own writes is still a conflict", async () => {
+    mockCache = snapshot(5);
+    const first = await mount(editor(EXISTING_ROOM));
+    await type(first, "stay-offering-name", "Mine");
+    await type(first, "stay-offering-price", "25000");
+    await settle();
+    mockUpdateOffering.mockResolvedValueOnce(landed(6));
+    mockSetPrice.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await TestRenderer.act(async () => {
+      await expect(latestSave().mutationFn()).rejects.toThrow();
+    });
+    await settle();
+    await unmount(first);
+    // Another device saved v7 on top of the host's v6.
+    mockCache = snapshot(7);
+    const second = await mount(editor(EXISTING_ROOM));
+    await settle();
+    expect(text(second)).toContain("This changed since you last edited it");
+    expect(input(second, "stay-offering-name").props.value).toBe("Ocean-view double");
+    await unmount(second);
+  });
+
+  it("a currency change mid-edit never clears money typed or loaded in this session", async () => {
+    const tree = await mount(editor());
+    await type(tree, "stay-offering-price", "120");
+    await settle();
+    mockCurrencyCode = "GBP";
+    await TestRenderer.act(() => tree.update(editor()));
+    await settle();
+    expect(input(tree, "stay-offering-price").props.value).toBe("120");
+    expect(text(tree)).not.toContain("The brand’s currency changed since");
+    await unmount(tree);
+  });
+
+  it("Start over lets go of a restored draft's pending currency", async () => {
+    mockCurrencyCode = null;
+    await seed(NEW_KEY, { currencyCode: "GBP", fields: draftFields({ price: "120" }) });
+    const tree = await mount(editor());
+    await settle();
+    await press(tree, "stay-offering-draft-start-over");
+    await type(tree, "stay-offering-price", "90");
+    await settle();
+    expect((await stored(NEW_KEY))?.currencyCode).toBeNull();
+    mockCurrencyCode = "NGN";
+    await TestRenderer.act(() => tree.update(editor()));
+    await settle();
+    expect(input(tree, "stay-offering-price").props.value).toBe("90");
+    expect(text(tree)).not.toContain("The brand’s currency changed since");
     await unmount(tree);
   });
 

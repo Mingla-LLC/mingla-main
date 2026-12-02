@@ -188,6 +188,11 @@ export function resolveStayDraftRestore(input: {
   currentVersion: number | null;
   /** The brand's currency now, or null while it is unknown. */
   currencyCode: string | null;
+  /**
+   * Whether `to` was reached from `from` only through this device's own
+   * writes (a save still landing after a remount). Such a draft is not stale.
+   */
+  ownRun?: (from: number | null, to: number | null) => boolean;
 }): StayDraftRestore {
   const { stored, now, currentVersion } = input;
   if (typeof stored !== "object" || stored === null) return { kind: "none" };
@@ -218,7 +223,11 @@ export function resolveStayDraftRestore(input: {
   if ((baseVersion === null) !== (currentVersion === null)) {
     return { kind: "none" };
   }
-  if (currentVersion !== null && baseVersion !== currentVersion) {
+  if (
+    currentVersion !== null &&
+    baseVersion !== currentVersion &&
+    !(input.ownRun?.(baseVersion, currentVersion) ?? false)
+  ) {
     return { kind: "stale" };
   }
   const typedMoney = fields.price.trim() !== "" || fields.feeAmount.trim() !== "";
