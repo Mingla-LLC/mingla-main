@@ -30,3 +30,31 @@ export function hoursAfterTypeChange(
   }
   return sameHoursWeek(current, allDayBrandHoursWeek()) ? defaultBrandHoursWeek() : null;
 }
+
+/** #4691 — the slice of a directory prefill that decides a hotel's starting hours. */
+export interface StayPrefillHoursInput {
+  venueCategory?: string | null;
+  hours?: BrandHourEntry[];
+  claim?: { adopted: { hours: readonly BrandHourEntry[] } } | null;
+}
+
+/**
+ * #4691 — the hours a directory prefill ("Yes, this is me" / "Continue
+ * anyway") should start with. A confident Stay with no directory hours (its
+ * prefill week is the untouched shop week) starts all day; directory hours
+ * are kept exactly, and every other type keeps what the prefill holds.
+ */
+export function stayStartingHoursForPrefill(
+  prefill: StayPrefillHoursInput,
+): BrandHourEntry[] | undefined {
+  const adoptedHours = prefill.claim?.adopted.hours ?? [];
+  if (
+    prefill.venueCategory === "stay" &&
+    adoptedHours.length === 0 &&
+    prefill.hours !== undefined &&
+    sameHoursWeek(prefill.hours, defaultBrandHoursWeek())
+  ) {
+    return allDayBrandHoursWeek();
+  }
+  return prefill.hours;
+}
