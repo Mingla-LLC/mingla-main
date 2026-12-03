@@ -5,10 +5,16 @@ import {
   blastFormSmsLine,
   embeddedFormIdOf,
 } from "./blastFormLinks.ts";
-import { allocateSmsCosts } from "./smsPriceBook.ts";
+import { allocateSmsCosts, type SmsCostSubtotal } from "./smsPriceBook.ts";
 import { smsMarketingCountry } from "./e164Country.ts";
 import { smsCountryProfile } from "./smsCountries.ts";
-import type { SmsRateV1 } from "./smsPriceBook.ts";
+import type { MmsRateV1, SmsRateV1 } from "./smsPriceBook.ts";
+import {
+  smsBodyWithPhotoLink,
+  smsPhotoEncodingForPhone,
+  type SmsPhotoEncoding,
+  validMmsMediaUrls,
+} from "./marketingSmsPhoto.ts";
 import {
   SMS_FX_PROVIDER,
   SMS_FX_UNAVAILABLE,
@@ -192,6 +198,14 @@ export async function buildMarketingBookQuote(
     costCurrency?: string | null;
     /** #4273 — converts per-currency subtotals with the snapshot as of quotedAt. */
     fx?: SmsFxConverter;
+    /**
+     * #4656 — per-message MMS prices (public.mms_country_prices). A recipient
+     * whose country has one gets the photo inside the text; everyone else gets
+     * the "See the photo" link, priced as SMS. Absent or empty = links only.
+     */
+    mmsRates?: MmsRateV1[];
+    /** #4656 — this project's Supabase URL, for the photo allowlist. */
+    projectUrl?: string | null;
   } = {},
 ) {
   now = new Date(Math.floor(now.getTime() / 1000) * 1000);
@@ -200,10 +214,24 @@ export async function buildMarketingBookQuote(
     !Number.isSafeInteger(input.selectedCount) ||
     input.selectedCount !== input.candidates.length
   ) throw new Error("book_blast_quote_invalid");
-  if (
-    input.channel === "sms" && Array.isArray(input.content.media_urls) &&
-    input.content.media_urls.length > 0
-  ) throw new Error("book_blast_mms_not_supported");
+  // #4656 — photos ride Book texts now. They must be this brand's own
+  // composer uploads on this project (else book_blast_mms_media_invalid).
+  const mediaUrls = input.channel === "sms"
+    ? validMmsMediaUrls(
+      input.content,
+      input.brandId,
+      // The project URL is read only when there are photos to check, so a
+      // text-only quote never needs env access.
+      options.projectUrl !== undefined
+        ? options.projectUrl
+        : input.content.media_urls === undefined ||
+            input.content.media_urls === null ||
+            (Array.isArray(input.content.media_urls) &&
+              input.content.media_urls.length === 0)
+        ? null
+        : (Deno.env.get("SUPABASE_URL") ?? null),
+    )
+    : [];
   const contentHash = await sha(stable(input.content));
   const candidates = input.candidates.map((candidate) => ({
     ...candidate,
@@ -213,6 +241,8 @@ export async function buildMarketingBookQuote(
     allocatedCostMinor: null as number | null,
     rateId: null as string | null,
     sourceReference: null as string | null,
+    /** #4656 — "mms" photo inside, "sms_link" photo as a link, "sms" no photo. */
+    encoding: "sms" as SmsPhotoEncoding,
   }));
   const hasDeliveryIdentity = (candidate: MarketingBookCandidate): boolean =>
     candidate.contactMethodId !== null ||
@@ -245,33 +275,84 @@ export async function buildMarketingBookQuote(
     const formLine = embeddedFormIdOf(input.content) === null
       ? ""
       : blastFormSmsLine(BLAST_FORM_SAMPLE_URL);
-    const wireBody = marketingBookSmsWireBody(authorBody, origin, false, formLine);
+    // #4656 — a recipient without the photo inside gets the link line, and
+    // is measured with it (the send builds it with the same function).
+    const textBody = smsBodyWithPhotoLink(authorBody, mediaUrls);
+    const wireBody = marketingBookSmsWireBody(textBody, origin, false, formLine);
     const segmentsWithStop = computeSegments(wireBody);
     const segmentsWithLink = computeSegments(
-      marketingBookSmsWireBody(authorBody, origin, true, formLine),
+      marketingBookSmsWireBody(textBody, origin, true, formLine),
     );
-    const priced = allocateSmsCosts(
-      deliverable.map((candidate) => {
-        if (candidate.normalizedContact === null) {
-          throw new Error("cost_unavailable");
-        }
-        return {
-          key: `${candidate.brandPersonId}:${
-            candidate.contactMethodId ?? candidate.recipientUserId ??
-              candidate.buyerContactKey ?? "unavailable"
-          }`,
-          normalizedPhone: candidate.normalizedContact,
-          segments: smsNeedsOptOutLink(candidate.normalizedContact)
-            ? segmentsWithLink
-            : segmentsWithStop,
-          target: candidate,
-        };
-      }),
+    const mmsRates = options.mmsRates ?? [];
+    const liveForPhotos = options.smsCountryLive ?? (() => false);
+    const inputs = deliverable.map((candidate) => {
+      if (candidate.normalizedContact === null) {
+        throw new Error("cost_unavailable");
+      }
+      candidate.encoding = smsPhotoEncodingForPhone(
+        candidate.normalizedContact,
+        mediaUrls.length > 0,
+        mmsRates,
+        liveForPhotos,
+      );
+      return {
+        key: `${candidate.brandPersonId}:${
+          candidate.contactMethodId ?? candidate.recipientUserId ??
+            candidate.buyerContactKey ?? "unavailable"
+        }`,
+        normalizedPhone: candidate.normalizedContact,
+        // #4656 — a picture text is ONE message whatever its length.
+        segments: candidate.encoding === "mms"
+          ? 1
+          : smsNeedsOptOutLink(candidate.normalizedContact)
+          ? segmentsWithLink
+          : segmentsWithStop,
+        target: candidate,
+      };
+    });
+    const textPriced = allocateSmsCosts(
+      inputs.filter((entry) => entry.target.encoding !== "mms"),
       now,
       options.smsRates,
       options.smsCountryLive,
     );
-    for (const skipped of priced.unpriced) skipped.target.smsUnpriced = true;
+    const mmsInputs = inputs.filter((entry) => entry.target.encoding === "mms");
+    const mmsPriced = allocateSmsCosts(
+      mmsInputs,
+      now,
+      mmsInputs.length === 0 ? undefined : mmsRates,
+      options.smsCountryLive,
+    );
+    // #4656 — one subtotal per currency across both kinds (each kind already
+    // rounded up its own share, so the joined total never under-states).
+    const joined = new Map<string, number>();
+    for (const subtotal of [...textPriced.subtotals, ...mmsPriced.subtotals]) {
+      joined.set(
+        subtotal.currency,
+        (joined.get(subtotal.currency) ?? 0) + subtotal.estimatedCostMinor,
+      );
+    }
+    const subtotals: SmsCostSubtotal[] = [...joined.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, estimatedCostMinor]) => ({ currency, estimatedCostMinor }));
+    const priced = {
+      allocations: [...textPriced.allocations, ...mmsPriced.allocations]
+        .sort((a, b) => a.key.localeCompare(b.key)),
+      unpriced: [...textPriced.unpriced, ...mmsPriced.unpriced]
+        .sort((a, b) => a.key.localeCompare(b.key)),
+      subtotals,
+      estimatedCostMinor: subtotals.length === 1
+        ? subtotals[0].estimatedCostMinor
+        : subtotals.length === 0
+        ? 0
+        : null,
+      currency: subtotals.length === 1 ? subtotals[0].currency : null,
+    };
+    for (const skipped of priced.unpriced) {
+      skipped.target.smsUnpriced = true;
+      // #4656 — a skipped phone gets nothing, so it carries no photo kind.
+      skipped.target.encoding = "sms";
+    }
     unpricedCount = priced.unpriced.length;
     reachable = deliverable.filter((candidate) => !candidate.smsUnpriced);
     for (const allocation of priced.allocations) {
@@ -404,6 +485,13 @@ export async function buildMarketingBookQuote(
     unavailableCount,
     /** #4273 — of suppressedCount: phones skipped because their country has no rate. */
     unpricedCount,
+    // #4656 — reachable people getting the photo inside the text, and those
+    // getting it as a link. A picture text uses 3 of the monthly allowance.
+    mmsCount: reachable.filter((candidate) => candidate.encoding === "mms").length,
+    photoLinkCount: reachable.filter((candidate) => candidate.encoding === "sms_link")
+      .length,
+    allowanceUnits: reachable.length +
+      2 * reachable.filter((candidate) => candidate.encoding === "mms").length,
     smsSegments: candidates.reduce(
       (sum, candidate) => sum + candidate.segments,
       0,

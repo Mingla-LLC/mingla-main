@@ -146,7 +146,8 @@ Deno.test("#4273 T-8 a group method's quote failure is never reported as stale",
     ["book_blast_quote_invalid", "BOOK_BLAST_COST_UNAVAILABLE"],
     ["cost_unavailable:fx_unavailable", "BOOK_BLAST_COST_UNAVAILABLE"],
     ["some postgrest text", "BOOK_BLAST_COST_UNAVAILABLE"],
-    ["book_blast_mms_not_supported", "BOOK_BLAST_MMS_NOT_SUPPORTED"],
+    // #4656 — photos are allowed; a photo that is not an own upload is the host's to fix.
+    ["book_blast_mms_media_invalid", "BOOK_BLAST_MMS_MEDIA_INVALID"],
     ["sms_rate_unavailable", "BOOK_BLAST_RATE_BOOK_UNAVAILABLE"],
   ];
   for (const [message, code] of cases) {
