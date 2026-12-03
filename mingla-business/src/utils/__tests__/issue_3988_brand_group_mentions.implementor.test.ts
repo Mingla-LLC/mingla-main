@@ -40,16 +40,19 @@ describe("#3988 Brand group composer and mentions", () => {
 
   test("route anchors the sanctioned native lift at workspace level, keeps the web viewport visible, and sends validated IDs", () => {
     const route = fs.readFileSync(path.join(ROOT, "app/messages/[conversationId].tsx"), "utf8");
-    expect(route).toContain('from "../../src/wrappers/SmartKeyboardAvoidingView"');
-    expect(route).toContain('keyboardVerticalOffset={DONE_BAR_OCCUPIED}');
-    expect(route).toMatch(
-      /<KeyboardAvoidingView[\s\S]*?style=\{styles\.workspace\}[\s\S]*?<View style=\{styles\.threadColumn\}>/,
-    );
-    expect(route.match(/<KeyboardAvoidingView\b/g)).toHaveLength(1);
-    expect(route).toContain("liftedBottomSpacer(");
+    // #4734: the one keyboard boundary is the Host chat kit's frame (the
+    // sanctioned KeyboardAvoidingView with DONE_BAR_OCCUPIED, in
+    // HostChatComposer.tsx), still round the whole workspace; the kit composer
+    // owns liftedBottomSpacer.
+    expect(route).toMatch(/<HostChatKeyboardFrame>\s*<View style=\{styles\.workspace\}>\s*<View style=\{styles\.threadColumn\}>/);
+    expect(route.match(/<HostChatKeyboardFrame>/g)).toHaveLength(1);
+    expect(route).not.toContain("<KeyboardAvoidingView");
+    const kitComposer = fs.readFileSync(path.join(ROOT, "src/components/hostChat/HostChatComposer.tsx"), "utf8");
+    expect(kitComposer).toContain('from "../../wrappers/SmartKeyboardAvoidingView"');
+    expect(kitComposer).toContain("keyboardVerticalOffset={DONE_BAR_OCCUPIED}");
     // #4420 A2: the web pin moved into messagesScreenWebSize (visible height off the desktop shell).
     expect(route).toContain("messagesScreenWebSize(windowHeight, embedded || shellActive)");
-    expect(route).toContain('keyboardShouldPersistTaps="handled"');
+    expect(fs.readFileSync(path.join(ROOT, "src/components/hostChat/HostChatThread.tsx"), "utf8")).toContain('keyboardShouldPersistTaps="handled"');
     expect(route).toContain("listBrandGroupMentionCandidates");
     expect(route).toContain("mentionedUserIds: selectedMentions.map");
   });

@@ -16,8 +16,7 @@ import { join } from "node:path";
 
 import type { BrandGroupSummary } from "../../services/brandGroupsService";
 import type { BrandGuestActivity, BrandGuestChatSummary } from "../../services/brandGuestChatList";
-import { buildBrandGroupThreadItems } from "../brandGroupThreadModel";
-import { brandPlanActivityTitle, foldBrandPlanLines } from "../brandGroupPlanFold";
+import { brandPlanActivityTitle, foldBrandPlanEntries } from "../brandGroupPlanFold";
 import { guestAudienceCount, guestAudienceLine, guestConfirmCopy, guestSendLabel } from "../brandGuestAudience";
 import {
   brandInboxOpenSide,
@@ -224,8 +223,9 @@ describe("SC-7 plan lines fold into one card", () => {
   const chat = (id: string, minute: number, day = 11) => ({
     id, sender_id: "feji", sender_role: null, message_type: "text", created_at: at(minute, day), content: "hello",
   });
-  const fold = (messages: ReturnType<typeof plan | typeof chat>[]) =>
-    foldBrandPlanLines(buildBrandGroupThreadItems(messages, null, new Date("2026-11-19T12:00:00")));
+  // #4734: the fold runs on the messages before the Host chat kit groups them
+  // (the kit adds the day separators).
+  const fold = (messages: ReturnType<typeof plan | typeof chat>[]) => foldBrandPlanEntries(messages);
 
   test("three or more consecutive plan lines render as one card", () => {
     const items = fold([plan("a", 1), plan("b", 2), plan("c", 3), plan("d", 4)]);
@@ -236,22 +236,22 @@ describe("SC-7 plan lines fold into one card", () => {
   });
 
   test("a plan line followed by a chat message stays two items", () => {
-    const items = fold([plan("a", 1), chat("m", 2)]).filter((item) => item.kind !== "day");
+    const items = fold([plan("a", 1), chat("m", 2)]);
     expect(items.map((item) => item.kind)).toEqual(["plan", "message"]);
   });
 
   test("a chat message between plan lines splits the run", () => {
-    const items = fold([plan("a", 1), plan("b", 2), chat("m", 3), plan("c", 4)]).filter((item) => item.kind !== "day");
+    const items = fold([plan("a", 1), plan("b", 2), chat("m", 3), plan("c", 4)]);
     expect(items.map((item) => item.kind)).toEqual(["plan", "message", "plan"]);
   });
 
   test("a day change splits the run", () => {
     const items = fold([plan("a", 1, 11), plan("b", 2, 11), plan("c", 1, 12)]);
-    expect(items.map((item) => item.kind)).toEqual(["day", "plan", "day", "plan"]);
+    expect(items.map((item) => item.kind)).toEqual(["plan", "plan"]);
   });
 
   test("a system line someone sent is not a plan line", () => {
-    const items = fold([{ ...plan("a", 1), sender_id: "staff" }]).filter((item) => item.kind !== "day");
+    const items = fold([{ ...plan("a", 1), sender_id: "staff" }]);
     expect(items.map((item) => item.kind)).toEqual(["message"]);
   });
 

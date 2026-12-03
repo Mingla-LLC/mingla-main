@@ -18,7 +18,12 @@ const mockListMessages = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const ENQUIRY = "4111c000-0000-4000-b800-0000000000e1";
 const CONVERSATION = "4111c000-0000-4000-b800-0000000000c9";
 
-jest.mock("react-native", () => jest.requireActual("react-native"));
+// #4734: the thread is the Host chat kit's FlatList; this one renders its rows.
+jest.mock("react-native", () => ({
+  ...(jest.requireActual("react-native") as Record<string, unknown>),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  FlatList: require("../../hostChat/__tests__/hostChatListProbe").RenderingFlatList,
+}));
 // #4398: the Team screen now imports the shared Sheet (expo-blur, untransformed ESM here).
 jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
 jest.mock("expo-router", () => ({

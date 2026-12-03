@@ -24,11 +24,13 @@ const THREADS = [
   "src/components/minglaTeam/TeamThreadScreen.tsx",
   "src/components/support/SupportThreadCore.tsx",
   "src/components/messages/BrandEnquiryThreadScreen.tsx",
+  "app/messages/[conversationId].tsx",
 ];
 const HOLDER_CALL: Record<string, string> = {
   "src/components/minglaTeam/TeamThreadScreen.tsx": "teamChatKit()",
   "src/components/support/SupportThreadCore.tsx": "supportChatKit()",
   "src/components/messages/BrandEnquiryThreadScreen.tsx": "enquiryChatKit()",
+  "app/messages/[conversationId].tsx": "brandChatKit()",
 };
 
 /**
@@ -40,6 +42,9 @@ const LOADERS: Record<string, string> = {
   "src/components/support/LazySupportScreens.tsx": "module.installSupportChatKit(kit)",
   "app/team/index.tsx": "module.installTeamChatKit(kit)",
   "app/messages/enquiry/[enquiryId].tsx": "module.installEnquiryChatKit(kit)",
+  // The Brand group route loads the kit with the Messages words, in its one
+  // existing lazy step (BrandGroupMessagesShell), never a new boundary.
+  "app/messages/[conversationId].tsx": "installBrandChatKit(kit)",
   "src/components/groupChat/LazyGroupChatPanel.tsx": "module.installGroupChatKit(kit)",
   // Ari's chunk has four loaders (I-ARI-CHAT-ONE-CHUNK); its bubbles load the
   // kit once themselves, for links only (D7).

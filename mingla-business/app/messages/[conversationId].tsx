@@ -12,11 +12,8 @@ import {
   TextInput,
   useWindowDimensions,
   View,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
   type NativeSyntheticEvent,
   type StyleProp,
-  type TextInputContentSizeChangeEventData,
   type TextInputKeyPressEventData,
   type TextInputSelectionChangeEventData,
   type ViewStyle,
@@ -35,9 +32,10 @@ import { BrandGroupPeoplePanel, BrandGroupPeopleSheet, memberRoleLabel } from ".
 import { BrandEnquiryCard } from "../../src/components/messages/BrandEnquiryCard";
 import { BrandGroupInboxList } from "../../src/components/messages/BrandGroupInboxList";
 import { BrandGroupMessageMenu } from "../../src/components/messages/BrandGroupMessageMenu";
-import { BrandGroupMessageRow, BrandGroupMessageText, brandGroupSenderLabel } from "../../src/components/messages/BrandGroupMessageRow";
+import { BUBBLE_TEXT_SELECTABLE, BrandGroupMessageRow, brandGroupSenderLabel } from "../../src/components/messages/BrandGroupMessageRow";
 import { BrandGroupTile } from "../../src/components/messages/BrandGroupTile";
-import { openMessageLink } from "../../src/components/messages/openMessageLink";
+import { brandChatKit, installBrandChatKit } from "../../src/components/messages/brandChatKit";
+import type { HostChatMessageFacts, HostChatRow } from "../../src/components/hostChat/kit";
 // #4420: the Guests side of a brand's one thread is the Guest chat panel, on
 // intent through the one shared lazy chunk (never a static GroupChatPanel).
 import { LazyBrandGuestPeoplePanel } from "../../src/components/groupChat/LazyBrandGuestPeoplePanel";
@@ -62,9 +60,6 @@ import { brandEnquiryThreadRoute } from "../../src/utils/brandEnquiryWaiting";
 import { useResponsiveLayout } from "../../src/hooks/useResponsiveLayout";
 import { useSupportStaff } from "../../src/hooks/useSupportStaff";
 import { useBusinessMediaTranslation } from "../../src/i18n";
-import { KeyboardAvoidingView } from "../../src/wrappers/SmartKeyboardAvoidingView";
-import { DONE_BAR_OCCUPIED, ScrollView } from "../../src/wrappers/SmartScrollView";
-import { liftedBottomSpacer } from "../../src/wrappers/keyboardClearance";
 import { useKeyboardHeight } from "../../src/wrappers/useKeyboardHeight";
 import {
   listBrandGroupMessages,
@@ -88,11 +83,11 @@ import {
   type BrandGroupMentionCandidate,
   type SelectedBrandGroupMention,
 } from "../../src/utils/brandGroupMentions";
-import { isNearLatestBrandGroupMessage } from "../../src/utils/brandGroupScroll";
 import {
   BRAND_PLAN_CARD_PREVIEW,
   brandPlanActivityTitle,
-  foldBrandPlanLines,
+  foldBrandPlanEntries,
+  type BrandThreadEntry,
 } from "../../src/utils/brandGroupPlanFold";
 import {
   brandInboxOpenSide,
@@ -117,7 +112,6 @@ import {
   brandGroupSeenBy,
   brandGroupTypingText,
   buildBrandGroupMessageMenu,
-  buildBrandGroupThreadItems,
   type BrandGroupMenuActionKey,
 } from "../../src/utils/brandGroupThreadModel";
 import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
@@ -151,8 +145,31 @@ const LazyBrandPlanPanel = React.lazy(async () => {
 
 /** #4304 — the desktop details rail collapses below this width. */
 const DETAILS_RAIL_MIN_WIDTH = 1200;
-const COMPOSER_MIN = 40;
-const COMPOSER_MAX = 132;
+
+type BrandEntry = BrandThreadEntry<BrandGroupMessage>;
+
+/**
+ * #4734 — what the Host chat kit needs to group a Brand group entry. A plan
+ * card, a system line and an enquiry card never join a group; a message groups
+ * with the same sender speaking as the same identity (Brand team or Mingla
+ * Support) within two minutes on the same day.
+ */
+export function brandEntryFacts(viewerId: string | null): (entry: BrandEntry) => HostChatMessageFacts {
+  return (entry) => {
+    if (entry.kind === "plan") {
+      return { id: entry.key, senderKey: "plan", createdAt: entry.lines[0]?.created_at ?? "", mine: false, kind: "system" };
+    }
+    const message = entry.message;
+    const quiet = message.message_type === "system" || message.message_type === "brand_enquiry_card";
+    return {
+      id: message.id,
+      senderKey: `${message.sender_id ?? `none-${message.id}`}|${message.sender_role ?? ""}`,
+      createdAt: message.created_at,
+      mine: viewerId !== null && message.sender_id === viewerId,
+      kind: quiet ? "system" : "message",
+    };
+  };
+}
 
 function renderMediaThumbnail(item: BrandGroupMediaRow, style?: StyleProp<ViewStyle>, bubble = false): React.ReactNode {
   return <MediaThumb item={item} style={style} bubble={bubble} />;
@@ -200,9 +217,13 @@ export default function BrandGroupThreadRoute(): React.ReactElement {
 
 // #4420: the Messages words and thread helpers load on intent (never in the
 // boot chunk); the lazy boundary shows the loader and Try again.
+// #4734: the Host chat kit loads in the same step (the thread draws with it),
+// never imported statically, and is handed to the thread (brandChatKit.ts), so
+// it stays out of the boot bundle and `__common`.
 const BrandGroupMessagesShell = createRetryableLazyErrorBoundary<{ conversationId: string | null }>(
   async () => {
-    await ensureMessagesEnglish();
+    const [, kit] = await Promise.all([ensureMessagesEnglish(), import("../../src/components/hostChat/kit")]);
+    installBrandChatKit(kit);
     return { default: BrandGroupMessagesShellBody };
   },
   { loadingLabel: "Opening Messages", style: { flex: 1 } },
@@ -482,7 +503,9 @@ function BrandGroupThreadScreen({
   const { height: windowHeight } = useWindowDimensions();
   const keyboardHeight = useKeyboardHeight();
   const queryClient = useQueryClient();
-  const { t } = useBusinessMediaTranslation();
+  const { t, language } = useBusinessMediaTranslation();
+  const kit = brandChatKit();
+  const { HostChatThread, HostChatComposer, HostChatKeyboardFrame } = kit;
   const { isWideDesktop, width: layoutWidth } = useResponsiveLayout();
   const shellActive = React.useContext(HostShellInsetContext);
   const bandShift = useVisibleBandShift(!embedded && !shellActive);
@@ -529,7 +552,6 @@ function BrandGroupThreadScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [composer, setComposer] = useState("");
-  const [composerHeight, setComposerHeight] = useState(COMPOSER_MIN);
   const [composerSelection, setComposerSelection] = useState({ start: 0, end: 0 });
   const [mentionCandidates, setMentionCandidates] = useState<BrandGroupMentionCandidate[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
@@ -557,7 +579,6 @@ function BrandGroupThreadScreen({
   // #4420 history: null until the first page says whether older ones exist.
   const [hasEarlier, setHasEarlier] = useState<boolean | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
-  const [farFromLatest, setFarFromLatest] = useState(false);
   const [planPanelOpen, setPlanPanelOpen] = useState(requestedPlan === "1" && requestedGallery !== "1");
   // #4270: on wide web the rail opens on the plan, unless the address asks for
   // the gallery. A group with no plan (support access) shows People instead.
@@ -568,11 +589,10 @@ function BrandGroupThreadScreen({
   const mediaShown = side === "team";
   const detailTab = (desktopDetailTab === "plan" && !planBrandId) || (desktopDetailTab === "media" && !mediaShown) ? "people" : desktopDetailTab;
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
-  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
-  const autoFollowLatest = useRef(requestedFocusMessageId === null);
-  const didInitialLatestScroll = useRef(false);
+  // #4734 SC-16: `focus` / Show in chat asks the kit's list to land on a
+  // message once it is among the rows; `n` repeats a request for the same one.
+  const [focusRequest, setFocusRequest] = useState<{ id: string; n: number } | null>(null);
   const composerRef = useRef<TextInput>(null);
-  const messageOffsets = useRef<Map<string, number>>(new Map());
   const handledFocusMessageId = useRef<string | null>(null);
   const memberQuery = useQuery({
     queryKey: conversationId
@@ -642,13 +662,13 @@ function BrandGroupThreadScreen({
   const showError = useCallback((message: string): void => {
     setToast({ visible: true, message, kind: "error" });
   }, []);
-  // #4420 SC-15: a link in a message opens in the in-app browser (phones) or a
-  // new tab (web); a refused or failed open says so.
+  // #4734 SC-5..7: a link in a message opens in the app, the store or a
+  // browser; a refused or failed open says so and the thread stays.
   const openLink = useCallback((url: string): void => {
-    void openMessageLink(url).catch((cause: unknown) => {
-      showError(describeUserFacingError(cause, { screen: "brand_group_thread_link", fallback: t("messages.link_failed") }));
+    void kit.openHostChatLink(url, { push: (path) => router.push(path as never) }).catch(() => {
+      showError(t("chat.link_failed"));
     });
-  }, [showError, t]);
+  }, [kit, router, showError, t]);
   const liveMessageIds = useMemo(
     () => messages.filter((message) => message.message_type !== "system" && message.message_type !== "brand_enquiry_card").map((message) => message.id),
     [messages],
@@ -662,10 +682,12 @@ function BrandGroupThreadScreen({
   });
   const announceRead = live.announceRead;
   // #4420: runs of quiet plan lines fold into one plan activity card.
-  const threadItems = useMemo(
-    () => foldBrandPlanLines(buildBrandGroupThreadItems(messages, user?.id ?? null)),
-    [messages, user?.id],
+  // #4734: the kit groups the rest (NEWEST FIRST, for its inverted list).
+  const rows = useMemo(
+    () => kit.buildHostChatRows(foldBrandPlanEntries(messages), brandEntryFacts(user?.id ?? null), new Date(), language),
+    [kit, language, messages, user?.id],
   );
+  const newestMessage = messages.length ? messages[messages.length - 1] : null;
   const seenBy = useMemo(
     () => brandGroupSeenBy(messages, live.reads, user?.id ?? null),
     [live.reads, messages, user?.id],
@@ -739,15 +761,8 @@ function BrandGroupThreadScreen({
   );
   const enqueueUploads = uploadQueue.enqueue;
   const queueUploads = useCallback((prepared: Parameters<typeof enqueueUploads>[0]) => {
-    autoFollowLatest.current = true;
     void enqueueUploads(prepared);
   }, [enqueueUploads]);
-
-  useEffect(() => {
-    autoFollowLatest.current = requestedFocusMessageId === null;
-    didInitialLatestScroll.current = false;
-    messageOffsets.current.clear();
-  }, [conversationId, requestedFocusMessageId]);
 
   useEffect(() => {
     // #4420 SC-17: a gallery or plan deep link opens a collapsed rail too.
@@ -823,7 +838,6 @@ function BrandGroupThreadScreen({
   }, [conversationId, requestedGallery, router]);
 
   const showInChat = useCallback(async (messageId: string): Promise<void> => {
-    autoFollowLatest.current = false;
     let merged = messages;
     for (let page = 0; page < 10 && !merged.some((message) => message.id === messageId); page += 1) {
       const before = merged[0]?.created_at ?? null;
@@ -841,10 +855,8 @@ function BrandGroupThreadScreen({
     setMediaPanelOpen(false);
     setDesktopDetailTab("people");
     setHighlightedMessageId(messageId);
-    setTimeout(() => {
-      const y = messageOffsets.current.get(messageId);
-      if (typeof y === "number") scrollRef.current?.scrollTo({ y: Math.max(0, y - space[4]), animated: true });
-    }, 0);
+    // The kit's inverted list lands on it once the merged rows render.
+    setFocusRequest((current) => ({ id: messageId, n: (current?.n ?? 0) + 1 }));
     setTimeout(() => setHighlightedMessageId((value) => value === messageId ? null : value), 2_000);
   }, [conversationId, messages, t]);
 
@@ -859,30 +871,10 @@ function BrandGroupThreadScreen({
     [messages, selectedIds],
   );
 
-  const followLatestMessage = useCallback(() => {
-    if (loading || !autoFollowLatest.current || requestedFocusMessageId) return;
-    scrollRef.current?.scrollToEnd({ animated: didInitialLatestScroll.current });
-    didInitialLatestScroll.current = true;
-  }, [loading, requestedFocusMessageId]);
-
-  const updateLatestMessageProximity = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-      setFarFromLatest(threadSupport().showsJumpToLatest(contentSize.height - layoutMeasurement.height - contentOffset.y));
-      autoFollowLatest.current = isNearLatestBrandGroupMessage({
-        contentHeight: contentSize.height,
-        viewportHeight: layoutMeasurement.height,
-        offsetY: contentOffset.y,
-      });
-    },
-    [],
-  );
-
   // #4420: Load earlier messages, the real older page (120 per page).
   async function loadEarlier(): Promise<void> {
     const before = threadSupport().earlierCursor(messages);
     if (!conversationId || !before || loadingEarlier) return;
-    autoFollowLatest.current = false;
     setLoadingEarlier(true);
     try {
       const older = await listBrandGroupMessages(conversationId, before);
@@ -894,12 +886,6 @@ function BrandGroupThreadScreen({
     } finally {
       setLoadingEarlier(false);
     }
-  }
-
-  function jumpToLatest(): void {
-    autoFollowLatest.current = true;
-    setFarFromLatest(false);
-    scrollRef.current?.scrollToEnd({ animated: true });
   }
 
   async function send(): Promise<void> {
@@ -924,12 +910,10 @@ function BrandGroupThreadScreen({
       live.stopTyping();
       // Only the Team draft that was sent is cleared.
       setComposer((current) => (current.trim() === content ? "" : current));
-      setComposerHeight(COMPOSER_MIN);
       setSelectedMentions([]);
       setMentionCandidates([]);
       setReplyTo(null);
       setSelectedIds([]);
-      autoFollowLatest.current = true;
       await refresh();
     } catch (cause) {
       showAlert("Message not sent", describeUserFacingError(cause, { screen: "brand_group_thread", fallback: "Try again." }));
@@ -1010,11 +994,6 @@ function BrandGroupThreadScreen({
     event: NativeSyntheticEvent<TextInputSelectionChangeEventData>,
   ): void {
     setComposerSelection(event.nativeEvent.selection);
-  }
-
-  function growComposer(event: NativeSyntheticEvent<TextInputContentSizeChangeEventData>): void {
-    const next = Math.min(COMPOSER_MAX, Math.max(COMPOSER_MIN, Math.ceil(event.nativeEvent.contentSize.height)));
-    setComposerHeight((current) => current === next ? current : next);
   }
 
   // Web: Enter sends, Shift+Enter starts a new line.
@@ -1144,6 +1123,94 @@ function BrandGroupThreadScreen({
     ? (live.reactionsByMessage.get(menuMessage.id) ?? []).filter((pill) => pill.mine).map((pill) => pill.emoji)
     : [];
 
+  // #4734: one row of the kit's inverted list. Plan cards, system lines and
+  // enquiry cards are quiet rows; a message is the kit bubble with the Brand
+  // group's menu, gestures, selection, reactions and media.
+  const renderRow = (row: HostChatRow<BrandEntry>): React.ReactElement | null => {
+    if (row.type === "day") return <kit.HostChatDayLabel label={row.label} />;
+    if (row.type === "note") return null;
+    const entry = row.message;
+    if (entry.kind === "plan") {
+      return (
+        <View style={styles.cardRow}>
+          <BrandPlanActivityCard lines={entry.lines} onOpenPlan={openPlan} />
+        </View>
+      );
+    }
+    const message = entry.message;
+    // A quiet centred line: no bubble, no menu (#4270 plan updates and other notes).
+    if (message.message_type === "system") {
+      return (
+        <View style={styles.systemLine} testID="brand-group-system-line">
+          <Text style={styles.systemLineText}>{message.content}</Text>
+        </View>
+      );
+    }
+    // #4111 — a new customer enquiry: a card, never a chat bubble. It names no
+    // guest (staff and scanners read Brand groups, D8).
+    if (message.message_type === "brand_enquiry_card") {
+      const cardEnquiryId = message.card_payload?.enquiry_id ?? null;
+      return (
+        <View style={styles.cardRow}>
+          <BrandEnquiryCard
+            content={message.content}
+            createdAt={message.created_at}
+            onOpen={cardEnquiryId ? () => router.push(brandEnquiryThreadRoute(cardEnquiryId) as never) : null}
+          />
+        </View>
+      );
+    }
+    if (row.type !== "message") return null;
+    const mine = message.sender_id === user?.id;
+    const rosterRole = message.sender_id && memberRoles.has(message.sender_id)
+      ? memberRoleLabel(memberRoles.get(message.sender_id) ?? "")
+      : null;
+    const mediaItem = message.file_id ? viewerItemMap.get(message.file_id) : undefined;
+    const isMedia = mediaItem?.kind === "image" || mediaItem?.kind === "video";
+    return (
+      <BrandGroupMessageRow
+        message={message}
+        mine={mine}
+        position={row.position}
+        showSender={row.showName}
+        showAvatar={row.showAvatar}
+        showTime={row.showTime}
+        senderLabel={brandGroupSenderLabel(message, rosterRole)}
+        selected={selectedIds.includes(message.id)}
+        highlighted={highlightedMessageId === message.id}
+        reactions={live.reactionsByMessage.get(message.id) ?? []}
+        seenBy={seenBy?.messageId === message.id ? seenBy.text : null}
+        onOpenMenu={() => setMenuMessage(message)}
+        onReply={() => startReply(message)}
+        onHeart={() => live.toggleReaction(message.id, BRAND_GROUP_HEART)}
+        onToggleReaction={(emoji) => live.toggleReaction(message.id, emoji)}
+        renderBody={(openMenu) => message.file_id && message.file_name && message.file_mime ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isMedia ? t(mediaItem?.kind === "video" ? "chat.video_bubble_a11y" : "chat.photo_bubble_a11y", { name: message.file_name, duration: formatMediaDuration(mediaItem?.durationMs) ?? "" }) : `Open ${message.file_name}`}
+            onPress={() => {
+              setPanelViewerItems(null);
+              setPreviewFileId(message.file_id);
+            }}
+            onLongPress={openMenu}
+            style={isMedia ? styles.mediaBubble : styles.fileCard}
+          >
+            {isMedia && mediaItem ? <BrandGroupMediaBubble item={mediaItem} name={message.file_name} sizeBytes={message.file_size} mine={mine} renderThumbnail={renderMediaThumbnail} thumbStyle={styles.mediaBubbleThumb} footerStyle={styles.mediaBubbleFooter} mineFooterStyle={styles.messageTextMine} /> : <><View style={[styles.fileCardIcon, mine && styles.fileCardIconMine]}><Icon name="notebook" size={20} color={mine ? brandGroupChat.mineBubbleText : color.accent} /></View><View style={styles.fileCardCopy}><Text style={[styles.fileName, mine && styles.messageTextMine]} numberOfLines={2}>{message.file_name}</Text><Text style={[styles.fileMeta, mine && styles.fileMetaMine]}>{t("chat.file_meta", { size: formatFileSize(message.file_size, (key, variables) => t(key, variables)) })}</Text></View></>}
+          </Pressable>
+        ) : (
+          <kit.HostChatText
+            text={message.content}
+            mentionNames={mentionNames}
+            onOpenLink={openLink}
+            onLongPress={() => setMenuMessage(message)}
+            selectable={BUBBLE_TEXT_SELECTABLE}
+            testID="brand-group-message-text"
+          />
+        )}
+      />
+    );
+  };
+
   return (
     <SafeScreen
       edges={embedded ? [] : ["top"]}
@@ -1245,17 +1312,14 @@ function BrandGroupThreadScreen({
 
       {notice ? <Pressable accessibilityRole="button" accessibilityLabel="Dismiss notification" onPress={() => setNotice(null)} style={styles.notice}><Text style={styles.noticeText}>{notice}</Text></Pressable> : null}
 
-      {/* #4173 — keep the keyboard boundary in SafeScreen coordinates. The
-          controller calculates overlap from this view's layout frame; nesting
-          it around only the composer made that frame relative to threadColumn
-          and omitted the header/workspace offset on iOS. Owning the full
-          workspace keeps the composer directly above the Done bar + keyboard
-          while preserving the same row layout on web. */}
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={DONE_BAR_OCCUPIED}
-        style={styles.workspace}
-      >
+      {/* #4173 — the keyboard boundary owns the whole workspace, in SafeScreen
+          coordinates, so the composer sits directly above the Done bar and
+          keyboard on iOS. #4734: it is the Host chat kit's one frame, and the
+          list inside is the kit's inverted list (never the keyboard-aware
+          ScrollView, never scrollToEnd), so the keyboard cannot hide the
+          newest message. */}
+      <HostChatKeyboardFrame>
+      <View style={styles.workspace}>
       <View style={styles.threadColumn}>
       {side === "guests" && guestChat ? (
         // #4420: the Guests side. Its draft and first-send check live here,
@@ -1274,168 +1338,85 @@ function BrandGroupThreadScreen({
             onSendConfirmed: () => setGuestSendConfirmed(true),
             onRead: () => void refreshGuestActivity(),
             // #4420 SC-15 / SC-16: guest messages get the same links and Select text.
-            renderText: (content: string, mine: boolean) => (
-              <BrandGroupMessageText
-                content={content}
-                mine={mine}
-                mentionNames={[]}
+            renderText: (content: string) => (
+              <kit.HostChatText
+                text={content}
                 onOpenLink={openLink}
+                selectable={BUBBLE_TEXT_SELECTABLE}
                 onLongPress={Platform.OS === "web" ? undefined : () => setSelectText(content)}
+                testID="brand-group-message-text"
               />
             ),
           }}
         />
       ) : (
       <>
-      {loading ? (
-        <View style={styles.state}><ActivityIndicator color={color.text2} /></View>
-      ) : error ? (
-        <View style={styles.state}>
-          <Text style={styles.stateText}>{error}</Text>
-          <Button label="Retry" variant="secondary" onPress={() => void refresh()} />
-        </View>
-      ) : (
-        <ScrollView
-          ref={scrollRef}
-          style={styles.messages}
-          contentContainerStyle={styles.messagesContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={followLatestMessage}
-          onScroll={updateLatestMessageProximity}
-          // #4420: day markers stay at the top while you scroll.
-          stickyHeaderIndices={messages.length ? threadSupport().stickyDayIndices(threadItems, 1) : undefined}
-          scrollEventThrottle={16}
-          testID="brand-group-message-scroll"
-        >
-          {messages.length > 0 ? (
-            hasEarlier ? (
-              <View style={styles.historyTop}>
-                <Button
-                  label={loadingEarlier ? t("messages.loading_earlier") : t("messages.load_earlier")}
-                  variant="secondary"
-                  size="sm"
-                  loading={loadingEarlier}
-                  disabled={loadingEarlier}
-                  onPress={() => void loadEarlier()}
-                  testID="brand-group-load-earlier"
-                />
-              </View>
-            ) : (
-              <Text style={styles.historyNote}>{t("messages.start_team", { brand: group?.brand_name || "Brand" })}</Text>
-            )
-          ) : null}
-          {messages.length === 0 && pendingUploads.length === 0 ? (
-            <View style={styles.empty}><Text style={styles.stateText}>This is the official Brand group. Start the first conversation here.</Text></View>
-          ) : threadItems.map((item) => {
-            if (item.kind === "plan") {
-              return (
-                <View key={item.key} style={styles.cardRow}>
-                  <BrandPlanActivityCard lines={item.lines} onOpenPlan={openPlan} />
-                </View>
-              );
-            }
-            if (item.kind === "day") {
-              return (
-                <View key={item.key} style={styles.dayRow} accessibilityRole="header">
-                  <Text style={styles.dayText}>{item.label}</Text>
-                </View>
-              );
-            }
-            const message = item.message;
-            const recordOffset = (event: LayoutChangeEvent): void => {
-              messageOffsets.current.set(message.id, event.nativeEvent.layout.y);
-            };
-            // A quiet centred line: no bubble, no menu. Plan updates (#4270)
-            // and other system notes use this path.
-            if (message.message_type === "system") {
-              return (
-                <View key={message.id} onLayout={recordOffset} style={styles.systemLine} testID="brand-group-system-line">
-                  <Text style={styles.systemLineText}>{message.content}</Text>
-                </View>
-              );
-            }
-            // #4111 — a new customer enquiry: a card, never a chat bubble. It
-            // names no guest (staff and scanners read Brand groups, D8).
-            if (message.message_type === "brand_enquiry_card") {
-              const cardEnquiryId = message.card_payload?.enquiry_id ?? null;
-              return (
-                <View key={message.id} onLayout={recordOffset} style={styles.cardRow}>
-                  <BrandEnquiryCard
-                    content={message.content}
-                    createdAt={message.created_at}
-                    onOpen={cardEnquiryId ? () => router.push(brandEnquiryThreadRoute(cardEnquiryId) as never) : null}
-                  />
-                </View>
-              );
-            }
-            const mine = message.sender_id === user?.id;
-            const rosterRole = message.sender_id && memberRoles.has(message.sender_id)
-              ? memberRoleLabel(memberRoles.get(message.sender_id) ?? "")
-              : null;
-            const mediaItem = message.file_id ? viewerItemMap.get(message.file_id) : undefined;
-            const isMedia = mediaItem?.kind === "image" || mediaItem?.kind === "video";
-            return (
-              <View key={message.id} onLayout={recordOffset}>
-                <BrandGroupMessageRow
-                  message={message}
-                  mine={mine}
-                  position={item.position}
-                  showSender={item.showSender}
-                  showAvatar={item.showAvatar}
-                  showTime={item.showTime}
-                  senderLabel={brandGroupSenderLabel(message, rosterRole)}
-                  selected={selectedIds.includes(message.id)}
-                  highlighted={highlightedMessageId === message.id}
-                  reactions={live.reactionsByMessage.get(message.id) ?? []}
-                  seenBy={seenBy?.messageId === message.id ? seenBy.text : null}
-                  onOpenMenu={() => setMenuMessage(message)}
-                  onReply={() => startReply(message)}
-                  onHeart={() => live.toggleReaction(message.id, BRAND_GROUP_HEART)}
-                  onToggleReaction={(emoji) => live.toggleReaction(message.id, emoji)}
-                  renderBody={(openMenu) => message.file_id && message.file_name && message.file_mime ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={isMedia ? t(mediaItem?.kind === "video" ? "chat.video_bubble_a11y" : "chat.photo_bubble_a11y", { name: message.file_name, duration: formatMediaDuration(mediaItem?.durationMs) ?? "" }) : `Open ${message.file_name}`}
-                      onPress={() => {
-                        setPanelViewerItems(null);
-                        setPreviewFileId(message.file_id);
-                      }}
-                      onLongPress={openMenu}
-                      style={isMedia ? styles.mediaBubble : styles.fileCard}
-                    >
-                      {isMedia && mediaItem ? <BrandGroupMediaBubble item={mediaItem} name={message.file_name} sizeBytes={message.file_size} mine={mine} renderThumbnail={renderMediaThumbnail} thumbStyle={styles.mediaBubbleThumb} footerStyle={styles.mediaBubbleFooter} mineFooterStyle={styles.messageTextMine} /> : <><View style={[styles.fileCardIcon, mine && styles.fileCardIconMine]}><Icon name="notebook" size={20} color={mine ? brandGroupChat.mineBubbleText : color.accent} /></View><View style={styles.fileCardCopy}><Text style={[styles.fileName, mine && styles.messageTextMine]} numberOfLines={2}>{message.file_name}</Text><Text style={[styles.fileMeta, mine && styles.fileMetaMine]}>{t("chat.file_meta", { size: formatFileSize(message.file_size, (key, variables) => t(key, variables)) })}</Text></View></>}
-                    </Pressable>
-                  ) : <BrandGroupMessageText content={message.content} mine={mine} mentionNames={mentionNames} onOpenLink={openLink} onLongPress={() => setMenuMessage(message)} />}
-                />
-              </View>
-            );
-          })}
-          {pendingUploads.map((upload) => (
-            <BrandGroupPendingUploadRow key={`pending-${upload.fileId}`} upload={upload} onRetry={uploadQueue.retry} onDismiss={uploadQueue.dismiss} />
-          ))}
-        </ScrollView>
-      )}
-      {farFromLatest && !loading && !error ? (
-        <View style={styles.jumpWrap} pointerEvents="box-none">
-          <Pressable accessibilityRole="button" accessibilityLabel={t("messages.jump_latest")} onPress={jumpToLatest} style={styles.jump} testID="brand-group-jump-latest">
-            <Icon name="chevD" size={16} color={brandGroupChat.textPrimary} />
-            <Text style={styles.jumpText}>{t("messages.jump_latest")}</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      <HostChatThread
+        rows={rows}
+        renderRow={renderRow}
+        status={loading ? "loading" : error ? "error" : "ready"}
+        loadingLabel={t("messages.opening")}
+        errorText={error ?? undefined}
+        retryLabel="Retry"
+        onRetry={() => void refresh()}
+        hasMore={messages.length > 0 && hasEarlier === true}
+        loadingMore={loadingEarlier}
+        onLoadEarlier={() => void loadEarlier()}
+        loadEarlierLabel={loadingEarlier ? t("messages.loading_earlier") : t("messages.load_earlier")}
+        newestMessageId={newestMessage?.id ?? null}
+        newestIsMine={newestMessage !== null && newestMessage.sender_id === user?.id}
+        focusMessageId={focusRequest?.id ?? null}
+        focusKey={focusRequest?.n ?? 0}
+        jumpLabel={t("messages.jump_latest")}
+        jumpTestID="brand-group-jump-latest"
+        listTop={messages.length > 0 && hasEarlier !== true ? (
+          <Text style={styles.historyNote}>{t("messages.start_team", { brand: group?.brand_name || "Brand" })}</Text>
+        ) : undefined}
+        listBottom={pendingUploads.length > 0 ? (
+          <>
+            {pendingUploads.map((upload) => (
+              <BrandGroupPendingUploadRow key={`pending-${upload.fileId}`} upload={upload} onRetry={uploadQueue.retry} onDismiss={uploadQueue.dismiss} />
+            ))}
+          </>
+        ) : undefined}
+        empty={pendingUploads.length === 0 ? (
+          <View style={styles.empty}><Text style={styles.stateText}>This is the official Brand group. Start the first conversation here.</Text></View>
+        ) : undefined}
+        testID="brand-group-message-scroll"
+      />
 
-      <View
-        style={[
-          styles.composer,
-          {
-            paddingBottom: liftedBottomSpacer(
-              keyboardHeight > 0,
-              Math.max(insets.bottom, space[2]),
-            ),
-          },
-        ]}
-      >
+      <HostChatComposer
+        value={composer}
+        onChangeText={updateComposer}
+        onSelectionChange={updateComposerSelection}
+        onKeyPress={composerKeyPress}
+        onBlur={live.stopTyping}
+        inputRef={composerRef}
+        placeholder={actorMode === "support" ? "Reply as Mingla Support" : "Message your Brand group"}
+        accessibilityLabel="Brand group message"
+        sendLabel="Send"
+        canSend={composer.trim().length > 0}
+        sending={sending}
+        onSend={() => void send()}
+        editable={!sending && !loading && !error}
+        keyboardHeight={keyboardHeight}
+        bottomInset={insets.bottom}
+        testID="brand-group-composer"
+        sendTestID="brand-group-send"
+        leading={(
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add files"
+            disabled={sending || loading || Boolean(error)}
+            onPress={() => setFilePickerVisible(true)}
+            style={styles.attachButton}
+            hitSlop={4}
+          >
+            <Icon name="plus" size={22} color={brandGroupChat.textSecondary} />
+          </Pressable>
+        )}
+        above={(
+          <>
         {hasSwitcher ? (
           <View style={styles.teamAudience}>
             <View style={styles.teamAudienceChip} testID="brand-team-audience">
@@ -1506,52 +1487,9 @@ function BrandGroupThreadScreen({
             )}
           </View>
         ) : null}
-        {/* #4420 round 3 (6, 24): floating composer. Attach sits inside the
-            field; send is an icon-only Paper circle outside it, dimmed until
-            there is text. Nothing the bar did before is lost. */}
-        <View style={styles.composerRow}>
-        <View style={styles.composerLine}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add files"
-            disabled={sending || loading || Boolean(error)}
-            onPress={() => setFilePickerVisible(true)}
-            style={styles.attachButton}
-            hitSlop={4}
-          >
-            <Icon name="plus" size={22} color={brandGroupChat.textSecondary} />
-          </Pressable>
-          <TextInput
-            ref={composerRef}
-            value={composer}
-            onChangeText={updateComposer}
-            onSelectionChange={updateComposerSelection}
-            onContentSizeChange={growComposer}
-            onKeyPress={composerKeyPress}
-            onBlur={live.stopTyping}
-            placeholder={actorMode === "support" ? "Reply as Mingla Support" : "Message your Brand group"}
-            placeholderTextColor={brandGroupChat.textMuted}
-            style={[styles.input, { height: composerHeight }]}
-            multiline
-            blurOnSubmit={false}
-            editable={!sending && !loading && !error}
-            accessibilityLabel="Brand group message"
-            testID="brand-group-composer"
-          />
-        </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            accessibilityState={{ disabled: !composer.trim() || sending, busy: sending }}
-            disabled={!composer.trim() || sending}
-            onPress={() => void send()}
-            style={[styles.sendButton, (!composer.trim() || sending) && styles.sendButtonDisabled]}
-            testID="brand-group-send"
-          >
-            {sending ? <ActivityIndicator size="small" color={color.ink} /> : <Icon name="send" size={20} color={composer.trim() ? color.ink : color.text4} />}
-          </Pressable>
-        </View>
-      </View>
+          </>
+        )}
+      />
       </>
       )}
       </View>
@@ -1608,7 +1546,8 @@ function BrandGroupThreadScreen({
           )}
         </View>
       ) : null}
-      </KeyboardAvoidingView>
+      </View>
+      </HostChatKeyboardFrame>
 
       {!railAllowed && peopleSheetOpen && side === "guests" && guestChat ? (
         <Modal visible transparent animationType="slide" onRequestClose={() => setPeopleSheetOpen(false)}>
@@ -1804,20 +1743,12 @@ const styles = StyleSheet.create({
   threadColumn: { flex: 1, minWidth: 0 },
   state: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[4], padding: space[6] },
   stateText: { color: brandGroupChat.textSecondary, textAlign: "center", lineHeight: 20 },
-  messages: { flex: 1 },
-  messagesContent: { paddingHorizontal: 12, paddingTop: space[4], paddingBottom: space[6] },
   empty: { margin: space[6], padding: space[7], borderRadius: 20, backgroundColor: brandGroupChat.surface },
   // #4420 D3: the day marker sticks while you scroll, so its chip is opaque
   // (glass fallback: the solid card), sits above the bubbles and keeps a top
   // inset: bubble text never shows through it.
-  dayRow: { alignItems: "center", paddingTop: space[2], paddingBottom: space[1], marginVertical: 4, zIndex: 3, elevation: 3 },
   // #4420 history affordances.
-  historyTop: { alignItems: "center", paddingTop: space[2], paddingBottom: space[1] },
   historyNote: { color: brandGroupChat.textSoft, fontSize: 13, textAlign: "center", paddingTop: space[2] },
-  jumpWrap: { position: "relative", height: 0, zIndex: 4 },
-  jump: { position: "absolute", right: space[4], bottom: space[2], minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: radius.full, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.card2 },
-  jumpText: { color: brandGroupChat.textPrimary, fontSize: 14, fontWeight: "600" },
-  dayText: { color: brandGroupChat.textSecondary, fontSize: 13, fontWeight: "600", paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.full, overflow: "hidden", borderWidth: 1, borderColor: color.line, borderTopColor: color.lineStrong, backgroundColor: color.card2 },
   systemLine: { alignItems: "center", paddingHorizontal: space[7], marginVertical: 8 },
   systemLineText: { color: brandGroupChat.textMuted, fontSize: 12, lineHeight: 17, textAlign: "center" },
   cardRow: { marginVertical: 8 },
@@ -1832,7 +1763,6 @@ const styles = StyleSheet.create({
   mediaBubble: { width: 210, marginHorizontal: -10, marginVertical: -5, borderRadius: 16, overflow: "hidden" },
   mediaBubbleThumb: { width: 210, height: 160 },
   mediaBubbleFooter: { color: brandGroupChat.textPrimary, fontSize: 11, paddingHorizontal: 10, paddingVertical: 7 },
-  composer: { paddingHorizontal: space[3], paddingTop: space[2], gap: space[2] },
   actorBar: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: 4 },
   actorLabel: { color: brandGroupChat.textMuted, fontSize: 12 },
   actorChoice: { minHeight: 32, justifyContent: "center", paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: brandGroupChat.hairline },
@@ -1856,12 +1786,7 @@ const styles = StyleSheet.create({
   mentionAvatarText: { color: brandGroupChat.mentionText, fontSize: 13, fontWeight: "800" },
   mentionName: { color: brandGroupChat.textPrimary, fontSize: 13, fontWeight: "700" },
   mentionUsername: { color: brandGroupChat.textMuted, fontSize: 11, marginTop: 1 },
-  composerRow: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
-  composerLine: { flex: 1, flexDirection: "row", alignItems: "flex-end", gap: space[1], padding: space[1], borderRadius: brandGroupChat.composerRadius, borderWidth: 1, borderColor: brandGroupChat.hairline, backgroundColor: brandGroupChat.surfaceRaised },
   attachButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  input: { flex: 1, minHeight: COMPOSER_MIN, maxHeight: COMPOSER_MAX, paddingHorizontal: 4, paddingTop: 10, paddingBottom: 10, color: brandGroupChat.textPrimary, fontSize: 16, lineHeight: 20 },
-  sendButton: { width: size.btn.phone, height: size.btn.phone, borderRadius: radius.full, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
-  sendButtonDisabled: { backgroundColor: color.card2 },
   optionsScrim: { flex: 1, alignItems: "flex-end", paddingTop: 64, paddingHorizontal: space[4], backgroundColor: brandGroupChat.scrim },
   peopleScrim: { flex: 1, justifyContent: "flex-end", backgroundColor: brandGroupChat.scrim },
   peopleSheet: { height: "72%", overflow: "hidden", paddingBottom: space[7], borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderBottomWidth: 0, borderColor: color.lineStrong, backgroundColor: color.canvas },

@@ -8,14 +8,18 @@
  * foldThread (mingla-admin/src/lib/brandGroupInbox.js): a day change or any
  * other message ends the run. Pure: no React, no services.
  */
-import type { BrandGroupClusterInput, BrandGroupThreadItem } from "./brandGroupThreadModel";
+import type { BrandGroupClusterInput } from "./brandGroupThreadModel";
 
 export interface BrandPlanLineInput extends BrandGroupClusterInput {
   content: string;
 }
 
-export type BrandFoldedThreadItem<T extends BrandPlanLineInput> =
-  | BrandGroupThreadItem<T>
+/**
+ * #4734 — one entry of the Brand group thread before the Host chat kit groups
+ * it: a message, or a run of plan lines folded into one card.
+ */
+export type BrandThreadEntry<T extends BrandPlanLineInput> =
+  | { kind: "message"; key: string; message: T }
   | { kind: "plan"; key: string; lines: T[] };
 
 /** A quiet plan line: a system message nobody sent. */
@@ -23,19 +27,25 @@ export function isBrandPlanLine(message: { message_type?: string | null; sender_
   return message.message_type === "system" && !message.sender_id;
 }
 
-/** Day separators + bubbles → the same, with each run of plan lines folded into one card. */
-export function foldBrandPlanLines<T extends BrandPlanLineInput>(
-  items: readonly BrandGroupThreadItem<T>[],
-): BrandFoldedThreadItem<T>[] {
-  const out: BrandFoldedThreadItem<T>[] = [];
-  for (const item of items) {
-    if (item.kind === "message" && isBrandPlanLine(item.message)) {
+function localDay(iso: string): string {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? "" : `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`;
+}
+
+/** Oldest-first messages → the same, with each same-day run of plan lines folded into one card. */
+export function foldBrandPlanEntries<T extends BrandPlanLineInput>(oldestFirst: readonly T[]): BrandThreadEntry<T>[] {
+  const out: BrandThreadEntry<T>[] = [];
+  for (const message of oldestFirst) {
+    if (isBrandPlanLine(message)) {
       const previous = out[out.length - 1];
-      if (previous && previous.kind === "plan") previous.lines.push(item.message);
-      else out.push({ kind: "plan", key: `plan-${item.message.id}`, lines: [item.message] });
+      if (previous && previous.kind === "plan" && localDay(previous.lines[0].created_at) === localDay(message.created_at)) {
+        previous.lines.push(message);
+      } else {
+        out.push({ kind: "plan", key: `plan-${message.id}`, lines: [message] });
+      }
       continue;
     }
-    out.push(item);
+    out.push({ kind: "message", key: message.id, message });
   }
   return out;
 }
