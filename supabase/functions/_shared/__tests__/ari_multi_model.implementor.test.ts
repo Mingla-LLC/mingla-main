@@ -22,6 +22,7 @@ import {
   ARI_GEMINI_DEFAULT_TARGET,
   ariClaimCheckChain,
   ariModelChain,
+  ariModelRoutingWithinBudget,
   parseAriModelRouting,
 } from "../ariModelRouting.ts";
 import { setAriProviderCredentialsForTest } from "../ariProviderCommon.ts";
@@ -1102,5 +1103,37 @@ Deno.test("multi-model: a rejected response is still charged after failover", as
       assertEquals(spent[0].provider, "openai");
       assertEquals(takeAriSpentUsage(error), []);
     },
+  );
+});
+
+Deno.test("multi-model: a spent or unknown daily budget keeps every job on Gemini", () => {
+  const routing = parseAriModelRouting({
+    answer_quick: ["openai:gpt-6.2-sol"],
+    guest_draft: ["anthropic:claude-opus-5-5"],
+  });
+  assertEquals(
+    ariModelRoutingWithinBudget(
+      routing,
+      { available: true, spentMicros: 10 },
+      100,
+    ),
+    routing,
+  );
+  assertEquals(
+    ariModelRoutingWithinBudget(
+      routing,
+      { available: true, spentMicros: 100 },
+      100,
+    ),
+    null,
+  );
+  // The spend lookup failed: no paid model on a guess.
+  assertEquals(
+    ariModelRoutingWithinBudget(
+      routing,
+      { available: false, spentMicros: 0 },
+      100,
+    ),
+    null,
   );
 });

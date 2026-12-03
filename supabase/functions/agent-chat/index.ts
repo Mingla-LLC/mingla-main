@@ -86,6 +86,7 @@ import {
 import {
   ariClaimCheckChain,
   ariModelChain,
+  ariModelRoutingWithinBudget,
 } from "../_shared/ariModelRouting.ts";
 import {
   ARI_PACE_LEGACY_HOLD_KEY,
@@ -964,7 +965,10 @@ async function readAriSpendSnapshot(
         .select(
           "estimated_cost_micros,route_tier,conversation:agent_conversations!inner(brand_id)",
         )
-        .neq("route_tier", "quick")
+        // Quick turns are Gemini's cheapest tier and stay out of the budget,
+        // except when a routed provider helped answer one (#4599): that cost
+        // is paid per call and counts.
+        .or("route_tier.neq.quick,pricing_version.like.*ai-models-*")
         .gte("created_at", day.toISOString())
         .range(offset, offset + pageSize - 1);
       if (error) throw error;
@@ -3407,6 +3411,23 @@ async function handle(req: Request): Promise<Response> {
         at: Date.now(),
       });
     turnMeter.endPhase("pre_model");
+    // Ari multi-model: a spent or unknown daily budget keeps every job on
+    // Gemini for this turn, the intent read and claim check included.
+    if (routeConfig.models) {
+      const budgetRouting = ariModelRoutingWithinBudget(
+        routeConfig.models,
+        await spendSnapshotPromise,
+        routeConfig.daily_budget_micros,
+      );
+      if (!budgetRouting) {
+        routeConfig = { ...routeConfig, models: null };
+        turnMeter.setModelRouting(null);
+        console.info(
+          "[agent-chat] model routing paused",
+          JSON.stringify({ fn: "agent-chat", reason: "daily_budget" }),
+        );
+      }
+    }
     const intentResult = await readAriIntent({
       input: {
         message: semanticMessage,

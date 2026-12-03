@@ -203,3 +203,18 @@ export function ariProviderReadsMime(
 export function ariProviderForcesTools(provider: AiProvider): boolean {
   return provider === "gemini" || provider === "openai";
 }
+
+/**
+ * Other providers bill per call. With the day's Ari budget spent, or the spend
+ * unknown (its lookup failed), every job stays on Gemini for the turn: the
+ * quick tier a spent budget falls back to must not reach a paid model either.
+ */
+export function ariModelRoutingWithinBudget(
+  routing: AriModelRouting | null,
+  spend: { available: boolean; spentMicros: number },
+  dailyBudgetMicros: number,
+): AriModelRouting | null {
+  if (!routing) return null;
+  if (!spend.available || spend.spentMicros >= dailyBudgetMicros) return null;
+  return routing;
+}
