@@ -1,6 +1,9 @@
 // #4737 — the ONE rules module for a brand's own links ("Your links").
 //
-// Pure TypeScript: no React, no react-native, no imports. The Host editor
+// Pure TypeScript: no React, no react-native, no imports. Keep it free of
+// array destructuring and spreads that Babel turns into @babel/runtime helper
+// requires: Explorer's jest run resolves modules from app-mobile only, and a
+// helper require from packages/ cannot be found there. The Host editor
 // (mingla-business BrandCustomLinksSection / BrandCustomLinkSheet), the shared
 // renderer (CustomLinksBlock) and Explorer's brand mapping all read these
 // rules, so a link the editor accepts is a link the page shows.
@@ -127,14 +130,17 @@ export type CustomLinkSocialPlatform =
   | "linkedin"
   | "threads";
 
-const SOCIAL_DOMAINS: ReadonlyArray<[CustomLinkSocialPlatform, string[]]> = [
-  ["instagram", ["instagram.com"]],
-  ["tiktok", ["tiktok.com"]],
-  ["x", ["x.com", "twitter.com"]],
-  ["facebook", ["facebook.com", "fb.com"]],
-  ["youtube", ["youtube.com", "youtu.be"]],
-  ["linkedin", ["linkedin.com"]],
-  ["threads", ["threads.net"]],
+const SOCIAL_DOMAINS: ReadonlyArray<{
+  platform: CustomLinkSocialPlatform;
+  domains: string[];
+}> = [
+  { platform: "instagram", domains: ["instagram.com"] },
+  { platform: "tiktok", domains: ["tiktok.com"] },
+  { platform: "x", domains: ["x.com", "twitter.com"] },
+  { platform: "facebook", domains: ["facebook.com", "fb.com"] },
+  { platform: "youtube", domains: ["youtube.com", "youtu.be"] },
+  { platform: "linkedin", domains: ["linkedin.com"] },
+  { platform: "threads", domains: ["threads.net"] },
 ];
 
 /** The social platform a url belongs to, or null. Editor advice only. */
@@ -143,8 +149,8 @@ export const socialPlatformForUrl = (
 ): CustomLinkSocialPlatform | null => {
   const host = hostnameOf(url);
   if (host === null) return null;
-  for (const [platform, domains] of SOCIAL_DOMAINS) {
-    if (domains.some((domain) => hostIs(host, domain))) return platform;
+  for (const entry of SOCIAL_DOMAINS) {
+    if (entry.domains.some((domain) => hostIs(host, domain))) return entry.platform;
   }
   return null;
 };
@@ -159,14 +165,17 @@ export type CustomLinkIconKind =
   | "map"
   | "link";
 
-const ICON_DOMAINS: ReadonlyArray<[CustomLinkIconKind, string[]]> = [
-  ["music", ["spotify.com", "music.apple.com", "soundcloud.com", "mixcloud.com"]],
-  ["ticket", ["eventbrite.com", "eventbrite.co.uk", "dice.fm", "ra.co", "ticketmaster.com", "ticketmaster.co.uk", "tix.com", "fixr.co"]],
-  ["booking", ["opentable.com", "opentable.co.uk", "resy.com", "sevenrooms.com"]],
-  ["video", ["youtube.com", "youtu.be", "vimeo.com"]],
-  ["shop", ["shopify.com", "myshopify.com", "etsy.com", "bigcartel.com"]],
-  ["newsletter", ["substack.com", "mailchimp.com", "eepurl.com", "beehiiv.com"]],
-  ["map", ["maps.google.com", "maps.app.goo.gl", "maps.apple.com"]],
+const ICON_DOMAINS: ReadonlyArray<{ kind: CustomLinkIconKind; domains: string[] }> = [
+  { kind: "music", domains: ["spotify.com", "music.apple.com", "soundcloud.com", "mixcloud.com"] },
+  {
+    kind: "ticket",
+    domains: ["eventbrite.com", "eventbrite.co.uk", "dice.fm", "ra.co", "ticketmaster.com", "ticketmaster.co.uk", "tix.com", "fixr.co"],
+  },
+  { kind: "booking", domains: ["opentable.com", "opentable.co.uk", "resy.com", "sevenrooms.com"] },
+  { kind: "video", domains: ["youtube.com", "youtu.be", "vimeo.com"] },
+  { kind: "shop", domains: ["shopify.com", "myshopify.com", "etsy.com", "bigcartel.com"] },
+  { kind: "newsletter", domains: ["substack.com", "mailchimp.com", "eepurl.com", "beehiiv.com"] },
+  { kind: "map", domains: ["maps.google.com", "maps.app.goo.gl", "maps.apple.com"] },
 ];
 
 /** The auto icon for a link (D6): picked from the hostname, else "link". */
@@ -186,8 +195,8 @@ export const customLinkIconKind = (url: string): CustomLinkIconKind => {
   if ((hostIs(host, "google.com") || /^google\.[a-z.]+$/.test(host)) && path.startsWith("/maps")) {
     return "map";
   }
-  for (const [kind, domains] of ICON_DOMAINS) {
-    if (domains.some((domain) => hostIs(host, domain))) return kind;
+  for (const entry of ICON_DOMAINS) {
+    if (entry.domains.some((domain) => hostIs(host, domain))) return entry.kind;
   }
   return "link";
 };

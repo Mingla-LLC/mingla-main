@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4737",
+  "suite": {
+    "id": "issue-4737-brand-custom-links-editor-render",
+    "class": "business-node22-ignore-scripts",
+    "originPaths": [
+      "mingla-business/src/**",
+      "packages/brand-rendering/**",
+      "mingla-business/jest.orch1118.babel.cjs"
+    ],
+    "steps": [
+      {
+        "name": "Edit brand Your links section and sheet (RN preset render)",
+        "cwd": "mingla-business",
+        "run": "npx jest --config src/components/brand/__tests__/jest.issue4737.render.cjs --runInBand",
+        "commandId": "assert:issue-4737-brand-custom-links-editor-render:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "npx jest --config src/components/brand/__tests__/jest.issue4737.render.cjs --runInBand"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4737",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "business-node22-ignore-scripts",
+    "cwd": "mingla-business",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-business/src/components/brand/__tests__/issue_4737_brand_custom_links_editor.render.test.tsx",
+      "mingla-business/src/components/brand/__tests__/jest.issue4737.render.cjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: business-node22-ignore-scripts",
+    "timingSeconds": {
+      "p50": 20,
+      "p95": 40,
+      "evidence": "Local targeted run 2026-12-03"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 180
+  }
+}

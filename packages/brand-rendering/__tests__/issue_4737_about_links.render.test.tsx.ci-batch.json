@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4737",
+  "suite": {
+    "id": "issue-4737-brand-custom-links-render",
+    "class": "business-node22-ignore-scripts",
+    "originPaths": [
+      "packages/brand-rendering/**",
+      "packages/offering-rendering/**",
+      "mingla-business/jest.issue679.cfg.cjs"
+    ],
+    "steps": [
+      {
+        "name": "Brand custom links: rules, About tab links, About default, one-line Message (RN-web render)",
+        "cwd": "mingla-business",
+        "run": "npx jest --config ../packages/brand-rendering/__tests__/jest.issue4737.custom-links.cjs --runInBand",
+        "commandId": "assert:issue-4737-brand-custom-links-render:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "npx jest --config ../packages/brand-rendering/__tests__/jest.issue4737.custom-links.cjs --runInBand"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4737",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "business-node22-ignore-scripts",
+    "cwd": "mingla-business",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "packages/brand-rendering/__tests__/issue_4737_about_links.render.test.tsx",
+      "packages/brand-rendering/__tests__/issue_4737_custom_links_rules.test.ts",
+      "packages/brand-rendering/__tests__/issue_4737_message_one_line.render.test.tsx",
+      "packages/brand-rendering/__tests__/jest.issue4737.custom-links.cjs"
+    ],
+    "externalReferenceFiles": [
+      "mingla-business/jest.issue679.cfg.cjs"
+    ],
+    "requiredContext": "CI batch: business-node22-ignore-scripts",
+    "timingSeconds": {
+      "p50": 40,
+      "p95": 60,
+      "evidence": "Local targeted run 2026-12-03"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 180
+  }
+}

@@ -37,9 +37,18 @@ import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 
-const LazyBrandCustomLinkSheet = React.lazy(() =>
-  import("./BrandCustomLinkSheet").then((m) => ({ default: m.BrandCustomLinkSheet })),
-);
+const loadBrandCustomLinkSheet = () => {
+  // Jest's Node VM does not enable native dynamic imports (the same split as
+  // the shared brand page's bio disclosure). Expo replaces NODE_ENV on export
+  // and drops this branch, so the app keeps the lazy chunk.
+  if (process.env.NODE_ENV === "test") {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require("./BrandCustomLinkSheet") as typeof import("./BrandCustomLinkSheet");
+    return Promise.resolve({ default: mod.BrandCustomLinkSheet });
+  }
+  return import("./BrandCustomLinkSheet").then((m) => ({ default: m.BrandCustomLinkSheet }));
+};
+const LazyBrandCustomLinkSheet = React.lazy(loadBrandCustomLinkSheet);
 
 /** Rows that show before "See more" on the public page. */
 const PUBLIC_VISIBLE = 3;

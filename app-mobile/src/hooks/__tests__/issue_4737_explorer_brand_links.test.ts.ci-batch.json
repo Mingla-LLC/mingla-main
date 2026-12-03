@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4737",
+  "suite": {
+    "id": "issue-4737-explorer-brand-links",
+    "class": "app-node22-install",
+    "originPaths": [
+      "app-mobile/src/hooks/useBrandBySlug.ts",
+      "app-mobile/src/screens/ConsumerBrandProfileScreen.tsx",
+      "app-mobile/package.json",
+      "packages/brand-rendering/customLinks.ts",
+      "app-mobile/src/hooks/__tests__/issue_4737_explorer_brand_links.test.ts"
+    ],
+    "steps": [
+      {
+        "name": "Explorer maps socials, website and custom links",
+        "cwd": "app-mobile",
+        "run": "npx jest --runInBand --runTestsByPath src/hooks/__tests__/issue_4737_explorer_brand_links.test.ts",
+        "commandId": "assert:issue-4737-explorer-brand-links:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "npx jest --runInBand --runTestsByPath src/hooks/__tests__/issue_4737_explorer_brand_links.test.ts"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4737",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "app-node22-install",
+    "cwd": "app-mobile",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "app-mobile/src/hooks/__tests__/issue_4737_explorer_brand_links.test.ts"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: app-node22-install",
+    "timingSeconds": {
+      "p50": 5,
+      "p95": 15,
+      "evidence": "Local targeted run 2026-12-03"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 120
+  }
+}
