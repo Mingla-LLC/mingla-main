@@ -67,7 +67,9 @@ export function venueOrderingBarCopy(input: {
       : null;
   if (input.count === 0) {
     return {
-      title: spot === null ? VENUE_ORDER_COUNTER_TITLE : "Order from your table",
+      // #4691 — name the scanned spot ("Order for Room 104", "Order for Table
+      // 12"), so a hotel room is never called a table.
+      title: spot === null ? VENUE_ORDER_COUNTER_TITLE : `Order for ${spot}`,
       subtitle: "Add something to start",
       ctaLabel: null,
       spoken: null,

@@ -37,14 +37,29 @@ export const ORDER_MODE_OPTIONS: ReadonlyArray<{
   { mode: "both", label: "Both", helper: "They choose when they order at a table.", icon: "grid" },
 ];
 
+/** #4691 — what guests scan: a table, a hotel room, or either. */
+export type OrderSpotNoun = "table" | "room" | "room or table";
+
+/** The three choices in the venue's own words; a hotel's rooms are never "tables". */
+export function orderModeOptions(noun: OrderSpotNoun = "table"): typeof ORDER_MODE_OPTIONS {
+  if (noun === "table") return ORDER_MODE_OPTIONS;
+  return [
+    { mode: "table", label: "Brought to them", helper: `We bring it to the ${noun} they scanned.`, icon: "qr" },
+    ORDER_MODE_OPTIONS[1],
+    { mode: "both", label: "Both", helper: `They choose when they order from a ${noun}.`, icon: "grid" },
+  ];
+}
+
 export const ORDER_MODE_SAVED = "Ordering mode saved";
 
 export interface OrderingModeCardProps {
   venueId: string;
   canMutate: boolean;
+  /** #4691 — what guests scan here; defaults to tables. */
+  spotNoun?: OrderSpotNoun;
 }
 
-export function OrderingModeCard({ venueId, canMutate }: OrderingModeCardProps): React.ReactElement {
+export function OrderingModeCard({ venueId, canMutate, spotNoun = "table" }: OrderingModeCardProps): React.ReactElement {
   const settingsQuery = useVenueOrderingSettings(venueId);
   const setMode = useSetVenueOrderMode(venueId);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +111,7 @@ export function OrderingModeCard({ venueId, canMutate }: OrderingModeCardProps):
         </View>
       ) : (
         <View style={styles.options} accessibilityRole="radiogroup">
-          {ORDER_MODE_OPTIONS.map((option) => (
+          {orderModeOptions(spotNoun).map((option) => (
             <OptionCard
               key={option.mode}
               label={option.label}
