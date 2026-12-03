@@ -2,6 +2,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 
+import { loadHostChatKit } from "../../src/components/hostChat/loadHostChatKit";
 import { createRetryableLazyErrorBoundary } from "../../src/components/ui/RetryableLazyBoundary";
 import { color } from "../../src/constants/designSystem";
 
@@ -13,9 +14,15 @@ import { color } from "../../src/constants/designSystem";
  * the team screens), so none of team chat joins the bundle every Host app
  * screen loads, and nothing it shares with Brand groups is hoisted there. A host who is not staff sees "This space is for the Mingla
  * team" there.
+ *
+ * #4734: a team chat draws with the Host chat kit, which loads here with the
+ * screen (never imported statically) so it stays out of the boot bundle.
  */
 const LazyTeamScreen = createRetryableLazyErrorBoundary<Record<string, never>>(
-  async () => ({ default: (await import("../messages/[conversationId]")).TeamScreen }),
+  async () => {
+    const [module] = await Promise.all([import("../messages/[conversationId]"), loadHostChatKit()]);
+    return { default: module.TeamScreen };
+  },
   { loadingLabel: "Loading Mingla team", style: { flex: 1 } },
 );
 

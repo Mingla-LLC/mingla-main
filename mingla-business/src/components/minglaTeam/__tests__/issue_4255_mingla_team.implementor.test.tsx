@@ -293,7 +293,9 @@ describe("#4255 W5 a host who is not staff", () => {
     expect(route).toContain('export { TeamNotificationPrefs, TeamScreen } from "../../src/components/minglaTeam/TeamScreens";');
     // One team route: the list, a chat (?thread=) and new chats (?compose=) share it.
     expect(fs.readdirSync(path.resolve(__dirname, "../../../../app/team"))).toEqual(["index.tsx"]);
-    expect(fs.readFileSync(path.resolve(__dirname, "../../../../app/team/index.tsx"), "utf8")).toContain('await import("../messages/[conversationId]")');
+    expect(fs.readFileSync(path.resolve(__dirname, "../../../../app/team/index.tsx"), "utf8")).toContain('import("../messages/[conversationId]")');
+    // #4734: the chat kit loads with the screen, on intent, in the same step.
+    expect(fs.readFileSync(path.resolve(__dirname, "../../../../app/team/index.tsx"), "utf8")).toContain("Promise.all([import(\"../messages/[conversationId]\"), loadHostChatKit()])");
     const topBar = fs.readFileSync(path.resolve(__dirname, "../../ui/TopBar.tsx"), "utf8");
     // Only the badge check is static; the button is a lazy chunk.
     expect(topBar).not.toMatch(/^import[^;]*(minglaTeam|teamChatService)/m);

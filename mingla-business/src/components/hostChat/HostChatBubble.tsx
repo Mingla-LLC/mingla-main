@@ -44,6 +44,26 @@ export interface HostChatBubbleProps {
   testID?: string;
 }
 
+const present = (node: React.ReactNode): boolean => node !== null && node !== undefined && node !== false;
+
+/** The pill between two days. */
+export function HostChatDayLabel({ label }: { label: string }): React.ReactElement {
+  return (
+    <View style={styles.dayWrap} accessibilityRole="header">
+      <Text style={styles.dayText}>{label}</Text>
+    </View>
+  );
+}
+
+/** A centred system line ("Reopened automatically", "Dami took this over"). */
+export function HostChatSystemLine({ text }: { text: string }): React.ReactElement {
+  return (
+    <Text style={styles.systemLine} accessibilityRole="text">
+      {text}
+    </Text>
+  );
+}
+
 export function HostChatBubble({
   mine,
   position,
@@ -72,6 +92,7 @@ export function HostChatBubble({
     borderBottomRightRadius: corners.bottomRight,
   };
   const isNote = variant === "note";
+  const hasBody = present(children) || present(quote);
   const meta = [time, timeSuffix].filter((part): part is string => typeof part === "string" && part.length > 0).join(" · ");
   const grouped = position === "middle" || position === "last";
   return (
@@ -79,6 +100,7 @@ export function HostChatBubble({
       {!mine && (reserveAvatar || avatar) ? <View style={styles.avatarSlot}>{avatar ?? null}</View> : null}
       <View style={[styles.column, mine && styles.columnMine, isNote && styles.columnNote]}>
         {name ? <Text style={styles.name} numberOfLines={1}>{name}</Text> : null}
+        {hasBody ? (
         <Pressable
           accessibilityRole={onPress ? "button" : undefined}
           accessibilityLabel={accessibilityLabel}
@@ -100,6 +122,7 @@ export function HostChatBubble({
           {quote}
           {children}
         </Pressable>
+        ) : null}
         {attachments}
         {reactions}
         {meta ? <Text style={[styles.meta, mine && styles.metaMine]}>{meta}</Text> : null}
@@ -110,6 +133,9 @@ export function HostChatBubble({
 }
 
 const styles = StyleSheet.create({
+  dayWrap: { alignSelf: "center", marginTop: 14, marginBottom: 4, paddingHorizontal: space[3], paddingVertical: 4, borderRadius: 999, backgroundColor: brandGroupChat.strip },
+  dayText: { color: brandGroupChat.textSecondary, fontSize: 12, fontWeight: "600" },
+  systemLine: { alignSelf: "center", marginTop: 10, marginHorizontal: space[4], color: brandGroupChat.textSoft, fontSize: 12, lineHeight: 16, textAlign: "center" },
   row: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
   rowMine: { justifyContent: "flex-end" },
   rowStart: { marginTop: space[2] },

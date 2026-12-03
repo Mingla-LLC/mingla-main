@@ -8,6 +8,11 @@
  * Files follow rev 4: refused over 25 MB before upload, uploaded to the path
  * the database issued in team-files, posted only once every upload is done;
  * a failed upload keeps the words and shows Retry on its chip.
+ *
+ * #4734: the message list, bubble, composer and keyboard behaviour are the
+ * Host chat kit's (hostChat/), loaded on intent by app/team/index.tsx. The list
+ * is an inverted FlatList: the newest message stays above the composer and the
+ * keyboard cannot hide it.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -57,19 +62,17 @@ import {
   type TeamMember,
   type TeamMessage,
 } from "../../services/teamChatService";
-import { KeyboardAvoidingView } from "../../wrappers/SmartKeyboardAvoidingView";
-import { DONE_BAR_OCCUPIED, ScrollView } from "../../wrappers/SmartScrollView";
-import { liftedBottomSpacer } from "../../wrappers/keyboardClearance";
 import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
+import { hostChatKit, type HostChatKit } from "../hostChat/loadHostChatKit";
+import type { HostChatMessageFacts, HostChatRow } from "../hostChat/hostChatRows";
 import { BrandGroupFileUploadSheet } from "../messages/BrandGroupFileUploadSheet";
 import type { BrandGroupPickedFile } from "../messages/brandGroupFilePickerShared";
 import type { ViewerRequest } from "../media/MediaViewer";
 import { Icon } from "../ui/Icon";
-import { Material } from "../ui/Material";
 import { SafeScreen } from "../ui/SafeScreen";
 import { Toast } from "../ui/Toast";
 import { PersonAvatar, TeamAccessGate, TeamAvatar } from "./TeamCommon";
-import { teamTime, useTeamText, type TeamT } from "./teamText";
+import { useTeamText, type TeamT } from "./teamText";
 import { useTeamAccess, useTeamMessages, useTeamRealtime } from "./useTeamChat";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
@@ -115,26 +118,6 @@ export function mentionsInBody(body: string, picked: ReadonlyMap<string, string>
   return { ids, everyone: allowEveryone && /(^|\s)@everyone\b/.test(body) };
 }
 
-/** Split a message into plain words and highlighted @mentions. */
-export function splitMentions(body: string, names: readonly string[]): { text: string; mention: boolean }[] {
-  const tokens = [...names.filter((n) => n.trim().length > 0).map((n) => `@${n}`), "@everyone"].sort((a, b) => b.length - a.length);
-  const out: { text: string; mention: boolean }[] = [];
-  let rest = body;
-  while (rest.length > 0) {
-    let best = -1;
-    let token = "";
-    for (const candidate of tokens) {
-      const at = rest.indexOf(candidate);
-      if (at >= 0 && (best < 0 || at < best)) { best = at; token = candidate; }
-    }
-    if (best < 0) { out.push({ text: rest, mention: false }); break; }
-    if (best > 0) out.push({ text: rest.slice(0, best), mention: false });
-    out.push({ text: token, mention: true });
-    rest = rest.slice(best + token.length);
-  }
-  return out;
-}
-
 function formatSize(bytes: number | null): string {
   if (!bytes || bytes < 1) return "";
   return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`;
@@ -163,7 +146,13 @@ function TeamImage({ userId, attachment, style }: { userId: string; attachment: 
   );
 }
 
+function messageFacts(message: TeamMessage): HostChatMessageFacts {
+  return { id: message.id, senderKey: message.author_id ?? message.id, createdAt: message.created_at, mine: message.mine, kind: "message" };
+}
+
 function TeamThread({ userId, threadId }: { userId: string; threadId: string | null }): React.ReactElement {
+  const kit = hostChatKit();
+  const { HostChatThread, HostChatComposer, HostChatKeyboardFrame } = kit;
   const { t, language } = useTeamText();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -181,13 +170,13 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
   const [pickerOpen, setPickerOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [renameText, setRenameText] = useState<string | null>(null);
-  const [reactingTo, setReactingTo] = useState<string | null>(null);
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ items: BrandGroupMediaRow[]; index: number } | null>(null);
   const pickedMentions = useRef(new Map<string, string>());
   const requestKey = useRef(newKey());
-  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const lastRead = useRef<string | null>(null);
 
   const refresh = useCallback(() => {
@@ -300,6 +289,7 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
     if (!threadId || !canSend) return;
     if (failedUpload) { setToast(t("team.retry_first")); return; }
     setSending(true);
+    setSendError(null);
     try {
       if (editing) {
         await editTeamMessage(editing.id, body, editing.revision);
@@ -323,8 +313,9 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
       setBody("");
       refresh();
     } catch (error) {
-      // The words and the files stay so nothing is lost (Constitution 3).
-      fail(error);
+      // The words and the files stay so nothing is lost (Constitution 3); the
+      // composer says it was not sent and offers Retry.
+      setSendError(describeUserFacingError(error, { screen: "team_chat_thread", fallback: t("team.try_again") }));
       if (error && typeof error === "object" && "stale" in error && (error as { stale: boolean }).stale) refresh();
     } finally {
       setSending(false);
@@ -346,7 +337,7 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
   };
 
   const react = (message: TeamMessage, emoji: string): void => {
-    setReactingTo(null);
+    setActionsFor(null);
     const on = !message.reactions.some((r) => r.emoji === emoji && r.mine);
     void reactTeamMessage(message.id, emoji, on).then(refresh).catch(fail);
   };
@@ -363,6 +354,40 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
       return;
     }
     void signTeamAttachment(attachment.id).then(openOutside).catch(fail);
+  };
+
+  // #4734 SC-5..7: a link in a message opens in the app, the store or a browser;
+  // a failed open says so and the screen stays.
+  const openLink = useCallback((url: string): void => {
+    void kit.openMessageLink(url, { push: (path) => router.push(path as never) }).catch(() => setToast(kit.HOST_CHAT_LINK_FAILED));
+  }, [kit, router]);
+
+  const rows = useMemo(() => kit.buildHostChatRows(messages, messageFacts, new Date(), language), [kit, language, messages]);
+  const newestMessage = messages.length ? messages[messages.length - 1] : null;
+
+  const renderRow = (row: HostChatRow<TeamMessage>): React.ReactElement | null => {
+    if (row.type === "day") return <kit.HostChatDayLabel label={row.label} />;
+    if (row.type !== "message") return null;
+    const message = row.message;
+    return (
+      <TeamBubble
+        kit={kit}
+        userId={userId}
+        message={message}
+        row={row}
+        names={memberNames}
+        language={language}
+        t={t}
+        actionsOpen={actionsFor === message.id}
+        onToggleActions={() => setActionsFor((current) => (current === message.id ? null : message.id))}
+        onReact={(emoji) => react(message, emoji)}
+        onReply={() => { setActionsFor(null); setEditing(null); setReplyTo(message); }}
+        onEdit={() => { setActionsFor(null); setReplyTo(null); setEditing(message); setBody(message.body ?? ""); }}
+        onDelete={() => { setActionsFor(null); remove(message); }}
+        onOpenAttachment={(attachment) => openAttachment(message, attachment)}
+        onOpenLink={openLink}
+      />
+    );
   };
 
   const requestFor = useCallback(async (fileId: string): Promise<ViewerRequest> => ({ uri: await signTeamAttachment(fileId), headers: {} }), []);
@@ -434,142 +459,116 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
         </Pressable>
       </View>
 
-      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={DONE_BAR_OCCUPIED} style={styles.flex}>
-        {query.isPending ? (
-          <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
-        ) : (
-          <ScrollView
-            ref={scrollRef}
-            style={styles.flex}
-            contentContainerStyle={styles.messages}
-            keyboardShouldPersistTaps="handled"
-            onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
-            testID="team-message-scroll"
-          >
-            {query.hasNextPage ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={t("team.load_earlier")} onPress={() => void query.fetchNextPage()} style={[styles.chip, styles.center]}>
-                {query.isFetchingNextPage ? <ActivityIndicator color={color.text2} /> : <Text style={styles.chipText}>{t("team.load_earlier")}</Text>}
-              </Pressable>
-            ) : null}
-            {messages.length === 0 ? <View style={styles.state}><Text style={styles.stateText}>{t("team.empty_thread")}</Text></View> : null}
-            {messages.map((message) => (
-              <MessageRow
-                key={message.id}
-                userId={userId}
-                message={message}
-                names={memberNames}
-                language={language}
-                t={t}
-                reacting={reactingTo === message.id}
-                onReact={(emoji) => react(message, emoji)}
-                onToggleReacting={() => setReactingTo((current) => (current === message.id ? null : message.id))}
-                onReply={() => { setEditing(null); setReplyTo(message); }}
-                onEdit={() => { setReplyTo(null); setEditing(message); setBody(message.body ?? ""); }}
-                onDelete={() => remove(message)}
-                onOpenAttachment={(attachment) => openAttachment(message, attachment)}
-              />
-            ))}
-          </ScrollView>
-        )}
+      <HostChatKeyboardFrame>
+        <HostChatThread
+          rows={rows}
+          renderRow={renderRow}
+          status={query.isPending ? "loading" : "ready"}
+          loadingLabel={t("team.loading")}
+          retryLabel={t("team.retry")}
+          onRetry={() => void query.refetch()}
+          empty={<Text style={styles.stateText}>{t("team.empty_thread")}</Text>}
+          hasMore={Boolean(query.hasNextPage)}
+          loadingMore={query.isFetchingNextPage}
+          onLoadEarlier={() => void query.fetchNextPage()}
+          loadEarlierLabel={t("team.load_earlier")}
+          newestMessageId={newestMessage?.id ?? null}
+          newestIsMine={newestMessage?.mine ?? false}
+          testID="team-message-scroll"
+        />
 
-        <View style={[styles.composer, { paddingBottom: liftedBottomSpacer(keyboardHeight > 0, Math.max(insets.bottom, space[2])) }]}>
+        <HostChatComposer
+          value={body}
+          onChangeText={(next) => { setBody(next); if (sendError) setSendError(null); }}
+          placeholder={thread ? t("team.message_placeholder", { name: thread.title }) : ""}
+          accessibilityLabel={t("team.message")}
+          sendLabel={editing ? t("team.save") : t("team.send")}
+          canSend={canSend}
+          sending={sending}
+          onSend={() => void send()}
+          sendIcon={editing ? "check" : "send"}
+          maxLength={TEAM_MAX_MESSAGE_CHARS}
+          keyboardHeight={keyboardHeight}
+          bottomInset={insets.bottom}
+          sendError={sendError ? { text: sendError, retryLabel: t("team.retry"), onRetry: () => void send() } : null}
+          testID="team-composer"
+          sendTestID="team-send"
+          above={(
+            <>
           {replyTo || editing ? (
-            <View style={styles.contextBar}>
-              <View style={styles.contextAccent} />
-              <View style={styles.headerCopy}>
-                <Text style={styles.contextTitle} numberOfLines={1}>{editing ? t("team.editing") : t("team.replying_to", { name: replyTo?.author_name ?? "" })}</Text>
-                <Text style={styles.contextText} numberOfLines={1}>{(editing ?? replyTo)?.body ?? ""}</Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel={t("team.cancel")} onPress={() => { if (editing) setBody(""); setEditing(null); setReplyTo(null); }} hitSlop={8} style={styles.iconButton}>
-                <Icon name="close" size={16} color={brandGroupChat.textSoft} />
-              </Pressable>
-            </View>
-          ) : null}
-          {tray.length ? (
-            <View style={styles.tray} testID="team-tray">
-              {tray.map((item) => (
-                <View key={item.key} style={[styles.trayChip, item.status === "failed" && styles.trayChipFailed]}>
-                  {item.previewUri ? <Image source={{ uri: item.previewUri }} style={styles.trayThumb} /> : <Text style={styles.trayType}>{item.kind === "link" ? "LINK" : docType(item.name)}</Text>}
-                  <Text style={styles.trayName} numberOfLines={1}>{item.name}</Text>
-                  {item.status === "uploading" ? <Text style={styles.trayMeta}>{`${Math.round(item.progress * 100)}%`}</Text> : null}
-                  {item.status === "failed" ? (
-                    <Pressable accessibilityRole="button" accessibilityLabel={`${t("team.retry")} ${item.name}`} onPress={() => void upload(item)} hitSlop={6}>
-                      <Text style={styles.trayRetry}>{t("team.retry")}</Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable accessibilityRole="button" accessibilityLabel={t("team.remove_file", { name: item.name })} onPress={() => setTray((items) => items.filter((x) => x.key !== item.key))} hitSlop={6}>
-                    <Icon name="close" size={14} color={brandGroupChat.textSoft} />
+                <View style={styles.contextBar}>
+                  <View style={styles.contextAccent} />
+                  <View style={styles.headerCopy}>
+                    <Text style={styles.contextTitle} numberOfLines={1}>{editing ? t("team.editing") : t("team.replying_to", { name: replyTo?.author_name ?? "" })}</Text>
+                    <Text style={styles.contextText} numberOfLines={1}>{(editing ?? replyTo)?.body ?? ""}</Text>
+                  </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel={t("team.cancel")} onPress={() => { if (editing) setBody(""); setEditing(null); setReplyTo(null); }} hitSlop={8} style={styles.iconButton}>
+                    <Icon name="close" size={16} color={brandGroupChat.textSoft} />
                   </Pressable>
                 </View>
-              ))}
-            </View>
-          ) : null}
-          {tray.some((item) => item.error) ? <Text style={styles.trayError}>{tray.find((item) => item.error)?.error}</Text> : null}
-          {linkOpen ? (
-            <View style={styles.linkRow}>
-              <TextInput
-                value={linkText}
-                onChangeText={setLinkText}
-                placeholder={t("team.link_placeholder")}
-                placeholderTextColor={brandGroupChat.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                onSubmitEditing={() => void addLink()}
-                style={styles.linkInput}
-                accessibilityLabel={t("team.add_link")}
-                testID="team-link-input"
-              />
-              <Pressable accessibilityRole="button" accessibilityLabel={t("team.add")} onPress={() => void addLink()} style={styles.chip}><Text style={styles.chipText}>{t("team.add")}</Text></Pressable>
-            </View>
-          ) : null}
-          {suggestions.length ? (
-            <View style={styles.suggestions} accessibilityLabel={t("team.everyone")}>
-              {suggestions.map((option) => (
-                <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`@${option.name}`} onPress={() => chooseMention(option)} style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
-                  {option.id === "everyone" ? <View style={styles.everyoneMark}><Icon name="users" size={14} color={brandGroupChat.textPrimary} /></View> : <PersonAvatar name={option.name} id={option.id} size={26} />}
-                  <Text style={styles.suggestionText}>{option.id === "everyone" ? t("team.everyone") : option.name}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-          {/* #4420 round 3 (6, 24): the floating composer. No bar behind it; attach
-              and link sit inside the field; send is an icon-only Paper circle,
-              dimmed until there is something to send. Every capability stays. */}
-          <View style={styles.composerLine}>
-            <Material kind="sheet" radius={radius.xl} style={styles.field}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("team.attach_title")} disabled={Boolean(editing)} onPress={() => setPickerOpen(true)} hitSlop={4} style={[styles.attach, editing && styles.disabled]} testID="team-attach">
-              <Icon name="plus" size={20} color={brandGroupChat.textSecondary} />
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("team.add_link")} disabled={Boolean(editing)} onPress={() => setLinkOpen((open) => !open)} hitSlop={4} style={[styles.attach, editing && styles.disabled]} testID="team-add-link">
-              <Icon name="link" size={18} color={brandGroupChat.textSecondary} />
-            </Pressable>
-            <TextInput
-              value={body}
-              onChangeText={setBody}
-              placeholder={thread ? t("team.message_placeholder", { name: thread.title }) : ""}
-              placeholderTextColor={brandGroupChat.textMuted}
-              multiline
-              maxLength={TEAM_MAX_MESSAGE_CHARS}
-              style={styles.input}
-              accessibilityLabel={t("team.message")}
-              testID="team-composer"
-            />
-            </Material>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={editing ? t("team.save") : t("team.send")}
-              accessibilityState={{ disabled: !canSend, busy: sending }}
-              disabled={!canSend}
-              onPress={() => void send()}
-              style={[styles.send, !canSend && styles.sendIdle]}
-              testID="team-send"
-            >
-              {sending ? <ActivityIndicator size="small" color={color.ink} /> : <Icon name={editing ? "check" : "send"} size={20} color={canSend ? color.ink : color.text4} />}
-            </Pressable>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
+              ) : null}
+              {tray.length ? (
+                <View style={styles.tray} testID="team-tray">
+                  {tray.map((item) => (
+                    <View key={item.key} style={[styles.trayChip, item.status === "failed" && styles.trayChipFailed]}>
+                      {item.previewUri ? <Image source={{ uri: item.previewUri }} style={styles.trayThumb} /> : <Text style={styles.trayType}>{item.kind === "link" ? "LINK" : docType(item.name)}</Text>}
+                      <Text style={styles.trayName} numberOfLines={1}>{item.name}</Text>
+                      {item.status === "uploading" ? <Text style={styles.trayMeta}>{`${Math.round(item.progress * 100)}%`}</Text> : null}
+                      {item.status === "failed" ? (
+                        <Pressable accessibilityRole="button" accessibilityLabel={`${t("team.retry")} ${item.name}`} onPress={() => void upload(item)} hitSlop={6}>
+                          <Text style={styles.trayRetry}>{t("team.retry")}</Text>
+                        </Pressable>
+                      ) : null}
+                      <Pressable accessibilityRole="button" accessibilityLabel={t("team.remove_file", { name: item.name })} onPress={() => setTray((items) => items.filter((x) => x.key !== item.key))} hitSlop={6}>
+                        <Icon name="close" size={14} color={brandGroupChat.textSoft} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+              {tray.some((item) => item.error) ? <Text style={styles.trayError}>{tray.find((item) => item.error)?.error}</Text> : null}
+              {linkOpen ? (
+                <View style={styles.linkRow}>
+                  <TextInput
+                    value={linkText}
+                    onChangeText={setLinkText}
+                    placeholder={t("team.link_placeholder")}
+                    placeholderTextColor={brandGroupChat.textMuted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    onSubmitEditing={() => void addLink()}
+                    style={styles.linkInput}
+                    accessibilityLabel={t("team.add_link")}
+                    testID="team-link-input"
+                  />
+                  <Pressable accessibilityRole="button" accessibilityLabel={t("team.add")} onPress={() => void addLink()} style={styles.chip}><Text style={styles.chipText}>{t("team.add")}</Text></Pressable>
+                </View>
+              ) : null}
+              {suggestions.length ? (
+                <View style={styles.suggestions} accessibilityLabel={t("team.everyone")}>
+                  {suggestions.map((option) => (
+                    <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`@${option.name}`} onPress={() => chooseMention(option)} style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
+                      {option.id === "everyone" ? <View style={styles.everyoneMark}><Icon name="users" size={14} color={brandGroupChat.textPrimary} /></View> : <PersonAvatar name={option.name} id={option.id} size={26} />}
+                      <Text style={styles.suggestionText}>{option.id === "everyone" ? t("team.everyone") : option.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+            </>
+          )}
+          leading={(
+            <>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("team.attach_title")} disabled={Boolean(editing)} onPress={() => setPickerOpen(true)} hitSlop={4} style={[styles.attach, editing && styles.disabled]} testID="team-attach">
+                <Icon name="plus" size={20} color={brandGroupChat.textSecondary} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("team.add_link")} disabled={Boolean(editing)} onPress={() => setLinkOpen((open) => !open)} hitSlop={4} style={[styles.attach, editing && styles.disabled]} testID="team-add-link">
+                <Icon name="link" size={18} color={brandGroupChat.textSecondary} />
+              </Pressable>
+            </>
+          )}
+        />
+      </HostChatKeyboardFrame>
 
       <BrandGroupFileUploadSheet
         visible={pickerOpen}
@@ -640,120 +639,134 @@ function SheetButton({ label, hint, danger, onPress }: { label: string; hint?: s
   );
 }
 
-function MessageRow({
-  userId, message, names, language, t, reacting, onReact, onToggleReacting, onReply, onEdit, onDelete, onOpenAttachment,
+function TeamBubble({
+  kit, userId, message, row, names, language, t, actionsOpen, onToggleActions, onReact, onReply, onEdit, onDelete, onOpenAttachment, onOpenLink,
 }: {
+  kit: HostChatKit;
   userId: string;
   message: TeamMessage;
+  row: Extract<HostChatRow<TeamMessage>, { type: "message" }>;
   names: string[];
   language: string;
   t: TeamT;
-  reacting: boolean;
+  actionsOpen: boolean;
+  onToggleActions: () => void;
   onReact: (emoji: string) => void;
-  onToggleReacting: () => void;
   onReply: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onOpenAttachment: (attachment: TeamAttachment) => void;
+  onOpenLink: (url: string) => void;
 }): React.ReactElement {
+  const { HostChatBubble, HostChatText } = kit;
   const id = message.author_id ?? message.id;
-  if (message.deleted) {
-    return (
-      <View style={styles.row} testID={`team-message-${message.id}`}>
-        <PersonAvatar name={message.author_name} id={id} />
-        <View style={styles.rowBody}>
-          <View style={styles.who}><Text style={styles.whoName}>{message.author_name}</Text><Text style={styles.whoTime}>{teamTime(message.created_at, language)}</Text></View>
-          <Text style={styles.deleted}>{t("team.deleted")}</Text>
-        </View>
-      </View>
-    );
-  }
   const images = message.attachments.filter((a) => a.kind === "image");
   const others = message.attachments.filter((a) => a.kind !== "image");
-  return (
-    <View style={styles.row} testID={`team-message-${message.id}`}>
-      <PersonAvatar name={message.author_name} id={id} />
-      <View style={styles.rowBody}>
-        <View style={styles.who}>
-          <Text style={styles.whoName}>{message.author_name}</Text>
-          <Text style={styles.whoTime}>{teamTime(message.created_at, language)}{message.edited_at ? ` · ${t("team.edited")}` : ""}</Text>
-        </View>
-        {message.reply_to ? (
-          <View style={styles.quote}>
-            <Text style={styles.quoteText} numberOfLines={2}>{message.reply_to.deleted ? t("team.reply_deleted", { name: message.reply_to.author_name }) : `${message.reply_to.author_name}: ${message.reply_to.excerpt ?? ""}`}</Text>
-          </View>
-        ) : null}
-        {message.body ? (
-          <Text style={styles.body} selectable>
-            {splitMentions(message.body, [...names, ...message.mentions.map((m) => m.name)]).map((part, index) => (
-              <Text key={index} style={part.mention ? styles.mention : undefined}>{part.text}</Text>
-            ))}
-          </Text>
-        ) : null}
-        {images.length ? (
-          <View style={styles.imageGrid}>
-            {images.map((attachment) => (
-              <Pressable key={attachment.id} accessibilityRole="imagebutton" accessibilityLabel={attachment.name} onPress={() => onOpenAttachment(attachment)} testID={`team-attachment-${attachment.id}`}>
-                <TeamImage userId={userId} attachment={attachment} style={images.length === 1 ? styles.imageOne : styles.imageMany} />
-                <Text style={styles.attMeta} numberOfLines={1}>{`${attachment.name} · ${formatSize(attachment.size_bytes)}`}</Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-        {others.map((attachment) => {
-          const link = attachment.kind === "link" ? teamLinkLabel(attachment.url ?? "") : null;
-          return (
-            <Pressable
-              key={attachment.id}
-              accessibilityRole={link ? "link" : "button"}
-              accessibilityLabel={link ? `${attachment.name}, ${link.host}` : attachment.name}
-              onPress={() => onOpenAttachment(attachment)}
-              style={({ pressed }) => [styles.attTile, pressed && styles.pressed]}
-              testID={`team-attachment-${attachment.id}`}
-            >
-              <View style={[styles.attIcon, link && styles.attIconLink]}>
-                <Text style={styles.attIconText}>{link ? (link.host.charAt(0) || "?").toUpperCase() : docType(attachment.name)}</Text>
-              </View>
-              <View style={styles.headerCopy}>
-                <Text style={styles.attName} numberOfLines={1}>{attachment.name}</Text>
-                <Text style={styles.attMeta} numberOfLines={1}>{link ? link.host : `${t("team.preview_document")} · ${formatSize(attachment.size_bytes)}`}</Text>
-              </View>
-            </Pressable>
-          );
-        })}
-        <View style={styles.acts}>
-          {message.reactions.map((reaction) => (
-            <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`${reaction.emoji} ${reaction.count}`} accessibilityState={{ selected: reaction.mine }} onPress={() => onReact(reaction.emoji)} style={[styles.reaction, reaction.mine && styles.reactionMine]}>
-              <Text style={styles.reactionText}>{`${reaction.emoji} ${reaction.count}`}</Text>
+  const mine = message.mine;
+  const quote = message.reply_to ? (
+    <View style={styles.quote}>
+      <Text style={styles.quoteText} numberOfLines={2}>{message.reply_to.deleted ? t("team.reply_deleted", { name: message.reply_to.author_name }) : `${message.reply_to.author_name}: ${message.reply_to.excerpt ?? ""}`}</Text>
+    </View>
+  ) : null;
+  const text = message.deleted ? (
+    <Text style={styles.deleted}>{t("team.deleted")}</Text>
+  ) : message.body ? (
+    <HostChatText
+      text={message.body}
+      mentionNames={[...names, ...message.mentions.map((m) => m.name)]}
+      onOpenLink={onOpenLink}
+      style={mine ? styles.textMine : undefined}
+      selectable
+    />
+  ) : null;
+  const attachments = message.deleted ? null : (
+    <>
+      {images.length ? (
+        <View style={styles.imageGrid}>
+          {images.map((attachment) => (
+            <Pressable key={attachment.id} accessibilityRole="imagebutton" accessibilityLabel={attachment.name} onPress={() => onOpenAttachment(attachment)} testID={`team-attachment-${attachment.id}`}>
+              <TeamImage userId={userId} attachment={attachment} style={images.length === 1 ? styles.imageOne : styles.imageMany} />
+              <Text style={styles.attMeta} numberOfLines={1}>{`${attachment.name} · ${formatSize(attachment.size_bytes)}`}</Text>
             </Pressable>
           ))}
-          <Pressable accessibilityRole="button" accessibilityLabel={t("team.react")} onPress={onToggleReacting} hitSlop={4} style={styles.act}><Text style={styles.actText}>☺+</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("team.reply")} onPress={onReply} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.reply")}</Text></Pressable>
-          {message.mine ? (
-            <>
-              {message.body ? <Pressable accessibilityRole="button" accessibilityLabel={t("team.edit")} onPress={onEdit} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.edit")}</Text></Pressable> : null}
-              <Pressable accessibilityRole="button" accessibilityLabel={t("team.delete")} onPress={onDelete} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.delete")}</Text></Pressable>
-            </>
-          ) : null}
         </View>
-        {reacting ? (
-          <View style={styles.quickReactions}>
-            {QUICK_REACTIONS.map((emoji) => (
-              <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={emoji} onPress={() => onReact(emoji)} style={styles.quickReaction}>
-                <Text style={styles.quickReactionText}>{emoji}</Text>
-              </Pressable>
-            ))}
-          </View>
+      ) : null}
+      {others.map((attachment) => {
+        const link = attachment.kind === "link" ? teamLinkLabel(attachment.url ?? "") : null;
+        return (
+          <Pressable
+            key={attachment.id}
+            accessibilityRole={link ? "link" : "button"}
+            accessibilityLabel={link ? `${attachment.name}, ${link.host}` : attachment.name}
+            onPress={() => onOpenAttachment(attachment)}
+            style={({ pressed }) => [styles.attTile, pressed && styles.pressed]}
+            testID={`team-attachment-${attachment.id}`}
+          >
+            <View style={[styles.attIcon, link && styles.attIconLink]}>
+              <Text style={styles.attIconText}>{link ? (link.host.charAt(0) || "?").toUpperCase() : docType(attachment.name)}</Text>
+            </View>
+            <View style={styles.headerCopy}>
+              <Text style={styles.attName} numberOfLines={1}>{attachment.name}</Text>
+              <Text style={styles.attMeta} numberOfLines={1}>{link ? link.host : `${t("team.preview_document")} · ${formatSize(attachment.size_bytes)}`}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </>
+  );
+  const reactions = message.deleted ? null : (
+    <View style={styles.acts}>
+      {message.reactions.map((reaction) => (
+        <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`${reaction.emoji} ${reaction.count}`} accessibilityState={{ selected: reaction.mine }} onPress={() => onReact(reaction.emoji)} style={[styles.reaction, reaction.mine && styles.reactionMine]}>
+          <Text style={styles.reactionText}>{`${reaction.emoji} ${reaction.count}`}</Text>
+        </Pressable>
+      ))}
+      <Pressable accessibilityRole="button" accessibilityLabel={t("team.react")} accessibilityState={{ expanded: actionsOpen }} onPress={onToggleActions} hitSlop={4} style={styles.act}><Text style={styles.actText}>☺+</Text></Pressable>
+    </View>
+  );
+  const actions = actionsOpen && !message.deleted ? (
+    <View style={styles.actionsPanel}>
+      <View style={styles.quickReactions}>
+        {QUICK_REACTIONS.map((emoji) => (
+          <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={emoji} onPress={() => onReact(emoji)} style={styles.quickReaction}>
+            <Text style={styles.quickReactionText}>{emoji}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.acts}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("team.reply")} onPress={onReply} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.reply")}</Text></Pressable>
+        {mine ? (
+          <>
+            {message.body ? <Pressable accessibilityRole="button" accessibilityLabel={t("team.edit")} onPress={onEdit} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.edit")}</Text></Pressable> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel={t("team.delete")} onPress={onDelete} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.delete")}</Text></Pressable>
+          </>
         ) : null}
       </View>
     </View>
+  ) : null;
+  return (
+    <HostChatBubble
+      mine={mine}
+      position={row.position}
+      name={row.showName ? message.author_name : null}
+      time={row.showTime ? kit.chatTimeLabel(message.created_at, new Date(), language) : null}
+      timeSuffix={message.edited_at && !message.deleted ? t("team.edited") : null}
+      avatar={row.showAvatar ? <PersonAvatar name={message.author_name} id={id} size={28} /> : undefined}
+      reserveAvatar
+      quote={quote}
+      attachments={attachments}
+      reactions={reactions}
+      actions={actions}
+      onPress={message.deleted ? undefined : onToggleActions}
+      testID={`team-message-${message.id}`}
+    >
+      {text}
+    </HostChatBubble>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: brandGroupChat.screenBg },
-  flex: { flex: 1 },
-  center: { alignSelf: "center" },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
   danger: { color: color.errorText },
@@ -766,14 +779,8 @@ const styles = StyleSheet.create({
   stateText: { color: brandGroupChat.textSecondary, fontSize: 14, lineHeight: 20, textAlign: "center" },
   chip: { minHeight: 34, paddingHorizontal: space[4], borderRadius: radius.full, borderWidth: 1, borderColor: brandGroupChat.hairline, backgroundColor: brandGroupChat.surfaceRaised, alignItems: "center", justifyContent: "center" },
   chipText: { color: brandGroupChat.textPrimary, fontSize: 13, fontWeight: "600" },
-  messages: { padding: space[4], gap: space[4] },
-  row: { flexDirection: "row", gap: space[2] },
-  rowBody: { flex: 1, minWidth: 0, gap: 4 },
-  who: { flexDirection: "row", alignItems: "baseline", gap: space[2] },
-  whoName: { color: brandGroupChat.senderName, fontSize: 13, fontWeight: "700" },
-  whoTime: { color: brandGroupChat.textMuted, fontSize: 11 },
-  body: { color: brandGroupChat.textPrimary, fontSize: 15, lineHeight: 21 },
-  mention: { color: brandGroupChat.mentionText, backgroundColor: brandGroupChat.mentionBg, fontWeight: "600" },
+  textMine: { color: brandGroupChat.mineBubbleText },
+  actionsPanel: { gap: space[1], marginTop: 4, alignSelf: "flex-start" },
   deleted: { color: brandGroupChat.textMuted, fontSize: 14, fontStyle: "italic" },
   quote: { borderLeftWidth: 3, borderLeftColor: brandGroupChat.quoteBar, backgroundColor: brandGroupChat.quoteBg, borderRadius: 6, paddingHorizontal: space[2], paddingVertical: 4 },
   quoteText: { color: brandGroupChat.textSoft, fontSize: 12 },
@@ -797,7 +804,6 @@ const styles = StyleSheet.create({
   quickReactions: { flexDirection: "row", gap: space[1], padding: 4, borderRadius: radius.full, backgroundColor: brandGroupChat.surfaceRaised, alignSelf: "flex-start" },
   quickReaction: { width: 34, height: 34, alignItems: "center", justifyContent: "center" },
   quickReactionText: { fontSize: 18 },
-  composer: { paddingHorizontal: space[4], paddingTop: space[2], gap: space[2] },
   contextBar: { flexDirection: "row", alignItems: "center", gap: space[2], padding: space[2], borderRadius: radius.md, backgroundColor: brandGroupChat.surface },
   contextAccent: { width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: color.paper },
   contextTitle: { color: brandGroupChat.textPrimary, fontSize: 12, fontWeight: "700" },
@@ -817,12 +823,7 @@ const styles = StyleSheet.create({
   suggestion: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[2], minHeight: 40 },
   suggestionText: { color: brandGroupChat.textPrimary, fontSize: 14 },
   everyoneMark: { width: 26, height: 26, borderRadius: 13, backgroundColor: brandGroupChat.mentionBg, alignItems: "center", justifyContent: "center" },
-  composerLine: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
-  field: { flex: 1, minHeight: size.btn.phone, flexDirection: "row", alignItems: "flex-end", paddingLeft: space[1] },
   attach: { width: 36, height: size.btn.phone, alignItems: "center", justifyContent: "center" },
-  input: { flex: 1, minHeight: size.btn.phone, maxHeight: 140, color: color.text1, paddingHorizontal: space[2], paddingTop: 14, paddingBottom: 14, fontSize: 15 },
-  send: { width: size.btn.phone, height: size.btn.phone, borderRadius: radius.full, backgroundColor: color.paper, alignItems: "center", justifyContent: "center" },
-  sendIdle: { backgroundColor: color.card2 },
   overlay: { flex: 1, backgroundColor: brandGroupChat.scrim, justifyContent: "flex-end", padding: space[4] },
   sheet: { borderRadius: radius.xl, backgroundColor: brandGroupChat.surface, padding: space[4], gap: space[1], width: "100%", maxWidth: 560, alignSelf: "center" },
   sheetTitle: { color: brandGroupChat.textPrimary, fontSize: 16, fontWeight: "700", paddingBottom: space[1] },
