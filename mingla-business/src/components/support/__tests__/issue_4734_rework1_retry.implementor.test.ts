@@ -73,6 +73,7 @@ function fakeServer(options: { staffMode?: boolean } = {}) {
     return id;
   });
   const supportDeliver = createSupportDeliver({
+    current: () => ({ seen: view(state.cache), userId: ME }),
     staffMode: options.staffMode ?? false,
     reread,
     upload,
@@ -82,8 +83,7 @@ function fakeServer(options: { staffMode?: boolean } = {}) {
     },
     failed: async () => false,
   });
-  // As SupportThreadCore does: each try gets the screen's cached read and who I am.
-  const deliver = (payload: SupportOutboxPayload, key: string): Promise<string | null> => supportDeliver(payload, key, view(state.cache), ME);
+  const deliver = supportDeliver;
   return { messages, state, reread, upload, send, deliver };
 }
 
@@ -225,9 +225,26 @@ describe("support Retry, driven through the real outbox and deliver", () => {
     await ui.submit({ content: "", images: [PHOTO], note: false }, "p2");
     expect(ui.statusOf("p2")).toBe("failed");
     await ui.retry("p2");
-    expect(server.reread).not.toHaveBeenCalled();
+    // Retry re-reads the holder, but the first try never sent, so no look-alike is matched.
+    expect(server.reread).toHaveBeenCalledTimes(1);
     expect(server.messages).toHaveLength(2);
     expect(ui.statusOf("p2")).toBe("delivered");
+  });
+
+  test("Retry after a pre-send failure whose re-read fails: nothing is sent, bubble stays Not sent", async () => {
+    const server = fakeServer();
+    const ui = await mountOutbox(server.deliver);
+    server.upload.mockImplementationOnce(async () => {
+      throw new Error("upload failed");
+    });
+    await ui.submit({ content: "", images: [PHOTO], note: false }, "p3");
+    expect(ui.statusOf("p3")).toBe("failed");
+    server.reread.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+    await ui.retry("p3");
+    expect(server.send).not.toHaveBeenCalled();
+    expect(ui.statusOf("p3")).toBe("failed");
   });
 });
 

@@ -76,6 +76,8 @@ export interface SupportThreadView {
 
 export interface SupportDeliverDeps {
   staffMode: boolean;
+  /** The thread as the screen last read it (no network) and who is sending. */
+  current: () => { seen: SupportThreadView; userId: string | null };
   /** Reads the thread from the server again; rejects when it cannot. */
   reread: () => Promise<SupportThreadView>;
   upload: (ticketId: string, image: SupportPickedImage, note: boolean) => Promise<string>;
@@ -94,13 +96,8 @@ interface SupportTry {
   posted: boolean;
 }
 
-/** Sends one outbox item; `seen` is the thread as the screen last read it (no network). */
-export type SupportDeliver = (
-  payload: SupportOutboxPayload,
-  key: string,
-  seen: SupportThreadView,
-  userId: string | null,
-) => Promise<string | null>;
+/** Sends one outbox item; `key` is its requestKey, shared by every try of that message. */
+export type SupportDeliver = (payload: SupportOutboxPayload, key: string) => Promise<string | null>;
 
 /**
  * The support `deliver`. It keeps each try (by outbox key) and the claimed ids
@@ -109,25 +106,30 @@ export type SupportDeliver = (
 export function createSupportDeliver(deps: SupportDeliverDeps): SupportDeliver {
   const tries = new Map<string, SupportTry>();
   const claimed = new Set<string>();
-  return async (payload, key, seen, userId) => {
+  return async (payload, key) => {
+    const { seen, userId } = deps.current();
     let view = seen;
     const earlier = tries.get(key);
-    if (earlier?.posted) {
-      // The first try may have reached the server with its reply lost.
-      if (userId === null) throw new Error("identity_unknown");
+    if (earlier) {
+      // Every Retry reads the thread again, so the holder check never uses a stale cache.
+      // A read that fails throws here: nothing is sent and the bubble stays "Not sent".
+      if (earlier.posted && userId === null) throw new Error("identity_unknown");
       view = await deps.reread();
-      const arrived = findAlreadySentMessage(view.messages, {
-        content: payload.content,
-        note: payload.note,
-        userId,
-        attachments: payload.images.length,
-        before: earlier.before,
-        taken: claimed,
-      });
-      if (arrived !== null) {
-        claimed.add(arrived.id);
-        tries.delete(key);
-        return arrived.id;
+      if (earlier.posted && userId !== null) {
+        // The first try may have reached the server with its reply lost.
+        const arrived = findAlreadySentMessage(view.messages, {
+          content: payload.content,
+          note: payload.note,
+          userId,
+          attachments: payload.images.length,
+          before: earlier.before,
+          taken: claimed,
+        });
+        if (arrived !== null) {
+          claimed.add(arrived.id);
+          tries.delete(key);
+          return arrived.id;
+        }
       }
     }
     const ticketId = view.ticketId;

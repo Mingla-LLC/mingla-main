@@ -22,7 +22,7 @@
  * the platform-split wrappers.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -104,7 +104,7 @@ import {
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { Sheet } from "../ui/Sheet";
 import { heldByWords, staffClaimBar, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
-import { createSupportDeliver, failedSupportDelivery, type SupportOutboxPayload, type SupportThreadView } from "./supportSendRetry";
+import { createSupportDeliver, failedSupportDelivery, type SupportDeliver, type SupportOutboxPayload, type SupportThreadView } from "./supportSendRetry";
 
 /** #4734 SC-15: where Back goes with no history: the Support tab for staff, Messages for hosts. */
 export const STAFF_SUPPORT_HOME = "/team?tab=support";
@@ -258,7 +258,11 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   // Rework 2: Retry never posts twice and never drops a real message: it counts
   // a message as delivered only by identity (supportSendRetry.ts), reuses photos
   // already uploaded, and never posts into a teammate's chat (D13).
-  const supportDeliver = useMemo(() => {
+  const dataRef = useRef<ThreadData | undefined>(data);
+  dataRef.current = data;
+  const currentUserIdRef = useRef<string | null>(currentUserId);
+  currentUserIdRef.current = currentUserId;
+  const supportDeliver: SupportDeliver = useMemo(() => {
     const view = (read: ThreadData | undefined): SupportThreadView => ({
       ticketId: read?.ticket?.id ?? null,
       holderId: read?.holderId ?? null,
@@ -266,6 +270,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     });
     return createSupportDeliver({
       staffMode,
+      current: () => ({ seen: view(dataRef.current), userId: currentUserIdRef.current }),
       reread: async () => view(await queryClient.fetchQuery({ queryKey: threadKey, queryFn: () => loadThread(ticketId, staffMode), staleTime: 0 })),
       upload: (id, image, note) => uploadSupportImage(id, image, { isInternal: note }),
       // #3720: support-send owns insert + last_message_at + audit + push.
@@ -280,15 +285,8 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       },
     });
   }, [staffMode, refresh, queryClient, threadKey, ticketId]);
-  const deliver = useCallback(
-    // `key` is this message's requestKey: every try of one message shares it, so
-    // a Retry finds its first try. The holderId check runs inside, on each try.
-    async (payload: SupportOutboxPayload, key: string): Promise<string | null> =>
-      supportDeliver(payload, key, { ticketId: data?.ticket?.id ?? null, holderId: data?.holderId ?? null, messages: data?.messages ?? [] }, currentUserId),
-    [supportDeliver, data, currentUserId],
-  );
   const arrivedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
-  const outbox = kit.useHostChatOutbox<SupportOutboxPayload>(deliver, arrivedIds);
+  const outbox = kit.useHostChatOutbox<SupportOutboxPayload>(supportDeliver, arrivedIds);
   const shown = useMemo(
     () => [...messages, ...outbox.items.map((item) => outboxMessage(item, currentUserId))],
     [messages, outbox.items, currentUserId],

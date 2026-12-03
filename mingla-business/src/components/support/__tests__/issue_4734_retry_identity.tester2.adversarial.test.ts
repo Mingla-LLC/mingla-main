@@ -58,8 +58,9 @@ function fakeServer(options: { staffMode?: boolean; nullIds?: boolean } = {}) {
     if (outcome === "lost_reply") throw new Error("network");
     return options.nullIds ? null : id;
   });
-  const supportDeliver = createSupportDeliver({ staffMode: options.staffMode ?? false, reread, upload, send, sent: async () => undefined, failed: async () => false });
-  const deliver = (payload: SupportOutboxPayload, key: string): Promise<string | null> => supportDeliver(payload, key, view(state.cache, state.cachedHolder), ME);
+  const supportDeliver = createSupportDeliver({
+    current: () => ({ seen: view(state.cache, state.cachedHolder), userId: ME }), staffMode: options.staffMode ?? false, reread, upload, send, sent: async () => undefined, failed: async () => false });
+  const deliver = supportDeliver;
   return { messages, state, reread, upload, send, deliver, post };
 }
 
@@ -279,10 +280,9 @@ describe("a teammate takes the chat", () => {
     expect(ui.status("k1")).toBe("delivered");
   });
 
-  // Gap: a try that failed BEFORE the message send (a photo upload) has no
-  // re-read on Retry, so the holder check uses the screen's cached read. If a
-  // teammate took the chat and the cache has not refetched, Retry posts into it.
-  test.failing("upload failed, teammate took the chat, cache not refetched yet: Retry posts nothing", async () => {
+  // A try that failed BEFORE the message send (a photo upload) still re-reads on
+  // Retry, so a teammate who took the chat since is seen even with a stale cache.
+  test("upload failed, teammate took the chat, cache not refetched yet: Retry posts nothing", async () => {
     const s = fakeServer({ staffMode: true });
     const ui = await mount(s.deliver);
     s.upload.mockImplementationOnce(async () => {
