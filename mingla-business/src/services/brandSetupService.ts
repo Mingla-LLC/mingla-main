@@ -240,9 +240,11 @@ export async function refreshStripeSetupStatus(brandId: string): Promise<StripeS
  * unused payment account first and refuses (409) once anything was submitted.
  *   changed — the new country is saved;
  *   refused — the country is set for good (details submitted / money moved);
- *   offline — nothing changed (no connection or a server error): Try again.
+ *   forbidden — the signed-in person is not a brand owner (403);
+ *   offline — nothing changed (no connection, a temporary 503 from the
+ *             payment partner or a server error): Try again.
  */
-export type PayoutCountryChangeOutcome = "changed" | "refused" | "offline";
+export type PayoutCountryChangeOutcome = "changed" | "refused" | "forbidden" | "offline";
 
 export async function changeBrandPayoutCountry(
   brandId: string,
@@ -254,7 +256,9 @@ export async function changeBrandPayoutCountry(
   });
   if (!error) return "changed";
   const status = (error as { context?: { status?: unknown } }).context?.status;
+  // #4736 rework 3 — only 409 is "set for good"; 503 (temporary) is Try again.
   if (status === 409) return "refused";
+  if (status === 403) return "forbidden";
   console.warn("[brandSetupService] change_country failed", { status: typeof status === "number" ? status : null });
   return "offline";
 }

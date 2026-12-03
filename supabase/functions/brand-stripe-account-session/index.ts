@@ -84,9 +84,7 @@ function isSurface(value: unknown): value is AccountSessionSurface {
 }
 
 function targetPathForSurface(surface: AccountSessionSurface): string {
-  // The payouts session is used natively only; its web fallback is the
-  // account management page.
-  return surface === "account_management" || surface === NATIVE_PAYOUTS_SURFACE
+  return surface === "account_management"
     ? "/connect-account-management"
     : "/connect-onboarding";
 }
@@ -130,6 +128,14 @@ function buildTargetUrl(input: {
   returnTo: string;
   businessWebOrigin: string;
 }): string {
+  // #4736 — the payouts session is used natively only; its web answer is the
+  // brand's Payments page, with no session in the link.
+  if (input.surface === NATIVE_PAYOUTS_SURFACE) {
+    return new URL(
+      `/brand/${encodeURIComponent(input.brandId)}/payments`,
+      `${input.businessWebOrigin}/`,
+    ).toString();
+  }
   const url = new URL(
     targetPathForSurface(input.surface),
     `${input.businessWebOrigin}/`,

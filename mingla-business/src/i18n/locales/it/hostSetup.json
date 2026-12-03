@@ -255,7 +255,8 @@
       "done": "Paese della banca cambiato in {{to}}",
       "locked": "Il paese della tua banca è fissato perché i tuoi dati sono stati inviati. Contatta l'assistenza per cambiarlo.",
       "lockedA11y": "Paese della banca {{country}}, {{currency}}, bloccato",
-      "announceSwitching": "Cambio del paese della banca."
+      "announceSwitching": "Cambio del paese della banca.",
+      "forbidden": "Solo un proprietario del brand può cambiare il paese della banca."
     }
   },
   "doorMode": {

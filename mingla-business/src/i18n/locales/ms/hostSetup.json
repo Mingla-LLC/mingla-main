@@ -255,7 +255,8 @@
       "done": "Negara bank ditukar ke {{to}}",
       "locked": "Negara bank anda ditetapkan kerana butiran anda telah dihantar. Hubungi sokongan untuk menukarnya.",
       "lockedA11y": "Negara bank {{country}}, {{currency}}, dikunci",
-      "announceSwitching": "Menukar negara bank."
+      "announceSwitching": "Menukar negara bank.",
+      "forbidden": "Hanya pemilik jenama boleh menukar negara bank."
     }
   },
   "doorMode": {

@@ -68,7 +68,9 @@ export type SecureSetupFailureReason =
   | "load_timeout"
   | "native_unavailable"
   | "sdk_load_error"
-  | "flag_off";
+  | "flag_off"
+  // #4736 rework 3 — the session could not be minted (403, network): not an SDK error.
+  | "session_unavailable";
 
 /** Which phone surface failed (reporting field, never shown). */
 export type SecureSetupSurface =

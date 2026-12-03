@@ -61,7 +61,8 @@
       "done": "Bank country changed to {{to}}",
       "locked": "Your bank country is set because your details were submitted. Contact support to change it.",
       "lockedA11y": "Bank country {{country}}, {{currency}}, locked",
-      "announceSwitching": "Switching bank country."
+      "announceSwitching": "Switching bank country.",
+      "forbidden": "Only a brand owner can change the bank country."
     }
   }
 }

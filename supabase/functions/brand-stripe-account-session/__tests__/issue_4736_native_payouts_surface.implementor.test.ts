@@ -68,3 +68,9 @@ Deno.test("#4736 adversarial: an unknown surface is still refused", () => {
     assert(!/value === "instant_payouts"/.test(source));
   }
 });
+
+Deno.test("#4736 nit: the payouts session never hands out a hosted-page link carrying the session", () => {
+  assert(/if \(input\.surface === NATIVE_PAYOUTS_SURFACE\) \{\s*return new URL\(\s*`\/brand\/\$\{encodeURIComponent\(input\.brandId\)\}\/payments`/.test(BRAND));
+  assert(PARTNER.includes('new URL("/partner/earnings", `${businessWebOrigin}/`)'));
+  assert(PARTNER.includes("if (body.surface !== NATIVE_PAYOUTS_SURFACE) {"));
+});

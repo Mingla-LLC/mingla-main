@@ -255,7 +255,8 @@
       "done": "Bankland gewijzigd naar {{to}}",
       "locked": "Je bankland staat vast omdat je gegevens zijn ingediend. Neem contact op met support om het te wijzigen.",
       "lockedA11y": "Bankland {{country}}, {{currency}}, vergrendeld",
-      "announceSwitching": "Bankland wordt gewijzigd."
+      "announceSwitching": "Bankland wordt gewijzigd.",
+      "forbidden": "Alleen een eigenaar van het merk kan het bankland wijzigen."
     }
   },
   "doorMode": {

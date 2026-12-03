@@ -192,6 +192,14 @@ export const ConnectOnboardingNative: React.FC<ConnectOnboardingNativeProps> = (
   useEffect(() => {
     if (unavailable) return;
     const timer = setTimeout(() => {
+      // #4736 rework 3 (review finding 4) — onLoaderStart is the LATEST public
+      // signal @stripe/stripe-react-native 0.65.1 exposes: the page calls
+      // pageDidLoad as soon as its bridge is up (before the component exists), and
+      // the component's "componentLoaded" message is consumed inside
+      // EmbeddedComponent for analytics only (no prop). After onLoaderStart the
+      // component draws its own loading and error UI (the partner's documented
+      // contract), and any later failure still arrives through onLoadError.
+      // A later "content shown" timer needs an SDK patch (out of scope).
       if (loadedRef.current) return;
       handleLoadErrorRef.current({
         error: { type: "load_timeout", message: "native_load_timeout" },

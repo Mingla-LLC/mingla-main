@@ -107,7 +107,7 @@ export const NativePayoutsFlow: React.FC<NativePayoutsFlowProps> = ({
       setPhase({ kind: "ready", secret });
     } catch (error) {
       console.warn("[NativePayoutsFlow] session could not be minted", error);
-      fail("sdk_load_error");
+      fail("session_unavailable");
     }
   }, [fail, native.devForce, native.flagLive]);
 

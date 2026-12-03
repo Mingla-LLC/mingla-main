@@ -255,7 +255,8 @@
       "done": "Agbanweela obodo ụlọ akụ gaa {{to}}",
       "locked": "Obodo ụlọ akụ gị edozila n'ihi na e zigala nkọwa gị. Kpọtụrụ ndị nkwado ka ịgbanwee ya.",
       "lockedA11y": "Obodo ụlọ akụ {{country}}, {{currency}}, emechiri",
-      "announceSwitching": "Na-agbanwe obodo ụlọ akụ."
+      "announceSwitching": "Na-agbanwe obodo ụlọ akụ.",
+      "forbidden": "Naanị onye nwe akara nwere ike ịgbanwe obodo ụlọ akụ."
     }
   },
   "doorMode": {

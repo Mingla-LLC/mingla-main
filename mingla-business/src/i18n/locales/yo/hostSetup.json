@@ -255,7 +255,8 @@
       "done": "A ti yí orílẹ̀-èdè báǹkì padà sí {{to}}",
       "locked": "Orílẹ̀-èdè báǹkì rẹ ti dúró nítorí a ti fi àlàyé rẹ ránṣẹ́. Kàn sí àtìlẹ́yìn láti yí i padà.",
       "lockedA11y": "Orílẹ̀-èdè báǹkì {{country}}, {{currency}}, ti tì",
-      "announceSwitching": "À ń yí orílẹ̀-èdè báǹkì padà."
+      "announceSwitching": "À ń yí orílẹ̀-èdè báǹkì padà.",
+      "forbidden": "Olùdásílẹ̀ àmì-ìdámọ̀ nìkan ló lè yí orílẹ̀-èdè báǹkì padà."
     }
   },
   "doorMode": {

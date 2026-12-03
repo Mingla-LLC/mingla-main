@@ -902,26 +902,29 @@ export const handler = async (req: Request): Promise<Response> => {
       const existingCountry = normalizeStripeCountry(existingSca.country);
       const countryMatches = existingCountry === country;
 
-      // #4736 — a detached account may have been DELETED at the partner by
-      // change_country (OD-3). Reusing it would mint a session for an
-      // account that no longer exists, so confirm it live first.
+      // #4736 — the account (detached OR still attached) may have been
+      // DELETED at the partner by change_country (OD-3), e.g. when the local
+      // change was refused after the delete. Reusing it would mint a session
+      // for an account that no longer exists, so confirm it live first.
       let reusable = true;
-      if (
-        countryMatches &&
-        existingSca.detached_at !== null &&
-        existingSca.detached_at !== undefined
-      ) {
+      if (countryMatches) {
+        const wasDetached = existingSca.detached_at !== null && existingSca.detached_at !== undefined;
         try {
           reusable = !isGoneStripeAccount(
             await retrieveStripeAccountState(existingSca.stripe_account_id),
           );
         } catch (err) {
-          if (!isGoneStripeAccount(err)) {
+          if (isGoneStripeAccount(err)) {
+            reusable = false;
+          } else {
             const message = err instanceof Error ? err.message : String(err);
             console.error("[brand-stripe-onboard] reuse check failed:", message);
-            return jsonResponse({ error: "stripe_api_error", detail: "reuse_check_failed" }, 502);
+            // An attached account reused as before (no partner proof it is
+            // gone); a detached one is never revived blind.
+            if (wasDetached) {
+              return jsonResponse({ error: "stripe_api_error", detail: "reuse_check_failed" }, 502);
+            }
           }
-          reusable = false;
         }
       }
 

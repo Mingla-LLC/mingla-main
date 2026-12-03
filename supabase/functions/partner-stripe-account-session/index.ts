@@ -63,7 +63,7 @@ function isSurface(value: unknown): value is AccountSessionSurface {
 }
 
 function targetPathForSurface(surface: AccountSessionSurface): string {
-  return surface === "account_management" || surface === NATIVE_PAYOUTS_SURFACE
+  return surface === "account_management"
     ? "/connect-partner-account-management"
     : "/connect-partner-onboarding";
 }
@@ -187,10 +187,16 @@ serve(async (req) => {
     return jsonResponse({ error: "stripe_api_error", detail: message }, 502);
   }
 
-  const url = new URL(targetPathForSurface(body.surface), `${businessWebOrigin}/`);
-  url.searchParams.set("session", accountSession.client_secret);
-  url.searchParams.set("account_id", userId);
-  url.searchParams.set("return_to", "mingla-business://partner-onboarding-complete");
+  // #4736 — the payouts session is used natively only; its web answer is the
+  // partner earnings page, with no session in the link.
+  const url = body.surface === NATIVE_PAYOUTS_SURFACE
+    ? new URL("/partner/earnings", `${businessWebOrigin}/`)
+    : new URL(targetPathForSurface(body.surface), `${businessWebOrigin}/`);
+  if (body.surface !== NATIVE_PAYOUTS_SURFACE) {
+    url.searchParams.set("session", accountSession.client_secret);
+    url.searchParams.set("account_id", userId);
+    url.searchParams.set("return_to", "mingla-business://partner-onboarding-complete");
+  }
 
   await writeAudit(supabase as never, {
     user_id: userId,

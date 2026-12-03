@@ -255,7 +255,8 @@
       "done": "은행 국가를 {{to}}(으)로 바꿨어요",
       "locked": "정보가 제출되어 은행 국가가 확정되었어요. 바꾸려면 지원팀에 문의하세요.",
       "lockedA11y": "은행 국가 {{country}}, {{currency}}, 잠김",
-      "announceSwitching": "은행 국가를 전환하는 중이에요."
+      "announceSwitching": "은행 국가를 전환하는 중이에요.",
+      "forbidden": "브랜드 소유자만 은행 국가를 바꿀 수 있어요."
     }
   },
   "doorMode": {

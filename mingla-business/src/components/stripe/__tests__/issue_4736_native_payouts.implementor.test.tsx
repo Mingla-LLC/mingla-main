@@ -107,7 +107,8 @@ describe("#4736 OD-1 (b) — 1. the in-app payouts flow", () => {
     const tree = await mount({ flagLive: true, mint });
     expect(host(tree, "secure-setup-failed")).toHaveLength(1);
     expect(host(tree, "native-payouts")).toHaveLength(0);
-    expect(report.mock.calls[0]![0]).toMatchObject({ reason: "sdk_load_error" });
+    // #4736 rework 3 — a session that cannot be minted is not an SDK error.
+    expect(report.mock.calls[0]![0]).toMatchObject({ reason: "session_unavailable" });
     tree.unmount();
   });
 

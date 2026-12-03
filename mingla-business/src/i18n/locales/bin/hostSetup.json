@@ -255,7 +255,8 @@
       "done": "A wẹẹ ẹvbo bank ye {{to}}",
       "locked": "Ẹvbo bank ruẹ fo rhunmwuda a gbẹ ẹmwẹ ruẹ rrọọ. Gualọ ighẹ ẹdinmwiamẹ ne u wẹẹ ẹre.",
       "lockedA11y": "Ẹvbo bank {{country}}, {{currency}}, a gbẹ ẹre",
-      "announceSwitching": "A wẹẹ ẹvbo bank."
+      "announceSwitching": "A wẹẹ ẹvbo bank.",
+      "forbidden": "Ọmwa ne ọ ye aro ọghe brand ọkpa ọ sẹtin wẹẹ ẹvbo bank."
     }
   },
   "doorMode": {

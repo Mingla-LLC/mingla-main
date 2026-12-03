@@ -255,7 +255,8 @@
       "done": "银行所在国家已改为 {{to}}",
       "locked": "你的信息已提交，银行所在国家已确定。如需更改请联系客服。",
       "lockedA11y": "银行所在国家 {{country}}，{{currency}}，已锁定",
-      "announceSwitching": "正在切换银行所在国家。"
+      "announceSwitching": "正在切换银行所在国家。",
+      "forbidden": "只有品牌所有者可以更改银行所在国家。"
     }
   },
   "doorMode": {

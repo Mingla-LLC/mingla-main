@@ -255,7 +255,8 @@
       "done": "An canza ƙasar banki zuwa {{to}}",
       "locked": "An tabbatar da ƙasar bankinka saboda an aika bayananka. Tuntuɓi tallafi don canza ta.",
       "lockedA11y": "Ƙasar banki {{country}}, {{currency}}, a kulle",
-      "announceSwitching": "Ana canza ƙasar banki."
+      "announceSwitching": "Ana canza ƙasar banki.",
+      "forbidden": "Mai alamar kaɗai ne zai iya canza ƙasar banki."
     }
   },
   "doorMode": {

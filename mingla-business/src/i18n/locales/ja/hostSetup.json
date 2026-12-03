@@ -255,7 +255,8 @@
       "done": "銀行の国を{{to}}に変更しました",
       "locked": "情報が送信済みのため、銀行の国は確定しています。変更するにはサポートにご連絡ください。",
       "lockedA11y": "銀行の国 {{country}}、{{currency}}、ロック中",
-      "announceSwitching": "銀行の国を切り替えています。"
+      "announceSwitching": "銀行の国を切り替えています。",
+      "forbidden": "銀行の国を変更できるのはブランドのオーナーだけです。"
     }
   },
   "doorMode": {

@@ -32,7 +32,7 @@ export interface ChangeBankCountrySheetProps {
   onSupport: () => void;
 }
 
-type Phase = "idle" | "busy" | "refused" | "offline";
+type Phase = "idle" | "busy" | "refused" | "forbidden" | "offline";
 
 /** Best effort, loaded on use: a module-scope expo import breaks the render suites. */
 const notifyHaptic = (kind: "success" | "warning"): void => {
@@ -131,16 +131,22 @@ export const ChangeBankCountrySheet: React.FC<ChangeBankCountrySheetProps> = ({
           <Text style={styles.bullet}>{`• ${secureSetupT("countryChange.bulletNext", { to: toName })}`}</Text>
           <Text style={styles.bullet}>{`• ${secureSetupT("countryChange.bulletCurrency", { currency })}`}</Text>
         </View>
-        {phase === "refused" || phase === "offline" ? (
+        {phase === "refused" || phase === "offline" || phase === "forbidden" ? (
           <View style={styles.note} accessibilityRole="alert" testID={`change-bank-country-${phase}`}>
             <Icon name="flag" size={18} color={color.errorText} />
             <Text style={styles.noteText}>
-              {secureSetupT(phase === "refused" ? "countryChange.refused" : "countryChange.offline")}
+              {secureSetupT(
+                phase === "refused"
+                  ? "countryChange.refused"
+                  : phase === "forbidden"
+                    ? "countryChange.forbidden"
+                    : "countryChange.offline",
+              )}
             </Text>
           </View>
         ) : null}
         <View style={styles.actions}>
-          {phase === "refused" ? (
+          {phase === "refused" || phase === "forbidden" ? (
             <Button
               label={secureSetupT("secureSetup.contactSupport")}
               onPress={onSupport}

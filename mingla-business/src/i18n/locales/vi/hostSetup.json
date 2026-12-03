@@ -255,7 +255,8 @@
       "done": "Đã đổi quốc gia ngân hàng sang {{to}}",
       "locked": "Quốc gia ngân hàng của bạn đã cố định vì thông tin đã được gửi. Liên hệ hỗ trợ để đổi.",
       "lockedA11y": "Quốc gia ngân hàng {{country}}, {{currency}}, đã khóa",
-      "announceSwitching": "Đang chuyển quốc gia ngân hàng."
+      "announceSwitching": "Đang chuyển quốc gia ngân hàng.",
+      "forbidden": "Chỉ chủ sở hữu thương hiệu mới đổi được quốc gia ngân hàng."
     }
   },
   "doorMode": {

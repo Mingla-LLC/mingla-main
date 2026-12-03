@@ -255,7 +255,8 @@
       "done": "Banklandet ändrat till {{to}}",
       "locked": "Ditt bankland är fastställt eftersom dina uppgifter skickades in. Kontakta supporten för att ändra det.",
       "lockedA11y": "Bankland {{country}}, {{currency}}, låst",
-      "announceSwitching": "Byter bankland."
+      "announceSwitching": "Byter bankland.",
+      "forbidden": "Endast en ägare av varumärket kan ändra banklandet."
     }
   },
   "doorMode": {

@@ -255,7 +255,8 @@
       "done": "Banka ülkesi {{to}} olarak değiştirildi",
       "locked": "Bilgilerin gönderildiği için banka ülken sabit. Değiştirmek için destekle iletişime geç.",
       "lockedA11y": "Banka ülkesi {{country}}, {{currency}}, kilitli",
-      "announceSwitching": "Banka ülkesi değiştiriliyor."
+      "announceSwitching": "Banka ülkesi değiştiriliyor.",
+      "forbidden": "Banka ülkesini yalnızca marka sahibi değiştirebilir."
     }
   },
   "doorMode": {

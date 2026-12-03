@@ -2,32 +2,26 @@
  * #4736 S4 — `change_country`: a brand owner changes the bank country until
  * details are submitted (Stripe->Stripe, Stripe->Paystack, Paystack->Stripe).
  *
- * Order (spec S4, OD-3):
- *   1. the live rule — the payment partner's account has nothing submitted,
- *      no charges or payouts enabled, and there is no local money movement
- *      (decideStripeCountryReplacement + hasLocalMoneyMovement);
- *   2. DELETE the unused account at the payment partner first; a refusal
- *      stops here (409, nothing local changes);
- *   3. issue_4736_change_payout_country_internal re-checks every local
- *      refusal under row locks (Paystack subaccount, active recipient,
- *      payouts row, revenue row, charges/payouts flags), detaches the row
- *      (the cache trigger clears brands.stripe_connect_id) and writes the
- *      country;
- *   4. an audit entry.
- * A brand with no attached account (Paystack with no subaccount, or nothing
- * started) skips 1 and 2.
+ * Order (spec S4, OD-3; rework 3):
+ *   1. issue_4736_payout_country_change_precheck — EVERY local refusal (the
+ *      same owner gate as the edge, Paystack subaccount / active recipient,
+ *      payouts, paid card orders, revenue, account flags), read-only, BEFORE
+ *      any partner call;
+ *   2. the live rule at the payment partner (nothing submitted, no charges or
+ *      payouts) and the local money check, on the gone path too;
+ *   3. DELETE the unused account at the payment partner; a refusal stops here
+ *      (503 try again, nothing local changes);
+ *   4. issue_4736_change_payout_country_internal re-runs the refusals under
+ *      row locks, detaches the row (the cache trigger clears
+ *      brands.stripe_connect_id) and writes the country;
+ *   5. an audit entry.
+ * 409 = set for good (the app shows locked); 503 = nothing changed, try again;
+ * 403 = not the brand owner.
  *
  * Pure orchestration over injected dependencies, so every branch is unit
  * tested (issue_4736_change_country.implementor.test.ts).
  */
 import { decideStripeCountryReplacement } from "../_shared/stripeCountryReplacement.ts";
-
-export interface ChangeCountryAccount {
-  stripe_account_id: string;
-  country: string | null;
-  charges_enabled: boolean | null;
-  payouts_enabled: boolean | null;
-}
 
 export interface LiveAccountState {
   details_submitted?: boolean | null;
@@ -40,9 +34,16 @@ export type RpcChangeResult =
   | { ok: true }
   | { ok: false; locked: boolean; detail: string | null; message: string };
 
+export interface PrecheckResult {
+  ok: boolean;
+  reason: string | null;
+  attached_stripe_account_id: string | null;
+}
+
 export interface ChangeCountryDeps {
-  readBrand: () => Promise<{ payout_country: string | null; paystack_subaccount_code: string | null } | null>;
-  readAttachedAccount: () => Promise<ChangeCountryAccount | null>;
+  readBrand: () => Promise<{ payout_country: string | null } | null>;
+  /** issue_4736_payout_country_change_precheck: every local refusal, read-only. */
+  precheck: (country: string) => Promise<PrecheckResult>;
   retrieveAccount: (stripeAccountId: string) => Promise<LiveAccountState>;
   hasLocalMoneyMovement: (stripeAccountId: string) => Promise<boolean>;
   deleteAccount: (stripeAccountId: string) => Promise<unknown>;
@@ -58,26 +59,32 @@ export interface ChangeCountryResult {
 const COUNTRY = /^[A-Z]{2}$/;
 
 /**
- * True when the payment partner says this account no longer exists (it was
- * deleted). UNCONFIRMED against the live API in test mode: a retrieve of a
- * deleted connected account is expected to fail with a not-found / no-access
- * error rather than return `{ deleted: true }`, so both are treated as gone.
+ * True ONLY when the payment partner itself says the account is gone: the
+ * delete/retrieve object carries `deleted: true`, or the error code is
+ * `resource_missing`. Anything else (`account_invalid`, a 404 without that
+ * code, free-text "does not exist") is NOT proof — it is treated as an
+ * unknown state (review finding 3). UNCONFIRMED in test mode: which of the
+ * two shapes a retrieve of a deleted connected account returns.
  */
 export function isGoneStripeAccount(errorOrState: unknown): boolean {
   if (typeof errorOrState !== "object" || errorOrState === null) return false;
-  const e = errorOrState as {
-    deleted?: unknown;
-    code?: unknown;
-    statusCode?: unknown;
-    raw?: { code?: unknown };
-    message?: unknown;
-  };
+  const e = errorOrState as { deleted?: unknown; code?: unknown; raw?: { code?: unknown } };
   if (e.deleted === true) return true;
   const code = typeof e.code === "string" ? e.code : typeof e.raw?.code === "string" ? e.raw.code : "";
-  if (code === "resource_missing" || code === "account_invalid") return true;
-  if (e.statusCode === 404) return true;
-  return typeof e.message === "string" && /no such account|does not exist/i.test(e.message);
+  return code === "resource_missing";
 }
+
+/**
+ * Reasons that mean "set for good" (409, the app shows the locked state)
+ * versus "nothing changed, try again" (503, review finding 2).
+ */
+const LOCK_REASONS = new Set([
+  "details_submitted",
+  "charges_enabled",
+  "payouts_enabled",
+  "local_money_movement",
+  "payment_account_exists",
+]);
 
 export async function changePayoutCountry(
   deps: ChangeCountryDeps,
@@ -94,76 +101,102 @@ export async function changePayoutCountry(
   if (brand.payout_country === country) {
     return { status: 200, body: { payout_country: country, changed: false } };
   }
-  const locked = async (reason: string, extra: Record<string, unknown> = {}): Promise<ChangeCountryResult> => {
+  const refuse = async (reason: string): Promise<ChangeCountryResult> => {
+    const permanent = LOCK_REASONS.has(reason);
     await deps.audit(
-      "stripe_connect.country_change_locked",
-      { country: brand.payout_country, ...extra },
+      permanent ? "stripe_connect.country_change_locked" : "stripe_connect.country_change_retry",
+      { country: brand.payout_country },
       { requested_country: country, reason },
     );
-    return {
-      status: 409,
-      body: { error: "country_locked", reason, existing_country: brand.payout_country, requested_country: country },
-    };
-  };
-  if (brand.paystack_subaccount_code !== null) return locked("details_submitted");
-
-  const account = await deps.readAttachedAccount();
-  let deletedId: string | null = null;
-  if (account !== null) {
-    let live: LiveAccountState;
-    let gone = false;
-    try {
-      live = await deps.retrieveAccount(account.stripe_account_id);
-      gone = isGoneStripeAccount(live);
-    } catch (error) {
-      if (!isGoneStripeAccount(error)) return locked("stripe_state_unknown");
-      live = {};
-      gone = true;
+    if (reason === "forbidden") {
+      return { status: 403, body: { error: "forbidden", detail: "permission_denied" } };
     }
-    if (!gone) {
-      let money: boolean;
-      try {
-        money = await deps.hasLocalMoneyMovement(account.stripe_account_id);
-      } catch {
-        return locked("stripe_state_unknown");
-      }
-      const decision = decideStripeCountryReplacement({
-        details_submitted: live.details_submitted ?? null,
-        charges_enabled: live.charges_enabled ?? account.charges_enabled,
-        payouts_enabled: live.payouts_enabled ?? account.payouts_enabled,
-        hasLocalMoneyMovement: money,
-        stripeStateKnown: true,
-      });
-      if (!decision.replaceable) return locked(String(decision.reason));
-      // OD-3: delete the unused account first; a refusal stops everything.
-      let deleted: unknown;
-      try {
-        deleted = await deps.deleteAccount(account.stripe_account_id);
-      } catch {
-        return locked("stripe_delete_rejected");
-      }
-      if (!isGoneStripeAccount(deleted)) return locked("stripe_delete_rejected");
-    }
-    deletedId = account.stripe_account_id;
-  }
-
-  const result = await deps.rpcChange(country, deletedId);
-  if (!result.ok) {
-    if (deletedId !== null) {
-      // The partner account is already gone; the row stays attached until the
-      // next change or onboarding (the reuse check then makes a new account).
-      console.error("[brand-stripe-onboard] change_country: deleted at the partner, local change refused", result.message);
-    }
-    if (result.locked) return locked(result.detail ?? "details_submitted");
-    if (/payout_country_unsupported/.test(result.message)) {
+    if (reason === "country_unsupported") {
       return { status: 400, body: { error: "validation_error", detail: "country_unsupported" } };
     }
+    return permanent
+      ? {
+        status: 409,
+        body: { error: "country_locked", reason, existing_country: brand.payout_country, requested_country: country },
+      }
+      : { status: 503, body: { error: "try_again", reason, requested_country: country } };
+  };
+
+  // 1. Every LOCAL refusal (owner gate, Paystack, payouts, paid orders,
+  //    revenue, account flags) runs read-only BEFORE any partner call, so no
+  //    path deletes the partner account and is then refused here.
+  let pre: PrecheckResult;
+  try {
+    pre = await deps.precheck(country);
+  } catch {
+    return refuse("precheck_failed");
+  }
+  if (!pre.ok) return refuse(pre.reason ?? "details_submitted");
+
+  // 2. The live rule at the partner, then OD-3: delete the unused account.
+  const attached = pre.attached_stripe_account_id;
+  if (attached !== null) {
+    let live: LiveAccountState = {};
+    let gone = false;
+    try {
+      live = await deps.retrieveAccount(attached);
+      gone = isGoneStripeAccount(live);
+    } catch (error) {
+      if (!isGoneStripeAccount(error)) return refuse("stripe_state_unknown");
+      gone = true;
+    }
+    // The money check runs on BOTH paths (gone or not): local truth.
+    let money: boolean;
+    try {
+      money = await deps.hasLocalMoneyMovement(attached);
+    } catch {
+      return refuse("stripe_state_unknown");
+    }
+    if (money) return refuse("local_money_movement");
+    if (!gone) {
+      const decision = decideStripeCountryReplacement({
+        details_submitted: live.details_submitted ?? null,
+        charges_enabled: live.charges_enabled ?? null,
+        payouts_enabled: live.payouts_enabled ?? null,
+        hasLocalMoneyMovement: false,
+        stripeStateKnown: true,
+      });
+      if (!decision.replaceable) return refuse(String(decision.reason));
+      let deleted: unknown;
+      try {
+        deleted = await deps.deleteAccount(attached);
+      } catch {
+        return refuse("stripe_delete_rejected");
+      }
+      if (!isGoneStripeAccount(deleted)) return refuse("stripe_delete_rejected");
+    }
+  }
+
+  // 3. The locked RPC re-runs the same refusals under row locks.
+  const result = await deps.rpcChange(country, attached);
+  if (!result.ok) {
+    if (attached !== null) {
+      // Only a race between the pre-check and the lock can land here. The
+      // partner account is already deleted; a retry recovers: the retrieve
+      // then says `resource_missing`, nothing is deleted twice, and the RPC
+      // detaches the row. So this answers "try again", never "locked".
+      console.error("[brand-stripe-onboard] change_country: local change refused after the partner delete", result.message);
+      await deps.audit(
+        "stripe_connect.country_change_after_delete_refused",
+        { country: brand.payout_country, stripe_account_id: attached },
+        { requested_country: country, message: result.locked ? (result.detail ?? "locked") : "error" },
+      );
+      return { status: 503, body: { error: "try_again", reason: "local_change_pending", requested_country: country } };
+    }
+    if (result.locked) return refuse(result.detail ?? "details_submitted");
+    if (/payout_country_unsupported/.test(result.message)) return refuse("country_unsupported");
+    if (/forbidden/.test(result.message)) return refuse("forbidden");
     return { status: 500, body: { error: "internal_error" } };
   }
   await deps.audit(
     "stripe_connect.country_changed",
-    { country: brand.payout_country, stripe_account_id: deletedId },
-    { country, deleted_stripe_account: deletedId !== null },
+    { country: brand.payout_country, stripe_account_id: attached },
+    { country, deleted_stripe_account: attached !== null },
   );
   return { status: 200, body: { payout_country: country, changed: true } };
 }
@@ -192,22 +225,26 @@ export function buildChangeCountryDeps(input: {
     readBrand: async () => {
       const { data, error } = await supabase
         .from("brands")
-        .select("payout_country, paystack_subaccount_code")
+        .select("payout_country")
         .eq("id", brandId)
         .is("deleted_at", null)
         .maybeSingle();
       if (error) throw error;
       return data ?? null;
     },
-    readAttachedAccount: async () => {
-      const { data, error } = await supabase
-        .from("stripe_connect_accounts")
-        .select("stripe_account_id, country, charges_enabled, payouts_enabled")
-        .eq("brand_id", brandId)
-        .is("detached_at", null)
-        .maybeSingle();
+    precheck: async (country) => {
+      const { data, error } = await supabase.rpc("issue_4736_payout_country_change_precheck", {
+        p_brand_id: brandId,
+        p_user_id: userId,
+        p_country: country,
+      });
       if (error) throw error;
-      return data?.stripe_account_id ? data : null;
+      const r = (data ?? {}) as Record<string, unknown>;
+      return {
+        ok: r.ok === true,
+        reason: typeof r.reason === "string" ? r.reason : null,
+        attached_stripe_account_id: typeof r.attached_stripe_account_id === "string" ? r.attached_stripe_account_id : null,
+      };
     },
     retrieveAccount: input.retrieveAccount,
     hasLocalMoneyMovement: input.hasLocalMoneyMovement,

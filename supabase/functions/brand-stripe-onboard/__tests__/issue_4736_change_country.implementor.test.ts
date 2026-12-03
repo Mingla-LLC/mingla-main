@@ -2,9 +2,12 @@
 /**
  * #4736 S4 (T6) — brand-stripe-onboard `change_country`.
  *
- * FAILS-ON-REVERT: calling the RPC before the delete, ignoring a delete
- * refusal, or skipping the live rule fails a test below; dropping the reuse
- * check from index.ts fails the last test.
+ * FAILS-ON-REVERT: running the local pre-check after the delete (or not at
+ * all), calling the RPC before the delete, ignoring a delete refusal,
+ * treating a temporary failure as "locked" (409), counting anything but
+ * resource_missing / deleted:true as gone, or skipping the money check on the
+ * gone path fails a test below; dropping the reuse check from index.ts fails
+ * the last test.
  */
 import { assert, assertEquals } from "https://deno.land/std@0.190.0/testing/asserts.ts";
 
@@ -18,13 +21,11 @@ type Calls = string[];
 
 function deps(over: Partial<ChangeCountryDeps> = {}, calls: Calls = []): ChangeCountryDeps {
   return {
-    readBrand: async () => ({ payout_country: "GB", paystack_subaccount_code: null }),
-    readAttachedAccount: async () => ({
-      stripe_account_id: "acct_test4736",
-      country: "GB",
-      charges_enabled: false,
-      payouts_enabled: false,
-    }),
+    readBrand: async () => ({ payout_country: "GB" }),
+    precheck: async (country) => {
+      calls.push(`precheck:${country}`);
+      return { ok: true, reason: null, attached_stripe_account_id: "acct_test4736" };
+    },
     retrieveAccount: async () => {
       calls.push("retrieve");
       return { details_submitted: false, charges_enabled: false, payouts_enabled: false };
@@ -48,12 +49,15 @@ function deps(over: Partial<ChangeCountryDeps> = {}, calls: Calls = []): ChangeC
   };
 }
 
-Deno.test("happy: Stripe -> Stripe (GB -> IE) deletes the unused account first, then changes, then audits", async () => {
+const partnerCalls = (calls: Calls): string[] => calls.filter((c) => c === "retrieve" || c.startsWith("delete"));
+
+Deno.test("happy: Stripe -> Stripe (GB -> IE): pre-check, live rule, money, delete, then change, then audit", async () => {
   const calls: Calls = [];
   const r = await changePayoutCountry(deps({}, calls), { country: "ie" });
   assertEquals(r.status, 200);
   assertEquals(r.body, { payout_country: "IE", changed: true });
   assertEquals(calls, [
+    "precheck:IE",
     "retrieve",
     "money",
     "delete:acct_test4736",
@@ -73,13 +77,16 @@ Deno.test("happy: Paystack with no subaccount -> Stripe skips the partner entire
   const calls: Calls = [];
   const r = await changePayoutCountry(
     deps({
-      readBrand: async () => ({ payout_country: "NG", paystack_subaccount_code: null }),
-      readAttachedAccount: async () => null,
+      readBrand: async () => ({ payout_country: "NG" }),
+      precheck: async (c) => {
+        calls.push(`precheck:${c}`);
+        return { ok: true, reason: null, attached_stripe_account_id: null };
+      },
     }, calls),
     { country: "GB" },
   );
   assertEquals(r.status, 200);
-  assertEquals(calls, ["rpc:GB:null", "audit:stripe_connect.country_changed"]);
+  assertEquals(calls, ["precheck:GB", "rpc:GB:null", "audit:stripe_connect.country_changed"]);
 });
 
 Deno.test("same country is a no-op", async () => {
@@ -89,7 +96,52 @@ Deno.test("same country is a no-op", async () => {
   assertEquals(calls, []);
 });
 
-Deno.test("adversarial: details submitted at the partner -> 409, nothing deleted, nothing changed", async () => {
+Deno.test("finding 1: a local refusal (not the owner, Paystack bank, payouts, paid orders) stops BEFORE any partner call", async () => {
+  for (const [reason, status] of [
+    ["forbidden", 403],
+    ["details_submitted", 409],
+    ["local_money_movement", 409],
+    ["payment_account_exists", 409],
+    ["country_unsupported", 400],
+  ] as const) {
+    const calls: Calls = [];
+    const r = await changePayoutCountry(
+      deps({
+        precheck: async () => {
+          calls.push("precheck");
+          return { ok: false, reason, attached_stripe_account_id: "acct_test4736" };
+        },
+      }, calls),
+      { country: "IE" },
+    );
+    assertEquals([reason, r.status], [reason, status]);
+    assertEquals(partnerCalls(calls), []);
+    assert(!calls.some((c) => c.startsWith("rpc")));
+  }
+});
+
+Deno.test("finding 1: a refusal after the delete (race) is never 'locked': 503 try again, and the retry recovers without a second delete", async () => {
+  const calls: Calls = [];
+  const first = await changePayoutCountry(
+    deps({ rpcChange: async () => ({ ok: false, locked: true, detail: "details_submitted", message: "payout_country_locked" }) }, calls),
+    { country: "IE" },
+  );
+  assertEquals(first.status, 503);
+  assertEquals(first.body.reason, "local_change_pending");
+  assert(calls.includes("audit:stripe_connect.country_change_after_delete_refused"));
+  // Retry: the partner now says the account is gone; nothing is deleted again.
+  const retry: Calls = [];
+  const second = await changePayoutCountry(
+    deps({ retrieveAccount: async () => { retry.push("retrieve"); throw Object.assign(new Error("No such account"), { code: "resource_missing" }); } }, retry),
+    { country: "IE" },
+  );
+  assertEquals(second.status, 200);
+  assert(!retry.some((c) => c.startsWith("delete")));
+  assert(retry.includes("money"));
+  assert(retry.includes("rpc:IE:acct_test4736"));
+});
+
+Deno.test("adversarial: details submitted at the partner -> 409 locked, nothing deleted, nothing changed", async () => {
   const calls: Calls = [];
   const r = await changePayoutCountry(
     deps({
@@ -116,84 +168,67 @@ Deno.test("adversarial: money already moved, or charges/payouts on -> 409 before
   }
 });
 
-Deno.test("adversarial: the partner refuses the delete -> 409 stripe_delete_rejected and the RPC never runs", async () => {
-  for (const deleteAccount of [
-    async () => { throw new Error("cannot delete"); },
-    async () => ({ id: "acct_test4736", deleted: false }),
-  ]) {
+Deno.test("finding 2: temporary failures are 503 try-again, never 409 locked", async () => {
+  for (const over of [
+    { deleteAccount: async () => { throw new Error("cannot delete"); } },
+    { deleteAccount: async () => ({ id: "acct_test4736", deleted: false }) },
+    { retrieveAccount: async () => { throw new Error("network down"); } },
+    { hasLocalMoneyMovement: async () => { throw new Error("db down"); } },
+    { precheck: async () => { throw new Error("db down"); } },
+  ] as Partial<ChangeCountryDeps>[]) {
     const calls: Calls = [];
-    const r = await changePayoutCountry(deps({ deleteAccount }, calls), { country: "IE" });
-    assertEquals(r.status, 409);
-    assertEquals(r.body.reason, "stripe_delete_rejected");
+    const r = await changePayoutCountry(deps(over, calls), { country: "IE" });
+    assertEquals(r.status, 503);
+    assertEquals(r.body.error, "try_again");
     assert(!calls.some((c) => c.startsWith("rpc")));
   }
 });
 
-Deno.test("adversarial: the partner's state is unknown -> 409, nothing deleted", async () => {
+Deno.test("finding 3: only resource_missing or deleted:true count as gone; anything else is unknown (503), and the gone path still checks money", async () => {
+  for (const err of [
+    Object.assign(new Error("account_invalid"), { code: "account_invalid" }),
+    Object.assign(new Error("The account does not exist"), { statusCode: 404 }),
+    new Error("No such account: acct_x does not exist"),
+  ]) {
+    const calls: Calls = [];
+    const r = await changePayoutCountry(deps({ retrieveAccount: async () => { throw err; } }, calls), { country: "IE" });
+    assertEquals(r.status, 503);
+    assert(!calls.some((c) => c.startsWith("rpc")));
+  }
   const calls: Calls = [];
-  const r = await changePayoutCountry(
-    deps({ retrieveAccount: async () => { throw new Error("network down"); } }, calls),
+  const gone = await changePayoutCountry(
+    deps({
+      retrieveAccount: async () => ({ deleted: true }),
+      hasLocalMoneyMovement: async () => { calls.push("money"); return true; },
+    }, calls),
     { country: "IE" },
   );
-  assertEquals(r.status, 409);
-  assertEquals(r.body.reason, "stripe_state_unknown");
-  assert(!calls.some((c) => c.startsWith("delete") || c.startsWith("rpc")));
+  assertEquals(gone.status, 409);
+  assertEquals(gone.body.reason, "local_money_movement");
+  assert(calls.includes("money"));
+  assert(!calls.some((c) => c.startsWith("rpc") || c.startsWith("delete")));
 });
 
-Deno.test("adversarial: a Paystack subaccount locks the country with no partner call", async () => {
-  const calls: Calls = [];
-  const r = await changePayoutCountry(
-    deps({ readBrand: async () => ({ payout_country: "NG", paystack_subaccount_code: "ACCT_4736" }) }, calls),
-    { country: "GB" },
-  );
-  assertEquals(r.status, 409);
-  assertEquals(calls, ["audit:stripe_connect.country_change_locked"]);
-});
-
-Deno.test("adversarial: the locked RPC refusal (row-lock re-check) maps to 409 with its reason", async () => {
-  const r = await changePayoutCountry(
-    deps({ rpcChange: async () => ({ ok: false, locked: true, detail: "details_submitted", message: "payout_country_locked" }) }),
-    { country: "IE" },
-  );
-  assertEquals(r.status, 409);
-  assertEquals(r.body.reason, "details_submitted");
-});
-
-Deno.test("adversarial: bad country input never reaches the partner", async () => {
+Deno.test("adversarial: bad country input never reaches anything", async () => {
   for (const country of [undefined, "", "GBR", "1A", 7]) {
     const calls: Calls = [];
     const r = await changePayoutCountry(deps({}, calls), { country });
     assertEquals(r.status, 400);
     assertEquals(calls, []);
   }
-  const unsupported = await changePayoutCountry(
-    deps({ rpcChange: async () => ({ ok: false, locked: false, detail: null, message: "payout_country_unsupported" }) }),
-    { country: "ZZ" },
-  );
-  assertEquals(unsupported.status, 400);
-});
-
-Deno.test("an already-deleted account is not deleted twice", async () => {
-  const calls: Calls = [];
-  const r = await changePayoutCountry(
-    deps({ retrieveAccount: async () => { throw Object.assign(new Error("No such account"), { code: "account_invalid" }); } }, calls),
-    { country: "IE" },
-  );
-  assertEquals(r.status, 200);
-  assert(!calls.some((c) => c.startsWith("delete")));
-  assert(calls.includes("rpc:IE:acct_test4736"));
 });
 
 Deno.test("gone-account detection", () => {
   assert(isGoneStripeAccount({ deleted: true }));
   assert(isGoneStripeAccount({ code: "resource_missing" }));
-  assert(isGoneStripeAccount({ raw: { code: "account_invalid" } }));
-  assert(isGoneStripeAccount({ statusCode: 404 }));
-  assert(!isGoneStripeAccount({ statusCode: 500, message: "boom" }));
+  assert(isGoneStripeAccount({ raw: { code: "resource_missing" } }));
+  assert(!isGoneStripeAccount({ code: "account_invalid" }));
+  assert(!isGoneStripeAccount({ statusCode: 404 }));
+  assert(!isGoneStripeAccount({ message: "does not exist" }));
   assert(!isGoneStripeAccount(null));
 });
 
-Deno.test("wiring: change_country is owner-gated and the reuse check confirms a detached account live", async () => {
+Deno.test("wiring: change_country is owner-gated, pre-checks, and the reuse check confirms attached and detached accounts live", async () => {
   const source = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
   const perm = source.indexOf('"biz_can_mutate_payouts_for_brand"');
   const change = source.indexOf("if (isChangeCountry) {");
@@ -201,8 +236,10 @@ Deno.test("wiring: change_country is owner-gated and the reuse check confirms a 
   assert(source.includes("buildChangeCountryDeps({"));
   const deps = await Deno.readTextFile(new URL("../changeCountry.ts", import.meta.url));
   assert(deps.includes('supabase.rpc("issue_4736_change_payout_country_internal"'));
+  assert(deps.includes('supabase.rpc("issue_4736_payout_country_change_precheck"'));
   const reuse = source.indexOf("let reusable = true;");
   const reactivate = source.indexOf("// Same-country reactivation: reuse Stripe account");
   assert(reuse > -1 && reactivate > reuse, "the live reuse check runs before reactivation");
+  assert(/let reusable = true;\s*if \(countryMatches\) \{/.test(source), "attached rows are checked too");
   assert(source.includes("if (countryMatches && !reusable) {"));
 });

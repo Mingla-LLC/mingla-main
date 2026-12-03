@@ -255,7 +255,8 @@
       "done": "Bankland zu {{to}} geändert",
       "locked": "Dein Bankland steht fest, weil deine Daten übermittelt wurden. Kontaktiere den Support, um es zu ändern.",
       "lockedA11y": "Bankland {{country}}, {{currency}}, gesperrt",
-      "announceSwitching": "Bankland wird gewechselt."
+      "announceSwitching": "Bankland wird gewechselt.",
+      "forbidden": "Nur Inhaber der Marke können das Bankland ändern."
     }
   },
   "doorMode": {

@@ -255,7 +255,8 @@
       "done": "Negara bank diubah ke {{to}}",
       "locked": "Negara bank Anda ditetapkan karena data Anda sudah dikirim. Hubungi dukungan untuk mengubahnya.",
       "lockedA11y": "Negara bank {{country}}, {{currency}}, terkunci",
-      "announceSwitching": "Mengalihkan negara bank."
+      "announceSwitching": "Mengalihkan negara bank.",
+      "forbidden": "Hanya pemilik merek yang bisa mengubah negara bank."
     }
   },
   "doorMode": {

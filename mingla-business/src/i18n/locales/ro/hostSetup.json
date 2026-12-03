@@ -255,7 +255,8 @@
       "done": "Țara băncii schimbată în {{to}}",
       "locked": "Țara băncii tale este stabilită pentru că datele tale au fost trimise. Contactează asistența pentru a o schimba.",
       "lockedA11y": "Țara băncii {{country}}, {{currency}}, blocată",
-      "announceSwitching": "Se schimbă țara băncii."
+      "announceSwitching": "Se schimbă țara băncii.",
+      "forbidden": "Doar un proprietar al brandului poate schimba țara băncii."
     }
   },
   "doorMode": {

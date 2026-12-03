@@ -56,7 +56,7 @@ export function trackBrandSetup(event: BrandSetupEvent, props: Record<string, Va
  */
 export interface SecureSetupFailureReport {
   surface: "onboarding" | "partner_onboarding" | "account_management" | "tax" | "partner_management";
-  reason: "injection_unsafe" | "load_timeout" | "native_unavailable" | "sdk_load_error" | "flag_off";
+  reason: "injection_unsafe" | "load_timeout" | "native_unavailable" | "sdk_load_error" | "flag_off" | "session_unavailable";
   platform: string;
   brandId: string | null;
   secondsFromOpen: number | null;

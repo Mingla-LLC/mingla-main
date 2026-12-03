@@ -13,6 +13,12 @@
 --   T7  refusals: charges or payouts enabled, a payouts row (SC-4e), a revenue
 --       row, a Paystack subaccount, an active recipient; nothing changes
 --   T8  an unsupported country aborts the whole change (account still attached)
+--   T9  (rework 3, finding 1) an invited brand OWNER (team member, not the
+--       account_id) passes the same gate as the edge function; a brand admin
+--       is refused by the read-only pre-check BEFORE any partner call
+--   T10 (rework 3) the pre-check returns every local refusal read-only and the
+--       attached account id; it never writes
+--   T11 (rework 3, finding 3) a paid card order refuses (local_money_movement)
 --
 -- FAILS-ON-REVERT: replay without 20290101064736 -> the function is missing and
 -- T1 stops; dropping any refusal in the function fails T7; dropping the
@@ -28,7 +34,9 @@ update cron.job set active = false where active;
 create temp table t4736_people (who text primary key, id uuid not null, email text not null) on commit drop;
 insert into t4736_people values
   ('owner',    '47360000-0000-4000-a000-000000000001', 'owner.c4736@test.local'),
-  ('stranger', '47360000-0000-4000-a000-000000000002', 'stranger.c4736@test.local');
+  ('stranger', '47360000-0000-4000-a000-000000000002', 'stranger.c4736@test.local'),
+  ('coowner',  '47360000-0000-4000-a000-000000000003', 'coowner.c4736@test.local'),
+  ('admin',    '47360000-0000-4000-a000-000000000004', 'admin.c4736@test.local');
 insert into auth.users (id, email) select id, email from t4736_people;
 insert into public.creator_accounts (id, created_at) select id, now() from t4736_people;
 
@@ -200,6 +208,79 @@ begin
   perform pg_temp.expect('T8 unsupported country refused', c like '22023 payout_country_unsupported%', c);
   perform pg_temp.expect('T8 account still attached after the abort',
     exists (select 1 from public.stripe_connect_accounts where stripe_account_id = 'acct_test4736b' and detached_at is null));
+end $t$;
+
+-- ── T9 invited brand owner passes; brand admin refused before any partner call ──
+select pg_temp.fresh_brand('47360000-0000-4000-b000-000000000003', 'c');
+insert into public.brand_team_members (brand_id, user_id, role, accepted_at, invited_at) values
+  ('47360000-0000-4000-b000-000000000003', pg_temp.uid('coowner'), 'brand_owner', now(), now()),
+  ('47360000-0000-4000-b000-000000000003', pg_temp.uid('admin'), 'brand_admin', now(), now())
+on conflict do nothing;
+update public.brand_team_members set accepted_at = coalesce(accepted_at, now()), removed_at = null
+where brand_id = '47360000-0000-4000-b000-000000000003';
+do $t$
+declare c text; v jsonb; b public.brands%rowtype;
+begin
+  perform pg_temp.expect('T9 fixture: the co-owner is a brand owner, not the account owner',
+    public.biz_can_mutate_payouts_for_brand('47360000-0000-4000-b000-000000000003', pg_temp.uid('coowner'))
+    and (select account_id from public.brands where id = '47360000-0000-4000-b000-000000000003') <> pg_temp.uid('coowner'));
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000003', pg_temp.uid('admin'), 'IE');
+  perform pg_temp.expect('T9 admin refused by the pre-check (forbidden)', v->>'reason' = 'forbidden' and (v->>'ok')::boolean = false, v::text);
+  c := pg_temp.change('47360000-0000-4000-b000-000000000003', 'admin', 'IE', 'acct_test4736c');
+  perform pg_temp.expect('T9 admin refused by the change RPC too', c like '42501 forbidden%', c);
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000003', pg_temp.uid('coowner'), 'IE');
+  perform pg_temp.expect('T9 co-owner passes the pre-check', (v->>'ok')::boolean and v->>'attached_stripe_account_id' = 'acct_test4736c', v::text);
+  c := pg_temp.change('47360000-0000-4000-b000-000000000003', 'coowner', 'IE', 'acct_test4736c');
+  perform pg_temp.expect('T9 co-owner change accepted (no 42501 after a partner delete)', c = 'ok', c);
+  select * into b from public.brands where id = '47360000-0000-4000-b000-000000000003';
+  perform pg_temp.expect('T9 co-owner change saved and account detached',
+    b.payout_country = 'IE' and b.stripe_connect_id is null
+    and exists (select 1 from public.stripe_connect_accounts where stripe_account_id = 'acct_test4736c' and detached_at is not null),
+    concat_ws('/', b.payout_country, b.stripe_connect_id));
+end $t$;
+
+-- ── T10 the pre-check names every refusal and never writes ─────────────────
+do $t$
+declare v jsonb; before_c text; after_c text;
+begin
+  select payout_country into before_c from public.brands where id = '47360000-0000-4000-b000-000000000002';
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000002', pg_temp.uid('owner'), 'IE');
+  perform pg_temp.expect('T10 nothing submitted: ok with the attached account',
+    (v->>'ok')::boolean and v->>'attached_stripe_account_id' = 'acct_test4736b', v::text);
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000002', pg_temp.uid('owner'), 'ZZ');
+  perform pg_temp.expect('T10 unsupported country named', v->>'reason' = 'country_unsupported', v::text);
+  insert into public.payouts (brand_id, stripe_payout_id, amount_cents)
+  values ('47360000-0000-4000-b000-000000000002', 'po_test4736t10', 1000);
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000002', pg_temp.uid('owner'), 'IE');
+  perform pg_temp.expect('T10 payouts row named details_submitted', v->>'reason' = 'details_submitted', v::text);
+  delete from public.payouts where stripe_payout_id = 'po_test4736t10';
+  update public.stripe_connect_accounts set charges_enabled = true where stripe_account_id = 'acct_test4736b';
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000002', pg_temp.uid('owner'), 'IE');
+  perform pg_temp.expect('T10 charges enabled named payment_account_exists', v->>'reason' = 'payment_account_exists', v::text);
+  update public.stripe_connect_accounts set charges_enabled = false where stripe_account_id = 'acct_test4736b';
+  select payout_country into after_c from public.brands where id = '47360000-0000-4000-b000-000000000002';
+  perform pg_temp.expect('T10 the pre-check changed nothing', before_c = after_c and exists (
+    select 1 from public.stripe_connect_accounts where stripe_account_id = 'acct_test4736b' and detached_at is null));
+  perform pg_temp.expect('T10 authenticated cannot run the pre-check',
+    NOT has_function_privilege('authenticated', 'public.issue_4736_payout_country_change_precheck(uuid,uuid,text)', 'EXECUTE')
+    and NOT has_function_privilege('authenticated', 'public.issue_4736_payout_country_refusal(uuid,uuid,text,text)', 'EXECUTE'));
+end $t$;
+
+-- ── T11 a paid card order refuses ───────────────────────────────────────────
+do $t$
+declare v jsonb; c text; v_ev uuid := '47360000-0000-4000-c000-000000000001'; v_t timestamptz := now();
+begin
+  insert into public.events (id, brand_id, title, slug, status, currency)
+  values (v_ev, '47360000-0000-4000-b000-000000000002', 'Harmattan Club Night', 'harmattan-4736-night', 'draft', 'GBP');
+  insert into public.orders (id, event_id, total_cents, buyer_total_cents, net_subtotal_cents, currency, payment_status,
+    payment_method, source, created_at, confirmed_at, list_subtotal_cents, discount_cents, buyer_fees_cents, tax_cents, pricing_source,
+    stripe_payment_intent_id)
+  values ('47360000-0000-4000-c000-000000000002', v_ev, 2000, 2000, 2000, 'GBP', 'paid', 'online_card', 'legacy', v_t, v_t, 2000, 0, 0, 0,
+    'computed_at_checkout', 'pi_test4736');
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000002', pg_temp.uid('owner'), 'IE');
+  perform pg_temp.expect('T11 paid order named local_money_movement', v->>'reason' = 'local_money_movement', v::text);
+  c := pg_temp.change('47360000-0000-4000-b000-000000000002', 'owner', 'IE', 'acct_test4736b');
+  perform pg_temp.expect('T11 the change RPC refuses it too', c like 'PT409 payout_country_locked%', c);
 end $t$;
 
 rollback;

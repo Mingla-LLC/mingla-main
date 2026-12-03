@@ -15,28 +15,86 @@
 -- than origin/main's head (20290101033281) and every sibling worktree's
 -- (20290101054737), so it is 20290101064736.
 --
+-- #4736 rework 3 (review finding 1): the owner rule is the SAME gate the edge
+-- function uses (biz_can_mutate_payouts_for_brand, so invited brand owners
+-- pass), and every local refusal lives in ONE read-only function,
+-- issue_4736_payout_country_refusal. brand-stripe-onboard calls it through
+-- issue_4736_payout_country_change_precheck BEFORE it deletes anything at the
+-- payment partner, and the change RPC re-runs it under row locks. Paid card
+-- orders now refuse too (review finding 3), matching hasLocalMoneyMovement.
+--
 -- Rollback:
 --   DROP FUNCTION IF EXISTS public.issue_4736_change_payout_country_internal(uuid,uuid,text,text);
+--   DROP FUNCTION IF EXISTS public.issue_4736_payout_country_change_precheck(uuid,uuid,text);
+--   DROP FUNCTION IF EXISTS public.issue_4736_payout_country_refusal(uuid,uuid,text,text);
+
+-- One home for every local refusal. NULL = allowed; otherwise the reason:
+--   brand_not_found | forbidden | country_unsupported      (not a lock)
+--   details_submitted | payment_account_exists | local_money_movement (lock)
+-- p_expected_stripe_account_id: the attached account the caller has checked
+-- (precheck: NULL = whatever is attached; change: the one just deleted).
+CREATE OR REPLACE FUNCTION public.issue_4736_payout_country_refusal(
+  p_brand_id uuid, p_user_id uuid, p_country text, p_expected_stripe_account_id text)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
+DECLARE v_b public.brands%ROWTYPE; v_sca public.stripe_connect_accounts%ROWTYPE; v_provider text;
+BEGIN
+  SELECT * INTO v_b FROM public.brands WHERE id=p_brand_id AND deleted_at IS NULL;
+  IF NOT FOUND THEN RETURN 'brand_not_found'; END IF;
+  IF public.biz_can_mutate_payouts_for_brand(p_brand_id, p_user_id) IS NOT TRUE THEN RETURN 'forbidden'; END IF;
+  SELECT r.provider INTO v_provider FROM public.payout_country_rail(upper(btrim(coalesce(p_country,'')))) r;
+  IF v_provider IS NULL THEN RETURN 'country_unsupported'; END IF;
+  IF v_b.paystack_subaccount_code IS NOT NULL
+     OR EXISTS (SELECT 1 FROM public.brand_paystack_recipients r WHERE r.brand_id=p_brand_id AND r.is_active IS TRUE)
+     OR EXISTS (SELECT 1 FROM public.payouts p WHERE p.brand_id=p_brand_id) THEN
+    RETURN 'details_submitted'; END IF;
+  IF EXISTS (SELECT 1 FROM public.orders o JOIN public.events e ON e.id=o.event_id
+             WHERE e.brand_id=p_brand_id
+               AND (o.stripe_payment_intent_id IS NOT NULL OR o.stripe_charge_id IS NOT NULL)) THEN
+    RETURN 'local_money_movement'; END IF;
+  SELECT * INTO v_sca FROM public.stripe_connect_accounts WHERE brand_id=p_brand_id AND detached_at IS NULL;
+  IF v_sca.id IS NOT NULL THEN
+    IF (p_expected_stripe_account_id IS NOT NULL AND v_sca.stripe_account_id IS DISTINCT FROM p_expected_stripe_account_id)
+       OR v_sca.charges_enabled OR v_sca.payouts_enabled THEN
+      RETURN 'payment_account_exists'; END IF;
+    IF EXISTS (SELECT 1 FROM public.mingla_revenue_log l WHERE l.stripe_account_id=v_sca.stripe_account_id) THEN
+      RETURN 'local_money_movement'; END IF;
+  END IF;
+  RETURN NULL;
+END $f$;
+REVOKE ALL ON FUNCTION public.issue_4736_payout_country_refusal(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4736_payout_country_refusal(uuid,uuid,text,text) TO service_role;
+
+-- Read-only, called by brand-stripe-onboard BEFORE any partner call.
+CREATE OR REPLACE FUNCTION public.issue_4736_payout_country_change_precheck(
+  p_brand_id uuid, p_user_id uuid, p_country text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
+DECLARE v_reason text; v_account text;
+BEGIN
+  v_reason := public.issue_4736_payout_country_refusal(p_brand_id, p_user_id, p_country, NULL);
+  SELECT stripe_account_id INTO v_account FROM public.stripe_connect_accounts
+   WHERE brand_id=p_brand_id AND detached_at IS NULL;
+  RETURN jsonb_build_object('ok', v_reason IS NULL, 'reason', v_reason, 'attached_stripe_account_id', v_account);
+END $f$;
+REVOKE ALL ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.issue_4736_change_payout_country_internal(
   p_brand_id uuid, p_user_id uuid, p_country text, p_deleted_stripe_account_id text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
-DECLARE v_b public.brands%ROWTYPE; v_sca public.stripe_connect_accounts%ROWTYPE;
+DECLARE v_b public.brands%ROWTYPE; v_sca public.stripe_connect_accounts%ROWTYPE; v_reason text;
 BEGIN
   SELECT * INTO v_b FROM public.brands WHERE id=p_brand_id AND deleted_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'brand_not_found' USING ERRCODE='P0002'; END IF;
-  IF v_b.account_id IS DISTINCT FROM p_user_id THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
-  IF v_b.paystack_subaccount_code IS NOT NULL
-     OR EXISTS (SELECT 1 FROM public.brand_paystack_recipients r WHERE r.brand_id=p_brand_id AND r.is_active IS TRUE)
-     OR EXISTS (SELECT 1 FROM public.payouts p WHERE p.brand_id=p_brand_id) THEN
-    RAISE EXCEPTION 'payout_country_locked' USING ERRCODE='PT409', DETAIL='details_submitted'; END IF;
   SELECT * INTO v_sca FROM public.stripe_connect_accounts
    WHERE brand_id=p_brand_id AND detached_at IS NULL FOR UPDATE;
+  IF v_sca.id IS NOT NULL AND p_deleted_stripe_account_id IS NULL THEN
+    RAISE EXCEPTION 'payout_country_locked' USING ERRCODE='PT409', DETAIL='payment_account_exists'; END IF;
+  v_reason := public.issue_4736_payout_country_refusal(p_brand_id, p_user_id, p_country, p_deleted_stripe_account_id);
+  IF v_reason = 'forbidden' THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+  IF v_reason = 'country_unsupported' THEN RAISE EXCEPTION 'payout_country_unsupported' USING ERRCODE='22023'; END IF;
+  IF v_reason IS NOT NULL THEN
+    RAISE EXCEPTION 'payout_country_locked' USING ERRCODE='PT409', DETAIL=v_reason; END IF;
   IF v_sca.id IS NOT NULL THEN
-    IF v_sca.stripe_account_id IS DISTINCT FROM p_deleted_stripe_account_id
-       OR v_sca.charges_enabled OR v_sca.payouts_enabled
-       OR EXISTS (SELECT 1 FROM public.mingla_revenue_log l WHERE l.stripe_account_id=v_sca.stripe_account_id) THEN
-      RAISE EXCEPTION 'payout_country_locked' USING ERRCODE='PT409', DETAIL='payment_account_exists'; END IF;
     UPDATE public.stripe_connect_accounts SET detached_at=now(), updated_at=now() WHERE id=v_sca.id;
   END IF;
   UPDATE public.brands SET payments_setup_started_at=NULL WHERE id=p_brand_id;
@@ -46,5 +104,9 @@ END $f$;
 REVOKE ALL ON FUNCTION public.issue_4736_change_payout_country_internal(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4736_change_payout_country_internal(uuid,uuid,text,text) TO service_role;
 
+COMMENT ON FUNCTION public.issue_4736_payout_country_refusal(uuid,uuid,text,text) IS
+  '#4736: the one set of local refusals for a bank country change (owner gate biz_can_mutate_payouts_for_brand, supported country, Paystack subaccount or active recipient, payouts, paid card orders, attached account flags and revenue). NULL = allowed.';
+COMMENT ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) IS
+  '#4736: read-only pre-check brand-stripe-onboard change_country runs BEFORE deleting anything at the payment partner.';
 COMMENT ON FUNCTION public.issue_4736_change_payout_country_internal(uuid,uuid,text,text) IS
-  '#4736: owner-only bank country change before details are submitted. Service role only (brand-stripe-onboard change_country). Detaches the unused, already-deleted payment account; refuses with PT409 payout_country_locked once anything was submitted or money moved.';
+  '#4736: brand owner (biz_can_mutate_payouts_for_brand) bank country change before details are submitted. Service role only. Re-runs issue_4736_payout_country_refusal under row locks, detaches the deleted account, clears the setup window, writes the country.';

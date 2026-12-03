@@ -63,7 +63,7 @@ describe("#4736 S4 — 1. when the bank country can still change", () => {
 
 describe("#4736 S4 — 2. the confirm sheet (idle, busy, refused, no connection, done)", () => {
   const { ChangeBankCountrySheet } = require("../ChangeBankCountrySheet") as typeof import("../ChangeBankCountrySheet");
-  const mount = async (change: (to: string) => Promise<"changed" | "refused" | "offline">) => {
+  const mount = async (change: (to: string) => Promise<"changed" | "refused" | "forbidden" | "offline">) => {
     const onDone = jest.fn();
     const onRefused = jest.fn();
     const onClose = jest.fn();
@@ -86,7 +86,7 @@ describe("#4736 S4 — 2. the confirm sheet (idle, busy, refused, no connection,
     expect(text).toContain("Switch to Nigeria");
     expect(text).toContain("Keep United Kingdom");
     expect(text).not.toMatch(/stripe|paystack|business/i);
-    tree.unmount();
+    await TestRenderer.act(async () => tree.unmount());
   });
 
   test("busy then done: one call, the parent is told the new country", async () => {
@@ -99,7 +99,7 @@ describe("#4736 S4 — 2. the confirm sheet (idle, busy, refused, no connection,
     expect(change).toHaveBeenCalledTimes(1);
     await TestRenderer.act(async () => { release("changed"); await Promise.resolve(); });
     expect(onDone).toHaveBeenCalledWith("NG");
-    tree.unmount();
+    await TestRenderer.act(async () => tree.unmount());
   });
 
   test("refused: the locked answer with Contact support; never onDone", async () => {
@@ -110,7 +110,7 @@ describe("#4736 S4 — 2. the confirm sheet (idle, busy, refused, no connection,
     expect(host(tree, "change-bank-country-support")).toHaveLength(1);
     expect(onRefused).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
-    tree.unmount();
+    await TestRenderer.act(async () => tree.unmount());
   });
 
   test("no connection (or a thrown error): nothing changed, Try again stays", async () => {
@@ -120,7 +120,49 @@ describe("#4736 S4 — 2. the confirm sheet (idle, busy, refused, no connection,
     expect(host(tree, "change-bank-country-offline")).toHaveLength(1);
     expect(host(tree, "change-bank-country-confirm")).toHaveLength(1);
     expect(onDone).not.toHaveBeenCalled();
-    tree.unmount();
+    await TestRenderer.act(async () => tree.unmount());
+  });
+});
+
+describe("#4736 rework 3 — 2b. not a brand owner, and what each server answer means", () => {
+  const { ChangeBankCountrySheet } = require("../ChangeBankCountrySheet") as typeof import("../ChangeBankCountrySheet");
+  test("forbidden (403): the owner-only answer, never 'check your connection', never locked", async () => {
+    const onRefused = jest.fn();
+    const onDone = jest.fn();
+    let tree!: Tree;
+    await TestRenderer.act(async () => {
+      tree = TestRenderer.create(
+        <ChangeBankCountrySheet visible from="GB" to="IE" change={async () => "forbidden"} onClose={jest.fn()} onDone={onDone} onRefused={onRefused} onSupport={jest.fn()} />,
+      );
+    });
+    await press(tree, "change-bank-country-confirm");
+    const text = textOf(tree.root as unknown as Node);
+    expect(host(tree, "change-bank-country-forbidden")).toHaveLength(1);
+    expect(text).toContain("Only a brand owner can change the bank country.");
+    expect(text).not.toContain("Check your connection");
+    expect(onRefused).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    await TestRenderer.act(async () => tree.unmount());
+  });
+
+  test("changeBrandPayoutCountry: only 409 is locked; 403 forbidden; 503 and network are Try again", async () => {
+    const invoke = jest.fn();
+    jest.doMock("../../../services/supabase", () => ({ supabase: { functions: { invoke } } }));
+    const { changeBrandPayoutCountry } = require("../../../services/brandSetupService") as typeof import("../../../services/brandSetupService");
+    const answer = async (status: number | null): Promise<string> => {
+      invoke.mockResolvedValueOnce(status === null ? { data: { payout_country: "IE" }, error: null } : { data: null, error: { context: { status } } });
+      return changeBrandPayoutCountry("4736a0b1-0000-4000-8000-000000004736", "IE");
+    };
+    expect(await answer(null)).toBe("changed");
+    expect(await answer(409)).toBe("refused");
+    expect(await answer(403)).toBe("forbidden");
+    expect(await answer(503)).toBe("offline");
+    expect(await answer(500)).toBe("offline");
+    invoke.mockResolvedValueOnce({ data: null, error: { message: "Failed to fetch" } });
+    expect(await changeBrandPayoutCountry("4736a0b1-0000-4000-8000-000000004736", "IE")).toBe("offline");
+    expect(invoke).toHaveBeenLastCalledWith("brand-stripe-onboard", {
+      body: { action: "change_country", brand_id: "4736a0b1-0000-4000-8000-000000004736", country: "IE" },
+    });
   });
 });
 
