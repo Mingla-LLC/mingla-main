@@ -48,8 +48,8 @@ import {
   priceOptionNameIssue,
   experienceBlockPillLabel,
   perStopTotalMinor,
-  wholePriceTotalMajor,
 } from "./experienceWizardTypes";
+import { wholePriceTotalMajor } from "./experienceWholePrice";
 import { withCurrencyGlyph } from "@mingla/offering-rendering/currencyGlyph";
 import {
   priceDecimals,

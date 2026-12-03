@@ -65,7 +65,7 @@ import {
   publicAddOnsPickSlot,
   type PageAddOnPicks,
 } from "../../../src/components/addOns/publicAddOnsSlot";
-import { withPackageAddOns } from "../../../src/components/trip/tripCartPlanChoice";
+import { withPackageAddOns } from "../../../src/components/trip/tripPackageAddOns";
 // issue #2101 [named-buyer checkout] — the platform-resolved route access
 // adapter. On web it projects the ONE bounded server eligibility state; on
 // native it is a legacy pass-through, so this shared route source compiles to

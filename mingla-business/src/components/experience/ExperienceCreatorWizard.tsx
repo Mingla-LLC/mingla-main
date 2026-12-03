@@ -141,7 +141,6 @@ import {
 } from "../../utils/bankSetupReturn";
 import { payoutGateStatus } from "../../utils/brandPayout";
 import {
-  adoptSavedTicketIds,
   emptyPriceOption,
   emptyStop,
   initialWholePriceInput,
@@ -156,9 +155,12 @@ import {
   type ExperienceStopDraft,
   stopPriceEntryIsValid,
   perStopTotalMinor,
+} from "./experienceWizardTypes";
+import {
+  adoptSavedTicketIds,
   wholePriceOptionsValid,
   wholePriceTotalMajor,
-} from "./experienceWizardTypes";
+} from "./experienceWholePrice";
 import {
   EXPERIENCE_INTENTS,
   normalizeExperienceIntents,

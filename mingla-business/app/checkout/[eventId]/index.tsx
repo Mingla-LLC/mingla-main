@@ -129,7 +129,7 @@ const CheckoutDiscountCodeField = React.lazy(() =>
 // add-ons: one chunk shared with the trip and experience carts, never in the
 // boot payload.
 const CartTicketExtras = React.lazy(() =>
-  import("../../../src/components/checkout/CartTicketExtras").then(
+  import("../../../src/components/addOns/addOnsUi").then(
     (module) => ({ default: module.CartTicketExtras }),
   ),
 );

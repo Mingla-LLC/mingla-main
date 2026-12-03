@@ -4,8 +4,9 @@
  * each ticket, package or option. Null while EXPO_PUBLIC_FF_EXTRAS_ENABLED is
  * off (on by default since #3281 switch-on), so every page renders as before.
  *
- * The block and its pure half load on use (PublicAddOnsBlock): the shared
- * bodies sit in the Host web boot payload, so only this slot is eager. A chunk
+ * The block and the picker load on use from the one add-ons chunk (addOnsUi,
+ * shared with checkout's Extras): the shared bodies sit in the Host web boot
+ * payload, so only this slot is eager. A chunk
  * that fails to load is logged and shows nothing (the add-ons are also offered
  * at checkout); it never takes the page down. No UI-kit import here, so the
  * render suites that mount the previews are unaffected.
@@ -23,10 +24,13 @@ type BlockModule = { default: React.ComponentType<PublicAddOnsBlockProps> };
 
 const PublicAddOnsBlock = React.lazy(
   (): Promise<BlockModule> =>
-    import("./PublicAddOnsBlock").catch((error: unknown): BlockModule => {
-      console.warn("[publicAddOnsSlot] add-ons list did not load", error);
-      return { default: (): null => null };
-    }),
+    import("./addOnsUi").then(
+      (module): BlockModule => ({ default: module.PublicAddOnsBlock }),
+      (error: unknown): BlockModule => {
+        console.warn("[publicAddOnsSlot] add-ons list did not load", error);
+        return { default: (): null => null };
+      },
+    ),
 );
 
 export const publicAddOnsSlot: OfferingAddOnsSlot | null = featureFlags.extras
@@ -41,10 +45,13 @@ type PickerModule = { default: React.ComponentType<PublicAddOnsPickerProps> };
 
 const PublicAddOnsPicker = React.lazy(
   (): Promise<PickerModule> =>
-    import("./PublicAddOnsPicker").catch((error: unknown): PickerModule => {
-      console.warn("[publicAddOnsSlot] add-on picker did not load", error);
-      return { default: (): null => null };
-    }),
+    import("./addOnsUi").then(
+      (module): PickerModule => ({ default: module.PublicAddOnsPicker }),
+      (error: unknown): PickerModule => {
+        console.warn("[publicAddOnsSlot] add-on picker did not load", error);
+        return { default: (): null => null };
+      },
+    ),
 );
 
 /** ticket / package / option id → the add-ons the buyer picked on the page. */

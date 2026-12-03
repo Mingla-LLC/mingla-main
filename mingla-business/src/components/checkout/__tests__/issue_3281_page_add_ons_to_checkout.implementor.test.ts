@@ -34,10 +34,8 @@ import {
   decodeAddOnPicks,
   seedLineAddOns,
 } from "@mingla/offering-rendering/publicAddOnPicks";
-import {
-  parseSeededTripLines,
-  withPackageAddOns,
-} from "../../trip/tripCartPlanChoice";
+import { parseSeededTripLines } from "../../trip/tripCartPlanChoice";
+import { withPackageAddOns } from "../../trip/tripPackageAddOns";
 import {
   experienceCheckoutOptions,
   experienceSeedLines,

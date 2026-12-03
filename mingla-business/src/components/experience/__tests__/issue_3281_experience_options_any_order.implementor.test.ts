@@ -11,13 +11,13 @@
  */
 import { describe, expect, test } from "@jest/globals";
 
+import { emptyPriceOption } from "../experienceWizardTypes";
+import { adoptDraftPlaceholderOption } from "../experienceDraftPlaceholder";
 import {
-  adoptDraftPlaceholderOption,
   adoptSavedTicketIds,
-  emptyPriceOption,
   wholePriceOptionsValid,
   wholePriceTotalMajor,
-} from "../experienceWizardTypes";
+} from "../experienceWholePrice";
 
 const opt = (name: string, priceMajor: string, over: Record<string, unknown> = {}) =>
   emptyPriceOption({ name, priceMajor, ...over });

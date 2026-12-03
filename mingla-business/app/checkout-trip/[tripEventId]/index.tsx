@@ -99,7 +99,7 @@ const CheckoutDiscountCodeField = React.lazy(() =>
 // only when the add-ons flag is on and a package carries add-ons, so nothing
 // joins the boot payload or this route until then (the S2 readers carry them).
 const CartTicketExtras = React.lazy(() =>
-  import("../../../src/components/checkout/CartTicketExtras").then(
+  import("../../../src/components/addOns/addOnsUi").then(
     (module) => ({ default: module.CartTicketExtras }),
   ),
 );

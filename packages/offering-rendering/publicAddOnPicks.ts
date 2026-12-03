@@ -9,7 +9,10 @@
  * line can carry before the first quote; the server prices and limits the
  * order. Nothing here computes a price.
  *
- * The wire format lives in publicAddOnPicksWire.ts.
+ * The wire format lives in publicAddOnPicksWire.ts; what the page's picker
+ * itself needs (withTicketPicks, publicPickableExtras) lives in
+ * publicAddOnPicking.ts, so the checkout routes that import this file do not
+ * pull the add-on chips into the Host web boot payload.
  *
  * No array spread or destructuring: Explorer's class D payment suites load
  * this file with no Babel runtime helpers installed.
@@ -19,39 +22,13 @@ import type { CheckoutAddOnRequest } from "./ticketCheckoutContract";
 import {
   fitExtrasToLine,
   parsePublicTicketExtras,
-  type PublicTicketExtra,
 } from "./ticketExtrasCart.ts";
-import { publicAddOnChips } from "./offeringAddOnChips.ts";
-import type { PublicAddOnPicks } from "./publicAddOnPicksWire.ts";
 
 export {
   decodeAddOnPicks,
   encodeAddOnPicks,
   type PublicAddOnPicks,
 } from "./publicAddOnPicksWire.ts";
-/** The picks with one ticket's list replaced; an empty list drops the ticket. */
-export function withTicketPicks(
-  picks: PublicAddOnPicks,
-  ticketId: string,
-  next: readonly CheckoutAddOnRequest[] | undefined,
-): Record<string, readonly CheckoutAddOnRequest[]> {
-  const out: Record<string, readonly CheckoutAddOnRequest[]> = {};
-  for (const id of Object.keys(picks)) {
-    if (id !== ticketId) out[id] = picks[id];
-  }
-  if (next !== undefined && next.length > 0) out[ticketId] = next;
-  return out;
-}
-
-/**
- * The add-ons a buyer may pick on the public page for one ticket: what the
- * reader sent and the host shows on the page (show_on_public_page). Hidden
- * ones are still offered at checkout.
- */
-export function publicPickableExtras(raw: unknown): PublicTicketExtra[] {
-  const shown = new Set(publicAddOnChips(raw).map((chip) => chip.id));
-  return parsePublicTicketExtras(raw).filter((extra) => shown.has(extra.id));
-}
 
 /**
  * What a checkout line starts with from the page's picks: only add-ons the

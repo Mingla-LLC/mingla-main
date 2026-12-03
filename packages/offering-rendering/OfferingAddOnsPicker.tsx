@@ -19,7 +19,7 @@ import type { CheckoutAddOnRequest } from "./ticketCheckoutContract";
 import { OfferingAddOnsBlock } from "./OfferingAddOnsBlock";
 import { TicketExtrasPicker } from "./TicketExtrasPicker";
 import { formatAddOnMoney, publicAddOnChips } from "./offeringAddOnChips";
-import { publicPickableExtras } from "./publicAddOnPicks";
+import { publicPickableExtras } from "./publicAddOnPicking";
 import {
   extraCap,
   extraSoldOutOnLine,

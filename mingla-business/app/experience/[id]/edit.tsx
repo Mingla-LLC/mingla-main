@@ -40,7 +40,6 @@ import {
   type ExperienceWizardInitialDraft,
 } from "../../../src/components/experience/LazyExperienceCreatorWizard";
 import {
-  adoptDraftPlaceholderOption,
   emptyPriceOption,
   newStopClientId,
   toExperienceBlockMinutes,
@@ -48,6 +47,7 @@ import {
   type ExperiencePriceOptionDraft,
   type ExperienceStopDraft,
 } from "../../../src/components/experience/experienceWizardTypes";
+import { adoptDraftPlaceholderOption } from "../../../src/components/experience/experienceDraftPlaceholder";
 // issue #2101 [named-buyer checkout] — the owner-only "Eligible buyers" card.
 // LAZY (ORCH-1083 boot budget): the card is mounted by THREE separate lazy
 // route chunks (Event, Trip and Experience management), so a static import
