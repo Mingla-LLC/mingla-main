@@ -79,9 +79,12 @@ serve(async (req) => {
 
     // #4734: the teammates list for the Hand to a teammate sheet.
     if (request.kind === "teammates") {
-      const { data: rows, error: listErr } = await admin.rpc("issue_4734_support_teammates", {
-        p_caller: user.id,
-      });
+      const { data: rows, error: listErr } = await admin.rpc(
+        "issue_4734_support_teammates",
+        {
+          p_caller: user.id,
+        },
+      );
       if (listErr) {
         console.error("[support-claim] teammates failed", listErr.code ?? null);
         return json({ error: "teammates_failed" }, 500);
@@ -91,14 +94,22 @@ serve(async (req) => {
 
     // #4734: Hand to a teammate. p_from is the verified caller.
     if (request.kind === "hand") {
-      const { data: handed, error: handErr } = await admin.rpc("issue_4734_hand_support_ticket", {
-        p_ticket_id: request.ticketId,
-        p_from: user.id,
-        p_to: request.handTo,
-      });
+      const { data: handed, error: handErr } = await admin.rpc(
+        "issue_4734_hand_support_ticket",
+        {
+          p_ticket_id: request.ticketId,
+          p_from: user.id,
+          p_to: request.handTo,
+        },
+      );
       if (handErr) {
         const refusal = mapHandOffError(handErr);
-        if (refusal.status === 500) console.error("[support-claim] hand-off failed", handErr.code ?? null);
+        if (refusal.status === 500) {
+          console.error(
+            "[support-claim] hand-off failed",
+            handErr.code ?? null,
+          );
+        }
         return json(refusal.body, refusal.status);
       }
       const result = handOffResult(handed, request.ticketId, request.handTo);

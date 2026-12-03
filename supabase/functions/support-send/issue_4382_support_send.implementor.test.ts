@@ -160,7 +160,12 @@ Deno.test("the send is one database write and staff replies need no promise", ()
     !source.includes("next_update_required"),
     "the #3720 promise gate is gone",
   );
-  assert(!source.includes('.from("messages")'), "no direct message insert");
+  // #4734 P3-2: a closed-ticket replay may read a message; never write one.
+  assert(!source.includes(".insert("), "no direct message insert");
+  assert(
+    !/\.from\("messages"\)\s*\.(insert|upsert|update|delete)\(/.test(source),
+    "no direct message write",
+  );
   // Internal notes notify nobody.
   const gate = source.indexOf("if (result.is_internal !== true)");
   const notify = source.indexOf("/functions/v1/notify-support");

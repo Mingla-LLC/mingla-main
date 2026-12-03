@@ -249,33 +249,58 @@ Deno.test("#4734 a hand-off alert pushes the new owner, says it was handed over,
     const world = newWorld();
     const row = replyRow(true);
     row.id = "outbox-handed";
-    row.idempotency_key = `business.support_ticket_reply:handed:${TICKET}:${MESSAGE}`;
+    row.idempotency_key =
+      `business.support_ticket_reply:handed:${TICKET}:${MESSAGE}`;
     row.payload = { ...row.payload, handed_off: true };
     assertEquals(await send(world, row), true);
     assertEquals(world.onesignal.length, 1);
     const push = world.onesignal[0];
     assertEquals(push.app_id, "business-app-3988");
-    assertEquals(JSON.stringify(push).includes("Support chat handed to you"), true);
+    assertEquals(
+      JSON.stringify(push).includes("Support chat handed to you"),
+      true,
+    );
     assertEquals(JSON.stringify(push).includes("Support reply"), false);
-    assertEquals(Object.keys(push.data).filter((k) => !["type", "category_key", "deepLink", "notificationId"].includes(k)).sort(),
-      ["message_id", "ticket_id"]);
+    assertEquals(
+      Object.keys(push.data).filter((k) =>
+        !["type", "category_key", "deepLink", "notificationId"].includes(k)
+      ).sort(),
+      ["message_id", "ticket_id"],
+    );
     assertEquals(push.data.type, "business.support_ticket_reply");
     assertEquals(push.data.deepLink, `mingla-business://support/${TICKET}`);
     assertEquals(world.inbox[0].type, "business.support_ticket_reply");
-    assertEquals(world.inbox[0].deep_link, `mingla-business://support/${TICKET}`);
-    assertEquals(world.resend[0].subject, "A Mingla support chat was handed to you");
+    assertEquals(
+      world.inbox[0].deep_link,
+      `mingla-business://support/${TICKET}`,
+    );
+    assertEquals(
+      world.resend[0].subject,
+      "A Mingla support chat was handed to you",
+    );
   });
   const handed = renderCategoryMessage("business.support_ticket_reply", {
-    ticket_id: TICKET, subject: "Payout question", handed_off: true,
+    ticket_id: TICKET,
+    subject: "Payout question",
+    handed_off: true,
   });
-  assertEquals(handed.push, { title: "Support chat handed to you", body: "Payout question" });
+  assertEquals(handed.push, {
+    title: "Support chat handed to you",
+    body: "Payout question",
+  });
   assertEquals(
-    renderCategoryMessage("business.support_ticket_reply", { ticket_id: TICKET, handed_off: true }).push.body,
+    renderCategoryMessage("business.support_ticket_reply", {
+      ticket_id: TICKET,
+      handed_off: true,
+    }).push.body,
     "A support chat is now yours.",
   );
   // A plain Host reply keeps its words.
   assertEquals(
-    renderCategoryMessage("business.support_ticket_reply", { ticket_id: TICKET, subject: "Payout question" }).push.title,
+    renderCategoryMessage("business.support_ticket_reply", {
+      ticket_id: TICKET,
+      subject: "Payout question",
+    }).push.title,
     "Support reply",
   );
 });

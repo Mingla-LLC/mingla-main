@@ -73,6 +73,15 @@ describe("sendSupportMessage: request key and holder check", () => {
     const err = (await sendSupportMessage("t1", "hi", { actorMode: "staff", holderCheck: true }).catch((e: unknown) => e)) as SupportSendError;
     expect(err.holderName).toBe("Someone else");
   });
+
+  test("P4: request_key_conflict reads as the failed bubble's 'Not sent.', never the raw code", async () => {
+    invokeMock.mockResolvedValue({ data: null, error: httpError(409, { error: "request_key_conflict" }) });
+    const err = (await sendSupportMessage("t1", "hi", { requestKey: "outbox:abc12345" }).catch((e: unknown) => e)) as SupportSendError;
+    expect(err).toBeInstanceOf(SupportSendError);
+    expect(err.code).toBe("failed");
+    expect(err.message).toBe("Not sent.");
+    expect(err.message).not.toContain("request_key_conflict");
+  });
 });
 
 describe("listSupportTeammates", () => {

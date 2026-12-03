@@ -208,8 +208,10 @@ Deno.test("both new actions run after the staff check, as the verified caller", 
   const staffGate = code.indexOf(
     'if (isStaff !== true && isAdmin !== true) return json({ error: "Forbidden" }, 403);',
   );
-  const teammates = code.indexOf('admin.rpc("issue_4734_support_teammates"');
-  const hand = code.indexOf('admin.rpc("issue_4734_hand_support_ticket"');
+  const teammates = code.search(
+    /admin\.rpc\(\s*"issue_4734_support_teammates"/,
+  );
+  const hand = code.search(/admin\.rpc\(\s*"issue_4734_hand_support_ticket"/);
   assert(staffGate > 0 && teammates > staffGate && hand > staffGate);
   assertStringIncludes(code, "p_caller: user.id,");
   assertStringIncludes(code, "p_from: user.id,");

@@ -26,6 +26,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
+  closedTicketGate,
   mapPostError,
   parseSendRequest,
   staffOnlyViolation,
@@ -118,7 +119,70 @@ serve(async (req) => {
     const senderIsStaff = actorMode === "staff" || (actorMode === null && !isRequester && isStaff);
     const staffOnly = staffOnlyViolation(send, senderIsStaff);
     if (staffOnly) return json({ error: staffOnly }, 403);
-    if (ticket.status === "closed") {
+    // #4734: a keyed retry of a message that did post comes back with that
+    // message even if the conversation closed since; it writes nothing.
+    const closedGate = await closedTicketGate(
+      ticket,
+      send.requestKey,
+      async (requestKey) => {
+        const { data: keyRow, error: keyErr } = await admin
+          .from("issue_4734_support_send_keys")
+          .select("ticket_id, message_id")
+          .eq("sender_id", user.id)
+          .eq("request_key", requestKey)
+          .maybeSingle();
+        if (keyErr) {
+          logError(
+            "support-send closed replay key lookup failed",
+            keyErr.message,
+            {
+              fn: "support-send",
+              pg_code: typeof keyErr.code === "string" ? keyErr.code : null,
+            },
+          );
+          return null;
+        }
+        if (!keyRow) return null;
+        let messageIsInternal: boolean | null = null;
+        if (keyRow.message_id) {
+          const { data: msg, error: msgErr } = await admin
+            .from("messages")
+            .select("id, is_internal")
+            .eq("id", keyRow.message_id)
+            .maybeSingle();
+          if (msgErr) {
+            logError(
+              "support-send closed replay message lookup failed",
+              msgErr.message,
+              {
+                fn: "support-send",
+                pg_code: typeof msgErr.code === "string" ? msgErr.code : null,
+              },
+            );
+            return null;
+          }
+          if (msg) messageIsInternal = msg.is_internal === true;
+        }
+        return {
+          ticketId: keyRow.ticket_id,
+          messageId: keyRow.message_id ?? null,
+          messageIsInternal,
+        };
+      },
+    );
+    if (closedGate.kind === "replay") {
+      return json({
+        ok: true,
+        ticket_id: ticketId,
+        message_id: closedGate.messageId,
+        is_internal: closedGate.isInternal,
+        status: "closed",
+        previous_status: null,
+        reopened: false,
+        replayed: true,
+      });
+    }
+    if (closedGate.kind === "refuse") {
       return json({ error: "ticket_closed", message: TICKET_CLOSED_MESSAGE }, 409);
     }
 
@@ -176,7 +240,10 @@ serve(async (req) => {
         return json({ error: "ticket_closed", message: TICKET_CLOSED_MESSAGE }, 409);
       }
       if (mapped.holder_name !== undefined) {
-        return json({ error: mapped.error, holder_name: mapped.holder_name }, mapped.status);
+        return json(
+          { error: mapped.error, holder_name: mapped.holder_name },
+          mapped.status,
+        );
       }
       if (mapped.status === 500) console.error("[support-send] post failed", postErr);
       return json({ error: mapped.error }, mapped.status);

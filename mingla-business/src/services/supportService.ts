@@ -345,6 +345,10 @@ async function readSendError(error: FunctionErrorLike): Promise<SupportSendError
   if (code === "held_by_other") {
     return new SupportSendError("held_by_other", `${holder ?? "Someone else"} has this.`, holder ?? "Someone else");
   }
+  // #4734 P4: a key clash is never shown as its raw code; it reads "Not sent."
+  if (code === "request_key_conflict") {
+    return new SupportSendError("failed", supportCopy("thread.not_sent"));
+  }
   if (code === "attachment_not_uploaded") {
     return new SupportSendError("failed", supportCopy("thread.not_uploaded"));
   }

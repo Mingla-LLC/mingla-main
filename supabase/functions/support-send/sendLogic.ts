@@ -107,7 +107,9 @@ export function parseSendRequest(
 
   let requestKey: string | null = null;
   if (b.requestKey !== undefined) {
-    if (typeof b.requestKey !== "string" || !REQUEST_KEY_RE.test(b.requestKey)) {
+    if (
+      typeof b.requestKey !== "string" || !REQUEST_KEY_RE.test(b.requestKey)
+    ) {
       return bad("requestKey_invalid");
     }
     requestKey = b.requestKey;
@@ -162,7 +164,9 @@ export function mapPostError(
     return {
       status: 409,
       error: message,
-      holder_name: name.length > 0 && !name.includes("@") ? name : "Someone else",
+      holder_name: name.length > 0 && !name.includes("@")
+        ? name
+        : "Someone else",
     };
   }
   if (code === "PT409") return { status: 409, error: message };
@@ -175,3 +179,42 @@ export function mapPostError(
 /** Plain words for the closed refusal; every surface shows the same thing. */
 export const TICKET_CLOSED_MESSAGE =
   "This request is closed. Start a new request and we will pick it up.";
+
+/** #4734: a stored send key and the message it made (read-only lookup). */
+export interface StoredSendKey {
+  ticketId: string;
+  messageId: string | null;
+  messageIsInternal: boolean | null;
+}
+
+export type ClosedTicketGate =
+  | { kind: "proceed" }
+  | { kind: "replay"; messageId: string; isInternal: boolean }
+  | { kind: "refuse" };
+
+/**
+ * #4734: the closed-ticket gate. A keyed retry of a message that did post on
+ * this ticket gets that message back even after the conversation closed (it
+ * writes nothing). Anything else to a closed ticket is refused as before;
+ * a request without a key never looks anything up.
+ */
+export async function closedTicketGate(
+  ticket: { id: string; status: string },
+  requestKey: string | null,
+  findStoredKey: (requestKey: string) => Promise<StoredSendKey | null>,
+): Promise<ClosedTicketGate> {
+  if (ticket.status !== "closed") return { kind: "proceed" };
+  if (requestKey === null) return { kind: "refuse" };
+  const stored = await findStoredKey(requestKey);
+  if (
+    stored !== null && stored.ticketId === ticket.id &&
+    stored.messageId !== null && stored.messageIsInternal !== null
+  ) {
+    return {
+      kind: "replay",
+      messageId: stored.messageId,
+      isInternal: stored.messageIsInternal,
+    };
+  }
+  return { kind: "refuse" };
+}
