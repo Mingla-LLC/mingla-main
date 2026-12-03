@@ -279,7 +279,12 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     // issue #3281 — the add-ons picked under this option on the page, fitted
     // to what this line carries (the picker below can still change them).
     const addOns = featureFlags.extras
-      ? seedLineAddOns(seedAddOns[t.ticketTypeId], t.buyerExtras, seedQuantity, eventDateIds)
+      ? seedLineAddOns(
+          seedAddOns[t.ticketTypeId],
+          t.buyerExtras,
+          seedQuantity,
+          seedEventDateId !== null ? [seedEventDateId] : [],
+        )
       : undefined;
     setLineQuantity({
       ticketTypeId: t.ticketTypeId,
@@ -291,11 +296,9 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
       quantity: seedQuantity,
       ...(addOns !== undefined ? { addOns } : {}),
     });
-    // eventDateIds is seeded from the same params on mount; the line keys on
-    // the quantity seed only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     seedAddOns,
+    seedEventDateId,
     seedQuantity,
     seedTicketTypeId,
     experience,
