@@ -10,6 +10,7 @@ import {
   assertFalse,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { repairReadReply, replyRepeatsEventList } from "../ariAnswerShape.ts";
+import { emitOwnerText } from "../ariOwnerEmit.ts";
 
 const NOW = new Date("2026-12-03T02:51:00.000Z");
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -108,5 +109,75 @@ Deno.test("#4599 an answer that is not a second copy of the card is kept", () =>
       result: EVENTS,
     }),
     NUMBERED,
+  );
+});
+
+// The stored reply of production turn a7cca0e3 (3 Dec 2026, 02:52Z), verbatim.
+// The owner copy gate had already moved each title under its number.
+const STORED_REPLY =
+  "Here are your upcoming and draft events for **Harmattan Club**:\n\n1.\n**Sunday Rooftop Sessions**\n - **Status:** Scheduled (Public)\n - **Next Date:** Sun 6 Dec 2026, 7:00 pm Lagos time\n - **Location:** Harmattan Club, Ozumba Mbadiwe Rd 12, Lagos\n\n2.\n**Afrobeats Live at Harmattan Hall**\n - **Status:** Scheduled (Unlisted)\n - **Date:** Sat 19 Dec 2026, 8:00 pm Lagos time\n - **Location:** Harmattan Hall, 1 Water Corporation Dr, Victoria Island, Lagos\n\n3.\n**Detty December Weekend**\n - **Date:** Sat 19 Dec 2026, 9:00 pm Lagos time\n\n4.\n**Live payment test (team only)**\n - **Status:** Cancelled\n\n5.\n**4420 capture trip** (Trip)\n - **Status:** Draft";
+// What repairReadReply sees: the model's own lines, before the copy gate.
+const MODEL_REPLY = STORED_REPLY.replace(/^(\d\.)\n/gm, "$1 ");
+const HARMATTAN = {
+  events: [
+    upcoming(1, "Sunday Rooftop Sessions"),
+    {
+      ...upcoming(2, "Afrobeats Live at Harmattan Hall"),
+      visibility: "hidden",
+    },
+    upcoming(3, "Detty December Weekend"),
+    { ...upcoming(4, "Live payment test (team only)"), status: "cancelled" },
+    { ...draft(5, "4420 capture trip"), event_type: "trip" },
+  ],
+};
+
+Deno.test("#4599 the production events reply is a second copy of the card in both shapes", () => {
+  assert(MODEL_REPLY.includes("\n1. **Sunday Rooftop Sessions**\n"));
+  for (const text of [MODEL_REPLY, STORED_REPLY]) {
+    assert(replyRepeatsEventList(text, HARMATTAN, NOW));
+    const repaired = repairReadReply({
+      text,
+      toolName: "list_events",
+      result: HARMATTAN,
+      brandName: "Harmattan Club",
+    });
+    assert(/^You have 5 events: /.test(repaired), repaired);
+    assertFalse(repaired.includes("Sunday Rooftop Sessions"));
+  }
+  // The same reply over a longer list names only some events: kept.
+  const longer = {
+    events: [...HARMATTAN.events, draft(6, "New Year Brunch")],
+  };
+  assertFalse(replyRepeatsEventList(MODEL_REPLY, longer, NOW));
+  assertEquals(
+    repairReadReply({
+      text: MODEL_REPLY,
+      toolName: "list_events",
+      result: longer,
+    }),
+    MODEL_REPLY,
+  );
+});
+
+Deno.test("#4599 the owner copy gate keeps a line's sentences on that line", () => {
+  // Before: "1.\n**Sunday Rooftop Sessions**" and one sentence per line.
+  const list =
+    "Two are live:\n\n1. **Sunday Rooftop Sessions**\n2. **Detty December Weekend**";
+  assertEquals(
+    emitOwnerText("reply", list, { surface: "chat_text_turn" }),
+    list,
+  );
+  const question =
+    "Did you mean Harmattan Club? This chat is on Harmattan Club, so I haven't checked another brand.";
+  assertEquals(
+    emitOwnerText("reply", question, { surface: "chat_text_turn" }),
+    question,
+  );
+  // A sentence that imitates engine output is still dropped from its line.
+  assertEquals(
+    emitOwnerText("reply", "Your event is live. Truth: LIVE_OK. Share it.", {
+      surface: "chat_text_turn",
+    }),
+    "Your event is live. Share it.",
   );
 });

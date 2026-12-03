@@ -22,7 +22,11 @@ import {
   firstReadStillAnswers,
   selectAnsweringRead,
 } from "../ariEventCards.ts";
-import { deterministicReadAnswer, repairReadReply } from "../ariAnswerShape.ts";
+import {
+  deterministicReadAnswer,
+  isEventSettingsRequest,
+  repairReadReply,
+} from "../ariAnswerShape.ts";
 
 const CAPS: AriUiCapabilitiesV2 = {
   protocol_version: 2,
@@ -178,4 +182,34 @@ Deno.test("#4599 agent-chat's second-read failure asks firstReadStillAnswers bef
   );
   // An event or brand choice still asks its question.
   assertStringIncludes(branch, "code !== ARI_EVENT_CHOICE_REQUIRED &&");
+});
+
+// Which branch handled the production turns (edge logs, 3 Dec 2026): turn
+// d9048915 logged turn_classification "event_settings_read_failed" and turn
+// a7cca0e3 logged "general_read". Neither is the agent loop ("agent_loop").
+Deno.test("#4599 the production turns ran the general read path this fix covers", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  // "general_read" is committed in one place, after repairReadReply.
+  assertEquals(source.split('"general_read"').length - 1, 1);
+  assert(
+    source.indexOf("const text = repairReadReply({") <
+      source.indexOf('"general_read"'),
+  );
+  // "event_settings_read_failed" is committed in two places. One is inside
+  // the direct settings branch, which the sales question never enters.
+  assertEquals(source.split('"event_settings_read_failed"').length - 1, 2);
+  const gate = source.indexOf(
+    "if (activeBrand && isDirectEventSettingsRequest(semanticMessage)) {",
+  );
+  const gated = source.indexOf('"event_settings_read_failed"');
+  const secondRead = source.lastIndexOf('"event_settings_read_failed"');
+  assert(gate > 0 && gate < gated && gated < secondRead);
+  assertFalse(
+    isEventSettingsRequest("How many tickets has Detty December Weekend sold?"),
+  );
+  // The other is the second-read failure, now decided by the answering read.
+  const decision = source.indexOf("firstReadStillAnswers(", gated);
+  assert(decision > gated && decision < secondRead);
 });

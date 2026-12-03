@@ -687,13 +687,19 @@ export function isAriFillerOrOfferOnly(text: string): boolean {
     );
 }
 
-const LIST_LINE = /^\s*(?:[-*+\u2022]|\d+[.)])\s+\S/;
+/** A line's text without its list marker, number, heading or emphasis marks. */
+function listLineHead(line: string): string {
+  return line.replace(/^[\s>#*_+\u2022-]*(?:\d+[.)])?[\s*_]*/, "")
+    .toLocaleLowerCase();
+}
 
 /**
- * #4599: true when a `list_events` reply writes the events out again as a
- * list. The events card already carries every row, so a prose list naming
- * every listed event is a second copy of the card. A reply that lists only
- * some of them (the host asked about a subset) is an answer and is kept.
+ * #4599: true when a `list_events` reply writes the events out again, one per
+ * line. The events card already carries every row, so a reply in which every
+ * listed event heads a line of its own ("1. **Title** …", "- Title", or a
+ * bare "**Title**" line under its number) is a second copy of the card. A
+ * reply that lists only some of them (the host asked about a subset), or
+ * names them inside a sentence, is an answer and is kept.
  */
 export function replyRepeatsEventList(
   text: string,
@@ -710,10 +716,8 @@ export function replyRepeatsEventList(
     ),
   ];
   if (titles.length < 2) return false;
-  const listLines = text.split("\n").filter((line) => LIST_LINE.test(line))
-    .map((line) => line.toLocaleLowerCase());
-  return listLines.length >= titles.length &&
-    titles.every((title) => listLines.some((line) => line.includes(title)));
+  const heads = text.split("\n").map(listLineHead).filter(Boolean);
+  return titles.every((title) => heads.some((head) => head.startsWith(title)));
 }
 
 /**
