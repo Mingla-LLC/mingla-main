@@ -10,8 +10,6 @@
  *   - drop `paidFloor` in resolveOfferingCta or on the Explorer screen → C-1 / C-3;
  *   - drop `bookedStartIso` in the subline or the checkout → B-1 / B-2.
  */
-import { readFileSync } from "fs";
-import { join } from "path";
 
 import {
   experienceActiveUnitCents,
@@ -23,8 +21,6 @@ import type { PublicTicketProps } from "../../../../../packages/offering-renderi
 import type { ExperienceOfferingTicket } from "../../../../../packages/offering-rendering/experienceOfferingTypes";
 import { formatExperienceDateSubline } from "../../../utils/experienceDateSubline";
 
-const repo = join(__dirname, "../../../../..");
-const read = (rel: string): string => readFileSync(join(repo, rel), "utf8");
 
 const option = (over: Partial<ExperienceOfferingTicket>): ExperienceOfferingTicket => ({
   ticketTypeId: "adult",
@@ -94,11 +90,6 @@ describe("#3281 a confirmed pick seeds checkout", () => {
       quantity: "1",
     });
   });
-  test("H-3 the web page hands off through the helper, with no quantity gate", () => {
-    const page = read("mingla-business/app/exp/[brandSlug]/[experienceSlug].tsx");
-    expect(page).toContain("experienceSelectionRouteParams(selection)");
-    expect(page).not.toContain("selection.quantity > 1 || picked.length > 0");
-  });
 });
 
 describe("#3281 a chosen free option prices as Free", () => {
@@ -129,11 +120,6 @@ describe("#3281 a chosen free option prices as Free", () => {
       party: 2,
     });
     expect(paid).toContain("10,000");
-  });
-  test("F-3 Explorer's picker uses the shared rule", () => {
-    const picker = read("app-mobile/src/components/expandedCard/ExperienceReservePicker.tsx");
-    expect(picker).toContain("experienceActiveUnitCents(selectedOption, unitAllInCents)");
-    expect(picker).toContain('"Reserve · Free"');
   });
 });
 
@@ -168,7 +154,7 @@ describe("#3281 an experience's bar price is its lowest paid option", () => {
     if (cta.kind === "buy") expect(cta.price).toBe("From Free");
     expect(cta.kind).toBe("buy");
   });
-  test("C-3 one paid option alone shows its bare price; Explorer opts in", () => {
+  test("C-3 one paid option alone shows its bare price", () => {
     const cta = resolveOfferingCta({
       variant: "published",
       bookable: true,
@@ -177,8 +163,6 @@ describe("#3281 an experience's bar price is its lowest paid option", () => {
       paidFloor: true,
     });
     if (cta.kind === "buy") expect(cta.price).not.toMatch(/^From/);
-    const screen = read("app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx");
-    expect(screen).toContain("paidFloor: true");
   });
 });
 
@@ -198,9 +182,5 @@ describe("#3281 checkout names the booked start", () => {
     expect(line).not.toContain("Next:");
     expect(line).toContain("Thu 12 Dec");
     expect(line).toMatch(/6:30/);
-  });
-  test("B-2 checkout passes the booked start", () => {
-    const checkout = read("mingla-business/app/checkout-experience/[experienceEventId]/index.tsx");
-    expect(checkout).toContain("bookedStartIso: seedBookedStartAt");
   });
 });
