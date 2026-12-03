@@ -315,7 +315,8 @@ describe("issue #2338 — the cart step's day line", () => {
     const tree = await mount();
     const line = cartDateLine(tree);
     expect(line).not.toContain("Date TBD");
-    expect(line).toBe("Mingla Nigeria · Sat 29 Aug · 11:00 AM – 6:00 PM");
+    // issue #3281 Fix 5 — the line now names the event's zone.
+    expect(line).toBe("Mingla Nigeria · Sat 29 Aug · 11:00 AM – 6:00 PM Lagos time");
     await act(async () => tree.unmount());
   });
 
@@ -342,7 +343,8 @@ describe("issue #2338 — the cart step's day line", () => {
     };
     const tree = await mount();
     expect(cartDateLine(tree)).toBe(
-      `Mingla Nigeria · ${formatDraftDateLine(SINGLE_DATE_EVENT as never)}`,
+      // issue #3281 Fix 5 — the old expression plus the event's zone name.
+      `Mingla Nigeria · ${formatDraftDateLine(SINGLE_DATE_EVENT as never)} Lagos time`,
     );
     await act(async () => tree.unmount());
   });

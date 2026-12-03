@@ -65,7 +65,34 @@ export interface SeededTripLine {
   ticketTypeId: string;
   quantity: number;
   paymentPlanChoice?: TripPaymentPlanChoice;
+  /** issue #3281 — add-ons picked under this package on the public page. */
+  addOns?: Array<{ addOnId: string; quantity: number }>;
 }
+
+/** issue #3281 — reads a row's add-ons; anything malformed is dropped. */
+const parseRowAddOns = (
+  raw: unknown,
+): Array<{ addOnId: string; quantity: number }> | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out: Array<{ addOnId: string; quantity: number }> = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== "object") continue;
+    const addOnId = (entry as { addOnId?: unknown }).addOnId;
+    const quantity = (entry as { quantity?: unknown }).quantity;
+    if (
+      typeof addOnId !== "string" ||
+      addOnId.length === 0 ||
+      typeof quantity !== "number" ||
+      !Number.isFinite(quantity) ||
+      quantity < 1 ||
+      out.some((e) => e.addOnId === addOnId)
+    ) {
+      continue;
+    }
+    out.push({ addOnId, quantity: Math.floor(quantity) });
+  }
+  return out.length > 0 ? out : undefined;
+};
 
 /**
  * FIX B — parse the checkout `lines` route param into seeded cart lines, reading
@@ -101,11 +128,13 @@ export const parseSeededTripLines = (
           : rawChoice === "full"
             ? "full"
             : undefined;
+      const addOns = parseRowAddOns((row as { addOns?: unknown }).addOns);
       return [
         {
           ticketTypeId: (row as { ticketTypeId: string }).ticketTypeId,
           quantity: Math.floor((row as { quantity: number }).quantity),
           ...(choice !== undefined ? { paymentPlanChoice: choice } : {}),
+          ...(addOns !== undefined ? { addOns } : {}),
         },
       ];
     }

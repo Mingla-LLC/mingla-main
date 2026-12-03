@@ -86,6 +86,14 @@ const ItemDiscountControls = React.lazy(() =>
   })),
 );
 
+// issue #3281 C — this ticket's add-on switches load with the add-ons feature's
+// one chunk (AddOnsEntry), never into this sheet's own.
+const TargetAddOnsSwitches = React.lazy(() =>
+  import("../addOns/AddOnsEntry").then((module) => ({
+    default: module.TargetAddOnsSwitches ?? ((): null => null),
+  })),
+);
+
 const currencySymbol = (currency?: string): string | null => {
   if (currency === undefined || currency.trim().length === 0) return null;
   try {
@@ -1429,17 +1437,30 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
             </View>
           ) : null}
 
-          {/* #3281 S8 — with the Add-ons editor on, every ticket (draft or
-              published, new or saved) points to it; the per-ticket section
-              only shows, with the flag off, for a tier that already has some. */}
-          {isFeatureEnabled("extras") ? (
+          {/* #3281 S8 — with the Add-ons editor on, the per-ticket section
+              only shows, with the flag off, for a tier that already has some.
+              issue #3281 C — a published event's ticket lists the event's
+              add-ons with a "comes with this ticket" switch each (saved
+              through the Add-ons editor's one save); a new ticket asks to be
+              saved first. An event draft's add-ons stay in Add-ons. */}
+          {isFeatureEnabled("extras") && liveEdit ? (
+            <View testID="ticket-sheet-add-ons">
+              <React.Suspense fallback={null}>
+                <TargetAddOnsSwitches
+                  eventId={eventId}
+                  offering="event"
+                  ticketTypeId={initial?.id ?? null}
+                  targetName={name}
+                  currency={priceCurrency ?? null}
+                />
+              </React.Suspense>
+            </View>
+          ) : isFeatureEnabled("extras") ? (
             <View testID="ticket-sheet-add-ons-line">
               <Text style={styles.sectionHeader}>Add-ons</Text>
               <Text style={styles.helperHint}>
                 {/* issue #3281 S3 — an event draft's add-ons are edited in Add-ons too. */}
-                {liveEdit
-                  ? "This ticket's add-ons are set in Add-ons, under your tickets. One add-on can come with several tickets there."
-                  : "This ticket's add-ons are set in Add-ons, under your tickets."}
+                {"This ticket's add-ons are set in Add-ons, under your tickets."}
               </Text>
             </View>
           ) : extras.length > 0 ? (

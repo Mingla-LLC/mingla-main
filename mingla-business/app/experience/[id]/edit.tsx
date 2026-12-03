@@ -47,6 +47,7 @@ import {
   type ExperiencePriceOptionDraft,
   type ExperienceStopDraft,
 } from "../../../src/components/experience/experienceWizardTypes";
+import { adoptDraftPlaceholderOption } from "../../../src/components/experience/experienceDraftPlaceholder";
 // issue #2101 [named-buyer checkout] — the owner-only "Eligible buyers" card.
 // LAZY (ORCH-1083 boot budget): the card is mounted by THREE separate lazy
 // route chunks (Event, Trip and Experience management), so a static import
@@ -274,7 +275,9 @@ function detailToInitialDraft(
         ? exp.wholePriceCents ?? exp.ticket?.priceCents ?? 0
         : 0,
     ),
-    priceOptions,
+    // issue #3281 — a draft holding only the up-front placeholder price shows
+    // it unnamed, so the host's first price renames that row in place.
+    priceOptions: adoptDraftPlaceholderOption(priceOptions, exp.status === "draft"),
     // #3645 bundle 2C — the host's choice, not the first option's price: a
     // paid draft saved at 0 stays paid (and is asked for a price).
     isFree: exp.isFree ?? exp.ticket?.isFree ?? false,

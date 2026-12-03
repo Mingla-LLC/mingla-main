@@ -116,7 +116,8 @@ jest.mock("../../../components/checkout/QuantityRow", () => ({
 jest.mock("../../../components/waitlist/JoinWaitlistSheet", () => ({
   JoinWaitlistSheet: () => null,
 }));
-jest.mock("../CartTicketExtras", () => ({
+// The route loads CartTicketExtras from the one add-ons chunk (addOnsUi).
+jest.mock("../../addOns/addOnsUi", () => ({
   CartTicketExtras: (props: { ticket: { id: string; buyerExtras?: unknown } }) => {
     mockOfferedExtras.set(props.ticket.id, props.ticket.buyerExtras);
     return null;
