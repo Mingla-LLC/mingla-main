@@ -145,3 +145,27 @@ describe("#4734 SC-13 the staff target survives the stash and the launch hold", 
     expect(b.router.push).toHaveBeenCalledWith("/support/00000000-0000-4000-8000-000000000008");
   });
 });
+
+describe("#4734 the hand-off push opens the thread in staff view for the new owner", () => {
+  // issue_4734_hand_support_ticket queues business.support_ticket_reply with
+  // these keys; the push data carries ids only (ticket_id, message_id).
+  const T = "00000000-0000-4000-8000-0000000000a7";
+  test("from a push tap", () => {
+    expect(resolveBusinessNavTarget({
+      type: "business.support_ticket_reply",
+      category_key: "business.support_ticket_reply",
+      deepLink: `mingla-business://support/${T}`,
+      notificationId: "n-1",
+      ticket_id: T,
+      message_id: "00000000-0000-4000-8000-0000000000b7",
+    } as BusinessPushData)).toBe(`/support/${T}?mode=staff`);
+  });
+  test("from the notifications list row (type + deep link + row data)", () => {
+    expect(resolveBusinessNavTarget({
+      type: "business.support_ticket_reply",
+      deepLink: `mingla-business://support/${T}`,
+      ticket_id: T,
+      handed_off: true,
+    } as BusinessPushData)).toBe(`/support/${T}?mode=staff`);
+  });
+});

@@ -103,8 +103,8 @@ serve(async (req) => {
       }
       const result = handOffResult(handed, request.ticketId, request.handTo);
       if (!result) return json({ error: "hand_off_failed" }, 500);
-      // Seam (#4734, held for Seth): a push to the new owner goes here, after a
-      // real hand-off (result.status === "handed_off"). No push is sent today.
+      // #4734: the new owner's push is queued inside the hand-off function
+      // (issue_4734_hand_support_ticket), only on a real hand-off.
       return json(result);
     }
 

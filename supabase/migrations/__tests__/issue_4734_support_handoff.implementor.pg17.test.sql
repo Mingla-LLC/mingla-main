@@ -1,4 +1,5 @@
 -- MINGLA-INVARIANT: I-4734-HANDOFF | issue #4734 | issue_4734_hand_support_ticket hands a support conversation from its holder (or any staff member while nobody holds it) to an enabled rota teammate: the teammate holds it, a team-only note reads "{from} handed this to {to}.", the host sees "{to} from Mingla joined" (never on an internal conversation), the request's first owner is the teammate; a third holder is refused PT409 claimed_by_other with nothing written, a repeat is already_theirs with nothing written, and two hand-offs at the same moment give one winner and one 409 (T-HAND, T-REFUSE, T-INTERNAL, R-HAND here).
+-- MINGLA-INVARIANT: I-4734-HANDOFF-ALERT | issue #4734 | a real hand-off queues exactly one business.support_ticket_reply outbox row (push true, handed_off true, deep link mingla-business://support/{ticket}) for the new owner only, through issue_3988_enqueue_alert; already_theirs, every refusal and the caller get none (T-ALERT here).
 -- MINGLA-INVARIANT: I-4734-SEND-KEY | issue #4734 | issue_4734_post_support_message posts one message per (sender, request key): a repeat or a concurrent repeat from the same sender returns that message (replayed) and writes nothing, a different sender's same key is its own message, the same key on another conversation is PT409 request_key_conflict, a deleted message lets the key post again; a staff send with the holder check into a conversation another staff member holds is PT409 held_by_other with nothing posted, a host send never is (T-KEY, T-HOLD, R-KEY here).
 -- MINGLA-INVARIANT: I-4734-SEND-KEYS-PRIVATE | issue #4734 | issue_4734_support_send_keys has RLS on, no anon or authenticated privilege, is not in any publication, and the three #4734 functions are service role only (T-AUTH here).
 --
@@ -18,6 +19,8 @@
 --     T-HAND     a hand-off and what it writes; already_theirs.
 --     T-REFUSE   every refusal writes nothing.
 --     T-INTERNAL an internal conversation: the note, no joined line.
+--     T-ALERT    (inside T-HAND, T-REFUSE, T-INTERNAL) the new owner's one
+--                alert; none on already_theirs, a refusal, or to the caller.
 --     T-KEY      request keys.
 --     T-HOLD     the holder check.
 --
@@ -35,6 +38,7 @@ create or replace function pg_temp.t4734_cleanup() returns void
 language plpgsql as $fn$
 begin
   delete from public.support_audit_log where ticket_id in ('47340000-0000-4000-b000-000000000101', '47340000-0000-4000-b000-000000000102');
+  delete from public.notification_outbox where payload->>'ticket_id' in ('47340000-0000-4000-b000-000000000101', '47340000-0000-4000-b000-000000000102');
   delete from public.conversations where id in ('47340000-0000-4000-b000-000000000201', '47340000-0000-4000-b000-000000000202');
   delete from public.issue_4734_support_send_keys where sender_id in (select id from auth.users where id::text like '47340000-0000-4000-a000-%');
   delete from public.support_staff where user_id::text like '47340000-0000-4000-a000-%';
@@ -127,7 +131,14 @@ begin
     raise exception 'R-HAND FAIL: the second hand-off was not refused: %', v_b;
   end if;
   if v_notes <> 1 then raise exception 'R-HAND FAIL: % hand-off notes', v_notes; end if;
-  raise notice 'PASS R-HAND two hand-offs at the same moment: one wins, the other is refused claimed_by_other, one note';
+  select count(*) into v_notes from public.notification_outbox
+   where payload->>'ticket_id' = '47340000-0000-4000-b000-000000000102' and payload ? 'handed_off'
+     and user_id = '47340000-0000-4000-a000-000000000002';
+  if v_notes <> 1 or (select count(*) from public.notification_outbox
+       where payload->>'ticket_id' = '47340000-0000-4000-b000-000000000102' and payload ? 'handed_off') <> 1 then
+    raise exception 'R-HAND FAIL: the race did not queue exactly one alert, to Ada';
+  end if;
+  raise notice 'PASS R-HAND two hand-offs at the same moment: one wins, the other is refused claimed_by_other, one note, one alert to the winner''s target';
 end;
 $race$;
 
@@ -227,6 +238,23 @@ language sql as $fn$
   select (select count(*) from public.messages m join public.support_tickets st on st.conversation_id = m.conversation_id where st.id = p_ticket)::text
     || '/' || (select count(*) from public.support_audit_log a where a.ticket_id = p_ticket)::text
     || '/' || (select coalesce(assigned_staff_id::text, 'none') || ':' || status from public.support_tickets where id = p_ticket)
+$fn$;
+
+-- The hand-off alerts queued for a conversation: who gets them, in name order.
+create function pg_temp.handed(p_ticket uuid) returns text
+language sql as $fn$
+  select coalesce(string_agg(p.who, ',' order by p.who), 'none')
+    from public.notification_outbox o join tx_people p on p.id = o.user_id
+   where o.category_key = 'business.support_ticket_reply'
+     and o.payload->>'ticket_id' = p_ticket::text
+     and o.payload ? 'handed_off'
+$fn$;
+-- Every support alert for a conversation that reached one person.
+create function pg_temp.alerts_to(p_ticket uuid, p_who text) returns text
+language sql as $fn$
+  select count(*)::text from public.notification_outbox o
+   where o.user_id = pg_temp.uid(p_who) and o.payload->>'ticket_id' = p_ticket::text
+     and o.category_key = 'business.support_ticket_reply'
 $fn$;
 
 -- A request's first owner as the Support panel lists it.
@@ -349,17 +377,32 @@ begin
     'ticket_claimed:true:' || pg_temp.uid('kun') || ':' || pg_temp.uid('ada'));
   perform pg_temp.chk('T-HAND', 'the request''s first owner is Ada (Support panel)', pg_temp.first_owner(v_card), 'ada.t4734@test.local');
   perform pg_temp.chk('T-HAND', 'Ada is an owner on the card', ('ada.t4734@test.local' = any (public.ops_card_people(v_card, 'owner')))::text, 'true');
+  perform pg_temp.chk('T-ALERT', 'the hand-off queues exactly one alert, to Ada', pg_temp.handed(v_st), 'ada');
+  perform pg_temp.chk('T-ALERT', 'it is the staff support type, push on, opening the thread, keyed by the note',
+    (select string_agg(o.status || '|' || (o.payload->>'push') || '|' || (o.payload->>'handed_off') || '|' || (o.payload->>'deep_link')
+              || '|' || (o.payload->>'subject') || '|' || ((o.payload->>'message_id')::uuid = m.id)::text
+              || '|' || (o.idempotency_key = 'business.support_ticket_reply:handed:' || v_st::text || ':' || m.id::text)::text, ' ; ')
+       from public.notification_outbox o
+       join public.messages m on m.conversation_id = v_conv and m.content like '%handed this to%'
+      where o.payload->>'ticket_id' = v_st::text and o.payload ? 'handed_off'),
+    'pending|true|true|mingla-business://support/' || v_st::text || '|Payout question 1|true|true');
+  perform pg_temp.chk('T-ALERT', 'nothing reaches Kunle, who handed it', pg_temp.alerts_to(v_st, 'kun'), '0');
 
   -- A repeat is retry-safe: already_theirs, nothing written.
   v_before := pg_temp.writes(v_st);
   j := pg_temp.hand(v_st, 'kun', 'ada')::jsonb;
   perform pg_temp.chk('T-HAND', 'repeating a finished hand-off is already_theirs', (j->>'status') || '/' || (j->>'assigned_staff_id'), 'already_theirs/' || pg_temp.uid('ada'));
   perform pg_temp.chk('T-HAND', 'and writes nothing', pg_temp.writes(v_st), v_before);
+  perform pg_temp.chk('T-ALERT', 'already_theirs queues no second alert', pg_temp.handed(v_st), 'ada');
 
   -- The holder hands it on, to someone Away.
   j := pg_temp.hand(v_st, 'ada', 'zar')::jsonb;
   perform pg_temp.chk('T-HAND', 'Ada (the holder) hands it to Zara, who is Away', (j->>'status') || '/' || (j->>'handed_to_name'), 'handed_off/Zara Bello');
   perform pg_temp.chk('T-HAND', 'Zara is the request''s first owner now', pg_temp.first_owner(v_card), 'zara.t4734@test.local');
+  perform pg_temp.chk('T-ALERT', 'the next hand-off alerts Zara (Away: the new owner is pushed anyway), not Ada again',
+    pg_temp.handed(v_st) || '/' || pg_temp.alerts_to(v_st, 'zar') || '/' || pg_temp.alerts_to(v_st, 'ada')
+    || '/' || (select string_agg(o.payload->>'push', ',') from public.notification_outbox o
+                where o.user_id = pg_temp.uid('zar') and o.payload->>'ticket_id' = v_st::text), 'ada,zar/1/1/true');
 end;
 $t$;
 
@@ -395,6 +438,7 @@ begin
   v := pg_temp.hand(v_st2, 'kun', 'ada');
   perform pg_temp.chk('T-REFUSE', 'a closed conversation is refused', v, 'ERR:PT409:ticket_closed:');
   perform pg_temp.chk('T-REFUSE', 'and nothing is written', pg_temp.writes(v_st2), v_before);
+  perform pg_temp.chk('T-ALERT', 'no refusal queued an alert', pg_temp.handed(v_st) || '/' || pg_temp.handed(v_st2), 'ada,zar/none');
 end;
 $t$;
 
@@ -409,6 +453,8 @@ begin
     (select count(*)::text from public.messages where conversation_id = v_conv and is_internal and content = 'Kunle Adeyemi handed this to Ada Obi.'), '1');
   perform pg_temp.chk('T-INTERNAL', 'no joined line (there is no host)',
     (select count(*)::text from public.messages where conversation_id = v_conv and message_type = 'system'), '0');
+  perform pg_temp.chk('T-ALERT', 'an internal hand-off pushes Ada once too, not Kunle',
+    pg_temp.handed(v_st) || '/' || pg_temp.alerts_to(v_st, 'kun'), 'ada/0');
 end;
 $t$;
 

@@ -21,7 +21,11 @@
 --    claimed_by_other), a repeat returns already_theirs and writes nothing.
 --    Writes a team-only note "{from} handed this to {to}.", tells the host
 --    "{to} from Mingla joined" (not on internal conversations), and the
---    request's owners follow through issue_4677_assignee_follow.
+--    request's owners follow through issue_4677_assignee_follow. The new
+--    owner gets one support alert (push on) through issue_3988_enqueue_alert,
+--    category business.support_ticket_reply with handed_off: true, so the
+--    push opens the thread in staff view and follows that category's
+--    preferences. Nothing is enqueued on already_theirs or a refusal.
 -- 4. issue_4734_support_teammates: the enabled rota minus the caller, with
 --    Available or Away, available first. Service role only.
 --
@@ -169,6 +173,7 @@ DECLARE
   st public.support_tickets;
   v_from_name text;
   v_to_name text;
+  v_note_id uuid;
 BEGIN
   IF p_ticket_id IS NULL OR p_from IS NULL OR p_to IS NULL THEN
     RAISE EXCEPTION 'ticket_from_and_to_required' USING ERRCODE = '22023';
@@ -209,8 +214,27 @@ BEGIN
   INSERT INTO public.messages (conversation_id, sender_id, content, message_type, is_internal,
                                sender_display_name_snapshot, sender_role_snapshot, created_at)
   VALUES (st.conversation_id, p_from, format('%s handed this to %s.', v_from_name, v_to_name), 'text', true,
-          v_from_name, 'Mingla Support', clock_timestamp());
+          v_from_name, 'Mingla Support', clock_timestamp())
+  RETURNING id INTO v_note_id;
   PERFORM public.issue_4677_joined_line(st.id, p_to);
+  -- The new owner's alert: the staff support type (push on, as the assignee
+  -- of a Host reply gets it), keyed by this hand-off's note so it is queued
+  -- once. Ids, subject and priority only.
+  PERFORM public.issue_3988_enqueue_alert(
+    'business.support_ticket_reply',
+    p_to,
+    'business.support_ticket_reply:handed:' || st.id::text || ':' || v_note_id::text,
+    jsonb_build_object(
+      'ticket_id', st.id,
+      'message_id', v_note_id,
+      'subject', st.subject,
+      'priority', st.priority,
+      'push', true,
+      'handed_off', true,
+      'deep_link', 'mingla-business://support/' || st.id::text,
+      'admin_link', public.issue_3988_admin_link('support_ticket', st.id)
+    )
+  );
   INSERT INTO public.support_audit_log (actor_user_id, action, ticket_id, metadata)
   VALUES (p_from, 'ticket_claimed', st.id, jsonb_build_object('handed_off', true, 'from', p_from, 'to', p_to));
 
@@ -221,7 +245,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.issue_4734_hand_support_ticket(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4734_hand_support_ticket(uuid, uuid, uuid) TO service_role;
 COMMENT ON FUNCTION public.issue_4734_hand_support_ticket(uuid, uuid, uuid) IS
-  '#4734: Hand to a teammate (service role only; the support-claim edge function passes the verified caller as p_from). The holder, or any staff member while nobody holds it, hands the conversation to an enabled rota teammate. PT409 claimed_by_other (DETAIL holder name) when a third person holds it, PT409 ticket_closed, 22023 cannot_hand_to_self / teammate_unavailable; a repeat returns already_theirs and writes nothing.';
+  '#4734: Hand to a teammate (service role only; the support-claim edge function passes the verified caller as p_from). The holder, or any staff member while nobody holds it, hands the conversation to an enabled rota teammate. PT409 claimed_by_other (DETAIL holder name) when a third person holds it, PT409 ticket_closed, 22023 cannot_hand_to_self / teammate_unavailable; a repeat returns already_theirs and writes nothing. A real hand-off queues one business.support_ticket_reply alert (push on, handed_off) for the new owner only.';
 
 -- ─────────────────────────────────────────────────────────────────────────
 -- 4. Teammates for the Hand to a teammate sheet

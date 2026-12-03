@@ -220,14 +220,39 @@ Deno.test("both new actions run after the staff check, as the verified caller", 
   assertStringIncludes(code, 'admin.rpc("claim_support_ticket", {');
 });
 
-Deno.test("no push to the new owner is built yet; the seam is named", () => {
-  assertStringIncludes(
-    source,
-    "Seam (#4734, held for Seth): a push to the new owner goes here",
-  );
+Deno.test("the new owner's push is queued by the hand-off function, never from here", async () => {
+  // One alert per real hand-off, in the same transaction as the hand-off
+  // (proven by the pg17 suite, T-ALERT); this function adds no second send.
   assert(
     !code.includes("notify-support"),
     "support-claim sends no notification",
   );
+  assert(!code.includes("enqueue_alert"), "no alert is queued from the edge");
   assert(!code.includes("support_assigned"), "no notification type is used");
+  const migration = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20290101044734_issue_4734_support_handoff_and_send_keys.sql",
+      import.meta.url,
+    ),
+  );
+  const fn = migration.slice(
+    migration.indexOf("FUNCTION public.issue_4734_hand_support_ticket"),
+    migration.indexOf(
+      "REVOKE ALL ON FUNCTION public.issue_4734_hand_support_ticket",
+    ),
+  );
+  const enqueue = fn.indexOf("PERFORM public.issue_3988_enqueue_alert(");
+  assert(
+    enqueue > fn.indexOf("'already_theirs'"),
+    "queued after the already_theirs return",
+  );
+  assert(
+    enqueue > fn.indexOf("'claimed_by_other'"),
+    "queued after every refusal",
+  );
+  assertStringIncludes(
+    fn.slice(enqueue),
+    "'business.support_ticket_reply',\n    p_to,",
+  );
+  assertStringIncludes(fn.slice(enqueue), "'handed_off', true");
 });
