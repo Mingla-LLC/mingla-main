@@ -312,11 +312,18 @@ async function postResponses(
 }
 
 /**
- * An incomplete response is accepted only when it stopped at the output cap.
- * A content filter is a refusal, and any other reason is not an answer; both
- * carry the billed usage so the router charges them and fails over.
+ * A failed response is never an answer, and an incomplete one is accepted
+ * only when it stopped at the output cap. A content filter is a refusal, and
+ * any other reason is not an answer; all carry the billed usage so the router
+ * charges them and fails over.
  */
-function rejectIncomplete(response: OpenAIResponse, usage: GeminiUsage): void {
+function rejectUnfinished(response: OpenAIResponse, usage: GeminiUsage): void {
+  if (response.status === "failed") {
+    throw ariProviderError("openai", "http", "OpenAI response failed", {
+      detail: JSON.stringify(response.error ?? {}).slice(0, 500),
+      usage,
+    });
+  }
   if (response.status !== "incomplete") return;
   const reason = response.incomplete_details?.reason;
   if (reason === "max_output_tokens") return;
@@ -454,13 +461,7 @@ export async function callOpenAIAri(
   }
   // Billed even when the response is rejected below.
   const usage = usageOf(args.model, payload);
-  if (payload.status === "failed") {
-    throw ariProviderError("openai", "http", "OpenAI response failed", {
-      detail: JSON.stringify(payload.error ?? {}).slice(0, 500),
-      usage,
-    });
-  }
-  rejectIncomplete(payload, usage);
+  rejectUnfinished(payload, usage);
   const { text, toolCalls } = readOutput(payload, usage);
   const truncated = payload.status === "incomplete" &&
     payload.incomplete_details?.reason === "max_output_tokens";
@@ -526,7 +527,7 @@ export async function callOpenAIStructured(
   }, args.signal);
   const payload = await response.json() as OpenAIResponse;
   const usage = usageOf(args.model, payload);
-  rejectIncomplete(payload, usage);
+  rejectUnfinished(payload, usage);
   const { text } = readOutput(payload, usage);
   if (!text) {
     throw ariProviderError("openai", "empty", "OpenAI returned no JSON", {

@@ -1443,3 +1443,58 @@ Deno.test("multi-model: the writer is known before its first word, and updated o
     assertEquals(writers, ["gemini"]);
   });
 });
+
+// ── review fixes: failed structured responses, failover after a used-up
+//    same-model retry budget ──────────────────────────────────────────────
+
+Deno.test("multi-model: an OpenAI structured response marked failed is never the answer", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? json({
+          model: "gpt-6.2-sol",
+          status: "failed",
+          error: { code: "server_error" },
+          output: [{
+            type: "message",
+            content: [{ type: "output_text", text: '{"claims":["wrong"]}' }],
+          }],
+          usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110 },
+        })
+        : geminiJson(),
+    async (seen) => {
+      const result = await callGeminiStructured({
+        systemPrompt: "check",
+        contents: USER_ONLY,
+        responseSchema: { type: "OBJECT", properties: {} },
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      assertEquals(result.value, {});
+      assertEquals(seen.length, 2);
+    },
+  );
+});
+
+Deno.test("multi-model: Gemini still answers when the same-model retry budget is spent", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? json({ error: { code: "server_error" } }, 500)
+        : geminiOk(),
+    async (seen) => {
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+        // Too little turn left to ask a model again, but Gemini's share of
+        // this call was reserved when the attempts were split.
+        canRetry: () => false,
+      });
+      assertEquals(result.textResponse, "From Gemini.");
+      assertEquals(seen.length, 2);
+    },
+  );
+});

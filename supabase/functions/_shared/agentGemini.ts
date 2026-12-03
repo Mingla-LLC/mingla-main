@@ -1313,7 +1313,9 @@ async function callAriModelChain(
       // Words this provider already streamed belong to an answer that will
       // not be finished; the next provider starts the draft over.
       if (streamed) await args.onStreamRetry?.();
-      if (!(args.canRetry?.() ?? true)) throw withSpentUsage(error, spent);
+      // No canRetry gate here: that budget is for asking the same model
+      // again. Each later model's time was reserved when the attempts were
+      // split, and attemptSignal skips any that would get under a second.
     }
   }
   throw withSpentUsage(
