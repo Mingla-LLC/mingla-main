@@ -51,8 +51,14 @@ describe("#4691 hotel wording", () => {
   });
 
   test("the Features panel's pre-approval notes (SC-10)", () => {
-    expect(panelApprovalNote("room_service")).toBe("Switches on when Mingla approves this venue.");
-    expect(panelApprovalNote("table_ordering")).toBe("Available once Mingla approves this venue.");
+    // Room service follows Menu, like the wizard (D1: Menu off at approval -> no Room service).
+    expect(panelApprovalNote("room_service", true)).toBe("Switches on when Mingla approves this venue.");
+    expect(panelApprovalNote("room_service", false)).toBe(
+      "Needs Menu. Switch Menu on to get Room service when Mingla approves this venue.",
+    );
+    // Table ordering keeps its note whatever Menu is.
+    expect(panelApprovalNote("table_ordering", true)).toBe("Available once Mingla approves this venue.");
+    expect(panelApprovalNote("table_ordering", false)).toBe("Available once Mingla approves this venue.");
   });
 
   test("a restaurant's line is unchanged in shape", () => {

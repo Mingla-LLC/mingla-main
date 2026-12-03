@@ -1142,7 +1142,8 @@
         "mingla-business/src/services/stayInventoryService.ts",
         "mingla-business/src/types/stayInventory.ts",
         "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql",
-        "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql"
+        "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql",
+        "supabase/migrations/20281229004691_issue_4691_room_service_on_approval.sql"
       ]
     },
     {
@@ -4421,7 +4422,8 @@
         "mingla-business/src/components/venue/claim/ClaimStepPrice.tsx",
         "supabase/functions/run-business-place-authoring-pipeline/index.ts",
         "mingla-business/src/components/brand/VenueCategoryPicker.tsx",
-        "mingla-business/src/utils/stayDefaultHours.ts"
+        "mingla-business/src/utils/stayDefaultHours.ts",
+        "mingla-business/app/venue/create.tsx"
       ]
     },
     {
