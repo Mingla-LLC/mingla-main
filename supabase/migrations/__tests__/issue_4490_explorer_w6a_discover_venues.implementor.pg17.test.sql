@@ -64,7 +64,7 @@ ON CONFLICT (flag_key) DO UPDATE SET is_enabled = true;
 -- unless said otherwise.
 --   rest     restaurant, in the city (oldest)
 --   club40   club, 40 km away, another city name (inside the 50 km radius)
---   clubnow  club, in the city, an event running now (on today)
+--   clubnow  club, in the city, an event starting soon (on today)
 --   far      restaurant, 120 km away, another city (absent)
 --   pending  restaurant, unverified (absent)
 --   internal restaurant of an internal brand (absent)
@@ -198,15 +198,25 @@ FROM generate_series(1, 5) d;
 -- Stays stays off until the Venues switch is on (X-1 reads the city context with no supply).
 INSERT INTO public.feature_flags (flag_key, is_enabled) VALUES ('STAY_PUBLIC_PAGES', false)
 ON CONFLICT (flag_key) DO UPDATE SET is_enabled = false;
--- clubnow: a public event running now (started 30 minutes ago, ends in 4 hours).
--- Not "starting in an hour": "on today" reaches only the next 05:00 in the venue's
--- zone, so between 04:00 and 05:00 Lagos an event an hour away fell outside it and
--- K-1 failed nightly (main, 3 Dec 2026, 04:19 Lagos). A running event is always on.
+-- clubnow: a public event starting soon and always inside "on today".
+-- "On today" reaches only the next 05:00 in the venue's zone, so a fixed
+-- "in an hour" fell outside it between 04:00 and 05:00 Lagos and K-1 failed
+-- nightly (main, 3 Dec 2026, 04:19 Lagos). It starts in an hour, or halfway to
+-- that 05:00 when it is nearer (now() is fixed for this one transaction), and
+-- stays upcoming so K-5 still reads its on-today start.
 INSERT INTO public.events (id, brand_id, title, slug, event_type, visibility, status, timezone, currency, venue_id)
 VALUES ('44947000-0000-4000-e000-000000000001', '44947000-0000-4000-9000-000000000010', 'Club night W6a', 'w6a-club-night',
         'event', 'public', 'scheduled', 'Africa/Lagos', 'NGN', '44947000-0000-4000-b000-000000000003');
 INSERT INTO public.event_dates (event_id, start_at, end_at, timezone, is_master)
-VALUES ('44947000-0000-4000-e000-000000000001', now() - interval '30 minutes', now() + interval '4 hours', 'Africa/Lagos', true);
+SELECT '44947000-0000-4000-e000-000000000001', s.start_at, s.start_at + interval '4 hours', 'Africa/Lagos', true
+FROM (
+  SELECT now() + least(interval '1 hour', (w.until - now()) / 2) AS start_at
+  FROM (
+    SELECT (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') + interval '5 hours'
+            + CASE WHEN (now() AT TIME ZONE 'Africa/Lagos')::time >= time '05:00'
+                   THEN interval '1 day' ELSE interval '0' END) AT TIME ZONE 'Africa/Lagos' AS until
+  ) w
+) s;
 
 SELECT public.t4490w6a_ok(
   (SELECT bool_and(public.issue_4490_venue_is_bookable(venue)) FROM t4490w6a_fx WHERE k IN ('rest', 'club40', 'clubnow', 'far', 'internal', 'stayboth', 'staypass', 'stayhidden'))
