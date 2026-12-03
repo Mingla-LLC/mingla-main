@@ -18121,6 +18121,7 @@
         "supabase/migrations/20281225004677_issue_4677_work_board_cost.sql",
         "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql",
         "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql",
+        "supabase/migrations/20281230004656_issue_4656_mms_to_book.sql",
         "supabase/migrations/20281231004691_issue_4691_room_service_on_approval.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
@@ -20184,6 +20185,7 @@
         "supabase/migrations/20281225004677_issue_4677_work_board_cost.sql",
         "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql",
         "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql",
+        "supabase/migrations/20281230004656_issue_4656_mms_to_book.sql",
         "supabase/migrations/20281231004691_issue_4691_room_service_on_approval.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -22326,6 +22328,8 @@
         "supabase/migrations/__tests__/issue_4640_embedded_scheduler.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4640_host_demo_conversion.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4640_host_demo_conversion.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4656_mms_to_book.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4656_mms_to_book.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.tester.adversarial.pg17.test.sql",
@@ -26388,6 +26392,7 @@
         "supabase/migrations/20281225004677_issue_4677_work_board_cost.sql",
         "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql",
         "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql",
+        "supabase/migrations/20281230004656_issue_4656_mms_to_book.sql",
         "supabase/migrations/20281231004691_issue_4691_room_service_on_approval.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -28530,6 +28535,8 @@
         "supabase/migrations/__tests__/issue_4640_embedded_scheduler.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4640_host_demo_conversion.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4640_host_demo_conversion.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4656_mms_to_book.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4656_mms_to_book.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4677_requests_in_work.tester.adversarial.pg17.test.sql",
@@ -55868,5 +55875,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "d787f6c62248457140ed8a0a6f66df80f4780743235f08500693c9c9c172aca6"
+  "phase3eContractSha256": "3365e82338301a5a4535aa557ea91848cb19d5b6a6c708745ddca1adca09c012"
 }

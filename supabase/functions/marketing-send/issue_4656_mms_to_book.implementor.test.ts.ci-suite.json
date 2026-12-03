@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/marketing-send/issue_4656_mms_to_book.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4656-marketing-send-mms-to-book",
+  "profile": "deno-2-unit"
+}

@@ -436,3 +436,105 @@ export function smsPriceStalenessAlert(
     ],
   };
 }
+
+// ---------------------------------------------------------------------------
+// #4656 — picture texts (MMS).
+//
+// Twilio's Pricing API has no MMS price, so public.mms_country_prices is kept
+// by hand from Twilio's public pricing pages: the base MMS price plus the
+// HIGHEST carrier fee, per message (not per segment), so a quote never
+// under-states the cost. A country with a row gets the photo inside the text;
+// every other country (Nigeria included: Termii carries no media) gets the
+// words plus a "See the photo" link, priced as a normal SMS.
+// ---------------------------------------------------------------------------
+
+export const MMS_PRICE_TABLE = "mms_country_prices";
+/** Every MMS rate id starts with this; the send reads the sealed ids back. */
+export const MMS_RATE_ID_PREFIX = "twilio-mms-";
+
+/** One per-message MMS price (same money shape as an SMS rate). */
+export interface MmsRateV1 extends Omit<SmsRateV1, "unit"> {
+  unit: "mms_message";
+}
+
+/**
+ * Rows → MMS rates. Only Twilio, only a mapped non-NG country, one per
+ * country; a malformed row is left out (that country gets the photo link).
+ */
+export function mmsRatesFromRows(rows: unknown): MmsRateV1[] {
+  if (!Array.isArray(rows)) return [];
+  const out: MmsRateV1[] = [];
+  for (const raw of rows) {
+    const row = raw as Partial<SmsCountryPriceRow> | null;
+    if (
+      typeof row?.country !== "string" ||
+      // orch-strict-grep-allow stripe-country-out-of-scope — SMS/MMS pricing: Termii carries Nigeria's texts and has no picture texts; not a Stripe country.
+      row.country === "NG" ||
+      !MAPPED_COUNTRIES.includes(row.country) ||
+      row.provider !== "twilio" ||
+      smsProviderForCountry(row.country) !== "twilio" ||
+      typeof row.currency !== "string" || !/^[A-Z]{3}$/.test(row.currency) ||
+      !Number.isSafeInteger(row.minor_numerator) ||
+      (row.minor_numerator as number) <= 0 ||
+      !Number.isSafeInteger(row.minor_denominator) ||
+      (row.minor_denominator as number) <= 0 ||
+      typeof row.fetched_at !== "string" ||
+      !Number.isFinite(Date.parse(row.fetched_at)) ||
+      out.some((rate) => rate.country === row.country)
+    ) {
+      continue;
+    }
+    const at = new Date(Date.parse(row.fetched_at)).toISOString();
+    out.push({
+      rateId: `${MMS_RATE_ID_PREFIX}${row.country.toLowerCase()}-${at}`,
+      provider: "twilio",
+      country: row.country,
+      currency: row.currency,
+      unit: "mms_message",
+      minorNumerator: row.minor_numerator as number,
+      minorDenominator: row.minor_denominator as number,
+      effectiveAt: at,
+      expiresAt: NEVER,
+      sourceReference: `mms:${row.source ?? "unknown"}:${
+        row.source_reference ?? ""
+      }`,
+    });
+  }
+  return out;
+}
+
+/**
+ * Read the MMS prices. Unreadable or empty → [] (no country gets the photo
+ * inside the text; everyone gets the link). Never fails an SMS quote.
+ */
+export async function loadMmsRates(db: Db): Promise<MmsRateV1[]> {
+  try {
+    const { data, error } = await db
+      .from(MMS_PRICE_TABLE)
+      .select(
+        "country, provider, currency, minor_numerator, minor_denominator, source, source_reference, fetched_at",
+      );
+    if (error) return [];
+    return mmsRatesFromRows(data);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The countries a SEALED quote priced as a picture text: the MMS rate ids it
+ * sealed in ratebook_ids. The send attaches the photo only to these.
+ */
+export function mmsCountriesFromRateIds(rateIds: unknown): Set<string> {
+  const out = new Set<string>();
+  if (!Array.isArray(rateIds)) return out;
+  for (const id of rateIds) {
+    if (typeof id !== "string" || !id.startsWith(MMS_RATE_ID_PREFIX)) continue;
+    const country = id.slice(MMS_RATE_ID_PREFIX.length, MMS_RATE_ID_PREFIX.length + 2);
+    if (/^[a-z]{2}$/.test(country)) out.add(country.toUpperCase());
+  }
+  return out;
+}
+
+/** Older than this, an MMS price is still used but alerted on. */
+export const MMS_PRICE_STALE_MS = 90 * 24 * 60 * 60 * 1000;
