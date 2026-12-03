@@ -30,10 +30,11 @@ import type {
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
 import {
+  ariAttemptController,
   ariProviderEffort,
   ariProviderError,
   ariProviderMaxOutputTokens,
-  startIdlePulse,
+  awaitWithPulse,
 } from "./ariProviderCommon.ts";
 import {
   decodeTextAttachment,
@@ -245,14 +246,14 @@ async function postChat(
   return payload;
 }
 
-function refusalCheck(completion: ChatCompletion): void {
+function refusalCheck(completion: ChatCompletion, usage: GeminiUsage): void {
   const choice = completion.choices?.[0];
   if (choice?.finish_reason === "content_filter" || choice?.message?.refusal) {
     throw ariProviderError(
       "amazon",
       "refusal",
       "Amazon Ergo declined the request",
-      { detail: choice?.message?.refusal?.slice(0, 200) ?? undefined },
+      { detail: choice?.message?.refusal?.slice(0, 200) ?? undefined, usage },
     );
   }
 }
@@ -280,14 +281,23 @@ export async function callAmazonAri(
     reasoning_effort: ariProviderEffort(args.thinkingLevel),
     max_completion_tokens: ariProviderMaxOutputTokens(args.maxOutputTokens),
   };
-  const pulse = startIdlePulse(args.onStreamPulse);
+  const attempt = ariAttemptController(args.signal);
   let completion: ChatCompletion;
   try {
-    completion = await postChat(deps, body, args.signal);
-  } finally {
-    pulse.stop();
+    completion = await awaitWithPulse(
+      postChat(deps, body, attempt.signal),
+      args.onStreamPulse,
+    );
+  } catch (error) {
+    // Stop the request whatever ended the wait, the caller's callbacks
+    // included.
+    attempt.abort(error);
+    if (args.signal?.aborted) throw args.signal.reason ?? error;
+    throw error;
   }
-  refusalCheck(completion);
+  // Billed even when the response is rejected below.
+  const usage = usageOf(args.model, completion);
+  refusalCheck(completion, usage);
   const choice = completion.choices?.[0];
   const toolCalls: GeminiToolCall[] = [];
   for (const call of choice?.message?.tool_calls ?? []) {
@@ -297,6 +307,7 @@ export async function callAmazonAri(
         "amazon",
         "malformed",
         "Amazon Ergo returned a tool call with no name",
+        { usage },
       );
     }
     let parsed: unknown;
@@ -307,6 +318,7 @@ export async function callAmazonAri(
         "amazon",
         "malformed",
         "Amazon Ergo returned tool arguments that are not JSON",
+        { usage },
       );
     }
     toolCalls.push({
@@ -321,6 +333,7 @@ export async function callAmazonAri(
       "amazon",
       "malformed",
       "Amazon Ergo's tool call was cut off at the output cap",
+      { usage },
     );
   }
   const content = choice?.message?.content ?? "";
@@ -330,7 +343,7 @@ export async function callAmazonAri(
       "amazon",
       "empty",
       "Amazon Ergo returned no usable content",
-      { detail: `finish_reason=${choice?.finish_reason ?? "none"}` },
+      { detail: `finish_reason=${choice?.finish_reason ?? "none"}`, usage },
     );
   }
   // Only a reply that passed every check reaches the live stream.
@@ -339,7 +352,7 @@ export async function callAmazonAri(
     textResponse,
     toolCalls,
     toolCall: toolCalls.at(-1),
-    usage: usageOf(args.model, completion),
+    usage,
     finishReason: choice?.finish_reason === "length" ? "MAX_TOKENS" : "STOP",
     attemptCount: 1,
     provider: "amazon",
@@ -376,10 +389,13 @@ export async function callAmazonStructured(
       },
     },
   }, args.signal);
-  refusalCheck(completion);
+  const usage = usageOf(args.model, completion);
+  refusalCheck(completion, usage);
   const text = completion.choices?.[0]?.message?.content?.trim() ?? "";
   if (!text) {
-    throw ariProviderError("amazon", "empty", "Amazon Ergo returned no JSON");
+    throw ariProviderError("amazon", "empty", "Amazon Ergo returned no JSON", {
+      usage,
+    });
   }
   let value: unknown;
   try {
@@ -389,7 +405,8 @@ export async function callAmazonStructured(
       "amazon",
       "malformed",
       "Amazon Ergo returned invalid JSON",
+      { usage },
     );
   }
-  return { value, usage: usageOf(args.model, completion) };
+  return { value, usage };
 }

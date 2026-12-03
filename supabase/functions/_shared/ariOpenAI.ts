@@ -19,11 +19,11 @@ import type {
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
 import {
+  ariAttemptController,
   ariProviderEffort,
   ariProviderError,
   ariProviderMaxOutputTokens,
-  orderedChunkSink,
-  startIdlePulse,
+  awaitWithPulse,
 } from "./ariProviderCommon.ts";
 import {
   decodeTextAttachment,
@@ -188,8 +188,8 @@ export function parseOpenAISseFrames(input: string): {
 
 async function readStream(
   response: Response,
-  onChunk: (delta: string) => void,
-  touch: () => void,
+  onChunk: (delta: string) => void | Promise<void>,
+  onPulse: (() => void | Promise<void>) | undefined,
 ): Promise<OpenAIResponse> {
   if (!response.body) {
     throw ariProviderError(
@@ -202,12 +202,15 @@ async function readStream(
   const decoder = new TextDecoder();
   let wire = "";
   let final: OpenAIResponse | null = null;
-  const consume = (event: Record<string, unknown>) => {
+  // Each chunk is awaited where it is read, as the Gemini reader does: a
+  // failing callback (Stop, a lost attempt) cancels the stream at once and
+  // nothing is left queued to land in a later draft.
+  const consume = async (event: Record<string, unknown>) => {
     const type = event.type;
     if (
       type === "response.output_text.delta" && typeof event.delta === "string"
     ) {
-      onChunk(event.delta);
+      if (event.delta) await onChunk(event.delta);
     } else if (
       type === "response.completed" || type === "response.incomplete" ||
       type === "response.failed"
@@ -221,17 +224,18 @@ async function readStream(
   };
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await awaitWithPulse(reader.read(), onPulse);
       if (done) break;
-      touch();
       wire += decoder.decode(value, { stream: true });
       const parsed = parseOpenAISseFrames(wire);
       wire = parsed.remainder;
-      parsed.events.forEach(consume);
+      for (const event of parsed.events) await consume(event);
     }
     wire += decoder.decode();
     if (wire.trim()) {
-      parseOpenAISseFrames(`${wire}\n\n`).events.forEach(consume);
+      for (const event of parseOpenAISseFrames(`${wire}\n\n`).events) {
+        await consume(event);
+      }
     }
   } catch (error) {
     await reader.cancel(error).catch(() => undefined);
@@ -295,7 +299,7 @@ async function postResponses(
   return response;
 }
 
-function readOutput(response: OpenAIResponse): {
+function readOutput(response: OpenAIResponse, usage: GeminiUsage): {
   text: string | undefined;
   toolCalls: GeminiToolCall[];
 } {
@@ -309,6 +313,7 @@ function readOutput(response: OpenAIResponse): {
             "openai",
             "refusal",
             "OpenAI declined the request",
+            { usage },
           );
         }
         if (part.type === "output_text" && typeof part.text === "string") {
@@ -324,6 +329,7 @@ function readOutput(response: OpenAIResponse): {
           "openai",
           "malformed",
           "OpenAI returned unparseable tool arguments",
+          { usage },
         );
       }
       toolCalls.push({
@@ -389,29 +395,35 @@ export async function callOpenAIAri(
       : {}),
     ...(args.onTextChunk ? { stream: true } : {}),
   };
-  const pulse = startIdlePulse(args.onStreamPulse);
-  const sink = orderedChunkSink(args.onTextChunk);
+  const attempt = ariAttemptController(args.signal);
   let payload: OpenAIResponse;
   try {
-    const response = await postResponses(deps, body, args.signal);
-    if (args.onTextChunk) {
-      payload = await readStream(response, sink.push, pulse.touch);
-      await sink.drain();
-    } else {
-      payload = await response.json() as OpenAIResponse;
-    }
+    const response = await awaitWithPulse(
+      postResponses(deps, body, attempt.signal),
+      args.onStreamPulse,
+    );
+    payload = args.onTextChunk
+      ? await readStream(response, args.onTextChunk, args.onStreamPulse)
+      : await awaitWithPulse(
+        response.json() as Promise<OpenAIResponse>,
+        args.onStreamPulse,
+      );
   } catch (error) {
+    // Stop the request whatever ended the wait, the caller's callbacks
+    // included.
+    attempt.abort(error);
     if (args.signal?.aborted) throw args.signal.reason ?? error;
     throw error;
-  } finally {
-    pulse.stop();
   }
+  // Billed even when the response is rejected below.
+  const usage = usageOf(args.model, payload);
   if (payload.status === "failed") {
     throw ariProviderError("openai", "http", "OpenAI response failed", {
       detail: JSON.stringify(payload.error ?? {}).slice(0, 500),
+      usage,
     });
   }
-  const { text, toolCalls } = readOutput(payload);
+  const { text, toolCalls } = readOutput(payload, usage);
   const truncated = payload.status === "incomplete" &&
     payload.incomplete_details?.reason === "max_output_tokens";
   if (truncated && toolCalls.length > 0) {
@@ -419,6 +431,7 @@ export async function callOpenAIAri(
       "openai",
       "malformed",
       "OpenAI's tool call was cut off at the output cap",
+      { usage },
     );
   }
   if (!text && toolCalls.length === 0) {
@@ -428,6 +441,7 @@ export async function callOpenAIAri(
       "OpenAI returned no usable content",
       {
         detail: `status=${payload.status ?? "unknown"}`,
+        usage,
       },
     );
   }
@@ -435,7 +449,7 @@ export async function callOpenAIAri(
     textResponse: text,
     toolCalls,
     toolCall: toolCalls.at(-1),
-    usage: usageOf(args.model, payload),
+    usage,
     finishReason: truncated ? "MAX_TOKENS" : "STOP",
     attemptCount: 1,
     provider: "openai",
@@ -473,9 +487,12 @@ export async function callOpenAIStructured(
     },
   }, args.signal);
   const payload = await response.json() as OpenAIResponse;
-  const { text } = readOutput(payload);
+  const usage = usageOf(args.model, payload);
+  const { text } = readOutput(payload, usage);
   if (!text) {
-    throw ariProviderError("openai", "empty", "OpenAI returned no JSON");
+    throw ariProviderError("openai", "empty", "OpenAI returned no JSON", {
+      usage,
+    });
   }
   let value: unknown;
   try {
@@ -485,7 +502,8 @@ export async function callOpenAIStructured(
       "openai",
       "malformed",
       "OpenAI returned invalid JSON",
+      { usage },
     );
   }
-  return { value, usage: usageOf(args.model, payload) };
+  return { value, usage };
 }

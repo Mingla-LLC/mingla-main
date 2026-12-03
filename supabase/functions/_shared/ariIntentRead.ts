@@ -20,6 +20,7 @@
  * MINGLA-INVARIANT: I-ARI-INTENT-READ-FAILS-SOFT | issue #3355 | The turn's intent read is one strictly validated structured call bounded by ARI_INTENT_READ_TIMEOUT_MS; any failure, timeout, invalid shape, low confidence or injection flag yields the classifier-hint read, and the read never produces host-facing text or bypasses a deterministic safety reply. Enforced by supabase/functions/_shared/__tests__/issue_3355_wave_e_intent_read.implementor.test.ts and issue_3355_wave_e_safety.implementor.test.ts
  */
 
+import { markAriSignalDeadline } from "./ariModelDeadline.ts";
 import type { ReadinessAction } from "./readinessCatalog.ts";
 import {
   classifyOfferingIntent,
@@ -875,6 +876,7 @@ export async function readAriIntent(args: {
   if (args.skip) return fallback(args.skip, 0);
   const timeoutMs = args.timeoutMs ?? ARI_INTENT_READ_TIMEOUT_MS;
   const controller = new AbortController();
+  markAriSignalDeadline(controller.signal, Date.now() + timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let raw: unknown;
   try {

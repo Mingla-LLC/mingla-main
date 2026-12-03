@@ -2,7 +2,7 @@
 // the error shape agent-chat already understands, effort and output sizing,
 // and the idle pulse that keeps the live stream warm.
 
-import type { GeminiError } from "./agentGemini.ts";
+import type { GeminiError, GeminiUsage } from "./agentGemini.ts";
 import type { AiProvider } from "./aiModels.ts";
 
 export type AriProviderErrorKind = GeminiError["kind"] | "refusal";
@@ -12,19 +12,22 @@ export interface AriProviderError extends Error {
   provider: AiProvider;
   status?: number;
   detail?: string;
+  /** What the provider billed for a response that was then rejected. */
+  usage?: GeminiUsage;
 }
 
 export function ariProviderError(
   provider: AiProvider,
   kind: AriProviderErrorKind,
   message: string,
-  extra: { status?: number; detail?: string } = {},
+  extra: { status?: number; detail?: string; usage?: GeminiUsage } = {},
 ): AriProviderError {
   const error = new Error(message) as AriProviderError;
   error.kind = kind;
   error.provider = provider;
   if (extra.status !== undefined) error.status = extra.status;
   if (extra.detail !== undefined) error.detail = extra.detail;
+  if (extra.usage !== undefined) error.usage = extra.usage;
   return error;
 }
 
@@ -100,48 +103,56 @@ export function ariProviderMaxOutputTokens(
   return visible + ARI_PROVIDER_REASONING_HEADROOM_TOKENS;
 }
 
-// ── Idle pulse ─────────────────────────────────────────────────────────────
+// ── Waiting with a pulse ───────────────────────────────────────────────────
+
+/** Same idle gap as the Gemini stream reader. */
+export const ARI_PROVIDER_PULSE_IDLE_MS = 700;
 
 /**
- * Call `onPulse` whenever nothing has arrived for 700 ms, matching the Gemini
- * stream reader, so the host's waiting state keeps moving on every provider.
- * Returns `touch` (call on every chunk) and `stop` (always call in finally).
+ * Await `promise`, calling `onPulse` after every 700 ms with nothing settled,
+ * like the Gemini stream reader, so the host's waiting state keeps moving on
+ * every provider. `onPulse` is awaited and its failure is thrown at once:
+ * that is how Ari's Stop and attempt-ownership checks end a call, so the
+ * caller must cancel the request it was waiting on. A rejection of the
+ * abandoned promise is absorbed.
  */
-export function startIdlePulse(
+export async function awaitWithPulse<T>(
+  promise: Promise<T>,
   onPulse: (() => void | Promise<void>) | undefined,
-): { touch: () => void; stop: () => void } {
-  if (!onPulse) return { touch: () => {}, stop: () => {} };
-  let last = Date.now();
-  const timer = setInterval(() => {
-    if (Date.now() - last >= 700) {
-      last = Date.now();
-      void Promise.resolve().then(onPulse).catch(() => undefined);
-    }
-  }, 250);
-  return {
-    touch: () => {
-      last = Date.now();
-    },
-    stop: () => clearInterval(timer),
-  };
+): Promise<T> {
+  if (!onPulse) return await promise;
+  promise.catch(() => undefined);
+  while (true) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      promise.then((value) => ({ settled: true as const, value })),
+      new Promise<{ settled: false }>((resolve) => {
+        timer = setTimeout(
+          () => resolve({ settled: false }),
+          ARI_PROVIDER_PULSE_IDLE_MS,
+        );
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    });
+    if (outcome.settled) return outcome.value;
+    await onPulse();
+  }
 }
 
-/** Chunks may be async; keep them in order without blocking the reader. */
-export function orderedChunkSink(
-  onTextChunk: ((chunk: string) => void | Promise<void>) | undefined,
-): { push: (chunk: string) => void; drain: () => Promise<void> } {
-  let chain: Promise<void> = Promise.resolve();
-  let failure: unknown = null;
+/**
+ * A signal that aborts with the caller's signal, and that the adapter can
+ * abort itself when a callback fails, so the provider request stops at once.
+ */
+export function ariAttemptController(parent: AbortSignal | undefined): {
+  signal: AbortSignal;
+  abort: (reason: unknown) => void;
+} {
+  const local = new AbortController();
   return {
-    push: (chunk: string) => {
-      if (!onTextChunk || !chunk) return;
-      chain = chain.then(() => onTextChunk(chunk)).catch((error) => {
-        failure ??= error;
-      });
-    },
-    drain: async () => {
-      await chain;
-      if (failure) throw failure;
+    signal: parent ? AbortSignal.any([parent, local.signal]) : local.signal,
+    abort: (reason) => {
+      if (!local.signal.aborted) local.abort(reason);
     },
   };
 }

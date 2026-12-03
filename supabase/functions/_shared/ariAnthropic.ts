@@ -28,11 +28,11 @@ import type {
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
 import {
+  ariAttemptController,
   ariProviderEffort,
   ariProviderError,
   ariProviderMaxOutputTokens,
-  orderedChunkSink,
-  startIdlePulse,
+  awaitWithPulse,
 } from "./ariProviderCommon.ts";
 import {
   decodeTextAttachment,
@@ -235,25 +235,43 @@ export async function callAnthropicAri(
     ...fallbackParams(args.model),
   };
   const sdk = client(deps);
-  const pulse = startIdlePulse(args.onStreamPulse);
-  const sink = orderedChunkSink(args.onTextChunk);
+  const attempt = ariAttemptController(args.signal);
   const started = Date.now();
   let message: Anthropic.Beta.BetaMessage;
+  let stream: ReturnType<typeof sdk.beta.messages.stream> | undefined;
   try {
     if (args.onTextChunk) {
-      const stream = sdk.beta.messages.stream(params, { signal: args.signal });
-      stream.on("text", (delta) => {
-        pulse.touch();
-        sink.push(delta);
+      // Events are read one at a time and each text delta is awaited where it
+      // arrives, as the Gemini reader does: a failing callback (Stop, a lost
+      // attempt) aborts the stream at once and nothing is left queued to land
+      // in a later draft.
+      stream = sdk.beta.messages.stream(params, {
+        signal: attempt.signal,
       });
+      const events: AsyncIterator<Anthropic.Beta.BetaRawMessageStreamEvent> =
+        stream[Symbol.asyncIterator]();
+      while (true) {
+        const next = await awaitWithPulse(events.next(), args.onStreamPulse);
+        if (next.done) break;
+        const event = next.value;
+        if (
+          event.type === "content_block_delta" &&
+          event.delta.type === "text_delta" && event.delta.text
+        ) {
+          await args.onTextChunk(event.delta.text);
+        }
+      }
       message = await stream.finalMessage();
-      await sink.drain();
     } else {
-      message = await sdk.beta.messages.create(params, {
-        signal: args.signal,
-      });
+      message = await awaitWithPulse(
+        sdk.beta.messages.create(params, { signal: attempt.signal }),
+        args.onStreamPulse,
+      );
     }
   } catch (error) {
+    attempt.abort(error);
+    // The abandoned stream settles as aborted; nothing may be left unhandled.
+    stream?.finalMessage().catch(() => undefined);
     void recordApiCall(
       "anthropic",
       false,
@@ -267,10 +285,10 @@ export async function callAnthropicAri(
         : undefined,
     );
     wrapError(error, args.signal);
-  } finally {
-    pulse.stop();
   }
   void recordApiCall("anthropic", true, Date.now() - started, 200);
+  // Billed even when the response is rejected below.
+  const usage = usageOf(args.model, message);
 
   // Read the stop reason before the content.
   if (message.stop_reason === "refusal") {
@@ -280,6 +298,7 @@ export async function callAnthropicAri(
       "Claude declined the request",
       {
         detail: message.stop_details?.category ?? undefined,
+        usage,
       },
     );
   }
@@ -303,6 +322,7 @@ export async function callAnthropicAri(
       "anthropic",
       "malformed",
       "Claude's tool call was cut off at the output cap",
+      { usage },
     );
   }
   const textResponse = text.join("").trim() ? text.join("") : undefined;
@@ -313,6 +333,7 @@ export async function callAnthropicAri(
       "Claude returned no usable content",
       {
         detail: `stop_reason=${message.stop_reason}`,
+        usage,
       },
     );
   }
@@ -320,7 +341,7 @@ export async function callAnthropicAri(
     textResponse,
     toolCalls,
     toolCall: toolCalls.at(-1),
-    usage: usageOf(args.model, message),
+    usage,
     finishReason: message.stop_reason === "max_tokens" ? "MAX_TOKENS" : "STOP",
     attemptCount: 1,
     provider: "anthropic",
@@ -368,14 +389,24 @@ export async function callAnthropicStructured(
     wrapError(error, args.signal);
   }
   void recordApiCall("anthropic", true, Date.now() - started, 200);
+  const usage = usageOf(args.model, message);
   if (message.stop_reason === "refusal") {
-    throw ariProviderError("anthropic", "refusal", "Claude declined the check");
+    throw ariProviderError(
+      "anthropic",
+      "refusal",
+      "Claude declined the check",
+      {
+        usage,
+      },
+    );
   }
   const text = message.content.flatMap((block) =>
     block.type === "text" ? [block.text] : []
   ).join("").trim();
   if (!text) {
-    throw ariProviderError("anthropic", "empty", "Claude returned no JSON");
+    throw ariProviderError("anthropic", "empty", "Claude returned no JSON", {
+      usage,
+    });
   }
   let value: unknown;
   try {
@@ -385,7 +416,8 @@ export async function callAnthropicStructured(
       "anthropic",
       "malformed",
       "Claude returned invalid JSON",
+      { usage },
     );
   }
-  return { value, usage: usageOf(args.model, message) };
+  return { value, usage };
 }

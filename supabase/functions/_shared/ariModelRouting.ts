@@ -30,6 +30,7 @@
 //     spots.
 
 import { AI_PROVIDERS, aiModelSpec, type AiProvider } from "./aiModels.ts";
+import { ariProviderApiKey } from "./ariProviderCommon.ts";
 import { GEMINI_MODEL_ID } from "./geminiModel.ts";
 
 export const ARI_MODEL_JOBS = [
@@ -99,12 +100,18 @@ export function parseAriModelRouting(value: unknown): AriModelRouting | null {
   return { chains, crossCheck };
 }
 
+/**
+ * The configured models in order, with the pinned Gemini model moved to the
+ * end whatever position the configuration gave it, so a chain always ends on
+ * Gemini: `[gemini, openai]` runs as `[openai, gemini]`.
+ */
 function withGeminiLastResort(
   chain: readonly AriModelTarget[],
 ): AriModelTarget[] {
-  return chain.some((target) => target.provider === "gemini")
-    ? [...chain]
-    : [...chain, ARI_GEMINI_DEFAULT_TARGET];
+  return [
+    ...chain.filter((target) => target.provider !== "gemini"),
+    ARI_GEMINI_DEFAULT_TARGET,
+  ];
 }
 
 /**
@@ -130,23 +137,26 @@ export function isGeminiDefault(target: AriModelTarget): boolean {
 }
 
 /**
- * The claim check's chain. With cross_check on, the first model from a
- * provider other than the one that answered moves to the front; the rest keep
- * their order so failover still works. With no other provider available the
- * chain is unchanged — a check by the same family beats no check.
+ * The claim check's chain. With cross_check on and a non-Gemini model having
+ * written the reply, models from that same provider are dropped, so the first
+ * model that can actually run is from a different provider. Models whose
+ * provider has no key are dropped first, so an unconfigured model can never
+ * hand the check back to the reply's own provider. Gemini stays last, and is
+ * always a different provider from the writer here, so a cross-check always
+ * has somewhere to land.
  */
 export function ariClaimCheckChain(
   routing: AriModelRouting | null | undefined,
   answeredBy: AiProvider | null | undefined,
+  available: (target: AriModelTarget) => boolean = (target) =>
+    target.provider === "gemini" || ariProviderApiKey(target.provider) !== null,
 ): AriModelTarget[] | undefined {
   const base = routing?.chains.claim_check ?? [];
-  const chain = withGeminiLastResort(base);
-  if (routing?.crossCheck && answeredBy) {
-    const index = chain.findIndex((target) => target.provider !== answeredBy);
-    if (index > 0) {
-      const [picked] = chain.splice(index, 1);
-      chain.unshift(picked);
-    }
+  let chain = withGeminiLastResort(base).filter((target) =>
+    isGeminiDefault(target) || available(target)
+  );
+  if (routing?.crossCheck && answeredBy && answeredBy !== "gemini") {
+    chain = chain.filter((target) => target.provider !== answeredBy);
   }
   return chain.length === 1 && isGeminiDefault(chain[0]) ? undefined : chain;
 }

@@ -61,6 +61,7 @@ import {
   GeminiContentMessage,
   GeminiError,
   type GeminiUsage,
+  takeAriSpentUsage,
 } from "../_shared/agentGemini.ts";
 import { type AriRouteTier, AriTurnMeter } from "../_shared/ariTurnMeter.ts";
 import {
@@ -1025,6 +1026,9 @@ async function meteredModelCall<T extends { usage: GeminiUsage }>(
     meter.addModelUsage(result.usage);
     return result;
   } catch (error) {
+    // Ari multi-model: models that billed for a rejected response before the
+    // call failed are still charged.
+    for (const spent of takeAriSpentUsage(error)) meter.addModelUsage(spent);
     throw error;
   }
 }
@@ -3443,6 +3447,11 @@ async function handle(req: Request): Promise<Response> {
           }).then((result) => {
             turnMeter.addModelUsage(result.usage);
             return result;
+          }, (error) => {
+            for (const spent of takeAriSpentUsage(error)) {
+              turnMeter.addModelUsage(spent);
+            }
+            throw error;
           })).value;
         } catch (error) {
           throw error;

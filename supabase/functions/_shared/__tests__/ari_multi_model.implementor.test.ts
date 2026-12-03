@@ -5,7 +5,12 @@ import {
   assertEquals,
   assertRejects,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { callGemini, callGeminiStructured } from "../agentGemini.ts";
+import {
+  callGemini,
+  callGeminiStructured,
+  takeAriSpentUsage,
+} from "../agentGemini.ts";
+import { markAriSignalDeadline } from "../ariModelDeadline.ts";
 import type { GeminiContentMessage } from "../agentGemini.ts";
 import { aiCallCostMicros, aiModelSpec } from "../aiModels.ts";
 import { callAnthropicAri } from "../ariAnthropic.ts";
@@ -193,29 +198,57 @@ Deno.test("multi-model: guest drafts use the writer chain; tiers use their own",
   assertEquals(ariGeminiRouteOptions("quick", config).modelChain, undefined);
 });
 
-Deno.test("multi-model: cross_check moves a different provider to the front", () => {
+Deno.test("multi-model: cross_check drops the writer's provider and keeps Gemini last", () => {
   const routing = parseAriModelRouting({
     claim_check: ["anthropic:claude-sonnet-5-5", "openai:gpt-6.2-sol"],
     cross_check: true,
   });
   const sonnet = { provider: "anthropic", model: "claude-sonnet-5-5" };
-  // Claude answered → OpenAI checks first.
-  assertEquals(ariClaimCheckChain(routing, "anthropic"), [
-    OPENAI,
-    sonnet,
-    ARI_GEMINI_DEFAULT_TARGET,
-  ]);
-  // Gemini answered → the configured order already starts elsewhere.
-  assertEquals(ariClaimCheckChain(routing, "gemini"), [
-    sonnet,
+  const all = () => true;
+  // Claude answered → OpenAI checks, then Gemini.
+  assertEquals(ariClaimCheckChain(routing, "anthropic", all), [
     OPENAI,
     ARI_GEMINI_DEFAULT_TARGET,
   ]);
-  // cross_check alone: Claude answered, Gemini (another family) checks.
+  // OpenAI answered → Claude checks, then Gemini; never OpenAI itself.
+  assertEquals(ariClaimCheckChain(routing, "openai", all), [
+    sonnet,
+    ARI_GEMINI_DEFAULT_TARGET,
+  ]);
+  // OpenAI answered and Claude has no key → Gemini checks, not OpenAI.
+  assertEquals(
+    ariClaimCheckChain(
+      routing,
+      "openai",
+      (target) => target.provider !== "anthropic",
+    ),
+    undefined,
+  );
+  // Gemini answered → the configured order, Gemini last.
+  assertEquals(ariClaimCheckChain(routing, "gemini", all), [
+    sonnet,
+    OPENAI,
+    ARI_GEMINI_DEFAULT_TARGET,
+  ]);
+  // cross_check alone: OpenAI answered, Gemini (another family) checks.
   assertEquals(
     ariClaimCheckChain(parseAriModelRouting({ cross_check: true }), "openai"),
     undefined,
   );
+  // Gemini configured first still runs last, with or without cross_check.
+  const geminiFirst = parseAriModelRouting({
+    claim_check: [`gemini:${GEMINI_MODEL_ID}`, "openai:gpt-6.2-sol"],
+    answer_quick: [`gemini:${GEMINI_MODEL_ID}`, "openai:gpt-6.2-sol"],
+    cross_check: true,
+  });
+  assertEquals(ariClaimCheckChain(geminiFirst, "anthropic", all), [
+    OPENAI,
+    ARI_GEMINI_DEFAULT_TARGET,
+  ]);
+  assertEquals(ariModelChain("answer_quick", geminiFirst), [
+    OPENAI,
+    ARI_GEMINI_DEFAULT_TARGET,
+  ]);
 });
 
 // ── transcript ─────────────────────────────────────────────────────────────
@@ -826,4 +859,248 @@ Deno.test("multi-model: each request stamps the model that wrote its answer", as
       assertEquals(currentAriAnswerModel(), "ergo-1.0");
     }),
   ]);
+});
+
+// ── review fixes: Stop, deadlines, pinned fallback, billed failures ────────
+
+function openAIStream(events: Array<Record<string, unknown>>): Response {
+  const body = events.map((event) => `data: ${JSON.stringify(event)}\n\n`)
+    .join("");
+  return new Response(body, {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+const geminiJson = () =>
+  json({
+    candidates: [{
+      content: { parts: [{ text: "{}" }] },
+      finishReason: "STOP",
+    }],
+    usageMetadata: {
+      promptTokenCount: 10,
+      candidatesTokenCount: 2,
+      totalTokenCount: 12,
+    },
+  });
+
+/** A provider response that never arrives; it rejects when aborted. */
+function hangs(signal: AbortSignal | null | undefined): Promise<Response> {
+  return new Promise((_, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+  });
+}
+
+Deno.test("multi-model: a failing text callback (Stop) ends the call with no failover", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  const stop = new Error("ari_stream_stopped");
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? openAIStream([
+          { type: "response.output_text.delta", delta: "Hel" },
+          { type: "response.output_text.delta", delta: "lo" },
+          {
+            type: "response.completed",
+            response: { status: "completed", output: [] },
+          },
+        ])
+        : geminiOk(),
+    async (seen) => {
+      const delivered: string[] = [];
+      const error = await assertRejects(() =>
+        callGemini({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+          modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+          onTextChunk: (chunk) => {
+            delivered.push(chunk);
+            throw stop;
+          },
+        })
+      );
+      assertEquals(error, stop);
+      // The stream stopped at the first failing chunk; nothing else landed.
+      assertEquals(delivered, ["Hel"]);
+      // Gemini was never asked: Stop is not a reason to fail over.
+      assertEquals(seen.length, 1);
+    },
+  );
+});
+
+Deno.test("multi-model: a failing pulse (Stop) aborts the waiting request at once", async () => {
+  setAriProviderCredentialsForTest({ amazon: "test-bedrock" });
+  const stop = new Error("ari_stream_stopped");
+  let aborted = false;
+  const original = globalThis.fetch;
+  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    init?.signal?.addEventListener("abort", () => {
+      aborted = true;
+    });
+    return hangs(init?.signal);
+  }) as typeof fetch;
+  try {
+    const started = Date.now();
+    const error = await assertRejects(() =>
+      callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+        onStreamPulse: () => {
+          throw stop;
+        },
+      })
+    );
+    assertEquals(error, stop);
+    assert(aborted, "the provider request was aborted");
+    assert(Date.now() - started < 2_000, "stopped within the pulse interval");
+  } finally {
+    globalThis.fetch = original;
+    setAriProviderCredentialsForTest(null);
+  }
+});
+
+Deno.test("multi-model: a stalled provider fails over inside a short job deadline", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  const original = globalThis.fetch;
+  const hosts: string[] = [];
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = urlOf(input);
+    hosts.push(new URL(url).host);
+    return url.includes("openai")
+      ? hangs(init?.signal)
+      : Promise.resolve(geminiJson());
+  }) as typeof fetch;
+  Deno.env.set("GEMINI_API_KEY_ARI", "test-gemini-key");
+  try {
+    // A 2.6-second job (a claim check is about 4): OpenAI gets half, Gemini
+    // answers inside the job's own deadline.
+    const job = new AbortController();
+    const timer = setTimeout(() => job.abort(new Error("job deadline")), 2_600);
+    markAriSignalDeadline(job.signal, Date.now() + 2_600);
+    try {
+      const started = Date.now();
+      const result = await callGeminiStructured({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        responseSchema: { type: "OBJECT", properties: {} },
+        signal: job.signal,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      assert(Date.now() - started < 2_600);
+      assertEquals(result.usage.provider, undefined);
+      assertEquals(hosts, [
+        "api.openai.com",
+        "generativelanguage.googleapis.com",
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+    // Too little time to share: the provider is skipped, Gemini answers.
+    hosts.length = 0;
+    const short = new AbortController();
+    markAriSignalDeadline(short.signal, Date.now() + 1_500);
+    await callGeminiStructured({
+      systemPrompt: "s",
+      contents: USER_ONLY,
+      responseSchema: { type: "OBJECT", properties: {} },
+      signal: short.signal,
+      modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(hosts, ["generativelanguage.googleapis.com"]);
+  } finally {
+    globalThis.fetch = original;
+    setAriProviderCredentialsForTest(null);
+  }
+});
+
+Deno.test("multi-model: the pinned Gemini fallback never inherits a configured deep model", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? json({ error: { code: "server_error" } }, 500)
+        : url.includes("gemini-deep-test")
+        ? json({ error: { message: "model not found" } }, 404)
+        : geminiOk(),
+    async (seen) => {
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        runtimeModelId: "gemini-deep-test",
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      assertEquals(result.textResponse, "From Gemini.");
+      const urls = seen.map((call) => call.url);
+      assert(urls[0].includes("openai"));
+      assert(urls.some((url) => url.includes("gemini-deep-test")));
+      assert(urls.at(-1)!.includes(GEMINI_MODEL_ID));
+    },
+  );
+});
+
+Deno.test("multi-model: a rejected response is still charged after failover", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  const capped = () =>
+    json({
+      model: "gpt-6.2-sol",
+      status: "incomplete",
+      incomplete_details: { reason: "max_output_tokens" },
+      output: [{
+        type: "function_call",
+        name: "list_events",
+        arguments: "{}",
+      }],
+      usage: { input_tokens: 1_000, output_tokens: 300, total_tokens: 1_300 },
+    });
+  await withFetch(
+    (url) => url.includes("openai") ? capped() : geminiOk(),
+    async () => {
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      assertEquals(result.textResponse, "From Gemini.");
+      const failed = result.usage.failed_attempts ?? [];
+      assertEquals(failed.length, 1);
+      assertEquals(failed[0].provider, "openai");
+      // 1,000 in × 2 + 300 out × 10
+      assertEquals(failed[0].cost_micros, 2_000 + 3_000);
+      const meter = new AriTurnMeter({ now: () => 0 });
+      meter.addModelUsage(result.usage);
+      const snapshot = meter.snapshot({ attemptStatus: "completed" });
+      assertEquals(snapshot.input_tokens, 1_010);
+      assert(snapshot.estimated_cost_micros >= 5_000);
+    },
+  );
+  // Every model failed: the billed usage rides on the error, read once.
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? capped()
+        : json({ error: { message: "bad request" } }, 400),
+    async () => {
+      const error = await assertRejects(() =>
+        callGeminiStructured({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          responseSchema: { type: "OBJECT", properties: {} },
+          modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+        })
+      );
+      const spent = takeAriSpentUsage(error);
+      assertEquals(spent.length, 1);
+      assertEquals(spent[0].provider, "openai");
+      assertEquals(takeAriSpentUsage(error), []);
+    },
+  );
 });

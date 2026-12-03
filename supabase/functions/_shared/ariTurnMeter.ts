@@ -101,6 +101,11 @@ export class AriTurnMeter {
   }
 
   addModelUsage(usage: GeminiUsage | null | undefined): void {
+    // Models earlier in a chain that billed for a rejected response are
+    // charged at their own provider's price.
+    for (const attempt of usage?.failed_attempts ?? []) {
+      this.addModelUsage({ ...attempt, failed_attempts: undefined });
+    }
     const input = nonnegativeInteger(usage?.prompt_tokens);
     const output = nonnegativeInteger(usage?.completion_tokens);
     const thinking = nonnegativeInteger(usage?.thinking_tokens);
