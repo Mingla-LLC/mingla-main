@@ -32,6 +32,8 @@
  * no date (a venue's standing timezone).
  */
 
+import { timezoneCityName } from "./timezoneCityName";
+
 /**
  * Every canonical IANA zone — tzdata 2026c `zone.tab`, one row per zone (418)
  * — grouped by area to keep the bundle small. `UTC` is added on top. Only used
@@ -416,18 +418,9 @@ export const formatTimezoneOffset = (
   return minutes === null ? "" : formatGmtOffset(minutes);
 };
 
-/**
- * #4420 (round-3 item 12) — a zone is never shown as its IANA slug. The city
- * is the last segment of the id with underscores as spaces:
- * "America/New_York" → "New York", "America/Argentina/Buenos_Aires" →
- * "Buenos Aires". `UTC` / `Etc/UTC` stay "UTC". The id stays the stored value.
- */
-export const timezoneCityName = (tz: string): string => {
-  const trimmed = tz.trim();
-  if (trimmed === "UTC" || trimmed === "Etc/UTC") return "UTC";
-  const last = trimmed.split("/").pop() ?? trimmed;
-  return last.replace(/_/g, " ");
-};
+// #4420 — "America/New_York" → "New York". Lives in its own small module
+// (issue #3281) so date lines can use it without this file's zone list.
+export { timezoneCityName };
 
 /**
  * Picker search: a zone matches by its city name or its id, so "new york",

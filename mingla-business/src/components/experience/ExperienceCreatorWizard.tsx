@@ -141,6 +141,7 @@ import {
 } from "../../utils/bankSetupReturn";
 import { payoutGateStatus } from "../../utils/brandPayout";
 import {
+  adoptSavedTicketIds,
   emptyPriceOption,
   emptyStop,
   initialWholePriceInput,
@@ -155,7 +156,8 @@ import {
   type ExperienceStopDraft,
   stopPriceEntryIsValid,
   perStopTotalMinor,
-  priceMajorToCents,
+  wholePriceOptionsValid,
+  wholePriceTotalMajor,
 } from "./experienceWizardTypes";
 import {
   EXPERIENCE_INTENTS,
@@ -180,7 +182,6 @@ import {
   organiserTermsLiveEditSheetCopy,
   organiserTermsUnresolvedCopy,
   organiserTermsUnresolvedEditCopy,
-  paidPriceHasMinorUnits,
   resolveProviderNeutralPaidPublishGuardCopy,
 } from "../../utils/paidPublishGuards";
 import type { ExperienceDetail } from "../../services/experienceDetailService";
@@ -997,14 +998,13 @@ export const ExperienceCreatorWizard: React.FC<
 
   const resolvedTotalMajor = useMemo(() => {
     if (isFree) return 0;
-    if (pricingMode === "whole") {
-      const v = parseFloat(wholePriceMajor);
-      return Number.isFinite(v) && v >= 0 ? v : 0;
-    }
+    // issue #3281 — a free first option (Kids 0 beside Adult) never makes a
+    // paid experience 0: the paid gates and whole_price_cents read this.
+    if (pricingMode === "whole") return wholePriceTotalMajor(priceOptions, wholePriceMajor);
     // #3645 bundle 2A — the server's per-stop sum (each stop rounded to minor
     // units first), so "is it paid" and the Terms gate agree with publish.
     return perStopTotalMinor(stops) / 100;
-  }, [isFree, pricingMode, stops, wholePriceMajor]);
+  }, [isFree, pricingMode, stops, wholePriceMajor, priceOptions]);
 
   // #4677 A — was the live experience already taking money when it loaded?
   // A live edit that makes it paid for the first time asks for the terms.
@@ -1087,15 +1087,10 @@ export const ExperienceCreatorWizard: React.FC<
     }
     if (isFree) return true;
     // #3645 — same rule as the server: a price that rounds to 0 minor units is no price.
-    // #3645 bundle 2C — and, as the server checks, some option is priced:
-    // a paid whole-price experience whose options are all 0 would sell free.
-    if (
-      pricingMode === "whole" &&
-      !priceOptions.some((o) => priceMajorToCents(o.priceMajor) > 0)
-    ) {
-      return false;
-    }
-    if (pricingMode === "whole") return paidPriceHasMinorUnits(resolvedTotalMajor);
+    // #3645 bundle 2C — and, as the server checks, some option is priced.
+    // issue #3281 — checked over every option, in any order: a free first
+    // option beside a paid one no longer blocks Continue.
+    if (pricingMode === "whole") return wholePriceOptionsValid(priceOptions);
     // #3645 — per-stop: an EMPTY price means that one stop costs nothing (same
     // as 0), so only something typed that is not a valid amount is invalid.
     // Bundle 2A: but, as for whole price, a paid experience whose stops total
@@ -1110,7 +1105,6 @@ export const ExperienceCreatorWizard: React.FC<
     capacity,
     isFree,
     pricingMode,
-    resolvedTotalMajor,
     stops,
     priceOptions,
   ]);
@@ -1118,7 +1112,7 @@ export const ExperienceCreatorWizard: React.FC<
   // issue #3281 — why the Pricing step is not valid, in words (Continue,
   // Publish and Save changes all say it; never a silent block).
   const pricingBlockedReason = useCallback(
-    (action: "continuing" | "publishing" | "saving"): string => {
+    (action: "continuing" | "publishing" | "saving" | "adding add-ons"): string => {
       if (!unlimited && (parseInt(capacity, 10) || 0) <= 0) {
         return `Set how many people can book (or choose unlimited) before ${action}.`;
       }
@@ -1355,11 +1349,15 @@ export const ExperienceCreatorWizard: React.FC<
           RPC_ERROR_COPY[code] ?? "Couldn't start your draft. Tap to retry.",
         );
       }
-      const result = data as { event?: { id?: string } } | null;
+      const result = data as { event?: { id?: string }; tickets?: unknown } | null;
       const newId = result?.event?.id;
       if (typeof newId !== "string") {
         throw new Error("Couldn't start your draft. Tap to retry.");
       }
+      // issue #3281 — the draft's starting price row IS the host's first
+      // option: keep its id so the next save renames it in place (never a
+      // stray "Standard" beside the host's own prices).
+      setPriceOptions((prev) => adoptSavedTicketIds(prev, result?.tickets));
       setExperienceId(newId);
       // #1022 — the row now exists; flush any theme picked before it did.
       void flushThemeWrite(newId);
@@ -1376,6 +1374,53 @@ export const ExperienceCreatorWizard: React.FC<
       setCreatingDraft(false);
     }
   }, [brandId, buildPayload, experienceId, flushThemeWrite]);
+
+  // issue #3281 — before the Add-ons editor opens on a draft, the options on
+  // screen are written to the draft, so "Available with these options" lists
+  // exactly what the host sees (saved or not), and each option keeps its row
+  // id so later saves edit those rows in place (links survive). A live
+  // experience lists its saved options, as before. Never silent: a refusal
+  // says why and the editor stays closed.
+  const syncOptionsForAddOns = useCallback(async (): Promise<boolean> => {
+    if (isLiveEdit) return true;
+    if (!pricingValid) {
+      setShowStepErrors(true);
+      setToast(pricingBlockedReason("adding add-ons"));
+      return false;
+    }
+    const targetId = await ensureDraft();
+    if (targetId === null) return false; // ensureDraft already said why.
+    try {
+      const { data, error } = await supabase.rpc(
+        "issue_1719_publish_experience_with_poster",
+        { p_event_id: targetId, p_payload: buildPayload(false), p_publish: false },
+      );
+      if (error !== null) {
+        const code = (error.message ?? "").trim();
+        setToast(
+          RPC_ERROR_COPY[code] ??
+            describeUserFacingError(code, {
+              screen: "experience_save_draft",
+              fallback: "We couldn't save your prices, so add-ons can't open yet. Your edits are still here.",
+            }),
+        );
+        return false;
+      }
+      const saved = data as { tickets?: unknown } | null;
+      if (pricingMode === "whole") {
+        setPriceOptions((prev) => adoptSavedTicketIds(prev, saved?.tickets));
+      }
+      return true;
+    } catch (e) {
+      setToast(
+        describeUserFacingError(e, {
+          screen: "experience_save_draft",
+          fallback: "We couldn't save your prices, so add-ons can't open yet. Your edits are still here.",
+        }),
+      );
+      return false;
+    }
+  }, [buildPayload, ensureDraft, isLiveEdit, pricingBlockedReason, pricingMode, pricingValid]);
 
   const goNext = useCallback((): void => {
     if (step === 6) {
@@ -2544,6 +2589,7 @@ export const ExperienceCreatorWizard: React.FC<
             setRefundPolicy={setRefundPolicy}
             liveSoldCount={isLiveEdit ? (liveSoldCount ?? 0) : 0}
             addOnsEventId={experienceId}
+            addOnsBeforeOpen={syncOptionsForAddOns}
             brandDefaults={{
               passTax: brand.defaultPassTax ?? false,
               passMinglaFee: brand.defaultPassMinglaFee ?? false,

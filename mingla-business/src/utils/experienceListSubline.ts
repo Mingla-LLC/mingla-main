@@ -21,6 +21,7 @@ import {
   type ExperienceWhenMode,
 } from "./experienceDateSubline";
 import type { RecurrenceRule } from "../store/draftEventStore";
+import { zonedInstantIso } from "./offeringZoneClock";
 
 export interface ExperienceListWhenDraft {
   venueText: string | null;
@@ -29,9 +30,17 @@ export interface ExperienceListWhenDraft {
   whenDraft: Record<string, unknown> | null;
 }
 
-/** Combine a "YYYY-MM-DD" date and an "HH:MM" time into an ISO string. */
-function isoFromDateTime(date: string, time: string | null): string | null {
+/**
+ * Combine a "YYYY-MM-DD" date and an "HH:MM" time into an ISO string. The
+ * when_draft holds the experience's wall clock; with its zone (issue #3281)
+ * that wall clock is read in the zone, else on the viewer's clock as before.
+ */
+function isoFromDateTime(date: string, time: string | null, timezone: string | null = null): string | null {
   if (date.length === 0) return null;
+  if (timezone !== null) {
+    const zoned = zonedInstantIso(date, time, timezone);
+    if (zoned !== null) return zoned;
+  }
   const t = time !== null && time.length >= 4 ? time : "00:00";
   const composed = `${date}T${t.length === 5 ? t : `${t}:00`}`;
   const d = new Date(composed);
@@ -52,11 +61,18 @@ function firstRecurrenceRule(raw: unknown): RecurrenceRule | null {
  * Derive the ISO start strings + recurrence rule from a `when_draft` blob.
  * Tolerant: missing/malformed fields degrade to empty rather than throwing.
  */
+/** issue #3281 — the zone the wizard saved with the when_draft, if any. */
+function whenDraftTimezone(whenDraft: Record<string, unknown> | null): string | null {
+  const tz = whenDraft?.timezone;
+  return typeof tz === "string" && tz.trim().length > 0 ? tz.trim() : null;
+}
+
 function isosFromWhenDraft(
   whenDraft: Record<string, unknown> | null,
   whenMode: ExperienceWhenMode,
 ): { isos: string[]; rule: RecurrenceRule | null } {
   if (whenDraft === null) return { isos: [], rule: null };
+  const tz = whenDraftTimezone(whenDraft);
 
   if (whenMode === "multi_date") {
     const raw = whenDraft.multiDates;
@@ -67,6 +83,7 @@ function isosFromWhenDraft(
         isoFromDateTime(
           typeof e.date === "string" ? e.date : "",
           typeof e.startTime === "string" ? e.startTime : null,
+          tz,
         ),
       )
       .filter((iso): iso is string => iso !== null);
@@ -87,6 +104,7 @@ function isosFromWhenDraft(
   const iso = isoFromDateTime(
     typeof when.date === "string" ? when.date : "",
     typeof when.doorsOpen === "string" ? when.doorsOpen : null,
+    tz,
   );
   return { isos: iso !== null ? [iso] : [], rule };
 }
@@ -102,6 +120,8 @@ export function experienceListSubline(
       dateStartIsos: isos,
       whenMode: input.whenMode,
       recurrenceRule: rule,
+      // issue #3281 — shown on the experience's clock, named.
+      timezone: whenDraftTimezone(input.whenDraft),
     },
     nowMs,
   );
