@@ -7449,7 +7449,10 @@
         "mingla-business/src/components/ari/ariAnswerIcons.web.ts",
         "mingla-business/src/components/ari/ariOrbShared.ts",
         "mingla-business/src/components/ari/ariTurnModel.ts",
-        "mingla-business/src/shims/lucideReactNativeWebStub.js"
+        "mingla-business/src/components/ari/renditions/AriCardHeader.tsx",
+        "mingla-business/src/components/ari/renditions/AriEventListBlock.tsx",
+        "mingla-business/src/shims/lucideReactNativeWebStub.js",
+        "supabase/functions/_shared/ariEventCards.ts"
       ]
     },
     {

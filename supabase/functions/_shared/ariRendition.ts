@@ -10,6 +10,12 @@ import { isOwnerSafe, isOwnerSafeValue } from "./ariOwnerCopy.ts";
 import { emitOwnerText } from "./ariOwnerEmit.ts";
 import { eventSettingsEvidence } from "./ariAnswerShape.ts";
 import {
+  eventListCard,
+  eventSalesCard,
+  formatCurrencyMinor,
+  INTERNAL_REASONING_TOOLS,
+} from "./ariEventCards.ts";
+import {
   buildProposalDiffBlocks,
   buildProposalPresentation,
   buildProposalPreviewBlock,
@@ -36,7 +42,11 @@ export const ARI_RENDITION_BLOCK_TYPES = [
 ] as const;
 
 export type AriRenditionBlockType = typeof ARI_RENDITION_BLOCK_TYPES[number];
-export type AriExtraRenditionBlockType = "diff" | "checklist" | "preview";
+export type AriExtraRenditionBlockType =
+  | "diff"
+  | "checklist"
+  | "preview"
+  | "event_list";
 
 export interface AriUiCapabilitiesV2 {
   protocol_version: 2;
@@ -143,11 +153,6 @@ const MAX_BLOCKS = 18;
 const MAX_ROWS = 12;
 const MAX_TEXT = 500;
 const MAX_BODY = 1_500;
-const INTERNAL_REASONING_TOOLS = new Set([
-  "search_capabilities",
-  "search_mingla_guide",
-  "request_tools",
-]);
 const PUBLIC_RESEARCH_TOOLS = new Set([
   "search_public_web",
   "read_public_url",
@@ -238,7 +243,8 @@ export function parseAriUiCapabilities(
   const rawFeatures = record(raw.features);
   const extraBlocks = boundedStringArray(rawFeatures?.extra_blocks, 8)?.filter(
     (type): type is AriExtraRenditionBlockType =>
-      type === "diff" || type === "checklist" || type === "preview",
+      type === "diff" || type === "checklist" || type === "preview" ||
+      type === "event_list",
   );
   const features: NonNullable<AriUiCapabilitiesV2["features"]> = {
     ...(rawFeatures?.batch === 1 ? { batch: 1 } : {}),
@@ -445,24 +451,6 @@ function numericValue(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   const nested = record(value)?.value;
   return typeof nested === "number" && Number.isFinite(nested) ? nested : null;
-}
-
-function formatCurrencyMinor(
-  minor: number,
-  currency: string,
-  locale: string,
-): string | null {
-  if (!Number.isFinite(minor) || !/^[A-Za-z]{3}$/.test(currency)) return null;
-  try {
-    return new Intl.NumberFormat(locale || "en", {
-      style: "currency",
-      currency: currency.toUpperCase(),
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    }).format(minor / 100);
-  } catch {
-    return `${currency.toUpperCase()} ${(minor / 100).toFixed(2)}`;
-  }
 }
 
 function formattedMetric(
@@ -1244,6 +1232,10 @@ export function buildToolReadRendition(args: {
   preferComparison?: boolean;
   locale?: string;
   currency?: string | null;
+  /** #4599: the clock for event-list groups and dates (tests inject it). */
+  now?: Date;
+  /** #4599: event titles by id; a sales card is titled only from these. */
+  eventTitles?: ReadonlyMap<string, string>;
 }): AriRenditionV2 | null {
   if (!canRenderAriV2(args.capabilities, args.envValue)) return null;
   // Toolset negotiation and capability search are private reasoning steps. A
@@ -1263,7 +1255,6 @@ export function buildToolReadRendition(args: {
       title: `${evidence.title} settings`,
       body: "Confirmed settings and explicit gaps from the same event read.",
       state: "ready",
-      graphic: "event",
       blocks: [{
         type: "key_value",
         version: 1,
@@ -1282,7 +1273,6 @@ export function buildToolReadRendition(args: {
       title: websiteState.title,
       body: websiteState.body,
       state: "ready",
-      graphic: "site",
       blocks: websiteState.blocks,
     };
   }
@@ -1290,6 +1280,21 @@ export function buildToolReadRendition(args: {
   // "Here are the events Ari found" over zero rows claims a find that did
   // not happen.
   if (isEmptyListResult(args.result)) return null;
+  // #4599 (I-ARI-ONE-CARD-FROM-ANSWERING-READ): the two event reads get their
+  // own cards with shapes on or off. A sales read whose event id does not
+  // resolve to a title gets no card. A list whose rows are all unusable falls
+  // through to the generic card below.
+  if (args.toolName === "get_event_order_reconciliation") {
+    return eventSalesCard(args.result, args.eventTitles);
+  }
+  if (args.toolName === "list_events") {
+    const card = eventListCard(
+      args.result,
+      args.capabilities,
+      args.now ?? new Date(),
+    );
+    if (card) return card;
+  }
   const research = PUBLIC_RESEARCH_TOOLS.has(args.toolName);
   const presentation = READ_TITLES[args.toolName];
   const shaped = args.shapesEnabled
@@ -1315,9 +1320,7 @@ export function buildToolReadRendition(args: {
         ? "Here is the information Ari found."
         : "Here are the matching records from your Mingla workspace."),
     state: "ready",
-    ...(graphicFor(args.toolName)
-      ? { graphic: graphicFor(args.toolName) }
-      : {}),
+    // #4599: a read never carries a decorative graphic.
     blocks: args.shapesEnabled
       ? shaped?.blocks ?? []
       : resultBlocks(args.result, research),
@@ -1334,6 +1337,7 @@ export function ariAnswerShapeForRendition(
     block.type === "metrics" || block.type === "table" ||
     block.type === "list" || block.type === "preview" || block.type === "diff"
   ) return block.type;
+  if (block.type === "event_list") return "list";
   if (
     block.type === "checklist" ||
     block.id === "read-checklist-fallback"
