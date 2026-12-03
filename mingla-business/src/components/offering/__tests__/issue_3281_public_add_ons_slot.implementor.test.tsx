@@ -456,7 +456,8 @@ describe("#3281 S2 the Host web / buyer web slot (addOns/publicAddOnsSlot)", () 
     let out!: Isolated;
     jest.isolateModules(() => {
       if (failChunk) {
-        jest.doMock("../../addOns/PublicAddOnsBlock", () => {
+        // The one add-ons chunk (addOnsUi) is what the slot loads on use.
+        jest.doMock("../../addOns/addOnsUi", () => {
           throw new Error("chunk failed");
         });
       }
@@ -515,7 +516,7 @@ describe("#3281 S2 the Host web / buyer web slot (addOns/publicAddOnsSlot)", () 
     expect(tree.toJSON()).toBeNull();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
-    jest.dontMock("../../addOns/PublicAddOnsBlock");
+    jest.dontMock("../../addOns/addOnsUi");
     await renderer.act(async () => tree.unmount());
   });
 });
