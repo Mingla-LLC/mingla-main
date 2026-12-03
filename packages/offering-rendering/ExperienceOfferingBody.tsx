@@ -249,13 +249,36 @@ export function experienceOptionListPriceLabel(
   }).label;
 }
 
+/**
+ * issue #3281 — the headline price of the whole experience. A paid experience is
+ * never "Free" because its first option is free (Kids 0 beside Adult): the same
+ * rule as the Host's experienceHostPriceLabel (#4509), over the options a buyer
+ * can pick (the readers drop hidden ones).
+ *   - no paid option: the first option's label ("Free" for a free experience);
+ *   - otherwise the lowest paid option's price, so every paid option equal
+ *     shows that price. The caption beside it already reads "From" when there
+ *     is more than one option, so the label carries no "From" of its own.
+ */
 export function experiencePriceLabel(data: ExperienceOfferingData): {
   label: string;
   isFree: boolean;
 } {
   const t = data.ticket;
   if (t === null) return { label: "Pricing TBD", isFree: false };
-  return experienceOptionPriceLabel(t);
+  const paid = experienceOfferingOptions<ExperienceOfferingTicket>(data).filter(
+    (option) => !option.isFree && option.priceCents > 0,
+  );
+  if (paid.length === 0) return experienceOptionPriceLabel(t);
+  const shownCents = (option: ExperienceOfferingTicket): number =>
+    typeof option.saleAllInCents === "number" && option.saleAllInCents > 0
+      ? option.saleAllInCents
+      : typeof option.priceAllInCents === "number" && option.priceAllInCents > 0
+        ? option.priceAllInCents
+        : option.priceCents;
+  const lowest = paid.reduce((low, option) =>
+    shownCents(option) < shownCents(low) ? option : low,
+  );
+  return { label: experienceOptionPriceLabel(lowest).label, isFree: false };
 }
 
 export interface ExperienceOfferingBodyProps {
@@ -337,6 +360,12 @@ export interface ExperienceOfferingBodyProps {
   reservePicker?: React.ReactNode;
   /** issue #3281 S2 — "Add at checkout:" under the ticket or each option; omitted shows none. */
   addOns?: OfferingAddOnsSlot | null;
+  /**
+   * issue #3281 — the page lets the buyer set counts and pick add-ons under
+   * each option through `addOns` (no time picker to choose from). The option
+   * card then shows on desktop too, whatever the options carry.
+   */
+  pickOnPage?: boolean;
   testID?: string;
 }
 
@@ -367,6 +396,7 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
   identityOnCover = false,
   reservePicker = undefined as React.ReactNode | undefined,
   addOns = null as OfferingAddOnsSlot | null,
+  pickOnPage = false,
   testID,
 }) => {
   const surface = offeringSurfaceStyles(palette);
@@ -441,6 +471,52 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
       : null;
 
   const resolveStopTime = formatStopTime ?? (() => null);
+
+  // issue #3281 — every option a buyer can pick, each with its add-ons (Fix 6:
+  // one option reads that option, never a separate default ticket).
+  const offeringOptions = experienceOfferingOptions<ExperienceOfferingTicket>(data);
+  const optionRows: React.ReactNode =
+    offeringOptions.length > 1 ? (
+      <View style={styles.optionsList} testID="experience-body-price-options">
+        {offeringOptions.map((opt) => {
+          const { label: optLabel } = experienceOptionPriceLabel(opt);
+          const optListLabel = experienceOptionListPriceLabel(opt);
+          return (
+            <React.Fragment key={opt.ticketTypeId}>
+              <View style={styles.optionRow}>
+                <Text style={[styles.optionName, surface.primaryText]} numberOfLines={1}>
+                  {opt.name}
+                </Text>
+                <View style={styles.optionMoneyPair}>
+                  {optListLabel !== null ? (
+                    <Text style={[styles.optionListPrice, surface.tertiaryText]}>
+                      {optListLabel}
+                    </Text>
+                  ) : null}
+                  <Text style={[styles.optionPrice, surface.secondaryText]}>{optLabel}</Text>
+                </View>
+              </View>
+              {addOns && addOns(opt.ticketTypeId, opt.buyerExtras, opt.currency, palette, { ticketName: opt.name })}
+            </React.Fragment>
+          );
+        })}
+      </View>
+    ) : offeringOptions.length === 1 && addOns ? (
+      addOns(
+        offeringOptions[0].ticketTypeId,
+        offeringOptions[0].buyerExtras,
+        offeringOptions[0].currency,
+        palette,
+        { ticketName: offeringOptions[0].name },
+      )
+    ) : null;
+  const showDesktopOptionsCard =
+    offeringOptions.length > 1 ||
+    (addOns !== null && pickOnPage && offeringOptions.length > 0) ||
+    (addOns !== null &&
+      offeringOptions.some(
+        (opt) => Array.isArray(opt.buyerExtras) && opt.buyerExtras.length > 0,
+      ));
 
   return (
     <View testID={testID}>
@@ -860,51 +936,19 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
             timezone={data.timezone}
             style={[styles.saleAvailability, { color: themeTextAccent(palette) }]}
           />
-          {experienceOfferingOptions(data).length > 1 ? (
-            <View
-              style={styles.optionsList}
-              testID="experience-body-price-options"
-            >
-              {experienceOfferingOptions<ExperienceOfferingTicket>(data).map(
-                (opt) => {
-                  const { label: optLabel } = experienceOptionPriceLabel(opt);
-                  const optListLabel = experienceOptionListPriceLabel(opt);
-                  return (
-                    <React.Fragment key={opt.ticketTypeId}>
-                    <View style={styles.optionRow}>
-                      <Text
-                        style={[styles.optionName, surface.primaryText]}
-                        numberOfLines={1}
-                      >
-                        {opt.name}
-                      </Text>
-                      <View style={styles.optionMoneyPair}>
-                        {optListLabel !== null ? (
-                          <Text
-                            style={[
-                              styles.optionListPrice,
-                              surface.tertiaryText,
-                            ]}
-                          >
-                            {optListLabel}
-                          </Text>
-                        ) : null}
-                        <Text
-                          style={[styles.optionPrice, surface.secondaryText]}
-                        >
-                          {optLabel}
-                        </Text>
-                      </View>
-                    </View>
-                    {addOns && addOns(opt.ticketTypeId, opt.buyerExtras, opt.currency, palette)}
-                    </React.Fragment>
-                  );
-                },
-              )}
-            </View>
-          ) : (
-            addOns && data.ticket && addOns(data.ticket.ticketTypeId, data.ticket.buyerExtras, data.ticket.currency, palette)
-          )}
+          {optionRows}
+        </View>
+      ) : null}
+
+      {/* issue #3281 — desktop has no price card (the reserve panel prices it),
+          so every option and the add-ons it comes with get their own card.
+          Before this, a desktop buyer never saw an add-on at all. */}
+      {isDesktop && showDesktopOptionsCard ? (
+        <View
+          style={[styles.pricingCard, surface.card]}
+          testID="experience-body-options-card"
+        >
+          {optionRows}
         </View>
       ) : null}
 

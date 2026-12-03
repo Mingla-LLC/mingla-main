@@ -414,6 +414,12 @@ export interface TicketCartSheetProps {
    * step). Absent/empty → byte-identical single-tier seed (every existing caller).
    */
   initialQuantities?: Record<string, number>;
+  /**
+   * issue #3281 — add-ons the buyer picked on the page, by ticket, seeded with
+   * `initialQuantities`. The quote fits them to each line (fitExtrasToLine),
+   * and the buyer can still change them here.
+   */
+  initialAddOns?: Readonly<Record<string, ReadonlyArray<CheckoutAddOnRequest>>>;
   /** Auth-derived pre-fill (read-only display). */
   buyerName: string;
   buyerEmail: string;
@@ -536,6 +542,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
   initialTicketTypeId,
   initialQuantity = 1,
   initialQuantities,
+  initialAddOns,
   intakeSchemasByTier,
   buyerName,
   buyerEmail,
@@ -1003,11 +1010,24 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
           setLineQuantity(seed, cap);
         };
         if (useMulti) {
+          const seededAddOns: Record<string, CheckoutAddOnRequest[] | undefined> = {};
           for (const [ticketId, qty] of Object.entries(multiSeed)) {
             if (qty > 0) seedOne(ticketId, qty);
+            const picked = initialAddOns?.[ticketId];
+            if (qty > 0 && picked !== undefined && picked.length > 0) {
+              seededAddOns[ticketId] = picked.map((a) => ({ addOnId: a.addOnId, quantity: a.quantity }));
+            }
           }
+          if (Object.keys(seededAddOns).length > 0) setAddOnsByTicket(seededAddOns);
         } else if (initialTicketTypeId !== null) {
           seedOne(initialTicketTypeId, initialQuantity);
+          // issue #3281 — add-ons picked under this ticket on the page.
+          const picked = initialAddOns?.[initialTicketTypeId];
+          if (picked !== undefined && picked.length > 0) {
+            const seededOne: Record<string, CheckoutAddOnRequest[] | undefined> = {};
+            seededOne[initialTicketTypeId] = picked.map((a) => ({ addOnId: a.addOnId, quantity: a.quantity }));
+            setAddOnsByTicket(seededOne);
+          }
         }
       }
     }
@@ -1032,6 +1052,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
     visible,
     initialTicketTypeId,
     initialQuantity,
+    initialAddOns,
     multiSeed,
     multiSeedKey,
     tickets,

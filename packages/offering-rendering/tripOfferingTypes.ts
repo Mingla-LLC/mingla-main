@@ -196,6 +196,8 @@ export interface TripReserveLine {
   ticketTypeId: string;
   quantity: number;
   paymentPlanChoice?: "full" | "installments";
+  /** issue #3281 — add-ons picked under this package on the page. */
+  addOns?: ReadonlyArray<{ addOnId: string; quantity: number }>;
 }
 
 /** The body's action callbacks (all navigation/checkout owned by the surface). */
