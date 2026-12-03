@@ -4,6 +4,13 @@ import path from "node:path";
 import ts from "typescript";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// issue #3281 — add-ons default on since the switch-on; this suite does not
+// test the Add-ons card, so its lazy chunk (Sheet, haptics) is stubbed here.
+jest.mock("../../addOns/AddOnsEntry", () => ({
+  __esModule: true,
+  default: (): null => null,
+  AddOnsEntry: (): null => null,
+}));
 jest.mock("react-native", () => ({
   AppState: { addEventListener: () => ({ remove: () => undefined }) },
   StyleSheet: { create: (styles: unknown) => styles, absoluteFillObject: {} },
