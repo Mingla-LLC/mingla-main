@@ -48,6 +48,14 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 }));
 
 // Icon is decorative; stub for a fast mount (mirrors the ORCH-1335 render test).
+// issue #3281 — add-ons default on since the switch-on; this suite does not
+// test the Add-ons card, so its lazy chunk (Sheet, haptics, auth) is stubbed here.
+jest.mock("../../addOns/AddOnsEntry", () => ({
+  __esModule: true,
+  default: (): null => null,
+  AddOnsEntry: (): null => null,
+}));
+
 jest.mock("../../ui/Icon", () => {
   const { View: V } = require("react-native");
   return { Icon: ({ name }: any) => <V testID={`icon-${name}`} /> };
