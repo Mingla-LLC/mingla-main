@@ -854,7 +854,7 @@ function parseHttpsUrl(value: unknown): string | null {
 }
 
 const EVENT_ROW_UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const EVENT_ROW_STATUSES = new Set([
   "draft",
   "scheduled",
@@ -953,12 +953,9 @@ function parseEventListBlock(
       rows: rows as AriEventListRowV1[],
     });
   }
-  const total = raw.total;
-  if (
-    typeof total !== "number" ||
-    !Number.isInteger(total) ||
-    total < rowCount
-  ) {
+  // Number.isInteger is false for every non-number, so it is the type check.
+  const total = raw.total as number;
+  if (!Number.isInteger(total) || total < rowCount) {
     return null;
   }
   return { type: "event_list", version: 1, id: blockId, total, groups };
@@ -1385,7 +1382,7 @@ export function isSupersededRenditionTapAllowed(
 }
 
 const EVENT_ROW_ROUTE =
-  /^(?:\/(?:event|trip)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/edit)?|\/\(tabs\)\/hub\/events)$/i;
+  /^(?:\/(?:event|trip)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/edit)?|\/\(tabs\)\/hub\/events)$/i;
 
 /** #2830 P4 — the labels of the options the owner chose on a card. */
 export function ariRenditionSelectedLabels(
