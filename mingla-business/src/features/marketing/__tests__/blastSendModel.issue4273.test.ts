@@ -189,7 +189,10 @@ describe("#4273 composer wiring", () => {
 
   it("the tiles read the server's group figures, never a client sum", () => {
     expect(compose).toContain("selectedCount={groupFigures?.selectedCount");
-    expect(compose).toContain("groupFigures.reachableCount");
+    // #4720: the server figure now feeds the one shared count helper
+    // (composerAudienceFigures), whose priority for group figures is tested in
+    // issue_4720_blast_counts.implementor.test.ts.
+    expect(compose).toContain("groupReachable: groupFigures?.reachableCount");
     expect(compose).not.toMatch(/reachableCount\s*\+/);
   });
 

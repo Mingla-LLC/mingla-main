@@ -369,8 +369,12 @@ function main() {
     if (!create.includes("planHash: prepared.planHash")) fail("create.tsx no longer sends planHash: prepared.planHash");
     // #4238 r6: the start and end are sent in the page's own zone, like the
     // date fields, never as the viewer's own midnight.
-    if (!create.includes("...hostAdScheduleIsos(startDate, endDate, scheduleLimit, page?.timezone)")) {
-      fail("create.tsx no longer sends the schedule through hostAdScheduleIsos (the page's zone)");
+    // #4720: the zone is the page's, falling back to the brand's (hostAdPageZone).
+    if (
+      !create.includes("...hostAdScheduleIsos(startDate, endDate, scheduleLimit, pageZone)") ||
+      !create.includes("const pageZone = hostAdPageZone(page?.timezone, brandZone);")
+    ) {
+      fail("create.tsx no longer sends the schedule through hostAdScheduleIsos (the page's zone, then the brand's)");
     }
     if (/new Date\(`\$\{value\}T/.test(create)) fail("create.tsx builds a schedule boundary in the viewer's zone again");
   }

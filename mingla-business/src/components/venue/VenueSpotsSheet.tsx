@@ -34,6 +34,7 @@ import {
 } from "../../constants/designSystem";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
+import { Input } from "../ui/Input";
 import { Sheet } from "../ui/Sheet";
 import {
   useQrSheet,
@@ -51,8 +52,22 @@ import {
   spotSubtitle,
   type QrSpot,
 } from "./qrSpots";
+import type { QrSpotKindFilter } from "./qrSpotSearch";
+import type * as QrSpotSearch from "./qrSpotSearch";
+
+/**
+ * #4691 — the QR search helpers. The screen that opens this sheet passes them
+ * in from the Host venue owner it already loads, so the room matcher stays in
+ * that one chunk (not shared by two lazy chunks and hoisted into the eager
+ * `__common`, #3493), and this sheet imports nothing that leads back to the
+ * shell (the #I-PROPOSED-K require-cycle gate). Without them the sheet shows
+ * the full list with no search row.
+ */
+export type QrSpotSearchKit = Pick<typeof QrSpotSearch, "filterQrSpots" | "qrSpotChips" | "qrSpotCountLine">;
 
 export interface VenueSpotsSheetProps {
+  /** #4691 — search helpers from the opening screen; null = no search row. */
+  searchKit?: QrSpotSearchKit | null;
   visible: boolean;
   onClose: () => void;
   brandId: string | null;
@@ -75,6 +90,7 @@ export function VenueSpotsSheet({
   onClose,
   brandId,
   canMutate,
+  searchKit = null,
   venueId = null,
   onOpenSpaces,
   onOpenOrderingMode,
@@ -103,6 +119,28 @@ export function VenueSpotsSheet({
         (group) => venueId === null || group.venueId === venueId,
       ),
     [spotsQuery.data, venues, venueId],
+  );
+  // #4691 — find one code among many: search plus Rooms / Tables chips.
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<QrSpotKindFilter>("all");
+  const kit = searchKit;
+  const allSpots = useMemo(() => groups.flatMap((group) => group.spots), [groups]);
+  const chips = useMemo(() => (kit === null ? [] : kit.qrSpotChips(allSpots)), [kit, allSpots]);
+  // A chip that no longer has codes falls back to All.
+  const activeKind: QrSpotKindFilter = chips.some((c) => c.id === kind) ? kind : "all";
+  const shownGroups = useMemo(
+    () =>
+      groups
+        .map((group) => ({
+          ...group,
+          spots: kit === null ? group.spots : kit.filterQrSpots(group.spots, query, activeKind),
+        }))
+        .filter((group) => group.spots.length > 0),
+    [groups, query, activeKind, kit],
+  );
+  const shownCount = useMemo(
+    () => shownGroups.reduce((sum, group) => sum + group.spots.length, 0),
+    [shownGroups],
   );
   const printableTotal = useMemo(
     () => groups.reduce((sum, group) => sum + group.activeCount, 0),
@@ -211,6 +249,49 @@ export function VenueSpotsSheet({
           </Text>
         ) : null}
 
+        {allSpots.length > 0 && kit !== null ? (
+          <View style={styles.findBox}>
+            <Input
+              value={query}
+              onChangeText={setQuery}
+              variant="search"
+              placeholder="Room, table or spot"
+              accessibilityLabel="Find a QR code"
+              clearable
+              testID="venue-spots-search"
+            />
+            {chips.length > 1 ? (
+              <View style={styles.chipRow} accessibilityRole="tablist">
+                {chips.map((chip) => {
+                  const selected = chip.id === activeKind;
+                  return (
+                    <Pressable
+                      key={chip.id}
+                      onPress={() => setKind(chip.id)}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`${chip.label}, ${chip.count} codes`}
+                      style={({ pressed }) => [
+                        styles.chip,
+                        selected && styles.chipOn,
+                        pressed && styles.pressed,
+                      ]}
+                      testID={`venue-spots-kind-${chip.id}`}
+                    >
+                      <Text style={[styles.chipText, selected && styles.chipTextOn]}>
+                        {chip.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            <Text style={styles.muted} testID="venue-spots-count">
+              {kit.qrSpotCountLine(shownCount, allSpots.length, query)}
+            </Text>
+          </View>
+        ) : null}
+
         <ScrollView
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
@@ -246,8 +327,15 @@ export function VenueSpotsSheet({
                 />
               ) : null}
             </GlassCard>
+          ) : shownGroups.length === 0 ? (
+            <GlassCard variant="base" style={styles.emptyCard} testID="venue-spots-search-empty">
+              <Text style={styles.emptyTitle}>{`No QR code matches "${query.trim()}"`}</Text>
+              <Text style={styles.emptyBody}>
+                Rooms get a code when they are named in Rooms.
+              </Text>
+            </GlassCard>
           ) : (
-            groups.map((group) => (
+            shownGroups.map((group) => (
               <View key={group.venueId} style={styles.group}>
                 <View style={styles.groupHeader}>
                   <Text
@@ -473,6 +561,20 @@ export function VenueSpotsSheet({
 }
 
 const styles = StyleSheet.create({
+  findBox: { gap: space[2] },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  chip: {
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: space[3],
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    backgroundColor: color.fill.tile,
+  },
+  chipOn: { borderColor: color.accentLine, backgroundColor: color.accentTint },
+  chipText: { ...type.caption, color: color.text2 },
+  chipTextOn: { color: color.accentText },
   body: {
     flex: 1,
     paddingHorizontal: space[4],

@@ -1,6 +1,12 @@
 /** Issue #4637 — deterministic host-answer shape and repair helpers. */
 
 import { ariReplyNamesEvent } from "./ariNamedEventBinding.ts";
+import {
+  eventListModel,
+  eventListSentence,
+  eventSalesFacts,
+  eventSalesSentence,
+} from "./ariEventCards.ts";
 
 export const ARI_FILLER_REPLIES = Object.freeze([
   "here's what i found",
@@ -169,22 +175,20 @@ export function deterministicReadAnswer(
   toolName: string,
   result: unknown,
   brandName: string | null = null,
+  now: Date = new Date(),
+  titles: ReadonlyMap<string, string> = new Map(),
 ): string {
   const subject = ownerSubject(toolName);
-  // #4599: a sales read names the event it actually covered.
-  if (
-    toolName === "get_event_order_reconciliation" && result &&
-    typeof result === "object" && !Array.isArray(result) &&
-    typeof (result as { sold_count?: unknown }).sold_count === "number"
-  ) {
-    const sales = result as { sold_count: number; event_title?: unknown };
-    const title = typeof sales.event_title === "string" &&
-        sales.event_title.trim()
-      ? sales.event_title.trim()
-      : "That event";
-    return `${title} has sold ${sales.sold_count} ${
-      sales.sold_count === 1 ? "ticket" : "tickets"
-    }, from its orders.`;
+  // #4599: a sales read states the number and names the event it actually
+  // covered (by id), never only a pointer at the card.
+  if (toolName === "get_event_order_reconciliation") {
+    const sales = eventSalesFacts(result, titles);
+    if (sales) return eventSalesSentence(sales);
+  }
+  // #4599: a list of events states the counts by group.
+  if (toolName === "list_events") {
+    const model = eventListModel(result, now);
+    if (model) return eventListSentence(model);
   }
   const rows = resultRows(result);
   if (rows) {
@@ -658,6 +662,12 @@ export function splitBackedAbsence(
   };
 }
 
+/** #4599: a sentence that only points at the card answers nothing. */
+const CARD_POINTER = [
+  /^(?:the\s+)?(?:current\s+)?details\s+are\s+in\s+the\s+card\s+below\.?$/i,
+  /^see\s+the\s+card\s+below\.?$/i,
+];
+
 const GENERIC_OFFER =
   /^(?:(?:do\s+you\s+)?want\s+me\s+to|would\s+you\s+like\s+(?:me\s+to|to)|shall\s+i|should\s+i|can\s+i|anything\s+else)\b[^?]{0,80}\??$/i;
 
@@ -672,13 +682,48 @@ export function isAriFillerOrOfferOnly(text: string): boolean {
   const sentences = sentencesOf(trimmed);
   return sentences.length > 0 &&
     sentences.every((sentence) =>
-      isAriFillerOnly(sentence) || GENERIC_OFFER.test(sentence)
+      isAriFillerOnly(sentence) || GENERIC_OFFER.test(sentence) ||
+      CARD_POINTER.some((pattern) => pattern.test(sentence))
     );
+}
+
+/** A line's text without its list marker, number, heading or emphasis marks. */
+function listLineHead(line: string): string {
+  return line.replace(/^[\s>#*_+\u2022-]*(?:\d+[.)])?[\s*_]*/, "")
+    .toLocaleLowerCase();
+}
+
+/**
+ * #4599: true when a `list_events` reply writes the events out again, one per
+ * line. The events card already carries every row, so a reply in which every
+ * listed event heads a line of its own ("1. **Title** …", "- Title", or a
+ * bare "**Title**" line under its number) is a second copy of the card. A
+ * reply that lists only some of them (the host asked about a subset), or
+ * names them inside a sentence, is an answer and is kept.
+ */
+export function replyRepeatsEventList(
+  text: string,
+  result: unknown,
+  now: Date = new Date(),
+): boolean {
+  const model = eventListModel(result, now);
+  if (!model) return false;
+  const titles = [
+    ...new Set(
+      model.groups.flatMap((group) =>
+        group.rows.map((row) => row.title.toLocaleLowerCase())
+      ),
+    ),
+  ];
+  if (titles.length < 2) return false;
+  const heads = text.split("\n").map(listLineHead).filter(Boolean);
+  return titles.every((title) => heads.some((head) => head.startsWith(title)));
 }
 
 /**
  * After claim checking on a read-answer path: a reply left with no fact is
- * replaced by the deterministic answer for the read that ran.
+ * replaced by the deterministic answer for the read that ran. #4599: so is a
+ * `list_events` reply that repeats the events card as a prose list.
  */
 export function repairReadReply(args: {
   text: string;
@@ -686,10 +731,14 @@ export function repairReadReply(args: {
   result: unknown;
   brandName?: string | null;
   emptyAfterCheckText?: string;
+  /** #4599: event titles by id for a sales answer. */
+  eventTitles?: ReadonlyMap<string, string>;
 }): string {
   if (
     !isAriFillerOrOfferOnly(args.text) &&
-    args.text.trim() !== args.emptyAfterCheckText?.trim()
+    args.text.trim() !== args.emptyAfterCheckText?.trim() &&
+    !(args.toolName === "list_events" &&
+      replyRepeatsEventList(args.text, args.result))
   ) return ariReplyNamesEvent(args.text, args.result);
   return ariReplyNamesEvent(
     args.toolName === "get_event_settings"
@@ -698,6 +747,8 @@ export function repairReadReply(args: {
         args.toolName,
         args.result,
         args.brandName ?? null,
+        new Date(),
+        args.eventTitles,
       ),
     args.result,
   );

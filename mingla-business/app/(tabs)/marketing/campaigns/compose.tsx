@@ -219,6 +219,11 @@ import {
   type BlastChannel,
 } from "../../../../src/features/marketing/blastSendModel";
 import {
+  composerAudienceFigures,
+  previewGreetingFirstName,
+  resolveParamForPickedKeys,
+} from "../../../../src/features/marketing/composerAudience";
+import {
   BLAST_APP_PROBLEM_COPY,
   isBlastAppProblemCode,
   confirmSiblingChannels,
@@ -445,8 +450,6 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   const bookBlastEnabled = isBookBlastFeatureReady(importFlag, bookFlag);
   const currentBrandRole = useCurrentBrandRole(brandId);
 
-  const resolvedAudience = useResolveAudience(audienceParam);
-
   // Composer state
   // #4273 — "Send by": every ticked method. The first in display order leads the
   // campaign group; at least one stays on.
@@ -539,6 +542,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // #4273 — the picked groups as the server's source keys, one lane decision:
   // one group by one method keeps its lane, anything wider goes combined.
   const [pickedKeys, setPickedKeys] = useState<readonly string[]>([]);
+  // #4720 — rows and reach follow the PICKED group, not the ?audience= link.
+  const pickedResolveParam = useMemo(
+    () => resolveParamForPickedKeys(pickedKeys, brandId),
+    [pickedKeys, brandId],
+  );
+  const resolvedAudience = useResolveAudience(pickedResolveParam);
   // #4273 — the display names of picked groups, by source key (Push hint).
   const [pickedNames, setPickedNames] = useState<Readonly<Record<string, string>>>({});
   const [combinedPeople, setCombinedPeople] = useState<number | null>(null);
@@ -1797,11 +1806,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // Audience preview variables — fed to the V2 editor's template-drawer
   // live-preview pane via the editor's props.
   const previewVariables = useMemo<PreviewVariables>(() => {
-    const firstBuyerName = resolvedAudience.data?.rows[0]?.display_name ?? null;
-    const firstBookName = previewBookPeople.rows[0]?.displayName ?? null;
-    const displayName = firstBuyerName ?? firstBookName;
-    const firstName =
-      displayName !== null ? displayName.split(/\s+/)[0] : null;
+    // #4720 — the picked audience's first person, else "[first name]".
+    const firstName = previewGreetingFirstName({
+      pickedKeys,
+      firstAudienceName: resolvedAudience.data?.rows[0]?.display_name ?? null,
+      firstBookName: previewBookPeople.rows[0]?.displayName ?? null,
+    });
     return {
       first_name: firstName,
       brand_name: brandName,
@@ -1816,7 +1826,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
       next_event_name: null,
       event_id: null,
     };
-  }, [resolvedAudience.data, brandName, previewBookPeople.rows]);
+  }, [resolvedAudience.data, brandName, previewBookPeople.rows, pickedKeys]);
 
   const reach = resolvedAudience.data?.reach ?? null;
 
@@ -2210,20 +2220,23 @@ export default function ComposeCampaignRoute(): React.ReactElement {
     : sealedAudienceKind === "brand_circle_extended"
       ? circlePickerState.extended.count
       : null;
-  const displayedReachable =
-    sealedAudienceKind === "brand_followers" ||
-      sealedAudienceKind === "brand_circle_extended"
-      ? (bookQuote?.reachableCount ?? null)
-      : channelReachable;
+  // #4720 — one owner for "people" and "reachable": the Who row and the
+  // review sheet read the same figures.
+  const audienceFigures = composerAudienceFigures({
+    sealedAudienceKind,
+    isBookAudience,
+    combinedPeople,
+    circleTotal: selectedCircleTotal,
+    bookQuote,
+    groupReachable: groupFigures?.reachableCount ?? null,
+    laneTotal: reach?.total ?? null,
+    laneReachable: channelReachable,
+  });
+  const displayedReachable = audienceFigures.reachable;
   const composerAudienceCaption = sealedAudienceKind === "combined_sources"
     ? combinedCountCaption(combinedPeople)
     : null;
-  const displayedAudienceTotal = sealedAudienceKind === "combined_sources"
-    ? combinedPeople
-    : sealedAudienceKind === "brand_followers" ||
-      sealedAudienceKind === "brand_circle_extended"
-      ? selectedCircleTotal
-      : (reach?.total ?? null);
+  const displayedAudienceTotal = audienceFigures.total;
 
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) router.back();
@@ -2914,13 +2927,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
             : sealedAudienceKind === "brand_circle_extended"
               ? "They opted into extended brand reach · Consent controlled"
               : undefined}
-          recipientCount={
-            groupFigures !== null
-              ? groupFigures.reachableCount
-              : isBookAudience
-              ? (bookQuote?.reachableCount ?? null)
-              : channelReachable
-          }
+          recipientCount={displayedReachable}
           audienceGroups={groupFigures?.audienceSources.map((source) => ({
             key: source.key,
             name: source.name,

@@ -24,6 +24,8 @@ describe("#4637 Wave 3 client rendition contract", () => {
       "diff",
       "checklist",
       "preview",
+      // #4599: the events-list card.
+      "event_list",
     ]);
     expect(capabilities.features?.metric_series).toBe(1);
     expect(capabilities.block_types).not.toContain("diff");

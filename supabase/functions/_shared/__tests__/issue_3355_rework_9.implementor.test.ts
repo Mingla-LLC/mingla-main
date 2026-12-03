@@ -392,14 +392,18 @@ const BRUNCH_ROW = {
 function ticketsClient(rows: Array<{ event_id: string }> | "error") {
   return {
     from: (table: string) => {
-      assertEquals(table, "tickets");
+      // #4599: list_events also checks for unlimited ticket types (none here).
+      assert(table === "tickets" || table === "ticket_types", table);
       const builder: Record<string, unknown> = {
         select: () => builder,
         in: () => builder,
         not: () => builder,
+        is: () => builder,
         range: () =>
           Promise.resolve(
-            rows === "error"
+            table === "ticket_types"
+              ? { data: [], error: null }
+              : rows === "error"
               ? { data: null, error: { message: "denied" } }
               : { data: rows, error: null },
           ),

@@ -69,8 +69,10 @@ describe("Issue #1469 Stay authoring permission parity", () => {
     expect(manager).toMatch(
       /if \(canManageFinance && priceInput\) \{\s*inventory = \(\s*await setStayOfferingPrice/,
     );
-    expect(manager).toContain(
-      'label={canManageInventory ? "Edit" : "Pricing"}',
+    // #4691 — the Edit label can now name the one room a search found
+    // ("Edit Room 101"); finance-only staff still see "Pricing".
+    expect(manager).toMatch(
+      /label=\{\s*!canManageInventory\s*\?\s*"Pricing"\s*:/,
     );
   });
 

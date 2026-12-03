@@ -102,7 +102,9 @@ describe("#4453 screens that save a moment after the last change save before a b
   test("the ad builder: the draft is saved through its one chain; held if that save did not land", () => {
     const src = read("src/screens/hostAds/HostAdCreateScreen.tsx");
     expect(src).toMatch(REGISTERS);
-    expect(src).toMatch(/brandSwitchFlushRef\.current = async \(\): Promise<boolean> => \{\s*if \(draftSaveStatus === "saved" \|\| draftSaveStatus === "loading"\) return true;\s*await persistDraft\(\);\s*return draftSaveLandedRef\.current;\s*\};/);
+    // #4720: an untouched new ad has nothing to save, so the switch goes ahead
+    // before persistDraft; a touched one still saves through the one chain.
+    expect(src).toMatch(/brandSwitchFlushRef\.current = async \(\): Promise<boolean> => \{\s*if \(draftSaveStatus === "saved" \|\| draftSaveStatus === "loading"\) return true;[\s\S]*?!hostAdDraftShouldPersist\([\s\S]*?return true;\s*\}\s*await persistDraft\(\);\s*return draftSaveLandedRef\.current;\s*\};/);
     // The save itself says whether it landed.
     expect(src).toMatch(/draftRevisionRef\.current = draft\.revision;\s*draftSaveLandedRef\.current = true;/);
     expect(src).toMatch(/\} catch \(cause\) \{\s*draftSaveLandedRef\.current = false;/);

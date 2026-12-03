@@ -228,6 +228,49 @@ export function hostAdDayOf(iso: string | null | undefined, timezone?: string | 
   return dayInZone(date, validZone(timezone)) ?? localDay(date);
 }
 
+/**
+ * #4720: the zone the builder's dates are read in. A dated page carries its
+ * own zone; a venue or brand page comes back with none, so it reads in the
+ * brand's saved zone (`brands.default_timezone`): a Lagos brand sees Lagos
+ * days on a New York laptop. Null only when neither is known (the viewer's
+ * calendar, as before).
+ */
+export function hostAdPageZone(
+  pageZone: string | null | undefined,
+  brandZone: string | null | undefined,
+): string | null {
+  return validZone(pageZone) ?? validZone(brandZone);
+}
+
+/**
+ * #4720: should the builder save its draft now? Opening Promote (or a draft
+ * link whose row was never saved) and leaving it untouched writes nothing:
+ * while no saved row exists, the draft saves only once it differs from the
+ * state the builder opened with. The opening state is compared without the
+ * fields the screen fills by itself after opening (the apps that work in the
+ * chosen countries, the first budget), so those defaults alone never save.
+ * Once a row exists every change saves, as before.
+ */
+export const HOST_AD_DRAFT_AUTOFILLED_KEYS = ["connection_ids", "daily_pay_cents"] as const;
+
+function hostAdDraftComparable(snapshot: Record<string, unknown>): string {
+  const rest: Record<string, unknown> = { ...snapshot };
+  for (const key of HOST_AD_DRAFT_AUTOFILLED_KEYS) delete rest[key];
+  return JSON.stringify(rest);
+}
+
+export function hostAdDraftShouldPersist(input: {
+  snapshot: Record<string, unknown>;
+  /** The state the builder opened with; null before it is ready. */
+  baseline: Record<string, unknown> | null;
+  /** A saved row exists (a restored draft, a resumed plan, or any save landed). */
+  hasSavedDraft: boolean;
+}): boolean {
+  if (input.hasSavedDraft) return true;
+  if (input.baseline === null) return false;
+  return hostAdDraftComparable(input.snapshot) !== hostAdDraftComparable(input.baseline);
+}
+
 export function hostAdScheduleLimit(
   page: { last_bookable_at?: string | null; timezone?: string | null } | null | undefined,
   label: (iso: string) => string | null,
