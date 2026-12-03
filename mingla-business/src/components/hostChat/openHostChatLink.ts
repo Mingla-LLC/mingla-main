@@ -1,6 +1,6 @@
 /**
- * #4734 SC-6, SC-7 — opens a link from a Host chat kit message (kit chunk only;
- * the brand thread keeps components/messages/openMessageLink until wave 3).
+ * #4734 SC-6, SC-7 — opens a link from any Host chat message (kit chunk only;
+ * it replaced #4420's components/messages/openMessageLink in wave 3).
  *
  *   - A mappable mingla-business:// link and a host.usemingla.com page open the
  *     in-app screen (`deps.push`, the router's push).

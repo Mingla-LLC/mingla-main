@@ -2,12 +2,8 @@
  * #4734 — links in Host chat kit text. Pure: no React, no platform. Reached only
  * through the kit chunk (kit.ts), so it never joins `__common`.
  *
- * [TRANSITIONAL] utils/messageLinks.ts (#4420) keeps the old, narrower rule for
- * the brand group thread until wave 3 of #4734 moves that thread onto this kit
- * and deletes it. Exit: BrandGroupMessageText and app/messages/[conversationId]
- * no longer import utils/messageLinks or components/messages/openMessageLink.
- *
- * Extended from #4420 SC-15:
+ * The one link rule of every Host chat (it replaced #4420's utils/messageLinks
+ * in wave 3 of #4734). Extended from #4420 SC-15:
  *
  * The rule is copied from the Explorer's tokenizer (app-mobile
  * src/utils/messageTextTokens.ts, #4114), not imported across apps:

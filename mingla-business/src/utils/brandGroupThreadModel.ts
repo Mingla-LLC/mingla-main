@@ -2,9 +2,11 @@
  * #4304 part 2 — the Brand-group chat model, ported from the Explorer chats
  * (app-mobile utils/messageGrouping.ts + the #4114 thread model). Pure: no
  * React, no services, so every rule here is unit-tested.
+ *
+ * #4734: grouping, day separators and the time under a message moved to the
+ * Host chat kit (hostChat/hostChatRows.ts, chatTime.ts), like every Host chat;
+ * this file keeps the inbox, menu, reactions, typing and seen-by rules.
  */
-
-export const BRAND_GROUP_CLUSTER_MS = 2 * 60 * 1000;
 
 /** The six reactions the app offers (the database refuses any other). */
 export const BRAND_GROUP_REACTION_EMOJI = ["❤️", "👍", "😂", "😮", "😢", "🔥"] as const;
@@ -19,23 +21,6 @@ export interface BrandGroupClusterInput {
   message_type?: string | null;
 }
 
-export type BrandGroupClusterPosition = "solo" | "first" | "middle" | "last";
-
-export type BrandGroupThreadItem<T extends BrandGroupClusterInput> =
-  | { kind: "day"; key: string; label: string }
-  | {
-      kind: "message";
-      key: string;
-      message: T;
-      position: BrandGroupClusterPosition;
-      /** First bubble of a cluster from someone else: name + role above it. */
-      showSender: boolean;
-      /** Last bubble of a cluster from someone else: their avatar beside it. */
-      showAvatar: boolean;
-      /** Last bubble of a cluster: the time under it. */
-      showTime: boolean;
-    };
-
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -43,10 +28,6 @@ function parse(value: string | null | undefined): Date | null {
   if (!value) return null;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
-}
-
-function dayKey(date: Date): string {
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }
 
 function startOfDay(date: Date): number {
@@ -85,64 +66,6 @@ export function brandGroupInboxTime(value: string | null, now: Date = new Date()
   if (days < 7) return WEEKDAYS[date.getDay()];
   const base = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
   return date.getFullYear() === now.getFullYear() ? base : `${base} ${date.getFullYear()}`;
-}
-
-/** Quiet, non-bubble rows (system lines, enquiry cards) break a cluster. */
-function clusterable(message: BrandGroupClusterInput): boolean {
-  return message.message_type !== "system" && message.message_type !== "brand_enquiry_card";
-}
-
-function sameCluster(previous: BrandGroupClusterInput, current: BrandGroupClusterInput): boolean {
-  if (!clusterable(previous) || !clusterable(current)) return false;
-  if (!previous.sender_id || previous.sender_id !== current.sender_id) return false;
-  if ((previous.sender_role ?? null) !== (current.sender_role ?? null)) return false;
-  const before = parse(previous.created_at);
-  const after = parse(current.created_at);
-  if (!before || !after) return false;
-  if (dayKey(before) !== dayKey(after)) return false;
-  return after.getTime() - before.getTime() < BRAND_GROUP_CLUSTER_MS;
-}
-
-/**
- * Oldest-first messages → day separators + clustered bubbles. Same sender,
- * same role and under two minutes apart on the same day share a cluster.
- */
-export function buildBrandGroupThreadItems<T extends BrandGroupClusterInput>(
-  messages: readonly T[],
-  viewerId: string | null,
-  now: Date = new Date(),
-): BrandGroupThreadItem<T>[] {
-  const items: BrandGroupThreadItem<T>[] = [];
-  let currentDay: string | null = null;
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index];
-    const date = parse(message.created_at);
-    const key = date ? dayKey(date) : "unknown";
-    if (key !== currentDay) {
-      currentDay = key;
-      items.push({ kind: "day", key: `day:${key}`, label: date ? brandGroupDayLabel(date, now) : "" });
-    }
-    const previous = index > 0 ? messages[index - 1] : null;
-    const next = index + 1 < messages.length ? messages[index + 1] : null;
-    const joinsPrevious = previous ? sameCluster(previous, message) : false;
-    const joinsNext = next ? sameCluster(message, next) : false;
-    const position: BrandGroupClusterPosition = joinsPrevious
-      ? (joinsNext ? "middle" : "last")
-      : (joinsNext ? "first" : "solo");
-    const mine = viewerId !== null && message.sender_id === viewerId;
-    const startsCluster = position === "solo" || position === "first";
-    const endsCluster = position === "solo" || position === "last";
-    items.push({
-      kind: "message",
-      key: message.id,
-      message,
-      position,
-      showSender: !mine && startsCluster,
-      showAvatar: !mine && endsCluster,
-      showTime: endsCluster,
-    });
-  }
-  return items;
 }
 
 /** First name for compact lists: "Ada Lovelace" → "Ada". */
@@ -376,47 +299,3 @@ export function brandGroupThreadHref(group: { conversation_id: string; access_ki
   return `/messages/${group.conversation_id}?mode=${mode}`;
 }
 
-export interface BrandGroupTextSegment {
-  text: string;
-  mention: boolean;
-}
-
-/**
- * Splits a message into plain text and "@Name" mentions of known teammates
- * (the composer inserts mentions as "@Display Name"). Longest names match
- * first so "@Ada Lovelace" wins over "@Ada".
- */
-export function splitBrandGroupMentions(
-  content: string,
-  names: readonly string[],
-): BrandGroupTextSegment[] {
-  const candidates = [...new Set(names.map((name) => name.trim()).filter(Boolean))]
-    .sort((a, b) => b.length - a.length);
-  const segments: BrandGroupTextSegment[] = [];
-  let buffer = "";
-  let index = 0;
-  while (index < content.length) {
-    if (content[index] === "@") {
-      const previous = index > 0 ? content[index - 1] : " ";
-      const rest = content.slice(index + 1);
-      const match = /\s/.test(previous) || index === 0
-        ? candidates.find((name) => {
-          if (!rest.toLowerCase().startsWith(name.toLowerCase())) return false;
-          const after = rest.charAt(name.length);
-          return after === "" || !/[\p{L}\p{N}_]/u.test(after);
-        })
-        : undefined;
-      if (match) {
-        if (buffer) segments.push({ text: buffer, mention: false });
-        buffer = "";
-        segments.push({ text: content.slice(index, index + 1 + match.length), mention: true });
-        index += 1 + match.length;
-        continue;
-      }
-    }
-    buffer += content[index];
-    index += 1;
-  }
-  if (buffer) segments.push({ text: buffer, mention: false });
-  return segments;
-}

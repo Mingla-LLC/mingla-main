@@ -11,7 +11,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildBrandGroupMessageMenu } from "../brandGroupThreadModel";
-import { isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../messageLinks";
+// #4734 wave 3: utils/messageLinks was folded into the Host chat kit's one link
+// rule; these #4420 guarantees now hold for it (every Host chat uses it).
+import { isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../../components/hostChat/hostChatLinks";
 
 const source = (relative: string): string => readFileSync(join(process.cwd(), relative), "utf8");
 const links = (text: string): string[] =>
@@ -67,26 +69,31 @@ describe("SC-15 the linkify tokenizer", () => {
   });
 
   test("a link does not start mid-word", () => {
-    expect(links("foo.www.bar.com")).toEqual([]);
+    // #4734 D4: "foo.www.bar.com" is one real bare host now; the www. inside
+    // it never starts a second link, and "foo.www.bar" (no listed TLD) stays text.
+    expect(links("foo.www.bar.com")).toEqual(["https://foo.www.bar.com"]);
+    expect(links("foo.www.bar")).toEqual([]);
   });
 
   test("links open in the in-app browser (phones) or the shared openExternal tab (web)", () => {
-    const opener = source("src/components/messages/openMessageLink.ts");
+    // #4734: the one opener is the Host chat kit's.
+    const opener = source("src/components/hostChat/openHostChatLink.ts");
     expect(opener).toContain('await import("expo-web-browser")');
     expect(opener).toContain("WebBrowser.openBrowserAsync(url)");
     expect(opener).toContain("openExternal(url)");
     expect(opener).not.toContain("window.open");
-    expect(opener).toContain("if (!isOpenableMessageLink(url)) throw");
+    expect(opener).toContain('throw new Error("unsafe_link")');
   });
 
   test("a long-press on a link opens the menu, never the link and the bubble tap together", () => {
-    const row = source("src/components/messages/BrandGroupMessageRow.tsx");
-    expect(row).toContain("onPress={() => onOpenLink(token.url)}");
-    expect(row).toContain("onLongPress={onLongPress ?? (() => undefined)}");
+    // #4734: the text is the kit's HostChatText; a link's long-press is the text's.
+    const text = source("src/components/hostChat/HostChatText.tsx");
+    expect(text).toContain("onPress={() => onOpenLink(token.url)}");
+    expect(text).toContain("onLongPress={onLongPress}");
     const thread = source("app/messages/[conversationId].tsx");
-    expect(thread).toContain("onOpenLink={openLink} onLongPress={() => setMenuMessage(message)}");
+    expect(thread).toContain("onLongPress={() => setMenuMessage(message)}");
     // The Guests side gets the same renderer from the thread.
-    expect(thread).toContain("renderText: (content: string, mine: boolean) => (");
+    expect(thread).toContain("renderText: (content: string) => (");
   });
 });
 
@@ -94,8 +101,10 @@ describe("SC-16 part of a message can be selected and copied", () => {
   test("I1: bubble text is natively selectable on web only (native uses Select text, no OS callout over the menu)", () => {
     const row = source("src/components/messages/BrandGroupMessageRow.tsx");
     expect(row).toContain('export const BUBBLE_TEXT_SELECTABLE = Platform.OS === "web";');
-    expect(row.match(/selectable=\{BUBBLE_TEXT_SELECTABLE\} testID="brand-group-message-text"/g)).toHaveLength(2);
-    expect(row).not.toMatch(/\bselectable testID=/);
+    // #4734: the Team and Guests bodies are the kit's HostChatText, drawn by the thread.
+    const thread = source("app/messages/[conversationId].tsx");
+    expect(thread.match(/selectable=\{BUBBLE_TEXT_SELECTABLE\}\n\s*(?:onLongPress=[^\n]*\n\s*)?testID="brand-group-message-text"/g)).toHaveLength(2);
+    expect(thread).not.toMatch(/\bselectable testID=/);
     const panel = source("src/components/groupChat/GroupChatPanel.tsx");
     expect(panel).toContain('selectable={Platform.OS === "web"}');
     expect(panel).not.toMatch(/^\s*selectable\s*$/m);

@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { brandGroupChat } from "../../../constants/brandGroupChatTokens";
+import { hostChatTokens } from "../../hostChat/hostChatTokens";
 import { color } from "../../../constants/designSystem";
 
 const source = (relative: string): string => readFileSync(join(process.cwd(), relative), "utf8");
@@ -26,18 +27,20 @@ const contrast = (a: string, b: string): number => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
+// #4734: the Brand group bubble is the Host chat kit's; D2 holds for its tokens.
 describe("#4420 D2 own bubble", () => {
   test("is graphite, not the brand orange", () => {
-    expect(brandGroupChat.mineBubble).toBe(color.card3);
-    expect(brandGroupChat.mineBubble).not.toBe(color.accent);
-    expect(brandGroupChat.otherBubble).toBe(color.card);
+    expect(hostChatTokens.mineBubble).toBe(color.card3);
+    expect(hostChatTokens.mineBubble).not.toBe(color.accent);
+    expect(hostChatTokens.otherBubble).toBe(color.card);
+    expect(brandGroupChat.mineBubble).toBe(hostChatTokens.mineBubble);
   });
   test("its text and links read on it (WCAG AA 4.5:1) on both bubbles", () => {
-    expect(contrast(brandGroupChat.mineBubbleText, brandGroupChat.mineBubble)).toBeGreaterThan(4.5);
-    expect(contrast(brandGroupChat.otherText, brandGroupChat.otherBubble)).toBeGreaterThan(4.5);
-    const row = source("src/components/messages/BrandGroupMessageRow.tsx");
-    expect(row).toContain("textMine: { color: brandGroupChat.mineBubbleText }");
-    expect(row).toContain('textDecorationLine: "underline"');
+    expect(contrast(hostChatTokens.textPrimary, hostChatTokens.mineBubble)).toBeGreaterThan(4.5);
+    expect(contrast(hostChatTokens.textPrimary, hostChatTokens.otherBubble)).toBeGreaterThan(4.5);
+    expect(contrast(hostChatTokens.link, hostChatTokens.mineBubble)).toBeGreaterThan(4.5);
+    expect(contrast(hostChatTokens.link, hostChatTokens.otherBubble)).toBeGreaterThan(4.5);
+    expect(source("src/components/hostChat/HostChatText.tsx")).toContain('textDecorationLine: "underline"');
   });
   test("pending uploads and file cards use the same bubble text", () => {
     expect(source("src/components/messages/BrandGroupPendingUploadRow.tsx")).not.toContain("brandGroupChat.mineText");
@@ -45,16 +48,14 @@ describe("#4420 D2 own bubble", () => {
   });
 });
 
-describe("#4420 D3 sticky day marker", () => {
-  test("its chip is opaque, above the bubbles, with a top inset", () => {
+// #4734: the day marker is the Host chat kit's day label inside the inverted
+// list (an inverted list cannot pin a sticky header to its top); D3's opaque
+// chip rule is the kit's (HostChatDayLabel on the strip token).
+describe("#4420 D3 day marker", () => {
+  test("the Team side draws the kit's day label, and no sticky header", () => {
     const route = source("app/messages/[conversationId].tsx");
-    const dayRow = /dayRow: \{[^}]*\}/.exec(route)?.[0] ?? "";
-    const dayText = /dayText: \{[^}]*\}/.exec(route)?.[0] ?? "";
-    expect(dayRow).toContain("zIndex: 3");
-    expect(dayRow).toContain("paddingTop: space[2]");
-    expect(dayText).toContain("backgroundColor: color.card2");
-    expect(dayText).not.toContain("brandGroupChat.strip");
-    expect(color.card2.startsWith("#")).toBe(true);
+    expect(route).toContain('if (row.type === "day") return <kit.HostChatDayLabel label={row.label} />;');
+    expect(route).not.toContain("stickyHeaderIndices");
   });
 });
 

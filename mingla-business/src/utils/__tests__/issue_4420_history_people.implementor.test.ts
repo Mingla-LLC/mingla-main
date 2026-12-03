@@ -17,7 +17,6 @@ import {
   mergeNewestPage,
   prependEarlierPage,
   showsJumpToLatest,
-  stickyDayIndices,
 } from "../brandThreadHistory";
 
 const source = (relative: string): string => readFileSync(join(process.cwd(), relative), "utf8");
@@ -43,23 +42,26 @@ describe("Load earlier is real pagination", () => {
   test("the thread wires the control to listBrandGroupMessages(conversationId, before)", () => {
     const route = source("app/messages/[conversationId].tsx");
     expect(route).toContain("const older = await listBrandGroupMessages(conversationId, before);");
-    expect(route).toContain('testID="brand-group-load-earlier"');
+    // #4734: the control is the Host chat kit list's Load earlier.
+    expect(route).toContain("onLoadEarlier={() => void loadEarlier()}");
+    expect(route).toContain('testID="brand-group-message-scroll"');
     expect(route).toContain("setMessages((current) => threadSupport().mergeNewestPage(current, result.messages));");
   });
 });
 
-describe("Jump to latest and sticky days", () => {
+describe("Jump to latest", () => {
   test("shows only when far from the newest message", () => {
     expect(showsJumpToLatest(401)).toBe(true);
     expect(showsJumpToLatest(400)).toBe(false);
   });
-  test("sticky indices point at the day markers after the top control", () => {
-    expect(stickyDayIndices([{ kind: "day" }, { kind: "message" }, { kind: "plan" }, { kind: "day" }], 1)).toEqual([1, 4]);
-  });
-  test("both sides render Jump to latest; the Team side sticks its day markers", () => {
+  // #4734: the Team side is the Host chat kit's inverted list. Its day labels
+  // are separators in the list (the kit's, like every Host chat), no longer
+  // pinned sticky headers: an inverted list cannot pin a header to its top.
+  test("both sides render Jump to latest", () => {
     const route = source("app/messages/[conversationId].tsx");
-    expect(route).toContain("stickyHeaderIndices={messages.length ? threadSupport().stickyDayIndices(threadItems, 1) : undefined}");
-    expect(route).toContain('testID="brand-group-jump-latest"');
+    expect(route).not.toContain("stickyHeaderIndices");
+    expect(route).toContain('jumpLabel={t("messages.jump_latest")}');
+    expect(route).toContain('jumpTestID="brand-group-jump-latest"');
     expect(source("src/components/groupChat/GroupChatPanel.tsx")).toContain('testID="brand-guests-jump-latest"');
   });
 });

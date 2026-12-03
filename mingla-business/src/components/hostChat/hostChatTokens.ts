@@ -5,9 +5,9 @@
  *
  * Kit-only on purpose: a module both the kit chunk and another lazy chunk
  * import is hoisted into the eager web `__common` chunk (+1,072 B when the kit
- * read brandGroupChatTokens). [TRANSITIONAL] wave 3 of #4734 moves the brand
- * group thread onto the kit; then brandGroupChatTokens' bubble values fold in
- * here. Exit: no brand-thread file reads bubble colours from brandGroupChatTokens.
+ * read brandGroupChatTokens). Every Host chat thread's bubble colours and
+ * corners live here; brandGroupChatTokens keeps only the Brand group screens'
+ * chrome.
  */
 import { color } from "../../constants/designSystem";
 

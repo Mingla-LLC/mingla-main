@@ -13,9 +13,7 @@ import {
   brandGroupThreadHref,
   brandGroupTypingText,
   buildBrandGroupMessageMenu,
-  buildBrandGroupThreadItems,
   filterBrandGroups,
-  splitBrandGroupMentions,
   summariseBrandGroupReactions,
   type BrandGroupInboxInput,
 } from "../brandGroupThreadModel";
@@ -34,48 +32,11 @@ const msg = (id: string, sender: string | null, created_at: string, extra: Recor
 
 const NOW = new Date(2026, 10, 7, 15, 0); // Sat 7 Nov 2026, 15:00 local
 
-describe("#4304 clustering", () => {
-  it("clusters the same sender within two minutes and marks first/middle/last", () => {
-    const items = buildBrandGroupThreadItems([
-      msg("a", "ada", at(2026, 11, 7, 10, 0, 0)),
-      msg("b", "ada", at(2026, 11, 7, 10, 1, 0)),
-      msg("c", "ada", at(2026, 11, 7, 10, 2, 30)),
-      msg("d", "ada", at(2026, 11, 7, 10, 5, 0)),
-      msg("e", "me", at(2026, 11, 7, 10, 5, 10)),
-    ], "me", NOW).filter((item) => item.kind === "message");
-    const shape = items.map((item) => item.kind === "message"
-      ? [item.key, item.position, item.showSender, item.showAvatar, item.showTime]
-      : []);
-    expect(shape).toEqual([
-      ["a", "first", true, false, false],
-      ["b", "middle", false, false, false],
-      ["c", "last", false, true, true],
-      // 2.5 min after c → a new cluster
-      ["d", "solo", true, true, true],
-      // my own message never shows my name or avatar
-      ["e", "solo", false, false, true],
-    ]);
-  });
-
-  it("breaks a cluster on role change, on a system line and across midnight", () => {
-    const items = buildBrandGroupThreadItems([
-      msg("a", "ada", at(2026, 11, 6, 23, 59, 0)),
-      msg("b", "ada", at(2026, 11, 7, 0, 0, 30)),
-      msg("c", "ada", at(2026, 11, 7, 0, 1, 0), { sender_role: "Mingla Support" }),
-      msg("sys", null, at(2026, 11, 7, 0, 1, 10), { message_type: "system" }),
-      msg("d", "ada", at(2026, 11, 7, 0, 1, 20), { sender_role: "Mingla Support" }),
-    ], "me", NOW);
-    expect(items.map((item) => item.kind === "day" ? `day:${item.label}` : `${item.key}:${item.position}`)).toEqual([
-      "day:Yesterday",
-      "a:solo",
-      "day:Today",
-      "b:solo",
-      "c:solo",
-      "sys:solo",
-      "d:solo",
-    ]);
-  });
-});
+// #4734: clustering moved to the Host chat kit (buildHostChatRows, the same
+// two-minute, same-sender, same-day rule for every Host chat); it is tested in
+// hostChat/__tests__/issue_4734_kit_logic.test.ts and, for the Brand group's
+// identity rule (a role change breaks a group), in
+// components/messages/__tests__/issue_4734_brand_thread_on_kit.test.tsx.
 
 describe("#4304 day separators and times", () => {
   it("labels Today, Yesterday, a weekday date and another year", () => {
@@ -169,18 +130,7 @@ describe("#4304 header, typing and seen-by", () => {
   });
 });
 
-describe("#4304 mentions", () => {
-  it("styles known @names, longest first, and leaves e-mail-like text alone", () => {
-    expect(splitBrandGroupMentions("Hi @Ada Obi and @Ada, mail ada@x.com", ["Ada", "Ada Obi"])).toEqual([
-      { text: "Hi ", mention: false },
-      { text: "@Ada Obi", mention: true },
-      { text: " and ", mention: false },
-      { text: "@Ada", mention: true },
-      { text: ", mail ada@x.com", mention: false },
-    ]);
-    expect(splitBrandGroupMentions("no mentions", ["Ada"])).toEqual([{ text: "no mentions", mention: false }]);
-  });
-});
+// #4734: @mentions in the thread are the kit's HostChatText (hostChatSegments).
 
 describe("#4304 reactions", () => {
   const rows = [

@@ -53,11 +53,3 @@ export function showsJumpToLatest(distanceFromLatest: number): boolean {
   return distanceFromLatest > JUMP_TO_LATEST_DISTANCE;
 }
 
-/** ScrollView stickyHeaderIndices for the day markers, after `leading` children. */
-export function stickyDayIndices(items: readonly { kind: string }[], leading: number): number[] {
-  const out: number[] = [];
-  items.forEach((item, index) => {
-    if (item.kind === "day") out.push(index + leading);
-  });
-  return out;
-}
