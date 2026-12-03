@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Salvo",
       "steps": "Etapas"
+    },
+    "secureSetup": {
+      "failedTitle": "Não conseguimos abrir a configuração segura",
+      "failedBody": "Verifique sua conexão e tente de novo. Nada do que você digitou foi perdido.",
+      "failedBodyRepeat": "Ainda não abre. Fale com o suporte e ajudaremos você a terminar. Nada do que você digitou foi perdido.",
+      "tryAgain": "Tentar de novo",
+      "retrying": "Tentando de novo…",
+      "tryAgainA11y": "Tentar abrir a configuração segura de novo",
+      "contactSupport": "Falar com o suporte",
+      "contactSupportA11y": "Enviar e-mail ao suporte da Mingla",
+      "pausedTitle": "A configuração bancária está pausada",
+      "pausedBody": "Tente mais tarde. Nada do que você digitou foi perdido, e seus eventos continuam vendendo.",
+      "backToPayments": "Voltar aos pagamentos",
+      "announceFailed": "A configuração segura não abriu. Tente de novo ou fale com o suporte.",
+      "announcePaused": "A configuração bancária está pausada. Tente mais tarde.",
+      "copyLink": "Copiar link",
+      "copyLinkA11y": "Copiar o endereço web do Mingla Host",
+      "linkCopied": "Link copiado",
+      "computer": {
+        "bank": {
+          "title": "Adicione seu banco em um computador",
+          "body": "Ainda não é possível adicionar um banco no app. Entre em um computador para adicioná-lo. Seus eventos continuam vendendo enquanto isso."
+        },
+        "manage": {
+          "title": "Gerencie os repasses em um computador",
+          "body": "Ainda não é possível alterar seus dados de repasse no app. Entre em um computador para alterá-los. Seus eventos continuam vendendo enquanto isso."
+        },
+        "tax": {
+          "title": "Adicione os dados fiscais em um computador",
+          "body": "Ainda não é possível adicionar dados fiscais no app. Entre em um computador para adicioná-los. Seus eventos continuam vendendo enquanto isso."
+        },
+        "partner": {
+          "title": "Gerencie os repasses de parceiro em um computador",
+          "body": "Ainda não é possível alterar os dados de repasse de parceiro no app. Entre em um computador para alterá-los."
+        }
+      }
     }
   },
   "doorMode": {

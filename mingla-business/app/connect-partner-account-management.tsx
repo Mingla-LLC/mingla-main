@@ -1,23 +1,14 @@
+// orch-strict-grep-allow safearea-on-fullscreen-routes — renders no screen: an old secure-setup link redirects (#4736)
 /**
- * /connect-partner-account-management (NATIVE fallback) — ORCH-1052 follow-up.
- *
- * Expo Router requires every route under `app/` to have a non-platform-
- * specific sibling. Mirrors connect-partner-onboarding.tsx — Stripe
- * Connect Embedded Components are web-only; on native iOS/Android we
- * render a "open it from Partner Earnings instead" prompt. The web
- * variant takes over on Expo Web bundles.
+ * /connect-partner-account-management on a phone (#4736 S2). Expo Router needs this
+ * non-web sibling of the .web page. A phone never opens the hosted page or a
+ * browser: the link goes to the brand's Payments page (valid brand_id) or to
+ * Account.
  */
-
-// orch-strict-grep-allow safearea-on-fullscreen-routes — renders NativeConnectWebOnlyFallback, which wraps in SafeScreen
 import React from "react";
 
-import { NativeConnectWebOnlyFallback } from "../src/components/stripe/NativeConnectWebOnlyFallback";
+import { ConnectLinkRedirect } from "../src/components/stripe/ConnectLinkRedirect";
 
-export default function ConnectPartnerAccountManagementNativeRoute(): React.ReactElement {
-  return (
-    <NativeConnectWebOnlyFallback
-      title="Open payout account management in the browser"
-      body="Payout account management runs in Mingla's hosted web page. Return to Partner Earnings and tap Manage payout account again to open it in the in-app browser."
-    />
-  );
+export default function ConnectLinkNativeRoute(): React.ReactElement {
+  return <ConnectLinkRedirect />;
 }

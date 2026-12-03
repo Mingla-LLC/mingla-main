@@ -121,13 +121,22 @@ describe("#4389 S-11 — 4. BrandOnboardView wiring", () => {
     expect(view).toMatch(/loadFailed: nativeLoadFailedRef\.current/);
     expect(view).toMatch(/useNativeConnectOnboardingRelease\(brand\?\.id \?\? null\)/);
   });
-  test("onLoadError latches and reopens the SAME setup link in the browser sheet", () => {
-    const body = view.slice(view.indexOf("const handleNativeLoadError"));
+  // [TEST-MOD-APPROVED #4736] — decision D1: a load error keeps the host in
+  // the app on the failure state (reported), never the browser sheet.
+  test("onLoadError latches, reports and shows the in-app failure state", () => {
+    const body = view.slice(view.indexOf("const handleNativeLoadError"), view.indexOf("const handleSecureSetupRetry"));
     expect(body).toMatch(/nativeLoadFailedRef\.current = true/);
-    expect(body).toMatch(/openBrowserSheetAndSettle\(session\.brandId, session\.onboardingUrl\)/);
+    expect(body).toMatch(/showSecureSetupFailure\(reason, \{ variant: failureVariantForReason\(reason\), surface: "onboarding" \}\)/);
+    expect(body).not.toMatch(/openAuthSessionAsync|openBrowserAsync|Linking\.openURL/);
+    const report = view.slice(view.indexOf("const showSecureSetupFailure"));
+    expect(report).toMatch(/reportSecureSetupFailure\(\{/);
   });
-  test("the browser sheet path is unchanged (same deep link)", () => {
-    expect(view).toMatch(/WebBrowser\.openAuthSessionAsync\(\s*onboardingUrl,\s*RETURN_DEEP_LINK,?\s*\)/);
+  test("Try again clears the latch and mints a fresh session", () => {
+    const retry = view.slice(view.indexOf("const handleSecureSetupRetry"));
+    expect(retry).toMatch(/nativeLoadFailedRef\.current = false;[\s\S]*void handleStart\(\)/);
+  });
+  test("no browser sheet is left in the bank setup screen", () => {
+    expect(view).not.toMatch(/expo-web-browser|WebBrowser\./);
   });
   test("Host web still assigns the web page (never the native screen)", () => {
     const start = view.slice(view.indexOf("const handleStart"));
@@ -195,7 +204,7 @@ describe("#4389 S-11 — 5. Host web keeps the web component; native mirrors its
     // Host copy never names the partner or says "business".
     expect(native).toMatch(/title="Secure setup"/);
   });
-  test("a load error hides the iOS modal BEFORE the browser-sheet fallback; a silent hang times out", () => {
+  test("a load error hides the iOS modal BEFORE the in-app failure state; a silent hang times out", () => {
     const native = stripComments(read("src/components/stripe/ConnectOnboardingNative.native.tsx"));
     // The modal only dismisses on visible true -> false (never on unmount).
     expect(native).toMatch(/dismissed=\{dismissed\}/);
@@ -231,10 +240,10 @@ describe("#4389 S-11 — 6. the native module probe", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require("../ConnectOnboardingNative.native");
   };
-  test("module missing → false (browser sheet)", () => {
+  test("module missing → false (in-app paused state)", () => {
     expect(load(() => null).isNativeConnectModuleAvailable()).toBe(false);
   });
-  test("probe throws → false (browser sheet)", () => {
+  test("probe throws → false (in-app paused state)", () => {
     expect(
       load(() => {
         throw new Error("no registry");

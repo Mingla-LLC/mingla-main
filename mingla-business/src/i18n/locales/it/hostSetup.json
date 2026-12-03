@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Salvato",
       "steps": "Passaggi"
+    },
+    "secureSetup": {
+      "failedTitle": "Non siamo riusciti ad aprire la configurazione sicura",
+      "failedBody": "Controlla la connessione e riprova. Nulla di ciò che hai inserito è andato perso.",
+      "failedBodyRepeat": "Ancora non si apre. Contatta l'assistenza e ti aiuteremo a finire. Nulla di ciò che hai inserito è andato perso.",
+      "tryAgain": "Riprova",
+      "retrying": "Nuovo tentativo…",
+      "tryAgainA11y": "Riprova ad aprire la configurazione sicura",
+      "contactSupport": "Contatta l'assistenza",
+      "contactSupportA11y": "Scrivi all'assistenza Mingla",
+      "pausedTitle": "La configurazione bancaria è in pausa",
+      "pausedBody": "Riprova più tardi. Nulla di ciò che hai inserito è andato perso e i tuoi eventi continuano a vendere.",
+      "backToPayments": "Torna ai pagamenti",
+      "announceFailed": "La configurazione sicura non si è aperta. Riprova o contatta l'assistenza.",
+      "announcePaused": "La configurazione bancaria è in pausa. Riprova più tardi.",
+      "copyLink": "Copia link",
+      "copyLinkA11y": "Copia l'indirizzo web di Mingla Host",
+      "linkCopied": "Link copiato",
+      "computer": {
+        "bank": {
+          "title": "Aggiungi la tua banca da un computer",
+          "body": "Non puoi ancora aggiungere una banca nell'app. Accedi da un computer per aggiungerla. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "manage": {
+          "title": "Gestisci i pagamenti da un computer",
+          "body": "Non puoi ancora modificare i dati di pagamento nell'app. Accedi da un computer per modificarli. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "tax": {
+          "title": "Aggiungi i dati fiscali da un computer",
+          "body": "Non puoi ancora aggiungere i dati fiscali nell'app. Accedi da un computer per aggiungerli. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "partner": {
+          "title": "Gestisci i pagamenti partner da un computer",
+          "body": "Non puoi ancora modificare i dati di pagamento partner nell'app. Accedi da un computer per modificarli."
+        }
+      }
     }
   },
   "doorMode": {

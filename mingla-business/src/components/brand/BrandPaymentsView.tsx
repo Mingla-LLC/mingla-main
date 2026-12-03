@@ -21,7 +21,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { showAlert } from "../ui/showAlert";
 import type { LayoutChangeEvent } from "react-native";
 // #1834 [keyboard-blocks-bank-field] — the body ScrollViews route through the
@@ -72,6 +72,13 @@ import { useBrandStripeStatus } from "../../hooks/useBrandStripeStatus";
 import { tapToPayBrandEligible, useTapToPaySettingsEntry } from "../../hooks/useTapToPaySettingsEntry";
 import { useBrandPayoutVisibility } from "../../hooks/useBrandPayoutVisibility";
 import { useBrandStripeTaxAccountSession } from "../../hooks/useBrandStripeTaxAccountSession";
+// #4736 — a phone never opens a browser for payouts or tax: the host stays in
+// the app on the "finish on a computer" state (OD-1, I-4736-PHONE-NO-BROWSER-BANK).
+import { ConnectSetupFailedState } from "../stripe/ConnectSetupFailedState";
+import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
+import type { SecureSetupSurface } from "../stripe/nativeConnectOnboarding";
+
+const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 import { useBrandStripeAccountSession } from "../../hooks/useBrandStripeAccountSession";
 import { useCanManageBrandPayments } from "../../hooks/useCanManageBrandPayments";
 import { getEffectiveBrandStripeStatus } from "../../utils/stripeOnboardingOutcome";
@@ -113,7 +120,6 @@ import {
 
 // #2227 — literal custom scheme in this file so the AuthSession redirect
 // registry can prove it is not https (re-export aliases are deny-by-default).
-const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 
 // Status-banner config table. ORCH-0764C requires active to render a visible
 // success confirmation; only truly unsupported statuses would be suppressed.
@@ -275,12 +281,21 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   // ORCH-0954 — Account management embedded-onboarding session for
   // dashboard:'none' Stripe-managed-risk Connect controllers.
   const accountSession = useBrandStripeAccountSession();
+  const [phoneStopGap, setPhoneStopGap] = useState<{
+    kind: ComputerStopGapKind;
+    surface: SecureSetupSurface;
+  } | null>(null);
   const handleOpenAccountManagement = useCallback(async (): Promise<void> => {
     if (!canMutatePayouts) {
       showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
       return;
     }
     if (brand?.id === undefined || accountSession.isPending) return;
+    if (Platform.OS !== "web") {
+      // #4736 — no in-app screen for payout account management yet (OD-1).
+      setPhoneStopGap({ kind: "bank", surface: "account_management" });
+      return;
+    }
     // #3645 — Real Host web is HTTPS: same-tab assign with HTTPS return_to
     // (openAuthSession after an await is popup-blocked). Native and non-HTTPS
     // environments keep the deep-link auth session.
@@ -307,6 +322,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
       window.location.assign(result.targetUrl);
       return;
     }
+    // Host web over plain HTTP (local preview only): unchanged pop-up. Never
+    // reached on a phone (returned above).
     const result = await accountSession.mutateAsync({
       brandId: brand.id,
       surface: "account_management",
@@ -319,6 +336,11 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
       return;
     }
     if (brand?.id === undefined || taxAccountSession.isPending) return;
+    if (Platform.OS !== "web") {
+      // #4736 — no in-app tax screen yet (OD-1): never a browser on a phone.
+      setPhoneStopGap({ kind: "tax", surface: "tax" });
+      return;
+    }
     taxAccountSession.mutate(brand.id);
   }, [brand?.id, canMutatePayouts, taxAccountSession]);
 
@@ -679,6 +701,37 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
           onClose={handleCloseExplainer}
           isNgBrand
         />
+      </View>
+    );
+  }
+
+  if (phoneStopGap !== null && Platform.OS !== "web") {
+    return (
+      <View style={styles.host}>
+        <View style={styles.barWrap}>
+          <TopBar
+            leftKind="back"
+            title="Payments"
+            onBack={(): void => setPhoneStopGap(null)}
+            rightSlot={<View />}
+          />
+        </View>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingBottom: space[7] + Math.max(insets.bottom, space[4]) },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <ConnectSetupFailedState
+            variant="computer"
+            surface={phoneStopGap.surface}
+            computerKind={phoneStopGap.kind}
+            attempt={1}
+            onBack={(): void => setPhoneStopGap(null)}
+            onSupport={onContactSupport}
+          />
+        </ScrollView>
       </View>
     );
   }

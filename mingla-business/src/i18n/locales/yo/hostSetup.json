@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Ti fipamọ",
       "steps": "Àwọn ìgbésẹ̀"
+    },
+    "secureSetup": {
+      "failedTitle": "A kò lè ṣí ìṣètò aláàbò",
+      "failedBody": "Ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì tún gbìyànjú. Kò sí ohun tí o tẹ̀ sí tí ó sọnù.",
+      "failedBodyRepeat": "Kò tíì ṣí síbẹ̀. Kàn sí àtìlẹ́yìn, a ó ràn ọ́ lọ́wọ́ láti parí. Kò sí ohun tí o tẹ̀ sí tí ó sọnù.",
+      "tryAgain": "Tún gbìyànjú",
+      "retrying": "À ń tún gbìyànjú…",
+      "tryAgainA11y": "Tún gbìyànjú láti ṣí ìṣètò aláàbò",
+      "contactSupport": "Kàn sí àtìlẹ́yìn",
+      "contactSupportA11y": "Fi ímeèlì ránṣẹ́ sí àtìlẹ́yìn Mingla",
+      "pausedTitle": "Ìṣètò báǹkì ti dúró díẹ̀",
+      "pausedBody": "Tún gbìyànjú lẹ́yìn náà. Kò sí ohun tí o tẹ̀ sí tí ó sọnù, àwọn ìṣẹ̀lẹ̀ rẹ sì ń tà lọ.",
+      "backToPayments": "Padà sí àwọn ìsanwó",
+      "announceFailed": "Ìṣètò aláàbò kò ṣí. Tún gbìyànjú tàbí kàn sí àtìlẹ́yìn.",
+      "announcePaused": "Ìṣètò báǹkì ti dúró díẹ̀. Tún gbìyànjú lẹ́yìn náà.",
+      "copyLink": "Da ìlujá kọ",
+      "copyLinkA11y": "Da àdírẹ́sì wẹ́ẹ̀bù Mingla Host kọ",
+      "linkCopied": "A ti da ìlujá kọ",
+      "computer": {
+        "bank": {
+          "title": "Ṣàfikún báǹkì rẹ lórí kọ̀ǹpútà",
+          "body": "A kò tíì lè ṣàfikún báǹkì nínú áàpù. Wọlé lórí kọ̀ǹpútà láti ṣàfikún rẹ̀. Àwọn ìṣẹ̀lẹ̀ rẹ ń tà lọ ní báyìí."
+        },
+        "manage": {
+          "title": "Ṣàkóso ìsanwó lórí kọ̀ǹpútà",
+          "body": "A kò tíì lè yí àlàyé ìsanwó rẹ padà nínú áàpù. Wọlé lórí kọ̀ǹpútà láti yí wọn padà. Àwọn ìṣẹ̀lẹ̀ rẹ ń tà lọ ní báyìí."
+        },
+        "tax": {
+          "title": "Ṣàfikún àlàyé owó-orí lórí kọ̀ǹpútà",
+          "body": "A kò tíì lè ṣàfikún àlàyé owó-orí nínú áàpù. Wọlé lórí kọ̀ǹpútà láti ṣàfikún wọn. Àwọn ìṣẹ̀lẹ̀ rẹ ń tà lọ ní báyìí."
+        },
+        "partner": {
+          "title": "Ṣàkóso ìsanwó alábàáṣiṣẹ́pọ̀ lórí kọ̀ǹpútà",
+          "body": "A kò tíì lè yí àlàyé ìsanwó alábàáṣiṣẹ́pọ̀ padà nínú áàpù. Wọlé lórí kọ̀ǹpútà láti yí wọn padà."
+        }
+      }
     }
   },
   "doorMode": {

@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Echekwara",
       "steps": "Usoro"
+    },
+    "secureSetup": {
+      "failedTitle": "Anyị enweghị ike imepe nhazi nchekwa",
+      "failedBody": "Lelee njikọ gị wee nwaa ọzọ. Ọ dịghị ihe ị tinyere furu efu.",
+      "failedBodyRepeat": "Ọ ka emepeghị. Kpọtụrụ ndị nkwado, anyị ga-enyere gị aka mezue ya. Ọ dịghị ihe ị tinyere furu efu.",
+      "tryAgain": "Nwaa ọzọ",
+      "retrying": "Na-anwa ọzọ…",
+      "tryAgainA11y": "Nwaa imepe nhazi nchekwa ọzọ",
+      "contactSupport": "Kpọtụrụ ndị nkwado",
+      "contactSupportA11y": "Zitere ndị nkwado Mingla email",
+      "pausedTitle": "Akwụsịtụrụ nhazi ụlọ akụ",
+      "pausedBody": "Nwaa ọzọ ma emechaa. Ọ dịghị ihe ị tinyere furu efu, mmemme gị ka na-ere.",
+      "backToPayments": "Laghachi na ịkwụ ụgwọ",
+      "announceFailed": "Nhazi nchekwa emepeghị. Nwaa ọzọ ma ọ bụ kpọtụrụ ndị nkwado.",
+      "announcePaused": "Akwụsịtụrụ nhazi ụlọ akụ. Nwaa ọzọ ma emechaa.",
+      "copyLink": "Detuo njikọ",
+      "copyLinkA11y": "Detuo adreesị weebụ Mingla Host",
+      "linkCopied": "E detuola njikọ",
+      "computer": {
+        "bank": {
+          "title": "Tinye ụlọ akụ gị na kọmputa",
+          "body": "Ịtinye ụlọ akụ adịbeghị n'ime ngwa. Banye na kọmputa ka ị tinye ya. Mmemme gị ka na-ere ka ọ dị ugbu a."
+        },
+        "manage": {
+          "title": "Jikwaa ịkwụ ụgwọ na kọmputa",
+          "body": "Ịgbanwe nkọwa ịkwụ ụgwọ gị adịbeghị n'ime ngwa. Banye na kọmputa ka ị gbanwee ha. Mmemme gị ka na-ere ka ọ dị ugbu a."
+        },
+        "tax": {
+          "title": "Tinye nkọwa ụtụ isi na kọmputa",
+          "body": "Enweghị ike itinye nkọwa ụtụ isi n'ime ngwa ugbu a. Banye na kọmputa ka ị tinye ha. Mmemme gị ka na-ere ka ọ dị ugbu a."
+        },
+        "partner": {
+          "title": "Jikwaa ịkwụ ụgwọ onye mmekọ na kọmputa",
+          "body": "Ịgbanwe nkọwa ịkwụ ụgwọ onye mmekọ adịbeghị n'ime ngwa. Banye na kọmputa ka ị gbanwee ha."
+        }
+      }
     }
   },
   "doorMode": {

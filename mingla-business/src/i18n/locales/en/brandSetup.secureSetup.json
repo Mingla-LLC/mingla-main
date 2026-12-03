@@ -1,0 +1,40 @@
+{
+  "brandSetup": {
+    "secureSetup": {
+      "failedTitle": "We couldn't open secure setup",
+      "failedBody": "Check your connection and try again. Nothing you entered is lost.",
+      "failedBodyRepeat": "Still not opening. Contact support and we'll help you finish. Nothing you entered is lost.",
+      "tryAgain": "Try again",
+      "retrying": "Trying again…",
+      "tryAgainA11y": "Try again to open secure setup",
+      "contactSupport": "Contact support",
+      "contactSupportA11y": "Email Mingla support",
+      "pausedTitle": "Bank setup is paused",
+      "pausedBody": "Try again later. Nothing you entered is lost, and your events keep selling.",
+      "backToPayments": "Back to payments",
+      "announceFailed": "Secure setup didn't open. Try again or contact support.",
+      "announcePaused": "Bank setup is paused. Try again later.",
+      "copyLink": "Copy link",
+      "copyLinkA11y": "Copy the Mingla Host web address",
+      "linkCopied": "Link copied",
+      "computer": {
+        "bank": {
+          "title": "Add your bank on a computer",
+          "body": "Adding a bank isn't available in the app yet. Sign in on a computer to add it. Your events keep selling meanwhile."
+        },
+        "manage": {
+          "title": "Manage payouts on a computer",
+          "body": "Changing your payout details isn't available in the app yet. Sign in on a computer to change them. Your events keep selling meanwhile."
+        },
+        "tax": {
+          "title": "Add tax details on a computer",
+          "body": "Tax details can't be added in the app yet. Sign in on a computer to add them. Your events keep selling meanwhile."
+        },
+        "partner": {
+          "title": "Manage partner payouts on a computer",
+          "body": "Changing partner payout details isn't available in the app yet. Sign in on a computer to change them."
+        }
+      }
+    }
+  }
+}

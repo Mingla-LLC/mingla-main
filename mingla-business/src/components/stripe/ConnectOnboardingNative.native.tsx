@@ -52,6 +52,11 @@ export interface ConnectOnboardingNativeProps {
   onExit: () => void;
   onLoadError: (event: unknown) => void;
   onStepChange?: (step: string) => void;
+  /**
+   * #4736 — mints a fresh client secret when the SDK asks again. Defaults to
+   * the brand's onboarding session; partner payouts pass their own.
+   */
+  fetchFreshClientSecret?: () => Promise<string>;
 }
 
 type StripeConnectModule = typeof import("@stripe/stripe-react-native");
@@ -116,7 +121,10 @@ export const ConnectOnboardingNative: React.FC<ConnectOnboardingNativeProps> = (
   onExit,
   onLoadError,
   onStepChange,
+  fetchFreshClientSecret,
 }) => {
+  const fetchFreshRef = useRef(fetchFreshClientSecret);
+  fetchFreshRef.current = fetchFreshClientSecret;
   const hazards = useMemo(() => nativeConnectInjectionHazards(), []);
   const injectionUnsafe = hazards.length > 0;
   const sdk = injectionUnsafe ? null : loadStripeConnectModule();
@@ -152,6 +160,7 @@ export const ConnectOnboardingNative: React.FC<ConnectOnboardingNativeProps> = (
           firstSecretUsedRef.current = true;
           return clientSecret;
         }
+        if (fetchFreshRef.current !== undefined) return fetchFreshRef.current();
         const fresh = await fetchBrandStripeAccountSession(brandId, "onboarding");
         return fresh.clientSecret;
       },

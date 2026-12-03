@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Opgeslagen",
       "steps": "Stappen"
+    },
+    "secureSetup": {
+      "failedTitle": "We konden de beveiligde instelling niet openen",
+      "failedBody": "Controleer je verbinding en probeer het opnieuw. Niets van wat je hebt ingevuld gaat verloren.",
+      "failedBodyRepeat": "Het opent nog steeds niet. Neem contact op met support, dan helpen we je verder. Niets van wat je hebt ingevuld gaat verloren.",
+      "tryAgain": "Opnieuw proberen",
+      "retrying": "Opnieuw proberen…",
+      "tryAgainA11y": "De beveiligde instelling opnieuw openen",
+      "contactSupport": "Contact met support",
+      "contactSupportA11y": "Mail de support van Mingla",
+      "pausedTitle": "Bankinstelling is gepauzeerd",
+      "pausedBody": "Probeer het later opnieuw. Niets van wat je hebt ingevuld gaat verloren en je evenementen blijven verkopen.",
+      "backToPayments": "Terug naar betalingen",
+      "announceFailed": "De beveiligde instelling ging niet open. Probeer het opnieuw of neem contact op met support.",
+      "announcePaused": "Bankinstelling is gepauzeerd. Probeer het later opnieuw.",
+      "copyLink": "Link kopiëren",
+      "copyLinkA11y": "Het webadres van Mingla Host kopiëren",
+      "linkCopied": "Link gekopieerd",
+      "computer": {
+        "bank": {
+          "title": "Voeg je bank toe op een computer",
+          "body": "Een bank toevoegen kan nog niet in de app. Log in op een computer om hem toe te voegen. Je evenementen blijven intussen verkopen."
+        },
+        "manage": {
+          "title": "Beheer uitbetalingen op een computer",
+          "body": "Je uitbetalingsgegevens wijzigen kan nog niet in de app. Log in op een computer om ze te wijzigen. Je evenementen blijven intussen verkopen."
+        },
+        "tax": {
+          "title": "Voeg belastinggegevens toe op een computer",
+          "body": "Belastinggegevens toevoegen kan nog niet in de app. Log in op een computer om ze toe te voegen. Je evenementen blijven intussen verkopen."
+        },
+        "partner": {
+          "title": "Beheer partneruitbetalingen op een computer",
+          "body": "Partneruitbetalingsgegevens wijzigen kan nog niet in de app. Log in op een computer om ze te wijzigen."
+        }
+      }
     }
   },
   "doorMode": {

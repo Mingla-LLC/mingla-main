@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Guardado",
       "steps": "Pasos"
+    },
+    "secureSetup": {
+      "failedTitle": "No pudimos abrir la configuración segura",
+      "failedBody": "Revisa tu conexión e inténtalo de nuevo. No se pierde nada de lo que ingresaste.",
+      "failedBodyRepeat": "Sigue sin abrirse. Contacta con soporte y te ayudaremos a terminar. No se pierde nada de lo que ingresaste.",
+      "tryAgain": "Intentar de nuevo",
+      "retrying": "Intentando de nuevo…",
+      "tryAgainA11y": "Intentar abrir de nuevo la configuración segura",
+      "contactSupport": "Contactar con soporte",
+      "contactSupportA11y": "Escribir al soporte de Mingla",
+      "pausedTitle": "La configuración bancaria está en pausa",
+      "pausedBody": "Inténtalo más tarde. No se pierde nada de lo que ingresaste y tus eventos siguen vendiéndose.",
+      "backToPayments": "Volver a pagos",
+      "announceFailed": "La configuración segura no se abrió. Inténtalo de nuevo o contacta con soporte.",
+      "announcePaused": "La configuración bancaria está en pausa. Inténtalo más tarde.",
+      "copyLink": "Copiar enlace",
+      "copyLinkA11y": "Copiar la dirección web de Mingla Host",
+      "linkCopied": "Enlace copiado",
+      "computer": {
+        "bank": {
+          "title": "Añade tu banco en una computadora",
+          "body": "Aún no puedes añadir un banco en la app. Inicia sesión en una computadora para añadirlo. Mientras tanto, tus eventos siguen vendiéndose."
+        },
+        "manage": {
+          "title": "Gestiona tus pagos en una computadora",
+          "body": "Aún no puedes cambiar tus datos de pago en la app. Inicia sesión en una computadora para cambiarlos. Mientras tanto, tus eventos siguen vendiéndose."
+        },
+        "tax": {
+          "title": "Añade tus datos fiscales en una computadora",
+          "body": "Aún no puedes añadir datos fiscales en la app. Inicia sesión en una computadora para añadirlos. Mientras tanto, tus eventos siguen vendiéndose."
+        },
+        "partner": {
+          "title": "Gestiona los pagos de socio en una computadora",
+          "body": "Aún no puedes cambiar los datos de pago de socio en la app. Inicia sesión en una computadora para cambiarlos."
+        }
+      }
     }
   },
   "doorMode": {

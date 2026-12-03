@@ -98,56 +98,6 @@
             {
               "scheme": "https",
               "host": "host.usemingla.com",
-              "path": "/connect-onboarding"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "pathPrefix": "/connect-onboarding/"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "path": "/connect-account-management"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "pathPrefix": "/connect-account-management/"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "path": "/connect-partner-onboarding"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "pathPrefix": "/connect-partner-onboarding/"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "path": "/connect-partner-account-management"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "pathPrefix": "/connect-partner-account-management/"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "path": "/connect-tax-registrations"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
-              "pathPrefix": "/connect-tax-registrations/"
-            },
-            {
-              "scheme": "https",
-              "host": "host.usemingla.com",
               "path": "/stripe-onboarding-return"
             },
             {

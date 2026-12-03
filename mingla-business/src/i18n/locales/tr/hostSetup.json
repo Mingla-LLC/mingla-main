@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Kaydedildi",
       "steps": "Adımlar"
+    },
+    "secureSetup": {
+      "failedTitle": "Güvenli kurulum açılamadı",
+      "failedBody": "Bağlantını kontrol edip tekrar dene. Girdiğin hiçbir şey kaybolmaz.",
+      "failedBodyRepeat": "Hâlâ açılmıyor. Destekle iletişime geç, bitirmene yardım edelim. Girdiğin hiçbir şey kaybolmaz.",
+      "tryAgain": "Tekrar dene",
+      "retrying": "Tekrar deneniyor…",
+      "tryAgainA11y": "Güvenli kurulumu yeniden açmayı dene",
+      "contactSupport": "Destekle iletişime geç",
+      "contactSupportA11y": "Mingla desteğine e-posta gönder",
+      "pausedTitle": "Banka kurulumu duraklatıldı",
+      "pausedBody": "Daha sonra tekrar dene. Girdiğin hiçbir şey kaybolmaz ve etkinliklerin satılmaya devam eder.",
+      "backToPayments": "Ödemelere dön",
+      "announceFailed": "Güvenli kurulum açılmadı. Tekrar dene veya destekle iletişime geç.",
+      "announcePaused": "Banka kurulumu duraklatıldı. Daha sonra tekrar dene.",
+      "copyLink": "Bağlantıyı kopyala",
+      "copyLinkA11y": "Mingla Host web adresini kopyala",
+      "linkCopied": "Bağlantı kopyalandı",
+      "computer": {
+        "bank": {
+          "title": "Bankanı bilgisayardan ekle",
+          "body": "Uygulamada henüz banka eklenemiyor. Eklemek için bir bilgisayardan giriş yap. Bu arada etkinliklerin satılmaya devam eder."
+        },
+        "manage": {
+          "title": "Ödemeleri bilgisayardan yönet",
+          "body": "Ödeme bilgilerini uygulamada henüz değiştiremezsin. Değiştirmek için bir bilgisayardan giriş yap. Bu arada etkinliklerin satılmaya devam eder."
+        },
+        "tax": {
+          "title": "Vergi bilgilerini bilgisayardan ekle",
+          "body": "Vergi bilgileri uygulamada henüz eklenemiyor. Eklemek için bir bilgisayardan giriş yap. Bu arada etkinliklerin satılmaya devam eder."
+        },
+        "partner": {
+          "title": "Ortak ödemelerini bilgisayardan yönet",
+          "body": "Ortak ödeme bilgilerini uygulamada henüz değiştiremezsin. Değiştirmek için bir bilgisayardan giriş yap."
+        }
+      }
     }
   },
   "doorMode": {

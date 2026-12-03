@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "已保存",
       "steps": "步骤"
+    },
+    "secureSetup": {
+      "failedTitle": "无法打开安全设置",
+      "failedBody": "请检查网络连接后重试。你填写的内容不会丢失。",
+      "failedBodyRepeat": "仍然无法打开。请联系客服，我们会帮你完成。你填写的内容不会丢失。",
+      "tryAgain": "重试",
+      "retrying": "正在重试…",
+      "tryAgainA11y": "重新打开安全设置",
+      "contactSupport": "联系客服",
+      "contactSupportA11y": "给 Mingla 客服发邮件",
+      "pausedTitle": "银行设置已暂停",
+      "pausedBody": "请稍后再试。你填写的内容不会丢失，活动也会继续售卖。",
+      "backToPayments": "返回付款",
+      "announceFailed": "安全设置未能打开。请重试或联系客服。",
+      "announcePaused": "银行设置已暂停。请稍后再试。",
+      "copyLink": "复制链接",
+      "copyLinkA11y": "复制 Mingla Host 网址",
+      "linkCopied": "链接已复制",
+      "computer": {
+        "bank": {
+          "title": "请在电脑上添加银行",
+          "body": "应用内暂时无法添加银行。请在电脑上登录后添加。在此期间你的活动会继续售卖。"
+        },
+        "manage": {
+          "title": "请在电脑上管理收款",
+          "body": "应用内暂时无法更改收款信息。请在电脑上登录后更改。在此期间你的活动会继续售卖。"
+        },
+        "tax": {
+          "title": "请在电脑上添加税务信息",
+          "body": "应用内暂时无法添加税务信息。请在电脑上登录后添加。在此期间你的活动会继续售卖。"
+        },
+        "partner": {
+          "title": "请在电脑上管理合作伙伴收款",
+          "body": "应用内暂时无法更改合作伙伴收款信息。请在电脑上登录后更改。"
+        }
+      }
     }
   },
   "doorMode": {

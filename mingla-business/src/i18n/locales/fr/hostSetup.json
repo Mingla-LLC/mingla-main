@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Enregistré",
       "steps": "Étapes"
+    },
+    "secureSetup": {
+      "failedTitle": "Impossible d'ouvrir la configuration sécurisée",
+      "failedBody": "Vérifiez votre connexion et réessayez. Rien de ce que vous avez saisi n'est perdu.",
+      "failedBodyRepeat": "Ça ne s'ouvre toujours pas. Contactez l'assistance et nous vous aiderons à terminer. Rien de ce que vous avez saisi n'est perdu.",
+      "tryAgain": "Réessayer",
+      "retrying": "Nouvel essai…",
+      "tryAgainA11y": "Réessayer d'ouvrir la configuration sécurisée",
+      "contactSupport": "Contacter l'assistance",
+      "contactSupportA11y": "Écrire à l'assistance Mingla",
+      "pausedTitle": "La configuration bancaire est en pause",
+      "pausedBody": "Réessayez plus tard. Rien de ce que vous avez saisi n'est perdu et vos événements continuent de se vendre.",
+      "backToPayments": "Retour aux paiements",
+      "announceFailed": "La configuration sécurisée ne s'est pas ouverte. Réessayez ou contactez l'assistance.",
+      "announcePaused": "La configuration bancaire est en pause. Réessayez plus tard.",
+      "copyLink": "Copier le lien",
+      "copyLinkA11y": "Copier l'adresse web de Mingla Host",
+      "linkCopied": "Lien copié",
+      "computer": {
+        "bank": {
+          "title": "Ajoutez votre banque sur un ordinateur",
+          "body": "L'ajout d'une banque n'est pas encore disponible dans l'appli. Connectez-vous sur un ordinateur pour l'ajouter. Vos événements continuent de se vendre en attendant."
+        },
+        "manage": {
+          "title": "Gérez vos versements sur un ordinateur",
+          "body": "La modification de vos coordonnées de versement n'est pas encore disponible dans l'appli. Connectez-vous sur un ordinateur pour les modifier. Vos événements continuent de se vendre en attendant."
+        },
+        "tax": {
+          "title": "Ajoutez vos infos fiscales sur un ordinateur",
+          "body": "Les infos fiscales ne peuvent pas encore être ajoutées dans l'appli. Connectez-vous sur un ordinateur pour les ajouter. Vos événements continuent de se vendre en attendant."
+        },
+        "partner": {
+          "title": "Gérez les versements partenaire sur un ordinateur",
+          "body": "La modification des coordonnées de versement partenaire n'est pas encore disponible dans l'appli. Connectez-vous sur un ordinateur pour les modifier."
+        }
+      }
     }
   },
   "doorMode": {

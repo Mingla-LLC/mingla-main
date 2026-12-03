@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Disimpan",
       "steps": "Langkah"
+    },
+    "secureSetup": {
+      "failedTitle": "Kami tidak dapat membuka persediaan selamat",
+      "failedBody": "Semak sambungan anda dan cuba lagi. Tiada apa yang anda isi akan hilang.",
+      "failedBodyRepeat": "Masih tidak terbuka. Hubungi sokongan dan kami akan bantu anda selesaikan. Tiada apa yang anda isi akan hilang.",
+      "tryAgain": "Cuba lagi",
+      "retrying": "Mencuba lagi…",
+      "tryAgainA11y": "Cuba buka persediaan selamat sekali lagi",
+      "contactSupport": "Hubungi sokongan",
+      "contactSupportA11y": "E-mel sokongan Mingla",
+      "pausedTitle": "Persediaan bank dijeda",
+      "pausedBody": "Cuba lagi nanti. Tiada apa yang anda isi akan hilang dan acara anda terus dijual.",
+      "backToPayments": "Kembali ke pembayaran",
+      "announceFailed": "Persediaan selamat tidak terbuka. Cuba lagi atau hubungi sokongan.",
+      "announcePaused": "Persediaan bank dijeda. Cuba lagi nanti.",
+      "copyLink": "Salin pautan",
+      "copyLinkA11y": "Salin alamat web Mingla Host",
+      "linkCopied": "Pautan disalin",
+      "computer": {
+        "bank": {
+          "title": "Tambah bank anda di komputer",
+          "body": "Menambah bank belum tersedia dalam aplikasi. Log masuk di komputer untuk menambahnya. Sementara itu acara anda terus dijual."
+        },
+        "manage": {
+          "title": "Urus pembayaran di komputer",
+          "body": "Menukar butiran pembayaran belum tersedia dalam aplikasi. Log masuk di komputer untuk menukarnya. Sementara itu acara anda terus dijual."
+        },
+        "tax": {
+          "title": "Tambah butiran cukai di komputer",
+          "body": "Butiran cukai belum boleh ditambah dalam aplikasi. Log masuk di komputer untuk menambahnya. Sementara itu acara anda terus dijual."
+        },
+        "partner": {
+          "title": "Urus pembayaran rakan kongsi di komputer",
+          "body": "Menukar butiran pembayaran rakan kongsi belum tersedia dalam aplikasi. Log masuk di komputer untuk menukarnya."
+        }
+      }
     }
   },
   "doorMode": {

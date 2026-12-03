@@ -193,6 +193,42 @@
     "stepper": {
       "saved": "Salvat",
       "steps": "Pași"
+    },
+    "secureSetup": {
+      "failedTitle": "Nu am putut deschide configurarea securizată",
+      "failedBody": "Verifică-ți conexiunea și încearcă din nou. Nimic din ce ai introdus nu se pierde.",
+      "failedBodyRepeat": "Tot nu se deschide. Contactează asistența și te ajutăm să termini. Nimic din ce ai introdus nu se pierde.",
+      "tryAgain": "Încearcă din nou",
+      "retrying": "Se încearcă din nou…",
+      "tryAgainA11y": "Încearcă din nou să deschizi configurarea securizată",
+      "contactSupport": "Contactează asistența",
+      "contactSupportA11y": "Scrie asistenței Mingla",
+      "pausedTitle": "Configurarea bancară este în pauză",
+      "pausedBody": "Încearcă mai târziu. Nimic din ce ai introdus nu se pierde, iar evenimentele tale se vând în continuare.",
+      "backToPayments": "Înapoi la plăți",
+      "announceFailed": "Configurarea securizată nu s-a deschis. Încearcă din nou sau contactează asistența.",
+      "announcePaused": "Configurarea bancară este în pauză. Încearcă mai târziu.",
+      "copyLink": "Copiază linkul",
+      "copyLinkA11y": "Copiază adresa web Mingla Host",
+      "linkCopied": "Link copiat",
+      "computer": {
+        "bank": {
+          "title": "Adaugă-ți banca de pe un computer",
+          "body": "Adăugarea unei bănci nu e încă disponibilă în aplicație. Conectează-te de pe un computer ca s-o adaugi. Evenimentele tale se vând în continuare."
+        },
+        "manage": {
+          "title": "Gestionează plățile de pe un computer",
+          "body": "Modificarea datelor de plată nu e încă disponibilă în aplicație. Conectează-te de pe un computer ca să le modifici. Evenimentele tale se vând în continuare."
+        },
+        "tax": {
+          "title": "Adaugă datele fiscale de pe un computer",
+          "body": "Datele fiscale nu pot fi adăugate încă în aplicație. Conectează-te de pe un computer ca să le adaugi. Evenimentele tale se vând în continuare."
+        },
+        "partner": {
+          "title": "Gestionează plățile de partener de pe un computer",
+          "body": "Modificarea datelor de plată de partener nu e încă disponibilă în aplicație. Conectează-te de pe un computer ca să le modifici."
+        }
+      }
     }
   },
   "doorMode": {

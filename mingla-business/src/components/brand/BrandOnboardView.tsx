@@ -5,12 +5,13 @@
  *
  * Replaces the Cycle 2 simulated state machine with the real flow:
  *  - Calls brand-stripe-onboard edge fn → Mingla-hosted onboarding URL
- *  - Opens URL via expo-web-browser.openAuthSessionAsync (system browser modal)
- *  - #4389 S-11: on iPhone/Android, when the server switch
- *    biz_native_connect_onboarding is on and the native module is linked, the
- *    secure setup opens as the NATIVE full-screen component instead
- *    (ConnectOnboardingNative). Flag off, module missing or a load error fall
- *    back to the browser sheet automatically.
+ *  - Host web assigns the Mingla-hosted onboarding page (same tab)
+ *  - #4389 S-11: on iPhone/Android the secure setup opens as the NATIVE
+ *    full-screen component (ConnectOnboardingNative) when the server switch
+ *    biz_native_connect_onboarding is on and the native module is linked.
+ *  - #4736: a phone NEVER opens a browser (I-4736-PHONE-NO-BROWSER-BANK).
+ *    Flag off, module missing, a load error or a timeout show the in-app
+ *    failure / paused state (ConnectSetupFailedState) and are reported.
  *  - On dismiss: refreshes status from server; transitions state machine
  *  - DELETED: long-press dev gesture (R-NEW-6 production back-door mitigation)
  *  - DELETED: 1.5s simulated delay (was fake)
@@ -73,7 +74,6 @@ import {
 // constant is what breaks the ORCH-1165 clearance invariant).
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as WebBrowser from "expo-web-browser";
 import * as Haptics from "expo-haptics";
 
 import {
@@ -174,11 +174,30 @@ import {
   decideBrandSetupExit,
   decideConnectOnboardingSurface,
   nativeConnectLoadErrorMessage,
+  secureSetupFailureReason,
+  unavailableSurfaceReason,
   type NativeConnectExit,
+  type SecureSetupFailureReason,
+  type SecureSetupSurface,
 } from "../stripe/nativeConnectOnboarding";
 import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
+// #4736 — the in-app answer when secure setup cannot open on a phone.
+import { ConnectSetupFailedState } from "../stripe/ConnectSetupFailedState";
+import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
+import { reportSecureSetupFailure } from "./brandSetupAnalytics";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
+
+/** #4736 — what the phone shows instead of a browser. */
+interface SecureSetupFailure {
+  variant: "failed" | "paused" | "computer";
+  surface: SecureSetupSurface;
+  computerKind?: ComputerStopGapKind;
+}
+
+/** "flag_off" and a missing module are a pause, not something Try again fixes. */
+const failureVariantForReason = (reason: SecureSetupFailureReason): "failed" | "paused" =>
+  reason === "flag_off" || reason === "native_unavailable" ? "paused" : "failed";
 // #3645 — there is NO default country. Bank setup opens on the country the
 // host chose (see `resolveBankSetupSeedCountry`) or on nothing at all.
 // orch-strict-grep-allow stripe-country-out-of-scope — Nigeria is the Paystack rail, deliberately outside the Stripe allowlist.
@@ -358,9 +377,13 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     clientSecret: string;
     onboardingUrl: string;
   } | null>(null);
-  // Set once the native screen reported a load error: this screen then uses the
-  // browser sheet until it is left.
+  // Set once the native screen reported a load error; cleared by Try again,
+  // which mints a fresh session (#4736: never a browser on a phone).
   const nativeLoadFailedRef = useRef(false);
+  // #4736 — the in-app failure / paused / computer state, and its reporting facts.
+  const [secureSetupFailure, setSecureSetupFailure] = useState<SecureSetupFailure | null>(null);
+  const failureAttemptRef = useRef(0);
+  const nativeOpenedAtRef = useRef<number | null>(null);
   const initialCountryRail = resolveBankConnectRailForCountry(initialCountry);
   const chosenCountryHint =
     initialCountryRail !== null && initialCountryRail.provider === "stripe"
@@ -827,42 +850,25 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     [queryClient, statusQuery],
   );
 
-  const openBrowserSheetAndSettle = useCallback(
-    async (brandId: string, onboardingUrl: string): Promise<void> => {
-      const browserResult = await WebBrowser.openAuthSessionAsync(
-        onboardingUrl,
-        RETURN_DEEP_LINK,
-      );
-      // Brand setup owns the way out of the browser sheet too (same rule as
-      // the native screen).
-      if (onNativeExit !== undefined) {
-        onNativeExit(await decideSetupExit(brandId));
-        return;
-      }
-      const outcome = await settleOutcome(brandId);
-
-      if (browserResult.type === "success") {
-        applyOnboardingOutcome(outcome);
-      } else if (
-        browserResult.type === "cancel" ||
-        browserResult.type === "dismiss"
-      ) {
-        // Dismissed browser windows can still complete Stripe steps. Trust the
-        // bounded settlement if Stripe now reports a real account state.
-        if (outcome !== "session-expired") {
-          applyOnboardingOutcome(outcome);
-        } else {
-          setViewState("cancelled");
-          fireHaptic("warning");
-          announceForAccessibility(
-            "Onboarding cancelled. Your progress is saved.",
-          );
-        }
-      } else {
-        applyOnboardingOutcome("session-expired");
-      }
+  // #4736 — report once and show the in-app state; a phone never opens a browser.
+  const showSecureSetupFailure = useCallback(
+    (reason: SecureSetupFailureReason, failure: SecureSetupFailure): void => {
+      failureAttemptRef.current += 1;
+      const openedAt = nativeOpenedAtRef.current;
+      nativeOpenedAtRef.current = null;
+      reportSecureSetupFailure({
+        surface: failure.surface,
+        reason,
+        platform: Platform.OS,
+        brandId: brand?.id ?? null,
+        secondsFromOpen: openedAt === null ? null : (Date.now() - openedAt) / 1000,
+        attempt: failureAttemptRef.current,
+      });
+      setSecureSetupFailure(failure);
+      setViewState("idle");
+      fireHaptic("warning");
     },
-    [applyOnboardingOutcome, decideSetupExit, onNativeExit, settleOutcome],
+    [brand?.id],
   );
 
   const handleStart = useCallback(async (): Promise<void> => {
@@ -916,14 +922,17 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
 
       // #4389 S-11 — native secure setup when the server switch is on, the
       // native module is linked and it has not failed to load on this screen.
-      const surface = decideConnectOnboardingSurface({
+      // #4736 — every other phone case is the in-app failure / paused state.
+      const surfaceInput = {
         os: Platform.OS,
         flagLive: nativeConnect.flagLive,
         devForce: nativeConnect.devForce,
         moduleAvailable: isNativeConnectModuleAvailable(),
         loadFailed: nativeLoadFailedRef.current,
-      });
+      };
+      const surface = decideConnectOnboardingSurface(surfaceInput);
       if (surface === "native") {
+        nativeOpenedAtRef.current = Date.now();
         setNativeSession({
           brandId: brand.id,
           clientSecret: result.client_secret,
@@ -931,8 +940,8 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
         });
         return;
       }
-
-      await openBrowserSheetAndSettle(brand.id, result.onboarding_url);
+      const reason = unavailableSurfaceReason(surfaceInput);
+      showSecureSetupFailure(reason, { variant: failureVariantForReason(reason), surface: "onboarding" });
     } catch (err) {
       // #4677 A — one wording owner: never a server code on screen.
       const message = describeUserFacingError(err, {
@@ -995,9 +1004,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     nativeConnect.devForce,
     nativeConnect.flagLive,
     onboardMutation,
-    openBrowserSheetAndSettle,
     returnPath,
     selectedCountry,
+    showSecureSetupFailure,
   ]);
 
   useEffect(() => {
@@ -1040,30 +1049,28 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     }
   }, [applyOnboardingOutcome, decideSetupExit, nativeSession, onNativeExit, settleOutcome]);
 
-  // #4389 S-11 — the native screen failed to load: fall back to the browser
-  // sheet with the same setup link, automatically.
+  // #4389 S-11 / #4736 — the native screen failed to load (SDK error, timeout
+  // or unsafe settings): the host stays in the app on the failure state, and
+  // it is reported. Never a browser.
   const handleNativeLoadError = useCallback((event: unknown): void => {
     const session = nativeSession;
-    console.warn("[BrandOnboardView] native secure setup failed to load; using the browser sheet", {
-      brandId: session?.brandId ?? null,
+    console.warn("[BrandOnboardView] native secure setup failed to load", {
       reason: nativeConnectLoadErrorMessage(event),
     });
     nativeLoadFailedRef.current = true;
     setNativeSession(null);
     if (session === null) return;
-    void openBrowserSheetAndSettle(session.brandId, session.onboardingUrl).catch(
-      (err: unknown) => {
-        const message = describeUserFacingError(err, {
-          screen: "brand_payments_onboard_browser",
-          fallback: "Onboarding failed. Tap try again.",
-        });
-        setViewState("failed-network");
-        setErrorMessage(message);
-        fireHaptic("error");
-        announceForAccessibility("Onboarding failed. Tap try again.");
-      },
-    );
-  }, [nativeSession, openBrowserSheetAndSettle]);
+    const reason = secureSetupFailureReason(event);
+    showSecureSetupFailure(reason, { variant: failureVariantForReason(reason), surface: "onboarding" });
+  }, [nativeSession, showSecureSetupFailure]);
+
+  // #4736 — Try again mints a fresh session and opens the native screen again.
+  const handleSecureSetupRetry = useCallback((): void => {
+    nativeLoadFailedRef.current = false;
+    setSecureSetupFailure(null);
+    setErrorMessage(null);
+    void handleStart();
+  }, [handleStart]);
 
   const handleNativeStepChange = useCallback((step: string): void => {
     console.info("[BrandOnboardView] native secure setup step", {
@@ -1129,18 +1136,16 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
         window.location.assign(result.targetUrl);
         return;
       }
-      const result = await accountSession.mutateAsync({
-        brandId: brand.id,
-        surface: "account_management",
-      });
-      await WebBrowser.openAuthSessionAsync(result.targetUrl, RETURN_DEEP_LINK);
-      await statusQuery.refetch();
+      // #4736 — a phone has no in-app screen for payout account management
+      // yet (OD-1): the host stays in the app on "Add your bank on a
+      // computer". No session is minted and no browser opens.
+      setSecureSetupFailure({ variant: "computer", surface: "account_management", computerKind: "bank" });
     } catch {
       setAddBankFailed(true);
       fireHaptic("error");
       announceForAccessibility(ADD_BANK_OPEN_FAILED_COPY);
     }
-  }, [accountSession, brand, statusQuery]);
+  }, [accountSession, brand]);
 
   const handleSupport = useCallback((): void => {
     void Linking.openURL(SUPPORT_MAILTO);
@@ -1350,6 +1355,33 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               hideIntro={fromSetup}
             />
           )}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // #4736 — phones only: the in-app failure / paused / computer state.
+  if (secureSetupFailure !== null && Platform.OS !== "web") {
+    return (
+      <View style={styles.host}>
+        {renderTopBar({ onBack: onCancel, backLabel: "Back" })}
+        <ScrollView
+          style={styles.bodyScroll}
+          contentContainerStyle={[
+            styles.body,
+            { paddingBottom: Math.max(insets.bottom, space[6]) },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <ConnectSetupFailedState
+            variant={secureSetupFailure.variant}
+            surface={secureSetupFailure.surface}
+            computerKind={secureSetupFailure.computerKind}
+            attempt={failureAttemptRef.current}
+            onRetry={secureSetupFailure.variant === "failed" ? handleSecureSetupRetry : undefined}
+            onBack={secureSetupFailure.variant === "computer" ? handleDone : onCancel}
+            onSupport={handleSupport}
+          />
         </ScrollView>
       </View>
     );
@@ -1660,7 +1692,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
             <View style={styles.stateBlock}>
               <Spinner size={48} color={color.text1} />
               <Text style={styles.stateTitle}>
-                {nativeSession !== null
+                {nativeSession !== null || Platform.OS !== "web"
                   ? "Finish secure setup"
                   : "Complete onboarding in the browser"}
               </Text>
