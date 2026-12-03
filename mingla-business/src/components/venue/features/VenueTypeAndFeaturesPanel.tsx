@@ -61,6 +61,21 @@ interface PendingSwitch {
   cascade: VenueFeatureKey[];
 }
 
+/**
+ * #4691 — the note under a switch that waits for Mingla's approval. Room
+ * service switches on by itself when Mingla approves a hotel whose Menu is on
+ * (DB trigger issue_4691_room_service_on_approval); with Menu off it stays
+ * off (D1). Table ordering is the host's choice.
+ */
+export function panelApprovalNote(key: VenueFeatureKey, menuOn: boolean): string {
+  if (key === "room_service") {
+    return menuOn
+      ? "Switches on when Mingla approves this venue."
+      : "Needs Menu. Switch Menu on to get Room service when Mingla approves this venue.";
+  }
+  return "Available once Mingla approves this venue.";
+}
+
 export interface VenueTypeAndFeaturesPanelProps {
   brandId: string | null;
   venueId: string | null;
@@ -246,7 +261,7 @@ export function VenueTypeAndFeaturesPanel({
         <View style={styles.rowText}>
           <Text style={styles.rowTitle}>{FEATURE_COPY[key].label}</Text>
           <Text style={styles.rowSub}>{FEATURE_COPY[key].summary}</Text>
-          {needsVerified ? <Text style={styles.rowNote}>Available once Mingla approves this venue.</Text> : null}
+          {needsVerified ? <Text style={styles.rowNote}>{panelApprovalNote(key, state.features.menu.enabled)}</Text> : null}
           {feature.enabled && (feature.needs ?? []).includes("space") ? (
             // #4490 N61: on, but guests can't book it until a space exists.
             <View style={styles.needsRow} testID={`venue-feature-needs-space-${key}`}>

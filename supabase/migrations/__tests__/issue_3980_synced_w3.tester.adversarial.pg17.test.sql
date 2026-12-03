@@ -678,8 +678,13 @@ begin
   perform pg_temp.w3t_check('T-ATT', 'the engineering follow-through cards are listed under Engineering',
     ((j->'counts'->>'engineering')::integer >= 4)::text, 'true');
   -- Change things between two reads: every count follows its list.
+  -- #4691 CI: pick an untagged overdue card in a fixed order. A tagged card (person_reason set) cannot be
+  -- closed (ops_work_cards_tag_open), and an unordered "limit 1" sometimes chose one and crashed the lane.
   update public.ops_work_cards set status = 'done', close_kind = 'done', closed_at = now(), closed_by = 'ada.w3t3980@test.local'
-   where id in (select (i->>'id')::uuid from jsonb_array_elements(j->'groups'->'overdue') i limit 1);
+   where id = (select c.id from public.ops_work_cards c
+                 join jsonb_array_elements(j->'groups'->'overdue') i on c.id = (i->>'id')::uuid
+                where c.person_reason is null
+                order by c.id limit 1);
   delete from public.crm_record_owners where record_id = '39870000-0000-4000-c100-000000000001';
   j2 := pg_temp.w3t_j(pg_temp.w3t_person('growth', format('select public.ops_attention(%L)::text', v_today)));
   foreach g in array array['noowner','overdue','missing','stuck','nonext','engineering'] loop

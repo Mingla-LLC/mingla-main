@@ -27,6 +27,24 @@ import {
   wizardFeatureRows,
 } from "./wizardFeaturesModel";
 
+/**
+ * #4691 — the note under a switch that waits for Mingla's approval. A hotel's
+ * Room service switches on by itself at approval when Menu is on (DB trigger
+ * issue_4691_room_service_on_approval); Table ordering stays the host's choice.
+ */
+export function wizardApprovalNote(
+  key: VenueFeatureKey,
+  category: VenueTypeKey | null,
+  menuOn: boolean,
+): string {
+  if (key === "room_service" && category === "stay") {
+    return menuOn
+      ? "Switches on when Mingla approves this venue."
+      : "Needs Menu. Switch Menu on to get Room service when Mingla approves this venue.";
+  }
+  return "Available once Mingla approves this venue.";
+}
+
 export const VenueFeaturesStep: React.FC = () => {
   const category = useDraftVenueStore((s) => (s.venueCategory ?? null) as VenueTypeKey | null);
   const chosen = useDraftVenueStore((s) => s.startingFeatures ?? null);
@@ -49,7 +67,7 @@ export const VenueFeaturesStep: React.FC = () => {
           <Text style={styles.rowTitle}>{FEATURE_COPY[key].label}</Text>
           <Text style={styles.rowSub}>{FEATURE_COPY[key].summary}</Text>
           {!startable ? (
-            <Text style={styles.rowNote}>Available once Mingla approves this venue.</Text>
+            <Text style={styles.rowNote}>{wizardApprovalNote(key, category, on.includes("menu"))}</Text>
           ) : null}
         </View>
         <BrandSwitch
