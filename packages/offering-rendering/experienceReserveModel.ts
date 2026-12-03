@@ -168,11 +168,16 @@ export function experiencePartyMax(args: {
   );
 }
 
-/** The all-in unit in cents the total multiplies (option first, then fallback). */
+/**
+ * The all-in unit in cents the total multiplies (option first, then fallback).
+ * issue #3281 — a chosen FREE option (Kids 0 beside Adult) is 0, never the
+ * page's paid fallback: the bar read ₦5,000 / ₦10,000 with Kids picked.
+ */
 export function experienceActiveUnitCents(
   option: ExperienceOfferingTicket | null,
   unitAllInCents: number | null,
 ): number | null {
+  if (option !== null && option.isFree === true) return 0;
   if (
     option !== null &&
     typeof option.priceAllInCents === "number" &&
@@ -202,6 +207,8 @@ export function experienceReserveTotal(args: {
 }): string | null {
   const blocks = args.isBlock && args.blocks !== null ? args.blocks : 1;
   const units = args.isGroup || args.isBlock ? 1 : args.party;
+  // issue #3281 — a free option totals "Free" whatever the party size.
+  if (args.unitCents === 0) return "Free";
   const code = (args.currency ?? "").trim().toUpperCase();
   if (args.unitCents === null || code.length !== 3) return null;
   const major = (args.unitCents * units * blocks) / 100;
@@ -273,6 +280,37 @@ export function buildExperienceReserveSelection(args: {
     ...(ticketTypeId !== undefined ? { ticketTypeId } : {}),
     ...(bookedEndAt !== undefined ? { bookedEndAt } : {}),
   };
+}
+
+/**
+ * issue #3281 — the checkout route params of a confirmed pick. The quantity
+ * ALWAYS rides (checkout seeds the chosen option from it): a 1-person pick with
+ * no add-ons used to send none, and checkout opened on "Nothing selected yet".
+ */
+export function experienceSelectionRouteParams(
+  selection: ExperienceReserveSelection,
+): Record<string, string> {
+  const params: Record<string, string> = {
+    eventDateId: selection.eventDateId,
+    quantity: String(Math.max(1, Math.floor(selection.quantity))),
+  };
+  if (typeof selection.startAt === "string" && selection.startAt.length > 0) {
+    params.bookedStartAt = selection.startAt;
+  }
+  if (typeof selection.ticketTypeId === "string" && selection.ticketTypeId.length > 0) {
+    params.ticketTypeId = selection.ticketTypeId;
+  }
+  if (typeof selection.bookedEndAt === "string" && selection.bookedEndAt.length > 0) {
+    params.bookedEndAt = selection.bookedEndAt;
+  }
+  if (
+    typeof selection.partySize === "number" &&
+    Number.isFinite(selection.partySize) &&
+    selection.partySize >= 1
+  ) {
+    params.partySize = String(Math.floor(selection.partySize));
+  }
+  return params;
 }
 
 /** One day in the inline date strip. */

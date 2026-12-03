@@ -138,6 +138,7 @@ import {
   experienceStartTimeLabel,
 } from "@mingla/offering-rendering/experienceReserveModel";
 import { formatExperienceMinute } from "@mingla/offering-rendering/experienceTimeZone";
+import { experienceSelectionRouteParams } from "@mingla/offering-rendering/experienceReserveModel";
 import { OfferingGlassBar } from "@mingla/offering-rendering/OfferingGlassBar";
 import type {
   PublicExperience,
@@ -825,10 +826,11 @@ const ResolvedExperiencePage: React.FC<{
       void captureOfferingCta(engagementScope, "book");
       const routeParams: Record<string, string> = {};
       if (selection !== undefined) {
-        routeParams.eventDateId = selection.eventDateId;
-        // issue #3281 — the add-ons picked under the chosen option ride the
-        // same hand-off (`addOns=`); the quantity goes too so checkout has a
-        // line to put them on.
+        // issue #3281 — the pick's date, start, option and quantity always
+        // ride, so checkout opens with the chosen option in the cart.
+        Object.assign(routeParams, experienceSelectionRouteParams(selection));
+        // The add-ons picked under the chosen option ride the same hand-off
+        // (`addOns=`).
         const pickedOn = usesPicker
           ? (selection.ticketTypeId ?? ticket?.ticketTypeId ?? null)
           : null;
@@ -839,34 +841,6 @@ const ResolvedExperiencePage: React.FC<{
           if (selection.ticketTypeId === undefined && pickedOn !== null) {
             routeParams.ticketTypeId = pickedOn;
           }
-        }
-        if (selection.quantity > 1 || picked.length > 0) {
-          routeParams.quantity = String(selection.quantity);
-        }
-        if (
-          typeof selection.startAt === "string" &&
-          selection.startAt.length > 0
-        ) {
-          routeParams.bookedStartAt = selection.startAt;
-        }
-        if (
-          typeof selection.ticketTypeId === "string" &&
-          selection.ticketTypeId.length > 0
-        ) {
-          routeParams.ticketTypeId = selection.ticketTypeId;
-        }
-        if (
-          typeof selection.bookedEndAt === "string" &&
-          selection.bookedEndAt.length > 0
-        ) {
-          routeParams.bookedEndAt = selection.bookedEndAt;
-        }
-        if (
-          typeof selection.partySize === "number" &&
-          Number.isFinite(selection.partySize) &&
-          selection.partySize >= 1
-        ) {
-          routeParams.partySize = String(Math.floor(selection.partySize));
         }
       }
       // issue #3281 — no time picker: the counts and add-ons set under each
