@@ -38,6 +38,9 @@ module.exports = {
     // issue #3321 — no undeclared name / missing property in the three consumer
     // detail screens (a scoped type check; app-mobile has no typecheck gate).
     "**/__tests__/consumerDetailScreens.issue3321.namesExist.test.cjs",
+    // issue #3281 — Explorer public pages pick add-ons on the page (event, trip,
+    // experience) and hand them to the ticket cart.
+    "**/__tests__/issue_3281_explorer_public_add_ons_slot.test.tsx",
     // issue #3682 — mounts the consumer brand page and presses its X: with no
     // history (app opened by a brand link) it must land on the Explorer home.
     "**/__tests__/issue_3682_brand_close_fallback.render.test.tsx",
