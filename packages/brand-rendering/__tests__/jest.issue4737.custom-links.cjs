@@ -9,5 +9,6 @@ module.exports = {
     "**/__tests__/issue_4737_custom_links_rules.test.ts",
     "**/__tests__/issue_4737_about_links.render.test.tsx",
     "**/__tests__/issue_4737_message_one_line.render.test.tsx",
+    "**/__tests__/issue_4737_custom_links.tester_adversarial.test.ts",
   ],
 };

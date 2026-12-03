@@ -39,6 +39,7 @@
     "isolation": "clean-worktree",
     "expectedFiles": [
       "packages/brand-rendering/__tests__/issue_4737_about_links.render.test.tsx",
+      "packages/brand-rendering/__tests__/issue_4737_custom_links.tester_adversarial.test.ts",
       "packages/brand-rendering/__tests__/issue_4737_custom_links_rules.test.ts",
       "packages/brand-rendering/__tests__/issue_4737_message_one_line.render.test.tsx",
       "packages/brand-rendering/__tests__/jest.issue4737.custom-links.cjs"
