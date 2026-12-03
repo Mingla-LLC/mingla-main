@@ -1,6 +1,6 @@
 -- #4720 Host demo polish, items 8 and 9: executable PostgreSQL 17 proof.
 --
--- MINGLA-INVARIANT: I-4720-LIVE-ROOM-KEEPS-A-COVER | issue #4720 | removing a live room's cover photo promotes the next ready photo (lowest sort order) to cover; only the last ready photo of a live room is refused with stay_live_cover_required; draft rooms remove freely.
+-- MINGLA-INVARIANT: I-4720-LIVE-ROOM-KEEPS-A-COVER | issue #4720 | removing a live room's cover photo promotes the next ready photo (lowest sort order) to cover; only the last ready photo of a live room is refused with stay_live_cover_required; rooms that are not live remove freely.
 -- MINGLA-INVARIANT: I-4720-NULL-POOL-GOOGLE-ID-CLAIMS | issue #4720 | biz_create_venue_listing accepts a place_pool row whose google_place_id is NULL when the client sends no Google id; a pool row with a Google id still refuses a blank or different id.
 --
 --   C-1 claim a pool row with a NULL google_place_id and no client id: passes.
