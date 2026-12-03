@@ -842,11 +842,13 @@ export function phase3dContractDigest(manifest) {
 // #4718 stay constraint names (on top of main 50d8c2270c): re-sealed after registering the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
 // #4691 room lifecycle (on top of main 911289d2a8): re-sealed after listing migration 20281227004691 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #4720 host demo polish (on top of main 48d76d15c0): listed migration 20281228004720 after 20281227004691 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4656 picture texts: renumbered its migration to 20281230004656 (above main's 20281228004720) and listed it after 20281228004720 in the #1857, #1931 and #2117 lanes, with its pg17 suite in the #1931 and #2117 inventories; merged origin/main df0715cebc; re-sealed.
 // #3281 S8: listed migration 20281228003281 after 20281225004677 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #3281 switch-on: listed migration 20281228013281 after 20281228003281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #3281 experience writer: listed migration 20281228023281 after 20281228013281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #3281 merge of origin/main 7edaddb560: kept main's #4691 room lifecycle (20281227004691) and #4720 (20281228004720) registrations beside the #3281 migrations in filename order; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "26cb1f26b6159183d26feea7ca708886da26af5d55a26e9681c99751129760a8";
+// #3281 merge of origin/main f4de544e78: kept main's #4656 (20281230004656) registration after the #3281 migrations in filename order; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "3efa636103fb5373bd4ab62fa478b93af2d9008cfcf6c501b403f8d9bfe9e0bd";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

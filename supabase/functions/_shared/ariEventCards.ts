@@ -84,6 +84,28 @@ export function selectAnsweringRead<T extends AriTurnRead>(
   return succeeded.length > 0 ? succeeded[succeeded.length - 1] : null;
 }
 
+/**
+ * #4599: the turn's bounded second read failed after the first one succeeded.
+ * True when the first read is still the answering read over both, so its
+ * answer and card stand (a sales read followed by a failed guest-list read).
+ * False when the failed read was the answer (a lookup followed by a failed
+ * sales read, or two reads of the same rank): the turn reports the failure.
+ */
+export function firstReadStillAnswers(
+  first: AriTurnRead,
+  failedTool: string,
+): boolean {
+  return selectAnsweringRead([first, { tool: failedTool, error: true }]) ===
+    first;
+}
+
+/** The reply when a read the answer needed failed. Read-only wording. */
+export function failedAnswerReadText(failedTool: string): string {
+  return failedTool === "get_event_settings"
+    ? "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?"
+    : "I couldn't finish checking that, so I can't answer it yet. Want me to try again?";
+}
+
 // ── shared formatting ───────────────────────────────────────────────────────
 
 function record(value: unknown): Record<string, unknown> | null {

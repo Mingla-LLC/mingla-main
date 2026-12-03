@@ -216,6 +216,8 @@ import {
 import {
   EVENT_CARD_TOOLS,
   eventTitleLookup,
+  failedAnswerReadText,
+  firstReadStillAnswers,
   selectAnsweringRead,
 } from "../_shared/ariEventCards.ts";
 import {
@@ -9046,29 +9048,59 @@ ${boundedAgentContext}
                   "Ari stopped. Your message is still here.",
                 );
               }
-              return await commitTextTurn({
-                understandFirst,
-                client: serviceClient,
-                userId,
-                conversationId,
-                clientTurnId: body.client_turn_id,
-                previousState: taskState,
-                nextState: taskState,
-                expectedRevision: taskStateRevision,
-                previousSummary: conversationSummary,
-                text: code === ARI_EVENT_CHOICE_REQUIRED &&
-                    error instanceof ToolError
-                  ? error.message
-                  : "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
-                classification: code === ARI_EVENT_CHOICE_REQUIRED
-                  ? "event_choice_required"
-                  : "event_settings_read_failed",
-                structuredData: code === ARI_EVENT_CHOICE_REQUIRED
-                  ? eventChoiceStructured()
-                  : undefined,
-                startedAt: turnStartedAt,
-                meter: turnMeter,
-              });
+              // #4599 (I-ARI-FAILED-EXTRA-READ-KEEPS-ANSWER): a failed second
+              // read ends the turn only when it was the answer. When the
+              // first read still answers (selectAnsweringRead over both), the
+              // turn keeps that read's answer and card; the failure stays on
+              // its own tool row and in this log line.
+              const keepFirstAnswer = code !== ARI_EVENT_CHOICE_REQUIRED &&
+                firstReadStillAnswers(
+                  { tool: tool.name, result },
+                  secondTool.name,
+                );
+              console.warn(
+                "[agent-chat] second read failed",
+                JSON.stringify({
+                  fn: "agent-chat",
+                  issue: "4599",
+                  first_tool_name: tool.name,
+                  tool_name: secondTool.name,
+                  code,
+                  from_model: secondRead.fromModel,
+                  kept_first_answer: keepFirstAnswer,
+                }),
+              );
+              if (keepFirstAnswer) {
+                // The model never saw the failure, so its words are not the
+                // answer: the reply is the first read's own sentence.
+                answerFollowup = undefined;
+              } else {
+                return await commitTextTurn({
+                  understandFirst,
+                  client: serviceClient,
+                  userId,
+                  conversationId,
+                  clientTurnId: body.client_turn_id,
+                  previousState: taskState,
+                  nextState: taskState,
+                  expectedRevision: taskStateRevision,
+                  previousSummary: conversationSummary,
+                  text: code === ARI_EVENT_CHOICE_REQUIRED &&
+                      error instanceof ToolError
+                    ? error.message
+                    : failedAnswerReadText(secondTool.name),
+                  classification: code === ARI_EVENT_CHOICE_REQUIRED
+                    ? "event_choice_required"
+                    : secondTool.name === "get_event_settings"
+                    ? "event_settings_read_failed"
+                    : "read_failed",
+                  structuredData: code === ARI_EVENT_CHOICE_REQUIRED
+                    ? eventChoiceStructured()
+                    : undefined,
+                  startedAt: turnStartedAt,
+                  meter: turnMeter,
+                });
+              }
             }
           }
           // #4304: the follow-up's own write (end_discount after

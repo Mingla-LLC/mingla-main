@@ -2044,7 +2044,9 @@
         "supabase/functions/_shared/e164Country.ts",
         "supabase/functions/_shared/marketingTokens.ts",
         "supabase/functions/_shared/smsCountries.ts",
+        "supabase/functions/_shared/marketingSmsPhoto.ts",
         "supabase/functions/_shared/smsPriceTable.ts",
+        "supabase/migrations/20281230004656_issue_4656_mms_to_book.sql",
         "supabase/functions/marketing-unsubscribe/index.ts",
         "supabase/functions/marketing-unsubscribe/smsOptOut.ts",
         "mingla-marketing/app/unsubscribe/sms/[token]/page.tsx",
@@ -7534,6 +7536,12 @@
       "capability_key": "account-delete",
       "paths": [
         "mingla-business/src/utils/accountDeletionPreview.ts"
+      ]
+    },
+    {
+      "capability_key": "venues-qr-ordering",
+      "paths": [
+        "mingla-business/src/hooks/useQrSpots.ts"
       ]
     }
   ]

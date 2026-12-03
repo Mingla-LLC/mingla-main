@@ -523,6 +523,26 @@ describe("#4656 design: compact SMS card", () => {
   });
 });
 
+describe("#4656 picture texts: the composer's photo note", () => {
+  it("says US and Canada get the photo and everyone else, Nigeria included, a link", () => {
+    const renderer = mount(
+      <SmsComposeCard
+        value="Hi"
+        onChangeText={jest.fn()}
+        reachableSms={3}
+        currencyCode="USD"
+        media={[{ key: "m1", uri: null, uploading: false }]}
+        onPickMedia={jest.fn()}
+      />,
+    );
+    const text = treeText(renderer.toJSON());
+    expect(text).toContain("US and Canadian numbers get the photo;");
+    expect(text).toContain("other countries, Nigeria included, get a link to it.");
+    expect(text).toContain("counts as 3 of your monthly texts");
+    expect(text).not.toContain("Nigerian numbers get the words only");
+  });
+});
+
 describe("#4656 design: typing keeps the card's heading in view", () => {
   it("scrolls to the top of the card that holds the field, just under the tabs", () => {
     expect(revealOffset([0, 260, 600], 300)).toBe(260 - TYPING_REVEAL_HEADROOM);
