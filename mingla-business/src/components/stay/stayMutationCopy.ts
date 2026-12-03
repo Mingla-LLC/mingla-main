@@ -61,6 +61,17 @@ export function stayMutationCopy(
   if (code.includes("stay_room_count_below_bookings")) {
     return "More of these are already booked on some nights than the new count. Keep the count at least as high as those bookings.";
   }
+  // #4691 room lifecycle — a save that renames or drops rooms reaches the same
+  // refusals as the per-room actions.
+  if (code.includes("stay_room_booked")) {
+    return "A guest is booked into a room you removed. Keep that room until the stay ends, or set it out of service.";
+  }
+  if (code.includes("stay_room_last_room")) {
+    return "A room type needs at least one room. Keep one, or remove the room type instead.";
+  }
+  if (code.includes("stay_room_name_taken")) {
+    return "Two rooms of this type have the same name. Give each room its own name.";
+  }
   if (
     code.includes("paid_currency_not_ready") ||
     code.includes("stay_currency_required")

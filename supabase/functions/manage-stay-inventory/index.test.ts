@@ -344,6 +344,116 @@ for (
   });
 }
 
+// #4691 room lifecycle — replace_units, room_action and free_units reach their
+// own RPCs with the same envelope; the new refusals keep their codes.
+for (
+  const route of [
+    {
+      action: "replace_units",
+      rpc: "issue_4691_set_room_names",
+      expectedVersion: 7,
+      payload: {
+        offeringId: "00000000-4691-4000-8000-000000000011",
+        units: [{ name: "Room 101" }, { name: "Room 102" }],
+      },
+    },
+    {
+      action: "room_action",
+      rpc: "issue_4691_stay_room_action",
+      expectedVersion: 8,
+      payload: {
+        unitId: "00000000-4691-4000-8000-000000000021",
+        op: "out_of_service",
+      },
+    },
+    {
+      action: "free_units",
+      rpc: "issue_4691_stay_free_units",
+      expectedVersion: undefined,
+      payload: { checkIn: "2026-12-10", checkOut: "2026-12-12" },
+    },
+  ]
+) {
+  Deno.test(`#4691 routes ${route.action} to ${route.rpc}`, async () => {
+    let call: { name: string; params: Record<string, unknown> } | null = null;
+    const response = await handleManageStayInventory(
+      new Request("http://local/manage-stay-inventory", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-token",
+          "x-request-id": "00000000-4691-4000-8000-000000000099",
+        },
+        body: JSON.stringify({
+          action: route.action,
+          venueId,
+          expectedVersion: route.expectedVersion,
+          payload: route.payload,
+        }),
+      }),
+      {
+        createRpcClient: () => ({
+          rpc: (name, params) => {
+            call = { name, params };
+            return Promise.resolve({ data: { units: [] }, error: null });
+          },
+        }),
+      },
+    );
+    assertEquals(response.status, 200);
+    const expectedParams: Record<string, unknown> = {
+      p_venue_id: venueId,
+      p_payload: route.payload,
+    };
+    if (route.action !== "free_units") {
+      expectedParams.p_expected_version = route.expectedVersion;
+      expectedParams.p_request_id = "00000000-4691-4000-8000-000000000099";
+    }
+    assertEquals(call, { name: route.rpc, params: expectedParams });
+    assertObjectMatch(await response.json(), {
+      kind: "success",
+      data: { units: [] },
+      requestId: "00000000-4691-4000-8000-000000000099",
+    });
+  });
+}
+
+for (
+  const code of [
+    "stay_room_booked",
+    "stay_room_last_room",
+    "stay_room_name_taken",
+  ]
+) {
+  Deno.test(`#4691 maps ${code} to a 422 the room editor can explain`, async () => {
+    const response = await handleManageStayInventory(
+      new Request("http://local/manage-stay-inventory", {
+        method: "POST",
+        headers: { authorization: "Bearer test-token" },
+        body: JSON.stringify({
+          action: "room_action",
+          venueId,
+          expectedVersion: 4,
+          payload: {
+            unitId: "00000000-4691-4000-8000-000000000021",
+            op: "remove",
+          },
+        }),
+      }),
+      {
+        createRpcClient: () => ({
+          rpc: () =>
+            Promise.resolve({
+              data: null,
+              error: { message: code, code: "55000" },
+            }),
+        }),
+      },
+    );
+    assertEquals(response.status, 422);
+    assertObjectMatch(await response.json(), { kind: "error", code });
+  });
+}
+
 // #4718 — a real CHECK constraint violation (a description over 5,000
 // characters, a name over 120) is the host's input: a 422 that names the
 // field, never a 500 the editor can only explain as "check your connection",

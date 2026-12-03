@@ -95,7 +95,7 @@ describe("issue #4686 — the phone order bar floats above the privacy strip", (
     });
     expect(bar).toEqual(
       expect.objectContaining({
-        title: "Order from your table",
+        title: "Order for Lagoon Table 2",
         subtitle: "Add something to start",
         ctaLabel: null,
       }),
