@@ -18,6 +18,7 @@ module.exports = {
   },
   testMatch: [
     "**/src/components/brand/__tests__/issue_4737_brand_custom_links_editor.render.test.tsx",
+    "**/src/components/brand/__tests__/issue_4737_brand_custom_links_drag.tester_adversarial.render.test.tsx",
     // #4737 rework — the lazy links block under the native renderer.
     "**/packages/brand-rendering/__tests__/issue_4737_custom_links_native.render.test.tsx",
   ],
