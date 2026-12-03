@@ -1373,11 +1373,13 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 // [TEST-MOD-APPROVED #4656] Re-banked app-mobile/package.json and package-lock.json: Explorer
 // now declares react-native-get-random-values (already linked in every live binary) and the
 // pure-JS @formatjs/intl-segmenter, and boots from index.js. mingla-business files unchanged.
+// [TEST-MOD-APPROVED #3643] Re-banked both package-lock.json files after the transitive
+// node-forge 1.4.2 -> 1.4.4 security patch; package.json files are unchanged.
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
   "app-mobile/package.json": "b3d7a8eb3ca27ceef058bdf261a7a174c97d69dca6fe5ff5cf9c5f22f49dd6e1",
-  "app-mobile/package-lock.json": "2273b6bc138effb11cb96ce181e8a9aaff172d499771d0cbaec377fa8316f3b1",
+  "app-mobile/package-lock.json": "8768777babc44896611258f563fe71008f54121ca2956f23bede747fdb84a18a",
   "mingla-business/package.json": "e8518598af7c216f02fce5e95e64c934f4a82e174dad41d79b3254654696ec24",
-  "mingla-business/package-lock.json": "e5f3cbcb077454c96de858374c2b6a15e968f276f1710d4601cc0874ff3d70cf",
+  "mingla-business/package-lock.json": "6de2f30af9983e1402cd81da12d7726d952f10e7ba9fd9cc1e993fb6b5db9e72",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other
