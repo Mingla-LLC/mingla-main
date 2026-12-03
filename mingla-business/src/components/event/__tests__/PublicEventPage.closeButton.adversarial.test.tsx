@@ -564,7 +564,7 @@ const renderPublicEventPage = (
       // The public add-ons slot is off (the switch defaults off), so the
       // RSVP add-on read and picker never load in this close-callback contract.
       case "../addOns/publicAddOnsSlot":
-        return { publicAddOnsSlot: null };
+        return { publicAddOnsSlot: null, publicAddOnsPickSlot: () => null };
       // #4572 7c: the page no longer imports buyerClaimCopy (the approval
       // toast is gone); the registration stays harmless for older trees.
       case "../../constants/buyerClaimCopy":
