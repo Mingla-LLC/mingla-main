@@ -27,12 +27,16 @@ Deno.test("#1995 public Book preview is an aggregate-only allowlist", async () =
   const publicQuote = publicMarketingBookQuote(quote);
   // #4273 — costBreakdown (per-currency amounts only) is public; the FX
   // snapshot id stays server-only. #4273 — unpricedCount is a count only.
+  // #4656 — mmsCount, photoLinkCount and allowanceUnits are counts only.
   assertEquals(Object.keys(publicQuote).sort(), [
+    "allowanceUnits",
     "costBreakdown",
     "costKind",
     "currency",
     "estimatedCostMinor",
     "expiresAt",
+    "mmsCount",
+    "photoLinkCount",
     "quoteHash",
     "quoteVersion",
     "quotedAt",

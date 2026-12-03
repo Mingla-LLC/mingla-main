@@ -6,8 +6,10 @@ import {
   smsMarketingRouteFromSwitches,
 } from "./smsCountrySwitches.ts";
 
-import type { SmsRateV1 } from "./smsPriceTable.ts";
-export type { SmsRateV1 };
+import type { MmsRateV1, SmsRateV1 } from "./smsPriceTable.ts";
+export type { MmsRateV1, SmsRateV1 };
+/** #4656 — a per-segment SMS rate or a per-message MMS rate (same money shape). */
+export type MessageRateV1 = SmsRateV1 | MmsRateV1;
 
 export interface SmsCostInput<T> {
   key: string;
@@ -17,7 +19,7 @@ export interface SmsCostInput<T> {
 }
 
 export interface SmsCostAllocation<T> extends SmsCostInput<T> {
-  rate: SmsRateV1;
+  rate: MessageRateV1;
   allocatedCostMinor: number;
 }
 
@@ -164,7 +166,8 @@ export interface SmsCostSubtotal {
 export function allocateSmsCosts<T>(
   inputs: SmsCostInput<T>[],
   now: Date,
-  suppliedRates?: SmsRateV1[],
+  /** #4656 — SMS rates, or MMS rates for picture-text recipients (segments = 1). */
+  suppliedRates?: readonly MessageRateV1[],
   /**
    * #4273 — can this country be texted now (switch + sender route), from the
    * caller's snapshot of public.sms_country_switches. Required whenever there

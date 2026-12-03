@@ -154,6 +154,15 @@ export interface MarketingBookQuote {
    * their country yet. Absent from a server built before #4273's fix.
    */
   unpricedCount?: number;
+  /**
+   * #4656 — of reachableCount, an SMS with photos: people getting the photo
+   * inside the text (picture text) and people getting a link to it. Absent
+   * from a server built before #4656, or when there is no photo.
+   */
+  mmsCount?: number;
+  photoLinkCount?: number;
+  /** #4656 — monthly texts this send uses: a picture text counts 3, any other 1. */
+  allowanceUnits?: number;
   smsSegments: number;
   costKind: "provider_estimate" | "not_metered";
   estimatedCostMinor: number | null;

@@ -215,7 +215,9 @@ Deno.test("#1995 RPC failures keep their exact public status envelopes", () => {
   });
 });
 
-Deno.test("#1995 MMS fails before quote", async () => {
+// #4656 — photos ride Book texts now, but only the brand's own composer
+// uploads: a photo from anywhere else still fails before any quote is built.
+Deno.test("#4656 a photo that is not the brand's own upload fails before quote", async () => {
   await assertRejects(
     () =>
       buildMarketingBookQuote({
@@ -228,9 +230,9 @@ Deno.test("#1995 MMS fails before quote", async () => {
           media_urls: ["https://example.com/x.jpg"],
         },
         candidates: [],
-      }),
+      }, new Date(), { projectUrl: "https://abcdefghijklmnopqrst.supabase.co" }),
     Error,
-    "book_blast_mms_not_supported",
+    "book_blast_mms_media_invalid",
   );
 });
 
