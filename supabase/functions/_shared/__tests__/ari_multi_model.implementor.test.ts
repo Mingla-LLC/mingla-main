@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-ARI-MODEL-CHAIN-ENDS-ON-GEMINI | Ari multi-model | Every routed Ari job's model chain ends on the pinned Gemini model, a chain names only models on the closed list in aiModels.ts, a job with no chain makes today's Gemini call unchanged, a failed or ineligible provider hands the call to the next model, and the turn's own deadline is never failed over.
+// MINGLA-INVARIANT: I-ARI-MODEL-CHAIN-ENDS-ON-GEMINI | issue #4599 | Every routed Ari model chain names only models on the closed list and ends on the pinned Gemini model; a job with no chain makes today's Gemini call, a failed or unfit provider hands off to the next model, and the turn deadline never fails over.
 
 import {
   assert,
