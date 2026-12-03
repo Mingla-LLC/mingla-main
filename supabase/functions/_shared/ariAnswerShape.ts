@@ -693,18 +693,101 @@ function listLineHead(line: string): string {
     .toLocaleLowerCase();
 }
 
+/** Words a plain "list my events" ask is made of. Anything else is a filter. */
+const PLAIN_LIST_ASK_WORDS: ReadonlySet<string> = new Set([
+  "a",
+  "all",
+  "and",
+  "are",
+  "ari",
+  "can",
+  "could",
+  "display",
+  "do",
+  "event",
+  "events",
+  "for",
+  "get",
+  "give",
+  "got",
+  "have",
+  "hello",
+  "hey",
+  "hi",
+  "i",
+  "id",
+  "in",
+  "like",
+  "list",
+  "me",
+  "my",
+  "of",
+  "ok",
+  "okay",
+  "on",
+  "our",
+  "please",
+  "pull",
+  "see",
+  "show",
+  "thanks",
+  "the",
+  "there",
+  "to",
+  "under",
+  "up",
+  "view",
+  "want",
+  "we",
+  "what",
+  "whats",
+  "which",
+  "would",
+  "yes",
+  "you",
+]);
+
+/**
+ * #4599: true when the host asked for their events with no filter ("List my
+ * events", "Yes, list my Harmattan Club events", "what events do I have?").
+ * It is an allow-list: every word must be a plain list-ask word or part of
+ * the chat's brand name. One other word ("drafts", "December", "sold",
+ * "upcoming", "next") makes it a specific question, whose prose is the answer.
+ */
+export function isUnfilteredEventListAsk(
+  hostText: string,
+  brandName: string | null = null,
+): boolean {
+  const words = (text: string) =>
+    text.toLocaleLowerCase().replace(/['\u2019]/g, "").split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  const asked = words(hostText);
+  if (asked.length === 0 || asked.length > 14) return false;
+  if (!asked.includes("events") && !asked.includes("event")) return false;
+  const brand = new Set(words(brandName ?? ""));
+  return asked.every((word) =>
+    PLAIN_LIST_ASK_WORDS.has(word) || brand.has(word)
+  );
+}
+
 /**
  * #4599: true when a `list_events` reply writes the events out again, one per
- * line. The events card already carries every row, so a reply in which every
- * listed event heads a line of its own ("1. **Title** …", "- Title", or a
- * bare "**Title**" line under its number) is a second copy of the card. A
- * reply that lists only some of them (the host asked about a subset), or
- * names them inside a sentence, is an answer and is kept.
+ * line ("1. **Title** …", "- Title", or a bare "**Title**" line under its
+ * number). The events card already carries every row, so that prose is a
+ * second copy of the card. Two cases:
+ * - every listed event heads a line of its own, whatever the host asked;
+ * - the host asked for their events with no filter (`hostText`, see
+ *   `isUnfilteredEventListAsk`) and two or more listed events head a line,
+ *   even when the model left some out.
+ * A specific question answered with some of the events, or events named
+ * inside a sentence, is an answer and is kept.
  */
 export function replyRepeatsEventList(
   text: string,
   result: unknown,
   now: Date = new Date(),
+  hostText: string | null = null,
+  brandName: string | null = null,
 ): boolean {
   const model = eventListModel(result, now);
   if (!model) return false;
@@ -717,7 +800,12 @@ export function replyRepeatsEventList(
   ];
   if (titles.length < 2) return false;
   const heads = text.split("\n").map(listLineHead).filter(Boolean);
-  return titles.every((title) => heads.some((head) => head.startsWith(title)));
+  const listed =
+    titles.filter((title) => heads.some((head) => head.startsWith(title)))
+      .length;
+  if (listed === titles.length) return true;
+  return listed >= 2 && hostText !== null &&
+    isUnfilteredEventListAsk(hostText, brandName);
 }
 
 /**
@@ -733,12 +821,20 @@ export function repairReadReply(args: {
   emptyAfterCheckText?: string;
   /** #4599: event titles by id for a sales answer. */
   eventTitles?: ReadonlyMap<string, string>;
+  /** #4599: the host's words this turn, to tell a plain list ask from a filter. */
+  hostText?: string | null;
 }): string {
   if (
     !isAriFillerOrOfferOnly(args.text) &&
     args.text.trim() !== args.emptyAfterCheckText?.trim() &&
     !(args.toolName === "list_events" &&
-      replyRepeatsEventList(args.text, args.result))
+      replyRepeatsEventList(
+        args.text,
+        args.result,
+        new Date(),
+        args.hostText ?? null,
+        args.brandName ?? null,
+      ))
   ) return ariReplyNamesEvent(args.text, args.result);
   return ariReplyNamesEvent(
     args.toolName === "get_event_settings"

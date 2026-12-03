@@ -412,9 +412,11 @@ import {
   eventSettingsReadAfterList,
   isDirectEventSettingsRequest,
   isEventSettingsRequest,
+  isUnfilteredEventListAsk,
   preserveOwnerUncertainty,
   previousEventSettingsSelection,
   repairReadReply,
+  replyRepeatsEventList,
   splitBackedAbsence,
 } from "../_shared/ariAnswerShape.ts";
 import {
@@ -7375,6 +7377,30 @@ ${boundedAgentContext}
           result: loopResult,
           ...(launchPlan ? { plan: launchPlan } : {}),
         });
+      // #4599 (I-ARI-EVENT-LIST-NOT-REPEATED-IN-PROSE): on a plain "list my
+      // events" ask whose events card is attached, a reply that writes the
+      // events out again becomes the counts sentence. Every other loop reply
+      // is untouched.
+      const loopReplyText = loopResult.kind === "text" && loopAnswerRead &&
+          loopAnswerRead.tool === "list_events" && !loopAsksEventChoice &&
+          loopRendition !== null && loopRendition === shapedLoopRendition &&
+          isUnfilteredEventListAsk(
+            semanticMessage,
+            activeBrand?.name ?? null,
+          ) &&
+          replyRepeatsEventList(
+            safeLoopText,
+            loopAnswerRead.result,
+            new Date(),
+            semanticMessage,
+            activeBrand?.name ?? null,
+          )
+        ? deterministicReadAnswer(
+          "list_events",
+          loopAnswerRead.result,
+          activeBrand?.name ?? null,
+        )
+        : safeLoopText;
       return await commitTextTurn({
         understandFirst,
         client: serviceClient,
@@ -7386,8 +7412,8 @@ ${boundedAgentContext}
         expectedRevision: taskStateRevision,
         previousSummary: conversationSummary,
         text: resumePrompt
-          ? `${safeLoopText}\n\nBack to your event plan: ${resumePrompt}`
-          : safeLoopText,
+          ? `${loopReplyText}\n\nBack to your event plan: ${resumePrompt}`
+          : loopReplyText,
         classification: flowParked ? "agent_loop_flow_parked" : "agent_loop",
         gapOwnerText: semanticMessage,
         startedAt: turnStartedAt,
@@ -7642,6 +7668,7 @@ ${boundedAgentContext}
           result: directResult,
           brandName: activeBrand?.name ?? null,
           emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
+          hostText: semanticMessage,
         });
         const directRendition = buildToolReadRendition({
           toolName: directTool.name,
@@ -9259,6 +9286,7 @@ ${boundedAgentContext}
             brandName: activeBrand?.name ?? null,
             emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
             eventTitles: turnEventTitles,
+            hostText: semanticMessage,
           });
           await assertAttemptRunning(
             serviceClient,
