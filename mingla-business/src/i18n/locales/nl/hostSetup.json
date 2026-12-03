@@ -228,6 +228,12 @@
           "title": "Beheer partneruitbetalingen op een computer",
           "body": "Partneruitbetalingsgegevens wijzigen kan nog niet in de app. Log in op een computer om ze te wijzigen."
         }
+      },
+      "close": "Sluiten",
+      "payoutsTitle": {
+        "bank": "Bank toevoegen",
+        "manage": "Uitbetalingsrekening",
+        "partner": "Partneruitbetalingen"
       }
     }
   },

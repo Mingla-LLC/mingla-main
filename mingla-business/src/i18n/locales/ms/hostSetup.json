@@ -228,6 +228,12 @@
           "title": "Urus pembayaran rakan kongsi di komputer",
           "body": "Menukar butiran pembayaran rakan kongsi belum tersedia dalam aplikasi. Log masuk di komputer untuk menukarnya."
         }
+      },
+      "close": "Tutup",
+      "payoutsTitle": {
+        "bank": "Tambah bank",
+        "manage": "Akaun pembayaran",
+        "partner": "Pembayaran rakan kongsi"
       }
     }
   },

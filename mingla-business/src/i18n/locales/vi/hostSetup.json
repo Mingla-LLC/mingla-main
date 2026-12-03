@@ -228,6 +228,12 @@
           "title": "Quản lý chi trả đối tác trên máy tính",
           "body": "Chưa thể đổi thông tin chi trả đối tác trong ứng dụng. Đăng nhập trên máy tính để đổi."
         }
+      },
+      "close": "Đóng",
+      "payoutsTitle": {
+        "bank": "Thêm ngân hàng",
+        "manage": "Tài khoản chi trả",
+        "partner": "Chi trả đối tác"
       }
     }
   },

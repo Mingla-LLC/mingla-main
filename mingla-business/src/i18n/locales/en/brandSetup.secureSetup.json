@@ -34,6 +34,12 @@
           "title": "Manage partner payouts on a computer",
           "body": "Changing partner payout details isn't available in the app yet. Sign in on a computer to change them."
         }
+      },
+      "close": "Close",
+      "payoutsTitle": {
+        "bank": "Add a bank",
+        "manage": "Payout account",
+        "partner": "Partner payouts"
       }
     }
   }

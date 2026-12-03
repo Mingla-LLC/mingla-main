@@ -228,6 +228,12 @@
           "title": "Gestisci i pagamenti partner da un computer",
           "body": "Non puoi ancora modificare i dati di pagamento partner nell'app. Accedi da un computer per modificarli."
         }
+      },
+      "close": "Chiudi",
+      "payoutsTitle": {
+        "bank": "Aggiungi una banca",
+        "manage": "Conto pagamenti",
+        "partner": "Pagamenti partner"
       }
     }
   },

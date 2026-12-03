@@ -228,6 +228,12 @@
           "title": "Ṣàkóso ìsanwó alábàáṣiṣẹ́pọ̀ lórí kọ̀ǹpútà",
           "body": "A kò tíì lè yí àlàyé ìsanwó alábàáṣiṣẹ́pọ̀ padà nínú áàpù. Wọlé lórí kọ̀ǹpútà láti yí wọn padà."
         }
+      },
+      "close": "Pa á dé",
+      "payoutsTitle": {
+        "bank": "Ṣàfikún báǹkì",
+        "manage": "Àkọọ́lẹ̀ ìsanwó",
+        "partner": "Ìsanwó alábàáṣiṣẹ́pọ̀"
       }
     }
   },

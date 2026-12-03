@@ -76,6 +76,22 @@ jest.mock("expo-web-browser", () => ({
   dismissBrowser: jest.fn(),
 }));
 
+// [TEST-MOD-APPROVED #4736] — OD-1 (b): on a phone, Add bank opens the native
+// payouts component in the app (NativePayoutsFlow). The mock records what the
+// screen hands it.
+let mockPayoutsProps: { open: boolean; surface: string; mintSecret: () => Promise<string> } | null = null;
+jest.mock("../../stripe/NativePayoutsFlow", () => ({
+  NativePayoutsFlow: (props: { open: boolean; surface: string; mintSecret: () => Promise<string> }): null => {
+    mockPayoutsProps = props;
+    return null;
+  },
+}));
+type MockPayoutsProps = { open: boolean; surface: string; mintSecret: () => Promise<string> };
+const payouts = (): MockPayoutsProps | null => mockPayoutsProps as MockPayoutsProps | null;
+const setPhone = (os: "ios" | "web"): void => {
+  Object.defineProperty(require("react-native").Platform, "OS", { configurable: true, get: () => os });
+};
+
 jest.mock("expo-haptics", () => ({
   selectionAsync: jest.fn(),
   notificationAsync: jest.fn(),
@@ -637,21 +653,37 @@ describe("#3645 native — the country row opens on the brand's choice, and a ho
     expect(text).not.toContain("all set");
     expect(text).not.toMatch(/stripe|paystack/i);
 
-    // The button opens payout account management (where a bank is entered),
-    // not the screen that just said there was nothing left to do.
-    await TestRenderer.act(async () => {
-      await (only(tree as TestTree, "onboard-add-bank-cta").props.onPress as () =>
-        Promise<void> | void)();
-    });
-    await flush();
-    const sessionCalls = mockInvoke.mock.calls.filter(
-      ([name]) => name === "brand-stripe-account-session",
-    );
-    expect(sessionCalls).toHaveLength(1);
-    expect(sessionCalls[0]![1].body).toMatchObject({
-      brand_id: BRAND_ID,
-      surface: "account_management",
-    });
+    // #4736 (OD-1 b) — on a phone the button opens the native payouts
+    // component in the app (where a bank is entered), whose session is the
+    // "payouts" surface; not the screen that said there was nothing to do.
+    setPhone("ios");
+    try {
+      tree.unmount();
+      mockPayoutsProps = null;
+      tree = await mount(brandOf({ countryCode: "GB", stripeStatus: "active" }));
+      expect(payouts()?.open).toBe(false);
+      await TestRenderer.act(async () => {
+        await (only(tree as TestTree, "onboard-add-bank-cta").props.onPress as () =>
+          Promise<void> | void)();
+      });
+      await flush();
+      expect(payouts()?.open).toBe(true);
+      expect(payouts()?.surface).toBe("account_management");
+      mockInvoke.mockResolvedValueOnce({
+        data: { client_secret: "cs_test_payouts", account_id: "acct_test", target_url: "https://host.usemingla.com/connect-account-management?x=1" },
+        error: null,
+      });
+      await expect(payouts()?.mintSecret()).resolves.toBe("cs_test_payouts");
+      const sessionCalls = mockInvoke.mock.calls.filter(
+        ([name]) => name === "brand-stripe-account-session",
+      );
+      expect(sessionCalls).toHaveLength(1);
+      expect(sessionCalls[0]![1].body).toMatchObject({ brand_id: BRAND_ID, surface: "payouts" });
+      const browser = jest.requireMock("expo-web-browser") as { openAuthSessionAsync: jest.Mock };
+      expect(browser.openAuthSessionAsync).not.toHaveBeenCalled();
+    } finally {
+      setPhone("web");
+    }
   });
 
   test("N11: a brand whose payouts ARE enabled still gets the plain 'all set'", async () => {
@@ -779,8 +811,8 @@ describe("#3645 native — review follow-up: lock-aware country list, and an Add
       ...STATUS_LIVE_ACCOUNT,
       data: { ...STATUS_LIVE_ACCOUNT.data, payouts_enabled: false },
     };
-    // The request answers with nothing usable (the same path a refused
-    // browser window takes: the open throws and is caught).
+    // Host web over plain HTTP (this test's origin) has no hosted return: the
+    // open throws and is caught — a visible failure, never a dead tap.
     const quiet = jest.spyOn(console, "error").mockImplementation(() => undefined);
     tree = await mount(brandOf({ countryCode: "GB", stripeStatus: "active" }));
     expect(count(tree, "onboard-add-bank-error")).toBe(0);
@@ -800,38 +832,31 @@ describe("#3645 native — review follow-up: lock-aware country list, and an Add
     quiet.mockRestore();
   });
 
-  test("F4: a browser that refuses to open the window is a visible failure too", async () => {
+  // [TEST-MOD-APPROVED #4736] — the phone browser window is gone (D1, OD-1 b).
+  // F4 now pins that a phone tap never reaches a browser or the hosted page,
+  // and that a session that cannot be minted is the flow's visible failure.
+  test("F4: on a phone, Add bank never opens a browser; the native payouts flow owns failures", async () => {
     mockStripeStatus = {
       ...STATUS_LIVE_ACCOUNT,
       data: { ...STATUS_LIVE_ACCOUNT.data, payouts_enabled: false },
     };
-    mockInvoke.mockResolvedValue({
-      data: {
-        client_secret: "cs_test",
-        account_id: "acct_test",
-        target_url: "https://host.usemingla.com/connect-account-management?x=1",
-      },
-      error: null,
-    });
-    const browser = jest.requireMock("expo-web-browser") as {
-      openAuthSessionAsync: jest.Mock;
-    };
-    browser.openAuthSessionAsync.mockRejectedValueOnce(
-      Object.assign(new Error("Popup window was blocked by the browser"), {
-        code: "ERR_WEB_BROWSER_BLOCKED",
-      }),
-    );
-    tree = await mount(brandOf({ countryCode: "GB", stripeStatus: "active" }));
-
-    await TestRenderer.act(async () => {
-      await (only(tree as TestTree, "onboard-add-bank-cta").props.onPress as () =>
-        Promise<void> | void)();
-    });
-    await flush();
-
-    expect(browser.openAuthSessionAsync).toHaveBeenCalledTimes(1);
-    expect(textOf(only(tree, "onboard-add-bank-error"))).toBe(
-      "We couldn't open bank setup. Try again.",
-    );
+    setPhone("ios");
+    try {
+      mockPayoutsProps = null;
+      tree = await mount(brandOf({ countryCode: "GB", stripeStatus: "active" }));
+      await TestRenderer.act(async () => {
+        await (only(tree as TestTree, "onboard-add-bank-cta").props.onPress as () =>
+          Promise<void> | void)();
+      });
+      await flush();
+      const browser = jest.requireMock("expo-web-browser") as { openAuthSessionAsync: jest.Mock };
+      expect(browser.openAuthSessionAsync).not.toHaveBeenCalled();
+      expect(payouts()?.open).toBe(true);
+      expect(count(tree, "onboard-add-bank-error")).toBe(0);
+      mockInvoke.mockResolvedValueOnce({ data: null, error: { message: "boom" } });
+      await expect(payouts()?.mintSecret()).rejects.toBeDefined();
+    } finally {
+      setPhone("web");
+    }
   });
 });

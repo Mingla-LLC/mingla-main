@@ -35,21 +35,24 @@ describe("#4736 T3 — 1. no browser on a phone path", () => {
   test("bank setup (BrandOnboardView) has no browser at all", () => {
     const view = stripComments(read("src/components/brand/BrandOnboardView.tsx"));
     expect(view).not.toMatch(/expo-web-browser|openAuthSessionAsync|openBrowserAsync/);
-    expect(handler(view, "handleAddBank")).toMatch(/setSecureSetupFailure\(\{ variant: "computer", surface: "account_management", computerKind: "bank" \}\)/);
+    // OD-1 (b): the phone check comes first and opens the native payouts flow.
+    expect(handler(view, "handleAddBank")).toMatch(/if \(Platform\.OS !== "web"\) \{[\s\S]*?setPayoutsOpen\(true\);\s*return;/);
+    expect(view).toMatch(/<NativePayoutsFlow[\s\S]*?surface="account_management"/);
   });
-  test("partner earnings has no browser at all; manage shows the computer state", () => {
+  test("partner earnings has no browser at all; manage opens the native payouts flow", () => {
     const earnings = stripComments(read("app/partner/earnings.tsx"));
     expect(earnings).not.toMatch(/expo-web-browser|openAuthSessionAsync|openBrowserAsync/);
     expect(handler(earnings, "handleManageStripe")).toMatch(
-      /if \(Platform\.OS !== "web"\) \{\s*setPartnerFailure\(\{ variant: "computer", surface: "partner_management" \}\);\s*return;/,
+      /if \(Platform\.OS !== "web"\) \{\s*setPartnerPayoutsOpen\(true\);\s*return;/,
     );
+    expect(earnings).toMatch(/refreshPartnerAccountSession\("payouts"\)/);
     expect(earnings).toMatch(/<ConnectOnboardingNative[\s\S]*fetchFreshClientSecret=\{fetchPartnerFreshSecret\}/);
   });
-  test("Payments: add bank and tax return to the computer state BEFORE any session or browser", () => {
+  test("Payments: add bank opens the native payouts flow and tax the computer state, BEFORE any session or browser", () => {
     const payments = stripComments(read("src/components/brand/BrandPaymentsView.tsx"));
-    for (const [name, kind] of [["handleOpenAccountManagement", "bank"], ["handleOpenTaxDashboard", "tax"]] as const) {
+    for (const [name, phone] of [["handleOpenAccountManagement", "setPayoutsOpen\\(true\\)"], ["handleOpenTaxDashboard", 'setPhoneStopGap\\(\\{ kind: "tax"']] as const) {
       const body = handler(payments, name);
-      const phoneReturn = body.search(new RegExp(`if \\(Platform\\.OS !== "web"\\) \\{\\s*setPhoneStopGap\\(\\{ kind: "${kind}"`));
+      const phoneReturn = body.search(new RegExp(`if \\(Platform\\.OS !== "web"\\) \\{\\s*(//[^\\n]*\\s*)?${phone}`));
       expect([name, phoneReturn > -1]).toEqual([name, true]);
       for (const after of ["mutateAsync(", "mutate(", "openAuthSessionAsync("]) {
         const idx = body.indexOf(after);

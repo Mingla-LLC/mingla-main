@@ -228,6 +228,12 @@
           "title": "Gestiona los pagos de socio en una computadora",
           "body": "Aún no puedes cambiar los datos de pago de socio en la app. Inicia sesión en una computadora para cambiarlos."
         }
+      },
+      "close": "Cerrar",
+      "payoutsTitle": {
+        "bank": "Añadir un banco",
+        "manage": "Cuenta de pagos",
+        "partner": "Pagos de socio"
       }
     }
   },

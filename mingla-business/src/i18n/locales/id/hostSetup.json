@@ -228,6 +228,12 @@
           "title": "Kelola pencairan mitra di komputer",
           "body": "Mengubah detail pencairan mitra belum tersedia di aplikasi. Masuk di komputer untuk mengubahnya."
         }
+      },
+      "close": "Tutup",
+      "payoutsTitle": {
+        "bank": "Tambahkan bank",
+        "manage": "Akun pencairan",
+        "partner": "Pencairan mitra"
       }
     }
   },

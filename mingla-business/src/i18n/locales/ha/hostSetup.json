@@ -228,6 +228,12 @@
           "title": "Sarrafa biyan kuɗin abokin hulɗa a kwamfuta",
           "body": "Ba a iya canza bayanan biyan kuɗin abokin hulɗa a cikin manhaja tukuna. Shiga a kwamfuta don canza su."
         }
+      },
+      "close": "Rufe",
+      "payoutsTitle": {
+        "bank": "Ƙara banki",
+        "manage": "Asusun biyan kuɗi",
+        "partner": "Biyan kuɗin abokin hulɗa"
       }
     }
   },

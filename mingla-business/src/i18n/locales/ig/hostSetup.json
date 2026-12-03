@@ -228,6 +228,12 @@
           "title": "Jikwaa ịkwụ ụgwọ onye mmekọ na kọmputa",
           "body": "Ịgbanwe nkọwa ịkwụ ụgwọ onye mmekọ adịbeghị n'ime ngwa. Banye na kọmputa ka ị gbanwee ha."
         }
+      },
+      "close": "Mechie",
+      "payoutsTitle": {
+        "bank": "Tinye ụlọ akụ",
+        "manage": "Akaụntụ ịkwụ ụgwọ",
+        "partner": "Ịkwụ ụgwọ onye mmekọ"
       }
     }
   },

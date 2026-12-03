@@ -233,3 +233,15 @@ export const nativeConnectLoadErrorMessage = (event: unknown): string => {
   }
   return "load_error";
 };
+
+/**
+ * #4736 (OD-1 b) — the settings the native PAYOUTS screen hands to the web
+ * view (EmbeddedComponent.tsx, 0.65.1): the appearance only; the payouts
+ * component passes no component props. Same guard as onboarding.
+ */
+export const buildNativePayoutsInjectedObject = (
+  appearance: unknown,
+): { initParams: { appearance: unknown }; appInfo: Record<string, unknown> } => ({
+  initParams: { appearance },
+  appInfo: {},
+});

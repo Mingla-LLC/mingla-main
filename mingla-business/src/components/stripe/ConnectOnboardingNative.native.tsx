@@ -72,7 +72,8 @@ export const isNativeConnectModuleAvailable = (): boolean => {
 };
 
 let cachedModule: StripeConnectModule | null = null;
-const loadStripeConnectModule = (): StripeConnectModule | null => {
+/** #4736 — shared with ConnectPayoutsNative (one lazy SDK load). */
+export const loadStripeConnectModule = (): StripeConnectModule | null => {
   if (cachedModule !== null) return cachedModule;
   if (!isNativeConnectModuleAvailable()) return null;
   try {
@@ -86,7 +87,7 @@ const loadStripeConnectModule = (): StripeConnectModule | null => {
   }
 };
 
-const readPublishableKey = (): string | null => {
+export const readPublishableKey = (): string | null => {
   // expo-constants is read lazily: a module-scope expo import breaks every
   // render suite that reaches this file through BrandOnboardView.
   let extra: Record<string, unknown> | undefined;

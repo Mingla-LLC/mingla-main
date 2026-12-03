@@ -228,6 +228,12 @@
           "title": "Verwalte Partner-Auszahlungen am Computer",
           "body": "Partner-Auszahlungsdaten kannst du in der App noch nicht ändern. Melde dich am Computer an, um sie zu ändern."
         }
+      },
+      "close": "Schließen",
+      "payoutsTitle": {
+        "bank": "Bank hinzufügen",
+        "manage": "Auszahlungskonto",
+        "partner": "Partner-Auszahlungen"
       }
     }
   },

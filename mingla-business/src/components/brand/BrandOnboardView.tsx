@@ -183,6 +183,10 @@ import {
 import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
 // #4736 — the in-app answer when secure setup cannot open on a phone.
 import { ConnectSetupFailedState } from "../stripe/ConnectSetupFailedState";
+// #4736 (OD-1 b) — Add bank on a phone: the native payouts component in the app.
+import { NativePayoutsFlow } from "../stripe/NativePayoutsFlow";
+import { secureSetupT } from "../stripe/secureSetupCopy";
+import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
 import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
 import { reportSecureSetupFailure } from "./brandSetupAnalytics";
 
@@ -1107,12 +1111,26 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // ANY reason: the request, or the browser refusing to open the window (a
   // popup blocker refuses a window opened after a request). Never silent.
   const [addBankFailed, setAddBankFailed] = useState(false);
+  const [payoutsOpen, setPayoutsOpen] = useState(false);
+  const mintPayoutsSecret = useCallback(async (): Promise<string> => {
+    if (brand === null) throw new Error("brand_missing");
+    return (await fetchBrandStripeAccountSession(brand.id, "payouts")).clientSecret;
+  }, [brand]);
+  const handlePayoutsClose = useCallback((): void => {
+    setPayoutsOpen(false);
+    void statusQuery.refetch();
+  }, [statusQuery]);
   const handleAddBank = useCallback(async (): Promise<void> => {
     if (brand === null || accountSession.isPending) return;
     setAddBankFailed(false);
+    if (Platform.OS !== "web") {
+      // #4736 (OD-1 b) — a phone adds the bank in the native payouts
+      // component inside the app (NativePayoutsFlow mints the session).
+      setPayoutsOpen(true);
+      return;
+    }
     try {
       // #3645 — HTTPS Host web: same-tab assign + return URL (popup-safe).
-      // Native / non-HTTPS keep openAuthSessionAsync + deep link.
       const webReturnUrl =
         typeof window !== "undefined"
           ? buildAccountManagementWebReturnUrl(window.location.origin, brand.id)
@@ -1136,10 +1154,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
         window.location.assign(result.targetUrl);
         return;
       }
-      // #4736 — a phone has no in-app screen for payout account management
-      // yet (OD-1): the host stays in the app on "Add your bank on a
-      // computer". No session is minted and no browser opens.
-      setSecureSetupFailure({ variant: "computer", surface: "account_management", computerKind: "bank" });
+      // Host web over plain HTTP (local preview only) has no hosted return:
+      // a visible failure, never a dead tap (#4736 removed the pop-up here).
+      throw new Error("Bank setup requires a secure HTTPS page.");
     } catch {
       setAddBankFailed(true);
       fireHaptic("error");
@@ -1390,6 +1407,20 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   return (
     <View style={styles.host}>
       {renderTopBar()}
+
+      {/* #4736 (OD-1 b) — Add bank on a phone, inside the app. */}
+      {Platform.OS !== "web" ? (
+        <NativePayoutsFlow
+          open={payoutsOpen}
+          title={secureSetupT("secureSetup.payoutsTitle.bank")}
+          surface="account_management"
+          brandId={brand.id}
+          mintSecret={mintPayoutsSecret}
+          native={nativeConnect}
+          onClose={handlePayoutsClose}
+          onSupport={handleSupport}
+        />
+      ) : null}
 
       {/* #4389 S-11 — the native secure setup, full screen over this route. */}
       {nativeSession !== null ? (

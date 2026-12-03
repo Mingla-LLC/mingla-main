@@ -77,6 +77,11 @@ import { useBrandStripeTaxAccountSession } from "../../hooks/useBrandStripeTaxAc
 import { ConnectSetupFailedState } from "../stripe/ConnectSetupFailedState";
 import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
 import type { SecureSetupSurface } from "../stripe/nativeConnectOnboarding";
+// #4736 (OD-1 b) — Add bank / manage payouts on a phone: native payouts component.
+import { NativePayoutsFlow } from "../stripe/NativePayoutsFlow";
+import { secureSetupT } from "../stripe/secureSetupCopy";
+import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
+import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 import { useBrandStripeAccountSession } from "../../hooks/useBrandStripeAccountSession";
@@ -281,6 +286,12 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   // ORCH-0954 — Account management embedded-onboarding session for
   // dashboard:'none' Stripe-managed-risk Connect controllers.
   const accountSession = useBrandStripeAccountSession();
+  const nativeConnect = useNativeConnectOnboardingRelease(brand?.id ?? null);
+  const [payoutsOpen, setPayoutsOpen] = useState(false);
+  const mintPayoutsSecret = useCallback(async (): Promise<string> => {
+    if (brand?.id === undefined) throw new Error("brand_missing");
+    return (await fetchBrandStripeAccountSession(brand.id, "payouts")).clientSecret;
+  }, [brand?.id]);
   const [phoneStopGap, setPhoneStopGap] = useState<{
     kind: ComputerStopGapKind;
     surface: SecureSetupSurface;
@@ -292,8 +303,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     }
     if (brand?.id === undefined || accountSession.isPending) return;
     if (Platform.OS !== "web") {
-      // #4736 — no in-app screen for payout account management yet (OD-1).
-      setPhoneStopGap({ kind: "bank", surface: "account_management" });
+      // #4736 (OD-1 b) — the native payouts component inside the app.
+      setPayoutsOpen(true);
       return;
     }
     // #3645 — Real Host web is HTTPS: same-tab assign with HTTPS return_to
@@ -746,6 +757,22 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
           rightSlot={<View />}
         />
       </View>
+      {Platform.OS !== "web" ? (
+        <NativePayoutsFlow
+          open={payoutsOpen}
+          title={secureSetupT("secureSetup.payoutsTitle.bank")}
+          surface="account_management"
+          brandId={brand.id}
+          mintSecret={mintPayoutsSecret}
+          native={nativeConnect}
+          onClose={(): void => {
+            setPayoutsOpen(false);
+            void refetchStripeStatus();
+            void refetchPayoutVisibility();
+          }}
+          onSupport={onContactSupport}
+        />
+      ) : null}
 
       <ScrollView
         contentContainerStyle={[

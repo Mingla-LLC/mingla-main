@@ -228,6 +228,12 @@
           "title": "Gerencie os repasses de parceiro em um computador",
           "body": "Ainda não é possível alterar os dados de repasse de parceiro no app. Entre em um computador para alterá-los."
         }
+      },
+      "close": "Fechar",
+      "payoutsTitle": {
+        "bank": "Adicionar um banco",
+        "manage": "Conta de repasse",
+        "partner": "Repasses de parceiro"
       }
     }
   },

@@ -23,6 +23,10 @@ import {
   type AccountSessionComponents,
   createAccountSession,
 } from "../_shared/stripeBlueprintClient.ts";
+import {
+  NATIVE_PAYOUTS_SURFACE,
+  nativePayoutsComponents,
+} from "../_shared/nativePayoutsSession.ts";
 import { resolveBusinessWebOrigin } from "../_shared/businessWebOrigin.ts";
 import {
   corsHeaders,
@@ -38,7 +42,8 @@ if (!BUSINESS_WEB_ORIGIN) {
   );
 }
 
-type AccountSessionSurface = "account_management" | "onboarding";
+// #4736 (OD-1 b) — "payouts": the native payouts component inside the app.
+type AccountSessionSurface = "account_management" | "onboarding" | "payouts";
 
 interface RequestBody {
   surface?: AccountSessionSurface;
@@ -53,11 +58,12 @@ interface PartnerScaRow {
 }
 
 function isSurface(value: unknown): value is AccountSessionSurface {
-  return value === "account_management" || value === "onboarding";
+  return value === "account_management" || value === "onboarding" ||
+    value === NATIVE_PAYOUTS_SURFACE;
 }
 
 function targetPathForSurface(surface: AccountSessionSurface): string {
-  return surface === "account_management"
+  return surface === "account_management" || surface === NATIVE_PAYOUTS_SURFACE
     ? "/connect-partner-account-management"
     : "/connect-partner-onboarding";
 }
@@ -65,6 +71,7 @@ function targetPathForSurface(surface: AccountSessionSurface): string {
 function componentsForSurface(
   surface: AccountSessionSurface,
 ): AccountSessionComponents {
+  if (surface === NATIVE_PAYOUTS_SURFACE) return nativePayoutsComponents();
   if (surface === "account_management") {
     return {
       account_management: {

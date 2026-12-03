@@ -228,6 +228,12 @@
           "title": "Hantera partnerutbetalningar på en dator",
           "body": "Det går inte att ändra partnerutbetalningsuppgifter i appen än. Logga in på en dator för att ändra dem."
         }
+      },
+      "close": "Stäng",
+      "payoutsTitle": {
+        "bank": "Lägg till en bank",
+        "manage": "Utbetalningskonto",
+        "partner": "Partnerutbetalningar"
       }
     }
   },

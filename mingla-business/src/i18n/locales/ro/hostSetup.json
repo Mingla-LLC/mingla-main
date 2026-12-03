@@ -228,6 +228,12 @@
           "title": "Gestionează plățile de partener de pe un computer",
           "body": "Modificarea datelor de plată de partener nu e încă disponibilă în aplicație. Conectează-te de pe un computer ca să le modifici."
         }
+      },
+      "close": "Închide",
+      "payoutsTitle": {
+        "bank": "Adaugă o bancă",
+        "manage": "Cont de plăți",
+        "partner": "Plăți de partener"
       }
     }
   },

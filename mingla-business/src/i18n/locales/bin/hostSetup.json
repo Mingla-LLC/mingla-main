@@ -228,6 +228,12 @@
           "title": "Ya kọmputa kpẹẹ igho ọtẹn ruẹ",
           "body": "A ma he sẹtin wẹẹ ẹmwẹ igho ọtẹn ye app na. Ruọ ye kọmputa ne u wẹẹ ẹre."
         }
+      },
+      "close": "Mu ẹre gbẹ",
+      "payoutsTitle": {
+        "bank": "Rhie bank",
+        "manage": "Akanti igho",
+        "partner": "Igho ọtẹn"
       }
     }
   },

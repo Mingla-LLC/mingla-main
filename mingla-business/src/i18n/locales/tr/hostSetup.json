@@ -228,6 +228,12 @@
           "title": "Ortak ödemelerini bilgisayardan yönet",
           "body": "Ortak ödeme bilgilerini uygulamada henüz değiştiremezsin. Değiştirmek için bir bilgisayardan giriş yap."
         }
+      },
+      "close": "Kapat",
+      "payoutsTitle": {
+        "bank": "Banka ekle",
+        "manage": "Ödeme hesabı",
+        "partner": "Ortak ödemeleri"
       }
     }
   },

@@ -101,6 +101,10 @@ import {
 import { ConnectSetupFailedState } from "../../src/components/stripe/ConnectSetupFailedState";
 import { useNativeConnectOnboardingRelease } from "../../src/hooks/useNativeConnectOnboardingRelease";
 import { reportSecureSetupFailure } from "../../src/components/brand/brandSetupAnalytics";
+// #4736 (OD-1 b) — partner payout management on a phone: native payouts component.
+import { NativePayoutsFlow } from "../../src/components/stripe/NativePayoutsFlow";
+import { secureSetupT } from "../../src/components/stripe/secureSetupCopy";
+import { refreshPartnerAccountSession } from "../../src/services/partnerStripeService";
 
 const PARTNER_SUPPORT_MAILTO = "mailto:partners@usemingla.com" as const;
 
@@ -116,6 +120,11 @@ export default function PartnerEarningsScreen(): React.ReactElement {
   // when it cannot open (or for management, which has no in-app screen yet).
   const nativeConnect = useNativeConnectOnboardingRelease(null, "partner");
   const [partnerNativeSecret, setPartnerNativeSecret] = useState<string | null>(null);
+  const [partnerPayoutsOpen, setPartnerPayoutsOpen] = useState(false);
+  const mintPartnerPayoutsSecret = useCallback(
+    async (): Promise<string> => (await refreshPartnerAccountSession("payouts")).client_secret,
+    [],
+  );
   const partnerLoadFailedRef = useRef(false);
   const partnerOpenedAtRef = useRef<number | null>(null);
   const partnerAttemptRef = useRef(0);
@@ -278,8 +287,8 @@ export default function PartnerEarningsScreen(): React.ReactElement {
   const handleManageStripe = useCallback(async () => {
     if (!statusQuery.data) return;
     if (Platform.OS !== "web") {
-      // #4736 — no in-app screen for partner payout management yet (OD-1).
-      setPartnerFailure({ variant: "computer", surface: "partner_management" });
+      // #4736 (OD-1 b) — the native payouts component inside the app.
+      setPartnerPayoutsOpen(true);
       return;
     }
     try {
@@ -375,6 +384,23 @@ export default function PartnerEarningsScreen(): React.ReactElement {
           fetchFreshClientSecret={fetchPartnerFreshSecret}
           onExit={handlePartnerNativeExit}
           onLoadError={handlePartnerNativeLoadError}
+        />
+      ) : null}
+      {Platform.OS !== "web" ? (
+        <NativePayoutsFlow
+          open={partnerPayoutsOpen}
+          title={secureSetupT("secureSetup.payoutsTitle.partner")}
+          surface="partner_management"
+          brandId={null}
+          mintSecret={mintPartnerPayoutsSecret}
+          native={nativeConnect}
+          onClose={(): void => {
+            setPartnerPayoutsOpen(false);
+            void statusQuery.refetch();
+          }}
+          onSupport={(): void => {
+            void Linking.openURL(PARTNER_SUPPORT_MAILTO);
+          }}
         />
       ) : null}
       {partnerFailure !== null && Platform.OS !== "web" ? (

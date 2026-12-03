@@ -228,6 +228,12 @@
           "title": "Zarządzaj wypłatami partnera na komputerze",
           "body": "Zmiana danych wypłat partnera nie jest jeszcze dostępna w aplikacji. Zaloguj się na komputerze, aby je zmienić."
         }
+      },
+      "close": "Zamknij",
+      "payoutsTitle": {
+        "bank": "Dodaj bank",
+        "manage": "Konto wypłat",
+        "partner": "Wypłaty partnera"
       }
     }
   },
