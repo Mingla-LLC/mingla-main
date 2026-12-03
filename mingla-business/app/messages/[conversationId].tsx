@@ -1357,7 +1357,8 @@ function BrandGroupThreadScreen({
         status={loading ? "loading" : error ? "error" : "ready"}
         loadingLabel={t("messages.opening")}
         errorText={error ?? undefined}
-        retryLabel="Retry"
+        retryLabel={t("media.retry")}
+        newMessageLabel={t("chat.new_message")}
         onRetry={() => void refresh()}
         hasMore={messages.length > 0 && hasEarlier === true}
         loadingMore={loadingEarlier}

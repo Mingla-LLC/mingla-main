@@ -21,6 +21,8 @@
  * opener and the tests share one rule.
  */
 
+import { APP_STORE_URL, PLAY_STORE_URL } from "../../constants/storeLinks";
+
 export type MessageLinkToken =
   | { type: "text"; text: string }
   | { type: "link"; text: string; url: string };
@@ -74,6 +76,10 @@ function trimLinkEnd(raw: string): string {
   return raw.slice(0, end);
 }
 
+// #4734 P3: bidirectional marks and overrides can make a link read as another
+// address; text that holds one is never drawn as a link.
+const DIRECTION_CHARS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+
 const MINGLA_SCHEME = /^mingla-business:\/\//i;
 
 /** The url a link opens: a www. or bare address gets https://. */
@@ -95,7 +101,8 @@ export type MessageLinkTarget =
   | { kind: "refused" };
 
 export const HOST_WEB_HOST = "host.usemingla.com";
-const STORE_HOSTS = new Set(["apps.apple.com", "play.google.com"]);
+// The store hosts come from the one store-link constants file (ORCH-1342), never typed here.
+const STORE_HOSTS = new Set([APP_STORE_URL, PLAY_STORE_URL].map((url) => new URL(url).hostname));
 const HTTP_PARTS = /^https?:\/\/([^\s/?#:@]+)(?::\d+)?([/?#]\S*)?$/i;
 
 /**
@@ -145,6 +152,7 @@ export function linkifyMessageText(text: string): MessageLinkToken[] {
     const start = candidate.start;
     if (start < lastIndex) continue;
     if (candidate.explicit && start > 0 && /[\w.@/-]/.test(text[start - 1])) continue;
+    if (DIRECTION_CHARS.test(candidate.raw)) continue;
     const linkText = trimLinkEnd(candidate.raw);
     if (linkText.length === 0 || /^(https?:\/\/|www\.|mingla-business:\/\/)$/i.test(linkText)) continue;
     const url = messageLinkHref(linkText);

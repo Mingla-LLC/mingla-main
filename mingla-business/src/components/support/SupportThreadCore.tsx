@@ -22,7 +22,7 @@
  * the platform-split wrappers.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -104,6 +104,7 @@ import {
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { Sheet } from "../ui/Sheet";
 import { heldByWords, staffClaimBar, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
+import { findAlreadySentMessage } from "./supportSendRetry";
 
 /** #4734 SC-15: where Back goes with no history: the Support tab for staff, Messages for hosts. */
 export const STAFF_SUPPORT_HOME = "/team?tab=support";
@@ -261,30 +262,61 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   }, [queryClient, ticketId]);
 
   // #4734 gap 4: what you send shows at once; a failed send stays with Retry.
-  const deliver = useCallback(async (payload: SupportOutboxPayload): Promise<string | null> => {
-    const target = data?.ticket ?? null;
+  // Rework 1: Retry never posts twice (support-send takes no request key, so the
+  // client reads the thread again and looks for the earlier try first, and
+  // reuses photos already uploaded) and never posts into a teammate's chat (D13).
+  const tries = useRef(new Map<string, { since: number; attachmentIds: string[] }>());
+  const claimedSent = useRef(new Set<string>());
+  const deliver = useCallback(async (payload: SupportOutboxPayload, key: string): Promise<string | null> => {
+    const requestKey = key;
+    let target = data?.ticket ?? null;
+    let holderId = data?.holderId ?? null;
+    const earlier = tries.current.get(requestKey);
+    if (earlier !== undefined) {
+      // A retry: the first try may have reached the server with its reply lost.
+      if (currentUserId === null) throw new Error("identity_unknown");
+      const fresh = await queryClient.fetchQuery({ queryKey: threadKey, queryFn: () => loadThread(ticketId, staffMode), staleTime: 0 });
+      target = fresh.ticket;
+      holderId = fresh.holderId ?? null;
+      const arrived = findAlreadySentMessage(fresh.messages, {
+        content: payload.content,
+        note: payload.note,
+        userId: currentUserId,
+        since: earlier.since,
+        taken: claimedSent.current,
+      });
+      if (arrived !== null) {
+        claimedSent.current.add(arrived.id);
+        tries.current.delete(requestKey);
+        return arrived.id;
+      }
+    }
     if (target === null) throw new Error("no_ticket");
+    if (staffMode && staffThreadReadOnly(holderId, currentUserId)) throw new Error("held_by_teammate");
+    const attempt = earlier ?? { since: Date.now(), attachmentIds: [] };
+    tries.current.set(requestKey, attempt);
     try {
-      const attachmentIds: string[] = [];
-      for (const image of payload.images) {
-        attachmentIds.push(await uploadSupportImage(target.id, image, { isInternal: payload.note }));
+      for (let index = attempt.attachmentIds.length; index < payload.images.length; index += 1) {
+        attempt.attachmentIds.push(await uploadSupportImage(target.id, payload.images[index], { isInternal: payload.note }));
       }
       // #3720: support-send owns insert + last_message_at + audit + push.
       const sent = await sendSupportMessage(target.id, payload.content, {
-        attachmentIds,
+        attachmentIds: attempt.attachmentIds,
         actorMode: staffMode ? "staff" : "requester",
         isInternal: payload.note,
       });
+      tries.current.delete(requestKey);
       await refresh();
       return sent.messageId;
     } catch (err) {
       if (err instanceof SupportSendError && err.code === "ticket_closed") {
+        tries.current.delete(requestKey);
         showAlert(supportCopy("thread.banner_closed"), supportCopy("thread.closed_error"), undefined, { kind: "warn" });
         await refresh();
       }
       throw err;
     }
-  }, [data, staffMode, refresh]);
+  }, [data, staffMode, refresh, queryClient, threadKey, ticketId, currentUserId]);
   const arrivedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
   const outbox = kit.useHostChatOutbox<SupportOutboxPayload>(deliver, arrivedIds);
   const shown = useMemo(
@@ -295,9 +327,20 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     if (!message.id.startsWith(OUTBOX_PREFIX)) return null;
     const item = outbox.items.find((candidate) => `${OUTBOX_PREFIX}${candidate.key}` === message.id);
     if (!item || item.status === "delivered") return null;
-    return item.status === "failed"
-      ? { state: "failed", label: supportCopy("thread.not_sent"), retryLabel: supportCopy("thread.retry"), onRetry: () => outbox.retry(item.key) }
-      : { state: "sending", label: supportCopy("thread.sending") };
+    if (item.status !== "failed") return { state: "sending", label: supportCopy("thread.sending") };
+    // D13: a teammate holds this chat now. The unsent message is never posted
+    // into it silently: Take over (asks first) or Discard.
+    if (staffMode && staffThreadReadOnly(data?.holderId ?? null, currentUserId)) {
+      return {
+        state: "failed",
+        label: t("chat.not_sent_held"),
+        retryLabel: t("chat.take_over"),
+        onRetry: () => setAskTakeOver(true),
+        secondaryLabel: t("chat.discard"),
+        onSecondary: () => outbox.discard(item.key),
+      };
+    }
+    return { state: "failed", label: supportCopy("thread.not_sent"), retryLabel: supportCopy("thread.retry"), onRetry: () => outbox.retry(item.key) };
   };
 
   // #4734: rows for the inverted list (newest first), grouped and day-separated.
@@ -663,7 +706,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               rows={rows}
               renderRow={renderRow}
               status="ready"
-              loadingLabel={supportCopy("thread.retry")}
+              loadingLabel={t("chat.opening")}
               retryLabel={supportCopy("thread.retry")}
               onRetry={() => void refetch()}
               empty={<Text style={styles.threadEmptyText}>{supportCopy("thread.empty")}</Text>}

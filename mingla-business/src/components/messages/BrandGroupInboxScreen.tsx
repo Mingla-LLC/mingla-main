@@ -38,7 +38,7 @@ const LazyBrandEnquiryListSection = React.lazy(async () => ({
   default: (await import("./BrandEnquiryScreens")).BrandEnquiryListSection,
 }));
 
-const SUPPORT_STATUS_WORDS: Record<string, string> = { new: "New", open: "Open", pending: "Pending", resolved: "Resolved", closed: "Closed" };
+const SUPPORT_STATUS_KEYS = new Set(["new", "open", "pending", "resolved", "closed"]);
 
 /**
  * #4734 SC-19 / D10 / D15: Mingla Support, pinned at the top of Messages. The
@@ -48,6 +48,7 @@ const SUPPORT_STATUS_WORDS: Record<string, string> = { new: "New", open: "Open",
  */
 function MinglaSupportGroup(): React.ReactElement {
   const router = useRouter();
+  const { t } = useBusinessMediaTranslation();
   const { user, isAuthReady } = useAuth();
   const userId = user?.id ?? null;
   const enabled = isAuthReady && userId !== null;
@@ -63,21 +64,21 @@ function MinglaSupportGroup(): React.ReactElement {
   return (
     <View style={styles.group} testID="messages-mingla-support">
       <View style={styles.groupHead}>
-        <Text style={styles.groupTitle} accessibilityRole="header">{unread ? `Mingla Support · ${unread}` : "Mingla Support"}</Text>
+        <Text style={styles.groupTitle} accessibilityRole="header">{unread ? t("messages.support_title_count", { count: unread }) : t("messages.support_title")}</Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="New conversation with Mingla Support"
+          accessibilityLabel={t("messages.support_new_a11y")}
           onPress={() => router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never)}
           style={({ pressed }) => [styles.groupAction, pressed && styles.supportRowPressed]}
           testID="messages-support-new"
         >
           <Icon name="plus" size={14} color={brandGroupChat.textPrimary} />
-          <Text style={styles.groupActionText}>New conversation</Text>
+          <Text style={styles.groupActionText}>{t("messages.support_new")}</Text>
         </Pressable>
       </View>
       {tickets.isError ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Couldn't load your support chats. Retry" onPress={() => void tickets.refetch()} style={styles.supportRow}>
-          <Text style={styles.supportText}>Couldn&apos;t load your support chats. Tap to retry.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("messages.support_load_failed_a11y")} onPress={() => void tickets.refetch()} style={styles.supportRow}>
+          <Text style={styles.supportText}>{t("messages.support_load_failed")}</Text>
         </Pressable>
       ) : null}
       {own.map((ticket) => {
@@ -86,45 +87,45 @@ function MinglaSupportGroup(): React.ReactElement {
           <Pressable
             key={ticket.id}
             accessibilityRole="button"
-            accessibilityLabel={`Mingla Support: ${ticket.subject}${replied ? ". New reply" : ""}`}
+            accessibilityLabel={t(replied ? "messages.support_ticket_reply_a11y" : "messages.support_ticket_a11y", { subject: ticket.subject })}
             onPress={() => router.push(`/support/${ticket.id}` as never)}
             style={({ pressed }) => [styles.supportRow, pressed && styles.supportRowPressed]}
             testID={`messages-support-ticket-${ticket.id}`}
           >
             <View style={styles.supportIcon}><Text style={styles.supportMark}>M</Text></View>
             <View style={styles.supportCopy}>
-              <Text style={[styles.supportTitle, replied && styles.supportTitleUnread]} numberOfLines={1}>Mingla Support</Text>
+              <Text style={[styles.supportTitle, replied && styles.supportTitleUnread]} numberOfLines={1}>{t("messages.support_title")}</Text>
               <Text style={styles.supportText} numberOfLines={1}>{ticket.subject}</Text>
             </View>
-            <View style={styles.supportTag}><Text style={styles.supportTagText}>{SUPPORT_STATUS_WORDS[ticket.status] ?? ticket.status}</Text></View>
-            {replied ? <View style={styles.supportDot} accessibilityLabel="New reply" /> : null}
+            <View style={styles.supportTag}><Text style={styles.supportTagText}>{SUPPORT_STATUS_KEYS.has(ticket.status) ? t(`messages.support_status_${ticket.status}`) : ticket.status}</Text></View>
+            {replied ? <View style={styles.supportDot} accessibilityLabel={t("messages.support_new_reply")} /> : null}
           </Pressable>
         );
       })}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Ask Ari"
+        accessibilityLabel={t("messages.support_ask_ari")}
         onPress={() => router.push(HELP_SUPPORT_ARI_ROUTE as never)}
         style={({ pressed }) => [styles.supportRow, pressed && styles.supportRowPressed]}
         testID="messages-support-ari"
       >
         <View style={styles.supportIcon}><Text style={styles.supportMark}>A</Text></View>
         <View style={styles.supportCopy}>
-          <Text style={styles.supportTitle}>Ask Ari</Text>
-          <Text style={styles.supportText} numberOfLines={1}>Instant answers, any time</Text>
+          <Text style={styles.supportTitle}>{t("messages.support_ask_ari")}</Text>
+          <Text style={styles.supportText} numberOfLines={1}>{t("messages.support_ask_ari_sub")}</Text>
         </View>
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={newsUnread ? `News from Mingla, ${newsUnread} new` : "News from Mingla"}
+        accessibilityLabel={newsUnread ? t("messages.support_news_unread_a11y", { count: newsUnread }) : t("messages.support_news")}
         onPress={() => router.push(HELP_SUPPORT_NEWS_ROUTE as never)}
         style={({ pressed }) => [styles.supportRow, pressed && styles.supportRowPressed]}
         testID="messages-support-news"
       >
         <View style={styles.supportIcon}><Text style={styles.supportMark}>N</Text></View>
         <View style={styles.supportCopy}>
-          <Text style={[styles.supportTitle, newsUnread > 0 && styles.supportTitleUnread]}>News from Mingla</Text>
-          <Text style={styles.supportText} numberOfLines={1}>What&apos;s new for hosts</Text>
+          <Text style={[styles.supportTitle, newsUnread > 0 && styles.supportTitleUnread]}>{t("messages.support_news")}</Text>
+          <Text style={styles.supportText} numberOfLines={1}>{t("messages.support_news_sub")}</Text>
         </View>
         {newsUnread > 0 ? <View style={styles.supportDot} /> : null}
       </Pressable>

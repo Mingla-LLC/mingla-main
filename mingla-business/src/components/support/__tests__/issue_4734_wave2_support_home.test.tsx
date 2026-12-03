@@ -182,6 +182,6 @@ describe("SC-15 Back and pushes land on the new homes", () => {
   test("a support push with no ticket lands on the support home for its audience", () => {
     expect(resolveBusinessNavTarget({ type: "business.support_new_ticket" })).toBe("/team?tab=support");
     expect(resolveBusinessNavTarget({ type: "business.support_message" })).toBe("/messages");
-    expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply", ticketId: "t-9" })).toBe("/support/t-9?mode=staff");
+    expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply", ticketId: "6f1c2a9e-8f3d-4b7a-9c1e-2d3f4a5b6c7d" })).toBe("/support/6f1c2a9e-8f3d-4b7a-9c1e-2d3f4a5b6c7d?mode=staff");
   });
 });

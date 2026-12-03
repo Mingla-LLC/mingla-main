@@ -1,7 +1,7 @@
 /**
  * #4734 — splits a message into plain words, @mentions and links. Pure.
- * Mentions are found first (a name may contain a dot), then each plain stretch
- * is linkified with the one link rule in hostChatLinks.
+ * Links are found first with the one link rule in hostChatLinks (a link's path
+ * may contain an @name), then @mentions in each plain stretch.
  */
 import { linkifyMessageText } from "./hostChatLinks";
 
@@ -31,13 +31,17 @@ export function splitMentions(body: string, names: readonly string[]): { text: s
 }
 
 export function segmentChatText(body: string, mentionNames: readonly string[] = []): HostChatTextToken[] {
+  // Links first, so a name inside a link's path ("/u/@Ada") never cuts the link;
+  // mentions are then found in the plain stretches between links.
   const out: HostChatTextToken[] = [];
-  for (const part of splitMentions(body, mentionNames)) {
-    if (part.mention) {
-      out.push({ type: "mention", text: part.text });
+  for (const token of linkifyMessageText(body)) {
+    if (token.type === "link") {
+      out.push(token);
       continue;
     }
-    for (const token of linkifyMessageText(part.text)) out.push(token);
+    for (const part of splitMentions(token.text, mentionNames)) {
+      out.push(part.mention ? { type: "mention", text: part.text } : { type: "text", text: part.text });
+    }
   }
   return out;
 }

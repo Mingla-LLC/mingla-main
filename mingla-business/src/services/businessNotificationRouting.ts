@@ -79,8 +79,15 @@ export type BusinessNavTarget = string;
  * Kept terse on purpose: this file is in the eager web bundle (#4734 gap 1).
  */
 const STAFF_SUPPORT = /^business\.support_(new_ticket|ticket_reply)$/;
-const supportThreadTarget = (ticketId: string, type: string): BusinessNavTarget =>
-  `/support/${ticketId}${STAFF_SUPPORT.test(type) ? "?mode=staff" : ""}`;
+// #4734: the thread opens in the view the push TYPE names; a `mode` carried in
+// the deep link itself is ignored, and an id that is not a UUID never becomes a
+// path (the support home opens instead).
+const supportThreadTarget = (ticketId: string | undefined, type: string): BusinessNavTarget => {
+  const staff = STAFF_SUPPORT.test(type);
+  return UUID_RE.test(ticketId as string)
+    ? `/support/${ticketId}${staff ? "?mode=staff" : ""}`
+    : staff ? "/team?tab=support" : "/messages";
+};
 
 /** Resolve the current brand id for id-less targets (e.g. `payments`). */
 function currentBrandId(): string | null {
@@ -296,7 +303,7 @@ export function resolveBusinessNavTarget(
     const parsed = parseBusinessDeepLink(data.deepLink);
     if (parsed) {
       // #4734: a staff-audience support push opens the thread in staff view.
-      const support = /^\/support\/([^/?#]+)$/.exec(parsed);
+      const support = /^\/support\/([^/?#]+)(?:[?#].*)?$/.exec(parsed);
       return support ? supportThreadTarget(support[1], type) : parsed;
     }
   }
@@ -400,10 +407,8 @@ export function resolveBusinessNavTarget(
     // #4734: a host's reply to staff has no other way to reach its thread
     // (it used to fall to Account without its deep link).
     case "business.support_ticket_reply": {
-      const ticketId = (data.ticketId ?? data.ticket_id ?? data.relatedId) as
-        string | undefined;
-      // #4734 SC-15: no ticket id: the support home (Support tab / Messages).
-      return ticketId ? supportThreadTarget(ticketId, type) : STAFF_SUPPORT.test(type) ? "/team?tab=support" : "/messages";
+      // #4734 SC-15: no (or a malformed) ticket id: the support home (Support tab / Messages).
+      return supportThreadTarget((data.ticketId ?? data.ticket_id ?? data.relatedId) as string | undefined, type);
     }
     case "business.brand_enquiry_new":
     case "business.brand_enquiry_message":

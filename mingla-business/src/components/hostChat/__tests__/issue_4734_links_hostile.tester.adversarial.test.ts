@@ -135,12 +135,16 @@ describe("L4 look-alike hosts never open in the app", () => {
 });
 
 describe("L5 unicode tricks", () => {
-  test("an RTL override inside a link is kept inside the link text (display can mislead)", () => {
-    const text = "https://evil.com/‮moc.elgoog";
-    const tokens = linkifyMessageText(text);
-    expect(tokens).toHaveLength(1);
-    // The opened host is the real one, whatever the text looks like.
-    expect(classifyMessageLink((tokens[0] as { url: string }).url)).toEqual({ kind: "browser", url: text });
+  // [#4734 rework 1, P3-f] changed with the product: a link holding a
+  // bidirectional mark or override is no longer drawn as a link at all (it can
+  // read as another address), instead of being kept with the mark in its text.
+  test("a link holding a bidirectional override or mark is plain text, never a link", () => {
+    for (const mark of ["\u202E", "\u202D", "\u2066", "\u2067", "\u2069", "\u200E", "\u200F", "\u061C"]) {
+      const text = `see https://evil.com/${mark}moc.elgoog now`;
+      expect(linkifyMessageText(text).filter((t) => t.type === "link")).toEqual([]);
+      expect(linkifyMessageText(text).map((t) => t.text).join("")).toBe(text);
+    }
+    expect(linkifyMessageText("https://evil.com/moc.elgoog").filter((t) => t.type === "link")).toHaveLength(1);
   });
 
   test("a zero-width space does not let a bare look-alike reach the in-app route", () => {
@@ -162,7 +166,7 @@ describe("L6 links and @mentions", () => {
   // P3 finding (tester leg 1): mentions are split first, so a teammate's name
   // that appears inside a URL path cuts the link short. The tapped link opens
   // https://x.com/u/ instead of https://x.com/u/@Ada.
-  test.failing("a URL whose path contains @Name stays one whole link", () => {
+  test("a URL whose path contains @Name stays one whole link", () => {
     const tokens = segmentChatText("profile https://x.com/u/@Ada ok", ["Ada"]);
     expect(tokens.filter((t) => t.type === "link").map((t) => (t as { url: string }).url)).toEqual(["https://x.com/u/@Ada"]);
   });

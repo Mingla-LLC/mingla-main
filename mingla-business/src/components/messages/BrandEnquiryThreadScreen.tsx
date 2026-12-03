@@ -286,7 +286,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
           <Text style={styles.stateText}>
             {describeUserFacingError(thread.error, { screen: "brand_enquiry_thread", fallback: "We couldn't open this enquiry." })}
           </Text>
-          <Button label="Retry" variant="secondary" onPress={() => void thread.refetch()} />
+          <Button label={t("media.retry")} variant="secondary" onPress={() => void thread.refetch()} />
         </View>
       ) : (
         // #4420 kit (messages-enquiry__open, web): desktop is the conversation
@@ -301,8 +301,9 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
               rows={rows}
               renderRow={renderRow}
               status="ready"
-              loadingLabel="Loading the enquiry"
-              retryLabel="Retry"
+              loadingLabel={t("chat.loading_enquiry")}
+              retryLabel={t("media.retry")}
+              newMessageLabel={t("chat.new_message")}
               onRetry={() => void thread.refetch()}
               newestMessageId={newest?.id ?? null}
               newestIsMine={newest?.mine ?? false}

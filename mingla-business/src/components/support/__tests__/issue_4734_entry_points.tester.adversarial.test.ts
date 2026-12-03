@@ -77,3 +77,15 @@ describe("E4 hosts: one owner of the Help & Support address, no Account row", ()
     }
   });
 });
+
+// [#4734 rework 1] The scans above read source only, which the #1047 "no new
+// source-only pin" gate refuses as a sole regression proof. This one runs the
+// claim rules the support entries rely on.
+describe("E5 the claim rules run (executed behavior)", () => {
+  test("a chat is read only for me exactly when someone else holds it", async () => {
+    const claim = await import("../staffInboxClaim");
+    expect(claim.staffThreadReadOnly("zara", "me")).toBe(true);
+    expect(claim.staffThreadReadOnly("me", "me")).toBe(false);
+    expect(claim.staffThreadReadOnly(null, "me")).toBe(false);
+  });
+});

@@ -85,7 +85,7 @@ describe("T2 day dividers across midnight, DST and years", () => {
   // messages. If a reply arrives on a later day while an older send sits
   // failed, the day separator for the older day is emitted twice with the
   // same key (a React duplicate-key warning; the divider shows twice).
-  test.failing("rows built from out-of-order days never repeat a day key", () => {
+  test("rows built from out-of-order days never repeat a day key", () => {
     // The screens pass [...serverMessages, ...outboxItems]: yesterday's failed
     // send sits after today's reply.
     const mixed = buildHostChatRows<Msg>([
@@ -146,7 +146,7 @@ describe("T4 failed send retry never duplicates", () => {
   // render, so Retry calls in the same tick each see "failed" and each
   // deliver (here 3 extra sends, not 1). One tap per event re-renders in
   // between on a phone, so this needs a same-tick double fire to bite.
-  test.failing("three Retry calls in one tick on one failed item make exactly one more delivery", async () => {
+  test("three Retry calls in one tick on one failed item make exactly one more delivery", async () => {
     let first = true;
     let release!: (id: string) => void;
     const deliver = jest.fn((_p: string, _k: string) => {
@@ -185,7 +185,7 @@ describe("T4 failed send retry never duplicates", () => {
   // outbox key, and sendSupportMessage has no idempotency field, so a send
   // that reached the server but lost its reply (timeout) posts twice on
   // Retry (and re-uploads its photos). Team chat passes requestKey.
-  test.failing("the support thread forwards the outbox key to the server on every send", () => {
+  test("the support thread forwards the outbox key to the server on every send", () => {
     const core = readFileSync(join(ROOT, "src/components/support/SupportThreadCore.tsx"), "utf8");
     const deliverBody = core.slice(core.indexOf("const deliver = useCallback"), core.indexOf("const arrivedIds"));
     expect(deliverBody).toMatch(/async \(payload: SupportOutboxPayload, key: string\)/);
@@ -197,7 +197,7 @@ describe("T4 failed send retry never duplicates", () => {
   // Retry in the thread after the take-over; Retry calls deliver() with no
   // holder check, so it posts into a teammate's chat. The server does not
   // check the holder either (any staffer may post as staff).
-  test.failing("a support Retry re-checks that the chat is not a teammate's before sending", () => {
+  test("a support Retry re-checks that the chat is not a teammate's before sending", () => {
     const core = readFileSync(join(ROOT, "src/components/support/SupportThreadCore.tsx"), "utf8");
     const deliverBody = core.slice(core.indexOf("const deliver = useCallback"), core.indexOf("const arrivedIds"));
     expect(deliverBody).toMatch(/staffThreadReadOnly|readOnlyForStaff|holderId/);
@@ -283,7 +283,7 @@ describe("T6 every chat.* key the kit uses exists in every locale", () => {
   // "New message" pill defaults to English, and only the support thread
   // passes a label. Team, brand and enquiry threads show English in all 28
   // other languages.
-  test.failing("every HostChatThread caller passes a translated newMessageLabel", () => {
+  test("every HostChatThread caller passes a translated newMessageLabel", () => {
     const callers = ["src/components/minglaTeam/TeamThreadScreen.tsx", "src/components/messages/BrandEnquiryThreadScreen.tsx", "app/messages/[conversationId].tsx", "src/components/support/SupportThreadCore.tsx"];
     const without = callers.filter((f) => {
       const text = readFileSync(join(ROOT, f), "utf8");

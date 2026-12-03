@@ -71,14 +71,14 @@ describe("P2 hostile and malformed input", () => {
   // type that means "?mode=staff" survives into the route (a staffer reading
   // their own ticket would get staff view). The route still demands real
   // staff, so a non-staff host gains nothing. Servers never send this today.
-  test.failing("a host-audience push cannot smuggle ?mode=staff through its deep link", () => {
+  test("a host-audience push cannot smuggle ?mode=staff through its deep link", () => {
     const target = resolveBusinessNavTarget({ type: "business.support_message", deepLink: `mingla-business://support/${ID}?mode=staff` });
     expect(target).toBe(`/support/${ID}`);
   });
 
   // P3 finding: the id-only fallback interpolates ticketId unchecked
   // (no UUID test as the website and ad paths have).
-  test.failing("a non-uuid ticket id never reaches the router as a path", () => {
+  test("a non-uuid ticket id never reaches the router as a path", () => {
     const target = resolveBusinessNavTarget({ type: "business.support_message", ticketId: "../../team" });
     expect(target).toBe("/messages");
   });

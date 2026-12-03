@@ -20,9 +20,13 @@
  */
 
 // orch-strict-grep-allow safearea-on-fullscreen-routes — renders SupportThreadCore (SafeScreen); invalid-id fallback is center-anchored
+// orch-strict-grep-allow fullscreen-route-must-scroll — the centred panes hold one sentence and one button, so they cannot outgrow the screen; the thread itself scrolls inside SupportThreadCore
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
+
+import { useBusinessMediaTranslation } from "../../src/i18n";
+import "../../src/i18n/supportRouteEnglish";
 
 import { LazySupportThread } from "../../src/components/support/LazySupportScreens";
 import {
@@ -31,6 +35,7 @@ import {
 import { useSupportStaff } from "../../src/hooks/useSupportStaff";
 
 export default function SupportThreadRoute(): React.ReactElement {
+  const { t } = useBusinessMediaTranslation();
   const params = useLocalSearchParams<{ ticketId?: string | string[]; mode?: string | string[] }>();
   const raw = params.ticketId;
   const ticketId = Array.isArray(raw) ? raw[0] : raw;
@@ -44,9 +49,7 @@ export default function SupportThreadRoute(): React.ReactElement {
   if (typeof ticketId !== "string" || ticketId.length === 0) {
     return (
       <View style={styles.fallback}>
-        <Text style={styles.fallbackText}>
-          We couldn&apos;t open this support chat.
-        </Text>
+        <Text style={styles.fallbackText}>{t("chat.open_failed")}</Text>
       </View>
     );
   }
@@ -54,15 +57,15 @@ export default function SupportThreadRoute(): React.ReactElement {
   if (wantsStaff && staff.isError && !staff.isStaff) {
     return (
       <View style={styles.fallback} testID="support-route-staff-error">
-        <Text style={styles.fallbackText}>We couldn&apos;t check your access to this chat.</Text>
+        <Text style={styles.fallbackText}>{t("chat.no_access")}</Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Retry"
+          accessibilityLabel={t("media.retry")}
           onPress={staff.refetch}
           style={styles.retry}
           testID="support-route-staff-retry"
         >
-          <Text style={styles.retryText}>Retry</Text>
+          <Text style={styles.retryText}>{t("media.retry")}</Text>
         </Pressable>
       </View>
     );
@@ -71,7 +74,7 @@ export default function SupportThreadRoute(): React.ReactElement {
   if (wantsStaff && staff.isResolving) {
     return (
       <View style={styles.fallback} testID="support-route-staff-resolving">
-        <ActivityIndicator color={color.text1} accessibilityLabel="Opening the chat" />
+        <ActivityIndicator color={color.text1} accessibilityLabel={t("chat.opening")} />
       </View>
     );
   }

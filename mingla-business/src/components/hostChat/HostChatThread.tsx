@@ -63,7 +63,8 @@ export interface HostChatThreadProps<T> {
   /** The newest MESSAGE's id (not a day separator's) and whether you sent it. */
   newestMessageId: string | null;
   newestIsMine: boolean;
-  newMessageLabel?: string;
+  /** The pill words; always the caller's translation (no English default). */
+  newMessageLabel: string;
   /**
    * Shown at the oldest end (visually the top), under Load earlier: a
    * thread's own context (the enquiry's "About" card, "Start of the team").
@@ -100,7 +101,7 @@ export function HostChatThread<T>({
   loadEarlierLabel = "Load earlier",
   newestMessageId,
   newestIsMine,
-  newMessageLabel = "New message",
+  newMessageLabel,
   listTop,
   listBottom,
   focusMessageId = null,

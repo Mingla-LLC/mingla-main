@@ -21,7 +21,15 @@ const AVATAR_SLOT = 28;
  */
 export type HostChatDelivery =
   | { state: "sending"; label: string }
-  | { state: "failed"; label: string; retryLabel: string; onRetry: () => void };
+  | {
+      state: "failed";
+      label: string;
+      retryLabel: string;
+      onRetry: () => void;
+      /** A second choice beside the first (a teammate holds the chat: Take over, then Discard). */
+      secondaryLabel?: string;
+      onSecondary?: () => void;
+    };
 
 export interface HostChatBubbleProps {
   mine: boolean;
@@ -194,6 +202,11 @@ export function HostChatBubble({
             <Pressable accessibilityRole="button" accessibilityLabel={delivery.retryLabel} onPress={delivery.onRetry} hitSlop={10}>
               <Text style={styles.receiptRetry}>{delivery.retryLabel}</Text>
             </Pressable>
+            {delivery.secondaryLabel !== undefined && delivery.onSecondary !== undefined ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={delivery.secondaryLabel} onPress={delivery.onSecondary} hitSlop={10}>
+                <Text style={styles.receiptRetry}>{delivery.secondaryLabel}</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
         {actions}

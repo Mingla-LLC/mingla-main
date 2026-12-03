@@ -46,33 +46,33 @@ describe("META-ORCH-1104 support deep-link routing", () => {
   test("business.support_message resolves to the thread via data.ticketId", () => {
     const data: BusinessPushData = {
       type: "business.support_message",
-      ticketId: "tkt-9",
+      ticketId: "00000000-0000-4000-8000-000000000009",
     };
-    expect(resolveBusinessNavTarget(data)).toBe("/support/tkt-9");
+    expect(resolveBusinessNavTarget(data)).toBe("/support/00000000-0000-4000-8000-000000000009");
   });
 
   test("#4382 status-change and Product pushes open the request thread", () => {
     for (const type of ["business.support_status_changed", "business.support_product_update"]) {
-      expect(resolveBusinessNavTarget({ type, ticket_id: "tkt-5" } as BusinessPushData)).toBe("/support/tkt-5");
+      expect(resolveBusinessNavTarget({ type, ticket_id: "00000000-0000-4000-8000-000000000005" } as BusinessPushData)).toBe("/support/00000000-0000-4000-8000-000000000005");
     }
   });
 
   test("business.support_new_ticket resolves to the thread via relatedId fallback", () => {
     const data: BusinessPushData = {
       type: "business.support_new_ticket",
-      relatedId: "tkt-7",
+      relatedId: "00000000-0000-4000-8000-000000000007",
     };
     // #4734: a new request is for staff, so it opens in staff view.
-    expect(resolveBusinessNavTarget(data)).toBe("/support/tkt-7?mode=staff");
+    expect(resolveBusinessNavTarget(data)).toBe("/support/00000000-0000-4000-8000-000000000007?mode=staff");
   });
 
   test("explicit deepLink wins when present", () => {
     const data: BusinessPushData = {
       type: "business.support_message",
-      deepLink: "mingla-business://support/tkt-5",
+      deepLink: "mingla-business://support/00000000-0000-4000-8000-000000000005",
       ticketId: "ignored",
     };
-    expect(resolveBusinessNavTarget(data)).toBe("/support/tkt-5");
+    expect(resolveBusinessNavTarget(data)).toBe("/support/00000000-0000-4000-8000-000000000005");
   });
 });
 
@@ -82,31 +82,31 @@ describe("#4734 a support push opens the thread in the view its type is for (SC-
 
   test("staff-audience types open staff view, from the deep link and from the fallback", () => {
     for (const type of STAFF) {
-      expect(resolveBusinessNavTarget({ type, deepLink: "mingla-business://support/tkt-1" })).toBe("/support/tkt-1?mode=staff");
-      expect(resolveBusinessNavTarget({ type, ticket_id: "tkt-2" } as BusinessPushData)).toBe("/support/tkt-2?mode=staff");
+      expect(resolveBusinessNavTarget({ type, deepLink: "mingla-business://support/00000000-0000-4000-8000-000000000001" })).toBe("/support/00000000-0000-4000-8000-000000000001?mode=staff");
+      expect(resolveBusinessNavTarget({ type, ticket_id: "00000000-0000-4000-8000-000000000002" } as BusinessPushData)).toBe("/support/00000000-0000-4000-8000-000000000002?mode=staff");
     }
   });
 
   test("host-audience types open the host view, even when the person tapping is staff", () => {
     for (const type of HOST) {
-      expect(resolveBusinessNavTarget({ type, deepLink: "mingla-business://support/tkt-1" })).toBe("/support/tkt-1");
-      expect(resolveBusinessNavTarget({ type, ticketId: "tkt-3" })).toBe("/support/tkt-3");
+      expect(resolveBusinessNavTarget({ type, deepLink: "mingla-business://support/00000000-0000-4000-8000-000000000001" })).toBe("/support/00000000-0000-4000-8000-000000000001");
+      expect(resolveBusinessNavTarget({ type, ticketId: "00000000-0000-4000-8000-000000000003" })).toBe("/support/00000000-0000-4000-8000-000000000003");
     }
   });
 
   test("a host reply to staff without its deep link still reaches the thread (it used to open Account)", () => {
-    expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply", ticketId: "tkt-4" })).toBe("/support/tkt-4?mode=staff");
+    expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply", ticketId: "00000000-0000-4000-8000-000000000004" })).toBe("/support/00000000-0000-4000-8000-000000000004?mode=staff");
     expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply" })).toBe("/team?tab=support");
   });
 
   test("the plain deep link, with no type, stays the host view", () => {
-    expect(parseBusinessDeepLink("mingla-business://support/tkt-5")).toBe("/support/tkt-5");
-    expect(resolveBusinessNavTarget({ deepLink: "mingla-business://support/tkt-5" })).toBe("/support/tkt-5");
+    expect(parseBusinessDeepLink("mingla-business://support/00000000-0000-4000-8000-000000000005")).toBe("/support/00000000-0000-4000-8000-000000000005");
+    expect(resolveBusinessNavTarget({ deepLink: "mingla-business://support/00000000-0000-4000-8000-000000000005" })).toBe("/support/00000000-0000-4000-8000-000000000005");
   });
 });
 
 describe("#4734 SC-13 the staff target survives the stash and the launch hold", () => {
-  const data: BusinessPushData = { type: "business.support_new_ticket", deepLink: "mingla-business://support/tkt-8" };
+  const data: BusinessPushData = { type: "business.support_new_ticket", deepLink: "mingla-business://support/00000000-0000-4000-8000-000000000008" };
   const deps = (over: Partial<Parameters<typeof processBusinessNotification>[1]>) => ({
     router: { push: jest.fn() },
     isAuthenticated: true,
@@ -119,29 +119,29 @@ describe("#4734 SC-13 the staff target survives the stash and the launch hold", 
   test("signed out: the stashed target keeps ?mode=staff for the replay after sign-in", () => {
     const d = deps({ isAuthenticated: false });
     processBusinessNotification(data, d);
-    expect(d.stashDeferred).toHaveBeenCalledWith("/support/tkt-8?mode=staff");
+    expect(d.stashDeferred).toHaveBeenCalledWith("/support/00000000-0000-4000-8000-000000000008?mode=staff");
     expect(d.router.push).not.toHaveBeenCalled();
   });
 
   test("cold start: the held launch target keeps ?mode=staff", () => {
     const d = deps({ navigationStartupSettled: false });
     processBusinessNotification(data, d);
-    expect(d.holdLaunchTarget).toHaveBeenCalledWith("/support/tkt-8?mode=staff");
+    expect(d.holdLaunchTarget).toHaveBeenCalledWith("/support/00000000-0000-4000-8000-000000000008?mode=staff");
   });
 
   test("background and foreground: the push opens the staff thread", () => {
     const d = deps({});
     processBusinessNotification(data, d);
-    expect(d.router.push).toHaveBeenCalledWith("/support/tkt-8?mode=staff");
+    expect(d.router.push).toHaveBeenCalledWith("/support/00000000-0000-4000-8000-000000000008?mode=staff");
   });
 
   test("a host-facing push keeps the plain thread path through the same three routes", () => {
-    const host: BusinessPushData = { type: "business.support_message", deepLink: "mingla-business://support/tkt-8" };
+    const host: BusinessPushData = { type: "business.support_message", deepLink: "mingla-business://support/00000000-0000-4000-8000-000000000008" };
     const a = deps({ isAuthenticated: false });
     processBusinessNotification(host, a);
-    expect(a.stashDeferred).toHaveBeenCalledWith("/support/tkt-8");
+    expect(a.stashDeferred).toHaveBeenCalledWith("/support/00000000-0000-4000-8000-000000000008");
     const b = deps({});
     processBusinessNotification(host, b);
-    expect(b.router.push).toHaveBeenCalledWith("/support/tkt-8");
+    expect(b.router.push).toHaveBeenCalledWith("/support/00000000-0000-4000-8000-000000000008");
   });
 });

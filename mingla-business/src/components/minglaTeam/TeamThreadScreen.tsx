@@ -553,6 +553,7 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
           loadingMore={query.isFetchingNextPage}
           onLoadEarlier={() => void query.fetchNextPage()}
           loadEarlierLabel={t("team.load_earlier")}
+          newMessageLabel={t("chat.new_message")}
           newestMessageId={newestMessage?.id ?? null}
           newestIsMine={newestMessage?.mine ?? false}
           testID="team-message-scroll"

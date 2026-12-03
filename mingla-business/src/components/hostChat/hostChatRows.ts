@@ -73,11 +73,17 @@ export function buildHostChatRows<T>(
   const all = oldestFirst.map(facts);
   const rows: HostChatRow<T>[] = [];
   let previousDay = "";
+  // A day shows once: a failed send older than the newest message is appended
+  // after the server rows, and must not repeat that day's divider (duplicate key).
+  const shownDays = new Set<string>();
   for (let i = 0; i < oldestFirst.length; i += 1) {
     const f = all[i];
     const day = chatDayKey(f.createdAt);
     if (day !== "" && day !== previousDay) {
-      rows.push({ type: "day", key: `day-${day}`, label: chatDayLabel(f.createdAt, now, language, words) });
+      if (!shownDays.has(day)) {
+        rows.push({ type: "day", key: `day-${day}`, label: chatDayLabel(f.createdAt, now, language, words) });
+        shownDays.add(day);
+      }
       previousDay = day;
     }
     if (f.kind === "system") {
