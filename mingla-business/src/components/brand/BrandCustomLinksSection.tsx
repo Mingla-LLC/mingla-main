@@ -76,29 +76,76 @@ const LazyBrandCustomLinkSheet = React.lazy(() =>
 const ROW_GAP = space[2];
 
 /**
+ * The "Under See more" divider between two rows: the row index it sits
+ * before, and the vertical space it takes (its height plus one list gap).
+ */
+export interface LinkDragDivider {
+  before: number;
+  space: number;
+}
+
+/** Extra distance between row `upper` and the row after it (the divider). */
+const dividerBetween = (upper: number, divider: LinkDragDivider | undefined): number =>
+  divider !== undefined && upper + 1 === divider.before ? divider.space : 0;
+
+/**
  * Where a dragged row lands: it passes a neighbour once it has moved past
- * half of that neighbour's height (the #4522 rule).
+ * half of that neighbour's height (the #4522 rule). #4737 retest 1 (P3-C):
+ * crossing the "See more" divider also has to cover the divider's space.
  */
 export const linkDragTargetIndex = (
   heights: ReadonlyArray<number>,
   gap: number,
   from: number,
   dy: number,
+  divider?: LinkDragDivider,
 ): number => {
   let index = from;
   let remaining = dy;
   if (dy > 0) {
-    while (index < heights.length - 1 && remaining > (heights[index + 1] ?? 0) / 2) {
-      remaining -= (heights[index + 1] ?? 0) + gap;
+    while (
+      index < heights.length - 1 &&
+      remaining > dividerBetween(index, divider) + (heights[index + 1] ?? 0) / 2
+    ) {
+      remaining -= dividerBetween(index, divider) + (heights[index + 1] ?? 0) + gap;
       index += 1;
     }
   } else if (dy < 0) {
-    while (index > 0 && -remaining > (heights[index - 1] ?? 0) / 2) {
-      remaining += (heights[index - 1] ?? 0) + gap;
+    while (
+      index > 0 &&
+      -remaining > dividerBetween(index - 1, divider) + (heights[index - 1] ?? 0) / 2
+    ) {
+      remaining += dividerBetween(index - 1, divider) + (heights[index - 1] ?? 0) + gap;
       index -= 1;
     }
   }
   return index;
+};
+
+/**
+ * How far row `i` slides while row `from` is held over `target`: one slot
+ * (the dragged row's height plus a gap), plus the divider's space when the
+ * row crosses it.
+ */
+export const linkDragShift = (
+  i: number,
+  from: number,
+  target: number,
+  draggedHeight: number,
+  gap: number,
+  divider?: LinkDragDivider,
+): number => {
+  const step = draggedHeight + gap;
+  if (from < i && i <= target) return -(step + dividerBetween(i - 1, divider));
+  if (target <= i && i < from) return step + dividerBetween(i, divider);
+  return 0;
+};
+
+let linkKeySeed = 0;
+/** A client-side id for a link row (urls can repeat in stored data). */
+const newLinkKey = (): string => {
+  linkKeySeed += 1;
+  return `link-${linkKeySeed}`;
 };
 
 /** Rows that show before "See more" on the public page. */
@@ -176,51 +223,77 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
   onDragActiveChange,
 }) => {
   const [sheet, setSheet] = useState<SheetState>({ mode: "closed" });
-  const [removed, setRemoved] = useState<{ link: BrandCustomLink; index: number } | null>(
-    null,
-  );
+  const [removed, setRemoved] = useState<{
+    link: BrandCustomLink;
+    index: number;
+    key: string;
+  } | null>(null);
   const count = links.length;
+  // #4737 retest 1 (P2-A) — each row keeps a stable client id, so a move
+  // re-orders the same row elements (the focused grip keeps focus) instead
+  // of remounting them. Every change this section makes moves the ids with
+  // the links; a change from outside (another length) re-seeds them.
+  const [keys, setKeys] = useState<string[]>(() => links.map(() => newLinkKey()));
+  const rowKeys = keys.length === count ? keys : links.map((_, i) => keys[i] ?? `seed-${i}`);
+  useEffect(() => {
+    if (keys.length !== count) {
+      setKeys((current) => links.map((_, i) => current[i] ?? newLinkKey()));
+    }
+  }, [count, keys.length, links]);
+  const commit = useCallback(
+    (nextLinks: BrandCustomLink[], nextKeys: string[]): void => {
+      setKeys(nextKeys);
+      onChange(nextLinks);
+    },
+    [onChange],
+  );
   const atLimit = count >= CUSTOM_LINK_MAX;
   const overLimit = count > CUSTOM_LINK_MAX;
 
   const move = useCallback(
     (from: number, to: number): void => {
       setRemoved(null);
-      onChange(moveCustomLink(links, from, to));
+      commit(moveCustomLink(links, from, to), moveCustomLink(rowKeys, from, to));
     },
-    [links, onChange],
+    [links, rowKeys, commit],
   );
 
   const handleSubmit = useCallback(
     (link: BrandCustomLink): void => {
       setRemoved(null);
       if (sheet.mode === "edit") {
-        onChange(links.map((item, i) => (i === sheet.index ? link : item)));
+        commit(links.map((item, i) => (i === sheet.index ? link : item)), rowKeys);
       } else if (sheet.mode === "add") {
-        onChange([...links, link]);
+        commit([...links, link], [...rowKeys, newLinkKey()]);
       }
       setSheet({ mode: "closed" });
     },
-    [links, onChange, sheet],
+    [links, rowKeys, commit, sheet],
   );
 
   const handleRemove = useCallback((): void => {
     if (sheet.mode !== "edit") return;
     const target = links[sheet.index];
     if (target !== undefined) {
-      setRemoved({ link: target, index: sheet.index });
-      onChange(links.filter((_, i) => i !== sheet.index));
+      setRemoved({ link: target, index: sheet.index, key: rowKeys[sheet.index] ?? newLinkKey() });
+      commit(
+        links.filter((_, i) => i !== sheet.index),
+        rowKeys.filter((_, i) => i !== sheet.index),
+      );
     }
     setSheet({ mode: "closed" });
-  }, [links, onChange, sheet]);
+  }, [links, rowKeys, commit, sheet]);
 
   const handleUndo = useCallback((): void => {
     if (removed === null) return;
+    const at = Math.min(removed.index, links.length);
     const next = links.slice();
-    next.splice(Math.min(removed.index, next.length), 0, removed.link);
-    onChange(next);
+    next.splice(at, 0, removed.link);
+    const nextKeys = rowKeys.slice();
+    nextKeys.splice(at, 0, removed.key);
+    commit(next, nextKeys);
     setRemoved(null);
-  }, [links, onChange, removed]);
+  }, [links, rowKeys, commit, removed]);
 
   const handleMoveToSocial = useCallback(
     (platform: CustomLinkSocialPlatform, url: string): void => {
@@ -233,6 +306,12 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
   // -- drag to reorder ------------------------------------------------------
   const [drag, setDrag] = useState<{ index: number; dy: number } | null>(null);
   const heightsRef = useRef<number[]>([]);
+  const dividerHeightRef = useRef<number>(0);
+  const dividerFor = (): LinkDragDivider | undefined =>
+    count > PUBLIC_VISIBLE
+      ? { before: PUBLIC_VISIBLE, space: dividerHeightRef.current + ROW_GAP }
+      : undefined;
+  const measuredHeights = (): number[] => heightsRef.current.slice(0, count);
   const shiftsRef = useRef<Animated.Value[]>([]);
   const shiftFor = (index: number): Animated.Value => {
     let value = shiftsRef.current[index];
@@ -243,17 +322,18 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
     return value;
   };
   const dragTarget =
-    drag === null ? null : linkDragTargetIndex(heightsRef.current, ROW_GAP, drag.index, drag.dy);
+    drag === null
+      ? null
+      : linkDragTargetIndex(measuredHeights(), ROW_GAP, drag.index, drag.dy, dividerFor());
   // The other rows slide out of the dragged row's way (spring, JS driver so
   // react-native-web animates it too).
   useEffect(() => {
-    const step = drag === null ? 0 : (heightsRef.current[drag.index] ?? 0) + ROW_GAP;
+    const draggedHeight = drag === null ? 0 : (heightsRef.current[drag.index] ?? 0);
     for (let i = 0; i < count; i += 1) {
-      let to = 0;
-      if (drag !== null && dragTarget !== null && i !== drag.index) {
-        if (drag.index < i && i <= dragTarget) to = -step;
-        else if (dragTarget <= i && i < drag.index) to = step;
-      }
+      const to =
+        drag !== null && dragTarget !== null && i !== drag.index
+          ? linkDragShift(i, drag.index, dragTarget, draggedHeight, ROW_GAP, dividerFor())
+          : 0;
       Animated.spring(shiftFor(i), {
         toValue: to,
         useNativeDriver: false,
@@ -274,14 +354,25 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
   );
   const endDrag = useCallback(
     (index: number, dy: number): void => {
-      const to = linkDragTargetIndex(heightsRef.current, ROW_GAP, index, dy);
+      const to = linkDragTargetIndex(measuredHeights(), ROW_GAP, index, dy, dividerFor());
       for (const value of shiftsRef.current) value?.setValue(0);
       setDrag(null);
       onDragActiveChange?.(false);
-      if (to !== index) onChange(moveCustomLink(links, index, to));
+      if (to !== index) {
+        commit(moveCustomLink(links, index, to), moveCustomLink(rowKeys, index, to));
+      }
     },
-    [links, onChange, onDragActiveChange],
+    // dividerFor / measuredHeights read refs and `count` only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [links, rowKeys, commit, onDragActiveChange, count],
   );
+  // #4737 retest 1 (P3-B) — a gesture the OS takes away (a call, a system
+  // swipe) puts the row back; only a release commits.
+  const cancelDrag = useCallback((): void => {
+    for (const value of shiftsRef.current) value?.setValue(0);
+    setDrag(null);
+    onDragActiveChange?.(false);
+  }, [onDragActiveChange]);
 
   const editing = sheet.mode === "edit" ? links[sheet.index] : undefined;
   const otherUrls = links
@@ -295,7 +386,14 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
     }
     if (index === PUBLIC_VISIBLE && count > PUBLIC_VISIBLE) {
       rows.push(
-        <View key="divider" style={styles.divider} testID="issue-4737-links-see-more-divider">
+        <View
+          key="divider"
+          style={styles.divider}
+          testID="issue-4737-links-see-more-divider"
+          onLayout={(e: LayoutChangeEvent) => {
+            dividerHeightRef.current = e.nativeEvent.layout.height;
+          }}
+        >
           <View style={styles.dividerLine} />
           <Text style={styles.dividerText}>Under "See more"</Text>
           <View style={styles.dividerLine} />
@@ -305,7 +403,7 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
     const dragging = drag !== null && drag.index === index;
     rows.push(
       <Animated.View
-        key={`${index}:${link.url}`}
+        key={rowKeys[index] ?? `seed-${index}`}
         onLayout={(e: LayoutChangeEvent) => {
           heightsRef.current[index] = e.nativeEvent.layout.height;
         }}
@@ -328,6 +426,7 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
           onDragStart={startDrag}
           onDragMove={(i, dy) => setDrag({ index: i, dy })}
           onDragEnd={endDrag}
+          onDragCancel={cancelDrag}
         />
       </Animated.View>,
     );
@@ -445,6 +544,7 @@ interface LinkRowProps {
   onDragMove: (index: number, dy: number) => void;
   /** `dy` is the total vertical distance of the drag. */
   onDragEnd: (index: number, dy: number) => void;
+  onDragCancel: () => void;
 }
 
 const LinkRow: React.FC<LinkRowProps> = ({
@@ -456,6 +556,7 @@ const LinkRow: React.FC<LinkRowProps> = ({
   onDragStart,
   onDragMove,
   onDragEnd,
+  onDragCancel,
 }) => {
   const host = hostOf(link.url);
   const step = (direction: -1 | 1): void => {
@@ -471,6 +572,7 @@ const LinkRow: React.FC<LinkRowProps> = ({
         onDragStart={onDragStart}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
+        onDragCancel={onDragCancel}
         onStep={step}
       />
       <View
@@ -505,6 +607,8 @@ interface LinkDragGripProps {
   onDragStart: (index: number) => void;
   onDragMove: (index: number, dy: number) => void;
   onDragEnd: (index: number, dy: number) => void;
+  /** The OS took the gesture away: put the row back, commit nothing. */
+  onDragCancel: () => void;
   /** Keyboard / screen-reader step: -1 = up one place, +1 = down one place. */
   onStep: (direction: -1 | 1) => void;
 }
@@ -522,6 +626,7 @@ const LinkDragGrip: React.FC<LinkDragGripProps> = ({
   onDragStart,
   onDragMove,
   onDragEnd,
+  onDragCancel,
   onStep,
 }) => {
   const single = count < 2;
@@ -536,9 +641,9 @@ const LinkDragGrip: React.FC<LinkDragGripProps> = ({
         onPanResponderGrant: () => onDragStart(index),
         onPanResponderMove: (_e, g) => onDragMove(index, g.dy),
         onPanResponderRelease: (_e, g) => onDragEnd(index, g.dy),
-        onPanResponderTerminate: (_e, g) => onDragEnd(index, g.dy),
+        onPanResponderTerminate: () => onDragCancel(),
       }),
-    [single, index, onDragStart, onDragMove, onDragEnd],
+    [single, index, onDragStart, onDragMove, onDragEnd, onDragCancel],
   );
   const actions = [
     ...(index > 0 ? [{ name: "decrement", label: "Move up" }] : []),

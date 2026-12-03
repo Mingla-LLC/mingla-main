@@ -13,6 +13,12 @@
  *   E-8 keyboard / screen-reader reorder: ArrowUp / ArrowDown on the focused
  *       grip (web) and its increment / decrement actions (VoiceOver /
  *       TalkBack) move the link one place;
+ *   E-14 (retest 1, P2-A) a keyboard move keeps the same row elements: the
+ *        moved grip is not remounted, so it keeps focus;
+ *   E-15 (retest 1, P3-B) a drag the OS cancels (terminate) commits nothing
+ *        and puts the row back;
+ *   E-16 (retest 1, P3-C) the "See more" divider's space counts when a row is
+ *        dragged across it, and the row that crosses it slides past it;
  *   E-13 drag reorder: dragging a grip past half of a neighbour lifts the row,
  *        stops the page scrolling while held, and the drop commits the new
  *        order; a short drag puts it back; a single link cannot be dragged;
@@ -49,6 +55,9 @@ const TestRenderer = require("react-test-renderer") as {
   };
 };
 
+// Mounts of each Pressable, by accessibility label (E-14: a move must not
+// remount the moved grip).
+const mockPressableMounts: string[] = [];
 jest.mock("react-native", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const ReactModule = require("react");
@@ -65,9 +74,15 @@ jest.mock("react-native", () => {
       this.value = v;
     }
   }
+  const Pressable = ({ children, ...props }: { children?: React.ReactNode; accessibilityLabel?: string }) => {
+    ReactModule.useEffect(() => {
+      mockPressableMounts.push(String(props.accessibilityLabel));
+    }, []);
+    return ReactModule.createElement("pressable", props, children);
+  };
   return {
     StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
-    Pressable: host("pressable"),
+    Pressable,
     Text: host("text"),
     View: host("view"),
     Animated: {
@@ -429,6 +444,110 @@ describe("#4737 Your links editor", () => {
     expect(grip.props.disabled).toBe(true);
     expect((grip.props.mockResponder as Responder).onStartShouldSetPanResponder()).toBe(false);
     single.unmount();
+  });
+
+  test("E-14 a keyboard move keeps the moved grip mounted (focus stays)", async () => {
+    const m = mount(links(3));
+    const r = await m.render();
+    mockPressableMounts.length = 0;
+    await act(() =>
+      (first(r, "issue-4737-links-grip-1").props.onKeyDown as (e: unknown) => void)({
+        key: "ArrowDown",
+        preventDefault: () => undefined,
+      }),
+    );
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 1", "Link 3"]);
+    // The grip that moved is now second, and was not mounted again.
+    expect(first(r, "issue-4737-links-grip-2").props.accessibilityLabel).toBe("Reorder Link 1");
+    expect(mockPressableMounts).not.toContain("Reorder Link 1");
+    expect(mockPressableMounts).not.toContain("Reorder Link 2");
+    // Same for a screen-reader step and for a drag drop.
+    await act(() =>
+      (first(r, "issue-4737-links-grip-2").props.onAccessibilityAction as (e: unknown) => void)({
+        nativeEvent: { actionName: "increment" },
+      }),
+    );
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 3", "Link 1"]);
+    expect(mockPressableMounts).toEqual([]);
+    r.unmount();
+  });
+
+  test("E-15 a drag the OS cancels commits nothing and puts the row back", async () => {
+    const m = mount(links(3));
+    const r = await m.render();
+    for (let i = 1; i <= 3; i += 1) {
+      await act(() =>
+        (first(r, `issue-4737-links-slot-${i}`).props.onLayout as (e: unknown) => void)({
+          nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 52 } },
+        }),
+      );
+    }
+    type R = {
+      onPanResponderGrant: () => void;
+      onPanResponderMove: (e: unknown, g: { dy: number }) => void;
+      onPanResponderTerminate: (e: unknown, g: { dy: number }) => void;
+    };
+    const responder = first(r, "issue-4737-links-grip-1").props.mockResponder as R;
+    await act(() => responder.onPanResponderGrant());
+    await act(() => responder.onPanResponderMove(null, { dy: 130 }));
+    const shiftOf = (i: number): number =>
+      ((first(r, `issue-4737-links-slot-${i}`).props.style as { transform: Array<{ translateY: { value: number } }> })
+        .transform[0]?.translateY.value ?? NaN);
+    expect(shiftOf(2)).toBe(-60);
+    await act(() => responder.onPanResponderTerminate(null, { dy: 130 }));
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 1", "Link 2", "Link 3"]);
+    expect(m.state.dragActive).toEqual([true, false]);
+    expect(shiftOf(2)).toBe(0);
+    expect(shiftOf(3)).toBe(0);
+    r.unmount();
+  });
+
+  test("E-16 the See more divider counts in the drag maths", async () => {
+    const m = mount(links(5));
+    const r = await m.render();
+    for (let i = 1; i <= 5; i += 1) {
+      await act(() =>
+        (first(r, `issue-4737-links-slot-${i}`).props.onLayout as (e: unknown) => void)({
+          nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 52 } },
+        }),
+      );
+    }
+    // The divider (between rows 3 and 4) is 30 high; with the list gap it
+    // takes 38 of extra distance.
+    await act(() =>
+      (first(r, "issue-4737-links-see-more-divider").props.onLayout as (e: unknown) => void)({
+        nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 30 } },
+      }),
+    );
+    type R = {
+      onPanResponderGrant: () => void;
+      onPanResponderMove: (e: unknown, g: { dy: number }) => void;
+      onPanResponderRelease: (e: unknown, g: { dy: number }) => void;
+    };
+    const responder = (i: number): R => first(r, `issue-4737-links-grip-${i}`).props.mockResponder as R;
+    const shiftOf = (i: number): number =>
+      ((first(r, `issue-4737-links-slot-${i}`).props.style as { transform: Array<{ translateY: { value: number } }> })
+        .transform[0]?.translateY.value ?? NaN);
+    // Row 3 down 50: past half of row 4 (26) but not past the divider + half (38 + 26 = 64).
+    await act(() => responder(3).onPanResponderGrant());
+    await act(() => responder(3).onPanResponderMove(null, { dy: 50 }));
+    expect(shiftOf(4)).toBe(0);
+    await act(() => responder(3).onPanResponderRelease(null, { dy: 50 }));
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 1", "Link 2", "Link 3", "Link 4", "Link 5"]);
+    // Row 3 down 70: crosses; row 4 slides up one slot plus the divider (60 + 38).
+    await act(() => responder(3).onPanResponderGrant());
+    await act(() => responder(3).onPanResponderMove(null, { dy: 70 }));
+    expect(shiftOf(4)).toBe(-98);
+    expect(shiftOf(5)).toBe(0);
+    await act(() => responder(3).onPanResponderRelease(null, { dy: 70 }));
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 1", "Link 2", "Link 4", "Link 3", "Link 5"]);
+    // Row 4 (now "Link 3") up 70 crosses back; row 3 slides down by 98.
+    await act(() => responder(4).onPanResponderGrant());
+    await act(() => responder(4).onPanResponderMove(null, { dy: -70 }));
+    expect(shiftOf(3)).toBe(98);
+    await act(() => responder(4).onPanResponderRelease(null, { dy: -70 }));
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 1", "Link 2", "Link 3", "Link 4", "Link 5"]);
+    r.unmount();
   });
 
   test("E-9 remove closes the sheet and Undo restores the link in place", async () => {
