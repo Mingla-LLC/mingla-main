@@ -138,6 +138,8 @@ const AddOnNamesLine: React.FC<{ names: readonly string[]; offering: AddOnOfferi
 };
 
 export default AddOnsEntry;
+// issue #3281 C — one lazy chunk for the add-ons feature: the per-ticket switches load through it.
+export { TargetAddOnsSwitches } from "./TargetAddOnsSwitches";
 
 const styles = StyleSheet.create({
   wrap: { marginTop: space[4] },

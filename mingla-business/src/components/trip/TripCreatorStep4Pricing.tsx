@@ -60,6 +60,12 @@ import {
 // issue #3281 S3 — the Add-ons card loads only when EXPO_PUBLIC_FF_EXTRAS_ENABLED
 // is on, so flag-off editors and the Host web boot carry none of it.
 const LazyAddOnsEntry = React.lazy(() => import("../addOns/AddOnsEntry"));
+// issue #3281 C — each package's add-on switches, from the same chunk.
+const LazyTargetAddOnsSwitches = React.lazy(() =>
+  import("../addOns/AddOnsEntry").then((module) => ({
+    default: module.TargetAddOnsSwitches ?? ((): null => null),
+  })),
+);
 
 // #4522 — one lazy owner for the complete v2 editor feature. Its preview is a
 // static child inside that chunk; there is no nested lazy boundary.
@@ -224,6 +230,8 @@ interface PackageCardProps {
   canRemove: boolean;
   onPatch: (patch: Partial<Step4Package>) => void;
   onRemove: () => void;
+  /** issue #3281 C — the saved trip, for this package's add-on switches. */
+  addOnsEventId?: string | null;
 }
 
 const PackageCard: React.FC<PackageCardProps> = ({
@@ -245,6 +253,7 @@ const PackageCard: React.FC<PackageCardProps> = ({
   canRemove,
   onPatch,
   onRemove,
+  addOnsEventId = null,
 }) => {
   const [confirmRemovePlanOpen, setConfirmRemovePlanOpen] = useState(false);
   const priceCents = Math.round((parseFloat(pkg.priceMajor) || 0) * 100);
@@ -623,6 +632,19 @@ const PackageCard: React.FC<PackageCardProps> = ({
         ) : null}
       </View>
 
+      {/* issue #3281 C — the trip's add-ons, each switched on or off for this package. */}
+      {isFeatureEnabled("extras") ? (
+        <React.Suspense fallback={null}>
+          <LazyTargetAddOnsSwitches
+            eventId={addOnsEventId}
+            offering="trip"
+            ticketTypeId={pkg.ticketTypeId}
+            targetName={pkg.name}
+            currency={currency}
+          />
+        </React.Suspense>
+      ) : null}
+
       <ConfirmDialog
         visible={confirmRemovePlanOpen}
         title="Remove payment plan?"
@@ -831,6 +853,7 @@ export const TripCreatorStep4Pricing: React.FC<TripCreatorStep4PricingProps> = (
           canRemove={canRemoveAny}
           onPatch={(patch) => patchPackage(pkg.key, patch)}
           onRemove={() => handleRequestRemove(pkg.key)}
+          addOnsEventId={addOnsEventId}
         />
       ))}
 

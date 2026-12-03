@@ -7550,11 +7550,13 @@
       "capability_key": "events-ticket-types",
       "paths": [
         "mingla-business/src/components/addOns/AddOnsEntry.tsx",
+        "mingla-business/src/components/addOns/TargetAddOnsSwitches.tsx",
         "mingla-business/src/components/addOns/addOnsEditorModel.ts",
         "mingla-business/src/components/event/TicketTierEditSheet.tsx",
         "mingla-business/src/config/featureFlags.ts",
         "supabase/migrations/20281228003281_issue_3281_drop_ticket_link.sql",
-        "supabase/migrations/20281228013281_issue_3281_add_on_switch_on.sql"
+        "supabase/migrations/20281228013281_issue_3281_add_on_switch_on.sql",
+        "supabase/migrations/20290101033281_issue_3281_add_on_all_options.sql"
       ]
     },
     {

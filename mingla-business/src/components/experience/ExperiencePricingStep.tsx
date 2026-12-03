@@ -62,6 +62,10 @@ import { isFeatureEnabled } from "../../config/featureFlags";
 // issue #3281 S3 — the Add-ons card loads only when EXPO_PUBLIC_FF_EXTRAS_ENABLED
 // is on, so flag-off editors and the Host web boot carry none of it.
 const LazyAddOnsEntry = React.lazy(() => import("../addOns/AddOnsEntry"));
+// issue #3281 C — each option's add-on switches, from the same chunk.
+const LazyTargetAddOnsSwitches = React.lazy(() =>
+  import("../addOns/AddOnsEntry").then((m) => ({ default: m.TargetAddOnsSwitches ?? ((): null => null) })),
+);
 
 const MAX_PRICE_OPTIONS = 8;
 
@@ -362,8 +366,8 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
           {!isFree ? (
             <>
               {priceOptions.map((opt, idx) => (
+                <React.Fragment key={opt.clientId}>
                 <PriceOptionRow
-                  key={opt.clientId}
                   option={opt}
                   index={idx}
                   canRemove={priceOptions.length > 1}
@@ -372,6 +376,12 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
                   onPatch={patchOption}
                   onRemoveOrHide={removeOrHideOption}
                 />
+                {isFeatureEnabled("extras") ? (
+                  <React.Suspense fallback={null}>
+                    <LazyTargetAddOnsSwitches eventId={addOnsEventId} offering="experience" ticketTypeId={opt.ticketTypeId} targetName={opt.name} currency={currency} />
+                  </React.Suspense>
+                ) : null}
+                </React.Fragment>
               ))}
               {priceOptions.length < MAX_PRICE_OPTIONS ? (
                 <Pressable
