@@ -1854,12 +1854,16 @@
         "packages/offering-rendering/OfferingAddOnsBlock.tsx",
         "packages/offering-rendering/offeringAddOnChips.ts",
         "mingla-business/src/components/addOns/PublicAddOnsBlock.tsx",
+        "mingla-business/src/components/addOns/PublicAddOnsPick.tsx",
+        "mingla-business/src/components/addOns/addOnsUi.ts",
+        "packages/offering-rendering/publicAddOnPicking.ts",
+        "mingla-business/src/components/trip/tripPackageAddOns.ts",
+        "mingla-business/src/utils/offeringZoneClock.ts",
         "mingla-business/src/components/addOns/PublicAddOnsPicker.tsx",
         "packages/offering-rendering/OfferingAddOnsPicker.tsx",
         "packages/offering-rendering/publicAddOnPicks.ts",
         "packages/offering-rendering/publicAddOnPicksWire.ts",
         "mingla-business/src/components/experience/experienceCheckoutOptions.ts",
-        "mingla-business/src/utils/buyerZoneDayLine.ts",
         "mingla-business/src/components/addOns/publicAddOnsSlot.tsx",
         "mingla-business/src/hooks/useTripCheckoutAddOns.ts",
         "app-mobile/src/components/addOns/publicAddOnsSlot.tsx",
@@ -3489,7 +3493,10 @@
         "mingla-business/src/components/experience/experienceOfferingAdapter.ts",
         "packages/offering-rendering/experienceOfferingTypes.ts",
         "mingla-business/src/hooks/useExperienceDraftAdapter.ts",
-        "app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx"
+        "app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx",
+        "mingla-business/src/components/experience/experienceDraftPlaceholder.ts",
+        "mingla-business/src/components/experience/experienceWholePrice.ts",
+        "mingla-business/src/utils/experienceListSubline.ts"
       ]
     },
     {
