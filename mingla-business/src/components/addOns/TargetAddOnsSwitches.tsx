@@ -41,7 +41,8 @@ const SAVED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 export interface TargetAddOnsSwitchesProps {
   /** The saved offering (events.id); anything else shows the save hint. */
   eventId: string | null | undefined;
-  offering: Exclude<AddOnOfferingKind, "rsvp"> | AddOnOfferingKind;
+  /** An RSVP renders nothing (it has no tickets to switch). */
+  offering: AddOnOfferingKind;
   /** This ticket's, option's or package's ticket_types.id; null until saved. */
   ticketTypeId: string | null | undefined;
   /** Its name as the host typed it ("VIP", "Private room"). */
