@@ -49,6 +49,11 @@ export interface OfferingAddOn {
   soldCount: number;
   soldOccurrenceKeys: string[];
   targets: AddOnTarget[];
+  /**
+   * issue #3281 all-options — comes with every ticket, including ones added
+   * later. Absent (a draft, an older server) reads as off.
+   */
+  appliesToAll?: boolean;
 }
 
 export interface OfferingAddOnsPayload {
@@ -78,6 +83,8 @@ export interface AddOnSaveItem {
   photoThumbPath: string | null;
   showOnPublicPage: boolean;
   sortOrder: number;
+  /** issue #3281 all-options — the server links every current and later ticket. */
+  appliesToAll: boolean;
 }
 
 /** The form while the host edits one add-on. */
@@ -89,6 +96,8 @@ export interface AddOnForm {
   limitText: string;
   stockText: string;
   targetKeys: string[];
+  /** issue #3281 all-options — every ticket, now and later (targetKeys then holds them all). */
+  appliesToAll: boolean;
   /** Null: every date its tickets admit. */
   dateKeys: string[] | null;
   photoPath: string | null;
@@ -216,6 +225,7 @@ export const parseOfferingAddOns = (raw: unknown): OfferingAddOnsPayload => {
       targets: (Array.isArray(item.targets) ? item.targets : [])
         .map(parseTarget)
         .filter((target): target is AddOnTarget => target !== null),
+      appliesToAll: item.appliesToAll === true,
     });
   }
   return {
@@ -243,6 +253,7 @@ export const emptyAddOnForm = (defaultTargetKeys: string[]): AddOnForm => ({
   limitText: "1",
   stockText: "",
   targetKeys: defaultTargetKeys,
+  appliesToAll: false,
   dateKeys: null,
   photoPath: null,
   photoThumbPath: null,
@@ -260,6 +271,7 @@ export const formFromAddOn = (addOn: OfferingAddOn, currency: string | null): Ad
   limitText: String(addOn.maxPerTicket),
   stockText: addOn.isUnlimited || addOn.quantityTotal === null ? "" : String(addOn.quantityTotal),
   targetKeys: addOn.targets.map(targetKey),
+  appliesToAll: addOn.appliesToAll === true,
   dateKeys: addOn.validOccurrenceKeys,
   photoPath: addOn.photoPath,
   photoThumbPath: addOn.photoThumbPath,
@@ -305,7 +317,7 @@ export const validateAddOnForm = (form: AddOnForm, context: AddOnFormContext): s
   if (form.stockText.trim() !== "" && Number(form.stockText) < form.soldCount) {
     return `${form.soldCount} already sold, so stock can't go below that.`;
   }
-  if (form.targetKeys.length === 0) {
+  if (form.targetKeys.length === 0 && !form.appliesToAll) {
     return context.kind === "rsvp"
       ? "Turn on 'Comes with the RSVP'."
       : `Pick at least one ${noun} for this add-on.`;
@@ -345,8 +357,11 @@ export const saveItemFromForm = (
   sortOrder: number,
 ): AddOnSaveItem => {
   const stock = form.stockText.trim();
+  // issue #3281 all-options — "all" sends every current ticket; the server
+  // links them (and every later one) whatever the list says.
+  const allOn = form.appliesToAll && canApplyToAll(context.kind, context.payload);
   const targets = context.payload.targets
-    .filter((option) => form.targetKeys.includes(option.key))
+    .filter((option) => allOn || form.targetKeys.includes(option.key))
     .map((option) => option.target);
   return {
     ...(form.id !== null ? { id: form.id } : {}),
@@ -362,6 +377,7 @@ export const saveItemFromForm = (
     photoThumbPath: form.photoThumbPath,
     showOnPublicPage: form.showOnPublicPage,
     sortOrder,
+    appliesToAll: allOn,
   };
 };
 
@@ -380,6 +396,7 @@ export const saveItemFromAddOn = (addOn: OfferingAddOn, sortOrder: number): AddO
   photoThumbPath: addOn.photoThumbPath,
   showOnPublicPage: addOn.showOnPublicPage,
   sortOrder,
+  appliesToAll: addOn.appliesToAll === true,
 });
 
 /**
@@ -403,6 +420,111 @@ export const buildSaveList = (
     items.push(saveItemFromForm(edit.form, context, items.length));
   }
   return items;
+};
+
+/**
+ * issue #3281 all-options — whether this offering can offer "All tickets":
+ * several links allowed, and tickets to link (an RSVP has only itself).
+ */
+export const canApplyToAll = (
+  kind: AddOnOfferingKind,
+  payload: Pick<OfferingAddOnsPayload, "multiLinkEnabled" | "eventType">,
+): boolean => kind !== "rsvp" && payload.eventType !== "rsvp" && payload.multiLinkEnabled;
+
+/** "All tickets", "All options", "All packages". */
+export const allTargetsLabel = (kind: AddOnOfferingKind): string => `All ${targetNoun(kind)}s`;
+
+/** The form after tapping the "All" pill: on links every ticket, off keeps them. */
+export const toggleAllTargets = (
+  form: AddOnForm,
+  payload: Pick<OfferingAddOnsPayload, "targets">,
+): Pick<AddOnForm, "appliesToAll" | "targetKeys" | "dateKeys"> =>
+  form.appliesToAll
+    ? { appliesToAll: false, targetKeys: form.targetKeys, dateKeys: null }
+    : { appliesToAll: true, targetKeys: payload.targets.map((option) => option.key), dateKeys: null };
+
+/**
+ * The form after tapping one ticket's pill. With "all" on, that ticket leaves
+ * and "all" turns off; the others stay.
+ */
+export const toggleOneTarget = (
+  form: AddOnForm,
+  payload: Pick<OfferingAddOnsPayload, "targets" | "multiLinkEnabled">,
+  key: string,
+): Pick<AddOnForm, "appliesToAll" | "targetKeys" | "dateKeys"> => {
+  if (!payload.multiLinkEnabled) return { appliesToAll: false, targetKeys: [key], dateKeys: null };
+  const current = form.appliesToAll ? payload.targets.map((option) => option.key) : form.targetKeys;
+  const on = current.includes(key);
+  return {
+    appliesToAll: false,
+    targetKeys: on ? current.filter((k) => k !== key) : [...current, key],
+    dateKeys: null,
+  };
+};
+
+/**
+ * issue #3281 C — the whole list to save after one ticket's switch flips an
+ * add-on on or off for that ticket. Off on an "all" add-on turns "all" off and
+ * keeps every other ticket. Null when the add-on is not in the list.
+ */
+export const buildTargetSwitchSaveList = (
+  payload: OfferingAddOnsPayload,
+  addOnId: string,
+  key: string,
+  on: boolean,
+): AddOnSaveItem[] | null => {
+  if (!payload.addOns.some((addOn) => addOn.id === addOnId)) return null;
+  const option = payload.targets.find((candidate) => candidate.key === key);
+  if (option === undefined) return null;
+  return payload.addOns.map((addOn, index) => {
+    const item = saveItemFromAddOn(addOn, index);
+    if (addOn.id !== addOnId) return item;
+    const all = addOn.appliesToAll === true;
+    const current = all
+      ? payload.targets.map((candidate) => candidate.target)
+      : addOn.targets;
+    const without = current.filter((target) => targetKey(target) !== key);
+    return {
+      ...item,
+      appliesToAll: on ? all : false,
+      targets: on
+        ? payload.multiLinkEnabled
+          ? all
+            ? current
+            : [...without, option.target]
+          : [option.target]
+        : without,
+    };
+  });
+};
+
+/** Whether an add-on comes with the ticket, option or package `key`. */
+export const addOnComesWith = (addOn: OfferingAddOn, key: string): boolean =>
+  addOn.appliesToAll === true || addOn.targets.some((target) => targetKey(target) === key);
+
+/**
+ * The first reason one ticket's switch cannot turn this add-on on, as host
+ * copy, or null. Same rules the editor and the server apply.
+ */
+export const targetSwitchProblem = (
+  payload: OfferingAddOnsPayload,
+  addOn: OfferingAddOn,
+  key: string,
+  kind: AddOnOfferingKind,
+): string | null => {
+  const noun = targetNoun(kind);
+  const option = payload.targets.find((candidate) => candidate.key === key);
+  if (option === undefined) return `Save this ${noun} to add add-ons.`;
+  if (addOn.priceCents > 0 && option.isFree && !payload.freeParentEnabled) {
+    return `Paid add-ons need a paid ${noun} for now.`;
+  }
+  if (!payload.multiLinkEnabled && addOn.targets.length > 0) {
+    return `Each add-on can come with one ${noun} for now.`;
+  }
+  const linkedHere = payload.addOns.filter((candidate) => addOnComesWith(candidate, key)).length;
+  if (linkedHere >= MAX_ADD_ONS_PER_TICKET) return `A ${noun} can come with up to ${MAX_ADD_ONS_PER_TICKET} add-ons.`;
+  // Adding a ticket only widens the dates an add-on may use: no date check.
+  return null;
 };
 
 /** "{price} · {limit} per {noun} · {stock}" for a list row. */
@@ -434,6 +556,7 @@ export const addOnTargetsLabel = (
     .filter((option) => addOn.targets.some((target) => targetKey(target) === option.key))
     .map((option) => option.name);
   if (kind === "rsvp") return names.length > 0 ? "With the RSVP" : "Not linked";
+  if (addOn.appliesToAll === true) return allTargetsLabel(kind);
   if (names.length === 0) return "Not linked";
   if (names.length === payload.targets.length && names.length > 1) {
     return `All ${targetNoun(kind)}s`;
