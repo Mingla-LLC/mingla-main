@@ -2,7 +2,8 @@
  * support-send — the one way a person or Support staff adds to a ticket.
  *
  * Body: { ticketId, content?, attachmentIds?: uuid[], isInternal?: boolean,
- *         setWaiting?: { nextUpdateAt, note }, actorMode?: "staff"|"requester" }
+ *         setWaiting?: { nextUpdateAt, note }, actorMode?: "staff"|"requester",
+ *         requestKey?: string, holderCheck?: boolean }
  *
  * Allowed senders: the requester or an active member of a brand-visible
  * ticket's brand, or Support staff/admin. Internal notes and "Send and wait"
@@ -12,6 +13,12 @@
  * ticket; a closed ticket refuses replies; staff may reply with no promise)
  * and enqueues the Explorer reply push. This function then asks
  * notify-support for the Host and staff fan-out. Internal notes notify nobody.
+ *
+ * #4734: with requestKey or holderCheck the send goes through
+ * issue_4734_post_support_message: a repeated key from the same sender
+ * returns the first message (replayed: true, nobody is told again), and a
+ * staff send with holderCheck into a conversation a teammate has is refused
+ * (409 held_by_other, holder_name). Without either field, today's path.
  *
  * verify_jwt = true (config.toml).
  */
@@ -23,6 +30,7 @@ import {
   parseSendRequest,
   staffOnlyViolation,
   TICKET_CLOSED_MESSAGE,
+  usesKeyedSend,
 } from "./sendLogic.ts";
 import { logError } from "../_shared/structuredLog.ts";
 
@@ -142,24 +150,33 @@ serve(async (req) => {
     }
 
     // One atomic write: message + attachments + status + audit + Explorer push.
-    const { data: posted, error: postErr } = await admin.rpc(
-      "issue_4382_post_support_message",
-      {
-        p_ticket_id: ticketId,
-        p_sender_id: user.id,
-        p_as_staff: senderIsStaff,
-        p_content: send.content,
-        p_attachment_ids: send.attachmentIds,
-        p_is_internal: send.isInternal,
-        p_wait_until: send.setWaiting?.nextUpdateAt ?? null,
-        p_wait_note: send.setWaiting?.note ?? null,
-        p_sender_display_name: senderDisplayName,
-      },
-    );
+    const postArgs = {
+      p_ticket_id: ticketId,
+      p_sender_id: user.id,
+      p_as_staff: senderIsStaff,
+      p_content: send.content,
+      p_attachment_ids: send.attachmentIds,
+      p_is_internal: send.isInternal,
+      p_wait_until: send.setWaiting?.nextUpdateAt ?? null,
+      p_wait_note: send.setWaiting?.note ?? null,
+      p_sender_display_name: senderDisplayName,
+    };
+    const keyed = usesKeyedSend(send);
+    const { data: posted, error: postErr } = keyed
+      ? await admin.rpc("issue_4734_post_support_message", {
+        ...postArgs,
+        p_request_key: send.requestKey,
+        // The holder check applies to staff sends only; a host is never refused.
+        p_holder_check: senderIsStaff && send.holderCheck === true,
+      })
+      : await admin.rpc("issue_4382_post_support_message", postArgs);
     if (postErr) {
       const mapped = mapPostError(postErr);
       if (mapped.error === "ticket_closed") {
         return json({ error: "ticket_closed", message: TICKET_CLOSED_MESSAGE }, 409);
+      }
+      if (mapped.holder_name !== undefined) {
+        return json({ error: mapped.error, holder_name: mapped.holder_name }, mapped.status);
       }
       if (mapped.status === 500) console.error("[support-send] post failed", postErr);
       return json({ error: mapped.error }, mapped.status);
@@ -170,33 +187,38 @@ serve(async (req) => {
       status?: string;
       previous_status?: string;
       reopened?: boolean;
+      replayed?: boolean;
     };
     const messageId = result.message_id ?? null;
+    const replayed = result.replayed === true;
 
     // Internal notes notify nobody. Everything else: Host requester or brand
-    // team push, or the staff reply alerts (D6 / #3988).
+    // team push, or the staff reply alerts (D6 / #3988). A replayed key made
+    // no new message, so nobody is told again (#4734).
     if (result.is_internal !== true) {
-      try {
-        await fetch(`${SUPABASE_URL}/functions/v1/notify-support`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            event: "message",
-            ticketId,
-            senderUserId: user.id,
-            senderIsStaff,
-            senderDisplayName,
-            messageId,
-          }),
-        });
-      } catch (pushErr) {
-        console.warn(
-          "[support-send] notify-support dispatch threw (non-fatal):",
-          pushErr instanceof Error ? pushErr.message : String(pushErr),
-        );
+      if (!replayed) {
+        try {
+          await fetch(`${SUPABASE_URL}/functions/v1/notify-support`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              event: "message",
+              ticketId,
+              senderUserId: user.id,
+              senderIsStaff,
+              senderDisplayName,
+              messageId,
+            }),
+          });
+        } catch (pushErr) {
+          console.warn(
+            "[support-send] notify-support dispatch threw (non-fatal):",
+            pushErr instanceof Error ? pushErr.message : String(pushErr),
+          );
+        }
       }
     }
 
@@ -208,6 +230,7 @@ serve(async (req) => {
       status: result.status ?? null,
       previous_status: result.previous_status ?? null,
       reopened: result.reopened === true,
+      ...(keyed ? { replayed } : {}),
     });
   } catch (e) {
     logError("support-send failed", e, {

@@ -11,6 +11,9 @@
 export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** #4734: a client's message key (the outbox key). */
+export const REQUEST_KEY_RE = /^[A-Za-z0-9:_-]{8,128}$/;
+
 export const MAX_ATTACHMENTS = 11; // 10 images + 1 voice note
 export const MAX_CONTENT = 8000;
 
@@ -23,6 +26,10 @@ export interface SendRequest {
   isInternal: boolean;
   actorMode: ActorMode;
   setWaiting: { nextUpdateAt: string; note: string } | null;
+  /** #4734: the message's key; a repeat returns the first message. */
+  requestKey: string | null;
+  /** #4734: null when the field was not sent. Acted on for staff only. */
+  holderCheck: boolean | null;
 }
 
 export type ParseResult =
@@ -98,6 +105,15 @@ export function parseSendRequest(
     };
   }
 
+  let requestKey: string | null = null;
+  if (b.requestKey !== undefined) {
+    if (typeof b.requestKey !== "string" || !REQUEST_KEY_RE.test(b.requestKey)) {
+      return bad("requestKey_invalid");
+    }
+    requestKey = b.requestKey;
+  }
+  const holderCheck = typeof b.holderCheck === "boolean" ? b.holderCheck : null;
+
   return {
     ok: true,
     value: {
@@ -107,8 +123,18 @@ export function parseSendRequest(
       isInternal,
       actorMode,
       setWaiting,
+      requestKey,
+      holderCheck,
     },
   };
+}
+
+/**
+ * #4734: a request with either new field goes through the keyed send
+ * (issue_4734_post_support_message). Without both, today's path, unchanged.
+ */
+export function usesKeyedSend(req: SendRequest): boolean {
+  return req.requestKey !== null || req.holderCheck !== null;
 }
 
 /** Staff-only options asked for by someone sending as the customer. */
@@ -124,10 +150,21 @@ export function staffOnlyViolation(
 
 /** Map a database refusal to an HTTP status and a stable error code. */
 export function mapPostError(
-  error: { code?: string | null; message?: string | null } | null,
-): { status: number; error: string } {
+  error:
+    | { code?: string | null; message?: string | null; details?: string | null }
+    | null,
+): { status: number; error: string; holder_name?: string } {
   const code = error?.code ?? "";
   const message = (error?.message ?? "send_failed").trim() || "send_failed";
+  if (code === "PT409" && message === "held_by_other") {
+    // #4734: a teammate has this conversation; DETAIL is their name.
+    const name = String(error?.details ?? "").trim();
+    return {
+      status: 409,
+      error: message,
+      holder_name: name.length > 0 && !name.includes("@") ? name : "Someone else",
+    };
+  }
   if (code === "PT409") return { status: 409, error: message };
   if (code === "42501") return { status: 403, error: message };
   if (code === "P0002") return { status: 404, error: message };
