@@ -607,7 +607,13 @@ module.exports = {
     "^.+\\.(ts|tsx)$": [
       "ts-jest",
       {
-        tsconfig: { jsx: "react-jsx" },
+        // Main red, 2 Dec 2026 (toward #4691): the same compiler options as
+        // `{ jsx: "react-jsx" }` over tsconfig.json, but WITHOUT pre-loading
+        // every file tsconfig.json includes. That whole-app program cost each
+        // ts-jest worker ~3.9 GB and crashed the CI batch lane at the 4 GB
+        // heap. Each test and its imports are still type-checked. See the
+        // file's header; pinned by jestTsconfigScope.mainRed4714.test.ts.
+        tsconfig: "<rootDir>/tsconfig.jest.json",
         // #1560 — `**/app-mobile/**` joins for the IDENTICAL reason, one app
         // over. `consumerVenueAdoption.issue1560.happy.test.tsx` mounts the real
         // consumer venue route to prove what that app gained when its fork was
