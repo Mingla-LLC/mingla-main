@@ -96,7 +96,7 @@ describe("#4734 a support push opens the thread in the view its type is for (SC-
 
   test("a host reply to staff without its deep link still reaches the thread (it used to open Account)", () => {
     expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply", ticketId: "tkt-4" })).toBe("/support/tkt-4?mode=staff");
-    expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply" })).toBe("/(tabs)/account");
+    expect(resolveBusinessNavTarget({ type: "business.support_ticket_reply" })).toBe("/team?tab=support");
   });
 
   test("the plain deep link, with no type, stays the host view", () => {

@@ -46,6 +46,7 @@ import {
 } from "../../utils/prefillDraftFromPoolMatch";
 import { useDraftVenueStore } from "../../store/draftVenueStore";
 import type { PoolMatch } from "../../types/poolMatch";
+import { HELP_SUPPORT_NEW_CONVERSATION_ROUTE } from "../../constants/supportHostFacing"; // #4734 SC-19: a host's "Message support" starts a Mingla Support conversation.
 
 export const VenueAddressMatchPrompt: React.FC = () => {
   const router = useRouter();
@@ -132,7 +133,7 @@ export const VenueAddressMatchPrompt: React.FC = () => {
         // listing. We only remember the answer so we don't ask again.
         onNo={dismiss}
         onSkip={dismiss}
-        onMessageSupport={() => router.push("/support/inbox" as never)}
+        onMessageSupport={() => router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never)}
         testID={`venue-address-match-card-${shown.id}`}
       />
     </View>

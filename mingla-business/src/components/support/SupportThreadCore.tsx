@@ -46,7 +46,6 @@ import {
 } from "../../constants/designSystem";
 import { supabase } from "../../services/supabase";
 import {
-  HELP_AND_SUPPORT_ROUTE,
   HELP_SUPPORT_NEW_CONVERSATION_ROUTE,
   SUPPORT_HOST_FACING_AGENT,
 } from "../../constants/supportHostFacing";
@@ -95,12 +94,33 @@ import {
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 import {
   claimSupportTicket,
+  setSupportTicketPriority,
+  setSupportTicketStatus,
+  type SupportFnResult,
   getSupportTicketHolder,
   getSupportRequesterName,
   listSupportHolderNames,
 } from "../../services/supportStaffService";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
-import { heldByWords, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
+import { Sheet } from "../ui/Sheet";
+import { heldByWords, staffClaimBar, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
+
+/** #4734 SC-15: where Back goes with no history: the Support tab for staff, Messages for hosts. */
+export const STAFF_SUPPORT_HOME = "/team?tab=support";
+export const HOST_SUPPORT_HOME = "/messages";
+
+const STATUS_CHOICES = [
+  ["open", "Open"],
+  ["pending", "Pending"],
+  ["resolved", "Resolved"],
+  ["closed", "Closed"],
+] as const;
+const PRIORITY_CHOICES = [
+  ["low", "Low"],
+  ["normal", "Normal"],
+  ["high", "High"],
+  ["urgent", "Urgent"],
+] as const;
 
 interface SupportThreadCoreProps {
   ticketId: string;
@@ -352,7 +372,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       return;
     }
     if (router.canGoBack()) router.back();
-    else router.replace((staffMode ? "/support/inbox" : HELP_AND_SUPPORT_ROUTE) as never);
+    else router.replace((staffMode ? STAFF_SUPPORT_HOME : HOST_SUPPORT_HOME) as never);
   }, [embedded, router, staffMode]);
 
   const handleStartNew = useCallback((): void => {
@@ -415,6 +435,58 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       setTakingOver(false);
     }
   }, [ticket, refresh]);
+
+  // #4734 SC-21: Claim is its own action (opening never claims). The reply
+  // box stays open before claiming, and replying does not claim (D11).
+  const claimBar = staffMode && ticket !== null ? staffClaimBar(data?.holderId ?? null, currentUserId, ticket.status) : "none";
+  const [claiming, setClaiming] = useState(false);
+  const surface = useCallback(async (res: SupportFnResult, okMessage: string, fallback: string): Promise<void> => {
+    if (res.ok) {
+      showAlert(okMessage, undefined, undefined, { kind: "success" });
+    } else if (res.code === "held") {
+      // Someone got there first: the bar turns into Take over after the re-read.
+      showAlert(res.message ?? "Someone else has this.", undefined, undefined, { kind: "warn" });
+    } else {
+      showAlert(
+        res.code === "error" || !res.message ? describeUserFacingError(res.cause ?? null, { screen: "support_thread_core", fallback }) : res.message,
+        undefined,
+        undefined,
+        { kind: "warn" },
+      );
+    }
+    await refresh();
+  }, [refresh]);
+  const handleClaim = useCallback(async (): Promise<void> => {
+    if (ticket == null) return;
+    setClaiming(true);
+    try {
+      await surface(await claimSupportTicket(ticket.id), "Claimed. You're on this one.", "Couldn't claim this chat. Try again.");
+    } finally {
+      setClaiming(false);
+    }
+  }, [ticket, surface]);
+
+  // #4734 design 06/07: Manage (status and priority) in a sheet that closes on an outside tap.
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageBusy, setManageBusy] = useState(false);
+  const changeStatus = useCallback(async (to: string): Promise<void> => {
+    if (ticket == null || ticket.status === to) return;
+    setManageBusy(true);
+    try {
+      await surface(await setSupportTicketStatus(ticket.id, to), `Moved to ${to}.`, "Couldn't change the status. Try again.");
+    } finally {
+      setManageBusy(false);
+    }
+  }, [ticket, surface]);
+  const changePriority = useCallback(async (to: string): Promise<void> => {
+    if (ticket == null || ticket.priority === to) return;
+    setManageBusy(true);
+    try {
+      await surface(await setSupportTicketPriority(ticket.id, to), `Priority: ${to}.`, "Couldn't change the priority. Try again.");
+    } finally {
+      setManageBusy(false);
+    }
+  }, [ticket, surface]);
 
   const isInternalTicket = ticket?.visibility === "internal";
   const sendingNote = staffMode && (noteMode || isInternalTicket);
@@ -521,7 +593,19 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               : ""}
           </Text>
         </View>
-        <View style={styles.iconButtonSpacer} />
+        {staffMode && ticket !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Manage this chat"
+            onPress={() => setManageOpen(true)}
+            style={styles.iconButton}
+            testID="support-thread-manage"
+          >
+            <Icon name="moreH" size={20} color={color.text1} />
+          </Pressable>
+        ) : (
+          <View style={styles.iconButtonSpacer} />
+        )}
       </View>
 
       {isLoading ? (
@@ -608,6 +692,13 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                 <Button label="Take over" variant="secondary" onPress={() => setAskTakeOver(true)} />
               </View>
             ) : (
+              <>
+              {claimBar === "claim" ? (
+                <View style={styles.claimBar} testID="support-claim-bar">
+                  <Text style={styles.claimText}>Nobody has this yet. You can reply first; claiming makes it yours.</Text>
+                  <Button label="Claim" size="sm" variant="secondary" loading={claiming} onPress={() => void handleClaim()} testID="support-claim" />
+                </View>
+              ) : null}
               <HostChatComposer
                 value={composer}
                 onChangeText={setComposer}
@@ -670,6 +761,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                   </Pressable>
                 )}
               />
+              </>
             )}
           </HostChatKeyboardFrame>
         </>
@@ -705,6 +797,35 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         threadColumn
       )}
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
+      {staffMode && ticket !== null ? (
+        <Sheet visible={manageOpen} onClose={() => setManageOpen(false)} snapPoint="half" testID="support-manage-sheet">
+          <View style={styles.manage}>
+            <Text style={styles.manageTitle} accessibilityRole="header">Manage</Text>
+            <Text style={styles.manageLabel}>
+              {claimBar === "mine" ? "You have this" : claimBar === "claim" ? "Nobody has this yet" : heldByWords(data?.holderName)}
+            </Text>
+            <Text style={styles.manageLabel}>Status</Text>
+            <View style={styles.manageRow}>
+              {STATUS_CHOICES.map(([value, label]) => (
+                <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: ticket.status === value, disabled: manageBusy }} accessibilityLabel={`Status ${label}`}
+                  disabled={manageBusy} onPress={() => void changeStatus(value)} style={[styles.manageChip, ticket.status === value && styles.manageChipOn]} testID={`support-status-${value}`}>
+                  <Text style={styles.manageChipText}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.manageLabel}>Priority</Text>
+            <View style={styles.manageRow}>
+              {PRIORITY_CHOICES.map(([value, label]) => (
+                <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: ticket.priority === value, disabled: manageBusy }} accessibilityLabel={`Priority ${label}`}
+                  disabled={manageBusy} onPress={() => void changePriority(value)} style={[styles.manageChip, ticket.priority === value && styles.manageChipOn]} testID={`support-priority-${value}`}>
+                  <Text style={styles.manageChipText}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {claimBar === "claim" ? <Button label="Claim" variant="secondary" loading={claiming} onPress={() => void handleClaim()} /> : null}
+          </View>
+        </Sheet>
+      ) : null}
       {staffMode ? (
         <SimpleConfirmDialog
           visible={askTakeOver}
@@ -879,6 +1000,15 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
   },
+  claimBar: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, backgroundColor: color.fill.tile },
+  claimText: { flex: 1, color: color.text2, fontSize: 13, lineHeight: 18 },
+  manage: { gap: space[3], padding: space[5], paddingBottom: space[7] },
+  manageTitle: { color: color.text1, fontSize: 17, fontWeight: "700" },
+  manageLabel: { color: color.text2, fontSize: 13, fontWeight: "600" },
+  manageRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  manageChip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: color.line, justifyContent: "center" },
+  manageChipOn: { backgroundColor: color.card3, borderColor: color.lineStrong },
+  manageChipText: { color: color.text1, fontSize: 13, fontWeight: "600" },
   closedBox: {
     paddingHorizontal: space[4],
     paddingTop: space[4],

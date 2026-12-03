@@ -23,6 +23,12 @@ export const HELP_AND_SUPPORT_ROUTE = "/account/support" as const;
  */
 export const HELP_SUPPORT_PERSON_ROUTE = "/account/support?tab=support&mode=person" as const;
 
+/** #4734 D15 — Ask Ari, from Mingla Support in Messages. */
+export const HELP_SUPPORT_ARI_ROUTE = "/account/support?tab=support&mode=ari" as const;
+
+/** #4734 D15 — News from Mingla, from Mingla Support in Messages. */
+export const HELP_SUPPORT_NEWS_ROUTE = "/account/support?tab=announcements" as const;
+
 /** #4420 — a closed conversation's "Start a new request". */
 export const HELP_SUPPORT_NEW_CONVERSATION_ROUTE =
   "/account/support?tab=support&mode=person&new=1" as const;

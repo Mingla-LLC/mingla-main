@@ -36,7 +36,6 @@ import {
 import { useAuth } from "../../src/context/AuthContext";
 import { useResponsiveLayout } from "../../src/hooks/useResponsiveLayout";
 import { useBrandListState } from "../../src/hooks/useBrandListShim";
-import { HELP_AND_SUPPORT_ROUTE } from "../../src/constants/supportHostFacing";
 import { useBrandFollowerCounts } from "../../src/hooks/useBrandFollowerCount";
 import { formatExactFollowers } from "@mingla/offering-rendering/followerCount";
 import { hasStoredSupabaseWebSession } from "../../src/utils/storedWebSession";
@@ -51,8 +50,6 @@ import { usePartnerStripeStatus } from "../../src/hooks/usePartnerStripe";
 import { usePartnerBrandLinks } from "../../src/hooks/usePartnerBrandLinks";
 // META-ORCH-1104 Phase 3 — support-staff capability (brand-DECOUPLED, keyed on
 // user.id). Gates the "Support — Live Chats" card; RLS is the real boundary.
-import { useSupportStaff } from "../../src/hooks/useSupportStaff";
-import { useCommunityUnreadCount } from "../../src/hooks/useCommunity";
 import { isFeatureEnabled } from "../../src/config/featureFlags";
 import {
   useCurrentBrandStore,
@@ -209,10 +206,6 @@ export default function AccountTab(): React.ReactElement {
     router.push("/account/notifications" as never);
   }, [router]);
 
-  // META-ORCH-1104 Phase 1 — Help & Support (business requester entry).
-  const handleSupport = useCallback((): void => {
-    router.push(HELP_AND_SUPPORT_ROUTE as never);
-  }, [router]);
 
   // ORCH-1052 hotfix — partner section navigation.
   const handlePartnerEarnings = useCallback((): void => {
@@ -234,16 +227,6 @@ export default function AccountTab(): React.ReactElement {
     : 0;
   const handlePartnerBrands = useCallback((): void => {
     router.push("/partner/brands" as never);
-  }, [router]);
-
-  // META-ORCH-1104 Phase 3 — support-staff console gate. Brand-DECOUPLED: keyed
-  // on user.id (NOT the current brand). The card shows ONLY for an enabled
-  // staffer; RLS is the real boundary (a forced /support/inbox reads 0 rows).
-  const supportStaff = useSupportStaff();
-  // #3720 Slice G — unread community announcements badge on Help & Support.
-  const { count: communityUnread } = useCommunityUnreadCount();
-  const handleOpenSupportInbox = useCallback((): void => {
-    router.push("/support/inbox" as never);
   }, [router]);
 
   const handleOpenSwitcher = useCallback((): void => {
@@ -435,25 +418,9 @@ export default function AccountTab(): React.ReactElement {
                 </View>
               ) : null}
 
-              {/* META-ORCH-1104 Phase 3 — Support staff console. Brand-DECOUPLED:
-                  rendered ONLY when useSupportStaff().isStaff (an admin-granted,
-                  enabled support_staff row keyed on user.id — NOT brand membership).
-                  A non-staff user never sees this card; a forced /support/inbox still
-                  reads zero rows via is_support_staff() RLS (SPEC §3.3 / §7.1, CF-C3:
-                  a sub-page card, never a bottom tab). */}
-              {supportStaff.isStaff ? (
-                <View style={styles.section}>
-                  <AccountSectionHead title="Support — Live Chats" />
-                  <GlassCard variant="base" padding={0}>
-                    <SettingsNavRow
-                      icon="inbox"
-                      label="Open support inbox"
-                      onPress={handleOpenSupportInbox}
-                    />
-                  </GlassCard>
-                </View>
-              ) : null}
-
+              {/* #4734 SC-18 / SC-19: support lives where chats are (the M's
+                  Support tab for staff, Mingla Support in Messages for hosts);
+                  Account has no support rows. */}
               {/* Cycle 14 — Settings hub: 3 sub-route nav rows per SPEC §4.7.1 + DEC-096 D-14-17. */}
               <View style={styles.section}>
                 <AccountSectionHead title="Settings" />
@@ -468,13 +435,6 @@ export default function AccountTab(): React.ReactElement {
                     icon="bell"
                     label="Notifications"
                     onPress={handleNotifications}
-                  />
-                  <SettingsNavRow
-                    divider
-                    icon="chat"
-                    label="Help & Support"
-                    badgeCount={communityUnread}
-                    onPress={handleSupport}
                   />
                   <SettingsNavRow
                     divider

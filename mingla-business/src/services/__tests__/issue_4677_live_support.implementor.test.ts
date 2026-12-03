@@ -40,7 +40,6 @@ import { SupportSendError, sendSupportMessage } from "../supportService";
 import {
   heldByWords,
   staffClaimLabel,
-  staffOpenPlan,
   staffQueueOrder,
   staffThreadReadOnly,
   takeOverTitle,
@@ -49,11 +48,12 @@ import {
 const SRC = path.join(__dirname, "..", "..");
 
 describe("#4677 H-1: opening a chat never takes it from someone", () => {
-  test("open plan", () => {
-    expect(staffOpenPlan({ assigned_staff_id: "me" }, "me")).toBe("open");
-    expect(staffOpenPlan({ assigned_staff_id: null }, "me")).toBe("claim_then_open");
-    expect(staffOpenPlan({ assigned_staff_id: "kunle" }, "me")).toBe("read_only");
-    expect(staffOpenPlan({ assigned_staff_id: "kunle" }, null)).toBe("read_only");
+  // #4734 SC-21: opening claims nothing at all now (the old claim-on-open of
+  // an unassigned chat is gone); the claim is the thread's own action.
+  test("opening a row only opens the staff view", () => {
+    const inbox = fs.readFileSync(path.join(SRC, "components/support/SupportInboxScreen.tsx"), "utf8");
+    expect(inbox).not.toContain("claimSupportTicket");
+    expect(inbox).toContain("router.push(`/support/${ticket.id}?mode=staff` as never);");
   });
   test("claim button label", () => {
     expect(staffClaimLabel({ assigned_staff_id: null }, "me")).toBe("Claim");
@@ -123,25 +123,19 @@ describe("#4677 H-2: claim and takeover through support-claim", () => {
     expect(relay.message).toBeUndefined();
   });
 
-  test("the inbox words an 'error' through the #4677 wording owner, never res.message", () => {
-    const screen = fs.readFileSync(path.join(SRC, "components/support/SupportInboxScreen.tsx"), "utf8");
-    expect(screen).toContain("describeUserFacingError(res.cause");
-    expect(screen).not.toMatch(/showToast\(res\.message \?\? "That action/);
+  test("the thread words an 'error' through the #4677 wording owner, never res.message", () => {
+    const screen = fs.readFileSync(path.join(SRC, "components/support/SupportThreadCore.tsx"), "utf8");
+    expect(screen).toContain("describeUserFacingError(res.cause ?? null, { screen: \"support_thread_core\", fallback })");
   });
 });
 
-describe("#4677 H-3: the inbox asks before a takeover", () => {
-  const screen = fs.readFileSync(path.join(SRC, "components/support/SupportInboxScreen.tsx"), "utf8");
-  test("open uses the plan, never a bare claim of someone else's chat", () => {
-    expect(screen).toContain("const plan = staffOpenPlan(ticket, myUserId);");
-    expect(screen).toContain('if (plan === "claim_then_open") {');
-    expect(screen).not.toMatch(/const mine = ticket\.assigned_staff_id === myUserId;\s*if \(!mine\) \{\s*setActionBusyId/);
-  });
-  test("a held answer opens the dialog; only its confirm takes over", () => {
-    expect(screen).toMatch(/if \(!res\.ok && res\.code === "held"\) \{\s*setTakeOver\(/);
-    expect(screen).toContain("claimSupportTicket(takeOver.ticketId, { takeOver: true })");
+describe("#4677 H-3 / #4734 SC-21: the thread asks before a takeover", () => {
+  const screen = fs.readFileSync(path.join(SRC, "components/support/SupportThreadCore.tsx"), "utf8");
+  test("only the confirm dialog's action takes over", () => {
+    expect(screen).toContain("claimSupportTicket(ticket.id, { takeOver: true })");
     expect(screen.match(/takeOver: true/g)).toHaveLength(1);
-    expect(screen).toContain("title={takeOverTitle(takeOver?.holderName)}");
+    expect(screen).toContain("onConfirm={() => void handleTakeOver()}");
+    expect(screen).toContain("title={takeOverTitle(data?.holderName)}");
     expect(takeOverTitle("Kunle Adeyemi")).toBe("Kunle has this. Take over?");
     expect(takeOverTitle(undefined)).toBe("Someone else has this. Take over?");
   });

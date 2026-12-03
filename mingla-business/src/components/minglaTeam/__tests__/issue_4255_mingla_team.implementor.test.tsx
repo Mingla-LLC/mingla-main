@@ -80,6 +80,9 @@ jest.mock("../../../services/mixpanelService", () => ({ mixpanelService: { track
 // #4398: TeamScreens now opens a read-only card in the shared Sheet, which pulls in
 // expo-blur (untransformed ESM in this config). This suite never opens the sheet.
 jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
+// #4734: the Support tab's queue loads through the lazy support chunk; these team tests are not about it.
+jest.mock("../../support/LazySupportScreens", () => ({ LazySupportInboxScreen: () => null }));
+jest.mock("../../../hooks/useSupportStaff", () => ({ useSupportStaff: () => ({ isStaff: false, isResolving: false, available: false }) }));
 jest.mock("../../../../app/messages/[conversationId]", () => ({
   TeamNotificationPrefs: (jest.requireActual("../TeamScreens") as typeof import("../TeamScreens")).TeamNotificationPrefs,
 }));

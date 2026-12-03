@@ -1,31 +1,78 @@
 /**
- * #4677 live support — the Host app staff inbox never takes a chat someone
- * else has just by opening it (the old claim-on-open did, silently).
- *
- *   - "open":            the chat is mine: open it.
- *   - "claim_then_open": nobody has it: claim it (never a takeover), then open.
- *   - "read_only":       another staff member has it: open it to read (staff
- *                        read every support chat); taking it over is the
- *                        explicit "Take over" action, which asks first.
+ * #4734 SC-21 (claim parity with the Admin desk): opening a chat never claims
+ * it. Claim is its own action, in the thread's bar. A chat a teammate has
+ * reads only until Take over, which asks first (D13).
  */
-export type StaffOpenPlan = "open" | "claim_then_open" | "read_only";
 
-export function staffOpenPlan(
-  ticket: { assigned_staff_id: string | null },
-  myUserId: string | null,
-): StaffOpenPlan {
-  if (myUserId !== null && ticket.assigned_staff_id === myUserId) return "open";
-  if (ticket.assigned_staff_id === null) return "claim_then_open";
-  return "read_only";
-}
-
-/** The per-ticket claim button: "Claim" when nobody has it, "Take over" when someone else does, none when it is mine. */
+/** The claim action a staffer has on a ticket: "Claim" when nobody has it, "Take over" when a teammate does, none when it is theirs. */
 export function staffClaimLabel(
   ticket: { assigned_staff_id: string | null },
   myUserId: string | null,
 ): "Claim" | "Take over" | null {
   if (myUserId !== null && ticket.assigned_staff_id === myUserId) return null;
   return ticket.assigned_staff_id === null ? "Claim" : "Take over";
+}
+
+/** #4734 SC-18: the queue's owner chips (Admin's Mine / Unclaimed / everything). */
+export type SupportOwnerFilter = "mine" | "unassigned" | "all";
+/** #4734 SC-18: the status switch (design 05: Open, Pending, Resolved). */
+export type SupportStatusFilter = "open" | "pending" | "resolved";
+
+const STATUS_GROUP: Record<string, SupportStatusFilter> = {
+  new: "open",
+  open: "open",
+  pending: "pending",
+  resolved: "resolved",
+  closed: "resolved",
+};
+
+export function supportStatusGroup(status: string): SupportStatusFilter {
+  return STATUS_GROUP[status] ?? "open";
+}
+
+/** Still being worked: not resolved and not closed. */
+export function supportTicketActive(status: string): boolean {
+  return status !== "resolved" && status !== "closed";
+}
+
+/** #4734 D8: the needs-reply dot: the host spoke last on a chat still being worked. */
+export function supportNeedsReply(ticket: { last_sender_kind: string | null; status: string }): boolean {
+  return ticket.last_sender_kind === "customer" && supportTicketActive(ticket.status);
+}
+
+/**
+ * #4734 SC-18 / SC-21: the counts the Admin desk shows. Mine and Unassigned
+ * count chats still being worked; the Support tab's own count is Unassigned.
+ */
+export function supportQueueCounts(
+  tickets: readonly { assigned_staff_id: string | null; status: string }[],
+  myUserId: string | null,
+): { mine: number; unassigned: number; all: number } {
+  let mine = 0;
+  let unassigned = 0;
+  let all = 0;
+  for (const t of tickets) {
+    if (!supportTicketActive(t.status)) continue;
+    all += 1;
+    if (t.assigned_staff_id === null) unassigned += 1;
+    else if (myUserId !== null && t.assigned_staff_id === myUserId) mine += 1;
+  }
+  return { mine, unassigned, all };
+}
+
+/** The rows a filter pair shows, in the Admin desk's order (staffQueueOrder). */
+export function filterSupportQueue<T extends { id: string; assigned_staff_id: string | null; status: string; last_message_at: string }>(
+  tickets: readonly T[],
+  filter: { owner: SupportOwnerFilter; status: SupportStatusFilter },
+  myUserId: string | null,
+): T[] {
+  const shown = tickets.filter((t) => {
+    if (supportStatusGroup(t.status) !== filter.status) return false;
+    if (filter.owner === "mine") return myUserId !== null && t.assigned_staff_id === myUserId;
+    if (filter.owner === "unassigned") return t.assigned_staff_id === null;
+    return true;
+  });
+  return staffQueueOrder(shown, myUserId);
 }
 
 /** "Kunle has this. Take over?" */
@@ -83,4 +130,21 @@ export function staffThreadReadOnly(
   myUserId: string | null,
 ): boolean {
   return typeof assignedStaffId === "string" && assignedStaffId.length > 0 && assignedStaffId !== myUserId;
+}
+
+/**
+ * #4734 SC-21: the staff thread's claim state. "claim": nobody has it and it
+ * is still being worked (bar with Claim; the reply box stays open, D11).
+ * "mine": it is yours. "teammate": someone else has it (read only until Take
+ * over, D13). "none": resolved or closed and nobody has it.
+ */
+export function staffClaimBar(
+  holderId: string | null | undefined,
+  myUserId: string | null,
+  status: string,
+): "claim" | "mine" | "teammate" | "none" {
+  if (typeof holderId === "string" && holderId.length > 0) {
+    return holderId === myUserId ? "mine" : "teammate";
+  }
+  return supportTicketActive(status) ? "claim" : "none";
 }

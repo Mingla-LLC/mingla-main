@@ -133,6 +133,7 @@ import {
   ClaimStepReview,
   type ClaimSubmitBlock,
 } from "./claim/ClaimStepReview";
+import { HELP_SUPPORT_NEW_CONVERSATION_ROUTE } from "../../constants/supportHostFacing"; // #4734 SC-19: a host's "Message support" starts a Mingla Support conversation.
 
 export interface VenueCreatorWizardProps {
   /**
@@ -693,7 +694,7 @@ export const VenueCreatorWizard: React.FC<VenueCreatorWizardProps> = ({
             claimBlock={claimBlock}
             onSubmit={() => void handleSubmit()}
             onJump={jumpToStep}
-            onMessageSupport={() => router.push("/support/inbox" as never)}
+            onMessageSupport={() => router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never)}
             onBackToVenues={() => router.replace("/(tabs)/home" as never)}
           />
         );

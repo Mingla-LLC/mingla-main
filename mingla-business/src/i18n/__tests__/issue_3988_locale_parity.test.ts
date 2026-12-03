@@ -22,6 +22,8 @@ const VALID_COGNATES = new Set([
   "it:messages.team", "it:messages.tag_team",
   "nl:messages.team", "nl:messages.tag_team", "nl:messages.mode_open",
   "sv:messages.team", "sv:messages.tag_team",
+  // #4734: "Support" is the word in German, Dutch and Swedish too.
+  "de:team.tab_support", "nl:team.tab_support", "sv:team.tab_support",
   "de:plan.kind_event", "fr:plan.date", "it:plan.kind_post", "pl:plan.kind_post", "ro:plan.seg_calendar",
 ]);
 

@@ -18,6 +18,7 @@ import type React from "react";
 import { createRetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
 import type { SupportTabPanelProps } from "./SupportTabPanel";
 import type { SupportPersonPaneProps } from "./SupportPersonPane";
+import type { SupportInboxScreenProps } from "./SupportInboxScreen";
 
 type SupportScreensModule = typeof import("./supportScreens");
 // Type only, through the same specifier: no static importer of Ari's chat.
@@ -54,7 +55,8 @@ export const LazySupportThread = createRetryableLazyErrorBoundary<{ ticketId: st
   { loadingLabel: "Loading the request" },
 );
 
-export const LazySupportInboxScreen = createRetryableLazyErrorBoundary<Record<string, never>>(
+/** #4734 SC-18: the queue, drawn as the Support tab of the team chat home. */
+export const LazySupportInboxScreen = createRetryableLazyErrorBoundary<SupportInboxScreenProps>(
   async () => ({ default: (await loadSupportScreens()).SupportInboxScreen }),
   { loadingLabel: "Loading the support inbox" },
 );

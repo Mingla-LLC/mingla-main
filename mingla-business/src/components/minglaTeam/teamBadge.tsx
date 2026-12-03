@@ -15,6 +15,7 @@ import { color, type } from "../../constants/designSystem";
 import { teamChatKey } from "../../hooks/useBusinessNotifications";
 import { useBusinessMediaTranslation } from "../../i18n";
 import { supabase } from "../../services/supabase";
+import { useSupportStaff } from "../../hooks/useSupportStaff";
 
 export interface TeamBadge {
   staff: boolean;
@@ -107,7 +108,11 @@ export function useTeamTimeZoneSync(userId: string, staff: boolean): void {
   }, [staff, userId]);
 }
 
-/** The top bar slot: nothing until team_badge says staff, then the M. */
+/**
+ * The top bar slot: nothing until team_badge says staff (or, #4734 D14, the
+ * person is on the support rota), then the M. Rota-only staff land on the
+ * chat home's Support tab, the only tab they get.
+ */
 export default function MinglaTeamSlot({ userId }: { userId: string }): React.ReactElement | null {
   const router = useRouter();
   const { t } = useBusinessMediaTranslation();
@@ -117,12 +122,14 @@ export default function MinglaTeamSlot({ userId }: { userId: string }): React.Re
     staleTime: 30 * 1000,
     refetchInterval: 60 * 1000,
   });
+  const support = useSupportStaff();
   useTeamTimeZoneSync(userId, badge.data?.staff === true);
-  if (badge.data?.staff !== true) return null;
+  const teammate = badge.data?.staff === true;
+  if (!teammate && !support.isStaff) return null;
   const unread = teamBadgeCount(badge.data);
   return (
     <Pressable
-      onPress={() => router.push("/team" as never)}
+      onPress={() => router.push((teammate ? "/team" : "/team?tab=support") as never)}
       accessibilityRole="button"
       accessibilityLabel={unread > 0 ? t("team_icon.label_unread", { n: unread }) : t("team_icon.label")}
       hitSlop={4}

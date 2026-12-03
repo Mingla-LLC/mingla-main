@@ -73,7 +73,7 @@ export interface ClaimMatchCardProps {
   onContinueAnyway: () => void;
   onNo: () => void;
   onSkip: () => void;
-  /** Blocked variants — routes to /support/inbox (the live-chat surface). */
+  /** Blocked variants — starts a Mingla Support conversation (#4734 SC-19). */
   onMessageSupport: () => void;
   /**
    * Issue #1648 — the line above the place. Defaults to the name-gate wording;

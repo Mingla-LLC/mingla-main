@@ -39,6 +39,7 @@ import { SetupPresenceCard } from "./SetupPresenceCard";
 import { SetupStart } from "./SetupStart";
 import { SetupMark, SetupStepList } from "./SetupStepList";
 import type { PlanPartKey } from "../../../../../packages/site-contracts/src/sitePlan.ts";
+import { HELP_SUPPORT_NEW_CONVERSATION_ROUTE } from "../../../constants/supportHostFacing"; // #4734 SC-19: a host's "Message support" starts a Mingla Support conversation.
 
 /*
  * #2830 — Ari beside the form. An inline React.lazy on purpose: two inline
@@ -348,7 +349,7 @@ export function WebsiteSetupScreen({ step, search, planQuery, grant, onHeartbeat
             nextStep={missingStep}
             onStart={draft.start}
             onRetry={draft.retry}
-            onTellMingla={() => router.push("/support/inbox" as never)}
+            onTellMingla={() => router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never)}
             onDone={(next) => goStep(next)}
             onNotApplicable={readOnly || !plan?.completeness?.contextRevision
               ? undefined

@@ -78,8 +78,9 @@ export type BusinessNavTarget = string;
  *
  * Kept terse on purpose: this file is in the eager web bundle (#4734 gap 1).
  */
+const STAFF_SUPPORT = /^business\.support_(new_ticket|ticket_reply)$/;
 const supportThreadTarget = (ticketId: string, type: string): BusinessNavTarget =>
-  `/support/${ticketId}${/^business\.support_(new_ticket|ticket_reply)$/.test(type) ? "?mode=staff" : ""}`;
+  `/support/${ticketId}${STAFF_SUPPORT.test(type) ? "?mode=staff" : ""}`;
 
 /** Resolve the current brand id for id-less targets (e.g. `payments`). */
 function currentBrandId(): string | null {
@@ -401,7 +402,8 @@ export function resolveBusinessNavTarget(
     case "business.support_ticket_reply": {
       const ticketId = (data.ticketId ?? data.ticket_id ?? data.relatedId) as
         string | undefined;
-      return ticketId ? supportThreadTarget(ticketId, type) : ACCOUNT_FALLBACK;
+      // #4734 SC-15: no ticket id: the support home (Support tab / Messages).
+      return ticketId ? supportThreadTarget(ticketId, type) : STAFF_SUPPORT.test(type) ? "/team?tab=support" : "/messages";
     }
     case "business.brand_enquiry_new":
     case "business.brand_enquiry_message":

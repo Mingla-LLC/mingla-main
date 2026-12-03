@@ -476,7 +476,9 @@ describe("#4382 support code stays out of the eager web chunk", () => {
       const src = fs.readFileSync(path.join(ROOT, route), "utf8");
       const statics = [...src.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gms)].map((m) => m[1]);
       expect(statics.filter((spec) => heavy.test(`${spec}"`))).toEqual([]);
-      expect(src).toContain("LazySupportScreens");
+      // #4734 SC-18: /support/inbox only redirects to the team home's Support tab.
+      if (route === "app/support/inbox.tsx") expect(src).toContain('<Redirect href={"/team?tab=support" as never} />');
+      else expect(src).toContain("LazySupportScreens");
     }
   });
 

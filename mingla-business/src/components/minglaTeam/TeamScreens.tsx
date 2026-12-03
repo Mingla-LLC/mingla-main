@@ -36,8 +36,10 @@ import { Sheet } from "../ui/Sheet";
 import { SafeScreen } from "../ui/SafeScreen";
 import { Toast } from "../ui/Toast";
 import { teamTime, useTeamText, type TeamT } from "./teamText";
-import { PersonAvatar, TeamAccessGate, TeamAvatar, TeamHeader, useBack } from "./TeamCommon";
-import { useTeamMentions, useTeamPeople, useTeamRealtime, useTeamThreads } from "./useTeamChat";
+import { PersonAvatar, TeamAccessGate, TeamAvatar, TeamHeader, TeamLockedScreen, useBack } from "./TeamCommon";
+import { useSupportStaff } from "../../hooks/useSupportStaff";
+import { LazySupportInboxScreen } from "../support/LazySupportScreens";
+import { useTeamAccess, useTeamMentions, useTeamPeople, useTeamRealtime, useTeamThreads } from "./useTeamChat";
 import { cardPeopleWords, filterWorkUpdates, localDay, localizeInstants, needsYou, workDueLabel, workUpdateCounts, type DueTone, type WorkUpdate, type WorkUpdateFilter } from "./workUpdates";
 
 import { TeamThreadScreen } from "./TeamThreadScreen";
@@ -200,27 +202,71 @@ export function TeamScreen(): React.ReactElement {
   const params = useLocalSearchParams<{ thread?: string; compose?: string }>();
   if (typeof params.compose === "string") return <TeamAccessGate>{(userId) => <TeamNewChat userId={userId} />}</TeamAccessGate>;
   if (typeof params.thread === "string") return <TeamThreadScreen />;
-  return <TeamAccessGate>{(userId) => <TeamHome userId={userId} />}</TeamAccessGate>;
+  return <TeamHomeGate />;
 }
 
-function TeamHome({ userId }: { userId: string }): React.ReactElement {
+/**
+ * #4734 SC-20 / D14: who opens the chat home. An Admin teammate (team_badge
+ * staff) gets Chats and Updates, plus Support when they are on the support
+ * rota. Someone on the rota who is not an Admin teammate gets the home with
+ * the Support tab ONLY: team chats and updates stay closed to them (and the
+ * server refuses their team reads anyway). Nobody else gets past the lock.
+ * No data becomes readable that RLS did not already allow: the Support tab
+ * reads the same is_support_staff() queue the old /support/inbox did.
+ */
+export function teamHomeAccess(team: { staff: boolean }, support: { isStaff: boolean }): "full" | "support_only" | "locked" {
+  if (team.staff) return "full";
+  return support.isStaff ? "support_only" : "locked";
+}
+
+function TeamHomeGate(): React.ReactElement {
+  const access = useTeamAccess();
+  const support = useSupportStaff();
+  const { t } = useTeamText();
+  if (access.checking || support.isResolving) {
+    return (
+      <SafeScreen edges={["top", "bottom"]} style={styles.screen} testID="team-checking">
+        <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
+      </SafeScreen>
+    );
+  }
+  const verdict = teamHomeAccess(access, support);
+  if (verdict !== "locked" && access.userId !== null) {
+    return <TeamHome userId={access.userId} supportStaff={support.isStaff} supportOnly={verdict === "support_only"} />;
+  }
+  // Not a teammate and not on the rota: the team check's own error and retry, or the lock.
+  if (access.error) return <TeamAccessGate>{(userId) => <TeamHome userId={userId} supportStaff={false} supportOnly={false} />}</TeamAccessGate>;
+  return <TeamLockedScreen />;
+}
+
+type TeamHomeTab = "chats" | "mentions" | "support";
+
+function TeamHome({ userId, supportStaff, supportOnly }: { userId: string; supportStaff: boolean; supportOnly: boolean }): React.ReactElement {
   const { t } = useTeamText();
   const router = useRouter();
   const back = useBack();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ tab?: string; mention?: string }>();
   const { isWideDesktop } = useResponsiveLayout();
-  const [tab, setTab] = useState<"chats" | "mentions">(params.tab === "mentions" ? "mentions" : "chats");
+  const initialTab: TeamHomeTab = supportOnly || (supportStaff && params.tab === "support") ? "support" : params.tab === "mentions" ? "mentions" : "chats";
+  const [tab, setTab] = useState<TeamHomeTab>(initialTab);
+  const [supportCounts, setSupportCounts] = useState<{ mine: number; unassigned: number }>({ mine: 0, unassigned: 0 });
+  const tabs: TeamHomeTab[] = supportOnly ? ["support"] : supportStaff ? ["chats", "support", "mentions"] : ["chats", "mentions"];
   const [find, setFind] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   const [filter, setFilter] = useState<WorkUpdateFilter>("all");  // #4398
   const [sheet, setSheet] = useState<WorkUpdate | null>(null);
-  useEffect(() => { if (params.tab === "mentions") setTab("mentions"); }, [params.tab, params.mention]);
+  useEffect(() => {
+    if (params.tab === "mentions" && !supportOnly) setTab("mentions");
+    if (params.tab === "support" && supportStaff) setTab("support");
+  }, [params.tab, params.mention, supportOnly, supportStaff]);
 
-  const threads = useTeamThreads(userId, true);
-  const mentions = useTeamMentions(userId, true);
-  const people = useTeamPeople(userId, find.trim().length > 0);
-  useTeamRealtime(userId, null, true);
+  // Support-only rota staff never read team chats or updates.
+  const teamOn = !supportOnly;
+  const threads = useTeamThreads(userId, teamOn);
+  const mentions = useTeamMentions(userId, teamOn);
+  const people = useTeamPeople(userId, teamOn && find.trim().length > 0);
+  useTeamRealtime(userId, null, teamOn);
 
   const list = threads.data?.threads ?? [];
   // #4255 rework (P3): the tabs count exactly what the M badge counts.
@@ -371,6 +417,32 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
         </ScrollView>
   );
 
+  // #4734 SC-18: Chats, Support and Updates. The Support tab's count is the
+  // Unassigned chats (the ones nobody has), as on the Admin desk.
+  const tabBar = (
+    <View style={styles.segment} accessibilityRole="tablist">
+      {tabs.map((key) => {
+        const n = key === "chats" ? unreadChats : key === "mentions" ? unreadMentions : supportCounts.unassigned;
+        const label = key === "chats" ? t("team.tab_chats") : key === "mentions" ? t("team.tab_updates") : t("team.tab_support");
+        return (
+          <Pressable
+            key={key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === key }}
+            accessibilityLabel={n ? `${label}, ${n}` : label}
+            onPress={() => setTab(key)}
+            style={[styles.segmentButton, tab === key && styles.segmentButtonOn]}
+            testID={`team-tab-${key}`}
+          >
+            <Text style={[styles.segmentText, tab === key && styles.segmentTextOn]}>{n ? `${label} · ${n}` : label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+  // Mounted while the home is open so the tab's count stays live; shown only on its tab.
+  const supportPane = supportStaff ? <LazySupportInboxScreen onCounts={setSupportCounts} /> : null;
+
   return (
     <SafeScreen edges={["top", "bottom"]} style={styles.screen} testID="team-home">
       <TeamHeader
@@ -384,7 +456,9 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       />
       {/* #4420 kit (team-home, web): desktop shows Chats and Work updates
           side by side as two panels; the phone keeps the segmented switch. */}
-      {isWideDesktop ? (
+      {supportStaff ? <View style={styles.segmentWrap}>{tabBar}</View> : null}
+      {supportPane ? <View style={tab === "support" ? styles.flex : styles.hidden}>{supportPane}</View> : null}
+      {tab === "support" ? null : isWideDesktop ? (
         <View style={styles.deskPanes}>
           <View style={styles.deskPane}>
             <Text style={styles.deskPaneTitle} accessibilityRole="header">{t("team.tab_chats")}</Text>
@@ -399,25 +473,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
         </View>
       ) : (
         <>
-          <View style={styles.segment} accessibilityRole="tablist">
-          {(["chats", "mentions"] as const).map((key) => {
-            const n = key === "chats" ? unreadChats : unreadMentions;
-            const label = key === "chats" ? t("team.tab_chats") : t("team.tab_updates");
-            return (
-              <Pressable
-                key={key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === key }}
-                accessibilityLabel={n ? `${label}, ${n}` : label}
-                onPress={() => setTab(key)}
-                style={[styles.segmentButton, tab === key && styles.segmentButtonOn]}
-                testID={`team-tab-${key}`}
-              >
-                <Text style={[styles.segmentText, tab === key && styles.segmentTextOn]}>{n ? `${label} · ${n}` : label}</Text>
-              </Pressable>
-            );
-          })}
-          </View>
+          {supportStaff ? null : tabBar}
           {tab === "chats" ? chatsPane : updatesPane}
         </>
       )}
@@ -719,6 +775,8 @@ const styles = StyleSheet.create({
   lockedBody: { color: brandGroupChat.textSecondary, fontSize: 14, lineHeight: 20, textAlign: "center", marginBottom: space[2] },
   chipButton: { minHeight: 36, paddingHorizontal: space[4], borderRadius: radius.full, borderWidth: 1, borderColor: brandGroupChat.hairline, backgroundColor: brandGroupChat.surfaceRaised, alignItems: "center", justifyContent: "center" },
   chipButtonText: { color: brandGroupChat.textPrimary, fontSize: 13, fontWeight: "600" },
+  segmentWrap: { flexShrink: 0 },
+  hidden: { display: "none" },
   segment: { flexDirection: "row", margin: space[4], marginBottom: space[2], padding: 3, gap: 3, borderRadius: radius.md, backgroundColor: brandGroupChat.surface },
   segmentButton: { flex: 1, minHeight: 34, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
   segmentButtonOn: { backgroundColor: brandGroupChat.surfaceRaised },
