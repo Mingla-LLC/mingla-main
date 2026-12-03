@@ -346,6 +346,9 @@ function measure(id: string, os: string, version: number | string, keyboardHeigh
     };
     messagesEnglish.addMessagesEnglish();
     (require("../GroupChatPanel") as { setMessagesSupport: (m: unknown) => void }).setMessagesSupport(messagesEnglish);
+    // #4734: the loader also hands the panel the Host chat kit.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require("../GroupChatPanel") as { installGroupChatKit: (kit: unknown) => void }).installGroupChatKit(require("../../hostChat/kit"));
     /* eslint-enable @typescript-eslint/no-require-imports */
 
     let tree: { root: HostNode; unmount: () => void } | null = null;

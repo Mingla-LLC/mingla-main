@@ -40,6 +40,20 @@ const LOADERS: Record<string, string> = {
   "src/components/support/LazySupportScreens.tsx": "module.installSupportChatKit(kit)",
   "app/team/index.tsx": "module.installTeamChatKit(kit)",
   "app/messages/enquiry/[enquiryId].tsx": "module.installEnquiryChatKit(kit)",
+  "src/components/groupChat/LazyGroupChatPanel.tsx": "module.installGroupChatKit(kit)",
+  // Ari's chunk has four loaders (I-ARI-CHAT-ONE-CHUNK); its bubbles load the
+  // kit once themselves, for links only (D7).
+  "src/components/ari/ariChatKit.ts": "installAriChatKit(kit)",
+};
+
+/**
+ * Screens that keep their own list but draw message text, links and times
+ * with the kit: the guest chat (its list was already inverted, #2649) and Ari
+ * (links only, its own look, D7).
+ */
+const KIT_TEXT: Record<string, { holder: string; uses: string[] }> = {
+  "src/components/groupChat/GroupChatPanel.tsx": { holder: "groupChatKit()", uses: ["kit.HostChatText", "kit.chatTimeLabel", "kit.openHostChatLink"] },
+  "src/components/ari/ChatBubble.tsx": { holder: "useAriChatKit()", uses: ["kit.linkifyMessageText", "openAriChatLink("] },
 };
 
 const KIT_DIR = "src/components/hostChat";
@@ -69,6 +83,13 @@ describe("I-HOST-CHAT-ONE-KIT", () => {
     expect(text).not.toMatch(/scrollToEnd/);
     expect(text).not.toMatch(/import\s*\{[^}]*\bScrollView\b[^}]*\}\s*from\s*["'][^"']*SmartScrollView["']/);
     expect(text).not.toMatch(/<ScrollView[\s>]/);
+  });
+
+  test.each(Object.keys(KIT_TEXT))("%s draws message text and links with the kit, never a raw toLocaleString()", (file) => {
+    const text = code(read(file));
+    expect(text).toContain(KIT_TEXT[file].holder);
+    for (const use of KIT_TEXT[file].uses) expect(`${file}: ${text.includes(use)}`).toBe(`${file}: true`);
+    expect(text).not.toMatch(/toLocaleString\(/);
   });
 
   test("the kit itself never uses the keyboard-aware ScrollView or scrollToEnd", () => {

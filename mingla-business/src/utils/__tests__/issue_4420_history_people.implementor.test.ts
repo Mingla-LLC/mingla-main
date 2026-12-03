@@ -94,7 +94,8 @@ describe("#4420 Messages words go through the locale files", () => {
   test("the words load on intent, never in the boot chunk", () => {
     const lazy = source("src/components/groupChat/LazyGroupChatPanel.tsx");
     expect(lazy).toContain('import("../../i18n/brandMessagesEnglish")');
-    expect(lazy).toContain('Promise.all([import("./GroupChatPanel"), ensureMessagesEnglish()])');
+    // #4734: the Host chat kit loads in the same step.
+    expect(lazy).toContain('Promise.all([import("./GroupChatPanel"), ensureMessagesEnglish(), import("../hostChat/kit")])');
     expect(source("src/i18n/index.ts")).not.toContain("brandMessages");
   });
 });

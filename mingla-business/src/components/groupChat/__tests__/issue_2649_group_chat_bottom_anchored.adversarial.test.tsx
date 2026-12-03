@@ -189,6 +189,9 @@ const { act, create } = require("react-test-renderer") as {
 const { GroupChatPanel } = require("../GroupChatPanel") as {
   GroupChatPanel: React.ComponentType<{ eventId: string }>;
 };
+// #4734: LazyGroupChatPanel's loader hands the panel the Host chat kit before it mounts.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+(require("../GroupChatPanel") as { installGroupChatKit: (kit: unknown) => void }).installGroupChatKit(require("../../hostChat/kit"));
 
 // ───────────────────────────── tree utilities ───────────────────────────────
 interface JsonElement {
