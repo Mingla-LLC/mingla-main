@@ -598,7 +598,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
 // #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
 // #4737 brand custom links check (merged origin/main c45dbf9bfb, after #3281 20290101033281): listed 20290101054737 after 20281231014599 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar after #4720 in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "d58075d739c2acf6803c803328d62327f58220e266bdfaec2f8d1cf868462246";
+// #4737 rework: skipped 20290101054737 in the filtered #1931/#2117 replays (it patches ari_update_brand_context, whose #1023 body those lanes skip); re-sealed.
+export const BOOTSTRAP_SHA256 = "8901ee9edc0cad66346a4798b622bf0548d1ef9a3a3eed976caee745d9690275";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

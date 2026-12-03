@@ -855,7 +855,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
 // #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
 // #4737 brand custom links check: re-sealed after listing migration 20290101054737 and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "b83f49466b37384bf5d656569201655ace60f0de9b2727e2cef3fb08542d1a75";
+// #4737 rework: skipped 20290101054737 in the filtered #1931/#2117 replays (it patches ari_update_brand_context, whose #1023 body those lanes skip); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "763cdcf2bb84cf4d4630231d72b3be1761b8425859cbbfd4e875cbcc203ebcc5";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
