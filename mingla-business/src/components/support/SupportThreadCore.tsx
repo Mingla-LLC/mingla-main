@@ -258,9 +258,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   // Rework 2: Retry never posts twice and never drops a real message: it counts
   // a message as delivered only by identity (supportSendRetry.ts), reuses photos
   // already uploaded, and never posts into a teammate's chat (D13).
-  const live = useRef({ data, currentUserId });
-  live.current = { data, currentUserId };
-  const deliver = useMemo(() => {
+  const supportDeliver = useMemo(() => {
     const view = (read: ThreadData | undefined): SupportThreadView => ({
       ticketId: read?.ticket?.id ?? null,
       holderId: read?.holderId ?? null,
@@ -268,8 +266,6 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     });
     return createSupportDeliver({
       staffMode,
-      userId: () => live.current.currentUserId,
-      seen: () => view(live.current.data),
       reread: async () => view(await queryClient.fetchQuery({ queryKey: threadKey, queryFn: () => loadThread(ticketId, staffMode), staleTime: 0 })),
       upload: (id, image, note) => uploadSupportImage(id, image, { isInternal: note }),
       // #3720: support-send owns insert + last_message_at + audit + push.
@@ -284,6 +280,13 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       },
     });
   }, [staffMode, refresh, queryClient, threadKey, ticketId]);
+  const deliver = useCallback(
+    // `key` is this message's requestKey: every try of one message shares it, so
+    // a Retry finds its first try. The holderId check runs inside, on each try.
+    async (payload: SupportOutboxPayload, key: string): Promise<string | null> =>
+      supportDeliver(payload, key, { ticketId: data?.ticket?.id ?? null, holderId: data?.holderId ?? null, messages: data?.messages ?? [] }, currentUserId),
+    [supportDeliver, data, currentUserId],
+  );
   const arrivedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
   const outbox = kit.useHostChatOutbox<SupportOutboxPayload>(deliver, arrivedIds);
   const shown = useMemo(

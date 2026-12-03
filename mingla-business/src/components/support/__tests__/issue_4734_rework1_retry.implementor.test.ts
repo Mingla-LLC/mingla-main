@@ -72,10 +72,8 @@ function fakeServer(options: { staffMode?: boolean } = {}) {
     if (outcome === "lost_reply") throw new Error("network");
     return id;
   });
-  const deliver = createSupportDeliver({
+  const supportDeliver = createSupportDeliver({
     staffMode: options.staffMode ?? false,
-    userId: () => ME,
-    seen: () => view(state.cache),
     reread,
     upload,
     send,
@@ -84,6 +82,8 @@ function fakeServer(options: { staffMode?: boolean } = {}) {
     },
     failed: async () => false,
   });
+  // As SupportThreadCore does: each try gets the screen's cached read and who I am.
+  const deliver = (payload: SupportOutboxPayload, key: string): Promise<string | null> => supportDeliver(payload, key, view(state.cache), ME);
   return { messages, state, reread, upload, send, deliver };
 }
 

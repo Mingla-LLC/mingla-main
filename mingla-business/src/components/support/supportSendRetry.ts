@@ -76,9 +76,6 @@ export interface SupportThreadView {
 
 export interface SupportDeliverDeps {
   staffMode: boolean;
-  userId: () => string | null;
-  /** The thread as this screen last read it (no network). */
-  seen: () => SupportThreadView;
   /** Reads the thread from the server again; rejects when it cannot. */
   reread: () => Promise<SupportThreadView>;
   upload: (ticketId: string, image: SupportPickedImage, note: boolean) => Promise<string>;
@@ -97,18 +94,23 @@ interface SupportTry {
   posted: boolean;
 }
 
+/** Sends one outbox item; `seen` is the thread as the screen last read it (no network). */
+export type SupportDeliver = (
+  payload: SupportOutboxPayload,
+  key: string,
+  seen: SupportThreadView,
+  userId: string | null,
+) => Promise<string | null>;
+
 /**
- * The outbox `deliver` for a support thread. It keeps each try (by outbox key)
- * and the claimed ids between calls, so make it once per screen.
+ * The support `deliver`. It keeps each try (by outbox key) and the claimed ids
+ * between calls, so make it once per screen.
  */
-export function createSupportDeliver(
-  deps: SupportDeliverDeps,
-): (payload: SupportOutboxPayload, key: string) => Promise<string | null> {
+export function createSupportDeliver(deps: SupportDeliverDeps): SupportDeliver {
   const tries = new Map<string, SupportTry>();
   const claimed = new Set<string>();
-  return async (payload, key) => {
-    const userId = deps.userId();
-    let view = deps.seen();
+  return async (payload, key, seen, userId) => {
+    let view = seen;
     const earlier = tries.get(key);
     if (earlier?.posted) {
       // The first try may have reached the server with its reply lost.
