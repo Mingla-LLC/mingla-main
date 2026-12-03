@@ -1,0 +1,143 @@
+// Ari multi-model — what the Claude and OpenAI adapters share: credentials,
+// the error shape agent-chat already understands, effort and output sizing,
+// and the idle pulse that keeps the live stream warm.
+
+import type { GeminiError } from "./agentGemini.ts";
+import type { AiProvider } from "./aiModels.ts";
+
+export type AriProviderErrorKind = GeminiError["kind"] | "refusal";
+
+export interface AriProviderError extends Error {
+  kind: AriProviderErrorKind;
+  provider: AiProvider;
+  status?: number;
+  detail?: string;
+}
+
+export function ariProviderError(
+  provider: AiProvider,
+  kind: AriProviderErrorKind,
+  message: string,
+  extra: { status?: number; detail?: string } = {},
+): AriProviderError {
+  const error = new Error(message) as AriProviderError;
+  error.kind = kind;
+  error.provider = provider;
+  if (extra.status !== undefined) error.status = extra.status;
+  if (extra.detail !== undefined) error.detail = extra.detail;
+  return error;
+}
+
+// ── Credentials ────────────────────────────────────────────────────────────
+//
+// OpenAI: OPENAI_API_KEY is already a governed secret (content moderation,
+// curated experiences, the API-health probe), so routing a job to OpenAI adds
+// no secret.
+//
+// Anthropic: there is deliberately NO key read yet. A Claude key would be a
+// new Supabase secret; the standing hold in AGENTS.md says none is added
+// without Seth's go, and the manifest sits at its approved ceiling. Until he
+// approves it, every Claude entry in a routing chain is skipped and the chain
+// falls through to its next model. Turning Claude on is: Seth approves the
+// name, the secret is set and declared in supabase/secrets.manifest.json and
+// the function env contract, and this function reads it.
+
+let testCredentials: Partial<Record<AiProvider, string | null>> | null = null;
+
+/** Tests only: stand in for the deployed secrets. Pass null to clear. */
+export function setAriProviderCredentialsForTest(
+  credentials: Partial<Record<AiProvider, string | null>> | null,
+): void {
+  testCredentials = credentials;
+}
+
+export function ariProviderApiKey(provider: AiProvider): string | null {
+  if (testCredentials && provider in testCredentials) {
+    return testCredentials[provider] ?? null;
+  }
+  if (provider === "openai") {
+    const key = Deno.env.get("OPENAI_API_KEY")?.trim();
+    return key ? key : null;
+  }
+  return null;
+}
+
+// ── Effort and output size ─────────────────────────────────────────────────
+
+/**
+ * Ari's difficulty router speaks Gemini thinking levels (#4637). Neither
+ * other provider has a "minimal": quick turns run at their lowest effort that
+ * still reasons, and each step up follows the router.
+ */
+export function ariProviderEffort(
+  thinkingLevel: "minimal" | "low" | "medium" | undefined,
+): "low" | "medium" | "high" {
+  if (thinkingLevel === "medium") return "high";
+  if (thinkingLevel === "low") return "medium";
+  return "low";
+}
+
+/**
+ * Gemini's output cap is the visible answer size (≤ 3,000 tokens). On Claude
+ * and OpenAI reasoning tokens count against the same cap, so the visible
+ * budget gets reasoning headroom on top; too low a cap cuts the answer off
+ * mid-sentence, which costs a retry. Spend stays bounded by the per-day budget
+ * in the routing row.
+ */
+export const ARI_PROVIDER_REASONING_HEADROOM_TOKENS = 8_000;
+
+export function ariProviderMaxOutputTokens(
+  visibleCap: number | undefined,
+): number {
+  const visible = Math.max(
+    1,
+    Math.min(3_000, Math.floor(visibleCap ?? 1_500)),
+  );
+  return visible + ARI_PROVIDER_REASONING_HEADROOM_TOKENS;
+}
+
+// ── Idle pulse ─────────────────────────────────────────────────────────────
+
+/**
+ * Call `onPulse` whenever nothing has arrived for 700 ms, matching the Gemini
+ * stream reader, so the host's waiting state keeps moving on every provider.
+ * Returns `touch` (call on every chunk) and `stop` (always call in finally).
+ */
+export function startIdlePulse(
+  onPulse: (() => void | Promise<void>) | undefined,
+): { touch: () => void; stop: () => void } {
+  if (!onPulse) return { touch: () => {}, stop: () => {} };
+  let last = Date.now();
+  const timer = setInterval(() => {
+    if (Date.now() - last >= 700) {
+      last = Date.now();
+      void Promise.resolve().then(onPulse).catch(() => undefined);
+    }
+  }, 250);
+  return {
+    touch: () => {
+      last = Date.now();
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
+/** Chunks may be async; keep them in order without blocking the reader. */
+export function orderedChunkSink(
+  onTextChunk: ((chunk: string) => void | Promise<void>) | undefined,
+): { push: (chunk: string) => void; drain: () => Promise<void> } {
+  let chain: Promise<void> = Promise.resolve();
+  let failure: unknown = null;
+  return {
+    push: (chunk: string) => {
+      if (!onTextChunk || !chunk) return;
+      chain = chain.then(() => onTextChunk(chunk)).catch((error) => {
+        failure ??= error;
+      });
+    },
+    drain: async () => {
+      await chain;
+      if (failure) throw failure;
+    },
+  };
+}

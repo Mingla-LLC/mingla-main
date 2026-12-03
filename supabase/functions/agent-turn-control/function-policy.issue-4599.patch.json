@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4599",
+  "target": {
+    "kind": "function",
+    "name": "agent-turn-control"
+  },
+  "basePolicySha256": "708420a591980dccaea36c413e7b3ff1d615b7491930eb5f17ded97ea988d464",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "OPENAI_API_KEY",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "9a242ccdbe2004af1e48f95633c31ebc3dae12fdb6d25fd490c81b9f653d022e",
+  "reason": "Issue #4599 Ari multi-model routing: a job's model chain may name an OpenAI model, read through _shared/ariProviderCommon.ts from the existing OPENAI_API_KEY secret. Optional: unset, OpenAI entries are skipped and the chain falls through to Gemini."
+}

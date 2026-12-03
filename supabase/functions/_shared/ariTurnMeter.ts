@@ -8,6 +8,8 @@ import {
   GEMINI_PRICING_VERSION,
 } from "./geminiModel.ts";
 import type { GeminiUsage } from "./agentGemini.ts";
+import { AI_MODELS_PRICING_VERSION, type AiProvider } from "./aiModels.ts";
+import type { AriModelRouting } from "./ariModelRouting.ts";
 
 export type AriRouteTier = "quick" | "considered" | "deep";
 export type AriStreamMode = "streamed" | "buffered" | "none";
@@ -69,6 +71,14 @@ export class AriTurnMeter {
   private cachedInputTokens = 0;
   private thinkingTokens = 0;
   private modelCalls = 0;
+  // Ari multi-model: tokens billed at the Gemini rate card vs calls whose
+  // adapter priced them exactly (Claude, OpenAI). Totals above stay inclusive.
+  private geminiPricedInputTokens = 0;
+  private geminiPricedOutputTokens = 0;
+  private providerCostMicros = 0;
+  private multiProviderPriced = false;
+  private modelRouting: AriModelRouting | null = null;
+  private answerProvider: AiProvider | null = null;
   private readonly phaseMs = new Map<string, number>();
   private readonly phaseStartedAt = new Map<string, number>();
   private firstProgressMs: number | null = null;
@@ -91,10 +101,42 @@ export class AriTurnMeter {
   }
 
   addModelUsage(usage: GeminiUsage | null | undefined): void {
-    this.inputTokens += nonnegativeInteger(usage?.prompt_tokens);
-    this.outputTokens += nonnegativeInteger(usage?.completion_tokens);
+    const input = nonnegativeInteger(usage?.prompt_tokens);
+    const output = nonnegativeInteger(usage?.completion_tokens);
+    const thinking = nonnegativeInteger(usage?.thinking_tokens);
+    this.inputTokens += input;
+    this.outputTokens += output;
     this.cachedInputTokens += nonnegativeInteger(usage?.cached_input_tokens);
-    this.thinkingTokens += nonnegativeInteger(usage?.thinking_tokens);
+    this.thinkingTokens += thinking;
+    if (
+      usage?.provider && usage.provider !== "gemini" &&
+      typeof usage.cost_micros === "number"
+    ) {
+      this.providerCostMicros += nonnegativeInteger(usage.cost_micros);
+      this.multiProviderPriced = true;
+    } else {
+      this.geminiPricedInputTokens += input;
+      this.geminiPricedOutputTokens += output + thinking;
+    }
+  }
+
+  /** Ari multi-model: this turn's per-job model chains (null = Gemini only). */
+  setModelRouting(routing: AriModelRouting | null): void {
+    this.modelRouting = routing;
+  }
+
+  modelRoutingForTurn(): AriModelRouting | null {
+    return this.modelRouting;
+  }
+
+  /** Record which provider wrote the turn's latest answer. */
+  noteAnswerProvider(provider: AiProvider | null | undefined): void {
+    this.answerProvider = provider ?? "gemini";
+  }
+
+  /** Who wrote the latest answer; the claim check routes away from it. */
+  latestAnswerProvider(): AiProvider | null {
+    return this.answerProvider;
   }
 
   startPhase(name: string): void {
@@ -162,10 +204,9 @@ export class AriTurnMeter {
   }): AriTurnMeterSnapshot {
     for (const name of [...this.phaseStartedAt.keys()]) this.endPhase(name);
     const estimatedCostMicros = Math.ceil(
-      this.inputTokens * GEMINI_INPUT_MICROUSD_PER_TOKEN +
-        (this.outputTokens + this.thinkingTokens) *
-          GEMINI_OUTPUT_MICROUSD_PER_TOKEN,
-    );
+      this.geminiPricedInputTokens * GEMINI_INPUT_MICROUSD_PER_TOKEN +
+        this.geminiPricedOutputTokens * GEMINI_OUTPUT_MICROUSD_PER_TOKEN,
+    ) + this.providerCostMicros;
     const answerReadyMs = this.answerReadyMs;
     const firstWordShownMs = this.firstWordShownMs;
     const runtimeKeys = new Set([
@@ -182,7 +223,11 @@ export class AriTurnMeter {
       thinking_tokens: this.thinkingTokens,
       model_calls: this.modelCalls,
       estimated_cost_micros: estimatedCostMicros,
-      pricing_version: GEMINI_PRICING_VERSION,
+      // A turn priced only on the Gemini card keeps its historical label, so
+      // every existing row and query reads the same as before.
+      pricing_version: this.multiProviderPriced
+        ? `${GEMINI_PRICING_VERSION}+${AI_MODELS_PRICING_VERSION}`
+        : GEMINI_PRICING_VERSION,
       phase_ms: Object.fromEntries(
         [...this.phaseMs.entries()].sort(([a], [b]) => a.localeCompare(b)),
       ),

@@ -1,0 +1,614 @@
+// MINGLA-INVARIANT: I-ARI-MODEL-CHAIN-ENDS-ON-GEMINI | Ari multi-model | Every routed Ari job's model chain ends on the pinned Gemini model, a chain names only models on the closed list in aiModels.ts, a job with no chain makes today's Gemini call unchanged, a failed or ineligible provider hands the call to the next model, and the turn's own deadline is never failed over.
+
+import {
+  assert,
+  assertEquals,
+  assertRejects,
+} from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { callGemini, callGeminiStructured } from "../agentGemini.ts";
+import type { GeminiContentMessage } from "../agentGemini.ts";
+import { aiCallCostMicros, aiModelSpec } from "../aiModels.ts";
+import { callAnthropicAri } from "../ariAnthropic.ts";
+import {
+  ariGeminiRouteOptions,
+  ariRoutingConfig,
+} from "../ariDifficultyRouting.ts";
+import {
+  ARI_GEMINI_DEFAULT_TARGET,
+  ariClaimCheckChain,
+  ariModelChain,
+  parseAriModelRouting,
+} from "../ariModelRouting.ts";
+import { setAriProviderCredentialsForTest } from "../ariProviderCommon.ts";
+import {
+  NEUTRAL_CONTINUE_TEXT,
+  toNeutralTranscript,
+  toProviderJsonSchema,
+} from "../ariProviderTranscript.ts";
+import { AriTurnMeter } from "../ariTurnMeter.ts";
+import { GEMINI_MODEL_ID } from "../geminiModel.ts";
+
+const OPENAI = { provider: "openai" as const, model: "gpt-6.2-sol" };
+const CLAUDE = { provider: "anthropic" as const, model: "claude-opus-5-5" };
+
+const TOOLS = [{
+  name: "list_events",
+  description: "List the brand's events.",
+  parameters: {
+    type: "OBJECT",
+    properties: { limit: { type: "INTEGER", minimum: 1, maximum: 50 } },
+  },
+}];
+
+const USER_ONLY: GeminiContentMessage[] = [{
+  role: "user",
+  parts: [{ text: "What's my next event?" }],
+}];
+
+// ── fetch stub ──────────────────────────────────────────────────────────────
+
+interface Seen {
+  url: string;
+  body: Record<string, unknown>;
+  headers: Headers;
+}
+
+function urlOf(input: RequestInfo | URL): string {
+  return input instanceof Request ? input.url : String(input);
+}
+
+async function withFetch(
+  handler: (url: string, body: Record<string, unknown>) => Response,
+  run: (seen: Seen[]) => Promise<void>,
+): Promise<void> {
+  const original = globalThis.fetch;
+  const seen: Seen[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = urlOf(input);
+    const raw = init?.body ??
+      (input instanceof Request ? await input.text() : "");
+    const body = typeof raw === "string" && raw ? JSON.parse(raw) : {};
+    seen.push({ url, body, headers: new Headers(init?.headers) });
+    if (init?.signal?.aborted) throw init.signal.reason;
+    return handler(url, body);
+  }) as typeof fetch;
+  Deno.env.set("GEMINI_API_KEY_ARI", "test-gemini-key");
+  try {
+    await run(seen);
+  } finally {
+    globalThis.fetch = original;
+    setAriProviderCredentialsForTest(null);
+  }
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+const geminiOk = () =>
+  json({
+    candidates: [{
+      content: { parts: [{ text: "From Gemini." }] },
+      finishReason: "STOP",
+    }],
+    usageMetadata: {
+      promptTokenCount: 10,
+      candidatesTokenCount: 4,
+      totalTokenCount: 14,
+    },
+  });
+
+function openAIText(text: string): Response {
+  return json({
+    model: "gpt-6.2-sol",
+    status: "completed",
+    output: [
+      { type: "reasoning" },
+      { type: "message", content: [{ type: "output_text", text }] },
+    ],
+    usage: {
+      input_tokens: 1_000,
+      input_tokens_details: { cached_tokens: 400 },
+      output_tokens: 300,
+      output_tokens_details: { reasoning_tokens: 200 },
+      total_tokens: 1_300,
+    },
+  });
+}
+
+// ── routing config ─────────────────────────────────────────────────────────
+
+Deno.test("multi-model: no models key keeps every job on today's Gemini call", () => {
+  assertEquals(parseAriModelRouting(undefined), null);
+  assertEquals(parseAriModelRouting({}), null);
+  const config = ariRoutingConfig({ daily_budget_micros: 5 });
+  assertEquals(config.models, null);
+  // Byte-identical options: no modelChain key at all.
+  assertEquals(ariGeminiRouteOptions("deep", config), {
+    thinkingLevel: "medium",
+    maxOutputTokens: 3_000,
+  });
+  assertEquals(ariModelChain("intent", config.models), undefined);
+  assertEquals(ariClaimCheckChain(config.models, "gemini"), undefined);
+});
+
+Deno.test("multi-model: unknown models are dropped and every chain ends on Gemini", () => {
+  const routing = parseAriModelRouting({
+    answer_deep: [
+      "anthropic:claude-opus-5-5",
+      "openai:gpt-9-imaginary",
+      "evil:anything",
+      "anthropic:claude-opus-5-5",
+      "openai:gpt-6.2-sol",
+      "openai:gpt-6.2-astra",
+      "openai:gpt-6-luna",
+    ],
+    intent: ["gemini:not-a-pinned-model"],
+  });
+  assert(routing);
+  // Duplicates and unknowns dropped, capped at three, Gemini appended.
+  assertEquals(ariModelChain("answer_deep", routing), [
+    CLAUDE,
+    OPENAI,
+    { provider: "openai", model: "gpt-6.2-astra" },
+    ARI_GEMINI_DEFAULT_TARGET,
+  ]);
+  // A job whose only entries were invalid is not routed.
+  assertEquals(ariModelChain("intent", routing), undefined);
+  // A chain that is just the pinned Gemini model is the default path.
+  assertEquals(
+    ariModelChain(
+      "answer_quick",
+      parseAriModelRouting({ answer_quick: [`gemini:${GEMINI_MODEL_ID}`] }),
+    ),
+    undefined,
+  );
+});
+
+Deno.test("multi-model: guest drafts use the writer chain; tiers use their own", () => {
+  const config = ariRoutingConfig({
+    models: {
+      answer_considered: ["openai:gpt-6.2-sol"],
+      guest_draft: ["anthropic:claude-opus-5-5"],
+    },
+  });
+  assertEquals(
+    ariGeminiRouteOptions("considered", config, ["guest_draft"]).modelChain,
+    [CLAUDE, ARI_GEMINI_DEFAULT_TARGET],
+  );
+  assertEquals(
+    ariGeminiRouteOptions("considered", config, ["money_math"]).modelChain,
+    [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+  );
+  assertEquals(ariGeminiRouteOptions("quick", config).modelChain, undefined);
+});
+
+Deno.test("multi-model: cross_check moves a different provider to the front", () => {
+  const routing = parseAriModelRouting({
+    claim_check: ["anthropic:claude-sonnet-5-5", "openai:gpt-6.2-sol"],
+    cross_check: true,
+  });
+  const sonnet = { provider: "anthropic", model: "claude-sonnet-5-5" };
+  // Claude answered → OpenAI checks first.
+  assertEquals(ariClaimCheckChain(routing, "anthropic"), [
+    OPENAI,
+    sonnet,
+    ARI_GEMINI_DEFAULT_TARGET,
+  ]);
+  // Gemini answered → the configured order already starts elsewhere.
+  assertEquals(ariClaimCheckChain(routing, "gemini"), [
+    sonnet,
+    OPENAI,
+    ARI_GEMINI_DEFAULT_TARGET,
+  ]);
+  // cross_check alone: Claude answered, Gemini (another family) checks.
+  assertEquals(
+    ariClaimCheckChain(parseAriModelRouting({ cross_check: true }), "openai"),
+    undefined,
+  );
+});
+
+// ── transcript ─────────────────────────────────────────────────────────────
+
+Deno.test("multi-model: calls pair with results; anything unpaired becomes words", () => {
+  const turns = toNeutralTranscript([
+    // Orphan result at the head of a slid window.
+    {
+      role: "user",
+      parts: [{ functionResponse: { name: "old", response: { a: 1 } } }],
+    },
+    { role: "user", parts: [{ text: "Show events" }] },
+    {
+      role: "model",
+      parts: [
+        {
+          functionCall: { name: "list_events", args: { limit: 2 } },
+          thoughtSignature: "sig",
+        },
+        { functionCall: { name: "never_answered", args: {} } },
+      ],
+    },
+    // agent-chat appends each observation as its own user turn.
+    {
+      role: "user",
+      parts: [{
+        functionResponse: { name: "list_events", response: { events: [] } },
+      }],
+    },
+    { role: "model", parts: [{ text: "You have none." }] },
+  ], "call_");
+  assertEquals(turns.map((turn) => turn.role), [
+    "user",
+    "assistant",
+    "user",
+    "assistant",
+    "user",
+  ]);
+  assertEquals(turns[0].parts[0].kind, "text"); // the orphan, in words
+  assertEquals(turns[1].parts[0], {
+    kind: "call",
+    // The orphan and "Show events" merge into one user turn, so the model
+    // turn is index 1.
+    id: "call_1_0",
+    name: "list_events",
+    args: { limit: 2 },
+  });
+  assertEquals(turns[1].parts[1].kind, "text"); // unanswered call, in words
+  assertEquals(turns[2].parts[0], {
+    kind: "result",
+    id: "call_1_0",
+    name: "list_events",
+    response: { events: [] },
+  });
+  // Ends on a user turn: current Claude models reject a trailing assistant turn.
+  assertEquals(turns.at(-1)?.parts, [{
+    kind: "text",
+    text: NEUTRAL_CONTINUE_TEXT,
+  }]);
+});
+
+Deno.test("multi-model: Gemini schemas become standard JSON Schema", () => {
+  assertEquals(
+    toProviderJsonSchema({
+      type: "OBJECT",
+      propertyOrdering: ["a"],
+      properties: {
+        a: { type: "STRING", nullable: true, enum: ["x"], maxLength: 4 },
+        b: { type: "ARRAY", items: { type: "OBJECT" }, maxItems: "3" },
+      },
+      required: ["a"],
+    }, { closeObjects: true }),
+    {
+      type: "object",
+      properties: {
+        a: { type: ["string", "null"], enum: ["x", null] },
+        b: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["a"],
+      additionalProperties: false,
+    },
+  );
+});
+
+// ── cost ───────────────────────────────────────────────────────────────────
+
+Deno.test("multi-model: cost prices cached, written and output tokens separately", () => {
+  const opus = aiModelSpec("anthropic", "claude-opus-5-5")!;
+  // 1,000 plain × 4 + 2,000 cached × 0.2 + 500 written × 5 + 100 out × 20
+  assertEquals(
+    aiCallCostMicros(opus, {
+      inputTokens: 3_500,
+      cachedInputTokens: 2_000,
+      cacheWriteTokens: 500,
+      outputTokens: 100,
+    }),
+    4_000 + 400 + 2_500 + 2_000,
+  );
+  assertEquals(aiModelSpec("openai", "gpt-unknown"), null);
+});
+
+Deno.test("multi-model: the turn meter adds exact provider cost to Gemini's", () => {
+  const meter = new AriTurnMeter({ now: () => 0 });
+  meter.addModelUsage({
+    prompt_tokens: 1_000,
+    completion_tokens: 100,
+    total_tokens: 1_100,
+  });
+  const geminiOnly = meter.snapshot({ attemptStatus: "completed" });
+  meter.addModelUsage({
+    prompt_tokens: 5_000,
+    completion_tokens: 10,
+    total_tokens: 5_010,
+    provider: "openai",
+    model: "gpt-6.2-sol",
+    cost_micros: 777,
+  });
+  const mixed = meter.snapshot({ attemptStatus: "completed" });
+  assertEquals(
+    mixed.estimated_cost_micros,
+    geminiOnly.estimated_cost_micros + 777,
+  );
+  assertEquals(mixed.input_tokens, 6_000);
+  assert(mixed.pricing_version.includes("+ai-models-"));
+  assert(!geminiOnly.pricing_version.includes("+"));
+});
+
+// ── router ─────────────────────────────────────────────────────────────────
+
+Deno.test("multi-model: OpenAI answers its job through the Responses API", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(() => openAIText("From OpenAI."), async (seen) => {
+    const result = await callGemini({
+      systemPrompt: "You are Ari.",
+      contents: USER_ONLY,
+      tools: TOOLS,
+      modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      thinkingLevel: "low",
+    });
+    assertEquals(result.textResponse, "From OpenAI.");
+    assertEquals(result.provider, "openai");
+    assertEquals(seen.length, 1);
+    assertEquals(seen[0].url, "https://api.openai.com/v1/responses");
+    assertEquals(seen[0].headers.get("authorization"), "Bearer test-openai");
+    const body = seen[0].body;
+    assertEquals(body.model, "gpt-6.2-sol");
+    assertEquals(body.store, false);
+    assertEquals(body.instructions, "You are Ari.");
+    assertEquals(body.tool_choice, "auto");
+    assertEquals(body.reasoning, { effort: "medium" });
+    assertEquals(
+      (body.tools as Array<{ parameters: unknown }>)[0].parameters,
+      { type: "object", properties: { limit: { type: "integer" } } },
+    );
+    // 600 plain × 2 + 400 cached × 0.1 + 300 out × 10
+    assertEquals(result.usage.cost_micros, 1_200 + 40 + 3_000);
+    assertEquals(result.usage.thinking_tokens, 200);
+  });
+});
+
+Deno.test("multi-model: a failing provider hands over to Gemini", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? json({ error: { code: "server_error" } }, 500)
+        : geminiOk(),
+    async (seen) => {
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      assertEquals(result.textResponse, "From Gemini.");
+      assertEquals(result.provider, undefined);
+      assertEquals(seen.map((call) => new URL(call.url).host), [
+        "api.openai.com",
+        "generativelanguage.googleapis.com",
+      ]);
+    },
+  );
+});
+
+Deno.test("multi-model: an unconfigured or unfit provider is skipped, never called", async () => {
+  // No Claude key exists until Seth approves the secret: skipped.
+  setAriProviderCredentialsForTest({ openai: null });
+  await withFetch(() => geminiOk(), async (seen) => {
+    await callGemini({
+      systemPrompt: "s",
+      contents: USER_ONLY,
+      tools: TOOLS,
+      modelChain: [CLAUDE, OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(seen.length, 1);
+    assert(seen[0].url.includes("generativelanguage"));
+  });
+  // A forced tool call never goes to Claude, which rejects forced tool choice.
+  setAriProviderCredentialsForTest({ anthropic: "test-claude" });
+  await withFetch(() => geminiOk(), async (seen) => {
+    await callGemini({
+      systemPrompt: "s",
+      contents: USER_ONLY,
+      tools: TOOLS,
+      allowedFunctionNames: ["list_events"],
+      modelChain: [CLAUDE, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(seen.length, 1);
+    assert(seen[0].url.includes("generativelanguage"));
+  });
+  // An attachment type OpenAI cannot read stays on Gemini.
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(() => geminiOk(), async (seen) => {
+    await callGemini({
+      systemPrompt: "s",
+      contents: [{
+        role: "user",
+        parts: [{ text: "listen" }, {
+          inlineData: { mimeType: "audio/mpeg", data: "AAAA" },
+        }],
+      }],
+      tools: TOOLS,
+      modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(seen.length, 1);
+    assert(seen[0].url.includes("generativelanguage"));
+  });
+});
+
+Deno.test("multi-model: the turn's own deadline is not failed over", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(() => openAIText("late"), async (seen) => {
+    const signal = AbortSignal.abort(
+      new DOMException("Ari model deadline", "TimeoutError"),
+    );
+    const error = await assertRejects(() =>
+      callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        signal,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      })
+    );
+    // meteredAnswerCall's quick-tier retry keys on exactly this error.
+    assert(error instanceof DOMException && error.name === "TimeoutError");
+    assert(seen.every((call) => !call.url.includes("generativelanguage")));
+  });
+});
+
+Deno.test("multi-model: streamed words from a failed provider are discarded", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  const sse =
+    'data: {"type":"response.output_text.delta","delta":"Half an ans"}\n\n' +
+    'data: {"type":"response.failed","response":{"status":"failed","error":{"code":"server_error"}}}\n\n';
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? new Response(sse, {
+          headers: { "content-type": "text/event-stream" },
+        })
+        : new Response(
+          'data: {"candidates":[{"content":{"parts":[{"text":"Whole answer."}]},"finishReason":"STOP"}]}\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    async () => {
+      const chunks: string[] = [];
+      let retries = 0;
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+        onTextChunk: (chunk) => {
+          chunks.push(chunk);
+        },
+        onStreamRetry: () => {
+          retries++;
+        },
+      });
+      assertEquals(chunks, ["Half an ans", "Whole answer."]);
+      assertEquals(retries, 1);
+      assertEquals(result.textResponse, "Whole answer.");
+    },
+  );
+});
+
+Deno.test("multi-model: structured checks route and fall back too", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(() => openAIText('{"claims":[]}'), async (seen) => {
+    const result = await callGeminiStructured({
+      systemPrompt: "check",
+      contents: USER_ONLY,
+      responseSchema: {
+        type: "OBJECT",
+        properties: { claims: { type: "ARRAY", items: { type: "STRING" } } },
+      },
+      modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(result.value, { claims: [] });
+    assertEquals(result.usage.provider, "openai");
+    const format = (seen[0].body.text as { format: { type: string } }).format;
+    assertEquals(format.type, "json_schema");
+  });
+});
+
+// ── Claude adapter ─────────────────────────────────────────────────────────
+
+Deno.test("multi-model: the Claude request follows the current Opus rules", async () => {
+  const seen: Seen[] = [];
+  const stub = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    await Promise.resolve();
+    seen.push({
+      url: urlOf(input),
+      body: JSON.parse(String(init?.body ?? "{}")),
+      headers: new Headers(init?.headers),
+    });
+    return json({
+      id: "msg_1",
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
+      content: [
+        { type: "thinking", thinking: "", signature: "x" },
+        {
+          type: "tool_use",
+          id: "toolu_1",
+          name: "list_events",
+          input: { limit: 3 },
+        },
+      ],
+      stop_reason: "tool_use",
+      stop_details: null,
+      usage: {
+        input_tokens: 100,
+        output_tokens: 50,
+        cache_read_input_tokens: 1_000,
+        cache_creation_input_tokens: 0,
+        output_tokens_details: { thinking_tokens: 30 },
+      },
+    });
+  }) as typeof fetch;
+  const result = await callAnthropicAri({ apiKey: "k", fetch: stub }, {
+    model: "claude-opus-5-5",
+    systemPrompt: "You are Ari.",
+    contents: USER_ONLY,
+    tools: TOOLS,
+    thinkingLevel: "medium",
+    maxOutputTokens: 3_000,
+  });
+  assertEquals(result.toolCall, { name: "list_events", args: { limit: 3 } });
+  assertEquals(result.provider, "anthropic");
+  const body = seen[0].body;
+  assert(
+    seen[0].url.endsWith("/v1/messages?beta=true") ||
+      seen[0].url.endsWith("/v1/messages"),
+  );
+  assertEquals(body.model, "claude-opus-5-5");
+  assertEquals("temperature" in body, false);
+  assertEquals("thinking" in body, false);
+  assertEquals(body.output_config, { effort: "high" });
+  assertEquals(body.tool_choice, { type: "auto" });
+  assertEquals(body.fallbacks, "default");
+  assert(
+    (seen[0].headers.get("anthropic-beta") ?? "").includes(
+      "server-side-fallback-2026-07-01",
+    ),
+  );
+  assertEquals(body.max_tokens, 3_000 + 8_000);
+  // 100 plain × 4 + 1,000 cached × 0.2 + 50 out × 20
+  assertEquals(result.usage.cost_micros, 400 + 200 + 1_000);
+  assertEquals(result.usage.thinking_tokens, 30);
+});
+
+Deno.test("multi-model: a Claude refusal is a failover, not an answer", async () => {
+  const stub = (() =>
+    Promise.resolve(json({
+      id: "msg_2",
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
+      content: [{ type: "text", text: "" }],
+      stop_reason: "refusal",
+      stop_details: { type: "refusal", category: null, explanation: null },
+      usage: { input_tokens: 1, output_tokens: 0 },
+    }))) as typeof fetch;
+  const error = await assertRejects(() =>
+    callAnthropicAri({ apiKey: "k", fetch: stub }, {
+      model: "claude-haiku-5-5",
+      systemPrompt: "s",
+      contents: USER_ONLY,
+      tools: [],
+    })
+  );
+  assertEquals((error as { kind?: string }).kind, "refusal");
+});

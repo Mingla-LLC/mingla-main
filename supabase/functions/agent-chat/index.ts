@@ -83,6 +83,10 @@ import {
   shouldRetryAriAtQuick,
 } from "../_shared/ariDifficultyRouting.ts";
 import {
+  ariClaimCheckChain,
+  ariModelChain,
+} from "../_shared/ariModelRouting.ts";
+import {
   ARI_PACE_LEGACY_HOLD_KEY,
   ariPaceFloorMs,
   ariPaceTurnKind,
@@ -1048,10 +1052,12 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
         turnDeadlineMs: ARI_TURN_DEADLINE_MS,
       }).canRetry;
     try {
-      return await meteredModelCall(
+      const result = await meteredModelCall(
         args.meter,
         () => args.call(signal, canRetry, false),
       );
+      args.meter.noteAnswerProvider(result.usage.provider);
+      return result;
     } catch (error) {
       if (
         !shouldRetryAriAtQuick({
@@ -1066,7 +1072,7 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
       });
       args.meter.setRouteTier("quick");
       args.onQuickFallback?.();
-      return await meteredModelCall(
+      const result = await meteredModelCall(
         args.meter,
         () =>
           args.call(
@@ -1075,6 +1081,8 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
             true,
           ),
       );
+      args.meter.noteAnswerProvider(result.usage.provider);
+      return result;
     }
   } finally {
     args.meter.endPhase(args.phase);
@@ -2671,6 +2679,10 @@ async function handle(req: Request): Promise<Response> {
   currentAriSseSession()?.enableTransport(w2StreamOn);
   legacyPaceHoldOn = legacyPaceHold.on;
   routeConfig = ariRoutingConfig(w2Routing.config);
+  // Ari multi-model: per-job model chains apply only while the routing
+  // switch is on for this brand; off keeps every call on Gemini.
+  if (!w2RoutingOn) routeConfig = { ...routeConfig, models: null };
+  turnMeter.setModelRouting(routeConfig.models);
   answerRouteOptions = ariGeminiRouteOptions("quick", routeConfig);
   const batchEnabled = w1Batch.on && ariUiCapabilities?.features?.batch === 1;
   if (understandFirst) {
@@ -3405,6 +3417,7 @@ async function handle(req: Request): Promise<Response> {
             contents: request.contents,
             responseSchema: request.schema,
             signal: request.signal,
+            modelChain: ariModelChain("intent", routeConfig.models),
           }).then((result) => {
             turnMeter.addModelUsage(result.usage);
             return result;
@@ -3441,7 +3454,11 @@ async function handle(req: Request): Promise<Response> {
       });
       turnMeter.setRouteTier(capped.tier);
       selectedRouteTier = capped.tier;
-      answerRouteOptions = ariGeminiRouteOptions(capped.tier, routeConfig);
+      answerRouteOptions = ariGeminiRouteOptions(
+        capped.tier,
+        routeConfig,
+        desired.reasons,
+      );
       if (capped.capped) {
         noteAriRuntimeQualitySignal("routing_capped");
         console.info(
@@ -10317,6 +10334,12 @@ async function guardReplyClaimsChecked(args: {
             responseSchema: request.schema,
             signal: request.signal,
             maxOutputTokens: 512,
+            // Ari multi-model: with cross_check on, a model from a different
+            // provider than the one that wrote the reply checks it.
+            modelChain: ariClaimCheckChain(
+              args.meter.modelRoutingForTurn(),
+              args.meter.latestAnswerProvider(),
+            ),
           }),
       )).value,
   });
