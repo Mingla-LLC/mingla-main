@@ -597,7 +597,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4599 Ari multi-model continuation cost: listed 20281231014599 after 20281231004691 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (which already skips #4637), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
 // #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
-export const BOOTSTRAP_SHA256 = "0c90ec877ac100080261e3684aac5a82fe795665419f103579abebd7cb8196e2";
+// #4736 bank country change (on top of main c45dbf9bfb): listed 20290101064736 after 20290101033281 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
+export const BOOTSTRAP_SHA256 = "afd6507c0280dbb7a8e827de3d3f8366d0110a607cca6f9747c03afb74950ba3";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

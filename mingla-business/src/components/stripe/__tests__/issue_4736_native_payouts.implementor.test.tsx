@@ -129,10 +129,16 @@ describe("#4736 OD-1 (b) — 1. the in-app payouts flow", () => {
 describe("#4736 OD-1 (b) — 2. the native payouts view keeps the injection guard", () => {
   afterEach(() => {
     jest.resetModules();
+    jest.dontMock("react-native");
   });
   test("an unsafe appearance reports injection_unsafe at once and never loads the SDK", async () => {
     jest.resetModules();
     const sdkFactory = jest.fn(() => ({}));
+    // The native module IS linked here, so only the guard keeps the SDK unloaded.
+    jest.doMock("react-native", () => {
+      const RN = jest.requireActual("react-native");
+      return Object.assign(Object.create(RN), { TurboModuleRegistry: { get: () => ({}) } });
+    });
     jest.doMock("@stripe/stripe-react-native", sdkFactory);
     jest.doMock("expo-constants", () => ({ __esModule: true, default: { expoConfig: { extra: { EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_demo" } } } }));
     jest.doMock("../../../services/brandStripeAccountSessionService", () => ({ fetchBrandStripeAccountSession: jest.fn() }));
