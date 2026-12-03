@@ -38,6 +38,7 @@ import { Toast } from "../ui/Toast";
 import { teamTime, useTeamText, type TeamT } from "./teamText";
 import { PersonAvatar, TeamAccessGate, TeamAvatar, TeamHeader, TeamLockedScreen, useBack } from "./TeamCommon";
 import { useSupportStaff } from "../../hooks/useSupportStaff";
+import { teamHomeAccess } from "./teamHomeAccess";
 import { LazySupportInboxScreen } from "../support/LazySupportScreens";
 import { useTeamAccess, useTeamMentions, useTeamPeople, useTeamRealtime, useTeamThreads } from "./useTeamChat";
 import { cardPeopleWords, filterWorkUpdates, localDay, localizeInstants, needsYou, workDueLabel, workUpdateCounts, type DueTone, type WorkUpdate, type WorkUpdateFilter } from "./workUpdates";
@@ -203,20 +204,6 @@ export function TeamScreen(): React.ReactElement {
   if (typeof params.compose === "string") return <TeamAccessGate>{(userId) => <TeamNewChat userId={userId} />}</TeamAccessGate>;
   if (typeof params.thread === "string") return <TeamThreadScreen />;
   return <TeamHomeGate />;
-}
-
-/**
- * #4734 SC-20 / D14: who opens the chat home. An Admin teammate (team_badge
- * staff) gets Chats and Updates, plus Support when they are on the support
- * rota. Someone on the rota who is not an Admin teammate gets the home with
- * the Support tab ONLY: team chats and updates stay closed to them (and the
- * server refuses their team reads anyway). Nobody else gets past the lock.
- * No data becomes readable that RLS did not already allow: the Support tab
- * reads the same is_support_staff() queue the old /support/inbox did.
- */
-export function teamHomeAccess(team: { staff: boolean }, support: { isStaff: boolean }): "full" | "support_only" | "locked" {
-  if (team.staff) return "full";
-  return support.isStaff ? "support_only" : "locked";
 }
 
 function TeamHomeGate(): React.ReactElement {

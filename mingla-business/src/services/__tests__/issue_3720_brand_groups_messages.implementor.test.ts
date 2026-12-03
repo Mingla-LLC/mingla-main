@@ -112,7 +112,9 @@ describe("#3720 official Brand groups Host contract", () => {
     expect(inbox).toContain('t("messages.section_support")');
     expect(words).toContain('"section_mine": "Your brands"');
     expect(words).toContain('"section_support": "Brands you support"');
-    expect(index).toContain("Support inbox");
+    // #4734 SC-18 / SC-19: the staff "Support inbox" row left Messages; Mingla Support (hosts' one way in) took its place.
+    expect(index).not.toContain("Support inbox");
+    expect(index).toContain("<MinglaSupportGroup />");
   });
 
   test("thread exposes quote, related-message, dual-role and private signal actions", () => {

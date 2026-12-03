@@ -32,7 +32,8 @@ describe("#3720 support notify path (adversarial)", () => {
       "utf8",
     );
     expect(src).not.toMatch(/postPlannerMessage/);
-    expect(src).toMatch(/sendSupportMessage\(ticket\.id/);
+    // #4734 gap 4: the send runs from the outbox's deliver (target = the loaded ticket).
+    expect(src).toMatch(/sendSupportMessage\(target\.id/);
   });
 
   // [TEST-MOD-APPROVED #3720] Fictional Support identity removed in Wave 2.
