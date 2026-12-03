@@ -6,6 +6,7 @@
  * load with the wizard's on-use chunk instead of the boot payload.
  */
 
+import { paidPriceHasMinorUnits } from "../../utils/paidPublishGuards";
 import { priceMajorToCents, type ExperiencePriceOptionDraft } from "./experienceWizardTypes";
 
 /**
@@ -55,9 +56,10 @@ export function wholePriceOptionsValid(
   for (const o of options) {
     if (o.isHidden) continue;
     const v = parseFloat(o.priceMajor);
-    if (Number.isFinite(v) && v > 0 && priceMajorToCents(o.priceMajor) <= 0) return false;
+    // #3645 2b: a paid price must round to at least one minor unit (the server's rule).
+    if (Number.isFinite(v) && v > 0 && !paidPriceHasMinorUnits(v)) return false;
   }
-  return options.some((o) => priceMajorToCents(o.priceMajor) > 0);
+  return options.some((o) => paidPriceHasMinorUnits(parseFloat(o.priceMajor)));
 }
 
 /**

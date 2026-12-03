@@ -13,7 +13,7 @@ import type { ThemePalette } from "@mingla/offering-rendering/themePalette";
 
 import PublicAddOnsBlock from "./PublicAddOnsBlock";
 import PublicAddOnsPicker from "./PublicAddOnsPicker";
-import type { PublicAddOnsPickSlotArgs } from "./publicAddOnsSlot";
+import type { PublicAddOnsPickSlotArgs } from "./publicAddOnsPickArgs";
 
 export interface PublicAddOnsPickProps {
   /** Omitted: the read-only list (`publicAddOnsSlot`). */
