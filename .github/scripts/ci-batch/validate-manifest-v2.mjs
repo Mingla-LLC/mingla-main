@@ -851,7 +851,9 @@ export function phase3dContractDigest(manifest) {
 // #4691 room service on approval (on top of main a8b461ffa3): re-sealed after listing migration 20281231004691, skipping it in the filtered #1931/#2117 replays and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #4691 room service on approval, tester adversarial suite: re-sealed after registering issue_4691_room_service_on_approval.tester.adversarial and its sidecar; MANIFEST.json phase3eContractSha256 matches.
 // #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "391cc32e113884d16d6440374385f44392941d39a8014827cf47547dd88db43e";
+// #4599 Ari multi-model continuation cost: re-sealed after listing migration 20281231014599, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "17e51a4e8bee913ab5d44030336c2885caedd63496ff8728720b1115ebab5173";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
