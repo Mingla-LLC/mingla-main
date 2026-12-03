@@ -1143,7 +1143,7 @@
         "mingla-business/src/types/stayInventory.ts",
         "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql",
         "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql",
-        "supabase/migrations/20281229004691_issue_4691_room_service_on_approval.sql"
+        "supabase/migrations/20281231004691_issue_4691_room_service_on_approval.sql"
       ]
     },
     {

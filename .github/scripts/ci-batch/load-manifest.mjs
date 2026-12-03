@@ -586,9 +586,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4718 stay constraint names (on top of main 50d8c2270c): registered the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories (no migration); re-sealed.
 // #4691 room lifecycle (on top of main 911289d2a8): listed migration 20281227004691 after 20281225004677 in the #1857, #1931 and #2117 lanes and kept its pg17 suite and sidecar beside the #4691 rooms-module suites; re-sealed.
 // #4720 host demo polish (on top of main 48d76d15c0): listed 20281228004720 after 20281227004691 and its pg17 suite after #4718; re-sealed.
-// #4691 room service on approval (on top of main a8b461ffa3): listed 20281229004691 after 20281228004720 in the #1857, #1931 and #2117 lanes, skipped it in the filtered #1931/#2117 replays, and registered its pg17 suite and sidecar after the room lifecycle suite; re-sealed.
+// #4691 room service on approval (on top of main a8b461ffa3): listed 20281231004691 after 20281228004720 in the #1857, #1931 and #2117 lanes, skipped it in the filtered #1931/#2117 replays, and registered its pg17 suite and sidecar after the room lifecycle suite; re-sealed.
 // #4691 room service on approval, tester adversarial suite: registered issue_4691_room_service_on_approval.tester.adversarial and its sidecar after the implementor suite in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "aaedcbb52a49030192cbd35ec05ca6f9e2b271fc9938da2cb335fea26e2d540b";
+export const BOOTSTRAP_SHA256 = "7391ad1b9a358eed637a451849f92dfef197d77fce02138ce3088716c0afcaa2";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
