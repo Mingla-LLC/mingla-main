@@ -2,9 +2,9 @@
  * Support thread route — META-ORCH-1104 Phase 1 (business requester).
  *
  * Mounts the platform-resolved <SupportThread> for the ticket id in the path.
- * Metro picks SupportThread.native.tsx on iOS/Android (the native-keyboard path)
- * and SupportThread.tsx on web (Fragment passthrough) — the web bundle never
- * pulls in any native keyboard primitive (I-1104-NO-KBC-ON-WEB, §2.10).
+ * One SupportThread on every platform (#4734); the keyboard behaviour is the Host
+ * chat kit's, which reaches the native keyboard library only through the
+ * platform-split wrappers (I-1104-NO-KBC-ON-WEB, §2.10).
  *
  * The route inherits the route-agnostic signed-out web firewall + auth-resolving
  * gate from app/_layout.tsx (ORCH-1100/1102/1103): a signed-out web user is
@@ -13,11 +13,15 @@
  * crash (SPEC T-1.7).
  *
  * Per SPEC §5.1.
+ *
+ * #4734: a push for staff opens `?mode=staff`. Until the staff check answers,
+ * that open shows a loader and never the host view; if the check fails it shows
+ * Retry and no composer; a person who is not staff gets the host view.
  */
 
 // orch-strict-grep-allow safearea-on-fullscreen-routes — renders SupportThreadCore (SafeScreen); invalid-id fallback is center-anchored
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { LazySupportThread } from "../../src/components/support/LazySupportScreens";
@@ -34,7 +38,8 @@ export default function SupportThreadRoute(): React.ReactElement {
   // #4382: the staff console opens threads with mode=staff. The flag only
   // changes the view for real staff; RLS still decides what is readable.
   const staff = useSupportStaff();
-  const staffMode = mode === "staff" && staff.isStaff;
+  const wantsStaff = mode === "staff";
+  const staffMode = wantsStaff && staff.isStaff;
 
   if (typeof ticketId !== "string" || ticketId.length === 0) {
     return (
@@ -42,6 +47,31 @@ export default function SupportThreadRoute(): React.ReactElement {
         <Text style={styles.fallbackText}>
           We couldn&apos;t open this support chat.
         </Text>
+      </View>
+    );
+  }
+
+  if (wantsStaff && staff.isError && !staff.isStaff) {
+    return (
+      <View style={styles.fallback} testID="support-route-staff-error">
+        <Text style={styles.fallbackText}>We couldn&apos;t check your access to this chat.</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Retry"
+          onPress={staff.refetch}
+          style={styles.retry}
+          testID="support-route-staff-retry"
+        >
+          <Text style={styles.retryText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (wantsStaff && staff.isResolving) {
+    return (
+      <View style={styles.fallback} testID="support-route-staff-resolving">
+        <ActivityIndicator color={color.text1} accessibilityLabel="Opening the chat" />
       </View>
     );
   }
@@ -60,5 +90,19 @@ const styles = StyleSheet.create({
   fallbackText: {
     color: color.text1,
     textAlign: "center",
+  },
+  retry: {
+    marginTop: 16,
+    minHeight: 40,
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  retryText: {
+    color: color.text1,
+    fontWeight: "600",
   },
 });
