@@ -8,8 +8,9 @@
  * a kit module statically from a screen, or add a module-scope expo-* /
  * AsyncStorage import to the kit, and a test below fails.
  *
- * Later waves of #4734 add the brand group thread, the enquiry thread, the
- * guest chat and Ari to THREADS as they move onto the kit.
+ * Wave 3 of #4734 added the enquiry thread, the brand group thread, the guest
+ * chat (text, links and time only: its list was already inverted, #2649) and
+ * Ari (links only, D7).
  */
 import { describe, expect, test } from "@jest/globals";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -22,10 +23,12 @@ const read = (relativePath: string): string => readFileSync(join(ROOT, relativeP
 const THREADS = [
   "src/components/minglaTeam/TeamThreadScreen.tsx",
   "src/components/support/SupportThreadCore.tsx",
+  "src/components/messages/BrandEnquiryThreadScreen.tsx",
 ];
 const HOLDER_CALL: Record<string, string> = {
   "src/components/minglaTeam/TeamThreadScreen.tsx": "teamChatKit()",
   "src/components/support/SupportThreadCore.tsx": "supportChatKit()",
+  "src/components/messages/BrandEnquiryThreadScreen.tsx": "enquiryChatKit()",
 };
 
 /**
@@ -36,6 +39,7 @@ const HOLDER_CALL: Record<string, string> = {
 const LOADERS: Record<string, string> = {
   "src/components/support/LazySupportScreens.tsx": "module.installSupportChatKit(kit)",
   "app/team/index.tsx": "module.installTeamChatKit(kit)",
+  "app/messages/enquiry/[enquiryId].tsx": "module.installEnquiryChatKit(kit)",
 };
 
 const KIT_DIR = "src/components/hostChat";

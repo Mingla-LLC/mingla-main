@@ -33,12 +33,20 @@ let mockOpenList: ListData;
 let mockResolvedList: ListData;
 let mockThread: Record<string, unknown> | undefined;
 
-jest.mock("react-native", () => jest.requireActual("react-native"));
+// #4734: the thread is the Host chat kit's FlatList; this one renders its rows.
+jest.mock("react-native", () => ({
+  ...(jest.requireActual("react-native") as Record<string, unknown>),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  FlatList: require("../../hostChat/__tests__/hostChatListProbe").RenderingFlatList,
+}));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, back: mockBack }),
   useLocalSearchParams: () => ({}),
 }));
-jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
+// #4734: the keyboard height the composer follows.
+let mockKeyboardHeight = 0;
+jest.mock("../../../wrappers/useKeyboardHeight", () => ({ useKeyboardHeight: () => mockKeyboardHeight }));
 jest.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: readonly unknown[] }) => ({
     data: options.queryKey[1] === "thread" ? mockThread : undefined,
@@ -116,6 +124,9 @@ const TestRenderer = require("react-test-renderer") as {
 const { BrandEnquiryListSection } = require("../BrandEnquiryListSection") as typeof import("../BrandEnquiryListSection");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { BrandEnquiryThreadScreen } = require("../BrandEnquiryThreadScreen") as typeof import("../BrandEnquiryThreadScreen");
+// #4734: the route's loader hands the thread the Host chat kit before it mounts.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+(require("../enquiryChatKit") as typeof import("../enquiryChatKit")).installEnquiryChatKit(require("../../hostChat/kit"));
 
 interface Node {
   type: unknown;
@@ -123,7 +134,7 @@ interface Node {
   children: (Node | string)[];
   findAll: (predicate: (node: Node) => boolean) => Node[];
 }
-interface Renderer { root: Node; unmount: () => void }
+interface Renderer { root: Node; unmount: () => void; update: (node: React.ReactElement) => void }
 
 const ENQUIRY = "4111c000-0000-4000-b800-0000000000e1";
 
@@ -352,6 +363,83 @@ describe("Enquiry thread", () => {
     await press(byTestId(renderer, "brand-enquiry-spam-show")[0]);
     expect(texts(renderer)).toContain("Can I get a refund?");
     expect(texts(renderer)).not.toContain("Possible spam");
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+});
+
+/**
+ * #4734 wave 3 — the enquiry thread is on the Host chat kit (SC-1..3, SC-5..9).
+ * FAILS ON REVERT: put the keyboard-aware ScrollView back (no inverted
+ * FlatList, or the composer keeping its resting padding with the keyboard
+ * up), or draw the body as plain Text, and a test below fails.
+ */
+describe("#4734 enquiry thread on the Host chat kit", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const probe = require("../../hostChat/__tests__/hostChatListProbe") as typeof import("../../hostChat/__tests__/hostChatListProbe");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { liftedBottomSpacer } = require("../../../wrappers/keyboardClearance") as typeof import("../../../wrappers/keyboardClearance");
+  const conversation = (): Record<string, unknown> => {
+    const base = thread();
+    return {
+      ...base,
+      messages: [
+        { id: "m1", who: "guest", display: "Tunde K", body: "Can I get a refund?", at: "2026-10-25T08:00:00.000Z", mine: false },
+        { id: "m2", who: "guest", display: "Tunde K", body: "Order is on host.usemingla.com/orders/abc", at: "2026-10-25T08:01:00.000Z", mine: false },
+        { id: "m3", who: "brand", display: "Ada", body: "Yes. Never javascript:alert(1) or a@b.com or file.txt", at: "2026-10-25T08:30:00.000Z", mine: true },
+      ],
+    };
+  };
+  const composerBar = (renderer: Renderer): Node =>
+    renderer.root.findAll((node) => node.props.testID === "brand-enquiry-composer-bar" && typeof node.type === "string")[0];
+  const bottomPadding = (node: Node): unknown =>
+    ([] as Record<string, unknown>[]).concat(node.props.style as Record<string, unknown>[]).flat().reduce<unknown>((value, part) => (part && typeof part === "object" && "paddingBottom" in part ? part.paddingBottom : value), undefined);
+
+  beforeEach(() => {
+    probe.listProbeCalls.length = 0;
+    mockKeyboardHeight = 0;
+    mockPush.mockReset();
+  });
+
+  it("SC-1/2: the messages are an inverted list fed newest first, never scrolled to an end, and the composer drops its resting padding when the keyboard opens", async () => {
+    mockThread = conversation();
+    const renderer = await mount(<BrandEnquiryThreadScreen enquiryId={ENQUIRY} />);
+    const list = renderer.root.findAll((node) => node.type === "FlatListProbe")[0];
+    expect(list.props.inverted).toBe(true);
+    const all = texts(renderer);
+    // Oldest at the top, newest by the composer.
+    expect(all.indexOf("Can I get a refund?")).toBeLessThan(all.indexOf("Yes. Never javascript:alert(1) or a@b.com or file.txt"));
+    expect(probe.listProbeCalls.filter((call) => call.method === "scrollToEnd")).toEqual([]);
+    expect(bottomPadding(composerBar(renderer))).toBe(liftedBottomSpacer(false, 34));
+    mockKeyboardHeight = 320;
+    await TestRenderer.act(async () => renderer.update(<BrandEnquiryThreadScreen enquiryId={ENQUIRY} />));
+    expect(bottomPadding(composerBar(renderer))).toBe(liftedBottomSpacer(true, 34));
+    expect(liftedBottomSpacer(true, 34)).toBeLessThan(liftedBottomSpacer(false, 34));
+    expect(probe.listProbeCalls.filter((call) => call.method === "scrollToEnd")).toEqual([]);
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+
+  it("SC-5/6: a Mingla Host link in a guest's message is a real link that opens in the app", async () => {
+    mockThread = conversation();
+    const renderer = await mount(<BrandEnquiryThreadScreen enquiryId={ENQUIRY} />);
+    const links = renderer.root.findAll((node) => node.type === "Text" && node.props.accessibilityRole === "link" && typeof node.props.onPress === "function");
+    expect(links.map((link) => link.props.children)).toEqual(["host.usemingla.com/orders/abc"]);
+    await TestRenderer.act(async () => {
+      (links[0].props.onPress as () => void)();
+      await Promise.resolve();
+    });
+    expect(mockPush).toHaveBeenCalledWith("/orders/abc");
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+
+  it("adversarial (SC-8/9): javascript:, an email and file.txt stay plain text; one guest group is named once; no raw toLocaleString time", async () => {
+    mockThread = conversation();
+    const renderer = await mount(<BrandEnquiryThreadScreen enquiryId={ENQUIRY} />);
+    const links = renderer.root.findAll((node) => node.type === "Text" && node.props.accessibilityRole === "link");
+    expect(links.map((link) => link.props.children)).not.toEqual(expect.arrayContaining(["javascript:alert(1)", "a@b.com", "file.txt"]));
+    const all = texts(renderer);
+    // m1 and m2 are one group (a minute apart): the guest's name shows once.
+    expect(all.filter((text) => text === "Tunde K").length).toBe(2); // header title + the group's name line
+    expect(all.join(" ")).not.toContain(new Date("2026-10-25T08:00:00.000Z").toLocaleString());
     await TestRenderer.act(async () => renderer.unmount());
   });
 });

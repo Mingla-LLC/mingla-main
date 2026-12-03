@@ -18,6 +18,8 @@ export interface HostChatTextProps {
   linkLabel?: string;
   style?: StyleProp<TextStyle>;
   selectable?: boolean;
+  /** A long-press anywhere in the text, links included (a thread's message menu). */
+  onLongPress?: () => void;
   testID?: string;
 }
 
@@ -28,11 +30,12 @@ export function HostChatText({
   linkLabel = "Open link {url}",
   style,
   selectable = false,
+  onLongPress,
   testID,
 }: HostChatTextProps): React.ReactElement {
   const tokens = useMemo(() => segmentChatText(text, mentionNames ?? []), [text, mentionNames]);
   return (
-    <Text style={[styles.text, style]} selectable={selectable} testID={testID}>
+    <Text style={[styles.text, style]} selectable={selectable} onLongPress={onLongPress} testID={testID}>
       {tokens.map((token, index) => {
         if (token.type === "mention") {
           return (
@@ -48,6 +51,7 @@ export function HostChatText({
               accessibilityRole="link"
               accessibilityLabel={linkLabel.replace("{url}", token.text)}
               onPress={() => onOpenLink(token.url)}
+              onLongPress={onLongPress}
               style={styles.link}
               testID="host-chat-link"
             >

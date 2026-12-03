@@ -31,7 +31,12 @@ import {
 import { hostChatTokens } from "./hostChatTokens";
 import { color, radius, space } from "../../constants/designSystem";
 import { Icon } from "../ui/Icon";
-import { THREAD_NEWEST_THRESHOLD, invertedThreadAction, type HostChatRow } from "./hostChatRows";
+import { THREAD_JUMP_DISTANCE, THREAD_NEWEST_THRESHOLD, invertedThreadAction, type HostChatRow } from "./hostChatRows";
+
+/** Where a message sits in the newest-first rows (never a day separator). */
+function messageIndex<T>(rows: readonly HostChatRow<T>[], id: string): number {
+  return rows.findIndex((row) => row.type !== "day" && row.key === id);
+}
 
 export interface HostChatThreadHandle {
   /** Scrolls a message into view (the brand thread's `focus`). */
@@ -59,6 +64,23 @@ export interface HostChatThreadProps<T> {
   newestMessageId: string | null;
   newestIsMine: boolean;
   newMessageLabel?: string;
+  /**
+   * Shown at the oldest end (visually the top), under Load earlier: a
+   * thread's own context (the enquiry's "About" card, "Start of the team").
+   */
+  listTop?: React.ReactNode;
+  /** Shown at the newest end (visually the bottom): pending uploads, actions. */
+  listBottom?: React.ReactNode;
+  /**
+   * Scrolls this message into view once it is among the rows (the brand
+   * thread's `focus` / Show in chat). A new `focusKey` repeats the request
+   * for the same message.
+   */
+  focusMessageId?: string | null;
+  focusKey?: number;
+  /** When set, a "Jump to latest" button shows while you are far from the newest end. */
+  jumpLabel?: string;
+  jumpTestID?: string;
   handleRef?: React.Ref<HostChatThreadHandle>;
   testID?: string;
 }
@@ -79,13 +101,21 @@ export function HostChatThread<T>({
   newestMessageId,
   newestIsMine,
   newMessageLabel = "New message",
+  listTop,
+  listBottom,
+  focusMessageId = null,
+  focusKey = 0,
+  jumpLabel,
+  jumpTestID,
   handleRef,
   testID,
 }: HostChatThreadProps<T>): React.ReactElement {
   const listRef = useRef<FlatList<HostChatRow<T>>>(null);
   const offsetRef = useRef(0);
   const seenNewestRef = useRef<string | null>(null);
+  const focusedRef = useRef<string | null>(null);
   const [pill, setPill] = useState(false);
+  const [far, setFar] = useState(false);
 
   const scrollToLatest = useCallback((animated = true): void => {
     listRef.current?.scrollToOffset({ offset: 0, animated });
@@ -93,12 +123,25 @@ export function HostChatThread<T>({
 
   const scrollToMessage = useCallback(
     (id: string): void => {
-      const index = rows.findIndex((row) => row.type !== "day" && row.key === id);
+      const index = messageIndex(rows, id);
       if (index < 0) return;
       listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
     },
     [rows],
   );
+
+  // `focus`: land on the message once it is among the rows (it may arrive
+  // with an older page). Once per request; the list's own newest-end start is
+  // left alone when there is no request.
+  useEffect(() => {
+    if (status !== "ready" || !focusMessageId) return;
+    const request = `${focusMessageId}:${focusKey}`;
+    if (focusedRef.current === request) return;
+    const index = messageIndex(rows, focusMessageId);
+    if (index < 0) return;
+    focusedRef.current = request;
+    listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  }, [focusKey, focusMessageId, rows, status]);
 
   useImperativeHandle(handleRef, () => ({ scrollToMessage, scrollToLatest }), [scrollToMessage, scrollToLatest]);
 
@@ -124,10 +167,13 @@ export function HostChatThread<T>({
     const y = event.nativeEvent.contentOffset.y;
     offsetRef.current = y;
     if (y <= THREAD_NEWEST_THRESHOLD) setPill(false);
+    const nextFar = y > THREAD_JUMP_DISTANCE;
+    setFar((current) => (current === nextFar ? current : nextFar));
   }, []);
 
   const showNewest = useCallback((): void => {
     setPill(false);
+    setFar(false);
     scrollToLatest(true);
   }, [scrollToLatest]);
 
@@ -158,9 +204,21 @@ export function HostChatThread<T>({
       </View>
     );
   }
-  if (rows.length === 0) {
+  const framed = listTop !== undefined || listBottom !== undefined;
+  if (rows.length === 0 && !framed) {
     return <View style={styles.state} testID={testID ? `${testID}-empty` : undefined}>{empty ?? null}</View>;
   }
+  const earlier = hasMore ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={loadEarlierLabel}
+      onPress={onLoadEarlier}
+      style={[styles.chip, styles.earlier]}
+      testID={testID ? `${testID}-load-earlier` : undefined}
+    >
+      {loadingMore ? <ActivityIndicator color={color.text2} /> : <Text style={styles.chipText}>{loadEarlierLabel}</Text>}
+    </Pressable>
+  ) : null;
 
   return (
     <View style={styles.wrap}>
@@ -180,18 +238,10 @@ export function HostChatThread<T>({
         onEndReached={hasMore && !loadingMore ? onLoadEarlier : undefined}
         onEndReachedThreshold={0.4}
         onScrollToIndexFailed={onScrollToIndexFailed}
-        ListFooterComponent={
-          hasMore ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={loadEarlierLabel}
-              onPress={onLoadEarlier}
-              style={[styles.chip, styles.earlier]}
-            >
-              {loadingMore ? <ActivityIndicator color={color.text2} /> : <Text style={styles.chipText}>{loadEarlierLabel}</Text>}
-            </Pressable>
-          ) : null
-        }
+        // Inverted: the footer is the oldest end (top), the header the newest (bottom).
+        ListFooterComponent={earlier || listTop ? <>{earlier}{listTop}</> : null}
+        ListHeaderComponent={listBottom ? <>{listBottom}</> : null}
+        ListEmptyComponent={framed && empty ? <>{empty}</> : null}
         testID={testID}
       />
       {pill ? (
@@ -204,6 +254,17 @@ export function HostChatThread<T>({
         >
           <Icon name="chevD" size={14} color={color.ink} />
           <Text style={styles.pillText}>{newMessageLabel}</Text>
+        </Pressable>
+      ) : far && jumpLabel ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={jumpLabel}
+          onPress={showNewest}
+          style={styles.pill}
+          testID={jumpTestID ?? (testID ? `${testID}-jump-latest` : undefined)}
+        >
+          <Icon name="chevD" size={14} color={color.ink} />
+          <Text style={styles.pillText}>{jumpLabel}</Text>
         </Pressable>
       ) : null}
     </View>

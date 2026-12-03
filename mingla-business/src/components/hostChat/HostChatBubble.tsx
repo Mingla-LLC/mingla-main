@@ -5,7 +5,7 @@
  * actions. A staff-only internal note is the amber dashed variant (D6).
  */
 import React from "react";
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from "react-native";
 
 import { hostChatTokens } from "./hostChatTokens";
 import { space } from "../../constants/designSystem";
@@ -29,6 +29,8 @@ export interface HostChatBubbleProps {
   variant?: "message" | "note";
   /** Shown over the first bubble of a received group. */
   name?: string | null;
+  /** A richer name line (the brand thread's Mingla mark); wins over `name`. */
+  nameNode?: React.ReactNode;
   /** Shown under the last bubble of a group. */
   time?: string | null;
   /** Extra words after the time, e.g. "Edited". */
@@ -50,7 +52,20 @@ export interface HostChatBubbleProps {
   delivery?: HostChatDelivery | null;
   onPress?: () => void;
   onLongPress?: () => void;
+  delayLongPress?: number;
+  /** Web right-click on the bubble (the brand thread's message menu). */
+  onContextMenu?: () => void;
+  /** Chosen in a selection (focus ring). */
+  selected?: boolean;
+  /** Landed on by `focus` / Show in chat (accent ring). */
+  highlighted?: boolean;
+  /** Wraps the bubble, e.g. in swipe-to-reply and double-tap gestures. */
+  wrapBubble?: (bubble: React.ReactElement) => React.ReactNode;
+  /** Beside the bubble on its row, e.g. the web "more" button. */
+  beside?: React.ReactNode;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
+  bubbleTestID?: string;
   testID?: string;
 }
 
@@ -79,6 +94,7 @@ export function HostChatBubble({
   position,
   variant = "message",
   name,
+  nameNode,
   time,
   timeSuffix,
   avatar,
@@ -92,7 +108,15 @@ export function HostChatBubble({
   delivery,
   onPress,
   onLongPress,
+  delayLongPress,
+  onContextMenu,
+  selected = false,
+  highlighted = false,
+  wrapBubble,
+  beside,
   accessibilityLabel,
+  accessibilityHint,
+  bubbleTestID,
   testID,
 }: HostChatBubbleProps): React.ReactElement {
   const corners = bubbleCorners(mine, position);
@@ -106,33 +130,53 @@ export function HostChatBubble({
   const hasBody = present(children) || present(quote);
   const meta = [time, timeSuffix].filter((part): part is string => typeof part === "string" && part.length > 0).join(" · ");
   const grouped = position === "middle" || position === "last";
+  const contextMenu = onContextMenu && Platform.OS === "web"
+    ? {
+        onContextMenu: (event: GestureResponderEvent): void => {
+          (event as unknown as { preventDefault?: () => void }).preventDefault?.();
+          onContextMenu();
+        },
+      }
+    : null;
+  const bubble = (
+    <Pressable
+      accessibilityRole={onPress ? "button" : onLongPress ? "text" : undefined}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      disabled={!onPress && !onLongPress}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={delayLongPress}
+      {...contextMenu}
+      style={[
+        styles.bubble,
+        isNote ? styles.bubbleNote : mine ? styles.bubbleMine : styles.bubbleTheirs,
+        cornerStyle,
+        selected && styles.bubbleSelected,
+        highlighted && styles.bubbleHighlighted,
+      ]}
+      testID={bubbleTestID}
+    >
+      {isNote ? (
+        <View style={styles.noteHead}>
+          <Icon name="shield" size={12} color={hostChatTokens.noteText} />
+          <Text style={styles.noteLabel}>{noteLabel ?? "Internal note"}</Text>
+        </View>
+      ) : null}
+      {quote}
+      {children}
+    </Pressable>
+  );
   return (
     <View style={[styles.row, mine && styles.rowMine, grouped ? styles.rowGrouped : styles.rowStart]} testID={testID}>
       {!mine && (reserveAvatar || avatar) ? <View style={styles.avatarSlot}>{avatar ?? null}</View> : null}
       <View style={[styles.column, mine && styles.columnMine, isNote && styles.columnNote]}>
-        {name ? <Text style={styles.name} numberOfLines={1}>{name}</Text> : null}
+        {nameNode ?? (name ? <Text style={styles.name} numberOfLines={1}>{name}</Text> : null)}
         {hasBody ? (
-        <Pressable
-          accessibilityRole={onPress ? "button" : undefined}
-          accessibilityLabel={accessibilityLabel}
-          disabled={!onPress && !onLongPress}
-          onPress={onPress}
-          onLongPress={onLongPress}
-          style={[
-            styles.bubble,
-            isNote ? styles.bubbleNote : mine ? styles.bubbleMine : styles.bubbleTheirs,
-            cornerStyle,
-          ]}
-        >
-          {isNote ? (
-            <View style={styles.noteHead}>
-              <Icon name="shield" size={12} color={hostChatTokens.noteText} />
-              <Text style={styles.noteLabel}>{noteLabel ?? "Internal note"}</Text>
-            </View>
-          ) : null}
-          {quote}
-          {children}
-        </Pressable>
+          <View style={[styles.bubbleLine, mine && styles.bubbleLineMine]}>
+            {wrapBubble ? wrapBubble(bubble) : bubble}
+            {beside}
+          </View>
         ) : null}
         {attachments}
         {reactions}
@@ -171,7 +215,12 @@ const styles = StyleSheet.create({
   columnMine: { alignItems: "flex-end" },
   columnNote: { maxWidth: "86%" },
   name: { color: hostChatTokens.senderName, fontSize: 11, lineHeight: 14, fontWeight: "600", marginHorizontal: space[3], marginBottom: 3 },
-  bubble: { paddingVertical: 8, paddingHorizontal: space[3], gap: 4, maxWidth: "100%" },
+  // The line never grows past its column; the bubble is the part that gives way (#4304).
+  bubbleLine: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%", minWidth: 0 },
+  bubbleLineMine: { flexDirection: "row-reverse" },
+  bubble: { flexShrink: 1, minWidth: 0, paddingVertical: 8, paddingHorizontal: space[3], gap: 4, maxWidth: "100%" },
+  bubbleSelected: { borderColor: hostChatTokens.selected, borderWidth: 2 },
+  bubbleHighlighted: { borderColor: hostChatTokens.accent, borderWidth: 2, shadowColor: hostChatTokens.accent, shadowOpacity: 0.45, shadowRadius: 8 },
   bubbleMine: { backgroundColor: hostChatTokens.mineBubble, borderWidth: StyleSheet.hairlineWidth, borderColor: hostChatTokens.hairline },
   bubbleTheirs: { backgroundColor: hostChatTokens.otherBubble, borderWidth: StyleSheet.hairlineWidth, borderColor: hostChatTokens.hairline },
   bubbleNote: { backgroundColor: hostChatTokens.noteBg, borderWidth: 1, borderStyle: "dashed", borderColor: hostChatTokens.noteLine },

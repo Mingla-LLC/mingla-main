@@ -112,6 +112,9 @@ export function buildHostChatRows<T>(
  */
 export const THREAD_NEWEST_THRESHOLD = 80;
 
+/** Farther than this from the newest end, a thread with a jump label offers "Jump to latest". */
+export const THREAD_JUMP_DISTANCE = 400;
+
 export function invertedThreadAction(input: {
   previousNewestId: string | null;
   newestId: string | null;

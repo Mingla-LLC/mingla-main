@@ -35,6 +35,12 @@ export const hostChatTokens = {
   noteBg: color.warningTint,
   noteLine: color.warningLine,
   noteText: color.warningText,
+  /** A message chosen in a selection, and one landed on by `focus`. */
+  selected: color.focus,
+  accent: color.accent,
+  /** A quoted reply inside a bubble. */
+  quoteBg: color.fill.pressed,
+  quoteBar: color.accent,
   /** A failed send / error line. */
   danger: color.errorText,
 } as const;

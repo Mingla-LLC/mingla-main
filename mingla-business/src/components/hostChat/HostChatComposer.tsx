@@ -19,6 +19,7 @@ import {
   View,
   type NativeSyntheticEvent,
   type TextInputKeyPressEventData,
+  type TextInputSelectionChangeEventData,
   type TextInput as TextInputType,
 } from "react-native";
 import { KeyboardAvoidingView } from "../../wrappers/SmartKeyboardAvoidingView";
@@ -65,6 +66,9 @@ export interface HostChatComposerProps {
   editable?: boolean;
   maxLength?: number;
   onKeyPress?: (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => void;
+  /** The caret (the brand thread's @mention picker reads it). */
+  onSelectionChange?: (event: NativeSyntheticEvent<TextInputSelectionChangeEventData>) => void;
+  onBlur?: () => void;
   inputRef?: React.Ref<TextInputType>;
   testID?: string;
   sendTestID?: string;
@@ -89,6 +93,8 @@ export function HostChatComposer({
   editable = true,
   maxLength,
   onKeyPress,
+  onSelectionChange,
+  onBlur,
   inputRef,
   testID,
   sendTestID,
@@ -119,6 +125,9 @@ export function HostChatComposer({
             editable={editable}
             maxLength={maxLength}
             onKeyPress={onKeyPress}
+            onSelectionChange={onSelectionChange}
+            onBlur={onBlur}
+            blurOnSubmit={false}
             style={styles.input}
             accessibilityLabel={accessibilityLabel}
             testID={testID}
