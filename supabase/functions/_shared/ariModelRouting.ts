@@ -173,6 +173,8 @@ export function ariProviderReadsMime(
   const mime = mimeType.toLowerCase();
   if (provider === "gemini") return true;
   if (mime.startsWith("text/")) return true;
+  // Amazon Ergo 1.0 is text only.
+  if (provider === "amazon") return false;
   if (mime === "application/pdf") return true;
   if (provider === "anthropic") {
     return ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(
@@ -184,9 +186,10 @@ export function ariProviderReadsMime(
 
 /**
  * Whether a provider can FORCE one of a set of tools. Claude Opus 5.5 and
- * Sonnet 5.5 reject forced tool choice with a 400, so a forced call stays on a
- * provider that honours it rather than silently becoming optional.
+ * Sonnet 5.5 reject forced tool choice with a 400, and Amazon Ergo does not
+ * document it, so a forced call stays on a provider that honours it rather
+ * than silently becoming optional.
  */
 export function ariProviderForcesTools(provider: AiProvider): boolean {
-  return provider !== "anthropic";
+  return provider === "gemini" || provider === "openai";
 }

@@ -30,6 +30,8 @@ interface AriRequestState {
   capabilityId: string | null;
   attempt: number;
   qualitySignals: Set<AriRuntimeQualitySignalCode>;
+  /** The non-default model that wrote this request's latest answer, if any. */
+  answerModel: string | null;
 }
 
 export type AriRuntimeQualitySignalCode =
@@ -68,6 +70,7 @@ export function runWithAriRequest<T>(
     capabilityId: null,
     attempt: 1,
     qualitySignals: new Set(),
+    answerModel: null,
   };
   return ariRequestStore.run(state, fn);
 }
@@ -77,6 +80,21 @@ export function noteAriRuntimeQualitySignal(
   signal: AriRuntimeQualitySignalCode,
 ): void {
   requireState().qualitySignals.add(signal);
+}
+
+/**
+ * Record which model wrote the latest answer in this request (#4599 multi-
+ * model). Null means Ari's configured default model answered. Outside a
+ * request this is a no-op, so helpers stay callable from tests.
+ */
+export function noteAriAnswerModel(model: string | null): void {
+  const state = ariRequestStore.getStore();
+  if (state) state.answerModel = model;
+}
+
+/** The model noted by noteAriAnswerModel, or null for the default model. */
+export function currentAriAnswerModel(): string | null {
+  return ariRequestStore.getStore()?.answerModel ?? null;
 }
 
 export function currentAriRuntimeQualitySignals(): AriRuntimeQualitySignalCode[] {

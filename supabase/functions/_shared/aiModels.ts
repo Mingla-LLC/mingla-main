@@ -25,6 +25,10 @@
 //     gpt-6.2-astra      $8.00 in / $40.00 out per 1M, cached $0.40
 //     gpt-6.2-sol        $2.00 in / $10.00 out per 1M, cached $0.10
 //     gpt-6-luna         $0.10 in /  $0.50 out per 1M, cached $0.01
+//   Amazon Bedrock, US cross-Region profile (launch rates, 2026-12-02; the
+//   global profile is 10% cheaper but may serve outside the US):
+//     ergo-1.0           $1.10 in /  $3.30 out per 1M, cached $0.033,
+//                        cache write $1.375
 
 import {
   GEMINI_INPUT_MICROUSD_PER_TOKEN,
@@ -32,7 +36,12 @@ import {
   GEMINI_OUTPUT_MICROUSD_PER_TOKEN,
 } from "./geminiModel.ts";
 
-export const AI_PROVIDERS = ["gemini", "anthropic", "openai"] as const;
+export const AI_PROVIDERS = [
+  "gemini",
+  "anthropic",
+  "openai",
+  "amazon",
+] as const;
 export type AiProvider = typeof AI_PROVIDERS[number];
 
 export const AI_MODELS_PRICING_VERSION = "ai-models-2026-12";
@@ -86,6 +95,9 @@ const MODELS: readonly AiModelSpec[] = [
   spec("openai", "gpt-6.2-astra", 8, 0.4, 40),
   spec("openai", "gpt-6.2-sol", 2, 0.1, 10),
   spec("openai", "gpt-6-luna", 0.1, 0.01, 0.5),
+  // Amazon has not said whether Ergo's reasoning tokens bill as output; they
+  // are priced as output here, which can only over-state cost.
+  spec("amazon", "ergo-1.0", 1.1, 0.033, 3.3, 1.375),
 ];
 
 const BY_KEY = new Map(MODELS.map((model) => [modelKey(model), model]));

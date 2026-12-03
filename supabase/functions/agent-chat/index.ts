@@ -198,8 +198,10 @@ import {
 import {
   ariErrorResponse,
   ariJsonResponse,
+  currentAriAnswerModel,
   currentAriRuntimeQualitySignals,
   emitAriPhase,
+  noteAriAnswerModel,
   noteAriRuntimeQualitySignal,
   runWithAriRequest,
   updateAriRequest,
@@ -1027,6 +1029,26 @@ async function meteredModelCall<T extends { usage: GeminiUsage }>(
   }
 }
 
+/**
+ * The model to stamp on Ari's rows: the one that wrote this request's latest
+ * answer when a non-Gemini model in a routed chain answered (#4599
+ * multi-model), otherwise Ari's configured model.
+ */
+function ariStampModelVersion(): string {
+  return currentAriAnswerModel() ?? ARI_MODEL_VERSION;
+}
+
+function noteAnswerModel(
+  meter: AriTurnMeter,
+  result: { usage: GeminiUsage; model?: string },
+): void {
+  meter.noteAnswerProvider(result.usage.provider);
+  const provider = result.usage.provider ?? "gemini";
+  noteAriAnswerModel(
+    provider === "gemini" ? null : result.usage.model ?? result.model ?? null,
+  );
+}
+
 async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
   meter: AriTurnMeter;
   phase: "main_call" | "followup_call";
@@ -1056,7 +1078,7 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
         args.meter,
         () => args.call(signal, canRetry, false),
       );
-      args.meter.noteAnswerProvider(result.usage.provider);
+      noteAnswerModel(args.meter, result);
       return result;
     } catch (error) {
       if (
@@ -1081,7 +1103,7 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
             true,
           ),
       );
-      args.meter.noteAnswerProvider(result.usage.provider);
+      noteAnswerModel(args.meter, result);
       return result;
     }
   } finally {
@@ -1141,7 +1163,7 @@ async function failAttempt(args: {
         p_content: failureContent,
         p_error_code: args.errorCode,
         p_prompt_version: args.training.promptVersion,
-        p_model_version: ARI_MODEL_VERSION,
+        p_model_version: ariStampModelVersion(),
         p_expected_status: expectedStatus,
       },
     );
@@ -1265,7 +1287,7 @@ async function recordCommittedTraining(args: {
     assistantText: args.assistantText,
     toolTrace: args.toolTrace,
     promptVersion: args.promptVersion,
-    modelVersion: ARI_MODEL_VERSION,
+    modelVersion: ariStampModelVersion(),
     capabilityIds: args.capabilityIds,
     errorCodes: args.errorCodes,
     latencyMs: meter.complete_ms,
@@ -1435,7 +1457,7 @@ async function commitTaskAssistantTurnBase(args: {
       p_tool_calls: args.toolCalls ?? null,
       p_client_turn_id: args.clientTurnId ?? null,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: args.nowIso,
       p_brief: args.brief ?? null,
       p_brief_brand_id: args.briefBrandId ?? null,
@@ -1483,7 +1505,7 @@ async function terminalizeProposalForTaskReplacement(args: {
         reason: "task_replaced",
       },
       prompt_version: TENANT_CONTEXT_VERSION,
-      model_version: ARI_MODEL_VERSION,
+      model_version: ariStampModelVersion(),
     });
   if (terminalError) {
     return {
@@ -1779,7 +1801,7 @@ async function commitTextTurnBase(
       p_tool_calls: null,
       p_client_turn_id: args.clientTurnId,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: commitNowIso,
       p_brief: args.brief ?? null,
       p_brief_brand_id: args.briefBrandId ?? null,
@@ -2526,7 +2548,7 @@ async function handle(req: Request): Promise<Response> {
       p_request_digest: requestDigest,
       p_manifest_digest: manifestDigest,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: requestNow.toISOString(),
     },
   );
@@ -3578,7 +3600,7 @@ async function handle(req: Request): Promise<Response> {
               },
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           },
         );
@@ -3762,7 +3784,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: null,
           state: decision.state,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
       }
       return await commitPendingTurn({
@@ -3916,7 +3938,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: decision.resume,
           state: decision.state,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
       }
       if (decision.kind === "propose") {
@@ -3961,7 +3983,7 @@ async function handle(req: Request): Promise<Response> {
             artefact: null,
             state: decision.state,
             promptVersion: TENANT_CONTEXT_VERSION,
-            modelVersion: ARI_MODEL_VERSION,
+            modelVersion: ariStampModelVersion(),
           });
         }
         if (decision.semantic_message.trim()) {
@@ -4069,7 +4091,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: null,
           state: decision.state,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
       }
       return {
@@ -4150,7 +4172,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: null,
           state: flowParked?.state ?? null,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
         // The escalated turn ends in a proposal, not commitTextTurn, so its
         // reply's own gaps (refusal, tool errors, dropped routes) are
@@ -5616,7 +5638,7 @@ async function handle(req: Request): Promise<Response> {
               outcome: "executed",
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           });
         } catch {
@@ -6658,7 +6680,7 @@ ${boundedAgentContext}
                   outcome: "executed",
                 },
                 p_prompt_version: TENANT_CONTEXT_VERSION,
-                p_model_version: ARI_MODEL_VERSION,
+                p_model_version: ariStampModelVersion(),
                 p_now: new Date().toISOString(),
               });
             if (toolMessageError || typeof toolMessageId !== "string") {
@@ -6684,7 +6706,7 @@ ${boundedAgentContext}
                 code,
               },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
             throw error;
@@ -7611,7 +7633,7 @@ ${boundedAgentContext}
               outcome: "executed",
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           },
         );
@@ -7832,7 +7854,7 @@ ${boundedAgentContext}
                 outcome: "executed",
               },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
           if (toolMessageError || typeof toolMessageId !== "string") {
@@ -7952,7 +7974,7 @@ ${boundedAgentContext}
             code,
           },
           p_prompt_version: TENANT_CONTEXT_VERSION,
-          p_model_version: ARI_MODEL_VERSION,
+          p_model_version: ariStampModelVersion(),
           p_now: new Date().toISOString(),
         });
         if (code === "TURN_STOPPED") {
@@ -8417,7 +8439,7 @@ ${boundedAgentContext}
                 : { outcome: "executed", result: item.result }),
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           },
         );
@@ -8600,7 +8622,7 @@ ${boundedAgentContext}
                 outcome: "executed",
               },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
           if (toolMessageError || typeof toolMessageId !== "string") {
@@ -8647,7 +8669,7 @@ ${boundedAgentContext}
               code,
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           });
           if (code === "TURN_STOPPED") {
@@ -8758,7 +8780,7 @@ ${boundedAgentContext}
               p_client_turn_id: body.client_turn_id,
               p_tool_results: { tool_name: tool.name, result },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
           if (toolMessageError || typeof toolMessageId !== "string") {
@@ -8986,7 +9008,7 @@ ${boundedAgentContext}
                   outcome: "executed",
                 },
                 p_prompt_version: TENANT_CONTEXT_VERSION,
-                p_model_version: ARI_MODEL_VERSION,
+                p_model_version: ariStampModelVersion(),
                 p_now: new Date().toISOString(),
               });
               if (
@@ -9085,7 +9107,7 @@ ${boundedAgentContext}
                   code,
                 },
                 p_prompt_version: TENANT_CONTEXT_VERSION,
-                p_model_version: ARI_MODEL_VERSION,
+                p_model_version: ariStampModelVersion(),
                 p_now: new Date().toISOString(),
               });
               if (code === "TURN_STOPPED") {
@@ -9426,7 +9448,7 @@ ${boundedAgentContext}
                     code: err.code,
                   },
                   p_prompt_version: TENANT_CONTEXT_VERSION,
-                  p_model_version: ARI_MODEL_VERSION,
+                  p_model_version: ariStampModelVersion(),
                   p_now: new Date().toISOString(),
                 },
               );
@@ -11180,7 +11202,7 @@ async function commitPendingTurnBase(args: {
       p_tool_calls: toolCalls,
       p_client_turn_id: args.clientTurnId,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: nowIso,
       p_brief: proposalBrief ?? args.brief ?? null,
       p_brief_brand_id: args.briefBrandId ?? null,

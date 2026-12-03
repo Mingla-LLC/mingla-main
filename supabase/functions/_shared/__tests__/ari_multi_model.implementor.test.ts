@@ -26,10 +26,17 @@ import {
   toProviderJsonSchema,
 } from "../ariProviderTranscript.ts";
 import { AriTurnMeter } from "../ariTurnMeter.ts";
+import {
+  currentAriAnswerModel,
+  noteAriAnswerModel,
+  runWithAriRequest,
+} from "../agentReliabilityHttp.ts";
+import { BEDROCK_CHAT_COMPLETIONS_URL } from "../ariAmazon.ts";
 import { GEMINI_MODEL_ID } from "../geminiModel.ts";
 
 const OPENAI = { provider: "openai" as const, model: "gpt-6.2-sol" };
 const CLAUDE = { provider: "anthropic" as const, model: "claude-opus-5-5" };
+const ERGO = { provider: "amazon" as const, model: "ergo-1.0" };
 
 const TOOLS = [{
   name: "list_events",
@@ -611,4 +618,212 @@ Deno.test("multi-model: a Claude refusal is a failover, not an answer", async ()
     })
   );
   assertEquals((error as { kind?: string }).kind, "refusal");
+});
+
+// ── Amazon Ergo ────────────────────────────────────────────────────────────
+
+function ergoReply(
+  message: Record<string, unknown>,
+  finish = "stop",
+): Response {
+  return json({
+    choices: [{ finish_reason: finish, message }],
+    usage: {
+      prompt_tokens: 1_000,
+      prompt_tokens_details: { cached_tokens: 400 },
+      completion_tokens: 300,
+      completion_tokens_details: { reasoning_tokens: 200 },
+      total_tokens: 1_300,
+    },
+  });
+}
+
+Deno.test("multi-model: Amazon Ergo answers through Bedrock's Chat Completions", async () => {
+  setAriProviderCredentialsForTest({ amazon: "test-bedrock" });
+  const chunks: string[] = [];
+  await withFetch(
+    () => ergoReply({ content: "From Ergo." }),
+    async (seen) => {
+      const result = await callGemini({
+        systemPrompt: "You are Ari.",
+        contents: [
+          { role: "user", parts: [{ text: "List my events" }] },
+          {
+            role: "model",
+            parts: [{
+              functionCall: { name: "list_events", args: { limit: 2 } },
+            }],
+          },
+          {
+            role: "user",
+            parts: [{
+              functionResponse: {
+                name: "list_events",
+                response: { events: [] },
+              },
+            }],
+          },
+        ],
+        tools: TOOLS,
+        modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+        thinkingLevel: "medium",
+        onTextChunk: (chunk) => {
+          chunks.push(chunk);
+        },
+      });
+      assertEquals(result.textResponse, "From Ergo.");
+      assertEquals(result.provider, "amazon");
+      assertEquals(result.model, "ergo-1.0");
+      assertEquals(chunks, ["From Ergo."]);
+      assertEquals(seen.length, 1);
+      assertEquals(seen[0].url, BEDROCK_CHAT_COMPLETIONS_URL);
+      assertEquals(seen[0].headers.get("authorization"), "Bearer test-bedrock");
+      const body = seen[0].body;
+      // The US profile keeps host data on US Regions.
+      assertEquals(body.model, "us.amazon.ergo-1.0");
+      assertEquals(body.reasoning_effort, "high");
+      assertEquals(body.tool_choice, "auto");
+      const messages = body.messages as Array<Record<string, unknown>>;
+      assertEquals(messages.map((m) => m.role), [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+      ]);
+      const call =
+        (messages[2].tool_calls as Array<Record<string, unknown>>)[0];
+      assertEquals(messages[3].tool_call_id, call.id);
+      assertEquals(
+        (call.function as { arguments: string }).arguments,
+        JSON.stringify({ limit: 2 }),
+      );
+      // 600 plain × 1.1 + 400 cached × 0.033 + 300 out × 3.3, rounded up
+      assertEquals(result.usage.cost_micros, Math.ceil(660 + 13.2 + 990));
+    },
+  );
+});
+
+Deno.test("multi-model: Ergo is skipped for images and forced tools, and off without a key", async () => {
+  // No Bedrock key until Seth approves the secret.
+  await withFetch(() => geminiOk(), async (seen) => {
+    await callGemini({
+      systemPrompt: "s",
+      contents: USER_ONLY,
+      tools: TOOLS,
+      modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(seen.length, 1);
+    assert(seen[0].url.includes("generativelanguage"));
+  });
+  setAriProviderCredentialsForTest({ amazon: "test-bedrock" });
+  await withFetch(() => geminiOk(), async (seen) => {
+    await callGemini({
+      systemPrompt: "s",
+      contents: [{
+        role: "user",
+        parts: [{ text: "look" }, {
+          inlineData: { mimeType: "image/png", data: "AAAA" },
+        }],
+      }],
+      tools: TOOLS,
+      modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(seen.length, 1);
+    assert(seen[0].url.includes("generativelanguage"));
+  });
+  setAriProviderCredentialsForTest({ amazon: "test-bedrock" });
+  await withFetch(() => geminiOk(), async (seen) => {
+    await callGemini({
+      systemPrompt: "s",
+      contents: USER_ONLY,
+      tools: TOOLS,
+      allowedFunctionNames: ["list_events"],
+      modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+    });
+    assertEquals(seen.length, 1);
+    assert(seen[0].url.includes("generativelanguage"));
+  });
+});
+
+Deno.test("multi-model: an Ergo refusal fails over and streams nothing", async () => {
+  setAriProviderCredentialsForTest({ amazon: "test-bedrock" });
+  const chunks: string[] = [];
+  await withFetch(
+    (url) =>
+      url.includes("bedrock")
+        ? ergoReply({ content: "No." }, "content_filter")
+        : geminiOk(),
+    async () => {
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+        onTextChunk: (chunk) => {
+          chunks.push(chunk);
+        },
+      });
+      assertEquals(result.textResponse, "From Gemini.");
+      assertEquals(chunks.includes("No."), false);
+    },
+  );
+});
+
+Deno.test("multi-model: Ergo's structured check reads JSON", async () => {
+  setAriProviderCredentialsForTest({ amazon: "test-bedrock" });
+  await withFetch(
+    () => ergoReply({ content: '{"ok":true}' }),
+    async (seen) => {
+      const result = await callGeminiStructured({
+        systemPrompt: "Check the reply.",
+        contents: USER_ONLY,
+        responseSchema: {
+          type: "OBJECT",
+          properties: { ok: { type: "BOOLEAN" } },
+        },
+        modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      assertEquals(result.value, { ok: true });
+      assertEquals(result.usage.provider, "amazon");
+      const format = seen[0].body.response_format as {
+        type: string;
+        json_schema: { schema: unknown };
+      };
+      assertEquals(format.type, "json_schema");
+      assertEquals(format.json_schema.schema, {
+        type: "object",
+        properties: { ok: { type: "boolean" } },
+      });
+    },
+  );
+});
+
+// ── message stamps ─────────────────────────────────────────────────────────
+
+Deno.test("multi-model: each request stamps the model that wrote its answer", async () => {
+  // Outside a request there is nothing to stamp and nothing throws.
+  noteAriAnswerModel("ergo-1.0");
+  assertEquals(currentAriAnswerModel(), null);
+  await runWithAriRequest({}, async () => {
+    assertEquals(currentAriAnswerModel(), null);
+    noteAriAnswerModel("gpt-6.2-sol");
+    await Promise.resolve();
+    assertEquals(currentAriAnswerModel(), "gpt-6.2-sol");
+    // A later Gemini answer goes back to the default stamp.
+    noteAriAnswerModel(null);
+    assertEquals(currentAriAnswerModel(), null);
+  });
+  // Concurrent requests never share a stamp.
+  await Promise.all([
+    runWithAriRequest({}, async () => {
+      noteAriAnswerModel("claude-opus-5-5");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      assertEquals(currentAriAnswerModel(), "claude-opus-5-5");
+    }),
+    runWithAriRequest({}, async () => {
+      noteAriAnswerModel("ergo-1.0");
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      assertEquals(currentAriAnswerModel(), "ergo-1.0");
+    }),
+  ]);
 });

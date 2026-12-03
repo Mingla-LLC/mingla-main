@@ -28,6 +28,7 @@ import {
 import { ariProviderApiKey } from "./ariProviderCommon.ts";
 import { inlineMimeTypes } from "./ariProviderTranscript.ts";
 import { callAnthropicAri, callAnthropicStructured } from "./ariAnthropic.ts";
+import { callAmazonAri, callAmazonStructured } from "./ariAmazon.ts";
 import { callOpenAIAri, callOpenAIStructured } from "./ariOpenAI.ts";
 
 const MAX_MALFORMED_RETRIES = 2;
@@ -1135,6 +1136,8 @@ async function callAriModelChain(
         const apiKey = ariProviderApiKey(target.provider)!;
         result = target.provider === "anthropic"
           ? await callAnthropicAri({ apiKey }, request)
+          : target.provider === "amazon"
+          ? await callAmazonAri({ apiKey }, request)
           : await callOpenAIAri({ apiKey }, request);
       }
       logRoute(target, "answered", startedAt);
@@ -1204,6 +1207,11 @@ export async function callGeminiStructured(
         ? await callGeminiStructuredDirect(request)
         : target.provider === "anthropic"
         ? await callAnthropicStructured({ apiKey: apiKey! }, {
+          ...request,
+          model: target.model,
+        })
+        : target.provider === "amazon"
+        ? await callAmazonStructured({ apiKey: apiKey! }, {
           ...request,
           model: target.model,
         })

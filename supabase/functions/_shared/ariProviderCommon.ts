@@ -1,4 +1,4 @@
-// Ari multi-model — what the Claude and OpenAI adapters share: credentials,
+// Ari multi-model — what the Claude, OpenAI and Amazon adapters share: credentials,
 // the error shape agent-chat already understands, effort and output sizing,
 // and the idle pulse that keeps the live stream warm.
 
@@ -41,6 +41,10 @@ export function ariProviderError(
 // falls through to its next model. Turning Claude on is: Seth approves the
 // name, the secret is set and declared in supabase/secrets.manifest.json and
 // the function env contract, and this function reads it.
+//
+// Amazon: the same hold applies. Ergo on Bedrock needs a Bedrock API key (a
+// bearer token, proposed name AWS_BEARER_TOKEN_BEDROCK), which would be a new
+// secret; until Seth approves it every Amazon entry is skipped.
 
 let testCredentials: Partial<Record<AiProvider, string | null>> | null = null;
 
