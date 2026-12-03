@@ -3,12 +3,13 @@
  * partner's secure setup on a phone: the NATIVE in-app screen or today's
  * pop-up browser sheet.
  *
- * Invariant I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the phone's platform (or a local, non-EAS dev override), the native module is linked, and the screen has not reported a load error. Every other case (web, flag off, flag unread, module missing, load error) uses the browser sheet. Enforced by issue_4389_native_connect_onboarding.implementor.test.ts.
+ * Invariant I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389, amended #4736 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the phone's platform (or a local, non-EAS dev override), the native module is linked, and the screen has not reported a load error. On a phone every other case is "unavailable" and shows the in-app failure state (never a browser); only web uses the hosted page. Enforced by issue_4389_native_connect_onboarding.implementor.test.ts.
  *
  * Pure: no React, no native imports, so every fallback branch is unit-tested.
  */
 
-export type ConnectOnboardingSurface = "native" | "browser";
+/** #4736 — a phone never gets "browser": it is native or the in-app failure state. */
+export type ConnectOnboardingSurface = "native" | "unavailable" | "browser";
 
 export interface NativeConnectReleaseAnswer {
   iphone: boolean;
@@ -51,11 +52,100 @@ export const decideConnectOnboardingSurface = (
   input: ConnectOnboardingSurfaceInput,
 ): ConnectOnboardingSurface => {
   if (input.os !== "ios" && input.os !== "android") return "browser";
-  if (!input.moduleAvailable) return "browser";
-  if (input.loadFailed) return "browser";
-  if (!input.flagLive && !input.devForce) return "browser";
+  if (!input.moduleAvailable) return "unavailable";
+  if (input.loadFailed) return "unavailable";
+  if (!input.flagLive && !input.devForce) return "unavailable";
   return "native";
 };
+
+/**
+ * #4736 — why the phone could not open the native secure setup. "flag_off"
+ * and "native_unavailable" show the paused state; the rest show the failure
+ * state with Try again.
+ */
+export type SecureSetupFailureReason =
+  | "injection_unsafe"
+  | "load_timeout"
+  | "native_unavailable"
+  | "sdk_load_error"
+  | "flag_off";
+
+/** Which phone surface failed (reporting field, never shown). */
+export type SecureSetupSurface =
+  | "onboarding"
+  | "partner_onboarding"
+  | "account_management"
+  | "tax"
+  | "partner_management";
+
+/** Why decideConnectOnboardingSurface said "unavailable" (module first, as it decides). */
+export const unavailableSurfaceReason = (
+  input: ConnectOnboardingSurfaceInput,
+): SecureSetupFailureReason => {
+  if (!input.moduleAvailable) return "native_unavailable";
+  if (input.loadFailed) return "sdk_load_error";
+  return "flag_off";
+};
+
+/** Maps an onLoadError payload (ours or the SDK's) to a reporting reason. */
+export const secureSetupFailureReason = (event: unknown): SecureSetupFailureReason => {
+  if (typeof event === "object" && event !== null && "error" in event) {
+    const type = (event as { error?: { type?: unknown } }).error?.type;
+    if (type === "injection_unsafe") return "injection_unsafe";
+    if (type === "load_timeout") return "load_timeout";
+    if (type === "native_unavailable") return "native_unavailable";
+  }
+  return "sdk_load_error";
+};
+
+/**
+ * #4736 (I-4736-CONNECT-INJECTION-SAFE) — react-native-webview hands the
+ * native screen's settings to the page as ``return `<JSON>`;`` (a JavaScript
+ * template literal, RNCWebView.java / RNCWebViewImpl.m). Inside a template
+ * literal `\"` becomes `"`, `\\` collapses, a backtick ends the literal and
+ * `${` starts an expression, and raw control characters are rewritten. Any of
+ * these in a string makes the page's JSON.parse throw before anything mounts:
+ * a silent blank screen. This returns the path of every string (or key) that
+ * carries one; an empty list means the object survives the injection.
+ */
+const INJECTION_HAZARD = /["\\`\u0000-\u001f]|\$\{/;
+
+export const findWebViewInjectionHazards = (value: unknown, path = "$"): string[] => {
+  if (typeof value === "string") return INJECTION_HAZARD.test(value) ? [path] : [];
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => findWebViewInjectionHazards(item, `${path}[${index}]`));
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value).flatMap(([key, item]) => [
+      ...(INJECTION_HAZARD.test(key) ? [`${path}.<key>`] : []),
+      ...findWebViewInjectionHazards(item, `${path}.${key}`),
+    ]);
+  }
+  return [];
+};
+
+/**
+ * The settings the native screen hands to the web view, in the SDK's own
+ * shape (EmbeddedComponent.tsx `injectedJavaScriptObject`, 0.65.1): the
+ * appearance plus the onboarding component's props. Checked by the guard
+ * before the screen mounts, and replayed by the #4736 regression test.
+ */
+export const buildNativeConnectInjectedObject = (
+  appearance: unknown,
+): {
+  initParams: { appearance: unknown };
+  initComponentProps: Record<string, unknown>;
+  appInfo: Record<string, unknown>;
+} => ({
+  initParams: { appearance },
+  initComponentProps: {
+    setFullTermsOfServiceUrl: CONNECT_ONBOARDING_TERMS_URL,
+    setRecipientTermsOfServiceUrl: CONNECT_ONBOARDING_TERMS_URL,
+    setPrivacyPolicyUrl: CONNECT_ONBOARDING_PRIVACY_URL,
+    setCollectionOptions: CONNECT_ONBOARDING_COLLECTION_OPTIONS,
+  },
+  appInfo: {},
+});
 
 /**
  * What leaving the secure setup (native screen or browser sheet) from brand

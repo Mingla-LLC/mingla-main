@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the platform and the native module is linked; off, missing or a load error falls back to the browser sheet.
+// MINGLA-INVARIANT: I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389, amended #4736 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the platform and the native module is linked; on a phone, off, missing or a load error shows the in-app failure state, never a browser.
 /**
  * #4389 (decision S-11) — native secure setup behind a kill switch.
  *
@@ -43,20 +43,23 @@ describe("#4389 S-11 — 1. which surface opens (every fallback branch)", () => 
     expect(decideConnectOnboardingSurface(ON)).toBe("native");
     expect(decideConnectOnboardingSurface({ ...ON, os: "android" })).toBe("native");
   });
-  test("flag off → browser sheet", () => {
-    expect(decideConnectOnboardingSurface({ ...ON, flagLive: false })).toBe("browser");
+  // [TEST-MOD-APPROVED #4736] — a phone never gets the browser sheet now
+  // (decision D1): every non-native case is "unavailable" (in-app failure state).
+  test("flag off → unavailable (in-app paused state), never the browser", () => {
+    expect(decideConnectOnboardingSurface({ ...ON, flagLive: false })).toBe("unavailable");
+    expect(decideConnectOnboardingSurface({ ...ON, os: "android", flagLive: false })).toBe("unavailable");
   });
-  test("native module missing → browser sheet, even with the flag or dev override on", () => {
-    expect(decideConnectOnboardingSurface({ ...ON, moduleAvailable: false })).toBe("browser");
+  test("native module missing → unavailable, even with the flag or dev override on", () => {
+    expect(decideConnectOnboardingSurface({ ...ON, moduleAvailable: false })).toBe("unavailable");
     expect(
       decideConnectOnboardingSurface({ ...ON, moduleAvailable: false, devForce: true }),
-    ).toBe("browser");
+    ).toBe("unavailable");
   });
-  test("a load error already fired → browser sheet, even with the flag on", () => {
-    expect(decideConnectOnboardingSurface({ ...ON, loadFailed: true })).toBe("browser");
+  test("a load error already fired → unavailable, even with the flag on", () => {
+    expect(decideConnectOnboardingSurface({ ...ON, loadFailed: true })).toBe("unavailable");
     expect(
       decideConnectOnboardingSurface({ ...ON, loadFailed: true, devForce: true }),
-    ).toBe("browser");
+    ).toBe("unavailable");
   });
   test("web never opens the native screen", () => {
     expect(decideConnectOnboardingSurface({ ...ON, os: "web" })).toBe("browser");
