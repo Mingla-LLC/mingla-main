@@ -11,7 +11,8 @@
 
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
-import { decodeAddOnPicks, encodeAddOnPicks, seedLineAddOns } from "../publicAddOnPicks.ts";
+import { seedLineAddOns } from "../publicAddOnPicks.ts";
+import { decodeAddOnPicks, encodeAddOnPicks } from "../publicAddOnPicksWire.ts";
 import { publicPickableExtras, withTicketPicks } from "../publicAddOnPicking.ts";
 
 const T1 = "11111111-1111-4111-8111-111111111111";

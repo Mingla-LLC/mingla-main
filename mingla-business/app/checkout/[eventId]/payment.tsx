@@ -107,7 +107,7 @@ import {
 import { CheckoutOfferingStrip } from "../../../src/components/checkout/CheckoutOfferingStrip";
 import { useCheckoutWideLayout } from "../../../src/components/checkout/CheckoutOrderSummary";
 import { resolveChosenDaysLine } from "../../../src/utils/eventDateDisplay";
-import { withZoneName } from "../../../src/utils/buyerZoneDayLine";
+import { withZoneName } from "../../../src/utils/offeringZoneClock";
 import { CheckoutHeader, CheckoutStatusBanner } from "../../../src/components/checkout/CheckoutHeader";
 // #3645 — only the tiny decoder is eager; the sentence is its own chunk,
 // loaded when a basket is actually under the provider's floor (#3493).

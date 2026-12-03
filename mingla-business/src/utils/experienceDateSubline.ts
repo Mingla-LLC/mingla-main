@@ -124,10 +124,11 @@ export function formatExperienceDateSubline(
     return `${head}Ended`.trim();
   }
 
+  const tz = input.timezone ?? input.timeZone;
   if (input.whenMode === "single") {
     const earliest = earliestIso(validIsos) ?? validIsos[0];
-    const day = formatDayLine(earliest, (input.timezone ?? input.timeZone));
-    const time = formatTimeLine(earliest, (input.timezone ?? input.timeZone));
+    const day = formatDayLine(earliest, tz);
+    const time = formatTimeLine(earliest, tz);
     const body = time.length > 0 ? `${day} · ${time}` : day;
     return `${head}${body}`.trim();
   }
@@ -137,10 +138,10 @@ export function formatExperienceDateSubline(
       input.recurrenceRule !== null
         ? formatRecurrenceLabel(input.recurrenceRule, validIsos[0])
         : "Recurring";
-    return `${head}${label} · Next: ${formatDayLine(next, (input.timezone ?? input.timeZone))}`.trim();
+    return `${head}${label} · Next: ${formatDayLine(next, tz)}`.trim();
   }
 
   // multi_date
   const n = validIsos.length;
-  return `${head}${n} ${n === 1 ? "date" : "dates"} · Next: ${formatDayLine(next, (input.timezone ?? input.timeZone))}`.trim();
+  return `${head}${n} ${n === 1 ? "date" : "dates"} · Next: ${formatDayLine(next, tz)}`.trim();
 }

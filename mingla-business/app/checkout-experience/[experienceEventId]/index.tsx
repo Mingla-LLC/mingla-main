@@ -59,10 +59,8 @@ import {
   experienceSeedLines,
 } from "../../../src/components/experience/experienceCheckoutOptions";
 import { decodeCartSeed } from "../../../src/constants/publicUrls";
-import {
-  decodeAddOnPicks,
-  seedLineAddOns,
-} from "@mingla/offering-rendering/publicAddOnPicks";
+import { decodeAddOnPicks } from "@mingla/offering-rendering/publicAddOnPicksWire";
+import { seedLineAddOns } from "@mingla/offering-rendering/publicAddOnPicks";
 // META-ORCH-1187 P2 — buyer-web funnel parity: fire `web_checkout_started` on the
 // experience checkout too (the event checkout already does; trips/experiences
 // didn't, undercounting started checkouts). Web-only (native no-op via .web split).

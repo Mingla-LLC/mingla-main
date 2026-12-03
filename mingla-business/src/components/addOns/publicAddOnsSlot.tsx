@@ -17,17 +17,17 @@ import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddO
 import type { CheckoutAddOnRequest } from "@mingla/offering-rendering/ticketCheckoutContract";
 
 import { featureFlags } from "../../config/featureFlags";
-import type { PublicAddOnsBlockProps } from "./PublicAddOnsBlock";
-import type { PublicAddOnsPickerProps } from "./PublicAddOnsPicker";
+import type { PublicAddOnsPickProps } from "./PublicAddOnsPick";
 
-type BlockModule = { default: React.ComponentType<PublicAddOnsBlockProps> };
+type PickModule = { default: React.ComponentType<PublicAddOnsPickProps> };
 
-const PublicAddOnsBlock = React.lazy(
-  (): Promise<BlockModule> =>
+// One loader for the list and the picker: both live in the add-ons chunk.
+const PublicAddOnsPick = React.lazy(
+  (): Promise<PickModule> =>
     import("./addOnsUi").then(
-      (module): BlockModule => ({ default: module.PublicAddOnsBlock }),
-      (error: unknown): BlockModule => {
-        console.warn("[publicAddOnsSlot] add-ons list did not load", error);
+      (module): PickModule => ({ default: module.PublicAddOnsPick }),
+      (error: unknown): PickModule => {
+        console.warn("[publicAddOnsSlot] add-ons did not load", error);
         return { default: (): null => null };
       },
     ),
@@ -36,23 +36,10 @@ const PublicAddOnsBlock = React.lazy(
 export const publicAddOnsSlot: OfferingAddOnsSlot | null = featureFlags.extras
   ? (id, addOns, currency, palette) => (
       <Suspense fallback={null}>
-        <PublicAddOnsBlock id={id} addOns={addOns} currency={currency} palette={palette} />
+        <PublicAddOnsPick id={id} addOns={addOns} currency={currency} palette={palette} />
       </Suspense>
     )
   : null;
-
-type PickerModule = { default: React.ComponentType<PublicAddOnsPickerProps> };
-
-const PublicAddOnsPicker = React.lazy(
-  (): Promise<PickerModule> =>
-    import("./addOnsUi").then(
-      (module): PickerModule => ({ default: module.PublicAddOnsPicker }),
-      (error: unknown): PickerModule => {
-        console.warn("[publicAddOnsSlot] add-on picker did not load", error);
-        return { default: (): null => null };
-      },
-    ),
-);
 
 /** ticket / package / option id → the add-ons the buyer picked on the page. */
 export type PageAddOnPicks = Readonly<Record<string, readonly CheckoutAddOnRequest[]>>;
@@ -82,40 +69,24 @@ export interface PublicAddOnsPickSlotArgs {
  * issue #3281 — the slot for a public page where buyers pick add-ons before
  * checkout: under a chosen ticket, the checkout picker (same caps); under one
  * not chosen yet, the list and "Add a … to pick add-ons.". A card with no
- * count to read (no stepper, no quantityOf) keeps the read-only list. Null
- * while the add-ons flag is off.
+ * count to read (no stepper, no quantityOf) keeps the read-only list. The
+ * choice is made in the on-use chunk (PublicAddOnsPick). Null while the
+ * add-ons flag is off.
  */
 export const publicAddOnsPickSlot = (
   args: PublicAddOnsPickSlotArgs,
-): OfferingAddOnsSlot | null => {
-  if (publicAddOnsSlot === null) return null;
-  const readOnly = publicAddOnsSlot;
-  return (id, addOns, currency, palette, context) => {
-    const quantity =
-      args.quantityOf !== undefined ? args.quantityOf(id) : context?.quantity;
-    if (id === "rsvp" || context === undefined || quantity === undefined) {
-      return readOnly(id, addOns, currency, palette, context);
-    }
-    return (
-      <Suspense fallback={null}>
-        <PublicAddOnsPicker
-          id={id}
-          ticketName={context.ticketName}
-          addOns={addOns}
-          quantity={quantity}
-          selected={args.picks[id]}
-          onSelectedChange={(next) => args.onPick(id, next)}
-          lineDates={args.lineDatesOf?.(id)}
-          currency={currency}
-          palette={palette}
-          {...(args.onQuantityChange !== undefined
-            ? {
-                onQuantityChange: (next: number) => args.onQuantityChange?.(id, next),
-                maxQuantity: args.maxQuantityOf?.(id) ?? 12,
-              }
-            : {})}
-        />
-      </Suspense>
-    );
-  };
-};
+): OfferingAddOnsSlot | null =>
+  publicAddOnsSlot === null
+    ? null
+    : (id, addOns, currency, palette, context) => (
+        <Suspense fallback={null}>
+          <PublicAddOnsPick
+            args={args}
+            id={id}
+            addOns={addOns}
+            currency={currency}
+            palette={palette}
+            context={context}
+          />
+        </Suspense>
+      );

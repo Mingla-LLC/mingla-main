@@ -4,64 +4,19 @@
  * A Host surface shows when an offering starts in the offering's time zone,
  * and names it ("6:00 PM Lagos time"), never in the zone of the phone or
  * browser looking at it (a host in New York checking a Lagos experience saw
- * "12:00 PM"). Small on purpose: no zone list (see ./timezones), so any date
- * line can use it.
- *
- * Only all-numeric Intl fields are read: they are typed correctly on V8, JSC
- * and Hermes (see the Hermes notes in ./timezones). An unknown zone gives null
- * and the caller keeps its old, zone-less line.
+ * "12:00 PM"). A thin layer over ./timezones (already in the Host web boot
+ * payload), so it adds almost nothing there: the zone offset is
+ * getTimezoneOffsetMinutes, which reads only all-numeric Intl fields (typed
+ * correctly on V8, JSC and Hermes). An unknown zone gives null and the caller
+ * keeps its old, zone-less line.
  */
 
-import { timezoneCityName } from "./timezoneCityName";
-
-const formatters = new Map<string, Intl.DateTimeFormat | null>();
-
-const wallFormatter = (tz: string): Intl.DateTimeFormat | null => {
-  const cached = formatters.get(tz);
-  if (cached !== undefined) return cached;
-  let formatter: Intl.DateTimeFormat | null = null;
-  try {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-  } catch {
-    formatter = null; // RangeError: the runtime does not know this zone
-  }
-  formatters.set(tz, formatter);
-  return formatter;
-};
+import { getTimezoneOffsetMinutes, timezoneCityName } from "./timezones";
 
 /** Minutes the zone is ahead of UTC at an instant; null when unknown. */
 export function zoneOffsetMinutes(ms: number, tz: string): number | null {
-  if (!Number.isFinite(ms) || tz.trim().length === 0) return null;
-  const formatter = wallFormatter(tz.trim());
-  if (formatter === null) return null;
-  const instant = Math.floor(ms / 60000) * 60000;
-  try {
-    const parts = formatter.formatToParts(new Date(instant));
-    const field = (type: string): number => {
-      const part = parts.find((p) => p.type === type);
-      return part !== undefined && /^\d+$/.test(part.value) ? Number(part.value) : Number.NaN;
-    };
-    const asUtc = Date.UTC(
-      field("year"),
-      field("month") - 1,
-      field("day"),
-      field("hour") % 24,
-      field("minute"),
-    );
-    if (!Number.isFinite(asUtc)) return null;
-    const minutes = Math.round((asUtc - instant) / 60000);
-    return Math.abs(minutes) <= 18 * 60 ? minutes + 0 : null;
-  } catch {
-    return null;
-  }
+  const zone = tz.trim();
+  return zone.length === 0 ? null : getTimezoneOffsetMinutes(zone, new Date(ms));
 }
 
 /**
@@ -96,4 +51,22 @@ export function zonedInstantIso(date: string, time: string | null, tz: string): 
 export function zoneTimeName(tz: string): string {
   const city = timezoneCityName(tz);
   return city === "UTC" ? "UTC" : `${city} time`;
+}
+
+const CLOCK = /\b\d{1,2}(:\d{2})?\s?[AP]M\b/i;
+
+/**
+ * A buyer's checkout date line names the offering's zone. The event
+ * checkout's day line (resolveChosenDaysLine) already reads each time on the
+ * event's own clock; a buyer in New York still could not tell that "6:00 PM"
+ * meant Lagos. When the line carries a clock time, it ends with the zone's
+ * name: "Sat 10 Jan · 6:00 PM – 11:00 PM Lagos time". A line with no time
+ * ("Date TBD", "3 days · …") is returned unchanged.
+ */
+export function withZoneName(line: string, timezone: string | null | undefined): string {
+  const tz = (timezone ?? "").trim();
+  if (tz.length === 0 || !CLOCK.test(line)) return line;
+  const name = zoneTimeName(tz);
+  if (name.length === 0 || line.endsWith(name)) return line;
+  return `${line} ${name}`;
 }

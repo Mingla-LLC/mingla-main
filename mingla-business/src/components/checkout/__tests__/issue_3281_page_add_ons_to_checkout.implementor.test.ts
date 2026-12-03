@@ -30,17 +30,15 @@ import {
   checkoutPublicPathWithSeed,
   decodeCartSeed,
 } from "../../../constants/publicUrls";
-import {
-  decodeAddOnPicks,
-  seedLineAddOns,
-} from "@mingla/offering-rendering/publicAddOnPicks";
+import { decodeAddOnPicks } from "@mingla/offering-rendering/publicAddOnPicksWire";
+import { seedLineAddOns } from "@mingla/offering-rendering/publicAddOnPicks";
 import { parseSeededTripLines } from "../../trip/tripCartPlanChoice";
 import { withPackageAddOns } from "../../trip/tripPackageAddOns";
 import {
   experienceCheckoutOptions,
   experienceSeedLines,
 } from "../../experience/experienceCheckoutOptions";
-import { withZoneName } from "../../../utils/buyerZoneDayLine";
+import { withZoneName } from "../../../utils/offeringZoneClock";
 import { formatExperienceDateSubline } from "../../../utils/experienceDateSubline";
 import type { PublicExperienceTicket } from "../../../services/publicExperienceService";
 

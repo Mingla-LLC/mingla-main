@@ -133,7 +133,7 @@ import {
 import { CheckoutOfferingStrip } from "../../../src/components/checkout/CheckoutOfferingStrip";
 import { useCheckoutWideLayout } from "../../../src/components/checkout/CheckoutOrderSummary";
 import { resolveChosenDaysLine } from "../../../src/utils/eventDateDisplay";
-import { withZoneName } from "../../../src/utils/buyerZoneDayLine";
+import { withZoneName } from "../../../src/utils/offeringZoneClock";
 import { CheckoutHeader } from "../../../src/components/checkout/CheckoutHeader";
 import {
   isContinueDisabled,

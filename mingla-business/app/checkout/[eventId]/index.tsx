@@ -40,10 +40,8 @@ import {
   decodeCartSeed,
   eventPublicPath,
 } from "../../../src/constants/publicUrls";
-import {
-  decodeAddOnPicks,
-  seedLineAddOns,
-} from "@mingla/offering-rendering/publicAddOnPicks";
+import { decodeAddOnPicks } from "@mingla/offering-rendering/publicAddOnPicksWire";
+import { seedLineAddOns } from "@mingla/offering-rendering/publicAddOnPicks";
 import {
   extrasCartDates,
   extrasLineDates,
@@ -65,7 +63,7 @@ import {
   formatChosenDaysLabel,
   resolveChosenDaysLine,
 } from "../../../src/utils/eventDateDisplay";
-import { withZoneName } from "../../../src/utils/buyerZoneDayLine";
+import { withZoneName } from "../../../src/utils/offeringZoneClock";
 // ORCH-1162 Bug 3 — brand-accent for the checkout CTA, matching the public page.
 import {
   resolveCheckoutBrandAccent,

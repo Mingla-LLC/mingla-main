@@ -9,7 +9,8 @@
  * line can carry before the first quote; the server prices and limits the
  * order. Nothing here computes a price.
  *
- * The wire format lives in publicAddOnPicksWire.ts; what the page's picker
+ * The wire format (encode / decode) lives in publicAddOnPicksWire.ts, imported
+ * directly (no re-export here: it would cost the boot payload); what the page's picker
  * itself needs (withTicketPicks, publicPickableExtras) lives in
  * publicAddOnPicking.ts, so the checkout routes that import this file do not
  * pull the add-on chips into the Host web boot payload.
@@ -23,12 +24,6 @@ import {
   fitExtrasToLine,
   parsePublicTicketExtras,
 } from "./ticketExtrasCart.ts";
-
-export {
-  decodeAddOnPicks,
-  encodeAddOnPicks,
-  type PublicAddOnPicks,
-} from "./publicAddOnPicksWire.ts";
 
 /**
  * What a checkout line starts with from the page's picks: only add-ons the

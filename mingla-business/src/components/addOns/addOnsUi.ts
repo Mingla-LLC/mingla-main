@@ -13,3 +13,4 @@
 export { default as PublicAddOnsBlock } from "./PublicAddOnsBlock";
 export { default as PublicAddOnsPicker } from "./PublicAddOnsPicker";
 export { CartTicketExtras } from "../checkout/CartTicketExtras";
+export { default as PublicAddOnsPick } from "./PublicAddOnsPick";
