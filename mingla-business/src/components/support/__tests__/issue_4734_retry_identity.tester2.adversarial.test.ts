@@ -6,7 +6,13 @@
  * and the REAL createSupportDeliver against a fake server (only read, upload,
  * send are fakes). No source-text matching.
  *
- * test.failing marks a product gap this file proves; each is listed on #4734.
+ * #4734 server key: the fake server now models support-send's request key (a
+ * repeated key from the same sender returns the first message and posts
+ * nothing; a deleted message lets the key post again) and the staff holder
+ * check (a staff send into a chat a teammate has is refused, nothing posted).
+ * `reread` counts the deliver's reads of the thread, which is now the
+ * screen's cached view (the forced network re-read is gone); `afterReread`
+ * runs right after that read. The three former test.failing gaps pass.
  */
 import { describe, expect, jest, test } from "@jest/globals";
 import React from "react";
@@ -25,14 +31,18 @@ const TestRenderer = require("react-test-renderer") as {
 const act = TestRenderer.act;
 
 const ME = "me";
+const T = "t1";
 const PHOTO: SupportPickedImage = { uri: "file:///a.jpg", name: "a.jpg", mimeType: "image/jpeg", size: 10 };
 type Outcome = "ok" | "lost_reply" | "never_arrived";
 
 function fakeServer(options: { staffMode?: boolean; nullIds?: boolean } = {}) {
   const messages: SupportThreadMessage[] = [];
-  const state = { holderId: null as string | null, cachedHolder: null as string | null, cache: [] as SupportThreadMessage[], nextId: 1, outcomes: [] as Outcome[], afterReread: null as null | (() => void) };
+  const state = { holderId: null as string | null, cachedHolder: null as string | null, cache: [] as SupportThreadMessage[], nextId: 1, outcomes: [] as Outcome[], afterReread: null as null | (() => void), sendingKey: null as string | null };
+  // support-send's request keys (per sender; this fake has one sender, ME).
+  const keys = new Map<string, string>();
   const post = (content: string, attachmentIds: string[], note: boolean, sender = ME): string => {
     const id = `m${state.nextId++}`;
+    if (sender === ME && state.sendingKey !== null) keys.set(state.sendingKey, id);
     messages.push({
       id, sender_id: sender, content, created_at: new Date().toISOString(), is_internal: note, message_type: null,
       sender_display_name_snapshot: null, sender_role_snapshot: null,
@@ -42,11 +52,9 @@ function fakeServer(options: { staffMode?: boolean; nullIds?: boolean } = {}) {
     });
     return id;
   };
-  const view = (list: SupportThreadMessage[], holder: string | null = state.holderId): SupportThreadView => ({ ticketId: "t1", holderId: holder, messages: [...list] });
-  const reread = jest.fn(async (): Promise<SupportThreadView> => {
-    state.cache = [...messages];
-    state.cachedHolder = state.holderId;
-    const out = view(messages);
+  const view = (holder: string | null): SupportThreadView => ({ ticketId: T, holderId: holder });
+  const reread = jest.fn((): SupportThreadView => {
+    const out = view(state.cachedHolder);
     state.afterReread?.();
     return out;
   });
@@ -58,8 +66,20 @@ function fakeServer(options: { staffMode?: boolean; nullIds?: boolean } = {}) {
     if (outcome === "lost_reply") throw new Error("network");
     return options.nullIds ? null : id;
   });
+  // support-send: a known key returns its message; a staff send into a held chat is refused.
+  const serverSend = async (t: string, content: string, ids: string[], note: boolean, key: string): Promise<string | null> => {
+    const known = keys.get(key);
+    if (known !== undefined && messages.some((m) => m.id === known)) return options.nullIds ? null : known;
+    if ((options.staffMode ?? false) && state.holderId !== null && state.holderId !== ME) throw new Error("held_by_other");
+    state.sendingKey = key;
+    try {
+      return await send(t, content, ids, note);
+    } finally {
+      state.sendingKey = null;
+    }
+  };
   const supportDeliver = createSupportDeliver({
-    current: () => ({ seen: view(state.cache, state.cachedHolder), userId: ME }), staffMode: options.staffMode ?? false, reread, upload, send, sent: async () => undefined, failed: async () => false });
+    current: () => ({ seen: reread(), userId: ME }), staffMode: options.staffMode ?? false, upload, send: serverSend, sent: async () => undefined, failed: async () => false });
   const deliver = supportDeliver;
   return { messages, state, reread, upload, send, deliver, post };
 }
@@ -162,14 +182,17 @@ describe("the message changes on the server between try and Retry", () => {
     expect(ui.status("k1")).toBe("delivered");
   });
 
-  test("words changed on the server: Retry still sends mine (a different message is never taken for it)", async () => {
+  // #4734 server key: the message this key posted is the same message after an
+  // edit, so Retry returns it and posts nothing (before the key, a look-alike
+  // match could not tell, so Retry posted the words again).
+  test("words changed on the server: Retry returns the message this key posted and posts nothing", async () => {
     const s = fakeServer();
     const ui = await mount(s.deliver);
     s.state.outcomes = ["lost_reply"];
     await ui.submit(text("hello"), "k1");
     s.messages[0] = { ...s.messages[0], content: "hello (edited)" };
     await ui.retry("k1");
-    expect(s.messages.map((m) => m.content)).toEqual(["hello (edited)", "hello"]);
+    expect(s.messages.map((m) => m.content)).toEqual(["hello (edited)"]);
     expect(ui.status("k1")).toBe("delivered");
   });
 
@@ -204,11 +227,9 @@ describe("the pre-send snapshot is stale", () => {
     expect(ui.status("k1")).toBe("delivered");
   });
 
-  // Known gap (documented in supportSendRetry.ts): my identical words posted
-  // from another tab BEFORE the screen's read caught up are not in the
-  // snapshot, so a later lost-reply Retry takes that older message for this one
-  // and drops the new one. The fix is a server request key (held for Seth).
-  test.failing("same words posted from another tab before the cache caught up, then this send never arrived: Retry still sends", async () => {
+  // Former gap, closed by the server request key: my identical words posted from
+  // another tab are another message (another key), never taken for this one.
+  test("same words posted from another tab before the cache caught up, then this send never arrived: Retry still sends", async () => {
     const s = fakeServer();
     const ui = await mount(s.deliver);
     s.post("ok", [], false); // other tab; the screen's cache does not have it yet
@@ -218,9 +239,9 @@ describe("the pre-send snapshot is stale", () => {
     expect(s.messages.filter((m) => m.sender_id === ME)).toHaveLength(2);
   });
 
-  // Gap (only if support-send ever omits message_id): the delivered message is not
-  // claimed, so a later look-alike item with a stale snapshot takes it and its own is dropped.
-  test.failing("the send reply carried no message id and the cache was stale: a later look-alike lost-reply item is not matched to the delivered one", async () => {
+  // Former gap, closed by the server request key: a missing message id no longer
+  // lets a look-alike item take a delivered message and drop its own.
+  test("the send reply carried no message id and the cache was stale: a later look-alike lost-reply item is not matched to the delivered one", async () => {
     const s = fakeServer({ nullIds: true });
     const ui = await mount(s.deliver);
     await ui.submit(text("ok"), "k1");
@@ -239,7 +260,9 @@ describe("Retry tapped twice quickly", () => {
     s.state.outcomes = ["lost_reply"];
     await ui.submit(text("hello"), "k1");
     await ui.retryTwiceInOneTick("k1");
-    expect(s.reread).toHaveBeenCalledTimes(1);
+    // #4734 server key: `reread` now counts every deliver read (the first send
+    // and one Retry); the second Retry in the same tick never runs.
+    expect(s.reread).toHaveBeenCalledTimes(2);
     expect(s.send).toHaveBeenCalledTimes(1);
     expect(s.messages).toHaveLength(1);
     expect(ui.status("k1")).toBe("delivered");
@@ -294,9 +317,9 @@ describe("a teammate takes the chat", () => {
     expect(s.messages).toHaveLength(0);
   });
 
-  // Gap (server side): the chat is taken after the Retry's re-read and before
-  // support-send runs. The client cannot see it; support-send does not check the holder.
-  test.failing("holder changes between the re-read and the send: nothing is posted", async () => {
+  // Former gap, closed by support-send's holder check: the chat is taken after
+  // the client's last read and before support-send runs; the server refuses.
+  test("holder changes between the re-read and the send: nothing is posted", async () => {
     const s = fakeServer({ staffMode: true });
     const ui = await mount(s.deliver);
     s.state.outcomes = ["never_arrived"];

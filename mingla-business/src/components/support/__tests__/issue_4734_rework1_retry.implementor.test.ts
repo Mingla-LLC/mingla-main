@@ -1,17 +1,19 @@
 /**
- * #4734 rework 2: a support Retry never posts twice, never drops a real
- * message, and never posts into a teammate's chat.
+ * #4734: a support Retry never posts twice, never drops a real message, and
+ * never posts into a teammate's chat, because support-send keeps the
+ * message's request key and (for staff) checks who has the chat.
  *
  * Behavioural: drives the REAL outbox hook (useHostChatOutbox, mounted with
  * react-test-renderer) and the REAL support `deliver` (createSupportDeliver,
- * the one SupportThreadCore builds) against a fake support server. Only the
- * network functions (read, upload, send) are fakes.
+ * the one SupportThreadCore builds) against a fake support server that keeps
+ * request keys and refuses a held chat as support-send does. Only the network
+ * functions (upload, send) are fakes.
  *
  * FAILS ON REVERT:
- * - delete the snapshot/claimed exclusion line in findAlreadySentMessage and
- *   (b) and (c) fail: the second identical message is marked delivered unsent;
- * - delete the held_by_teammate line in createSupportDeliver and (d) fails:
- *   Retry posts into the teammate's chat.
+ * - drop the key from createSupportDeliver's send call and (a) fails: the
+ *   lost-reply Retry posts the message a second time;
+ * - delete the held_by_teammate line in createSupportDeliver and (e) fails:
+ *   the cached holder no longer stops the send at once.
  */
 import { describe, expect, jest, test } from "@jest/globals";
 import React from "react";
@@ -20,12 +22,10 @@ import { useHostChatOutbox, type HostChatOutbox } from "../../hostChat/hostChatO
 import {
   createSupportDeliver,
   failedSupportDelivery,
-  findAlreadySentMessage,
   type SupportOutboxPayload,
-  type SupportThreadView,
 } from "../supportSendRetry";
 import { staffThreadReadOnly } from "../staffInboxClaim";
-import type { SupportAttachment, SupportThreadMessage } from "../../../services/supportService";
+import { SupportSendError, type SupportAttachment, type SupportThreadMessage } from "../../../services/supportService";
 import type { SupportPickedImage } from "../supportRequestModel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,10 +43,11 @@ const PHOTO: SupportPickedImage = { uri: "file:///a.jpg", name: "a.jpg", mimeTyp
 
 type SendOutcome = "ok" | "lost_reply" | "never_arrived";
 
-/** A fake support server plus the screen's cached read of it. */
+/** A fake support server (request keys, holder check) plus the screen's cached read of it. */
 function fakeServer(options: { staffMode?: boolean } = {}) {
   const messages: SupportThreadMessage[] = [];
-  const state = { holderId: null as string | null, cache: [] as SupportThreadMessage[], readFails: false, nextId: 1, outcomes: [] as SendOutcome[] };
+  const keys = new Map<string, string>();
+  const state = { holderId: null as string | null, cachedHolder: null as string | null, nextId: 1, outcomes: [] as SendOutcome[] };
   const post = (content: string, attachmentIds: string[], note: boolean): string => {
     const id = `m${state.nextId++}`;
     messages.push({
@@ -58,33 +59,35 @@ function fakeServer(options: { staffMode?: boolean } = {}) {
     });
     return id;
   };
-  const view = (list: SupportThreadMessage[]): SupportThreadView => ({ ticketId: TICKET, holderId: state.holderId, messages: [...list] });
-  const reread = jest.fn(async (): Promise<SupportThreadView> => {
-    if (state.readFails) throw new Error("network");
-    state.cache = [...messages];
-    return view(messages);
-  });
   const upload = jest.fn(async (): Promise<string> => `att${state.nextId++}`);
-  const send = jest.fn(async (_ticket: string, content: string, ids: string[], note: boolean): Promise<string | null> => {
+  const keysSeen: string[] = [];
+  const send = jest.fn(async (_ticket: string, content: string, ids: string[], note: boolean, key: string): Promise<string | null> => {
+    keysSeen.push(key);
     const outcome = state.outcomes.shift() ?? "ok";
     if (outcome === "never_arrived") throw new Error("network");
-    const id = post(content, ids, note);
+    const known = keys.get(key);
+    let id: string;
+    if (known !== undefined && messages.some((m) => m.id === known)) {
+      id = known; // replayed: nothing new is posted
+    } else {
+      if (options.staffMode && state.holderId !== null && state.holderId !== ME) {
+        throw new SupportSendError("held_by_other", "Zara has this.", "Zara");
+      }
+      id = post(content, ids, note);
+      keys.set(key, id);
+    }
     if (outcome === "lost_reply") throw new Error("network");
     return id;
   });
-  const supportDeliver = createSupportDeliver({
-    current: () => ({ seen: view(state.cache), userId: ME }),
+  const deliver = createSupportDeliver({
+    current: () => ({ seen: { ticketId: TICKET, holderId: state.cachedHolder }, userId: ME }),
     staffMode: options.staffMode ?? false,
-    reread,
     upload,
     send,
-    sent: async () => {
-      state.cache = [...messages];
-    },
+    sent: async () => undefined,
     failed: async () => false,
   });
-  const deliver = supportDeliver;
-  return { messages, state, reread, upload, send, deliver };
+  return { messages, state, upload, send, deliver, keysSeen };
 }
 
 async function settle(): Promise<void> {
@@ -123,17 +126,17 @@ async function mountOutbox(deliver: (p: SupportOutboxPayload, k: string) => Prom
 const words = { notSent: "Not sent.", notSentHeld: "Not sent: Zara has this chat.", retry: "Retry", takeOver: "Take over", discard: "Discard" };
 
 describe("support Retry, driven through the real outbox and deliver", () => {
-  test("(a) the first try arrived but its reply was lost: Retry sends nothing and marks it delivered", async () => {
+  test("(a) the first try arrived but its reply was lost: Retry posts nothing and gets the first message back", async () => {
     const server = fakeServer();
     const ui = await mountOutbox(server.deliver);
     server.state.outcomes = ["lost_reply"];
     await ui.submit({ content: "hello", images: [], note: false }, "k1");
     expect(ui.statusOf("k1")).toBe("failed");
     await ui.retry("k1");
-    expect(server.send).toHaveBeenCalledTimes(1);
     expect(server.messages.map((m) => m.content)).toEqual(["hello"]);
     expect(ui.statusOf("k1")).toBe("delivered");
     expect(ui.sentIdOf("k1")).toBe("m1");
+    expect(server.keysSeen).toEqual(["k1", "k1"]);
   });
 
   test("(b) two identical messages, the second never arrived: Retry on the second DOES send it", async () => {
@@ -145,13 +148,12 @@ describe("support Retry, driven through the real outbox and deliver", () => {
     await ui.submit({ content: "ok", images: [], note: false }, "k2");
     expect(ui.statusOf("k2")).toBe("failed");
     await ui.retry("k2");
-    expect(server.send).toHaveBeenCalledTimes(3);
     expect(server.messages.map((m) => m.content)).toEqual(["ok", "ok"]);
     expect(ui.statusOf("k2")).toBe("delivered");
     expect(ui.sentIdOf("k2")).toBe(server.messages[1].id);
   });
 
-  test("(c) two photo-only messages, the second never arrived: Retry DOES send its photo", async () => {
+  test("(c) two photo-only messages, the second never arrived: Retry sends its photo, uploaded once", async () => {
     const server = fakeServer();
     const ui = await mountOutbox(server.deliver);
     await ui.submit({ content: "", images: [PHOTO], note: false }, "p1");
@@ -162,28 +164,26 @@ describe("support Retry, driven through the real outbox and deliver", () => {
     expect(server.messages).toHaveLength(2);
     expect(server.messages[1].attachments).toHaveLength(1);
     expect(ui.sentIdOf("p2")).toBe(server.messages[1].id);
-    // The second photo was uploaded once and reused by the Retry.
     expect(server.upload).toHaveBeenCalledTimes(2);
   });
 
-  test("(d) a failed bubble queued before a teammate took the chat: Retry sends nothing; Take over, then Retry sends once", async () => {
+  test("(d) a teammate took the chat and the screen has not seen it: the server refuses, nothing is posted; Take over, then Retry sends once", async () => {
     const server = fakeServer({ staffMode: true });
     const ui = await mountOutbox(server.deliver);
     server.state.outcomes = ["never_arrived"];
     await ui.submit({ content: "on it", images: [], note: false }, "k1");
-    expect(ui.statusOf("k1")).toBe("failed");
-    server.state.holderId = "zara";
-    server.state.cache = [...server.messages];
+    server.state.holderId = "zara"; // the cache still says nobody has it
     await ui.retry("k1");
-    expect(server.send).toHaveBeenCalledTimes(1);
     expect(server.messages).toHaveLength(0);
     expect(ui.statusOf("k1")).toBe("failed");
 
+    server.state.cachedHolder = "zara"; // the screen re-reads after held_by_other
     const takeOver = jest.fn(() => {
       server.state.holderId = ME;
+      server.state.cachedHolder = ME;
     });
     const discard = jest.fn();
-    const bubble = failedSupportDelivery(staffThreadReadOnly(server.state.holderId, ME), words, { retry: jest.fn(), takeOver, discard });
+    const bubble = failedSupportDelivery(staffThreadReadOnly(server.state.cachedHolder, ME), words, { retry: jest.fn(), takeOver, discard });
     expect(bubble).toMatchObject({ state: "failed", retryLabel: "Take over", secondaryLabel: "Discard" });
     if (bubble.state !== "failed" || bubble.onSecondary === undefined) throw new Error("expected Take over and Discard");
     bubble.onSecondary();
@@ -192,76 +192,28 @@ describe("support Retry, driven through the real outbox and deliver", () => {
     expect(takeOver).toHaveBeenCalledTimes(1);
 
     await ui.retry("k1");
-    expect(server.send).toHaveBeenCalledTimes(2);
     expect(server.messages.map((m) => m.content)).toEqual(["on it"]);
     expect(ui.statusOf("k1")).toBe("delivered");
-    expect(failedSupportDelivery(staffThreadReadOnly(server.state.holderId, ME), words, { retry: jest.fn(), takeOver, discard })).toMatchObject({ retryLabel: "Retry" });
+    expect(failedSupportDelivery(staffThreadReadOnly(server.state.cachedHolder, ME), words, { retry: jest.fn(), takeOver, discard })).toMatchObject({ retryLabel: "Retry" });
   });
 
-  test("(e) the re-read fails: nothing is sent, nothing is dropped, the bubble stays Not sent", async () => {
-    const server = fakeServer();
+  test("(e) the screen already shows a teammate has the chat: the send stops at once, no network", async () => {
+    const server = fakeServer({ staffMode: true });
     const ui = await mountOutbox(server.deliver);
-    server.state.outcomes = ["lost_reply"];
-    await ui.submit({ content: "hello", images: [], note: false }, "k1");
-    server.state.readFails = true;
-    await ui.retry("k1");
-    expect(server.reread).toHaveBeenCalledTimes(1);
-    expect(server.send).toHaveBeenCalledTimes(1);
-    expect(ui.statusOf("k1")).toBe("failed");
-    // Once the read works again, the same Retry finds the arrived message.
-    server.state.readFails = false;
-    await ui.retry("k1");
-    expect(server.send).toHaveBeenCalledTimes(1);
-    expect(ui.sentIdOf("k1")).toBe("m1");
-  });
-
-  test("a try that failed before the send was called is known not sent: Retry skips the match and sends", async () => {
-    const server = fakeServer();
-    const ui = await mountOutbox(server.deliver);
-    await ui.submit({ content: "", images: [PHOTO], note: false }, "p1");
-    server.upload.mockImplementationOnce(async () => {
-      throw new Error("upload failed");
-    });
-    await ui.submit({ content: "", images: [PHOTO], note: false }, "p2");
-    expect(ui.statusOf("p2")).toBe("failed");
-    await ui.retry("p2");
-    // Retry re-reads the holder, but the first try never sent, so no look-alike is matched.
-    expect(server.reread).toHaveBeenCalledTimes(1);
-    expect(server.messages).toHaveLength(2);
-    expect(ui.statusOf("p2")).toBe("delivered");
-  });
-
-  test("Retry after a pre-send failure whose re-read fails: nothing is sent, bubble stays Not sent", async () => {
-    const server = fakeServer();
-    const ui = await mountOutbox(server.deliver);
-    server.upload.mockImplementationOnce(async () => {
-      throw new Error("upload failed");
-    });
-    await ui.submit({ content: "", images: [PHOTO], note: false }, "p3");
-    expect(ui.statusOf("p3")).toBe("failed");
-    server.reread.mockImplementationOnce(async () => {
-      throw new Error("offline");
-    });
-    await ui.retry("p3");
+    server.state.holderId = "zara";
+    server.state.cachedHolder = "zara";
+    await ui.submit({ content: "on it", images: [], note: false }, "k1");
     expect(server.send).not.toHaveBeenCalled();
-    expect(ui.statusOf("p3")).toBe("failed");
+    expect(ui.statusOf("k1")).toBe("failed");
   });
-});
 
-describe("findAlreadySentMessage", () => {
-  const msg = (over: Partial<SupportThreadMessage>): SupportThreadMessage => ({
-    id: "m1", sender_id: ME, content: "hi", created_at: new Date().toISOString(), is_internal: false, message_type: null,
-    sender_display_name_snapshot: null, sender_role_snapshot: null, attachments: [], ...over,
-  });
-  const query = { content: " hi ", note: false, userId: ME, before: new Set<string>(), taken: new Set<string>() };
-
-  test("ignores someone else's message, a note vs a reply, a system line, other words and another photo count", () => {
-    for (const other of [msg({ sender_id: "zara" }), msg({ is_internal: true }), msg({ message_type: "system" }), msg({ content: "bye" }), msg({ attachments: [{ id: "a", message_id: "m1", storage_path: "p/a", kind: "image", mime: "image/jpeg", width: null, height: null, duration_ms: null, is_internal: false }] })]) {
-      expect(findAlreadySentMessage([other], query)).toBeNull();
-    }
-    expect(findAlreadySentMessage([msg({})], query)?.id).toBe("m1");
-  });
-  test("without a pre-send snapshot nothing matches (Retry sends rather than guess)", () => {
-    expect(findAlreadySentMessage([msg({})], { ...query, before: undefined })).toBeNull();
+  test("(f) a host's send is never checked for a holder", async () => {
+    const server = fakeServer({ staffMode: false });
+    const ui = await mountOutbox(server.deliver);
+    server.state.holderId = "zara";
+    server.state.cachedHolder = "zara";
+    await ui.submit({ content: "thanks", images: [], note: false }, "k1");
+    expect(server.messages).toHaveLength(1);
+    expect(ui.statusOf("k1")).toBe("delivered");
   });
 });

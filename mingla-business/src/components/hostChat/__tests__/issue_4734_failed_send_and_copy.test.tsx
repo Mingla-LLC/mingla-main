@@ -125,7 +125,7 @@ describe("gap 4: a failed send stays in the thread with Retry", () => {
     expect(team).toContain("delivery={deliveryOf(message)}");
     expect(team).toContain('t("chat.not_sent")');
     const support = source("src/components/support/SupportThreadCore.tsx");
-    expect(support).toContain("kit.useHostChatOutbox<SupportOutboxPayload>(deliver, arrivedIds)");
+    expect(support).toContain("kit.useHostChatOutbox<SupportOutboxPayload>(supportDeliver, arrivedIds)");
     expect(support).toContain("outbox.submit({ content, images, note: sendingNote }, newOutboxKey())");
     expect(support).toContain("delivery={deliveryOf(message)}");
   });

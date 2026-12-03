@@ -97,6 +97,7 @@ import {
   setSupportTicketPriority,
   setSupportTicketStatus,
   type SupportFnResult,
+  type SupportHandOffResult,
   getSupportTicketHolder,
   getSupportRequesterName,
   listSupportHolderNames,
@@ -105,6 +106,8 @@ import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { Sheet } from "../ui/Sheet";
 import { heldByWords, staffClaimBar, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
 import { createSupportDeliver, failedSupportDelivery, type SupportDeliver, type SupportOutboxPayload, type SupportThreadView } from "./supportSendRetry";
+import { SupportHandOffSheet } from "./SupportHandOffSheet";
+import { supportQueueKeys } from "../../hooks/useSupportQueue";
 
 /** #4734 SC-15: where Back goes with no history: the Support tab for staff, Messages for hosts. */
 export const STAFF_SUPPORT_HOME = "/team?tab=support";
@@ -255,9 +258,8 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   }, [queryClient, ticketId]);
 
   // #4734 gap 4: what you send shows at once; a failed send stays with Retry.
-  // Rework 2: Retry never posts twice and never drops a real message: it counts
-  // a message as delivered only by identity (supportSendRetry.ts), reuses photos
-  // already uploaded, and never posts into a teammate's chat (D13).
+  // Every try sends the outbox key, so support-send posts it once; staff sends
+  // ask the server to check who has the chat (D13). Photos are uploaded once.
   const dataRef = useRef<ThreadData | undefined>(data);
   dataRef.current = data;
   const currentUserIdRef = useRef<string | null>(currentUserId);
@@ -266,25 +268,35 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     const view = (read: ThreadData | undefined): SupportThreadView => ({
       ticketId: read?.ticket?.id ?? null,
       holderId: read?.holderId ?? null,
-      messages: read?.messages ?? [],
     });
     return createSupportDeliver({
       staffMode,
       current: () => ({ seen: view(dataRef.current), userId: currentUserIdRef.current }),
-      reread: async () => view(await queryClient.fetchQuery({ queryKey: threadKey, queryFn: () => loadThread(ticketId, staffMode), staleTime: 0 })),
       upload: (id, image, note) => uploadSupportImage(id, image, { isInternal: note }),
       // #3720: support-send owns insert + last_message_at + audit + push.
-      send: async (id, content, attachmentIds, note) =>
-        (await sendSupportMessage(id, content, { attachmentIds, actorMode: staffMode ? "staff" : "requester", isInternal: note })).messageId,
+      send: async (id, content, attachmentIds, note, key) =>
+        (await sendSupportMessage(id, content, {
+          attachmentIds,
+          actorMode: staffMode ? "staff" : "requester",
+          isInternal: note,
+          requestKey: `outbox:${key}`,
+          holderCheck: staffMode,
+        })).messageId,
       sent: refresh,
       failed: async (err) => {
+        // A teammate took the chat: nothing was posted. The re-read shows who,
+        // and the bubble offers Take over or Discard.
+        if (err instanceof SupportSendError && err.code === "held_by_other") {
+          await refresh();
+          return false;
+        }
         if (!(err instanceof SupportSendError && err.code === "ticket_closed")) return false;
         showAlert(supportCopy("thread.banner_closed"), supportCopy("thread.closed_error"), undefined, { kind: "warn" });
         await refresh();
         return true;
       },
     });
-  }, [staffMode, refresh, queryClient, threadKey, ticketId]);
+  }, [staffMode, refresh]);
   const arrivedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
   const outbox = kit.useHostChatOutbox<SupportOutboxPayload>(supportDeliver, arrivedIds);
   const shown = useMemo(
@@ -490,6 +502,24 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       setManageBusy(false);
     }
   }, [ticket, surface]);
+
+  // #4734 design 07: Hand to a teammate, from Manage, on a chat that is mine or nobody's.
+  const [handOpen, setHandOpen] = useState(false);
+  const canHand = staffMode && ticket !== null && ticket.status !== "closed" && (claimBar === "mine" || (data?.holderId ?? null) === null);
+  const handSettled = useCallback((result: SupportHandOffResult): void => {
+    if (result.ok) {
+      setHandOpen(false);
+      showAlert(t("chat.hand_done", { name: result.name }), undefined, undefined, { kind: "success" });
+    } else if (result.code === "held") {
+      setHandOpen(false);
+      showAlert(t("chat.hand_held", { name: result.holderName }), undefined, undefined, { kind: "warn" });
+    } else {
+      showAlert(describeUserFacingError(result.cause ?? null, { screen: "support_thread_core", fallback: t("chat.hand_failed") }), undefined, undefined, { kind: "warn" });
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: supportQueueKeys.all });
+    void refresh();
+  }, [t, queryClient, refresh]);
 
   const isInternalTicket = ticket?.visibility === "internal";
   const sendingNote = staffMode && (noteMode || isInternalTicket);
@@ -827,8 +857,22 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               ))}
             </View>
             {claimBar === "claim" ? <Button label="Claim" variant="secondary" loading={claiming} onPress={() => void handleClaim()} /> : null}
+            {canHand ? (
+              <Button
+                label={t("chat.hand_title")}
+                variant="secondary"
+                onPress={() => {
+                  setManageOpen(false);
+                  setHandOpen(true);
+                }}
+                testID="support-manage-hand"
+              />
+            ) : null}
           </View>
         </Sheet>
+      ) : null}
+      {canHand && ticket !== null ? (
+        <SupportHandOffSheet visible={handOpen} ticketId={ticket.id} onClose={() => setHandOpen(false)} onSettled={handSettled} />
       ) : null}
       {staffMode ? (
         <SimpleConfirmDialog
