@@ -13,7 +13,7 @@
  */
 
 import React, { useEffect, useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { CheckoutAddOnRequest } from "./ticketCheckoutContract";
 import { OfferingAddOnsBlock } from "./OfferingAddOnsBlock";
@@ -45,6 +45,14 @@ export interface OfferingAddOnsPickerProps {
   currency: string | null;
   palette: ThemePalette;
   photoUrl?: (path: string) => string | null;
+  /**
+   * issue #3281 — a page whose body has no stepper of its own (an experience
+   * without a time picker) lets the buyer set the count here, above the
+   * add-ons. Omitted: the count is the body's and no stepper is drawn.
+   */
+  onQuantityChange?: (next: number) => void;
+  /** The most the stepper offers (places left); defaults to 12. */
+  maxQuantity?: number;
 }
 
 const NO_DATES: readonly string[] = [];
@@ -67,6 +75,8 @@ export const OfferingAddOnsPicker: React.FC<OfferingAddOnsPickerProps> = ({
   currency,
   palette,
   photoUrl,
+  onQuantityChange,
+  maxQuantity = 12,
 }) => {
   const extras = useMemo(() => publicPickableExtras(addOns), [addOns]);
   const parentCount = Number.isInteger(quantity) && quantity > 0 ? quantity : 0;
@@ -84,49 +94,129 @@ export const OfferingAddOnsPicker: React.FC<OfferingAddOnsPickerProps> = ({
   }, [selected, extras, parentCount, lineDates, onSelectedChange]);
 
   const testID = `issue-3281-page-add-ons-${id}`;
+  const stepper =
+    onQuantityChange !== undefined ? (
+      <QuantityStepper
+        ticketName={ticketName}
+        quantity={parentCount}
+        max={maxQuantity}
+        onChange={onQuantityChange}
+        palette={palette}
+        testID={`${testID}-quantity`}
+      />
+    ) : null;
+  let addOnsPart: React.ReactNode = null;
   if (parentCount === 0) {
-    if (publicAddOnChips(addOns).length === 0) return null;
-    return (
-      <View testID={testID}>
-        <OfferingAddOnsBlock
-          enabled
-          id={id}
-          addOns={addOns}
-          currency={currency}
-          palette={palette}
-          photoUrl={photoUrl}
-        />
-        <Text
-          style={[styles.hint, { color: palette.tertiaryText }]}
-          testID={`${testID}-hint`}
-        >
-          {addOnPickHint(ticketName)}
-        </Text>
-      </View>
+    if (publicAddOnChips(addOns).length > 0) {
+      addOnsPart = (
+        <View testID={testID}>
+          <OfferingAddOnsBlock
+            enabled
+            id={id}
+            addOns={addOns}
+            currency={currency}
+            palette={palette}
+            photoUrl={photoUrl}
+          />
+          <Text
+            style={[styles.hint, { color: palette.tertiaryText }]}
+            testID={`${testID}-hint`}
+          >
+            {addOnPickHint(ticketName)}
+          </Text>
+        </View>
+      );
+    }
+  } else if (extras.length > 0) {
+    addOnsPart = (
+      <TicketExtrasPicker
+        ticketName={ticketName}
+        extras={extras}
+        selected={selected}
+        caps={caps}
+        onChange={(addOnId, next) => onSelectedChange(withExtraQuantity(selected, addOnId, next))}
+        formatMoney={(cents) => formatAddOnMoney(cents, currency)}
+        soldOut={(extra) => extraSoldOutOnLine(extra, lineDates)}
+        theme={{
+          accent: themeTextAccent(palette),
+          textPrimary: palette.primaryText,
+          textSecondary: palette.secondaryText,
+          textTertiary: palette.tertiaryText,
+          border: palette.panelBorder,
+        }}
+        testID={testID}
+      />
     );
   }
-  if (extras.length === 0) return null;
+  if (stepper === null) return addOnsPart as React.ReactElement | null;
   return (
-    <TicketExtrasPicker
-      ticketName={ticketName}
-      extras={extras}
-      selected={selected}
-      caps={caps}
-      onChange={(addOnId, next) => onSelectedChange(withExtraQuantity(selected, addOnId, next))}
-      formatMoney={(cents) => formatAddOnMoney(cents, currency)}
-      soldOut={(extra) => extraSoldOutOnLine(extra, lineDates)}
-      theme={{
-        accent: themeTextAccent(palette),
-        textPrimary: palette.primaryText,
-        textSecondary: palette.secondaryText,
-        textTertiary: palette.tertiaryText,
-        border: palette.panelBorder,
-      }}
-      testID={testID}
-    />
+    <View>
+      {stepper}
+      {addOnsPart}
+    </View>
+  );
+};
+
+/** issue #3281 — "How many" for one option, when the page body has no stepper. */
+const QuantityStepper: React.FC<{
+  ticketName: string;
+  quantity: number;
+  max: number;
+  onChange: (next: number) => void;
+  palette: ThemePalette;
+  testID: string;
+}> = ({ ticketName, quantity, max, onChange, palette, testID }) => {
+  const accent = themeTextAccent(palette);
+  const canRemove = quantity > 0;
+  const canAdd = quantity < max;
+  return (
+    <View style={styles.stepRow} testID={testID}>
+      <Text style={[styles.stepLabel, { color: palette.secondaryText }]}>How many</Text>
+      <Pressable
+        onPress={canRemove ? () => onChange(quantity - 1) : undefined}
+        disabled={!canRemove}
+        accessibilityRole="button"
+        accessibilityLabel={`Remove one ${ticketName}`}
+        accessibilityState={{ disabled: !canRemove }}
+        style={[styles.step, { borderColor: palette.panelBorder }]}
+        hitSlop={4}
+      >
+        <Text style={[styles.glyph, { color: canRemove ? accent : palette.tertiaryText }]}>{"−"}</Text>
+      </Pressable>
+      <Text
+        style={[styles.qty, { color: palette.primaryText }]}
+        accessibilityLabel={`${quantity} ${ticketName}`}
+        accessibilityLiveRegion="polite"
+      >
+        {quantity}
+      </Text>
+      <Pressable
+        onPress={canAdd ? () => onChange(quantity + 1) : undefined}
+        disabled={!canAdd}
+        accessibilityRole="button"
+        accessibilityLabel={`Add one ${ticketName}`}
+        accessibilityState={{ disabled: !canAdd }}
+        style={[styles.step, { borderColor: palette.panelBorder }]}
+        hitSlop={4}
+      >
+        <Text style={[styles.glyph, { color: canAdd ? accent : palette.tertiaryText }]}>+</Text>
+      </Pressable>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   hint: { fontSize: 12, lineHeight: 16, marginTop: 4 },
+  stepRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
+  stepLabel: { flex: 1, fontSize: 13 },
+  step: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  glyph: { fontSize: 18, fontWeight: "600" },
+  qty: { minWidth: 20, textAlign: "center", fontSize: 15, fontVariant: ["tabular-nums"] },
 });

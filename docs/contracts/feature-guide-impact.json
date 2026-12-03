@@ -1859,6 +1859,7 @@
         "packages/offering-rendering/publicAddOnPicks.ts",
         "packages/offering-rendering/publicAddOnPicksWire.ts",
         "mingla-business/src/components/experience/experienceCheckoutOptions.ts",
+        "mingla-business/src/utils/buyerZoneDayLine.ts",
         "mingla-business/src/components/addOns/publicAddOnsSlot.tsx",
         "mingla-business/src/hooks/useTripCheckoutAddOns.ts",
         "app-mobile/src/components/addOns/publicAddOnsSlot.tsx",

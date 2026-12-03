@@ -71,4 +71,28 @@ describe("#3281 Explorer public add-ons slot", () => {
     expect(slot("rsvp", [], "NGN", {}, { ticketName: "RSVP", quantity: 1 }).props).toMatchObject({ enabled: true, id: "rsvp" });
     expect(slot("t-2", [], "NGN", {}, { ticketName: "Package" }).props).toMatchObject({ enabled: true, id: "t-2" });
   });
+  test("#3281 gap 2: an experience page draws 'How many' per option and picks add-ons under it", () => {
+    mockFlag.on = true;
+    let m!: {
+      publicAddOnsPickSlot: (a: unknown) => (id: string, addOns: unknown, currency: string | null, palette: unknown, ctx?: unknown) => React.ReactElement<Record<string, unknown>>;
+    };
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      m = require("../publicAddOnsSlot");
+    });
+    const onQuantityChange = jest.fn();
+    const slot = m.publicAddOnsPickSlot({
+      picks: {},
+      onPick: () => undefined,
+      quantityOf: (id: string) => (id === "kids" ? 2 : 0),
+      onQuantityChange,
+      maxQuantityOf: () => 4,
+    });
+    // The experience body gives no count (no stepper of its own).
+    const el = slot("kids", [], "NGN", {}, { ticketName: "Kids" });
+    expect(el.props).toMatchObject({ id: "kids", quantity: 2, maxQuantity: 4 });
+    (el.props.onQuantityChange as (n: number) => void)(3);
+    expect(onQuantityChange).toHaveBeenCalledWith("kids", 3);
+  });
 });
+

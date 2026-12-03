@@ -56,10 +56,16 @@ export const publicAddOnsPickSlot = (args: {
   picks: PageAddOnPicks;
   onPick: (ticketId: string, next: readonly CheckoutAddOnRequest[] | undefined) => void;
   lineDatesOf?: (ticketId: string) => readonly string[];
+  /** issue #3281 — how many of a ticket, for a body with no stepper (experiences). */
+  quantityOf?: (ticketId: string) => number | undefined;
+  /** Set when the slot draws "How many" itself (experiences). */
+  onQuantityChange?: (ticketId: string, next: number) => void;
+  maxQuantityOf?: (ticketId: string) => number | undefined;
 }): OfferingAddOnsSlot | null => {
   if (!FEATURE_FLAG_ADD_ONS) return null;
   return (id, addOns, currency, palette, context) => {
-    if (id === "rsvp" || context === undefined || context.quantity === undefined) {
+    const quantity = args.quantityOf !== undefined ? args.quantityOf(id) : context?.quantity;
+    if (id === "rsvp" || context === undefined || quantity === undefined) {
       return slot(id, addOns, currency, palette, context);
     }
     return (
@@ -67,13 +73,19 @@ export const publicAddOnsPickSlot = (args: {
         id={id}
         ticketName={context.ticketName}
         addOns={addOns}
-        quantity={context.quantity}
+        quantity={quantity}
         selected={args.picks[id]}
         onSelectedChange={(next: readonly CheckoutAddOnRequest[] | undefined) => args.onPick(id, next)}
         lineDates={args.lineDatesOf?.(id)}
         currency={currency}
         palette={palette}
         photoUrl={addOnPhotoUrl}
+        onQuantityChange={
+          args.onQuantityChange !== undefined
+            ? (next: number) => args.onQuantityChange?.(id, next)
+            : undefined
+        }
+        maxQuantity={args.maxQuantityOf?.(id) ?? 12}
       />
     );
   };

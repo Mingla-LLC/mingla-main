@@ -62,6 +62,13 @@ export interface PublicAddOnsPickSlotArgs {
   quantityOf?: (ticketId: string) => number | undefined;
   /** The dates the buyer chose (multi-date events); [] when none. */
   lineDatesOf?: (ticketId: string) => readonly string[];
+  /**
+   * issue #3281 — set when the page body has no stepper (an experience with
+   * no time picker): the slot draws "How many" for each option itself.
+   */
+  onQuantityChange?: (ticketId: string, next: number) => void;
+  /** The most of a ticket the stepper offers (places left). */
+  maxQuantityOf?: (ticketId: string) => number | undefined;
 }
 
 /**
@@ -94,6 +101,12 @@ export const publicAddOnsPickSlot = (
           lineDates={args.lineDatesOf?.(id)}
           currency={currency}
           palette={palette}
+          {...(args.onQuantityChange !== undefined
+            ? {
+                onQuantityChange: (next: number) => args.onQuantityChange?.(id, next),
+                maxQuantity: args.maxQuantityOf?.(id) ?? 12,
+              }
+            : {})}
         />
       </Suspense>
     );

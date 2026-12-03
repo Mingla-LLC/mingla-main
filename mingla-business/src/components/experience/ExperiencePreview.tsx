@@ -135,6 +135,8 @@ export interface ExperiencePreviewProps {
   reservePicker?: React.ReactNode;
   /** issue #3281 — the add-ons slot; omitted: the read-only list. */
   addOnsSlot?: OfferingAddOnsSlot | null;
+  /** issue #3281 — the slot draws counts per option (no time picker). */
+  addOnsPickOnPage?: boolean;
   /** Scroll-awareness passthrough so the route hides its floating pill. */
   onScroll?: ParallaxScrollHandler;
   onScrollViewLayout?: ParallaxLayoutHandler;
@@ -226,6 +228,7 @@ export const ExperiencePreview: React.FC<ExperiencePreviewProps> = ({
   dockedReserve,
   reservePicker,
   addOnsSlot = publicAddOnsSlot,
+  addOnsPickOnPage = false,
   onScroll,
   onScrollViewLayout,
 }) => {
@@ -261,6 +264,7 @@ export const ExperiencePreview: React.FC<ExperiencePreviewProps> = ({
         dockedReserve={dockedReserve}
         reservePicker={reservePicker}
         addOnsSlot={addOnsSlot}
+        addOnsPickOnPage={addOnsPickOnPage}
         onScroll={onScroll}
         onScrollViewLayout={onScrollViewLayout}
         testID={testID}
@@ -310,6 +314,8 @@ const FoundationExperiencePreview: React.FC<{
   reservePicker?: React.ReactNode;
   /** issue #3281 — the add-ons slot; omitted: the read-only list. */
   addOnsSlot?: OfferingAddOnsSlot | null;
+  /** issue #3281 — the slot draws counts per option (no time picker). */
+  addOnsPickOnPage?: boolean;
   onScroll?: ParallaxScrollHandler;
   onScrollViewLayout?: ParallaxLayoutHandler;
   testID?: string;
@@ -336,6 +342,7 @@ const FoundationExperiencePreview: React.FC<{
   dockedReserve,
   reservePicker,
   addOnsSlot = publicAddOnsSlot,
+  addOnsPickOnPage = false,
   onScroll,
   onScrollViewLayout,
   testID,
@@ -448,6 +455,7 @@ const FoundationExperiencePreview: React.FC<{
     >
       <ExperienceOfferingBody
         addOns={addOnsSlot}
+        pickOnPage={addOnsPickOnPage}
         data={data}
         brand={offeringBrand}
         palette={palette}

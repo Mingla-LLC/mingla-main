@@ -56,7 +56,9 @@ import { featureFlags } from "../../../src/config/featureFlags";
 import {
   experienceCheckoutOptions,
   experienceOptionSoldOut,
+  experienceSeedLines,
 } from "../../../src/components/experience/experienceCheckoutOptions";
+import { decodeCartSeed } from "../../../src/constants/publicUrls";
 import {
   decodeAddOnPicks,
   seedLineAddOns,
@@ -150,6 +152,9 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     ticketTypeId?: string;
     // issue #3281 — add-ons picked on the page (`ticketId:addOnId:qty,…`).
     addOns?: string;
+    // issue #3281 — counts per option set on a page with no time picker
+    // (`optionId:qty,…`, the event checkout's seed format).
+    seed?: string;
   }>();
   const experienceEventId =
     typeof params.experienceEventId === "string"
@@ -305,6 +310,28 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     experienceEventId,
     setLineQuantity,
   ]);
+
+  // issue #3281 — a page with no time picker hands every option's count
+  // (`seed`) and its add-ons; seed each line once the options resolve.
+  const optionSeed = React.useMemo(
+    () => decodeCartSeed(typeof params.seed === "string" ? params.seed : undefined),
+    [params.seed],
+  );
+  const optionSeededRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (experience === null || Object.keys(optionSeed).length === 0) return;
+    const key = `${experienceEventId}:${typeof params.seed === "string" ? params.seed : ""}`;
+    if (optionSeededRef.current === key) return;
+    optionSeededRef.current = key;
+    for (const line of experienceSeedLines(
+      experienceCheckoutOptions(experience),
+      optionSeed,
+      featureFlags.extras ? seedAddOns : {},
+      seedEventDateId !== null ? [seedEventDateId] : [],
+    )) {
+      setLineQuantity(line);
+    }
+  }, [experience, experienceEventId, optionSeed, params.seed, seedAddOns, seedEventDateId, setLineQuantity]);
 
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) {

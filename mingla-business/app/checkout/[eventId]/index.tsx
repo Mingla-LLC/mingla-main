@@ -65,6 +65,7 @@ import {
   formatChosenDaysLabel,
   resolveChosenDaysLine,
 } from "../../../src/utils/eventDateDisplay";
+import { withZoneName } from "../../../src/utils/buyerZoneDayLine";
 // ORCH-1162 Bug 3 — brand-accent for the checkout CTA, matching the public page.
 import {
   resolveCheckoutBrandAccent,
@@ -419,7 +420,10 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
   // reaches "Date TBD" when the event genuinely has no readable date.
   const dayLine =
     event !== null
-      ? resolveChosenDaysLine(event, occurrences, seedEventDateIds)
+      ? withZoneName(
+          resolveChosenDaysLine(event, occurrences, seedEventDateIds),
+          event.timezone,
+        )
       : "";
   // issue #2160 §7(c) — say the multiplier in words BEFORE the total. The
   // floating bar must never be the first place the guest learns the price

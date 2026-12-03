@@ -360,6 +360,12 @@ export interface ExperienceOfferingBodyProps {
   reservePicker?: React.ReactNode;
   /** issue #3281 S2 — "Add at checkout:" under the ticket or each option; omitted shows none. */
   addOns?: OfferingAddOnsSlot | null;
+  /**
+   * issue #3281 — the page lets the buyer set counts and pick add-ons under
+   * each option through `addOns` (no time picker to choose from). The option
+   * card then shows on desktop too, whatever the options carry.
+   */
+  pickOnPage?: boolean;
   testID?: string;
 }
 
@@ -390,6 +396,7 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
   identityOnCover = false,
   reservePicker = undefined as React.ReactNode | undefined,
   addOns = null as OfferingAddOnsSlot | null,
+  pickOnPage = false,
   testID,
 }) => {
   const surface = offeringSurfaceStyles(palette);
@@ -505,6 +512,7 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
     ) : null;
   const showDesktopOptionsCard =
     offeringOptions.length > 1 ||
+    (addOns !== null && pickOnPage && offeringOptions.length > 0) ||
     (addOns !== null &&
       offeringOptions.some(
         (opt) => Array.isArray(opt.buyerExtras) && opt.buyerExtras.length > 0,

@@ -38,7 +38,11 @@ import {
   parseSeededTripLines,
   withPackageAddOns,
 } from "../../trip/tripCartPlanChoice";
-import { experienceCheckoutOptions } from "../../experience/experienceCheckoutOptions";
+import {
+  experienceCheckoutOptions,
+  experienceSeedLines,
+} from "../../experience/experienceCheckoutOptions";
+import { withZoneName } from "../../../utils/buyerZoneDayLine";
 import { formatExperienceDateSubline } from "../../../utils/experienceDateSubline";
 import type { PublicExperienceTicket } from "../../../services/publicExperienceService";
 
@@ -191,5 +195,48 @@ describe("#3281 Fix 5: experience checkout times read in the experience's zone, 
       Date.parse("2098-12-01T00:00:00Z"),
     );
     expect(line).toBe("Sat 10 Jan · 12:30 AM Lagos time");
+  });
+});
+
+describe("#3281 gap 1: an experience with no time picker hands every option's count and add-ons", () => {
+  test("the page's `seed` + `addOns` become one checkout line per chosen option", () => {
+    const adult = { ...option("Adult", 500000), buyerExtras: [extra(A1, { maxPerTicket: 1 })] };
+    const kids = option("Kids", 0);
+    const path = checkoutPublicPathWithSeed("x", { [adult.ticketTypeId]: 2, [kids.ticketTypeId]: 1 }, null, {
+      [adult.ticketTypeId]: [{ addOnId: A1, quantity: 5 }],
+    });
+    const q = new URLSearchParams(path.split("?")[1]);
+    const lines = experienceSeedLines(
+      [adult, kids],
+      decodeCartSeed(q.get("seed")),
+      decodeAddOnPicks(q.get("addOns")),
+      [],
+    );
+    expect(lines.map((l) => [l.ticketTypeId, l.quantity, l.isFree, l.addOns])).toEqual([
+      [adult.ticketTypeId, 2, false, [{ addOnId: A1, quantity: 2 }]],
+      [kids.ticketTypeId, 1, true, undefined],
+    ]);
+  });
+
+  test("counts are capped at places left; unknown or sold-out options are dropped", () => {
+    const few = { ...option("Few", 1000), isUnlimited: false, ticketsRemaining: 1, quantityTotal: 5 } as PublicExperienceTicket;
+    const gone = { ...option("Gone", 1000), isUnlimited: false, ticketsRemaining: 0, quantityTotal: 5 } as PublicExperienceTicket;
+    const lines = experienceSeedLines([few, gone], { [few.ticketTypeId]: 3, [gone.ticketTypeId]: 2, nope: 1 }, {}, []);
+    expect(lines.map((l) => [l.ticketTypeId, l.quantity])).toEqual([[few.ticketTypeId, 1]]);
+  });
+});
+
+describe("#3281 gap 3: the event checkout day line names the event's zone", () => {
+  test("a line with a time ends with the shared zone name", () => {
+    expect(withZoneName("Sat 10 Jan · 6:00 PM – 11:00 PM", "Africa/Lagos")).toBe(
+      "Sat 10 Jan · 6:00 PM – 11:00 PM Lagos time",
+    );
+    expect(withZoneName("Sat 10 Jan · 6 PM", "America/New_York")).toBe("Sat 10 Jan · 6 PM New York time");
+  });
+  test("no time, no zone, or already named -> unchanged", () => {
+    expect(withZoneName("Date TBD", "Africa/Lagos")).toBe("Date TBD");
+    expect(withZoneName("3 days · Sat 22 Aug – Mon 24 Aug", "Africa/Lagos")).toBe("3 days · Sat 22 Aug – Mon 24 Aug");
+    expect(withZoneName("Sat 10 Jan · 6:00 PM", null)).toBe("Sat 10 Jan · 6:00 PM");
+    expect(withZoneName("Sat 10 Jan · 6:00 PM Lagos time", "Africa/Lagos")).toBe("Sat 10 Jan · 6:00 PM Lagos time");
   });
 });

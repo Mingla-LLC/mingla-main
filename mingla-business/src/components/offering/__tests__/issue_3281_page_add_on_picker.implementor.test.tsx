@@ -337,4 +337,52 @@ describe("#3281 the bodies tell the slot what it needs to offer a pick", () => {
     const phone = await render("phone", [adult, kids]);
     expect(phone.calls.map((c) => c[0])).toEqual(["tt-adult", "tt-kids"]);
   });
+
+  test("gap 1: with no time picker the option card shows on desktop and the picker draws 'How many'", async () => {
+    const counts: number[] = [];
+    const tree = await mount(
+      <OfferingAddOnsPicker
+        id="tt-kids"
+        ticketName="Kids"
+        addOns={undefined}
+        quantity={0}
+        selected={undefined}
+        onSelectedChange={() => undefined}
+        onQuantityChange={(n) => counts.push(n)}
+        maxQuantity={1}
+        currency="NGN"
+        palette={palette}
+      />,
+    );
+    expect(ids(tree)).toContain("issue-3281-page-add-ons-tt-kids-quantity");
+    await pressByLabel(tree, "Add one Kids");
+    expect(counts).toEqual([1]);
+
+    const { slot, calls } = recordingSlot();
+    const single = {
+      ticketTypeId: "tt-solo",
+      name: "Solo",
+      priceCents: 0,
+      priceAllInCents: 0,
+      currency: "NGN",
+      isFree: true,
+      isUnlimited: true,
+      ticketsRemaining: null,
+      quantityTotal: null,
+    };
+    const desk = await mount(
+      <ExperienceOfferingBody
+        data={{ id: "x", title: "Walk", description: null, currency: "NGN", timezone: "Africa/Lagos", coverMediaUrl: null, coverMediaType: null, cityCountry: null, datesLabel: null, seatsLabel: null, startTimeLabel: null, intents: [], stops: [], ticket: single, options: [single], occurrences: [], openDaily: false, bookable: true, refundPolicyState: { status: "unknown" } } as never}
+        brand={{ id: "b", slug: "h", name: "H", bio: null, coverMediaUrl: null, coverMediaType: null, coverHue: null, verified: false } as never}
+        palette={palette}
+        theme={theme}
+        callbacks={{ onReserve: () => undefined }}
+        variant="desktop"
+        addOns={slot}
+        pickOnPage
+      />,
+    );
+    expect(ids(desk)).toContain("experience-body-options-card");
+    expect(calls.map((c) => c[0])).toEqual(["tt-solo"]);
+  });
 });

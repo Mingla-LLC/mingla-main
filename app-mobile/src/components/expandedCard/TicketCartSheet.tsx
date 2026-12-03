@@ -1038,6 +1038,13 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
           if (Object.keys(seededAddOns).length > 0) setAddOnsByTicket(seededAddOns);
         } else if (initialTicketTypeId !== null) {
           seedOne(initialTicketTypeId, initialQuantity);
+          // issue #3281 — add-ons picked under this ticket on the page.
+          const picked = initialAddOns?.[initialTicketTypeId];
+          if (picked !== undefined && picked.length > 0) {
+            const seededOne: Record<string, CheckoutAddOnRequest[] | undefined> = {};
+            seededOne[initialTicketTypeId] = picked.map((a) => ({ addOnId: a.addOnId, quantity: a.quantity }));
+            setAddOnsByTicket(seededOne);
+          }
         }
       }
     }

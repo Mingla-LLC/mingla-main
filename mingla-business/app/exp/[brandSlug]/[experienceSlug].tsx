@@ -61,6 +61,7 @@ import { shareCanonicalPublicPageOnWeb } from "../../../src/utils/shareCanonical
 import { TripReserveBar } from "../../../src/components/trip/TripReserveBar";
 import {
   experienceCheckoutPath,
+  encodeCartSeed,
   experiencePublicPath,
   experiencePublicUrl,
 } from "../../../src/constants/publicUrls";
@@ -97,7 +98,6 @@ import { buildAdViewContentPayload } from "../../../src/analytics/adViewContentP
 import { ExperiencePreview } from "../../../src/components/experience/ExperiencePreview";
 import {
   publicAddOnsPickSlot,
-  publicAddOnsSlot,
   type PageAddOnPicks,
 } from "../../../src/components/addOns/publicAddOnsSlot";
 import { encodeAddOnPicks } from "@mingla/offering-rendering/publicAddOnPicksWire";
@@ -714,10 +714,43 @@ const ResolvedExperiencePage: React.FC<{
   const inlinePickQuantity =
     inlineSelection?.quantity ??
     (inlineReserve.isGroupOption || inlineReserve.isBlockOption ? 1 : inlineReserve.party);
+  // issue #3281 — no time picker: the buyer sets how many of each option on
+  // the page (the slot draws the stepper), then picks add-ons under it.
+  const [optionQuantities, setOptionQuantities] = useState<Record<string, number>>({});
+  const optionMax = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const o of reserveOptions ?? []) {
+      out[o.ticketTypeId] =
+        o.isUnlimited || o.ticketsRemaining === null
+          ? 12
+          : Math.max(0, Math.min(12, o.ticketsRemaining));
+    }
+    return out;
+  }, [reserveOptions]);
   const experienceAddOnsSlot = useMemo(
     () =>
-      usesPicker
+      !usesPicker
         ? publicAddOnsPickSlot({
+            picks: addOnPicks,
+            onPick: (ticketId, next) =>
+              setAddOnPicks((prev) => {
+                if (prev[ticketId] === next) return prev;
+                const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+                if (next === undefined || next.length === 0) delete out[ticketId];
+                else out[ticketId] = next;
+                return out;
+              }),
+            quantityOf: (ticketId) => optionQuantities[ticketId] ?? 0,
+            onQuantityChange: (ticketId, next) =>
+              setOptionQuantities((prev) => {
+                const out = { ...prev };
+                if (next <= 0) delete out[ticketId];
+                else out[ticketId] = next;
+                return out;
+              }),
+            maxQuantityOf: (ticketId) => optionMax[ticketId] ?? 12,
+          })
+        : publicAddOnsPickSlot({
             picks: addOnPicks,
             onPick: (ticketId, next) =>
               setAddOnPicks((prev) => {
@@ -729,9 +762,8 @@ const ResolvedExperiencePage: React.FC<{
               }),
             quantityOf: (ticketId) =>
               ticketId === inlinePickOptionId ? inlinePickQuantity : 0,
-          })
-        : publicAddOnsSlot,
-    [addOnPicks, usesPicker, inlinePickOptionId, inlinePickQuantity],
+          }),
+    [addOnPicks, usesPicker, inlinePickOptionId, inlinePickQuantity, optionQuantities, optionMax],
   );
   const inlineSummary = useMemo((): string | null => {
     const date = inlineReserve.selectedDate;
@@ -797,7 +829,9 @@ const ResolvedExperiencePage: React.FC<{
         // issue #3281 — the add-ons picked under the chosen option ride the
         // same hand-off (`addOns=`); the quantity goes too so checkout has a
         // line to put them on.
-        const pickedOn = selection.ticketTypeId ?? ticket?.ticketTypeId ?? null;
+        const pickedOn = usesPicker
+          ? (selection.ticketTypeId ?? ticket?.ticketTypeId ?? null)
+          : null;
         const picked =
           pickedOn !== null ? encodeAddOnPicks({ [pickedOn]: addOnPicks[pickedOn] ?? [] }) : "";
         if (picked.length > 0) {
@@ -835,6 +869,23 @@ const ResolvedExperiencePage: React.FC<{
           routeParams.partySize = String(Math.floor(selection.partySize));
         }
       }
+      // issue #3281 — no time picker: the counts and add-ons set under each
+      // option on the page ride the same `seed` / `addOns` pair the event
+      // checkout reads, so checkout opens with the same cart.
+      if (!usesPicker) {
+        const seed = encodeCartSeed(optionQuantities);
+        if (seed.length > 0) {
+          routeParams.seed = seed;
+          const chosenPicks: Record<string, PageAddOnPicks[string]> = {};
+          for (const id of Object.keys(optionQuantities)) {
+            if ((optionQuantities[id] ?? 0) > 0 && addOnPicks[id] !== undefined) {
+              chosenPicks[id] = addOnPicks[id];
+            }
+          }
+          const picked = encodeAddOnPicks(chosenPicks);
+          if (picked.length > 0) routeParams.addOns = picked;
+        }
+      }
       router.push(
         {
           pathname: experienceCheckoutPath(experience.id),
@@ -846,6 +897,8 @@ const ResolvedExperiencePage: React.FC<{
       router,
       experience.id,
       addOnPicks,
+      optionQuantities,
+      usesPicker,
       ticket,
       experienceAccess.requiresSignIn,
       experienceAccess.blocked,
@@ -1124,6 +1177,7 @@ const ResolvedExperiencePage: React.FC<{
         dockedReserve={dockedReserve}
         reservePicker={reservePicker}
         addOnsSlot={experienceAddOnsSlot}
+        addOnsPickOnPage={!usesPicker}
         onScroll={handleScroll}
         onScrollViewLayout={handleScrollLayout}
         testID="orch-1138-experience-preview"

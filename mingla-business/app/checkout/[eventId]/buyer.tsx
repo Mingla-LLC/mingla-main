@@ -133,6 +133,7 @@ import {
 import { CheckoutOfferingStrip } from "../../../src/components/checkout/CheckoutOfferingStrip";
 import { useCheckoutWideLayout } from "../../../src/components/checkout/CheckoutOrderSummary";
 import { resolveChosenDaysLine } from "../../../src/utils/eventDateDisplay";
+import { withZoneName } from "../../../src/utils/buyerZoneDayLine";
 import { CheckoutHeader } from "../../../src/components/checkout/CheckoutHeader";
 import {
   isContinueDisabled,
@@ -1059,10 +1060,13 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
         <CheckoutOfferingStrip
           wide={stripWide}
           title={event.name.trim().length > 0 ? event.name : "Untitled event"}
-          eyebrow={resolveChosenDaysLine(
-            event,
-            publicEventQuery.data?.occurrences ?? [],
-            eventDateIds,
+          eyebrow={withZoneName(
+            resolveChosenDaysLine(
+              event,
+              publicEventQuery.data?.occurrences ?? [],
+              eventDateIds,
+            ),
+            event.timezone,
           )}
           byline={brand?.displayName ?? null}
           coverUrl={event.coverMediaUrl ?? null}
