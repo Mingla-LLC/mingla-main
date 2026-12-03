@@ -9,7 +9,11 @@ import {
   assertEquals,
   assertFalse,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { repairReadReply, replyRepeatsEventList } from "../ariAnswerShape.ts";
+import {
+  isUnfilteredEventListAsk,
+  repairReadReply,
+  replyRepeatsEventList,
+} from "../ariAnswerShape.ts";
 import { emitOwnerText } from "../ariOwnerEmit.ts";
 
 const NOW = new Date("2026-12-03T02:51:00.000Z");
@@ -180,4 +184,100 @@ Deno.test("#4599 the owner copy gate keeps a line's sentences on that line", () 
     }),
     "Your event is live. Share it.",
   );
+});
+
+// The stored reply of the production live check (3 Dec 2026, ~05:13Z) to
+// "List my events", verbatim. It lists four of the card's five events (the
+// draft trip is left out), so the every-event rule kept it.
+const LIVE_CHECK_REPLY =
+  "Here are your upcoming events:\n\n1. **Sunday Rooftop Sessions** (Scheduled, Public)\n - **Date/Time:** Sun 6 Dec 2026, 7:00 pm Lagos time\n - **Location:** Harmattan Club, Victoria Island, Lagos\n - **Tickets:** 2 sold / 60 capacity\n\n2. **Afrobeats Live at Harmattan Hall** (Scheduled, Unlisted)\n - **Date/Time:** Sat 19 Dec 2026, 8:00 pm Lagos time\n - **Location:** Harmattan Hall, Victoria Island, Lagos\n - **Tickets:** 8 sold / 670 capacity\n\n3. **Detty December Weekend** (Scheduled, Unlisted)\n - **Date/Time:** Sat 19 Dec 2026, 9:00 pm Lagos time\n - **Tickets:** 2 sold / 255 capacity\n\n4. **Live payment test (team only)** (Cancelled)\n - **Date/Time:** Wed 16 Dec 2026, 1:00 am Lagos time\n - **Format:** Online";
+
+const repaired = (text: string, hostText: string | null) =>
+  repairReadReply({
+    text,
+    toolName: "list_events",
+    result: HARMATTAN,
+    brandName: "Harmattan Club",
+    hostText,
+  });
+
+Deno.test("#4599 a plain list ask answered with most of the card's events is replaced", () => {
+  assertFalse(replyRepeatsEventList(LIVE_CHECK_REPLY, HARMATTAN, NOW));
+  for (
+    const ask of [
+      "List my events",
+      "Yes, list my Harmattan Club events",
+      "show me my events",
+      "What events do I have?",
+      "Can you show me all my events please",
+    ]
+  ) {
+    assert(
+      replyRepeatsEventList(
+        LIVE_CHECK_REPLY,
+        HARMATTAN,
+        NOW,
+        ask,
+        "Harmattan Club",
+      ),
+      ask,
+    );
+    const text = repaired(LIVE_CHECK_REPLY, ask);
+    assert(/^You have 5 events: /.test(text), text);
+    assertFalse(text.includes("Sunday Rooftop Sessions"));
+  }
+});
+
+Deno.test("#4599 a specific question keeps its prose list of some events", () => {
+  for (
+    const ask of [
+      "Which events are drafts?",
+      "What's on in December?",
+      "Which have sold out?",
+      "List my upcoming events",
+      "Which of my events are scheduled?",
+      "List my events and draft a post for each",
+      "show my events with their ticket sales",
+      // Another brand's name is not part of a plain ask on this chat.
+      "List my Lantern Room events",
+    ]
+  ) {
+    assertFalse(isUnfilteredEventListAsk(ask, "Harmattan Club"), ask);
+    assertEquals(repaired(LIVE_CHECK_REPLY, ask), LIVE_CHECK_REPLY, ask);
+  }
+  // No host words (an older caller): only the every-event rule applies.
+  assertEquals(repaired(LIVE_CHECK_REPLY, null), LIVE_CHECK_REPLY);
+  // A plain ask answered in one sentence, or naming one event, is kept.
+  const sentence =
+    "You have four events coming up, starting with Sunday Rooftop Sessions on 6 Dec.";
+  assertEquals(repaired(sentence, "List my events"), sentence);
+  const one = "Here is what is next:\n\n- **Sunday Rooftop Sessions**";
+  assertEquals(repaired(one, "List my events"), one);
+  // Not about events at all.
+  assertFalse(isUnfilteredEventListAsk("show me", "Harmattan Club"));
+  assertFalse(isUnfilteredEventListAsk("", null));
+});
+
+Deno.test("#4599 agent-chat gives the list repair the host's words on every path", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  // Both repairReadReply calls.
+  assertEquals(source.split("repairReadReply({").length - 1, 2);
+  assertEquals(source.split("hostText: semanticMessage,").length - 1, 2);
+  // The agent loop: only a plain list ask with its events card attached.
+  const loop = source.indexOf("const loopReplyText =");
+  const commit = source.indexOf('"agent_loop_flow_parked" : "agent_loop"');
+  assert(loop > 0 && commit > loop);
+  const branch = source.slice(loop, commit);
+  for (
+    const needle of [
+      'loopAnswerRead.tool === "list_events"',
+      "loopRendition === shapedLoopRendition",
+      "isUnfilteredEventListAsk(",
+      "replyRepeatsEventList(",
+      ": safeLoopText;",
+      ": loopReplyText,",
+    ]
+  ) assert(branch.includes(needle), needle);
 });
