@@ -21,20 +21,23 @@ EXCEPTION WHEN OTHERS THEN
   RETURN SQLERRM;
 END $$;
 
--- The migration's drift guard and state guard, copied verbatim (the file wraps
--- itself in BEGIN/COMMIT, so it cannot be \ir'd inside this transaction).
+-- The migration's drift guard and state guard, copied (the file wraps itself
+-- in BEGIN/COMMIT, so it cannot be \ir'd inside this transaction). The
+-- migration runs them as two DO blocks; here they share one function, so the
+-- loop record is named d: a record named r would shadow the table alias r in
+-- the state check ("record r has no field id").
 CREATE FUNCTION pg_temp.switch_on_guards() RETURNS text
 LANGUAGE plpgsql AS $guard$
-DECLARE r record; v_actual text;
+DECLARE d record; v_actual text;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES
+  FOR d IN SELECT * FROM (VALUES
     ('public.issue_3281_add_on_switch(text)','53b5fa360555591aceabec7658a6eade'),
     ('public.issue_3281_add_on_rollout_flags()','f9b47846dd7df0aaec1a9481a246e67d'),
     ('public.issue_3281_assert_kept_extras_fit_tier(uuid,boolean,text[])','7b1dec6fb7e57990ab4f50d543fb6c52')
   ) v(sig,expected_md5) LOOP
-    SELECT md5(pg_get_functiondef(r.sig::regprocedure)) INTO v_actual;
-    IF v_actual IS DISTINCT FROM r.expected_md5 THEN
-      RAISE EXCEPTION 'issue #3281 switch-on drift: % expected %, got %',r.sig,r.expected_md5,v_actual;
+    SELECT md5(pg_get_functiondef(d.sig::regprocedure)) INTO v_actual;
+    IF v_actual IS DISTINCT FROM d.expected_md5 THEN
+      RAISE EXCEPTION 'issue #3281 switch-on drift: % expected %, got %',d.sig,d.expected_md5,v_actual;
     END IF;
   END LOOP;
   IF (SELECT count(*) FROM public.add_on_rollout) <> 1
