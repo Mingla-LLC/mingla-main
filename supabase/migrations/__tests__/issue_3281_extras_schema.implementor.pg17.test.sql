@@ -48,8 +48,10 @@ BEGIN
       (v_line,v_order,v_tier,2,1000,2000),
       (v_plain_line,v_plain_order,v_tier,1,1000,1000),
       (v_free_line,v_free_order,v_tier,2,1000,2000);
-  INSERT INTO public.ticket_add_ons(id,ticket_type_id,name,price_cents,quantity_total)
-    VALUES (v_extra,v_tier,'Friday dinner',3500,40);
+  INSERT INTO public.ticket_add_ons(id,event_id,name,price_cents,quantity_total)
+    VALUES (v_extra,v_event,'Friday dinner',3500,40);
+  INSERT INTO public.ticket_add_on_links(add_on_id,event_id,target_kind,ticket_type_id)
+    VALUES (v_extra,v_event,'ticket_type',v_tier);
   INSERT INTO public.order_add_on_line_items(
     id,order_id,ticket_add_on_id,ticket_type_id,add_on_name_at_order,
     ticket_type_name_at_order,quantity,unit_price_cents,total_cents
@@ -82,7 +84,7 @@ BEGIN
   -- Limited capacity needs a number, and two refunds wait on the order row.
   v_raised := NULL;
   BEGIN
-    INSERT INTO public.ticket_add_ons(ticket_type_id,name) VALUES (v_tier,'No capacity');
+    INSERT INTO public.ticket_add_ons(event_id,name) VALUES (v_event,'No capacity');
   EXCEPTION WHEN check_violation THEN v_raised := 'refused'; END;
   IF v_raised IS NULL THEN RAISE EXCEPTION 'a limited extra needs a capacity'; END IF;
   IF position('FROM public.orders WHERE id = p_order_id FOR UPDATE' IN pg_get_functiondef('public.biz_refund_order(uuid,jsonb,text,text)'::regprocedure)) = 0

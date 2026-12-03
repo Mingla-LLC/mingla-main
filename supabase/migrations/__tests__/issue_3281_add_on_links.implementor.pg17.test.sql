@@ -1,8 +1,8 @@
 -- #3281 Add-ons on every offering, slice S1: links, owner, switches.
--- MINGLA-INVARIANT: I-ADDON-LINK-SOLE-TRUTH | issue #3281 | Which tickets an add-on comes with is read only from ticket_add_on_links; no function re-emitted by S1 reads ticket_add_ons.ticket_type_id, and every add-on written through the old single-ticket path gets its owner and one matching link.
--- MINGLA-INVARIANT: I-ADDON-BUYER-SEES-LINKED-ONLY | issue #3281 | A buyer is offered and can buy an add-on only with a ticket it is linked to; a missing link refuses the add-on with extra_not_available, whatever ticket_type_id says.
+-- MINGLA-INVARIANT: I-ADDON-LINK-SOLE-TRUTH | issue #3281 | Which tickets an add-on comes with is read only from ticket_add_on_links; no function reads an add-on's own ticket (the column is gone since S8), and every writer names its owner and links explicitly.
+-- MINGLA-INVARIANT: I-ADDON-BUYER-SEES-LINKED-ONLY | issue #3281 | A buyer is offered and can buy an add-on only with a ticket it is linked to; a missing link refuses the add-on with extra_not_available.
 -- MINGLA-INVARIANT: I-ADDON-SHARED-STOCK | issue #3281 | Stock is one count per add-on, per date when dated, shared by every ticket it is linked to, including several lines of one cart.
--- MINGLA-INVARIANT: I-ADDON-SWITCH-OFF-IDENTICAL | issue #3281 | With every add_on_rollout switch off (the default), an add-on appears once per cart and quotes, holds and orders exactly as before S1; the switches are readable only by service_role and an unknown switch is refused.
+-- MINGLA-INVARIANT: I-ADDON-SWITCH-OFF-IDENTICAL | issue #3281 | With every add_on_rollout switch set off, an add-on appears once per cart and quotes, holds and orders exactly as before S1; the switches are readable only by service_role and an unknown switch is refused.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -43,11 +43,12 @@ BEGIN
   -- ── Schema, RLS and grants ──────────────────────────────────────────────
   IF (SELECT is_nullable FROM information_schema.columns
        WHERE table_schema='public' AND table_name='ticket_add_ons' AND column_name='event_id') <> 'NO'
-     OR (SELECT is_nullable FROM information_schema.columns
-       WHERE table_schema='public' AND table_name='ticket_add_ons' AND column_name='ticket_type_id') <> 'YES'
+     -- #3281 S8: the add-on's own ticket column is gone; links are the only record.
+     OR EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema='public' AND table_name='ticket_add_ons' AND column_name='ticket_type_id')
      OR (SELECT column_default FROM information_schema.columns
        WHERE table_schema='public' AND table_name='ticket_add_ons' AND column_name='show_on_public_page') <> 'true' THEN
-    RAISE EXCEPTION 'ticket_add_ons must be owned by the offering, with a nullable ticket and public by default';
+    RAISE EXCEPTION 'ticket_add_ons must be owned by the offering, with no ticket column and public by default';
   END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.ticket_add_on_links'::regclass)
      OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.add_on_rollout'::regclass) THEN
@@ -60,8 +61,7 @@ BEGIN
        OR has_table_privilege(v_role,'public.ticket_add_on_links','DELETE')
        OR has_table_privilege(v_role,'public.add_on_rollout','SELECT')
        OR has_table_privilege(v_role,'public.add_on_rollout','UPDATE')
-       OR has_function_privilege(v_role,'public.issue_3281_add_on_switch(text)','EXECUTE')
-       OR has_function_privilege(v_role,'public.tg_3281_add_on_legacy_ticket_bridge()','EXECUTE') THEN
+       OR has_function_privilege(v_role,'public.issue_3281_add_on_switch(text)','EXECUTE') THEN
       RAISE EXCEPTION '% must not reach the links or the switches', v_role;
     END IF;
   END LOOP;
@@ -85,7 +85,14 @@ BEGIN
   EXECUTE 'RESET ROLE';
   IF v_state IS DISTINCT FROM 'denied' THEN RAISE EXCEPTION 'anon must not read the switches'; END IF;
 
-  -- ── The switch row: one row, every switch off ───────────────────────────
+  -- ── The switch row: one row; with every switch set off, all read off ────
+  -- #3281 switch-on (20281228013281) ships them on; this suite proves the
+  -- off state, so it sets them off first (rolled back with the suite).
+  IF (SELECT count(*) FROM public.add_on_rollout) <> 1 THEN
+    RAISE EXCEPTION 'the switch table holds exactly one row';
+  END IF;
+  UPDATE public.add_on_rollout SET multi_link_enabled=false, free_parent_enabled=false,
+    plan_enabled=false, rsvp_enabled=false, updated_at=now(), updated_by='pg17-test' WHERE id;
   IF (SELECT count(*) FROM public.add_on_rollout) <> 1
      OR EXISTS (SELECT 1 FROM public.add_on_rollout
                  WHERE multi_link_enabled OR free_parent_enabled OR plan_enabled OR rsvp_enabled)
@@ -93,7 +100,7 @@ BEGIN
      OR public.issue_3281_add_on_switch('free_parent_enabled')
      OR public.issue_3281_add_on_switch('plan_enabled')
      OR public.issue_3281_add_on_switch('rsvp_enabled') THEN
-    RAISE EXCEPTION 'every add-on switch must start off';
+    RAISE EXCEPTION 'every add-on switch must read off once set off';
   END IF;
   v_raised := NULL;
   BEGIN PERFORM public.issue_3281_add_on_switch('everything_enabled');
@@ -138,43 +145,15 @@ BEGIN
     (v_c,v_event,'Ticket C',1000,'USD',false,100,false,1,10,true,false),
     (v_other_ticket,v_other_event,'Elsewhere',1000,'USD',false,100,false,1,10,true,false);
 
-  -- ── The old single-ticket write path gets an owner and one link ─────────
-  INSERT INTO public.ticket_add_ons(id,ticket_type_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket)
-    VALUES (v_legacy,v_a,'Tote bag',700,NULL,true,1),
-           (v_unlinked,v_a,'Ghost',300,NULL,true,1);
-  IF (SELECT event_id FROM public.ticket_add_ons WHERE id=v_legacy) IS DISTINCT FROM v_event
-     OR (SELECT count(*) FROM public.ticket_add_on_links
-          WHERE add_on_id=v_legacy AND target_kind='ticket_type' AND ticket_type_id=v_a
-            AND event_id=v_event) <> 1
-     OR (SELECT count(*) FROM public.ticket_add_on_links WHERE add_on_id=v_legacy) <> 1 THEN
-    RAISE EXCEPTION 'a single-ticket insert must get its owner and exactly one link';
+  -- ── Add-ons are owned by the offering and linked explicitly (S8) ────────
+  INSERT INTO public.ticket_add_ons(id,event_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket)
+    VALUES (v_legacy,v_event,'Tote bag',700,NULL,true,1),
+           (v_unlinked,v_event,'Ghost',300,NULL,true,1);
+  INSERT INTO public.ticket_add_on_links(add_on_id,event_id,target_kind,ticket_type_id)
+    VALUES (v_legacy,v_event,'ticket_type',v_a),(v_unlinked,v_event,'ticket_type',v_a);
+  IF (SELECT count(*) FROM public.ticket_add_on_links WHERE add_on_id=v_legacy) <> 1 THEN
+    RAISE EXCEPTION 'an add-on linked to one ticket has exactly one link';
   END IF;
-  -- Losslessness across every add-on that names a ticket.
-  IF EXISTS (
-    SELECT 1 FROM public.ticket_add_ons a
-     WHERE a.ticket_type_id IS NOT NULL AND NOT EXISTS (
-       SELECT 1 FROM public.ticket_add_on_links l
-        WHERE l.add_on_id=a.id AND l.ticket_type_id=a.ticket_type_id AND l.event_id=a.event_id)
-  ) THEN
-    RAISE EXCEPTION 'every add-on with a ticket must have that ticket link';
-  END IF;
-  -- The owner never moves, and a ticket from another offering is refused.
-  FOR v_raised, v_lines IN VALUES
-    ('owner', NULL::jsonb), ('ticket', NULL::jsonb)
-  LOOP
-    v_state := NULL;
-    BEGIN
-      IF v_raised = 'owner' THEN
-        UPDATE public.ticket_add_ons SET event_id=v_other_event WHERE id=v_legacy;
-      ELSE
-        INSERT INTO public.ticket_add_ons(event_id,ticket_type_id,name,price_cents,quantity_total,is_unlimited)
-          VALUES (v_event,v_other_ticket,'Mismatch',0,NULL,true);
-      END IF;
-    EXCEPTION WHEN OTHERS THEN v_state := SQLERRM; END;
-    IF v_state IS DISTINCT FROM 'add_on_link_wrong_offering' THEN
-      RAISE EXCEPTION 'a moved % must be refused, got %', v_raised, v_state;
-    END IF;
-  END LOOP;
 
   -- ── Link guard ──────────────────────────────────────────────────────────
   INSERT INTO public.ticket_add_ons(id,event_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket)
@@ -251,7 +230,7 @@ BEGIN
   FOR v_raised, v_lines IN VALUES
     ('extra_not_available', jsonb_build_array(jsonb_build_object('ticketTypeId',v_c,'quantity',1,
       'addOns',jsonb_build_array(jsonb_build_object('addOnId',v_shared,'quantity',1))))),
-    -- ticket_type_id still says A, but the link is gone: the link wins.
+    -- The add-on was linked to A, but the link is gone: the link wins.
     ('extra_not_available', jsonb_build_array(jsonb_build_object('ticketTypeId',v_a,'quantity',1,
       'addOns',jsonb_build_array(jsonb_build_object('addOnId',v_unlinked,'quantity',1))))),
     ('extra_not_available', jsonb_build_array(jsonb_build_object('ticketTypeId',v_a,'quantity',1,

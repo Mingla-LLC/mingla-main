@@ -843,9 +843,15 @@ export function phase3dContractDigest(manifest) {
 // #4691 room lifecycle (on top of main 911289d2a8): re-sealed after listing migration 20281227004691 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #4720 host demo polish (on top of main 48d76d15c0): listed migration 20281228004720 after 20281227004691 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4656 picture texts: renumbered its migration to 20281230004656 (above main's 20281228004720) and listed it after 20281228004720 in the #1857, #1931 and #2117 lanes, with its pg17 suite in the #1931 and #2117 inventories; merged origin/main df0715cebc; re-sealed.
+// #3281 S8: listed migration 20281228003281 after 20281225004677 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 switch-on: listed migration 20281228013281 after 20281228003281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 experience writer: listed migration 20281228023281 after 20281228013281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 merge of origin/main 7edaddb560: kept main's #4691 room lifecycle (20281227004691) and #4720 (20281228004720) registrations beside the #3281 migrations in filename order; re-sealed.
+// #3281 merge of origin/main f4de544e78: kept main's #4656 (20281230004656) registration after the #3281 migrations in filename order; re-sealed.
 // #4691 room service on approval (on top of main a8b461ffa3): re-sealed after listing migration 20281231004691, skipping it in the filtered #1931/#2117 replays and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #4691 room service on approval, tester adversarial suite: re-sealed after registering issue_4691_room_service_on_approval.tester.adversarial and its sidecar; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "3365e82338301a5a4535aa557ea91848cb19d5b6a6c708745ddca1adca09c012";
+// #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "ee243833f77314a0830932dfdb48c494e6b0a6fb15c1f3b29e215f944a4bc20e";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

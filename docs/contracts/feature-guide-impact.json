@@ -7545,6 +7545,34 @@
       "paths": [
         "mingla-business/src/hooks/useQrSpots.ts"
       ]
+    },
+    {
+      "capability_key": "events-ticket-types",
+      "paths": [
+        "mingla-business/src/components/addOns/AddOnsEntry.tsx",
+        "mingla-business/src/components/addOns/addOnsEditorModel.ts",
+        "mingla-business/src/components/event/TicketTierEditSheet.tsx",
+        "mingla-business/src/config/featureFlags.ts",
+        "supabase/migrations/20281228003281_issue_3281_drop_ticket_link.sql",
+        "supabase/migrations/20281228013281_issue_3281_add_on_switch_on.sql"
+      ]
+    },
+    {
+      "capability_key": "checkout-tickets",
+      "paths": [
+        "app-mobile/src/components/addOns/publicAddOnsSlot.tsx",
+        "app-mobile/src/config/featureFlags.ts",
+        "mingla-business/src/components/addOns/publicAddOnsSlot.tsx"
+      ]
+    },
+    {
+      "capability_key": "experiences-create",
+      "paths": [
+        "mingla-business/src/components/experience/ExperienceCreatorWizard.tsx",
+        "mingla-business/src/components/experience/experienceWizardTypes.ts",
+        "packages/offering-rendering/ExperienceOfferingBody.tsx",
+        "supabase/migrations/20281228023281_issue_3281_experience_publish_area_line.sql"
+      ]
     }
   ]
 }

@@ -28,14 +28,14 @@ describe("featureFlags", () => {
     expect(featureFlags.sites).toBe(true);
   });
 
-  test("#3281 Extras authoring stays off until buyers can buy them", async () => {
+  test("#3281 add-ons default on; EXPO_PUBLIC_FF_EXTRAS_ENABLED=false turns them off", async () => {
     delete process.env.EXPO_PUBLIC_FF_EXTRAS_ENABLED;
     let flags = await import("../featureFlags");
-    expect(flags.isFeatureEnabled("extras")).toBe(false);
-    jest.resetModules();
-    process.env.EXPO_PUBLIC_FF_EXTRAS_ENABLED = "true";
-    flags = await import("../featureFlags");
     expect(flags.isFeatureEnabled("extras")).toBe(true);
+    jest.resetModules();
+    process.env.EXPO_PUBLIC_FF_EXTRAS_ENABLED = "false";
+    flags = await import("../featureFlags");
+    expect(flags.isFeatureEnabled("extras")).toBe(false);
   });
 
   test("#4522 Host trip v2 defaults on and both env flags remain kill switches", async () => {

@@ -313,6 +313,11 @@ export const validateAddOnForm = (form: AddOnForm, context: AddOnFormContext): s
   if (!context.payload.multiLinkEnabled && form.targetKeys.length > 1) {
     return `Each add-on can come with one ${noun} for now.`;
   }
+  // issue #3281 S8 (B-3) — paid RSVP add-ons are not built: an RSVP carries
+  // free add-ons only, whatever freeParentEnabled says (the server agrees).
+  if (price > 0 && form.targetKeys.includes(targetKey({ kind: "rsvp" }))) {
+    return "Paid add-ons need a paid ticket for now.";
+  }
   if (
     price > 0 &&
     !context.payload.freeParentEnabled &&

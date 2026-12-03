@@ -58,6 +58,11 @@ BEGIN
     (v_foreign,v_other_event,'Elsewhere',1000,'USD',false,100,false,1,10,true,false,NULL),
     (v_package,v_trip,'Shared room',250000,'USD',false,8,false,1,4,true,false,NULL);
 
+  -- #3281 switch-on (20281228013281) ships every switch on; this suite walks
+  -- from off to on, so it sets them off first (rolled back with the suite).
+  UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+    plan_enabled = false, rsvp_enabled = false WHERE id;
+
   -- ---- Who may read: event managers only. -----------------------------------
   v_raised := NULL;
   BEGIN PERFORM public.biz_offering_add_ons(v_event);
@@ -104,7 +109,7 @@ BEGIN
   END IF;
   SELECT id INTO v_dinner FROM public.ticket_add_ons WHERE event_id = v_event AND name = 'Friday dinner';
   SELECT id INTO v_tote FROM public.ticket_add_ons WHERE event_id = v_event AND name = 'Tote bag';
-  IF (SELECT ticket_type_id FROM public.ticket_add_ons WHERE id = v_dinner) IS DISTINCT FROM v_paid
+  IF (SELECT ticket_type_id FROM public.ticket_add_on_links WHERE add_on_id = v_dinner) IS DISTINCT FROM v_paid
      OR (SELECT count(*) FROM public.ticket_add_on_links WHERE add_on_id = v_dinner) <> 1
      OR (SELECT price_cents FROM public.ticket_add_ons WHERE id = v_dinner) <> 2500
      OR (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE id = v_dinner) IS DISTINCT FROM ARRAY['d1','d2']
@@ -321,7 +326,8 @@ BEGIN
     jsonb_build_object('name','Welcome drink','priceCents',0,'isUnlimited',false,'quantityTotal',50,
       'maxPerTicket',1,'targets',jsonb_build_array(jsonb_build_object('kind','rsvp')))), 0);
   IF v_payload->'addOns'->0->'targets' <> '[{"kind":"rsvp"}]'::jsonb
-     OR (SELECT ticket_type_id FROM public.ticket_add_ons WHERE event_id = v_rsvp) IS NOT NULL THEN
+     OR EXISTS (SELECT 1 FROM public.ticket_add_on_links l
+                 WHERE l.event_id = v_rsvp AND l.target_kind <> 'rsvp') THEN
     RAISE EXCEPTION 'rsvp save wrong: %', v_payload;
   END IF;
 END;

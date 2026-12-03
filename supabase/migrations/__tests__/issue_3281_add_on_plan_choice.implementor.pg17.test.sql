@@ -35,8 +35,15 @@ VALUES
 INSERT INTO public.trip_pricing_tiers(event_id,ticket_type_id,tier_name,tier_metadata)
 VALUES ('32815000-0000-4000-8500-000000000003','32815000-0000-4000-8500-000000000011','Plan package',
   '{"payment_plan":{"v":2,"deposit":{"mode":"percent","pct":25},"count":3,"final_due_days_before_start":30,"auto_adjust":true,"flex":{"enabled":false}}}');
-INSERT INTO public.ticket_add_ons(id,ticket_type_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket)
-VALUES ('32815000-0000-4000-8500-000000000021','32815000-0000-4000-8500-000000000011','Airport transfer',30000,NULL,true,2);
+INSERT INTO public.ticket_add_ons(id,event_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket)
+VALUES ('32815000-0000-4000-8500-000000000021','32815000-0000-4000-8500-000000000003','Airport transfer',30000,NULL,true,2);
+INSERT INTO public.ticket_add_on_links(add_on_id,event_id,target_kind,ticket_type_id)
+VALUES ('32815000-0000-4000-8500-000000000021','32815000-0000-4000-8500-000000000003','ticket_type',
+  '32815000-0000-4000-8500-000000000011');
+-- #3281 switch-on (20281228013281) ships every switch on; section A proves the
+-- off state, so the suite sets them off first (rolled back with the suite).
+UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+  plan_enabled = false, rsvp_enabled = false WHERE id;
 
 -- One contract-path checkout (#3859 v2): the session is created paying in full
 -- (as the edge does), then planned and bound. Returns the session id.
@@ -89,7 +96,7 @@ DECLARE
   v_raised text;
 BEGIN
   IF public.issue_3281_add_on_switch('plan_enabled') THEN
-    RAISE EXCEPTION 'A-0 plan_enabled must start off';
+    RAISE EXCEPTION 'A-0 plan_enabled must read off once set off';
   END IF;
   IF (SELECT total_cents FROM public.ticket_checkout_sessions WHERE id = v_session) <> 180000
      OR (SELECT plan_choice FROM public.ticket_checkout_session_add_on_items WHERE checkout_session_id = v_session) IS NOT NULL THEN
@@ -390,7 +397,7 @@ BEGIN
   INSERT INTO public.ticket_types(id,event_id,name,price_cents,currency,is_free,quantity_total,is_unlimited,
     min_purchase_qty,max_purchase_qty,available_online,available_in_person)
   VALUES (v_ticket,v_event,'Pass',1000,'USD',false,10,false,1,5,true,false);
-  -- An add-on known only through its link (no ticket_type_id), as after S8.
+  -- An add-on known only through its link, as every add-on is since S8.
   INSERT INTO public.ticket_add_ons(id, event_id, name, price_cents, quantity_total, is_unlimited, max_per_ticket, valid_occurrence_keys)
   VALUES (v_tote, v_event, 'Tote', 500, NULL, true, 1, ARRAY['d1','d2']);
   INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id)
@@ -402,15 +409,10 @@ BEGIN
       (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE id = v_tote);
   END IF;
 
-  -- publish writes the owner and the link itself: without the TRANSITIONAL
-  -- bridge (as after S8) a published extra still belongs to its offering.
-  ALTER TABLE public.ticket_add_ons DISABLE TRIGGER tg_3281_add_on_legacy_ticket_bridge_before;
-  ALTER TABLE public.ticket_add_ons DISABLE TRIGGER tg_3281_add_on_legacy_ticket_bridge_after;
+  -- publish writes the owner and the link itself (the bridge is gone since S8).
   PERFORM public.issue_3281_publish_tier_extras(v_ticket,
     '{"isFree":false,"extras":[{"id":"bag","name":"Bag","priceGbp":5,"isUnlimited":true,"maxPerTicket":1}]}',
     'single', '[]'::jsonb, NULL);
-  ALTER TABLE public.ticket_add_ons ENABLE TRIGGER tg_3281_add_on_legacy_ticket_bridge_before;
-  ALTER TABLE public.ticket_add_ons ENABLE TRIGGER tg_3281_add_on_legacy_ticket_bridge_after;
   SELECT id INTO v_bag FROM public.ticket_add_ons WHERE event_id = v_event AND name = 'Bag';
   IF v_bag IS NULL OR NOT EXISTS (SELECT 1 FROM public.ticket_add_on_links
                                    WHERE add_on_id = v_bag AND ticket_type_id = v_ticket AND target_kind = 'ticket_type') THEN

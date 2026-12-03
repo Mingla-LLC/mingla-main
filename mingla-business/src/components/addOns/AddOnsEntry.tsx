@@ -1,7 +1,7 @@
 /**
  * issue #3281 S3 — the Add-ons card every offering editor shows.
  *
- * Renders nothing while EXPO_PUBLIC_FF_EXTRAS_ENABLED is off (the default) or
+ * Renders nothing while EXPO_PUBLIC_FF_EXTRAS_ENABLED is off (on by default since #3281 switch-on) or
  * before the offering has a saved row, so every editor looks and saves
  * exactly as before. The creator steps load this card lazily, and only while
  * the switch is on; the editor ships in the same chunk and mounts on the

@@ -249,13 +249,36 @@ export function experienceOptionListPriceLabel(
   }).label;
 }
 
+/**
+ * issue #3281 — the headline price of the whole experience. A paid experience is
+ * never "Free" because its first option is free (Kids 0 beside Adult): the same
+ * rule as the Host's experienceHostPriceLabel (#4509), over the options a buyer
+ * can pick (the readers drop hidden ones).
+ *   - no paid option: the first option's label ("Free" for a free experience);
+ *   - otherwise the lowest paid option's price, so every paid option equal
+ *     shows that price. The caption beside it already reads "From" when there
+ *     is more than one option, so the label carries no "From" of its own.
+ */
 export function experiencePriceLabel(data: ExperienceOfferingData): {
   label: string;
   isFree: boolean;
 } {
   const t = data.ticket;
   if (t === null) return { label: "Pricing TBD", isFree: false };
-  return experienceOptionPriceLabel(t);
+  const paid = experienceOfferingOptions<ExperienceOfferingTicket>(data).filter(
+    (option) => !option.isFree && option.priceCents > 0,
+  );
+  if (paid.length === 0) return experienceOptionPriceLabel(t);
+  const shownCents = (option: ExperienceOfferingTicket): number =>
+    typeof option.saleAllInCents === "number" && option.saleAllInCents > 0
+      ? option.saleAllInCents
+      : typeof option.priceAllInCents === "number" && option.priceAllInCents > 0
+        ? option.priceAllInCents
+        : option.priceCents;
+  const lowest = paid.reduce((low, option) =>
+    shownCents(option) < shownCents(low) ? option : low,
+  );
+  return { label: experienceOptionPriceLabel(lowest).label, isFree: false };
 }
 
 export interface ExperienceOfferingBodyProps {
