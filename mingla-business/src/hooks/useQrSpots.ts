@@ -38,12 +38,25 @@ interface QrSpotRow {
   auto_provisioned: boolean;
   sort_order: number;
   last_printed_at: string | null;
+  /** #4691 — the room behind a room spot (null for tables or unreadable). */
+  stay_unit: { status: string } | null;
 }
 
 // A single string literal — supabase-js infers the row shape from the LITERAL
 // type of the select string, and a `+` concatenation erases it.
 const SPOT_COLUMNS =
-  "id, brand_id, venue_id, kind, venue_table_id, stay_unit_id, zone, label, serving_venue_id, serving_menu_id, code, is_active, auto_provisioned, sort_order, last_printed_at";
+  "id, brand_id, venue_id, kind, venue_table_id, stay_unit_id, zone, label, serving_venue_id, serving_menu_id, code, is_active, auto_provisioned, sort_order, last_printed_at, stay_unit:stay_units(status)";
+
+/**
+ * #4691 — a removed room keeps its spot row (switched off) so a later room of
+ * the same name never inherits its printed code, but it is not a QR code the
+ * host can print or set up any more: the sheet lists only spots whose room
+ * still exists. Tables, and rooms the team cannot read, stay listed.
+ */
+export const isListedQrSpotRow = (row: {
+  stay_unit: { status: string } | null;
+}): boolean =>
+  row.stay_unit?.status !== "archived";
 
 const mapRow = (row: QrSpotRow): QrSpot => ({
   id: row.id,
@@ -94,7 +107,7 @@ export const fetchQrSpots = async (
     .order("label", { ascending: true })
     .returns<QrSpotRow[]>();
   if (error !== null) throw error;
-  return (data ?? []).map(mapRow);
+  return (data ?? []).filter(isListedQrSpotRow).map(mapRow);
 };
 
 export function useQrSpots(
