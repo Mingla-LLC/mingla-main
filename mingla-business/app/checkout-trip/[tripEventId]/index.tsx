@@ -26,6 +26,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { radius as radiusTokens, space } from "../../../src/constants/designSystem";
 import { checkoutStyles, color } from "../../../src/components/checkout/checkoutTheme";
 import { tripPublicPath } from "../../../src/constants/publicUrls";
+import { seedLineAddOns } from "@mingla/offering-rendering/publicAddOnPicks";
 import { usePublicTripById } from "../../../src/hooks/usePublicTripById";
 import {
   addOnsTheServerTakes,
@@ -406,6 +407,15 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
     if (tripEventId === null || trip === null) return;
     if (seededLinesParam.length === 0) return;
     if (multiSeedNavigatedRef.current) return;
+    // issue #3281 — add-ons picked on the page wait for this cart's own add-on
+    // read, so each is fitted to what the package takes here.
+    if (
+      featureFlags.extras &&
+      tripAddOns === undefined &&
+      seededLinesParam.some((line) => (line.addOns?.length ?? 0) > 0)
+    ) {
+      return;
+    }
     // Resolve each requested line against the trip's real tiers (drop unknown ids,
     // clamp to remaining/unlimited). The cart already enforces capacity at commit;
     // this keeps the seed honest (DEC-D per-package capacity).
@@ -420,16 +430,26 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
     const resolved = seededLinesParam.flatMap((line) => {
       const stub = stubById.get(line.ticketTypeId);
       if (stub === undefined) return [];
+      const tier = tierById.get(line.ticketTypeId);
       const cap =
         stub.isUnlimited || stub.capacity === null
           ? line.quantity
           : Math.max(0, stub.capacity);
       const qty = Math.min(line.quantity, cap);
       if (qty <= 0) return [];
+      const addOns = featureFlags.extras
+        ? seedLineAddOns(
+            line.addOns,
+            tier?.buyerExtras ?? tripAddOns?.[line.ticketTypeId],
+            qty,
+            NO_EVENT_DATES,
+          )
+        : undefined;
       return [
         {
           stub,
           qty,
+          addOns,
           paymentPlanChoice:
             line.paymentPlanChoice === "installments" &&
             tierOffersPlan(tierById.get(line.ticketTypeId))
@@ -442,16 +462,18 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
 
     // Are all resolved lines already in the cart at the requested qty? If not,
     // dispatch the writes and WAIT for the next commit (do NOT navigate here).
-    const allLanded = resolved.every(({ stub, qty, paymentPlanChoice }) =>
+    const allLanded = resolved.every(({ stub, qty, paymentPlanChoice, addOns }) =>
       lines.some(
         (l) =>
           l.ticketTypeId === stub.id &&
           l.quantity === qty &&
-          (l.paymentPlanChoice ?? "full") === paymentPlanChoice,
+          (l.paymentPlanChoice ?? "full") === paymentPlanChoice &&
+          (addOns === undefined ||
+            JSON.stringify(l.addOns ?? []) === JSON.stringify(addOns)),
       ),
     );
     if (!allLanded) {
-      for (const { stub, qty, paymentPlanChoice } of resolved) {
+      for (const { stub, qty, paymentPlanChoice, addOns } of resolved) {
         setLineQuantity({
           ticketTypeId: stub.id,
           ticketName: stub.name,
@@ -461,6 +483,7 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
           isFree: stub.isFree,
           quantity: qty,
           paymentPlanChoice,
+          ...(addOns !== undefined ? { addOns } : {}),
         });
       }
       return;
@@ -473,7 +496,7 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
     // Just latch so we stop re-seeding; the buyer taps Continue to advance.
     multiSeedNavigatedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripEventId, trip, seededLinesParam, lines]);
+  }, [tripEventId, trip, seededLinesParam, lines, tripAddOns]);
 
   const autoSkipNavigatedRef = useRef(false);
   useEffect(() => {

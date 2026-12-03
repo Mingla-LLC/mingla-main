@@ -465,6 +465,51 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
 
   const resolveStopTime = formatStopTime ?? (() => null);
 
+  // issue #3281 — every option a buyer can pick, each with its add-ons (Fix 6:
+  // one option reads that option, never a separate default ticket).
+  const offeringOptions = experienceOfferingOptions<ExperienceOfferingTicket>(data);
+  const optionRows: React.ReactNode =
+    offeringOptions.length > 1 ? (
+      <View style={styles.optionsList} testID="experience-body-price-options">
+        {offeringOptions.map((opt) => {
+          const { label: optLabel } = experienceOptionPriceLabel(opt);
+          const optListLabel = experienceOptionListPriceLabel(opt);
+          return (
+            <React.Fragment key={opt.ticketTypeId}>
+              <View style={styles.optionRow}>
+                <Text style={[styles.optionName, surface.primaryText]} numberOfLines={1}>
+                  {opt.name}
+                </Text>
+                <View style={styles.optionMoneyPair}>
+                  {optListLabel !== null ? (
+                    <Text style={[styles.optionListPrice, surface.tertiaryText]}>
+                      {optListLabel}
+                    </Text>
+                  ) : null}
+                  <Text style={[styles.optionPrice, surface.secondaryText]}>{optLabel}</Text>
+                </View>
+              </View>
+              {addOns && addOns(opt.ticketTypeId, opt.buyerExtras, opt.currency, palette, { ticketName: opt.name })}
+            </React.Fragment>
+          );
+        })}
+      </View>
+    ) : offeringOptions.length === 1 && addOns ? (
+      addOns(
+        offeringOptions[0].ticketTypeId,
+        offeringOptions[0].buyerExtras,
+        offeringOptions[0].currency,
+        palette,
+        { ticketName: offeringOptions[0].name },
+      )
+    ) : null;
+  const showDesktopOptionsCard =
+    offeringOptions.length > 1 ||
+    (addOns !== null &&
+      offeringOptions.some(
+        (opt) => Array.isArray(opt.buyerExtras) && opt.buyerExtras.length > 0,
+      ));
+
   return (
     <View testID={testID}>
       {/* (2) N-stop eyebrow + title — phone only (desktop renders them in the hero). */}
@@ -883,51 +928,19 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
             timezone={data.timezone}
             style={[styles.saleAvailability, { color: themeTextAccent(palette) }]}
           />
-          {experienceOfferingOptions(data).length > 1 ? (
-            <View
-              style={styles.optionsList}
-              testID="experience-body-price-options"
-            >
-              {experienceOfferingOptions<ExperienceOfferingTicket>(data).map(
-                (opt) => {
-                  const { label: optLabel } = experienceOptionPriceLabel(opt);
-                  const optListLabel = experienceOptionListPriceLabel(opt);
-                  return (
-                    <React.Fragment key={opt.ticketTypeId}>
-                    <View style={styles.optionRow}>
-                      <Text
-                        style={[styles.optionName, surface.primaryText]}
-                        numberOfLines={1}
-                      >
-                        {opt.name}
-                      </Text>
-                      <View style={styles.optionMoneyPair}>
-                        {optListLabel !== null ? (
-                          <Text
-                            style={[
-                              styles.optionListPrice,
-                              surface.tertiaryText,
-                            ]}
-                          >
-                            {optListLabel}
-                          </Text>
-                        ) : null}
-                        <Text
-                          style={[styles.optionPrice, surface.secondaryText]}
-                        >
-                          {optLabel}
-                        </Text>
-                      </View>
-                    </View>
-                    {addOns && addOns(opt.ticketTypeId, opt.buyerExtras, opt.currency, palette)}
-                    </React.Fragment>
-                  );
-                },
-              )}
-            </View>
-          ) : (
-            addOns && data.ticket && addOns(data.ticket.ticketTypeId, data.ticket.buyerExtras, data.ticket.currency, palette)
-          )}
+          {optionRows}
+        </View>
+      ) : null}
+
+      {/* issue #3281 — desktop has no price card (the reserve panel prices it),
+          so every option and the add-ons it comes with get their own card.
+          Before this, a desktop buyer never saw an add-on at all. */}
+      {isDesktop && showDesktopOptionsCard ? (
+        <View
+          style={[styles.pricingCard, surface.card]}
+          testID="experience-body-options-card"
+        >
+          {optionRows}
         </View>
       ) : null}
 

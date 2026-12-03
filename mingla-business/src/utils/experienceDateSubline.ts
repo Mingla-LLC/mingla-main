@@ -18,6 +18,7 @@
 import { formatRecurrenceLabel } from "./recurrenceRule";
 import type { RecurrenceRule } from "../store/draftEventStore";
 import { normalizeCityCountry } from "@mingla/offering-rendering";
+import { experienceZoneCityLabel } from "@mingla/offering-rendering/experienceTimeZone";
 
 export type ExperienceWhenMode = "single" | "recurring" | "multi_date";
 
@@ -30,27 +31,51 @@ export interface ExperienceDateSublineInput {
   whenMode: ExperienceWhenMode;
   /** Recurrence rule (recurring mode only); null otherwise. */
   recurrenceRule: RecurrenceRule | null;
+  /**
+   * issue #3281 Fix 5 — the experience's IANA zone. Buyer surfaces pass it:
+   * days and times then read in that zone and the time names it
+   * ("6:00 PM Lagos time"), the way the public page's picker does
+   * (experienceZoneCityLabel). Omitted: the device zone, as before.
+   */
+  timeZone?: string | null;
 }
 
-function formatDayLine(iso: string): string {
+function zoneOption(timeZone: string | null | undefined): { timeZone?: string } {
+  const tz = (timeZone ?? "").trim();
+  if (tz.length === 0) return {};
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return { timeZone: tz };
+  } catch {
+    return {};
+  }
+}
+
+function formatDayLine(iso: string, timeZone?: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-GB", {
     weekday: "short",
     day: "numeric",
     month: "short",
+    ...zoneOption(timeZone),
   });
 }
 
-function formatTimeLine(iso: string): string {
+function formatTimeLine(iso: string, timeZone?: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d
+  const zone = zoneOption(timeZone);
+  const time = d
     .toLocaleTimeString("en-US", {
       hour: "numeric",
       minute: "2-digit",
+      ...zone,
     })
     .toUpperCase();
+  if (zone.timeZone === undefined) return time;
+  const city = experienceZoneCityLabel(zone.timeZone);
+  return city.length > 0 ? `${time} ${city} time` : time;
 }
 
 /** Earliest future start, or null when none remain. */
@@ -109,8 +134,8 @@ export function formatExperienceDateSubline(
 
   if (input.whenMode === "single") {
     const earliest = earliestIso(validIsos) ?? validIsos[0];
-    const day = formatDayLine(earliest);
-    const time = formatTimeLine(earliest);
+    const day = formatDayLine(earliest, input.timeZone);
+    const time = formatTimeLine(earliest, input.timeZone);
     const body = time.length > 0 ? `${day} · ${time}` : day;
     return `${head}${body}`.trim();
   }
@@ -120,10 +145,10 @@ export function formatExperienceDateSubline(
       input.recurrenceRule !== null
         ? formatRecurrenceLabel(input.recurrenceRule, validIsos[0])
         : "Recurring";
-    return `${head}${label} · Next: ${formatDayLine(next)}`.trim();
+    return `${head}${label} · Next: ${formatDayLine(next, input.timeZone)}`.trim();
   }
 
   // multi_date
   const n = validIsos.length;
-  return `${head}${n} ${n === 1 ? "date" : "dates"} · Next: ${formatDayLine(next)}`.trim();
+  return `${head}${n} ${n === 1 ? "date" : "dates"} · Next: ${formatDayLine(next, input.timeZone)}`.trim();
 }

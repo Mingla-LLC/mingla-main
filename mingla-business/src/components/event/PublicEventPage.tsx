@@ -115,7 +115,11 @@ const resolveEventAcquisitionState =
 // public RSVP phone field is country-code aware. No new npm dependency.
 import { FoundationEventPreview } from "./FoundationEventPreview";
 import { FoundationRsvpPreview } from "./FoundationRsvpPreview";
-import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
+import {
+  publicAddOnsPickSlot,
+  publicAddOnsSlot,
+  type PageAddOnPicks,
+} from "../addOns/publicAddOnsSlot";
 import {
   resolvePrimaryRsvpPhoneCountry,
   useBusinessRsvpPhoneField,
@@ -619,6 +623,10 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   const [ticketQuantities, setTicketQuantities] = useState<
     Record<string, number>
   >({});
+  // issue #3281 — the add-ons picked under each chosen ticket. They ride the
+  // same checkout link as the quantities (`addOns=`), so checkout opens with
+  // the whole cart; checkout fits them again and the server prices them.
+  const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
   // issue #2135 [multi-date public day picker] — the guest's chosen occurrence
   // (event_dates.id), and whether they have already tried to check out without
   // choosing one (which turns the inline chooser's silent block into an explicit
@@ -858,6 +866,33 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   const chosenOccurrenceParams = hasOccurrenceChoice
     ? selectedOccurrenceIds
     : null;
+  // issue #3281 — the page's add-ons slot: pick under a chosen ticket, with
+  // the chosen days limiting date-only add-ons (as the cart does).
+  const ticketValidDates = useMemo(() => {
+    const map: Record<string, readonly string[] | null> = {};
+    for (const t of event.tickets) map[t.id] = t.validOccurrenceIds ?? null;
+    return map;
+  }, [event.tickets]);
+  const pageAddOnsSlot = useMemo(
+    () =>
+      publicAddOnsPickSlot({
+        picks: addOnPicks,
+        onPick: (ticketId, next) =>
+          setAddOnPicks((prev) => {
+            if (prev[ticketId] === next) return prev;
+            const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+            if (next === undefined || next.length === 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+        lineDatesOf: (ticketId) => {
+          const chosen = chosenOccurrenceParams ?? [];
+          const valid = ticketValidDates[ticketId] ?? null;
+          return valid === null ? chosen : chosen.filter((id) => valid.includes(id));
+        },
+      }),
+    [addOnPicks, chosenOccurrenceParams, ticketValidDates],
+  );
   // issue #2160 §7 — does this event carry a priced ticket? Drives whether the
   // chooser qualifies the price ("per day" / "for all days"); a free event has
   // nothing to qualify.
@@ -1411,11 +1446,13 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         event.id,
         ticketQuantities,
         chosenOccurrenceParams,
+        addOnPicks,
       ) as never,
     );
   }, [
     offeringCta.kind,
     ticketQuantities,
+    addOnPicks,
     publicEvent.tickets,
     bookable,
     router,
@@ -2638,6 +2675,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
           purchaseBlockedLabel={dayBlockedLabel}
           ticketQuantities={ticketQuantities}
           onChangeTicketQuantity={handleChangeTicketQuantity}
+          addOnsSlot={pageAddOnsSlot}
           onProceedToCart={handleProceedToCart}
           // issue #2101 — forwarded VERBATIM by FoundationEventPreview to
           // EventOfferingBody -> EventTicketBox, which owns the PHONE inline

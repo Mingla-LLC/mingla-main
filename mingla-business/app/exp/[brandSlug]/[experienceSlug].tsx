@@ -95,6 +95,12 @@ import {
 } from "../../../src/analytics/publicParityWebAdapter";
 import { buildAdViewContentPayload } from "../../../src/analytics/adViewContentPayload";
 import { ExperiencePreview } from "../../../src/components/experience/ExperiencePreview";
+import {
+  publicAddOnsPickSlot,
+  publicAddOnsSlot,
+  type PageAddOnPicks,
+} from "../../../src/components/addOns/publicAddOnsSlot";
+import { encodeAddOnPicks } from "@mingla/offering-rendering/publicAddOnPicksWire";
 import { SHOW_PRE_PURCHASE_APP_BOX } from "../../../src/components/event/prePurchaseAppBox";
 import { useBrandFollowerCount } from "../../../src/hooks/useBrandFollowerCount";
 // ORCH-1342 [web-see-whos-going-funnel] — the buyer-web install gate (DESIGN
@@ -700,6 +706,33 @@ const ResolvedExperiencePage: React.FC<{
     slotFetchEnabled: usesPicker,
   });
   const inlineSelection = inlineReserve.selection;
+  // issue #3281 — add-ons picked under the option being booked. Only where
+  // the page has a picker (a count to read); otherwise the list stays
+  // read-only and checkout offers them.
+  const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
+  const inlinePickOptionId = inlineReserve.selectedOption?.ticketTypeId ?? null;
+  const inlinePickQuantity =
+    inlineSelection?.quantity ??
+    (inlineReserve.isGroupOption || inlineReserve.isBlockOption ? 1 : inlineReserve.party);
+  const experienceAddOnsSlot = useMemo(
+    () =>
+      usesPicker
+        ? publicAddOnsPickSlot({
+            picks: addOnPicks,
+            onPick: (ticketId, next) =>
+              setAddOnPicks((prev) => {
+                if (prev[ticketId] === next) return prev;
+                const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+                if (next === undefined || next.length === 0) delete out[ticketId];
+                else out[ticketId] = next;
+                return out;
+              }),
+            quantityOf: (ticketId) =>
+              ticketId === inlinePickOptionId ? inlinePickQuantity : 0,
+          })
+        : publicAddOnsSlot,
+    [addOnPicks, usesPicker, inlinePickOptionId, inlinePickQuantity],
+  );
   const inlineSummary = useMemo((): string | null => {
     const date = inlineReserve.selectedDate;
     if (inlineSelection === null || date === null) return null;
@@ -761,7 +794,19 @@ const ResolvedExperiencePage: React.FC<{
       const routeParams: Record<string, string> = {};
       if (selection !== undefined) {
         routeParams.eventDateId = selection.eventDateId;
-        if (selection.quantity > 1) {
+        // issue #3281 — the add-ons picked under the chosen option ride the
+        // same hand-off (`addOns=`); the quantity goes too so checkout has a
+        // line to put them on.
+        const pickedOn = selection.ticketTypeId ?? ticket?.ticketTypeId ?? null;
+        const picked =
+          pickedOn !== null ? encodeAddOnPicks({ [pickedOn]: addOnPicks[pickedOn] ?? [] }) : "";
+        if (picked.length > 0) {
+          routeParams.addOns = picked;
+          if (selection.ticketTypeId === undefined && pickedOn !== null) {
+            routeParams.ticketTypeId = pickedOn;
+          }
+        }
+        if (selection.quantity > 1 || picked.length > 0) {
           routeParams.quantity = String(selection.quantity);
         }
         if (
@@ -800,6 +845,8 @@ const ResolvedExperiencePage: React.FC<{
     [
       router,
       experience.id,
+      addOnPicks,
+      ticket,
       experienceAccess.requiresSignIn,
       experienceAccess.blocked,
       experienceSignInResumeHref,
@@ -1076,6 +1123,7 @@ const ResolvedExperiencePage: React.FC<{
         onSeeWhosGoing={onSeeWhosGoingProp}
         dockedReserve={dockedReserve}
         reservePicker={reservePicker}
+        addOnsSlot={experienceAddOnsSlot}
         onScroll={handleScroll}
         onScrollViewLayout={handleScrollLayout}
         testID="orch-1138-experience-preview"
