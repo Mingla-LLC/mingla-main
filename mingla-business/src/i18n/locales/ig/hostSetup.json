@@ -235,6 +235,27 @@
         "manage": "Akaụntụ ịkwụ ụgwọ",
         "partner": "Ịkwụ ụgwọ onye mmekọ"
       }
+    },
+    "countryChange": {
+      "change": "Gbanwee",
+      "changeA11y": "Gbanwee obodo ụlọ akụ, ugbu a {{country}}",
+      "sheetTitle": "Gbanwee obodo ụlọ akụ?",
+      "now": "Ugbu a",
+      "new": "Ọhụrụ",
+      "bulletClose": "Anyị ga-emechi nhazi {{from}} ezughị ezu. Ọ dịghị ihe e zitere, ya mere ọ dịghị ihe ga-efu.",
+      "bulletNext": "Ị ga-etinye ụlọ akụ na {{to}} ọzọ.",
+      "bulletCurrency": "Ọnụahịa na ịkwụ ụgwọ ọhụrụ ga-eji {{currency}}.",
+      "confirm": "Gbanwee gaa {{to}}",
+      "confirmA11y": "Gbanwee obodo ụlọ akụ gaa {{to}}",
+      "keep": "Hapụ {{from}}",
+      "busy": "Na-agbanwe…",
+      "refused": "E zigala nkọwa gị, ya mere obodo ụlọ akụ gị edozila. Kpọtụrụ ndị nkwado ka ịgbanwee ya.",
+      "offline": "Anyị enweghị ike ịgbanwe obodo. Lelee njikọ gị wee nwaa ọzọ.",
+      "close": "Mechie",
+      "done": "Agbanweela obodo ụlọ akụ gaa {{to}}",
+      "locked": "Obodo ụlọ akụ gị edozila n'ihi na e zigala nkọwa gị. Kpọtụrụ ndị nkwado ka ịgbanwee ya.",
+      "lockedA11y": "Obodo ụlọ akụ {{country}}, {{currency}}, emechiri",
+      "announceSwitching": "Na-agbanwe obodo ụlọ akụ."
     }
   },
   "doorMode": {

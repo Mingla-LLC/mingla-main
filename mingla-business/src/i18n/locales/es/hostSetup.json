@@ -235,6 +235,27 @@
         "manage": "Cuenta de pagos",
         "partner": "Pagos de socio"
       }
+    },
+    "countryChange": {
+      "change": "Cambiar",
+      "changeA11y": "Cambiar el país del banco, ahora {{country}}",
+      "sheetTitle": "¿Cambiar el país del banco?",
+      "now": "Ahora",
+      "new": "Nuevo",
+      "bulletClose": "Cerramos la configuración sin terminar de {{from}}. No se envió nada, así que no se pierde nada.",
+      "bulletNext": "Después añadirás un banco en {{to}}.",
+      "bulletCurrency": "Los nuevos precios y pagos usarán {{currency}}.",
+      "confirm": "Cambiar a {{to}}",
+      "confirmA11y": "Cambiar el país del banco a {{to}}",
+      "keep": "Mantener {{from}}",
+      "busy": "Cambiando…",
+      "refused": "Tus datos ya se enviaron, así que el país de tu banco ya está fijado. Contacta con soporte para cambiarlo.",
+      "offline": "No pudimos cambiar el país. Revisa tu conexión e inténtalo de nuevo.",
+      "close": "Cerrar",
+      "done": "País del banco cambiado a {{to}}",
+      "locked": "El país de tu banco está fijado porque tus datos se enviaron. Contacta con soporte para cambiarlo.",
+      "lockedA11y": "País del banco {{country}}, {{currency}}, bloqueado",
+      "announceSwitching": "Cambiando el país del banco."
     }
   },
   "doorMode": {

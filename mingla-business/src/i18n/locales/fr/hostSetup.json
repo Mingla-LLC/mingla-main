@@ -235,6 +235,27 @@
         "manage": "Compte de versement",
         "partner": "Versements partenaire"
       }
+    },
+    "countryChange": {
+      "change": "Modifier",
+      "changeA11y": "Modifier le pays bancaire, actuellement {{country}}",
+      "sheetTitle": "Changer de pays bancaire ?",
+      "now": "Actuel",
+      "new": "Nouveau",
+      "bulletClose": "Nous fermons la configuration {{from}} inachevée. Rien n'a été envoyé, donc rien n'est perdu.",
+      "bulletNext": "Vous ajouterez ensuite une banque en {{to}}.",
+      "bulletCurrency": "Les nouveaux prix et versements seront en {{currency}}.",
+      "confirm": "Passer à {{to}}",
+      "confirmA11y": "Changer le pays bancaire pour {{to}}",
+      "keep": "Garder {{from}}",
+      "busy": "Changement…",
+      "refused": "Vos informations ont déjà été envoyées, votre pays bancaire est donc fixé. Contactez l'assistance pour le changer.",
+      "offline": "Impossible de changer le pays. Vérifiez votre connexion et réessayez.",
+      "close": "Fermer",
+      "done": "Pays bancaire changé pour {{to}}",
+      "locked": "Votre pays bancaire est fixé car vos informations ont été envoyées. Contactez l'assistance pour le changer.",
+      "lockedA11y": "Pays bancaire {{country}}, {{currency}}, verrouillé",
+      "announceSwitching": "Changement du pays bancaire."
     }
   },
   "doorMode": {

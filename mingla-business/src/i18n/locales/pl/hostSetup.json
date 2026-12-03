@@ -235,6 +235,27 @@
         "manage": "Konto wypłat",
         "partner": "Wypłaty partnera"
       }
+    },
+    "countryChange": {
+      "change": "Zmień",
+      "changeA11y": "Zmień kraj banku, teraz {{country}}",
+      "sheetTitle": "Zmienić kraj banku?",
+      "now": "Teraz",
+      "new": "Nowy",
+      "bulletClose": "Zamykamy niedokończoną konfigurację dla {{from}}. Nic nie zostało przesłane, więc nic nie przepada.",
+      "bulletNext": "Następnie dodasz bank w {{to}}.",
+      "bulletCurrency": "Nowe ceny i wypłaty będą w {{currency}}.",
+      "confirm": "Przełącz na {{to}}",
+      "confirmA11y": "Przełącz kraj banku na {{to}}",
+      "keep": "Zostaw {{from}}",
+      "busy": "Przełączanie…",
+      "refused": "Twoje dane zostały już przesłane, więc kraj banku jest ustalony. Skontaktuj się z pomocą, aby go zmienić.",
+      "offline": "Nie udało się zmienić kraju. Sprawdź połączenie i spróbuj ponownie.",
+      "close": "Zamknij",
+      "done": "Kraj banku zmieniony na {{to}}",
+      "locked": "Kraj banku jest ustalony, ponieważ Twoje dane zostały przesłane. Skontaktuj się z pomocą, aby go zmienić.",
+      "lockedA11y": "Kraj banku {{country}}, {{currency}}, zablokowany",
+      "announceSwitching": "Przełączanie kraju banku."
     }
   },
   "doorMode": {

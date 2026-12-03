@@ -235,6 +235,27 @@
         "manage": "Tài khoản chi trả",
         "partner": "Chi trả đối tác"
       }
+    },
+    "countryChange": {
+      "change": "Đổi",
+      "changeA11y": "Đổi quốc gia ngân hàng, hiện là {{country}}",
+      "sheetTitle": "Đổi quốc gia ngân hàng?",
+      "now": "Hiện tại",
+      "new": "Mới",
+      "bulletClose": "Chúng tôi sẽ đóng phần thiết lập {{from}} chưa xong. Chưa có gì được gửi, nên không mất gì.",
+      "bulletNext": "Tiếp theo bạn sẽ thêm ngân hàng ở {{to}}.",
+      "bulletCurrency": "Giá và khoản chi trả mới dùng {{currency}}.",
+      "confirm": "Chuyển sang {{to}}",
+      "confirmA11y": "Chuyển quốc gia ngân hàng sang {{to}}",
+      "keep": "Giữ {{from}}",
+      "busy": "Đang chuyển…",
+      "refused": "Thông tin của bạn đã được gửi nên quốc gia ngân hàng đã cố định. Liên hệ hỗ trợ để đổi.",
+      "offline": "Không đổi được quốc gia. Kiểm tra kết nối rồi thử lại.",
+      "close": "Đóng",
+      "done": "Đã đổi quốc gia ngân hàng sang {{to}}",
+      "locked": "Quốc gia ngân hàng của bạn đã cố định vì thông tin đã được gửi. Liên hệ hỗ trợ để đổi.",
+      "lockedA11y": "Quốc gia ngân hàng {{country}}, {{currency}}, đã khóa",
+      "announceSwitching": "Đang chuyển quốc gia ngân hàng."
     }
   },
   "doorMode": {

@@ -235,6 +235,27 @@
         "manage": "Akun pencairan",
         "partner": "Pencairan mitra"
       }
+    },
+    "countryChange": {
+      "change": "Ubah",
+      "changeA11y": "Ubah negara bank, sekarang {{country}}",
+      "sheetTitle": "Ubah negara bank?",
+      "now": "Sekarang",
+      "new": "Baru",
+      "bulletClose": "Kami menutup penyiapan {{from}} yang belum selesai. Belum ada yang dikirim, jadi tidak ada yang hilang.",
+      "bulletNext": "Selanjutnya Anda akan menambahkan bank di {{to}}.",
+      "bulletCurrency": "Harga dan pencairan baru memakai {{currency}}.",
+      "confirm": "Beralih ke {{to}}",
+      "confirmA11y": "Alihkan negara bank ke {{to}}",
+      "keep": "Tetap {{from}}",
+      "busy": "Mengalihkan…",
+      "refused": "Data Anda sudah dikirim, jadi negara bank Anda sudah ditetapkan. Hubungi dukungan untuk mengubahnya.",
+      "offline": "Kami tidak bisa mengubah negara. Periksa koneksi Anda lalu coba lagi.",
+      "close": "Tutup",
+      "done": "Negara bank diubah ke {{to}}",
+      "locked": "Negara bank Anda ditetapkan karena data Anda sudah dikirim. Hubungi dukungan untuk mengubahnya.",
+      "lockedA11y": "Negara bank {{country}}, {{currency}}, terkunci",
+      "announceSwitching": "Mengalihkan negara bank."
     }
   },
   "doorMode": {

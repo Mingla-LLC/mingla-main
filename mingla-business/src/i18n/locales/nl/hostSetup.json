@@ -235,6 +235,27 @@
         "manage": "Uitbetalingsrekening",
         "partner": "Partneruitbetalingen"
       }
+    },
+    "countryChange": {
+      "change": "Wijzigen",
+      "changeA11y": "Bankland wijzigen, nu {{country}}",
+      "sheetTitle": "Bankland wijzigen?",
+      "now": "Nu",
+      "new": "Nieuw",
+      "bulletClose": "We sluiten de onafgemaakte instelling voor {{from}}. Er is niets ingediend, dus er gaat niets verloren.",
+      "bulletNext": "Daarna voeg je een bank in {{to}} toe.",
+      "bulletCurrency": "Nieuwe prijzen en uitbetalingen gebruiken {{currency}}.",
+      "confirm": "Overstappen naar {{to}}",
+      "confirmA11y": "Bankland wijzigen naar {{to}}",
+      "keep": "{{from}} houden",
+      "busy": "Bezig met wijzigen…",
+      "refused": "Je gegevens zijn al ingediend, dus je bankland staat vast. Neem contact op met support om het te wijzigen.",
+      "offline": "We konden het land niet wijzigen. Controleer je verbinding en probeer het opnieuw.",
+      "close": "Sluiten",
+      "done": "Bankland gewijzigd naar {{to}}",
+      "locked": "Je bankland staat vast omdat je gegevens zijn ingediend. Neem contact op met support om het te wijzigen.",
+      "lockedA11y": "Bankland {{country}}, {{currency}}, vergrendeld",
+      "announceSwitching": "Bankland wordt gewijzigd."
     }
   },
   "doorMode": {

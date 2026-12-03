@@ -90,6 +90,8 @@ export interface BrandPaystackOnboardViewProps {
    * different country" row (the country was chosen at its own step).
    */
   hideIntro?: boolean;
+  /** #4736 — keep "Choose a different country" even when the intro is hidden. */
+  showChooseCountry?: boolean;
 }
 
 const ACCOUNT_LEN = 10;
@@ -107,6 +109,7 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
   onCancel,
   focusFirstFieldSignal = 0,
   hideIntro = false,
+  showChooseCountry = false,
 }) => {
   const isUpdate = mode === "update";
   const { isAuthReady, user } = useAuth();
@@ -456,7 +459,7 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
         </>
       ) : (
         <>
-      {onCancel != null && !isUpdate && !hideIntro ? (
+      {onCancel != null && !isUpdate && (!hideIntro || showChooseCountry) ? (
         <View style={styles.backRow}>
           <Button
             label="‹ Choose a different country"

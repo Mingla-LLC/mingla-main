@@ -189,6 +189,14 @@ import { secureSetupT } from "../stripe/secureSetupCopy";
 import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
 import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
 import { reportSecureSetupFailure } from "./brandSetupAnalytics";
+// #4736 S4 — change the bank country from Payments (phones). The sheet is
+// required on use (its Sheet primitive must not load with this screen).
+import { BankCountryLockedNote } from "./BankCountryLockedNote";
+import type { ChangeBankCountrySheetProps } from "./ChangeBankCountrySheet";
+const loadChangeBankCountrySheet = (): React.FC<ChangeBankCountrySheetProps> =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  (require("./ChangeBankCountrySheet") as typeof import("./ChangeBankCountrySheet")).ChangeBankCountrySheet;
+import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 
@@ -513,7 +521,26 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   const [reopenPickerOnReturn, setReopenPickerOnReturn] = useState(
     countryChoiceRequested,
   );
+  // #4736 S4 — "Change" on the saved country (phones): the list opens, and a
+  // different pick goes through the confirm sheet (change_country) instead of
+  // being applied here.
+  const [changingCountry, setChangingCountry] = useState(false);
+  const changingCountryRef = useRef(false);
+  changingCountryRef.current = changingCountry;
+  const [countryChangeTo, setCountryChangeTo] = useState<string | null>(null);
+  const savedPayoutCountry = brand?.payoutCountry ?? null;
+  const interceptCountryChangeRef = useRef((countryCode: string): boolean => {
+    void countryCode;
+    return false;
+  });
+  interceptCountryChangeRef.current = (countryCode: string): boolean => {
+    if (Platform.OS === "web" || !changingCountryRef.current) return false;
+    if (savedPayoutCountry === null || countryCode === savedPayoutCountry) return false;
+    setCountryChangeTo(countryCode);
+    return true;
+  };
   const handleCountryChange = useCallback((countryCode: string): void => {
+    if (interceptCountryChangeRef.current(countryCode)) return;
     setReopenPickerOnReturn(false);
     countryTouchedRef.current = true;
     setCountryTouched(true);
@@ -617,7 +644,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // read-only summary, never the picker — unless the host came here to choose
   // a different country.
   const countryFixed =
-    brand?.payoutCountry != null && !countryChoiceRequested && selectedCountry !== null;
+    brand?.payoutCountry != null && !countryChoiceRequested && !changingCountry && selectedCountry !== null;
   const fixedCountryOption = countryFixed ? payoutCountryOption(selectedCountry) : null;
   // #4389 — from setup the intro is skipped once: the secure setup starts by
   // itself when the country is known and the terms are accepted.
@@ -1370,12 +1397,19 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               // #4389 — from setup: the form alone (the country was chosen at
               // its own step, so no "Choose a different country" either).
               hideIntro={fromSetup}
+              // #4736 S4 — from setup too, a phone can go back and choose a
+              // different country (until a bank is attached).
+              showChooseCountry={Platform.OS !== "web"}
             />
           )}
         </ScrollView>
       </View>
     );
   }
+
+  // #4736 S4 — the confirm sheet module loads only when a change is confirmed.
+  const ChangeSheet =
+    Platform.OS !== "web" && countryChangeTo !== null ? loadChangeBankCountrySheet() : null;
 
   // #4736 — phones only: the in-app failure / paused / computer state.
   if (secureSetupFailure !== null && Platform.OS !== "web") {
@@ -1407,6 +1441,42 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   return (
     <View style={styles.host}>
       {renderTopBar()}
+
+      {/* #4736 S4 — confirm a bank country change (phones). */}
+      {ChangeSheet !== null && brand.payoutCountry != null && countryChangeTo !== null ? (
+        <ChangeSheet
+          visible
+          from={brand.payoutCountry}
+          to={countryChangeTo}
+          change={async (to) => {
+            const { changeBrandPayoutCountry } = await import("../../services/brandSetupService");
+            return changeBrandPayoutCountry(brand.id, to);
+          }}
+          onClose={(): void => setCountryChangeTo(null)}
+          onRefused={(): void => {
+            setChangingCountry(false);
+            invalidateBrand(queryClient, brand.id);
+            void statusQuery.refetch();
+          }}
+          onDone={(to): void => {
+            setCountryChangeTo(null);
+            setChangingCountry(false);
+            setReopenPickerOnReturn(false);
+            countryTouchedRef.current = true;
+            setCountryTouched(true);
+            if (to === NIGERIA_COUNTRY) {
+              setPaystackSelected(true);
+            } else {
+              setPaystackSelected(false);
+              setSelectedCountry(to);
+            }
+            invalidateBrand(queryClient, brand.id);
+            void statusQuery.refetch();
+            announceForAccessibility(secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }));
+          }}
+          onSupport={handleSupport}
+        />
+      ) : null}
 
       {/* #4736 (OD-1 b) — Add bank on a phone, inside the app. */}
       {Platform.OS !== "web" ? (
@@ -1626,11 +1696,31 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               <View style={styles.prereqCard}>
                 {fixedCountryOption !== null ? (
                   // #4389 — the saved bank country, read-only.
+                  <>
                   <GlassCard variant="base" padding={space[4]}>
-                    <Text style={styles.countrySummary} testID="onboard-country-summary">
-                      {`${flagEmoji(fixedCountryOption.country)} ${fixedCountryOption.name} · ${fixedCountryOption.currency}`}
-                    </Text>
+                    <View style={styles.countrySummaryRow}>
+                      <Text style={styles.countrySummary} testID="onboard-country-summary">
+                        {`${flagEmoji(fixedCountryOption.country)} ${fixedCountryOption.name} · ${fixedCountryOption.currency}`}
+                      </Text>
+                      {Platform.OS !== "web" && !countryPickerLocked ? (
+                        <Button
+                          label={secureSetupT("countryChange.change")}
+                          onPress={(): void => {
+                            setChangingCountry(true);
+                            setReopenPickerOnReturn(true);
+                          }}
+                          variant="ghost"
+                          size="sm"
+                          accessibilityLabel={secureSetupT("countryChange.changeA11y", { country: fixedCountryOption.name })}
+                          testID="onboard-change-country"
+                        />
+                      ) : null}
+                    </View>
                   </GlassCard>
+                  {Platform.OS !== "web" && countryPickerLocked ? (
+                    <BankCountryLockedNote onSupport={handleSupport} />
+                  ) : null}
+                  </>
                 ) : (
                   <BrandStripeCountryPicker
                     value={selectedCountry}
@@ -2144,7 +2234,14 @@ const styles = StyleSheet.create({
     marginTop: space[4],
     width: "100%",
   },
+  countrySummaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space[3],
+  },
   countrySummary: {
+    flexShrink: 1,
     fontSize: type.body.fontSize,
     lineHeight: type.body.lineHeight,
     fontWeight: "600",

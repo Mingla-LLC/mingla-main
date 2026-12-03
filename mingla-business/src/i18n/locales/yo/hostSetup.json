@@ -235,6 +235,27 @@
         "manage": "Àkọọ́lẹ̀ ìsanwó",
         "partner": "Ìsanwó alábàáṣiṣẹ́pọ̀"
       }
+    },
+    "countryChange": {
+      "change": "Yí padà",
+      "changeA11y": "Yí orílẹ̀-èdè báǹkì padà, báyìí {{country}}",
+      "sheetTitle": "Yí orílẹ̀-èdè báǹkì padà?",
+      "now": "Báyìí",
+      "new": "Tuntun",
+      "bulletClose": "A ó pa ìṣètò {{from}} tí kò parí dé. Kò sí ohun tí a fi ránṣẹ́, nítorí náà kò sí ohun tí ó sọnù.",
+      "bulletNext": "Lẹ́yìn náà ìwọ yóò ṣàfikún báǹkì ní {{to}}.",
+      "bulletCurrency": "Àwọn iye owó àti ìsanwó tuntun yóò lo {{currency}}.",
+      "confirm": "Yí sí {{to}}",
+      "confirmA11y": "Yí orílẹ̀-èdè báǹkì sí {{to}}",
+      "keep": "Fi {{from}} sílẹ̀",
+      "busy": "À ń yí i padà…",
+      "refused": "A ti fi àlàyé rẹ ránṣẹ́ tẹ́lẹ̀, nítorí náà orílẹ̀-èdè báǹkì rẹ ti dúró. Kàn sí àtìlẹ́yìn láti yí i padà.",
+      "offline": "A kò lè yí orílẹ̀-èdè padà. Ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì tún gbìyànjú.",
+      "close": "Pa á dé",
+      "done": "A ti yí orílẹ̀-èdè báǹkì padà sí {{to}}",
+      "locked": "Orílẹ̀-èdè báǹkì rẹ ti dúró nítorí a ti fi àlàyé rẹ ránṣẹ́. Kàn sí àtìlẹ́yìn láti yí i padà.",
+      "lockedA11y": "Orílẹ̀-èdè báǹkì {{country}}, {{currency}}, ti tì",
+      "announceSwitching": "À ń yí orílẹ̀-èdè báǹkì padà."
     }
   },
   "doorMode": {

@@ -235,6 +235,27 @@
         "manage": "Conto pagamenti",
         "partner": "Pagamenti partner"
       }
+    },
+    "countryChange": {
+      "change": "Cambia",
+      "changeA11y": "Cambia il paese della banca, ora {{country}}",
+      "sheetTitle": "Cambiare il paese della banca?",
+      "now": "Attuale",
+      "new": "Nuovo",
+      "bulletClose": "Chiudiamo la configurazione incompleta per {{from}}. Non è stato inviato nulla, quindi non si perde nulla.",
+      "bulletNext": "Poi aggiungerai una banca in {{to}}.",
+      "bulletCurrency": "Nuovi prezzi e pagamenti useranno {{currency}}.",
+      "confirm": "Passa a {{to}}",
+      "confirmA11y": "Passa il paese della banca a {{to}}",
+      "keep": "Mantieni {{from}}",
+      "busy": "Cambio in corso…",
+      "refused": "I tuoi dati sono già stati inviati, quindi il paese della banca è fissato. Contatta l'assistenza per cambiarlo.",
+      "offline": "Non siamo riusciti a cambiare il paese. Controlla la connessione e riprova.",
+      "close": "Chiudi",
+      "done": "Paese della banca cambiato in {{to}}",
+      "locked": "Il paese della tua banca è fissato perché i tuoi dati sono stati inviati. Contatta l'assistenza per cambiarlo.",
+      "lockedA11y": "Paese della banca {{country}}, {{currency}}, bloccato",
+      "announceSwitching": "Cambio del paese della banca."
     }
   },
   "doorMode": {

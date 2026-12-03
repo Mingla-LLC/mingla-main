@@ -235,6 +235,27 @@
         "manage": "Asusun biyan kuɗi",
         "partner": "Biyan kuɗin abokin hulɗa"
       }
+    },
+    "countryChange": {
+      "change": "Canza",
+      "changeA11y": "Canza ƙasar banki, yanzu {{country}}",
+      "sheetTitle": "A canza ƙasar banki?",
+      "now": "Yanzu",
+      "new": "Sabuwa",
+      "bulletClose": "Za mu rufe saitin {{from}} da ba a gama ba. Ba a aika komai ba, don haka babu abin da zai ɓace.",
+      "bulletNext": "Daga nan za ka ƙara banki a {{to}}.",
+      "bulletCurrency": "Sabbin farashi da biyan kuɗi za su yi amfani da {{currency}}.",
+      "confirm": "Koma zuwa {{to}}",
+      "confirmA11y": "Canza ƙasar banki zuwa {{to}}",
+      "keep": "Bar {{from}}",
+      "busy": "Ana canzawa…",
+      "refused": "An riga an aika bayananka, don haka an tabbatar da ƙasar bankinka. Tuntuɓi tallafi don canza ta.",
+      "offline": "Ba mu iya canza ƙasar ba. Duba haɗin intanet ɗinka ka sake gwadawa.",
+      "close": "Rufe",
+      "done": "An canza ƙasar banki zuwa {{to}}",
+      "locked": "An tabbatar da ƙasar bankinka saboda an aika bayananka. Tuntuɓi tallafi don canza ta.",
+      "lockedA11y": "Ƙasar banki {{country}}, {{currency}}, a kulle",
+      "announceSwitching": "Ana canza ƙasar banki."
     }
   },
   "doorMode": {

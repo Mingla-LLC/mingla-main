@@ -41,6 +41,27 @@
         "manage": "Payout account",
         "partner": "Partner payouts"
       }
+    },
+    "countryChange": {
+      "change": "Change",
+      "changeA11y": "Change bank country, now {{country}}",
+      "sheetTitle": "Change bank country?",
+      "now": "Now",
+      "new": "New",
+      "bulletClose": "We close the unfinished {{from}} setup. Nothing was submitted, so nothing is lost.",
+      "bulletNext": "You'll add a bank in {{to}} next.",
+      "bulletCurrency": "New prices and payouts use {{currency}}.",
+      "confirm": "Switch to {{to}}",
+      "confirmA11y": "Switch bank country to {{to}}",
+      "keep": "Keep {{from}}",
+      "busy": "Switching…",
+      "refused": "Your details were already submitted, so your bank country is now set. Contact support to change it.",
+      "offline": "We couldn't switch the country. Check your connection and try again.",
+      "close": "Close",
+      "done": "Bank country changed to {{to}}",
+      "locked": "Your bank country is set because your details were submitted. Contact support to change it.",
+      "lockedA11y": "Bank country {{country}}, {{currency}}, locked",
+      "announceSwitching": "Switching bank country."
     }
   }
 }

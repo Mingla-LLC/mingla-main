@@ -44,6 +44,18 @@ export interface BrandSetupFacts {
   isDraft: boolean;
 }
 
+/**
+ * #4736 S4 — the bank country can still be changed (in the app, through the
+ * confirm sheet): nothing was submitted to the payment partner (no account or
+ * an account still at "started") and no Nigerian bank is attached. The server
+ * (change_country + its RPC) has the final word; a 409 shows the locked state.
+ */
+export function bankCountryChangeable(
+  facts: Pick<BrandSetupFacts, "stripeState" | "bankConnected">,
+): boolean {
+  return (facts.stripeState === "none" || facts.stripeState === "started") && !facts.bankConnected;
+}
+
 export interface BrandSetupChecklist {
   readiness: BrandReadiness;
   facts: BrandSetupFacts;

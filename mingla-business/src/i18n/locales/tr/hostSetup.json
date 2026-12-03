@@ -235,6 +235,27 @@
         "manage": "Ödeme hesabı",
         "partner": "Ortak ödemeleri"
       }
+    },
+    "countryChange": {
+      "change": "Değiştir",
+      "changeA11y": "Banka ülkesini değiştir, şu an {{country}}",
+      "sheetTitle": "Banka ülkesi değişsin mi?",
+      "now": "Şu an",
+      "new": "Yeni",
+      "bulletClose": "Yarım kalan {{from}} kurulumunu kapatıyoruz. Hiçbir şey gönderilmedi, yani hiçbir şey kaybolmaz.",
+      "bulletNext": "Sonra {{to}} için bir banka ekleyeceksin.",
+      "bulletCurrency": "Yeni fiyatlar ve ödemeler {{currency}} kullanır.",
+      "confirm": "{{to}} olarak değiştir",
+      "confirmA11y": "Banka ülkesini {{to}} olarak değiştir",
+      "keep": "{{from}} kalsın",
+      "busy": "Değiştiriliyor…",
+      "refused": "Bilgilerin zaten gönderildi, bu yüzden banka ülken sabitlendi. Değiştirmek için destekle iletişime geç.",
+      "offline": "Ülke değiştirilemedi. Bağlantını kontrol edip tekrar dene.",
+      "close": "Kapat",
+      "done": "Banka ülkesi {{to}} olarak değiştirildi",
+      "locked": "Bilgilerin gönderildiği için banka ülken sabit. Değiştirmek için destekle iletişime geç.",
+      "lockedA11y": "Banka ülkesi {{country}}, {{currency}}, kilitli",
+      "announceSwitching": "Banka ülkesi değiştiriliyor."
     }
   },
   "doorMode": {

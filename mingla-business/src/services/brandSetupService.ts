@@ -234,6 +234,31 @@ export async function refreshStripeSetupStatus(brandId: string): Promise<StripeS
   };
 }
 
+/**
+ * #4736 S4 — change the bank country before details are submitted
+ * (brand-stripe-onboard `change_country`, owner only). The server deletes the
+ * unused payment account first and refuses (409) once anything was submitted.
+ *   changed — the new country is saved;
+ *   refused — the country is set for good (details submitted / money moved);
+ *   offline — nothing changed (no connection or a server error): Try again.
+ */
+export type PayoutCountryChangeOutcome = "changed" | "refused" | "offline";
+
+export async function changeBrandPayoutCountry(
+  brandId: string,
+  country: string,
+): Promise<PayoutCountryChangeOutcome> {
+  const { supabase } = await import("./supabase");
+  const { error } = await supabase.functions.invoke("brand-stripe-onboard", {
+    body: { action: "change_country", brand_id: brandId, country },
+  });
+  if (!error) return "changed";
+  const status = (error as { context?: { status?: unknown } }).context?.status;
+  if (status === 409) return "refused";
+  console.warn("[brandSetupService] change_country failed", { status: typeof status === "number" ? status : null });
+  return "offline";
+}
+
 export interface TapLocationAddressInput {
   line1: string;
   line2?: string | null;

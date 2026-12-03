@@ -235,6 +235,27 @@
         "manage": "Conta de repasse",
         "partner": "Repasses de parceiro"
       }
+    },
+    "countryChange": {
+      "change": "Alterar",
+      "changeA11y": "Alterar o país do banco, agora {{country}}",
+      "sheetTitle": "Alterar o país do banco?",
+      "now": "Atual",
+      "new": "Novo",
+      "bulletClose": "Encerramos a configuração inacabada de {{from}}. Nada foi enviado, então nada se perde.",
+      "bulletNext": "Em seguida, você adicionará um banco em {{to}}.",
+      "bulletCurrency": "Novos preços e repasses usam {{currency}}.",
+      "confirm": "Mudar para {{to}}",
+      "confirmA11y": "Mudar o país do banco para {{to}}",
+      "keep": "Manter {{from}}",
+      "busy": "Alterando…",
+      "refused": "Seus dados já foram enviados, então o país do banco está definido. Fale com o suporte para alterá-lo.",
+      "offline": "Não conseguimos alterar o país. Verifique sua conexão e tente de novo.",
+      "close": "Fechar",
+      "done": "País do banco alterado para {{to}}",
+      "locked": "O país do seu banco está definido porque seus dados foram enviados. Fale com o suporte para alterá-lo.",
+      "lockedA11y": "País do banco {{country}}, {{currency}}, bloqueado",
+      "announceSwitching": "Alterando o país do banco."
     }
   },
   "doorMode": {

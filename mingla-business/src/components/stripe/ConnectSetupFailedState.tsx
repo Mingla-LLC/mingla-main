@@ -21,7 +21,6 @@ import {
   Text,
   View,
 } from "react-native";
-import * as Haptics from "expo-haptics";
 
 import { color, monoFontFamily, radius, space, type } from "../../constants/designSystem";
 import { useReducedMotionNative } from "../../hooks/useReducedMotionNative";
@@ -33,6 +32,21 @@ import {
   secureSetupT,
   type ComputerStopGapKind,
 } from "./secureSetupCopy";
+
+/** Best effort, loaded on use: a module-scope expo import breaks the render suites. */
+const notifyHaptic = (kind: "success" | "warning"): void => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Haptics = require("expo-haptics") as typeof import("expo-haptics");
+    void Promise.resolve(
+      Haptics.notificationAsync(
+        kind === "success" ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning,
+      ),
+    ).catch((error: unknown) => console.warn("[haptics] unavailable", error));
+  } catch (error) {
+    console.warn("[haptics] unavailable", error);
+  }
+};
 
 export type ConnectSetupFailedVariant = "failed" | "paused" | "computer";
 
@@ -99,14 +113,7 @@ export const ConnectSetupFailedState: React.FC<ConnectSetupFailedStateProps> = (
       useNativeDriver: true,
     }).start();
     if (variant === "failed") {
-      // Best effort: some platforms return nothing or throw synchronously.
-      try {
-        void Promise.resolve(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)).catch(
-          (error: unknown) => console.warn("[ConnectSetupFailedState] haptic unavailable", error),
-        );
-      } catch (error) {
-        console.warn("[ConnectSetupFailedState] haptic unavailable", error);
-      }
+      notifyHaptic("warning");
     }
     try {
       AccessibilityInfo.announceForAccessibility(

@@ -235,6 +235,27 @@
         "manage": "Akanti igho",
         "partner": "Igho ọtẹn"
       }
+    },
+    "countryChange": {
+      "change": "Wẹẹ",
+      "changeA11y": "Wẹẹ ẹvbo bank, ẹghẹ na {{country}}",
+      "sheetTitle": "U gha wẹẹ ẹvbo bank?",
+      "now": "Ẹghẹ na",
+      "new": "Ọkpan",
+      "bulletClose": "Ma gha mu ẹkpẹ {{from}} ne i fo khian kpẹẹ. A ma gbẹ emwi rrọọ, emwi i fu.",
+      "bulletNext": "U gha rhie bank ye {{to}} vbe ẹghẹ okpa.",
+      "bulletCurrency": "Igho ọkpan gha ya {{currency}}.",
+      "confirm": "Wẹẹ ye {{to}}",
+      "confirmA11y": "Wẹẹ ẹvbo bank ye {{to}}",
+      "keep": "Mu {{from}} ye",
+      "busy": "A wẹẹ ẹre…",
+      "refused": "A gbẹ ẹmwẹ ruẹ rrọọ, ẹvbo bank ruẹ fo. Gualọ ighẹ ẹdinmwiamẹ ne u wẹẹ ẹre.",
+      "offline": "Ma i sẹtin wẹẹ ẹvbo. Ghe ẹmwẹ ọnrẹn ne ọ ghi ya ruẹ ẹre.",
+      "close": "Mu ẹre gbẹ",
+      "done": "A wẹẹ ẹvbo bank ye {{to}}",
+      "locked": "Ẹvbo bank ruẹ fo rhunmwuda a gbẹ ẹmwẹ ruẹ rrọọ. Gualọ ighẹ ẹdinmwiamẹ ne u wẹẹ ẹre.",
+      "lockedA11y": "Ẹvbo bank {{country}}, {{currency}}, a gbẹ ẹre",
+      "announceSwitching": "A wẹẹ ẹvbo bank."
     }
   },
   "doorMode": {

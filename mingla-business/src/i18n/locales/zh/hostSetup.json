@@ -235,6 +235,27 @@
         "manage": "收款账户",
         "partner": "合作伙伴收款"
       }
+    },
+    "countryChange": {
+      "change": "更改",
+      "changeA11y": "更改银行所在国家，当前为 {{country}}",
+      "sheetTitle": "要更改银行所在国家吗？",
+      "now": "当前",
+      "new": "新",
+      "bulletClose": "我们会关闭未完成的 {{from}} 设置。尚未提交任何内容，因此不会丢失任何信息。",
+      "bulletNext": "接下来你将添加 {{to}} 的银行。",
+      "bulletCurrency": "新价格和收款将使用 {{currency}}。",
+      "confirm": "切换到 {{to}}",
+      "confirmA11y": "将银行所在国家切换到 {{to}}",
+      "keep": "保留 {{from}}",
+      "busy": "正在切换…",
+      "refused": "你的信息已提交，银行所在国家已确定。如需更改请联系客服。",
+      "offline": "无法更改国家。请检查网络连接后重试。",
+      "close": "关闭",
+      "done": "银行所在国家已改为 {{to}}",
+      "locked": "你的信息已提交，银行所在国家已确定。如需更改请联系客服。",
+      "lockedA11y": "银行所在国家 {{country}}，{{currency}}，已锁定",
+      "announceSwitching": "正在切换银行所在国家。"
     }
   },
   "doorMode": {

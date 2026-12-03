@@ -235,6 +235,27 @@
         "manage": "Akaun pembayaran",
         "partner": "Pembayaran rakan kongsi"
       }
+    },
+    "countryChange": {
+      "change": "Tukar",
+      "changeA11y": "Tukar negara bank, kini {{country}}",
+      "sheetTitle": "Tukar negara bank?",
+      "now": "Kini",
+      "new": "Baharu",
+      "bulletClose": "Kami tutup persediaan {{from}} yang belum selesai. Tiada apa yang dihantar, jadi tiada apa yang hilang.",
+      "bulletNext": "Seterusnya anda akan menambah bank di {{to}}.",
+      "bulletCurrency": "Harga dan pembayaran baharu menggunakan {{currency}}.",
+      "confirm": "Tukar ke {{to}}",
+      "confirmA11y": "Tukar negara bank ke {{to}}",
+      "keep": "Kekalkan {{from}}",
+      "busy": "Menukar…",
+      "refused": "Butiran anda telah dihantar, jadi negara bank anda telah ditetapkan. Hubungi sokongan untuk menukarnya.",
+      "offline": "Kami tidak dapat menukar negara. Semak sambungan anda dan cuba lagi.",
+      "close": "Tutup",
+      "done": "Negara bank ditukar ke {{to}}",
+      "locked": "Negara bank anda ditetapkan kerana butiran anda telah dihantar. Hubungi sokongan untuk menukarnya.",
+      "lockedA11y": "Negara bank {{country}}, {{currency}}, dikunci",
+      "announceSwitching": "Menukar negara bank."
     }
   },
   "doorMode": {

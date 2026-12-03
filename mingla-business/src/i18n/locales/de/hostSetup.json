@@ -235,6 +235,27 @@
         "manage": "Auszahlungskonto",
         "partner": "Partner-Auszahlungen"
       }
+    },
+    "countryChange": {
+      "change": "Ändern",
+      "changeA11y": "Bankland ändern, derzeit {{country}}",
+      "sheetTitle": "Bankland ändern?",
+      "now": "Aktuell",
+      "new": "Neu",
+      "bulletClose": "Wir schließen die unfertige Einrichtung für {{from}}. Es wurde nichts übermittelt, also geht nichts verloren.",
+      "bulletNext": "Als Nächstes fügst du eine Bank in {{to}} hinzu.",
+      "bulletCurrency": "Neue Preise und Auszahlungen laufen in {{currency}}.",
+      "confirm": "Zu {{to}} wechseln",
+      "confirmA11y": "Bankland zu {{to}} wechseln",
+      "keep": "{{from}} behalten",
+      "busy": "Wird gewechselt…",
+      "refused": "Deine Daten wurden bereits übermittelt, daher steht dein Bankland fest. Kontaktiere den Support, um es zu ändern.",
+      "offline": "Das Land konnte nicht gewechselt werden. Prüfe deine Verbindung und versuche es erneut.",
+      "close": "Schließen",
+      "done": "Bankland zu {{to}} geändert",
+      "locked": "Dein Bankland steht fest, weil deine Daten übermittelt wurden. Kontaktiere den Support, um es zu ändern.",
+      "lockedA11y": "Bankland {{country}}, {{currency}}, gesperrt",
+      "announceSwitching": "Bankland wird gewechselt."
     }
   },
   "doorMode": {

@@ -14,6 +14,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Linking,
   Platform,
@@ -55,6 +56,7 @@ import {
 } from "../../constants/designSystem";
 import {
   BrandSetupError,
+  bankCountryChangeable,
   deriveSetupStep,
   setupFlowHop,
   newBrandId,
@@ -88,6 +90,16 @@ import { BrandPaystackOnboardView } from "./LazyBrandPaystackOnboardView";
 import { BRAND_SETUP_COPY as C, paystackDoneLine } from "./brandSetupCopy";
 import { PayoutCountryList, payoutCountryOption } from "./PayoutCountryList";
 import { trackBrandSetup } from "./brandSetupAnalytics";
+// #4736 S4 — change the bank country (phones), confirm sheet + locked note.
+import { BankCountryLockedNote } from "./BankCountryLockedNote";
+import { ChangeBankCountrySheet } from "./ChangeBankCountrySheet";
+import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
+import { secureSetupT } from "../stripe/secureSetupCopy";
+
+const SETUP_SUPPORT_MAILTO = "mailto:support@usemingla.com" as const;
+const openSetupSupport = (): void => {
+  void Linking.openURL(SETUP_SUPPORT_MAILTO);
+};
 import { useCurrentBrandStore, type Brand } from "../../store/currentBrandStore";
 import { useUpdateCreatorAccount } from "../../hooks/useCreatorAccount";
 import { getBrand } from "../../services/brandsService";
@@ -425,7 +437,11 @@ export const BrandCreationFlow: React.FC<BrandCreationFlowProps> = ({
           brandId={brandId}
           authReady={isAuthReady && user !== null}
           current={facts?.payoutCountry ?? null}
-          locked={facts !== null && (facts.stripeState !== "none" || (facts.provider === "paystack" && facts.details))}
+          // #4736 S4 — on a phone the country stays changeable until details
+          // are submitted (confirm sheet + change_country); web unchanged.
+          locked={facts !== null && (Platform.OS !== "web"
+            ? !bankCountryChangeable(facts)
+            : facts.stripeState !== "none" || (facts.provider === "paystack" && facts.details))}
           offline={offline}
           onSaved={() => {
             trackBrandSetup("brand_setup_step_completed", { step: "country", brand_id: brandId, resumed });
@@ -442,6 +458,7 @@ export const BrandCreationFlow: React.FC<BrandCreationFlowProps> = ({
           currency={facts.currency}
           termsDone={facts.terms}
           stripeState={facts.stripeState}
+          changeable={bankCountryChangeable(facts)}
           startedAt={facts.paymentsSetupStartedAt}
           refreshing={checklistQuery.isFetching}
           onRefresh={() => void checklistQuery.refetch()}
@@ -593,7 +610,7 @@ const CountryStep: React.FC<{
   offline: boolean;
   onSaved: () => void;
   onLater: () => void;
-}> = ({ brandId, authReady, current, locked, offline, onSaved, onLater }) => {
+}> = ({ brandId, authReady, current, locked: lockedByFacts, offline, onSaved, onLater }) => {
   const [selected, setSelected] = useState<string | null>(current);
   const [error, setError] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<WriteError | null>(null);
@@ -641,11 +658,22 @@ const CountryStep: React.FC<{
   const forbidden = !role.isLoading && !role.isError && role.role !== null && role.rank < BRAND_ROLE_RANK.brand_owner;
   const option = payoutCountryOption(selected);
   const locale = useMemo(() => Intl.DateTimeFormat().resolvedOptions().locale, []);
+  // #4736 S4 — on a phone, changing an already-saved country goes through the
+  // confirm sheet and change_country (it also closes an unused payment setup).
+  const queryClient = useQueryClient();
+  const [confirmTo, setConfirmTo] = useState<string | null>(null);
+  const [countryRefused, setCountryRefused] = useState(false);
+  // A refused change (details already submitted) locks the list at once.
+  const locked = lockedByFacts || countryRefused;
 
   const submit = (): void => {
     if (selected === null || save.isPending || offline || forbidden || !authReady) return;
     if (selected === current) {
       onSaved();
+      return;
+    }
+    if (Platform.OS !== "web" && current !== null) {
+      setConfirmTo(selected);
       return;
     }
     setError(null);
@@ -692,7 +720,11 @@ const CountryStep: React.FC<{
         ) : null}
         {forbidden ? <ForbiddenBanner message={C.f2.forbidden} /> : null}
         {locked && current !== null ? (
-          <View style={styles.banner}><Text style={styles.bannerText}>{C.f2.locked(payoutCountryOption(current)?.name ?? current)}</Text></View>
+          Platform.OS !== "web" ? (
+            <BankCountryLockedNote onSupport={openSetupSupport} />
+          ) : (
+            <View style={styles.banner}><Text style={styles.bannerText}>{C.f2.locked(payoutCountryOption(current)?.name ?? current)}</Text></View>
+          )
         ) : null}
         <PayoutCountryList selectedRowRef={selectedRowRef} selected={selected} onSelect={setSelected} disabled={locked || forbidden || save.isPending} deviceLocale={locale} />
       </ScrollView>
@@ -706,6 +738,37 @@ const CountryStep: React.FC<{
         )}
         {error !== null ? <Text style={[styles.helper, styles.errorText]} accessibilityRole="alert">{error}</Text> : null}
         <InlineWriteError writeError={writeError} testID="brand-setup-country-error" />
+        {Platform.OS !== "web" && current !== null && confirmTo !== null ? (
+          <ChangeBankCountrySheet
+            visible
+            from={current}
+            to={confirmTo}
+            change={async (to) => {
+              const { changeBrandPayoutCountry } = await import("../../services/brandSetupService");
+              return changeBrandPayoutCountry(brandId, to);
+            }}
+            onClose={() => setConfirmTo(null)}
+            onRefused={() => {
+              setCountryRefused(true);
+              setSelected(current);
+              invalidateBrand(queryClient, brandId);
+            }}
+            onDone={(to) => {
+              setConfirmTo(null);
+              invalidateBrand(queryClient, brandId);
+              try {
+                AccessibilityInfo.announceForAccessibility(
+                  secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }),
+                );
+              } catch (error) {
+                console.warn("[BrandCreationFlow] announcement unavailable", error);
+              }
+              trackBrandSetup("brand_setup_step_completed", { step: "country", brand_id: brandId, source: "change" });
+              onSaved();
+            }}
+            onSupport={openSetupSupport}
+          />
+        ) : null}
         {keyboardUp ? null : (
           <>
             <View style={styles.gap8} />
@@ -763,9 +826,11 @@ const PayStep: React.FC<{
   waitingFor: string | null;
   offline: boolean;
   onChangeCountry: () => void;
+  /** #4736 — the country can still be changed (nothing submitted). */
+  changeable: boolean;
   onLater: () => void;
   onConnected: () => void;
-}> = ({ brandId, brandName, provider, country, currency, termsDone, stripeState, startedAt, refreshing, onRefresh, waitingFor, offline, onChangeCountry, onLater, onConnected }) => {
+}> = ({ brandId, brandName, provider, country, currency, termsDone, stripeState, changeable, startedAt, refreshing, onRefresh, waitingFor, offline, onChangeCountry, onLater, onConnected }) => {
   const router = useRouter();
   const { user } = useAuth();
   const [ticked, setTicked] = useState<boolean>(termsDone);
@@ -773,7 +838,8 @@ const PayStep: React.FC<{
   const [ngReady, setNgReady] = useState(false);
   const accept = useAcceptMinglaToS();
   const option = payoutCountryOption(country);
-  const locked = stripeState !== "none";
+  // #4736 S4 — phones: changeable until details are submitted; web unchanged.
+  const locked = Platform.OS !== "web" ? !changeable : stripeState !== "none";
   // Not owner: payments are owner-only (biz_begin_payments_setup). Shown up
   // front with the owner's real name from the team directory.
   const role = useCurrentBrandRole(brandId);
@@ -828,10 +894,27 @@ const PayStep: React.FC<{
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <Text style={styles.h1} accessibilityRole="header">{C.f3.title}</Text>
         {option !== null ? (
-          <View style={styles.card}>
+          <View
+            style={styles.card}
+            accessibilityLabel={locked && Platform.OS !== "web"
+              ? secureSetupT("countryChange.lockedA11y", { country: option.name, currency: currency ?? option.currency })
+              : undefined}
+          >
             <Text style={styles.cardText}>{`${option.name} · ${currency ?? option.currency}`}</Text>
-            {!locked ? <Button label={C.f3.change} onPress={onChangeCountry} variant="ghost" size="sm" /> : null}
+            {!locked && !notOwner ? (
+              <Button
+                label={C.f3.change}
+                onPress={onChangeCountry}
+                variant="ghost"
+                size="sm"
+                accessibilityLabel={secureSetupT("countryChange.changeA11y", { country: option.name })}
+                testID="brand-setup-pay-change-country"
+              />
+            ) : null}
           </View>
+        ) : null}
+        {option !== null && locked && Platform.OS !== "web" ? (
+          <BankCountryLockedNote onSupport={openSetupSupport} />
         ) : null}
         {otherDevice ? <OtherDeviceBanner refreshing={refreshing} onRefresh={onRefresh} /> : null}
         {notOwner ? <ForbiddenBanner message={C.f3.notOwner(ownerName)} /> : null}

@@ -235,6 +235,27 @@
         "manage": "Utbetalningskonto",
         "partner": "Partnerutbetalningar"
       }
+    },
+    "countryChange": {
+      "change": "Ändra",
+      "changeA11y": "Ändra bankland, nu {{country}}",
+      "sheetTitle": "Byta bankland?",
+      "now": "Nu",
+      "new": "Nytt",
+      "bulletClose": "Vi stänger den ofärdiga konfigurationen för {{from}}. Inget skickades in, så inget går förlorat.",
+      "bulletNext": "Sedan lägger du till en bank i {{to}}.",
+      "bulletCurrency": "Nya priser och utbetalningar använder {{currency}}.",
+      "confirm": "Byt till {{to}}",
+      "confirmA11y": "Byt bankland till {{to}}",
+      "keep": "Behåll {{from}}",
+      "busy": "Byter…",
+      "refused": "Dina uppgifter har redan skickats in, så ditt bankland är fastställt. Kontakta supporten för att ändra det.",
+      "offline": "Vi kunde inte byta land. Kontrollera anslutningen och försök igen.",
+      "close": "Stäng",
+      "done": "Banklandet ändrat till {{to}}",
+      "locked": "Ditt bankland är fastställt eftersom dina uppgifter skickades in. Kontakta supporten för att ändra det.",
+      "lockedA11y": "Bankland {{country}}, {{currency}}, låst",
+      "announceSwitching": "Byter bankland."
     }
   },
   "doorMode": {

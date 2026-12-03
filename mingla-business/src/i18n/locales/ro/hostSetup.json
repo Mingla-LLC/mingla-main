@@ -235,6 +235,27 @@
         "manage": "Cont de plăți",
         "partner": "Plăți de partener"
       }
+    },
+    "countryChange": {
+      "change": "Schimbă",
+      "changeA11y": "Schimbă țara băncii, acum {{country}}",
+      "sheetTitle": "Schimbi țara băncii?",
+      "now": "Acum",
+      "new": "Nou",
+      "bulletClose": "Închidem configurarea neterminată pentru {{from}}. Nu s-a trimis nimic, deci nu se pierde nimic.",
+      "bulletNext": "Apoi vei adăuga o bancă în {{to}}.",
+      "bulletCurrency": "Prețurile și plățile noi vor fi în {{currency}}.",
+      "confirm": "Treci la {{to}}",
+      "confirmA11y": "Schimbă țara băncii în {{to}}",
+      "keep": "Păstrează {{from}}",
+      "busy": "Se schimbă…",
+      "refused": "Datele tale au fost deja trimise, deci țara băncii este stabilită. Contactează asistența pentru a o schimba.",
+      "offline": "Nu am putut schimba țara. Verifică-ți conexiunea și încearcă din nou.",
+      "close": "Închide",
+      "done": "Țara băncii schimbată în {{to}}",
+      "locked": "Țara băncii tale este stabilită pentru că datele tale au fost trimise. Contactează asistența pentru a o schimba.",
+      "lockedA11y": "Țara băncii {{country}}, {{currency}}, blocată",
+      "announceSwitching": "Se schimbă țara băncii."
     }
   },
   "doorMode": {
