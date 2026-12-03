@@ -56,7 +56,6 @@ import {
 } from "../../constants/designSystem";
 import {
   BrandSetupError,
-  bankCountryChangeable,
   deriveSetupStep,
   setupFlowHop,
   newBrandId,
@@ -95,6 +94,12 @@ import { BankCountryLockedNote } from "./BankCountryLockedNote";
 import { ChangeBankCountrySheet } from "./ChangeBankCountrySheet";
 import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
 import { secureSetupT } from "../stripe/secureSetupCopy";
+import {
+  bankCountryChangeKeys,
+  bankCountryChangeView,
+  useBankCountryChangeStatus,
+  type BankCountryChangeView,
+} from "../../hooks/useBankCountryChangeStatus";
 
 const SETUP_SUPPORT_MAILTO = "mailto:support@usemingla.com" as const;
 const openSetupSupport = (): void => {
@@ -206,6 +211,14 @@ export const BrandCreationFlow: React.FC<BrandCreationFlowProps> = ({
     [commitDefaultBrand],
   );
   const facts = checklist?.facts ?? null;
+  // #4736 rework 4 (P1-1) — whether the bank country can still change is the
+  // server's one rule (nothing submitted at the partner, no local refusal),
+  // never the setup state: "action_needed" only means information is due.
+  const countryChangeQuery = useBankCountryChangeStatus(
+    brandId,
+    Platform.OS !== "web" && facts?.payoutCountry != null,
+  );
+  const countryChange: BankCountryChangeView = bankCountryChangeView(countryChangeQuery.data);
   // #4389 P2 (retest) — when the checklist turns complete, the brand's payout
   // reads (connect status, brand row) are refreshed so no surface keeps the
   // pre-setup "not connected" answer.
@@ -440,7 +453,7 @@ export const BrandCreationFlow: React.FC<BrandCreationFlowProps> = ({
           // #4736 S4 — on a phone the country stays changeable until details
           // are submitted (confirm sheet + change_country); web unchanged.
           locked={facts !== null && (Platform.OS !== "web"
-            ? !bankCountryChangeable(facts)
+            ? countryChange === "locked"
             : facts.stripeState !== "none" || (facts.provider === "paystack" && facts.details))}
           offline={offline}
           onSaved={() => {
@@ -458,7 +471,7 @@ export const BrandCreationFlow: React.FC<BrandCreationFlowProps> = ({
           currency={facts.currency}
           termsDone={facts.terms}
           stripeState={facts.stripeState}
-          changeable={bankCountryChangeable(facts)}
+          changeView={countryChange}
           startedAt={facts.paymentsSetupStartedAt}
           refreshing={checklistQuery.isFetching}
           onRefresh={() => void checklistQuery.refetch()}
@@ -752,10 +765,12 @@ const CountryStep: React.FC<{
               setCountryRefused(true);
               setSelected(current);
               invalidateBrand(queryClient, brandId);
+              void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brandId) });
             }}
             onDone={(to) => {
               setConfirmTo(null);
               invalidateBrand(queryClient, brandId);
+              void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brandId) });
               try {
                 AccessibilityInfo.announceForAccessibility(
                   secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }),
@@ -826,11 +841,11 @@ const PayStep: React.FC<{
   waitingFor: string | null;
   offline: boolean;
   onChangeCountry: () => void;
-  /** #4736 — the country can still be changed (nothing submitted). */
-  changeable: boolean;
+  /** #4736 rework 4 — the server's answer: offer Change, show locked, or nothing yet. */
+  changeView: BankCountryChangeView;
   onLater: () => void;
   onConnected: () => void;
-}> = ({ brandId, brandName, provider, country, currency, termsDone, stripeState, changeable, startedAt, refreshing, onRefresh, waitingFor, offline, onChangeCountry, onLater, onConnected }) => {
+}> = ({ brandId, brandName, provider, country, currency, termsDone, stripeState, changeView, startedAt, refreshing, onRefresh, waitingFor, offline, onChangeCountry, onLater, onConnected }) => {
   const router = useRouter();
   const { user } = useAuth();
   const [ticked, setTicked] = useState<boolean>(termsDone);
@@ -838,8 +853,9 @@ const PayStep: React.FC<{
   const [ngReady, setNgReady] = useState(false);
   const accept = useAcceptMinglaToS();
   const option = payoutCountryOption(country);
-  // #4736 S4 — phones: changeable until details are submitted; web unchanged.
-  const locked = Platform.OS !== "web" ? !changeable : stripeState !== "none";
+  // #4736 S4 / rework 4 — phones: the server's answer; web unchanged.
+  const locked = Platform.OS !== "web" ? changeView !== "change" : stripeState !== "none";
+  const showLockedNote = Platform.OS !== "web" && changeView === "locked";
   // Not owner: payments are owner-only (biz_begin_payments_setup). Shown up
   // front with the owner's real name from the team directory.
   const role = useCurrentBrandRole(brandId);
@@ -896,7 +912,7 @@ const PayStep: React.FC<{
         {option !== null ? (
           <View
             style={styles.card}
-            accessibilityLabel={locked && Platform.OS !== "web"
+            accessibilityLabel={showLockedNote
               ? secureSetupT("countryChange.lockedA11y", { country: option.name, currency: currency ?? option.currency })
               : undefined}
           >
@@ -913,7 +929,7 @@ const PayStep: React.FC<{
             ) : null}
           </View>
         ) : null}
-        {option !== null && locked && Platform.OS !== "web" ? (
+        {option !== null && showLockedNote ? (
           <BankCountryLockedNote onSupport={openSetupSupport} />
         ) : null}
         {otherDevice ? <OtherDeviceBanner refreshing={refreshing} onRefresh={onRefresh} /> : null}

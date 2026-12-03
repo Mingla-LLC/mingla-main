@@ -38,6 +38,8 @@ export interface PrecheckResult {
   ok: boolean;
   reason: string | null;
   attached_stripe_account_id: string | null;
+  /** #4736 rework 4 — Mingla already deleted this account at the partner. */
+  attached_partner_deleted?: boolean;
 }
 
 export interface ChangeCountryDeps {
@@ -47,6 +49,14 @@ export interface ChangeCountryDeps {
   retrieveAccount: (stripeAccountId: string) => Promise<LiveAccountState>;
   hasLocalMoneyMovement: (stripeAccountId: string) => Promise<boolean>;
   deleteAccount: (stripeAccountId: string) => Promise<unknown>;
+  /**
+   * #4736 rework 4 (P1-2) — local proof that WE deleted this account at the
+   * partner (partner_deleted_at, or our audited delete). The partner answers
+   * such a read with 403 account_invalid, which alone proves nothing.
+   */
+  deletedByUs: (stripeAccountId: string) => Promise<boolean>;
+  /** Records our delete (audit + partner_deleted_at) right after the partner confirms it. */
+  recordDeleted: (stripeAccountId: string) => Promise<void>;
   rpcChange: (country: string, deletedStripeAccountId: string | null) => Promise<RpcChangeResult>;
   audit: (action: string, before: Record<string, unknown>, after: Record<string, unknown>) => Promise<void>;
 }
@@ -78,6 +88,9 @@ export function isGoneStripeAccount(errorOrState: unknown): boolean {
  * Reasons that mean "set for good" (409, the app shows the locked state)
  * versus "nothing changed, try again" (503, review finding 2).
  */
+/** The audit action that proves Mingla deleted an account at the partner. */
+export const PARTNER_DELETED_AUDIT_ACTION = "stripe_connect.partner_account_deleted";
+
 const LOCK_REASONS = new Set([
   "details_submitted",
   "charges_enabled",
@@ -85,6 +98,86 @@ const LOCK_REASONS = new Set([
   "local_money_movement",
   "payment_account_exists",
 ]);
+
+type Assessment =
+  | { kind: "ok"; attached: string | null; gone: boolean }
+  | { kind: "refused"; reason: string };
+
+/**
+ * #4736 rework 4 — the ONE rule for "can the bank country still change",
+ * shared by the app's question (`country_change_status`) and the change
+ * itself: every local refusal (pre-check), then — for an attached account
+ * Mingla has not already deleted — the partner's own facts (details
+ * submitted, charges, payouts), and the local money check on every path.
+ * Never deletes anything. Not gated on the setup state (`action_needed`
+ * only means the partner still wants information).
+ */
+export async function assessCountryChange(deps: ChangeCountryDeps, country: string): Promise<Assessment> {
+  let pre: PrecheckResult;
+  try {
+    pre = await deps.precheck(country);
+  } catch {
+    return { kind: "refused", reason: "precheck_failed" };
+  }
+  if (!pre.ok) return { kind: "refused", reason: pre.reason ?? "details_submitted" };
+  const attached = pre.attached_stripe_account_id;
+  if (attached === null) return { kind: "ok", attached: null, gone: false };
+
+  let gone = pre.attached_partner_deleted === true;
+  let live: LiveAccountState = {};
+  if (!gone) {
+    try {
+      gone = await deps.deletedByUs(attached);
+    } catch {
+      return { kind: "refused", reason: "stripe_state_unknown" };
+    }
+  }
+  if (!gone) {
+    try {
+      live = await deps.retrieveAccount(attached);
+      gone = isGoneStripeAccount(live);
+    } catch (error) {
+      // A bare account_invalid on an account WE did not delete stays unknown.
+      if (!isGoneStripeAccount(error)) return { kind: "refused", reason: "stripe_state_unknown" };
+      gone = true;
+    }
+  }
+  // The money check runs on BOTH paths (gone or not): local truth.
+  let money: boolean;
+  try {
+    money = await deps.hasLocalMoneyMovement(attached);
+  } catch {
+    return { kind: "refused", reason: "stripe_state_unknown" };
+  }
+  if (money) return { kind: "refused", reason: "local_money_movement" };
+  if (!gone) {
+    const decision = decideStripeCountryReplacement({
+      details_submitted: live.details_submitted ?? null,
+      charges_enabled: live.charges_enabled ?? null,
+      payouts_enabled: live.payouts_enabled ?? null,
+      hasLocalMoneyMovement: false,
+      stripeStateKnown: true,
+    });
+    if (!decision.replaceable) return { kind: "refused", reason: String(decision.reason) };
+  }
+  return { kind: "ok", attached, gone };
+}
+
+/** `country_change_status`: what the app shows (Change, locked, or nothing). */
+export async function countryChangeStatus(deps: ChangeCountryDeps): Promise<ChangeCountryResult> {
+  const brand = await deps.readBrand();
+  if (brand === null) {
+    return { status: 400, body: { error: "validation_error", detail: "brand_not_found" } };
+  }
+  if (brand.payout_country === null) return { status: 200, body: { changeable: true, reason: null } };
+  const a = await assessCountryChange(deps, brand.payout_country);
+  if (a.kind === "ok") return { status: 200, body: { changeable: true, reason: null } };
+  // Only a real lock says false; a temporary failure says "unknown" (null).
+  return {
+    status: 200,
+    body: { changeable: LOCK_REASONS.has(a.reason) || a.reason === "forbidden" ? false : null, reason: a.reason },
+  };
+}
 
 export async function changePayoutCountry(
   deps: ChangeCountryDeps,
@@ -122,64 +215,38 @@ export async function changePayoutCountry(
       : { status: 503, body: { error: "try_again", reason, requested_country: country } };
   };
 
-  // 1. Every LOCAL refusal (owner gate, Paystack, payouts, paid orders,
-  //    revenue, account flags) runs read-only BEFORE any partner call, so no
-  //    path deletes the partner account and is then refused here.
-  let pre: PrecheckResult;
-  try {
-    pre = await deps.precheck(country);
-  } catch {
-    return refuse("precheck_failed");
-  }
-  if (!pre.ok) return refuse(pre.reason ?? "details_submitted");
+  // 1–2. Every local refusal BEFORE any partner call, then the live rule.
+  const a = await assessCountryChange(deps, country);
+  if (a.kind === "refused") return refuse(a.reason);
+  const attached = a.attached;
 
-  // 2. The live rule at the partner, then OD-3: delete the unused account.
-  const attached = pre.attached_stripe_account_id;
-  if (attached !== null) {
-    let live: LiveAccountState = {};
-    let gone = false;
+  // 3. OD-3: delete the unused account at the partner, then record it locally
+  //    at once, so a later read (403 account_invalid) is never needed.
+  if (attached !== null && !a.gone) {
+    let deleted: unknown;
     try {
-      live = await deps.retrieveAccount(attached);
-      gone = isGoneStripeAccount(live);
-    } catch (error) {
-      if (!isGoneStripeAccount(error)) return refuse("stripe_state_unknown");
-      gone = true;
-    }
-    // The money check runs on BOTH paths (gone or not): local truth.
-    let money: boolean;
-    try {
-      money = await deps.hasLocalMoneyMovement(attached);
+      deleted = await deps.deleteAccount(attached);
     } catch {
-      return refuse("stripe_state_unknown");
+      return refuse("stripe_delete_rejected");
     }
-    if (money) return refuse("local_money_movement");
-    if (!gone) {
-      const decision = decideStripeCountryReplacement({
-        details_submitted: live.details_submitted ?? null,
-        charges_enabled: live.charges_enabled ?? null,
-        payouts_enabled: live.payouts_enabled ?? null,
-        hasLocalMoneyMovement: false,
-        stripeStateKnown: true,
-      });
-      if (!decision.replaceable) return refuse(String(decision.reason));
-      let deleted: unknown;
-      try {
-        deleted = await deps.deleteAccount(attached);
-      } catch {
-        return refuse("stripe_delete_rejected");
-      }
-      if (!isGoneStripeAccount(deleted)) return refuse("stripe_delete_rejected");
+    if (!isGoneStripeAccount(deleted)) return refuse("stripe_delete_rejected");
+    try {
+      await deps.recordDeleted(attached);
+    } catch (error) {
+      // The change RPC below records it too; only a failure of both leaves
+      // the audit entry as the proof.
+      console.error("[brand-stripe-onboard] change_country: recording the partner delete failed", error);
     }
   }
 
-  // 3. The locked RPC re-runs the same refusals under row locks.
+  // 4. The locked RPC re-runs the same refusals under row locks.
   const result = await deps.rpcChange(country, attached);
   if (!result.ok) {
     if (attached !== null) {
       // Only a race between the pre-check and the lock can land here. The
-      // partner account is already deleted; a retry recovers: the retrieve
-      // then says `resource_missing`, nothing is deleted twice, and the RPC
-      // detaches the row. So this answers "try again", never "locked".
+      // partner account is gone and recorded as ours (partner_deleted_at /
+      // audit), so a retry skips the read and the delete and the RPC detaches
+      // the row. It answers "try again", never "locked".
       console.error("[brand-stripe-onboard] change_country: local change refused after the partner delete", result.message);
       await deps.audit(
         "stripe_connect.country_change_after_delete_refused",
@@ -244,7 +311,43 @@ export function buildChangeCountryDeps(input: {
         ok: r.ok === true,
         reason: typeof r.reason === "string" ? r.reason : null,
         attached_stripe_account_id: typeof r.attached_stripe_account_id === "string" ? r.attached_stripe_account_id : null,
+        attached_partner_deleted: r.attached_partner_deleted === true,
       };
+    },
+    deletedByUs: async (stripeAccountId) => {
+      const { data: row, error } = await supabase
+        .from("stripe_connect_accounts")
+        .select("partner_deleted_at")
+        .eq("brand_id", brandId)
+        .eq("stripe_account_id", stripeAccountId)
+        .maybeSingle();
+      if (error) throw error;
+      if (row?.partner_deleted_at) return true;
+      const { data: audit, error: auditError } = await supabase
+        .from("audit_log")
+        .select("id")
+        .eq("brand_id", brandId)
+        .eq("action", PARTNER_DELETED_AUDIT_ACTION)
+        .eq("target_id", stripeAccountId)
+        .limit(1);
+      if (auditError) throw auditError;
+      return Array.isArray(audit) && audit.length > 0;
+    },
+    recordDeleted: async (stripeAccountId) => {
+      await input.writeAudit({
+        user_id: userId,
+        brand_id: brandId,
+        action: PARTNER_DELETED_AUDIT_ACTION,
+        target_type: "stripe_connect_account",
+        target_id: stripeAccountId,
+        before: {},
+        after: { deleted_at_partner: true },
+      });
+      const { error } = await supabase.rpc("issue_4736_record_partner_account_deleted", {
+        p_brand_id: brandId,
+        p_stripe_account_id: stripeAccountId,
+      });
+      if (error) throw error;
     },
     retrieveAccount: input.retrieveAccount,
     hasLocalMoneyMovement: input.hasLocalMoneyMovement,

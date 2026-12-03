@@ -146,8 +146,13 @@ jest.mock("../../../services/supabase", () => ({
   supabase: {
     from: jest.fn(),
     functions: {
+      // [TEST-MOD-APPROVED #4736] — the screen also asks the server whether
+      // the bank country can change (read-only); that question is answered
+      // here and kept out of the mutation counts these tests pin.
       invoke: (name: string, options: { body: Record<string, unknown> }) =>
-        mockInvoke(name, options),
+        options?.body?.action === "country_change_status"
+          ? Promise.resolve({ data: { changeable: true, reason: null }, error: null })
+          : mockInvoke(name, options),
     },
     auth: {},
   },

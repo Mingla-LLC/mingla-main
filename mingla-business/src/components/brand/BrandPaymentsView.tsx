@@ -489,7 +489,11 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   // remembered one is corrected (fire-and-forget).
   const brandIdForHeal = brand?.id ?? null;
   const rememberedPayoutCountry = brand?.payoutCountry ?? null;
-  const liveAccountCountry = stripeStatusQuery.data?.country ?? null;
+  // #4736 rework 4 (P2-2) — only a LIVE account's country may correct the
+  // saved one. A detached (or Mingla-deleted) account is history: after a
+  // country change it used to write the old country back about 10 s later.
+  const liveAccountCountry =
+    stripeStatusQuery.data?.detached_at == null ? stripeStatusQuery.data?.country ?? null : null;
   useEffect(() => {
     healRememberedPayoutCountry({
       brandId: brandIdForHeal,

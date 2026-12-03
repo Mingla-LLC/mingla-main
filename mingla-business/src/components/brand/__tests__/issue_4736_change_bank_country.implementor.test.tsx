@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4736-COUNTRY-CHANGE-NATIVE | issue #4736 | On a phone the bank country stays changeable until details are submitted (bankCountryChangeable: no submission, no attached Nigerian bank); a change goes through the confirm sheet and change_country (idle, busy, refused, no connection, done); once refused or submitted the country shows locked with Contact support.
+// MINGLA-INVARIANT: I-4736-COUNTRY-CHANGE-NATIVE | issue #4736 | On a phone the bank country stays changeable until details are submitted, as the server's one rule answers it (brand-stripe-onboard country_change_status: the partner's details_submitted plus every local refusal), never the setup state; a change goes through the confirm sheet and change_country (idle, busy, refused, no connection, done); once refused or submitted the country shows locked with Contact support.
 /**
  * #4736 S4 — the Change control, the confirm sheet and the locked state.
  *
@@ -12,7 +12,8 @@ import fs from "fs";
 import path from "path";
 import React from "react";
 
-import { bankCountryChangeable } from "../../../services/brandSetupCore";
+import { bankCountryChangeView } from "../../../hooks/useBankCountryChangeStatus";
+import { healRememberedPayoutCountry } from "../../../services/brandPayoutCountryService";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,15 +50,48 @@ const press = async (tree: Tree, testID: string): Promise<void> => {
   });
 };
 
-describe("#4736 S4 — 1. when the bank country can still change", () => {
-  test("nothing started or a started (unsubmitted) setup is changeable", () => {
-    expect(bankCountryChangeable({ stripeState: "none", bankConnected: false })).toBe(true);
-    expect(bankCountryChangeable({ stripeState: "started", bankConnected: false })).toBe(true);
+describe("#4736 rework 4 — 1. the server's answer decides Change (never the setup state)", () => {
+  test("action_needed with nothing submitted: the server says changeable, so Change is shown", () => {
+    // P1-1: after one close of secure setup the setup state is
+    // "action_needed" (information due), yet nothing was submitted.
+    expect(bankCountryChangeView({ changeable: true, reason: null })).toBe("change");
   });
-  test("submitted, more information due, or a Nigerian bank attached is locked", () => {
-    expect(bankCountryChangeable({ stripeState: "submitted", bankConnected: false })).toBe(false);
-    expect(bankCountryChangeable({ stripeState: "action_needed", bankConnected: false })).toBe(false);
-    expect(bankCountryChangeable({ stripeState: "none", bankConnected: true })).toBe(false);
+  test("could not check right now: Change stays offered (the change itself is checked again)", () => {
+    expect(bankCountryChangeView({ changeable: null, reason: "stripe_state_unknown" })).toBe("change");
+  });
+  test("details submitted or money moved: locked; not an owner: nothing (owner banner); not read yet: nothing", () => {
+    expect(bankCountryChangeView({ changeable: false, reason: "details_submitted" })).toBe("locked");
+    expect(bankCountryChangeView({ changeable: false, reason: "local_money_movement" })).toBe("locked");
+    expect(bankCountryChangeView({ changeable: false, reason: "forbidden" })).toBe("hidden");
+    expect(bankCountryChangeView(undefined)).toBe("hidden");
+  });
+  test("the screens no longer gate Change on the setup state", () => {
+    const ROOT = path.resolve(__dirname, "../../../..");
+    const flow = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandCreationFlow.tsx"), "utf8");
+    const core = fs.readFileSync(path.join(ROOT, "src/services/brandSetupCore.ts"), "utf8");
+    expect(core).not.toMatch(/bankCountryChangeable/);
+    expect(flow).toMatch(/useBankCountryChangeStatus\(/);
+    expect(flow).not.toMatch(/stripeState === "none" \|\| facts\.stripeState === "started"/);
+  });
+});
+
+describe("#4736 rework 4 — P2-2: a detached account never rewrites the saved country", () => {
+  test("Payments and bank setup pass the account country only while it is live", () => {
+    const ROOT = path.resolve(__dirname, "../../../..");
+    const payments = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandPaymentsView.tsx"), "utf8");
+    const onboard = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandOnboardView.tsx"), "utf8");
+    expect(payments).toMatch(/stripeStatusQuery\.data\?\.detached_at == null \? stripeStatusQuery\.data\?\.country \?\? null : null/);
+    expect(onboard).toMatch(/statusQuery\.data\?\.detached_at == null \? statusQuery\.data\?\.country \?\? null : null/);
+  });
+  test("with no live account country, heal writes nothing", () => {
+    const remember = jest.fn();
+    jest.isolateModules(() => {
+      jest.doMock("../../../services/supabase", () => ({ supabase: { from: jest.fn(), rpc: remember } }));
+      const svc = require("../../../services/brandPayoutCountryService") as typeof import("../../../services/brandPayoutCountryService");
+      svc.healRememberedPayoutCountry({ brandId: "4736a0b1-0000-4000-8000-000000004736", rememberedCountry: "NG", accountCountry: null });
+    });
+    expect(remember).not.toHaveBeenCalled();
+    void healRememberedPayoutCountry;
   });
 });
 
@@ -170,9 +204,9 @@ describe("#4736 S4 — 3. wiring on the setup steps and Payments (phones only)",
   const ROOT = path.resolve(__dirname, "../../../..");
   const flow = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandCreationFlow.tsx"), "utf8");
   const onboard = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandOnboardView.tsx"), "utf8");
-  test("setup: Pay step and Country step read bankCountryChangeable on a phone; web keeps its rule", () => {
-    expect(flow).toMatch(/changeable=\{bankCountryChangeable\(facts\)\}/);
-    expect(flow).toMatch(/Platform\.OS !== "web"\s*\?\s*!bankCountryChangeable\(facts\)/);
+  test("setup: Pay step and Country step read the server answer on a phone; web keeps its rule", () => {
+    expect(flow).toMatch(/changeView=\{countryChange\}/);
+    expect(flow).toMatch(/Platform\.OS !== "web"\s*\?\s*countryChange === "locked"/);
     expect(flow).toMatch(/if \(Platform\.OS !== "web" && current !== null\) \{\s*setConfirmTo\(selected\);/);
     expect(flow).toMatch(/changeBrandPayoutCountry\(brandId, to\)/);
     expect(flow).toMatch(/<BankCountryLockedNote/);
@@ -182,7 +216,9 @@ describe("#4736 S4 — 3. wiring on the setup steps and Payments (phones only)",
     expect(onboard).toMatch(/if \(Platform\.OS === "web" \|\| !changingCountryRef\.current\) return false;[\s\S]*?setCountryChangeTo\(countryCode\);\s*return true;/);
     expect(onboard).toMatch(/if \(interceptCountryChangeRef\.current\(countryCode\)\) return;/);
     expect(onboard).toMatch(/changeBrandPayoutCountry\(brand\.id, to\)/);
-    expect(onboard).toMatch(/countryPickerLocked \? \(\s*<BankCountryLockedNote/);
+    expect(onboard).toMatch(/bankCountryChange === "locked" \? \(\s*<BankCountryLockedNote/);
+    // P2-3: leaving the Nigeria form on a phone goes through the sheet.
+    expect(onboard).toMatch(/setChangeFrom\(NIGERIA_COUNTRY\);\s*setChangingCountry\(true\);/);
     expect(onboard).toMatch(/showChooseCountry=\{Platform\.OS !== "web"\}/);
   });
 });

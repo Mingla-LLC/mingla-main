@@ -18,6 +18,7 @@ import { color, space } from "../../constants/designSystem";
 import { reportSecureSetupFailure } from "../brand/brandSetupAnalytics";
 import { Icon } from "../ui/Icon";
 import { Spinner } from "../ui/Spinner";
+import { useNetInfoSafe } from "../../lib/netinfoSafe";
 import { secureSetupT } from "./secureSetupCopy";
 import { isNativeConnectModuleAvailable } from "./ConnectOnboardingNative";
 import { ConnectPayoutsNative } from "./ConnectPayoutsNative";
@@ -69,6 +70,9 @@ export const NativePayoutsFlow: React.FC<NativePayoutsFlowProps> = ({
   const openedAtRef = useRef<number | null>(null);
   const mintRef = useRef(mintSecret);
   mintRef.current = mintSecret;
+  const netInfo = useNetInfoSafe();
+  const offlineRef = useRef(false);
+  offlineRef.current = netInfo?.isConnected === false || netInfo?.isInternetReachable === false;
 
   const fail = useCallback(
     (reason: SecureSetupFailureReason): void => {
@@ -98,6 +102,11 @@ export const NativePayoutsFlow: React.FC<NativePayoutsFlowProps> = ({
     };
     if (decideConnectOnboardingSurface(input) !== "native") {
       fail(unavailableSurfaceReason(input));
+      return;
+    }
+    // #4736 rework 4 (P2-1) — offline: our own failure state, no web view.
+    if (offlineRef.current) {
+      fail("offline");
       return;
     }
     setPhase({ kind: "minting" });

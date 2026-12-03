@@ -263,6 +263,38 @@ export async function changeBrandPayoutCountry(
   return "offline";
 }
 
+/**
+ * #4736 rework 4 (P1-1) — the server's one rule for "can the bank country
+ * still change" (brand-stripe-onboard `country_change_status`: every local
+ * refusal plus the partner's own "details submitted"). The app never guesses
+ * it from the setup state.
+ *   true  — Change is offered;
+ *   false — set for good (reason says why) or not a brand owner ("forbidden");
+ *   null  — could not be checked right now (Change stays offered; the change
+ *           itself is checked again).
+ */
+export interface BankCountryChangeStatus {
+  changeable: boolean | null;
+  reason: string | null;
+}
+
+export async function fetchBankCountryChangeStatus(brandId: string): Promise<BankCountryChangeStatus> {
+  const { supabase } = await import("./supabase");
+  const { data, error } = await supabase.functions.invoke("brand-stripe-onboard", {
+    body: { action: "country_change_status", brand_id: brandId },
+  });
+  if (error) {
+    const status = (error as { context?: { status?: unknown } }).context?.status;
+    if (status === 403) return { changeable: false, reason: "forbidden" };
+    return { changeable: null, reason: "unknown" };
+  }
+  const r = isObject(data) ? data : {};
+  return {
+    changeable: typeof r.changeable === "boolean" ? r.changeable : null,
+    reason: typeof r.reason === "string" ? r.reason : null,
+  };
+}
+
 export interface TapLocationAddressInput {
   line1: string;
   line2?: string | null;

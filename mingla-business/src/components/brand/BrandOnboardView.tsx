@@ -197,6 +197,13 @@ const loadChangeBankCountrySheet = (): React.FC<ChangeBankCountrySheetProps> =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   (require("./ChangeBankCountrySheet") as typeof import("./ChangeBankCountrySheet")).ChangeBankCountrySheet;
 import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
+import {
+  bankCountryChangeKeys,
+  bankCountryChangeView,
+  useBankCountryChangeStatus,
+  type BankCountryChangeView,
+} from "../../hooks/useBankCountryChangeStatus";
+import { useNetInfoSafe } from "../../lib/netinfoSafe";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 
@@ -395,6 +402,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // #4736 — the in-app failure / paused / computer state, and its reporting facts.
   const [secureSetupFailure, setSecureSetupFailure] = useState<SecureSetupFailure | null>(null);
   const failureAttemptRef = useRef(0);
+  const netInfo = useNetInfoSafe();
+  const offlineRef = useRef(false);
+  offlineRef.current = netInfo?.isConnected === false || netInfo?.isInternetReachable === false;
   const nativeOpenedAtRef = useRef<number | null>(null);
   const initialCountryRail = resolveBankConnectRailForCountry(initialCountry);
   const chosenCountryHint =
@@ -528,7 +538,10 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   const changingCountryRef = useRef(false);
   changingCountryRef.current = changingCountry;
   const [countryChangeTo, setCountryChangeTo] = useState<string | null>(null);
-  const savedPayoutCountry = brand?.payoutCountry ?? null;
+  // The country the change starts from: the saved one (Payments Change), or
+  // Nigeria when the host leaves the Nigeria form (rework 4, P2-3).
+  const [changeFrom, setChangeFrom] = useState<string | null>(null);
+  const savedPayoutCountry = changeFrom ?? brand?.payoutCountry ?? null;
   const interceptCountryChangeRef = useRef((countryCode: string): boolean => {
     void countryCode;
     return false;
@@ -575,7 +588,11 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     setSelectedCountry(countryCode);
   }, [brand?.id, selectPaystackProvider]);
 
-  const savedStripeCountry = statusQuery.data?.country ?? null;
+  // #4736 rework 4 (P2-2) — a detached (or Mingla-deleted) account's country
+  // is history, never the brand's: after a country change it must not seed
+  // the row or "heal" the saved country back.
+  const savedStripeCountry =
+    statusQuery.data?.detached_at == null ? statusQuery.data?.country ?? null : null;
   // #3645 — the remembered pick is never authoritative over a real account:
   // once the account's country is known, a different remembered one is
   // corrected (fire-and-forget).
@@ -643,6 +660,18 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // setup, locked once a payment account exists). With one saved, the row is a
   // read-only summary, never the picker — unless the host came here to choose
   // a different country.
+  // #4736 rework 4 (P1-1) — Change / locked follow the server's one rule.
+  // Asked only while the saved-country card is on screen (idle, card rail).
+  const countryChangeQuery = useBankCountryChangeStatus(
+    brand?.id ?? null,
+    Platform.OS !== "web" &&
+      brand?.payoutCountry != null &&
+      !paystackSelected &&
+      !countryChoiceRequested &&
+      selectedCountry !== null &&
+      viewState === "idle",
+  );
+  const bankCountryChange: BankCountryChangeView = bankCountryChangeView(countryChangeQuery.data);
   const countryFixed =
     brand?.payoutCountry != null && !countryChoiceRequested && !changingCountry && selectedCountry !== null;
   const fixedCountryOption = countryFixed ? payoutCountryOption(selectedCountry) : null;
@@ -904,6 +933,12 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
 
   const handleStart = useCallback(async (): Promise<void> => {
     if (brand === null || selectedCountry === null || startInProgressRef.current) {
+      return;
+    }
+    // #4736 rework 4 (P2-1) — offline on a phone: our own failure state at
+    // once, never the web view's raw "net::ERR_INTERNET_DISCONNECTED" page.
+    if (Platform.OS !== "web" && offlineRef.current) {
+      showSecureSetupFailure("offline", { variant: "failed", surface: "onboarding" });
       return;
     }
     startInProgressRef.current = true;
@@ -1286,9 +1321,26 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     // the picker comes back once the server has confirmed, and a failed clear
     // is shown while Back still works.
     const backToPicker = onCancel;
+    // #4736 rework 4 (P2-3) — on a phone, leaving Nigeria for a card-rail
+    // country goes through the same confirm sheet and change_country as every
+    // other change (no clear-provider write): the list opens in change mode.
+    const startNigeriaCountryChange = (): void => {
+      countryTouchedRef.current = true;
+      setCountryTouched(true);
+      setChangeFrom(NIGERIA_COUNTRY);
+      setChangingCountry(true);
+      setReopenPickerOnReturn(true);
+      setSelectFailure(null);
+      setPaystackSelected(false);
+      setSelectedCountry(null);
+    };
     const chooseDifferentCountry = (): void => {
       if (railSwitchInFlightRef.current) return;
       setErrorMessage(null);
+      if (Platform.OS !== "web" && bankCountryChange !== "locked") {
+        startNigeriaCountryChange();
+        return;
+      }
       railSwitchInFlightRef.current = true;
       clearPaystackProvider.mutate(brand.id)
         .then(() => {
@@ -1443,10 +1495,10 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
       {renderTopBar()}
 
       {/* #4736 S4 — confirm a bank country change (phones). */}
-      {ChangeSheet !== null && brand.payoutCountry != null && countryChangeTo !== null ? (
+      {ChangeSheet !== null && savedPayoutCountry !== null && countryChangeTo !== null ? (
         <ChangeSheet
           visible
-          from={brand.payoutCountry}
+          from={savedPayoutCountry}
           to={countryChangeTo}
           change={async (to) => {
             const { changeBrandPayoutCountry } = await import("../../services/brandSetupService");
@@ -1455,12 +1507,16 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
           onClose={(): void => setCountryChangeTo(null)}
           onRefused={(): void => {
             setChangingCountry(false);
+            setChangeFrom(null);
+            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brand.id) });
             invalidateBrand(queryClient, brand.id);
             void statusQuery.refetch();
           }}
           onDone={(to): void => {
             setCountryChangeTo(null);
             setChangingCountry(false);
+            setChangeFrom(null);
+            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brand.id) });
             setReopenPickerOnReturn(false);
             countryTouchedRef.current = true;
             setCountryTouched(true);
@@ -1702,7 +1758,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
                       <Text style={styles.countrySummary} testID="onboard-country-summary">
                         {`${flagEmoji(fixedCountryOption.country)} ${fixedCountryOption.name} · ${fixedCountryOption.currency}`}
                       </Text>
-                      {Platform.OS !== "web" && !countryPickerLocked ? (
+                      {Platform.OS !== "web" && bankCountryChange === "change" ? (
                         <Button
                           label={secureSetupT("countryChange.change")}
                           onPress={(): void => {
@@ -1717,7 +1773,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
                       ) : null}
                     </View>
                   </GlassCard>
-                  {Platform.OS !== "web" && countryPickerLocked ? (
+                  {Platform.OS !== "web" && bankCountryChange === "locked" ? (
                     <BankCountryLockedNote onSupport={handleSupport} />
                   ) : null}
                   </>

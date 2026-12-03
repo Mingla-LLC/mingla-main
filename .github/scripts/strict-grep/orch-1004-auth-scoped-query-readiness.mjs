@@ -123,6 +123,8 @@ const AUTH_SCOPED_HOOK_FILES = [
   "useTapToPayRelease.ts",
   // #4389 S-11 — biz_native_connect_onboarding, authenticated only. Folds isAuthReady into enabled.
   "useNativeConnectOnboardingRelease.ts",
+  // #4736 rework 4 — asks brand-stripe-onboard (owner-gated) whether the bank country can change.
+  "useBankCountryChangeStatus.ts",
   // #4271 — the brand's own record (brands, via getBrand) when an event detail
   // hands the door a slim brand. Folds isAuthReady into enabled.
   "useTapToPayBrandFacts.ts",

@@ -23,10 +23,38 @@
 -- payment partner, and the change RPC re-runs it under row locks. Paid card
 -- orders now refuse too (review finding 3), matching hasLocalMoneyMovement.
 --
+-- #4736 rework 4 (device test P1-2): the payment partner answers a read of an
+-- account WE deleted with 403 account_invalid, never resource_missing, so a
+-- deletion is recorded locally: stripe_connect_accounts.partner_deleted_at,
+-- set by issue_4736_record_partner_account_deleted right after the partner
+-- confirms the delete (and by the change RPC when it detaches). A row with it
+-- set is never reused, revived or polled.
+--
 -- Rollback:
+--   DROP FUNCTION IF EXISTS public.issue_4736_record_partner_account_deleted(uuid,text);
+--   ALTER TABLE public.stripe_connect_accounts DROP COLUMN IF EXISTS partner_deleted_at;
 --   DROP FUNCTION IF EXISTS public.issue_4736_change_payout_country_internal(uuid,uuid,text,text);
 --   DROP FUNCTION IF EXISTS public.issue_4736_payout_country_change_precheck(uuid,uuid,text);
 --   DROP FUNCTION IF EXISTS public.issue_4736_payout_country_refusal(uuid,uuid,text,text);
+
+ALTER TABLE public.stripe_connect_accounts
+  ADD COLUMN IF NOT EXISTS partner_deleted_at timestamptz;
+COMMENT ON COLUMN public.stripe_connect_accounts.partner_deleted_at IS
+  '#4736: set when Mingla deleted this account at the payment partner (change_country). Local proof the account is gone: never reused, revived or polled.';
+
+-- Records our own partner delete (service role, right after the partner
+-- confirms it). Idempotent; true when the row was found.
+CREATE OR REPLACE FUNCTION public.issue_4736_record_partner_account_deleted(
+  p_brand_id uuid, p_stripe_account_id text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
+BEGIN
+  UPDATE public.stripe_connect_accounts
+     SET partner_deleted_at = coalesce(partner_deleted_at, now()), updated_at = now()
+   WHERE brand_id = p_brand_id AND stripe_account_id = p_stripe_account_id;
+  RETURN FOUND;
+END $f$;
+REVOKE ALL ON FUNCTION public.issue_4736_record_partner_account_deleted(uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4736_record_partner_account_deleted(uuid,text) TO service_role;
 
 -- One home for every local refusal. NULL = allowed; otherwise the reason:
 --   brand_not_found | forbidden | country_unsupported      (not a lock)
@@ -68,12 +96,13 @@ GRANT EXECUTE ON FUNCTION public.issue_4736_payout_country_refusal(uuid,uuid,tex
 CREATE OR REPLACE FUNCTION public.issue_4736_payout_country_change_precheck(
   p_brand_id uuid, p_user_id uuid, p_country text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
-DECLARE v_reason text; v_account text;
+DECLARE v_reason text; v_account text; v_deleted timestamptz;
 BEGIN
   v_reason := public.issue_4736_payout_country_refusal(p_brand_id, p_user_id, p_country, NULL);
-  SELECT stripe_account_id INTO v_account FROM public.stripe_connect_accounts
+  SELECT stripe_account_id, partner_deleted_at INTO v_account, v_deleted FROM public.stripe_connect_accounts
    WHERE brand_id=p_brand_id AND detached_at IS NULL;
-  RETURN jsonb_build_object('ok', v_reason IS NULL, 'reason', v_reason, 'attached_stripe_account_id', v_account);
+  RETURN jsonb_build_object('ok', v_reason IS NULL, 'reason', v_reason, 'attached_stripe_account_id', v_account,
+    'attached_partner_deleted', v_deleted IS NOT NULL);
 END $f$;
 REVOKE ALL ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) TO service_role;
@@ -95,7 +124,9 @@ BEGIN
   IF v_reason IS NOT NULL THEN
     RAISE EXCEPTION 'payout_country_locked' USING ERRCODE='PT409', DETAIL=v_reason; END IF;
   IF v_sca.id IS NOT NULL THEN
-    UPDATE public.stripe_connect_accounts SET detached_at=now(), updated_at=now() WHERE id=v_sca.id;
+    UPDATE public.stripe_connect_accounts
+       SET detached_at=now(), partner_deleted_at=coalesce(partner_deleted_at, now()), updated_at=now()
+     WHERE id=v_sca.id;
   END IF;
   UPDATE public.brands SET payments_setup_started_at=NULL WHERE id=p_brand_id;
   UPDATE public.brands SET payout_country=upper(btrim(p_country)) WHERE id=p_brand_id; -- trigger validates
@@ -104,6 +135,8 @@ END $f$;
 REVOKE ALL ON FUNCTION public.issue_4736_change_payout_country_internal(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4736_change_payout_country_internal(uuid,uuid,text,text) TO service_role;
 
+COMMENT ON FUNCTION public.issue_4736_record_partner_account_deleted(uuid,text) IS
+  '#4736: records that Mingla deleted this account at the payment partner (stripe_connect_accounts.partner_deleted_at). Service role only.';
 COMMENT ON FUNCTION public.issue_4736_payout_country_refusal(uuid,uuid,text,text) IS
   '#4736: the one set of local refusals for a bank country change (owner gate biz_can_mutate_payouts_for_brand, supported country, Paystack subaccount or active recipient, payouts, paid card orders, attached account flags and revenue). NULL = allowed.';
 COMMENT ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) IS

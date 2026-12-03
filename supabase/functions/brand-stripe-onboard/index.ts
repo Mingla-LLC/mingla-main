@@ -29,6 +29,7 @@ import { writeAudit } from "../_shared/audit.ts";
 import {
   buildChangeCountryDeps,
   changePayoutCountry,
+  countryChangeStatus,
   isGoneStripeAccount,
 } from "./changeCountry.ts";
 import { stripeDetach, stripeRefreshStatus } from "../_shared/stripe.ts";
@@ -130,7 +131,7 @@ interface OnboardRequestBody {
   country?: string;
   /** #4389 — `refresh_status` reads the account live from Stripe (F4, R-5). */
   /** #4736 — `change_country` changes the bank country before submission. */
-  action?: "onboard" | "refresh_status" | "change_country";
+  action?: "onboard" | "refresh_status" | "change_country" | "country_change_status";
   business_web_origin_override?: string;
 }
 
@@ -166,6 +167,8 @@ interface ExistingScaRow {
   charges_enabled: boolean | null;
   payouts_enabled: boolean | null;
   requirements: Record<string, unknown> | null;
+  /** #4736 rework 4 — Mingla deleted this account at the partner. */
+  partner_deleted_at?: string | null;
 }
 
 interface BrandRow {
@@ -443,7 +446,9 @@ export const handler = async (req: Request): Promise<Response> => {
 
     const isRefresh = body?.action === "refresh_status";
     // #4736 — change_country takes any rail's country (NG included), no return URL.
-    const isChangeCountry = body?.action === "change_country";
+    // #4736 rework 4 — country_change_status: the app asks the server's one
+    // rule whether Change is offered (read-only, never deletes).
+    const isChangeCountry = body?.action === "change_country" || body?.action === "country_change_status";
     if (!isRefresh && !isChangeCountry && !isValidReturnUrl(body?.return_url, businessWebOrigin)) {
       return jsonResponse(
         { error: "validation_error", detail: "return_url_invalid_scheme" },
@@ -503,18 +508,18 @@ export const handler = async (req: Request): Promise<Response> => {
     // only (biz_can_mutate_payouts_for_brand above); the RPC re-checks the
     // owner and every refusal under row locks.
     if (isChangeCountry) {
-      const changed = await changePayoutCountry(
-        buildChangeCountryDeps({
-          supabase,
-          brandId: brand_id,
-          userId,
-          retrieveAccount: (id) => retrieveStripeAccountState(id),
-          hasLocalMoneyMovement: (id) => hasLocalMoneyMovement(supabase, brand_id, id),
-          deleteAccount: (id) => deleteReplaceableStripeAccount(brand_id, id),
-          writeAudit: (row) => writeAudit(supabase, row),
-        }),
-        { country: body?.country },
-      );
+      const changeDeps = buildChangeCountryDeps({
+        supabase,
+        brandId: brand_id,
+        userId,
+        retrieveAccount: (id) => retrieveStripeAccountState(id),
+        hasLocalMoneyMovement: (id) => hasLocalMoneyMovement(supabase, brand_id, id),
+        deleteAccount: (id) => deleteReplaceableStripeAccount(brand_id, id),
+        writeAudit: (row) => writeAudit(supabase, row),
+      });
+      const changed = body?.action === "country_change_status"
+        ? await countryChangeStatus(changeDeps)
+        : await changePayoutCountry(changeDeps, { country: body?.country });
       return jsonResponse(changed.body, changed.status);
     }
 
@@ -551,7 +556,7 @@ export const handler = async (req: Request): Promise<Response> => {
     const { data: existingSca, error: scaReadError } = await supabase
       .from("stripe_connect_accounts")
       .select(
-        "id, stripe_account_id, detached_at, country, default_currency, charges_enabled, payouts_enabled, requirements",
+        "id, stripe_account_id, detached_at, country, default_currency, charges_enabled, payouts_enabled, requirements, partner_deleted_at",
       )
       .eq("brand_id", brand_id)
       .maybeSingle<ExistingScaRow>();
@@ -902,27 +907,29 @@ export const handler = async (req: Request): Promise<Response> => {
       const existingCountry = normalizeStripeCountry(existingSca.country);
       const countryMatches = existingCountry === country;
 
-      // #4736 — the account (detached OR still attached) may have been
-      // DELETED at the partner by change_country (OD-3), e.g. when the local
-      // change was refused after the delete. Reusing it would mint a session
-      // for an account that no longer exists, so confirm it live first.
+      // #4736 rework 4 (P1-2) — a detached row, or one Mingla deleted at the
+      // partner (partner_deleted_at), is NEVER reused or revived: a new
+      // account is created. The partner answers a read of an account we
+      // deleted with 403 account_invalid, so that read is never needed. An
+      // attached row with no such record is confirmed live; only the
+      // partner's own "gone" (resource_missing / deleted) replaces it, and an
+      // unknown answer keeps the account as before.
       let reusable = true;
       if (countryMatches) {
         const wasDetached = existingSca.detached_at !== null && existingSca.detached_at !== undefined;
-        try {
-          reusable = !isGoneStripeAccount(
-            await retrieveStripeAccountState(existingSca.stripe_account_id),
-          );
-        } catch (err) {
-          if (isGoneStripeAccount(err)) {
-            reusable = false;
-          } else {
-            const message = err instanceof Error ? err.message : String(err);
-            console.error("[brand-stripe-onboard] reuse check failed:", message);
-            // An attached account reused as before (no partner proof it is
-            // gone); a detached one is never revived blind.
-            if (wasDetached) {
-              return jsonResponse({ error: "stripe_api_error", detail: "reuse_check_failed" }, 502);
+        if (wasDetached || existingSca.partner_deleted_at) {
+          reusable = false;
+        } else {
+          try {
+            reusable = !isGoneStripeAccount(
+              await retrieveStripeAccountState(existingSca.stripe_account_id),
+            );
+          } catch (err) {
+            if (isGoneStripeAccount(err)) {
+              reusable = false;
+            } else {
+              const message = err instanceof Error ? err.message : String(err);
+              console.error("[brand-stripe-onboard] reuse check failed; reusing the attached account:", message);
             }
           }
         }
@@ -977,7 +984,8 @@ export const handler = async (req: Request): Promise<Response> => {
             after: { detached_at: null },
           });
         }
-      } else if (existingSca.detached_at !== null) {
+      } else if (existingSca.detached_at !== null || existingSca.partner_deleted_at) {
+        // #4736 rework 4 — detached, or deleted by Mingla at the partner: a new account.
         try {
           const created = await createAndPersistStripeAccount(
             existingSca.stripe_account_id,

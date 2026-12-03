@@ -153,7 +153,7 @@ serve(async (req) => {
     // Read existing stripe_connect_accounts row
     const { data: scaRow, error: scaReadError } = await supabase
       .from("stripe_connect_accounts")
-      .select("stripe_account_id, charges_enabled, payouts_enabled, requirements, detached_at, country, default_currency")
+      .select("stripe_account_id, charges_enabled, payouts_enabled, requirements, detached_at, country, default_currency, partner_deleted_at")
       .eq("brand_id", brand_id)
       .maybeSingle();
     if (scaReadError) {
@@ -177,6 +177,33 @@ serve(async (req) => {
         details_submitted: false,
         // Issue #3258 — same key on every branch, so the client never has to
         // tell "no account" apart from "field absent from this response".
+        business_profile_url: null,
+      });
+    }
+
+    // #4736 rework 4 (P1-2) — a detached row, or one Mingla deleted at the
+    // payment partner, is never polled: the partner answers 403
+    // account_invalid for a deleted account (a 502 every 30 s otherwise). The
+    // stored row answers, with the canonical derived status.
+    if (scaRow.detached_at !== null || scaRow.partner_deleted_at) {
+      const { data: storedStatus, error: storedError } = await supabase.rpc(
+        "pg_derive_brand_stripe_status",
+        { p_brand_id: brand_id },
+      );
+      if (storedError) {
+        console.error("[brand-stripe-refresh-status] derive RPC failed:", storedError);
+        return jsonResponse({ error: "internal_error" }, 500);
+      }
+      return jsonResponse({
+        status: storedStatus ?? "not_connected",
+        charges_enabled: false,
+        payouts_enabled: false,
+        requirements: scaRow.requirements ?? {},
+        detached_at: scaRow.detached_at ?? scaRow.partner_deleted_at,
+        stripe_account_id: scaRow.stripe_account_id,
+        country: scaRow.country ?? null,
+        default_currency: scaRow.default_currency ?? null,
+        details_submitted: false,
         business_profile_url: null,
       });
     }

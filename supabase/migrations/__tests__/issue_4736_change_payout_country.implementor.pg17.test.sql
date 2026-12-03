@@ -19,6 +19,10 @@
 --   T10 (rework 3) the pre-check returns every local refusal read-only and the
 --       attached account id; it never writes
 --   T11 (rework 3, finding 3) a paid card order refuses (local_money_movement)
+--   T12 (rework 4, P1-2) our partner delete is recorded locally:
+--       issue_4736_record_partner_account_deleted sets partner_deleted_at, the
+--       pre-check reports it, the change RPC detaches with it set, and the
+--       round trip GB -> NG -> GB leaves no attached row to revive
 --
 -- FAILS-ON-REVERT: replay without 20290101064736 -> the function is missing and
 -- T1 stops; dropping any refusal in the function fails T7; dropping the
@@ -281,6 +285,33 @@ begin
   perform pg_temp.expect('T11 paid order named local_money_movement', v->>'reason' = 'local_money_movement', v::text);
   c := pg_temp.change('47360000-0000-4000-b000-000000000002', 'owner', 'IE', 'acct_test4736b');
   perform pg_temp.expect('T11 the change RPC refuses it too', c like 'PT409 payout_country_locked%', c);
+end $t$;
+
+-- ── T12 local proof of our partner delete; round trip GB -> NG -> GB ─────────
+select pg_temp.fresh_brand('47360000-0000-4000-b000-000000000004', 'd');
+do $t$
+declare v jsonb; c text; ok boolean; b public.brands%rowtype; n int;
+begin
+  ok := public.issue_4736_record_partner_account_deleted('47360000-0000-4000-b000-000000000004', 'acct_test4736d');
+  perform pg_temp.expect('T12 the delete is recorded', ok and exists (select 1 from public.stripe_connect_accounts
+    where stripe_account_id = 'acct_test4736d' and partner_deleted_at is not null and detached_at is null));
+  perform pg_temp.expect('T12 recording is service-role only',
+    NOT has_function_privilege('authenticated', 'public.issue_4736_record_partner_account_deleted(uuid,text)', 'EXECUTE'));
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000004', pg_temp.uid('owner'), 'NG');
+  perform pg_temp.expect('T12 the pre-check reports our delete', (v->>'ok')::boolean and (v->>'attached_partner_deleted')::boolean, v::text);
+  c := pg_temp.change('47360000-0000-4000-b000-000000000004', 'owner', 'NG', 'acct_test4736d');
+  perform pg_temp.expect('T12 GB -> NG accepted (the race retry case)', c = 'ok', c);
+  c := pg_temp.change('47360000-0000-4000-b000-000000000004', 'owner', 'GB', null);
+  perform pg_temp.expect('T12 NG -> GB accepted', c = 'ok', c);
+  select * into b from public.brands where id = '47360000-0000-4000-b000-000000000004';
+  select count(*) into n from public.stripe_connect_accounts
+   where brand_id = '47360000-0000-4000-b000-000000000004' and detached_at is null;
+  perform pg_temp.expect('T12 back on GB with no attached account to revive', b.payout_country = 'GB' and n = 0,
+    concat_ws('/', b.payout_country, n));
+  perform pg_temp.expect('T12 the deleted account stays recorded as ours', exists (select 1 from public.stripe_connect_accounts
+    where stripe_account_id = 'acct_test4736d' and partner_deleted_at is not null and detached_at is not null));
+  perform pg_temp.expect('T12 the change RPC records its own detach too (T9 account)', exists (select 1 from public.stripe_connect_accounts
+    where stripe_account_id = 'acct_test4736c' and partner_deleted_at is not null and detached_at is not null));
 end $t$;
 
 rollback;

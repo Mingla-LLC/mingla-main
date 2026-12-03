@@ -14,6 +14,7 @@ import { assert, assertEquals } from "https://deno.land/std@0.190.0/testing/asse
 import {
   changePayoutCountry,
   type ChangeCountryDeps,
+  countryChangeStatus,
   isGoneStripeAccount,
 } from "../changeCountry.ts";
 
@@ -38,6 +39,10 @@ function deps(over: Partial<ChangeCountryDeps> = {}, calls: Calls = []): ChangeC
       calls.push(`delete:${id}`);
       return { id, object: "account", deleted: true };
     },
+    deletedByUs: async () => false,
+    recordDeleted: async (id) => {
+      calls.push(`record:${id}`);
+    },
     rpcChange: async (country, deleted) => {
       calls.push(`rpc:${country}:${deleted}`);
       return { ok: true };
@@ -61,6 +66,7 @@ Deno.test("happy: Stripe -> Stripe (GB -> IE): pre-check, live rule, money, dele
     "retrieve",
     "money",
     "delete:acct_test4736",
+    "record:acct_test4736",
     "rpc:IE:acct_test4736",
     "audit:stripe_connect.country_changed",
   ]);
@@ -129,14 +135,25 @@ Deno.test("finding 1: a refusal after the delete (race) is never 'locked': 503 t
   assertEquals(first.status, 503);
   assertEquals(first.body.reason, "local_change_pending");
   assert(calls.includes("audit:stripe_connect.country_change_after_delete_refused"));
-  // Retry: the partner now says the account is gone; nothing is deleted again.
+  assert(calls.includes("record:acct_test4736"), "the delete is recorded locally before the RPC");
+  // Retry, with the partner's REAL answer for an account we deleted
+  // (403 account_invalid): the local record decides; no read, no 2nd delete.
   const retry: Calls = [];
   const second = await changePayoutCountry(
-    deps({ retrieveAccount: async () => { retry.push("retrieve"); throw Object.assign(new Error("No such account"), { code: "resource_missing" }); } }, retry),
+    deps({
+      precheck: async (c) => {
+        retry.push(`precheck:${c}`);
+        return { ok: true, reason: null, attached_stripe_account_id: "acct_test4736", attached_partner_deleted: true };
+      },
+      retrieveAccount: async () => {
+        retry.push("retrieve");
+        throw Object.assign(new Error("does not have access to account"), { code: "account_invalid", statusCode: 403 });
+      },
+    }, retry),
     { country: "IE" },
   );
   assertEquals(second.status, 200);
-  assert(!retry.some((c) => c.startsWith("delete")));
+  assert(!retry.some((c) => c === "retrieve" || c.startsWith("delete")));
   assert(retry.includes("money"));
   assert(retry.includes("rpc:IE:acct_test4736"));
 });
@@ -241,5 +258,90 @@ Deno.test("wiring: change_country is owner-gated, pre-checks, and the reuse chec
   const reactivate = source.indexOf("// Same-country reactivation: reuse Stripe account");
   assert(reuse > -1 && reactivate > reuse, "the live reuse check runs before reactivation");
   assert(/let reusable = true;\s*if \(countryMatches\) \{/.test(source), "attached rows are checked too");
+  assert(source.includes('body?.action === "country_change_status"'));
   assert(source.includes("if (countryMatches && !reusable) {"));
+});
+
+Deno.test("rework 4 P1-2: round trip GB -> NG -> GB with the partner's real answer (403 account_invalid for our deleted account)", async () => {
+  // GB -> NG: the attached GB account is deleted and recorded.
+  const first: Calls = [];
+  const toNg = await changePayoutCountry(deps({}, first), { country: "NG" });
+  assertEquals(toNg.status, 200);
+  assert(first.includes("record:acct_test4736"));
+  // NG -> GB: nothing attached any more (Paystack, no subaccount).
+  const back: Calls = [];
+  const toGb = await changePayoutCountry(
+    deps({
+      readBrand: async () => ({ payout_country: "NG" }),
+      precheck: async (c) => {
+        back.push(`precheck:${c}`);
+        return { ok: true, reason: null, attached_stripe_account_id: null };
+      },
+    }, back),
+    { country: "GB" },
+  );
+  assertEquals(toGb.status, 200);
+  assertEquals(back, ["precheck:GB", "rpc:GB:null", "audit:stripe_connect.country_changed"]);
+});
+
+Deno.test("rework 4 P1-2: our audited delete counts as gone even when partner_deleted_at was not stored", async () => {
+  const calls: Calls = [];
+  const r = await changePayoutCountry(
+    deps({
+      deletedByUs: async (id) => {
+        calls.push(`ours:${id}`);
+        return true;
+      },
+      retrieveAccount: async () => {
+        calls.push("retrieve");
+        throw Object.assign(new Error("account_invalid"), { code: "account_invalid" });
+      },
+    }, calls),
+    { country: "IE" },
+  );
+  assertEquals(r.status, 200);
+  assert(!calls.some((c) => c === "retrieve" || c.startsWith("delete")));
+});
+
+Deno.test("rework 4 P1-2: a bare account_invalid on an account we did NOT delete is still unknown (503)", async () => {
+  const calls: Calls = [];
+  const r = await changePayoutCountry(
+    deps({ retrieveAccount: async () => { throw Object.assign(new Error("account_invalid"), { code: "account_invalid", statusCode: 403 }); } }, calls),
+    { country: "IE" },
+  );
+  assertEquals(r.status, 503);
+  assert(!calls.some((c) => c.startsWith("delete") || c.startsWith("rpc")));
+});
+
+Deno.test("rework 4 P1-1: information still due but nothing submitted -> changeable (the setup state is not the rule)", async () => {
+  const r = await countryChangeStatus(deps({
+    retrieveAccount: async () => ({ details_submitted: false, charges_enabled: false, payouts_enabled: false }),
+  }));
+  assertEquals(r, { status: 200, body: { changeable: true, reason: null } });
+  const submitted = await countryChangeStatus(deps({
+    retrieveAccount: async () => ({ details_submitted: true, charges_enabled: false, payouts_enabled: false }),
+  }));
+  assertEquals(submitted.body, { changeable: false, reason: "details_submitted" });
+  const unknown = await countryChangeStatus(deps({ retrieveAccount: async () => { throw new Error("down"); } }));
+  assertEquals(unknown.body, { changeable: null, reason: "stripe_state_unknown" });
+  const notOwner = await countryChangeStatus(deps({
+    precheck: async () => ({ ok: false, reason: "forbidden", attached_stripe_account_id: null }),
+  }));
+  assertEquals(notOwner.body, { changeable: false, reason: "forbidden" });
+});
+
+Deno.test("rework 4 P1-1: the status question never deletes or changes anything", async () => {
+  const calls: Calls = [];
+  await countryChangeStatus(deps({}, calls));
+  assert(!calls.some((c) => c.startsWith("delete") || c.startsWith("rpc") || c.startsWith("record")));
+});
+
+Deno.test("rework 4 P1-2 wiring: detached or Mingla-deleted rows are never reused or polled", async () => {
+  const onboard = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
+  assert(onboard.includes("if (wasDetached || existingSca.partner_deleted_at) {\n          reusable = false;"));
+  assert(onboard.includes("} else if (existingSca.detached_at !== null || existingSca.partner_deleted_at) {"));
+  const refresh = await Deno.readTextFile(new URL("../../brand-stripe-refresh-status/index.ts", import.meta.url));
+  const skip = refresh.indexOf("if (scaRow.detached_at !== null || scaRow.partner_deleted_at) {");
+  const retrieve = refresh.indexOf("account = await stripe.accounts.retrieve(");
+  assert(skip > -1 && retrieve > skip, "refresh-status answers detached/deleted rows before any partner read");
 });
