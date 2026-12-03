@@ -19,7 +19,7 @@ describe("R1 identical words sent a minute apart, the second never arrived", () 
   // matched retries are). Second "ok" starts at T0+60s, fails before reaching
   // the server. Its Retry re-reads the thread, sees m1 (inside the 5 min skew
   // window) and marks the second as delivered: the message is silently lost.
-  test.failing("a message that existed before the first try started is not taken for the earlier try", () => {
+  test("a message that existed before the first try started is not taken for the earlier try", () => {
     const second = { content: "ok", note: false, userId: "me", since: T0 + 60_000, taken: new Set<string>() };
     expect(findAlreadySentMessage([msg({ id: "m1" })], second)).toBeNull();
   });
@@ -29,7 +29,7 @@ describe("R2 photo-only messages (empty words)", () => {
   // Two photo-only sends in a row: any earlier empty-text message from me in
   // the window matches, so the second photo message is dropped (its photos
   // never post). Attachments are not compared.
-  test.failing("an earlier photo-only message does not stand in for a new photo-only send", () => {
+  test("an earlier photo-only message does not stand in for a new photo-only send", () => {
     const photoOnly = { content: "", note: false, userId: "me", since: T0 + 60_000, taken: new Set<string>() };
     expect(findAlreadySentMessage([msg({ id: "p1", content: "", attachments: [{} as never] })], photoOnly)).toBeNull();
   });
