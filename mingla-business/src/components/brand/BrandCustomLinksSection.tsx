@@ -186,11 +186,11 @@ const middleEllipsis = (text: string, max = 44): string => {
   return `${text.slice(0, keep)}…${text.slice(text.length - keep)}`;
 };
 
-export const moveCustomLink = (
-  links: BrandCustomLink[],
+export const moveCustomLink = <T,>(
+  links: T[],
   from: number,
   to: number,
-): BrandCustomLink[] => {
+): T[] => {
   if (to < 0 || to >= links.length || from === to) return links;
   const next = links.slice();
   const [moved] = next.splice(from, 1);
