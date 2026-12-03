@@ -416,7 +416,11 @@ describe("#4389 Door mode — offline and header", () => {
   });
 
   test("Which event: live or today events only, soonest first", () => {
-    const now = Date.now();
+    // A fixed midday instant, not the wall clock: these events carry no end
+    // time or zone, so since #4677 C (#4701) "live-now" is LIVE only until the
+    // end of its UTC day. On the real clock this failed every night between
+    // 00:00 and 00:30 UTC (main's full suite at 00:12 UTC, 3 Dec 2026).
+    const now = Date.parse("2026-11-11T12:00:00Z");
     const at = (ms: number): string => new Date(now + ms).toISOString();
     const ev = (id: string, startAtUtc: string, over: Partial<LiveEvent> = {}): LiveEvent =>
       ({ id, name: id, status: "scheduled", endedAt: null, date: null, masterStartAtUtc: startAtUtc, ...over }) as unknown as LiveEvent;
