@@ -66,6 +66,7 @@ function thread(list: Msg[]): React.ReactElement {
       loadingLabel="Loading"
       retryLabel="Retry"
       newMessageLabel="New message"
+      loadEarlierLabel="Load earlier messages"
       onRetry={() => undefined}
       newestMessageId={newest.id}
       newestIsMine={newest.mine}

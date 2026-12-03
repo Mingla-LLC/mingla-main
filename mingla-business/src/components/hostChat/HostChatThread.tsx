@@ -59,7 +59,8 @@ export interface HostChatThreadProps<T> {
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadEarlier?: () => void;
-  loadEarlierLabel?: string;
+  /** In the reader's language (#4734 retest: no English default). */
+  loadEarlierLabel: string;
   /** The newest MESSAGE's id (not a day separator's) and whether you sent it. */
   newestMessageId: string | null;
   newestIsMine: boolean;
@@ -98,7 +99,7 @@ export function HostChatThread<T>({
   hasMore = false,
   loadingMore = false,
   onLoadEarlier,
-  loadEarlierLabel = "Load earlier",
+  loadEarlierLabel,
   newestMessageId,
   newestIsMine,
   newMessageLabel,

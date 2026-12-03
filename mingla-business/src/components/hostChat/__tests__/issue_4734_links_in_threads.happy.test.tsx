@@ -38,6 +38,7 @@ describe("#4734 links in a message are real links", () => {
         <HostChatText
           text="a https://x.com/a b www.y.com c usemingla.com/e/x d host.usemingla.com/events e mingla-business://event/1 f javascript:alert(1) g a@b.com"
           onOpenLink={(url) => opened.push(url)}
+          linkLabel={(url) => `Link öffnen ${url}`}
         />,
       );
     });
@@ -46,6 +47,8 @@ describe("#4734 links in a message are real links", () => {
       tree.root.findAll((node) => node.props.accessibilityRole === "link" && typeof node.props.onPress === "function").map((node) => node.props.onPress as () => void),
     )];
     expect(handlers).toHaveLength(5);
+    // The label is the caller's translated words, never an English default.
+    expect(tree.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.accessibilityLabel === "Link öffnen https://x.com/a").length).toBeGreaterThan(0);
     await TestRenderer.act(async () => {
       for (const press of handlers) press();
     });
@@ -62,7 +65,7 @@ describe("#4734 links in a message are real links", () => {
   test("plain text and a mention render with no link role", async () => {
     let tree!: ReturnType<typeof TestRenderer.create>;
     await TestRenderer.act(async () => {
-      tree = TestRenderer.create(<HostChatText text="see you at 6, @Zara" mentionNames={["Zara"]} onOpenLink={() => undefined} />);
+      tree = TestRenderer.create(<HostChatText text="see you at 6, @Zara" mentionNames={["Zara"]} onOpenLink={() => undefined} linkLabel={(url) => url} />);
     });
     expect(tree.root.findAll((node) => node.props.accessibilityRole === "link")).toHaveLength(0);
     await TestRenderer.act(async () => tree.unmount());

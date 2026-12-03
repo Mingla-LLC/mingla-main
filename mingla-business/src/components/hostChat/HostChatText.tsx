@@ -14,8 +14,8 @@ export interface HostChatTextProps {
   text: string;
   mentionNames?: readonly string[];
   onOpenLink: (url: string) => void;
-  /** Words for the link's accessibility label; "{url}" is replaced. */
-  linkLabel?: string;
+  /** The link's accessibility label, in the reader's language (#4734 retest: no English default). */
+  linkLabel: (url: string) => string;
   style?: StyleProp<TextStyle>;
   selectable?: boolean;
   /** A long-press anywhere in the text, links included (a thread's message menu). */
@@ -27,7 +27,7 @@ export function HostChatText({
   text,
   mentionNames,
   onOpenLink,
-  linkLabel = "Open link {url}",
+  linkLabel,
   style,
   selectable = false,
   onLongPress,
@@ -49,7 +49,7 @@ export function HostChatText({
             <Text
               key={index}
               accessibilityRole="link"
-              accessibilityLabel={linkLabel.replace("{url}", token.text)}
+              accessibilityLabel={linkLabel(token.text)}
               onPress={() => onOpenLink(token.url)}
               onLongPress={onLongPress}
               style={styles.link}

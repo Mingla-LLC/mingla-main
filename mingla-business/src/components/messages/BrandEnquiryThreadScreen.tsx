@@ -238,7 +238,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
         time={row.showTime ? kit.chatTimeLabel(message.at, new Date(), language) : null}
         testID={`brand-enquiry-message-${message.id}`}
       >
-        <HostChatText text={message.body} onOpenLink={openLink} selectable={Platform.OS === "web"} />
+        <HostChatText text={message.body} onOpenLink={openLink} selectable={Platform.OS === "web"} linkLabel={(url) => t("chat.open_link", { url })} />
       </HostChatBubble>
     );
   };
@@ -304,6 +304,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
               loadingLabel={t("chat.loading_enquiry")}
               retryLabel={t("media.retry")}
               newMessageLabel={t("chat.new_message")}
+              loadEarlierLabel={t("chat.load_earlier")}
               onRetry={() => void thread.refetch()}
               newestMessageId={newest?.id ?? null}
               newestIsMine={newest?.mine ?? false}

@@ -760,6 +760,7 @@ function TeamBubble({
       text={message.body}
       mentionNames={[...names, ...message.mentions.map((m) => m.name)]}
       onOpenLink={onOpenLink}
+      linkLabel={(url) => t("chat.open_link", { url })}
       style={mine ? styles.textMine : undefined}
       selectable
     />

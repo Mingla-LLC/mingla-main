@@ -557,7 +557,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         delivery={deliveryOf(message)}
         testID={`support-message-${message.id}`}
       >
-        {message.content.length > 0 ? <HostChatText text={message.content} onOpenLink={openLink} selectable={Platform.OS === "web"} /> : null}
+        {message.content.length > 0 ? <HostChatText text={message.content} onOpenLink={openLink} selectable={Platform.OS === "web"} linkLabel={(url) => t("chat.open_link", { url })} /> : null}
       </kit.HostChatBubble>
     );
   };
@@ -672,6 +672,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               newestMessageId={newestMessage?.id ?? null}
               newestIsMine={newestIsMine}
               newMessageLabel={supportCopy("thread.new_message")}
+              loadEarlierLabel={t("chat.load_earlier")}
               testID="support-thread"
             />
 

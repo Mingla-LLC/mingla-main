@@ -545,6 +545,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
                   <kit.HostChatText
                     text={message.content}
                     onOpenLink={openLink}
+                    linkLabel={(url) => t("chat.open_link", { url })}
                     // #4420 I1: native selection on web only (the OS callout fought the menu).
                     selectable={Platform.OS === "web"}
                     style={[

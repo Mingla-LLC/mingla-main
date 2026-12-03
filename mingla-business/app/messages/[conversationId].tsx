@@ -1202,6 +1202,7 @@ function BrandGroupThreadScreen({
             text={message.content}
             mentionNames={mentionNames}
             onOpenLink={openLink}
+            linkLabel={(url) => t("chat.open_link", { url })}
             onLongPress={() => setMenuMessage(message)}
             selectable={BUBBLE_TEXT_SELECTABLE}
             testID="brand-group-message-text"
@@ -1342,6 +1343,7 @@ function BrandGroupThreadScreen({
               <kit.HostChatText
                 text={content}
                 onOpenLink={openLink}
+                linkLabel={(url) => t("chat.open_link", { url })}
                 selectable={BUBBLE_TEXT_SELECTABLE}
                 onLongPress={Platform.OS === "web" ? undefined : () => setSelectText(content)}
                 testID="brand-group-message-text"
