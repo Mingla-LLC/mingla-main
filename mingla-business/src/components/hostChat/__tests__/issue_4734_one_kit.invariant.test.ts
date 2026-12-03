@@ -140,3 +140,15 @@ describe("I-HOST-CHAT-ONE-KIT", () => {
     }
   });
 });
+
+// [#4734 rework 1] The scans above read source only, which the #1047 "no new
+// source-only pin" gate refuses as a sole regression proof. This one runs the
+// kit's link rule, the one every thread draws its text through.
+describe("the kit's one link rule runs (executed behavior)", () => {
+  test("a thread's text splits into text and links, and a Host web link stays in the app", async () => {
+    const links = await import("../hostChatLinks");
+    const tokens = links.linkifyMessageText("see https://host.usemingla.com/messages now");
+    expect(tokens.map((token) => token.type)).toEqual(["text", "link", "text"]);
+    expect(links.classifyMessageLink("https://host.usemingla.com/messages")).toEqual({ kind: "host_web", path: "/messages" });
+  });
+});

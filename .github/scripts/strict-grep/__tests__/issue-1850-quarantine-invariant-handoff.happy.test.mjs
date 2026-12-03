@@ -113,6 +113,9 @@ function stripLedgerFor(configText, needle) {
 // #2262 added the composer — see the `dropped:` entry in jest.config.cjs, which
 // names both successors.
 const DROPPED_BY_1850 = [
+  // [#4734] the deleted support thread: the gate now reads its successor (HostChatComposer), so
+  // with the ledger removed the quarantined test's file is covered by nothing again.
+  "src/components/support/SupportThread.native.tsx",
   "src/components/marketing/ComposerV2/ComposerV2Editor.tsx",
   "app/checkout/[eventId]/buyer.tsx",
   "app/checkout/[eventId]/payment.tsx",
@@ -207,7 +210,7 @@ test("T-5 the keyboard gate goes RED when a literal 42 returns to any migrated s
   // strictly, at the file that now owns it.
   const DERIVED = [
     "src/components/groupChat/GroupChatPanel.tsx",
-    "src/components/support/SupportThread.native.tsx",
+    "src/components/hostChat/HostChatComposer.tsx",
     "src/components/brand/BrandPaystackOnboardView.tsx",
     // [TEST-MOD-APPROVED #4572] AriChatScreen left the derived cohort: its
     // composer is flush on the keyboard (no Done-bar budget), pinned by rule (E).
@@ -296,7 +299,7 @@ test("T-6 the keyboard gate goes RED when the ORCH-1170 toolbar is un-nested", (
   const NESTED = ["src/components/ui/SheetMobile.tsx", "src/components/ui/Modal.tsx"];
   const DERIVED = [
     "src/components/groupChat/GroupChatPanel.tsx",
-    "src/components/support/SupportThread.native.tsx",
+    "src/components/hostChat/HostChatComposer.tsx",
     "src/components/brand/BrandPaystackOnboardView.tsx",
   ];
   const KEYED = [
