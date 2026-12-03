@@ -10,7 +10,12 @@
  *   E-6 "javascript:alert(1)" is refused; a 41st label character cannot be typed;
  *   E-7 at 8 links Add is disabled with its reason; Ari's 10 show "10 of 8"
  *       and Add stays disabled, nothing trimmed;
- *   E-8 Move up / Move down (buttons and accessibilityActions) reorder;
+ *   E-8 keyboard / screen-reader reorder: ArrowUp / ArrowDown on the focused
+ *       grip (web) and its increment / decrement actions (VoiceOver /
+ *       TalkBack) move the link one place;
+ *   E-13 drag reorder: dragging a grip past half of a neighbour lifts the row,
+ *        stops the page scrolling while held, and the drop commits the new
+ *        order; a short drag puts it back; a single link cannot be dragged;
  *   E-9 Remove closes the sheet and leaves "{label} removed · Undo"; Undo puts
  *       it back at the same index;
  *   E-10 a social address offers "Add it to your Instagram icon instead",
@@ -22,7 +27,8 @@
  *       src/services/__tests__/issue_4737_custom_links_patch.test.ts).
  *
  * fails-on-revert: letting http through fails E-3; dropping the cap fails E-7;
- * a move that does not reorder fails E-8.
+ * a move that does not reorder fails E-8; a drop that ignores the drag
+ * distance fails E-13.
  */
 import { readFileSync } from "fs";
 import path from "path";
@@ -50,16 +56,37 @@ jest.mock("react-native", () => {
     (name: string) =>
     ({ children, ...props }: { children?: React.ReactNode }) =>
       ReactModule.createElement(name, props, children);
+  class MockAnimatedValue {
+    value: number;
+    constructor(v: number) {
+      this.value = v;
+    }
+    setValue(v: number) {
+      this.value = v;
+    }
+  }
   return {
     StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
     Pressable: host("pressable"),
     Text: host("text"),
     View: host("view"),
+    Animated: {
+      View: host("animated-view"),
+      Value: MockAnimatedValue,
+      spring: (value: MockAnimatedValue, config: { toValue: number }) => ({
+        start: () => value.setValue(config.toValue),
+      }),
+    },
+    // The grip's responder config is exposed so a test can drive the drag.
+    PanResponder: {
+      create: (config: Record<string, unknown>) => ({ panHandlers: { mockResponder: config } }),
+    },
   };
 });
 jest.mock("../../../constants/designSystem", () => ({
   space: { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 7: 32 },
-  radius: { xs: 8, sm: 12, md: 16 },
+  radius: { xs: 8, sm: 12, md: 16, full: 999 },
+  shadow: { menu: { shadowOpacity: 0.8 } },
   color: {
     text1: "t1",
     text2: "t2",
@@ -111,7 +138,10 @@ jest.mock("@mingla/offering-rendering", () => ({
   createThemePalette: () => ({ page: "#000000" }),
   resolveTheme: () => ({}),
 }));
+// The links feature's lazy chunk (what customLinksLoader returns): the real
+// rules, with the public row stubbed.
 jest.mock("@mingla/brand-rendering/CustomLinksBlock", () => ({
+  ...jest.requireActual<Record<string, unknown>>("@mingla/brand-rendering/customLinks"),
   CustomLinkRow: (props: Record<string, unknown>) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("react").createElement("public-row", props),
@@ -128,7 +158,11 @@ const links = (n: number): Link[] =>
 
 /** A controlled host around the section, like Edit brand's draft. */
 function mount(initial: Link[]) {
-  const state = { links: initial, social: {} as Record<string, string> };
+  const state = {
+    links: initial,
+    social: {} as Record<string, string>,
+    dragActive: [] as boolean[],
+  };
   let r!: ReturnType<typeof TestRenderer.create>;
   const Harness: React.FC = () => {
     const [value, setValue] = React.useState<Link[]>(initial);
@@ -139,6 +173,9 @@ function mount(initial: Link[]) {
         onChange={(next) => setValue(next)}
         onMoveToSocial={(platform, url) => {
           state.social[platform] = url;
+        }}
+        onDragActiveChange={(active) => {
+          state.dragActive.push(active);
         }}
       />
     );
@@ -299,25 +336,99 @@ describe("#4737 Your links editor", () => {
     ten.unmount();
   });
 
-  test("E-8 Move up / Move down reorder (buttons and accessibility actions)", async () => {
+  test("E-8 keyboard and screen-reader reorder on the grip", async () => {
     const m = mount(links(3));
     const r = await m.render();
-    expect(first(r, "issue-4737-links-up-1").props.disabled).toBe(true);
-    expect(first(r, "issue-4737-links-down-3").props.disabled).toBe(true);
-    await act(() => (first(r, "issue-4737-links-down-1").props.onPress as () => void)());
-    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 1", "Link 3"]);
-    const row3 = first(r, "issue-4737-links-row-3");
-    const names = (row3.props.accessibilityActions as Array<{ name: string }>).map((a) => a.name);
-    expect(names).toContain("moveUp");
-    expect(names).not.toContain("moveDown");
-    expect(row3.props.accessibilityLabel).toBe("Link 3, lantern.example");
+    const grip1 = first(r, "issue-4737-links-grip-1");
+    expect(grip1.props.accessibilityRole).toBe("adjustable");
+    expect(grip1.props.accessibilityLabel).toBe("Reorder Link 1");
+    expect(grip1.props.accessibilityValue).toEqual({ text: "1 of 3" });
+    const names1 = (grip1.props.accessibilityActions as Array<{ name: string }>).map((a) => a.name);
+    expect(names1).toEqual(["increment"]);
+    // Web: ArrowDown on the focused grip.
+    const prevented = jest.fn();
     await act(() =>
-      (row3.props.onAccessibilityAction as (e: unknown) => void)({
-        nativeEvent: { actionName: "moveUp" },
+      (grip1.props.onKeyDown as (e: unknown) => void)({ key: "ArrowDown", preventDefault: prevented }),
+    );
+    expect(prevented).toHaveBeenCalled();
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 1", "Link 3"]);
+    // Native: decrement (VoiceOver / TalkBack swipe up) on the last grip.
+    const grip3 = first(r, "issue-4737-links-grip-3");
+    const names3 = (grip3.props.accessibilityActions as Array<{ name: string }>).map((a) => a.name);
+    expect(names3).toEqual(["decrement"]);
+    await act(() =>
+      (grip3.props.onAccessibilityAction as (e: unknown) => void)({
+        nativeEvent: { actionName: "decrement" },
       }),
     );
     expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 3", "Link 1"]);
+    // ArrowUp on the first grip does nothing (no place above).
+    await act(() =>
+      (first(r, "issue-4737-links-grip-1").props.onKeyDown as (e: unknown) => void)({
+        key: "ArrowUp",
+        preventDefault: () => undefined,
+      }),
+    );
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 3", "Link 1"]);
+    expect(first(r, "issue-4737-links-row-1").props.accessible).toBeUndefined();
     r.unmount();
+  });
+
+  test("E-13 drag reorder: lift, slide, no page scroll, drop commits", async () => {
+    const m = mount(links(4));
+    const r = await m.render();
+    // Every slot measures 52 high (onLayout); the list gap is 8.
+    for (let i = 1; i <= 4; i += 1) {
+      await act(() =>
+        (first(r, `issue-4737-links-slot-${i}`).props.onLayout as (e: unknown) => void)({
+          nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 52 } },
+        }),
+      );
+    }
+    type Responder = {
+      onPanResponderGrant: () => void;
+      onPanResponderMove: (e: unknown, g: { dy: number }) => void;
+      onPanResponderRelease: (e: unknown, g: { dy: number }) => void;
+      onPanResponderTerminationRequest: () => boolean;
+      onStartShouldSetPanResponder: () => boolean;
+    };
+    const responder = (i: number): Responder =>
+      first(r, `issue-4737-links-grip-${i}`).props.mockResponder as Responder;
+    // Once a drag starts it keeps the touch from the page's scroll view.
+    expect(responder(1).onPanResponderTerminationRequest()).toBe(false);
+    await act(() => responder(1).onPanResponderGrant());
+    expect(m.state.dragActive).toEqual([true]);
+    // 100 down: past half of row 2 (26) and of row 3 (60 + 26 = 86), not row 4 (146).
+    await act(() => responder(1).onPanResponderMove(null, { dy: 100 }));
+    const lifted = first(r, "issue-4737-links-slot-1");
+    expect(JSON.stringify(lifted.props.style)).toContain('"translateY":100');
+    // Rows 2 and 3 slid up by one slot (52 + 8); row 4 stayed.
+    const shift = (i: number): number =>
+      ((first(r, `issue-4737-links-slot-${i}`).props.style as { transform: Array<{ translateY: { value: number } }> })
+        .transform[0]?.translateY.value ?? NaN);
+    expect(shift(2)).toBe(-60);
+    expect(shift(3)).toBe(-60);
+    expect(shift(4)).toBe(0);
+    // Nothing is committed until the drop.
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 1", "Link 2", "Link 3", "Link 4"]);
+    await act(() => responder(1).onPanResponderRelease(null, { dy: 100 }));
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 3", "Link 1", "Link 4"]);
+    expect(m.state.dragActive).toEqual([true, false]);
+    // A short drag (less than half a neighbour) puts the row back.
+    await act(() => responder(2).onPanResponderGrant());
+    await act(() => responder(2).onPanResponderRelease(null, { dy: -20 }));
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 3", "Link 1", "Link 4"]);
+    // Dragging up two places from the bottom.
+    await act(() => responder(4).onPanResponderGrant());
+    await act(() => responder(4).onPanResponderRelease(null, { dy: -100 }));
+    expect(m.state.links.map((l) => l.label)).toEqual(["Link 2", "Link 4", "Link 3", "Link 1"]);
+    r.unmount();
+    // One link: nothing to drag.
+    const single = await mount(links(1)).render();
+    const grip = first(single, "issue-4737-links-grip-1");
+    expect(grip.props.disabled).toBe(true);
+    expect((grip.props.mockResponder as Responder).onStartShouldSetPanResponder()).toBe(false);
+    single.unmount();
   });
 
   test("E-9 remove closes the sheet and Undo restores the link in place", async () => {
@@ -380,6 +491,9 @@ describe("#4737 Your links editor", () => {
     expect(view).toContain("links={draft.links?.custom ?? []}");
     expect(view).toContain("customLinksSaveErrorCopy(error) ??");
     expect(view).not.toContain("Custom links UI deferred");
+    // While a link is dragged the page does not scroll.
+    expect(view).toContain("onDragActiveChange={setLinkDragActive}");
+    expect(view).toContain("scrollEnabled={!linkDragActive}");
     // The section sits after Social links and before Display.
     const social = view.indexOf("SECTION D — Social links");
     const section = view.indexOf("<BrandCustomLinksSection");

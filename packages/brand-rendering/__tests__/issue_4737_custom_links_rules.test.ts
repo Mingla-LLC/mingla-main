@@ -9,7 +9,9 @@
  *   R-5 auto icon mapping;
  *   R-6 readCustomLinks drops bad entries and caps at 10, order kept;
  *   R-7 readPublicBrandLinks: socials + website + custom, undefined when empty;
- *   R-8 the analytics props carry the hostname only.
+ *   R-8 the analytics props carry the hostname only;
+ *   R-2/R-1 (rework) bidi overrides and zero-width characters are refused in
+ *       labels and urls, matching brands_custom_links_valid.
  *
  * fails-on-revert: letting http or javascript: through fails R-1; dropping
  * the cap fails R-6.
@@ -52,6 +54,11 @@ describe("#4737 custom link rules", () => {
     ["https://exa mple.com", { ok: false, reason: "invalid" }],
     ["https://example.com/a\nb", { ok: false, reason: "invalid" }],
     ["https://localhost/x", { ok: false, reason: "invalid" }],
+    // #4737 rework (P3-4): invisible characters, refused like the server does.
+    ["https://exam\u200Bple.com", { ok: false, reason: "invalid" }],
+    ["https://exam\u200Dple.com", { ok: false, reason: "invalid" }],
+    ["https://example.com/\u202Egnp.exe", { ok: false, reason: "invalid" }],
+    ["https://example.com/a\uFEFFb", { ok: false, reason: "invalid" }],
     ["lantern", { ok: false, reason: "invalid" }],
     [`https://example.com/${"a".repeat(990)}`, { ok: false, reason: "too_long" }],
   ])("R-1 normalizeCustomLinkUrl(%j)", (input, expected) => {
@@ -67,6 +74,16 @@ describe("#4737 custom link rules", () => {
     expect(validateCustomLinkLabel("a".repeat(41))).toBe(false);
     expect(validateCustomLinkLabel("two\nlines")).toBe(false);
     expect(validateCustomLinkLabel("tab\there")).toBe(false);
+    // #4737 rework (P3-4): bidi overrides and zero-width characters are
+    // refused; an emoji ZWJ sequence (U+200D) is allowed and counts by code
+    // point, like the server's length().
+    expect(validateCustomLinkLabel("Menu\u202Eunem")).toBe(false);
+    expect(validateCustomLinkLabel("Me\u200Bnu")).toBe(false);
+    expect(validateCustomLinkLabel("Me\u2066nu\u2069")).toBe(false);
+    expect(validateCustomLinkLabel("\uFEFFMenu")).toBe(false);
+    expect(validateCustomLinkLabel("Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467}")).toBe(true);
+    expect(validateCustomLinkLabel("\u{1F3B6}".repeat(40))).toBe(true);
+    expect(validateCustomLinkLabel("\u{1F3B6}".repeat(41))).toBe(false);
   });
 
   test("R-3 duplicates ignore host case and one trailing slash", () => {

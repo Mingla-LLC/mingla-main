@@ -1,6 +1,7 @@
 // #4737 — the ONE rules module for a brand's own links ("Your links").
 //
-// Pure TypeScript: no React, no react-native, no imports. Keep it free of
+// Pure TypeScript: no React, no react-native; its one import is the limits
+// module. Keep it free of
 // array destructuring and spreads that Babel turns into @babel/runtime helper
 // requires: Explorer's jest run resolves modules from app-mobile only, and a
 // helper require from packages/ cannot be found there. The Host editor
@@ -18,10 +19,10 @@ export interface CustomLink {
   url: string;
 }
 
-/** Editor cap on the number of links (Seth, 3 Dec 2026). */
-export const CUSTOM_LINK_MAX = 8;
-/** Editor cap on a label's length. */
-export const CUSTOM_LINK_LABEL_MAX = 40;
+import { CUSTOM_LINK_LABEL_MAX } from "./customLinkLimits";
+
+export { CUSTOM_LINK_LABEL_MAX, CUSTOM_LINK_MAX } from "./customLinkLimits";
+
 /** Hard cap on a url's length (matches the server check). */
 export const CUSTOM_LINK_URL_MAX = 1000;
 /** Server bounds the renderer honours on read. */
@@ -42,6 +43,11 @@ export type CustomLinkUrlResult =
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 const WHITESPACE = /\s/;
+// #4737 rework (P3-4) — invisible bidi controls and zero-width characters,
+// refused the same way by brands_custom_links_valid. A label may keep U+200D
+// (zero-width joiner) because emoji sequences need it; a url may not.
+const LABEL_INVISIBLE = /[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+const URL_INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 export const normalizeCustomLinkUrl = (input: string): CustomLinkUrlResult => {
@@ -54,7 +60,11 @@ export const normalizeCustomLinkUrl = (input: string): CustomLinkUrlResult => {
   } else {
     candidate = `https://${trimmed}`;
   }
-  if (CONTROL_CHARS.test(candidate) || WHITESPACE.test(candidate)) {
+  if (
+    CONTROL_CHARS.test(candidate) ||
+    WHITESPACE.test(candidate) ||
+    URL_INVISIBLE.test(candidate)
+  ) {
     return { ok: false, reason: "invalid" };
   }
   let parsed: URL;
@@ -81,12 +91,13 @@ export const normalizeCustomLinkUrl = (input: string): CustomLinkUrlResult => {
 };
 
 const labelWithin = (label: string, max: number): boolean => {
-  if (CONTROL_CHARS.test(label)) return false;
-  const length = label.trim().length;
+  if (CONTROL_CHARS.test(label) || LABEL_INVISIBLE.test(label)) return false;
+  // Code points, like the server's length(): an emoji counts once.
+  const length = Array.from(label.trim()).length;
   return length >= 1 && length <= max;
 };
 
-/** Editor rule: trimmed 1-40, no control or newline characters. */
+/** Editor rule: trimmed 1-40, no control, newline, bidi or zero-width characters. */
 export const validateCustomLinkLabel = (label: string): boolean =>
   labelWithin(label, CUSTOM_LINK_LABEL_MAX);
 

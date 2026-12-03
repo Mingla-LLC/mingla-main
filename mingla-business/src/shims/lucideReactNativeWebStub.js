@@ -152,14 +152,6 @@ const createLucideIcon = iconOf(
 //   Youtube          packages/brand-rendering/PublicBrandPage.tsx (#2534 — social chip)
 //   (X above is shared: PublicBrandPage's X/Twitter chip resolves the same entry.)
 //
-//   ArrowUpRight     packages/brand-rendering/CustomLinksBlock.tsx (#4737 — link row arrow)
-//   Link2            packages/brand-rendering/customLinkIcons.tsx (#4737 — link icon)
-//   MapPin           packages/brand-rendering/customLinkIcons.tsx (#4737 — map link icon)
-//   Newspaper        packages/brand-rendering/customLinkIcons.tsx (#4737 — newsletter icon)
-//   SquarePlay       packages/brand-rendering/customLinkIcons.tsx (#4737 — video link icon)
-//   (ChevronDown / ChevronUp, CalendarCheck, Music2, ShoppingBag and Ticket above
-//   are shared by the #4737 link rows and See more.)
-//
 //   HelpCircle       (fallback only — the always-real "unknown icon" affordance)
 const USED_ICONS = {
   // Issue #3429 — Ari activity/attachment failure glyph.
@@ -169,8 +161,6 @@ const USED_ICONS = {
   ),
   ArrowLeft: iconOf(require("lucide-react/dist/esm/icons/arrow-left.js")),
   ArrowUp: iconOf(require("lucide-react/dist/esm/icons/arrow-up.js")),
-  // #4737 — the brand's own links (About tab).
-  ArrowUpRight: iconOf(require("lucide-react/dist/esm/icons/arrow-up-right.js")),
   // Issue #2534 — packages/brand-rendering/PublicBrandPage.tsx (Threads chip).
   AtSign: iconOf(require("lucide-react/dist/esm/icons/at-sign.js")),
   BedDouble: iconOf(require("lucide-react/dist/esm/icons/bed-double.js")),
@@ -221,16 +211,13 @@ const USED_ICONS = {
   LayoutGrid: iconOf(require("lucide-react/dist/esm/icons/layout-grid.js")),
   // Issue #2534 — PublicBrandPage social chip.
   Linkedin: iconOf(require("lucide-react/dist/esm/icons/linkedin.js")),
-  Link2: iconOf(require("lucide-react/dist/esm/icons/link-2.js")),
   List: iconOf(require("lucide-react/dist/esm/icons/list.js")),
-  MapPin: iconOf(require("lucide-react/dist/esm/icons/map-pin.js")),
   Menu: iconOf(require("lucide-react/dist/esm/icons/menu.js")),
   MessageSquare: iconOf(
     require("lucide-react/dist/esm/icons/message-square.js"),
   ),
   // Issue #2534 — PublicBrandPage TikTok chip.
   Music2: iconOf(require("lucide-react/dist/esm/icons/music-2.js")),
-  Newspaper: iconOf(require("lucide-react/dist/esm/icons/newspaper.js")),
   Network: createLucideIcon("network", [
     [
       "rect",
@@ -274,7 +261,6 @@ const USED_ICONS = {
   ]),
   Sparkles: iconOf(require("lucide-react/dist/esm/icons/sparkles.js")),
   Square: iconOf(require("lucide-react/dist/esm/icons/square.js")),
-  SquarePlay: iconOf(require("lucide-react/dist/esm/icons/square-play.js")),
   // Issue #2534 — PublicBrandPage TICKETS kind badge.
   Ticket: iconOf(require("lucide-react/dist/esm/icons/ticket.js")),
   UtensilsCrossed: iconOf(

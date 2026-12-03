@@ -19,16 +19,14 @@ import {
   resolveTheme,
   type ThemeInput,
 } from "@mingla/offering-rendering";
-import { CustomLinkRow } from "@mingla/brand-rendering/CustomLinksBlock";
-import {
-  CUSTOM_LINK_LABEL_MAX,
-  isDuplicateCustomLink,
-  normalizeCustomLinkUrl,
-  socialPlatformForUrl,
-  validateCustomLinkLabel,
-  type CustomLinkSocialPlatform,
-  type CustomLinkUrlError,
+// #4737 rework (P1-1): types only. The rules and the public row arrive as
+// `kit`, the links feature's lazy chunk (customLinksLoader), loaded together
+// with this sheet; a static import would make two chunks share them.
+import type {
+  CustomLinkSocialPlatform,
+  CustomLinkUrlError,
 } from "@mingla/brand-rendering/customLinks";
+import type { CustomLinksModule } from "@mingla/brand-rendering/customLinksLoader";
 
 import { color, space, type } from "../../constants/designSystem";
 import type { BrandCustomLink } from "../../types/brand";
@@ -59,18 +57,21 @@ const PLATFORM_NAME: Record<CustomLinkSocialPlatform, string> = {
 
 /** The url's verdict: the normalised url, or the copy to show. */
 export const checkCustomLinkUrl = (
+  kit: Pick<CustomLinksModule, "normalizeCustomLinkUrl" | "isDuplicateCustomLink">,
   raw: string,
   otherUrls: ReadonlyArray<string>,
 ): { ok: true; url: string } | { ok: false; message: string } => {
-  const result = normalizeCustomLinkUrl(raw);
+  const result = kit.normalizeCustomLinkUrl(raw);
   if (!result.ok) return { ok: false, message: URL_ERROR_COPY[result.reason] };
-  if (isDuplicateCustomLink(result.url, otherUrls)) {
+  if (kit.isDuplicateCustomLink(result.url, otherUrls)) {
     return { ok: false, message: CUSTOM_LINK_DUPLICATE_COPY };
   }
   return { ok: true, url: result.url };
 };
 
 export interface BrandCustomLinkSheetProps {
+  /** The links feature's rules and public row (customLinksLoader). */
+  kit: CustomLinksModule;
   visible: boolean;
   /** null ⇒ Add; a link ⇒ Edit. */
   initial: BrandCustomLink | null;
@@ -85,6 +86,7 @@ export interface BrandCustomLinkSheetProps {
 }
 
 export const BrandCustomLinkSheet: React.FC<BrandCustomLinkSheetProps> = ({
+  kit,
   visible,
   initial,
   otherUrls,
@@ -106,10 +108,10 @@ export const BrandCustomLinkSheet: React.FC<BrandCustomLinkSheetProps> = ({
     [theme],
   );
 
-  const labelOk = validateCustomLinkLabel(label);
-  const urlVerdict = checkCustomLinkUrl(url, otherUrls);
+  const labelOk = kit.validateCustomLinkLabel(label);
+  const urlVerdict = checkCustomLinkUrl(kit, url, otherUrls);
   const canSubmit = labelOk && urlVerdict.ok;
-  const social = urlChecked && urlVerdict.ok ? socialPlatformForUrl(urlVerdict.url) : null;
+  const social = urlChecked && urlVerdict.ok ? kit.socialPlatformForUrl(urlVerdict.url) : null;
   const isEdit = initial !== null;
 
   const handleUrlBlur = (): void => {
@@ -186,18 +188,18 @@ export const BrandCustomLinkSheet: React.FC<BrandCustomLinkSheetProps> = ({
             variant="text"
             value={label}
             onChangeText={(next) => {
-              setLabel(next.slice(0, CUSTOM_LINK_LABEL_MAX));
+              setLabel(next.slice(0, kit.CUSTOM_LINK_LABEL_MAX));
               if (labelError !== null) setLabelError(null);
             }}
             onBlur={handleLabelBlur}
-            maxLength={CUSTOM_LINK_LABEL_MAX}
+            maxLength={kit.CUSTOM_LINK_LABEL_MAX}
             placeholder="Dinner menu"
             accessibilityLabel="Name people will see"
             error={labelError}
             testID="issue-4737-link-label"
           />
           <Text style={styles.counter} testID="issue-4737-link-label-counter">
-            {`${label.length} / ${CUSTOM_LINK_LABEL_MAX}`}
+            {`${label.length} / ${kit.CUSTOM_LINK_LABEL_MAX}`}
           </Text>
         </View>
         <View style={styles.field}>
@@ -234,7 +236,7 @@ export const BrandCustomLinkSheet: React.FC<BrandCustomLinkSheetProps> = ({
         <View style={styles.previewWrap}>
           <Text style={styles.fieldLabel}>Preview</Text>
           <View style={[styles.previewSurface, { backgroundColor: palette.page }]}>
-            <CustomLinkRow
+            <kit.CustomLinkRow
               link={{ label: previewLabel, url: previewUrl ?? "https://example.com" }}
               palette={palette}
               testID="issue-4737-link-preview"

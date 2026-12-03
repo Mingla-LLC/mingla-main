@@ -10,45 +10,96 @@
  * the server check `brands_custom_links_valid` is the final guard, and a save
  * it refuses is worded by `customLinksSaveErrorCopy` below.
  *
- * Reorder: every row has Move up / Move down buttons (44x44) and the same two
- * `accessibilityActions` for VoiceOver, TalkBack and keyboard. Drag and drop
- * is not built here (see the #4737 implementation report).
+ * Reorder (Seth, 3 Dec 2026: "Need drag reorder"): every row has a grip. A
+ * drag (PanResponder, so the same code runs on iOS, Android and
+ * react-native-web) lifts the row, the other rows slide out of its way, the
+ * page stops scrolling while the finger or mouse is down, and the drop
+ * commits the new order. Without a pointer the grip is the same control:
+ * ArrowUp / ArrowDown when it has keyboard focus (web), and its increment /
+ * decrement accessibility actions (VoiceOver / TalkBack swipe up / down).
+ * The pattern is #4522's TripDayDragHandle; it is re-stated here instead of
+ * imported because a static import from the trip editor would make both
+ * lazy chunks share it and Metro would hoist it into the web boot chunk.
  *
  * The Add / Edit sheet loads on demand (React.lazy) so the edit screen's boot
  * chunk stays flat.
  */
-import React, { Suspense, useCallback, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
   View,
   type AccessibilityActionEvent,
+  type LayoutChangeEvent,
 } from "react-native";
 import type { ThemeInput } from "@mingla/offering-rendering";
-import {
-  CUSTOM_LINK_MAX,
-  type CustomLinkSocialPlatform,
-} from "@mingla/brand-rendering/customLinks";
+// #4737 rework (P1-1): the limits come from their own tiny module and the
+// rules reach the sheet through the links feature's lazy chunk
+// (customLinksLoader), so nothing here pulls the rules into the boot chunk.
+import { CUSTOM_LINK_MAX } from "@mingla/brand-rendering/customLinkLimits";
+import type { CustomLinkSocialPlatform } from "@mingla/brand-rendering/customLinks";
+import { loadCustomLinks } from "@mingla/brand-rendering/customLinksLoader";
 
-import { color, radius, space, type } from "../../constants/designSystem";
+import { color, radius, shadow, space, type } from "../../constants/designSystem";
 import type { BrandCustomLink } from "../../types/brand";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 
-const loadBrandCustomLinkSheet = () => {
+type SheetModule = typeof import("./BrandCustomLinkSheet");
+const loadSheetModule = (): Promise<SheetModule> => {
   // Jest's Node VM does not enable native dynamic imports (the same split as
   // the shared brand page's bio disclosure). Expo replaces NODE_ENV on export
   // and drops this branch, so the app keeps the lazy chunk.
   if (process.env.NODE_ENV === "test") {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require("./BrandCustomLinkSheet") as typeof import("./BrandCustomLinkSheet");
-    return Promise.resolve({ default: mod.BrandCustomLinkSheet });
+    return Promise.resolve(require("./BrandCustomLinkSheet") as SheetModule);
   }
-  return import("./BrandCustomLinkSheet").then((m) => ({ default: m.BrandCustomLinkSheet }));
+  return import("./BrandCustomLinkSheet");
 };
-const LazyBrandCustomLinkSheet = React.lazy(loadBrandCustomLinkSheet);
+// The sheet and the links feature's chunk (rules + the public row for the
+// preview) load together; the sheet takes them as its `kit`.
+const LazyBrandCustomLinkSheet = React.lazy(() =>
+  Promise.all([loadSheetModule(), loadCustomLinks()]).then(([sheetModule, kit]) => {
+    const Sheet = sheetModule.BrandCustomLinkSheet;
+    const WithKit: React.FC<
+      Omit<React.ComponentProps<SheetModule["BrandCustomLinkSheet"]>, "kit">
+    > = (props) => <Sheet {...props} kit={kit} />;
+    return { default: WithKit };
+  }),
+);
+
+/** Space between link rows (styles.list gap); the drag maths needs it. */
+const ROW_GAP = space[2];
+
+/**
+ * Where a dragged row lands: it passes a neighbour once it has moved past
+ * half of that neighbour's height (the #4522 rule).
+ */
+export const linkDragTargetIndex = (
+  heights: ReadonlyArray<number>,
+  gap: number,
+  from: number,
+  dy: number,
+): number => {
+  let index = from;
+  let remaining = dy;
+  if (dy > 0) {
+    while (index < heights.length - 1 && remaining > (heights[index + 1] ?? 0) / 2) {
+      remaining -= (heights[index + 1] ?? 0) + gap;
+      index += 1;
+    }
+  } else if (dy < 0) {
+    while (index > 0 && -remaining > (heights[index - 1] ?? 0) / 2) {
+      remaining += (heights[index - 1] ?? 0) + gap;
+      index -= 1;
+    }
+  }
+  return index;
+};
 
 /** Rows that show before "See more" on the public page. */
 const PUBLIC_VISIBLE = 3;
@@ -113,6 +164,8 @@ export interface BrandCustomLinksSectionProps {
   onMoveToSocial: (platform: CustomLinkSocialPlatform, url: string) => void;
   /** The brand theme, so the sheet's preview is the exact public row. */
   theme?: ThemeInput | null;
+  /** True while a row is being dragged: the page must not scroll. */
+  onDragActiveChange?: (active: boolean) => void;
 }
 
 export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = ({
@@ -120,6 +173,7 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
   onChange,
   onMoveToSocial,
   theme = null,
+  onDragActiveChange,
 }) => {
   const [sheet, setSheet] = useState<SheetState>({ mode: "closed" });
   const [removed, setRemoved] = useState<{ link: BrandCustomLink; index: number } | null>(
@@ -176,6 +230,59 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
     [onMoveToSocial],
   );
 
+  // -- drag to reorder ------------------------------------------------------
+  const [drag, setDrag] = useState<{ index: number; dy: number } | null>(null);
+  const heightsRef = useRef<number[]>([]);
+  const shiftsRef = useRef<Animated.Value[]>([]);
+  const shiftFor = (index: number): Animated.Value => {
+    let value = shiftsRef.current[index];
+    if (value === undefined) {
+      value = new Animated.Value(0);
+      shiftsRef.current[index] = value;
+    }
+    return value;
+  };
+  const dragTarget =
+    drag === null ? null : linkDragTargetIndex(heightsRef.current, ROW_GAP, drag.index, drag.dy);
+  // The other rows slide out of the dragged row's way (spring, JS driver so
+  // react-native-web animates it too).
+  useEffect(() => {
+    const step = drag === null ? 0 : (heightsRef.current[drag.index] ?? 0) + ROW_GAP;
+    for (let i = 0; i < count; i += 1) {
+      let to = 0;
+      if (drag !== null && dragTarget !== null && i !== drag.index) {
+        if (drag.index < i && i <= dragTarget) to = -step;
+        else if (dragTarget <= i && i < drag.index) to = step;
+      }
+      Animated.spring(shiftFor(i), {
+        toValue: to,
+        useNativeDriver: false,
+        speed: 24,
+        bounciness: 4,
+      }).start();
+    }
+    // shiftFor is stable over the ref; the springs follow the target only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragTarget, drag === null ? -1 : drag.index, count]);
+  const startDrag = useCallback(
+    (index: number): void => {
+      setRemoved(null);
+      setDrag({ index, dy: 0 });
+      onDragActiveChange?.(true);
+    },
+    [onDragActiveChange],
+  );
+  const endDrag = useCallback(
+    (index: number, dy: number): void => {
+      const to = linkDragTargetIndex(heightsRef.current, ROW_GAP, index, dy);
+      for (const value of shiftsRef.current) value?.setValue(0);
+      setDrag(null);
+      onDragActiveChange?.(false);
+      if (to !== index) onChange(moveCustomLink(links, index, to));
+    },
+    [links, onChange, onDragActiveChange],
+  );
+
   const editing = sheet.mode === "edit" ? links[sheet.index] : undefined;
   const otherUrls = links
     .filter((_, i) => sheet.mode !== "edit" || i !== sheet.index)
@@ -195,18 +302,34 @@ export const BrandCustomLinksSection: React.FC<BrandCustomLinksSectionProps> = (
         </View>,
       );
     }
+    const dragging = drag !== null && drag.index === index;
     rows.push(
-      <LinkRow
+      <Animated.View
         key={`${index}:${link.url}`}
-        link={link}
-        index={index}
-        count={count}
-        onEdit={() => {
-          setRemoved(null);
-          setSheet({ mode: "edit", index });
+        onLayout={(e: LayoutChangeEvent) => {
+          heightsRef.current[index] = e.nativeEvent.layout.height;
         }}
-        onMove={move}
-      />,
+        style={
+          dragging
+            ? [styles.dragging, { transform: [{ translateY: drag.dy }, { scale: 1.02 }] }]
+            : { transform: [{ translateY: shiftFor(index) }] }
+        }
+        testID={`issue-4737-links-slot-${index + 1}`}
+      >
+        <LinkRow
+          link={link}
+          index={index}
+          count={count}
+          onEdit={() => {
+            setRemoved(null);
+            setSheet({ mode: "edit", index });
+          }}
+          onMove={move}
+          onDragStart={startDrag}
+          onDragMove={(i, dy) => setDrag({ index: i, dy })}
+          onDragEnd={endDrag}
+        />
+      </Animated.View>,
     );
   });
   if (removed !== null && removed.index >= count) {
@@ -318,57 +441,43 @@ interface LinkRowProps {
   count: number;
   onEdit: () => void;
   onMove: (from: number, to: number) => void;
+  onDragStart: (index: number) => void;
+  onDragMove: (index: number, dy: number) => void;
+  /** `dy` is the total vertical distance of the drag. */
+  onDragEnd: (index: number, dy: number) => void;
 }
 
-const LinkRow: React.FC<LinkRowProps> = ({ link, index, count, onEdit, onMove }) => {
-  const canUp = index > 0;
-  const canDown = index < count - 1;
-  const actions = [
-    ...(canUp ? [{ name: "moveUp", label: "Move up" }] : []),
-    ...(canDown ? [{ name: "moveDown", label: "Move down" }] : []),
-    { name: "activate", label: `Edit ${link.label}` },
-  ];
-  const onAction = (event: AccessibilityActionEvent): void => {
-    const name = event.nativeEvent.actionName;
-    if (name === "moveUp" && canUp) onMove(index, index - 1);
-    else if (name === "moveDown" && canDown) onMove(index, index + 1);
-    else if (name === "activate") onEdit();
-  };
+const LinkRow: React.FC<LinkRowProps> = ({
+  link,
+  index,
+  count,
+  onEdit,
+  onMove,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+}) => {
   const host = hostOf(link.url);
+  const step = (direction: -1 | 1): void => {
+    const to = index + direction;
+    if (to >= 0 && to < count) onMove(index, to);
+  };
   return (
-    <View
-      style={styles.row}
-      accessible
-      accessibilityLabel={`${link.label}, ${host}`}
-      accessibilityActions={actions}
-      onAccessibilityAction={onAction}
-      testID={`issue-4737-links-row-${index + 1}`}
-    >
-      <View style={styles.moveCol}>
-        <Pressable
-          onPress={() => onMove(index, index - 1)}
-          disabled={!canUp}
-          accessibilityRole="button"
-          accessibilityLabel={`Move ${link.label} up`}
-          accessibilityState={{ disabled: !canUp }}
-          style={[styles.moveBtn, !canUp && styles.moveBtnOff]}
-          testID={`issue-4737-links-up-${index + 1}`}
-        >
-          <Icon name="chevU" size={16} color={color.text2} />
-        </Pressable>
-        <Pressable
-          onPress={() => onMove(index, index + 1)}
-          disabled={!canDown}
-          accessibilityRole="button"
-          accessibilityLabel={`Move ${link.label} down`}
-          accessibilityState={{ disabled: !canDown }}
-          style={[styles.moveBtn, !canDown && styles.moveBtnOff]}
-          testID={`issue-4737-links-down-${index + 1}`}
-        >
-          <Icon name="chevD" size={16} color={color.text2} />
-        </Pressable>
-      </View>
-      <View style={styles.rowCopy}>
+    <View style={styles.row} testID={`issue-4737-links-row-${index + 1}`}>
+      <LinkDragGrip
+        label={link.label}
+        index={index}
+        count={count}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+        onStep={step}
+      />
+      <View
+        style={styles.rowCopy}
+        accessible
+        accessibilityLabel={`${link.label}, ${host}`}
+      >
         <Text style={styles.rowLabel} numberOfLines={1}>
           {link.label}
         </Text>
@@ -386,6 +495,93 @@ const LinkRow: React.FC<LinkRowProps> = ({ link, index, count, onEdit, onMove })
         <Icon name="edit" size={18} color={color.text1} />
       </Pressable>
     </View>
+  );
+};
+
+interface LinkDragGripProps {
+  label: string;
+  index: number;
+  count: number;
+  onDragStart: (index: number) => void;
+  onDragMove: (index: number, dy: number) => void;
+  onDragEnd: (index: number, dy: number) => void;
+  /** Keyboard / screen-reader step: -1 = up one place, +1 = down one place. */
+  onStep: (direction: -1 | 1) => void;
+}
+
+/**
+ * The grip (the #4522 TripDayDragHandle pattern). A drag reports how far it
+ * moved; the list decides where the row lands. The same move without a
+ * pointer: ArrowUp / ArrowDown on the focused grip (web), increment /
+ * decrement (VoiceOver / TalkBack).
+ */
+const LinkDragGrip: React.FC<LinkDragGripProps> = ({
+  label,
+  index,
+  count,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onStep,
+}) => {
+  const single = count < 2;
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => !single,
+        onMoveShouldSetPanResponder: () => !single,
+        // The list sits in the edit page's scroll view; once a drag starts it
+        // keeps the touch (and the page stops scrolling, see onDragStart).
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: () => onDragStart(index),
+        onPanResponderMove: (_e, g) => onDragMove(index, g.dy),
+        onPanResponderRelease: (_e, g) => onDragEnd(index, g.dy),
+        onPanResponderTerminate: (_e, g) => onDragEnd(index, g.dy),
+      }),
+    [single, index, onDragStart, onDragMove, onDragEnd],
+  );
+  const actions = [
+    ...(index > 0 ? [{ name: "decrement", label: "Move up" }] : []),
+    ...(index < count - 1 ? [{ name: "increment", label: "Move down" }] : []),
+  ];
+  return (
+    <Pressable
+      {...responder.panHandlers}
+      accessibilityRole="adjustable"
+      accessibilityLabel={`Reorder ${label}`}
+      accessibilityHint="Drag, or swipe up or down, to move this link"
+      accessibilityValue={{ text: `${index + 1} of ${count}` }}
+      accessibilityActions={actions}
+      onAccessibilityAction={(e: AccessibilityActionEvent) => {
+        if (e.nativeEvent.actionName === "increment") onStep(1);
+        else if (e.nativeEvent.actionName === "decrement") onStep(-1);
+      }}
+      // react-native-web passes onKeyDown through; native ignores it.
+      {...({
+        onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            onStep(-1);
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            onStep(1);
+          }
+        },
+      } as object)}
+      disabled={single}
+      hitSlop={4}
+      style={[styles.grip, single ? styles.gripOff : null]}
+      testID={`issue-4737-links-grip-${index + 1}`}
+    >
+      <View style={styles.gripDots}>
+        {[0, 1, 2].map((row) => (
+          <View key={row} style={styles.gripDotRow}>
+            <View style={styles.gripDot} />
+            <View style={styles.gripDot} />
+          </View>
+        ))}
+      </View>
+    </Pressable>
   );
 };
 
@@ -451,18 +647,33 @@ const styles = StyleSheet.create({
     paddingLeft: space[1],
     paddingRight: space[1],
   },
-  moveCol: {
-    flexDirection: "row",
-  },
-  moveBtn: {
+  grip: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.xs,
   },
-  moveBtnOff: {
+  gripOff: {
     opacity: 0.3,
+  },
+  gripDots: {
+    gap: 3,
+  },
+  gripDotRow: {
+    flexDirection: "row",
+    gap: 3,
+  },
+  gripDot: {
+    width: 4,
+    height: 4,
+    borderRadius: radius.full,
+    backgroundColor: color.text3,
+  },
+  dragging: {
+    ...shadow.menu,
+    zIndex: 10,
+    opacity: 0.95,
   },
   rowCopy: {
     flex: 1,

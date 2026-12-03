@@ -2,15 +2,18 @@
 // same stroke icon set the brand page's social row already uses
 // (lucide-react-native, a peer dependency of this package), so no new icon
 // library and one stroke style across socials and links.
+// #4737 rework (P1-1): only glyphs the business-web lucide shim already
+// carries, because that shim's icon map is eager boot code (each new glyph
+// there costs boot bytes on every guest page).
 import React from "react";
 import {
   CalendarCheck,
-  Link2,
-  MapPin,
+  FileText,
+  Flag,
+  Globe2,
   Music2,
-  Newspaper,
+  Play,
   ShoppingBag,
-  SquarePlay,
   Ticket,
 } from "lucide-react-native";
 import type { LucideIcon } from "lucide-react-native";
@@ -21,11 +24,11 @@ const ICONS: Record<CustomLinkIconKind, LucideIcon> = {
   music: Music2,
   ticket: Ticket,
   booking: CalendarCheck,
-  video: SquarePlay,
+  video: Play,
   shop: ShoppingBag,
-  newsletter: Newspaper,
-  map: MapPin,
-  link: Link2,
+  newsletter: FileText,
+  map: Flag,
+  link: Globe2,
 };
 
 export interface CustomLinkIconProps {

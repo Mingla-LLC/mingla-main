@@ -9,7 +9,7 @@
 //
 // `CustomLinkRow` is exported so the Host editor's sheet previews the exact
 // public row. Palette tokens only: every brand theme, dark or light, works.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   LayoutAnimation,
@@ -23,12 +23,17 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react-native";
+import { ArrowUp, ChevronDown, ChevronUp } from "lucide-react-native";
 import type { ThemePalette } from "@mingla/offering-rendering";
 import { themeTextAccent } from "@mingla/offering-rendering/themePalette";
 
-import type { CustomLink } from "./customLinks";
+import { readCustomLinks, type CustomLink } from "./customLinks";
 import { CustomLinkIcon } from "./customLinkIcons";
+
+// #4737 rework — this module is the links feature's lazy chunk (loaded only
+// through customLinksLoader.ts). The rules ride along so the Host editor and
+// tap handler reach them through the same chunk instead of a second import.
+export * from "./customLinks";
 
 /** Rows shown before "See more". */
 export const CUSTOM_LINKS_VISIBLE = 3;
@@ -105,8 +110,14 @@ export const CustomLinkRow = React.forwardRef<View, CustomLinkRowProps>(
         >
           {link.label}
         </Text>
-        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-          <ArrowUpRight size={16} color={palette.tertiaryText} strokeWidth={2} />
+        {/* An up-right arrow: the shim's ArrowUp turned 45 degrees (no new
+            boot glyph, #4737 P1-1). */}
+        <View
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          style={styles.arrowUpRight}
+        >
+          <ArrowUp size={16} color={palette.tertiaryText} strokeWidth={2} />
         </View>
       </Pressable>
     );
@@ -114,7 +125,8 @@ export const CustomLinkRow = React.forwardRef<View, CustomLinkRowProps>(
 );
 
 export interface CustomLinksBlockProps {
-  links: CustomLink[];
+  /** `brands.custom_links` as stored; read defensively here. */
+  raw: unknown;
   palette: ThemePalette;
   /** Called with the link and its 1-based position. */
   onOpen: (link: CustomLink, position: number) => void;
@@ -133,11 +145,12 @@ const focusRow = (node: View | null): void => {
 };
 
 export const CustomLinksBlock: React.FC<CustomLinksBlockProps> = ({
-  links,
+  raw,
   palette,
   onOpen,
   resetKey,
 }: CustomLinksBlockProps) => {
+  const links = useMemo<CustomLink[]>(() => readCustomLinks(raw), [raw]);
   const [expanded, setExpanded] = useState(false);
   const [paneWidth, setPaneWidth] = useState(0);
   const firstHiddenRef = useRef<View | null>(null);
@@ -210,7 +223,7 @@ export const CustomLinksBlock: React.FC<CustomLinksBlockProps> = ({
         style={twoColumns ? styles.gridTwo : styles.gridOne}
         testID={twoColumns ? "issue-4737-custom-links-two-columns" : "issue-4737-custom-links-one-column"}
       >
-        {shown.map((link, index) => (
+        {shown.map((link: CustomLink, index: number) => (
           <CustomLinkRow
             key={`${index}:${link.url}`}
             ref={index === CUSTOM_LINKS_VISIBLE ? firstHiddenRef : undefined}
@@ -295,6 +308,9 @@ const styles = StyleSheet.create({
     outlineStyle: "solid",
     outlineOffset: 3,
   } as ViewStyle,
+  arrowUpRight: {
+    transform: [{ rotate: "45deg" }],
+  },
   iconTile: {
     width: 36,
     height: 36,

@@ -8,6 +8,7 @@ const modules = path.join(businessRoot, "node_modules");
 
 module.exports = {
   rootDir: businessRoot,
+  roots: [businessRoot, path.join(businessRoot, "..", "packages", "brand-rendering")],
   preset: "react-native",
   transform: {
     "^.+\\.(js|jsx|ts|tsx)$": [
@@ -17,6 +18,8 @@ module.exports = {
   },
   testMatch: [
     "**/src/components/brand/__tests__/issue_4737_brand_custom_links_editor.render.test.tsx",
+    // #4737 rework — the lazy links block under the native renderer.
+    "**/packages/brand-rendering/__tests__/issue_4737_custom_links_native.render.test.tsx",
   ],
   transformIgnorePatterns: [
     "node_modules/(?!(jest-)?react-native|@react-native|@react-native-community|test-renderer|react-clone-referenced-element|@react-native-async-storage|expo|@expo|react-native-safe-area-context|react-native-reanimated|react-native-svg)",
@@ -24,6 +27,7 @@ module.exports = {
   modulePaths: [modules],
   moduleNameMapper: {
     "^@mingla/brand-rendering/(.+)$": path.join(businessRoot, "..", "packages", "brand-rendering", "$1"),
+    "^@mingla/offering-rendering/(.+)$": path.join(businessRoot, "..", "packages", "offering-rendering", "$1"),
     "^react$": path.join(modules, "react"),
     "^react/(.*)$": path.join(modules, "react", "$1"),
     "^react-native$": path.join(modules, "react-native"),

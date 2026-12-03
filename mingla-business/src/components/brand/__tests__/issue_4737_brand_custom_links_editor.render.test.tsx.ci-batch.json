@@ -12,7 +12,7 @@
     ],
     "steps": [
       {
-        "name": "Edit brand Your links section and sheet (RN preset render)",
+        "name": "Edit brand Your links section, sheet and drag reorder; lazy links block on native (RN preset render)",
         "cwd": "mingla-business",
         "run": "npx jest --config src/components/brand/__tests__/jest.issue4737.render.cjs --runInBand",
         "commandId": "assert:issue-4737-brand-custom-links-editor-render:01",
@@ -39,7 +39,8 @@
     "isolation": "clean-worktree",
     "expectedFiles": [
       "mingla-business/src/components/brand/__tests__/issue_4737_brand_custom_links_editor.render.test.tsx",
-      "mingla-business/src/components/brand/__tests__/jest.issue4737.render.cjs"
+      "mingla-business/src/components/brand/__tests__/jest.issue4737.render.cjs",
+      "packages/brand-rendering/__tests__/issue_4737_custom_links_native.render.test.tsx"
     ],
     "externalReferenceFiles": [],
     "requiredContext": "CI batch: business-node22-ignore-scripts",

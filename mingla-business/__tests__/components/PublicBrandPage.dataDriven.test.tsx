@@ -43,7 +43,10 @@ describe("META-ORCH-0972 Sub-C / ORCH-1155 PublicBrandPage data-driven tabs (sha
     // reversed #4420 D-B2: About is the default tab on every surface again, with
     // or without upcoming items (behaviour proof:
     // packages/brand-rendering/__tests__/issue_4737_about_links.render.test.tsx A-1).
-    expect(sharedBrandPage).toContain('const activeTab: Tab = selectedTab ?? "about";');
+    expect(sharedBrandPage).toContain('const requestedTab: Tab = selectedTab ?? "about";');
+    expect(sharedBrandPage).toContain(
+      'const activeTab: Tab = visibleTabs.includes(requestedTab) ? requestedTab : "about";',
+    );
     expect(sharedBrandPage).not.toContain('hasUpcomingTab ? "upcoming" : "about"');
     expect(sharedBrandPage).toContain("const AboutTab");
     expect(sharedBrandPage).toContain("EmptyPane");

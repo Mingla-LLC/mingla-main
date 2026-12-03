@@ -20,6 +20,8 @@ import path from "path";
 
 import { describe, expect, jest, test } from "@jest/globals";
 
+import * as rules from "@mingla/brand-rendering/customLinks";
+
 import {
   BRAND_CUSTOM_LINK_TAPPED,
   handleBrandCustomLinkTap,
@@ -35,12 +37,14 @@ const tap = {
 
 const deps = (platform: string): BrandCustomLinkTapDeps & {
   capture: jest.Mock;
+  loadRules: jest.Mock;
   openBrowser: jest.Mock;
   openUrl: jest.Mock;
   warn: jest.Mock;
 } => ({
   platform,
   capture: jest.fn(),
+  loadRules: jest.fn(async () => rules),
   openBrowser: jest.fn(async () => ({ type: "opened" })),
   openUrl: jest.fn(async () => true),
   warn: jest.fn(),
@@ -60,11 +64,24 @@ describe("#4737 custom link tap (business adapter)", () => {
       surface: "buyer_web",
     });
     expect(BRAND_CUSTOM_LINK_TAPPED).toBe("brand_custom_link_tapped");
+    // One event name: the adapter's constant equals the shared rules' one.
+    expect(BRAND_CUSTOM_LINK_TAPPED).toBe(rules.BRAND_CUSTOM_LINK_TAPPED);
     const props = JSON.stringify(d.capture.mock.calls[0]);
     expect(props).not.toContain("Secret playlist");
     expect(props).not.toContain("token");
     expect(d.openBrowser).not.toHaveBeenCalled();
     expect(d.openUrl).not.toHaveBeenCalled();
+  });
+
+  test("T-1b web: a failed rules load is logged, never thrown or swallowed", async () => {
+    const d = deps("web");
+    d.loadRules.mockImplementation(async () => {
+      throw new Error("chunk failed");
+    });
+    await handleBrandCustomLinkTap(tap, d);
+    expect(d.capture).not.toHaveBeenCalled();
+    expect(d.warn).toHaveBeenCalledTimes(1);
+    expect(String(d.warn.mock.calls[0]?.[1])).toContain("chunk failed");
   });
 
   test("T-2 native opens the in-app browser at the exact url and sends no event", async () => {
@@ -98,6 +115,9 @@ describe("#4737 custom link tap (business adapter)", () => {
       "utf8",
     );
     expect(adapter).toContain("onOpenCustomLink: handleOpenCustomLink,");
+    // #4737 P1-1 — the rules reach the adapter only through the lazy owner.
+    expect(adapter).toContain("loadRules: loadCustomLinks,");
+    expect(adapter).not.toMatch(/from "@mingla\/brand-rendering\/customLinks"/);
     expect(adapter).toContain('import("expo-web-browser")');
     expect(adapter).toContain("openBrowserAsync(url)");
     const start = adapter.indexOf("const handleOpenCustomLink = useCallback(");

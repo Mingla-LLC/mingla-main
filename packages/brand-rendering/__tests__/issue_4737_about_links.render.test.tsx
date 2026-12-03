@@ -5,6 +5,9 @@
  *
  *   A-1 About is selected on open with upcoming items, and without;
  *   A-2 an explicit selection wins (Upcoming), and `initialTab` seeds it;
+ *   A-3 (rework, P3-5) an `initialTab` whose tab is not there yet (data still
+ *       loading) shows About, then opens that tab when its data arrives; a
+ *       guest's own pick of an emptied tab still falls back to About;
  *   L-0 0 valid links: no "Links" label, no box (invalid stored links dropped);
  *   L-2 2 links: 2 rows, no See more;
  *   L-6 6 links: 3 rows and "See more (3)"; tap → 6 rows and "See less"
@@ -130,6 +133,7 @@ type HostNode = {
 };
 type Tree = {
   root: { findAll: (predicate: (node: HostNode) => boolean) => HostNode[] };
+  update: (element: unknown) => void;
   unmount: () => void;
 };
 const TestRenderer = require("react-test-renderer") as {
@@ -299,6 +303,45 @@ describe("#4737 — About is the default tab", () => {
     expect(selectedTab(invisible)).toBe("about");
     invisible.unmount();
   });
+});
+
+test("A-3 a seeded initialTab waits for its data; a guest's emptied pick falls back", async () => {
+  const tree = await mount(props({ initialTab: "upcoming" }));
+  expect(selectedTab(tree)).toBe("about");
+  await TestRenderer.act(() => {
+    tree.update(
+      React.createElement(
+        PublicBrandPage as unknown as React.FC<PublicBrandPageProps>,
+        props({ initialTab: "upcoming", upcoming: [row("a")] }),
+      ),
+    );
+  });
+  expect(selectedTab(tree)).toBe("upcoming");
+  tree.unmount();
+
+  const picked = await mount(props({ upcoming: [row("a")] }));
+  await press(pressable(picked, "issue-4420-brand-tab-upcoming"));
+  expect(selectedTab(picked)).toBe("upcoming");
+  await TestRenderer.act(() => {
+    picked.update(
+      React.createElement(
+        PublicBrandPage as unknown as React.FC<PublicBrandPageProps>,
+        props({ upcoming: [] }),
+      ),
+    );
+  });
+  expect(selectedTab(picked)).toBe("about");
+  // Data coming back does not re-open the guest's emptied pick.
+  await TestRenderer.act(() => {
+    picked.update(
+      React.createElement(
+        PublicBrandPage as unknown as React.FC<PublicBrandPageProps>,
+        props({ upcoming: [row("b")] }),
+      ),
+    );
+  });
+  expect(selectedTab(picked)).toBe("about");
+  picked.unmount();
 });
 
 describe("#4737 — the brand's own links in About", () => {

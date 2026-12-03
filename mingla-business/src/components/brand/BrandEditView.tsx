@@ -432,6 +432,8 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
     }
   }, [brand, draft]);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  // #4737 — while a link row is dragged the page must not scroll.
+  const [linkDragActive, setLinkDragActive] = useState<boolean>(false);
   // #3208 — inline error on the Contact email field. Cleared as soon as the
   // organiser edits that field.
   const [contactEmailError, setContactEmailError] = useState<string | null>(
@@ -778,6 +780,7 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
 
         <ScrollView
           ref={scrollRef}
+          scrollEnabled={!linkDragActive}
           contentContainerStyle={[
             styles.scroll,
             { paddingBottom: space[7] + Math.max(insets.bottom, space[4]) },
@@ -1212,6 +1215,7 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
           <BrandCustomLinksSection
             links={draft.links?.custom ?? []}
             theme={draft.theme ?? null}
+            onDragActiveChange={setLinkDragActive}
             onChange={(custom) =>
               setDraft((current) =>
                 current === null

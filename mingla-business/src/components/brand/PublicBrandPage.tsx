@@ -27,7 +27,7 @@ import {
   enquiryVenueFromSummary,
 } from "@mingla/brand-rendering/enquiry/enquiryPageData";
 import { captureWeb } from "../../analytics/webAnalytics";
-import { readCustomLinks } from "@mingla/brand-rendering/customLinks";
+import { loadCustomLinks } from "@mingla/brand-rendering/customLinksLoader";
 import { handleBrandCustomLinkTap } from "./brandCustomLinkTap";
 import { recordShareDestination } from "../../analytics/shareDestination";
 import {
@@ -390,10 +390,9 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
   // #4737 — a tap on one of the brand's own links. Web records the tap (the
   // renderer's anchor opens it); native opens the in-app browser. Never the
   // website CTA counts (see brandCustomLinkTap.ts).
-  const customLinkCount = useMemo(
-    () => readCustomLinks(brand.links?.custom).length,
-    [brand.links?.custom],
-  );
+  // The stored count (the server check keeps stored links valid). The rules
+  // are not imported here: they live in the links feature's lazy chunk.
+  const customLinkCount = brand.links?.custom?.length ?? 0;
   const handleOpenCustomLink = useCallback(
     (link: { label: string; url: string }, position: number): void => {
       void handleBrandCustomLinkTap(
@@ -406,6 +405,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
         {
           platform: Platform.OS,
           capture: captureWeb,
+          loadRules: loadCustomLinks,
           openBrowser: async (url: string) => {
             const WebBrowser = await import("expo-web-browser");
             return WebBrowser.openBrowserAsync(url);

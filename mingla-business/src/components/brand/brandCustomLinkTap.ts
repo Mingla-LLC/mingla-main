@@ -15,14 +15,17 @@
  * (captureOfferingCta "website" / recordShareDestination "website"): those
  * counts stay the brand's own website only, so Insights stays truthful.
  */
-import {
-  BRAND_CUSTOM_LINK_TAPPED,
-  customLinkTapProps,
-} from "@mingla/brand-rendering/customLinks";
+// #4737 rework (P1-1) — types only: the rules arrive through the links
+// feature's lazy chunk (`loadRules`), never a static import on business web.
+import type { CustomLinksModule } from "@mingla/brand-rendering/customLinksLoader";
+
+export const BRAND_CUSTOM_LINK_TAPPED = "brand_custom_link_tapped";
 
 export interface BrandCustomLinkTapDeps {
   platform: string;
   capture: (event: string, props: Record<string, unknown>) => void;
+  /** The links feature's chunk (already loaded when a row was tapped). */
+  loadRules: () => Promise<Pick<CustomLinksModule, "customLinkTapProps">>;
   openBrowser: (url: string) => Promise<unknown>;
   openUrl: (url: string) => Promise<unknown>;
   warn: (message: string, detail: string) => void;
@@ -36,8 +39,6 @@ export interface BrandCustomLinkTap {
   linkCount: number;
 }
 
-export { BRAND_CUSTOM_LINK_TAPPED };
-
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -46,6 +47,14 @@ export const handleBrandCustomLinkTap = async (
   deps: BrandCustomLinkTapDeps,
 ): Promise<void> => {
   if (deps.platform === "web") {
+    let rules: Pick<CustomLinksModule, "customLinkTapProps">;
+    try {
+      rules = await deps.loadRules();
+    } catch (error: unknown) {
+      deps.warn("[public-brand] could not record custom link tap", message(error));
+      return;
+    }
+    const { customLinkTapProps } = rules;
     deps.capture(
       BRAND_CUSTOM_LINK_TAPPED,
       { ...customLinkTapProps({

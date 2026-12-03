@@ -136,8 +136,10 @@ import { BrandOfferingCard } from "./BrandOfferingCard";
 import { GlassTabs, type GlassTabNode } from "./GlassTabs";
 import { AccentLucideIcon } from "@mingla/offering-rendering/LucideIcons";
 // #4737 — the brand's own links in the About tab (one rules module).
-import { readCustomLinks, type CustomLink } from "./customLinks";
-import { CustomLinksBlock } from "./CustomLinksBlock";
+// #4737 rework — the links block loads only when a brand has links, through
+// the feature's ONE lazy owner (see customLinksLoader.ts). Type import only.
+import type { CustomLink } from "./customLinks";
+import { loadCustomLinks } from "./customLinksLoader";
 
 // #3426 — "past" is the date-decided Past tab (all four kinds). Happening now is
 // NOT a tab: it is a distinct block at the top of the Upcoming tab.
@@ -170,6 +172,9 @@ const loadMeasuredTextDisclosure = () => {
   }));
 };
 const DeferredMeasuredTextDisclosure = React.lazy(loadMeasuredTextDisclosure);
+const LazyCustomLinksBlock = React.lazy(() =>
+  loadCustomLinks().then((module) => ({ default: module.CustomLinksBlock })),
+);
 
 type Surface = ReturnType<typeof offeringSurfaceStyles>;
 
@@ -425,9 +430,13 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
   // default on every surface; a guest's pick wins while its tab is visible; a
   // future initial-tab prop or ?tab= link seeds selectedTab.
   const [selectedTab, setActiveTab] = useState<Tab | null>(initialTab ?? null);
+  // #4737 rework (P3-5) — a seeded `initialTab` waits for its tab to appear
+  // (data may still be loading); only a guest's own pick is dropped when its
+  // tab empties. The tab shown is the request when visible, else About.
+  const guestPickedTab = useRef<boolean>(false);
   const hasUpcomingTab =
     happeningNow.length > 0 || upcoming.length > 0 || upcomingHasMore;
-  const activeTab: Tab = selectedTab ?? "about";
+  const requestedTab: Tab = selectedTab ?? "about";
   const [muted, setMuted] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const toggleMute = (): void => setMuted((v) => !v);
@@ -517,7 +526,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
     const ended = previous.filter(
       (event: PublicBrandEvent) => !remainingIds.has(event.id),
     );
-    if (ended.length > 0 && activeTab === "events") {
+    if (ended.length > 0 && requestedTab === "events") {
       if (upcomingEvents.length === 0) {
         setActiveTab("about");
         setFocusTabRequest({ tab: "about", token: Date.now() });
@@ -549,7 +558,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
       });
     }
     previousCurrentEvents.current = upcomingEvents;
-  }, [activeTab, upcomingEvents]);
+  }, [requestedTab, upcomingEvents]);
   const upcomingTrips = useMemo(
     () =>
       trips
@@ -614,10 +623,16 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
     venuesLoadState,
   ]);
 
-  // State-guard: if the picked offering bucket empties (or `initialTab` names
-  // a tab that is not visible), fall back to About.
+  const activeTab: Tab = visibleTabs.includes(requestedTab) ? requestedTab : "about";
+
+  // State-guard: if a guest's picked offering bucket empties, fall back to
+  // About. A seeded `initialTab` is kept until its tab appears (see above).
   useEffect(() => {
-    if (selectedTab !== null && !visibleTabs.includes(selectedTab)) {
+    if (
+      selectedTab !== null &&
+      guestPickedTab.current &&
+      !visibleTabs.includes(selectedTab)
+    ) {
       setActiveTab(null);
     }
   }, [selectedTab, visibleTabs]);
@@ -700,14 +715,15 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
 
   const onExternal = callbacks.onOpenExternal ?? openUrl;
 
-  // #4737 — the brand's own links, read defensively (bad stored entries are
-  // dropped from display, never "fixed"). Native: the host opens the url (or
-  // onExternal when the host passes no handler). Web: the row is an anchor
-  // with target=_blank, so only the host's handler (analytics) runs.
-  const customLinks = useMemo<CustomLink[]>(
-    () => readCustomLinks(brand.links?.custom),
-    [brand.links?.custom],
-  );
+  // #4737 — the brand's own links. The block (loaded on demand) reads them
+  // defensively: bad stored entries are dropped from display, never "fixed".
+  // Here only "does the brand hold any" decides whether to load it; the
+  // server check (brands_custom_links_valid) keeps stored entries valid.
+  // Native: the host opens the url (or onExternal when the host passes no
+  // handler). Web: the row is an anchor with target=_blank, so only the
+  // host's handler (analytics) runs.
+  const customLinksRaw: unknown = brand.links?.custom;
+  const hasCustomLinks = Array.isArray(customLinksRaw) && customLinksRaw.length > 0;
   const handleOpenCustomLink = (link: CustomLink, position: number): void => {
     if (callbacks.onOpenCustomLink !== undefined) {
       callbacks.onOpenCustomLink(link, position);
@@ -865,6 +881,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
   ) : null;
 
   const handleTabSelect = (tab: Tab): void => {
+    guestPickedTab.current = true;
     setActiveTab(tab);
     if (tab === "reservations") {
       callbacks.onReservationsTabViewed?.();
@@ -976,13 +993,15 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
         brand={brand}
         theme={resolvedTheme}
         palette={palette}
-        customLinks={customLinks}
+        customLinksRaw={customLinksRaw}
+        hasCustomLinks={hasCustomLinks}
         onOpenCustomLink={handleOpenCustomLink}
         upcomingPreview={aboutUpcomingPreview}
         upcomingCount={countForTab("upcoming")}
         onSeeAllUpcoming={
           hasUpcomingTab
             ? () => {
+                guestPickedTab.current = true;
                 setActiveTab("upcoming");
                 setFocusTabRequest({ tab: "upcoming", token: Date.now() });
               }
@@ -2264,7 +2283,8 @@ interface AboutTabProps {
   brand: PublicBrand;
   theme: ResolvedTheme;
   palette: ThemePalette;
-  customLinks: CustomLink[];
+  customLinksRaw: unknown;
+  hasCustomLinks: boolean;
   onOpenCustomLink: (link: CustomLink, position: number) => void;
   upcomingPreview: PublicBrandUpcoming[];
   upcomingCount: number | undefined;
@@ -2281,7 +2301,8 @@ const AboutTab: React.FC<AboutTabProps> = ({
   brand,
   theme,
   palette,
-  customLinks,
+  customLinksRaw,
+  hasCustomLinks,
   onOpenCustomLink,
   upcomingPreview,
   upcomingCount,
@@ -2299,7 +2320,7 @@ const AboutTab: React.FC<AboutTabProps> = ({
       ? brand.bio.trim()
       : null;
 
-  if (tagline === null && bio === null && customLinks.length === 0) {
+  if (tagline === null && bio === null && !hasCustomLinks) {
     const peekRows = upcomingPreview.slice(0, ABOUT_PEEK_ROWS);
     const hasPeek = peekRows.length > 0;
     return (
@@ -2363,12 +2384,16 @@ const AboutTab: React.FC<AboutTabProps> = ({
         </Text>
       ) : null}
       {bio !== null ? <ClampedBio text={bio} palette={palette} /> : null}
-      <CustomLinksBlock
-        links={customLinks}
-        palette={palette}
-        onOpen={onOpenCustomLink}
-        resetKey={brand.id}
-      />
+      {hasCustomLinks ? (
+        <React.Suspense fallback={null}>
+          <LazyCustomLinksBlock
+            raw={customLinksRaw}
+            palette={palette}
+            onOpen={onOpenCustomLink}
+            resetKey={brand.id}
+          />
+        </React.Suspense>
+      ) : null}
     </View>
   );
 };
