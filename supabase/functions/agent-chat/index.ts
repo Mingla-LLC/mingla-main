@@ -214,6 +214,11 @@ import {
   parseAriUiCapabilities,
 } from "../_shared/ariRendition.ts";
 import {
+  EVENT_CARD_TOOLS,
+  eventTitleLookup,
+  selectAnsweringRead,
+} from "../_shared/ariEventCards.ts";
+import {
   ARI_BATCH_DECLARATION,
   ARI_BATCH_TOOL,
   ariBatchArgsIssue,
@@ -7336,27 +7341,31 @@ ${boundedAgentContext}
         });
         if (offer.response) return offer.response;
       }
-      const lastSuccessfulObservation = [...loopResult.observations].reverse()
-        .find((observation) =>
-          !observation.error && observation.result !== undefined
-        );
-      const shapedLoopRendition = w3ShapesOn && lastSuccessfulObservation
+      // #4599 (I-ARI-ONE-CARD-FROM-ANSWERING-READ): the card comes from the
+      // read that answered the turn, never simply the last one. The two event
+      // cards apply with shapes on or off; everything else is as before.
+      const loopAnswerRead = selectAnsweringRead(loopResult.observations);
+      const loopEventCard = !launchPlan && loopAnswerRead !== null &&
+        EVENT_CARD_TOOLS.has(loopAnswerRead.tool);
+      const shapedLoopRendition = (w3ShapesOn || loopEventCard) &&
+          loopAnswerRead
         ? buildToolReadRendition({
-          toolName: lastSuccessfulObservation.tool,
-          result: lastSuccessfulObservation.result,
+          toolName: loopAnswerRead.tool,
+          result: loopAnswerRead.result,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
           shapesEnabled: true,
           preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
             .test(semanticMessage),
           currency: activeBrand?.default_currency ?? null,
+          eventTitles: eventTitleLookup(loopResult.observations, mergedHistory),
         })
         : null;
       const loopRendition = websiteSetupPresentation
         ? websiteSetupPresentation.rendition
         : websiteSetupBoundary
         ? null
-        : w3ShapesOn && !launchPlan
+        : loopEventCard || w3ShapesOn && !launchPlan
         ? (shapedLoopRendition?.blocks.length ? shapedLoopRendition : null)
         : buildAgentRunRendition({
           renditionId: `run:${body.client_turn_id}`,
@@ -8811,6 +8820,7 @@ ${boundedAgentContext}
           // or end on the event-list card.
           let answerTool = tool;
           let answerArgs = gemini.toolCall.args;
+          let secondReadRan = false;
           let answerResult = result;
           let answerFollowup = followup;
           let answerTextOverride: string | null = null;
@@ -8942,6 +8952,7 @@ ${boundedAgentContext}
               answerTool = secondTool;
               answerArgs = secondArgs;
               answerResult = secondResult;
+              secondReadRan = true;
               if (secondRead.fromModel && modelSecondCall) {
                 const finalContents: GeminiContentMessage[] = [
                   ...followupContents,
@@ -9082,6 +9093,23 @@ ${boundedAgentContext}
             );
             break readTurn;
           }
+          // #4599 (I-ARI-ONE-CARD-FROM-ANSWERING-READ): every read of this
+          // turn, in order. The card, the reply repair and the structured
+          // result come from the read that answered (selectAnsweringRead), not
+          // simply the last one; the claim check sees every read.
+          const turnReads = [
+            { tool: tool.name, args: gemini.toolCall.args, result },
+            ...(secondReadRan
+              ? [{
+                tool: answerTool.name,
+                args: answerArgs,
+                result: answerResult,
+              }]
+              : []),
+          ];
+          const answeringRead = selectAnsweringRead(turnReads);
+          const repairRead = answeringRead ?? turnReads[turnReads.length - 1];
+          const turnEventTitles = eventTitleLookup(turnReads, mergedHistory);
           let answerText = answerTextOverride ??
             answerFollowup?.textResponse ?? "";
           let answerIssue = checkAnswerShape({
@@ -9150,12 +9178,14 @@ ${boundedAgentContext}
             }
           }
           if (answerIssue) {
-            answerText = answerTool.name === "get_event_settings"
-              ? deterministicEventSettingsAnswer(answerResult)
+            answerText = repairRead.tool === "get_event_settings"
+              ? deterministicEventSettingsAnswer(repairRead.result)
               : deterministicReadAnswer(
-                answerTool.name,
-                answerResult,
+                repairRead.tool,
+                repairRead.result,
                 activeBrand?.name ?? null,
+                new Date(),
+                turnEventTitles,
               );
           }
           // #3355 rework 2 (I-ARI-CLAIM-MATCHES-RECEIPT, structural): the
@@ -9175,12 +9205,12 @@ ${boundedAgentContext}
               brandRole: activeBrand?.role ?? null,
               intent: intentResult.read,
               intentFromModel: intentResult.source === "model",
-              observations: [{
-                tool: answerTool.name,
-                args: answerArgs,
-                result: answerResult,
+              observations: turnReads.map((read) => ({
+                tool: read.tool,
+                args: read.args,
+                result: read.result,
                 elapsedMs: 0,
-              }],
+              })),
               turnStartedAt,
               meter: turnMeter,
               onVerification: emitTurnVerification,
@@ -9189,18 +9219,14 @@ ${boundedAgentContext}
           // #4599: after the claim check, a reply with no fact left in it
           // (empty, filler or only an offer) becomes the read's own answer.
           // #4599: when the turn read one named event and then a lookup, the
-          // reply is repaired from (and names) the event read, not the lookup.
-          const eventRead = ARI_EVENT_SCOPED_READS.has(answerTool.name)
-            ? { toolName: answerTool.name, result: answerResult }
-            : ARI_EVENT_SCOPED_READS.has(tool.name)
-            ? { toolName: tool.name, result }
-            : { toolName: answerTool.name, result: answerResult };
+          // reply is repaired from (and names) the answering read.
           const text = repairReadReply({
             text: checkedAnswerText,
-            toolName: eventRead.toolName,
-            result: eventRead.result,
+            toolName: repairRead.tool,
+            result: repairRead.result,
             brandName: activeBrand?.name ?? null,
             emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
+            eventTitles: turnEventTitles,
           });
           await assertAttemptRunning(
             serviceClient,
@@ -9217,14 +9243,15 @@ ${boundedAgentContext}
           const resumedText = resumePrompt
             ? `${text}\n\nBack to your event plan: ${resumePrompt}`
             : text;
-          const structuredResult =
-            answerResult !== null && typeof answerResult === "object" &&
-              !Array.isArray(answerResult)
-              ? answerResult as Record<string, unknown>
-              : { result: answerResult };
-          const rendition = buildToolReadRendition({
-            toolName: answerTool.name,
-            result: answerResult,
+          const structuredResult = repairRead.result !== null &&
+              typeof repairRead.result === "object" &&
+              !Array.isArray(repairRead.result)
+            ? repairRead.result as Record<string, unknown>
+            : { result: repairRead.result };
+          const rendition = answeringRead && buildToolReadRendition({
+            toolName: answeringRead.tool,
+            result: answeringRead.result,
+            eventTitles: turnEventTitles,
             capabilities: ariUiCapabilities,
             showBrandReadiness: Boolean(
               turnRoute.flow.readiness ||

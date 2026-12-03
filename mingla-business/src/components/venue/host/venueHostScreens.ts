@@ -63,3 +63,7 @@ export {
 export { TillPinSection } from "../../team/TillPinSection";
 // The hotel venue header reads the same inventory the Rooms module shows.
 export { getStayInventory } from "../../../services/stayInventoryService";
+// #4691 — the QR codes sheet's search (VenueSpotsSheet is its own lazy chunk;
+// reaching its search through this owner keeps the room matcher in one chunk,
+// never hoisted into `__common`).
+export { filterQrSpots, qrSpotChips, qrSpotCountLine } from "../qrSpotSearch";

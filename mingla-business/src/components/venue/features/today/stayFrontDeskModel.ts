@@ -9,6 +9,13 @@ import type {
   FrontDeskGuest,
   StayFrontDeskDay,
 } from "../../../../services/stayFrontDeskService";
+import {
+  isExactRoomMatch,
+  normalizeRoomSearch,
+  rankRoomMatches,
+  roomNameMatches,
+  roomSearchTokens,
+} from "../../../stay/stayRoomMatch";
 
 /** One stable key per room of a room line. */
 export function frontDeskKey(g: Pick<FrontDeskGuest, "lineId" | "ordinal">): string {
@@ -81,16 +88,69 @@ export function frontDeskTiles(day: StayFrontDeskDay): Array<{ key: string; labe
   ];
 }
 
-/** Check-in's search: name or booking reference, over arrivals and guests in house. */
+export type FrontDeskMatchWhy = "Name" | "Code" | "Room";
+
+/** Why one guest matches the check-in search, or null when it does not. */
+export function frontDeskMatchWhy(g: FrontDeskGuest, query: string): FrontDeskMatchWhy | null {
+  const tokens = roomSearchTokens(query);
+  if (tokens.length === 0) return null;
+  const nameWords = normalizeRoomSearch(g.guestName).split(" ").filter(Boolean);
+  const code = normalizeRoomSearch(g.reference).replace(/ /g, "");
+  const room = roomLabel(g.unitName);
+  const whys = tokens.map((t): FrontDeskMatchWhy | null => {
+    if (room !== null && roomNameMatches(room, t)) return "Room";
+    if (!/^\d+$/.test(t) && nameWords.some((w) => w.startsWith(t))) return "Name";
+    if (code.includes(t)) return "Code";
+    return null;
+  });
+  if (whys.some((w) => w === null)) return null;
+  return whys[0] ?? null;
+}
+
+/**
+ * Check-in's search: a guest's name, a booking code (any part of it) or a room
+ * ("104", "suite 3", "10" finds Room 101 to 109), over arrivals and guests in
+ * house. Each hit says why it matched (`why`, keyed by `frontDeskKey`).
+ */
 export function searchFrontDesk(
   day: StayFrontDeskDay,
   query: string,
-): { arriving: FrontDeskGuest[]; inHouse: FrontDeskGuest[] } {
-  const needle = query.trim().toLowerCase();
-  const hit = (g: FrontDeskGuest): boolean =>
-    needle.length === 0 ||
-    (g.guestName ?? "").toLowerCase().includes(needle) ||
-    g.reference.toLowerCase().includes(needle) ||
-    (g.unitName ?? "").toLowerCase() === needle;
-  return { arriving: day.arriving.filter(hit), inHouse: day.inHouse.filter(hit) };
+): { arriving: FrontDeskGuest[]; inHouse: FrontDeskGuest[]; why: Record<string, FrontDeskMatchWhy> } {
+  const why: Record<string, FrontDeskMatchWhy> = {};
+  if (roomSearchTokens(query).length === 0) {
+    return { arriving: day.arriving, inHouse: day.inHouse, why };
+  }
+  const hit = (g: FrontDeskGuest): boolean => {
+    const w = frontDeskMatchWhy(g, query);
+    if (w === null) return false;
+    why[frontDeskKey(g)] = w;
+    return true;
+  };
+  return { arriving: day.arriving.filter(hit), inHouse: day.inHouse.filter(hit), why };
+}
+
+/**
+ * Give a room: the guest's free rooms that match, the exact room first, then
+ * natural order. `taken` names the room the query is exactly, when that room
+ * is not free for this guest (so the sheet can say who has it instead of the
+ * room just going missing).
+ */
+export function searchGiveRoom<T extends { unitId: string; name: string }>(
+  free: readonly FrontDeskFreeUnit[],
+  query: string,
+  busy: readonly T[] = [],
+): { units: FrontDeskFreeUnit[]; taken: T | null } {
+  const units = rankRoomMatches(free, query, (u) => roomLabel(u.name) ?? u.name);
+  const q = normalizeRoomSearch(query);
+  if (q.length === 0) return { units, taken: null };
+  const freeIds = new Set(free.map((u) => u.unitId));
+  const taken =
+    busy.find((u) => !freeIds.has(u.unitId) && isExactRoomMatch(roomLabel(u.name) ?? u.name, query)) ?? null;
+  return { units, taken };
+}
+
+/** "3 of 18 free rooms match" / "18 free rooms for these nights". */
+export function giveRoomCountLine(shown: number, total: number, searching: boolean): string {
+  if (searching) return `${shown} of ${total} free ${total === 1 ? "room matches" : "rooms match"}`;
+  return total === 1 ? "1 free room for these nights" : `${total} free rooms for these nights`;
 }

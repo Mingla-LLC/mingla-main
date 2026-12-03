@@ -43,9 +43,11 @@ describe("issue #3697 Host Ads six-stage builder (#4238 W6a)", () => {
     // #4238 r6: start and end are frozen from the chosen days in the page's
     // own zone, the end capped at the last day people can book
     // (hostAdScheduleIsos; its behaviour is tested in issue_4238_ads_all_dates).
+    // #4720: the page's zone falls back to the brand's (hostAdPageZone).
     expect(route).toContain(
-      "...hostAdScheduleIsos(startDate, endDate, scheduleLimit, page?.timezone)",
+      "...hostAdScheduleIsos(startDate, endDate, scheduleLimit, pageZone)",
     );
+    expect(route).toContain("const pageZone = hostAdPageZone(page?.timezone, brandZone);");
   });
 
   it("gates forward navigation by the current stage while keeping back navigation available", () => {

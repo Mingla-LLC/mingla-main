@@ -599,10 +599,11 @@ Deno.test("budget: the claim check is one of the turn's model calls and inside t
     guard,
     /target \? \{ askedKinds: new Set\(\[claimKindOfTool\(target\)\]\) \} : \{\}/,
   );
-  // The read follow-up's own result backs what it says.
+  // The read follow-up's own results back what it says (#4599: every read
+  // of the turn, so a sold count from the first read is not stripped).
   assertMatch(
     chat,
-    /observations: \[\{\s+tool: answerTool\.name,\s+args: answerArgs,\s+result: answerResult,/,
+    /observations: turnReads\.map\(\(read\) => \(\{\s+tool: read\.tool,\s+args: read\.args,\s+result: read\.result,/,
   );
   // The rework-2 word list is gone.
   const guards = await Deno.readTextFile(

@@ -74,6 +74,7 @@ jest.mock("../../../../services/promoteListingService", () => ({
 }));
 
 import { TextInput } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { WorkspaceRouteContext } from "../../../ui/hostShellContext";
 import { resetToastStoreForTest, useToastStore } from "../../../ui/toastStore";
 import { unsavedWork } from "../../../../hooks/useUnsavedChangesGuard";
@@ -133,7 +134,9 @@ const pick = async (): Promise<WorkspaceBrandSwitchOutcome> => {
 };
 const toasts = (): string[] => useToastStore.getState().toasts.map((t) => t.message);
 
-beforeEach(() => {
+beforeEach(async () => {
+  // #4720 — the brief keeps a device draft; each test starts with none.
+  await AsyncStorage.clear();
   mockReplace.mockClear();
   mockPick.mockClear();
   mockParams = { listingKind: "event", listingId: "event-1" };

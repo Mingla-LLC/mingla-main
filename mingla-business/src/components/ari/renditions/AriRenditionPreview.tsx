@@ -32,6 +32,8 @@ import {
 import type { PhoneCountry } from "../../ui/Input";
 import { AriOrb } from "../AriOrb";
 import { AriChipRow } from "./AriChipRow";
+import { AriCardHeader, ariCardHeaderIcon } from "./AriCardHeader";
+import { AriEventListBlock } from "./AriEventListBlock";
 import { AriPremiumButton as Button } from "../AriPremiumButton";
 import type {
   AriRenditionFixture,
@@ -1418,6 +1420,8 @@ const AriRenditionBlocks: React.FC<{
   onSelect: (optionId: string, multiple: boolean) => void;
   onFieldChange: (value: string) => void;
   onFieldCountryChange: (iso: string) => void;
+  /** #4599: an event row tap (a client-built route action). */
+  onOpenRow?: (action: AriRenditionActionV1) => void;
 }> = ({
   blocks,
   selectedOptionIds,
@@ -1427,9 +1431,20 @@ const AriRenditionBlocks: React.FC<{
   onSelect,
   onFieldChange,
   onFieldCountryChange,
+  onOpenRow,
 }) => (
   <View style={styles.blockStack}>
     {blocks.map((block) => {
+      if (block.type === "event_list") {
+        return (
+          <AriEventListBlock
+            key={block.id}
+            groups={block.groups}
+            total={block.total}
+            onOpen={(action) => onOpenRow?.(action)}
+          />
+        );
+      }
       if (block.type === "paragraph") {
         return (
           <Text key={block.id} style={styles.blockParagraph}>
@@ -1470,12 +1485,16 @@ const AriRenditionBlocks: React.FC<{
         );
       }
       if (block.type === "metrics") {
+        // #4599 §5.6.1: only the ticket-sales card uses the new tiles (label
+        // above a large tabular value, two per row); every other metrics card
+        // (website setup, analytics) keeps its look.
+        const sales = block.id === "event-sales";
         return (
           <View key={block.id} style={styles.metricGrid}>
             {block.items.map((item) => (
               <View
                 key={item.id}
-                style={styles.metricCard}
+                style={sales ? styles.salesTile : styles.metricCard}
                 accessible
                 accessibilityLabel={[
                   item.label,
@@ -1487,8 +1506,19 @@ const AriRenditionBlocks: React.FC<{
                   .filter(Boolean)
                   .join(", ")}
               >
-                <Text style={styles.metricValue}>{item.value}</Text>
-                <Text style={styles.metricLabel}>{item.label}</Text>
+                {sales ? (
+                  <>
+                    <Text style={styles.salesLabel}>{item.label}</Text>
+                    <Text style={styles.salesValue} numberOfLines={1}>
+                      {item.value}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.metricValue}>{item.value}</Text>
+                    <Text style={styles.metricLabel}>{item.label}</Text>
+                  </>
+                )}
                 {item.delta ? (
                   <Text
                     style={[
@@ -1885,6 +1915,8 @@ export const AriRenditionCard: React.FC<{
   const isMulti = choiceModel.multiple;
   const visualState = superseded ? "disabled" : (rendition.state ?? "ready");
   const graphicCopy = renditionGraphicCopy(rendition);
+  /** #4599 §5.6: a read card gets the shared header and no banner. */
+  const isResultCard = rendition.kind === "result";
   const interactionLocked =
     superseded ||
     visualState === "loading" ||
@@ -1956,7 +1988,9 @@ export const AriRenditionCard: React.FC<{
         )}
       </View>
       <View style={styles.renditionContent}>
-        {rendition.graphic ? (
+        {/* #4599: a read card never shows the decorative graphic, including
+            read cards stored in older messages. */}
+        {rendition.graphic && !isResultCard ? (
           <AriRenditionGraphic variant={rendition.graphic} {...graphicCopy} />
         ) : null}
         <View
@@ -1972,16 +2006,39 @@ export const AriRenditionCard: React.FC<{
             state={visualState}
             label={superseded ? "Answered" : rendition.transition_label}
           />
-          {rendition.eyebrow ? (
-            <Text style={styles.eyebrow}>
-              {rendition.eyebrow.toUpperCase()}
-            </Text>
-          ) : null}
-          <Text style={styles.cardTitle}>{rendition.title}</Text>
-          <Text style={styles.cardBody}>{rendition.body}</Text>
+          {isResultCard ? (
+            <AriCardHeader
+              title={rendition.title}
+              meta={rendition.body}
+              icon={ariCardHeaderIcon(
+                rendition.schema_version === 2
+                  ? rendition.blocks[0]
+                  : undefined,
+              )}
+            />
+          ) : (
+            <>
+              {rendition.eyebrow ? (
+                <Text style={styles.eyebrow}>
+                  {rendition.eyebrow.toUpperCase()}
+                </Text>
+              ) : null}
+              <Text style={styles.cardTitle}>{rendition.title}</Text>
+              <Text style={styles.cardBody}>{rendition.body}</Text>
+            </>
+          )}
 
           {rendition.schema_version === 2 ? (
             <AriRenditionBlocks
+              onOpenRow={(action) =>
+                onAction?.({
+                  rendition,
+                  action,
+                  selectedOptionIds,
+                  fieldValue,
+                  fieldCountryIso,
+                })
+              }
               blocks={rendition.blocks}
               selectedOptionIds={selectedOptionIds}
               fieldValue={fieldValue}
@@ -2766,6 +2823,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "600",
+  },
+  // #4599 §5.6.1: the ticket-sales tiles, two per row, label above value.
+  salesTile: {
+    flexGrow: 1,
+    flexBasis: "40%",
+    minWidth: 0,
+    borderRadius: radius.md,
+    backgroundColor: color.fill.tile,
+    padding: space[3],
+    gap: space[1],
+  },
+  salesValue: {
+    color: color.text1,
+    fontSize: 26,
+    lineHeight: 30,
+    fontWeight: "700",
+    letterSpacing: -0.65,
+    fontVariant: ["tabular-nums"],
+  },
+  salesLabel: {
+    color: color.text2,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
   },
   metricDetail: { color: color.text3, fontSize: 12, lineHeight: 16 },
   metricDelta: {

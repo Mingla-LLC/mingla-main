@@ -989,6 +989,9 @@ export const ariThread = {
   cardPad: 16,
   cardTitleFont: 15,
   cardTitleLine: 21,
+  // #4599 §5.6 shared card header: the icon well.
+  iconWell: 28,
+  iconWellRadius: 9,
   btnHeight: 44,
   // ORCH-1103 — Ari brand-proposal cover band height (one shared band, all states).
   coverBandH: 132,

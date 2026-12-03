@@ -60,12 +60,45 @@ export async function readTicketsSold(
 }
 
 /**
+ * #4599: events with at least one live ticket type of unlimited capacity
+ * (`quantity_total` null). The list RPC's `sum()` skips those tiers, so its
+ * capacity would understate the event ("15 of 80 sold" when one tier has no
+ * cap). Null when the read failed: then no capacity is trusted.
+ */
+export async function readUnlimitedCapacityEvents(
+  client: TicketsClient,
+  eventIds: readonly string[],
+): Promise<Set<string> | null> {
+  const ids = [...new Set(eventIds.filter((id) => UUID.test(id)))];
+  if (ids.length === 0) return new Set();
+  try {
+    const { data, error } = await client.from("ticket_types")
+      .select("event_id")
+      .in("event_id", ids)
+      .is("quantity_total", null)
+      .is("deleted_at", null)
+      .range(0, ARI_SOLD_READ_CAP - 1);
+    if (error || !Array.isArray(data)) return null;
+    return new Set(
+      (data as Array<{ event_id?: unknown }>).flatMap((row) =>
+        typeof row.event_id === "string" ? [row.event_id] : []
+      ),
+    );
+  } catch (_error) {
+    return null;
+  }
+}
+
+/**
  * One list_events row with its tickets said plainly: ticket types are a
  * count of types, sold is a count of tickets (null when not known).
+ * `unlimited` (#4599): events with an unlimited tier, whose capacity is null
+ * (never an understated sum); null means the check failed, so no capacity.
  */
 export function labelEventTickets(
   row: unknown,
   sold: ReadonlyMap<string, number> | null,
+  unlimited?: ReadonlySet<string> | null,
 ): unknown {
   const event = recordOf(row);
   if (!event) return row;
@@ -78,7 +111,8 @@ export function labelEventTickets(
       ticket_type_count: typeof tickets?.count === "number"
         ? tickets.count
         : null,
-      total_capacity: typeof tickets?.capacity === "number"
+      total_capacity: typeof tickets?.capacity === "number" &&
+          unlimited !== null && !unlimited?.has(id)
         ? tickets.capacity
         : null,
       all_free: typeof tickets?.free === "boolean" ? tickets.free : null,
@@ -99,10 +133,13 @@ export async function withTicketsSold(
     const id = recordOf(row)?.id;
     return typeof id === "string" ? [id] : [];
   });
-  const sold = await readTicketsSold(client, ids);
+  const [sold, unlimited] = await Promise.all([
+    readTicketsSold(client, ids),
+    readUnlimitedCapacityEvents(client, ids),
+  ]);
   return {
     ...top,
-    events: top.events.map((row) => labelEventTickets(row, sold)),
+    events: top.events.map((row) => labelEventTickets(row, sold, unlimited)),
   };
 }
 

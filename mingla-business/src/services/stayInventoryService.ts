@@ -329,3 +329,129 @@ export function resolveStayCurrencyReconciliation(input: {
     payload: input.reconciliation as unknown as Record<string, unknown>,
   });
 }
+
+/**
+ * #4691 — one action on one named room. `expectedVersion` is the ROOM TYPE's
+ * (offering's) version; the answer is the same snapshot `replace_units` gives.
+ *  - out_of_service / back_in_service: off sale for a while; the QR code is kept.
+ *  - remove: the room goes for good, the room type's count drops by one, and
+ *    every other room keeps its QR code.
+ *  - rename: same room, same QR code, new name.
+ */
+export type StayRoomActionOp = "out_of_service" | "back_in_service" | "remove" | "rename";
+
+export function stayRoomAction(input: {
+  venueId: string;
+  unitId: string;
+  op: StayRoomActionOp;
+  expectedVersion: number;
+  name?: string;
+}): Promise<{ inventory: StayInventorySnapshot }> {
+  return manageStayInventory({
+    action: "room_action",
+    venueId: input.venueId,
+    expectedVersion: input.expectedVersion,
+    payload: {
+      unitId: input.unitId,
+      op: input.op,
+      ...(input.op === "rename" ? { name: (input.name ?? "").trim() } : {}),
+    },
+  });
+}
+
+export type StayFreeUnitReason = "booked" | "in_house" | "out_of_service";
+
+/** One named room and whether it is free for every night of the dates asked. */
+export interface StayFreeUnit {
+  unitId: string;
+  offeringId: string;
+  offeringName: string;
+  name: string;
+  status: string;
+  free: boolean;
+  reason: StayFreeUnitReason | null;
+  /** Only for staff the front desk allows; null otherwise. */
+  guestName: string | null;
+}
+
+const FREE_UNIT_REASONS: readonly StayFreeUnitReason[] = ["booked", "in_house", "out_of_service"];
+
+/** The server's `{ units: [...] }`, read defensively: a row without ids is dropped. */
+export function parseStayFreeUnits(raw: unknown): StayFreeUnit[] {
+  const units = (raw !== null && typeof raw === "object" ? (raw as { units?: unknown }).units : null) ?? [];
+  if (!Array.isArray(units)) return [];
+  const out: StayFreeUnit[] = [];
+  for (const row of units) {
+    if (row === null || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const s = (v: unknown): string | null => (typeof v === "string" && v.trim().length > 0 ? v.trim() : null);
+    const unitId = s(r.unitId);
+    const offeringId = s(r.offeringId);
+    if (unitId === null || offeringId === null) continue;
+    const reason = FREE_UNIT_REASONS.find((x) => x === r.reason) ?? null;
+    const free = r.free === true;
+    out.push({
+      unitId,
+      offeringId,
+      offeringName: s(r.offeringName) ?? "Room",
+      name: s(r.name) ?? "Room",
+      status: s(r.status) ?? "active",
+      free,
+      // A room that is not free always says why (the server's own word, else "booked").
+      reason: free ? null : (reason ?? "booked"),
+      guestName: s(r.guestName),
+    });
+  }
+  return out;
+}
+
+/** Which named rooms are free for [checkIn, checkOut). Optional: one room type only. */
+export async function fetchStayFreeUnits(input: {
+  venueId: string;
+  checkIn: string;
+  checkOut: string;
+  offeringId?: string | null;
+}): Promise<StayFreeUnit[]> {
+  const data = await manageStayInventory<unknown>({
+    action: "free_units",
+    venueId: input.venueId,
+    payload: {
+      checkIn: input.checkIn,
+      checkOut: input.checkOut,
+      ...(input.offeringId ? { offeringId: input.offeringId } : {}),
+    },
+  });
+  return parseStayFreeUnits(data);
+}
+
+/**
+ * #4691 — plain words for the room lifecycle refusals (never the raw token).
+ * `room` is the room's display name ("Room 104"); null when the refusal is
+ * about the room type.
+ */
+export function stayRoomErrorCopy(error: unknown, op: StayRoomActionOp | "remove_type", room: string | null): string {
+  const code = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const name = room ?? "This room";
+  if (code.includes("stay_room_booked")) {
+    if (op === "out_of_service") {
+      return `${name} can't go out of service yet. A guest is booked into it. Try again after the stay ends, or give the guest another room at the front desk.`;
+    }
+    return `${name} can't be removed yet. A guest is booked into it. Remove it after the stay ends, or set it out of service.`;
+  }
+  if (code.includes("stay_room_last_room")) {
+    return `${name} is the last room of this type. Remove the room type instead.`;
+  }
+  if (code.includes("stay_room_name_taken")) {
+    return "Another room of this type already has that name. Pick a different name.";
+  }
+  if (code.includes("stay_inventory_has_bookings")) {
+    return "This room type has upcoming bookings, so it can't be removed. Pause it instead.";
+  }
+  if (code.includes("stay_version_conflict")) {
+    return "This room type changed elsewhere. It's been refreshed, so try again.";
+  }
+  if (code.includes("forbidden")) {
+    return "Your staff permission does not allow this change.";
+  }
+  return "That change did not save. Check your connection and try again.";
+}

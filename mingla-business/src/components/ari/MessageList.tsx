@@ -128,6 +128,7 @@ const STREAM_CONTINUE_HIT_SLOP = {
 } as const;
 const STREAM_CORRECTION_HIT_SLOP = 8;
 const STREAM_CORRECTION_ANNOUNCEMENT = "Ari corrected this answer.";
+const SALES_READ = "get_event_order_reconciliation";
 
 type AriRenditionCardComponent =
   typeof import("./renditions/AriRenditionPreview").AriRenditionCard;
@@ -549,6 +550,37 @@ export const MessageList: React.FC<MessageListProps> = ({
     ),
   );
 
+  // #4599 (I-ARI-ONE-CARD-FROM-ANSWERING-READ): a turn whose reply carries
+  // the dedicated ticket-sales card (`read:get_event_order_reconciliation`
+  // with the `event-sales` tiles) already shows its answering read, which is
+  // the turn's LAST reconciliation read. Only that one legacy row is hidden;
+  // earlier reads, older stored cards and every other tool keep their rows.
+  // One pass, same rule: remember the card's turns and each turn's last
+  // reconciliation read (kept compact: this module is in the boot chunk).
+  const salesCardTurns = new Set<string>();
+  const lastSalesRead = new Map<string, string>();
+  for (const message of messages) {
+    const turn = message.client_turn_id;
+    if (!turn) continue;
+    const rendition = renditionsByMessageId.get(message.id);
+    const first =
+      rendition?.schema_version === 2 ? rendition.blocks[0] : undefined;
+    if (
+      rendition?.rendition_id === "read:" + SALES_READ &&
+      first?.type === "metrics" &&
+      first.id === "event-sales"
+    ) {
+      salesCardTurns.add(turn);
+    }
+    if (
+      message.role === "tool" &&
+      (message.tool_results as { tool_name?: unknown } | null)?.tool_name ===
+        SALES_READ
+    ) {
+      lastSalesRead.set(turn, message.id);
+    }
+  }
+
   const raw: MessageRow[] = [];
   for (const m of messages) {
     if (m.role === "assistant" && m.tool_calls && !(m.content as any)?.text) {
@@ -567,6 +599,10 @@ export const MessageList: React.FC<MessageListProps> = ({
     }
     if (m.role === "tool" && !toolResultNeedsThreadRow(m.tool_results)) {
       continue; // the reply/rendition is the proof; no generic "Done" row
+    }
+    const turn = m.client_turn_id;
+    if (turn && salesCardTurns.has(turn) && lastSalesRead.get(turn) === m.id) {
+      continue; // #4599: the turn's ticket-sales card shows this read
     }
     // ORCH-1103 REWORK 3 — mutual-exclusion between the live proposal card and
     // the executed receipt. During the create-and-attach window the host KEEPS
