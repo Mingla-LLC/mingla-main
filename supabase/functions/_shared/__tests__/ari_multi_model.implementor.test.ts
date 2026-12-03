@@ -1137,3 +1137,102 @@ Deno.test("multi-model: a spent or unknown daily budget keeps every job on Gemin
     null,
   );
 });
+
+// ── review fixes: filtered OpenAI responses, Stop at Ergo delivery ─────────
+
+Deno.test("multi-model: an OpenAI response the content filter stopped is billed and fails over", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  const usage = {
+    input_tokens: 1_000,
+    input_tokens_details: { cached_tokens: 400 },
+    output_tokens: 300,
+    output_tokens_details: { reasoning_tokens: 200 },
+    total_tokens: 1_300,
+  };
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? json({
+          model: "gpt-6.2-sol",
+          status: "incomplete",
+          incomplete_details: { reason: "content_filter" },
+          output: [{
+            type: "message",
+            content: [{ type: "output_text", text: "Partial te" }],
+          }],
+          usage,
+        })
+        : geminiOk(),
+    async (seen) => {
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      // The filtered fragment is never the answer.
+      assertEquals(result.textResponse, "From Gemini.");
+      assertEquals(seen.length, 2);
+      const failed = result.usage.failed_attempts ?? [];
+      assertEquals(failed.length, 1);
+      assertEquals(failed[0].provider, "openai");
+    },
+  );
+  // Any other incomplete reason is not an answer either; the output cap is.
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? json({
+          model: "gpt-6.2-sol",
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [{
+            type: "message",
+            content: [{ type: "output_text", text: "Capped answer" }],
+          }],
+          usage,
+        })
+        : geminiOk(),
+    async () => {
+      const result = await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+      });
+      assertEquals(result.textResponse, "Capped answer");
+      assertEquals(result.finishReason, "MAX_TOKENS");
+    },
+  );
+});
+
+Deno.test("multi-model: Stop while an Ergo reply is delivered keeps its billed usage and does not fail over", async () => {
+  setAriProviderCredentialsForTest({ amazon: "test-bedrock" });
+  const stop = new Error("ari_stream_stopped");
+  await withFetch(
+    (url) =>
+      url.includes("bedrock")
+        ? ergoReply({ content: "From Ergo." })
+        : geminiOk(),
+    async (seen) => {
+      const error = await assertRejects(() =>
+        callGemini({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+          modelChain: [ERGO, ARI_GEMINI_DEFAULT_TARGET],
+          onTextChunk: () => {
+            throw stop;
+          },
+        })
+      );
+      // The caller's own error comes back, not the adapter's wrapper.
+      assertEquals(error, stop);
+      assertEquals(seen.length, 1);
+      const spent = takeAriSpentUsage(error);
+      assertEquals(spent.length, 1);
+      assertEquals(spent[0].provider, "amazon");
+    },
+  );
+});

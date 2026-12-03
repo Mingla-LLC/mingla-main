@@ -299,6 +299,31 @@ async function postResponses(
   return response;
 }
 
+/**
+ * An incomplete response is accepted only when it stopped at the output cap.
+ * A content filter is a refusal, and any other reason is not an answer; both
+ * carry the billed usage so the router charges them and fails over.
+ */
+function rejectIncomplete(response: OpenAIResponse, usage: GeminiUsage): void {
+  if (response.status !== "incomplete") return;
+  const reason = response.incomplete_details?.reason;
+  if (reason === "max_output_tokens") return;
+  if (reason === "content_filter") {
+    throw ariProviderError(
+      "openai",
+      "refusal",
+      "OpenAI's content filter stopped the response",
+      { usage },
+    );
+  }
+  throw ariProviderError(
+    "openai",
+    "malformed",
+    "OpenAI returned an incomplete response",
+    { detail: `incomplete_reason=${reason ?? "unknown"}`, usage },
+  );
+}
+
 function readOutput(response: OpenAIResponse, usage: GeminiUsage): {
   text: string | undefined;
   toolCalls: GeminiToolCall[];
@@ -423,6 +448,7 @@ export async function callOpenAIAri(
       usage,
     });
   }
+  rejectIncomplete(payload, usage);
   const { text, toolCalls } = readOutput(payload, usage);
   const truncated = payload.status === "incomplete" &&
     payload.incomplete_details?.reason === "max_output_tokens";
@@ -488,6 +514,7 @@ export async function callOpenAIStructured(
   }, args.signal);
   const payload = await response.json() as OpenAIResponse;
   const usage = usageOf(args.model, payload);
+  rejectIncomplete(payload, usage);
   const { text } = readOutput(payload, usage);
   if (!text) {
     throw ariProviderError("openai", "empty", "OpenAI returned no JSON", {

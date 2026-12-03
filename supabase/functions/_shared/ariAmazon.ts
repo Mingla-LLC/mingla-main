@@ -347,7 +347,23 @@ export async function callAmazonAri(
     );
   }
   // Only a reply that passed every check reaches the live stream.
-  if (textResponse && args.onTextChunk) await args.onTextChunk(textResponse);
+  if (textResponse && args.onTextChunk) {
+    try {
+      await args.onTextChunk(textResponse);
+    } catch (error) {
+      // The reply is complete and billed. Stop or an ownership check failed
+      // while it was delivered: carry the usage so the turn is charged. The
+      // router throws the caller's own error, never this wrapper.
+      const delivery = ariProviderError(
+        "amazon",
+        "http",
+        "Delivery of the Amazon Ergo reply was stopped",
+        { detail: "caller_stopped_delivery", usage },
+      );
+      (delivery as Error & { cause?: unknown }).cause = error;
+      throw delivery;
+    }
+  }
   return {
     textResponse,
     toolCalls,
