@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-3281-EXPERIENCE-WIZARD-OPTIONS-AS-ON-SCREEN | issue #3281 | The experience wizard continues past Pricing with a free first option beside a paid one, saves exactly the options on screen (the draft's starting row renamed in place, never a stray Standard), and writes them before the Add-ons editor opens so it lists what the host sees.
+// MINGLA-INVARIANT: I-3281-EXPERIENCE-WIZARD-OPTIONS-AS-ON-SCREEN | issue #3281 | The experience wizard continues past Pricing with a free first option beside a paid one, saves exactly the options on screen (the unsaved offering's starting row renamed in place, never a stray Standard), and writes them before the Add-ons editor opens so it lists what the host sees.
 /**
  * issue #3281 live-check fixes 1, 2 and 4, through the real wizard.
  *
