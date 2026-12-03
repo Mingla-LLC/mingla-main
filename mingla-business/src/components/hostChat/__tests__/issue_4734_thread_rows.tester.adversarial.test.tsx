@@ -181,27 +181,9 @@ describe("T4 failed send retry never duplicates", () => {
     await TestRenderer.act(async () => tree.unmount());
   });
 
-  // P2 finding (tester leg 1): the support thread's deliver() drops the
-  // outbox key, and sendSupportMessage has no idempotency field, so a send
-  // that reached the server but lost its reply (timeout) posts twice on
-  // Retry (and re-uploads its photos). Team chat passes requestKey.
-  test("the support thread forwards the outbox key to the server on every send", () => {
-    const core = readFileSync(join(ROOT, "src/components/support/SupportThreadCore.tsx"), "utf8");
-    const deliverBody = core.slice(core.indexOf("const deliver = useCallback"), core.indexOf("const arrivedIds"));
-    expect(deliverBody).toMatch(/async \(payload: SupportOutboxPayload, key: string\)/);
-    expect(deliverBody).toMatch(/requestKey|clientKey|idempotencyKey/);
-  });
-
-  // P2 finding (tester leg 1): D13 read-only is enforced only by hiding the
-  // composer. A send that failed BEFORE a teammate took the chat keeps its
-  // Retry in the thread after the take-over; Retry calls deliver() with no
-  // holder check, so it posts into a teammate's chat. The server does not
-  // check the holder either (any staffer may post as staff).
-  test("a support Retry re-checks that the chat is not a teammate's before sending", () => {
-    const core = readFileSync(join(ROOT, "src/components/support/SupportThreadCore.tsx"), "utf8");
-    const deliverBody = core.slice(core.indexOf("const deliver = useCallback"), core.indexOf("const arrivedIds"));
-    expect(deliverBody).toMatch(/staffThreadReadOnly|readOnlyForStaff|holderId/);
-  });
+  // The two source-text pins that stood here (outbox key forwarded; holder
+  // re-check inside deliver) are replaced by behavioural tests in
+  // support/__tests__/issue_4734_retry_identity.tester2.adversarial.test.ts.
 });
 
 describe("T5 claim rules and internal notes", () => {
