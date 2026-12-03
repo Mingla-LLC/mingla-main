@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { stripeDetach, STRIPE_API_VERSION } from "../_shared/stripe.ts";
 import { generateIdempotencyKey } from "../_shared/idempotency.ts";
 import { writeAudit } from "../_shared/audit.ts";
+import { PARTNER_DELETED_AUDIT_ACTION } from "../_shared/partnerAccountDeletion.ts";
 import {
   corsHeaders,
   dispatchNotification,
@@ -62,14 +63,17 @@ serve(async (req) => {
   // re-stamps detached_at, so the derived status is revert-proof.
   const attemptedStripeDelete = !row.detached_at;
   let stripeDeleteError: string | null = null;
+  // #4736 rework 5 — true only when the partner itself answered deleted:true.
+  let partnerConfirmedDeleted = false;
   if (!row.detached_at) {
     try {
       const stripe = stripeDetach();
       // @ts-ignore — Stripe SDK accounts namespace is runtime-provided.
-      await stripe.accounts.del(stripeAccountId, {
+      const deleted = await stripe.accounts.del(stripeAccountId, {
         apiVersion: STRIPE_API_VERSION,
         idempotencyKey: generateIdempotencyKey(brandId, "detach_account"),
       });
+      partnerConfirmedDeleted = (deleted as { deleted?: unknown } | null)?.deleted === true;
     } catch (err) {
       stripeDeleteError = err instanceof Error ? err.message : String(err);
       console.warn("[brand-stripe-detach] Stripe account delete rejected:", stripeDeleteError);
@@ -84,6 +88,29 @@ serve(async (req) => {
   if (updateError) {
     console.error("[brand-stripe-detach] soft detach failed:", updateError);
     return jsonResponse({ error: "internal_error", detail: "local_detach_failed" }, 500);
+  }
+
+  // #4736 rework 5 — a delete the partner CONFIRMED is recorded locally
+  // (partner_deleted_at + audit), so a same-country reconnect creates a new
+  // account instead of reviving a deleted one. A refused delete records
+  // nothing: that account is still live and is revived on reconnect.
+  if (partnerConfirmedDeleted) {
+    await writeAudit(supabase as never, {
+      user_id: userId,
+      brand_id: brandId,
+      action: PARTNER_DELETED_AUDIT_ACTION,
+      target_type: "stripe_connect_account",
+      target_id: stripeAccountId,
+      before: {},
+      after: { deleted_at_partner: true, via: "detach" },
+    });
+    const { error: recordError } = await supabase.rpc("issue_4736_record_partner_account_deleted", {
+      p_brand_id: brandId,
+      p_stripe_account_id: stripeAccountId,
+    });
+    if (recordError) {
+      console.error("[brand-stripe-detach] recording the partner delete failed (the audit entry stands):", recordError);
+    }
   }
 
   const action = stripeDeleteError

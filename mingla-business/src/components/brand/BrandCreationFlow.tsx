@@ -765,12 +765,12 @@ const CountryStep: React.FC<{
               setCountryRefused(true);
               setSelected(current);
               invalidateBrand(queryClient, brandId);
-              void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brandId) });
+              void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.all });
             }}
             onDone={(to) => {
               setConfirmTo(null);
               invalidateBrand(queryClient, brandId);
-              void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brandId) });
+              void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.all });
               try {
                 AccessibilityInfo.announceForAccessibility(
                   secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }),

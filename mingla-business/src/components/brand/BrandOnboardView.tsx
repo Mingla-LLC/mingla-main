@@ -538,6 +538,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   const changingCountryRef = useRef(false);
   changingCountryRef.current = changingCountry;
   const [countryChangeTo, setCountryChangeTo] = useState<string | null>(null);
+  const [nigeriaChangeLocked, setNigeriaChangeLocked] = useState(false);
   // The country the change starts from: the saved one (Payments Change), or
   // Nigeria when the host leaves the Nigeria form (rework 4, P2-3).
   const [changeFrom, setChangeFrom] = useState<string | null>(null);
@@ -661,15 +662,15 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // read-only summary, never the picker — unless the host came here to choose
   // a different country.
   // #4736 rework 4 (P1-1) — Change / locked follow the server's one rule.
-  // Asked only while the saved-country card is on screen (idle, card rail).
+  // Asked only while a saved country is on screen: the saved-country card
+  // (idle, card rail) or the Nigeria form, whose "Choose a different
+  // country" follows the same answer (rework 5).
   const countryChangeQuery = useBankCountryChangeStatus(
     brand?.id ?? null,
     Platform.OS !== "web" &&
       brand?.payoutCountry != null &&
-      !paystackSelected &&
-      !countryChoiceRequested &&
-      selectedCountry !== null &&
-      viewState === "idle",
+      (paystackSelected ||
+        (!countryChoiceRequested && selectedCountry !== null && viewState === "idle")),
   );
   const bankCountryChange: BankCountryChangeView = bankCountryChangeView(countryChangeQuery.data);
   const countryFixed =
@@ -1337,8 +1338,16 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     const chooseDifferentCountry = (): void => {
       if (railSwitchInFlightRef.current) return;
       setErrorMessage(null);
-      if (Platform.OS !== "web" && bankCountryChange !== "locked") {
+      // #4736 rework 5 — reroute only when the server said changeable (true)
+      // or could not check (null); a lock shows the locked note instead, and
+      // no answer yet keeps the existing clear-provider path.
+      const answer = countryChangeQuery.data?.changeable;
+      if (Platform.OS !== "web" && countryChangeQuery.data !== undefined && answer !== false) {
         startNigeriaCountryChange();
+        return;
+      }
+      if (Platform.OS !== "web" && bankCountryChange === "locked") {
+        setNigeriaChangeLocked(true);
         return;
       }
       railSwitchInFlightRef.current = true;
@@ -1440,6 +1449,8 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               />
             </View>
           ) : (
+            <>
+            {nigeriaChangeLocked ? <BankCountryLockedNote onSupport={handleSupport} /> : null}
             <BrandPaystackOnboardView
               brandId={brand.id}
               brandName={brand.displayName}
@@ -1453,6 +1464,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               // different country (until a bank is attached).
               showChooseCountry={Platform.OS !== "web"}
             />
+            </>
           )}
         </ScrollView>
       </View>
@@ -1508,7 +1520,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
           onRefused={(): void => {
             setChangingCountry(false);
             setChangeFrom(null);
-            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brand.id) });
+            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.all });
             invalidateBrand(queryClient, brand.id);
             void statusQuery.refetch();
           }}
@@ -1516,7 +1528,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
             setCountryChangeTo(null);
             setChangingCountry(false);
             setChangeFrom(null);
-            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.status(brand.id) });
+            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.all });
             setReopenPickerOnReturn(false);
             countryTouchedRef.current = true;
             setCountryTouched(true);

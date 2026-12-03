@@ -181,10 +181,14 @@ serve(async (req) => {
       });
     }
 
-    // #4736 rework 4 (P1-2) — a detached row, or one Mingla deleted at the
-    // payment partner, is never polled: the partner answers 403
-    // account_invalid for a deleted account (a 502 every 30 s otherwise). The
-    // stored row answers, with the canonical derived status.
+    // #4736 rework 4/5 (P1-2) — never poll a row Mingla deleted at the
+    // payment partner: it answers 403 account_invalid (a 502 every 30 s
+    // otherwise). A plain detached row (a disconnect the partner refused) is
+    // answered from the stored row too, by decision: it is not the brand's
+    // account until a reconnect revives it, and that reconnect confirms it
+    // live first (brand-stripe-onboard). Polling it would only refresh a row
+    // nothing reads and turn any outside deletion into 502 noise. The
+    // derived status already reads detached as not connected.
     if (scaRow.detached_at !== null || scaRow.partner_deleted_at) {
       const { data: storedStatus, error: storedError } = await supabase.rpc(
         "pg_derive_brand_stripe_status",

@@ -22,6 +22,7 @@
  * tested (issue_4736_change_country.implementor.test.ts).
  */
 import { decideStripeCountryReplacement } from "../_shared/stripeCountryReplacement.ts";
+import { PARTNER_DELETED_AUDIT_ACTION, wasDeletedByMingla } from "../_shared/partnerAccountDeletion.ts";
 
 export interface LiveAccountState {
   details_submitted?: boolean | null;
@@ -89,7 +90,7 @@ export function isGoneStripeAccount(errorOrState: unknown): boolean {
  * versus "nothing changed, try again" (503, review finding 2).
  */
 /** The audit action that proves Mingla deleted an account at the partner. */
-export const PARTNER_DELETED_AUDIT_ACTION = "stripe_connect.partner_account_deleted";
+export { PARTNER_DELETED_AUDIT_ACTION };
 
 const LOCK_REASONS = new Set([
   "details_submitted",
@@ -169,7 +170,9 @@ export async function countryChangeStatus(deps: ChangeCountryDeps): Promise<Chan
   if (brand === null) {
     return { status: 400, body: { error: "validation_error", detail: "brand_not_found" } };
   }
-  if (brand.payout_country === null) return { status: 200, body: { changeable: true, reason: null } };
+  // No saved country: nothing to change from (the app shows no Change), and
+  // nothing was assessed, so the answer is "unknown", never a blind true.
+  if (brand.payout_country === null) return { status: 200, body: { changeable: null, reason: "country_not_set" } };
   const a = await assessCountryChange(deps, brand.payout_country);
   if (a.kind === "ok") return { status: 200, body: { changeable: true, reason: null } };
   // Only a real lock says false; a temporary failure says "unknown" (null).
@@ -314,25 +317,7 @@ export function buildChangeCountryDeps(input: {
         attached_partner_deleted: r.attached_partner_deleted === true,
       };
     },
-    deletedByUs: async (stripeAccountId) => {
-      const { data: row, error } = await supabase
-        .from("stripe_connect_accounts")
-        .select("partner_deleted_at")
-        .eq("brand_id", brandId)
-        .eq("stripe_account_id", stripeAccountId)
-        .maybeSingle();
-      if (error) throw error;
-      if (row?.partner_deleted_at) return true;
-      const { data: audit, error: auditError } = await supabase
-        .from("audit_log")
-        .select("id")
-        .eq("brand_id", brandId)
-        .eq("action", PARTNER_DELETED_AUDIT_ACTION)
-        .eq("target_id", stripeAccountId)
-        .limit(1);
-      if (auditError) throw auditError;
-      return Array.isArray(audit) && audit.length > 0;
-    },
+    deletedByUs: (stripeAccountId) => wasDeletedByMingla(supabase, brandId, stripeAccountId),
     recordDeleted: async (stripeAccountId) => {
       await input.writeAudit({
         user_id: userId,

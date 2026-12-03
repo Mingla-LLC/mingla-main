@@ -30,8 +30,9 @@ import {
   buildChangeCountryDeps,
   changePayoutCountry,
   countryChangeStatus,
-  isGoneStripeAccount,
 } from "./changeCountry.ts";
+import { wasDeletedByMingla } from "../_shared/partnerAccountDeletion.ts";
+import { decideSameCountryReuse, type SameCountryReuse } from "./reuseDecision.ts";
 import { stripeDetach, stripeRefreshStatus } from "../_shared/stripe.ts";
 import {
   buildStripeAccountSessionOperation,
@@ -907,32 +908,35 @@ export const handler = async (req: Request): Promise<Response> => {
       const existingCountry = normalizeStripeCountry(existingSca.country);
       const countryMatches = existingCountry === country;
 
-      // #4736 rework 4 (P1-2) — a detached row, or one Mingla deleted at the
-      // partner (partner_deleted_at), is NEVER reused or revived: a new
-      // account is created. The partner answers a read of an account we
-      // deleted with 403 account_invalid, so that read is never needed. An
-      // attached row with no such record is confirmed live; only the
-      // partner's own "gone" (resource_missing / deleted) replaces it, and an
-      // unknown answer keeps the account as before.
+      // #4736 rework 5 — only an account MINGLA deleted at the partner
+      // (partner_deleted_at, or our audited delete) is never revived: a new
+      // account is created. Any other detached row keeps main's same-country
+      // reactivation — a disconnect the partner refused (e.g. a balance)
+      // leaves a live, verified account that must come back, not be
+      // replaced. It is confirmed live first; only the partner's own "gone"
+      // (resource_missing / deleted) replaces it, and an unknown answer (a
+      // bare account_invalid on an account we did not delete) is a 502,
+      // never a silent new account. An attached row with an unknown answer is
+      // reused as before.
       let reusable = true;
       if (countryMatches) {
-        const wasDetached = existingSca.detached_at !== null && existingSca.detached_at !== undefined;
-        if (wasDetached || existingSca.partner_deleted_at) {
-          reusable = false;
-        } else {
-          try {
-            reusable = !isGoneStripeAccount(
-              await retrieveStripeAccountState(existingSca.stripe_account_id),
-            );
-          } catch (err) {
-            if (isGoneStripeAccount(err)) {
-              reusable = false;
-            } else {
-              const message = err instanceof Error ? err.message : String(err);
-              console.error("[brand-stripe-onboard] reuse check failed; reusing the attached account:", message);
-            }
-          }
+        let decision: SameCountryReuse;
+        try {
+          decision = await decideSameCountryReuse({
+            detached: existingSca.detached_at !== null && existingSca.detached_at !== undefined,
+            partnerDeletedAt: existingSca.partner_deleted_at,
+            deletedByUs: () => wasDeletedByMingla(supabase, brand_id, existingSca.stripe_account_id as string),
+            retrieve: () => retrieveStripeAccountState(existingSca.stripe_account_id as string),
+          });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error("[brand-stripe-onboard] deletion record read failed:", message);
+          return jsonResponse({ error: "internal_error", detail: "reuse_check_failed" }, 500);
         }
+        if (decision === "unknown") {
+          return jsonResponse({ error: "stripe_api_error", detail: "reuse_check_failed" }, 502);
+        }
+        reusable = decision === "reuse";
       }
 
       if (countryMatches && !reusable) {

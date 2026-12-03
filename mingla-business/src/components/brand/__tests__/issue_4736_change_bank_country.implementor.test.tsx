@@ -12,7 +12,7 @@ import fs from "fs";
 import path from "path";
 import React from "react";
 
-import { bankCountryChangeView } from "../../../hooks/useBankCountryChangeStatus";
+import { bankCountryChangeKeys, bankCountryChangeView } from "../../../hooks/useBankCountryChangeStatus";
 import { healRememberedPayoutCountry } from "../../../services/brandPayoutCountryService";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,6 +72,22 @@ describe("#4736 rework 4 — 1. the server's answer decides Change (never the se
     expect(core).not.toMatch(/bankCountryChangeable/);
     expect(flow).toMatch(/useBankCountryChangeStatus\(/);
     expect(flow).not.toMatch(/stripeState === "none" \|\| facts\.stripeState === "started"/);
+  });
+});
+
+describe("#4736 rework 5 — the answer belongs to the person asking, and the Nigeria form follows it", () => {
+  test("the query key is scoped to the signed-in user, then the brand", () => {
+    expect(bankCountryChangeKeys.status("user-a", "brand-1")).toEqual(["bank-country-change", "user-a", "brand-1"]);
+    expect(bankCountryChangeKeys.status("user-a", "brand-1")).not.toEqual(bankCountryChangeKeys.status("user-b", "brand-1"));
+    expect(bankCountryChangeKeys.status("user-a", "brand-1").slice(0, 1)).toEqual([...bankCountryChangeKeys.all]);
+  });
+  test("leaving the Nigeria form reroutes only on changeable or unknown; locked shows the lock; the question is asked there", () => {
+    const ROOT = path.resolve(__dirname, "../../../..");
+    const onboard = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandOnboardView.tsx"), "utf8");
+    expect(onboard).toMatch(/countryChangeQuery\.data !== undefined && answer !== false\) \{\s*startNigeriaCountryChange\(\);/);
+    expect(onboard).toMatch(/bankCountryChange === "locked"\) \{\s*setNigeriaChangeLocked\(true\);/);
+    expect(onboard).toMatch(/\(paystackSelected \|\|/);
+    expect(onboard).toMatch(/nigeriaChangeLocked \? <BankCountryLockedNote/);
   });
 });
 

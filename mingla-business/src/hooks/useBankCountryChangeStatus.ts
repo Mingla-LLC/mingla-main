@@ -9,9 +9,12 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useAuth } from "../context/AuthContext";
 import type { BankCountryChangeStatus } from "../services/brandSetupService";
 
+// Scoped to the signed-in user (the answer depends on who asks: owner or
+// not), so a sign-in as someone else never reads another person's answer.
 export const bankCountryChangeKeys = {
   all: ["bank-country-change"] as const,
-  status: (brandId: string) => [...bankCountryChangeKeys.all, brandId] as const,
+  user: (userId: string) => [...bankCountryChangeKeys.all, userId] as const,
+  status: (userId: string, brandId: string) => [...bankCountryChangeKeys.user(userId), brandId] as const,
 };
 
 export type BankCountryChangeView = "change" | "locked" | "hidden";
@@ -29,14 +32,15 @@ export const useBankCountryChangeStatus = (
   brandId: string | null,
   enabled: boolean,
 ): UseQueryResult<BankCountryChangeStatus, Error> => {
-  const { isAuthReady } = useAuth();
+  const { isAuthReady, user } = useAuth();
+  const userId = user?.id ?? "";
   return useQuery({
-    queryKey: bankCountryChangeKeys.status(brandId ?? ""),
+    queryKey: bankCountryChangeKeys.status(userId, brandId ?? ""),
     queryFn: async () => {
       const { fetchBankCountryChangeStatus } = await import("../services/brandSetupService");
       return fetchBankCountryChangeStatus(brandId as string);
     },
-    enabled: isAuthReady && enabled && brandId !== null && brandId.length > 0,
+    enabled: isAuthReady && userId.length > 0 && enabled && brandId !== null && brandId.length > 0,
     staleTime: 0,
   });
 };

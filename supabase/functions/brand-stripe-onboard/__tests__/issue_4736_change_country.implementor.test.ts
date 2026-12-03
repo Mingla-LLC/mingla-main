@@ -11,6 +11,7 @@
  */
 import { assert, assertEquals } from "https://deno.land/std@0.190.0/testing/asserts.ts";
 
+import { decideSameCountryReuse } from "../reuseDecision.ts";
 import {
   changePayoutCountry,
   type ChangeCountryDeps,
@@ -324,6 +325,8 @@ Deno.test("rework 4 P1-1: information still due but nothing submitted -> changea
   assertEquals(submitted.body, { changeable: false, reason: "details_submitted" });
   const unknown = await countryChangeStatus(deps({ retrieveAccount: async () => { throw new Error("down"); } }));
   assertEquals(unknown.body, { changeable: null, reason: "stripe_state_unknown" });
+  const noCountry = await countryChangeStatus(deps({ readBrand: async () => ({ payout_country: null }) }));
+  assertEquals(noCountry.body, { changeable: null, reason: "country_not_set" }, "rework 5: never a blind true");
   const notOwner = await countryChangeStatus(deps({
     precheck: async () => ({ ok: false, reason: "forbidden", attached_stripe_account_id: null }),
   }));
@@ -336,12 +339,76 @@ Deno.test("rework 4 P1-1: the status question never deletes or changes anything"
   assert(!calls.some((c) => c.startsWith("delete") || c.startsWith("rpc") || c.startsWith("record")));
 });
 
-Deno.test("rework 4 P1-2 wiring: detached or Mingla-deleted rows are never reused or polled", async () => {
+Deno.test("rework 5 wiring: onboarding decides same-country reuse through decideSameCountryReuse; refresh-status never polls detached/deleted rows", async () => {
   const onboard = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
-  assert(onboard.includes("if (wasDetached || existingSca.partner_deleted_at) {\n          reusable = false;"));
-  assert(onboard.includes("} else if (existingSca.detached_at !== null || existingSca.partner_deleted_at) {"));
+  assert(onboard.includes("decision = await decideSameCountryReuse({"));
+  assert(onboard.includes('if (decision === "unknown") {'));
+  assert(onboard.includes('reusable = decision === "reuse";'));
+  assert(!onboard.includes("if (wasDetached || existingSca.partner_deleted_at) {"), "a detached row alone must not block revival");
   const refresh = await Deno.readTextFile(new URL("../../brand-stripe-refresh-status/index.ts", import.meta.url));
   const skip = refresh.indexOf("if (scaRow.detached_at !== null || scaRow.partner_deleted_at) {");
   const retrieve = refresh.indexOf("account = await stripe.accounts.retrieve(");
   assert(skip > -1 && retrieve > skip, "refresh-status answers detached/deleted rows before any partner read");
+});
+
+// ── rework 5: same-country reconnect (review blocker) ───────────────────────
+const accountInvalid = () => Object.assign(new Error("does not have access to account"), { code: "account_invalid", statusCode: 403 });
+
+Deno.test("rework 5 BLOCKER: disconnect refused by the partner (account still live), then same-country reconnect revives the SAME account", async () => {
+  const decision = await decideSameCountryReuse({
+    detached: true,
+    partnerDeletedAt: null,
+    deletedByUs: async () => false,
+    retrieve: async () => ({ id: "acct_test4736live", details_submitted: true, charges_enabled: true, payouts_enabled: true }),
+  });
+  assertEquals(decision, "reuse");
+});
+
+Deno.test("rework 5: disconnect confirmed deleted (recorded by us), then reconnect creates a NEW account — no partner read needed", async () => {
+  let reads = 0;
+  for (const proof of [
+    { partnerDeletedAt: "2026-12-03T00:00:00Z", deletedByUs: async () => false },
+    { partnerDeletedAt: null, deletedByUs: async () => true },
+  ]) {
+    const decision = await decideSameCountryReuse({
+      detached: true,
+      ...proof,
+      retrieve: async () => { reads += 1; throw accountInvalid(); },
+    });
+    assertEquals(decision, "create_new");
+  }
+  assertEquals(reads, 0);
+});
+
+Deno.test("rework 5: a detached account we did NOT delete with a bare account_invalid is unknown (502), never a silent new account", async () => {
+  const detached = await decideSameCountryReuse({
+    detached: true,
+    partnerDeletedAt: null,
+    deletedByUs: async () => false,
+    retrieve: async () => { throw accountInvalid(); },
+  });
+  assertEquals(detached, "unknown");
+  const attached = await decideSameCountryReuse({
+    detached: false,
+    partnerDeletedAt: null,
+    deletedByUs: async () => false,
+    retrieve: async () => { throw accountInvalid(); },
+  });
+  assertEquals(attached, "reuse", "attached + unknown keeps the account, as before #4736");
+  const gone = await decideSameCountryReuse({
+    detached: true,
+    partnerDeletedAt: null,
+    deletedByUs: async () => false,
+    retrieve: async () => { throw Object.assign(new Error("No such account"), { code: "resource_missing" }); },
+  });
+  assertEquals(gone, "create_new");
+});
+
+Deno.test("rework 5: brand-stripe-detach records a delete the partner CONFIRMED, and only then", async () => {
+  const detach = await Deno.readTextFile(new URL("../../brand-stripe-detach/index.ts", import.meta.url));
+  assert(detach.includes("partnerConfirmedDeleted = (deleted as { deleted?: unknown } | null)?.deleted === true;"));
+  const guard = detach.indexOf("if (partnerConfirmedDeleted) {");
+  assert(guard > -1);
+  assert(detach.indexOf('supabase.rpc("issue_4736_record_partner_account_deleted"') > guard);
+  assert(detach.indexOf("action: PARTNER_DELETED_AUDIT_ACTION") > guard);
 });
