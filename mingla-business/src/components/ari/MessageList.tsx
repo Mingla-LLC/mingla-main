@@ -128,6 +128,7 @@ const STREAM_CONTINUE_HIT_SLOP = {
 } as const;
 const STREAM_CORRECTION_HIT_SLOP = 8;
 const STREAM_CORRECTION_ANNOUNCEMENT = "Ari corrected this answer.";
+const SALES_READ = "get_event_order_reconciliation";
 
 type AriRenditionCardComponent =
   typeof import("./renditions/AriRenditionPreview").AriRenditionCard;
@@ -554,33 +555,31 @@ export const MessageList: React.FC<MessageListProps> = ({
   // with the `event-sales` tiles) already shows its answering read, which is
   // the turn's LAST reconciliation read. Only that one legacy row is hidden;
   // earlier reads, older stored cards and every other tool keep their rows.
+  // One pass, same rule: remember the card's turns and each turn's last
+  // reconciliation read (kept compact: this module is in the boot chunk).
   const salesCardTurns = new Set<string>();
+  const lastSalesRead = new Map<string, string>();
   for (const message of messages) {
+    const turn = message.client_turn_id;
+    if (!turn) continue;
     const rendition = renditionsByMessageId.get(message.id);
     const first =
       rendition?.schema_version === 2 ? rendition.blocks[0] : undefined;
     if (
-      message.client_turn_id &&
-      rendition?.rendition_id === "read:get_event_order_reconciliation" &&
+      rendition?.rendition_id === "read:" + SALES_READ &&
       first?.type === "metrics" &&
       first.id === "event-sales"
     ) {
-      salesCardTurns.add(message.client_turn_id);
+      salesCardTurns.add(turn);
     }
-  }
-  const lastSalesReadByTurn = new Map<string, string>();
-  for (const message of messages) {
     if (
       message.role === "tool" &&
-      message.client_turn_id &&
-      salesCardTurns.has(message.client_turn_id) &&
       (message.tool_results as { tool_name?: unknown } | null)?.tool_name ===
-        "get_event_order_reconciliation"
+        SALES_READ
     ) {
-      lastSalesReadByTurn.set(message.client_turn_id, message.id);
+      lastSalesRead.set(turn, message.id);
     }
   }
-  const salesRowsShownByCard = new Set(lastSalesReadByTurn.values());
 
   const raw: MessageRow[] = [];
   for (const m of messages) {
@@ -601,7 +600,8 @@ export const MessageList: React.FC<MessageListProps> = ({
     if (m.role === "tool" && !toolResultNeedsThreadRow(m.tool_results)) {
       continue; // the reply/rendition is the proof; no generic "Done" row
     }
-    if (m.role === "tool" && salesRowsShownByCard.has(m.id)) {
+    const turn = m.client_turn_id;
+    if (turn && salesCardTurns.has(turn) && lastSalesRead.get(turn) === m.id) {
       continue; // #4599: the turn's ticket-sales card shows this read
     }
     // ORCH-1103 REWORK 3 — mutual-exclusion between the live proposal card and
