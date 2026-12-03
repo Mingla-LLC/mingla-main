@@ -49,9 +49,18 @@ describe("META-ORCH-1104 support web quarantine (I-1104-NO-KBC-ON-WEB)", () => {
     expect(hasKbcImport(path.join(APP_SUPPORT, "[ticketId].tsx"))).toBe(false);
   });
 
-  test("SupportThread.native.tsx (native variant) DOES import the native keyboard module", () => {
-    expect(hasKbcImport(path.join(COMPONENTS, "SupportThread.native.tsx"))).toBe(
-      true,
-    );
+  test("#4734: there is no native sibling any more; the one SupportThread never imports the native keyboard module", () => {
+    expect(fs.existsSync(path.join(COMPONENTS, "SupportThread.native.tsx"))).toBe(false);
+    expect(hasKbcImport(path.join(COMPONENTS, "SupportThread.tsx"))).toBe(false);
+  });
+
+  test("#4734: the Host chat kit reaches the keyboard only through the platform-split wrappers", () => {
+    const kit = path.resolve(COMPONENTS, "..", "hostChat");
+    for (const name of fs.readdirSync(kit)) {
+      if (!/\.(ts|tsx)$/.test(name)) continue;
+      expect(`${name}: ${hasKbcImport(path.join(kit, name))}`).toBe(`${name}: false`);
+    }
+    const composer = fs.readFileSync(path.join(kit, "HostChatComposer.tsx"), "utf8");
+    expect(composer).toContain('from "../../wrappers/SmartKeyboardAvoidingView"');
   });
 });

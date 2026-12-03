@@ -15,6 +15,7 @@
  */
 import type React from "react";
 
+import { loadHostChatKit } from "../hostChat/loadHostChatKit";
 import { createRetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
 import type { SupportTabPanelProps } from "./SupportTabPanel";
 import type { SupportPersonPaneProps } from "./SupportPersonPane";
@@ -25,12 +26,19 @@ type AriChatScreenProps = React.ComponentProps<(typeof import("../../screens/ari
 
 let supportScreensPromise: Promise<SupportScreensModule> | null = null;
 
-/** One request per session; a failed load is retried on the next call. */
+/**
+ * One request per session; a failed load is retried on the next call.
+ * #4734: the Host chat kit loads in the same step (the thread and the Help &
+ * Support person pane draw with it), so a support screen never mounts before
+ * its kit is there.
+ */
 export const loadSupportScreens = (): Promise<SupportScreensModule> => {
-  supportScreensPromise ??= import("./supportScreens").catch((error: unknown) => {
-    supportScreensPromise = null;
-    throw error;
-  });
+  supportScreensPromise ??= Promise.all([import("./supportScreens"), loadHostChatKit()])
+    .then(([module]) => module)
+    .catch((error: unknown) => {
+      supportScreensPromise = null;
+      throw error;
+    });
   return supportScreensPromise;
 };
 

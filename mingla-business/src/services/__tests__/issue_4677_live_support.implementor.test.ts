@@ -200,7 +200,7 @@ describe("#4677 retest P3: the Host app staff inbox matches Admin", () => {
     expect(core).toContain("const readOnlyForStaff = staffMode && staffThreadReadOnly(data?.holderId ?? null, currentUserId);");
     // The read-only branch sits before the composer (no Reply / Internal note switch in it).
     const readOnlyAt = core.indexOf(") : readOnlyForStaff ? (");
-    const composerAt = core.indexOf("<KeyboardWrap>");
+    const composerAt = core.indexOf("<HostChatComposer");
     expect(readOnlyAt).toBeGreaterThan(0);
     expect(readOnlyAt).toBeLessThan(composerAt);
     expect(core).toContain("claimSupportTicket(ticket.id, { takeOver: true })");
