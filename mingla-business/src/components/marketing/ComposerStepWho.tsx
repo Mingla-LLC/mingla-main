@@ -43,7 +43,8 @@ export const ComposerStepWho: React.FC<ComposerStepWhoProps> = ({
   const isEmpty = audienceName === null;
   const reachText = combinedCaption ?? (
     totalAudience !== null && reachableEmail !== null
-      ? `${totalAudience} people · ${reachableEmail} with marketing consent`
+      // #4720 — the review sheet's word: "people" is the total, "reachable" who can get it.
+      ? `${totalAudience} people · ${reachableEmail} reachable`
       : null);
   const reachCount = totalAudience !== null ? `${totalAudience}` : null;
   const isCompact = compact === true;

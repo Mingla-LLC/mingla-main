@@ -520,7 +520,8 @@
         "mingla-business/src/components/programs/ProgramBackBar.tsx",
         "mingla-business/src/components/programs/StatStrip.tsx",
         "mingla-business/src/components/programs/TimeField.tsx",
-        "app-mobile/src/components/programs/ProgramPickers.tsx"
+        "app-mobile/src/components/programs/ProgramPickers.tsx",
+        "mingla-business/src/components/programs/gigBriefDraft.ts"
       ]
     },
     {
@@ -1140,7 +1141,8 @@
         "mingla-business/src/hooks/useStayRoomAction.ts",
         "mingla-business/src/services/stayInventoryService.ts",
         "mingla-business/src/types/stayInventory.ts",
-        "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql"
+        "supabase/migrations/20281227004691_issue_4691_room_lifecycle.sql",
+        "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql"
       ]
     },
     {
@@ -2102,7 +2104,8 @@
         "mingla-business/src/services/marketing/tenTapTokenBridge.ts",
         "mingla-business/src/services/marketingMmsImageService.ts",
         "supabase/functions/_shared/marketingEmailImage.ts",
-        "mingla-business/src/components/marketing/ComposerMethodRow.tsx"
+        "mingla-business/src/components/marketing/ComposerMethodRow.tsx",
+        "mingla-business/src/features/marketing/composerAudience.ts"
       ]
     },
     {
@@ -6000,7 +6003,8 @@
         "mingla-business/src/components/venue/WaitlistConvertSheet.tsx",
         "mingla-business/src/components/venue/guestViewHostSession.ts",
         "mingla-business/src/components/venue/venueRail.ts",
-        "mingla-business/app/venue/deck-readiness.tsx"
+        "mingla-business/app/venue/deck-readiness.tsx",
+        "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql"
       ]
     },
     {

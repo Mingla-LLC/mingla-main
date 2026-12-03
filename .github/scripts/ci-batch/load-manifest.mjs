@@ -585,7 +585,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4677 Work board cost fix: listed migration 20281225004677 after 20281223014677 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar beside the #4677 suites in the #1931 and #2117 inventories; re-sealed.
 // #4718 stay constraint names (on top of main 50d8c2270c): registered the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories (no migration); re-sealed.
 // #4691 room lifecycle (on top of main 911289d2a8): listed migration 20281227004691 after 20281225004677 in the #1857, #1931 and #2117 lanes and kept its pg17 suite and sidecar beside the #4691 rooms-module suites; re-sealed.
-export const BOOTSTRAP_SHA256 = "76d0a23c2b929ff862192cb9ffae94cdd147504ad25ffca094db91911d0dfb99";
+// #4720 host demo polish (on top of main 48d76d15c0): listed 20281228004720 after 20281227004691 and its pg17 suite after #4718; re-sealed.
+export const BOOTSTRAP_SHA256 = "22fe76e684cb86a197e4e3571204c7fc4b649ebb47cbf51fdf960c4ba1a32d87";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
