@@ -17,6 +17,7 @@
  * MINGLA-INVARIANT: I-ARI-CLAIM-MATCHES-RECEIPT | issue #3355 | (rework 3: AI check against the records) On every model-text path (agent-chat loop, single call, post-read follow-up, and the post-approval continuation in agent-confirm-action), a turn where the host asked for an action, or where a write card / receipt / inline write is in the turn or the last few turns, or where the reply names one of the chat's objects, runs one structured claim extraction; each completion claim is kept only when the chat's records back it, otherwise its sentence is replaced in place by the server's true state. "Nothing has been saved or sent" is said only when the host asked for a save/send this turn and no receipt or card exists for it. When the check fails or times out, only first-person past-tense completion claims about this chat's unbacked write objects are removed; read and how-to answers are never blanked (enforced by supabase/functions/_shared/__tests__/issue_3355_rework_3.implementor.test.ts and issue_3355_retest3_defects.tester.repro.test.ts).
  */
 
+import { markAriSignalDeadline } from "./ariModelDeadline.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import type { SoldCountFact } from "./ariEventSales.ts";
 import {
@@ -5527,6 +5528,7 @@ export async function checkReplyClaims(args: {
   };
   if (timeoutMs < ARI_CLAIM_CHECK_MIN_MS) return await fallback("deadline", 0);
   const controller = new AbortController();
+  markAriSignalDeadline(controller.signal, Date.now() + timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let raw: unknown;
   try {
