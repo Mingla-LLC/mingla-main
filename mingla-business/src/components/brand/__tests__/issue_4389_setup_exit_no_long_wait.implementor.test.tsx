@@ -12,7 +12,9 @@
  *   W2 while it reads, the screen says what is happening and for how long;
  *   W3 a refresh_status read that hangs is cut at the timeout and falls back to
  *      ONE status read (never a blank wait);
- *   W4 the browser sheet return follows the same rule.
+ *   W4 (#4736) with the native screen unavailable there is no browser sheet to
+ *      return from: the in-app paused state shows, nothing exits and nothing
+ *      settles.
  *
  * FAILS ON REVERT: settleOutcome before decideSetupExit → W1/W4 count 15 status
  * reads (and onExit never comes within the test's flush); old copy → W2.
@@ -267,12 +269,16 @@ describe("#4389 — leaving the secure setup never waits on the long status sett
     await expect(both).resolves.toBe("finished");
   });
 
-  test("W4: browser sheet return follows the same rule (no settle first)", async () => {
+  // [TEST-MOD-APPROVED #4736] — the browser sheet was removed on phones
+  // (decision D1); W4 now pins that no browser opens and no exit or status
+  // settle runs while the in-app paused state is up.
+  test("W4: native unavailable → in-app paused state; no browser, no exit, no settle", async () => {
     mockNative = false;
     mockRefresh.mockImplementation(async () => ({ state: "submitted", due: [] }));
     await open();
-    expect(mockOpenAuthSession).toHaveBeenCalledTimes(1);
-    expect(onExit).toHaveBeenCalledWith("finished");
-    expect(mockRefetch.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(mockOpenAuthSession).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
+    expect(mockRefetch).not.toHaveBeenCalled();
+    expect(text()).toContain("Bank setup is paused");
   });
 });

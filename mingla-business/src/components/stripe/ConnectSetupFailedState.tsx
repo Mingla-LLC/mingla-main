@@ -99,9 +99,14 @@ export const ConnectSetupFailedState: React.FC<ConnectSetupFailedStateProps> = (
       useNativeDriver: true,
     }).start();
     if (variant === "failed") {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch((error: unknown) =>
-        console.warn("[ConnectSetupFailedState] haptic unavailable", error),
-      );
+      // Best effort: some platforms return nothing or throw synchronously.
+      try {
+        void Promise.resolve(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)).catch(
+          (error: unknown) => console.warn("[ConnectSetupFailedState] haptic unavailable", error),
+        );
+      } catch (error) {
+        console.warn("[ConnectSetupFailedState] haptic unavailable", error);
+      }
     }
     try {
       AccessibilityInfo.announceForAccessibility(
