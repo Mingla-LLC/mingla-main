@@ -58,7 +58,9 @@ const EVENT_TYPE_BY_TOOL: Readonly<
   update_rsvp_contribution_settings: "rsvp",
   set_rsvp_guest_status: "rsvp",
   refund_rsvp_contribution: "rsvp",
-  list_guest_roster: "rsvp",
+  // #4599: list_guest_roster is not pinned to a type. The Guests screen and
+  // biz_guest_roster_list serve ticketed events, experiences and RSVPs alike;
+  // the "rsvp" pin refused every ticketed event as BRAND_ACCESS_DENIED.
 });
 
 const role = (

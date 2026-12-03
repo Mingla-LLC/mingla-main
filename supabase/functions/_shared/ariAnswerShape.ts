@@ -687,9 +687,43 @@ export function isAriFillerOrOfferOnly(text: string): boolean {
     );
 }
 
+/** A line's text without its list marker, number, heading or emphasis marks. */
+function listLineHead(line: string): string {
+  return line.replace(/^[\s>#*_+\u2022-]*(?:\d+[.)])?[\s*_]*/, "")
+    .toLocaleLowerCase();
+}
+
+/**
+ * #4599: true when a `list_events` reply writes the events out again, one per
+ * line. The events card already carries every row, so a reply in which every
+ * listed event heads a line of its own ("1. **Title** …", "- Title", or a
+ * bare "**Title**" line under its number) is a second copy of the card. A
+ * reply that lists only some of them (the host asked about a subset), or
+ * names them inside a sentence, is an answer and is kept.
+ */
+export function replyRepeatsEventList(
+  text: string,
+  result: unknown,
+  now: Date = new Date(),
+): boolean {
+  const model = eventListModel(result, now);
+  if (!model) return false;
+  const titles = [
+    ...new Set(
+      model.groups.flatMap((group) =>
+        group.rows.map((row) => row.title.toLocaleLowerCase())
+      ),
+    ),
+  ];
+  if (titles.length < 2) return false;
+  const heads = text.split("\n").map(listLineHead).filter(Boolean);
+  return titles.every((title) => heads.some((head) => head.startsWith(title)));
+}
+
 /**
  * After claim checking on a read-answer path: a reply left with no fact is
- * replaced by the deterministic answer for the read that ran.
+ * replaced by the deterministic answer for the read that ran. #4599: so is a
+ * `list_events` reply that repeats the events card as a prose list.
  */
 export function repairReadReply(args: {
   text: string;
@@ -702,7 +736,9 @@ export function repairReadReply(args: {
 }): string {
   if (
     !isAriFillerOrOfferOnly(args.text) &&
-    args.text.trim() !== args.emptyAfterCheckText?.trim()
+    args.text.trim() !== args.emptyAfterCheckText?.trim() &&
+    !(args.toolName === "list_events" &&
+      replyRepeatsEventList(args.text, args.result))
   ) return ariReplyNamesEvent(args.text, args.result);
   return ariReplyNamesEvent(
     args.toolName === "get_event_settings"

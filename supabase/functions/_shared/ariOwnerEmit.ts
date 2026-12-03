@@ -41,9 +41,12 @@ export function ownerEmissionViolation(text: string): boolean {
 function safeSentences(text: string): string {
   return text.split("\n").flatMap((line) => {
     if (!line.trim()) return [""];
-    return line.split(/(?<=[.!?])\s+(?=\S)/).filter((sentence) =>
+    // #4599: the kept sentences of one line stay on that line. Joining them
+    // with a newline broke "1. **Title**" into "1." and "**Title**".
+    const kept = line.split(/(?<=[.!?])\s+(?=\S)/).filter((sentence) =>
       !ownerEmissionViolation(sentence)
     );
+    return kept.length > 0 ? [kept.join(" ")] : [];
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
