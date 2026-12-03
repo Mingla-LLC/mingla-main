@@ -29,6 +29,9 @@ const actions = new Set([
   "materialize_place_windows",
   "upsert_place_windows",
   "resolve_currency_reconciliation",
+  // #4691: one room's lifecycle and which rooms are free for some dates.
+  "room_action",
+  "free_units",
 ]);
 const MAX_REQUEST_BYTES = 1_048_576;
 
@@ -240,6 +243,12 @@ function errorResponse(
     // it has live holds or bookings, nor drop below what is already booked.
     "stay_inventory_has_bookings",
     "stay_room_count_below_bookings",
+    // #4691 room lifecycle: a room a guest holds cannot be removed or taken
+    // out of service; a room type keeps at least one room; room names are
+    // unique within a room type.
+    "stay_room_booked",
+    "stay_room_last_room",
+    "stay_room_name_taken",
     "stay_settings_required",
     "stay_authoring_disabled",
     "stay_venue_not_approved",
@@ -458,6 +467,27 @@ export async function handleManageStayInventory(
       p_payload: body.payload ?? {},
       p_expected_version: body.expectedVersion ?? null,
       p_request_id: requestId,
+    })
+    // #4691: room names are diffed (rooms whose name stays keep their QR
+    // code) instead of every room being archived and re-made.
+    : body.action === "replace_units"
+    ? await client.rpc("issue_4691_set_room_names", {
+      p_venue_id: body.venueId,
+      p_payload: body.payload ?? {},
+      p_expected_version: body.expectedVersion ?? null,
+      p_request_id: requestId,
+    })
+    : body.action === "room_action"
+    ? await client.rpc("issue_4691_stay_room_action", {
+      p_venue_id: body.venueId,
+      p_payload: body.payload ?? {},
+      p_expected_version: body.expectedVersion ?? null,
+      p_request_id: requestId,
+    })
+    : body.action === "free_units"
+    ? await client.rpc("issue_4691_stay_free_units", {
+      p_venue_id: body.venueId,
+      p_payload: body.payload ?? {},
     })
     : await client.rpc("biz_manage_stay_inventory", {
       p_action: body.action,

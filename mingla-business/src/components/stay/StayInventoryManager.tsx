@@ -85,11 +85,17 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { DateField } from "../ui/DateField";
 import type { IconName } from "../ui/Icon";
 import { GlassCard } from "../ui/GlassCard";
+import { Input } from "../ui/Input";
 import { NameBuilder } from "../ui/NameBuilder";
 import { OptionCard } from "../ui/OptionCard";
 import { Sheet } from "../ui/Sheet";
 import { StayActionBar } from "./StayActionBar";
 import { StayChipRow } from "./StayChipRow";
+import {
+  StayRemoveRoomTypeCard,
+  StayRoomUnitsPanel,
+  type StayRoomNameChange,
+} from "./StayRoomUnitsPanel";
 import {
   STAY_EDITOR_DISCARD_COPY,
   STAY_PAGE_BOTTOM_PAD,
@@ -101,6 +107,7 @@ import {
 import {
   matchesStayInventoryFilter,
   stayDraftReadiness,
+  stayUnitMatchChips,
   stayEditorLifecycleCopy,
   stayOfferingReadinessErrors,
   type StayInventoryFilter,
@@ -752,6 +759,8 @@ interface OfferingEditorProps {
   onRequestClose?: (source: StayEditorCloseSource) => void;
   /** Reports whether the draft holds unsaved work, for the same funnel. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** #4691 — opened from the Rooms list for one room ("Edit Room 101"): its search. */
+  initialRoomQuery?: string;
 }
 
 /**
@@ -820,6 +829,7 @@ export function OfferingEditor({
   onClose,
   onRequestClose,
   onDirtyChange,
+  initialRoomQuery = "",
 }: OfferingEditorProps): React.ReactElement {
   // #1484 — desktop gate ONLY via the canonical hook (I-DESKTOP-GATE-VIA-HOOK).
   const { isWideDesktop } = useResponsiveLayout();
@@ -917,6 +927,11 @@ export function OfferingEditor({
     openingOwnRecord,
   );
   const ownVersion = ownRecord?.version ?? null;
+  // #4691 — a room action (out of service, rename, remove) saves at once and
+  // is one of this editor's own writes: it moves `ownRecord`, so the save's
+  // first write checks that version, plans units against the rooms really
+  // there, and the room panels show the latest rooms.
+  const currentOffering = ownRecord ?? existing;
   const adoptOwnRecord = (record: StayOfferingRecord): void => {
     ownRecordRef.current = record;
     setOwnRecord(record);
@@ -1375,7 +1390,6 @@ export function OfferingEditor({
     policy.trim(),
     noShowPercent,
     normalizeList(amenities),
-    normalizeList(unitNames),
     confirmationMode,
     namedUnits,
     sharedCapacity,
@@ -1386,11 +1400,43 @@ export function OfferingEditor({
   const baselineSignatureRef = useRef<string | null>(null);
   // #4718 — "Start over" puts the saved record back: that is the new clean.
   const rebaselineRef = useRef(false);
-  if (baselineSignatureRef.current === null || rebaselineRef.current) {
+  const rebaselining = rebaselineRef.current;
+  if (baselineSignatureRef.current === null || rebaselining) {
     baselineSignatureRef.current = draftSignature;
     rebaselineRef.current = false;
   }
-  const dirty = draftSignature !== baselineSignatureRef.current;
+  // #4691 — the room names have their own baseline, because a room action
+  // (rename, remove) saves on the spot and moves the baseline with it.
+  const unitNamesSignature = JSON.stringify(normalizeList(unitNames));
+  const baselineUnitNamesRef = useRef<string | null>(null);
+  if (baselineUnitNamesRef.current === null || rebaselining) {
+    baselineUnitNamesRef.current = unitNamesSignature;
+  }
+  const dirty =
+    draftSignature !== baselineSignatureRef.current ||
+    unitNamesSignature !== baselineUnitNamesRef.current;
+
+  const applyRoomChange = (
+    change: StayRoomNameChange,
+    latest: StayOfferingRecord | null,
+  ): void => {
+    if (latest !== null) {
+      // The panel sent the version this editor's own record was at.
+      const sent = ownRecordRef.current?.version ?? existing?.version ?? null;
+      if (sent !== null) noteStayOwnWrite(latest, sent);
+      adoptOwnRecord(latest);
+    }
+    if (change.to === change.from) return;
+    const same = (n: string): boolean =>
+      n.trim().toLowerCase() === change.from.trim().toLowerCase();
+    const follow = (names: readonly string[]): string[] =>
+      change.to === null
+        ? names.filter((n) => !same(n))
+        : names.map((n) => (same(n) ? (change.to as string) : n));
+    setUnitNames((names) => follow(names));
+    const baseline = JSON.parse(baselineUnitNamesRef.current ?? "[]") as string[];
+    baselineUnitNamesRef.current = JSON.stringify(normalizeList(follow(baseline)));
+  };
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -2005,6 +2051,20 @@ export function OfferingEditor({
                       testID="stay-unit-names"
                     />
                   ) : null}
+                  {/* #4691 — each saved room's own actions. Only once the
+                      rooms are saved as named, so every row is a real room. */}
+                  {namedUnitsActive &&
+                  currentOffering !== null &&
+                  currentOffering.kind === "room" &&
+                  currentOffering.unit_naming_mode === "named" ? (
+                    <StayRoomUnitsPanel
+                      venueId={venueId}
+                      offering={currentOffering}
+                      canManage={canManageInventory}
+                      initialQuery={initialRoomQuery}
+                      onChanged={applyRoomChange}
+                    />
+                  ) : null}
                 </>
               )
             ) : null}
@@ -2176,6 +2236,18 @@ export function OfferingEditor({
             </Section>
           ) : null}
 
+          {/* #4691 D3 — a room type with no upcoming bookings can be removed. */}
+          {currentOffering !== null &&
+          currentOffering.kind === "room" &&
+          currentOffering.status !== "archived" &&
+          canManageInventory ? (
+            <StayRemoveRoomTypeCard
+              venueId={venueId}
+              offering={currentOffering}
+              onRemoved={onClose}
+            />
+          ) : null}
+
           {/* Below the rail threshold the SAME summary stacks here, directly
               above the CTA. Nothing is lost, only reflowed. */}
           {showRail ? null : summary}
@@ -2228,14 +2300,19 @@ function OfferingRow({
   onEdit,
   canManageInventory,
   canManageFinance,
+  search = "",
 }: {
   offering: StayOfferingRecord;
   venueId: string;
-  onEdit: () => void;
+  /** `room`: the one room the search found ("Edit Room 101" opens on it). */
+  onEdit: (room?: string) => void;
   canManageInventory: boolean;
   canManageFinance: boolean;
+  /** #4691 — the list search; matching room names show as chips. */
+  search?: string;
 }): React.ReactElement {
   const queryClient = useQueryClient();
+  const roomHits = stayUnitMatchChips(offering, search);
   const errors = stayOfferingReadinessErrors(offering);
   const statusMutation = useMutation({
     mutationFn: (status: "live" | "paused") =>
@@ -2309,14 +2386,36 @@ function OfferingRow({
           <Check size={14} color={color.success} /> Ready for status review
         </Text>
       )}
+      {roomHits.chips.length > 0 ? (
+        <View style={styles.roomChips} testID={`stay-room-hits-${offering.id}`}>
+          {roomHits.chips.map((room) => (
+            <View key={room} style={styles.roomChip}>
+              <Text style={styles.roomChipText}>{room}</Text>
+            </View>
+          ))}
+          {roomHits.more > 0 ? (
+            <View style={styles.roomChip}>
+              <Text style={styles.roomChipText}>+{roomHits.more} more</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {statusMutation.isError ? (
         <Text style={styles.error}>{mutationCopy(statusMutation.error)}</Text>
       ) : null}
       <View style={styles.actions}>
         {canManageInventory || canManageFinance ? (
           <Button
-            label={canManageInventory ? "Edit" : "Pricing"}
-            onPress={onEdit}
+            label={
+              !canManageInventory
+                ? "Pricing"
+                : roomHits.only !== null
+                  ? `Edit ${roomHits.only}`
+                  : roomHits.chips.length > 0
+                    ? "Edit rooms"
+                    : "Edit"
+            }
+            onPress={() => onEdit(roomHits.only ?? undefined)}
             variant="secondary"
             size="sm"
             leadingIcon="edit"
@@ -2755,6 +2854,8 @@ export function StayInventoryManager({
   const [filter, setFilter] = useState<StayInventoryFilter>("all");
   const [search, setSearch] = useState("");
   const [editor, setEditor] = useState<StayOfferingRecord | "new" | null>(null);
+  // #4691 — "Edit Room 101" opens the room type with that room found.
+  const [editorRoomQuery, setEditorRoomQuery] = useState("");
   // #1532 §3 — the two halves of the ONE dismissal funnel.
   const [editorDirty, setEditorDirty] = useState(false);
   // #4453 — an unsaved Room or Place holds a brand switch (on a wide screen
@@ -2850,6 +2951,7 @@ export function StayInventoryManager({
         onClose={() => requestClose("saved")}
         onRequestClose={requestClose}
         onDirtyChange={setEditorDirty}
+        initialRoomQuery={editorRoomQuery}
       />
     );
 
@@ -2933,13 +3035,14 @@ export function StayInventoryManager({
               is required to add or change them.
             </Text>
           ) : null}
-          <TextInput
-            accessibilityLabel="Search Rooms and Places"
+          {/* #4691 — a room number finds its room type ("101"). */}
+          <Input
+            accessibilityLabel="Search rooms"
             value={search}
             onChangeText={setSearch}
-            placeholder="Search Rooms & Places"
-            placeholderTextColor={color.text3}
-            style={styles.input}
+            variant="search"
+            placeholder="Room type or room number"
+            clearable
             testID="stay-inventory-search"
           />
           {/* #1532 defect 4 — was a `SmartScrollView`, i.e. a
@@ -2964,10 +3067,14 @@ export function StayInventoryManager({
               <Text style={styles.cardTitle}>
                 {offerings.length === 0
                   ? "No Rooms or Places yet"
-                  : "No matching inventory"}
+                  : search.trim().length > 0
+                    ? `No room type or room matches "${search.trim()}"`
+                    : "No matching inventory"}
               </Text>
               <Text style={styles.helper}>
-                Add one Room or Place, or create several drafts in bulk.
+                {offerings.length > 0 && search.trim().length > 0
+                  ? "Clear the search to see every room type."
+                  : "Add one Room or Place, or create several drafts in bulk."}
               </Text>
               <Button
                 label="Add Room or Place"
@@ -2982,9 +3089,13 @@ export function StayInventoryManager({
                 key={offering.id}
                 offering={offering}
                 venueId={venueId}
-                onEdit={() => setEditor(offering)}
+                onEdit={(room) => {
+                  setEditorRoomQuery(room ?? "");
+                  setEditor(offering);
+                }}
                 canManageInventory={canManageInventory}
                 canManageFinance={canManageFinance}
+                search={search}
               />
             ))
           )}
@@ -3455,6 +3566,16 @@ const styles = StyleSheet.create({
   price: { ...type.body, color: color.text1, fontWeight: "700" },
   readiness: { gap: space[1] },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  roomChips: { flexDirection: "row", flexWrap: "wrap", gap: space[1] },
+  roomChip: {
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    backgroundColor: color.fill.tile,
+    paddingHorizontal: space[2],
+    paddingVertical: 2,
+  },
+  roomChipText: { ...type.caption, color: color.text1 },
   availability: { gap: space[4] },
   offlineBanner: {
     borderRadius: radius.md,

@@ -22,10 +22,12 @@ import type { StayStaffReservationSummary } from "../../types/stayReservation";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
+import { Input } from "../ui/Input";
 import { StayChipRow } from "./StayChipRow";
 import { StayReservationManagementDetail } from "./StayReservationManagementDetail";
 import { StayStaffReservationCreateSheet } from "./StayStaffReservationCreateSheet";
 import { STAY_PAGE_BOTTOM_PAD, STAY_SPACING } from "./stayLayoutContracts";
+import { searchStayReservations } from "./stayReservationSearch";
 
 type StayReservationView =
   | "needs_response"
@@ -204,10 +206,17 @@ export function StayReservationsModule({
   const [view, setView] = useState<StayReservationView>("needs_response");
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [createVisible, setCreateVisible] = useState(false);
+  // #4691 — one box over the current tab: guest, booking code or room.
+  const [search, setSearch] = useState("");
+  const searching = search.trim().length > 0;
   const groups = useMemo(() => list.data?.groups ?? [], [list.data?.groups]);
-  const visible = useMemo(
+  const inView = useMemo(
     () => groups.filter((group) => matchesView(group, view)),
     [groups, view],
+  );
+  const visible = useMemo(
+    () => searchStayReservations(inView, search),
+    [inView, search],
   );
   const counts = useMemo(() => {
     const result = new Map<StayReservationView, number>();
@@ -282,6 +291,18 @@ export function StayReservationsModule({
           })}
         </StayChipRow>
 
+        {inView.length > 0 || searching ? (
+          <Input
+            value={search}
+            onChangeText={setSearch}
+            variant="search"
+            placeholder="Guest, booking code or room"
+            accessibilityLabel="Find a booking"
+            clearable
+            testID="stay-reservations-search"
+          />
+        ) : null}
+
         {list.isLoading ? (
           <View style={styles.centerState}>
             <ActivityIndicator color={color.accent} />
@@ -300,6 +321,15 @@ export function StayReservationsModule({
               variant="secondary"
               testID="stay-reservations-retry"
             />
+          </GlassCard>
+        ) : visible.length === 0 && searching && inView.length > 0 ? (
+          <GlassCard variant="elevated" contentStyle={styles.emptyCard}>
+            <Text style={styles.emptyTitle} testID="stay-reservations-search-empty">
+              {`No booking matches "${search.trim()}"`}
+            </Text>
+            <Text style={styles.helper}>
+              Try the surname, the last 4 of the booking code, or the room number.
+            </Text>
           </GlassCard>
         ) : visible.length === 0 ? (
           <GlassCard variant="elevated" contentStyle={styles.emptyCard}>

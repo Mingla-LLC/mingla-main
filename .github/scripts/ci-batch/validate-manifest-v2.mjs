@@ -840,8 +840,9 @@ export function phase3dContractDigest(manifest) {
 // #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
 // #4677 Work board cost fix: listed migration 20281225004677 after 20281223014677 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4718 stay constraint names (on top of main 50d8c2270c): re-sealed after registering the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
-// #4720 host demo polish (on top of main a233a3b631): listed migration 20281226004720 after 20281225004677 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5068afb08c12b3c9b2aede6cbbf6de8be72f5e4601e40a9a49069081fbea84a6";
+// #4691 room lifecycle (on top of main 911289d2a8): re-sealed after listing migration 20281227004691 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #4720 host demo polish (on top of main 48d76d15c0): listed migration 20281228004720 after 20281227004691 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "a22cf91b93517a61db986d2f506649b64a2f73420130aa4c754d6149964e56da";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

@@ -55,9 +55,10 @@ const sameNames = (a: readonly string[], b: readonly string[]): boolean =>
 /**
  * Plans the shape writes for an EXISTING offering.
  *
- * - `replace_units` archives every unit and makes new ones (and each archived
- *   unit deactivates its room QR code), so it only runs when the names really
- *   changed. Saving a price must never kill printed room QR codes.
+ * - `replace_units` only runs when the names really changed. Since #4691 the
+ *   server keeps every room whose name stays (same id, same QR code), archives
+ *   only the names taken away and adds the new ones; it still runs only on a
+ *   real change, so saving a price never touches a room.
  * - Named units set the count: quantity = number of names.
  */
 export function planStayUnitSave(input: {

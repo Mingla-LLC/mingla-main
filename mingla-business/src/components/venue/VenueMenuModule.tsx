@@ -146,8 +146,19 @@ const LazyMenuItemOptionsSection = React.lazy(async () => {
   return { default: mod.MenuItemOptionsSection };
 });
 const LazyVenueSpotsSheet = React.lazy(async () => {
-  const mod = await import("./VenueSpotsSheet");
-  return { default: mod.VenueSpotsSheet };
+  // #4691 — load the room search helpers with the sheet and hand them in.
+  const [mod, host] = await Promise.all([import("./VenueSpotsSheet"), loadVenueHostScreens()]);
+  const searchKit = {
+    filterQrSpots: host.filterQrSpots,
+    qrSpotChips: host.qrSpotChips,
+    qrSpotCountLine: host.qrSpotCountLine,
+  };
+  function VenueSpotsSheetWithSearch(
+    props: React.ComponentProps<typeof mod.VenueSpotsSheet>,
+  ): React.ReactElement {
+    return <mod.VenueSpotsSheet {...props} searchKit={searchKit} />;
+  }
+  return { default: VenueSpotsSheetWithSearch };
 });
 // #4490 — the ordering-mode card and the stock reads load the same way: their
 // hooks reach the auth context and the Supabase client at module scope, and
@@ -167,6 +178,8 @@ export interface VenueMenuModuleProps {
   brandId: string | null;
   venueId?: string | null;
   testID?: string;
+  /** #4691 — what guests scan here ("room" for a hotel), for the ordering card. */
+  spotNoun?: "table" | "room" | "room or table";
 }
 
 const MENU_VISIBILITY_COPY = {
@@ -179,6 +192,7 @@ export function VenueMenuModule({
   brandId,
   venueId = null,
   testID,
+  spotNoun = "table",
 }: VenueMenuModuleProps): React.ReactElement {
   const visibilityCopy = MENU_VISIBILITY_COPY;
   const network = useNetInfoSafe();
@@ -1054,7 +1068,7 @@ export function VenueMenuModule({
       {/* #4490 07-D — how guests get their order (table, counter or both). */}
       {venueId !== null ? (
         <React.Suspense fallback={null}>
-          <LazyOrderingModeCard venueId={venueId} canMutate={canMutate} />
+          <LazyOrderingModeCard venueId={venueId} canMutate={canMutate} spotNoun={spotNoun} />
         </React.Suspense>
       ) : null}
 

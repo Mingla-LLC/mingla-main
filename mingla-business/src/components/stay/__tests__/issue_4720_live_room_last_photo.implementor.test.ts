@@ -1,7 +1,7 @@
 /**
  * #4720 item 8: a live room keeps a photo.
  *
- * The server (20281226004720) moves a live room's cover to the next ready
+ * The server (20281228004720) moves a live room's cover to the next ready
  * photo on removal and refuses only the last ready photo of a live room with
  * stay_live_cover_required. The media strip mirrors that: the X on a live
  * room's only ready photo is disabled, announced as disabled, and the reason
@@ -25,7 +25,7 @@ const MIGRATION = readFileSync(
     "..",
     "supabase",
     "migrations",
-    "20281226004720_issue_4720_host_demo_polish.sql",
+    "20281228004720_issue_4720_host_demo_polish.sql",
   ),
   "utf8",
 );

@@ -636,7 +636,9 @@ export function venueOrderingFulfilmentLine(
     return "Collect it at the counter. We'll call your name.";
   }
   const spot = config.spot?.label?.trim();
-  return `We'll bring it to ${spot !== undefined && spot.length > 0 ? spot : "your table"}.`;
+  // #4691 — an unlabelled room spot is "your room", not "your table".
+  const fallback = config.spot?.kind === "room_unit" ? "your room" : "your table";
+  return `We'll bring it to ${spot !== undefined && spot.length > 0 ? spot : fallback}.`;
 }
 
 // ---------------------------------------------------------------------------

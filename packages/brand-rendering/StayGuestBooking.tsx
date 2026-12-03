@@ -39,6 +39,13 @@ import {
   type StayPriceSort,
   type StayRoomPriceControl,
 } from "./stayRoomPriceFilter";
+// #4691 — the room search lives in its own file and mounts only when it shows
+// (staff, or a guest page with 4 or more room types). It is imported
+// statically: on Host web this module is its own lazy chunk (StayGuestBooking
+// .lazy.ts), and a nested React.lazy here would split that chunk in two and
+// hoist everything the halves share into the eager `__common` chunk (#3493).
+import StayRoomSearchPanel from "./StayRoomSearchPanel";
+import type { StayRoomSearchUnit } from "./stayRoomSearch";
 // Issue #1503 [stay-date-pickers] — dates are PICKED, never typed, and every
 // bound is venue-local. #4523: picked from the Mingla range calendar the host
 // app renders (`renderStayCalendar`).
@@ -107,6 +114,19 @@ export interface StayGuestBookingProps {
   renderStayCalendar: RenderStayRangeCalendar;
   onConfirmQuote?: () => void | Promise<void>;
   onEditQuote?: () => void;
+  /**
+   * #4691 (staff only) — the venue's named rooms for the chosen dates, so
+   * staff can find "104" and hold that room for the guest. Guests never see
+   * room names: this is ignored unless `checkoutContext` is "staff".
+   */
+  staffRoomSearch?: {
+    units: StayRoomSearchUnit[] | null;
+    loading?: boolean;
+    pickedUnitId: string | null;
+    onPickUnit: (unit: StayRoomSearchUnit | null) => void;
+  };
+  /** #4691 — the stay dates as they change (the staff sheet reads free rooms for them). */
+  onRangeChange?: (range: { checkIn: string; checkOut: string }) => void;
   onAnalytics?: (
     event:
       | "stay_search_changed"
@@ -146,6 +166,8 @@ export function StayGuestBooking({
   onConfirmQuote,
   onEditQuote,
   onAnalytics,
+  staffRoomSearch,
+  onRangeChange,
 }: StayGuestBookingProps): BrandRenderingReactElement {
   const [activeKind, setActiveKind] = useState<"room" | "place">("room");
   // Issue #1503: dates start UNSEEDED and are seeded VENUE-LOCALLY the first
@@ -180,6 +202,8 @@ export function StayGuestBooking({
   // #1550's approved decision: "Defaults to price, low to high." Today rooms
   // arrive in an internal order the guest can neither see nor change.
   const [priceSort, setPriceSort] = useState<StayPriceSort>("low_high");
+  // #4691 — the room search (guest: 4 or more room types; staff: always).
+  const [roomQuery, setRoomQuery] = useState<string>("");
 
   const offerings = detail?.offerings ?? [];
   const rooms = offerings.filter((item) => item.kind === "room");
@@ -226,6 +250,11 @@ export function StayGuestBooking({
   const range = editedRange ?? seededRange;
   const checkIn = range.checkIn;
   const checkOut = range.checkOut;
+  React.useEffect(() => {
+    if (checkIn.length > 0 && checkOut.length > 0) onRangeChange?.({ checkIn, checkOut });
+    // Only the dates matter; the callback's identity may change every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkIn, checkOut]);
 
   const roomAllocationPlan = useMemo(
     () =>
@@ -411,6 +440,18 @@ export function StayGuestBooking({
   }
 
   const visibleOfferings = activeKind === "room" ? shownRooms : places;
+  // #4691 — the room search (StayRoomSearchPanel). Staff: always.
+  // Guests: only with 4 or more room types (D5; the same number as
+  // GUEST_ROOM_SEARCH_MIN_TYPES in stayRoomSearch.ts, inlined so this eager
+  // module never imports the search code). Guests never see room names.
+  const isStaff = checkoutContext === "staff";
+  const roomSearchOn =
+    activeKind === "room" && rooms.length > 0 && (isStaff || rooms.length >= 4);
+  const pickedUnitId = isStaff ? (staffRoomSearch?.pickedUnitId ?? null) : null;
+  const pickedUnitOfferingId: string | null =
+    pickedUnitId === null
+      ? null
+      : (staffRoomSearch?.units?.find((unit: StayRoomSearchUnit) => unit.unitId === pickedUnitId)?.offeringId ?? null);
   // Issue #1563 — rooms EXIST but the chosen band holds none of them. This is a
   // distinct state from "this Stay has no Rooms", and it must never be allowed
   // to borrow that copy: telling a guest no Rooms are available when eleven are
@@ -518,6 +559,103 @@ export function StayGuestBooking({
     });
   };
 
+  const renderOffering = (offering: PublicStayOffering): BrandRenderingReactElement => (
+    <OfferingCard
+      key={offering.id}
+      offering={offering}
+      palette={palette}
+      surface={surface}
+      quantity={roomQuantities[offering.id] ?? 0}
+      selectedWindowIds={placeSelections[offering.id] ?? []}
+      onQuantityChange={(quantity) => {
+        setRoomQuantities((current: Record<string, number>) => ({
+          ...current,
+          [offering.id]: quantity,
+        }));
+        // #4691 — no room of this type left in the cart: let the held room go.
+        if (quantity === 0 && pickedUnitOfferingId === offering.id) {
+          staffRoomSearch?.onPickUnit(null);
+        }
+        onAnalytics?.("stay_cart_changed", {
+          offering_id: offering.id,
+          kind: "room",
+          quantity,
+        });
+      }}
+      onWindowSelect={(windowId) => {
+        const selected =
+          (placeSelections[offering.id] ?? []).includes(windowId);
+        setPlaceSelections((current: Record<string, string[]>) => ({
+          ...current,
+          [offering.id]: selected
+            ? (current[offering.id] ?? []).filter(
+                (id: string) => id !== windowId,
+              )
+            : [...(current[offering.id] ?? []), windowId],
+        }));
+        onAnalytics?.("stay_cart_changed", {
+          offering_id: offering.id,
+          kind: "place",
+          selected: !selected,
+        });
+      }}
+      onViewed={() =>
+        onAnalytics?.("stay_offering_viewed", {
+          offering_id: offering.id,
+          kind: offering.kind,
+        })}
+    />
+  );
+
+  // Issue #1563's price control and its empty answer, built once so both the
+  // plain list and the lazy room search panel place them.
+  const priceFilterNode: BrandRenderingReactElement | null = activeKind === "room" && priceControl !== null ? (
+        <RoomPriceFilter
+          control={priceControl}
+          selectedBandId={priceBandId}
+          sort={priceSort}
+          shownCount={shownRooms.length}
+          palette={palette}
+          theme={theme}
+          onSelectBand={(bandId) => {
+            setPriceBandId(bandId);
+            onAnalytics?.("stay_search_changed", {
+              field: "price_band",
+              band: bandId,
+            });
+          }}
+          onToggleSort={() => {
+            const next: StayPriceSort =
+              priceSort === "low_high" ? "high_low" : "low_high";
+            setPriceSort(next);
+            onAnalytics?.("stay_search_changed", {
+              field: "price_sort",
+              sort: next,
+            });
+          }}
+        />
+      ) : null;
+  const priceEmptyNode: BrandRenderingReactElement | null = priceFilterHidEverything && priceControl !== null ? (
+        <View style={[styles.state, surface.card]}>
+          <Text style={[styles.heading, { color: palette.primaryText }]}>
+            No Rooms in that price range
+          </Text>
+          <Text style={[styles.body, { color: palette.secondaryText }]}>
+            {stayPriceEmptyStateLine(priceControl)}
+          </Text>
+          <ActionButton
+            label={`Show all ${stayRoomCountLine(rooms.length, rooms.length)}`}
+            palette={palette}
+            onPress={() => {
+              setPriceBandId(STAY_PRICE_BAND_ANY);
+              onAnalytics?.("stay_search_changed", {
+                field: "price_band",
+                band: STAY_PRICE_BAND_ANY,
+              });
+            }}
+          />
+        </View>      ) : null;
+
   return (
     <View style={styles.host}>
       <View style={styles.searchCard}>
@@ -598,103 +736,51 @@ export function StayGuestBooking({
         style={styles.kindTabs}
       />
 
-      {activeKind === "room" && priceControl !== null ? (
-        <RoomPriceFilter
-          control={priceControl}
-          selectedBandId={priceBandId}
-          sort={priceSort}
-          shownCount={shownRooms.length}
+      {roomSearchOn ? (
+        <StayRoomSearchPanel
+          rooms={rooms}
+          shownRooms={shownRooms}
+          isStaff={isStaff}
+          party={adults + children}
+          checkIn={checkIn}
+          checkOut={checkOut}
+          query={roomQuery}
+          onQueryChange={setRoomQuery}
           palette={palette}
-          theme={theme}
-          onSelectBand={(bandId) => {
-            setPriceBandId(bandId);
-            onAnalytics?.("stay_search_changed", {
-              field: "price_band",
-              band: bandId,
-            });
+          cardStyle={surface.card}
+          staffUnits={isStaff ? (staffRoomSearch?.units ?? null) : null}
+          pickedUnitId={pickedUnitId}
+          onPickUnit={(unit: StayRoomSearchUnit) => {
+            if (!unit.free) return;
+            staffRoomSearch?.onPickUnit(unit);
+            setRoomQuantities((current: Record<string, number>) => ({
+              ...current,
+              [unit.offeringId]: Math.max(1, current[unit.offeringId] ?? 0),
+            }));
           }}
-          onToggleSort={() => {
-            const next: StayPriceSort =
-              priceSort === "low_high" ? "high_low" : "low_high";
-            setPriceSort(next);
-            onAnalytics?.("stay_search_changed", {
-              field: "price_sort",
-              sort: next,
-            });
-          }}
+          onSuggestion={() => onAnalytics?.("stay_search_changed", { field: "room_search" })}
+          renderOffering={renderOffering}
+          renderAction={(label: string, onPress: () => void) => (
+            <ActionButton label={label} palette={palette} onPress={onPress} />
+          )}
+          priceFilter={priceFilterNode}
+          priceEmpty={priceEmptyNode}
         />
-      ) : null}
-
-      {priceFilterHidEverything && priceControl !== null ? (
-        <View style={[styles.state, surface.card]}>
-          <Text style={[styles.heading, { color: palette.primaryText }]}>
-            No Rooms in that price range
-          </Text>
-          <Text style={[styles.body, { color: palette.secondaryText }]}>
-            {stayPriceEmptyStateLine(priceControl)}
-          </Text>
-          <ActionButton
-            label={`Show all ${stayRoomCountLine(rooms.length, rooms.length)}`}
-            palette={palette}
-            onPress={() => {
-              setPriceBandId(STAY_PRICE_BAND_ANY);
-              onAnalytics?.("stay_search_changed", {
-                field: "price_band",
-                band: STAY_PRICE_BAND_ANY,
-              });
-            }}
-          />
-        </View>
-      ) : visibleOfferings.length === 0 ? (
-        <View style={[styles.state, surface.card]}>
-          <Text style={[styles.body, { color: palette.secondaryText }]}>
-            No {activeKind === "room" ? "Rooms" : "Places"} are available yet.
-          </Text>
-        </View>
       ) : (
-        visibleOfferings.map((offering) => (
-          <OfferingCard
-            key={offering.id}
-            offering={offering}
-            palette={palette}
-            surface={surface}
-            quantity={roomQuantities[offering.id] ?? 0}
-            selectedWindowIds={placeSelections[offering.id] ?? []}
-            onQuantityChange={(quantity) => {
-              setRoomQuantities((current: Record<string, number>) => ({
-                ...current,
-                [offering.id]: quantity,
-              }));
-              onAnalytics?.("stay_cart_changed", {
-                offering_id: offering.id,
-                kind: "room",
-                quantity,
-              });
-            }}
-            onWindowSelect={(windowId) => {
-              const selected =
-                (placeSelections[offering.id] ?? []).includes(windowId);
-              setPlaceSelections((current: Record<string, string[]>) => ({
-                ...current,
-                [offering.id]: selected
-                  ? (current[offering.id] ?? []).filter(
-                      (id: string) => id !== windowId,
-                    )
-                  : [...(current[offering.id] ?? []), windowId],
-              }));
-              onAnalytics?.("stay_cart_changed", {
-                offering_id: offering.id,
-                kind: "place",
-                selected: !selected,
-              });
-            }}
-            onViewed={() =>
-              onAnalytics?.("stay_offering_viewed", {
-                offering_id: offering.id,
-                kind: offering.kind,
-              })}
-          />
-        ))
+        <>
+          {priceFilterNode}
+          {priceEmptyNode !== null ? (
+            priceEmptyNode
+          ) : visibleOfferings.length === 0 ? (
+            <View style={[styles.state, surface.card]}>
+              <Text style={[styles.body, { color: palette.secondaryText }]}>
+                No {activeKind === "room" ? "Rooms" : "Places"} are available yet.
+              </Text>
+            </View>
+          ) : (
+            visibleOfferings.map((offering: PublicStayOffering) => renderOffering(offering))
+          )}
+        </>
       )}
 
       {selectionCount > 0 ? (

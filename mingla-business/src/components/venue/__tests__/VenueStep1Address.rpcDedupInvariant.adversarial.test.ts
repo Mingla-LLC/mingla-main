@@ -14,7 +14,7 @@
  *       IF nullif(trim(v_pool_google), '') IS DISTINCT FROM v_google THEN
  *         RAISE EXCEPTION 'place_pool_google_place_id_mismatch';        -- :325
  *
- *   #4720 (20281226004720): the guard no longer rejects a pool row whose
+ *   #4720 (20281228004720): the guard no longer rejects a pool row whose
  *   google_place_id is NULL (legal since the supply feeder) when the client
  *   sends no id; the live function is biz_create_venue_listing.
  *
