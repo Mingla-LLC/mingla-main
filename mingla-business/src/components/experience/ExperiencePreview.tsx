@@ -480,6 +480,8 @@ const LegacyExperiencePreview: React.FC<{
     dateStartIsos: experience.dates.map((d) => d.startAt),
     whenMode: experience.whenMode,
     recurrenceRule: experience.recurrenceRule,
+    // issue #3281 — the experience's own clock, named, never the viewer's.
+    timezone: experience.timezone,
   });
 
   const fromLabel = formatFromPrice(experience);

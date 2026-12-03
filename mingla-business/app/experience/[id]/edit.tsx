@@ -40,6 +40,7 @@ import {
   type ExperienceWizardInitialDraft,
 } from "../../../src/components/experience/LazyExperienceCreatorWizard";
 import {
+  adoptDraftPlaceholderOption,
   emptyPriceOption,
   newStopClientId,
   toExperienceBlockMinutes,
@@ -274,7 +275,9 @@ function detailToInitialDraft(
         ? exp.wholePriceCents ?? exp.ticket?.priceCents ?? 0
         : 0,
     ),
-    priceOptions,
+    // issue #3281 — a draft holding only the up-front placeholder price shows
+    // it unnamed, so the host's first price renames that row in place.
+    priceOptions: adoptDraftPlaceholderOption(priceOptions, exp.status === "draft"),
     // #3645 bundle 2C — the host's choice, not the first option's price: a
     // paid draft saved at 0 stays paid (and is asked for a price).
     isFree: exp.isFree ?? exp.ticket?.isFree ?? false,
