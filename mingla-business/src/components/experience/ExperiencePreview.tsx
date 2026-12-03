@@ -61,6 +61,7 @@ import {
 } from "@mingla/offering-rendering";
 // issue #3281 S2 — each ticket/package/option's add-ons (EXPO_PUBLIC_FF_EXTRAS_ENABLED; off = no slot).
 import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
+import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 import { Icon } from "../ui/Icon";
 import { CollapsibleDescription } from "../offering/CollapsibleDescription";
@@ -132,6 +133,8 @@ export interface ExperiencePreviewProps {
   dockedReserve?: React.ReactNode;
   /** issue #4420 — the inline "Book a time" picker (route-owned state). */
   reservePicker?: React.ReactNode;
+  /** issue #3281 — the add-ons slot; omitted: the read-only list. */
+  addOnsSlot?: OfferingAddOnsSlot | null;
   /** Scroll-awareness passthrough so the route hides its floating pill. */
   onScroll?: ParallaxScrollHandler;
   onScrollViewLayout?: ParallaxLayoutHandler;
@@ -222,6 +225,7 @@ export const ExperiencePreview: React.FC<ExperiencePreviewProps> = ({
   onSeeWhosGoing,
   dockedReserve,
   reservePicker,
+  addOnsSlot = publicAddOnsSlot,
   onScroll,
   onScrollViewLayout,
 }) => {
@@ -256,6 +260,7 @@ export const ExperiencePreview: React.FC<ExperiencePreviewProps> = ({
         onSeeWhosGoing={onSeeWhosGoing}
         dockedReserve={dockedReserve}
         reservePicker={reservePicker}
+        addOnsSlot={addOnsSlot}
         onScroll={onScroll}
         onScrollViewLayout={onScrollViewLayout}
         testID={testID}
@@ -303,6 +308,8 @@ const FoundationExperiencePreview: React.FC<{
   dockedReserve?: React.ReactNode;
   /** issue #4420 — the inline "Book a time" picker (route-owned state). */
   reservePicker?: React.ReactNode;
+  /** issue #3281 — the add-ons slot; omitted: the read-only list. */
+  addOnsSlot?: OfferingAddOnsSlot | null;
   onScroll?: ParallaxScrollHandler;
   onScrollViewLayout?: ParallaxLayoutHandler;
   testID?: string;
@@ -328,6 +335,7 @@ const FoundationExperiencePreview: React.FC<{
   onSeeWhosGoing,
   dockedReserve,
   reservePicker,
+  addOnsSlot = publicAddOnsSlot,
   onScroll,
   onScrollViewLayout,
   testID,
@@ -439,7 +447,7 @@ const FoundationExperiencePreview: React.FC<{
       testID={testID}
     >
       <ExperienceOfferingBody
-        addOns={publicAddOnsSlot}
+        addOns={addOnsSlot}
         data={data}
         brand={offeringBrand}
         palette={palette}

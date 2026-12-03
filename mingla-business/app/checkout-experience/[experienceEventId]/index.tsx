@@ -53,6 +53,14 @@ import {
 import { isConnectionFailure } from "../../../src/services/connectionFailure";
 import { QuantityRow } from "../../../src/components/checkout/QuantityRow";
 import { featureFlags } from "../../../src/config/featureFlags";
+import {
+  experienceCheckoutOptions,
+  experienceOptionSoldOut,
+} from "../../../src/components/experience/experienceCheckoutOptions";
+import {
+  decodeAddOnPicks,
+  seedLineAddOns,
+} from "@mingla/offering-rendering/publicAddOnPicks";
 // META-ORCH-1187 P2 — buyer-web funnel parity: fire `web_checkout_started` on the
 // experience checkout too (the event checkout already does; trips/experiences
 // didn't, undercounting started checkouts). Web-only (native no-op via .web split).
@@ -140,6 +148,8 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     bookedEndAt?: string;
     partySize?: string;
     ticketTypeId?: string;
+    // issue #3281 — add-ons picked on the page (`ticketId:addOnId:qty,…`).
+    addOns?: string;
   }>();
   const experienceEventId =
     typeof params.experienceEventId === "string"
@@ -171,6 +181,12 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     typeof params.ticketTypeId === "string" && params.ticketTypeId.length > 0
       ? params.ticketTypeId
       : null;
+
+  const seedAddOns = React.useMemo(
+    () =>
+      decodeAddOnPicks(typeof params.addOns === "string" ? params.addOns : undefined),
+    [params.addOns],
+  );
 
   const query = usePublicExperienceById(experienceEventId);
   const experience = query.data?.experience ?? null;
@@ -260,6 +276,16 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     const key = `${experienceEventId}:${seedQuantity}:${t.ticketTypeId}`;
     if (seededQtyRef.current === key) return;
     seededQtyRef.current = key;
+    // issue #3281 — the add-ons picked under this option on the page, fitted
+    // to what this line carries (the picker below can still change them).
+    const addOns = featureFlags.extras
+      ? seedLineAddOns(
+          seedAddOns[t.ticketTypeId],
+          t.buyerExtras,
+          seedQuantity,
+          seedEventDateId !== null ? [seedEventDateId] : [],
+        )
+      : undefined;
     setLineQuantity({
       ticketTypeId: t.ticketTypeId,
       ticketName: t.name,
@@ -268,8 +294,11 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
       currency: t.currency ?? "USD",
       isFree: t.isFree,
       quantity: seedQuantity,
+      ...(addOns !== undefined ? { addOns } : {}),
     });
   }, [
+    seedAddOns,
+    seedEventDateId,
     seedQuantity,
     seedTicketTypeId,
     experience,
@@ -362,11 +391,12 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
   const ticket = experience.ticket;
   const dateIsos = experience.dates.map((d) => d.startAt);
   const isEnded = allDatesPast(dateIsos);
+  // issue #3281 Fix 3 — every option the buyer can book, free ones included
+  // (Kids ₦0 beside Adult ₦5,000). This step used to list only the default
+  // ticket, so every other option was unreachable at checkout.
+  const bookableOptions = experienceCheckoutOptions(experience);
   const isSoldOut =
-    ticket !== null &&
-    !ticket.isUnlimited &&
-    (ticket.ticketsRemaining ?? ticket.quantityTotal ?? 0) <= 0 &&
-    (ticket.quantityTotal !== null || ticket.ticketsRemaining !== null);
+    bookableOptions.length > 0 && bookableOptions.every(experienceOptionSoldOut);
 
   if (ticket === null || isEnded || isSoldOut) {
     return (
@@ -402,8 +432,6 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
   }
 
   const stub = ticketToStub(ticket);
-  const line = lines.find((l) => l.ticketTypeId === stub.id);
-  const qty = line?.quantity ?? 0;
   const continueLabel = totals.isFree ? "Reserve free spot" : "Continue";
   const subline = formatExperienceDateSubline({
     // #4420 — city and country only before booking, like the public page.
@@ -411,6 +439,7 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     dateStartIsos: dateIsos,
     whenMode: experience.whenMode,
     recurrenceRule: experience.recurrenceRule,
+    timeZone: experience.timezone,
   });
 
   return (
@@ -461,36 +490,44 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
 
           <Text style={styles.sectionLabel}>Your spot</Text>
 
-          <QuantityRow
-            ticket={stub}
-            quantity={qty}
-            onQuantityChange={(next): void =>
-              setLineQuantity({
-                ticketTypeId: stub.id,
-                ticketName: stub.name,
-                unitPrice: stub.priceGbp ?? 0,
-                // ORCH-1147 — server fee-grossed all-in (priceAllInGbp) as the
-                // headline-Total basis; falls back to base until the experience
-                // source plumbs the per-tier all-in (never fabricate).
-                unitPriceAllIn: stub.priceAllInGbp ?? stub.priceGbp ?? 0,
-                currency: stub.currency ?? experience.ticket?.currency ?? "USD",
-                isFree: stub.isFree,
-                quantity: next,
-              })
-            }
-          />
-          {showAddOnPicker(stub.buyerExtras) ? (
-            <React.Suspense fallback={null}>
-              <CartTicketExtras
-                ticket={stub}
-                line={line}
-                eventDateIds={eventDateIds}
-                occurrences={NO_OCCURRENCES}
-                allDaysPass={false}
-                currency={stub.currency ?? experience.ticket?.currency ?? "USD"}
-              />
-            </React.Suspense>
-          ) : null}
+          {bookableOptions.map((option) => {
+            const optionStub = ticketToStub(option);
+            const optionLine = lines.find((l) => l.ticketTypeId === optionStub.id);
+            const currency = optionStub.currency ?? ticket.currency ?? "USD";
+            return (
+              <View key={optionStub.id} testID={`issue-3281-experience-option-${optionStub.id}`}>
+                <QuantityRow
+                  ticket={optionStub}
+                  quantity={optionLine?.quantity ?? 0}
+                  onQuantityChange={(next): void =>
+                    setLineQuantity({
+                      ticketTypeId: optionStub.id,
+                      ticketName: optionStub.name,
+                      unitPrice: optionStub.priceGbp ?? 0,
+                      // ORCH-1147 — server fee-grossed all-in (priceAllInGbp) as the
+                      // headline-Total basis; falls back to base (never fabricate).
+                      unitPriceAllIn: optionStub.priceAllInGbp ?? optionStub.priceGbp ?? 0,
+                      currency,
+                      isFree: optionStub.isFree,
+                      quantity: next,
+                    })
+                  }
+                />
+                {showAddOnPicker(optionStub.buyerExtras) ? (
+                  <React.Suspense fallback={null}>
+                    <CartTicketExtras
+                      ticket={optionStub}
+                      line={optionLine}
+                      eventDateIds={eventDateIds}
+                      occurrences={NO_OCCURRENCES}
+                      allDaysPass={false}
+                      currency={currency}
+                    />
+                  </React.Suspense>
+                ) : null}
+              </View>
+            );
+          })}
         </ScrollView>
 
         {/* Sticky bottom bar (narrow) / order summary (wide) — #4304 */}

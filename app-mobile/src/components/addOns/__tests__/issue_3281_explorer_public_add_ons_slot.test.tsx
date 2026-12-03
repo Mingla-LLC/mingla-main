@@ -10,6 +10,10 @@ import React from "react";
 jest.mock("@mingla/offering-rendering/OfferingAddOnsBlock", () => ({
   OfferingAddOnsBlock: (): null => null,
 }));
+const mockPicker = (): null => null;
+jest.mock("@mingla/offering-rendering/OfferingAddOnsPicker", () => ({
+  OfferingAddOnsPicker: mockPicker,
+}));
 const mockFlag = { on: false };
 jest.mock("../../../config/featureFlags", () => ({
   get FEATURE_FLAG_ADD_ONS() {
@@ -43,5 +47,28 @@ describe("#3281 Explorer public add-ons slot", () => {
     const url = load().addOnPhotoUrl("add-ons/e1/x1_thumb.jpg");
     expect(url).toMatch(/\/storage\/v1\/object\/public\/event_covers\/add-ons\/e1\/x1_thumb\.jpg$/);
     expect(url).not.toContain("render/image");
+  });
+  test("#3281 pick slot: off -> none; a chosen ticket gets the picker with its count; RSVP and read-only cards keep the list", () => {
+    mockFlag.on = false;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const offMod = (() => { let m!: { publicAddOnsPickSlot: (a: unknown) => unknown }; jest.isolateModules(() => { m = require("../publicAddOnsSlot"); }); return m; })();
+    expect(offMod.publicAddOnsPickSlot({ picks: {}, onPick: () => undefined })).toBeNull();
+
+    mockFlag.on = true;
+    let m!: {
+      publicAddOnsPickSlot: (a: unknown) => (id: string, addOns: unknown, currency: string | null, palette: unknown, ctx?: unknown) => React.ReactElement<Record<string, unknown>>;
+    };
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      m = require("../publicAddOnsSlot");
+    });
+    const onPick = jest.fn();
+    const slot = m.publicAddOnsPickSlot({ picks: { "t-1": [{ addOnId: "a", quantity: 1 }] }, onPick });
+    const chosen = slot("t-1", [{ id: "a" }], "NGN", {}, { ticketName: "Adult", quantity: 2 });
+    expect(chosen.props).toMatchObject({ id: "t-1", ticketName: "Adult", quantity: 2, selected: [{ addOnId: "a", quantity: 1 }] });
+    (chosen.props.onSelectedChange as (n: unknown) => void)(undefined);
+    expect(onPick).toHaveBeenCalledWith("t-1", undefined);
+    expect(slot("rsvp", [], "NGN", {}, { ticketName: "RSVP", quantity: 1 }).props).toMatchObject({ enabled: true, id: "rsvp" });
+    expect(slot("t-2", [], "NGN", {}, { ticketName: "Package" }).props).toMatchObject({ enabled: true, id: "t-2" });
   });
 });
