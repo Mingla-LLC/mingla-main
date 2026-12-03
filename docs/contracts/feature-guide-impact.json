@@ -7528,6 +7528,12 @@
       "paths": [
         "mingla-business/src/utils/accountDeletionPreview.ts"
       ]
+    },
+    {
+      "capability_key": "venues-qr-ordering",
+      "paths": [
+        "mingla-business/src/hooks/useQrSpots.ts"
+      ]
     }
   ]
 }
