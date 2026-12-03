@@ -586,7 +586,12 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4718 stay constraint names (on top of main 50d8c2270c): registered the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories (no migration); re-sealed.
 // #4691 room lifecycle (on top of main 911289d2a8): listed migration 20281227004691 after 20281225004677 in the #1857, #1931 and #2117 lanes and kept its pg17 suite and sidecar beside the #4691 rooms-module suites; re-sealed.
 // #4720 host demo polish (on top of main 48d76d15c0): listed 20281228004720 after 20281227004691 and its pg17 suite after #4718; re-sealed.
-export const BOOTSTRAP_SHA256 = "d0a142d5970788075b287303c344e29e9691b11c1cc7e1b571a0da746309aea0";
+// #3281 S8: listed migration 20281228003281 after 20281225004677 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
+// #3281 switch-on: listed migration 20281228013281 after 20281228003281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
+// #3281 experience writer: listed migration 20281228023281 after 20281228013281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
+// #3281 merge of origin/main 7edaddb560: kept main's #4691 room lifecycle (20281227004691) and #4720 (20281228004720) registrations beside the #3281 migrations in filename order; re-sealed.
+// #3281 merge of origin/main f4de544e78: kept main's #4656 (20281230004656) registration after the #3281 migrations in filename order; re-sealed.
+export const BOOTSTRAP_SHA256 = "ccbe50f64f6995190d37a43bb37c9213b7663c1ba1dfeb41713c96f91054ac82";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

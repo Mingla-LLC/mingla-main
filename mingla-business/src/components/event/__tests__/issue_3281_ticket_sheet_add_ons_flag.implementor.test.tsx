@@ -9,6 +9,10 @@
  *
  * FAILS-ON-REVERT: drop the `!isFeatureEnabled("extras")` guard on the read,
  * or render TicketExtrasSection with the flag on -> red.
+ *
+ * issue #3281 S8: a NEW ticket on a published event, flag on, also gets the
+ * pointer (not the per-ticket section) and sends no `extras` -> red if the
+ * pointer is limited to drafts and saved tickets again.
  */
 
 import React from "react";
@@ -216,6 +220,49 @@ describe("#3281 S3 the ticket sheet and the Add-ons editor", () => {
     });
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0].extras).toEqual(DRAFT_EXTRAS);
+  });
+
+  test("issue #3281 S8: live edit, new ticket, flag on: the pointer shows and Save sends no add-ons", async () => {
+    flags.extras = true;
+    const onSave = jest.fn<(t: TicketStub) => void>();
+    let tree: Tree | undefined;
+    await TestRenderer.act(() => {
+      tree = TestRenderer.create(
+        <TicketTierEditSheet
+          visible
+          initial={null}
+          newTicketPreset="free-guest-list"
+          nextOrder={1}
+          onClose={() => undefined}
+          onSave={onSave}
+          eventCurrency="USD"
+          eventId={EVENT_ID}
+          liveEdit
+        />,
+      );
+    });
+    const sheet = tree as Tree;
+    expect(rpc).not.toHaveBeenCalled();
+    expect(byTestId(sheet, "ticket-sheet-add-ons-line").length).toBeGreaterThan(0);
+    expect(hasText(sheet, "One add-on can come with several tickets")).toBe(true);
+    const field = (label: string): HostNode => {
+      const match = sheet.root.findAll(
+        (n) => n.props.accessibilityLabel === label || n.props.placeholder === label,
+      ).find((n) => typeof n.props.onChangeText === "function");
+      expect(match).toBeDefined();
+      return match as HostNode;
+    };
+    await TestRenderer.act(() => {
+      (field("Ticket name").props.onChangeText as (v: string) => void)("Guest list");
+      (field("200").props.onChangeText as (v: string) => void)("50");
+    });
+    await TestRenderer.act(() => {
+      const save = sheet.root.findAllByType("MockButton").find((n) => n.props.label === "Save ticket");
+      expect(save).toBeDefined();
+      ((save as HostNode).props.onPress as () => void)();
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(Object.prototype.hasOwnProperty.call(onSave.mock.calls[0][0], "extras")).toBe(false);
   });
 
   test("draft, flag on: the Add-ons editor owns them; the sheet shows the pointer, not the section", async () => {

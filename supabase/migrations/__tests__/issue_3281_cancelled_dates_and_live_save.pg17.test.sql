@@ -600,7 +600,7 @@ BEGIN
   v_err := pg_temp.b3_save(f.o_event, jsonb_build_object(
     'core', jsonb_build_object('tickets', v_tiers),
     'when', pg_temp.b3_when(jsonb_build_array(pg_temp.b3_day('md_a', 10), pg_temp.b3_day('md_b', 11), pg_temp.b3_day('md_c', 12)))));
-  SELECT id INTO v_extra FROM public.ticket_add_ons WHERE ticket_type_id = v_c;
+  SELECT id INTO v_extra FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id = v_c);
   PERFORM pg_temp.b3_assert(v_err IS NULL AND pg_temp.b3_keys(v_c) = ARRAY['md_c']
     AND (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE id = v_extra) = ARRAY['md_c'],
     'W4: one save adds a date and a ticket and an extra on it (' || COALESCE(v_err, 'saved') || ')');
@@ -608,13 +608,13 @@ BEGIN
   -- Remove md_b and move B only (and its extra) to the existing md_a.
   v_tiers := jsonb_build_array(pg_temp.b3_tier_json(f.o_a),
     pg_temp.b3_tier_json(f.o_b) || jsonb_build_object('validDayIds', jsonb_build_array('md_a'),
-      'extras', jsonb_build_array(jsonb_build_object('id', (SELECT id FROM public.ticket_add_ons WHERE ticket_type_id = f.o_b),
+      'extras', jsonb_build_array(jsonb_build_object('id', (SELECT id FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id = f.o_b)),
         'name', 'B brunch', 'priceGbp', 0, 'capacity', 5, 'validDayIds', jsonb_build_array('md_a')))),
     pg_temp.b3_tier_json(f.o_all), pg_temp.b3_tier_json(v_c));
   v_err := pg_temp.b3_save(f.o_event, jsonb_build_object('core', jsonb_build_object('tickets', v_tiers),
     'when', pg_temp.b3_when(jsonb_build_array(pg_temp.b3_day('md_a', 10), pg_temp.b3_day('md_c', 12)))));
   PERFORM pg_temp.b3_assert(v_err IS NULL AND pg_temp.b3_keys(f.o_b) = ARRAY['md_a']
-    AND (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE ticket_type_id = f.o_b) = ARRAY['md_a']
+    AND (SELECT valid_occurrence_keys FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id = f.o_b)) = ARRAY['md_a']
     AND NOT EXISTS (SELECT 1 FROM public.event_dates WHERE event_id = f.o_event AND occurrence_key = 'md_b'),
     'W4: removing a date and moving its ticket to an existing date saves (' || COALESCE(v_err, 'saved') || ')');
 
@@ -652,7 +652,7 @@ $$;
 
 CREATE FUNCTION pg_temp.b3_bx(p_tier uuid, p_keys jsonb) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_array(jsonb_build_object('id', a.id, 'name', 'B brunch', 'priceGbp', 0, 'capacity', 5,
-    'validDayIds', p_keys)) FROM public.ticket_add_ons a WHERE a.ticket_type_id = p_tier;
+    'validDayIds', p_keys)) FROM public.ticket_add_ons a WHERE a.id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id = p_tier);
 $$;
 
 -- Fixture: "All" (scope p_all_keys) gets an extra on md_a and md_b.
@@ -668,7 +668,7 @@ BEGIN
     pg_temp.b3_tier_json(o_all) || jsonb_build_object('validDayIds', p_all_keys,
       'extras', jsonb_build_array(pg_temp.b3_extra('x_all', '["md_a","md_b"]'::jsonb)))))));
   IF v_err IS NOT NULL THEN RAISE EXCEPTION 'prune fixture: %', v_err; END IF;
-  SELECT id INTO o_x FROM public.ticket_add_ons WHERE ticket_type_id = o_all;
+  SELECT id INTO o_x FROM public.ticket_add_ons WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id = o_all);
 END $$;
 
 DO $w4_prune_removed_dates$

@@ -16,6 +16,14 @@ import React from "react";
 import { render } from "@testing-library/react-native";
 
 // Icon is decorative here; stub it to a testID host so the mount is fast.
+// issue #3281 — add-ons default on since the switch-on; this suite does not
+// test the Add-ons card, so its lazy chunk (Sheet, haptics, auth) is stubbed here.
+jest.mock("../../addOns/AddOnsEntry", () => ({
+  __esModule: true,
+  default: (): null => null,
+  AddOnsEntry: (): null => null,
+}));
+
 jest.mock("../../ui/Icon", () => {
   const { View: V } = require("react-native");
   return { Icon: ({ name }: any) => <V testID={`icon-${name}`} /> };

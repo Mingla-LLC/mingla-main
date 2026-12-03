@@ -144,6 +144,19 @@ describe("rules mirror the server's refusals", () => {
     const on = parseOfferingAddOns(raw({ freeParentEnabled: true }));
     expect(validateAddOnForm(paidOnFree, ctx(on))).toBeNull();
   });
+  test("issue #3281 S8 (B-3): a paid add-on on the RSVP is refused even with free parents on", () => {
+    const rsvpPayload = parseOfferingAddOns(raw({
+      eventType: "rsvp",
+      freeParentEnabled: true,
+      multiLinkEnabled: true,
+      targets: [{ kind: "rsvp" }],
+      addOns: [],
+    }));
+    const rsvpCtx: AddOnFormContext = { payload: rsvpPayload, currency: "USD", kind: "rsvp" };
+    const paidOnRsvp = { ...emptyAddOnForm(["rsvp"]), name: "Dinner seat", priceText: "30" };
+    expect(validateAddOnForm(paidOnRsvp, rsvpCtx)).toBe("Paid add-ons need a paid ticket for now.");
+    expect(validateAddOnForm({ ...paidOnRsvp, priceText: "0" }, rsvpCtx)).toBeNull();
+  });
   test("no target, a bad price, a bad limit, stock under what sold", () => {
     expect(validateAddOnForm({ ...base, targetKeys: [] }, ctx(payload))).toBe("Pick at least one ticket for this add-on.");
     expect(validateAddOnForm({ ...base, priceText: "2.555" }, ctx(payload))).toMatch(/^Enter a price/);

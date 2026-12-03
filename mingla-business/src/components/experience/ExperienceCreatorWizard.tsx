@@ -145,6 +145,7 @@ import {
   emptyStop,
   initialWholePriceInput,
   priceOptionEntryIsValid,
+  priceOptionsAsSaved,
   priceOptionToPayload,
   stopHasValidatedLocation,
   stopHasValidDescription,
@@ -1075,8 +1076,13 @@ export const ExperienceCreatorWizard: React.FC<
 
   const pricingValid = useMemo(() => {
     if (!unlimited && (parseInt(capacity, 10) || 0) <= 0) return false;
-    // issue #3281 R2 — every visible option must be coherent.
-    if (!priceOptions.every((o) => priceOptionEntryIsValid(o, isFree))) {
+    // issue #3281 R2 — every visible option must be coherent. A name the
+    // step does not show is checked as it will be saved (priceOptionsAsSaved).
+    if (
+      !priceOptionsAsSaved(priceOptions, pricingMode, isFree).every((o) =>
+        priceOptionEntryIsValid(o, isFree),
+      )
+    ) {
       return false;
     }
     if (isFree) return true;
@@ -1108,6 +1114,25 @@ export const ExperienceCreatorWizard: React.FC<
     stops,
     priceOptions,
   ]);
+
+  // issue #3281 — why the Pricing step is not valid, in words (Continue,
+  // Publish and Save changes all say it; never a silent block).
+  const pricingBlockedReason = useCallback(
+    (action: "continuing" | "publishing" | "saving"): string => {
+      if (!unlimited && (parseInt(capacity, 10) || 0) <= 0) {
+        return `Set how many people can book (or choose unlimited) before ${action}.`;
+      }
+      if (
+        priceOptionsAsSaved(priceOptions, pricingMode, isFree).some(
+          (o) => o.name.trim().length === 0,
+        )
+      ) {
+        return `Give each price a name on the Pricing step before ${action}.`;
+      }
+      return `Set a valid price (or mark it free) before ${action}.`;
+    },
+    [unlimited, capacity, priceOptions, pricingMode, isFree],
+  );
 
   // #4420 B7 — the existing per-step Continue rule, as a function of the step
   // so the clickable stepper can ask it for every step. No new rule.
@@ -1175,7 +1200,7 @@ export const ExperienceCreatorWizard: React.FC<
       const priceOptionsPayload =
         pricingMode === "per_stop"
           ? null
-          : priceOptions.map((opt) => {
+          : priceOptionsAsSaved(priceOptions, pricingMode, isFree).map((opt) => {
               const payload = priceOptionToPayload(opt);
               return {
                 ...payload,
@@ -1360,6 +1385,15 @@ export const ExperienceCreatorWizard: React.FC<
     if (!canContinue) {
       setShowStepErrors(true);
       if (step === 3) whenAdapter.setShowErrors(true);
+      // issue #3281 — never a silent Continue: the Pricing step also says why
+      // in words, in case the field at fault is not on screen.
+      if (step === 4) {
+        setToast(
+          !pricingValid
+            ? pricingBlockedReason("continuing")
+            : "Fix your refund policy tiers before continuing.",
+        );
+      }
       return;
     }
     setShowStepErrors(false);
@@ -1384,7 +1418,17 @@ export const ExperienceCreatorWizard: React.FC<
       return;
     }
     advance();
-  }, [canContinue, ensureDraft, experienceId, finalStep, inviteNavigation, step, whenAdapter]);
+  }, [
+    canContinue,
+    ensureDraft,
+    experienceId,
+    finalStep,
+    inviteNavigation,
+    pricingBlockedReason,
+    pricingValid,
+    step,
+    whenAdapter,
+  ]);
 
   // #4420 B7 — jump to a reachable step from the stepper. Same guards as
   // Back/Continue: never off Invite people while it is still loading (#1780),
@@ -1565,9 +1609,7 @@ export const ExperienceCreatorWizard: React.FC<
               : !whenAdapter.isValid
                 ? "Set the date and time on the When step before publishing."
                 : !pricingValid
-                  ? priceOptions.some((o) => o.name.trim().length === 0)
-                    ? "Give each price a name on the Pricing step before publishing."
-                    : "Set a valid price (or mark it free) before publishing."
+                  ? pricingBlockedReason("publishing")
                   : "Fix your refund policy tiers on the Pricing step before publishing.";
         setToast(reason);
         return;
@@ -1724,6 +1766,7 @@ export const ExperienceCreatorWizard: React.FC<
     [
       brand,
       brandId,
+      pricingBlockedReason,
       blockPaidPublishUntilAccepted,
       acceptTermsAfterServerRefusal,
       buildPayload,
@@ -1919,7 +1962,7 @@ export const ExperienceCreatorWizard: React.FC<
             : !whenAdapter.isValid
               ? "Set the date and time on the When step before saving."
               : !pricingValid
-                ? "Set a valid price (or mark it free) before saving."
+                ? pricingBlockedReason("saving")
                 : "Fix your refund policy tiers on the Pricing step before saving.";
       setToast(reason);
       return;
@@ -2116,6 +2159,7 @@ export const ExperienceCreatorWizard: React.FC<
     acceptTermsAfterServerRefusal,
     blockPaidPublishUntilAccepted,
     brand,
+    pricingBlockedReason,
     buildPayload,
     capacity,
     experienceId,
