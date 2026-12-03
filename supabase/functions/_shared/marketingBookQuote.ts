@@ -220,8 +220,15 @@ export async function buildMarketingBookQuote(
     ? validMmsMediaUrls(
       input.content,
       input.brandId,
+      // The project URL is read only when there are photos to check, so a
+      // text-only quote never needs env access.
       options.projectUrl !== undefined
         ? options.projectUrl
+        : input.content.media_urls === undefined ||
+            input.content.media_urls === null ||
+            (Array.isArray(input.content.media_urls) &&
+              input.content.media_urls.length === 0)
+        ? null
         : (Deno.env.get("SUPABASE_URL") ?? null),
     )
     : [];
