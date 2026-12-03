@@ -1083,7 +1083,7 @@ export const EventTicketBox: React.FC<EventTicketBoxProps> = ({
               pricingNote={pricingNote}
               hideRemainingCount={event.hideRemainingCount === true}
             />
-            {addOns && addOns(t.id, t.buyerExtras, t.currency ?? event.currency, palette)}
+            {addOns && addOns(t.id, t.buyerExtras, t.currency ?? event.currency, palette, { ticketName: t.name, quantity: ticketQuantities[t.id] ?? 0 })}
             </React.Fragment>
           ))}
 

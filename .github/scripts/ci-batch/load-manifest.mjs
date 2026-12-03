@@ -595,7 +595,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4691 room service on approval, tester adversarial suite: registered issue_4691_room_service_on_approval.tester.adversarial and its sidecar after the implementor suite in the #1931 and #2117 inventories; re-sealed.
 // #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
 // #4599 Ari multi-model continuation cost: listed 20281231014599 after 20281231004691 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (which already skips #4637), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "d59b47169f47e09d5244f1a1f3ad78e63ebf415ad5f08bd0ce3c79deb164c8cc";
+// #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
+// #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
+export const BOOTSTRAP_SHA256 = "0c90ec877ac100080261e3684aac5a82fe795665419f103579abebd7cb8196e2";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

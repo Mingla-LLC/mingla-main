@@ -1,4 +1,8 @@
 import { MINGLA_BUSINESS_WEB_URL } from "./platformUrl";
+import {
+  encodeAddOnPicks,
+  type PublicAddOnPicks,
+} from "@mingla/offering-rendering/publicAddOnPicksWire";
 
 export class PublicUrlError extends Error {
   constructor(message: string) {
@@ -142,6 +146,9 @@ export const checkoutPublicPathWithSeed = (
   // issue #2160 — the day SET. A single string is still accepted so nothing
   // that passes one has to change; it is treated as a one-element set.
   eventDateIds?: readonly string[] | string | null,
+  // issue #3281 — the add-ons picked on the page, per ticket. Nothing picked
+  // adds nothing, so every existing link stays byte-identical.
+  addOnPicks?: PublicAddOnPicks | null,
 ): string => {
   const base = checkoutPublicPath(eventId);
   const seed = encodeCartSeed(quantities);
@@ -161,6 +168,8 @@ export const checkoutPublicPathWithSeed = (
   if (days.length > 0) {
     params.push(`eventDateIds=${encodeURIComponent(days.join(","))}`);
   }
+  const addOns = encodeAddOnPicks(addOnPicks);
+  if (addOns.length > 0) params.push(`addOns=${encodeURIComponent(addOns)}`);
   return params.length > 0 ? `${base}?${params.join("&")}` : base;
 };
 

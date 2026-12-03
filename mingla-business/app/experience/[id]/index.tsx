@@ -218,6 +218,8 @@ export default function ExperienceDashboardRoute(): React.ReactElement {
       dateStartIsos: experience.dates.map((d) => d.startAt),
       whenMode: experience.whenMode,
       recurrenceRule: experience.recurrenceRule,
+      // issue #3281 — the experience's own clock, named ("6:00 PM Lagos time").
+      timezone: experience.timezone,
     });
   }, [experience]);
 

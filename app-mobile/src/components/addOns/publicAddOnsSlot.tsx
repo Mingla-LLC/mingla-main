@@ -12,6 +12,9 @@ import {
   type OfferingAddOnsSlot,
 } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 
+import { OfferingAddOnsPicker } from "@mingla/offering-rendering/OfferingAddOnsPicker";
+import type { CheckoutAddOnRequest } from "@mingla/offering-rendering/ticketCheckoutContract";
+
 import { FEATURE_FLAG_ADD_ONS } from "../../config/featureFlags";
 import { SUPABASE_URL } from "../../config/supabaseProject";
 
@@ -39,3 +42,51 @@ const slot: OfferingAddOnsSlot = (id, addOns, currency, palette) => (
 
 export const publicAddOnsSlot = (): OfferingAddOnsSlot | null =>
   FEATURE_FLAG_ADD_ONS ? slot : null;
+
+/** ticket id → the add-ons the buyer picked under it on the page. */
+export type PageAddOnPicks = Readonly<Record<string, readonly CheckoutAddOnRequest[]>>;
+
+/**
+ * issue #3281 — the slot for a page where buyers pick add-ons before the cart:
+ * under a chosen ticket, the cart's own picker (same caps); under one not
+ * chosen, the list and "Add a … to pick add-ons.". A card the body gives no
+ * count for keeps the read-only list. Null while add-ons are off.
+ */
+export const publicAddOnsPickSlot = (args: {
+  picks: PageAddOnPicks;
+  onPick: (ticketId: string, next: readonly CheckoutAddOnRequest[] | undefined) => void;
+  lineDatesOf?: (ticketId: string) => readonly string[];
+  /** issue #3281 — how many of a ticket, for a body with no stepper (experiences). */
+  quantityOf?: (ticketId: string) => number | undefined;
+  /** Set when the slot draws "How many" itself (experiences). */
+  onQuantityChange?: (ticketId: string, next: number) => void;
+  maxQuantityOf?: (ticketId: string) => number | undefined;
+}): OfferingAddOnsSlot | null => {
+  if (!FEATURE_FLAG_ADD_ONS) return null;
+  return (id, addOns, currency, palette, context) => {
+    const quantity = args.quantityOf !== undefined ? args.quantityOf(id) : context?.quantity;
+    if (id === "rsvp" || context === undefined || quantity === undefined) {
+      return slot(id, addOns, currency, palette, context);
+    }
+    return (
+      <OfferingAddOnsPicker
+        id={id}
+        ticketName={context.ticketName}
+        addOns={addOns}
+        quantity={quantity}
+        selected={args.picks[id]}
+        onSelectedChange={(next: readonly CheckoutAddOnRequest[] | undefined) => args.onPick(id, next)}
+        lineDates={args.lineDatesOf?.(id)}
+        currency={currency}
+        palette={palette}
+        photoUrl={addOnPhotoUrl}
+        onQuantityChange={
+          args.onQuantityChange !== undefined
+            ? (next: number) => args.onQuantityChange?.(id, next)
+            : undefined
+        }
+        maxQuantity={args.maxQuantityOf?.(id) ?? 12}
+      />
+    );
+  };
+};

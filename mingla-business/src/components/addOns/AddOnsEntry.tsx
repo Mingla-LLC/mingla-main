@@ -39,11 +39,28 @@ export interface AddOnsEntryProps {
     event: Pick<DraftEvent, "id" | "tickets" | "currency" | "whenMode" | "multiDates" | "timezone">;
     onChange: (tickets: TicketStub[]) => void;
   };
+  /**
+   * issue #3281 — a saved offering whose options can change on screen before
+   * they are saved (the experience wizard): runs before the editor opens and
+   * writes the options on screen, so "Available with these options" lists
+   * exactly them. false keeps the editor closed (the owner said why). The
+   * editor then reads the offering again.
+   */
+  beforeOpen?: () => Promise<boolean>;
 }
 
-export const AddOnsEntry: React.FC<AddOnsEntryProps> = ({ eventId, offering, currency = null, draft }) => {
+export const AddOnsEntry: React.FC<AddOnsEntryProps> = ({
+  eventId,
+  offering,
+  currency = null,
+  draft,
+  beforeOpen,
+}) => {
   const [open, setOpen] = useState(false);
   const [opened, setOpened] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  // A fresh editor (and so a fresh read of the offering) after beforeOpen.
+  const [sheetKey, setSheetKey] = useState(0);
   const offeringId =
     draft !== undefined
       ? draft.event.id
@@ -61,15 +78,36 @@ export const AddOnsEntry: React.FC<AddOnsEntryProps> = ({ eventId, offering, cur
   );
   if (!extrasOn || offeringId === null) return null;
   if (reader.error?.code === "add_ons_unavailable") return null;
+  const openEditor = async (): Promise<void> => {
+    if (preparing) return;
+    if (beforeOpen !== undefined && draft === undefined) {
+      setPreparing(true);
+      let ready = false;
+      try {
+        ready = await beforeOpen();
+      } finally {
+        setPreparing(false);
+      }
+      if (!ready) return;
+      // The options were just written: read them before the editor opens (the
+      // editor shares this read), and open a new editor so nothing it held
+      // from the old options carries over.
+      if (typeof reader.refetch === "function") await reader.refetch();
+      setSheetKey((k) => k + 1);
+    }
+    setOpened(true);
+    setOpen(true);
+  };
   return (
     <View style={styles.wrap}>
       <Pressable
         onPress={() => {
-          setOpened(true);
-          setOpen(true);
+          void openEditor();
         }}
+        disabled={preparing}
         accessibilityRole="button"
         accessibilityLabel="Manage add-ons"
+        accessibilityState={{ busy: preparing, disabled: preparing }}
         style={styles.card}
         testID="add-ons-entry"
       >
@@ -85,6 +123,7 @@ export const AddOnsEntry: React.FC<AddOnsEntryProps> = ({ eventId, offering, cur
       </Pressable>
       {opened ? (
         <AddOnsEditorSheet
+          key={sheetKey}
           visible={open}
           onClose={() => setOpen(false)}
           eventId={offeringId}
@@ -138,6 +177,8 @@ const AddOnNamesLine: React.FC<{ names: readonly string[]; offering: AddOnOfferi
 };
 
 export default AddOnsEntry;
+// issue #3281 C — one lazy chunk for the add-ons feature: the per-ticket switches load through it.
+export { TargetAddOnsSwitches } from "./TargetAddOnsSwitches";
 
 const styles = StyleSheet.create({
   wrap: { marginTop: space[4] },

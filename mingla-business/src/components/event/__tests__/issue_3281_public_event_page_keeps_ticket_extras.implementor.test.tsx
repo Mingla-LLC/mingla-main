@@ -382,6 +382,9 @@ describe("issue #3281 S-21 — /e keeps the ticket add-ons", () => {
 
   test("the ticketed page hands the add-ons slot down", () => {
     mountPage();
-    expect(mockBodyProps?.addOns).toBe(publicAddOnsSlot);
+    // issue #3281 — the page's own slot, where a buyer picks add-ons under a
+    // chosen ticket (publicAddOnsPickSlot); still a renderer, never null.
+    expect(typeof mockBodyProps?.addOns).toBe("function");
+    expect(mockBodyProps?.addOns).not.toBe(publicAddOnsSlot);
   });
 });

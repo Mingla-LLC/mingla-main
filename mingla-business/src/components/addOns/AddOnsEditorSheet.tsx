@@ -9,7 +9,7 @@
  * revision this sheet read (design section 4 "Host web · Add-ons").
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -47,6 +47,8 @@ import {
 import {
   addOnErrorCopy,
   addOnSummaryLine,
+  allTargetsLabel,
+  canApplyToAll,
   addOnTargetsLabel,
   buildSaveList,
   datesForTargets,
@@ -55,6 +57,8 @@ import {
   MAX_ADD_ONS_PER_OFFERING,
   targetKey,
   targetNoun,
+  toggleAllTargets,
+  toggleOneTarget,
   validateAddOnForm,
   type AddOnForm,
   type AddOnOfferingKind,
@@ -73,6 +77,11 @@ export interface AddOnsEditorSheetProps {
   currency?: string | null;
   /** Opened from one ticket: show its add-ons and preselect it for new ones. */
   filterTicketTypeId?: string | null;
+  /**
+   * issue #3281 C — open straight on a new add-on (with `filterTicketTypeId`
+   * preselected), as "New add-on for <name>" in a ticket's own sheet does.
+   */
+  startNew?: boolean;
   /**
    * issue #3281 S3 (§6.4) — an event draft. The list comes from the draft and a
    * save hands the whole list back to it (saved with the draft); no server read
@@ -109,6 +118,7 @@ export const AddOnsEditorSheet: React.FC<AddOnsEditorSheetProps> = ({
   offering,
   currency: fallbackCurrency = null,
   filterTicketTypeId = null,
+  startNew: startNewOnOpen = false,
   draftSource,
 }) => {
   const isDraft = draftSource !== undefined;
@@ -142,8 +152,11 @@ export const AddOnsEditorSheet: React.FC<AddOnsEditorSheetProps> = ({
     [payload, currency, offering],
   );
 
+  // issue #3281 C — opened from one ticket's "New add-on": the form, once per open.
+  const startedNew = useRef(false);
   useEffect(() => {
     if (visible) return;
+    startedNew.current = false;
     setForm(null);
     setSaveError(null);
     setConfirmRemove(false);
@@ -182,6 +195,13 @@ export const AddOnsEditorSheet: React.FC<AddOnsEditorSheetProps> = ({
           : [];
     openForm(emptyAddOnForm(defaults));
   };
+  useEffect(() => {
+    if (!visible || !startNewOnOpen || startedNew.current || payload === undefined) return;
+    startedNew.current = true;
+    startNew();
+    // startNew reads only payload and the filter, both in the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, startNewOnOpen, payload, filterKey]);
   const dirty = form !== null && JSON.stringify(form) !== formSeed;
   const patch = (next: Partial<AddOnForm>): void => {
     setForm((current) => (current === null ? current : { ...current, ...next }));
@@ -255,7 +275,7 @@ export const AddOnsEditorSheet: React.FC<AddOnsEditorSheetProps> = ({
   // ── Bodies ─────────────────────────────────────────────────────────────────
   const offlineNote = offline ? (
     <Text style={styles.warning} accessibilityLiveRegion="polite">
-      You're offline. Changes aren't saved yet.
+      {"You're offline. Changes aren't saved yet."}
     </Text>
   ) : null;
 
@@ -511,27 +531,35 @@ export const AddOnsEditorSheet: React.FC<AddOnsEditorSheetProps> = ({
           <Field
             label={`Available with these ${noun}s`}
             hint={
-              payload.multiLinkEnabled
-                ? `Pick one or more.${payload.freeParentEnabled ? ` Free ${noun}s can carry paid add-ons.` : ""}`
-                : `Pick one ${noun}.`
+              form.appliesToAll
+                ? `Comes with every ${noun}, and with ${noun}s you add later.`
+                : payload.multiLinkEnabled
+                  ? `Pick one or more.${payload.freeParentEnabled ? ` Free ${noun}s can carry paid add-ons.` : ""}`
+                  : `Pick one ${noun}.`
             }
           >
             <View style={styles.pills} accessibilityRole={payload.multiLinkEnabled ? undefined : "radiogroup"}>
+              {/* issue #3281 all-options — first pill: every ticket, now and later. */}
+              {canApplyToAll(offering, payload) && !isDraft ? (
+                <Pressable
+                  onPress={() => patch(toggleAllTargets(form, payload))}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: form.appliesToAll }}
+                  accessibilityLabel={`${allTargetsLabel(offering)}, including ${noun}s you add later`}
+                  style={[styles.pill, form.appliesToAll ? styles.pillOn : null]}
+                  testID="add-on-target-all"
+                >
+                  <Text style={[styles.pillText, form.appliesToAll ? styles.pillTextOn : null]} numberOfLines={1}>
+                    {allTargetsLabel(offering)}
+                  </Text>
+                </Pressable>
+              ) : null}
               {payload.targets.map((option) => {
-                const on = form.targetKeys.includes(option.key);
+                const on = form.appliesToAll || form.targetKeys.includes(option.key);
                 return (
                   <Pressable
                     key={option.key}
-                    onPress={() =>
-                      patch({
-                        targetKeys: payload.multiLinkEnabled
-                          ? on
-                            ? form.targetKeys.filter((key) => key !== option.key)
-                            : [...form.targetKeys, option.key]
-                          : [option.key],
-                        dateKeys: null,
-                      })
-                    }
+                    onPress={() => patch(toggleOneTarget(form, payload, option.key))}
                     accessibilityRole={payload.multiLinkEnabled ? "checkbox" : "radio"}
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={`${option.name}, ${option.isFree ? "free" : formatMinor(option.priceCents)}`}

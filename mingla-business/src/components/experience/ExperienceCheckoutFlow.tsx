@@ -124,6 +124,7 @@ export const ExperienceCheckoutFlow: React.FC<ExperienceCheckoutFlowProps> = ({
               dateStartIsos: dateIsos,
               whenMode: experience.whenMode,
               recurrenceRule: experience.recurrenceRule,
+              timeZone: experience.timezone,
             })}
           </Text>
         </View>

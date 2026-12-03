@@ -238,7 +238,11 @@ import {
 } from "../../components/expandedCard/ticketDayScope";
 import { ticketsWithNoDateOnSale } from "@mingla/offering-rendering/noDateOnSale";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
-import { publicAddOnsSlot } from "../../components/addOns/publicAddOnsSlot";
+import {
+  publicAddOnsPickSlot,
+  publicAddOnsSlot,
+  type PageAddOnPicks,
+} from "../../components/addOns/publicAddOnsSlot";
 // issue #3281 S6 — the RSVP form's free add-on picker (deep paths, no barrel).
 import { RsvpAddOnsPicker } from "@mingla/offering-rendering/RsvpAddOnsPicker";
 import { rsvpAddOnLines, type RsvpAddOnPick } from "@mingla/offering-rendering/rsvpAddOnPicks";
@@ -499,6 +503,26 @@ export default function ConsumerEventDetailScreen({
     {},
   );
   const [selectedEventDateIds, setSelectedEventDateIds] = useState<string[]>([]);
+  // issue #3281 — add-ons picked under each chosen ticket on the page; the
+  // cart opens with them (frozen per opening, like the quantities).
+  const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
+  const cartSeedAddOnsRef = useRef<PageAddOnPicks>({});
+  const pageAddOnsSlot = useMemo(
+    () =>
+      publicAddOnsPickSlot({
+        picks: addOnPicks,
+        onPick: (ticketId, next) =>
+          setAddOnPicks((prev) => {
+            if (prev[ticketId] === next) return prev;
+            const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+            if (next === undefined || next.length === 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+        lineDatesOf: () => selectedEventDateIds,
+      }),
+    [addOnPicks, selectedEventDateIds],
+  );
   const [dayTruthStale, setDayTruthStale] = useState<boolean>(false);
   const priorDayTruthRef = useRef<{ eventId: string; signature: string } | null>(null);
   const [checkoutInFlight, setCheckoutInFlight] = useState<boolean>(false);
@@ -2049,6 +2073,7 @@ export default function ConsumerEventDetailScreen({
   // quantities the tap that opened it set) and follows the page while closed.
   if (!cartVisible || !cartWasVisibleRef.current) {
     cartSeedQuantitiesRef.current = onDayTicketQuantities;
+    cartSeedAddOnsRef.current = addOnPicks;
   }
   cartWasVisibleRef.current = cartVisible;
   // issue #3281 — each listed ticket says which days it covers, and reads as
@@ -2297,7 +2322,7 @@ export default function ConsumerEventDetailScreen({
                  only once the box is actually on-screen (was: hid right after the
                  cover because it measured the body top). */}
               <EventOfferingBody
-                addOns={publicAddOnsSlot()}
+                addOns={pageAddOnsSlot}
                 event={publicEventForBody}
                 brand={{
                   id: seed.brandId,
@@ -2518,6 +2543,7 @@ export default function ConsumerEventDetailScreen({
         fallbackCurrency={seed.currency}
         initialTicketTypeId={initialTicketTypeId}
         initialQuantities={cartSeedQuantitiesRef.current}
+        initialAddOns={cartSeedAddOnsRef.current}
         buyerName={explorerCheckoutContact.normalized.name}
         buyerEmail={explorerCheckoutContact.normalized.email}
         buyerPhone={explorerCheckoutContact.normalized.phone}

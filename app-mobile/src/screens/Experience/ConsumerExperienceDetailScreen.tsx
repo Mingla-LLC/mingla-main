@@ -157,7 +157,10 @@ import { CircleAlert } from "lucide-react-native";
 import { AccentLucideIcon } from "@mingla/offering-rendering/LucideIcons";
 import { themeFontFace } from "@mingla/offering-rendering/themeAccentStyle";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
-import { publicAddOnsSlot } from "../../components/addOns/publicAddOnsSlot";
+import {
+  publicAddOnsPickSlot,
+  type PageAddOnPicks,
+} from "../../components/addOns/publicAddOnsSlot";
 
 const ACCENT = "#FF6B35";
 
@@ -348,6 +351,35 @@ export default function ConsumerExperienceDetailScreen({
     null,
   );
   const [selectedQuantity, setSelectedQuantity] = useState<number>(1);
+  // issue #3281 — counts per option and the add-ons picked under each, set
+  // on the page; Reserve opens the cart with them (frozen per opening).
+  const [optionQuantities, setOptionQuantities] = useState<Record<string, number>>({});
+  const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
+  const [seededQuantities, setSeededQuantities] = useState<Record<string, number> | undefined>(undefined);
+  const [seededAddOns, setSeededAddOns] = useState<PageAddOnPicks | undefined>(undefined);
+  const experienceAddOnsSlot = useMemo(
+    () =>
+      publicAddOnsPickSlot({
+        picks: addOnPicks,
+        onPick: (ticketId, next) =>
+          setAddOnPicks((prev) => {
+            if (prev[ticketId] === next) return prev;
+            const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+            if (next === undefined || next.length === 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+        quantityOf: (ticketId) => optionQuantities[ticketId] ?? 0,
+        onQuantityChange: (ticketId, next) =>
+          setOptionQuantities((prev) => {
+            const out = { ...prev };
+            if (next <= 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+      }),
+    [addOnPicks, optionQuantities],
+  );
 
   // float→dock CTA visibility tracking (mirror the event screen 1:1).
   const [dockTopY, setDockTopY] = useState<number | null>(null);
@@ -650,6 +682,14 @@ export default function ConsumerExperienceDetailScreen({
   // (ORCH-1072 beginBooking, ported from EBES).
   const beginBooking = useCallback((): void => {
     if (tickets.length === 0) return;
+    // issue #3281 — the page's counts seed every chosen option (an open-daily
+    // party is chosen in its wizard instead); the add-ons ride either way.
+    const pageSeed: Record<string, number> = {};
+    for (const id of Object.keys(optionQuantities)) {
+      if ((optionQuantities[id] ?? 0) > 0) pageSeed[id] = optionQuantities[id];
+    }
+    setSeededQuantities(!openDaily && Object.keys(pageSeed).length > 0 ? pageSeed : undefined);
+    setSeededAddOns(addOnPicks);
     const sellable =
       tickets.find(
         (t) =>
@@ -684,7 +724,7 @@ export default function ConsumerExperienceDetailScreen({
       setSelectedEventDateId(null);
     }
     setCartVisible(true);
-  }, [tickets, bookableOccurrences, openDaily]);
+  }, [tickets, bookableOccurrences, openDaily, optionQuantities, addOnPicks]);
   const handleGuestSignIn = useCallback((): void => {
     setGuestSheetVisible(false);
     router.replace("/");
@@ -1548,7 +1588,8 @@ export default function ConsumerExperienceDetailScreen({
                 about/itinerary[shared StopSpine — per-stop VIDEO preserved]/map/
                 price). The DOCKED reserve bar rides as the LAST body child. */}
             <ExperienceOfferingBody
-              addOns={publicAddOnsSlot()}
+              addOns={experienceAddOnsSlot}
+              pickOnPage
               data={offeringData}
               brand={offeringBrand}
               palette={palette}
@@ -1683,6 +1724,8 @@ export default function ConsumerExperienceDetailScreen({
         fallbackCurrency={seed.currency}
         initialTicketTypeId={initialTicketTypeId}
         initialQuantity={selectedQuantity}
+        initialQuantities={seededQuantities}
+        initialAddOns={seededAddOns}
         buyerName={explorerCheckoutContact.normalized.name}
         buyerEmail={explorerCheckoutContact.normalized.email}
         buyerPhone={explorerCheckoutContact.normalized.phone}
