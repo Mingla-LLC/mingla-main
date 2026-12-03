@@ -1,6 +1,13 @@
 // Issue #4637 — deterministic, capped difficulty routing for answer calls.
 
 import type { AriRouteTier } from "./ariTurnMeter.ts";
+import {
+  ariAnswerJob,
+  ariModelChain,
+  type AriModelRouting,
+  type AriModelTarget,
+  parseAriModelRouting,
+} from "./ariModelRouting.ts";
 
 export const ARI_DIFFICULTY_REASONS = [
   "money_math",
@@ -17,6 +24,11 @@ export interface AriRoutingConfig {
   daily_budget_micros: number;
   deep_turns_per_brand_per_day: number;
   deep_model: string | null;
+  /**
+   * Ari multi-model: per-job model chains from the same row's `models` key.
+   * null keeps every answer on Gemini, exactly as before.
+   */
+  models: AriModelRouting | null;
 }
 
 export interface AriDifficultyDecision {
@@ -54,6 +66,7 @@ export function ariRoutingConfig(value: unknown): AriRoutingConfig {
       20,
     ),
     deep_model: model,
+    models: parseAriModelRouting(row.models),
   };
 }
 
@@ -145,22 +158,32 @@ export function capAriDifficulty(args: {
 export function ariGeminiRouteOptions(
   tier: AriRouteTier,
   config: AriRoutingConfig,
+  reasons?: readonly AriDifficultyReason[],
 ): {
   thinkingLevel: "minimal" | "low" | "medium";
   maxOutputTokens: number;
   runtimeModelId?: string;
+  modelChain?: AriModelTarget[];
 } {
+  // Ari multi-model: the job's model chain rides along with the tier's
+  // sizing; absent when the job is not routed, so the call is unchanged.
+  const chain = ariModelChain(
+    ariAnswerJob(tier, reasons, config.models),
+    config.models,
+  );
+  const routed = chain ? { modelChain: chain } : {};
   if (tier === "deep") {
     return {
       thinkingLevel: "medium",
       maxOutputTokens: 3_000,
       ...(config.deep_model ? { runtimeModelId: config.deep_model } : {}),
+      ...routed,
     };
   }
   if (tier === "considered") {
-    return { thinkingLevel: "low", maxOutputTokens: 2_000 };
+    return { thinkingLevel: "low", maxOutputTokens: 2_000, ...routed };
   }
-  return { thinkingLevel: "minimal", maxOutputTokens: 1_500 };
+  return { thinkingLevel: "minimal", maxOutputTokens: 1_500, ...routed };
 }
 
 export function shouldRetryAriAtQuick(args: {

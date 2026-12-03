@@ -10,12 +10,34 @@ import { recordApiCall } from "./apiHealthLog.ts";
 import { sanitizeGeminiContents } from "./agentGeminiContents.ts";
 // issue #3526 — model id + thinking level come from the single source.
 import {
+  GEMINI_MODEL_ID,
   GEMINI_THINKING_LEVEL_MINIMAL,
   geminiErrorFingerprint,
   geminiGenerateContentUrl,
   geminiStreamGenerateContentUrl,
 } from "./geminiModel.ts";
-import { ARI_MODEL_CALL_MAX_MS } from "./ariModelDeadline.ts";
+import {
+  ARI_MODEL_CALL_MAX_MS,
+  ariSignalDeadline,
+  markAriSignalDeadline,
+} from "./ariModelDeadline.ts";
+// Ari multi-model — the per-job model chain, the other providers' adapters.
+import type { AiProvider } from "./aiModels.ts";
+import {
+  ARI_GEMINI_DEFAULT_TARGET,
+  type AriModelTarget,
+  ariProviderForcesTools,
+  ariProviderReadsMime,
+  isGeminiDefault,
+} from "./ariModelRouting.ts";
+import {
+  ariProviderApiKey,
+  type AriProviderError,
+} from "./ariProviderCommon.ts";
+import { inlineMimeTypes } from "./ariProviderTranscript.ts";
+import { callAnthropicAri, callAnthropicStructured } from "./ariAnthropic.ts";
+import { callAmazonAri, callAmazonStructured } from "./ariAmazon.ts";
+import { callOpenAIAri, callOpenAIStructured } from "./ariOpenAI.ts";
 
 const MAX_MALFORMED_RETRIES = 2;
 const MAX_OUTPUT_TOKENS = 1500;
@@ -61,6 +83,20 @@ export interface GeminiUsage {
   total_tokens: number;
   cached_input_tokens?: number;
   thinking_tokens?: number;
+  /**
+   * Ari multi-model: set by the Claude, OpenAI and Amazon adapters only.
+   * Absent means the pinned Gemini rate card, which ariTurnMeter applies.
+   */
+  provider?: AiProvider;
+  model?: string;
+  /** The call's exact cost in microUSD at the serving model's rates. */
+  cost_micros?: number;
+  /**
+   * What earlier models in the chain billed for responses that were then
+   * rejected (a refusal, a cut-off tool call, invalid JSON). The meter adds
+   * each at its own provider's price.
+   */
+  failed_attempts?: GeminiUsage[];
 }
 
 export interface GeminiToolCall {
@@ -83,6 +119,9 @@ export interface GeminiResult {
   usage: GeminiUsage;
   finishReason: string;
   attemptCount: number;
+  /** Ari multi-model: which provider and model answered. Absent = Gemini. */
+  provider?: AiProvider;
+  model?: string;
 }
 
 export interface GeminiError extends Error {
@@ -615,7 +654,8 @@ export async function readGeminiSseResponse(
   };
 }
 
-export async function callGemini(args: {
+/** Every argument a model call takes, whichever provider serves it. */
+export interface AriModelCallArgs {
   systemPrompt: string;
   contents: GeminiContentMessage[];
   tools: GeminiToolDef[];
@@ -645,7 +685,40 @@ export async function callGemini(args: {
   onStreamRetry?: () => void | Promise<void>;
   /** A failed stream may retry once through the buffered JSON endpoint. */
   shouldFallbackToBlocking?: () => boolean;
-}): Promise<GeminiResult> {
+  /**
+   * Ari multi-model: the ordered models for this job (ariModelRouting.ts).
+   * Omitted, or the pinned Gemini model alone, makes today's call unchanged.
+   */
+  modelChain?: readonly AriModelTarget[];
+  /**
+   * Called before each model is asked, so the caller knows who is writing
+   * before any of its words are shown: a reply stopped mid-stream is stamped
+   * with, and cross-checked against, the model that wrote it.
+   */
+  onAttemptModel?: (target: AriModelTarget) => void;
+}
+
+export async function callGemini(
+  args: AriModelCallArgs,
+): Promise<GeminiResult> {
+  const chain = args.modelChain;
+  if (
+    !chain || chain.length === 0 ||
+    (chain.length === 1 && isGeminiDefault(chain[0])) ||
+    // Evaluation and the local verification lane pin their own model.
+    args.evaluationModelId || localModelConfig()
+  ) {
+    args.onAttemptModel?.({
+      provider: "gemini",
+      model: args.evaluationModelId ?? args.runtimeModelId ??
+        ARI_GEMINI_DEFAULT_TARGET.model,
+    });
+    return await callGeminiDirect(args);
+  }
+  return await callAriModelChain(args, chain);
+}
+
+async function callGeminiDirect(args: AriModelCallArgs): Promise<GeminiResult> {
   // Compile before secret lookup or network access so provider-contract drift
   // fails locally, deterministically, and without exposing request data.
   const functionDeclarations = compileGeminiToolDeclarations(args.tools, {
@@ -941,6 +1014,316 @@ export async function callGemini(args: {
   );
 }
 
+// ── Ari multi-model: the chain router ──────────────────────────────────────
+//
+// Tries each model of the job's chain in order. A model is skipped when it
+// cannot take this request (no key, a forced tool it cannot force, an
+// attachment type it cannot read); a model that fails hands over to the next.
+// The chain always ends on Gemini (ariModelRouting.ts), the proven path, and
+// Gemini is always eligible, so the worst case is today's behaviour.
+//
+// What does NOT fail over: the turn's own deadline (the caller's signal) — the
+// time is gone for every provider, and meteredAnswerCall's quick-tier retry
+// must still see the TimeoutError — and a tool-schema error, which is our bug
+// and identical on every provider.
+
+/** How long a model that is not last in its chain gets before the next one. */
+export const ARI_PROVIDER_ATTEMPT_MAX_MS = 15_000;
+/** A model that would get less than this is skipped: it could not answer. */
+export const ARI_PROVIDER_ATTEMPT_MIN_MS = 1_000;
+
+// Usage billed by attempts that failed, carried on the error a router throws
+// so meteredModelCall can still charge it. Read once, then forgotten.
+const spentUsageByError = new WeakMap<object, GeminiUsage[]>();
+
+function withSpentUsage(error: unknown, spent: GeminiUsage[]): unknown {
+  if (spent.length > 0 && error && typeof error === "object") {
+    spentUsageByError.set(error, [
+      ...(spentUsageByError.get(error) ?? []),
+      ...spent,
+    ]);
+  }
+  return error;
+}
+
+/** Usage billed by failed attempts behind `error`; returns it only once. */
+export function takeAriSpentUsage(error: unknown): GeminiUsage[] {
+  if (!error || typeof error !== "object") return [];
+  const spent = spentUsageByError.get(error) ?? [];
+  spentUsageByError.delete(error);
+  return spent;
+}
+
+function withFailedAttempts<T extends { usage: GeminiUsage }>(
+  result: T,
+  spent: GeminiUsage[],
+): T {
+  return spent.length === 0 ? result : {
+    ...result,
+    usage: {
+      ...result.usage,
+      failed_attempts: [...(result.usage.failed_attempts ?? []), ...spent],
+    },
+  };
+}
+
+function billedUsage(error: unknown): GeminiUsage | undefined {
+  return (error as AriProviderError | null)?.usage;
+}
+
+type AriSkipReason =
+  | "not_configured"
+  | "cannot_force_tools"
+  | "attachment_type";
+
+function ariTargetSkipReason(
+  target: AriModelTarget,
+  request: { forced: boolean; mimeTypes: readonly string[] },
+): AriSkipReason | null {
+  if (target.provider === "gemini") return null;
+  if (!ariProviderApiKey(target.provider)) return "not_configured";
+  if (request.forced && !ariProviderForcesTools(target.provider)) {
+    return "cannot_force_tools";
+  }
+  if (
+    request.mimeTypes.some((mime) =>
+      !ariProviderReadsMime(target.provider, mime)
+    )
+  ) return "attachment_type";
+  return null;
+}
+
+function eligibleTargets(
+  chain: readonly AriModelTarget[],
+  request: { forced: boolean; mimeTypes: readonly string[] },
+): AriModelTarget[] {
+  const eligible: AriModelTarget[] = [];
+  for (const target of chain) {
+    const skip = ariTargetSkipReason(target, request);
+    if (skip) {
+      logSkip(target, skip);
+      continue;
+    }
+    eligible.push(target);
+  }
+  // Unreachable with a chain from ariModelRouting.ts (it always holds a
+  // Gemini entry), but a hand-built chain must never leave Ari with nothing.
+  if (!eligible.some((target) => target.provider === "gemini")) {
+    eligible.push({ provider: "gemini", model: GEMINI_MODEL_ID });
+  }
+  return eligible;
+}
+
+/**
+ * The signal for attempt `index` of `total`. The last model gets whatever the
+ * job has left. Every earlier model gets an equal share of the time left, at
+ * most ARI_PROVIDER_ATTEMPT_MAX_MS, so a stalled model can never spend the
+ * time the Gemini model at the end needs, and short jobs (a 4-second claim
+ * check) still fail over inside their own deadline. Null means skip: the
+ * share is too short to answer in.
+ */
+function attemptSignal(
+  parent: AbortSignal | undefined,
+  index: number,
+  total: number,
+): AbortSignal | undefined | null {
+  if (index === total - 1) return parent;
+  const deadline = ariSignalDeadline(parent);
+  const share = deadline === undefined
+    ? ARI_PROVIDER_ATTEMPT_MAX_MS
+    : Math.floor((deadline - Date.now()) / (total - index));
+  const capMs = Math.min(ARI_PROVIDER_ATTEMPT_MAX_MS, share);
+  if (capMs < ARI_PROVIDER_ATTEMPT_MIN_MS) return null;
+  const timeout = AbortSignal.timeout(capMs);
+  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+}
+
+/**
+ * The chain as the router runs it: every non-Gemini model in its order, then
+ * the turn's configured Gemini model when it differs from the pinned one
+ * (the deep tier's deep_model), then the pinned Gemini model. Gemini is last
+ * whatever the chain says.
+ */
+function routedOrder(
+  chain: readonly AriModelTarget[],
+  runtimeModelId: string | undefined,
+): AriModelTarget[] {
+  const others = chain.filter((target) => target.provider !== "gemini");
+  const configured = runtimeModelId && runtimeModelId !== GEMINI_MODEL_ID
+    ? [{ provider: "gemini" as const, model: runtimeModelId }]
+    : [];
+  return [...others, ...configured, ARI_GEMINI_DEFAULT_TARGET];
+}
+
+function logSkip(target: AriModelTarget, reason: string): void {
+  console.info(
+    "[agentGemini] model route skipped",
+    JSON.stringify({
+      fn: "agentGemini",
+      provider: target.provider,
+      model: target.model,
+      reason,
+    }),
+  );
+}
+
+/**
+ * Wrap a caller callback so its failure is remembered. Those callbacks are
+ * Ari's Stop and attempt-ownership checks: their failure ends the call, it is
+ * never a reason to try the next model.
+ */
+function remembering<A extends unknown[]>(
+  fn: (...args: A) => void | Promise<void>,
+  failed: { error: unknown }[],
+): (...args: A) => Promise<void> {
+  return async (...args: A) => {
+    try {
+      await fn(...args);
+    } catch (error) {
+      if (failed.length === 0) failed.push({ error });
+      throw error;
+    }
+  };
+}
+
+function logRoute(
+  target: AriModelTarget,
+  outcome: "answered" | "failed_over",
+  startedAt: number,
+  error?: unknown,
+): void {
+  const err = error as { kind?: unknown; status?: unknown } | undefined;
+  console.info(
+    "[agentGemini] model route",
+    JSON.stringify({
+      fn: "agentGemini",
+      provider: target.provider,
+      model: target.model,
+      outcome,
+      ms: Date.now() - startedAt,
+      ...(err?.kind ? { error_kind: String(err.kind) } : {}),
+      ...(typeof err?.status === "number" ? { status: err.status } : {}),
+    }),
+  );
+}
+
+async function callAriModelChain(
+  args: AriModelCallArgs,
+  chain: readonly AriModelTarget[],
+): Promise<GeminiResult> {
+  // Same contract-drift check as the Gemini path, before any network call.
+  compileGeminiToolDeclarations(args.tools, {
+    stable: args.stableDeclarations === true,
+  });
+  const parent = args.signal ??
+    markAriSignalDeadline(
+      AbortSignal.timeout(ARI_MODEL_CALL_MAX_MS),
+      Date.now() + ARI_MODEL_CALL_MAX_MS,
+    );
+  const targets = eligibleTargets(routedOrder(chain, args.runtimeModelId), {
+    forced: (args.allowedFunctionNames?.length ?? 0) > 0,
+    mimeTypes: inlineMimeTypes(args.contents),
+  });
+  const spent: GeminiUsage[] = [];
+  let lastError: unknown = null;
+  for (const [index, target] of targets.entries()) {
+    if (parent.aborted) {
+      throw withSpentUsage(parent.reason ?? lastError, spent);
+    }
+    const last = index === targets.length - 1;
+    const signal = attemptSignal(parent, index, targets.length);
+    if (signal === null) {
+      logSkip(target, "no_time");
+      continue;
+    }
+    let streamed = false;
+    const callerFailed: { error: unknown }[] = [];
+    const onTextChunk = args.onTextChunk
+      ? remembering((chunk: string) => {
+        streamed = true;
+        return args.onTextChunk!(chunk);
+      }, callerFailed)
+      : undefined;
+    const onStreamPulse = args.onStreamPulse
+      ? remembering(args.onStreamPulse, callerFailed)
+      : undefined;
+    // Once the caller's Stop or ownership check has failed, nothing may try
+    // again: Gemini's own retries and its blocking fallback included.
+    const callerRunning = () => callerFailed.length === 0;
+    args.onAttemptModel?.(target);
+    const startedAt = Date.now();
+    try {
+      let result: GeminiResult;
+      if (target.provider === "gemini") {
+        result = await callGeminiDirect({
+          ...args,
+          modelChain: undefined,
+          signal,
+          onTextChunk,
+          onStreamPulse,
+          canRetry: () => callerRunning() && (args.canRetry?.() ?? true),
+          shouldFallbackToBlocking: () =>
+            callerRunning() && (args.shouldFallbackToBlocking?.() ?? true),
+          // Every Gemini attempt names its own model: the pinned fallback
+          // must never inherit a configured model that just failed.
+          runtimeModelId: isGeminiDefault(target) ? undefined : target.model,
+        });
+      } else {
+        const request = {
+          model: target.model,
+          systemPrompt: args.systemPrompt,
+          contents: args.contents,
+          tools: args.tools,
+          allowedFunctionNames: args.allowedFunctionNames,
+          signal,
+          thinkingLevel: args.thinkingLevel,
+          maxOutputTokens: args.maxOutputTokens,
+          onTextChunk,
+          onStreamPulse,
+        };
+        const apiKey = ariProviderApiKey(target.provider)!;
+        result = target.provider === "anthropic"
+          ? await callAnthropicAri({ apiKey }, request)
+          : target.provider === "amazon"
+          ? await callAmazonAri({ apiKey }, request)
+          : await callOpenAIAri({ apiKey }, request);
+      }
+      if (!callerRunning()) {
+        // An answer that arrived after Stop is billed but never returned;
+        // the catch below ends the call with the caller's own error.
+        spent.push(result.usage);
+        throw callerFailed[0].error;
+      }
+      logRoute(target, "answered", startedAt);
+      return withFailedAttempts(result, spent);
+    } catch (error) {
+      const billed = billedUsage(error);
+      if (billed) spent.push(billed);
+      // The caller's own Stop or ownership check failed: end the call.
+      if (callerFailed.length > 0) {
+        throw withSpentUsage(callerFailed[0].error, spent);
+      }
+      if (parent.aborted) throw withSpentUsage(parent.reason ?? error, spent);
+      if ((error as { kind?: unknown })?.kind === "schema") {
+        throw withSpentUsage(error, spent);
+      }
+      if (last) throw withSpentUsage(error, spent);
+      lastError = error;
+      logRoute(target, "failed_over", startedAt, error);
+      // Words this provider already streamed belong to an answer that will
+      // not be finished; the next provider starts the draft over.
+      if (streamed) await args.onStreamRetry?.();
+      // No canRetry gate here: that budget is for asking the same model
+      // again. Each later model's time was reserved when the attempts were
+      // split, and attemptSignal skips any that would get under a second.
+    }
+  }
+  throw withSpentUsage(
+    lastError ?? makeError("config", "No Ari model could take this request."),
+    spent,
+  );
+}
+
 /**
  * #3355 Wave E (E1) — one structured-output call (JSON mode) on the SAME
  * model and key as callGemini (D2b: no model or provider change). Used by the
@@ -948,13 +1331,83 @@ export async function callGemini(args: {
  * retries (the caller's timeout and fallback own failure). Returns the parsed
  * JSON; anything unparseable throws, and the caller falls back.
  */
-export async function callGeminiStructured(args: {
+export interface AriStructuredCallArgs {
   systemPrompt: string;
   contents: GeminiContentMessage[];
   responseSchema: Readonly<Record<string, unknown>>;
   signal?: AbortSignal;
   maxOutputTokens?: number;
-}): Promise<{ value: unknown; usage: GeminiUsage }> {
+  /** Ari multi-model: the ordered models for this job (intent, claim check). */
+  modelChain?: readonly AriModelTarget[];
+}
+
+export async function callGeminiStructured(
+  args: AriStructuredCallArgs,
+): Promise<{ value: unknown; usage: GeminiUsage }> {
+  const chain = args.modelChain;
+  if (
+    !chain || chain.length === 0 ||
+    (chain.length === 1 && isGeminiDefault(chain[0])) || localModelConfig()
+  ) {
+    return await callGeminiStructuredDirect(args);
+  }
+  const parent = args.signal;
+  const targets = eligibleTargets(routedOrder(chain, undefined), {
+    forced: false,
+    mimeTypes: inlineMimeTypes(args.contents),
+  });
+  const spent: GeminiUsage[] = [];
+  let lastError: unknown = null;
+  for (const [index, target] of targets.entries()) {
+    if (parent?.aborted) {
+      throw withSpentUsage(parent.reason ?? lastError, spent);
+    }
+    const last = index === targets.length - 1;
+    const signal = attemptSignal(parent, index, targets.length);
+    if (signal === null) {
+      logSkip(target, "no_time");
+      continue;
+    }
+    const startedAt = Date.now();
+    try {
+      const request = { ...args, modelChain: undefined, signal };
+      const apiKey = ariProviderApiKey(target.provider);
+      const result = target.provider === "gemini"
+        ? await callGeminiStructuredDirect(request)
+        : target.provider === "anthropic"
+        ? await callAnthropicStructured({ apiKey: apiKey! }, {
+          ...request,
+          model: target.model,
+        })
+        : target.provider === "amazon"
+        ? await callAmazonStructured({ apiKey: apiKey! }, {
+          ...request,
+          model: target.model,
+        })
+        : await callOpenAIStructured({ apiKey: apiKey! }, {
+          ...request,
+          model: target.model,
+        });
+      logRoute(target, "answered", startedAt);
+      return withFailedAttempts(result, spent);
+    } catch (error) {
+      const billed = billedUsage(error);
+      if (billed) spent.push(billed);
+      if (parent?.aborted) throw withSpentUsage(parent.reason ?? error, spent);
+      if (last) throw withSpentUsage(error, spent);
+      lastError = error;
+      logRoute(target, "failed_over", startedAt, error);
+    }
+  }
+  throw withSpentUsage(
+    lastError ?? makeError("config", "No Ari model could take this check."),
+    spent,
+  );
+}
+
+async function callGeminiStructuredDirect(
+  args: AriStructuredCallArgs,
+): Promise<{ value: unknown; usage: GeminiUsage }> {
   const localModel = localModelConfig();
   if (localModel) {
     return await callLocalOllamaStructured(localModel, args);
