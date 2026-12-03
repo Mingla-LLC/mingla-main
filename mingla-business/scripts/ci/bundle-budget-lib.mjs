@@ -168,6 +168,12 @@ export function assessCommonBaselineMovement(baselineRaw, measuredRaw, { oneTime
 // one-time 11,000 B movement allowance for the Host polish PR (+10,603 B measured).
 // Its cap sits under the 12,000 B per-PR limit, so only the 1,024 B movement gate
 // uses it; orch-1083 refuses it as granting nothing.
+//
+// #4738 (issue #3281): Seth approved in chat 2026-12-03 ("Yes, allow and open
+// PR") a one-time movement allowance for the add-on cart PR (+4,175 B measured
+// after every add-on screen moved into one on-intent chunk). Its 4,500 B cap
+// sits under the 12,000 B per-PR limit, so only the 1,024 B movement gate uses
+// it; orch-1083 refuses it as granting nothing.
 // ═══════════════════════════════════════════════════════════════════════════
 export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
   Object.freeze({
@@ -221,6 +227,19 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "#4677: event phase at render (resolveEventPhase), live-edit Organiser Terms step, brand " +
       "scoping; deferred wording/reporting already lazy (+10,603 B measured against the bundle " +
       "baseline). Splitting cohesive modules only to pass is not allowed.",
+  }),
+  Object.freeze({
+    issue: 3281,
+    pr: 4738,
+    headRef: "3281-add-on-cart-and-fixes",
+    common: 4_500,
+    expiresAfter: "2026-12-17",
+    approvedBy: "Seth, 2026-12-03",
+    reason:
+      "#3281: buyers pick add-ons on the public page; the offering time-zone clock, the " +
+      "checkout link that carries the picks and small additions to boot-path offering files " +
+      "stay eager, every add-on screen is one on-intent chunk (+4,175 B measured against the " +
+      "bundle baseline). Splitting cohesive modules only to pass is not allowed.",
   }),
 ]);
 

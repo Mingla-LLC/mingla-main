@@ -295,7 +295,7 @@ if (process.argv.includes("--self-test")) {
     ]);
   }
 
-  // 4 — the one-time allowances for #4596, #4490, #3493 and #4677 are exactly four
+  // 4 — the one-time allowances for #4596, #4490, #3493, #4677 and #3281 are exactly five
   // named entries. Each matches exactly one pull request; everyone else keeps
   // the normal limit. Adding an entry, widening a cap or loosening a match fails.
   {
@@ -303,7 +303,7 @@ if (process.argv.includes("--self-test")) {
     const only = E[0] ?? {};
     checks.push(["one-time allowance: the general allowance is still 12,000 / 25,000",
       PR_DELTA_ALLOWANCE.common === 12_000 && PR_DELTA_ALLOWANCE.eager === 25_000]);
-    checks.push(["one-time allowance: the table holds exactly four entries (#4596, #4490, #3493, #4677)", E.length === 4]);
+    checks.push(["one-time allowance: the table holds exactly five entries (#4596, #4490, #3493, #4677, #3281)", E.length === 5]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&
@@ -361,6 +361,19 @@ if (process.argv.includes("--self-test")) {
         Object.isFrozen(fourth) &&
         decide(prEnv("4677-host-polish", "refs/pull/4701/merge"), none, "2026-12-01") === fourth &&
         decide(prEnv("4677-host-polish", "refs/pull/4702/merge"), none, "2026-12-01") === null]);
+    const fifth = E[4] ?? {};
+    checks.push(["one-time allowance: the fifth entry is PR #4738 / issue #3281 on its exact branch, capped at 4,500 B, dated and frozen",
+      fifth.pr === 4738 && fifth.issue === 3281 &&
+        fifth.headRef === "3281-add-on-cart-and-fixes" &&
+        fifth.common === 4_500 && fifth.expiresAfter === "2026-12-17" &&
+        fifth.approvedBy === "Seth, 2026-12-03" &&
+        typeof fifth.reason === "string" && fifth.reason.length > 40 &&
+        Object.keys(fifth).sort().join(",") === "approvedBy,common,expiresAfter,headRef,issue,pr,reason" &&
+        Object.isFrozen(fifth) &&
+        decide(prEnv("3281-add-on-cart-and-fixes", "refs/pull/4738/merge"), none, "2026-12-03") === fifth &&
+        decide(prEnv("3281-add-on-cart-and-fixes", "refs/pull/4739/merge"), none, "2026-12-03") === null &&
+        decide(prEnv("3281-add-on-cart-and-fixes", "refs/pull/4738/merge"), none, "2026-12-18") === null &&
+        effectivePerPrAllowance(fifth, PR_DELTA_ALLOWANCE).common === PR_DELTA_ALLOWANCE.common]);
     checks.push(["one-time allowance: PR #4610 gets only its 3,000 B movement cap",
       decide(prEnv("3493-common-raw-ceiling", "refs/pull/4610/merge"), none, "2026-11-25") === third &&
         decide(prEnv("3493-common-raw-ceiling", "refs/pull/46100/merge"), none, "2026-11-25") === null &&

@@ -852,8 +852,10 @@ export function phase3dContractDigest(manifest) {
 // #4691 room service on approval, tester adversarial suite: re-sealed after registering issue_4691_room_service_on_approval.tester.adversarial and its sidecar; MANIFEST.json phase3eContractSha256 matches.
 // #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
 // #4599 Ari multi-model continuation cost: re-sealed after listing migration 20281231014599, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
+// #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
 // #4737 brand custom links check: re-sealed after listing migration 20290101054737 and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "8ce528ab02bd986563248a2d16509909e1f0e0f5f828fd0ca2aa46723f029235";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "b83f49466b37384bf5d656569201655ace60f0de9b2727e2cef3fb08542d1a75";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

@@ -760,6 +760,7 @@ function CheckoutExperiencePaymentScreenContent({
                 dateStartIsos: experience.dates.map((d) => d.startAt),
                 whenMode: experience.whenMode,
                 recurrenceRule: experience.recurrenceRule,
+                timeZone: experience.timezone,
               }) ?? null
             }
             byline={query.data?.brand?.name ?? null}

@@ -79,6 +79,7 @@ import {
 } from "@mingla/offering-rendering";
 // issue #3281 S2 — each ticket/package/option's add-ons (EXPO_PUBLIC_FF_EXTRAS_ENABLED; off = no slot).
 import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
+import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 import { Icon } from "../ui/Icon";
 import { CollapsibleDescription } from "../offering/CollapsibleDescription";
@@ -184,6 +185,8 @@ export interface TripPreviewProps {
    */
   quantities?: Record<string, number>;
   onChangeQuantity?: (ticketTypeId: string, qty: number) => void;
+  /** issue #3281 — the add-ons slot; omitted: the read-only list. */
+  addOnsSlot?: OfferingAddOnsSlot | null;
   planChoiceByTier?: Record<string, TripPaymentPlanChoice>;
   onChangePlanChoice?: (ticketTypeId: string, value: TripPaymentPlanChoice) => void;
   /**
@@ -279,6 +282,7 @@ export const TripPreview: React.FC<TripPreviewProps> = ({
   onPaymentPlanChoiceChange,
   quantities,
   onChangeQuantity,
+  addOnsSlot = publicAddOnsSlot,
   planChoiceByTier,
   onChangePlanChoice,
   onReserve,
@@ -327,6 +331,7 @@ export const TripPreview: React.FC<TripPreviewProps> = ({
         onPaymentPlanChoiceChange={onPaymentPlanChoiceChange}
         quantities={quantities}
         onChangeQuantity={onChangeQuantity}
+        addOnsSlot={addOnsSlot}
         planChoiceByTier={planChoiceByTier}
         onChangePlanChoice={onChangePlanChoice}
         onReserve={onReserve}
@@ -383,6 +388,8 @@ const FoundationTripPreview: React.FC<{
   onPaymentPlanChoiceChange: (value: TripPaymentPlanChoice) => void;
   quantities?: Record<string, number>;
   onChangeQuantity?: (ticketTypeId: string, qty: number) => void;
+  /** issue #3281 — the add-ons slot; omitted: the read-only list. */
+  addOnsSlot?: OfferingAddOnsSlot | null;
   planChoiceByTier?: Record<string, TripPaymentPlanChoice>;
   onChangePlanChoice?: (ticketTypeId: string, value: TripPaymentPlanChoice) => void;
   onReserve: (choice?: TripPaymentPlanChoice, lines?: TripReserveLine[]) => void;
@@ -419,6 +426,7 @@ const FoundationTripPreview: React.FC<{
   onPaymentPlanChoiceChange,
   quantities,
   onChangeQuantity,
+  addOnsSlot = publicAddOnsSlot,
   planChoiceByTier,
   onChangePlanChoice,
   onReserve,
@@ -563,7 +571,7 @@ const FoundationTripPreview: React.FC<{
       testID={testID}
     >
       <TripOfferingBody
-        addOns={publicAddOnsSlot}
+        addOns={addOnsSlot}
         data={data}
         brand={offeringBrand}
         palette={palette}

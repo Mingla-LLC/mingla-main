@@ -595,8 +595,10 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4691 room service on approval, tester adversarial suite: registered issue_4691_room_service_on_approval.tester.adversarial and its sidecar after the implementor suite in the #1931 and #2117 inventories; re-sealed.
 // #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
 // #4599 Ari multi-model continuation cost: listed 20281231014599 after 20281231004691 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (which already skips #4637), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-// #4737 brand custom links check (on top of main a5076304c2): listed 20290101054737 after 20281231014599 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar after #4720 in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "f00b00349c6bd75757d2f3a8572a3550071874d784031d3171bd13cadc984033";
+// #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
+// #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
+// #4737 brand custom links check (merged origin/main c45dbf9bfb, after #3281 20290101033281): listed 20290101054737 after 20281231014599 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar after #4720 in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "d58075d739c2acf6803c803328d62327f58220e266bdfaec2f8d1cf868462246";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

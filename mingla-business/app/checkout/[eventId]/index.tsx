@@ -40,6 +40,13 @@ import {
   decodeCartSeed,
   eventPublicPath,
 } from "../../../src/constants/publicUrls";
+import { decodeAddOnPicks } from "@mingla/offering-rendering/publicAddOnPicksWire";
+import { seedLineAddOns } from "@mingla/offering-rendering/publicAddOnPicks";
+import {
+  extrasCartDates,
+  extrasLineDates,
+  extrasParentCount,
+} from "@mingla/offering-rendering/ticketExtrasCart";
 import type { LiveEvent } from "../../../src/store/liveEventStore";
 import type { TicketStub } from "../../../src/store/draftEventStore";
 import { usePublicEventById } from "../../../src/hooks/usePublicEvents";
@@ -56,6 +63,7 @@ import {
   formatChosenDaysLabel,
   resolveChosenDaysLine,
 } from "../../../src/utils/eventDateDisplay";
+import { withZoneName } from "../../../src/utils/offeringZoneClock";
 // ORCH-1162 Bug 3 — brand-accent for the checkout CTA, matching the public page.
 import {
   resolveCheckoutBrandAccent,
@@ -119,7 +127,7 @@ const CheckoutDiscountCodeField = React.lazy(() =>
 // add-ons: one chunk shared with the trip and experience carts, never in the
 // boot payload.
 const CartTicketExtras = React.lazy(() =>
-  import("../../../src/components/checkout/CartTicketExtras").then(
+  import("../../../src/components/addOns/addOnsUi").then(
     (module) => ({ default: module.CartTicketExtras }),
   ),
 );
@@ -163,6 +171,8 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     // #2135 and #2160 deploys are live in the wild.
     eventDateIds?: string;
     ticketLink?: string;
+    // issue #3281 — add-ons picked on the public page (`ticketId:addOnId:qty,…`).
+    addOns?: string;
   }>();
   const eventId = typeof params.eventId === "string" ? params.eventId : null;
   const ticketLinkToken =
@@ -208,6 +218,20 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
         ? params.seed[0]
         : undefined;
 
+  // issue #3281 — the add-ons picked under each ticket on the public page.
+  // Seeded onto the same lines as `seed`, each fitted to what that line can
+  // carry here; the buyer can still change them below.
+  const addOnSeedParam =
+    typeof params.addOns === "string"
+      ? params.addOns
+      : Array.isArray(params.addOns)
+        ? params.addOns[0]
+        : undefined;
+
+  const addOnSeed = useMemo(
+    () => decodeAddOnPicks(addOnSeedParam),
+    [addOnSeedParam],
+  );
   const publicEventQuery = usePublicEventById(eventId);
   const ticketLink = useTicketLinkUnlock(ticketLinkToken, eventId);
   const event = publicEventQuery.data?.event ?? null;
@@ -394,7 +418,10 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
   // reaches "Date TBD" when the event genuinely has no readable date.
   const dayLine =
     event !== null
-      ? resolveChosenDaysLine(event, occurrences, seedEventDateIds)
+      ? withZoneName(
+          resolveChosenDaysLine(event, occurrences, seedEventDateIds),
+          event.timezone,
+        )
       : "";
   // issue #2160 §7(c) — say the multiplier in words BEFORE the total. The
   // floating bar must never be the first place the guest learns the price
@@ -455,6 +482,26 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
       if (ticket.availableAt === "door") continue;
       // issue #3281 — a ticket that no longer covers the chosen dates has no row.
       if (!ticketCoversAnyDate(ticket.validOccurrenceIds, seedEventDateIds)) continue;
+      const seededLine = dayLimitedLine(
+        ticket.validOccurrenceIds,
+        qty,
+        seedEventDateIds,
+        publicEventQuery.data?.multiDatePricingMode !== "all_days",
+      );
+      const seededAddOns = seedLineAddOns(
+        addOnSeed[ticket.id],
+        offerable(ticket).buyerExtras,
+        extrasParentCount(seededLine),
+        extrasLineDates(
+          seededLine,
+          ticket.validOccurrenceIds,
+          extrasCartDates(
+            seedEventDateIds,
+            publicEventQuery.data?.occurrences ?? [],
+            publicEventQuery.data?.allDaysPass === true,
+          ),
+        ),
+      );
       setLineQuantity({
         ticketTypeId: ticket.id,
         ticketName: ticket.name,
@@ -462,15 +509,13 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
         unitPriceAllIn: ticket.priceAllInGbp ?? ticket.priceGbp ?? 0,
         currency: ticket.currency ?? ev.currency ?? "GBP",
         isFree: ticket.isFree,
-        ...dayLimitedLine(
-          ticket.validOccurrenceIds,
-          qty,
-          seedEventDateIds,
-          publicEventQuery.data?.multiDatePricingMode !== "all_days",
-        ),
+        ...seededLine,
+        ...(seededAddOns !== undefined ? { addOns: seededAddOns } : {}),
       });
     }
   }, [
+    addOnSeed,
+    offerable,
     publicEventQuery.data,
     seedEventDateIds,
     seedParam,
