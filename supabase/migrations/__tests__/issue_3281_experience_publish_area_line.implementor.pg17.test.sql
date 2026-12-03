@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-3281-EXPERIENCE-PUBLISH-AREA-LINE | issue #3281 | biz_publish_experience stores the first stop's area line in theme.experience_meta.venue_text while the host hides the address, and every hidden-address experience, draft or published, holds the area line, never the street.
+-- MINGLA-INVARIANT: I-3281-EXPERIENCE-PUBLISH-AREA-LINE | issue #3281 | biz_publish_experience stores the first stop's area line in theme.experience_meta.venue_text while the host hides the address, and every hidden-address experience, saved or published, holds the area line, never the street.
 \set ON_ERROR_STOP on
 
 -- issue #3281 (20281228023281). Cases:
