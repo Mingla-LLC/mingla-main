@@ -19,6 +19,7 @@ export type {
   PublicBrandLinks,
   PublicBrandOfferingSection,
   PublicBrandPageProps,
+  PublicBrandTab,
   PublicBrandTicket,
   PublicBrandTrip,
   PublicBrandUpcoming,
@@ -28,3 +29,27 @@ export type {
   PublicMenuItem,
   PublicVenueDetail,
 } from "./types";
+// #4737 — the one rules module for a brand's own links, and the public row
+// (the Host editor previews it). Pure module + one component.
+export {
+  CUSTOM_LINK_LABEL_MAX,
+  CUSTOM_LINK_MAX,
+  CUSTOM_LINK_URL_MAX,
+  BRAND_CUSTOM_LINK_TAPPED,
+  customLinkHost,
+  customLinkTapProps,
+  customLinkIconKind,
+  isDuplicateCustomLink,
+  normalizeCustomLinkUrl,
+  readCustomLinks,
+  readPublicBrandLinks,
+  socialPlatformForUrl,
+  validateCustomLinkLabel,
+  type CustomLink,
+  type CustomLinkIconKind,
+  type CustomLinkSocialPlatform,
+  type CustomLinkTapProps,
+  type CustomLinkUrlError,
+  type CustomLinkUrlResult,
+} from "./customLinks";
+export { CustomLinkRow, CustomLinksBlock } from "./CustomLinksBlock";

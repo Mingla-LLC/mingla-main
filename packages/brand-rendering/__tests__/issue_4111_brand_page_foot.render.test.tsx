@@ -5,7 +5,9 @@
  *   F-1  About no longer prints the brand's email or phone (D10), even when the
  *        brand has both.
  *   F-2  signed-out web: "Stay in the loop" box (Email, Mobile, "Also text me",
- *        Subscribe, consent) then the "Questions?" card with "Message {Brand}".
+ *        Subscribe, consent) then the "Questions?" card with its Message button
+ *        (#4737: the label reads just "Message"; the a11y label keeps
+ *        "Message {Brand}").
  *   F-3  signed-in: no box; only the Message card.
  *   F-4  "Usually replies within …" only when the server returned a reply time.
  *   F-5  the foot renders under EVERY tab, not only About.
@@ -245,6 +247,11 @@ const allText = (tree: Renderer): string =>
 const byTestID = (tree: Renderer, id: string): Node[] =>
   tree.root.findAll((node) => node.props.testID === id);
 
+const footMessageNamed = (tree: Renderer, name: string): boolean =>
+  byTestID(tree, "brand-page-foot-message-button").some(
+    (node) => node.props.accessibilityLabel === `Message ${name}`,
+  );
+
 const foot = (props: Partial<React.ComponentProps<typeof BrandPageFoot>> = {}): React.ReactElement => (
   <BrandPageFoot brandName="Lantern Room" palette={PALETTE} theme={THEME} {...props} />
 );
@@ -286,7 +293,8 @@ describe("#4111 brand page foot", () => {
       "By subscribing you agree to get marketing from Lantern Room via Mingla. Unsubscribe any time.",
     );
     expect(text).toContain("Questions?");
-    expect(text).toContain("Message Lantern Room");
+    // #4737 — visible label is "Message"; the a11y label names the brand.
+    expect(footMessageNamed(tree, "Lantern Room")).toBe(true);
     // Box comes before the Message card.
     expect(text.indexOf("Stay in the loop")).toBeLessThan(text.indexOf("Questions?"));
     expect(text).not.toContain("Usually replies");
@@ -307,7 +315,8 @@ describe("#4111 brand page foot", () => {
     const text = allText(tree);
     expect(text).not.toContain("Stay in the loop");
     expect(byTestID(tree, "brand-page-foot-loop")).toHaveLength(0);
-    expect(text).toContain("Message Lantern Room");
+    // #4737 — visible label is "Message"; the a11y label names the brand.
+    expect(footMessageNamed(tree, "Lantern Room")).toBe(true);
     tree.unmount();
   });
 
@@ -337,7 +346,7 @@ describe("#4111 brand page foot", () => {
       (upcomingTab?.props.onPress as () => void)();
     });
     expect(allText(tree)).toContain("Vinyl Night");
-    expect(allText(tree)).toContain("Message Lantern Room");
+    expect(footMessageNamed(tree, "Lantern Room")).toBe(true);
     tree.unmount();
   });
 

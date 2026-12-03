@@ -3,7 +3,7 @@
  *
  * Renders two states:
  *   - `brand === null` → Not Found GlassCard with back CTA
- *   - `brand !== null` → 5 sections (Photo · About · Contact · Social · Display)
+ *   - `brand !== null` → sections (Photo · About · Contact · Social · Your links · Display)
  *                        + ConfirmDialog "Discard changes?" + Save button in TopBar
  *
  * Form state machine:
@@ -16,7 +16,7 @@
  * Authoritative design: HANDOFF_BUSINESS_DESIGNER.md §5.3.5 (lines 1837-1842).
  *
  * Per spec §3.4. Photo upload deferred (TRANSITIONAL Toast on edit-pencil).
- * Custom links UI deferred (schema field stays in `links.custom`).
+ * #4737 — "Your links" (BrandCustomLinksSection) edits `links.custom`.
  * Slug rendered read-only below photo (slug edit is §5.3.6 settings).
  * "Allow DMs" + "List in Discover" toggles belong in §5.3.6 settings — not here.
  */
@@ -92,6 +92,11 @@ import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import { canDeleteBrand } from "../../utils/brandDeletePermission";
 import { LazyBrandAvatarPickerSheet } from "./LazyBrandAvatarPickerSheet";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+// #4737 — "Your links" (the Add / Edit sheet inside it loads on demand).
+import {
+  BrandCustomLinksSection,
+  customLinksSaveErrorCopy,
+} from "./BrandCustomLinksSection";
 // #2830 — Website setup uses this field too. Lazy at both importers, or sharing
 // it hoists it into __common for every Host (measured).
 const LazyBrandEditAddressField = React.lazy(() =>
@@ -584,12 +589,20 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
       fireToast("Saved");
       setTimeout(() => onAfterSave(), POST_SAVE_NAV_DELAY_MS);
     } catch (error) {
-      fireToast(
+      // #4737 — a link the server check refused gets plain words; the
+      // draft stays and Save re-enables (finally below).
+      const message =
+        customLinksSaveErrorCopy(error) ??
         describeUserFacingError(error, {
           screen: "brand_edit",
           fallback: "Couldn't save. Tap Save to try again.",
-        }),
-      );
+        });
+      fireToast(message);
+      try {
+        AccessibilityInfo.announceForAccessibility(message);
+      } catch {
+        // No announcer on this platform — the toast still shows.
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1193,6 +1206,36 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
               clearable
             />
           </View>
+
+          {/* #4737 — YOUR LINKS: the host's own links, shown in the brand
+              page's About tab. Part of `draft`, so dirty / Save / guard apply. */}
+          <BrandCustomLinksSection
+            links={draft.links?.custom ?? []}
+            theme={draft.theme ?? null}
+            onChange={(custom) =>
+              setDraft((current) =>
+                current === null
+                  ? current
+                  : {
+                      ...current,
+                      // Empty reads as "never set", so removing every link
+                      // and adding it back is not a change; the save still
+                      // writes [] (mapUiToBrandUpdatePatch).
+                      links: {
+                        ...current.links,
+                        custom: custom.length > 0 ? custom : undefined,
+                      },
+                    },
+              )
+            }
+            onMoveToSocial={(platform, url) =>
+              setDraft((current) =>
+                current === null
+                  ? current
+                  : { ...current, links: { ...current.links, [platform]: url } },
+              )
+            }
+          />
 
           {/* SECTION E — Display */}
           <Text style={styles.sectionLabel}>DISPLAY</Text>
