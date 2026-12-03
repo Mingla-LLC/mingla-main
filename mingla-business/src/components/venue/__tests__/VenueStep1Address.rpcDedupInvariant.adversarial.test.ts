@@ -11,9 +11,12 @@
  *     v_google := nullif(trim(coalesce(p_google_place_id, '')), '');   -- :311
  *     IF p_place_pool_id IS NOT NULL THEN
  *       SELECT p.google_place_id INTO v_pool_google ...                 -- :315
- *       IF v_google IS NULL
- *          OR trim(v_pool_google) IS DISTINCT FROM v_google THEN
+ *       IF nullif(trim(v_pool_google), '') IS DISTINCT FROM v_google THEN
  *         RAISE EXCEPTION 'place_pool_google_place_id_mismatch';        -- :325
+ *
+ *   #4720 (20281228004720): the guard no longer rejects a pool row whose
+ *   google_place_id is NULL (legal since the supply feeder) when the client
+ *   sends no id; the live function is biz_create_venue_listing.
  *
  * This test ports that exact normalization + comparison into JS and drives the
  * FULL faithful claim chain that production uses:
@@ -56,9 +59,10 @@ function rpcDedupCheck(
 ): void {
   const vGoogle = rpcNormalize(pGooglePlaceId);
   if (pPlacePoolId != null) {
-    // IS DISTINCT FROM is null-safe inequality; trim(v_pool_google) on the LHS.
-    const lhs = poolRowGoogleId == null ? null : poolRowGoogleId.trim();
-    if (vGoogle == null || lhs !== vGoogle) {
+    // IS DISTINCT FROM is null-safe inequality; nullif(trim(v_pool_google), '')
+    // on the LHS (#4720: NULL vs NULL passes).
+    const lhs = rpcNormalize(poolRowGoogleId);
+    if (lhs !== vGoogle) {
       throw new Error("place_pool_google_place_id_mismatch");
     }
   }
@@ -179,5 +183,20 @@ describe("ORCH-1079 ADVERSARIAL — claim chain satisfies the RPC dedup invarian
     expect(rpcArg).toBe(""); // → RPC nullif → NULL → brands.google_place_id NULL
     // Dedup branch is skipped entirely when placePoolId is null.
     expect(() => rpcDedupCheck(rpcArg, store.placePoolId, null)).not.toThrow();
+  });
+
+  test("#4720: a pool row with a NULL google id is claimable with no client id, and only then", () => {
+    // NULL vs NULL passes for every blank spelling the client can send.
+    for (const blank of [null, undefined, "", "   "]) {
+      expect(() =>
+        rpcDedupCheck(buildRpcArg(blank ?? null), poolMatch.id, null),
+      ).not.toThrow();
+    }
+    // A blank pool id normalises the same way.
+    expect(() => rpcDedupCheck("", poolMatch.id, "  ")).not.toThrow();
+    // A NULL pool id still refuses a client id that is set.
+    expect(() =>
+      rpcDedupCheck(pickedRepick.placeId, poolMatch.id, null),
+    ).toThrow("place_pool_google_place_id_mismatch");
   });
 });

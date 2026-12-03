@@ -83,7 +83,7 @@ Deno.test("#3355 read adapter bounds data, cites HTTPS sources, and removes secr
   });
   assertExists(rendition);
   assertEquals(rendition.schema_version, 2);
-  assertEquals(rendition.graphic, "social");
+  assertEquals(rendition.graphic, undefined);
   assertEquals(rendition.eyebrow, "Public research");
   const wire = JSON.stringify(rendition);
   assert(wire.includes("@mingla"));

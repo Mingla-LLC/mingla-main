@@ -40,6 +40,8 @@ import {
 import {
   goBackToAds,
   hostAdDayOf,
+  hostAdDraftShouldPersist,
+  hostAdPageZone,
   hostAdScheduleError,
   hostAdScheduleIsos,
   hostAdScheduleLimit,
@@ -309,6 +311,8 @@ export default function HostAdCreateRoute(): React.ReactElement {
   const draftSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const brand = useCurrentBrand();
   const brandId = brand?.id ?? null;
+  // #4720: a page with no zone of its own reads in the brand's saved zone.
+  const brandZone = brand?.defaultTimezone ?? null;
   const permissions = useHostAdPermissions(brandId);
   // #4238 Extra A: the floating bottom nav and the floating "Create an ad"
   // button sit over this screen on phones. Reserve both so the step buttons
@@ -729,10 +733,10 @@ export default function HostAdCreateRoute(): React.ReactElement {
       );
       // #4238 r6: the date fields are read in the page's own zone.
       setStartDate(
-        hostAdDayOf(String(schedule?.starts_at ?? ""), matchedPage?.timezone),
+        hostAdDayOf(String(schedule?.starts_at ?? ""), hostAdPageZone(matchedPage?.timezone, brandZone)),
       );
       setEndDate(
-        hostAdDayOf(String(schedule?.ends_at ?? ""), matchedPage?.timezone),
+        hostAdDayOf(String(schedule?.ends_at ?? ""), hostAdPageZone(matchedPage?.timezone, brandZone)),
       );
       // Plans from before the total budget were set per day.
       setBudgetMode(canonical.budget_mode === "total" ? "total" : "daily");
@@ -750,7 +754,7 @@ export default function HostAdCreateRoute(): React.ReactElement {
       draftPlanIdRef.current = aggregate.plan.id;
       setProviderObjectEvidence(aggregateHasProviderObjectEvidence(aggregate));
     },
-    [setup],
+    [brandZone, setup],
   );
 
   const resumePlan = useCallback(
@@ -1123,10 +1127,12 @@ export default function HostAdCreateRoute(): React.ReactElement {
   // #4238 W6a: the goal follows the page (the Host never picks it). A free
   // ticket page is moved to sign-ups when the server says so.
   const radiusKmNumber = Number(radiusKm);
-  // #4238 r6: "today" and both date fields are the page's own calendar.
+  // #4238 r6: "today" and both date fields are the page's own calendar
+  // (#4720: the brand's saved zone when the page has none).
+  const pageZone = hostAdPageZone(page?.timezone, brandZone);
   const today = useMemo(
-    () => hostAdDayOf(new Date().toISOString(), page?.timezone),
-    [page?.timezone],
+    () => hostAdDayOf(new Date().toISOString(), pageZone),
+    [pageZone],
   );
   // #4238: a page the server says can't be promoted (a restored draft or
   // plan whose page has since ended) names its reason instead.
@@ -1136,8 +1142,11 @@ export default function HostAdCreateRoute(): React.ReactElement {
   // #4238: an ad on a dated page ends by the last day people can book.
   const scheduleLimit = useMemo(
     () =>
-      hostAdScheduleLimit(page, (iso) => hostAdPageDate(iso, page?.timezone)),
-    [page],
+      hostAdScheduleLimit(
+        page ? { ...page, timezone: pageZone } : page,
+        (iso) => hostAdPageDate(iso, pageZone),
+      ),
+    [page, pageZone],
   );
   // #4238 W6a: apps that can run here at all (country, goal), the ones the
   // Host turned on, and the ones the plan really uses (under "Let Mingla
@@ -1423,6 +1432,16 @@ export default function HostAdCreateRoute(): React.ReactElement {
 
   // #4453 — did the last draft save land? Read by the brand switcher's ask.
   const draftSaveLandedRef = useRef(true);
+  // #4720: the state the builder opened with. Opening Promote and leaving it
+  // untouched never writes a draft (hostAdDraftShouldPersist).
+  const draftBaselineRef = useRef<Record<string, unknown> | null>(null);
+  useEffect(() => {
+    if (draftReady && draftBaselineRef.current === null) {
+      draftBaselineRef.current = draftSnapshot;
+    }
+    // Only the first ready render is the opening state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftReady]);
   const persistDraft = useCallback(
     (
       snapshot: Record<string, unknown> = draftSnapshot,
@@ -1432,7 +1451,13 @@ export default function HostAdCreateRoute(): React.ReactElement {
         !draftReady ||
         !brandId ||
         !permissions.canPlan ||
-        draftIdRef.current === null
+        draftIdRef.current === null ||
+        !hostAdDraftShouldPersist({
+          snapshot,
+          baseline: draftBaselineRef.current ?? snapshot,
+          // A resumed plan keeps saving its draft from the start, as before.
+          hasSavedDraft: draftRevisionRef.current > 0 || requestedPlanId !== null,
+        })
       ) {
         return Promise.resolve();
       }
@@ -1472,6 +1497,7 @@ export default function HostAdCreateRoute(): React.ReactElement {
       draftSnapshot,
       existingPlanId,
       permissions.canPlan,
+      requestedPlanId,
     ],
   );
 
@@ -1493,6 +1519,16 @@ export default function HostAdCreateRoute(): React.ReactElement {
   const brandSwitchFlushRef = useRef<() => Promise<boolean>>(async () => true);
   brandSwitchFlushRef.current = async (): Promise<boolean> => {
     if (draftSaveStatus === "saved" || draftSaveStatus === "loading") return true;
+    // #4720: an untouched new ad has nothing to save; the switch goes ahead.
+    if (
+      !hostAdDraftShouldPersist({
+        snapshot: draftSnapshot,
+        baseline: draftBaselineRef.current ?? draftSnapshot,
+        hasSavedDraft: draftRevisionRef.current > 0 || requestedPlanId !== null,
+      })
+    ) {
+      return true;
+    }
     await persistDraft();
     return draftSaveLandedRef.current;
   };
@@ -1792,7 +1828,7 @@ export default function HostAdCreateRoute(): React.ReactElement {
         budgetMode: budgetMode as HostAdBudgetMode,
         shares: { dailyCents: dailyShares, capCents: capShares },
         cta: cta ?? hostAdDefaultCta(page.page_type),
-        ...hostAdScheduleIsos(startDate, endDate, scheduleLimit, page?.timezone),
+        ...hostAdScheduleIsos(startDate, endDate, scheduleLimit, pageZone),
         acceptBroader: forceAcceptance || acceptBroader,
         rightsConfirmed,
         rightsBasis,
@@ -2004,7 +2040,7 @@ export default function HostAdCreateRoute(): React.ReactElement {
             appChoice,
             page,
             countries,
-            ...hostAdScheduleIsos(startDate, endDate, scheduleLimit, page.timezone),
+            ...hostAdScheduleIsos(startDate, endDate, scheduleLimit, pageZone),
             occurrenceKey,
             creativeCount: pickedCreatives.length,
           }),
@@ -2200,7 +2236,7 @@ export default function HostAdCreateRoute(): React.ReactElement {
   const firstPoster = pickedCreatives[0]?.poster_url ?? pickedCreatives[0]?.source_url ?? null;
   const ctaId = cta ?? hostAdDefaultCta(page?.page_type);
   const ctaLabel = HOST_AD_CTA_OPTIONS.find((option) => option.id === ctaId)?.label ?? "";
-  const endLabel = endDate ? hostAdPageDate(`${endDate}T12:00:00Z`, page?.timezone) ?? endDate : "";
+  const endLabel = endDate ? hostAdPageDate(`${endDate}T12:00:00Z`, pageZone) ?? endDate : "";
   const anyRetarget = (guidanceOk?.per_app ?? []).some((row) => row.retarget === true);
   const metaFloorPay = minimumPay("meta");
   const walletPay = walletCreditCents === null ? null : hostAdPayFromCredit(walletCreditCents);
@@ -2342,7 +2378,11 @@ export default function HostAdCreateRoute(): React.ReactElement {
             setOccurrenceKey(null);
             setAcknowledgedFallback([]);
             setCta(null);
-            const limit = hostAdScheduleLimit(item, (iso) => hostAdPageDate(iso, item.timezone));
+            const itemZone = hostAdPageZone(item.timezone, brandZone);
+            const limit = hostAdScheduleLimit(
+              { ...item, timezone: itemZone },
+              (iso) => hostAdPageDate(iso, itemZone),
+            );
             setEndDate(limit ? limit.lastDay : "");
             setBudgetMode(limit ? "total" : "daily");
             touch();
@@ -2374,7 +2414,7 @@ export default function HostAdCreateRoute(): React.ReactElement {
                   const firstDate = seriesDates[0];
                   if (next === "one" && firstDate) {
                     setOccurrenceKey(firstDate.occurrenceKey);
-                    setEndDate(hostAdDayOf(firstDate.endAt, page?.timezone));
+                    setEndDate(hostAdDayOf(firstDate.endAt, pageZone));
                   } else {
                     setOccurrenceKey(null);
                     if (scheduleLimit) setEndDate(scheduleLimit.lastDay);
@@ -2393,13 +2433,13 @@ export default function HostAdCreateRoute(): React.ReactElement {
                   accessibilityLabel={hb("pick.oneDate")}
                   options={seriesDates.map((row) => ({
                     id: row.occurrenceKey,
-                    label: hostAdPageDate(row.startAt, page?.timezone) ?? row.startAt.slice(0, 10),
+                    label: hostAdPageDate(row.startAt, pageZone) ?? row.startAt.slice(0, 10),
                   }))}
                   selected={occurrenceKey ? [occurrenceKey] : []}
                   onToggle={(id) => {
                     const row = seriesDates.find((item) => item.occurrenceKey === id);
                     setOccurrenceKey(id);
-                    if (row) setEndDate(hostAdDayOf(row.endAt, page?.timezone));
+                    if (row) setEndDate(hostAdDayOf(row.endAt, pageZone));
                     touch();
                   }}
                   testIDPrefix="host-ad-series-date"
@@ -3452,7 +3492,7 @@ export default function HostAdCreateRoute(): React.ReactElement {
           occurrenceKey
             ? hb("review.datesOne", { date: endLabel })
             : startDate
-              ? hb("review.datesFrom", { start: hostAdPageDate(`${startDate}T12:00:00Z`, page?.timezone) ?? startDate, date: endLabel })
+              ? hb("review.datesFrom", { start: hostAdPageDate(`${startDate}T12:00:00Z`, pageZone) ?? startDate, date: endLabel })
               : hb("review.datesValue", { date: endLabel }),
           "budget",
           true,
