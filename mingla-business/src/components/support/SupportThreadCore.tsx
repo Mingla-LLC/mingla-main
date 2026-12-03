@@ -301,9 +301,6 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       { retry: () => outbox.retry(item.key), takeOver: () => setAskTakeOver(true), discard: () => outbox.discard(item.key) },
     );
   };
-    }
-    return { state: "failed", label: supportCopy("thread.not_sent"), retryLabel: supportCopy("thread.retry"), onRetry: () => outbox.retry(item.key) };
-  };
 
   // #4734: rows for the inverted list (newest first), grouped and day-separated.
   const rows = useMemo(
