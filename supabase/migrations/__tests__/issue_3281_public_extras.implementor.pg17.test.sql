@@ -51,14 +51,20 @@ BEGIN
     RAISE EXCEPTION 'the readers must serve the event without extras, got %', left(v_before,200);
   END IF;
 
+  -- #3281 switch-on (20281228013281) ships every switch on; this suite proves
+  -- the off-state rules, so it sets them off first (rolled back with the suite).
+  UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+    plan_enabled = false, rsvp_enabled = false WHERE id;
   INSERT INTO public.ticket_add_ons(
-    id,ticket_type_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket,valid_occurrence_keys,sort_order
+    id,event_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket,valid_occurrence_keys,sort_order
   ) VALUES
-    (v_dinner,v_tier,'Friday dinner',1500,3,false,2,ARRAY['fri'],0),
-    (v_tote,v_tier,'Tote bag',0,NULL,true,1,NULL,1);
+    (v_dinner,v_event,'Friday dinner',1500,3,false,2,ARRAY['fri'],0),
+    (v_tote,v_event,'Tote bag',0,NULL,true,1,NULL,1);
   -- An inactive extra never shows.
-  INSERT INTO public.ticket_add_ons(ticket_type_id,name,price_cents,quantity_total,is_unlimited,is_active)
-    VALUES (v_tier,'Retired',500,NULL,true,false);
+  INSERT INTO public.ticket_add_ons(event_id,name,price_cents,quantity_total,is_unlimited,is_active)
+    VALUES (v_event,'Retired',500,NULL,true,false);
+  INSERT INTO public.ticket_add_on_links(add_on_id,event_id,target_kind,ticket_type_id)
+    SELECT a.id,v_event,'ticket_type',v_tier FROM public.ticket_add_ons a WHERE a.event_id=v_event;
 
   v_after := public.pg_direct_event_checkout_bundle(v_event,NULL,NULL)::jsonb;
   SELECT t->'extras' INTO v_extras FROM jsonb_array_elements(v_after->'tickets') t WHERE t->>'id' = v_tier::text;
@@ -129,7 +135,8 @@ BEGIN
   END IF;
 
   -- With every extra stopped, the payloads are byte-identical again.
-  UPDATE public.ticket_add_ons SET is_active=false WHERE ticket_type_id=v_tier;
+  UPDATE public.ticket_add_ons SET is_active=false
+   WHERE id IN (SELECT l.add_on_id FROM public.ticket_add_on_links l WHERE l.ticket_type_id=v_tier);
   IF public.pg_direct_event_checkout_bundle(v_event,NULL,NULL)::text <> v_before
      OR public.pg_public_event_by_slug('public-extras','public-extras-event')::text <> v_slug_before THEN
     RAISE EXCEPTION 'a payload with no active extra must be byte-identical';

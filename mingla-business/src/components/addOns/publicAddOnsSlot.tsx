@@ -2,7 +2,7 @@
  * issue #3281 S2 — the `addOns` slot a Host web / buyer web page shell (and
  * the host previews) hands its shared offering body: "Add at checkout:" under
  * each ticket, package or option. Null while EXPO_PUBLIC_FF_EXTRAS_ENABLED is
- * off (the default), so every page renders exactly as before.
+ * off (on by default since #3281 switch-on), so every page renders as before.
  *
  * The block and its pure half load on use (PublicAddOnsBlock): the shared
  * bodies sit in the Host web boot payload, so only this slot is eager. A chunk

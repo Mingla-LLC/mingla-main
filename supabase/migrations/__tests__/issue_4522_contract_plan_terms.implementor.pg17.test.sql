@@ -58,8 +58,10 @@ BEGIN
     'v', 2, 'deposit', jsonb_build_object('mode', 'percent', 'pct', 25), 'count', 3,
     'final_due_days_before_start', 30, 'auto_adjust', true,
     'flex', jsonb_build_object('enabled', true, 'min_payment_minor', 90 * v_major))));
-  INSERT INTO public.ticket_add_ons(id, ticket_type_id, name, price_cents, quantity_total, is_unlimited, max_per_ticket)
-  VALUES (v_addon, v_tt, 'Airport transfer', 45 * v_major, NULL, true, 2);
+  INSERT INTO public.ticket_add_ons(id, event_id, name, price_cents, quantity_total, is_unlimited, max_per_ticket)
+  VALUES (v_addon, v_event, 'Airport transfer', 45 * v_major, NULL, true, 2);
+  INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id)
+  VALUES (v_addon, v_event, 'ticket_type', v_tt);
 END $f$;
 SELECT pg_temp.fixture(1, 'USD', 'stripe', 'America/New_York');
 SELECT pg_temp.fixture(2, 'NGN', 'paystack', 'Africa/Lagos');
@@ -199,7 +201,7 @@ BEGIN
 END $f$;
 
 -------------------------------------------------------------------------------
--- A. Add-on switches OFF (the shipping default): the plan without an add-on is a
+-- A. Add-on switches OFF (set off here; on since 20281228013281): the plan without an add-on is a
 --    v2 order; an add-on cannot ride the plan, so that cart is refused, as before.
 -------------------------------------------------------------------------------
 UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,

@@ -304,6 +304,39 @@ export function priceOptionNameIssue(opt: Pick<ExperiencePriceOptionDraft, "name
   return opt.name.trim().length === 0 ? PRICE_NAME_REQUIRED_COPY : null;
 }
 
+/**
+ * issue #3281 — the Pricing step shows the price rows (and their Name fields)
+ * only for a paid one-price experience. A free one, or one priced per stop,
+ * hides them, so the host cannot name a price there.
+ */
+export const priceOptionRowsShown = (
+  pricingMode: "whole" | "per_stop",
+  isFree: boolean,
+): boolean => pricingMode === "whole" && !isFree;
+
+/**
+ * issue #3281 — the name a price is saved with when its row is not on screen
+ * and it was never named (the server refuses a blank name).
+ */
+export const UNSHOWN_PRICE_DEFAULT_NAME = "Standard";
+
+/**
+ * issue #3281 — the price options as they are checked and saved. While the
+ * rows are hidden, a blank name becomes UNSHOWN_PRICE_DEFAULT_NAME, so a free
+ * one-price experience can continue and saves a name the server accepts. With
+ * the rows shown, names are exactly as typed (the host names every price).
+ */
+export function priceOptionsAsSaved(
+  options: readonly ExperiencePriceOptionDraft[],
+  pricingMode: "whole" | "per_stop",
+  isFree: boolean,
+): ExperiencePriceOptionDraft[] {
+  if (priceOptionRowsShown(pricingMode, isFree)) return [...options];
+  return options.map((opt) =>
+    opt.name.trim().length === 0 ? { ...opt, name: UNSHOWN_PRICE_DEFAULT_NAME } : opt,
+  );
+}
+
 /** A price option is valid for Continue (named; paid or free amount; unit fields coherent). */
 export function priceOptionEntryIsValid(
   opt: ExperiencePriceOptionDraft,

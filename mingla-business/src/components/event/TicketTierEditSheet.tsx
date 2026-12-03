@@ -959,14 +959,19 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
     extras,
     dayScoped && validDayIds !== null ? validDayIds : null,
   );
+  // issue #3281 S8 — with the Add-ons editor on, a published event's tickets
+  // never send tier extras (new or saved): the editor owns them. Drafts still
+  // round-trip what the editor wrote into the draft (decision D-1).
   const extrasToSend: TicketExtraStub[] | null =
-    extrasRead === "loaded"
-      ? JSON.stringify(extrasOut) === loadedExtras.current
-        ? null
-        : extrasOut
-      : extrasRead === "none" && (initial?.extras !== undefined || extras.length > 0)
-        ? extrasOut
-        : null;
+    liveEdit && isFeatureEnabled("extras")
+      ? null
+      : extrasRead === "loaded"
+        ? JSON.stringify(extrasOut) === loadedExtras.current
+          ? null
+          : extrasOut
+        : extrasRead === "none" && (initial?.extras !== undefined || extras.length > 0)
+          ? extrasOut
+          : null;
 
   // #4420 — the form has something to lose when a field differs from what it
   // opened with, or its extras changed (a published tier's extras are judged
@@ -1424,10 +1429,10 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
             </View>
           ) : null}
 
-          {/* #3281 — dark until buyers can buy extras; a tier that already has
-              some keeps them editable. */}
-          {isFeatureEnabled("extras") &&
-          (!liveEdit || (initial !== null && extrasUnavailableFor(liveEdit, initial))) ? (
+          {/* #3281 S8 — with the Add-ons editor on, every ticket (draft or
+              published, new or saved) points to it; the per-ticket section
+              only shows, with the flag off, for a tier that already has some. */}
+          {isFeatureEnabled("extras") ? (
             <View testID="ticket-sheet-add-ons-line">
               <Text style={styles.sectionHeader}>Add-ons</Text>
               <Text style={styles.helperHint}>
@@ -1437,7 +1442,7 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
                   : "This ticket's add-ons are set in Add-ons, under your tickets."}
               </Text>
             </View>
-          ) : isFeatureEnabled("extras") || extras.length > 0 ? (
+          ) : extras.length > 0 ? (
           <TicketExtrasSection
             extras={extras}
             onChange={setExtras}

@@ -54,17 +54,25 @@ BEGIN
     (v_free,v_event,'Free entry',0,NULL,true,100,false,1,10,true,false),
     (v_paid,v_event,'Paid entry',1000,'USD',false,100,false,1,10,true,false);
   INSERT INTO public.ticket_add_ons(
-    id,ticket_type_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket
+    id,event_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket
   ) VALUES
-    (v_drink,v_free,'Paid drink',800,NULL,true,2),
-    (v_badge,v_free,'Free badge',0,NULL,true,1),
-    (v_dinner,v_paid,'Dinner',500,NULL,true,1);
+    (v_drink,v_event,'Paid drink',800,NULL,true,2),
+    (v_badge,v_event,'Free badge',0,NULL,true,1),
+    (v_dinner,v_event,'Dinner',500,NULL,true,1);
+  INSERT INTO public.ticket_add_on_links(add_on_id,event_id,target_kind,ticket_type_id) VALUES
+    (v_drink,v_event,'ticket_type',v_free),
+    (v_badge,v_event,'ticket_type',v_free),
+    (v_dinner,v_event,'ticket_type',v_paid);
   v_lines := jsonb_build_array(jsonb_build_object('ticketTypeId',v_free,'quantity',2,
     'addOns',jsonb_build_array(jsonb_build_object('addOnId',v_drink,'quantity',2))));
 
   -- ---- Switch off: today's refusals, unchanged. -------------------------------
+  -- #3281 switch-on (20281228013281) ships every switch on; this block proves
+  -- the off state, so it sets them off first (rolled back with the suite).
+  UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+    plan_enabled = false, rsvp_enabled = false WHERE id;
   IF public.issue_3281_add_on_switch('free_parent_enabled') THEN
-    RAISE EXCEPTION 'free_parent_enabled must start off';
+    RAISE EXCEPTION 'free_parent_enabled must read off once set off';
   END IF;
   v_raised := NULL;
   BEGIN

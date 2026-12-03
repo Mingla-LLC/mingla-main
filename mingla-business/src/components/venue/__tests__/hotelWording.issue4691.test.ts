@@ -4,6 +4,8 @@
  * say "room", and the guest order bar names the scanned spot.
  */
 import { venueTypePresetLine } from "../../brand/VenueCategoryPicker";
+import { wizardApprovalNote } from "../features/VenueFeaturesStep";
+import { panelApprovalNote } from "../features/VenueTypeAndFeaturesPanel";
 import { ORDER_MODE_OPTIONS, orderModeOptions } from "../OrderingModeCard";
 import { allDayBrandHoursWeek, hoursAfterTypeChange } from "../../../utils/stayDefaultHours";
 import { defaultBrandHoursWeek } from "../../../utils/venueBrandHours";
@@ -15,6 +17,8 @@ import { venueOrderingFulfilmentLine } from "../../../../../packages/brand-rende
 import type { VenueOrderingConfig } from "../../../../../packages/brand-rendering/venueOrdering/venueOrderingTypes";
 
 jest.mock("../../ui/Toast", () => ({ Toast: () => null }));
+// The Features panel's sheet chrome is not under test here.
+jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
 jest.mock("expo-haptics", () => ({}));
 jest.mock("../../../utils/hapticFeedback", () => ({ HapticFeedback: {} }));
 
@@ -24,9 +28,37 @@ describe("#4691 hotel wording", () => {
     expect(line.startsWith("Starts with Rooms, ")).toBe(true);
     expect(line).toContain("Menu");
     expect(line).not.toContain("Starts with Stays");
-    expect(line).toMatch(/Room service once Mingla approves it\.$/);
+    // #4691 SC-10 — Room service switches on by itself at approval.
+    expect(line).toBe(
+      "Starts with Rooms, Menu, Kitchen and bar screens and Sell in person. Room service switches on when Mingla approves it.",
+    );
     // Room service is approval-gated, so it is not in the "starts with" list.
     expect(line.split(".")[0]).not.toContain("Room service");
+  });
+
+  test("the wizard's Room service note for a hotel follows Menu (SC-10)", () => {
+    expect(wizardApprovalNote("room_service", "stay", true)).toBe(
+      "Switches on when Mingla approves this venue.",
+    );
+    expect(wizardApprovalNote("room_service", "stay", false)).toBe(
+      "Needs Menu. Switch Menu on to get Room service when Mingla approves this venue.",
+    );
+    // Table ordering keeps its note, for a hotel and for anyone else.
+    expect(wizardApprovalNote("table_ordering", "stay", true)).toBe("Available once Mingla approves this venue.");
+    expect(wizardApprovalNote("table_ordering", "restaurant", true)).toBe("Available once Mingla approves this venue.");
+    // Only a Stay is switched on at approval, so only a Stay is promised it.
+    expect(wizardApprovalNote("room_service", "restaurant", true)).toBe("Available once Mingla approves this venue.");
+  });
+
+  test("the Features panel's pre-approval notes (SC-10)", () => {
+    // Room service follows Menu, like the wizard (D1: Menu off at approval -> no Room service).
+    expect(panelApprovalNote("room_service", true)).toBe("Switches on when Mingla approves this venue.");
+    expect(panelApprovalNote("room_service", false)).toBe(
+      "Needs Menu. Switch Menu on to get Room service when Mingla approves this venue.",
+    );
+    // Table ordering keeps its note whatever Menu is.
+    expect(panelApprovalNote("table_ordering", true)).toBe("Available once Mingla approves this venue.");
+    expect(panelApprovalNote("table_ordering", false)).toBe("Available once Mingla approves this venue.");
   });
 
   test("a restaurant's line is unchanged in shape", () => {

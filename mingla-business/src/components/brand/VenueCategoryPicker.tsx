@@ -48,10 +48,11 @@ export function venueTypePresetLine(category: VenueCategory): string {
   // ordering waits for approval, so the line only promises what create can
   // switch on; a type whose usual features are not built yet says so.
   // #4691 — a hotel starts with its Rooms plus the rest of its preset; Room
-  // service, like Table ordering, waits for approval, so it is named apart.
+  // service switches on by itself at approval (DB trigger
+  // issue_4691_room_service_on_approval), so it is named apart.
   const keys = builtPreset(category).filter((key) => key !== "table_ordering" && key !== "room_service");
   if (category === "stay") {
-    return `Starts with ${joinFeatureLabels(["stays", ...keys])}. Room service once Mingla approves it.`;
+    return `Starts with ${joinFeatureLabels(["stays", ...keys])}. Room service switches on when Mingla approves it.`;
   }
   if (keys.length === 0) return "Starts with nothing switched on. Pick features next.";
   return `Starts with ${joinFeatureLabels(keys)}`;
