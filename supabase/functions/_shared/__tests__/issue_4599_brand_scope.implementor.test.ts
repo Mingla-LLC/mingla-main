@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND | issue #4599 | A brand-scoped Ari read or proposal naming a brand other than the chat's runs only when the host's words name that brand; otherwise Ari asks "Did you mean <this brand>?" and nothing is read or proposed; a missing brand_id is still filled with the chat's brand and scope never widens.
+// MINGLA-INVARIANT: I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND | issue #4599 | A brand-scoped Ari call naming a brand other than the chat's runs on that brand only when the host's words name it; otherwise a read-only call runs on the chat's brand and is logged, and a proposal or any call that is not read-only asks "Did you mean <this brand>?" and nothing runs; a missing brand_id is still filled with the chat's brand and scope never widens.
 
 import {
   assert,
@@ -13,6 +13,7 @@ import {
   ariBrandScopeDetail,
   ariConfirmedBrandChoice,
   ariHostNamesBrand,
+  verifyAriBrandScopedCall,
   wrapAriBrandScopedTool,
 } from "../ariNamedEventBinding.ts";
 import { type AgentTool, ToolError } from "../agentToolHelpers.ts";
@@ -48,6 +49,8 @@ function wrapped(
     confirmedActive?: boolean;
     choices?: AriBrandChoicePayload[];
     checks?: Array<Record<string, unknown>>;
+    /** Default: the call is a read, as agent-chat reports for list_discounts. */
+    readOnly?: boolean;
   } = {},
 ): AgentTool {
   const tool = wrapAriBrandScopedTool(discountsTool(calls), {
@@ -55,6 +58,7 @@ function wrapped(
     activeBrand: ACTIVE,
     confirmedActive: extra.confirmedActive,
     loadBrandName: (id) => Promise.resolve(id === OTHER ? OTHER_NAME : null),
+    isReadOnly: () => extra.readOnly ?? true,
     onChoice: (choice) => extra.choices?.push(choice),
     onCheck: (check) => extra.checks?.push(check),
   });
@@ -62,44 +66,104 @@ function wrapped(
   return tool;
 }
 
-Deno.test("#4599 B3: another brand's id with no brand named asks and reads nothing", async () => {
+// Production (Harmattan Club, 3 Dec 2026): "List my events" on a chat bound
+// to Harmattan Club. The model passed another of the account's 55 brand ids,
+// and Ari asked "Did you mean Harmattan Club?" instead of listing its events.
+Deno.test("#4599 B3: a read with another brand's id and no brand named runs on the chat's brand", async () => {
   const calls: Array<Record<string, unknown>> = [];
   const choices: AriBrandChoicePayload[] = [];
   const checks: Array<Record<string, unknown>> = [];
-  const tool = wrapped(
-    calls,
-    "Switch off discounts for every ticket class except regular",
-    { choices, checks },
+  const tool = wrapped(calls, "List my events", { choices, checks });
+  const result = await tool.executor(
+    { brand_id: OTHER, filter: "live" },
+    client,
+    "u",
+    { operationId: null },
   );
-  const error = await assertRejects(
-    () =>
-      tool.executor({ brand_id: OTHER, filter: "live" }, client, "u", {
-        operationId: null,
-      }),
-    ToolError,
-  );
-  assertEquals(error.code, ARI_EVENT_CHOICE_REQUIRED);
-  assertMatch(error.message, /^Did you mean Tinoe's Yard\?/);
-  assertEquals(calls.length, 0);
-  assertEquals(choices, [{
-    v: 1,
-    brand_id: ACTIVE.id,
-    tool_name: "list_discounts",
-  }]);
-  // The log carries brand ids only.
+  assertEquals(result, { discounts: [{ code: "TOPZY" }] });
+  // The read ran once, on the chat's brand, with its other args intact.
+  assertEquals(calls, [{ brand_id: ACTIVE.id, filter: "live" }]);
+  assertEquals(choices, []);
+  // The move is logged with brand ids only.
   assertEquals(checks, [{
     tool_name: "list_discounts",
     active_brand_id: ACTIVE.id,
     requested_brand_id: OTHER,
-    outcome: "ask",
+    outcome: "run_rescoped",
   }]);
+  assertEquals(
+    verifyAriBrandScopedCall({
+      toolName: "list_discounts",
+      args: { brand_id: OTHER },
+      ownerText: "List my events",
+      activeBrand: ACTIVE,
+      requestedBrandName: OTHER_NAME,
+      readOnly: true,
+    }),
+    {
+      kind: "run",
+      args: { brand_id: ACTIVE.id },
+      matchesActive: true,
+      rescoped: true,
+    },
+  );
+});
+
+Deno.test("#4599 B3: a call that is not read-only is never moved: Ari asks and nothing runs", async () => {
+  for (const readOnly of [false, undefined]) {
+    const calls: Array<Record<string, unknown>> = [];
+    const choices: AriBrandChoicePayload[] = [];
+    const checks: Array<Record<string, unknown>> = [];
+    const tool = readOnly === undefined
+      // No read-only verdict supplied at all: fail closed to the question.
+      ? wrapAriBrandScopedTool(discountsTool(calls), {
+        ownerText: "Switch off discounts for every ticket class except regular",
+        activeBrand: ACTIVE,
+        loadBrandName: () => Promise.resolve(OTHER_NAME),
+        onChoice: (choice) => choices.push(choice),
+        onCheck: (check) => checks.push(check),
+      })!
+      : wrapped(
+        calls,
+        "Switch off discounts for every ticket class except regular",
+        { choices, checks, readOnly },
+      );
+    const error = await assertRejects(
+      () =>
+        tool.executor({ brand_id: OTHER, filter: "live" }, client, "u", {
+          operationId: null,
+        }),
+      ToolError,
+    );
+    assertEquals(error.code, ARI_EVENT_CHOICE_REQUIRED);
+    assertMatch(error.message, /^Did you mean Tinoe's Yard\?/);
+    assertEquals(calls.length, 0);
+    assertEquals(choices, [{
+      v: 1,
+      brand_id: ACTIVE.id,
+      tool_name: "list_discounts",
+    }]);
+    assertEquals(checks, [{
+      tool_name: "list_discounts",
+      active_brand_id: ACTIVE.id,
+      requested_brand_id: OTHER,
+      outcome: "ask",
+    }]);
+  }
 });
 
 Deno.test("#4599 B3: an explicit host-named brand switch still runs", async () => {
   const calls: Array<Record<string, unknown>> = [];
-  const tool = wrapped(calls, "Show me the live discounts on Kolanut Gallery");
+  const checks: Array<Record<string, unknown>> = [];
+  const tool = wrapped(
+    calls,
+    "Show me the live discounts on Kolanut Gallery",
+    { checks },
+  );
   await tool.executor({ brand_id: OTHER }, client, "u", { operationId: null });
+  // The named brand is read as asked; the read is not moved.
   assertEquals(calls, [{ brand_id: OTHER }]);
+  assertEquals(checks.map((check) => check.outcome), ["run_named"]);
 });
 
 Deno.test("#4599 B3: the chat's own brand or a filled-in brand runs unchanged", async () => {
@@ -168,6 +232,13 @@ Deno.test("#4599 B3: agent-chat wraps every turn tool and checks proposals for a
   assertMatch(source, /wrapAriBrandScopedTool\(\s*wrapAriEventScopedTool\(/);
   const base = source.slice(
     source.indexOf("async function commitPendingTurnBase("),
+  );
+  // Only a read is moved onto the chat's brand, and agent-chat says which
+  // calls are reads.
+  assertMatch(source, /isReadOnly: isReadOnlyAgentToolCall,/);
+  // A proposal for another brand the host didn't name still asks.
+  assert(
+    base.includes("so I haven't set up a change for another brand."),
   );
   assert(base.indexOf("ariHostNamesBrand(") > 0);
   assert(

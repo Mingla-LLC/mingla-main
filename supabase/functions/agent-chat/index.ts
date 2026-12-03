@@ -4365,6 +4365,9 @@ async function handle(req: Request): Promise<Response> {
             : null,
           confirmedActive: confirmedBrandChoice?.brand_id === activeBrand?.id,
           loadBrandName: loadOtherBrandName,
+          // #4599: only a read is moved onto this chat's brand; the check
+          // below logs it as run_rescoped with both brand ids.
+          isReadOnly: isReadOnlyAgentToolCall,
           onChoice: (choice) => {
             pendingBrandChoice = choice;
           },
