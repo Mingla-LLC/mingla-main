@@ -23,6 +23,7 @@ import {
   ariProviderEffort,
   ariProviderError,
   ariProviderMaxOutputTokens,
+  ariStreamControl,
   awaitWithPulse,
 } from "./ariProviderCommon.ts";
 import {
@@ -202,6 +203,7 @@ async function readStream(
   const decoder = new TextDecoder();
   let wire = "";
   let final: OpenAIResponse | null = null;
+  const control = ariStreamControl(onPulse);
   // Each chunk is awaited where it is read, as the Gemini reader does: a
   // failing callback (Stop, a lost attempt) cancels the stream at once and
   // nothing is left queued to land in a later draft.
@@ -210,8 +212,13 @@ async function readStream(
     if (
       type === "response.output_text.delta" && typeof event.delta === "string"
     ) {
-      if (event.delta) await onChunk(event.delta);
-    } else if (
+      if (event.delta) {
+        await onChunk(event.delta);
+        control.textChecked();
+      }
+      return;
+    }
+    if (
       type === "response.completed" || type === "response.incomplete" ||
       type === "response.failed"
     ) {
@@ -221,10 +228,15 @@ async function readStream(
         detail: JSON.stringify(event).slice(0, 500),
       });
     }
+    // Tool arguments, reasoning and the rest carry no text: Stop still holds.
+    await control.afterEvent();
   };
   try {
     while (true) {
-      const { done, value } = await awaitWithPulse(reader.read(), onPulse);
+      const { done, value } = await awaitWithPulse(
+        reader.read(),
+        control.pulse,
+      );
       if (done) break;
       wire += decoder.decode(value, { stream: true });
       const parsed = parseOpenAISseFrames(wire);

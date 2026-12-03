@@ -88,6 +88,7 @@ import {
   ariModelChain,
   ariModelRoutingWithinBudget,
 } from "../_shared/ariModelRouting.ts";
+import type { AiProvider } from "../_shared/aiModels.ts";
 import {
   ARI_PACE_LEGACY_HOLD_KEY,
   ariPaceFloorMs,
@@ -1055,6 +1056,18 @@ function noteAnswerModel(
   noteAriAnswerModel(
     provider === "gemini" ? null : result.usage.model ?? result.model ?? null,
   );
+}
+
+/**
+ * Record the model about to write, before any of its words are released, so
+ * a reply stopped mid-stream keeps the right stamp and cross-check (#4599).
+ */
+function noteAttemptModel(
+  meter: AriTurnMeter,
+  target: { provider: AiProvider; model: string },
+): void {
+  meter.noteAnswerProvider(target.provider);
+  noteAriAnswerModel(target.provider === "gemini" ? null : target.model);
 }
 
 async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
@@ -3696,6 +3709,8 @@ async function handle(req: Request): Promise<Response> {
         },
         onStreamRetry: () => stream.reset("retry"),
         shouldFallbackToBlocking: () => stream.releasedText.length === 0,
+        onAttemptModel: (target: { provider: AiProvider; model: string }) =>
+          noteAttemptModel(turnMeter, target),
       };
     };
     if (w1Memory.on && activeBrand) {

@@ -32,6 +32,7 @@ import {
   ariProviderEffort,
   ariProviderError,
   ariProviderMaxOutputTokens,
+  ariStreamControl,
   awaitWithPulse,
 } from "./ariProviderCommon.ts";
 import {
@@ -258,8 +259,9 @@ export async function callAnthropicAri(
       stream = sdk.beta.messages.stream(params, requestOptions(attempt.signal));
       const events: AsyncIterator<Anthropic.Beta.BetaRawMessageStreamEvent> =
         stream[Symbol.asyncIterator]();
+      const control = ariStreamControl(args.onStreamPulse);
       while (true) {
-        const next = await awaitWithPulse(events.next(), args.onStreamPulse);
+        const next = await awaitWithPulse(events.next(), control.pulse);
         if (next.done) break;
         const event = next.value;
         if (
@@ -267,6 +269,10 @@ export async function callAnthropicAri(
           event.delta.type === "text_delta" && event.delta.text
         ) {
           await args.onTextChunk(event.delta.text);
+          control.textChecked();
+        } else {
+          // Thinking and tool-input deltas carry no text: Stop still holds.
+          await control.afterEvent();
         }
       }
       message = await stream.finalMessage();

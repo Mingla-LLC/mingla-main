@@ -690,6 +690,12 @@ export interface AriModelCallArgs {
    * Omitted, or the pinned Gemini model alone, makes today's call unchanged.
    */
   modelChain?: readonly AriModelTarget[];
+  /**
+   * Called before each model is asked, so the caller knows who is writing
+   * before any of its words are shown: a reply stopped mid-stream is stamped
+   * with, and cross-checked against, the model that wrote it.
+   */
+  onAttemptModel?: (target: AriModelTarget) => void;
 }
 
 export async function callGemini(
@@ -702,6 +708,11 @@ export async function callGemini(
     // Evaluation and the local verification lane pin their own model.
     args.evaluationModelId || localModelConfig()
   ) {
+    args.onAttemptModel?.({
+      provider: "gemini",
+      model: args.evaluationModelId ?? args.runtimeModelId ??
+        ARI_GEMINI_DEFAULT_TARGET.model,
+    });
     return await callGeminiDirect(args);
   }
   return await callAriModelChain(args, chain);
@@ -1236,6 +1247,10 @@ async function callAriModelChain(
     const onStreamPulse = args.onStreamPulse
       ? remembering(args.onStreamPulse, callerFailed)
       : undefined;
+    // Once the caller's Stop or ownership check has failed, nothing may try
+    // again: Gemini's own retries and its blocking fallback included.
+    const callerRunning = () => callerFailed.length === 0;
+    args.onAttemptModel?.(target);
     const startedAt = Date.now();
     try {
       let result: GeminiResult;
@@ -1246,6 +1261,9 @@ async function callAriModelChain(
           signal,
           onTextChunk,
           onStreamPulse,
+          canRetry: () => callerRunning() && (args.canRetry?.() ?? true),
+          shouldFallbackToBlocking: () =>
+            callerRunning() && (args.shouldFallbackToBlocking?.() ?? true),
           // Every Gemini attempt names its own model: the pinned fallback
           // must never inherit a configured model that just failed.
           runtimeModelId: isGeminiDefault(target) ? undefined : target.model,
@@ -1269,6 +1287,12 @@ async function callAriModelChain(
           : target.provider === "amazon"
           ? await callAmazonAri({ apiKey }, request)
           : await callOpenAIAri({ apiKey }, request);
+      }
+      if (!callerRunning()) {
+        // An answer that arrived after Stop is billed but never returned;
+        // the catch below ends the call with the caller's own error.
+        spent.push(result.usage);
+        throw callerFailed[0].error;
       }
       logRoute(target, "answered", startedAt);
       return withFailedAttempts(result, spent);

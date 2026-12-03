@@ -1236,3 +1236,210 @@ Deno.test("multi-model: Stop while an Ergo reply is delivered keeps its billed u
     },
   );
 });
+
+// ── review fixes: Stop during busy non-text streams, Gemini after Stop,
+//    and the writer known before its words are shown ──────────────────────
+
+/** A stream that sends one frame every `everyMs`, as a busy provider does. */
+function drip(frames: string[], everyMs: number): Response {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let index = 0;
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      return new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          if (index >= frames.length) controller.close();
+          else controller.enqueue(encoder.encode(frames[index++]));
+          resolve();
+        }, everyMs);
+      });
+    },
+    cancel() {
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  });
+  return new Response(body, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+Deno.test("multi-model: Stop holds while OpenAI streams only tool arguments", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  const stop = new Error("ari_stream_stopped");
+  const frames = Array.from({ length: 40 }, () =>
+    `data: ${
+      JSON.stringify({
+        type: "response.function_call_arguments.delta",
+        delta: " ",
+      })
+    }\n\n`);
+  await withFetch(
+    (url) => url.includes("openai") ? drip(frames, 100) : geminiOk(),
+    async (seen) => {
+      const started = Date.now();
+      let pulses = 0;
+      const error = await assertRejects(() =>
+        callGemini({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+          modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+          onTextChunk: () => {},
+          onStreamPulse: () => {
+            pulses++;
+            throw stop;
+          },
+        })
+      );
+      assertEquals(error, stop);
+      assertEquals(pulses, 1);
+      // Checked within one cadence, long before the 4 s stream would end.
+      assert(Date.now() - started < 1_500, "Stop ended the busy stream");
+      assertEquals(seen.length, 1);
+    },
+  );
+});
+
+Deno.test("multi-model: Stop holds while Claude streams only tool input", async () => {
+  setAriProviderCredentialsForTest({ anthropic: "test-anthropic" });
+  const stop = new Error("ari_stream_stopped");
+  const frame = (event: string, data: Record<string, unknown>) =>
+    `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  const frames = [
+    frame("message_start", {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: CLAUDE.model,
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 10, output_tokens: 1 },
+      },
+    }),
+    frame("content_block_start", {
+      type: "content_block_start",
+      index: 0,
+      content_block: {
+        type: "tool_use",
+        id: "toolu_1",
+        name: "list_events",
+        input: {},
+      },
+    }),
+    frame("content_block_delta", {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "input_json_delta", partial_json: "{" },
+    }),
+    ...Array.from({ length: 40 }, () =>
+      frame("content_block_delta", {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: " " },
+      })),
+  ];
+  await withFetch(
+    (url) => url.includes("anthropic") ? drip(frames, 100) : geminiOk(),
+    async (seen) => {
+      const started = Date.now();
+      const error = await assertRejects(() =>
+        callGemini({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+          modelChain: [CLAUDE, ARI_GEMINI_DEFAULT_TARGET],
+          onTextChunk: () => {},
+          onStreamPulse: () => {
+            throw stop;
+          },
+        })
+      );
+      assertEquals(error, stop);
+      assert(Date.now() - started < 1_500, "Stop ended the busy stream");
+      assertEquals(seen.length, 1);
+    },
+  );
+});
+
+Deno.test("multi-model: after Stop, the Gemini leg neither retries nor falls back to blocking", async () => {
+  // OpenAI has no key, so the chain's Gemini leg answers through the router.
+  setAriProviderCredentialsForTest(null);
+  const stop = new Error("ari_stream_stopped");
+  await withFetch(
+    () =>
+      new Response(
+        'data: {"candidates":[{"content":{"parts":[{"text":"Hel"}]}}]}\n\n' +
+          'data: {"candidates":[{"content":{"parts":[{"text":"lo"}]},"finishReason":"STOP"}]}\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+    async (seen) => {
+      const error = await assertRejects(() =>
+        callGemini({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+          modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+          onTextChunk: () => {
+            throw stop;
+          },
+        })
+      );
+      assertEquals(error, stop);
+      // One streamed request; no blocking fallback request after Stop.
+      assertEquals(seen.length, 1);
+    },
+  );
+});
+
+Deno.test("multi-model: the writer is known before its first word, and updated on failover", async () => {
+  setAriProviderCredentialsForTest({ openai: "test-openai" });
+  const sse =
+    'data: {"type":"response.output_text.delta","delta":"Half an ans"}\n\n' +
+    'data: {"type":"response.failed","response":{"status":"failed","error":{"code":"server_error"}}}\n\n';
+  await withFetch(
+    (url) =>
+      url.includes("openai")
+        ? new Response(sse, {
+          headers: { "content-type": "text/event-stream" },
+        })
+        : new Response(
+          'data: {"candidates":[{"content":{"parts":[{"text":"Whole answer."}]},"finishReason":"STOP"}]}\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    async () => {
+      let writer: string | null = null;
+      const writersAtChunks: string[] = [];
+      await callGemini({
+        systemPrompt: "s",
+        contents: USER_ONLY,
+        tools: TOOLS,
+        modelChain: [OPENAI, ARI_GEMINI_DEFAULT_TARGET],
+        onAttemptModel: (target) => {
+          writer = `${target.provider}:${target.model}`;
+        },
+        onTextChunk: () => {
+          writersAtChunks.push(writer ?? "unknown");
+        },
+      });
+      assertEquals(writersAtChunks, [
+        `openai:${OPENAI.model}`,
+        `gemini:${ARI_GEMINI_DEFAULT_TARGET.model}`,
+      ]);
+    },
+  );
+  // A Gemini-only call names Gemini too, so an earlier writer never lingers.
+  await withFetch(() => geminiOk(), async () => {
+    const writers: string[] = [];
+    await callGemini({
+      systemPrompt: "s",
+      contents: USER_ONLY,
+      tools: TOOLS,
+      onAttemptModel: (target) => writers.push(target.provider),
+    });
+    assertEquals(writers, ["gemini"]);
+  });
+});

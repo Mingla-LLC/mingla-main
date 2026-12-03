@@ -141,6 +141,41 @@ export async function awaitWithPulse<T>(
 }
 
 /**
+ * Keeps the caller's control check (Stop, attempt ownership) running while a
+ * stream is busy with events that carry no text, such as tool arguments or
+ * thinking: those arrive too often for the idle pulse to fire and never reach
+ * the text callback. `pulse` goes to awaitWithPulse; `textChecked` follows
+ * each awaited text callback; `afterEvent` follows every other event and
+ * runs the check once 700 ms have passed without one.
+ */
+export function ariStreamControl(
+  onPulse: (() => void | Promise<void>) | undefined,
+): {
+  pulse: (() => Promise<void>) | undefined;
+  textChecked: () => void;
+  afterEvent: () => Promise<void>;
+} {
+  let lastCheck = Date.now();
+  const pulse = onPulse
+    ? async () => {
+      lastCheck = Date.now();
+      await onPulse();
+    }
+    : undefined;
+  return {
+    pulse,
+    textChecked: () => {
+      lastCheck = Date.now();
+    },
+    afterEvent: async () => {
+      if (pulse && Date.now() - lastCheck >= ARI_PROVIDER_PULSE_IDLE_MS) {
+        await pulse();
+      }
+    },
+  };
+}
+
+/**
  * A signal that aborts with the caller's signal, and that the adapter can
  * abort itself when a callback fails, so the provider request stops at once.
  */
