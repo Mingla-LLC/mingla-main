@@ -182,6 +182,16 @@ function fallbackParams(model: string): {
     : {};
 }
 
+// The SDK types its signal with Node's AbortSignal; under Deno 1.x that is a
+// different type from the runtime's global one, though the object is the same.
+type ClaudeRequestOptions = NonNullable<
+  Parameters<Anthropic["beta"]["messages"]["create"]>[1]
+>;
+
+function requestOptions(signal: AbortSignal | undefined): ClaudeRequestOptions {
+  return { signal } as unknown as ClaudeRequestOptions;
+}
+
 function wrapError(error: unknown, signal: AbortSignal | undefined): never {
   if (signal?.aborted) throw signal.reason ?? error;
   if (error instanceof Anthropic.APIUserAbortError) throw error;
@@ -245,9 +255,7 @@ export async function callAnthropicAri(
       // arrives, as the Gemini reader does: a failing callback (Stop, a lost
       // attempt) aborts the stream at once and nothing is left queued to land
       // in a later draft.
-      stream = sdk.beta.messages.stream(params, {
-        signal: attempt.signal,
-      });
+      stream = sdk.beta.messages.stream(params, requestOptions(attempt.signal));
       const events: AsyncIterator<Anthropic.Beta.BetaRawMessageStreamEvent> =
         stream[Symbol.asyncIterator]();
       while (true) {
@@ -264,7 +272,7 @@ export async function callAnthropicAri(
       message = await stream.finalMessage();
     } else {
       message = await awaitWithPulse(
-        sdk.beta.messages.create(params, { signal: attempt.signal }),
+        sdk.beta.messages.create(params, requestOptions(attempt.signal)),
         args.onStreamPulse,
       );
     }
@@ -378,7 +386,7 @@ export async function callAnthropicStructured(
         },
       },
       ...fallbackParams(args.model),
-    }, { signal: args.signal });
+    }, requestOptions(args.signal));
   } catch (error) {
     void recordApiCall(
       "anthropic",
