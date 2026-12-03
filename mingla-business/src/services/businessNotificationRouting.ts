@@ -75,16 +75,11 @@ export type BusinessNavTarget = string;
  * when the person tapping is staff (their own request). The server already
  * picks the audience by type, and the type is in every push and every
  * notifications row, so this needs no staff check on the route.
+ *
+ * Kept terse on purpose: this file is in the eager web bundle (#4734 gap 1).
  */
-export const SUPPORT_STAFF_PUSH_TYPES: ReadonlySet<string> = new Set([
-  "business.support_new_ticket",
-  "business.support_ticket_reply",
-]);
-
-/** The thread route for a ticket, in the view its push type is for. */
-function supportThreadTarget(ticketId: string, type: string): BusinessNavTarget {
-  return SUPPORT_STAFF_PUSH_TYPES.has(type) ? `/support/${ticketId}?mode=staff` : `/support/${ticketId}`;
-}
+const supportThreadTarget = (ticketId: string, type: string): BusinessNavTarget =>
+  `/support/${ticketId}${/^business\.support_(new_ticket|ticket_reply)$/.test(type) ? "?mode=staff" : ""}`;
 
 /** Resolve the current brand id for id-less targets (e.g. `payments`). */
 function currentBrandId(): string | null {

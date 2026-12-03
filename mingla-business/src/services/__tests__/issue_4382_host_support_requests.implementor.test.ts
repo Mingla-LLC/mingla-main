@@ -483,10 +483,11 @@ describe("#4382 support code stays out of the eager web chunk", () => {
   test("the lazy boundary loads one support module with import()", () => {
     const lazy = fs.readFileSync(path.join(ROOT, "src/components/support/LazySupportScreens.tsx"), "utf8");
     expect(lazy).toContain('import("./supportScreens")');
-    // #4734: the Host chat kit loads in the same step, through its one loader.
-    expect(lazy).toContain('Promise.all([import("./supportScreens"), loadHostChatKit()])');
+    // #4734: the Host chat kit loads in the same step and is handed to the support screens.
+    expect(lazy).toContain('Promise.all([import("./supportScreens"), import("../hostChat/kit")])');
+    expect(lazy).toContain("module.installSupportChatKit(kit)");
     expect([...lazy.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gms)].map((m) => m[1]))
-      .toEqual(["../hostChat/loadHostChatKit", "../ui/RetryableLazyBoundary"]);
+      .toEqual(["../ui/RetryableLazyBoundary"]);
     const screens = fs.readFileSync(path.join(ROOT, "src/components/support/supportScreens.ts"), "utf8");
     for (const name of ["SupportTabPanel", "SupportThread", "SupportInboxScreen"]) {
       expect(screens).toContain(`export { ${name} }`);

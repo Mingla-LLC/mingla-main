@@ -24,7 +24,6 @@ const TestRenderer = require("react-test-renderer") as {
   act: (work: () => void | Promise<void>) => Promise<void>;
 };
 const { HostChatText } = require("../HostChatText") as typeof import("../HostChatText");
-const { HOST_CHAT_LINK_FAILED } = require("../hostChatCopy") as typeof import("../hostChatCopy");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -75,11 +74,25 @@ describe("#4734 team chat and support draw message text with the kit and tell a 
     const team = source("src/components/minglaTeam/TeamThreadScreen.tsx");
     expect(team).toContain("<HostChatText");
     expect(team).toContain("onOpenLink={onOpenLink}");
-    expect(team).toContain(".catch(() => setToast(kit.HOST_CHAT_LINK_FAILED))");
+    expect(team).toContain('.catch(() => setToast(t("chat.link_failed")))');
     const support = source("src/components/support/SupportThreadCore.tsx");
     expect(support).toContain("<HostChatText text={message.content} onOpenLink={openLink}");
-    expect(support).toContain("showAlert(kit.HOST_CHAT_LINK_FAILED");
-    expect(HOST_CHAT_LINK_FAILED).toBe("Couldn't open this link.");
+    expect(support).toContain('showAlert(t("chat.link_failed")');
+  });
+
+  test("gap 2: \"Couldn't open this link.\" is the locale key chat.link_failed in all 29 languages, and its English loads with the kit", () => {
+    const english = JSON.parse(source("src/i18n/locales/en/hostChat.json")) as { chat: { link_failed: string } };
+    expect(english.chat.link_failed).toBe("Couldn't open this link.");
+    const languages = "ar bin bn de el es fr ha he hi id ig it ja ko ms nl pl pt ro ru sv th tr uk vi yo zh".split(" ");
+    for (const language of languages) {
+      const copy = JSON.parse(source(`src/i18n/locales/${language}/brandGroupMedia.json`)) as { chat: { link_failed?: string } };
+      expect(`${language}: ${typeof copy.chat.link_failed === "string" && copy.chat.link_failed.length > 0 && copy.chat.link_failed !== english.chat.link_failed}`).toBe(`${language}: true`);
+    }
+    // The kit registers its English on load; no screen hard-codes the words.
+    expect(source("src/components/hostChat/kit.ts")).toContain("addHostChatEnglish();");
+    for (const file of ["src/components/minglaTeam/TeamThreadScreen.tsx", "src/components/support/SupportThreadCore.tsx"]) {
+      expect(source(file)).not.toContain("Couldn't open this link.");
+    }
   });
 
   test("neither thread draws a raw toLocaleString() time (SC-9)", () => {

@@ -82,6 +82,8 @@
     "composer_placeholder": "Reply…",
     "send": "Send",
     "attach": "Add screenshots",
+    "not_sent": "Not sent.",
+    "sending": "Sending",
     "not_sent_title": "Message not sent",
     "not_sent_body": "Tap Send to try again.",
     "reopened_marker": "Reopened automatically",

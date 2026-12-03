@@ -1,10 +1,10 @@
-// MINGLA-INVARIANT: I-HOST-CHAT-ONE-KIT | issue #4734 | Every Host chat thread draws its messages with the one Host chat kit (an inverted HostChatThread with a keyboard frame and composer), never the keyboard-aware ScrollView and never scrollToEnd; the kit is reached only through loadHostChatKit(), the kit's single dynamic import, and its modules are never statically imported by a screen, so it stays out of the eager bundle and __common; and the kit holds no module-scope expo-* or AsyncStorage import.
+// MINGLA-INVARIANT: I-HOST-CHAT-ONE-KIT | issue #4734 | Every Host chat thread draws its messages with the one Host chat kit (an inverted HostChatThread with a keyboard frame and composer), never the keyboard-aware ScrollView and never scrollToEnd; the kit is reached only through the chat loaders' dynamic import (one per loader, each handing the kit to its own area's holder), and its modules are never statically imported by a screen, so it stays out of the eager bundle and __common; and the kit holds no module-scope expo-* or AsyncStorage import.
 /**
  * I-HOST-CHAT-ONE-KIT — a source scan.
  *
  * FAILS ON REVERT: put SmartScrollView's ScrollView or a scrollToEnd call back
  * into a thread listed below, render a thread's messages without
- * HostChatThread, import() the kit from anywhere but loadHostChatKit.ts, import
+ * HostChatThread, import() the kit from anywhere but a listed loader, import
  * a kit module statically from a screen, or add a module-scope expo-* /
  * AsyncStorage import to the kit, and a test below fails.
  *
@@ -18,11 +18,25 @@ import { join, relative } from "node:path";
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const read = (relativePath: string): string => readFileSync(join(ROOT, relativePath), "utf8");
 
-/** Screens whose message list is the kit's. */
+/** Screens whose message list is the kit's, and the holder each reads it from. */
 const THREADS = [
   "src/components/minglaTeam/TeamThreadScreen.tsx",
   "src/components/support/SupportThreadCore.tsx",
 ];
+const HOLDER_CALL: Record<string, string> = {
+  "src/components/minglaTeam/TeamThreadScreen.tsx": "teamChatKit()",
+  "src/components/support/SupportThreadCore.tsx": "supportChatKit()",
+};
+
+/**
+ * The only files that import() the kit, and the holder each hands it to.
+ * #4734 gap 1: a loader module two chunks import statically is hoisted into
+ * the eager web `__common` chunk, so each loader carries its own import().
+ */
+const LOADERS: Record<string, string> = {
+  "src/components/support/LazySupportScreens.tsx": "module.installSupportChatKit(kit)",
+  "app/team/index.tsx": "module.installTeamChatKit(kit)",
+};
 
 const KIT_DIR = "src/components/hostChat";
 
@@ -43,7 +57,7 @@ describe("I-HOST-CHAT-ONE-KIT", () => {
   test.each(THREADS)("%s draws its messages with HostChatThread", (file) => {
     const text = code(read(file));
     expect(text).toContain("HostChatThread");
-    expect(text).toContain("hostChatKit()");
+    expect(text).toContain(HOLDER_CALL[file]);
   });
 
   test.each(THREADS)("%s has no keyboard-aware ScrollView and no scrollToEnd", (file) => {
@@ -61,22 +75,24 @@ describe("I-HOST-CHAT-ONE-KIT", () => {
     }
   });
 
-  test("the kit is imported dynamically only by loadHostChatKit.ts", () => {
-    const loader = `${KIT_DIR}/loadHostChatKit.ts`;
-    const dynamic = /import\(\s*["'][^"']*(?:hostChat\/kit|\.\/kit)["']\s*\)/;
-    const offenders = [...walk("src"), ...walk("app")].filter((file) => file !== loader && dynamic.test(code(read(file))));
+  test("the kit is imported dynamically only by the listed loaders, once each, and handed to their holder", () => {
+    // A type position (`typeof import("./kit")`) loads nothing, so it does not count.
+    const dynamic = /(?<!typeof\s*)import\(\s*["'][^"']*(?:hostChat\/kit|\.\/kit)["']\s*\)/g;
+    const offenders = [...walk("src"), ...walk("app")].filter((file) => !(file in LOADERS) && (code(read(file)).match(dynamic) ?? []).length > 0);
     expect(offenders).toEqual([]);
-    expect(code(read(loader))).toMatch(dynamic);
-    expect(code(read(loader)).match(/\bimport\(/g)).toHaveLength(1);
+    for (const [loader, handOver] of Object.entries(LOADERS)) {
+      expect(`${loader}: ${(code(read(loader)).match(dynamic) ?? []).length}`).toBe(`${loader}: 1`);
+      expect(code(read(loader))).toContain(handOver);
+    }
   });
 
-  test("no file outside the kit imports a kit module statically (type imports and the loader are allowed)", () => {
+  test("no file outside the kit imports a kit module statically (type imports are allowed)", () => {
     const staticKit = /^\s*import\s+(?!type\b)[^;]*?from\s*["'][^"']*hostChat\/([A-Za-z]+)["']/gm;
     const offenders: string[] = [];
     for (const file of [...walk("src"), ...walk("app")]) {
       if (file.startsWith(KIT_DIR)) continue;
       for (const match of code(read(file)).matchAll(staticKit)) {
-        if (match[1] !== "loadHostChatKit") offenders.push(`${relative(ROOT, join(ROOT, file))} -> ${match[1]}`);
+        offenders.push(`${relative(ROOT, join(ROOT, file))} -> ${match[1]}`);
       }
     }
     expect(offenders).toEqual([]);

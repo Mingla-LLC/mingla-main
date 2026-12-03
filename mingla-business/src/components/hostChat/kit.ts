@@ -1,11 +1,16 @@
 /**
  * #4734 — the Host chat kit's one public surface. Everything a chat screen
  * needs at run time comes from here, and this file is reached ONLY through
- * loadHostChatKit() (loadHostChatKit.ts holds the kit's single import()), so
+ * the chat loaders' import() (LazySupportScreens.tsx, app/team/index.tsx), which
+ * hand it to their area's holder (supportChatKit.ts, teamChatKit.ts), so
  * the kit loads on intent and stays out of the eager web bundle and `__common`
  * (I-HOST-CHAT-ONE-KIT, hostChat/__tests__/issue_4734_one_kit.invariant.test.ts).
  */
-export { HostChatBubble, HostChatDayLabel, HostChatSystemLine, type HostChatBubbleProps } from "./HostChatBubble";
+import { addHostChatEnglish } from "../../i18n/hostChatEnglish";
+
+export { HostChatBubble, HostChatDayLabel, HostChatSystemLine, type HostChatBubbleProps, type HostChatDelivery } from "./HostChatBubble";
+export { copyHostChatText } from "./copyHostChatText";
+export { pendingOutbox, useHostChatOutbox, type HostChatOutbox, type HostChatOutboxItem } from "./hostChatOutbox";
 export { HostChatComposer, HostChatKeyboardFrame, type HostChatComposerProps, type HostChatSendError } from "./HostChatComposer";
 export { HostChatText, type HostChatTextProps } from "./HostChatText";
 export { HostChatThread, type HostChatThreadHandle, type HostChatThreadProps } from "./HostChatThread";
@@ -13,5 +18,9 @@ export { chatDayLabel, chatTimeLabel } from "./chatTime";
 export { buildHostChatRows, type HostChatMessageFacts, type HostChatRow } from "./hostChatRows";
 export { hostChatChrome } from "./hostChatLayout";
 export { splitMentions } from "./hostChatSegments";
-export { openMessageLink } from "../messages/openMessageLink";
-export { HOST_CHAT_LINK_FAILED } from "./hostChatCopy";
+export { openHostChatLink } from "./openHostChatLink";
+
+// #4734 gap 2: the kit's words (chat.link_failed, chat.copy, chat.not_sent, …)
+// are locale keys. Their English rides the kit chunk; other languages have them
+// in their own lazy brandGroupMedia.json.
+addHostChatEnglish();

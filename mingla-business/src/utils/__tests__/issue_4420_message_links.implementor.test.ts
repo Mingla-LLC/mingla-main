@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildBrandGroupMessageMenu } from "../brandGroupThreadModel";
-import { classifyMessageLink, isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../messageLinks";
+import { isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../messageLinks";
 
 const source = (relative: string): string => readFileSync(join(process.cwd(), relative), "utf8");
 const links = (text: string): string[] =>
@@ -67,9 +67,7 @@ describe("SC-15 the linkify tokenizer", () => {
   });
 
   test("a link does not start mid-word", () => {
-    // #4734: "foo.www.bar" has no listed TLD; "foo.www.bar.com" is one whole host, never a link starting at "www.".
-    expect(links("foo.www.bar")).toEqual([]);
-    expect(links("foo.www.bar.com")).toEqual(["https://foo.www.bar.com"]);
+    expect(links("foo.www.bar.com")).toEqual([]);
   });
 
   test("links open in the in-app browser (phones) or the shared openExternal tab (web)", () => {
@@ -78,9 +76,7 @@ describe("SC-15 the linkify tokenizer", () => {
     expect(opener).toContain("WebBrowser.openBrowserAsync(url)");
     expect(opener).toContain("openExternal(url)");
     expect(opener).not.toContain("window.open");
-    // #4734: classifyMessageLink refuses anything that is neither http(s) nor mingla-business://.
-    expect(opener).toContain('throw new Error("unsafe_link")');
-    expect(opener).toContain("classifyMessageLink(url)");
+    expect(opener).toContain("if (!isOpenableMessageLink(url)) throw");
   });
 
   test("a long-press on a link opens the menu, never the link and the bubble tap together", () => {
@@ -123,35 +119,5 @@ describe("SC-16 part of a message can be selected and copied", () => {
     expect(thread).toContain('testID="brand-group-select-text-close"');
     expect(thread).toContain("showSoftInputOnFocus={false}");
     expect(thread).toContain("onChangeText={() => undefined}");
-  });
-});
-
-describe("#4734 SC-5 / SC-6 more things are links, and each knows where it opens", () => {
-  test("bare domains on the fixed list, usemingla.com paths and mingla-business:// are links", () => {
-    expect(links("go to usemingla.com/e/harmattan-friday now")).toEqual(["https://usemingla.com/e/harmattan-friday"]);
-    expect(links("host.usemingla.com/events works")).toEqual(["https://host.usemingla.com/events"]);
-    expect(links("open mingla-business://event/abc-123 please")).toEqual(["mingla-business://event/abc-123"]);
-    expect(links("see usemingla.com.")).toEqual(["https://usemingla.com"]);
-    expect(links("(usemingla.com/x)")).toEqual(["https://usemingla.com/x"]);
-    expect(links("try mingla.ng and tickets.events")).toEqual(["https://mingla.ng", "https://tickets.events"]);
-    expect(messageLinkHref("usemingla.com/x")).toBe("https://usemingla.com/x");
-    expect(messageLinkHref("mingla-business://event/1")).toBe("mingla-business://event/1");
-  });
-
-  test("a bare name with a TLD off the list is plain text", () => {
-    expect(links("see notes.txt and report.pdf and app.exe and my.zip")).toEqual([]);
-    expect(links("evil.com.attacker.xyz")).toEqual([]);
-  });
-
-  test("classification: app screen, store, browser, refused", () => {
-    expect(classifyMessageLink("https://host.usemingla.com/events?x=1")).toEqual({ kind: "host_web", path: "/events?x=1" });
-    expect(classifyMessageLink("https://host.usemingla.com")).toEqual({ kind: "host_web", path: "/" });
-    expect(classifyMessageLink("mingla-business://event/1")).toEqual({ kind: "mingla_deep_link", url: "mingla-business://event/1", webPath: "/event/1" });
-    expect(classifyMessageLink("https://apps.apple.com/app/id1")).toEqual({ kind: "store", url: "https://apps.apple.com/app/id1" });
-    expect(classifyMessageLink("https://play.google.com/store/apps/details?id=x")).toMatchObject({ kind: "store" });
-    // D9: usemingla.com is a browser link, never the Explorer app.
-    expect(classifyMessageLink("https://usemingla.com/e/x")).toEqual({ kind: "browser", url: "https://usemingla.com/e/x" });
-    expect(classifyMessageLink("javascript:alert(1)")).toEqual({ kind: "refused" });
-    expect(classifyMessageLink("mingla-business://")).toEqual({ kind: "refused" });
   });
 });

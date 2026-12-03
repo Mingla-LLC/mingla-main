@@ -33,6 +33,7 @@ import {
   View,
 } from "react-native";
 import { showAlert } from "../ui/showAlert";
+import { useBusinessMediaTranslation } from "../../i18n";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,8 +67,10 @@ import { Icon } from "../ui/Icon";
 import { KeyValue } from "../ui/KeyValue";
 import { SafeScreen } from "../ui/SafeScreen";
 import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
-import { hostChatKit } from "../hostChat/loadHostChatKit";
+import { supportChatKit } from "./supportChatKit";
 import type { HostChatMessageFacts, HostChatRow } from "../hostChat/hostChatRows";
+import type { HostChatDelivery } from "../hostChat/HostChatBubble";
+import type { HostChatOutboxItem } from "../hostChat/hostChatOutbox";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { SupportImageStrip, SupportImageViewer } from "./SupportMedia";
 import { pickSupportImages, SupportPhotoAccessError } from "./supportImagePicker";
@@ -128,6 +131,34 @@ interface ThreadData {
   requesterName?: string | null;
 }
 
+/** #4734 gap 4: what a sent-but-not-yet-delivered support message carries. */
+interface SupportOutboxPayload {
+  content: string;
+  images: SupportPickedImage[];
+  note: boolean;
+}
+
+const OUTBOX_PREFIX = "outbox:";
+
+function newOutboxKey(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** The outbox item drawn as your own bubble (or note) until the real message arrives. */
+function outboxMessage(item: HostChatOutboxItem<SupportOutboxPayload>, userId: string | null): SupportThreadMessage {
+  return {
+    id: `${OUTBOX_PREFIX}${item.key}`,
+    sender_id: userId,
+    content: item.payload.content.length > 0 ? item.payload.content : item.payload.images.map((image) => image.name).join(", "),
+    created_at: item.createdAt,
+    is_internal: item.payload.note,
+    message_type: null,
+    sender_display_name_snapshot: null,
+    sender_role_snapshot: null,
+    attachments: [],
+  };
+}
+
 async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadData> {
   const ticket = await getOwnSupportTicket(ticketId);
   if (ticket === null) return { ticket: null, messages: [], signed: {}, productStage: null };
@@ -167,8 +198,9 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   staffMode = false,
   embedded,
 }) => {
-  const kit = hostChatKit();
+  const kit = supportChatKit();
   const { HostChatThread, HostChatComposer, HostChatKeyboardFrame, HostChatText } = kit;
+  const { t } = useBusinessMediaTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
@@ -180,10 +212,8 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   const [composer, setComposer] = useState("");
   const [images, setImages] = useState<SupportPickedImage[]>([]);
   const [noteMode, setNoteMode] = useState(false);
-  const [sending, setSending] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
-  const [sendError, setSendError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -210,27 +240,67 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     await queryClient.invalidateQueries({ queryKey: supportTicketKeys.thread(ticketId) });
   }, [queryClient, ticketId]);
 
+  // #4734 gap 4: what you send shows at once; a failed send stays with Retry.
+  const deliver = useCallback(async (payload: SupportOutboxPayload): Promise<string | null> => {
+    const target = data?.ticket ?? null;
+    if (target === null) throw new Error("no_ticket");
+    try {
+      const attachmentIds: string[] = [];
+      for (const image of payload.images) {
+        attachmentIds.push(await uploadSupportImage(target.id, image, { isInternal: payload.note }));
+      }
+      // #3720: support-send owns insert + last_message_at + audit + push.
+      const sent = await sendSupportMessage(target.id, payload.content, {
+        attachmentIds,
+        actorMode: staffMode ? "staff" : "requester",
+        isInternal: payload.note,
+      });
+      await refresh();
+      return sent.messageId;
+    } catch (err) {
+      if (err instanceof SupportSendError && err.code === "ticket_closed") {
+        showAlert(supportCopy("thread.banner_closed"), supportCopy("thread.closed_error"), undefined, { kind: "warn" });
+        await refresh();
+      }
+      throw err;
+    }
+  }, [data, staffMode, refresh]);
+  const arrivedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
+  const outbox = kit.useHostChatOutbox<SupportOutboxPayload>(deliver, arrivedIds);
+  const shown = useMemo(
+    () => [...messages, ...outbox.items.map((item) => outboxMessage(item, currentUserId))],
+    [messages, outbox.items, currentUserId],
+  );
+  const deliveryOf = (message: SupportThreadMessage): HostChatDelivery | null => {
+    if (!message.id.startsWith(OUTBOX_PREFIX)) return null;
+    const item = outbox.items.find((candidate) => `${OUTBOX_PREFIX}${candidate.key}` === message.id);
+    if (!item || item.status === "delivered") return null;
+    return item.status === "failed"
+      ? { state: "failed", label: supportCopy("thread.not_sent"), retryLabel: supportCopy("thread.retry"), onRetry: () => outbox.retry(item.key) }
+      : { state: "sending", label: supportCopy("thread.sending") };
+  };
+
   // #4734: rows for the inverted list (newest first), grouped and day-separated.
   const rows = useMemo(
-    () => kit.buildHostChatRows(messages, (message): HostChatMessageFacts => ({
+    () => kit.buildHostChatRows(shown, (message): HostChatMessageFacts => ({
       id: message.id,
       senderKey: message.sender_id ?? message.id,
       createdAt: message.created_at,
       mine: message.message_type !== "system" && !message.is_internal && message.sender_id === currentUserId,
       kind: message.message_type === "system" ? "system" : message.is_internal ? "note" : "message",
     }), new Date()),
-    [kit, messages, currentUserId],
+    [kit, shown, currentUserId],
   );
-  const newestMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+  const newestMessage = shown.length > 0 ? shown[shown.length - 1] : null;
   const newestIsMine = newestMessage !== null && newestMessage.message_type !== "system" && !newestMessage.is_internal && newestMessage.sender_id === currentUserId;
 
   // #4734 SC-5..7: a link in a message opens in the app, the store or a browser;
   // a failed open says so and the thread stays.
   const openLink = useCallback((url: string): void => {
-    void kit.openMessageLink(url, { push: (path) => router.push(path as never) }).catch(() => {
-      showAlert(kit.HOST_CHAT_LINK_FAILED, undefined, undefined, { kind: "warn" });
+    void kit.openHostChatLink(url, { push: (path) => router.push(path as never) }).catch(() => {
+      showAlert(t("chat.link_failed"), undefined, undefined, { kind: "warn" });
     });
-  }, [kit, router]);
+  }, [kit, router, t]);
 
   // #4677 round 2: desktop web, Enter sends and Shift+Enter is a new line.
   const desktopWeb = useMemo(
@@ -349,40 +419,15 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   const isInternalTicket = ticket?.visibility === "internal";
   const sendingNote = staffMode && (noteMode || isInternalTicket);
 
-  const handleSend = useCallback(async (): Promise<void> => {
+  const handleSend = useCallback((): void => {
     const content = composer.trim();
     if ((content.length === 0 && images.length === 0) || ticket == null) return;
-    setSending(true);
-    setSendError(null);
-    try {
-      const attachmentIds: string[] = [];
-      for (const image of images) {
-        attachmentIds.push(await uploadSupportImage(ticket.id, image, { isInternal: sendingNote }));
-      }
-      // #3720: support-send owns insert + last_message_at + audit + push.
-      await sendSupportMessage(ticket.id, content, {
-        attachmentIds,
-        actorMode: staffMode ? "staff" : "requester",
-        isInternal: sendingNote,
-      });
-      setComposer("");
-      setImages([]);
-      await refresh();
-    } catch (err) {
-      if (err instanceof SupportSendError && err.code === "ticket_closed") {
-        showAlert(supportCopy("thread.banner_closed"), supportCopy("thread.closed_error"), undefined, { kind: "warn" });
-        await refresh();
-      } else {
-        // The message is NOT silently dropped: the words stay in the box, and
-        // the composer says it was not sent and offers Retry.
-        setSendError(
-          describeUserFacingError(err, { screen: "support_thread_core", fallback: supportCopy("thread.not_sent_body") }),
-        );
-      }
-    } finally {
-      setSending(false);
-    }
-  }, [composer, images, ticket, staffMode, sendingNote, refresh]);
+    // The words leave the box and show in the thread as "Sending"; a failed
+    // send stays there with "Not sent." and Retry, so nothing is dropped.
+    outbox.submit({ content, images, note: sendingNote }, newOutboxKey());
+    setComposer("");
+    setImages([]);
+  }, [composer, images, ticket, sendingNote, outbox]);
 
   const banner = ticket ? supportStatusBanner(ticket) : null;
   const composerMode = supportComposerMode(ticket?.status);
@@ -435,6 +480,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
             })}
           </View>
         ) : null}
+        delivery={deliveryOf(message)}
         testID={`support-message-${message.id}`}
       >
         {message.content.length > 0 ? <HostChatText text={message.content} onOpenLink={openLink} selectable={Platform.OS === "web"} /> : null}
@@ -564,23 +610,22 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
             ) : (
               <HostChatComposer
                 value={composer}
-                onChangeText={(next) => { setComposer(next); if (sendError) setSendError(null); }}
+                onChangeText={setComposer}
                 placeholder={sendingNote ? supportCopy("thread.note_placeholder") : supportCopy("thread.composer_placeholder")}
                 accessibilityLabel={sendingNote ? supportCopy("thread.mode_note") : supportCopy("thread.composer_placeholder")}
                 sendLabel={supportCopy("thread.send")}
                 canSend={canSend}
-                sending={sending}
-                onSend={() => void handleSend()}
+                sending={false}
+                onSend={handleSend}
                 keyboardHeight={keyboardHeight}
                 bottomInset={insets.bottom}
                 note={sendingNote}
-                editable={!sending}
-                sendError={sendError ? { text: sendError, retryLabel: supportCopy("thread.retry"), onRetry: () => void handleSend() } : null}
+                editable
                 onKeyPress={(e) => {
                   const key = e as unknown as Parameters<typeof composerEnterSends>[0] & { preventDefault?: () => void };
                   if (!composerEnterSends(key, desktopWeb)) return;
                   key.preventDefault?.();
-                  if (canSend && !sending) void handleSend();
+                  if (canSend) handleSend();
                 }}
                 testID="support-thread-composer"
                 above={(
@@ -608,7 +653,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                         images={images}
                         onAdd={() => void handleAddImages()}
                         onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
-                        disabled={sending}
+                        disabled={false}
                       />
                     ) : null}
                   </>
@@ -616,7 +661,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                 leading={(
                   <Pressable
                     onPress={() => void handleAddImages()}
-                    disabled={sending || images.length >= MAX_SUPPORT_IMAGES}
+                    disabled={images.length >= MAX_SUPPORT_IMAGES}
                     accessibilityRole="button"
                     accessibilityLabel={supportCopy("thread.attach")}
                     style={styles.attachButton}

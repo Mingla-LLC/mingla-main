@@ -2,7 +2,6 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 
-import { loadHostChatKit } from "../../src/components/hostChat/loadHostChatKit";
 import { createRetryableLazyErrorBoundary } from "../../src/components/ui/RetryableLazyBoundary";
 import { color } from "../../src/constants/designSystem";
 
@@ -16,11 +15,13 @@ import { color } from "../../src/constants/designSystem";
  * team" there.
  *
  * #4734: a team chat draws with the Host chat kit, which loads here with the
- * screen (never imported statically) so it stays out of the boot bundle.
+ * screen (never imported statically) and is handed to the team screens
+ * (teamChatKit.ts), so it stays out of the boot bundle and `__common`.
  */
 const LazyTeamScreen = createRetryableLazyErrorBoundary<Record<string, never>>(
   async () => {
-    const [module] = await Promise.all([import("../messages/[conversationId]"), loadHostChatKit()]);
+    const [module, kit] = await Promise.all([import("../messages/[conversationId]"), import("../../src/components/hostChat/kit")]);
+    module.installTeamChatKit(kit);
     return { default: module.TeamScreen };
   },
   { loadingLabel: "Loading Mingla team", style: { flex: 1 } },

@@ -53,6 +53,9 @@ describe("#3988 Host brand-group media translations", () => {
   // #4420: so do Host Messages' words (one thread per brand, Guests side).
   const messagesEnglish = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../locales/en/brandMessages.json"), "utf8")) as Record<string, Record<string, unknown>>;
   englishTree.messages = { ...englishTree.messages, ...messagesEnglish.messages };
+  // #4734: so do the Host chat kit's words (loaded with the kit chunk).
+  const hostChatEnglish = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../locales/en/hostChat.json"), "utf8")) as Record<string, Record<string, unknown>>;
+  englishTree.chat = { ...englishTree.chat, ...hostChatEnglish.chat };
   const english = flatten(englishTree as Record<string, unknown>);
   const fixedEnglishKeys = Object.keys(english).filter((key) => !/^media\.count_(photos_videos|files)_/.test(key)).sort();
 

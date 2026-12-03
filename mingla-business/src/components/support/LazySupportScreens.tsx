@@ -15,7 +15,6 @@
  */
 import type React from "react";
 
-import { loadHostChatKit } from "../hostChat/loadHostChatKit";
 import { createRetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
 import type { SupportTabPanelProps } from "./SupportTabPanel";
 import type { SupportPersonPaneProps } from "./SupportPersonPane";
@@ -33,8 +32,11 @@ let supportScreensPromise: Promise<SupportScreensModule> | null = null;
  * its kit is there.
  */
 export const loadSupportScreens = (): Promise<SupportScreensModule> => {
-  supportScreensPromise ??= Promise.all([import("./supportScreens"), loadHostChatKit()])
-    .then(([module]) => module)
+  supportScreensPromise ??= Promise.all([import("./supportScreens"), import("../hostChat/kit")])
+    .then(([module, kit]) => {
+      module.installSupportChatKit(kit);
+      return module;
+    })
     .catch((error: unknown) => {
       supportScreensPromise = null;
       throw error;

@@ -7,13 +7,21 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
-import { brandGroupChat } from "../../constants/brandGroupChatTokens";
+import { hostChatTokens } from "./hostChatTokens";
 import { space } from "../../constants/designSystem";
 import { Icon } from "../ui/Icon";
 import { bubbleCorners } from "./hostChatLayout";
 import type { HostChatPosition } from "./hostChatRows";
 
 const AVATAR_SLOT = 28;
+
+/**
+ * #4734 states section: where your own message is. "Sending" while it goes;
+ * "Not sent." with Retry when it failed. The bubble stays where it was typed.
+ */
+export type HostChatDelivery =
+  | { state: "sending"; label: string }
+  | { state: "failed"; label: string; retryLabel: string; onRetry: () => void };
 
 export interface HostChatBubbleProps {
   mine: boolean;
@@ -38,6 +46,8 @@ export interface HostChatBubbleProps {
   actions?: React.ReactNode;
   /** The note variant's heading, e.g. "Internal note". */
   noteLabel?: string;
+  /** Your own message that is still sending or failed to send. */
+  delivery?: HostChatDelivery | null;
   onPress?: () => void;
   onLongPress?: () => void;
   accessibilityLabel?: string;
@@ -79,6 +89,7 @@ export function HostChatBubble({
   reactions,
   actions,
   noteLabel,
+  delivery,
   onPress,
   onLongPress,
   accessibilityLabel,
@@ -115,7 +126,7 @@ export function HostChatBubble({
         >
           {isNote ? (
             <View style={styles.noteHead}>
-              <Icon name="shield" size={12} color={brandGroupChat.noteText} />
+              <Icon name="shield" size={12} color={hostChatTokens.noteText} />
               <Text style={styles.noteLabel}>{noteLabel ?? "Internal note"}</Text>
             </View>
           ) : null}
@@ -126,6 +137,21 @@ export function HostChatBubble({
         {attachments}
         {reactions}
         {meta ? <Text style={[styles.meta, mine && styles.metaMine]}>{meta}</Text> : null}
+        {delivery?.state === "sending" ? (
+          <View style={styles.receipt} accessibilityLiveRegion="polite">
+            <Icon name="clock" size={12} color={hostChatTokens.textSoft} />
+            <Text style={styles.receiptText}>{delivery.label}</Text>
+          </View>
+        ) : null}
+        {delivery?.state === "failed" ? (
+          <View style={styles.receipt} accessibilityRole="alert">
+            <Icon name="flag" size={12} color={hostChatTokens.danger} />
+            <Text style={[styles.receiptText, styles.receiptFailed]}>{delivery.label}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={delivery.retryLabel} onPress={delivery.onRetry} hitSlop={10}>
+              <Text style={styles.receiptRetry}>{delivery.retryLabel}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {actions}
       </View>
     </View>
@@ -133,9 +159,9 @@ export function HostChatBubble({
 }
 
 const styles = StyleSheet.create({
-  dayWrap: { alignSelf: "center", marginTop: 14, marginBottom: 4, paddingHorizontal: space[3], paddingVertical: 4, borderRadius: 999, backgroundColor: brandGroupChat.strip },
-  dayText: { color: brandGroupChat.textSecondary, fontSize: 12, fontWeight: "600" },
-  systemLine: { alignSelf: "center", marginTop: 10, marginHorizontal: space[4], color: brandGroupChat.textSoft, fontSize: 12, lineHeight: 16, textAlign: "center" },
+  dayWrap: { alignSelf: "center", marginTop: 14, marginBottom: 4, paddingHorizontal: space[3], paddingVertical: 4, borderRadius: 999, backgroundColor: hostChatTokens.strip },
+  dayText: { color: hostChatTokens.textSecondary, fontSize: 12, fontWeight: "600" },
+  systemLine: { alignSelf: "center", marginTop: 10, marginHorizontal: space[4], color: hostChatTokens.textSoft, fontSize: 12, lineHeight: 16, textAlign: "center" },
   row: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
   rowMine: { justifyContent: "flex-end" },
   rowStart: { marginTop: space[2] },
@@ -144,13 +170,17 @@ const styles = StyleSheet.create({
   column: { maxWidth: "78%", minWidth: 0, alignItems: "flex-start" },
   columnMine: { alignItems: "flex-end" },
   columnNote: { maxWidth: "86%" },
-  name: { color: brandGroupChat.senderName, fontSize: 11, lineHeight: 14, fontWeight: "600", marginHorizontal: space[3], marginBottom: 3 },
+  name: { color: hostChatTokens.senderName, fontSize: 11, lineHeight: 14, fontWeight: "600", marginHorizontal: space[3], marginBottom: 3 },
   bubble: { paddingVertical: 8, paddingHorizontal: space[3], gap: 4, maxWidth: "100%" },
-  bubbleMine: { backgroundColor: brandGroupChat.mineBubble, borderWidth: StyleSheet.hairlineWidth, borderColor: brandGroupChat.hairline },
-  bubbleTheirs: { backgroundColor: brandGroupChat.otherBubble, borderWidth: StyleSheet.hairlineWidth, borderColor: brandGroupChat.hairline },
-  bubbleNote: { backgroundColor: brandGroupChat.noteBg, borderWidth: 1, borderStyle: "dashed", borderColor: brandGroupChat.noteLine },
+  bubbleMine: { backgroundColor: hostChatTokens.mineBubble, borderWidth: StyleSheet.hairlineWidth, borderColor: hostChatTokens.hairline },
+  bubbleTheirs: { backgroundColor: hostChatTokens.otherBubble, borderWidth: StyleSheet.hairlineWidth, borderColor: hostChatTokens.hairline },
+  bubbleNote: { backgroundColor: hostChatTokens.noteBg, borderWidth: 1, borderStyle: "dashed", borderColor: hostChatTokens.noteLine },
   noteHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-  noteLabel: { color: brandGroupChat.noteText, fontSize: 11, lineHeight: 14, fontWeight: "700", letterSpacing: 0.3 },
-  meta: { color: brandGroupChat.textSoft, fontSize: 11, lineHeight: 14, marginTop: 3, marginHorizontal: 4 },
+  noteLabel: { color: hostChatTokens.noteText, fontSize: 11, lineHeight: 14, fontWeight: "700", letterSpacing: 0.3 },
+  meta: { color: hostChatTokens.textSoft, fontSize: 11, lineHeight: 14, marginTop: 3, marginHorizontal: 4 },
   metaMine: { textAlign: "right" },
+  receipt: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3, marginHorizontal: 4 },
+  receiptText: { color: hostChatTokens.textSoft, fontSize: 11, lineHeight: 14 },
+  receiptFailed: { color: hostChatTokens.danger },
+  receiptRetry: { color: hostChatTokens.textPrimary, fontSize: 11, lineHeight: 14, fontWeight: "700", textDecorationLine: "underline" },
 });

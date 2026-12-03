@@ -7,7 +7,7 @@
 import React, { useMemo } from "react";
 import { StyleSheet, Text, type StyleProp, type TextStyle } from "react-native";
 
-import { brandGroupChat } from "../../constants/brandGroupChatTokens";
+import { hostChatTokens } from "./hostChatTokens";
 import { segmentChatText } from "./hostChatSegments";
 
 export interface HostChatTextProps {
@@ -63,17 +63,17 @@ export function HostChatText({
 
 const styles = StyleSheet.create({
   text: {
-    color: brandGroupChat.textPrimary,
+    color: hostChatTokens.textPrimary,
     fontSize: 16,
     lineHeight: 21,
   },
   mention: {
-    color: brandGroupChat.mentionText,
-    backgroundColor: brandGroupChat.mentionBg,
+    color: hostChatTokens.mentionText,
+    backgroundColor: hostChatTokens.mentionBg,
     fontWeight: "600",
   },
   link: {
-    color: brandGroupChat.link,
+    color: hostChatTokens.link,
     textDecorationLine: "underline",
   },
 });

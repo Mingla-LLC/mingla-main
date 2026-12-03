@@ -63,8 +63,11 @@ import {
   type TeamMessage,
 } from "../../services/teamChatService";
 import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
-import { hostChatKit, type HostChatKit } from "../hostChat/loadHostChatKit";
+import type { HostChatKit } from "../hostChat/hostChatKitType";
+import { teamChatKit } from "./teamChatKit";
 import type { HostChatMessageFacts, HostChatRow } from "../hostChat/hostChatRows";
+import type { HostChatDelivery } from "../hostChat/HostChatBubble";
+import type { HostChatOutboxItem } from "../hostChat/hostChatOutbox";
 import { BrandGroupFileUploadSheet } from "../messages/BrandGroupFileUploadSheet";
 import type { BrandGroupPickedFile } from "../messages/brandGroupFilePickerShared";
 import type { ViewerRequest } from "../media/MediaViewer";
@@ -146,12 +149,48 @@ function TeamImage({ userId, attachment, style }: { userId: string; attachment: 
   );
 }
 
+/** #4734 gap 4: what a sent-but-not-yet-delivered team message carries. */
+interface TeamOutboxPayload {
+  body: string;
+  mentions: string[];
+  everyone: boolean;
+  replyTo: TeamMessage | null;
+  attachmentIds: string[];
+  fileNames: string[];
+}
+
+const OUTBOX_PREFIX = "outbox:";
+
+/** The outbox item drawn as your own bubble until the real message arrives. */
+function outboxMessage(item: HostChatOutboxItem<TeamOutboxPayload>, threadId: string, userId: string): TeamMessage {
+  const { payload } = item;
+  return {
+    id: `${OUTBOX_PREFIX}${item.key}`,
+    thread_id: threadId,
+    author_id: userId,
+    author_name: "",
+    body: payload.body.trim().length > 0 ? payload.body : payload.fileNames.join(", "),
+    mentions: [],
+    everyone: payload.everyone,
+    reply_to: payload.replyTo
+      ? { id: payload.replyTo.id, author_name: payload.replyTo.author_name, excerpt: payload.replyTo.body, deleted: payload.replyTo.deleted }
+      : null,
+    created_at: item.createdAt,
+    edited_at: null,
+    deleted: false,
+    revision: 0,
+    mine: true,
+    reactions: [],
+    attachments: [],
+  };
+}
+
 function messageFacts(message: TeamMessage): HostChatMessageFacts {
   return { id: message.id, senderKey: message.author_id ?? message.id, createdAt: message.created_at, mine: message.mine, kind: "message" };
 }
 
 function TeamThread({ userId, threadId }: { userId: string; threadId: string | null }): React.ReactElement {
-  const kit = hostChatKit();
+  const kit = teamChatKit();
   const { HostChatThread, HostChatComposer, HostChatKeyboardFrame } = kit;
   const { t, language } = useTeamText();
   const router = useRouter();
@@ -185,6 +224,23 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
     void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "threads") });
     void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "badge") });
   }, [queryClient, threadId, userId]);
+
+  const deliver = useCallback(async (payload: TeamOutboxPayload, key: string): Promise<string | null> => {
+    if (!threadId) throw new Error("no_thread");
+    const sent = await postTeamMessage({
+      threadId,
+      body: payload.body,
+      mentions: payload.mentions,
+      replyToId: payload.replyTo?.id ?? null,
+      attachmentIds: payload.attachmentIds,
+      everyone: payload.everyone,
+      requestKey: key,
+    });
+    refresh();
+    return sent.id;
+  }, [refresh, threadId]);
+  const arrivedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
+  const outbox = kit.useHostChatOutbox<TeamOutboxPayload>(deliver, arrivedIds);
 
   const fail = useCallback((error: unknown, fallback?: string) => {
     setToast(describeUserFacingError(error, { screen: "team_chat_thread", fallback: fallback ?? t("team.try_again") }));
@@ -288,33 +344,34 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
   const send = async (): Promise<void> => {
     if (!threadId || !canSend) return;
     if (failedUpload) { setToast(t("team.retry_first")); return; }
-    setSending(true);
     setSendError(null);
+    if (!editing) {
+      // #4734 gap 4: a new message shows in the thread at once ("Sending"); a
+      // failed one stays there with "Not sent." and Retry (same request key).
+      const found = mentionsInBody(body, pickedMentions.current, canEveryone);
+      outbox.submit({
+        body,
+        mentions: found.ids,
+        everyone: found.everyone,
+        replyTo,
+        attachmentIds: tray.map((item) => item.attachmentId).filter((id): id is string => typeof id === "string"),
+        fileNames: tray.map((item) => item.name),
+      }, requestKey.current);
+      requestKey.current = newKey();
+      setTray([]);
+      setReplyTo(null);
+      pickedMentions.current.clear();
+      setBody("");
+      return;
+    }
+    setSending(true);
     try {
-      if (editing) {
-        await editTeamMessage(editing.id, body, editing.revision);
-        setEditing(null);
-      } else {
-        const found = mentionsInBody(body, pickedMentions.current, canEveryone);
-        await postTeamMessage({
-          threadId,
-          body,
-          mentions: found.ids,
-          replyToId: replyTo?.id ?? null,
-          attachmentIds: tray.map((item) => item.attachmentId).filter((id): id is string => typeof id === "string"),
-          everyone: found.everyone,
-          requestKey: requestKey.current,
-        });
-        requestKey.current = newKey();
-        setTray([]);
-        setReplyTo(null);
-        pickedMentions.current.clear();
-      }
+      await editTeamMessage(editing.id, body, editing.revision);
+      setEditing(null);
       setBody("");
       refresh();
     } catch (error) {
-      // The words and the files stay so nothing is lost (Constitution 3); the
-      // composer says it was not sent and offers Retry.
+      // An edit keeps its words; the composer says it was not saved and offers Retry.
       setSendError(describeUserFacingError(error, { screen: "team_chat_thread", fallback: t("team.try_again") }));
       if (error && typeof error === "object" && "stale" in error && (error as { stale: boolean }).stale) refresh();
     } finally {
@@ -359,11 +416,33 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
   // #4734 SC-5..7: a link in a message opens in the app, the store or a browser;
   // a failed open says so and the screen stays.
   const openLink = useCallback((url: string): void => {
-    void kit.openMessageLink(url, { push: (path) => router.push(path as never) }).catch(() => setToast(kit.HOST_CHAT_LINK_FAILED));
-  }, [kit, router]);
+    void kit.openHostChatLink(url, { push: (path) => router.push(path as never) }).catch(() => setToast(t("chat.link_failed")));
+  }, [kit, router, t]);
 
-  const rows = useMemo(() => kit.buildHostChatRows(messages, messageFacts, new Date(), language), [kit, language, messages]);
-  const newestMessage = messages.length ? messages[messages.length - 1] : null;
+  // #4734 gap 3 (D3): Copy in the bubble menu; a failed copy says so.
+  const copy = (message: TeamMessage): void => {
+    setActionsFor(null);
+    void kit.copyHostChatText(message.body ?? "").then(
+      () => setToast(t("chat.copied")),
+      () => setToast(t("chat.copy_failed")),
+    );
+  };
+
+  const shown = useMemo(
+    () => (threadId ? [...messages, ...outbox.items.map((item) => outboxMessage(item, threadId, userId))] : messages),
+    [messages, outbox.items, threadId, userId],
+  );
+  const deliveryOf = (message: TeamMessage): HostChatDelivery | null => {
+    if (!message.id.startsWith(OUTBOX_PREFIX)) return null;
+    const item = outbox.items.find((candidate) => `${OUTBOX_PREFIX}${candidate.key}` === message.id);
+    if (!item || item.status === "delivered") return null;
+    return item.status === "failed"
+      ? { state: "failed", label: t("chat.not_sent"), retryLabel: t("media.retry"), onRetry: () => outbox.retry(item.key) }
+      : { state: "sending", label: t("chat.sending") };
+  };
+
+  const rows = useMemo(() => kit.buildHostChatRows(shown, messageFacts, new Date(), language), [kit, language, shown]);
+  const newestMessage = shown.length ? shown[shown.length - 1] : null;
 
   const renderRow = (row: HostChatRow<TeamMessage>): React.ReactElement | null => {
     if (row.type === "day") return <kit.HostChatDayLabel label={row.label} />;
@@ -384,6 +463,8 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
         onReply={() => { setActionsFor(null); setEditing(null); setReplyTo(message); }}
         onEdit={() => { setActionsFor(null); setReplyTo(null); setEditing(message); setBody(message.body ?? ""); }}
         onDelete={() => { setActionsFor(null); remove(message); }}
+        onCopy={() => copy(message)}
+        delivery={deliveryOf(message)}
         onOpenAttachment={(attachment) => openAttachment(message, attachment)}
         onOpenLink={openLink}
       />
@@ -640,7 +721,7 @@ function SheetButton({ label, hint, danger, onPress }: { label: string; hint?: s
 }
 
 function TeamBubble({
-  kit, userId, message, row, names, language, t, actionsOpen, onToggleActions, onReact, onReply, onEdit, onDelete, onOpenAttachment, onOpenLink,
+  kit, userId, message, row, names, language, t, actionsOpen, onToggleActions, onReact, onReply, onEdit, onDelete, onCopy, onOpenAttachment, onOpenLink, delivery,
 }: {
   kit: HostChatKit;
   userId: string;
@@ -655,8 +736,11 @@ function TeamBubble({
   onReply: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onCopy: () => void;
   onOpenAttachment: (attachment: TeamAttachment) => void;
   onOpenLink: (url: string) => void;
+  /** #4734 gap 4: an outbox bubble's "Sending" / "Not sent. Retry". */
+  delivery: HostChatDelivery | null;
 }): React.ReactElement {
   const { HostChatBubble, HostChatText } = kit;
   const id = message.author_id ?? message.id;
@@ -714,7 +798,9 @@ function TeamBubble({
       })}
     </>
   );
-  const reactions = message.deleted ? null : (
+  // An outbox bubble is not a message yet: no reactions or menu until it lands.
+  const pending = message.id.startsWith(OUTBOX_PREFIX);
+  const reactions = message.deleted || pending ? null : (
     <View style={styles.acts}>
       {message.reactions.map((reaction) => (
         <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`${reaction.emoji} ${reaction.count}`} accessibilityState={{ selected: reaction.mine }} onPress={() => onReact(reaction.emoji)} style={[styles.reaction, reaction.mine && styles.reactionMine]}>
@@ -735,6 +821,7 @@ function TeamBubble({
       </View>
       <View style={styles.acts}>
         <Pressable accessibilityRole="button" accessibilityLabel={t("team.reply")} onPress={onReply} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.reply")}</Text></Pressable>
+        {message.body ? <Pressable accessibilityRole="button" accessibilityLabel={t("chat.copy")} onPress={onCopy} hitSlop={4} style={styles.act} testID={`team-copy-${message.id}`}><Text style={styles.actText}>{t("chat.copy")}</Text></Pressable> : null}
         {mine ? (
           <>
             {message.body ? <Pressable accessibilityRole="button" accessibilityLabel={t("team.edit")} onPress={onEdit} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.edit")}</Text></Pressable> : null}
@@ -756,8 +843,9 @@ function TeamBubble({
       quote={quote}
       attachments={attachments}
       reactions={reactions}
-      actions={actions}
-      onPress={message.deleted ? undefined : onToggleActions}
+      actions={pending ? null : actions}
+      delivery={delivery}
+      onPress={message.deleted || pending ? undefined : onToggleActions}
       testID={`team-message-${message.id}`}
     >
       {text}

@@ -27,7 +27,7 @@ import {
   writeBrandThreadDraft,
   type BrandThreadDrafts,
 } from "../brandThreadSend";
-import { classifyMessageLink, isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../messageLinks";
+import { isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../messageLinks";
 
 const TEAM = "team-conv-1";
 const GUESTS = "guest-conv-1";
@@ -194,98 +194,9 @@ describe("#4420 hostile link input (L-*)", () => {
     ["punctuation", "https://a.example/" + ".,".repeat(50_000)],
     ["many short urls", "www.a ".repeat(20_000)],
     ["no link", "a".repeat(100_000)],
-    ["bare domain labels", "a.".repeat(50_000)],
-    ["bare domain hyphens", "a-".repeat(50_000) + ".com"],
-    ["many short bare domains", "a.io ".repeat(20_000)],
   ])("L-7 a 100k-char pathological input (%s) linkifies in under 500 ms", (_label, input) => {
     const started = Date.now();
     linkifyMessageText(input);
     expect(Date.now() - started).toBeLessThan(500);
-  });
-});
-
-describe("#4734 SC-8 strings that must stay plain text", () => {
-  const plain = (text: string) => linkifyMessageText(text).filter((t) => t.type === "link");
-
-  test.each([
-    "javascript:alert(1)",
-    "data:text/html;base64,PHNjcmlwdD4=",
-    "a@b.com",
-    "1.2.3",
-    "e.g.",
-    "file.txt",
-    "foo.www.bar",
-    "mail me at sam@usemingla.com",
-    "version 2.4.1 shipped",
-  ])("%j has no link", (input) => {
-    expect(plain(input)).toEqual([]);
-  });
-
-  test("the host cannot be spoofed: a look-alike host is a browser link, not the app", () => {
-    expect(classifyMessageLink("https://host.usemingla.com.evil.io/x")).toMatchObject({ kind: "browser" });
-    expect(classifyMessageLink("https://host.usemingla.com@evil.io/x")).toMatchObject({ kind: "browser" });
-    expect(classifyMessageLink("https://apps.apple.com.evil.io/x")).toMatchObject({ kind: "browser" });
-  });
-});
-
-describe("#4734 SC-6 / SC-7 the opener", () => {
-  const platform = { OS: "ios" };
-  const openBrowserAsync = jest.fn<(url: string) => Promise<void>>();
-  const openURL = jest.fn<(url: string) => Promise<void>>();
-  const openExternal = jest.fn<(url: string) => void>();
-  const parse = jest.fn<(url: string) => string | null>();
-
-  jest.mock("react-native", () => ({ Platform: platform }));
-  jest.mock("expo-web-browser", () => ({ openBrowserAsync: (url: string) => openBrowserAsync(url) }));
-  jest.mock("expo-linking", () => ({ openURL: (url: string) => openURL(url) }));
-  jest.mock("../../services/guestFunnelLink", () => ({ openExternal: (url: string) => openExternal(url) }));
-  jest.mock("../../services/businessNotificationRouting", () => ({ parseBusinessDeepLink: (url: string) => parse(url) }));
-
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { openMessageLink } = require("../../components/messages/openMessageLink") as typeof import("../../components/messages/openMessageLink");
-
-  const reset = (os: string): void => {
-    platform.OS = os;
-    openBrowserAsync.mockReset().mockResolvedValue(undefined);
-    openURL.mockReset().mockResolvedValue(undefined);
-    openExternal.mockReset();
-    parse.mockReset();
-  };
-
-  test("a mappable Mingla link and a host.usemingla.com page push the in-app screen", async () => {
-    reset("ios");
-    const push = jest.fn<(path: string) => void>();
-    parse.mockReturnValue("/event/abc");
-    await openMessageLink("mingla-business://event/abc", { push });
-    await openMessageLink("https://host.usemingla.com/events?x=1", { push });
-    expect(push.mock.calls).toEqual([["/event/abc"], ["/events?x=1"]]);
-    expect(openBrowserAsync).not.toHaveBeenCalled();
-  });
-
-  test("an unmappable Mingla link opens the same path on the web app", async () => {
-    reset("ios");
-    parse.mockReturnValue(null);
-    await openMessageLink("mingla-business://zzz/9", { push: jest.fn() });
-    expect(openBrowserAsync).toHaveBeenCalledWith("https://host.usemingla.com/zzz/9");
-  });
-
-  test("a store link opens the store on phones and a new tab on web; other links the browser or a tab", async () => {
-    reset("ios");
-    await openMessageLink("https://apps.apple.com/app/id1");
-    expect(openURL).toHaveBeenCalledWith("https://apps.apple.com/app/id1");
-    await openMessageLink("https://usemingla.com/e/x");
-    expect(openBrowserAsync).toHaveBeenCalledWith("https://usemingla.com/e/x");
-    reset("web");
-    await openMessageLink("https://play.google.com/store/apps/details?id=x");
-    await openMessageLink("https://usemingla.com/e/x");
-    expect(openExternal.mock.calls).toEqual([["https://play.google.com/store/apps/details?id=x"], ["https://usemingla.com/e/x"]]);
-    expect(openURL).not.toHaveBeenCalled();
-  });
-
-  test("a refused scheme and a failing open both reject, so the screen can say so", async () => {
-    reset("ios");
-    await expect(openMessageLink("javascript:alert(1)")).rejects.toThrow("unsafe_link");
-    openBrowserAsync.mockRejectedValue(new Error("no browser"));
-    await expect(openMessageLink("https://usemingla.com")).rejects.toThrow("no browser");
   });
 });

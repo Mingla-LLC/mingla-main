@@ -24,7 +24,7 @@ import {
 import { KeyboardAvoidingView } from "../../wrappers/SmartKeyboardAvoidingView";
 import { DONE_BAR_OCCUPIED } from "../../wrappers/keyboardClearance";
 
-import { brandGroupChat } from "../../constants/brandGroupChatTokens";
+import { hostChatTokens } from "./hostChatTokens";
 import { color, radius, space } from "../../constants/designSystem";
 import { Icon } from "../ui/Icon";
 import {
@@ -114,7 +114,7 @@ export function HostChatComposer({
             value={value}
             onChangeText={onChangeText}
             placeholder={placeholder}
-            placeholderTextColor={brandGroupChat.textMuted}
+            placeholderTextColor={hostChatTokens.textMuted}
             multiline
             editable={editable}
             maxLength={maxLength}
@@ -160,8 +160,8 @@ export function HostChatKeyboardFrame({ children }: { children: React.ReactNode 
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
-  composer: { paddingHorizontal: space[3], paddingTop: space[2], gap: space[2], backgroundColor: brandGroupChat.screenBg },
-  composerNote: { backgroundColor: brandGroupChat.noteBg },
+  composer: { paddingHorizontal: space[3], paddingTop: space[2], gap: space[2], backgroundColor: hostChatTokens.screenBg },
+  composerNote: { backgroundColor: hostChatTokens.noteBg },
   line: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
   field: {
     flex: 1,
@@ -170,11 +170,11 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     paddingLeft: space[1],
     borderRadius: radius.xl,
-    backgroundColor: brandGroupChat.surfaceRaised,
+    backgroundColor: hostChatTokens.surfaceRaised,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: brandGroupChat.hairline,
+    borderColor: hostChatTokens.hairline,
   },
-  fieldNote: { borderWidth: 1, borderStyle: "dashed", borderColor: brandGroupChat.noteLine },
+  fieldNote: { borderWidth: 1, borderStyle: "dashed", borderColor: hostChatTokens.noteLine },
   input: {
     flex: 1,
     minHeight: COMPOSER_MIN_HEIGHT,
@@ -189,6 +189,6 @@ const styles = StyleSheet.create({
   sendIdle: { backgroundColor: color.card3 },
   sendNote: { backgroundColor: color.warning },
   errorLine: { flexDirection: "row", alignItems: "center", gap: space[2] },
-  errorText: { color: brandGroupChat.danger, fontSize: 12, lineHeight: 16, flexShrink: 1 },
-  retryText: { color: brandGroupChat.textPrimary, fontSize: 12, fontWeight: "700", textDecorationLine: "underline" },
+  errorText: { color: hostChatTokens.danger, fontSize: 12, lineHeight: 16, flexShrink: 1 },
+  retryText: { color: hostChatTokens.textPrimary, fontSize: 12, fontWeight: "700", textDecorationLine: "underline" },
 });

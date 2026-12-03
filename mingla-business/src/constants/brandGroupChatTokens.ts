@@ -42,17 +42,6 @@ export const brandGroupChat = {
   selected: color.focus,
   bubbleRadius: 20,
   bubbleTail: 6,
-  /** #4734: the Host chat kit's bubble (Explorer anatomy): round outer corners, tight inner ones. */
-  hostBubbleRadius: 16,
-  hostBubbleTail: 4,
-  /** #4734: a tappable link inside a bubble, on both graphite surfaces. */
-  link: color.infoText,
-  /** #4734 D6: a staff-only internal note: amber tint, dashed amber edge. */
-  noteBg: color.warningTint,
-  noteLine: color.warningLine,
-  noteText: color.warningText,
-  /** #4734: a failed send / error line. */
-  danger: color.errorText,
   composerRadius: 28,
   inboxRowHeight: 72,
 } as const;

@@ -131,6 +131,8 @@ export { BrandGroupInboxScreen } from "../../src/components/messages/BrandGroupI
 // they reuse the Brand group file sheet, pickers, upload and chat tokens, and
 // a module shared by two lazy chunks is hoisted into __common.
 export { TeamNotificationPrefs, TeamScreen } from "../../src/components/minglaTeam/TeamScreens";
+// #4734: the team route hands the loaded Host chat kit to the team screens.
+export { installTeamChatKit } from "../../src/components/minglaTeam/teamChatKit";
 
 const LazyBrandGroupMediaPanel = React.lazy(async () => {
   const module = await import("../../src/components/messages/BrandGroupMediaPanel");

@@ -2,12 +2,12 @@
  * #4734 — the kit's layout rules as pure functions, so they are tested without
  * a renderer and the components only apply them.
  */
-import { brandGroupChat } from "../../constants/brandGroupChatTokens";
+import { hostChatTokens } from "./hostChatTokens";
 import { liftedBottomSpacer } from "../../wrappers/keyboardClearance";
 import type { HostChatPosition } from "./hostChatRows";
 
-export const BUBBLE_RADIUS = brandGroupChat.hostBubbleRadius;
-export const BUBBLE_TAIL = brandGroupChat.hostBubbleTail;
+export const BUBBLE_RADIUS = hostChatTokens.bubbleRadius;
+export const BUBBLE_TAIL = hostChatTokens.bubbleTail;
 
 export interface BubbleCorners {
   topLeft: number;

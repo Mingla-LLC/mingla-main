@@ -28,7 +28,7 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 
-import { brandGroupChat } from "../../constants/brandGroupChatTokens";
+import { hostChatTokens } from "./hostChatTokens";
 import { color, radius, space } from "../../constants/designSystem";
 import { Icon } from "../ui/Icon";
 import { THREAD_NEWEST_THRESHOLD, invertedThreadAction, type HostChatRow } from "./hostChatRows";
@@ -215,18 +215,18 @@ const styles = StyleSheet.create({
   list: { flex: 1 },
   content: { paddingHorizontal: space[3], paddingVertical: space[3] },
   state: { flex: 1, padding: space[6], alignItems: "center", justifyContent: "center", gap: space[4] },
-  stateText: { color: brandGroupChat.textSecondary, fontSize: 14, lineHeight: 20, textAlign: "center" },
+  stateText: { color: hostChatTokens.textSecondary, fontSize: 14, lineHeight: 20, textAlign: "center" },
   chip: {
     minHeight: 34,
     paddingHorizontal: space[4],
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: brandGroupChat.hairline,
-    backgroundColor: brandGroupChat.surfaceRaised,
+    borderColor: hostChatTokens.hairline,
+    backgroundColor: hostChatTokens.surfaceRaised,
     alignItems: "center",
     justifyContent: "center",
   },
-  chipText: { color: brandGroupChat.textPrimary, fontSize: 13, fontWeight: "600" },
+  chipText: { color: hostChatTokens.textPrimary, fontSize: 13, fontWeight: "600" },
   earlier: { alignSelf: "center", marginVertical: space[3] },
   pill: {
     position: "absolute",

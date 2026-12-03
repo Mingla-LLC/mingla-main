@@ -1,9 +1,9 @@
 /**
  * #4734 — splits a message into plain words, @mentions and links. Pure.
  * Mentions are found first (a name may contain a dot), then each plain stretch
- * is linkified with the one link rule in utils/messageLinks.
+ * is linkified with the one link rule in hostChatLinks.
  */
-import { linkifyMessageText } from "../../utils/messageLinks";
+import { linkifyMessageText } from "./hostChatLinks";
 
 export type HostChatTextToken =
   | { type: "text"; text: string }
