@@ -11,6 +11,7 @@ import { ChangeBankCountrySheet } from "../ChangeBankCountrySheet";
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock("expo-haptics", () => ({ notificationAsync: jest.fn(), NotificationFeedbackType: { Success: "s", Warning: "w" } }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 48, left: 0, right: 0 }) }));
 jest.mock("../../ui/Sheet", () => {
   const { View } = require("react-native");
   return {
@@ -60,6 +61,9 @@ describe("#4736 country-change confirm sheet fits the screen", () => {
     };
     expect(inScroll("change-bank-country-confirm")).toBe(true);
     expect(inScroll("change-bank-country-keep")).toBe(true);
+    const scroll = tree.root.findAllByProps({ testID: "change-bank-country-scroll" })[0];
+    const style = ([] as Record<string, unknown>[]).concat(scroll.props.contentContainerStyle as never).flat(2).reduce((a, b) => ({ ...a, ...b }), {});
+    expect(Number(style.paddingBottom)).toBeGreaterThanOrEqual(48);
     tree.unmount();
   });
 });

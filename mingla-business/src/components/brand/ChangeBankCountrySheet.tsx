@@ -9,6 +9,7 @@
  */
 import React, { useEffect, useState } from "react";
 import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import type { PayoutCountryChangeOutcome } from "../../services/brandSetupService";
@@ -63,6 +64,7 @@ export const ChangeBankCountrySheet: React.FC<ChangeBankCountrySheetProps> = ({
   onRefused,
   onSupport,
 }) => {
+  const insets = useSafeAreaInsets();
   const [phase, setPhase] = useState<Phase>("idle");
   useEffect(() => {
     if (visible) setPhase("idle");
@@ -108,7 +110,7 @@ export const ChangeBankCountrySheet: React.FC<ChangeBankCountrySheetProps> = ({
   return (
     <Sheet visible={visible} onClose={onClose} snapPoint={0.85} testID="change-bank-country-sheet">
       <ScrollView
-        contentContainerStyle={styles.body}
+        contentContainerStyle={[styles.body, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         testID="change-bank-country-scroll"
