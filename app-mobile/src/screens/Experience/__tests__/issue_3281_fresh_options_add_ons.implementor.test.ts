@@ -74,6 +74,19 @@ describe("#3281 Explorer experience options keep their add-ons", () => {
     applyFreshExperienceOptions(untouched, null);
     expect(untouched).toEqual(seedData());
   });
+  test("A-4 a detail or seed with no ticket at all (undefined) leaves the page as it was", () => {
+    const noSeedTicket = { ticket: undefined } as unknown as ExperienceOfferingData;
+    expect(() =>
+      applyFreshExperienceOptions(noSeedTicket, { options: undefined, ticket: fresh({ buyerExtras: extras }) }),
+    ).not.toThrow();
+    expect(noSeedTicket.ticket).toBeUndefined();
+    const noFreshTicket = seedData();
+    applyFreshExperienceOptions(noFreshTicket, {
+      options: undefined,
+      ticket: undefined,
+    } as unknown as Parameters<typeof applyFreshExperienceOptions>[1]);
+    expect(noFreshTicket).toEqual(seedData());
+  });
   test("A-3 the screen uses the one mapper", () => {
     const screen = readFileSync(
       join(__dirname, "../ConsumerExperienceDetailScreen.tsx"),

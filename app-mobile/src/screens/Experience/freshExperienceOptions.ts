@@ -52,14 +52,14 @@ export function applyFreshExperienceOptions(
   if (fresh === null) return;
   if (Array.isArray(fresh.options) && fresh.options.length > 0) {
     data.options = fresh.options.map(toExperienceOfferingTicket);
-    if (fresh.ticket !== null) {
+    if (fresh.ticket != null) {
       data.ticket = toExperienceOfferingTicket(fresh.ticket);
     }
     return;
   }
   if (
-    fresh.ticket !== null &&
-    data.ticket !== null &&
+    fresh.ticket != null &&
+    data.ticket != null &&
     data.ticket.ticketTypeId === fresh.ticket.ticketTypeId &&
     fresh.ticket.buyerExtras !== undefined
   ) {
