@@ -16,7 +16,7 @@ import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react
 import Svg, { Circle, Defs, Ellipse, G, Line, Path, Pattern, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FloorColors } from "./floorColors";
-import { layoutTableLabels, pillText, SMALL_TABLE_PX, type TableLabel } from "./floorLabels";
+import { layoutTableLabels, nameWidth, SMALL_TABLE_PX, type TableLabel } from "./floorLabels";
 import {
   chairLayout,
   coveredBounds,
@@ -309,9 +309,25 @@ export function VenueFloorCanvas({
   const height = planH * scale;
   const byId = new Map(tables.map((t) => [t.id, t]));
   const labels = useMemo(
-    () => (width > 0 ? layoutTableLabels(tables.map((t) => ({ id: t.id, name: t.name, box: t.box, seats: t.seats, word: t.word })), scale, width, height) : new Map<string, TableLabel>()),
-    [tables, scale, width, height],
+    () =>
+      width > 0
+        ? layoutTableLabels(
+            tables.map((t) => ({ id: t.id, name: t.name, box: t.box, seats: t.seats, word: t.word })),
+            scale,
+            width,
+            height,
+            room.landmarks,
+          )
+        : new Map<string, TableLabel>(),
+    [tables, scale, width, height, room.landmarks],
   );
+  // Fallback b: tables shown as a numbered marker are listed, in full, under the map.
+  const markerRows = tables
+    .flatMap((t) => {
+      const m = labels.get(t.id)?.marker;
+      return m == null ? [] : [{ id: t.id, n: m.n, text: [t.name, t.word].filter((x) => x !== null && x.length > 0).join(" · ") }];
+    })
+    .sort((a, b) => a.n - b.n);
   const centre = (t: FloorCanvasTable): { x: number; y: number } => ({ x: t.box.x + t.box.w / 2, y: t.box.y + t.box.h / 2 });
   // The lifted table draws last (on top).
   const ordered = liftedId === null ? tables : [...tables.filter((t) => t.id !== liftedId), ...tables.filter((t) => t.id === liftedId)];
@@ -430,7 +446,6 @@ export function VenueFloorCanvas({
             const nameInside = lab?.nameInside ?? false;
             const onAccent = t.state === "yours";
             const lifted = t.id === liftedId;
-            const word = t.word !== null && t.word.length > 0 ? t.word : null;
             // Label rects are in map px; the button's children are positioned from the button's own corner.
             const rel = (r: { left: number; top: number }): { left: number; top: number } => ({ left: r.left - frame.left, top: r.top - frame.top });
             const disabled = t.disabled === true || onPressTable === undefined;
@@ -446,9 +461,20 @@ export function VenueFloorCanvas({
                 testID={`${itemPrefix}-table-${t.id}`}
               >
                 {nameInside ? (
-                  <Text numberOfLines={1} style={[styles.name, { color: onAccent ? c.accentInk : c.ink, maxWidth: Math.max(MIN_HIT, dw) }]}>
+                  <Text numberOfLines={1} ellipsizeMode="clip" allowFontScaling={false} style={[styles.name, { color: onAccent ? c.accentInk : c.ink, width: nameWidth(t.name) }]}>
                     {t.name}
                   </Text>
+                ) : null}
+                {lab?.marker != null ? (
+                  <View
+                    pointerEvents="none"
+                    style={[styles.marker, { ...rel(lab.marker.rect), width: lab.marker.rect.width, height: lab.marker.rect.height, backgroundColor: c.plate, borderColor: onAccent ? c.accentInk : c.plateBorder }]}
+                    testID={`${itemPrefix}-marker-${t.id}`}
+                  >
+                    <Text allowFontScaling={false} style={[styles.markerText, { color: c.ink }]}>
+                      {lab.marker.n}
+                    </Text>
+                  </View>
                 ) : null}
                 {lab?.badge != null && t.seats > 0 ? (
                   <View
@@ -459,7 +485,9 @@ export function VenueFloorCanvas({
                     ]}
                   >
                     <PersonGlyph color={onAccent ? c.accentInk : c.inkMuted} />
-                    <Text style={[styles.badgeText, { color: onAccent ? c.accentInk : c.ink }]}>{t.seats}</Text>
+                    <Text allowFontScaling={false} style={[styles.badgeText, { color: onAccent ? c.accentInk : c.ink }]}>
+                      {t.seats}
+                    </Text>
                   </View>
                 ) : null}
                 {lab?.pill != null ? (
@@ -470,15 +498,26 @@ export function VenueFloorCanvas({
                       {
                         ...rel(lab.pill),
                         width: lab.pill.width,
+                        height: lab.pill.height,
+                        borderRadius: lab.stacked ? 8 : 10,
                         backgroundColor: onAccent ? c.accent : c.plate,
                         borderColor: onAccent ? c.accent : c.plateBorder,
                         borderStyle: t.state === "wrong_size" ? "dashed" : "solid",
                       },
                     ]}
                   >
-                    <Text numberOfLines={1} style={[styles.pillText, { color: onAccent ? c.accentInk : t.state === "wrong_size" ? c.inkMuted : c.ink }]}>
-                      {pillText(nameInside ? null : t.name, word)}
-                    </Text>
+                    {lab.pillLines.map((line, i) => (
+                      <Text
+                        key={i}
+                        numberOfLines={1}
+                        ellipsizeMode="clip"
+                        allowFontScaling={false}
+                        style={[styles.pillText, { color: onAccent ? c.accentInk : t.state === "wrong_size" ? c.inkMuted : c.ink }]}
+                        testID={`${itemPrefix}-pill-${t.id}`}
+                      >
+                        {line}
+                      </Text>
+                    ))}
                   </View>
                 ) : null}
               </Pressable>
@@ -489,6 +528,18 @@ export function VenueFloorCanvas({
       ) : (
         <View style={styles.placeholder} />
       )}
+      {markerRows.length > 0 ? (
+        <View style={styles.markerList} accessibilityLabel="Numbered tables on the map" testID={`${testID}-markers`}>
+          {markerRows.map((r) => (
+            <View key={r.id} style={styles.markerRow} accessible accessibilityLabel={`${r.n}: ${r.text}`} testID={`${testID}-markers-${r.id}`}>
+              <View style={[styles.marker, styles.markerInline, { backgroundColor: c.plate, borderColor: c.plateBorder }]}>
+                <Text style={[styles.markerText, { color: c.ink }]}>{r.n}</Text>
+              </View>
+              <Text style={[styles.markerRowText, { color: c.ink }]}>{r.text}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -554,6 +605,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   pillText: { fontSize: 11, lineHeight: 14, fontWeight: "600" },
+  marker: { position: "absolute", alignItems: "center", justifyContent: "center", borderRadius: 9, borderWidth: 1 },
+  markerInline: { position: "relative", minWidth: 18, height: 18, paddingHorizontal: 3 },
+  markerText: { fontSize: 11, lineHeight: 13, fontWeight: "700" },
+  markerList: { gap: 4, paddingTop: 8 },
+  markerRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 22 },
+  markerRowText: { fontSize: 13, lineHeight: 18, fontWeight: "600", flexShrink: 1 },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "center" },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   legendText: { fontSize: 13, lineHeight: 18 },
