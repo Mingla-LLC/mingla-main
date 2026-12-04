@@ -19,7 +19,9 @@ export interface ReservationWeekViewProps {
   grouped: ReadonlyMap<string, Reservation[]>;
   todayKey: string;
   timeZone: string;
-  tableDisplayFor: (reservation: Reservation) => string | null;
+  tableDisplayFor: (
+    reservation: Reservation,
+  ) => { text: string; a11y: string } | null;
   onSelect: (reservation: Reservation) => void;
   entryRefFor?: (
     reservationId: string,

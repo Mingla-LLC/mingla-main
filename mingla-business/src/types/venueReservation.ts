@@ -373,6 +373,8 @@ export interface Reservation {
   venueId?: string;
   placePoolId: string | null;
   tableId: string | null;
+  /** Other tables of a group booking (#3729); absent means none. */
+  joinedTableIds?: readonly string[];
   /** Slot start, UTC ISO. */
   reservedFor: string;
   partySize: number;

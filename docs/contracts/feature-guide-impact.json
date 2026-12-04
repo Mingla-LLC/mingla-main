@@ -4452,7 +4452,8 @@
         "packages/brand-rendering/venueFloor/guestTablePick.ts",
         "packages/brand-rendering/venueFloor/guestTableRead.ts",
         "packages/brand-rendering/venueTableErrorCopy.ts",
-        "mingla-business/src/components/venue/offers/waitlistCopy.ts"
+        "mingla-business/src/components/venue/offers/waitlistCopy.ts",
+        "mingla-business/src/hooks/useVenueReservations.ts"
       ]
     },
     {

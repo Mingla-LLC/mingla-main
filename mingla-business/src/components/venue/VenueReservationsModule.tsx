@@ -56,6 +56,10 @@ import {
   tableSlotsAt,
   venueMinuteOfDay,
 } from "./reservationTableSlots";
+import {
+  reservationTableIds,
+  reservationTablesLabel,
+} from "./features/floor/floorModel";
 import { ReservationCard } from "./ReservationCard";
 import type { FocusableReservationEntry } from "./ReservationCard";
 import { ReservationCreateSheet } from "./ReservationCreateSheet";
@@ -260,14 +264,21 @@ export function VenueReservationsModule({
   }, [tablesQuery.data]);
 
   const tableDisplayFor = useCallback(
-    (reservation: Reservation): string | null => {
-      if (reservation.tableId === null) return null;
-      if (tablesQuery.isLoading) return "Loading table…";
-      if (tablesQuery.isError) return "Table unavailable";
-      const tableName = tableNameById.get(reservation.tableId);
-      return tableName === undefined
-        ? "Table unavailable"
-        : `Table ${tableName}`;
+    (reservation: Reservation): { text: string; a11y: string } | null => {
+      const ids = reservationTableIds(reservation);
+      if (ids.length === 0) return null;
+      const unavailable = { text: "Table unavailable", a11y: "Table unavailable" };
+      if (tablesQuery.isLoading) {
+        return { text: "Loading table…", a11y: "Loading table…" };
+      }
+      if (tablesQuery.isError) return unavailable;
+      const names: string[] = [];
+      for (const id of ids) {
+        const name = tableNameById.get(id);
+        if (name === undefined) return unavailable;
+        names.push(name);
+      }
+      return reservationTablesLabel(names, { max: 4 });
     },
     [tableNameById, tablesQuery.isError, tablesQuery.isLoading],
   );
@@ -750,10 +761,13 @@ export function VenueReservationsModule({
   }, []);
 
   const periodLabel = formatCalendarPeriod(effectiveAnchor, effectiveMode);
-  const selectedTableName =
-    selected?.tableId === null || selected?.tableId === undefined
-      ? null
-      : (tableNameById.get(selected.tableId) ?? null);
+  const selectedTableNames: string[] =
+    selected === null || selected === undefined
+      ? []
+      : reservationTableIds(selected).flatMap((id) => {
+          const name = tableNameById.get(id);
+          return name === undefined ? [] : [name];
+        });
 
   // R4J-N20 — the heading, toolbar, view switch and banners. Either fixed
   // above the scroll owner (default) or inside it (`chromeScrollsWithList`).
@@ -1045,7 +1059,7 @@ export function VenueReservationsModule({
         visible={selected !== null}
         onClose={closeDetail}
         reservation={selected}
-        tableName={selectedTableName}
+        tableNames={selectedTableNames}
         timeZone={resolvedZone.timeZone}
         onAction={handleAction}
         acting={transition.isPending}

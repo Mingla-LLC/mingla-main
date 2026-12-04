@@ -181,7 +181,7 @@ function sheet(reservation: Reservation, props: Partial<React.ComponentProps<typ
       visible
       onClose={() => undefined}
       reservation={reservation}
-      tableName={null}
+      tableNames={[]}
       timeZone="Africa/Lagos"
       onAction={() => undefined}
       acting={false}
