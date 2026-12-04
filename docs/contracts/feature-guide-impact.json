@@ -4076,7 +4076,17 @@
         "supabase/functions/_shared/vatCountryGuard.ts",
         "supabase/migrations/20280701004389_issue_4389_brand_setup.sql",
         "supabase/migrations/20280701104389_issue_4389_ari_brand_operation.sql",
-        "mingla-business/src/components/brand/BrandProfileView.tsx"
+        "mingla-business/src/components/brand/BrandProfileView.tsx",
+        "mingla-business/src/components/brand/BrandCustomLinkSheet.tsx",
+        "mingla-business/src/components/brand/BrandCustomLinksSection.tsx",
+        "mingla-business/src/components/brand/brandCustomLinkTap.ts",
+        "packages/brand-rendering/CustomLinksBlock.tsx",
+        "packages/brand-rendering/customLinkIcons.tsx",
+        "packages/brand-rendering/customLinkLimits.ts",
+        "packages/brand-rendering/customLinks.ts",
+        "packages/brand-rendering/customLinksLoader.ts",
+        "packages/brand-rendering/types.ts",
+        "supabase/migrations/20290101104737_issue_4737_brand_custom_links_check.sql"
       ]
     },
     {
