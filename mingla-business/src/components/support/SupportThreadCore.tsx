@@ -28,6 +28,7 @@ import {
   Image,
   Platform,
   Pressable,
+  ScrollView as ManageScrollView,
   StyleSheet,
   Text,
   View,
@@ -73,7 +74,6 @@ import type { HostChatOutboxItem } from "../hostChat/hostChatOutbox";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { SupportImageStrip, SupportImageViewer } from "./SupportMedia";
 import { pickSupportImages, SupportPhotoAccessError } from "./supportImagePicker";
-import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useOpenAfterSheetGone } from "./useOpenAfterSheetGone";
 import {
   MAX_SUPPORT_IMAGES,
@@ -838,7 +838,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
       {staffMode && ticket !== null ? (
         <Sheet visible={manageOpen} onClose={() => { handAfterManage.cancel(); setManageOpen(false); }} onDismissed={handAfterManage.onDismissed} snapPoint={0.75} testID="support-manage-sheet">
-          <ScrollView style={styles.manageScroll} contentContainerStyle={styles.manage} showsVerticalScrollIndicator={false} testID="support-manage-scroll">
+          <ManageScrollView style={styles.manageScroll} contentContainerStyle={styles.manage} showsVerticalScrollIndicator={false} testID="support-manage-scroll">
             <Text style={styles.manageTitle} accessibilityRole="header">Manage</Text>
             <Text style={styles.manageLabel}>
               {claimBar === "mine" ? "You have this" : claimBar === "claim" ? "Nobody has this yet" : heldByWords(data?.holderName)}
@@ -873,7 +873,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                 testID="support-manage-hand"
               />
             ) : null}
-          </ScrollView>
+          </ManageScrollView>
         </Sheet>
       ) : null}
       {canHand && ticket !== null ? (

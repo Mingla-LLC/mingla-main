@@ -17,11 +17,13 @@ describe("#4734 Manage sheet is scrollable", () => {
     expect(open).toMatch(/snapPoint=\{0\.75\}/);
     expect(open).not.toMatch(/snapPoint="half"/);
   });
-  test("body is a SmartScrollView ScrollView holding every action", () => {
-    expect(core).toMatch(/import \{ ScrollView \} from "\.\.\/\.\.\/wrappers\/SmartScrollView"/);
-    expect(manage).toMatch(/<ScrollView[^>]*contentContainerStyle=\{styles\.manage\}/);
+  test("body is a react-native ScrollView holding every action", () => {
+    const rn = core.slice(core.indexOf("import {\n  ActivityIndicator"), core.indexOf('from "react-native"'));
+    expect(rn).toMatch(/\bScrollView as ManageScrollView\b/);
+    expect(core).not.toMatch(/from "[^"]*SmartScrollView"/);
+    expect(manage).toMatch(/<ManageScrollView[^>]*contentContainerStyle=\{styles\.manage\}/);
     expect(manage).toContain('label="Claim"');
     expect(manage).toContain('testID="support-manage-hand"');
-    expect(manage.indexOf("</ScrollView>")).toBeGreaterThan(manage.indexOf('testID="support-manage-hand"'));
+    expect(manage.indexOf("</ManageScrollView>")).toBeGreaterThan(manage.indexOf('testID="support-manage-hand"'));
   });
 });
