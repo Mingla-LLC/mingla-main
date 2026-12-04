@@ -294,20 +294,25 @@ BEGIN
     CONTINUE WHEN NOT FOUND;
     v_cases := v_cases + 1;
     v_old := GREATEST(public.t4490_old_remaining(a1, v_slot, v_party), 0);
+    -- #3729 (D-8): with every fitting table taken, a time still opens (1 left)
+    -- when a group of guest-pickable tables could seat the party.
+    IF v_old = 0 AND public.issue_3729_group_could_open(a1, v_slot, v_party) THEN
+      v_old := 1;
+    END IF;
     IF v_new <> v_old THEN
       v_mism := v_mism + 1;
       RAISE NOTICE 'mismatch % party % new % old %', v_slot, v_party, v_new, v_old;
     END IF;
     -- The map has a free (or free but not pickable) option exactly when the slot is open.
     SELECT EXISTS (SELECT 1 FROM public.pg_venue_available_tables(a1, public.t4490_day(), v_party, v_slot) t
-                   WHERE t.status IN ('free', 'not_pickable')) INTO v_free;
+                   WHERE t.status IN ('free', 'not_pickable', 'combine')) INTO v_free;
     IF v_free = v_full THEN
       v_map_mism := v_map_mism + 1;
       RAISE NOTICE 'map mismatch % party % full % mapfree %', v_slot, v_party, v_full, v_free;
     END IF;
   END LOOP;
   PERFORM public.t4490_ok(v_cases >= 40 AND v_mism = 0,
-    format('T-3a slots equal the old count in %s random cases (party 1-4, which no join serves)', v_cases));
+    format('T-3a slots equal the old count (plus a table group when every fitting table is taken, #3729) in %s random cases (party 1-4, which no join serves)', v_cases));
   PERFORM public.t4490_ok(v_map_mism = 0, format('T-3b the table map and the slot list agree in %s random cases', v_cases));
   PERFORM public.t4490_ok((SELECT count(*) FROM public.pg_venue_available_slots(public.t4490_day(), 7, a1, NULL, public.t4490_id('amber'))) = 0
                           AND (SELECT count(*) FROM public.pg_venue_available_slots(public.t4490_day(), 7, a1, NULL, public.t4490_id('dining'))) > 0,
@@ -330,13 +335,19 @@ BEGIN
                            WHERE t.option_kind = 'join') = 'free',
     'T-4b the map shows the B1 + B2 pair free for 8');
   v_r := public.t4490_res(public.t4490_at('12:30'), 2, public.t4490_id('b1'), 'r-b1-1230');
-  PERFORM public.t4490_ok(NOT EXISTS (SELECT 1 FROM public.pg_venue_available_slots(public.t4490_day(), 8, a1) s
-                                      WHERE s.slot_start_utc = v_slot AND NOT s.is_full),
-    'T-4c B1 busy from 12:30 -> no time at 13:00 for 8 (the pair needs both)');
+  -- #3729 (D-8): the time can still open for a table group the guest picks,
+  -- but never for a booking without a pick (the pair needs both).
+  PERFORM public.t4490_ok(NOT public.issue_3729_seat_without_pick(a1, v_slot, 8)
+      AND (NOT EXISTS (SELECT 1 FROM public.pg_venue_available_slots(public.t4490_day(), 8, a1) s
+                       WHERE s.slot_start_utc = v_slot AND NOT s.is_full))
+          = NOT public.issue_3729_group_could_open(a1, v_slot, 8),
+    'T-4c B1 busy from 12:30 -> no table or pair for 8 at 13:00 (only a picked table group opens it)');
   PERFORM public.t4490_ok((SELECT t.status FROM public.pg_venue_available_tables(a1, public.t4490_day(), 8, v_slot) t
                            WHERE t.option_kind = 'join') = 'taken', 'T-4d the pair shows taken on the map');
-  PERFORM public.t4490_ok(NOT EXISTS (SELECT 1 FROM public.pg_venue_available_slots(public.t4490_day(), 9, a1)),
-    'T-4e 9 guests: no table or pair seats them -> no times');
+  PERFORM public.t4490_ok(NOT public.issue_4490_tables_could_seat(a1, 9)
+      AND EXISTS (SELECT 1 FROM public.pg_venue_available_slots(public.t4490_day(), 9, a1))
+          = public.issue_3729_group_could_seat(a1, 9),
+    'T-4e 9 guests: no table or pair seats them -> times only for a table group (#3729)');
   UPDATE public.reservations SET status = 'cancelled_by_venue' WHERE id = v_r;
 END
 $t4$;

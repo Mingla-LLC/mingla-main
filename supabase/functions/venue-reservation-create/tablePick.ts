@@ -28,38 +28,72 @@ export function tableHoldCharge(raw: unknown): {
   };
 }
 
-export async function tablePickStatus(
+/** #3729: a guest may pick up to 100 tables (the party size is the real bound). */
+export const TABLE_IDS_MAX = 100;
+
+const UUID_SHAPE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * #3729 — the body's `tableIds`: absent/null → [], else 1..100 uuids,
+ * lower-cased and de-duplicated in the order given (the first table is the
+ * booking's table). Anything else is `table_ids_invalid`.
+ */
+export function parseTableIds(
+  raw: unknown,
+): { ids: string[]; error: "table_ids_invalid" | null } {
+  if (raw === undefined || raw === null) return { ids: [], error: null };
+  if (
+    !Array.isArray(raw) || raw.length < 1 || raw.length > TABLE_IDS_MAX ||
+    raw.some((id) => typeof id !== "string" || !UUID_SHAPE.test(id))
+  ) {
+    return { ids: [], error: "table_ids_invalid" };
+  }
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const id of raw as string[]) {
+    const lower = id.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    ids.push(lower);
+  }
+  return { ids, error: null };
+}
+
+const PICK_CODES = [
+  "table_taken",
+  "table_not_pickable",
+  "table_pick_unavailable",
+  "table_not_fit",
+  "table_not_found",
+] as const;
+export type TablePickCode = typeof PICK_CODES[number];
+
+/**
+ * #3729 — the pick (one table, a preset pair or a table group) checked by the
+ * database's own rule: a dry run of `issue_4490_resolve_table_pick` (the same
+ * function the writer runs under the table lock), so the edge and the
+ * database never disagree. "free" when it would book.
+ */
+export async function tablePickCheck(
   supabase: RpcClient,
   venueId: string,
   reservedForIso: string,
   partySize: number,
   tableIds: string[],
-): Promise<string> {
-  const wanted = [...tableIds].sort().join(",");
-  const baseDate = new Date(reservedForIso);
-  let sawMap = false;
-  for (const deltaDays of [0, -1, 1]) {
-    const d = new Date(baseDate.getTime() + deltaDays * 86400000);
-    const { data, error } = await supabase.rpc("pg_venue_available_tables", {
-      p_venue_id: venueId,
-      p_date: d.toISOString().slice(0, 10),
-      p_party_size: partySize,
-      p_slot_start: reservedForIso,
-    });
-    if (error !== null || !Array.isArray(data)) continue;
-    if (data.length > 0) sawMap = true;
-    for (const row of data as Array<Record<string, unknown>>) {
-      const ids = Array.isArray(row.table_ids)
-        ? (row.table_ids as string[]).map((x) => String(x).toLowerCase())
-          .sort().join(",")
-        : "";
-      if (ids !== wanted) continue;
-      const status = String(row.status ?? "");
-      if (status === "free") return "free";
-      if (status === "taken") return "table_taken";
-      if (status === "not_pickable") return "table_not_pickable";
-      return "table_not_fit";
-    }
+): Promise<"free" | TablePickCode> {
+  const { data, error } = await supabase.rpc("issue_4490_resolve_table_pick", {
+    p_venue_id: venueId,
+    p_reserved_for: reservedForIso,
+    p_party_size: partySize,
+    p_table_ids: tableIds,
+  });
+  if (error !== null) {
+    const msg = String((error as { message?: unknown }).message ?? "");
+    const code = PICK_CODES.find((c) => msg.includes(c));
+    if (code !== undefined) return code;
+    console.error("[venue-reservation-create] table pick check failed", error);
+    return "table_pick_unavailable";
   }
-  return sawMap ? "table_not_fit" : "table_pick_unavailable";
+  return Array.isArray(data) && data.length > 0 ? "free" : "table_not_fit";
 }
