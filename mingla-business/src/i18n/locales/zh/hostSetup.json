@@ -179,7 +179,10 @@
       "previewErrorTitle": "无法加载详情",
       "previewErrorBody": "你仍可继续，但不会显示数量。",
       "bankPayouts": "银行打款",
-      "bankPayoutsSwitchedOff": "将被关闭"
+      "bankPayoutsSwitchedOff": "将被关闭",
+      "paymentCloseTitle": "这也会永久关闭该品牌的收款账户。",
+      "paymentCloseBody": "打款将停止，之后也无法重新开通该账户。尚未打款的资金必须先到达你的银行账户。如需再次销售，需要从头设置打款。",
+      "authNotReady": "无法确认你已登录。没有删除任何内容。请重试。"
     },
     "onboard": {
       "title": "连接你的银行",

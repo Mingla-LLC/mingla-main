@@ -179,7 +179,10 @@
       "previewErrorTitle": "詳細を読み込めませんでした",
       "previewErrorBody": "このまま続けられますが、件数は表示されません。",
       "bankPayouts": "銀行への入金",
-      "bankPayoutsSwitchedOff": "停止されます"
+      "bankPayoutsSwitchedOff": "停止されます",
+      "paymentCloseTitle": "このブランドの支払いアカウントも完全に閉鎖されます。",
+      "paymentCloseBody": "支払いは停止し、後でアカウントを再開することはできません。まだ支払われていないお金は、先に銀行口座に届く必要があります。再び販売するには、支払いを最初から設定し直す必要があります。",
+      "authNotReady": "サインインを確認できませんでした。何も削除されていません。もう一度お試しください。"
     },
     "onboard": {
       "title": "銀行を連携する",

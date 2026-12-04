@@ -179,7 +179,10 @@
       "previewErrorTitle": "Nie udało się wczytać szczegółów",
       "previewErrorBody": "Możesz kontynuować, ale liczby nie będą widoczne.",
       "bankPayouts": "Wypłaty na konto",
-      "bankPayoutsSwitchedOff": "Zostaną wyłączone"
+      "bankPayoutsSwitchedOff": "Zostaną wyłączone",
+      "paymentCloseTitle": "To także na zawsze zamyka konto płatności tej marki.",
+      "paymentCloseBody": "Wypłaty się zatrzymają i nie będzie można później ponownie otworzyć konta. Pieniądze, które nie zostały jeszcze wypłacone, muszą najpierw trafić na Twoje konto bankowe. Aby znów sprzedawać, trzeba będzie skonfigurować wypłaty od nowa.",
+      "authNotReady": "Nie udało się potwierdzić, że jesteś zalogowany. Nic nie zostało usunięte. Spróbuj ponownie."
     },
     "onboard": {
       "title": "Połącz swój bank",

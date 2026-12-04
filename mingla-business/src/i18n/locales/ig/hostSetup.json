@@ -179,7 +179,10 @@
       "previewErrorTitle": "Enweghị ike ibunye nkọwa",
       "previewErrorBody": "Ị ka nwere ike ịga n'ihu, mana agaghị egosi ọnụọgụ.",
       "bankPayouts": "Ịkwụ ụgwọ n'ụlọ akụ",
-      "bankPayoutsSwitchedOff": "A ga-agbanyụ ya"
+      "bankPayoutsSwitchedOff": "A ga-agbanyụ ya",
+      "paymentCloseTitle": "Nke a ga-emechikwa akaụntụ ịkwụ ụgwọ nke brand a ruo mgbe ebighi ebi.",
+      "paymentCloseBody": "Ịkwụ ego ga-akwụsị, ị gaghị enwe ike imeghe akaụntụ ahụ ọzọ. Ego ọ bụla a na-akwụbeghị ga-eru n'ụlọ akụ gị mbụ. Iji ree ọzọ, ị ga-edozi ịkwụ ego site na mmalite.",
+      "authNotReady": "Anyị enweghị ike ịkwado na ị banyere. Ọ dịghị ihe ehichapụrụ. Nwaa ọzọ."
     },
     "onboard": {
       "title": "Jikọọ akụ gị",

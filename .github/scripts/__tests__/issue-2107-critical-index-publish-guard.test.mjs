@@ -92,6 +92,8 @@ function sandbox(app, criticalFileContent) {
   };
   copy(`${app}/scripts/ota/publish-production-ota.sh`);
   copy("scripts/ota/verify-published-manifest.mjs");
+  // #4736 — the business wrapper also reads the served index (floor check).
+  copy("scripts/ota/served-critical-index.mjs");
   for (const file of APPS[app].configFiles) copy(`${app}/${file}`);
   if (criticalFileContent !== null) {
     fs.writeFileSync(path.join(root, app, "update-critical-index.json"), criticalFileContent);
@@ -99,7 +101,18 @@ function sandbox(app, criticalFileContent) {
   return root;
 }
 
-function drive(app, criticalFileContent) {
+/**
+ * #4736 — the served manifest the floor check reads, from a fixture file (the
+ * served-critical-index.mjs test seam) so this suite never calls the network.
+ */
+function servedFixture(index) {
+  const file = path.join(scratch, `served-${index}.json`);
+  const manifest = JSON.stringify({ extra: { eas: {}, expoClient: { extra: { criticalIndex: index } } } });
+  fs.writeFileSync(file, JSON.stringify({ status: 200, contentType: "application/expo+json", rawBody: manifest }));
+  return file;
+}
+
+function drive(app, criticalFileContent, servedIndex = 0) {
   const root = sandbox(app, criticalFileContent);
   const r = spawnSync(
     BASH,
@@ -112,6 +125,7 @@ function drive(app, criticalFileContent) {
         STUB_ENVLIST: APPS[app].env,
         STUB_VALUES: APPS[app].values,
         EAS_BUILD_PROFILE: "",
+        MINGLA_OTA_SERVED_RESPONSE_FILE: servedFixture(servedIndex),
       },
     },
   );
@@ -154,4 +168,24 @@ test("#2107 B1 — both app configs emit the counter into extra (so every build 
     assert.match(source, /criticalIndex: readCriticalIndex\(\)/, `${app}/app.config.js must emit extra.criticalIndex`);
     assert.match(source, /require\("\.\/update-critical-index\.json"\)/, `${app}/app.config.js must read the committed counter`);
   }
+});
+
+// MINGLA-INVARIANT: I-4736-OTA-CRITICAL-INDEX-FLOOR | issue #4736 | The business production OTA wrapper refuses to publish a criticalIndex lower than the one production already serves for that runtime and platform.
+test("#4736 floor — a counter lower than the served one never reaches the publish step; equal or higher does", () => {
+  const app = "mingla-business";
+  const low = drive(app, '{ "criticalIndex": 0 }', 6);
+  assert.notEqual(low.code, 0, low.out);
+  assert.match(low.out, /ABORT \[#4736 critical-index floor\].*0 is LOWER than the 6/, low.out);
+  assert.doesNotMatch(low.out, /NEVER PUBLISHES/, low.out);
+  const equal = drive(app, '{ "criticalIndex": 6 }', 6);
+  assert.match(equal.out, /NON-CRITICAL publish \(local 6 = served 6\)/, equal.out);
+  assert.match(equal.out, /NEVER PUBLISHES/, equal.out);
+  const higher = drive(app, '{ "criticalIndex": 7 }', 6);
+  assert.match(higher.out, /CRITICAL publish \(local 7 > served 6\)/, higher.out);
+  assert.match(higher.out, /NEVER PUBLISHES/, higher.out);
+});
+
+test("#4736 floor — the committed business counter is not below the highest index served on runtime 1.3.1 (6)", () => {
+  const committed = JSON.parse(fs.readFileSync(path.join(repoRoot, "mingla-business", "update-critical-index.json"), "utf8"));
+  assert.ok(committed.criticalIndex >= 6, `mingla-business criticalIndex is ${committed.criticalIndex}; phones on 1.3.1 already run 6`);
 });

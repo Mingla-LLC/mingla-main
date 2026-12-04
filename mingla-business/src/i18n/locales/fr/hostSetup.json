@@ -179,7 +179,10 @@
       "previewErrorTitle": "Impossible de charger les détails",
       "previewErrorBody": "Tu peux continuer, mais les chiffres ne s'affichent pas.",
       "bankPayouts": "Versements bancaires",
-      "bankPayoutsSwitchedOff": "Seront désactivés"
+      "bankPayoutsSwitchedOff": "Seront désactivés",
+      "paymentCloseTitle": "Cela ferme aussi définitivement le compte de paiement de cette marque.",
+      "paymentCloseBody": "Les versements s'arrêtent et tu ne pourras pas rouvrir le compte plus tard. L'argent pas encore versé doit d'abord arriver sur ton compte bancaire. Pour vendre à nouveau, il faudra reconfigurer les versements de zéro.",
+      "authNotReady": "Nous n'avons pas pu confirmer que tu es connecté. Rien n'a été supprimé. Réessaie."
     },
     "onboard": {
       "title": "Connectez votre banque",

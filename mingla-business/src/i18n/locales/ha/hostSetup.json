@@ -179,7 +179,10 @@
       "previewErrorTitle": "An kasa loda bayanai",
       "previewErrorBody": "Za ka iya ci gaba, amma ba za a nuna lambobin ba.",
       "bankPayouts": "Biyan kuɗi zuwa banki",
-      "bankPayoutsSwitchedOff": "Za a kashe su"
+      "bankPayoutsSwitchedOff": "Za a kashe su",
+      "paymentCloseTitle": "Wannan zai kuma rufe asusun biyan kuɗi na wannan alama har abada.",
+      "paymentCloseBody": "Biyan kuɗi zai tsaya kuma ba za ka iya sake buɗe asusun ba daga baya. Duk kuɗin da ba a biya ba tukuna dole ya isa bankinka da farko. Don sake sayarwa, sai ka saita biyan kuɗi daga farko.",
+      "authNotReady": "Ba mu iya tabbatar da cewa ka shiga ba. Ba a goge komai ba. Sake gwadawa."
     },
     "onboard": {
       "title": "Haɗa bankinka",
