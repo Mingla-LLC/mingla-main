@@ -154,7 +154,7 @@ import { glass } from "../../constants/designSystem";
 import { hueFromId } from "../../utils/hueFromId";
 import {
   applyFreshExperienceOptions,
-  cartTicketsWithPageAddOns,
+  ticketsWithPageAddOns,
 } from "./freshExperienceOptions";
 import type { BusinessEventCard } from "../../types/mergedDiscover";
 import { CircleAlert } from "lucide-react-native";
@@ -1339,7 +1339,7 @@ export default function ConsumerExperienceDetailScreen({
   }
   // issue #3281 — the cart sheet's own ticket read has no add-ons; hand it the
   // page's, or every add-on picked on the page is dropped at checkout.
-  const cartExtrasTickets = cartTicketsWithPageAddOns(ticketsQuery.data, offeringData);
+  const cartExtrasTickets = ticketsWithPageAddOns(ticketsQuery.data, offeringData);
   const offeringBrand = buildExperienceOfferingBrandFromSeed(seed);
   // #4111 Wave D (D6) — Follow + Message; Message opens the sheet with this
   // experience picked.

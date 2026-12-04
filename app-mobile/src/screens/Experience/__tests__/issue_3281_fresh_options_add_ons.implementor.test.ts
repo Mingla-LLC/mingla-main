@@ -11,7 +11,7 @@ import { join } from "path";
 
 import {
   applyFreshExperienceOptions,
-  cartTicketsWithPageAddOns,
+  ticketsWithPageAddOns,
   toExperienceOfferingTicket,
 } from "../freshExperienceOptions";
 import {
@@ -105,7 +105,7 @@ describe("#3281 Explorer experience options keep their add-ons", () => {
 // issue #3281 — an add-on picked on the experience page was dropped at
 // checkout: the cart sheet's own ticket read carries no add-ons, so
 // fitExtrasToLine found nothing to match and capped the pick to 0.
-// FAILS-ON-REVERT: drop cartTicketsWithPageAddOns (B-1 keeps nothing) or stop
+// FAILS-ON-REVERT: drop ticketsWithPageAddOns (B-1 keeps nothing) or stop
 // passing its result to the sheet (B-3).
 describe("#3281 Explorer experience: page add-on picks reach the cart", () => {
   const dinner = [
@@ -127,7 +127,7 @@ describe("#3281 Explorer experience: page add-on picks reach the cart", () => {
   const pick = [{ addOnId: "dinner", quantity: 1 }];
 
   test("B-1 the sheet's quote keeps a Dinner picked on the page", () => {
-    const withExtras = cartTicketsWithPageAddOns(sheetTickets, pageData());
+    const withExtras = ticketsWithPageAddOns(sheetTickets, pageData());
     const adult = withExtras?.find((t) => t.id === "adult");
     const extras = parsePublicTicketExtras(adult?.buyerExtras);
     expect(fitExtrasToLine(pick, extras, 1, [])).toEqual(pick);
@@ -136,17 +136,17 @@ describe("#3281 Explorer experience: page add-on picks reach the cart", () => {
   });
   test("B-2 no page add-ons, no sheet tickets, or a ticket that already has its own: left alone", () => {
     const bare = seedData();
-    expect(cartTicketsWithPageAddOns(sheetTickets, bare)).toBeUndefined();
-    expect(cartTicketsWithPageAddOns(undefined, pageData())).toBeUndefined();
-    expect(cartTicketsWithPageAddOns([], pageData())).toBeUndefined();
+    expect(ticketsWithPageAddOns(sheetTickets, bare)).toBeUndefined();
+    expect(ticketsWithPageAddOns(undefined, pageData())).toBeUndefined();
+    expect(ticketsWithPageAddOns([], pageData())).toBeUndefined();
     const own = [{ id: "adult", buyerExtras: ["own"] }];
-    expect(cartTicketsWithPageAddOns(own, pageData())?.[0].buyerExtras).toEqual(["own"]);
-    const other = cartTicketsWithPageAddOns([{ id: "someone-else" }], pageData());
+    expect(ticketsWithPageAddOns(own, pageData())?.[0].buyerExtras).toEqual(["own"]);
+    const other = ticketsWithPageAddOns([{ id: "someone-else" }], pageData());
     expect(other?.[0].buyerExtras).toBeUndefined();
   });
   test("B-3 the experience screen hands the sheet those tickets", () => {
     const src = readFileSync(join(__dirname, "../ConsumerExperienceDetailScreen.tsx"), "utf8");
-    expect(src).toMatch(/cartTicketsWithPageAddOns\(ticketsQuery\.data, offeringData\)/);
+    expect(src).toMatch(/ticketsWithPageAddOns\(ticketsQuery\.data, offeringData\)/);
     expect(src).toMatch(/extrasTickets=\{cartExtrasTickets\}/);
   });
 });

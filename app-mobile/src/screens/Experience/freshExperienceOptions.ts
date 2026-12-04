@@ -75,7 +75,7 @@ export function applyFreshExperienceOptions(
  * `extrasTickets`, the same way the event screen passes its bundle's tickets.
  * Returns undefined when no ticket has add-ons, so the sheet keeps its own read.
  */
-export function cartTicketsWithPageAddOns<T extends { id: string; buyerExtras?: unknown }>(
+export function ticketsWithPageAddOns<T extends { id: string; buyerExtras?: unknown }>(
   tickets: readonly T[] | undefined,
   data: Pick<ExperienceOfferingData, "options" | "ticket">,
 ): T[] | undefined {
