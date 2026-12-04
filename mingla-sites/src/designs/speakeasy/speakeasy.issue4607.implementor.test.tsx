@@ -1,7 +1,8 @@
+// MINGLA-INVARIANT: I-SITES-SPEAKEASY-MOTION-CSS-ONLY | issue #4607 | Speakeasy's slideshow, Ken Burns drift and gold dust are CSS only: every animation sits under prefers-reduced-motion: no-preference AND the page's data-motion="on" (Save-Data and motion: none turn it off); at rest the first picture shows, still; no script ships for it.
 /*
  * #4607 C.2 — the Speakeasy design (the implementor's regression suite).
  *
- * MINGLA-INVARIANT: I-SITES-SPEAKEASY-MOTION-CSS-ONLY | issue #4607 | Speakeasy's slideshow, Ken Burns drift and gold dust are CSS only: every animation sits under prefers-reduced-motion: no-preference AND the page's data-motion="on" (Save-Data and motion: none turn it off); at rest the first picture shows, still; no script ships for it.
+ * Invariant I-SITES-SPEAKEASY-MOTION-CSS-ONLY is declared on the first line of this file.
  *
  * - SC-D1 parity: the key has a renderer, its own immutable stylesheet, Studio enum values (design and every
  *   layout, live and version tables) and Core's list; Ari's frozen declarations still name atelier and voyage only.

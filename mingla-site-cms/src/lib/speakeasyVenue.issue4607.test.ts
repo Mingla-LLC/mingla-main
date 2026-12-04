@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-SITES-WEBSITE-NO-ORDERING-BY-DEFAULT | issue #4607 | Every menu a new composition writes has menu_board.ordering set to off, on every design: website ordering starts only from the table QR, never by default.
 /*
  * #4607 — Studio's half of venue sites and the Speakeasy design:
  *   - composer v2: a bar on Speakeasy gets the Speakeasy Home (slideshow with

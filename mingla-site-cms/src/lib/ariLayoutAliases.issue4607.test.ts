@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-SITES-ARI-CAN-PLACE-MENU-AND-GALLERY | issue #4607 | For each of the 12 designs, every menu and gallery layout Ari can name resolves to a layout the design draws and passes Studio's per-design check.
 /*
  * #4607 rework 1 — a menu and a gallery Ari places land on every design.
  * Ari's frozen #3355 declarations name only the generic layouts (menu
