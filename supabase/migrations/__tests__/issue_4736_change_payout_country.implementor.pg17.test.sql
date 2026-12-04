@@ -1,5 +1,5 @@
 -- Issue #4736 S4 — change a brand's bank country until details are submitted
--- (20290101064736_issue_4736_change_payout_country.sql), on the fully replayed
+-- (20290101114736_issue_4736_change_payout_country.sql), on the fully replayed
 -- PG17 schema.
 -- MINGLA-INVARIANT: I-4736-COUNTRY-CHANGE-BEFORE-SUBMIT | issue #4736 | issue_4736_change_payout_country_internal (service role, brand owner only) changes brands.payout_country only while nothing was submitted: no Paystack subaccount or recipient in use, no payouts row, and any attached payment account is the one the caller deleted, with charges and payouts off and no revenue rows; it detaches that account and clears the setup window. A direct UPDATE stays locked.
 --
@@ -28,7 +28,7 @@
 --       mark about another account never counts, and the pre-check then sees
 --       the new live account as attached and NOT deleted
 --
--- FAILS-ON-REVERT: replay without 20290101064736 -> the function is missing and
+-- FAILS-ON-REVERT: replay without 20290101114736 -> the function is missing and
 -- T1 stops; dropping any refusal in the function fails T7; dropping the
 -- payments_setup_started_at clear fails T4 (payments_setup_in_progress).
 --

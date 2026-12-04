@@ -19,6 +19,7 @@ export type {
   PublicBrandLinks,
   PublicBrandOfferingSection,
   PublicBrandPageProps,
+  PublicBrandTab,
   PublicBrandTicket,
   PublicBrandTrip,
   PublicBrandUpcoming,
@@ -28,3 +29,15 @@ export type {
   PublicMenuItem,
   PublicVenueDetail,
 } from "./types";
+// #4737 — types only. The rules and the link row live in the links feature's
+// lazy chunk (customLinksLoader.ts); a value re-export here would put them in
+// every importer of this barrel (the business-web boot chunk, #4737 P1-1).
+export type {
+  CustomLink,
+  CustomLinkIconKind,
+  CustomLinkSocialPlatform,
+  CustomLinkTapProps,
+  CustomLinkUrlError,
+  CustomLinkUrlResult,
+} from "./customLinks";
+export type { CustomLinksModule } from "./customLinksLoader";

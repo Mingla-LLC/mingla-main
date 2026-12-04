@@ -13,7 +13,7 @@
 --
 -- Filename: the spec named 2028120304736; the prefix must be strictly newer
 -- than origin/main's head (20290101033281) and every sibling worktree's
--- (20290101054737), so it is 20290101064736.
+-- (20290101054737), so it is 20290101114736.
 --
 -- #4736 rework 3 (review finding 1): the owner rule is the SAME gate the edge
 -- function uses (biz_can_mutate_payouts_for_brand, so invited brand owners

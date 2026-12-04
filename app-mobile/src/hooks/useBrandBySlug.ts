@@ -20,6 +20,9 @@ import type {
   PublicBrandVenueSummary,
   PublicMenuGroup,
 } from "@mingla/brand-rendering";
+// #4737 — deep import of the pure rules module (no React): the socials,
+// website and the brand's own links, read the same way the Host app reads them.
+import { readPublicBrandLinks } from "@mingla/brand-rendering/customLinks";
 
 import { supabase } from "../services/supabase";
 import {
@@ -36,7 +39,7 @@ export const consumerBrandKeys = {
 export const consumerBrandEventUrl = (event: PublicBrandEvent): string =>
   `https://host.usemingla.com/e/${event.brandSlug}/${event.eventSlug}`;
 
-interface PublicBrandRow {
+export interface PublicBrandRow {
   id: string;
   slug: string;
   name: string;
@@ -201,8 +204,13 @@ const formatDateLine = (
   });
 };
 
-const mapBrand = (row: PublicBrandRow): PublicBrand => {
+// #4737 — exported for the Explorer mapping test.
+export const mapBrand = (row: PublicBrandRow): PublicBrand => {
   const { tagline, bio } = splitDescription(row.description);
+  // #4737 (Seth, 3 Dec 2026) — Explorer shows the socials, the website and
+  // the brand's own links, like buyer web and the Host app. Before this the
+  // row's social_links / custom_links were read and dropped.
+  const links = readPublicBrandLinks(row.social_links, row.custom_links);
   return {
     id: row.id,
     slug: row.slug,
@@ -214,6 +222,7 @@ const mapBrand = (row: PublicBrandRow): PublicBrand => {
     photo: row.profile_photo_url ?? undefined,
     tagline,
     bio,
+    ...(links !== undefined ? { links } : {}),
     contact: {
       ...(row.contact_email ? { email: row.contact_email } : {}),
       ...(row.contact_phone ? { phone: row.contact_phone } : {}),
