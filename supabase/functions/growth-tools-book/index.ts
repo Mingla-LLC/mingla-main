@@ -586,10 +586,14 @@ async function handleBook(
   // #4743: the day's cap hold, from the cap check until the Google event
   // exists. Released on every path that ends before the event (failBeforeEvent
   // and the finally below). Once the event exists the request never releases
-  // it: the booking row carries its id (cap_hold_id) and the insert trigger
-  // deletes it in the same transaction; with no row, it expires in 10 minutes,
-  // so the event still counts toward its day meanwhile.
+  // a saved hold: the booking row carries its id (cap_hold_id) and the insert
+  // trigger deletes it in the same transaction; with no row, it expires in 10
+  // minutes, so the event still counts toward its day meanwhile. A hold whose
+  // answer was lost ("unknown") may or may not exist, so the row cannot name
+  // it (the column may not exist yet either); it is released once the row is
+  // written, so the call is not counted twice for 10 minutes.
   let holdId: string | null = null;
+  let holdSaved = false;
   const releaseHold = async (): Promise<void> => {
     if (!holdId) return;
     const id = holdId;
@@ -699,7 +703,8 @@ async function handleBook(
     if (hold === "full") {
       return await failBeforeEvent(json({ error: "daily_cap_reached" }, 409));
     }
-    if (hold === "held") holdId = id;
+    if (hold === "held" || hold === "unknown") holdId = id;
+    holdSaved = hold === "held";
   }
   try {
     return await createBookedEvent();
@@ -758,8 +763,10 @@ async function handleBook(
       );
     }
     if (handoff) handoff.eventExists = true;
-    // #4743: the event exists, so the hold is no longer this request's to drop.
-    const capHoldId = holdId;
+    // #4743: the event exists, so the hold is no longer this request's to drop
+    // before the booking row is written.
+    const capHoldId = holdSaved ? holdId : null;
+    const unsureHoldId = holdSaved ? null : holdId;
     holdId = null;
     const ev = await res.json() as {
       id?: string;
@@ -800,6 +807,18 @@ async function handleBook(
       capHoldId,
     });
     const leadWrite = await recordBookingLead(leadRow, leadConfig);
+    // #4743: the row now counts the call, so a hold of unknown state can go.
+    if (unsureHoldId && leadWrite === "written") {
+      await releaseDayCapacity(unsureHoldId, capConfig());
+    }
+    const anyHold = capHoldId ?? unsureHoldId;
+    if (anyHold && leadWrite !== "written") {
+      console.error(
+        "[growth-tools-book] DAILY CAP: no booking row for this call; hold",
+        anyHold,
+        "expires in 10 minutes, then the call stops counting toward its day",
+      );
+    }
     if (handoff && leadWrite === "written") {
       await markBookingHandoffUsed(handoff.token, leadConfig);
     }

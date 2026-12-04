@@ -32,8 +32,9 @@
 --             and Seth both owning a card still leaves a watcher.
 --   CALENDAR  admin_calendar_calls rows carry assigned_name, assigned_to_me
 --             and assigned_at, never an email.
---   CONNECTOR list_calendar demos carry assigned (a name or Needs someone);
---             Creator and Local calls and cancelled demos carry none.
+--   CONNECTOR list_calendar's booked and moved Host demos carry assigned (a
+--             name or Needs someone); Creator and Local calls and cancelled or
+--             declined demos carry none.
 --   STAMP     Hand to with the assigned_at string Admin reads from
 --             admin_calendar_calls; a display name resolves, an ambiguous one
 --             is not a teammate.
@@ -624,12 +625,17 @@ $t$;
 
 -- ───────────────────────────── CALENDAR and CONNECTOR ─────────────────────────────
 do $t$
-declare v text; j jsonb; v_key text; v_b uuid; v_tao text := 'tao.d4743@test.local';
+declare v text; j jsonb; v_key text; v_b uuid; v_mv uuid; v_tao text := 'tao.d4743@test.local';
 begin
   v_b := pg_temp.booking('cal', now()::timestamp + interval '2 days', 'booked', 'host-demo', 'Cal Booker');
   perform pg_temp.person('tao', format('select public.admin_demo_pick_up(%L)::text', v_b));
   perform pg_temp.booking('cal_un', now()::timestamp + interval '2 days 1 hour', 'booked', 'host-demo', 'Unassigned Booker');
   perform pg_temp.booking('cal_off', now()::timestamp + interval '2 days 2 hours', 'cancelled', 'host-demo', 'Cancelled Booker');
+  -- A demo moved in Google Calendar is still live: it names who takes it.
+  v_mv := pg_temp.booking('cal_mv', now()::timestamp + interval '2 days 4 hours', 'moved', 'host-demo', 'Moved Booker');
+  perform pg_temp.person('kemi', format('select public.admin_demo_pick_up(%L)::text', v_mv));
+  perform pg_temp.booking('cal_mv_un', now()::timestamp + interval '2 days 5 hours', 'moved', 'host-demo', 'Moved Unassigned');
+  perform pg_temp.booking('cal_dec', now()::timestamp + interval '2 days 6 hours', 'declined', 'host-demo', 'Declined Booker');
   insert into public.book_call_leads (booking_key, audience, name, email, city, creator_makes, call_at, social_platform, social_url,
                                       booker_time_zone, scheduler_key, status)
   values ('slot:d4743-cal_cr', 'creator', 'Creator Booker', 'cal_cr@private-mail.ng', 'Lagos', 'video',
@@ -660,6 +666,12 @@ begin
     (select d->>'assigned' from jsonb_array_elements(j) d where d->>'id' = pg_temp.id('cal_un')::text), 'Needs someone');
   perform pg_temp.chk('CONNECTOR', 'a cancelled demo carries no assigned (no one can pick it up)',
     (select coalesce(d->>'assigned', 'null') from jsonb_array_elements(j) d where d->>'id' = pg_temp.id('cal_off')::text), 'null');
+  perform pg_temp.chk('CONNECTOR', 'a moved demo picked up by Kemi names her',
+    (select d->>'assigned' from jsonb_array_elements(j) d where d->>'id' = v_mv::text), public.ops_name('kemi.d4743@test.local'));
+  perform pg_temp.chk('CONNECTOR', 'a moved demo no one has says Needs someone',
+    (select d->>'assigned' from jsonb_array_elements(j) d where d->>'id' = pg_temp.id('cal_mv_un')::text), 'Needs someone');
+  perform pg_temp.chk('CONNECTOR', 'a declined demo carries no assigned',
+    (select coalesce(d->>'assigned', 'null') from jsonb_array_elements(j) d where d->>'id' = pg_temp.id('cal_dec')::text), 'null');
   perform pg_temp.chk('CONNECTOR', 'a Creator call carries no assigned',
     (select coalesce(d->>'assigned', 'null') from jsonb_array_elements(j) d
       where d->>'id' = (select id::text from public.book_call_leads where booking_key = 'slot:d4743-cal_cr')), 'null');

@@ -181,10 +181,11 @@ type Answer =
   | "empty"
   | "text"
   | "otherReason"
-  | "noReason";
+  | "noReason"
+  | "404";
 interface Stub {
   availability?: Record<string, unknown>;
-  dayMinutes?: Record<string, number> | Answer;
+  dayMinutes?: Record<string, number> | Answer | "hang";
   hold?: "held" | "full" | Answer;
   busy?: boolean;
   insert?: "ok" | "409" | "502" | "throw";
@@ -230,6 +231,10 @@ function answer(kind: Answer, ok: unknown): Promise<Response> {
       return Promise.resolve(Response.json({ ok: false, reason: "nope" }));
     case "noReason":
       return Promise.resolve(Response.json({ ok: false }));
+    case "404":
+      return Promise.resolve(
+        new Response('{"code":"PGRST202"}', { status: 404 }),
+      );
     default:
       return Promise.resolve(Response.json(ok));
   }
@@ -301,6 +306,14 @@ async function run(stub: Stub, body: Record<string, unknown>) {
     }
     if (url === `${SUPABASE}/rest/v1/rpc/booking_day_minutes`) {
       const dm = stub.dayMinutes ?? {};
+      if (dm === "hang") {
+        // Never answers; only the caller's own timeout ends the wait.
+        return new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          if (!signal) return; // no timeout: the test's own guard fails it
+          signal.addEventListener("abort", () => reject(signal.reason));
+        });
+      }
       return typeof dm === "string"
         ? answer(dm, {})
         : Promise.resolve(Response.json(dm));
@@ -460,6 +473,36 @@ Deno.test("#4743 slots: an unreadable day count shows every slot (fail open) and
   }
 });
 
+Deno.test("#4743 slots: a day count that never answers is given up after 2.5 s, and every slot shows", async () => {
+  const base = await run({ dayMinutes: {} }, {
+    action: "slots",
+    scheduler_key: "host-demo",
+  });
+  let guard: ReturnType<typeof setTimeout> | undefined;
+  const started = Date.now();
+  const r = await Promise.race([
+    run({ dayMinutes: "hang" }, {
+      action: "slots",
+      scheduler_key: "host-demo",
+    }),
+    new Promise<never>((_, reject) => {
+      guard = setTimeout(
+        () => reject(new Error("slots still waiting after 6 s")),
+        6_000,
+      );
+    }),
+  ]);
+  clearTimeout(guard);
+  const took = Date.now() - started;
+  assert(took >= 2_000 && took < 4_500, `took ${took} ms`);
+  assertEquals(r.status, 200);
+  assertEquals(r.body.slots.length, base.body.slots.length);
+  assertEquals(
+    r.errors.filter((e) => e.includes("DAILY CAP READ FAILED")).length,
+    1,
+  );
+});
+
 // ─────────────────────────── BOOK ───────────────────────────
 Deno.test("#4743 book: hold after free/busy, before the event; the booking row carries the hold id and nothing releases it", async () => {
   const r = await run({}, bookBody());
@@ -508,7 +551,7 @@ Deno.test("#4743 book: a full day is 409 daily_cap_reached before Google is aske
   assertEquals(count(r.calls, "rpc/booking_cap_release"), 0);
 });
 
-Deno.test("#4743 book: any other cap answer books anyway (fail open) and says so once, with no email", async () => {
+Deno.test("#4743 book: an unclear cap answer books anyway (fail open), says so once, and releases the maybe-saved hold after the row", async () => {
   for (
     const bad of [
       "500",
@@ -527,12 +570,32 @@ Deno.test("#4743 book: any other cap answer books anyway (fail open) and says so
     const lines = r.errors.filter((e) => e.includes("DAILY CAP CHECK FAILED"));
     assertEquals(lines.length, 1, bad);
     assert(!lines[0].includes("@"), "no email in the log line");
+    // The hold may have been saved before its answer was lost: the row
+    // cannot name it, so it is released once the row counts the call.
+    const hold = at(r.calls, "rpc/booking_cap_hold");
+    const lead = at(r.calls, "/rest/v1/book_call_leads");
+    const rel = at(r.calls, "rpc/booking_cap_release");
+    assert(hold < lead && lead < rel, `${bad}: order ${hold} ${lead} ${rel}`);
+    assertEquals(count(r.calls, "rpc/booking_cap_release"), 1, bad);
     assertEquals(
-      count(r.calls, "rpc/booking_cap_release"),
-      0,
-      "nothing held, nothing released",
+      r.calls[rel].body?.p_hold_id,
+      r.calls[hold].body?.p_hold_id,
+      bad,
     );
+    assert(!("cap_hold_id" in (r.calls[lead].body ?? {})), bad);
   }
+});
+
+Deno.test("#4743 book: a 404 (the cap functions are not there yet) books with no hold, no release and no cap_hold_id", async () => {
+  const r = await run({ hold: "404" }, bookBody());
+  assertEquals(r.status, 200);
+  assertEquals(
+    r.errors.filter((e) => e.includes("DAILY CAP CHECK FAILED")).length,
+    1,
+  );
+  assertEquals(count(r.calls, "rpc/booking_cap_release"), 0);
+  const lead = r.calls[at(r.calls, "/rest/v1/book_call_leads")];
+  assert(!("cap_hold_id" in (lead.body ?? {})));
 });
 
 Deno.test("#4743 book: no hold call without a cap, and none before a slot_taken or a validation error", async () => {
@@ -567,11 +630,28 @@ Deno.test("#4743 book: a failed Google insert releases the hold exactly once", a
   }
 });
 
-Deno.test("#4743 book: when the booking row cannot be written, the hold is kept to expire (the event exists)", async () => {
-  const r = await run({ lead: "500" }, bookBody());
-  assertEquals(r.status, 200);
-  assertEquals(count(r.calls, "rpc/booking_cap_hold"), 1);
-  assertEquals(count(r.calls, "rpc/booking_cap_release"), 0);
+Deno.test("#4743 book: when the booking row cannot be written, the hold is kept to expire (the event exists) and that is logged by hold id", async () => {
+  for (const hold of ["held", "500"] as const) {
+    const r = await run({ lead: "500", hold }, bookBody());
+    assertEquals(r.status, 200, hold);
+    assertEquals(count(r.calls, "rpc/booking_cap_hold"), 1, hold);
+    assertEquals(count(r.calls, "rpc/booking_cap_release"), 0, hold);
+    const id = String(
+      r.calls.find((c) => c.url.includes("rpc/booking_cap_hold"))!.body
+        ?.p_hold_id,
+    );
+    const lines = r.errors.filter((e) =>
+      e.includes("DAILY CAP: no booking row")
+    );
+    assertEquals(lines.length, 1, hold);
+    assert(lines[0].includes(id), lines[0]);
+    assert(!lines[0].includes("@"), "no email in the log line");
+  }
+  const ok = await run({}, bookBody());
+  assertEquals(
+    ok.errors.filter((e) => e.includes("DAILY CAP: no booking row")).length,
+    0,
+  );
 });
 
 Deno.test("#4743 book: a full day on a handed-off booking gives the handoff claim back", async () => {

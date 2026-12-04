@@ -77,9 +77,9 @@ async function rpc(
   args: Record<string, unknown>,
   config: CapConfig,
   timeoutMs = 8_000,
-): Promise<{ ok: boolean; data: unknown }> {
+): Promise<{ ok: boolean; status: number; data: unknown }> {
   const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
-  if (!base || !config.serviceKey) return { ok: false, data: null };
+  if (!base || !config.serviceKey) return { ok: false, status: 0, data: null };
   try {
     const res = await fetch(`${base}/rest/v1/rpc/${name}`, {
       method: "POST",
@@ -89,11 +89,11 @@ async function rpc(
     });
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined);
-      return { ok: false, data: null };
+      return { ok: false, status: res.status, data: null };
     }
-    return { ok: true, data: await res.json() };
+    return { ok: true, status: res.status, data: await res.json() };
   } catch {
-    return { ok: false, data: null };
+    return { ok: false, status: 0, data: null };
   }
 }
 
@@ -133,11 +133,20 @@ export async function fetchBookedByDay(
   return data as BookedByDay;
 }
 
-export type HoldResult = "held" | "full" | "unchecked";
+/**
+ * - "held": the hold is saved; the booking row carries its id.
+ * - "full": an explicit refusal.
+ * - "unknown": no clear answer (timeout, network error, 5xx, an unexpected
+ *   body), so the hold may have been saved. The booking goes ahead and the
+ *   hold is released after its row is written.
+ * - "unchecked": certainly no hold (no credentials, or 404: the function does
+ *   not exist yet).
+ */
+export type HoldResult = "held" | "full" | "unknown" | "unchecked";
 
 /**
- * Holds one call's minutes on its day. "full" only on an explicit refusal;
- * "unchecked" (fail open) on any other answer or error.
+ * Holds one call's minutes on its day. Every answer but "full" books (fail
+ * open).
  */
 export async function holdDayCapacity(
   schedulerKey: string,
@@ -146,7 +155,7 @@ export async function holdDayCapacity(
   config: CapConfig,
 ): Promise<HoldResult> {
   if (!config.supabaseUrl || !config.serviceKey) return "unchecked";
-  const { ok, data } = await rpc("booking_cap_hold", {
+  const { ok, status, data } = await rpc("booking_cap_hold", {
     p_scheduler_key: schedulerKey,
     p_call_at: new Date(startMs).toISOString(),
     p_hold_id: holdId,
@@ -162,7 +171,7 @@ export async function holdDayCapacity(
     "[growth-tools-book] DAILY CAP CHECK FAILED for scheduler",
     schedulerKey,
   );
-  return "unchecked";
+  return status === 404 ? "unchecked" : "unknown";
 }
 
 /**
@@ -175,12 +184,12 @@ export async function releaseDayCapacity(
   config: CapConfig,
 ): Promise<void> {
   if (!config.supabaseUrl || !config.serviceKey) return;
-  const { ok } = await rpc(
+  const { ok, status } = await rpc(
     "booking_cap_release",
     { p_hold_id: holdId },
     config,
   );
-  if (!ok) {
+  if (!ok && status !== 404) {
     console.error(
       "[growth-tools-book] DAILY CAP RELEASE FAILED for hold",
       holdId,
