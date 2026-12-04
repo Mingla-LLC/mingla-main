@@ -73,6 +73,7 @@ import type { HostChatOutboxItem } from "../hostChat/hostChatOutbox";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { SupportImageStrip, SupportImageViewer } from "./SupportMedia";
 import { pickSupportImages, SupportPhotoAccessError } from "./supportImagePicker";
+import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useOpenAfterSheetGone } from "./useOpenAfterSheetGone";
 import {
   MAX_SUPPORT_IMAGES,
@@ -835,8 +836,8 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       )}
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
       {staffMode && ticket !== null ? (
-        <Sheet visible={manageOpen} onClose={() => { handAfterManage.cancel(); setManageOpen(false); }} onDismissed={handAfterManage.onDismissed} snapPoint="half" testID="support-manage-sheet">
-          <View style={styles.manage}>
+        <Sheet visible={manageOpen} onClose={() => { handAfterManage.cancel(); setManageOpen(false); }} onDismissed={handAfterManage.onDismissed} snapPoint={0.75} testID="support-manage-sheet">
+          <ScrollView style={styles.manageScroll} contentContainerStyle={styles.manage} showsVerticalScrollIndicator={false} testID="support-manage-scroll">
             <Text style={styles.manageTitle} accessibilityRole="header">Manage</Text>
             <Text style={styles.manageLabel}>
               {claimBar === "mine" ? "You have this" : claimBar === "claim" ? "Nobody has this yet" : heldByWords(data?.holderName)}
@@ -871,7 +872,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                 testID="support-manage-hand"
               />
             ) : null}
-          </View>
+          </ScrollView>
         </Sheet>
       ) : null}
       {canHand && ticket !== null ? (
@@ -1053,6 +1054,7 @@ const styles = StyleSheet.create({
   },
   claimBar: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, backgroundColor: color.fill.tile },
   claimText: { flex: 1, color: color.text2, fontSize: 13, lineHeight: 18 },
+  manageScroll: { flex: 1 },
   manage: { gap: space[3], padding: space[5], paddingBottom: space[7] },
   manageTitle: { color: color.text1, fontSize: 17, fontWeight: "700" },
   manageLabel: { color: color.text2, fontSize: 13, fontWeight: "600" },
