@@ -22,7 +22,7 @@
 --       character and a label with a bidi override as invalid_custom_links
 --       (its friendly error), never a raw 23514; a valid link still saves.
 --
--- FAILS-ON-REVERT: without 20290101054737_issue_4737_brand_custom_links_check
+-- FAILS-ON-REVERT: without 20290101104737_issue_4737_brand_custom_links_check
 -- K-0 fails (no constraint) and K-2..K-11 fail (the writes succeed); without
 -- the Ari patch A-1 fails and A-2 sees a raw 23514, not invalid_custom_links.
 -- Runs after the full replay. Read-only: BEGIN … ROLLBACK.

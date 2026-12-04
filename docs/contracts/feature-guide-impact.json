@@ -4086,7 +4086,7 @@
         "packages/brand-rendering/customLinks.ts",
         "packages/brand-rendering/customLinksLoader.ts",
         "packages/brand-rendering/types.ts",
-        "supabase/migrations/20290101054737_issue_4737_brand_custom_links_check.sql"
+        "supabase/migrations/20290101104737_issue_4737_brand_custom_links_check.sql"
       ]
     },
     {

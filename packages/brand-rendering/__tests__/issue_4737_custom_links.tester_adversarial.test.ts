@@ -10,7 +10,7 @@ import {
   validateCustomLinkLabel,
 } from "../customLinks";
 
-// The server check (20290101054737) restated in JS: url ^https://[^space cntrl]+$
+// The server check (20290101104737) restated in JS: url ^https://[^space cntrl]+$
 // at most 1000; label btrim length 1-80 without control characters.
 const SERVER_URL = /^https:\/\/[^\s\u0000-\u001f\u007f]+$/;
 const serverAcceptsUrl = (url: string): boolean =>

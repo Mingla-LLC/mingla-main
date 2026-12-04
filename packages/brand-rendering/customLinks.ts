@@ -9,7 +9,7 @@
 // renderer (CustomLinksBlock) and Explorer's brand mapping all read these
 // rules, so a link the editor accepts is a link the page shows.
 //
-// The server (brands_custom_links_valid, migration 20290101054737) is the
+// The server (brands_custom_links_valid, migration 20290101104737) is the
 // final guard: at most 10 links, labels 1-80, https only. The editor's product
 // caps (8 links, 40-character labels) are tighter; Ari still writes up to
 // 10 / 80, and the renderer shows whatever the server accepted.
