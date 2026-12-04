@@ -81,7 +81,6 @@ import {
 import {
   guestVenueTablesKeys,
   TABLE_RACE_CODES,
-  tableGuestErrorCopy,
 } from "@mingla/brand-rendering/venueFloor/guestTableCopy";
 import type { PickMoneyLines } from "@mingla/brand-rendering/venueFloor/guestTables";
 import type { VenueGuestScreens } from "./guest/venueGuestOwner";
@@ -810,7 +809,11 @@ function GuestVenueReservationBody({
         // #3387 — a refusal the guest can act on gets its own sentence.
         // prettier-ignore -- #3393 source contract audits this exact refusal owner.
         // #4490 P5 — a table refusal has its own words (and refreshes the map).
-        const tableCopy = tableGuestErrorCopy(errorCode);
+        // The table words load with the guest chunk (a failed load just means no table copy).
+        const tableCopy = await loadVenueGuestScreens().then(
+          (screens) => screens.tableGuestErrorCopy(errorCode),
+          () => null,
+        );
         if (tableCopy !== null && TABLE_RACE_CODES.includes(errorCode) && seat === "pick") {
           // #3729 — the race never stops the booking: nothing was charged,
           // every field stays, the guest lands back on the table step with

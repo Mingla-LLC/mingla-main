@@ -49,9 +49,6 @@ export const guestVenueTablesKeys = {
 
 export const optionKey = (o: Pick<GuestTableOption, "tableIds">): string => [...o.tableIds].sort().join("+");
 
-/** Plain words for every table refusal the guest can meet (null: not a table code). One owner: venueGuestReservationErrorCopy.ts (self-contained for Deno). */
-export { tableGuestErrorCopy } from "../venueGuestReservationErrorCopy";
-
 /** Codes that send the guest back to the table step with a refreshed map. */
 export const TABLE_RACE_CODES: readonly string[] = ["table_taken", "table_not_pickable", "table_not_found"];
 

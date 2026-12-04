@@ -21,10 +21,10 @@ import {
   isBigParty,
   partyDetail,
   partyRange,
-  waitlistGuestErrorCopy as tableGuestErrorCopy,
   waitlistStateCopy,
   windowChoices,
 } from "../offers/tablePickModel";
+import { waitlistGuestErrorCopy as tableGuestErrorCopy } from "../offers/waitlistCopy";
 import {
   dayLineCells,
   hourCheckoutPath,

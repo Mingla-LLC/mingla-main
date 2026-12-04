@@ -11,10 +11,10 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 
 import { parsePublicVenueFeatures } from "@mingla/brand-rendering/venueFeatureRead";
-import { guestReservationFailureCopy } from "@mingla/brand-rendering/venueGuestReservationErrorCopy";
 import { chairLayout } from "@mingla/brand-rendering/venueFloor/floorChairs";
 import {
   groupSummary,
+  guestReservationFailureCopy,
   guestVenueTablesKeys,
   lostTables,
   lostTablesPrompt,

@@ -64,7 +64,7 @@ import {
   type VenueReservationPreview,
 } from "../../services/venueReservationService";
 import { discountReasonCopy } from "@mingla/offering-rendering/discountReasonCopy";
-import { guestReservationFailureCopy } from "@mingla/brand-rendering/venueGuestReservationErrorCopy";
+import { guestReservationFailureCopy } from "@mingla/brand-rendering/venueFloor/guestTables";
 import type { VenueFeatureTablesView } from "@mingla/brand-rendering/venueFeaturePage";
 import {
   lostTables,

@@ -10,10 +10,22 @@
  *  - every table refusal in words, and the one query key for the map.
  */
 import { optionKey, type GuestTableOption } from "./guestTableCopy";
+import { guestReservationFailureCopy as depositFailureCopy } from "../venueGuestReservationErrorCopy";
+import { tableGuestErrorCopy } from "../venueTableErrorCopy";
 
 // Re-exported so Explorer and the guest chunk keep ONE import path; the eager
 // web bar imports guestTableCopy directly and never loads this file.
 export * from "./guestTableCopy";
+export { tableGuestErrorCopy } from "../venueTableErrorCopy";
+
+/**
+ * #3729 — every guest reservation refusal in words, table refusals included
+ * (Explorer and the guest chunk). The eager web bar reads only the deposit
+ * words (venueGuestReservationErrorCopy.ts) and loads the table words on intent.
+ */
+export function guestReservationFailureCopy(errorCode: string): string | null {
+  return tableGuestErrorCopy(errorCode) ?? depositFailureCopy(errorCode);
+}
 
 // ---------------------------------------------------------------- groups
 

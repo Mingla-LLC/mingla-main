@@ -30,7 +30,8 @@ import { Icon } from "../../ui/Icon";
 import { Input } from "../../ui/Input";
 import { revealFocusedField } from "./revealFocusedField";
 import { saveWaitlistToken } from "./tablePendingReturn";
-import { defaultNotifyRange, waitlistGuestErrorCopy } from "./tablePickModel";
+import { defaultNotifyRange } from "./tablePickModel";
+import { waitlistGuestErrorCopy } from "./waitlistCopy";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

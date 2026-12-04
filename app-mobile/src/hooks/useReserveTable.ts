@@ -6,7 +6,7 @@ import {
 import type { PaymentSheetInitInput } from "@mingla/payments-native";
 import { initStripe } from "@stripe/stripe-react-native";
 import * as WebBrowser from "expo-web-browser";
-import { guestReservationFailureCopy } from "@mingla/brand-rendering/venueGuestReservationErrorCopy";
+import { guestReservationFailureCopy } from "@mingla/brand-rendering/venueFloor/guestTables";
 
 import {
   createVenueReservation,
