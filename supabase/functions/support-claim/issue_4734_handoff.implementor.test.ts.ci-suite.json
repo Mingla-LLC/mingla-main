@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/support-claim/issue_4734_handoff.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-4734-handoff",
+  "profile": "deno-1.46-stripe"
+}

@@ -42,6 +42,9 @@ import {
 } from "./ariBubbleSegments";
 import { SemanticRevealText } from "./SemanticRevealText";
 import { ariUserFacingReplyText } from "./renditions/ariRenditionProtocol";
+import { openAriChatLink, useAriChatKit } from "./ariChatKit";
+import { useBusinessMediaTranslation } from "../../i18n";
+import type { HostChatKit } from "../hostChat/hostChatKitType";
 
 export interface ChatBubbleProps {
   role: "user" | "assistant";
@@ -70,16 +73,49 @@ export {
   toSegments,
 } from "./ariBubbleSegments";
 
+/**
+ * #4734 (D7) — plain words with any link made tappable through the Host chat
+ * kit's link rule and opener; Ari's own type stays, a link is only underlined.
+ * Before the kit has loaded (a moment) the words are plain text.
+ */
+const Linked: React.FC<{ text: string; kit: HostChatKit | null }> = ({ text, kit }) => {
+  const { t } = useBusinessMediaTranslation();
+  if (kit === null) return <>{text}</>;
+  const tokens = kit.linkifyMessageText(text);
+  if (tokens.every((token) => token.type === "text")) return <>{text}</>;
+  return (
+    <>
+      {tokens.map((token, i) =>
+        token.type === "link" ? (
+          <Text
+            key={i}
+            accessibilityRole="link"
+            accessibilityLabel={`Open link ${token.text}`}
+            onPress={() => openAriChatLink(kit, token.url, t("chat.link_failed"))}
+            style={styles.link}
+            testID="ari-chat-link"
+          >
+            {token.text}
+          </Text>
+        ) : (
+          <React.Fragment key={i}>{token.text}</React.Fragment>
+        ),
+      )}
+    </>
+  );
+};
+
 const InlineRuns: React.FC<{ text: string; style: object | object[] }> = ({
   text,
   style,
 }) => {
+  const kit = useAriChatKit();
   const runs = parseInlineRuns(text);
   const onlyPlain = runs.length === 1 && runs[0].kind === "plain";
   if (onlyPlain) {
     return (
       <Text selectable style={style}>
-        {runs[0].text}
+        <Linked text={runs[0].text} kit={kit} />
       </Text>
     );
   }
@@ -89,14 +125,14 @@ const InlineRuns: React.FC<{ text: string; style: object | object[] }> = ({
         if (run.kind === "strong") {
           return (
             <Text key={i} style={[style, styles.strong]}>
-              {run.text}
+              <Linked text={run.text} kit={kit} />
             </Text>
           );
         }
         if (run.kind === "em") {
           return (
             <Text key={i} style={[style, styles.em]}>
-              {run.text}
+              <Linked text={run.text} kit={kit} />
             </Text>
           );
         }
@@ -107,7 +143,11 @@ const InlineRuns: React.FC<{ text: string; style: object | object[] }> = ({
             </Text>
           );
         }
-        return <Text key={i}>{run.text}</Text>;
+        return (
+          <Text key={i}>
+            <Linked text={run.text} kit={kit} />
+          </Text>
+        );
       })}
     </Text>
   );
@@ -274,6 +314,10 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
 };
 
 const styles = StyleSheet.create({
+  // #4734 (D7): a link keeps Ari's colours and type, underlined.
+  link: {
+    textDecorationLine: "underline",
+  },
   userRow: {
     flexDirection: "row",
     justifyContent: "flex-end",

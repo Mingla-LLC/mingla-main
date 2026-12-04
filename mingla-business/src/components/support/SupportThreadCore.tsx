@@ -12,10 +12,14 @@
  *   - Opened from the staff console (`staffMode`), the same thread shows
  *     internal notes and offers a Reply / Internal note switch.
  *
- * Realtime uses the web-safe `conversation:{id}` channel. The only
- * native-only primitive, the keyboard wrapper, is injected through
- * `KeyboardWrap` so this file never imports the native keyboard module
- * (I-1104-NO-KBC-ON-WEB).
+ * Realtime uses the web-safe `conversation:{id}` channel.
+ *
+ * #4734: the message list, bubbles, composer and keyboard behaviour are the
+ * Host chat kit's (hostChat/), loaded with the support screens by
+ * LazySupportScreens. The list is an inverted FlatList, so the newest message
+ * stays above the composer when the keyboard opens. This file never imports the
+ * native keyboard module (I-1104-NO-KBC-ON-WEB): the kit reaches it only through
+ * the platform-split wrappers.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,12 +30,10 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from "react-native";
 import { showAlert } from "../ui/showAlert";
+import { useBusinessMediaTranslation } from "../../i18n";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +46,6 @@ import {
 } from "../../constants/designSystem";
 import { supabase } from "../../services/supabase";
 import {
-  HELP_AND_SUPPORT_ROUTE,
   HELP_SUPPORT_NEW_CONVERSATION_ROUTE,
   SUPPORT_HOST_FACING_AGENT,
 } from "../../constants/supportHostFacing";
@@ -64,10 +65,15 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { KeyValue } from "../ui/KeyValue";
 import { SafeScreen } from "../ui/SafeScreen";
-import { ScrollView } from "../../wrappers/SmartScrollView";
+import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
+import { supportChatKit } from "./supportChatKit";
+import type { HostChatMessageFacts, HostChatRow } from "../hostChat/hostChatRows";
+import type { HostChatDelivery } from "../hostChat/HostChatBubble";
+import type { HostChatOutboxItem } from "../hostChat/hostChatOutbox";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { SupportImageStrip, SupportImageViewer } from "./SupportMedia";
 import { pickSupportImages, SupportPhotoAccessError } from "./supportImagePicker";
+import { useOpenAfterSheetGone } from "./useOpenAfterSheetGone";
 import {
   MAX_SUPPORT_IMAGES,
   addSupportImages,
@@ -82,8 +88,6 @@ import {
   supportStatusBanner,
   supportSystemLine,
   supportTicketDetails,
-  threadNearBottom,
-  threadScrollAction,
   visibleSupportMessages,
   type SupportPickedImage,
   type SupportProductStage,
@@ -91,26 +95,27 @@ import {
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 import {
   claimSupportTicket,
+  setSupportTicketPriority,
+  setSupportTicketStatus,
+  type SupportFnResult,
+  type SupportHandOffResult,
   getSupportTicketHolder,
   getSupportRequesterName,
   listSupportHolderNames,
 } from "../../services/supportStaffService";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
-import { heldByWords, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
+import { heldByWords, staffClaimBar, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
+import { createSupportDeliver, failedSupportDelivery, type SupportDeliver, type SupportOutboxPayload, type SupportThreadView } from "./supportSendRetry";
+import { SupportHandOffSheet } from "./SupportHandOffSheet";
+import { SupportManageSheet } from "./SupportManageSheet";
+import { supportQueueKeys } from "../../hooks/useSupportQueue";
 
-/**
- * Platform-injected keyboard wrapper. On native this is the
- * react-native-keyboard-controller KeyboardAvoidingView; on web it is a
- * passthrough Fragment.
- */
-export interface KeyboardWrapProps {
-  children: React.ReactNode;
-}
-export type KeyboardWrapComponent = React.ComponentType<KeyboardWrapProps>;
+/** #4734 SC-15: where Back goes with no history: the Support tab for staff, Messages for hosts. */
+export const STAFF_SUPPORT_HOME = "/team?tab=support";
+export const HOST_SUPPORT_HOME = "/messages";
 
 interface SupportThreadCoreProps {
   ticketId: string;
-  KeyboardWrap: KeyboardWrapComponent;
   /** Opened from the staff console: show internal notes, send as staff. */
   staffMode?: boolean;
   /**
@@ -136,6 +141,27 @@ interface ThreadData {
   holderName?: string | null;
   /** #4677 polish: staff view only: the host's name, over the host's own messages. */
   requesterName?: string | null;
+}
+
+const OUTBOX_PREFIX = "outbox:";
+
+function newOutboxKey(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** The outbox item drawn as your own bubble (or note) until the real message arrives. */
+function outboxMessage(item: HostChatOutboxItem<SupportOutboxPayload>, userId: string | null): SupportThreadMessage {
+  return {
+    id: `${OUTBOX_PREFIX}${item.key}`,
+    sender_id: userId,
+    content: item.payload.content.length > 0 ? item.payload.content : item.payload.images.map((image) => image.name).join(", "),
+    created_at: item.createdAt,
+    is_internal: item.payload.note,
+    message_type: null,
+    sender_display_name_snapshot: null,
+    sender_role_snapshot: null,
+    attachments: [],
+  };
 }
 
 async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadData> {
@@ -174,12 +200,16 @@ async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadD
 
 export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   ticketId,
-  KeyboardWrap,
   staffMode = false,
   embedded,
 }) => {
+  const kit = supportChatKit();
+  const { HostChatThread, HostChatComposer, HostChatKeyboardFrame, HostChatText } = kit;
+  const { t } = useBusinessMediaTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
+  const chrome = kit.hostChatChrome(keyboardHeight, Math.max(insets.bottom, space[2]));
   const { isWideDesktop } = useResponsiveLayout();
   const queryClient = useQueryClient();
   const threadKey = supportTicketKeys.thread(ticketId);
@@ -187,7 +217,6 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   const [composer, setComposer] = useState("");
   const [images, setImages] = useState<SupportPickedImage[]>([]);
   const [noteMode, setNoteMode] = useState(false);
-  const [sending, setSending] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
 
@@ -216,54 +245,85 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     await queryClient.invalidateQueries({ queryKey: supportTicketKeys.thread(ticketId) });
   }, [queryClient, ticketId]);
 
-  // #4677 round 2: the thread opens on the newest message and follows new
-  // ones, unless the host has scrolled up to read history: then a "New
-  // message" pill shows and takes them down.
-  const scrollRef = useRef<{ scrollToEnd?: (options?: { animated?: boolean }) => void } | null>(null);
-  const nearBottomRef = useRef(true);
-  const seenCountRef = useRef<number | null>(null);
-  const pendingScrollRef = useRef<"jump" | "scroll" | null>(null);
-  const [newMessagePill, setNewMessagePill] = useState(false);
-  useEffect(() => {
-    seenCountRef.current = null;
-    nearBottomRef.current = true;
-    setNewMessagePill(false);
-  }, [ticketId]);
-  useEffect(() => {
-    if (data === undefined) return;
-    const newest = messages[messages.length - 1];
-    const action = threadScrollAction({
-      previousCount: seenCountRef.current,
-      count: messages.length,
-      nearBottom: nearBottomRef.current,
-      newestIsMine: !!newest && newest.message_type !== "system" && newest.sender_id === currentUserId,
+  // #4734 gap 4: what you send shows at once; a failed send stays with Retry.
+  // Every try sends the outbox key, so support-send posts it once; staff sends
+  // ask the server to check who has the chat (D13). Photos are uploaded once.
+  const dataRef = useRef<ThreadData | undefined>(data);
+  dataRef.current = data;
+  const currentUserIdRef = useRef<string | null>(currentUserId);
+  currentUserIdRef.current = currentUserId;
+  const supportDeliver: SupportDeliver = useMemo(() => {
+    const view = (read: ThreadData | undefined): SupportThreadView => ({
+      ticketId: read?.ticket?.id ?? null,
+      holderId: read?.holderId ?? null,
     });
-    seenCountRef.current = messages.length;
-    if (action === "jump" || action === "scroll") {
-      pendingScrollRef.current = action;
-      setNewMessagePill(false);
-      // The content may already be laid out (no size change to wait for).
-      requestAnimationFrame(() => scrollRef.current?.scrollToEnd?.({ animated: action === "scroll" }));
-    } else if (action === "pill") {
-      setNewMessagePill(true);
-    }
-  }, [data, messages, currentUserId]);
-  const handleContentSizeChange = useCallback((): void => {
-    const pending = pendingScrollRef.current;
-    if (pending === null) return;
-    pendingScrollRef.current = null;
-    scrollRef.current?.scrollToEnd?.({ animated: pending === "scroll" });
-  }, []);
-  const handleThreadScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>): void => {
-    const near = threadNearBottom(e.nativeEvent);
-    nearBottomRef.current = near;
-    if (near) setNewMessagePill(false);
-  }, []);
-  const showNewest = useCallback((): void => {
-    setNewMessagePill(false);
-    nearBottomRef.current = true;
-    scrollRef.current?.scrollToEnd?.({ animated: true });
-  }, []);
+    return createSupportDeliver({
+      staffMode,
+      current: () => ({ seen: view(dataRef.current), userId: currentUserIdRef.current }),
+      upload: (id, image, note) => uploadSupportImage(id, image, { isInternal: note }),
+      // #3720: support-send owns insert + last_message_at + audit + push.
+      send: async (id, content, attachmentIds, note, key) =>
+        (await sendSupportMessage(id, content, {
+          attachmentIds,
+          actorMode: staffMode ? "staff" : "requester",
+          isInternal: note,
+          requestKey: `outbox:${key}`,
+          holderCheck: staffMode,
+        })).messageId,
+      sent: refresh,
+      failed: async (err) => {
+        // A teammate took the chat: nothing was posted. The re-read shows who,
+        // and the bubble offers Take over or Discard.
+        if (err instanceof SupportSendError && err.code === "held_by_other") {
+          await refresh();
+          return false;
+        }
+        if (!(err instanceof SupportSendError && err.code === "ticket_closed")) return false;
+        showAlert(supportCopy("thread.banner_closed"), supportCopy("thread.closed_error"), undefined, { kind: "warn" });
+        await refresh();
+        return true;
+      },
+    });
+  }, [staffMode, refresh]);
+  const arrivedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
+  const outbox = kit.useHostChatOutbox<SupportOutboxPayload>(supportDeliver, arrivedIds);
+  const shown = useMemo(
+    () => [...messages, ...outbox.items.map((item) => outboxMessage(item, currentUserId))],
+    [messages, outbox.items, currentUserId],
+  );
+  const deliveryOf = (message: SupportThreadMessage): HostChatDelivery | null => {
+    if (!message.id.startsWith(OUTBOX_PREFIX)) return null;
+    const item = outbox.items.find((candidate) => `${OUTBOX_PREFIX}${candidate.key}` === message.id);
+    if (!item || item.status === "delivered") return null;
+    if (item.status !== "failed") return { state: "sending", label: supportCopy("thread.sending") };
+    return failedSupportDelivery(
+      staffMode && staffThreadReadOnly(data?.holderId ?? null, currentUserId),
+      { notSent: supportCopy("thread.not_sent"), notSentHeld: t("chat.not_sent_held"), retry: supportCopy("thread.retry"), takeOver: t("chat.take_over"), discard: t("chat.discard") },
+      { retry: () => outbox.retry(item.key), takeOver: () => setAskTakeOver(true), discard: () => outbox.discard(item.key) },
+    );
+  };
+
+  // #4734: rows for the inverted list (newest first), grouped and day-separated.
+  const rows = useMemo(
+    () => kit.buildHostChatRows(shown, (message): HostChatMessageFacts => ({
+      id: message.id,
+      senderKey: message.sender_id ?? message.id,
+      createdAt: message.created_at,
+      mine: message.message_type !== "system" && !message.is_internal && message.sender_id === currentUserId,
+      kind: message.message_type === "system" ? "system" : message.is_internal ? "note" : "message",
+    }), new Date()),
+    [kit, shown, currentUserId],
+  );
+  const newestMessage = shown.length > 0 ? shown[shown.length - 1] : null;
+  const newestIsMine = newestMessage !== null && newestMessage.message_type !== "system" && !newestMessage.is_internal && newestMessage.sender_id === currentUserId;
+
+  // #4734 SC-5..7: a link in a message opens in the app, the store or a browser;
+  // a failed open says so and the thread stays.
+  const openLink = useCallback((url: string): void => {
+    void kit.openHostChatLink(url, { push: (path) => router.push(path as never) }).catch(() => {
+      showAlert(t("chat.link_failed"), undefined, undefined, { kind: "warn" });
+    });
+  }, [kit, router, t]);
 
   // #4677 round 2: desktop web, Enter sends and Shift+Enter is a new line.
   const desktopWeb = useMemo(
@@ -274,10 +334,11 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   // Realtime — pure JS SDK channel (web-safe). New messages and status
   // changes on this ticket re-read the thread.
   const conversationId = ticket?.conversation_id ?? null;
+  const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (conversationId === null) return;
     const channel = supabase
-      .channel(`conversation:${conversationId}`)
+      .channel(`conversation:${conversationId}:${channelNonce.current}`)
       .on(
         "postgres_changes",
         {
@@ -315,7 +376,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       return;
     }
     if (router.canGoBack()) router.back();
-    else router.replace((staffMode ? "/support/inbox" : HELP_AND_SUPPORT_ROUTE) as never);
+    else router.replace((staffMode ? STAFF_SUPPORT_HOME : HOST_SUPPORT_HOME) as never);
   }, [embedded, router, staffMode]);
 
   const handleStartNew = useCallback((): void => {
@@ -379,46 +440,150 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     }
   }, [ticket, refresh]);
 
+  // #4734 SC-21: Claim is its own action (opening never claims). The reply
+  // box stays open before claiming, and replying does not claim (D11).
+  const claimBar = staffMode && ticket !== null ? staffClaimBar(data?.holderId ?? null, currentUserId, ticket.status) : "none";
+  const [claiming, setClaiming] = useState(false);
+  const surface = useCallback(async (res: SupportFnResult, okMessage: string, fallback: string): Promise<void> => {
+    if (res.ok) {
+      showAlert(okMessage, undefined, undefined, { kind: "success" });
+    } else if (res.code === "held") {
+      // Someone got there first: the bar turns into Take over after the re-read.
+      showAlert(res.message ?? "Someone else has this.", undefined, undefined, { kind: "warn" });
+    } else {
+      showAlert(
+        res.code === "error" || !res.message ? describeUserFacingError(res.cause ?? null, { screen: "support_thread_core", fallback }) : res.message,
+        undefined,
+        undefined,
+        { kind: "warn" },
+      );
+    }
+    await refresh();
+  }, [refresh]);
+  const handleClaim = useCallback(async (): Promise<void> => {
+    if (ticket == null) return;
+    setClaiming(true);
+    try {
+      await surface(await claimSupportTicket(ticket.id), "Claimed. You're on this one.", "Couldn't claim this chat. Try again.");
+    } finally {
+      setClaiming(false);
+    }
+  }, [ticket, surface]);
+
+  // #4734 design 06/07: Manage (status and priority) in a sheet that closes on an outside tap.
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageBusy, setManageBusy] = useState(false);
+  const changeStatus = useCallback(async (to: string): Promise<void> => {
+    if (ticket == null || ticket.status === to) return;
+    setManageBusy(true);
+    try {
+      await surface(await setSupportTicketStatus(ticket.id, to), `Moved to ${to}.`, "Couldn't change the status. Try again.");
+    } finally {
+      setManageBusy(false);
+    }
+  }, [ticket, surface]);
+  const changePriority = useCallback(async (to: string): Promise<void> => {
+    if (ticket == null || ticket.priority === to) return;
+    setManageBusy(true);
+    try {
+      await surface(await setSupportTicketPriority(ticket.id, to), `Priority: ${to}.`, "Couldn't change the priority. Try again.");
+    } finally {
+      setManageBusy(false);
+    }
+  }, [ticket, surface]);
+
+  // #4734 design 07: Hand to a teammate, from Manage, on a chat that is mine or nobody's.
+  const [handOpen, setHandOpen] = useState(false);
+  const canHand = staffMode && ticket !== null && ticket.status !== "closed" && (claimBar === "mine" || (data?.holderId ?? null) === null);
+  // The Manage sheet must have really gone before this one opens (iOS drops a second native modal).
+  const handAfterManage = useOpenAfterSheetGone(() => setHandOpen(true));
+  const handSettled = useCallback((result: SupportHandOffResult): void => {
+    if (result.ok) {
+      setHandOpen(false);
+      showAlert(t("chat.hand_done", { name: result.name }), undefined, undefined, { kind: "success" });
+    } else if (result.code === "held") {
+      setHandOpen(false);
+      showAlert(t("chat.hand_held", { name: result.holderName }), undefined, undefined, { kind: "warn" });
+    } else {
+      showAlert(describeUserFacingError(result.cause ?? null, { screen: "support_thread_core", fallback: t("chat.hand_failed") }), undefined, undefined, { kind: "warn" });
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: supportQueueKeys.all });
+    void refresh();
+  }, [t, queryClient, refresh]);
+
   const isInternalTicket = ticket?.visibility === "internal";
   const sendingNote = staffMode && (noteMode || isInternalTicket);
 
-  const handleSend = useCallback(async (): Promise<void> => {
+  const handleSend = useCallback((): void => {
     const content = composer.trim();
     if ((content.length === 0 && images.length === 0) || ticket == null) return;
-    setSending(true);
-    try {
-      const attachmentIds: string[] = [];
-      for (const image of images) {
-        attachmentIds.push(await uploadSupportImage(ticket.id, image, { isInternal: sendingNote }));
-      }
-      // #3720: support-send owns insert + last_message_at + audit + push.
-      await sendSupportMessage(ticket.id, content, {
-        attachmentIds,
-        actorMode: staffMode ? "staff" : "requester",
-        isInternal: sendingNote,
-      });
-      setComposer("");
-      setImages([]);
-      await refresh();
-    } catch (err) {
-      if (err instanceof SupportSendError && err.code === "ticket_closed") {
-        showAlert(supportCopy("thread.banner_closed"), supportCopy("thread.closed_error"), undefined, { kind: "warn" });
-        await refresh();
-      } else {
-        // The message is NOT silently dropped: the words stay in the box.
-        showAlert(
-          supportCopy("thread.not_sent_title"),
-          describeUserFacingError(err, { screen: "support_thread_core", fallback: supportCopy("thread.not_sent_body") }),
-        );
-      }
-    } finally {
-      setSending(false);
-    }
-  }, [composer, images, ticket, staffMode, sendingNote, refresh]);
+    // The words leave the box and show in the thread as "Sending"; a failed
+    // send stays there with "Not sent." and Retry, so nothing is dropped.
+    outbox.submit({ content, images, note: sendingNote }, newOutboxKey());
+    setComposer("");
+    setImages([]);
+  }, [composer, images, ticket, sendingNote, outbox]);
 
   const banner = ticket ? supportStatusBanner(ticket) : null;
   const composerMode = supportComposerMode(ticket?.status);
   const canSend = composer.trim().length > 0 || images.length > 0;
+  const renderRow = (row: HostChatRow<SupportThreadMessage>): React.ReactElement | null => {
+    if (row.type === "day") return <kit.HostChatDayLabel label={row.label} />;
+    const message = row.message;
+    if (row.type === "system") return <kit.HostChatSystemLine text={supportSystemLine(message.content)} />;
+    const isNote = row.type === "note";
+    const mine = !isNote && message.sender_id === currentUserId;
+    const messageImages = message.attachments.filter((a) => a.kind === "image");
+    return (
+      <kit.HostChatBubble
+        mine={mine}
+        position={row.type === "message" ? row.position : "solo"}
+        variant={isNote ? "note" : "message"}
+        noteLabel={supportCopy("thread.internal_note")}
+        name={row.type === "message" && row.showName
+          ? supportMessageSenderLabel({
+            senderName: message.sender_display_name_snapshot,
+            senderRole: message.sender_role_snapshot,
+            senderId: message.sender_id,
+            requesterId: ticket?.requester_user_id ?? null,
+            requesterName: data?.requesterName ?? null,
+            staffMode,
+            agentLabel: SUPPORT_HOST_FACING_AGENT,
+          })
+          : null}
+        time={isNote || (row.type === "message" && row.showTime) ? kit.chatTimeLabel(message.created_at) : null}
+        attachments={messageImages.length > 0 ? (
+          <View style={styles.messageImages}>
+            {messageImages.map((attachment, index) => {
+              const url = signed[attachment.storage_path] ?? null;
+              return (
+                <Pressable
+                  key={attachment.id}
+                  onPress={() => url !== null && setViewerUrl(url)}
+                  disabled={url === null}
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={supportCopy("thread.image_open", { index: index + 1 })}
+                  style={styles.messageImage}
+                >
+                  {url !== null ? (
+                    <Image source={{ uri: url }} style={styles.messageImageFill} resizeMode="cover" />
+                  ) : (
+                    <Icon name="eye" size={16} color={color.text3} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        delivery={deliveryOf(message)}
+        testID={`support-message-${message.id}`}
+      >
+        {message.content.length > 0 ? <HostChatText text={message.content} onOpenLink={openLink} selectable={Platform.OS === "web"} linkLabel={(url) => t("chat.open_link", { url })} /> : null}
+      </kit.HostChatBubble>
+    );
+  };
+
   const header = ticket
     ? [formatTicketNumber(ticket.ticket_number), ticket.topic ? supportCopy(`topic.${ticket.topic}`) : null]
         .filter(Boolean)
@@ -452,7 +617,19 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               : ""}
           </Text>
         </View>
-        <View style={styles.iconButtonSpacer} />
+        {staffMode && ticket !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Manage this chat"
+            onPress={() => { handAfterManage.cancel(); setManageOpen(true); }}
+            style={styles.iconButton}
+            testID="support-thread-manage"
+          >
+            <Icon name="moreH" size={20} color={color.text1} />
+          </Pressable>
+        ) : (
+          <View style={styles.iconButtonSpacer} />
+        )}
       </View>
 
       {isLoading ? (
@@ -473,228 +650,145 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         </View>
       ) : (
         <>
-          {banner !== null && !isInternalTicket ? (
+          {banner !== null && !isInternalTicket && !(staffMode && (banner.kind === "waiting_mingla" || banner.kind === "mingla_replied")) ? (
             <View
               style={[
-                styles.banner,
-                banner.kind === "resolved" && styles.bannerResolved,
-                banner.kind === "closed" && styles.bannerClosed,
+                styles.statusLine,
+                banner.kind === "resolved" && styles.statusLineResolved,
+                banner.kind === "closed" && styles.statusLineClosed,
               ]}
               accessibilityRole="summary"
+              testID="support-thread-status"
             >
-              <Text style={styles.bannerTitle}>{supportBannerTitle(banner.kind)}</Text>
-              {banner.nextUpdateAt !== null ? (
-                <Text style={styles.bannerBody}>
-                  {supportCopy("thread.banner_next_update", { when: new Date(banner.nextUpdateAt).toLocaleString() })}
+              <Text style={styles.statusTitle}>{supportBannerTitle(banner.kind)}</Text>
+              {chrome.collapseBanner ? null : banner.nextUpdateAt !== null ? (
+                <Text style={styles.statusBody} numberOfLines={2}>
+                  {supportCopy("thread.banner_next_update", { when: kit.chatTimeLabel(banner.nextUpdateAt) })}
                 </Text>
               ) : banner.kind === "resolved" && !staffMode ? (
-                <Text style={styles.bannerBody}>{supportCopy("thread.banner_resolved_body")}</Text>
+                <Text style={styles.statusBody} numberOfLines={2}>{supportCopy("thread.banner_resolved_body")}</Text>
               ) : banner.kind === "closed" ? (
-                <Text style={styles.bannerBody}>{supportCopy("thread.banner_closed_body")}</Text>
+                <Text style={styles.statusBody} numberOfLines={2}>{supportCopy("thread.banner_closed_body")}</Text>
               ) : null}
             </View>
           ) : null}
 
           {productStage !== null && !isInternalTicket ? (
-            <View style={[styles.banner, styles.bannerProduct]} accessibilityRole="summary">
-              <Text style={styles.bannerTitle}>{supportCopy(supportProductBannerKeys(productStage).title)}</Text>
-              <Text style={styles.bannerBody}>{supportCopy(supportProductBannerKeys(productStage).body)}</Text>
+            <View style={[styles.statusLine, styles.statusLineProduct]} accessibilityRole="summary">
+              <Text style={styles.statusTitle}>{supportCopy(supportProductBannerKeys(productStage).title)}</Text>
+              {chrome.collapseBanner ? null : (
+                <Text style={styles.statusBody} numberOfLines={2}>{supportCopy(supportProductBannerKeys(productStage).body)}</Text>
+              )}
             </View>
           ) : null}
 
-          <View style={styles.messagesWrap}>
-            <ScrollView
-              ref={scrollRef as never}
-              style={styles.messages}
-              contentContainerStyle={styles.messagesContent}
-              showsVerticalScrollIndicator={false}
-              onContentSizeChange={handleContentSizeChange}
-              onScroll={handleThreadScroll}
-              scrollEventThrottle={64}
-            >
-              {messages.length === 0 ? (
-                <View style={styles.threadEmpty}>
-                  <Text style={styles.threadEmptyText}>{supportCopy("thread.empty")}</Text>
-                </View>
-              ) : (
-                messages.map((message) => {
-                  if (message.message_type === "system") {
-                    return (
-                      <Text key={message.id} style={styles.systemLine} accessibilityRole="text">
-                        {supportSystemLine(message.content)}
-                      </Text>
-                    );
-                  }
-                  const mine = message.sender_id === currentUserId && !message.is_internal;
-                  const messageImages = message.attachments.filter((a) => a.kind === "image");
-                  return (
-                    <View
-                      key={message.id}
-                      style={[
-                        styles.messageRow,
-                        message.is_internal
-                          ? styles.messageRowNote
-                          : mine ? styles.messageRowMine : styles.messageRowOther,
-                      ]}
-                    >
-                      {message.is_internal ? (
-                        <Text style={styles.noteLabel}>{supportCopy("thread.internal_note")}</Text>
-                      ) : !mine ? (
-                        <Text style={styles.agentLabel}>
-                          {supportMessageSenderLabel({
-                            senderName: message.sender_display_name_snapshot,
-                            senderRole: message.sender_role_snapshot,
-                            senderId: message.sender_id,
-                            requesterId: ticket?.requester_user_id ?? null,
-                            requesterName: data?.requesterName ?? null,
-                            staffMode,
-                            agentLabel: SUPPORT_HOST_FACING_AGENT,
-                          })}
-                        </Text>
-                      ) : null}
-                      {message.content.length > 0 ? (
-                        <Text style={[styles.messageText, mine && styles.messageTextMine]}>
-                          {message.content}
-                        </Text>
-                      ) : null}
-                      {messageImages.length > 0 ? (
-                        <View style={styles.messageImages}>
-                          {messageImages.map((attachment, index) => {
-                            const url = signed[attachment.storage_path] ?? null;
-                            return (
-                              <Pressable
-                                key={attachment.id}
-                                onPress={() => url !== null && setViewerUrl(url)}
-                                disabled={url === null}
-                                accessibilityRole="imagebutton"
-                                accessibilityLabel={supportCopy("thread.image_open", { index: index + 1 })}
-                                style={styles.messageImage}
-                              >
-                                {url !== null ? (
-                                  <Image source={{ uri: url }} style={styles.messageImageFill} resizeMode="cover" />
-                                ) : (
-                                  <Icon name="eye" size={16} color={color.text3} />
-                                )}
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ) : null}
-                      <Text style={styles.messageMeta}>
-                        {new Date(message.created_at).toLocaleString()}
-                      </Text>
-                    </View>
-                  );
-                })
-              )}
-            </ScrollView>
-            {newMessagePill ? (
-              <Pressable
-                onPress={showNewest}
-                accessibilityRole="button"
-                accessibilityLabel={supportCopy("thread.new_message")}
-                style={styles.newMessagePill}
-                testID="support-thread-new-message"
-              >
-                <Icon name="chevD" size={14} color={color.ink} />
-                <Text style={styles.newMessagePillText}>{supportCopy("thread.new_message")}</Text>
-              </Pressable>
-            ) : null}
-          </View>
+          <HostChatKeyboardFrame>
+            <HostChatThread<SupportThreadMessage>
+              rows={rows}
+              renderRow={renderRow}
+              status="ready"
+              loadingLabel={t("chat.opening")}
+              retryLabel={supportCopy("thread.retry")}
+              onRetry={() => void refetch()}
+              empty={ticket?.status === "resolved" || ticket?.status === "closed" ? null : <Text style={styles.threadEmptyText}>{supportCopy("thread.empty")}</Text>}
+              newestMessageId={newestMessage?.id ?? null}
+              newestIsMine={newestIsMine}
+              newMessageLabel={supportCopy("thread.new_message")}
+              loadEarlierLabel={t("chat.load_earlier")}
+              testID="support-thread"
+            />
 
-          {composerMode === "start_new" ? (
-            <View style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}>
-              {!staffMode ? (
-                <Button label={supportCopy("thread.start_new")} leadingIcon="plus" onPress={handleStartNew} />
-              ) : (
-                <Text style={styles.stateText}>{supportCopy("thread.banner_closed")}</Text>
-              )}
-            </View>
-          ) : readOnlyForStaff ? (
-            <View
-              style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}
-              testID="support-staff-read-only"
-            >
-              <Text style={styles.stateText}>
-                {`${heldByWords(data?.holderName)}. Take over to reply or add a note.`}
-              </Text>
-              <Button label="Take over" variant="secondary" onPress={() => setAskTakeOver(true)} />
-            </View>
-          ) : (
-            <KeyboardWrap>
-              <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}>
-                {staffMode && !isInternalTicket ? (
-                  <View style={styles.modeRow} accessibilityRole="radiogroup">
-                    {([false, true] as const).map((note) => (
-                      <Pressable
-                        key={note ? "note" : "reply"}
-                        onPress={() => setNoteMode(note)}
-                        accessibilityRole="radio"
-                        accessibilityLabel={note ? supportCopy("thread.mode_note") : supportCopy("thread.mode_reply")}
-                        accessibilityState={{ selected: noteMode === note }}
-                        style={[styles.modeChip, noteMode === note && (note ? styles.modeChipNote : styles.modeChipReply)]}
-                      >
-                        <Text style={styles.modeText}>
-                          {note ? supportCopy("thread.mode_note") : supportCopy("thread.mode_reply")}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-                {images.length > 0 ? (
-                  <SupportImageStrip
-                    images={images}
-                    onAdd={() => void handleAddImages()}
-                    onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
-                    disabled={sending}
-                  />
-                ) : null}
-                <View style={[styles.composer, sendingNote && styles.composerNote]}>
+            {composerMode === "start_new" ? (
+              <View style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}>
+                {!staffMode ? (
+                  <Button label={supportCopy("thread.start_new")} leadingIcon="plus" onPress={handleStartNew} />
+                ) : (
+                  <Text style={styles.stateText}>{supportCopy("thread.banner_closed")}</Text>
+                )}
+              </View>
+            ) : readOnlyForStaff ? (
+              <View
+                style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}
+                testID="support-staff-read-only"
+              >
+                <Text style={styles.stateText}>
+                  {`${heldByWords(data?.holderName)}. Take over to reply or add a note.`}
+                </Text>
+                <Button label="Take over" variant="secondary" onPress={() => setAskTakeOver(true)} />
+              </View>
+            ) : (
+              <>
+              {claimBar === "claim" ? (
+                <View style={styles.claimBar} testID="support-claim-bar">
+                  <Text style={styles.claimText}>Nobody has this yet. You can reply first; claiming makes it yours.</Text>
+                  <Button label="Claim" size="sm" variant="secondary" loading={claiming} onPress={() => void handleClaim()} testID="support-claim" />
+                </View>
+              ) : null}
+              <HostChatComposer
+                value={composer}
+                onChangeText={setComposer}
+                placeholder={sendingNote ? supportCopy("thread.note_placeholder") : supportCopy("thread.composer_placeholder")}
+                accessibilityLabel={sendingNote ? supportCopy("thread.mode_note") : supportCopy("thread.composer_placeholder")}
+                sendLabel={supportCopy("thread.send")}
+                canSend={canSend}
+                sending={false}
+                onSend={handleSend}
+                keyboardHeight={keyboardHeight}
+                bottomInset={insets.bottom}
+                note={sendingNote}
+                editable
+                onKeyPress={(e) => {
+                  const key = e as unknown as Parameters<typeof composerEnterSends>[0] & { preventDefault?: () => void };
+                  if (!composerEnterSends(key, desktopWeb)) return;
+                  key.preventDefault?.();
+                  if (canSend) handleSend();
+                }}
+                testID="support-thread-composer"
+                above={(
+                  <>
+                    {staffMode && !isInternalTicket ? (
+                      <View style={styles.modeRow} accessibilityRole="radiogroup">
+                        {([false, true] as const).map((note) => (
+                          <Pressable
+                            key={note ? "note" : "reply"}
+                            onPress={() => setNoteMode(note)}
+                            accessibilityRole="radio"
+                            accessibilityLabel={note ? supportCopy("thread.mode_note") : supportCopy("thread.mode_reply")}
+                            accessibilityState={{ selected: noteMode === note }}
+                            style={[styles.modeChip, noteMode === note && (note ? styles.modeChipNote : styles.modeChipReply)]}
+                          >
+                            <Text style={styles.modeText}>
+                              {note ? supportCopy("thread.mode_note") : supportCopy("thread.mode_reply")}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
+                    {images.length > 0 ? (
+                      <SupportImageStrip
+                        images={images}
+                        onAdd={() => void handleAddImages()}
+                        onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
+                        disabled={false}
+                      />
+                    ) : null}
+                  </>
+                )}
+                leading={(
                   <Pressable
                     onPress={() => void handleAddImages()}
-                    disabled={sending || images.length >= MAX_SUPPORT_IMAGES}
+                    disabled={images.length >= MAX_SUPPORT_IMAGES}
                     accessibilityRole="button"
                     accessibilityLabel={supportCopy("thread.attach")}
                     style={styles.attachButton}
                   >
                     <Icon name="plus" size={18} color={color.text1} />
                   </Pressable>
-                  <TextInput
-                    value={composer}
-                    onChangeText={setComposer}
-                    placeholder={sendingNote ? supportCopy("thread.note_placeholder") : supportCopy("thread.composer_placeholder")}
-                    placeholderTextColor={color.text3}
-                    style={[styles.input, sendingNote && styles.inputNote]}
-                    multiline
-                    editable={!sending}
-                    onKeyPress={(e) => {
-                      const key = e as unknown as Parameters<typeof composerEnterSends>[0] & { preventDefault?: () => void };
-                      if (!composerEnterSends(key, desktopWeb)) return;
-                      key.preventDefault?.();
-                      if (canSend && !sending) void handleSend();
-                    }}
-                    accessibilityLabel={sendingNote ? supportCopy("thread.mode_note") : supportCopy("thread.composer_placeholder")}
-                  />
-                  {/* #4420 round-3 item 6 — icon-only send inside the floating
-                      field; dimmed until there is something to send. */}
-                  <Pressable
-                    onPress={() => void handleSend()}
-                    disabled={!canSend || sending}
-                    accessibilityRole="button"
-                    accessibilityLabel={supportCopy("thread.send")}
-                    accessibilityState={{ disabled: !canSend || sending, busy: sending }}
-                    style={[styles.sendButton, !canSend && styles.sendButtonOff]}
-                  >
-                    {sending ? (
-                      <ActivityIndicator size="small" color={color.ink} />
-                    ) : (
-                      <Icon name="send" size={18} color={canSend ? color.ink : color.text4} />
-                    )}
-                  </Pressable>
-                </View>
-              </View>
-            </KeyboardWrap>
-          )}
+                )}
+              />
+              </>
+            )}
+          </HostChatKeyboardFrame>
         </>
       )}
     </>
@@ -728,6 +822,31 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         threadColumn
       )}
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
+      {staffMode && ticket !== null ? (
+        <SupportManageSheet
+          visible={manageOpen}
+          onClose={() => { handAfterManage.cancel(); setManageOpen(false); }}
+          onDismissed={handAfterManage.onDismissed}
+          holderWords={claimBar === "mine" ? "You have this" : claimBar === "claim" ? "Nobody has this yet" : heldByWords(data?.holderName)}
+          status={ticket.status}
+          priority={ticket.priority}
+          manageBusy={manageBusy}
+          onChangeStatus={changeStatus}
+          onChangePriority={changePriority}
+          showClaim={claimBar === "claim"}
+          claiming={claiming}
+          onClaim={handleClaim}
+          canHand={canHand}
+          onHand={() => {
+            handAfterManage.request();
+            setManageOpen(false);
+          }}
+          handLabel={t("chat.hand_title")}
+        />
+      ) : null}
+      {canHand && ticket !== null ? (
+        <SupportHandOffSheet visible={handOpen} ticketId={ticket.id} onClose={() => setHandOpen(false)} onSettled={handSettled} />
+      ) : null}
       {staffMode ? (
         <SimpleConfirmDialog
           visible={askTakeOver}
@@ -842,121 +961,46 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
   },
-  banner: {
-    marginHorizontal: space[4],
-    marginTop: space[2],
-    padding: space[4],
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    backgroundColor: color.fill.tabOn,
-  },
-  bannerResolved: {
-    borderColor: color.line,
-    backgroundColor: color.successTint,
-  },
-  bannerClosed: {
-    borderColor: color.line,
-    backgroundColor: color.fill.inset,
-  },
-  systemLine: {
-    alignSelf: "center",
-    fontSize: 12,
-    fontStyle: "italic",
-    color: color.text2,
-    paddingVertical: space[1],
-  },
-  bannerProduct: {
-    borderColor: color.line,
-    backgroundColor: color.fill.inset,
-  },
-  bannerTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: color.text1,
-  },
-  bannerBody: {
-    marginTop: 2,
-    fontSize: 12,
-    color: color.text2,
-  },
-  messagesWrap: {
-    flex: 1,
-  },
-  messages: {
-    flex: 1,
-  },
-  newMessagePill: {
-    position: "absolute",
-    bottom: space[2],
-    alignSelf: "center",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[1],
-    paddingHorizontal: space[4],
-    paddingVertical: space[2],
-    borderRadius: radius.full,
-    backgroundColor: color.paper,
-  },
-  newMessagePillText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: color.ink,
-  },
-  messagesContent: {
-    padding: space[4],
-    gap: space[2],
-  },
-  threadEmpty: {
-    padding: space[6],
-  },
   threadEmptyText: {
     color: color.text2,
     textAlign: "center",
     lineHeight: 20,
   },
-  messageRow: {
-    maxWidth: "84%",
-    padding: space[4],
-    borderRadius: radius.sm,
-    borderWidth: 1,
+  statusLine: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space[2],
+    marginHorizontal: space[4],
+    marginTop: space[2],
+    paddingVertical: space[2],
+    paddingHorizontal: space[3],
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.lineStrong,
+    backgroundColor: color.fill.tabOn,
   },
-  messageRowMine: {
-    alignSelf: "flex-end",
-    backgroundColor: color.paper,
-    borderColor: color.paper,
-  },
-  messageRowOther: {
-    alignSelf: "flex-start",
-    backgroundColor: color.fill.inset,
+  statusLineResolved: {
     borderColor: color.line,
+    backgroundColor: color.successTint,
   },
-  messageRowNote: {
-    alignSelf: "stretch",
-    maxWidth: "100%",
-    backgroundColor: color.warningTint,
-    borderColor: color.warning,
-    borderStyle: "dashed",
+  statusLineClosed: {
+    borderColor: color.line,
+    backgroundColor: color.fill.inset,
   },
-  noteLabel: {
-    marginBottom: space[1],
-    fontSize: 11,
+  statusLineProduct: {
+    borderColor: color.line,
+    backgroundColor: color.fill.inset,
+  },
+  statusTitle: {
+    fontSize: 13,
     fontWeight: "700",
-    color: color.warning,
+    color: color.text1,
   },
-  agentLabel: {
-    marginBottom: space[1],
+  statusBody: {
+    flexShrink: 1,
     fontSize: 12,
-    fontWeight: "600",
-    color: color.text1,
-  },
-  messageText: {
-    color: color.text1,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  messageTextMine: {
-    color: color.ink,
+    color: color.text2,
   },
   messageImages: {
     flexDirection: "row",
@@ -977,17 +1021,9 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
   },
-  messageMeta: {
-    marginTop: space[2],
-    fontSize: 10,
-    color: color.text3,
-  },
+  claimBar: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, backgroundColor: color.fill.tile },
+  claimText: { flex: 1, color: color.text2, fontSize: 13, lineHeight: 18 },
   closedBox: {
-    paddingHorizontal: space[4],
-    paddingTop: space[4],
-  },
-  composerWrap: {
-    gap: space[2],
     paddingHorizontal: space[4],
     paddingTop: space[4],
   },
@@ -1015,51 +1051,12 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: color.text1,
   },
-  // #4420 round-3 item 6 — a floating pill field: no bar behind it, attach
-  // and send sit INSIDE the field.
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: space[1],
-    padding: space[1],
-    borderRadius: radius.xxl,
-    backgroundColor: color.card2,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.lineStrong,
-  },
   attachButton: {
     width: 40,
     height: 40,
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-  },
-  sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: color.paper,
-  },
-  sendButtonOff: {
-    backgroundColor: color.card3,
-  },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 120,
-    paddingHorizontal: space[2],
-    paddingVertical: space[2] + 2,
-    color: color.text1,
-    backgroundColor: color.transparent,
-  },
-  inputNote: {},
-  // Staff internal note: the pill itself carries the dashed amber edge.
-  composerNote: {
-    borderColor: color.warning,
-    borderStyle: "dashed",
-    borderWidth: 1,
   },
 });
 

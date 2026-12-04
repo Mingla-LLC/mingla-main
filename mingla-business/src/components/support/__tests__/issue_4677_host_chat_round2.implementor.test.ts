@@ -24,8 +24,6 @@ import {
   supportCopy,
   supportListStatusKey,
   supportStatusBanner,
-  threadNearBottom,
-  threadScrollAction,
   visibleSupportMessages,
 } from "../supportRequestModel";
 
@@ -87,29 +85,13 @@ describe("#4677 R2-4: the banner follows who spoke last", () => {
 });
 
 describe("#4677 R2-5: the thread follows the newest message", () => {
-  test("opening jumps to the newest; an empty thread does nothing", () => {
-    expect(threadScrollAction({ previousCount: null, count: 4, nearBottom: true, newestIsMine: false })).toBe("jump");
-    expect(threadScrollAction({ previousCount: null, count: 0, nearBottom: true, newestIsMine: false })).toBe("none");
-  });
-  test("a new message at the bottom scrolls; scrolled up shows the pill", () => {
-    expect(threadScrollAction({ previousCount: 4, count: 5, nearBottom: true, newestIsMine: false })).toBe("scroll");
-    expect(threadScrollAction({ previousCount: 4, count: 5, nearBottom: false, newestIsMine: false })).toBe("pill");
-    // The host's own message always comes into view.
-    expect(threadScrollAction({ previousCount: 4, count: 5, nearBottom: false, newestIsMine: true })).toBe("scroll");
-    // A refetch with nothing new never moves the thread.
-    expect(threadScrollAction({ previousCount: 5, count: 5, nearBottom: false, newestIsMine: false })).toBe("none");
-  });
-  test("near the bottom means within 80 points", () => {
-    const at = (y: number) => threadNearBottom({ contentOffset: { y }, contentSize: { height: 1000 }, layoutMeasurement: { height: 400 } });
-    expect(at(600)).toBe(true);
-    expect(at(530)).toBe(true);
-    expect(at(400)).toBe(false);
-  });
-  test("the thread is wired to it (scroll handlers and the pill)", () => {
+  // #4734: the follow / pill rule moved into the Host chat kit (invertedThreadAction,
+  // pinned in hostChat/__tests__/issue_4734_kit_logic.test.ts and ..._thread_bottom_anchored).
+  test("the thread is the kit's inverted list with the New message pill, and Enter still sends on desktop web", () => {
     const thread = fs.readFileSync(path.join(__dirname, "../SupportThreadCore.tsx"), "utf8");
-    expect(thread).toMatch(/onContentSizeChange=\{handleContentSizeChange\}/);
-    expect(thread).toMatch(/onScroll=\{handleThreadScroll\}/);
-    expect(thread).toMatch(/testID="support-thread-new-message"/);
+    expect(thread).toMatch(/<HostChatThread<SupportThreadMessage>/);
+    expect(thread).toMatch(/testID="support-thread"/);
+    expect(thread).toMatch(/newMessageLabel=\{supportCopy\("thread\.new_message"\)\}/);
     expect(thread).toMatch(/if \(!composerEnterSends\(key, desktopWeb\)\) return;/);
     expect(supportCopy("thread.new_message")).toBe("New message");
   });

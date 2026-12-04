@@ -603,7 +603,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4737 migration renamed 20290101054737 -> 20290101104737 (strictly after #3729 20290101093729) in the #1857, #1931 and #2117 lanes and the #1931/#2117 replay skips; merged origin/main; re-sealed.
 // #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
 // #3729: merged origin/main (#4736, #4737); ordered 20290101093729 before 20290101104737; re-sealed.
-export const BOOTSTRAP_SHA256 = "79bfad079a0d58cd798c3f6a7ce69956c49c4ba3f5b2da1be678a9c11f37d8b7";
+// #4734 support hand-off and send keys: merged origin/main 1ecd39c3ff (#3729); moved the migration to 20290101124734 (strictly after #4736 20290101114736) and listed it after #4736 in every lane; kept its two pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "f6c5de6322731bb2b34584c7753058a379c3a9e6f5c01e59caf8f9e77ac1690e";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

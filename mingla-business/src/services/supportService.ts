@@ -302,7 +302,12 @@ export async function listSupportThread(ticket: Pick<SupportTicket, "id" | "conv
 }
 
 export class SupportSendError extends Error {
-  constructor(readonly code: "ticket_closed" | "forbidden" | "failed", message: string) {
+  constructor(
+    readonly code: "ticket_closed" | "forbidden" | "failed" | "held_by_other",
+    message: string,
+    /** #4734: on held_by_other, who has the chat (never an email). */
+    readonly holderName: string | null = null,
+  ) {
     super(message);
     this.name = "SupportSendError";
   }
@@ -323,17 +328,27 @@ async function readSendError(error: FunctionErrorLike): Promise<SupportSendError
   const status = typeof error.context?.status === "number" ? error.context.status : null;
   let code: string | null = null;
   let message: string | null = null;
+  let holder: string | null = null;
   if (typeof error.context?.json === "function") {
     try {
-      const body = (await error.context.json()) as { error?: unknown; message?: unknown } | null;
+      const body = (await error.context.json()) as { error?: unknown; message?: unknown; holder_name?: unknown } | null;
       if (body && typeof body.error === "string") code = body.error;
       if (body && typeof body.message === "string") message = body.message;
+      if (body && typeof body.holder_name === "string" && !body.holder_name.includes("@")) holder = body.holder_name.trim() || null;
     } catch {
       // The body was not JSON; fall back to the status below.
     }
   }
   // #4382: a 409 is "closed" only when the server says so; a file that never
   // finished uploading is also a 409 and must not read as a closed request.
+  // #4734: a teammate has this chat now; support-send posted nothing.
+  if (code === "held_by_other") {
+    return new SupportSendError("held_by_other", `${holder ?? "Someone else"} has this.`, holder ?? "Someone else");
+  }
+  // #4734 P4: a key clash is never shown as its raw code; it reads "Not sent."
+  if (code === "request_key_conflict") {
+    return new SupportSendError("failed", supportCopy("thread.not_sent"));
+  }
   if (code === "attachment_not_uploaded") {
     return new SupportSendError("failed", supportCopy("thread.not_uploaded"));
   }
@@ -361,6 +376,13 @@ export async function sendSupportMessage(
     attachmentIds?: readonly string[];
     actorMode?: "requester" | "staff";
     isInternal?: boolean;
+    /**
+     * #4734: the message's key, the same on every try; support-send posts it
+     * once and returns the first message for a repeat.
+     */
+    requestKey?: string;
+    /** #4734 (staff sends): refuse instead of posting when a teammate has the chat. */
+    holderCheck?: boolean;
   } = {},
 ): Promise<SupportSendResult> {
   const trimmed = content.trim();
@@ -372,6 +394,8 @@ export async function sendSupportMessage(
   const body: Record<string, unknown> = { ticketId, content: trimmed, actorMode };
   if (attachmentIds.length > 0) body.attachmentIds = attachmentIds;
   if (actorMode === "staff" && options.isInternal === true) body.isInternal = true;
+  if (options.requestKey !== undefined) body.requestKey = options.requestKey;
+  if (actorMode === "staff" && options.holderCheck === true) body.holderCheck = true;
 
   let { data, error } = await supabase.functions.invoke("support-send", { body });
   // #4677 retest P4: a first send after the tab sat idle can carry an access

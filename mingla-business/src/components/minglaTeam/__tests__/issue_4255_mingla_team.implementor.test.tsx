@@ -80,6 +80,9 @@ jest.mock("../../../services/mixpanelService", () => ({ mixpanelService: { track
 // #4398: TeamScreens now opens a read-only card in the shared Sheet, which pulls in
 // expo-blur (untransformed ESM in this config). This suite never opens the sheet.
 jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
+// #4734: the Support tab's queue loads through the lazy support chunk; these team tests are not about it.
+jest.mock("../../support/LazySupportScreens", () => ({ LazySupportInboxScreen: () => null }));
+jest.mock("../../../hooks/useSupportStaff", () => ({ useSupportStaff: () => ({ isStaff: false, isResolving: false, available: false }) }));
 jest.mock("../../../../app/messages/[conversationId]", () => ({
   TeamNotificationPrefs: (jest.requireActual("../TeamScreens") as typeof import("../TeamScreens")).TeamNotificationPrefs,
 }));
@@ -293,7 +296,9 @@ describe("#4255 W5 a host who is not staff", () => {
     expect(route).toContain('export { TeamNotificationPrefs, TeamScreen } from "../../src/components/minglaTeam/TeamScreens";');
     // One team route: the list, a chat (?thread=) and new chats (?compose=) share it.
     expect(fs.readdirSync(path.resolve(__dirname, "../../../../app/team"))).toEqual(["index.tsx"]);
-    expect(fs.readFileSync(path.resolve(__dirname, "../../../../app/team/index.tsx"), "utf8")).toContain('await import("../messages/[conversationId]")');
+    expect(fs.readFileSync(path.resolve(__dirname, "../../../../app/team/index.tsx"), "utf8")).toContain('import("../messages/[conversationId]")');
+    // #4734: the chat kit loads with the screen, on intent, in the same step.
+    expect(fs.readFileSync(path.resolve(__dirname, "../../../../app/team/index.tsx"), "utf8")).toContain("Promise.all([import(\"../messages/[conversationId]\"), import(\"../../src/components/hostChat/kit\")])");
     const topBar = fs.readFileSync(path.resolve(__dirname, "../../ui/TopBar.tsx"), "utf8");
     // Only the badge check is static; the button is a lazy chunk.
     expect(topBar).not.toMatch(/^import[^;]*(minglaTeam|teamChatService)/m);
@@ -338,7 +343,7 @@ describe("#4255 W5 sign-out clears team data", () => {
     mockChannel.mockReturnValue(channel);
     const qc = client();
     const view = await mount(<QueryClientProvider client={qc}><Live userId="u-staff" /></QueryClientProvider>);
-    expect(mockChannel).toHaveBeenCalledWith(`team:${THREAD}`);
+    expect(mockChannel).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^team:${THREAD}:`)));
     await TestRenderer.act(async () => { view.update(<QueryClientProvider client={qc}><Live userId={null} /></QueryClientProvider>); });
     expect(mockRemoveChannel).toHaveBeenCalledWith(channel);
     expect(mockChannel).toHaveBeenCalledTimes(1);

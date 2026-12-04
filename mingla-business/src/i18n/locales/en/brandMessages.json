@@ -101,6 +101,25 @@
     "subtitle_guests_short": "Guests room",
     "subtitle_team_short": "Team chat · private",
     "rail_hide": "Hide panel",
-    "rail_show": "Show panel"
+    "rail_show": "Show panel",
+    "support_title": "Mingla Support",
+    "support_title_count": "Mingla Support · {{count}}",
+    "support_new": "New conversation",
+    "support_new_a11y": "New conversation with Mingla Support",
+    "support_load_failed": "Couldn't load your support chats. Tap to retry.",
+    "support_load_failed_a11y": "Couldn't load your support chats. Retry",
+    "support_ticket_a11y": "Mingla Support: {{subject}}",
+    "support_ticket_reply_a11y": "Mingla Support: {{subject}}. New reply",
+    "support_new_reply": "New reply",
+    "support_status_new": "New",
+    "support_status_open": "Open",
+    "support_status_pending": "Pending",
+    "support_status_resolved": "Resolved",
+    "support_status_closed": "Closed",
+    "support_ask_ari": "Ask Ari",
+    "support_ask_ari_sub": "Instant answers, any time",
+    "support_news": "News from Mingla",
+    "support_news_unread_a11y": "News from Mingla, {{count}} new",
+    "support_news_sub": "What's new for hosts"
   }
 }

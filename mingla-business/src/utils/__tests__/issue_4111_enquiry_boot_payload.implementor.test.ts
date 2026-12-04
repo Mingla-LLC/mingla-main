@@ -83,14 +83,22 @@ describe("#4111 boot payload — the eager importers", () => {
 describe("#4111 boot payload — the Messages routes load the screens lazily", () => {
   // #4304 — the /messages inbox body moved into BrandGroupInboxScreen.tsx,
   // which the route loads lazily; the enquiry list is still an import() there.
-  test.each([
-    ["src/components/messages/BrandGroupInboxScreen.tsx", "BrandEnquiryListSection"],
-    ["app/messages/enquiry/[enquiryId].tsx", "BrandEnquiryThreadScreen"],
-  ])("%s loads %s with import() from the one shared module", (file, screen) => {
-    const code = source(file);
+  test("BrandGroupInboxScreen loads BrandEnquiryListSection with import() from the one shared module", () => {
+    const code = source("src/components/messages/BrandGroupInboxScreen.tsx");
     for (const heavy of HEAVY) expect(staticImportsOf(code, heavy)).toBe(false);
     expect(code).toContain('await import("');
-    expect(code).toContain('BrandEnquiryScreens")).' + screen);
+    expect(code).toContain('BrandEnquiryScreens")).BrandEnquiryListSection');
+    expect(code).toContain("React.Suspense");
+  });
+
+  // #4734: the thread route loads the shared module and the Host chat kit in
+  // one step (Promise.all) and hands the kit over before the thread mounts.
+  test("the enquiry thread route loads BrandEnquiryThreadScreen with import() from the one shared module, with the kit", () => {
+    const code = source("app/messages/enquiry/[enquiryId].tsx");
+    for (const heavy of HEAVY) expect(staticImportsOf(code, heavy)).toBe(false);
+    expect(code).toContain('import("../../../src/components/messages/BrandEnquiryScreens")');
+    expect(code).toContain("module.installEnquiryChatKit(kit)");
+    expect(code).toContain("module.BrandEnquiryThreadScreen");
     expect(code).toContain("React.Suspense");
   });
 

@@ -12,6 +12,8 @@
  */
 export { SupportTabPanel } from "./SupportTabPanel";
 export { SupportThread } from "./SupportThread";
+// #4734: LazySupportScreens hands the loaded Host chat kit to the support screens.
+export { installSupportChatKit } from "./supportChatKit";
 export { SupportInboxScreen } from "./SupportInboxScreen";
 export { SupportPersonPane } from "./SupportPersonPane";
 export { listOwnSupportTickets } from "../../services/supportService";

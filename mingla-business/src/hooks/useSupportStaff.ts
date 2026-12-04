@@ -40,6 +40,14 @@ export interface SupportStaffState {
   role: string | null;
   isLoading: boolean;
   isError: boolean;
+  /**
+   * #4734 SC-13: true until the staff check has an answer (auth not ready, or
+   * the read in flight). A screen that depends on being staff waits on this and
+   * never shows the host view in the meantime.
+   */
+  isResolving: boolean;
+  /** Re-runs a failed staff check (SC-14: the Retry button). */
+  refetch: () => void;
 }
 
 interface QueryResult {
@@ -66,7 +74,7 @@ export const useSupportStaff = (): SupportStaffState => {
   // "not staff" and hides the console until a manual refresh.
   const enabledQuery = isAuthReady && userId !== null;
 
-  const { data, isLoading, isError } = useQuery<QueryResult>({
+  const { data, isLoading, isError, refetch } = useQuery<QueryResult>({
     queryKey: enabledQuery ? supportStaffKeys.byUser(userId) : DISABLED_KEY,
     enabled: enabledQuery,
     staleTime: STALE_TIME_MS,
@@ -97,5 +105,10 @@ export const useSupportStaff = (): SupportStaffState => {
     role: resolved.role,
     isLoading,
     isError,
+    // A signed-out person has no staff row to wait for.
+    isResolving: !isError && data === undefined && !(isAuthReady && userId === null),
+    refetch: (): void => {
+      void refetch();
+    },
   };
 };

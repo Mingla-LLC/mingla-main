@@ -70,6 +70,7 @@ import {
 } from "../../src/utils/stayDefaultHours";
 import type { PoolMatch } from "../../src/types/poolMatch";
 import type { VenueCategory } from "../../src/types/brand";
+import { HELP_SUPPORT_NEW_CONVERSATION_ROUTE } from "../../src/constants/supportHostFacing"; // #4734 SC-19: a host's "Message support" starts a Mingla Support conversation.
 
 type Phase = "gate" | "category" | "wizard" | "success";
 
@@ -341,7 +342,7 @@ export default function VenueCreateRoute(): React.ReactElement {
   );
 
   const handleMessageSupport = useCallback((): void => {
-    router.push("/support/inbox" as never);
+    router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never);
   }, [router]);
 
   const handleGateContinue = useCallback((): void => {

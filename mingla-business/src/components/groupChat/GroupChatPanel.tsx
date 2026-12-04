@@ -67,6 +67,7 @@ import {
   compactGuestsChrome,
 } from "../../utils/brandGuestAudience";
 import type { BrandThreadSendTarget } from "../../utils/brandThreadSend";
+import type { HostChatKit } from "../hostChat/hostChatKitType";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 // #4420: the on-intent Messages helpers, handed over by the lazy loaders once
 // they resolve. Held here, in the Guest chat chunk, so this file never imports
@@ -77,6 +78,19 @@ export const setMessagesSupport = (support: MessagesSupport): void => {
   loadedSupport = support;
 };
 const threadSupport = (): MessagesSupport => loadedSupport;
+
+// #4734: the Host chat kit (message text with links, and the one chat time
+// format), handed over by LazyGroupChatPanel's loader in the same step as the
+// panel. Held here, in the Guest chat chunk: a holder two lazy chunks import is
+// hoisted into the eager web `__common` chunk.
+let loadedKit: HostChatKit | null = null;
+export const installGroupChatKit = (kit: HostChatKit): void => {
+  loadedKit = kit;
+};
+const groupChatKit = (): HostChatKit => {
+  if (loadedKit === null) throw new Error("groupChatKit() read before the Guest chat loaded");
+  return loadedKit;
+};
 
 /**
  * #4420 — the Guests side of a brand's one thread. The thread screen owns the
@@ -114,8 +128,16 @@ export interface GroupChatPanelProps {
 
 export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId, embedded = false, thread, teamUnavailable = false }) => {
   const router = useRouter();
-  const { t } = useBusinessMediaTranslation();
+  const { t, language } = useBusinessMediaTranslation();
+  const kit = groupChatKit();
   const jumpLabel = t("messages.jump_latest");
+  // #4734 SC-5..7: a link in a guest message opens in the app, the store or a
+  // browser; a failed open says so and the chat stays.
+  const openLink = (url: string): void => {
+    void kit.openHostChatLink(url, { push: (path) => router.push(path as never) }).catch(() => {
+      showAlert(t("chat.link_failed"), undefined, undefined, { kind: "warn" });
+    });
+  };
   const insets = useSafeAreaInsets();
   const chat = useEventGroupChat(eventId ?? null, brandId ?? null);
   const moderation = useEventGroupChatModeration(chat.conversation?.id ?? null);
@@ -520,7 +542,10 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
                 thread?.renderText ? (
                   <View style={hasImage ? styles.messageTextWithImage : null}>{thread.renderText(message.content, mine)}</View>
                 ) : (
-                  <Text
+                  <kit.HostChatText
+                    text={message.content}
+                    onOpenLink={openLink}
+                    linkLabel={(url) => t("chat.open_link", { url })}
                     // #4420 I1: native selection on web only (the OS callout fought the menu).
                     selectable={Platform.OS === "web"}
                     style={[
@@ -528,14 +553,12 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
                       mine && styles.messageTextMine,
                       hasImage && styles.messageTextWithImage,
                     ]}
-                  >
-                    {message.content}
-                  </Text>
+                  />
                 )
               ) : null}
               <View style={styles.messageMetaRow}>
                 <Text style={styles.messageMeta}>
-                  {new Date(message.created_at).toLocaleString()}
+                  {kit.chatTimeLabel(message.created_at, new Date(), language)}
                 </Text>
                 <Pressable
                   accessibilityRole="button"

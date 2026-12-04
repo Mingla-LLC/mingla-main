@@ -407,6 +407,25 @@ export function renderCategoryMessage(
     // ticket details or a signal's problem statement.
     case "business.support_ticket_reply": {
       const subject = communityMarkdownToPlainText(payload.subject);
+      // #4734: Hand to a teammate queues this type for the new owner (same
+      // staff routing and preferences). English, like every support alert.
+      if (payload.handed_off === true) {
+        return {
+          push: {
+            title: "Support chat handed to you",
+            body: subject || "A support chat is now yours.",
+          },
+          email: {
+            subject: "A Mingla support chat was handed to you",
+            body: issue3988Lines("A support chat was handed to you.", [
+              ["Subject", subject],
+              ["Priority", priorityLabel(payload.priority)],
+              ["Ticket", str(payload.ticket_id)],
+            ]),
+          },
+          sms: "Mingla: A support chat was handed to you.",
+        };
+      }
       const body = subject
         ? `New message on: ${subject}`
         : "A Host replied on a support ticket.";

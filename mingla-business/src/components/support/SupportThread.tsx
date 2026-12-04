@@ -1,29 +1,17 @@
 /**
- * SupportThread (web / default) — META-ORCH-1104 Phase 1.
+ * SupportThread — one support request's conversation, for hosts and staff.
  *
- * Web variant: the composer's keyboard wrapper is a passthrough Fragment.
- * The native keyboard library has NO web entry point (ORCH-0892-A §7.3), and
- * browsers handle soft-keyboard avoidance via viewport behavior — no library is
- * needed. Metro picks THIS file on web (and any non-native default); native
- * picks SupportThread.native.tsx.
- *
- * Mirrors the KeyboardRoot.tsx / SmartScrollView.tsx quarantine precedent. This
- * file deliberately pulls in NO native keyboard primitive (I-1104-NO-KBC-ON-WEB,
- * §2.10) so the web bundle stays clean — the keyboard module lives only in the
- * .native sibling.
+ * #4734: one component on every platform. The keyboard behaviour that used to
+ * be injected here (a native wrapper beside a web passthrough) now lives in the
+ * Host chat kit, which reaches the native keyboard library only through the
+ * platform-split wrappers, so no file on the web path imports it
+ * (I-1104-NO-KBC-ON-WEB). The kit loads with the support screens
+ * (LazySupportScreens).
  */
 
 import React from "react";
 
-import {
-  SupportThreadCore,
-  type KeyboardWrapProps,
-  type SupportThreadEmbedding,
-} from "./SupportThreadCore";
-
-const WebKeyboardWrap: React.FC<KeyboardWrapProps> = ({ children }) => (
-  <>{children}</>
-);
+import { SupportThreadCore, type SupportThreadEmbedding } from "./SupportThreadCore";
 
 export type SupportThreadProps = {
   ticketId: string;
@@ -33,7 +21,7 @@ export type SupportThreadProps = {
 };
 
 export const SupportThread: React.FC<SupportThreadProps> = ({ ticketId, staffMode = false, embedded }) => (
-  <SupportThreadCore ticketId={ticketId} KeyboardWrap={WebKeyboardWrap} staffMode={staffMode} embedded={embedded} />
+  <SupportThreadCore ticketId={ticketId} staffMode={staffMode} embedded={embedded} />
 );
 
 export default SupportThread;

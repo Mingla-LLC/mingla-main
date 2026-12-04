@@ -183,14 +183,15 @@ describe("#3720 Host Help & Support hub (implementor)", () => {
     expect(copy).toContain('"online": "Support is online"');
   });
 
-  test("Settings Help & Support row wires unread badge", () => {
-    const src = fs.readFileSync(
-      path.join(ROOT, "app/(tabs)/account.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/useCommunityUnreadCount/);
-    expect(src).toMatch(/badgeCount=\{communityUnread\}/);
-    expect(src).toContain("Help & Support");
+  // #4734 SC-19 / D15: Account has no support rows; the news unread count
+  // rides "News from Mingla" in the Mingla Support group in Messages.
+  test("the news unread badge moved from Account to Messages' Mingla Support group", () => {
+    const account = fs.readFileSync(path.join(ROOT, "app/(tabs)/account.tsx"), "utf8");
+    expect(account).not.toContain('label="Help & Support"');
+    expect(account).not.toMatch(/useCommunityUnreadCount/);
+    const messages = fs.readFileSync(path.join(SRC, "components/messages/BrandGroupInboxScreen.tsx"), "utf8");
+    expect(messages).toContain("const { count: newsUnread } = useCommunityUnreadCount();");
+    expect(messages).toContain("router.push(HELP_SUPPORT_NEWS_ROUTE as never)");
   });
 
   test("Announcements wires email pref + mark read", () => {

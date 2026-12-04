@@ -13,6 +13,10 @@ const STRUCTURAL_SHARED = new Set([
   "team.card_people_list",
 ]);
 const VALID_COGNATES = new Set([
+  // #4734: "Mingla Support" is the product name in German, Dutch and Swedish; "Open" is Dutch too.
+  "de:messages.support_title", "de:messages.support_title_count", "de:messages.support_ticket_a11y",
+  "nl:messages.support_title", "nl:messages.support_title_count", "nl:messages.support_ticket_a11y", "nl:messages.support_status_open",
+  "sv:messages.support_title", "sv:messages.support_title_count", "sv:messages.support_ticket_a11y",
   "id:chat.media", "id:media.title", "it:chat.media", "it:media.title",
   "it:media.count_files_one", "ms:chat.media", "ms:media.title",
   "nl:chat.media", "nl:media.title",
@@ -22,6 +26,8 @@ const VALID_COGNATES = new Set([
   "it:messages.team", "it:messages.tag_team",
   "nl:messages.team", "nl:messages.tag_team", "nl:messages.mode_open",
   "sv:messages.team", "sv:messages.tag_team",
+  // #4734: "Support" is the word in German, Dutch and Swedish too.
+  "de:team.tab_support", "nl:team.tab_support", "sv:team.tab_support",
   "de:plan.kind_event", "fr:plan.date", "it:plan.kind_post", "pl:plan.kind_post", "ro:plan.seg_calendar",
 ]);
 
@@ -53,6 +59,10 @@ describe("#3988 Host brand-group media translations", () => {
   // #4420: so do Host Messages' words (one thread per brand, Guests side).
   const messagesEnglish = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../locales/en/brandMessages.json"), "utf8")) as Record<string, Record<string, unknown>>;
   englishTree.messages = { ...englishTree.messages, ...messagesEnglish.messages };
+  // #4734: so do the Host chat kit's words (loaded with the kit chunk).
+  const hostChatEnglish = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../locales/en/hostChat.json"), "utf8")) as Record<string, Record<string, unknown>>;
+  const supportRouteEnglish = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../locales/en/supportRoute.json"), "utf8")) as Record<string, Record<string, unknown>>;
+  englishTree.chat = { ...englishTree.chat, ...hostChatEnglish.chat, ...supportRouteEnglish.chat };
   const english = flatten(englishTree as Record<string, unknown>);
   const fixedEnglishKeys = Object.keys(english).filter((key) => !/^media\.count_(photos_videos|files)_/.test(key)).sort();
 

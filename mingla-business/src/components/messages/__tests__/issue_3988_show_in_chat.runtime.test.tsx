@@ -9,14 +9,23 @@ const mockSetMuted = jest.fn(async () => undefined);
 let mockFileMeta: Record<string, unknown>[] = [];
 const mockGroups = [{ conversation_id: "conversation-a", brand_name: "Launch team", member_count: 3, access_kind: "brand", muted: false }];
 
-jest.mock("react-native", () => jest.requireActual("react-native"));
+// #4734: the thread is the Host chat kit's FlatList; this one renders its rows.
+jest.mock("react-native", () => ({
+  ...(jest.requireActual("react-native") as Record<string, unknown>),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  FlatList: require("../../hostChat/__tests__/hostChatListProbe").RenderingFlatList,
+}));
 // #4398: the Team screen now imports the shared Sheet (expo-blur, untransformed ESM here).
 jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
+let mockParams: Record<string, string> = { conversationId: "conversation-a" };
+const mockRouterPush = jest.fn();
+let mockKeyboardHeight = 0;
+jest.mock("../../../wrappers/useKeyboardHeight", () => ({ useKeyboardHeight: () => mockKeyboardHeight }));
 jest.mock("expo-router", () => ({
-  useLocalSearchParams: () => ({ conversationId: "conversation-a" }),
-  useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useLocalSearchParams: () => mockParams,
+  useRouter: () => ({ back: jest.fn(), push: mockRouterPush, setParams: jest.fn(), replace: jest.fn() }),
 }));
-jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
 jest.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: mockFileMeta }),
   useQueryClient: () => ({ invalidateQueries: jest.fn() }),
@@ -49,9 +58,16 @@ jest.mock("../../../services/brandGroupsService", () => ({
   markBrandGroupRead: jest.fn(async () => undefined),
   sendBrandGroupMessage: jest.fn(),
 }));
+const mockChannelCallbacks: ((payload: { new?: { message_type?: unknown } }) => void)[] = [];
 jest.mock("../../../services/supabase", () => ({
   supabase: {
-    channel: () => ({ on() { return this; }, subscribe() { return this; } }),
+    channel: () => ({
+      on(_event: string, _filter: unknown, callback: (payload: { new?: { message_type?: unknown } }) => void) {
+        mockChannelCallbacks.push(callback);
+        return this;
+      },
+      subscribe() { return this; },
+    }),
     removeChannel: jest.fn(async () => undefined),
   },
 }));
@@ -120,7 +136,7 @@ interface Node {
   props: Record<string, unknown>;
   findAll: (predicate: (node: Node) => boolean) => Node[];
 }
-interface Renderer { root: Node; unmount: () => void }
+interface Renderer { root: Node; unmount: () => void; update: (node: React.ReactElement) => void }
 
 const message = (id: string, createdAt: string, overrides: Record<string, unknown> = {}) => ({
   id,
@@ -161,8 +177,12 @@ async function showInChatFromPanel(renderer: Renderer, messageId: string): Promi
   });
 }
 
+// #4734: message text is the kit's HostChatText (children are its tokens).
+const textOf = (node: Node): string => ([] as unknown[]).concat(node.props.children).filter((part) => typeof part === "string").join("");
+
 describe("#3988 rendered Show in chat page search", () => {
   beforeEach(() => {
+    mockParams = { conversationId: "conversation-a" };
     mockListMessages.mockReset();
     mockScrollTo.mockReset();
     mockFileMeta = [];
@@ -185,7 +205,7 @@ describe("#3988 rendered Show in chat page search", () => {
     const renderer = await mountAndOpenPanel();
     await showInChatFromPanel(renderer, "target");
     expect(mockListMessages).toHaveBeenCalledTimes(3);
-    expect(renderer.root.findAll((node) => node.type === "Text" && node.props.children === "target").length).toBeGreaterThanOrEqual(1);
+    expect(renderer.root.findAll((node) => node.type === "Text" && textOf(node) === "target").length).toBeGreaterThanOrEqual(1);
     expect(renderer.root.findAll((node) => node.type === "PanelProbe")).toHaveLength(0);
     await TestRenderer.act(async () => renderer.unmount());
   });
@@ -228,6 +248,125 @@ describe("#3988 rendered Show in chat page search", () => {
     expect(bubble.props.item).toMatchObject({ fileId: "video-file", kind: "video", durationMs: 65_000, thumbState: "pending" });
     expect(renderer.root.findAll((node) => node.type === "Pressable" && node.props.accessibilityLabel === "Open launch-brief-with-a-very-long-name.pdf")).toHaveLength(1);
     expect(renderer.root.findAll((node) => node.type === "Text" && node.props.children === "launch-brief-with-a-very-long-name.pdf")).toHaveLength(1);
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+});
+
+/**
+ * #4734 wave 3 (SC-16) — the Brand group thread is the Host chat kit's
+ * inverted list. `focus` / Show in chat must still land on its message, and a
+ * selection must survive a new message arriving.
+ * FAILS ON REVERT: drop the thread's focusMessageId / focusKey (or the kit's
+ * focus effect) and the first two tests fail; reset the selection on refresh
+ * and the third fails.
+ */
+describe("#4734 Brand group thread on the Host chat kit", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const probe = require("../../hostChat/__tests__/hostChatListProbe") as typeof import("../../hostChat/__tests__/hostChatListProbe");
+  const pages = (): void => {
+    mockListMessages
+      .mockResolvedValueOnce({ messages: [message("newest", "2026-10-24T12:00:00.000Z")], error: null })
+      .mockResolvedValueOnce({ messages: [message("middle", "2026-10-23T12:00:00.000Z")], error: null })
+      .mockResolvedValueOnce({ messages: [message("target", "2026-10-22T12:00:00.000Z")], error: null });
+  };
+  const list = (renderer: Renderer): Node => renderer.root.findAll((node) => node.type === "FlatListProbe")[0];
+  const focusCalls = (): unknown[] => probe.listProbeCalls.filter((call) => call.method === "scrollToIndex").map((call) => call.arg);
+
+  beforeEach(() => {
+    mockListMessages.mockReset();
+    probe.listProbeCalls.length = 0;
+    mockFileMeta = [];
+    mockParams = { conversationId: "conversation-a" };
+  });
+
+  it("adversarial: Show in chat on a message two pages back lands on ITS row of the inverted (newest-first) list", async () => {
+    pages();
+    const renderer = await mountAndOpenPanel();
+    await showInChatFromPanel(renderer, "target");
+    expect(list(renderer).props.inverted).toBe(true);
+    // Newest first: newest, its day, middle, its day, target, its day.
+    expect(focusCalls()).toEqual([{ index: 4, viewPosition: 0.5, animated: true }]);
+    expect(probe.listProbeCalls.filter((call) => call.method === "scrollToEnd")).toEqual([]);
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+
+  it("a ?focusMessageId= link opens the thread on that message, not on the newest", async () => {
+    mockParams = { conversationId: "conversation-a", focusMessageId: "target" };
+    pages();
+    let renderer!: Renderer;
+    await TestRenderer.act(async () => {
+      renderer = TestRenderer.create(<BrandGroupThreadRoute />);
+      for (let index = 0; index < 12; index += 1) await Promise.resolve();
+    });
+    expect(mockListMessages).toHaveBeenCalledTimes(3);
+    expect(focusCalls()).toEqual([{ index: 4, viewPosition: 0.5, animated: true }]);
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+
+  it("adversarial: a selection survives a new message arriving", async () => {
+    mockListMessages.mockResolvedValue({ messages: [message("first", "2026-10-24T12:00:00.000Z")], error: null });
+    const renderer = await mountAndOpenPanel();
+    // Select "first" through its message menu.
+    const [bubble] = renderer.root.findAll((node) => node.props.testID === "brand-group-bubble-first" && typeof node.props.onLongPress === "function");
+    await TestRenderer.act(async () => (bubble.props.onLongPress as () => void)());
+    const [menu] = renderer.root.findAll((node) => typeof node.props.onAction === "function" || typeof node.props.onSelect === "function");
+    expect(menu).toBeDefined();
+    const run = (menu.props.onAction ?? menu.props.onSelect) as (key: string) => void;
+    await TestRenderer.act(async () => run("select"));
+    expect(renderer.root.findAll((node) => node.props.testID === "brand-group-bubble-first" && typeof node.type === "string")[0].props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ borderWidth: 2 })]),
+    );
+    // A new message arrives (the realtime refresh).
+    mockListMessages.mockResolvedValue({
+      messages: [message("first", "2026-10-24T12:00:00.000Z"), message("second", "2026-10-24T12:05:00.000Z")],
+      error: null,
+    });
+    await TestRenderer.act(async () => {
+      // The thread refreshes on every realtime row; drive it through the
+      // supabase channel callback the route registered.
+      for (const callback of mockChannelCallbacks) callback({ new: { message_type: "text" } });
+      for (let index = 0; index < 6; index += 1) await Promise.resolve();
+    });
+    expect(renderer.root.findAll((node) => node.type === "Text" && textOf(node) === "second").length).toBeGreaterThanOrEqual(1);
+    const selected = renderer.root.findAll((node) => node.props.testID === "brand-group-bubble-first" && typeof node.type === "string")[0];
+    expect(selected.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ borderWidth: 2 })]));
+    // The composer still says one message is selected.
+    expect(renderer.root.findAll((node) => node.type === "Text" && /related message selected/.test(textOf(node))).length).toBeGreaterThanOrEqual(1);
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+
+  it("SC-1: the newest message sits on the composer, which drops its resting padding while the keyboard is up", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { liftedBottomSpacer } = require("../../../wrappers/keyboardClearance") as typeof import("../../../wrappers/keyboardClearance");
+    mockKeyboardHeight = 0;
+    mockListMessages.mockResolvedValue({ messages: [message("older", "2026-10-24T11:00:00.000Z"), message("latest", "2026-10-24T12:00:00.000Z")], error: null });
+    const renderer = await mountAndOpenPanel();
+    const bar = (): Node => renderer.root.findAll((node) => node.props.testID === "brand-group-composer-bar" && typeof node.type === "string")[0];
+    const padding = (): unknown => ([] as unknown[]).concat(bar().props.style).flat()
+      .reduce<unknown>((value, part) => (part && typeof part === "object" && "paddingBottom" in (part as object) ? (part as { paddingBottom: unknown }).paddingBottom : value), undefined);
+    expect(list(renderer).props.inverted).toBe(true);
+    const texts = renderer.root.findAll((node) => node.type === "Text").map(textOf);
+    expect(texts.indexOf("older")).toBeLessThan(texts.indexOf("latest"));
+    expect(padding()).toBe(liftedBottomSpacer(false, 34));
+    mockKeyboardHeight = 300;
+    await TestRenderer.act(async () => renderer.update(<BrandGroupThreadRoute />));
+    expect(padding()).toBe(liftedBottomSpacer(true, 34));
+    expect(probe.listProbeCalls.filter((call) => call.method === "scrollToEnd")).toEqual([]);
+    mockKeyboardHeight = 0;
+    await TestRenderer.act(async () => renderer.unmount());
+  });
+
+  it("SC-5/6: a Mingla Host link in a Team message is a real link that opens in the app", async () => {
+    mockRouterPush.mockReset();
+    mockListMessages.mockResolvedValue({ messages: [message("m", "2026-10-24T12:00:00.000Z", { content: "Brief: host.usemingla.com/events/abc" })], error: null });
+    const renderer = await mountAndOpenPanel();
+    const links = renderer.root.findAll((node) => node.type === "Text" && node.props.accessibilityRole === "link");
+    expect(links.map(textOf)).toEqual(["host.usemingla.com/events/abc"]);
+    await TestRenderer.act(async () => {
+      (links[0].props.onPress as () => void)();
+      await Promise.resolve();
+    });
+    expect(mockRouterPush).toHaveBeenCalledWith("/events/abc");
     await TestRenderer.act(async () => renderer.unmount());
   });
 });

@@ -806,7 +806,7 @@ if (IS_MAIN && SELF_TEST) {
   ];
   const DARK = [
     "src/components/groupChat/GroupChatPanel.tsx",
-    "src/components/support/SupportThread.native.tsx",
+    "src/components/hostChat/HostChatComposer.tsx",
     "src/screens/ari/AriChatScreen.tsx",
     "app/checkout/[eventId]/buyer.tsx",
     "app/checkout/[eventId]/payment.tsx",

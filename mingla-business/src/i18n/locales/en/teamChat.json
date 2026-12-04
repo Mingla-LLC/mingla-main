@@ -116,6 +116,7 @@
     "names_and": "{{list}} and {{last}}",
     "what_changed": "What changed",
     "sheet_read_only": "Read-only here. Confirm and send back in Mingla Admin.",
-    "empty_filter": "Nothing here."
+    "empty_filter": "Nothing here.",
+    "tab_support": "Support"
   }
 }

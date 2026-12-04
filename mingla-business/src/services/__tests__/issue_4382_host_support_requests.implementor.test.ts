@@ -456,7 +456,9 @@ describe("#4382 Host thread system lines", () => {
     expect(supportSystemLine("Reopened automatically")).toBe("Reopened automatically");
     expect(supportSystemLine("  Mingla will update you by Friday.  ")).toBe("Mingla will update you by Friday.");
     const core = fs.readFileSync(path.join(ROOT, "src/components/support/SupportThreadCore.tsx"), "utf8");
-    expect(core).toMatch(/if \(message\.message_type === "system"\) \{\s*return \(\s*<Text key=\{message\.id\} style=\{styles\.systemLine\}/);
+    // #4734: a system line is its own row kind in the kit's rows, drawn as a centred line.
+    expect(core).toContain('message.message_type === "system" ? "system"');
+    expect(core).toContain("<kit.HostChatSystemLine text={supportSystemLine(message.content)} />");
     const service = fs.readFileSync(path.join(ROOT, "src/services/supportService.ts"), "utf8");
     expect(service).toContain("is_internal, message_type, sender_display_name_snapshot");
   });
@@ -474,13 +476,18 @@ describe("#4382 support code stays out of the eager web chunk", () => {
       const src = fs.readFileSync(path.join(ROOT, route), "utf8");
       const statics = [...src.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gms)].map((m) => m[1]);
       expect(statics.filter((spec) => heavy.test(`${spec}"`))).toEqual([]);
-      expect(src).toContain("LazySupportScreens");
+      // #4734 SC-18: /support/inbox only redirects to the team home's Support tab.
+      if (route === "app/support/inbox.tsx") expect(src).toContain('<Redirect href={"/team?tab=support" as never} />');
+      else expect(src).toContain("LazySupportScreens");
     }
   });
 
   test("the lazy boundary loads one support module with import()", () => {
     const lazy = fs.readFileSync(path.join(ROOT, "src/components/support/LazySupportScreens.tsx"), "utf8");
     expect(lazy).toContain('import("./supportScreens")');
+    // #4734: the Host chat kit loads in the same step and is handed to the support screens.
+    expect(lazy).toContain('Promise.all([import("./supportScreens"), import("../hostChat/kit")])');
+    expect(lazy).toContain("module.installSupportChatKit(kit)");
     expect([...lazy.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gms)].map((m) => m[1]))
       .toEqual(["../ui/RetryableLazyBoundary"]);
     const screens = fs.readFileSync(path.join(ROOT, "src/components/support/supportScreens.ts"), "utf8");

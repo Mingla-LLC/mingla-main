@@ -235,7 +235,7 @@ test("A-4 the empty-scan floor is a boundary, and it sits at or below the live c
 test("A-5 the four migrated surfaces USE the derived constant, not merely import it", () => {
   const SURFACES = [
     "src/components/groupChat/GroupChatPanel.tsx",
-    "src/components/support/SupportThread.native.tsx",
+    "src/components/hostChat/HostChatComposer.tsx",
     "src/components/brand/BrandPaystackOnboardView.tsx",
     // [TEST-MOD-APPROVED #4572] AriChatScreen left this cohort: its composer is
     // flush on the keyboard, with no Done-bar budget to derive (rule (E)).
@@ -287,7 +287,7 @@ test("A-6 every name the migrated surfaces import from the wrapper exists on BOT
 
   const CONSUMERS = [
     "src/components/groupChat/GroupChatPanel.tsx",
-    "src/components/support/SupportThread.native.tsx",
+    "src/components/hostChat/HostChatComposer.tsx",
     "src/components/brand/BrandPaystackOnboardView.tsx",
     // [TEST-MOD-APPROVED #4572] AriChatScreen no longer imports from SmartScrollView.
   ];

@@ -860,7 +860,8 @@ export function phase3dContractDigest(manifest) {
 // #4737 migration renamed 20290101054737 -> 20290101104737 (strictly after #3729 20290101093729) in every lane and replay skip; re-sealed.
 // #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
 // #3729: merged origin/main (#4736, #4737); ordered 20290101093729 before 20290101104737; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "34d93a42053d86b06014406938c5e6c7b693f2954f5081f6e8f0377792e25c83";
+// #4734 support hand-off and send keys: merged origin/main 1ecd39c3ff (#3729); moved the migration to 20290101124734 (strictly after #4736 20290101114736) and listed it after #4736 in every lane; kept its two pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "14e3cdcc03bb311ed33e094651b5ab22463f451d55afa801d3a374a866f75564";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

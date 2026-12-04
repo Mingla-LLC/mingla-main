@@ -107,7 +107,6 @@ const ALLOWLIST = new Set([
   "mingla-business/src/wrappers/KeyboardRoot.native.tsx",
   "mingla-business/src/wrappers/SmartScrollView.native.tsx",
   "mingla-business/src/wrappers/KeyboardToolbarRoot.native.tsx",
-  "mingla-business/src/components/support/SupportThread.native.tsx",
   // #1627 — the two platform-resolved `.native`/default wrapper variants that
   // now own the library import on behalf of the screens below. Same boot-safety
   // audit as their siblings above: `react-native-keyboard-controller` is

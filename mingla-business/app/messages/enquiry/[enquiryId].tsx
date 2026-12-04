@@ -7,9 +7,17 @@ import { color } from "../../../src/constants/designSystem";
 
 // #4111 — the thread loads with this route, never in the boot chunk. Same
 // module as the Messages list section, so the two share one lazy chunk.
-const LazyBrandEnquiryThreadScreen = React.lazy(async () => ({
-  default: (await import("../../../src/components/messages/BrandEnquiryScreens")).BrandEnquiryThreadScreen,
-}));
+// #4734: the thread draws with the Host chat kit, which loads in the same step
+// (never imported statically) and is handed to the enquiry screens
+// (enquiryChatKit.ts), so it stays out of the boot bundle and `__common`.
+const LazyBrandEnquiryThreadScreen = React.lazy(async () => {
+  const [module, kit] = await Promise.all([
+    import("../../../src/components/messages/BrandEnquiryScreens"),
+    import("../../../src/components/hostChat/kit"),
+  ]);
+  module.installEnquiryChatKit(kit);
+  return { default: module.BrandEnquiryThreadScreen };
+});
 
 /** #4111 — a customer enquiry thread (Messages list, Brand-group card, To-do, push). */
 export default function BrandEnquiryThreadRoute(): React.ReactElement {

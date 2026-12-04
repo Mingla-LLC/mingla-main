@@ -335,34 +335,6 @@ export function isDesktopWebPointer(
   }
 }
 
-/** How near the bottom (in points) still counts as "reading the newest". */
-export const THREAD_NEAR_BOTTOM = 80;
-
-export function threadNearBottom(e: {
-  contentOffset: { y: number };
-  contentSize: { height: number };
-  layoutMeasurement: { height: number };
-}): boolean {
-  return e.contentSize.height - (e.contentOffset.y + e.layoutMeasurement.height) <= THREAD_NEAR_BOTTOM;
-}
-
-/**
- * #4677 round 2: what the thread does when its messages change. On open it
- * goes to the newest message; a new message scrolls into view when the host
- * is at the bottom or sent it; when they have scrolled up to read history, a
- * "New message" pill shows instead.
- */
-export function threadScrollAction(input: {
-  previousCount: number | null;
-  count: number;
-  nearBottom: boolean;
-  newestIsMine: boolean;
-}): "jump" | "scroll" | "pill" | "none" {
-  if (input.previousCount === null) return input.count > 0 ? "jump" : "none";
-  if (input.count <= input.previousCount) return "none";
-  return input.nearBottom || input.newestIsMine ? "scroll" : "pill";
-}
-
 /**
  * #4677 polish: the name over a message that is not the signed-in person's own
  * (their own carry no name). The sender's saved name and role first; with
@@ -420,7 +392,13 @@ export function supportTicketDetails(
     return Number.isFinite(ms) ? new Date(ms).toLocaleDateString() : "";
   };
   const banner = supportStatusBanner(ticket, options.nowMs);
-  const status = banner.kind === "closed" ? supportCopy("details.status_closed") : supportBannerTitle(banner.kind);
+  // #4734: staff see the plain ticket status (as in Manage), never the host-facing sentence.
+  const staffStatusKey = ticket.status === "new" ? "open" : ticket.status;
+  const status = options.staffMode
+    ? supportCopy(`staff.status_${staffStatusKey}`)
+    : banner.kind === "closed"
+      ? supportCopy("details.status_closed")
+      : supportBannerTitle(banner.kind);
   const shared = options.staffMode
     ? supportCopy(`staff.visibility_${ticket.visibility ?? "person"}`)
     : ticket.visibility === "brand"

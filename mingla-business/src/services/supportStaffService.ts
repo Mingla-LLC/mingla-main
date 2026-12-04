@@ -269,6 +269,61 @@ export async function claimSupportTicket(
   );
 }
 
+/** #4734: a rota teammate for the Hand to a teammate sheet. */
+export interface SupportTeammate {
+  userId: string;
+  name: string;
+  available: boolean;
+}
+
+/**
+ * #4734: the enabled rota minus me, Available first (support-claim
+ * `{action:"teammates"}`). Throws on any failure so the sheet shows its error
+ * with Try again (an older server answers 400 here).
+ */
+export async function listSupportTeammates(): Promise<SupportTeammate[]> {
+  const { data, error } = await supabase.functions.invoke("support-claim", { body: { action: "teammates" } });
+  if (error) throw new Error(`support_teammates_${httpStatusOf(error) ?? "failed"}`);
+  const answer = data as { ok?: unknown; teammates?: unknown } | null;
+  if (answer?.ok !== true || !Array.isArray(answer.teammates)) throw new Error("support_teammates_failed");
+  return answer.teammates.flatMap((row): SupportTeammate[] => {
+    const r = row as { user_id?: unknown; name?: unknown; available?: unknown } | null;
+    if (typeof r?.user_id !== "string" || r.user_id.length === 0) return [];
+    return [{ userId: r.user_id, name: holderNameOf({ holder_name: r.name }), available: r.available === true }];
+  });
+}
+
+/** #4734: what a hand-off answered. */
+export type SupportHandOffResult =
+  | { ok: true; name: string }
+  | { ok: false; code: "held"; holderName: string }
+  | { ok: false; code: "error"; cause: unknown };
+
+/**
+ * #4734: hand the conversation to a teammate (support-claim `{ticketId,
+ * handTo}`). Counts only when the server says `handed_off` or
+ * `already_theirs` with that teammate as the holder. Never throws.
+ */
+export async function handSupportTicket(ticketId: string, handTo: string): Promise<SupportHandOffResult> {
+  try {
+    const { data, error } = await supabase.functions.invoke("support-claim", { body: { ticketId, handTo } });
+    if (error) {
+      const answer = await errorBodyOf(error);
+      if (httpStatusOf(error) === 409 && answer?.error === "claimed_by_other") {
+        return { ok: false, code: "held", holderName: holderNameOf(answer) };
+      }
+      return { ok: false, code: "error", cause: typeof answer?.error === "string" ? answer.error : error };
+    }
+    const r = data as { status?: unknown; assigned_staff_id?: unknown; handed_to_name?: unknown } | null;
+    if ((r?.status !== "handed_off" && r?.status !== "already_theirs") || r.assigned_staff_id !== handTo) {
+      return { ok: false, code: "error", cause: "hand_off_unconfirmed" };
+    }
+    return { ok: true, name: holderNameOf({ holder_name: r.handed_to_name }) };
+  } catch (err) {
+    return { ok: false, code: "error", cause: err };
+  }
+}
+
 /** Set a legal status transition (server-enforced legality, SPEC §2.1). */
 export async function setSupportTicketStatus(
   ticketId: string,

@@ -27,7 +27,9 @@ import {
   writeBrandThreadDraft,
   type BrandThreadDrafts,
 } from "../brandThreadSend";
-import { isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../messageLinks";
+// #4734 wave 3: utils/messageLinks was folded into the Host chat kit's one link
+// rule; these #4420 guarantees now hold for it (every Host chat uses it).
+import { isOpenableMessageLink, linkifyMessageText, messageLinkHref } from "../../components/hostChat/hostChatLinks";
 
 const TEAM = "team-conv-1";
 const GUESTS = "guest-conv-1";

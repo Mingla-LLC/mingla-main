@@ -10,6 +10,9 @@ import { color, scrim } from "./designSystem";
 // #4420 D2 (approved design, "no orange fields"): your own bubble is the
 // selected graphite material (card3) with white text; received bubbles sit on
 // the card surface. Orange stays a small accent (the quote bar).
+// #4734: bubbles, their corners, mentions and quotes in every Host chat thread
+// are the Host chat kit's (hostChat/hostChatTokens.ts); these are the Brand
+// group screens' chrome (inbox, header, menu, rail, composer extras).
 export const brandGroupChat = {
   screenBg: color.canvas,
   surface: color.card,
@@ -29,19 +32,12 @@ export const brandGroupChat = {
   /** #4420 D2: text on your own (graphite) bubble. */
   mineBubbleText: color.textStrong,
   mineTextSecondary: color.text2,
-  otherBubble: color.card,
-  otherText: color.textStrong,
   senderName: color.text2,
   mentionBg: color.accentTint,
   mentionText: color.accentText,
-  mentionMineBg: color.accentTint,
   quoteBg: color.fill.pressed,
-  quoteMineBg: color.fill.pressed,
   quoteBar: color.accent,
-  quoteBarMine: color.accent,
   selected: color.focus,
-  bubbleRadius: 20,
-  bubbleTail: 6,
   composerRadius: 28,
   inboxRowHeight: 72,
 } as const;

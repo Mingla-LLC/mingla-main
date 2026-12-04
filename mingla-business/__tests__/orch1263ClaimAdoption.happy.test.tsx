@@ -560,7 +560,10 @@ describe("T-B5 — ClaimMatchCard facts + blocked-at-the-gate", () => {
     expect(card.indexOf(yesJsx)).toBeGreaterThan(-1);
     expect(card.indexOf("if (blocked)")).toBeLessThan(card.indexOf(yesJsx));
     const gate = src("app/venue/create.tsx");
-    expect(gate).toContain("/support/inbox");
+    // #4734 SC-19: "Message support" starts the host's Mingla Support
+    // conversation, never the staff console (/support/inbox).
+    expect(gate).toContain("router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never)");
+    expect(gate).not.toContain("/support/inbox");
     expect(gate).toContain("sortMatchesForGate");
     expect(gate).toContain("fetchPlaceAdoptionDetail");
   });
