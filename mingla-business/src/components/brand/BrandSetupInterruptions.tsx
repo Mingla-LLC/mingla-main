@@ -119,7 +119,7 @@ export const NameDiscardSheet: React.FC<{
   onKeepEditing: () => void;
   onDiscard: () => void;
 }> = ({ visible, onKeepEditing, onDiscard }) => (
-  <Sheet visible={visible} onClose={onKeepEditing} snapPoint="half">
+  <Sheet visible={visible} onClose={onKeepEditing} snapPoint={0.85}>
     <SheetScrollLayout
       testID="brand-setup-f1-discard"
       footer={
