@@ -9,13 +9,9 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useAuth } from "../context/AuthContext";
 import type { BankCountryChangeStatus } from "../services/brandSetupService";
 
-// Scoped to the signed-in user (the answer depends on who asks: owner or
-// not), so a sign-in as someone else never reads another person's answer.
-export const bankCountryChangeKeys = {
-  all: ["bank-country-change"] as const,
-  user: (userId: string) => [...bankCountryChangeKeys.all, userId] as const,
-  status: (userId: string, brandId: string) => [...bankCountryChangeKeys.user(userId), brandId] as const,
-};
+import { bankCountryChangeKeys } from "./bankCountryChangeKeys";
+
+export { bankCountryChangeKeys };
 
 export type BankCountryChangeView = "change" | "locked" | "hidden";
 

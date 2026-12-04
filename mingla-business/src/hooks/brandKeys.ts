@@ -37,6 +37,13 @@ export const brandKeys = {
     brandId: string,
   ): readonly ["brand", string, "offeringCounts"] =>
     ["brand", brandId, "offeringCounts"] as const,
+  // #4736 — the Payments payout screen (brand_get_payout_screen: releases and
+  // the brand's payout currency). Same value it always had; owned here so the
+  // payment-state refresh can reach it without importing the hook.
+  payoutScreen: (
+    brandId: string,
+  ): readonly ["brand", string, "payout-screen"] =>
+    ["brand", brandId, "payout-screen"] as const,
   // ORCH-1064 — venue-claim feedback (active round) for a brand. One key per
   // entity, from the factory (Constitution #4).
   feedback: (

@@ -110,6 +110,7 @@ import { useUpdateCreatorAccount } from "../../hooks/useCreatorAccount";
 import { getBrand } from "../../services/brandsService";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { brandKeys } from "../../hooks/brandKeys";
+import { refreshAfterBankCountryChange } from "../../hooks/brandPaymentStateRefresh";
 import { brandStripeStatusKeys } from "../../hooks/useBrandStripeStatus";
 import type { BrandCreationPayoutState } from "../../utils/brandCreationPayoutState";
 import { useCurrentBrandRole } from "../../hooks/useCurrentBrandRole";
@@ -774,8 +775,8 @@ const CountryStep: React.FC<{
             }}
             onDone={(to) => {
               setConfirmTo(null);
-              invalidateBrand(queryClient, brandId);
-              void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.all });
+              // #4736 P3 — brand, payout screen (currency), status, can-change.
+              refreshAfterBankCountryChange(queryClient, brandId);
               try {
                 AccessibilityInfo.announceForAccessibility(
                   secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }),

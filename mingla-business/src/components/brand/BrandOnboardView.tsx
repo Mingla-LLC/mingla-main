@@ -164,7 +164,7 @@ import {
   buildAccountManagementWebReturnUrl,
   isSafeAccountManagementTargetUrl,
 } from "../../utils/accountManagementOpen";
-import { refreshBrandPaymentState } from "../../hooks/brandPaymentStateRefresh";
+import { refreshAfterBankCountryChange, refreshBrandPaymentState } from "../../hooks/brandPaymentStateRefresh";
 // #4389 S-11 — native secure setup behind the server kill switch.
 import {
   ConnectOnboardingNative,
@@ -1563,7 +1563,8 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
             setCountryChangeTo(null);
             setChangingCountry(false);
             setChangeFrom(null);
-            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.all });
+            // #4736 P3 — brand, payout screen (currency), status, can-change.
+            refreshAfterBankCountryChange(queryClient, brand.id);
             setReopenPickerOnReturn(false);
             countryTouchedRef.current = true;
             setCountryTouched(true);
@@ -1573,7 +1574,6 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               setPaystackSelected(false);
               setSelectedCountry(to);
             }
-            invalidateBrand(queryClient, brand.id);
             void statusQuery.refetch();
             announceForAccessibility(secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }));
           }}

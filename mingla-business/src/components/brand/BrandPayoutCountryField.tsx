@@ -36,6 +36,7 @@ import { PayoutCountryTriggerRow } from "./PayoutCountryTriggerRow";
 import { STRIPE_SUPPORTED_COUNTRIES } from "../../constants/stripeSupportedCountries";
 import { useAuth } from "../../context/AuthContext";
 import { brandKeys } from "../../hooks/brandKeys";
+import { refreshAfterBankCountryChange } from "../../hooks/brandPaymentStateRefresh";
 import { useUpdateBrand } from "../../hooks/useBrands";
 import {
   clearPaystackProvider,
@@ -403,7 +404,9 @@ export function BrandPayoutCountryField({
               defaultCurrency: rail.currency,
               payoutCountry: rail.countryCode,
             };
-            refreshBrandCaches();
+            // #4736 P3 — the change moved the payout currency: refresh every
+            // payment-state entry (Payments' payout screen included).
+            if (queryClient !== null) refreshAfterBankCountryChange(queryClient, brand.id);
             setPickedRail(rail);
             onBrandChanged?.(nextBrand);
             onCountryChosen?.(rail);
