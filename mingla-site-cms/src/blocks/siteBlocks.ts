@@ -14,7 +14,7 @@ import { statsIconOptions } from "../lib/statsIcons";
 import { reviewField } from "../lib/reviewStamp";
 import { BLOCK_TYPES, type BlockType } from "../contracts/generated/blocks.ts";
 import { FEATURE_ICON_NAMES } from "../contracts/generated/icons.ts";
-import { ATELIER, DESIGNS, DESIGN_KEYS, HERO_LAYOUTS_WITH_BOOKING, HERO_LAYOUTS_WITH_FACTS } from "../contracts/generated/designs.ts";
+import { ATELIER, DESIGNS, DESIGN_KEYS, HERO_LAYOUTS_WITH_BOOKING, HERO_LAYOUTS_WITH_FACTS, HERO_LAYOUTS_WITH_SLIDES } from "../contracts/generated/designs.ts";
 
 /*
  * #3149 — `description` is built HERE rather than spread onto the result.
@@ -242,7 +242,24 @@ const BLOCK_CONFIGS: Block[] = [
             "Optional. Plays silently behind the heading. The image above is still required — it shows first, and it is what people who ask for reduced motion see.",
         },
       },
-      { name: "ctas", type: "array", maxRows: 2, fields: heroCtaFields },
+      /*
+       * #4607 C.2.1 — the slideshow's further pictures (the picture above is
+       * the first slide). Drawn by the Slideshow layout only.
+       */
+      {
+        name: "slides",
+        label: "Slideshow pictures",
+        type: "array",
+        maxRows: 6,
+        required: false,
+        fields: [readyMedia(), accessibleAlt()],
+        admin: {
+          description: "Optional. Up to six more photos that fade in turn after the picture above. Shown by the Slideshow layout only; still and reduced-motion visitors see the first picture.",
+          condition: (_, sibling) => !sibling?.variant || HERO_LAYOUTS_WITH_SLIDES.includes(String(sibling.variant)),
+        },
+      },
+      // #4607 — up to three buttons (the Slideshow layout draws all three; others the first two).
+      { name: "ctas", type: "array", maxRows: 3, fields: heroCtaFields },
     ],
   },
   {
@@ -514,6 +531,31 @@ const BLOCK_CONFIGS: Block[] = [
             "Optional line above the menu, for example service times. Items and prices come from your Mingla menu.",
         },
       } satisfies Field,
+      /*
+       * #4607 C.1.6 — ordering starts from the table QR, not the website. A
+       * new menu is "off" (no cart, the "order from your table" note); empty
+       * keeps a stored menu's behaviour.
+       */
+      {
+        name: "ordering",
+        label: "Ordering on the website",
+        type: "select",
+        required: false,
+        options: [
+          { value: "off", label: "Off: guests order from their table" },
+          { value: "cart", label: "On: a cart on the website" },
+        ],
+        admin: { description: "Guests order by scanning the QR code at their table. Leave this off unless your venue takes orders from the website." },
+      },
+      {
+        name: "section_images",
+        label: "Pictures beside the menu sections",
+        type: "array",
+        maxRows: 8,
+        required: false,
+        fields: [readyMedia(), accessibleAlt()],
+        admin: { description: "Optional. One picture per menu section, in order, shown by the Bar card layout." },
+      },
     ],
   },
   {
@@ -1450,6 +1492,21 @@ const BLOCK_CONFIGS: Block[] = [
         required: true,
         fields: [short("label", "Fact", true, 40), short("value", "Detail", true, 200)],
       },
+    ],
+  },
+  /*
+   * #4607 C.2.1 — Rooms: the venue's spaces from Mingla, each with its own
+   * private-hire link. Like the menu, the spaces are never typed here: they
+   * are read from Mingla when the site is published (the block is left out
+   * when the venue has none).
+   */
+  {
+    slug: "venue_spaces",
+    labels: { singular: "Rooms", plural: "Rooms" },
+    fields: [
+      eyebrow(),
+      short("heading", "Heading", false, 120),
+      short("intro", "Line under the heading", false, 300),
     ],
   },
   {

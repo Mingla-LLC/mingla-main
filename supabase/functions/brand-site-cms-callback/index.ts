@@ -556,6 +556,22 @@ async function handleBrandSiteCmsCallbackRequest(
             : null;
         }
       }
+      // #4607 C.2.2 — the venue's rooms for the Rooms block: the site's one
+      // verified venue's active, hireable spaces (Core resolves the brand from
+      // the site; never another brand's). Read only when the builder asks.
+      let venueSpaces: unknown = null;
+      if (includes.has("spaces")) {
+        const spacesResult = await service.rpc("brand_site_venue_spaces_projection", {
+          p_site_id: siteId,
+        });
+        if (spacesResult.error) {
+          return sitesJson(
+            { ok: false, error: { code: "VALIDATION_FAILED" } },
+            409,
+          );
+        }
+        venueSpaces = spacesResult.data ?? null;
+      }
       // #2829 W4 — the live offerings feed, frozen into the publication as
       // the site's fallback snapshot (`offerings_snapshot`) when Core cannot
       // be reached at request time. Read only when the builder asks for it.
@@ -581,6 +597,7 @@ async function handleBrandSiteCmsCallbackRequest(
           menu_venue_id: menuVenueId,
           venue_slug: venueSlug,
           brand_slug: brandSlug,
+          venue_spaces: venueSpaces,
         },
       });
     }

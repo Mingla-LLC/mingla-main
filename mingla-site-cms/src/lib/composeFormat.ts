@@ -29,6 +29,8 @@ import {
   FORMAT_PRIMARY_ACTION,
   FORMAT_RECIPES,
   HOME_BOOKING_TYPES,
+  ROOMS_REPLACE,
+  formatRecipe,
   MAX_SECONDARY_HOME_SECTIONS,
   SECONDARY_HOME_TYPES,
   designFingerprint,
@@ -41,7 +43,7 @@ import {
 } from "../contracts/generated/formats.ts";
 import { sectionEligibility, type ContentInventory, type SectionReason } from "../contracts/generated/sectionSources.ts";
 import { DEFAULT_SITE_ROUTES } from "../contracts/generated/routes.ts";
-import { compositionHeader, compositionVariant, DESIGNS, HERO_LAYOUTS_WITH_FACTS, type DesignKey } from "../contracts/generated/designs.ts";
+import { compositionHeader, compositionVariant, DESIGNS, HERO_LAYOUTS_WITH_FACTS, HERO_LAYOUTS_WITH_SLIDES, type DesignKey } from "../contracts/generated/designs.ts";
 import { BOOKING_BLOCK_NEW_TYPES, isBlockType } from "../contracts/generated/blocks.ts";
 import { mainActionPage, tickerPhrases, type FaqItem, type ProcessStep, type QuickFacts, type ValuePoint } from "../contracts/generated/sitePlan.ts";
 import { lexicalParagraphs, type ComposeBrand, type ComposedBlock, type ComposeExistingPage } from "./composeFromPlan";
@@ -184,6 +186,11 @@ const NEXT_HEADING: Readonly<Record<string, string>> = {
   experience: "Next experience",
   stay: "Rooms",
 };
+/** #4607 — Mingla's own headings for the Speakeasy Home's new sections (never a fact). */
+const SPEAKEASY_HEADING: Readonly<Record<string, string>> = {
+  venue_spaces: "Our rooms",
+  menu_preview: "From the bar",
+};
 const HISTORY_HEADING: Readonly<Record<FormatKey, string>> = {
   restaurants: "Past dinners",
   hotels: "Past stays",
@@ -285,6 +292,13 @@ function blockFor(ctx: Ctx, section: FormatSection, pageKey: string): ComposedBl
       if (listing && ctx.placedSlugs.has(listing.slug)) {
         block.ctas = [{ label: FORMAT_PRIMARY_ACTION[format].label, href: `/${listing.slug}` }];
       }
+      // #4607 C.2.2 — the slideshow: the next ready photos fade in turn, and its
+      // three buttons lead to placed pages only (Reserve, the menu, private hire).
+      if (variant && HERO_LAYOUTS_WITH_SLIDES.includes(variant)) {
+        const slides = sources.photos.filter((photo) => photo.id !== media).slice(0, 5);
+        if (slides.length) block.slides = slides.map((photo) => (clean(photo.alt, 240) ? { media: photo.id, alt: clean(photo.alt, 240) } : { media: photo.id }));
+        block.ctas = slideshowButtons(ctx);
+      }
       for (const extra of section.extras ?? []) {
         if (extra === "show_rating" && !bookingOff && eligible(ctx, section, { show_rating: true }) === null) block.show_rating = true;
         if (extra === "show_search" && eligible(ctx, section, { show_search: true }) === null) block.show_search = true;
@@ -349,8 +363,44 @@ function blockFor(ctx: Ctx, section: FormatSection, pageKey: string): ComposedBl
       const id = sources.next_offering.event;
       return id ? withVariant({ blockType: "ticket_tiers", heading: HEADING.ticket_tiers, offering_id: id }) : null;
     }
+    // #4607 C.1.6 — a new menu never carries a cart: ordering starts from the table QR (I-SITES-WEBSITE-NO-ORDERING-BY-DEFAULT).
     case "menu_board":
-      return withVariant({ blockType: "menu_board", heading: HEADING.menu_board });
+      return withVariant({ blockType: "menu_board", heading: HEADING.menu_board, ordering: "off" });
+    // #4607 — a taste of the menu (filled from Mingla at publish), leading to the Menu page when it is placed.
+    case "menu_preview": {
+      // Photographs of the place beside the dishes (the taster needs at least one).
+      const images = sources.photos.slice(1, 5);
+      if (!images.length) return null;
+      const block: ComposedBlock = {
+        blockType: "menu_preview",
+        heading: SPEAKEASY_HEADING.menu_preview,
+        section_limit: 2,
+        item_limit: 4,
+        images: images.map((photo) => (clean(photo.alt, 240) ? { media: photo.id, alt: clean(photo.alt, 240) } : { media: photo.id })),
+      };
+      if (ctx.placedSlugs.has("menu") && pageKey !== "menu") Object.assign(block, { cta_label: "See the full menu", cta_href: "/menu" });
+      return withVariant(block);
+    }
+    // #4607 — the venue's rooms (the spaces are read from Mingla at publish).
+    case "venue_spaces":
+      return sources.venue_id[VENUE_FORMAT_FOR_SOURCE[format] ?? "restaurants"]
+        ? withVariant({ blockType: "venue_spaces", heading: SPEAKEASY_HEADING.venue_spaces })
+        : null;
+    // #4607 — a picture with the owner's own words (who and why), beside one ready photo.
+    case "media_feature": {
+      const photo = sources.photos.find((row) => row.id !== (sources.cover_media_id ?? sources.photos[0]?.id)) ?? sources.photos[0];
+      // The picture's own description when it has one; else the brand's name (never an invented description).
+      const alt = clean(photo?.alt, 240) ?? (name || null);
+      if (!photo || !who || !alt) return null;
+      return withVariant({
+        blockType: "media_feature",
+        media: photo.id,
+        alt,
+        heading: who.slice(0, 120),
+        ...(why ? { caption: why.slice(0, 500) } : {}),
+        alignment: "left",
+      });
+    }
     case "venue_reservation":
       return withVariant({ blockType: "venue_reservation", heading: FORMAT_PRIMARY_ACTION[format].label });
     case "gallery": {
@@ -414,7 +464,7 @@ function blockFor(ctx: Ctx, section: FormatSection, pageKey: string): ComposedBl
     case "newsletter_signup":
       return { blockType: "newsletter_signup", heading: HEADING.newsletter_signup, button_label: "Sign up" };
     case "cta":
-      return ctaFor(ctx, section, pageKey);
+      return withCtaVariant(ctaFor(ctx, section, pageKey), variant);
     // #4453 milestone 7b — the owner's facts (Q8: the small line names it, the big line is the detail), verbatim.
     case "facts_table": {
       const items = (answers.quick_facts?.facts ?? []).filter((fact) => fact.big.trim() && fact.small.trim()).slice(0, 8).map((fact) => ({ label: fact.small.trim(), value: fact.big.trim() }));
@@ -426,6 +476,25 @@ function blockFor(ctx: Ctx, section: FormatSection, pageKey: string): ComposedBl
     default:
       return null;
   }
+}
+
+/** #4607 — a cta keeps the design's pick (Speakeasy's closing band) when composed. */
+function withCtaVariant(block: ComposedBlock | null, variant: string | undefined): ComposedBlock | null {
+  return block && variant && variant !== "neutral" ? { ...block, variant } : block;
+}
+
+/**
+ * #4607 C.2.2 — the slideshow hero's buttons: Reserve, the menu and private
+ * hire, each only when its page is placed (a button never leads nowhere).
+ * "Book a room" leads to the site's Private hire page, whose rooms each open
+ * the venue's private-hire tab on Mingla.
+ */
+function slideshowButtons(ctx: Ctx): Array<{ label: string; href: string }> {
+  const out: Array<{ label: string; href: string }> = [];
+  if (ctx.placedSlugs.has("reserve")) out.push({ label: FORMAT_PRIMARY_ACTION[ctx.format].label, href: "/reserve" });
+  if (ctx.placedSlugs.has("menu")) out.push({ label: "See the menu", href: "/menu" });
+  if (ctx.placedSlugs.has("rooms")) out.push({ label: "Book a room", href: "/rooms" });
+  return out.slice(0, 3);
 }
 
 /** The hero booking bar's target: the brand's own venue, stay or next experience (Core resolves the page). */
@@ -541,10 +610,26 @@ export function composeFormatSite(input: ComposeV2Input): ComposeV2Result | null
   const allEntries = [...primaryEntries, ...secondaryEntries.slice(0, 2)];
   const placedEntries: FormatPage[] = [];
   const waiting = new Set<string>();
+  // #4607 C.2.1 — "Private hire" (rooms) is placed only when its rooms block is, and then stands in for "Private dining".
+  const replaced = new Set<string>();
   for (const entry of allEntries) {
     // A secondary format's listing is judged in that format's own terms.
     const owner = secondaryEntries.includes(entry) ? secondary.find((other) => FORMAT_PAGE_SETS[other].includes(entry)) ?? format : format;
     const judge: Ctx = { ...ctx, format: owner };
+    if (replaced.has(entry.key)) {
+      leftOut.push({ key: entry.key, reason: "NO_ELIGIBLE_SECTIONS" });
+      continue;
+    }
+    const roomsRule = ROOMS_REPLACE[owner];
+    if (roomsRule && roomsRule.page === entry.key) {
+      const rooms = entry.sections.find((section) => section.type === "venue_spaces");
+      const placeable = rooms && eligible(judge, rooms) === null && blockFor(judge, rooms, entry.key) !== null;
+      if (!placeable) {
+        leftOut.push({ key: entry.key, reason: "NO_ELIGIBLE_SECTIONS" });
+        continue;
+      }
+      for (const key of roomsRule.replaces) replaced.add(key);
+    }
     if (pageHasContent(judge, entry)) {
       placedEntries.push(entry);
       ctx.placedSlugs.add(entry.slug);
@@ -588,7 +673,8 @@ export function composeFormatSite(input: ComposeV2Input): ComposeV2Result | null
   const listingSlugs = new Set(placedEntries.filter(listingOf).map((entry) => entry.slug));
 
   // ── Home ────────────────────────────────────────────────────────────────
-  const recipe = FORMAT_RECIPES[format];
+  // #4607 — a design's own Home for the format (Speakeasy's bar Home), else the format's.
+  const recipe = formatRecipe(format, input.design);
   const homeBlocks = placeSections(ctx, recipe, "home");
   if (homeBlocks[0]?.blockType !== "hero") homeBlocks.unshift(blockFor(ctx, { type: "page_header" }, "home")!);
   // Each secondary format adds at most two of its offering or booking sections,

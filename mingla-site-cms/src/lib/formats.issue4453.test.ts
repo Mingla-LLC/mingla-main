@@ -48,8 +48,9 @@ describe("#4453 primary format (SC-F1)", () => {
 });
 
 describe("#4453 style fit (v2 §6.3 + v2.1 §2.4, N4)", () => {
-  it("the ten styles exclude Atelier, and the table is the approved one", () => {
-    expect(STYLE_KEYS).toHaveLength(10);
+  it("the styles exclude Atelier, and the table is the approved one", () => {
+    // #4607 — Speakeasy is the eleventh style (★ first for a bar, ○ elsewhere; avoided nowhere).
+    expect(STYLE_KEYS).toHaveLength(11);
     expect(STYLE_KEYS).not.toContain("atelier");
     for (const style of STYLE_KEYS) expect(DESIGN_KEYS).toContain(style);
     for (const format of FORMAT_KEYS) {
@@ -76,17 +77,19 @@ describe("#4453 style fit (v2 §6.3 + v2.1 §2.4, N4)", () => {
   });
 
   it("mood signals reorder picks; a taken pick drops behind the ○ styles", () => {
-    expect(topStylePicks("restaurants", { venue_descriptor: "Cocktail bar" })[0]!.style).toBe("nocturne");
+    // #4607 C.2.4 — a cocktail bar gets Speakeasy first, Nocturne second.
+    expect(topStylePicks("restaurants", { venue_descriptor: "Cocktail bar" }).map((entry) => entry.style).slice(0, 2)).toEqual(["speakeasy", "nocturne"]);
     expect(topStylePicks("events", { venue_descriptor: "Nightclub" }).map((entry) => entry.style).slice(0, 2)).toEqual(["pulse", "nocturne"]);
     const taken = topStylePicks("trips", { taken: ["voyage"] }, 10);
     expect(taken.findIndex((entry) => entry.style === "voyage")).toBeGreaterThan(taken.findIndex((entry) => entry.fit === "fits"));
     expect(topStylePicks("trips")[0]!.style).toBe("voyage");
   });
 
-  it("reasons are 70 fixed sentences (N5): deterministic, distinct per pair, never a model call", () => {
+  it("reasons are 77 fixed sentences (N5): deterministic, distinct per pair, never a model call", () => {
     const all = FORMAT_KEYS.flatMap((format) => STYLE_KEYS.map((style) => styleFitReason(format, style)));
-    expect(all).toHaveLength(70);
-    expect(new Set(all).size).toBe(70);
+    // #4607 — eleven styles (Speakeasy added) x seven formats.
+    expect(all).toHaveLength(77);
+    expect(new Set(all).size).toBe(77);
     for (const reason of all) {
       expect(reason).toMatch(/^[A-Z][^{}$]*\.$/);
       expect(reason.length).toBeLessThanOrEqual(120);
