@@ -21,6 +21,7 @@
 import {
   assert,
   assertEquals,
+  assertMatch,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 import { bookingKey, buildBookingLead } from "./bookingLead.ts";
@@ -210,7 +211,11 @@ Deno.test("#4339 A a confirmed booking writes ONE Inbound lead, idempotent on th
     );
     // #4339 calls: a Host booking is audience host with no program fields;
     // the Meet and calendar links and the booker's zone ride along.
-    assertEquals(JSON.parse(w.body), {
+    // #4743: the host demo profile has a daily cap, so the row carries the
+    // cap hold's id (a fresh uuid per booking) for the database to drop.
+    const { cap_hold_id: capHoldId, ...row } = JSON.parse(w.body);
+    assertMatch(String(capHoldId), /^[0-9a-f-]{36}$/);
+    assertEquals(row, {
       booking_key: "gcal:evt_4339_abc",
       calendar_event_id: "evt_4339_abc",
       audience: "host",

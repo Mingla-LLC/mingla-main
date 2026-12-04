@@ -583,9 +583,12 @@ async function handleBook(
   } | null = null,
   handoffConfig: SchedulerConfig = {},
 ): Promise<Response> {
-  // #4743: the day's cap hold, from the cap check until the booking row is
-  // written. Released on every path that ends without that row (the finally
-  // below); kept to expire when the event exists but the row write failed.
+  // #4743: the day's cap hold, from the cap check until the Google event
+  // exists. Released on every path that ends before the event (failBeforeEvent
+  // and the finally below). Once the event exists the request never releases
+  // it: the booking row carries its id (cap_hold_id) and the insert trigger
+  // deletes it in the same transaction; with no row, it expires in 10 minutes,
+  // so the event still counts toward its day meanwhile.
   let holdId: string | null = null;
   const releaseHold = async (): Promise<void> => {
     if (!holdId) return;
@@ -755,6 +758,9 @@ async function handleBook(
       );
     }
     if (handoff) handoff.eventExists = true;
+    // #4743: the event exists, so the hold is no longer this request's to drop.
+    const capHoldId = holdId;
+    holdId = null;
     const ev = await res.json() as {
       id?: string;
       htmlLink?: string;
@@ -791,12 +797,9 @@ async function handleBook(
       extras,
       formSubmissionId: formLink?.id ?? null,
       schedulerKey: profile.key,
+      capHoldId,
     });
     const leadWrite = await recordBookingLead(leadRow, leadConfig);
-    // #4743: the booking row now counts toward its day, so the hold goes. With
-    // no row (the write failed) the hold stays and expires on its own.
-    if (leadWrite === "written") await releaseHold();
-    else holdId = null;
     if (handoff && leadWrite === "written") {
       await markBookingHandoffUsed(handoff.token, leadConfig);
     }

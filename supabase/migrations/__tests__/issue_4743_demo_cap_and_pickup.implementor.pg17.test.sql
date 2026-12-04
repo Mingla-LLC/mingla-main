@@ -13,7 +13,10 @@
 --             length; a full day refuses; a repeated hold id is answered once;
 --             old holds go; release drops one hold.
 --   DAYMIN    {"YYYY-MM-DD": minutes} for whole scheduler days, ISO keys under
---             any DateStyle.
+--             any DateStyle; live holds count, holds 10 minutes old do not.
+--   ATOMIC    a booking row that carries its hold id (cap_hold_id) deletes
+--             that hold in the same insert, also on an ignored duplicate, so
+--             the day counts it once.
 --   GRANTS    service-role only for the cap functions and the holds table;
 --             pick-up and hand-to signed-in only; clients cannot write
 --             assigned_to; every new definer function pins its search_path.
@@ -25,10 +28,15 @@
 --   CARDS     the demo cards' owner follows the assignee, hand-added people
 --             stay, the owner is never a watcher, Done means names who takes
 --             the call; the one-hour card made later follows too; a move keeps
---             it; a cancel closes the cards.
+--             it; a cancel closes the cards; a done card is left alone; Kunle
+--             and Seth both owning a card still leaves a watcher.
 --   CALENDAR  admin_calendar_calls rows carry assigned_name, assigned_to_me
 --             and assigned_at, never an email.
---   CONNECTOR list_calendar demos carry assigned (a name or Needs someone).
+--   CONNECTOR list_calendar demos carry assigned (a name or Needs someone);
+--             Creator and Local calls and cancelled demos carry none.
+--   STAMP     Hand to with the assigned_at string Admin reads from
+--             admin_calendar_calls; a display name resolves, an ambiguous one
+--             is not a teammate.
 --
 -- FAILS-ON-REVERT: before the migration the functions and columns do not
 -- exist; without the advisory lock or with a STABLE hold the race suite fails;
@@ -334,6 +342,53 @@ begin
   j := pg_temp.svc($q$select public.booking_day_minutes('host-demo', '2032-01-01Z', '2032-01-03Z')::text$q$)::jsonb;
   perform pg_temp.chk('DAYMIN', 'empty days are absent', j::text, '{}');
   set local datestyle = 'ISO, MDY';
+  -- The slot list counts live holds, at their own minutes, and not old ones.
+  insert into public.booking_day_holds (id, scheduler_key, day, minutes, created_at) values
+    (gen_random_uuid(), 'host-demo', '2032-02-03', 20, now()),
+    (gen_random_uuid(), 'host-demo', '2032-02-03', 30, now() - interval '11 minutes'),
+    (gen_random_uuid(), 'host-demo', '2032-02-04', 20, now() - interval '10 minutes 1 second');
+  j := pg_temp.svc($q$select public.booking_day_minutes('host-demo', '2032-02-03 12:00Z', '2032-02-04 12:00Z')::text$q$)::jsonb;
+  perform pg_temp.chk('DAYMIN', 'a live hold counts on its day; holds over 10 minutes old do not', j::text, '{"2032-02-03": 20}');
+  delete from public.booking_day_holds where day in ('2032-02-03', '2032-02-04');
+end;
+$t$;
+
+-- ───────────────────────────── ATOMIC ─────────────────────────────
+create function pg_temp.held_booking(p_k text, p_local timestamp, p_hold uuid) returns void
+language sql as $fn$
+  insert into public.book_call_leads (booking_key, audience, name, email, venue, icp, call_at, social_platform, social_url,
+                                      booker_time_zone, scheduler_key, status, cap_hold_id)
+  values ('slot:d4743-' || p_k, 'host', 'Guest ' || p_k, p_k || '@private-mail.ng', 'Venue ' || p_k, 'restaurants',
+          p_local at time zone 'America/New_York', 'instagram', 'https://instagram.com/' || p_k, 'Africa/Lagos', 'host-demo', 'booked', p_hold)
+  on conflict (booking_key) do nothing
+$fn$;
+do $t$
+declare j jsonb; v_h uuid := gen_random_uuid(); v_h2 uuid := gen_random_uuid(); v_h3 uuid := gen_random_uuid();
+        v_day timestamp := '2031-04-08 10:00';
+begin
+  delete from public.booking_day_holds;
+  j := pg_temp.hold(v_day at time zone 'America/New_York', v_h);
+  perform pg_temp.chk('ATOMIC', 'in flight: the hold counts the call', j->>'booked_minutes', '20');
+  perform pg_temp.held_booking('atom1', v_day, v_h);
+  perform pg_temp.chk('ATOMIC', 'the booking row that carries the hold id deletes that hold in the same insert',
+    (select count(*)::text from public.booking_day_holds where id = v_h), '0');
+  j := pg_temp.svc($q$select public.booking_day_minutes('host-demo', '2031-04-08 12:00Z', '2031-04-08 20:00Z')::text$q$)::jsonb;
+  perform pg_temp.chk('ATOMIC', 'the day counts the booking once (20, not 40)', j->>'2031-04-08', '20');
+  -- The website repeats a booking: the upsert is an ignored duplicate, and its hold still goes.
+  j := pg_temp.hold((v_day + interval '1 hour') at time zone 'America/New_York', v_h2);
+  perform pg_temp.held_booking('atom1', v_day, v_h2);
+  perform pg_temp.chk('ATOMIC', 'an ignored duplicate insert drops its hold; the first row still counts once',
+    (select count(*)::text from public.booking_day_holds where id = v_h2) || '/'
+      || (pg_temp.svc($q$select public.booking_day_minutes('host-demo', '2031-04-08 12:00Z', '2031-04-08 20:00Z')::text$q$)::jsonb->>'2031-04-08'),
+    '0/20');
+  -- Another booking's hold is not touched; a row with no hold id touches none.
+  j := pg_temp.hold((v_day + interval '2 hours') at time zone 'America/New_York', v_h3);
+  perform pg_temp.booking('atom2', v_day + interval '3 hours');
+  perform pg_temp.chk('ATOMIC', 'a booking without a hold id leaves other holds alone',
+    (select count(*)::text from public.booking_day_holds where id = v_h3), '1');
+  perform pg_temp.chk('ATOMIC', 'cap_hold_id is stored on the booking',
+    (select cap_hold_id::text from public.book_call_leads where booking_key = 'slot:d4743-atom1'), v_h::text);
+  delete from public.booking_day_holds;
 end;
 $t$;
 
@@ -517,6 +572,56 @@ begin
 end;
 $t$;
 
+-- ───────────────────────────── DONE CARDS, BOTH OWNERS, STAMP ─────────────────────────────
+do $t$
+declare v text; j jsonb; v_b uuid; v_c uuid; v_h uuid; v_hc uuid; v_before text; v_stamp text;
+        v_tao text := 'tao.d4743@test.local'; v_kemi text := 'kemi.d4743@test.local';
+begin
+  v_b := pg_temp.booking('done1', now()::timestamp + interval '5 days', 'booked', 'host-demo', 'Done Card');
+  perform public.booking_lifecycle_start('slot:d4743-done1');
+  v_c := pg_temp.card_of(v_b, 'booking_confirmation');
+  select id into v_h from public.booking_work_actions where booking_id = v_b and automation_kind = 'one_hour_confirmation';
+  update public.booking_work_actions set due_at = now() - interval '1 minute' where id = v_h;
+  perform public.booking_work_claim(30);
+  perform public.booking_work_finish(v_h);
+  v_hc := pg_temp.card_of(v_b, 'one_hour_confirmation');
+  -- Kunle confirmed the booking: the confirmation card is done.
+  update public.ops_work_cards w set status = 'done',
+         status_id = coalesce((select s.id from public.ops_work_statuses s where s.grp = 'done' and s.archived_at is null order by s.position limit 1), w.status_id),
+         close_kind = 'system', close_reason = 'test', result = 'test', closed_at = now(), closed_by = 'system@usemingla.com', closed_via = 'system'
+   where w.id = v_c;
+  select pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c) || '|' || done_means || '|' || revision into v_before from public.ops_work_cards where id = v_c;
+  j := pg_temp.person('tao', format('select public.admin_demo_pick_up(%L)::text', v_b))::jsonb;
+  perform pg_temp.chk('CARDS', 'a done card is left alone: only the open card follows',
+    (j->>'cards') || '/' || (select pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c) || '|' || done_means || '|' || revision from public.ops_work_cards where id = v_c),
+    '1/' || v_before);
+  perform pg_temp.chk('CARDS', 'the open one-hour card follows', pg_temp.owners(v_hc), v_tao);
+
+  -- Kunle and Seth both added as owners by hand, Kemi watching.
+  perform public.ops_people_set(v_hc, array['kunle@usemingla.com', 'seth@usemingla.com'], array[v_kemi], 'system@usemingla.com', null);
+
+  -- STAMP: the assigned_at string as Admin reads it from admin_calendar_calls.
+  v := pg_temp.person('seth', format('select public.admin_calendar_calls(%L::timestamptz, %L::timestamptz, true)::text', now(), now() + interval '7 days'));
+  select r->>'assigned_at' into v_stamp from jsonb_array_elements((v::jsonb)->'rows') r where r->>'id' = v_b::text;
+  perform pg_temp.chk('STAMP', 'the calendar row carries the stamp to the microsecond',
+    (v_stamp::timestamptz = pg_temp.stamp(v_b))::text, 'true');
+  perform pg_temp.lk('STAMP', 'an ambiguous name (two Seths) is not a teammate',
+    pg_temp.person('seth', format('select public.admin_demo_hand_to(%L, %L, %L)::text', v_b, 'seth', v_stamp)), 'ERR:22023:not_a_teammate%');
+  v := pg_temp.person('seth', format('select public.admin_demo_hand_to(%L, %L, %L)::text', v_b, 'Kemi', v_stamp));
+  perform pg_temp.chk('STAMP', 'Hand to with that string and a display name: Kemi takes it',
+    coalesce((select assigned_to from public.book_call_leads where id = v_b), v), v_kemi);
+  perform pg_temp.chk('CARDS', 'Kunle and Seth both owned the card: Kemi owns with Seth, Kunle watches',
+    pg_temp.owners(v_hc) || '|' || pg_temp.watchers(v_hc), v_kemi || ',seth@usemingla.com|kunle@usemingla.com');
+  begin
+    set constraints all immediate;
+    perform pg_temp.chk('CARDS', 'the card-people rule holds with Kunle and Seth both owning', 'ok', 'ok');
+  exception when others then
+    perform pg_temp.chk('CARDS', 'the card-people rule holds with Kunle and Seth both owning', sqlerrm, 'ok');
+  end;
+  set constraints all deferred;
+end;
+$t$;
+
 -- ───────────────────────────── CALENDAR and CONNECTOR ─────────────────────────────
 do $t$
 declare v text; j jsonb; v_key text; v_b uuid; v_tao text := 'tao.d4743@test.local';
@@ -524,6 +629,11 @@ begin
   v_b := pg_temp.booking('cal', now()::timestamp + interval '2 days', 'booked', 'host-demo', 'Cal Booker');
   perform pg_temp.person('tao', format('select public.admin_demo_pick_up(%L)::text', v_b));
   perform pg_temp.booking('cal_un', now()::timestamp + interval '2 days 1 hour', 'booked', 'host-demo', 'Unassigned Booker');
+  perform pg_temp.booking('cal_off', now()::timestamp + interval '2 days 2 hours', 'cancelled', 'host-demo', 'Cancelled Booker');
+  insert into public.book_call_leads (booking_key, audience, name, email, city, creator_makes, call_at, social_platform, social_url,
+                                      booker_time_zone, scheduler_key, status)
+  values ('slot:d4743-cal_cr', 'creator', 'Creator Booker', 'cal_cr@private-mail.ng', 'Lagos', 'video',
+          now() + interval '2 days 3 hours', 'instagram', 'https://instagram.com/cal_cr', 'Africa/Lagos', 'creator-call', 'booked');
 
   v := pg_temp.person('tao', format('select public.admin_calendar_calls(%L::timestamptz, %L::timestamptz, true)::text', now(), now() + interval '5 days'));
   j := v::jsonb;
@@ -548,6 +658,14 @@ begin
     (select d->>'assigned' from jsonb_array_elements(j) d where d->>'id' = v_b::text), public.ops_name(v_tao));
   perform pg_temp.chk('CONNECTOR', 'an unassigned demo says Needs someone',
     (select d->>'assigned' from jsonb_array_elements(j) d where d->>'id' = pg_temp.id('cal_un')::text), 'Needs someone');
+  perform pg_temp.chk('CONNECTOR', 'a cancelled demo carries no assigned (no one can pick it up)',
+    (select coalesce(d->>'assigned', 'null') from jsonb_array_elements(j) d where d->>'id' = pg_temp.id('cal_off')::text), 'null');
+  perform pg_temp.chk('CONNECTOR', 'a Creator call carries no assigned',
+    (select coalesce(d->>'assigned', 'null') from jsonb_array_elements(j) d
+      where d->>'id' = (select id::text from public.book_call_leads where booking_key = 'slot:d4743-cal_cr')), 'null');
+  perform pg_temp.chk('CONNECTOR', 'the Creator call is in the answer at all',
+    (select count(*)::text from jsonb_array_elements(j) d
+      where d->>'id' = (select id::text from public.book_call_leads where booking_key = 'slot:d4743-cal_cr')), '1');
   perform pg_temp.chk('CONNECTOR', 'no @ and no assigned_to anywhere in the answer',
     (position('@' in v) > 0)::text || '/' || (position('assigned_to' in v) > 0)::text, 'false/false');
 end;

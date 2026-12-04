@@ -9,9 +9,13 @@
 //         are shown; anything else falls back to the screen's words.
 //   DP-3  The service: pickUpDemo calls admin_demo_pick_up; handDemoTo sends
 //         the teammate (null lets it go) and the assigned_at it read, untouched.
+//         Every refusal text the migration raises is parsed the way the
+//         service parses it and reaches the screen as written.
 //   DP-4  The page: the panel shows Taking this call, Pick up only when no one
-//         has it, Hand to for every live demo, and reloads the calls after
-//         every attempt (so a refused one shows who has it now).
+//         has it, Hand to (one person) for every live demo, says No change
+//         when the call already sits with that person, and reloads the calls
+//         after every attempt with a refetch the poll gate cannot skip (so a
+//         refused one shows who has it now).
 //
 // FAILS-ON-REVERT: dropping demoTaker from callView fails DP-1; parsing
 // assigned_at through new Date() fails DP-1 and DP-3; not reloading after a
@@ -25,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { callView, demoRefusalWords } from "../../lib/calendarCalls.js";
+import { parseServerError } from "../../lib/crmModel.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(here, rel), "utf8");
@@ -120,7 +125,19 @@ describe("#4743 DP-4 the page", () => {
   it("every attempt reloads the calls, and a refusal shows the server's words", () => {
     assert.match(taker, /finally \{[\s\S]*?await onChanged\?\.\(\);[\s\S]*?\}/);
     assert.match(taker, /demoRefusalWords\(error\) \|\| opsErrorWords\(error\)/);
-    assert.match(src, /<CallPanel call=\{openCallRow\} zone=\{zone\}[^\n]*onChanged=\{\(\) => callsRead\.refetch\?\.\(\{ quiet: true \}\)\}/);
+    // A plain refetch always runs (a quiet one can be skipped by the poll
+    // gate) and keeps the month on screen while it loads.
+    assert.match(src, /<CallPanel call=\{openCallRow\} zone=\{zone\}[^\n]*onChanged=\{\(\) => callsRead\.refetch\?\.\(\)\}/);
+  });
+  it("Hand to picks one person: a second pick replaces the first", () => {
+    const field = taker.match(/<PeopleField id=\{`demo-hand-\$\{v\.id\}`\}[^\n]*\/>/)?.[0] || "";
+    assert.match(field, /\bsingle\b/);
+    assert.match(field, /onChange=\{setPick\}/);
+    assert.doesNotMatch(field, /max=\{1\}/);
+  });
+  it("handing a call to the person who already has it says nothing changed", () => {
+    assert.match(taker, /r\?\.unchanged \? "No change: that is who takes it already"/);
+    assert.match(taker, /title: typeof title === "function" \? title\(result\) : title/);
   });
   it("offline or busy, the buttons are off", () => {
     for (const attr of ["data-demo-pick-up", "data-demo-hand-open", "data-demo-hand-save", "data-demo-let-go"]) {
@@ -128,4 +145,23 @@ describe("#4743 DP-4 the page", () => {
       assert.match(tag, /disabled=\{!online \|\| !!busy/, attr);
     }
   });
+});
+
+describe("#4743 DP-2 the server's real refusal texts", () => {
+  // Every refusal the pick-up and hand-to functions raise, read from the
+  // migration itself, goes through the same parse the service uses and comes
+  // back as the person-facing sentence (a % becomes a teammate's name).
+  const sql = read("../../../../supabase/migrations/20290101134743_issue_4743_demo_cap_and_pickup.sql");
+  const body = sql.slice(sql.indexOf("CREATE FUNCTION public.issue_4743_actor()"), sql.indexOf("REVOKE ALL ON FUNCTION public.admin_demo_hand_to("));
+  const raised = [...body.matchAll(/RAISE EXCEPTION '([a-z_]+): ([^']+)'/g)].map((m) => ({ token: m[1], text: m[2].replace(/%/g, "Kemi") }));
+  it("finds the demo refusals in the migration", () => {
+    assert.deepEqual([...new Set(raised.map((r) => r.token))].sort(), ["cannot_see_calls", "changed_since", "needs_a_person", "not_a_teammate", "not_active", "not_found", "taken"]);
+  });
+  for (const r of raised) {
+    it(`${r.token}: "${r.text}" reaches the screen as written`, () => {
+      const parsed = parseServerError({ message: `${r.token}: ${r.text}`, code: "PT409" });
+      assert.equal(parsed.token, r.token);
+      assert.equal(demoRefusalWords(parsed), r.text);
+    });
+  }
 });

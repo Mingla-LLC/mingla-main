@@ -5,7 +5,9 @@
 // - booking_day_minutes: each day's booked minutes, for the slot list;
 // - booking_cap_hold: hold one call's minutes before the Google event exists,
 //   or hear that the day is full;
-// - booking_cap_release: drop the hold once the booking row is written.
+// - booking_cap_release: drop the hold when the booking ends before its
+//   Google event exists (once the event exists, the booking row carries the
+//   hold id and the database deletes the hold with the row).
 //
 // The cap is a soft team limit, so every failure here FAILS OPEN: a database
 // or network error never blocks a booking or hides the slot list (Google
@@ -74,6 +76,7 @@ async function rpc(
   name: string,
   args: Record<string, unknown>,
   config: CapConfig,
+  timeoutMs = 8_000,
 ): Promise<{ ok: boolean; data: unknown }> {
   const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
   if (!base || !config.serviceKey) return { ok: false, data: null };
@@ -82,7 +85,7 @@ async function rpc(
       method: "POST",
       headers: rpcHeaders(config.serviceKey),
       body: JSON.stringify(args),
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined);
@@ -95,6 +98,8 @@ async function rpc(
 }
 
 const MAX_RANGE_MS = 92 * 24 * 60 * 60 * 1000;
+/** The slot list waits at most this long for the day count, then shows every slot. */
+export const DAY_READ_TIMEOUT_MS = 2_500;
 
 /**
  * Each scheduler day's booked minutes between `fromMs` and `toMs` (the
@@ -108,11 +113,16 @@ export async function fetchBookedByDay(
   config: CapConfig,
 ): Promise<BookedByDay | null> {
   if (!config.supabaseUrl || !config.serviceKey) return null;
-  const { ok, data } = await rpc("booking_day_minutes", {
-    p_scheduler_key: schedulerKey,
-    p_from: new Date(fromMs).toISOString(),
-    p_to: new Date(Math.min(toMs, fromMs + MAX_RANGE_MS)).toISOString(),
-  }, config);
+  const { ok, data } = await rpc(
+    "booking_day_minutes",
+    {
+      p_scheduler_key: schedulerKey,
+      p_from: new Date(fromMs).toISOString(),
+      p_to: new Date(Math.min(toMs, fromMs + MAX_RANGE_MS)).toISOString(),
+    },
+    config,
+    DAY_READ_TIMEOUT_MS,
+  );
   if (!ok || !data || typeof data !== "object" || Array.isArray(data)) {
     console.error(
       "[growth-tools-book] DAILY CAP READ FAILED for scheduler",
@@ -155,11 +165,26 @@ export async function holdDayCapacity(
   return "unchecked";
 }
 
-/** Drops a hold. Best effort: an unreleased hold expires in 10 minutes. */
+/**
+ * Drops a hold when the booking ends before its Google event exists. Best
+ * effort: an unreleased hold keeps counting for up to 10 minutes, which can
+ * refuse a booker on a nearly full day, so a failure is logged loudly.
+ */
 export async function releaseDayCapacity(
   holdId: string,
   config: CapConfig,
 ): Promise<void> {
   if (!config.supabaseUrl || !config.serviceKey) return;
-  await rpc("booking_cap_release", { p_hold_id: holdId }, config);
+  const { ok } = await rpc(
+    "booking_cap_release",
+    { p_hold_id: holdId },
+    config,
+  );
+  if (!ok) {
+    console.error(
+      "[growth-tools-book] DAILY CAP RELEASE FAILED for hold",
+      holdId,
+      "(it counts toward its day for up to 10 minutes)",
+    );
+  }
 }

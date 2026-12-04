@@ -12,9 +12,11 @@
 --    - booking_cap_hold(...) takes a transaction advisory lock per scheduler
 --      and day, counts active bookings (booked, moved) plus live holds, and
 --      either refuses (daily_cap_reached) or writes a short-lived hold. The
---      edge function holds before it creates the Google event and releases
---      after the booking row is written, so two bookers cannot race past the
---      cap. A hold lives 10 minutes at most.
+--      edge function holds before it creates the Google event, and the
+--      booking row carries the hold's id (cap_hold_id): the insert trigger
+--      deletes that hold in the same transaction, so a booking is never
+--      counted twice and two bookers cannot race past the cap. A hold that
+--      never became a row (no event, or the row write failed) lives 10 minutes.
 --    - booking_day_minutes(...) gives the slot list each day's booked minutes.
 --    A Google Calendar move is accepted as the team made it (soft cap). Test
 --    and staff bookings count: they hold real time on the calendar. A repeated
@@ -84,9 +86,12 @@ ALTER TABLE public.book_call_leads
   ADD COLUMN duration_minutes smallint CHECK (duration_minutes IS NULL OR duration_minutes BETWEEN 1 AND 1440),
   ADD COLUMN assigned_to text CHECK (assigned_to IS NULL OR (assigned_to = lower(btrim(assigned_to)) AND assigned_to ~ '^[^@\s]+@[^@\s]+$')),
   ADD COLUMN assigned_at timestamptz,
-  ADD COLUMN assigned_by text;
+  ADD COLUMN assigned_by text,
+  ADD COLUMN cap_hold_id uuid;
 COMMENT ON COLUMN public.book_call_leads.duration_minutes IS
   'Issue #4743. The call length when it was booked, from its scheduler profile. Null on rows booked before #4743: the profile''s duration counts.';
+COMMENT ON COLUMN public.book_call_leads.cap_hold_id IS
+  'Issue #4743. The booking_day_holds id this booking replaced; the insert trigger deletes that hold, so the day counts the booking once. Null when there was no cap or no hold.';
 COMMENT ON COLUMN public.book_call_leads.assigned_to IS
   'Issue #4743. The active teammate taking this call, or null (needs someone). Written only by admin_demo_pick_up and admin_demo_hand_to. Never returned to a client as an email.';
 
@@ -97,6 +102,12 @@ BEGIN
   IF NEW.duration_minutes IS NULL THEN
     SELECT s.duration_minutes INTO NEW.duration_minutes
       FROM public.booking_scheduler_profiles s WHERE s.key = NEW.scheduler_key;
+  END IF;
+  -- The booking now counts toward its day, so its hold goes in the same
+  -- transaction (also when the insert is an ignored duplicate: the first row
+  -- already counts).
+  IF NEW.cap_hold_id IS NOT NULL THEN
+    DELETE FROM public.booking_day_holds h WHERE h.id = NEW.cap_hold_id;
   END IF;
   RETURN NEW;
 END $$;
@@ -274,8 +285,10 @@ REVOKE ALL ON FUNCTION public.issue_4743_demo_people(text[], text[], text, text)
 GRANT EXECUTE ON FUNCTION public.issue_4743_demo_people(text[], text[], text, text) TO service_role;
 
 -- Every open card of one booking follows its assignee. The caller holds the
--- booking row (FOR UPDATE); this locks cards only, never booking_work_actions,
--- so it cannot deadlock with the card builder (action, then booking).
+-- booking row (FOR UPDATE); this locks cards only, never booking_work_actions.
+-- Lock order everywhere is booking, then action, then card: the same order as
+-- #4640's issue_4640_booking_changed trigger (it runs inside the UPDATE that
+-- holds the booking row, then updates booking_work_actions) and the builder below.
 CREATE FUNCTION public.issue_4743_booking_cards_follow(p_booking_id uuid, p_old_assigned text, p_actor text)
 RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -312,19 +325,24 @@ REVOKE ALL ON FUNCTION public.issue_4743_booking_cards_follow(uuid, text, text) 
 GRANT EXECUTE ON FUNCTION public.issue_4743_booking_cards_follow(uuid, text, text) TO service_role;
 
 -- From 20281206024640_issue_4640_host_demo_conversion.sql:378. #4743: the
--- booking is read FOR SHARE (a pick-up in flight finishes first, or waits for
--- this card), and the card's people and done-means follow the assignee.
+-- booking is locked FOR SHARE BEFORE the action (booking, then action, as in
+-- issue_4640_booking_changed, so a Google move or cancel and the card builder
+-- cannot deadlock); a pick-up in flight finishes first, or waits for this card.
+-- The card's people and done-means follow the assignee.
 CREATE OR REPLACE FUNCTION public.issue_4640_create_work_card(p_action_id uuid) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE a public.booking_work_actions; b public.book_call_leads; c public.ops_work_cards; v_title text; v_when text; v_label text; v_event uuid; v_team_zone text;
   v_people record;
 BEGIN
+  -- booking_id never changes, so it is read without a lock to find the booking.
+  SELECT * INTO a FROM public.booking_work_actions x WHERE x.id = p_action_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO b FROM public.book_call_leads x WHERE x.id = a.booking_id FOR SHARE;
   SELECT * INTO a FROM public.booking_work_actions x WHERE x.id = p_action_id FOR UPDATE;
   IF NOT FOUND OR a.state = 'cancelled' THEN RETURN NULL; END IF;
   IF a.card_id IS NOT NULL THEN RETURN a.card_id; END IF;
-  SELECT * INTO b FROM public.book_call_leads x WHERE x.id = a.booking_id FOR SHARE;
-  IF NOT FOUND OR b.status IN ('cancelled','declined') THEN
+  IF b.id IS NULL OR b.status IN ('cancelled','declined') THEN
     UPDATE public.booking_work_actions SET state='cancelled', updated_at=now() WHERE id=a.id; RETURN NULL;
   END IF;
   SELECT s.time_zone INTO v_team_zone FROM public.booking_scheduler_profiles s WHERE s.key=b.scheduler_key;
@@ -524,7 +542,10 @@ SELECT pg_temp.issue_4743_patch(
   'public.ops_agent_call(text,text,jsonb,text)'::regprocedure,
   $old$                   'needs_linking', d->'needs_linking')$old$,
   $new$                   'needs_linking', d->'needs_linking',
-                   -- #4743: who takes the call, a name (never an email), or Needs someone.
-                   'assigned', COALESCE(NULLIF(regexp_replace(COALESCE(d->>'assigned_name', ''), '\S*@\S*', '[email hidden]', 'g'), ''), 'Needs someone'))$new$);
+                   -- #4743: who takes a live Host demo, a name (never an email), or
+                   -- Needs someone; null for Creator and Local calls and for a
+                   -- cancelled or declined demo, which no one can pick up (as in Admin).
+                   'assigned', CASE WHEN d->>'audience' = 'host' AND d->>'status' IN ('booked', 'moved')
+                     THEN COALESCE(NULLIF(regexp_replace(COALESCE(d->>'assigned_name', ''), '\S*@\S*', '[email hidden]', 'g'), ''), 'Needs someone') END)$new$);
 
 COMMIT;

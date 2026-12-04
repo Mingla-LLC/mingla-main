@@ -376,10 +376,10 @@ function DemoTaker({ v, online, people, onChanged }) {
   const run = async (kind, work, title) => {
     setBusy(kind);
     try {
-      await work();
+      const result = await work();
       setHanding(false);
       setPick([]);
-      addToast({ variant: "success", title });
+      addToast({ variant: "success", title: typeof title === "function" ? title(result) : title });
     } catch (error) {
       addToast({ variant: "error", title: kind === "pick" ? "Couldn’t pick up this call" : "Couldn’t hand on this call", description: demoRefusalWords(error) || opsErrorWords(error) });
     } finally {
@@ -388,7 +388,8 @@ function DemoTaker({ v, online, people, onChanged }) {
     }
   };
   const pickUp = () => run("pick", () => ops.pickUpDemo(v.id), "You’re taking this call");
-  const handTo = (email) => run("hand", () => ops.handDemoTo(v.id, email, v.assignedAt), email ? "Handed on" : "No one is taking this call now");
+  // The server answers unchanged when the call already sits with that person.
+  const handTo = (email) => run("hand", () => ops.handDemoTo(v.id, email, v.assignedAt), (r) => (r?.unchanged ? "No change: that is who takes it already" : email ? "Handed on" : "No one is taking this call now"));
   const chosen = pick[0] || "";
   return (
     <div data-demo-taker="" className="flex min-w-0 flex-col gap-2">
@@ -404,7 +405,7 @@ function DemoTaker({ v, online, people, onChanged }) {
       </div>
       {handing && (
         <div className="flex min-w-0 flex-col gap-2" data-demo-hand="">
-          <PeopleField id={`demo-hand-${v.id}`} label="Hand to" value={pick} onChange={(next) => setPick(next.slice(-1))} team={people.people} suggested={[people.me].filter(Boolean)} me={people.me} max={1} disabled={!!busy} />
+          <PeopleField id={`demo-hand-${v.id}`} label="Hand to" value={pick} onChange={setPick} team={people.people} suggested={[people.me].filter(Boolean)} me={people.me} single disabled={!!busy} />
           <p className="text-[12px] text-[var(--color-text-tertiary)]">Only a teammate who can see booked calls can take one. Their host card follows.</p>
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="button" variant="brandContrast" size="sm" className="min-h-11" data-demo-hand-save="" loading={busy === "hand"} disabled={!online || !!busy || !chosen} onClick={() => handTo(chosen)}>Hand on</Button>
@@ -773,7 +774,7 @@ export function ContentCalendarPage() {
       <EventPanel selection={route.event} onBack={closeFirst} online={online} embedded actions={actionsFor(route.event)} />
     </Drawer>
   ) : route.call ? (
-    <CallPanel call={openCallRow} zone={zone} loading={!callsRead.data} onClose={closeFirst} online={online} people={people} onChanged={() => callsRead.refetch?.({ quiet: true })} />
+    <CallPanel call={openCallRow} zone={zone} loading={!callsRead.data} onClose={closeFirst} online={online} people={people} onChanged={() => callsRead.refetch?.()} />
   ) : route.day ? (
     <DayPanel day={route.day} entries={dayItems} onClose={closeFirst} onCall={openCall} />
   ) : route.undated ? (

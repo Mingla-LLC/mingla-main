@@ -86,6 +86,22 @@ Deno.test("#4743 day keys are the scheduler's own day, zero-padded", () => {
   );
 });
 
+Deno.test("#4743 day keys around the clock changes: New York's evening is still its own day", () => {
+  // 14 Mar 2027 (clocks forward) and 7 Nov 2027 (clocks back) are New York
+  // days whose evening calls fall on the next UTC day.
+  const spring = Date.parse("2027-03-15T02:30:00Z"); // 22:30 EDT on the 14th
+  const autumn = Date.parse("2027-11-08T03:00:00Z"); // 22:00 EST on the 7th
+  assertEquals(capDayKey(spring, "America/New_York"), "2027-03-14");
+  assertEquals(capDayKey(spring, "UTC"), "2027-03-15");
+  assertEquals(capDayKey(autumn, "America/New_York"), "2027-11-07");
+  assertEquals(capDayKey(autumn, "UTC"), "2027-11-08");
+  // The cap reads the scheduler's day: 230 booked on the 14th fills it for
+  // a 22:30 call, while the UTC day next to it is untouched.
+  const booked = { "2027-03-14": 230 };
+  assert(dayIsFull(booked, capDayKey(spring, "America/New_York"), 20, 240));
+  assert(!dayIsFull(booked, capDayKey(spring, "UTC"), 20, 240));
+});
+
 Deno.test("#4743 dayIsFull: booked + one call must fit inside the cap", () => {
   assertEquals(dayIsFull({ "2026-12-08": 220 }, "2026-12-08", 20, 240), false);
   assertEquals(dayIsFull({ "2026-12-08": 221 }, "2026-12-08", 20, 240), true);
@@ -155,7 +171,17 @@ Deno.test("#4743 computeFreeSlots: the day is the scheduler's, not the booker's"
 });
 
 // ─────────────────────────── HANDLER stub ───────────────────────────
-type Answer = "ok" | "500" | "throw" | "reject" | "null" | "array" | "empty";
+type Answer =
+  | "ok"
+  | "500"
+  | "throw"
+  | "reject"
+  | "null"
+  | "array"
+  | "empty"
+  | "text"
+  | "otherReason"
+  | "noReason";
 interface Stub {
   availability?: Record<string, unknown>;
   dayMinutes?: Record<string, number> | Answer;
@@ -163,11 +189,15 @@ interface Stub {
   busy?: boolean;
   insert?: "ok" | "409" | "502" | "throw";
   lead?: "201" | "500";
+  release?: "ok" | "500";
+  handoff?: boolean;
 }
 interface Call {
   url: string;
   body: Record<string, unknown> | null;
 }
+const HANDOFF_CLAIM = "47430000-0000-4000-8000-0000000000c1";
+const HANDOFF_TOKEN = "a_secure_random_handoff_token_4743_ABCDEFGHIJ";
 const AVAILABILITY = {
   weekdays: [0, 1, 2, 3, 4, 5, 6],
   start_minute: 0,
@@ -194,6 +224,12 @@ function answer(kind: Answer, ok: unknown): Promise<Response> {
       return Promise.resolve(Response.json([]));
     case "empty":
       return Promise.resolve(Response.json({}));
+    case "text":
+      return Promise.resolve(new Response("not json", { status: 200 }));
+    case "otherReason":
+      return Promise.resolve(Response.json({ ok: false, reason: "nope" }));
+    case "noReason":
+      return Promise.resolve(Response.json({ ok: false }));
     default:
       return Promise.resolve(Response.json(ok));
   }
@@ -218,20 +254,36 @@ async function run(stub: Stub, body: Record<string, unknown>) {
       parsed = typeof init?.body === "string" ? JSON.parse(init.body) : null;
     } catch { /* not JSON */ }
     calls.push({ url, body: parsed });
+    const profileRow = (key: string) => ({
+      key,
+      name: key,
+      audience: key === "creator-call" ? "creator" : "host",
+      calendar_id: "primary",
+      time_zone: "America/New_York",
+      notify_to: "seth@usemingla.com",
+      duration_minutes: 20,
+      availability: key === "creator-call"
+        ? { ...AVAILABILITY, daily_cap_minutes: undefined }
+        : (stub.availability ?? AVAILABILITY),
+    });
     if (url.includes("/rest/v1/booking_scheduler_profiles")) {
       const key = String(url.match(/key=eq\.([^&]+)/)?.[1] ?? "host-demo");
-      return Promise.resolve(Response.json([{
-        key,
-        name: key,
-        audience: key === "creator-call" ? "creator" : "host",
-        calendar_id: "primary",
-        time_zone: "America/New_York",
-        notify_to: "seth@usemingla.com",
-        duration_minutes: 20,
-        availability: key === "creator-call"
-          ? { ...AVAILABILITY, daily_cap_minutes: undefined }
-          : (stub.availability ?? AVAILABILITY),
-      }]));
+      return Promise.resolve(Response.json([profileRow(key)]));
+    }
+    if (url === `${SUPABASE}/rest/v1/rpc/booking_handoff_claim`) {
+      return Promise.resolve(Response.json(
+        stub.handoff
+          ? {
+            submission_id: "47430000-0000-4000-8000-000000000001",
+            claim_id: HANDOFF_CLAIM,
+            scheduler: profileRow("host-demo"),
+            payload: {},
+          }
+          : null,
+      ));
+    }
+    if (url === `${SUPABASE}/rest/v1/rpc/booking_handoff_release`) {
+      return Promise.resolve(Response.json(true));
     }
     if (url.startsWith("https://oauth2.googleapis.com/token")) {
       return Promise.resolve(Response.json({ access_token: "stub" }));
@@ -269,7 +321,11 @@ async function run(stub: Stub, body: Record<string, unknown>) {
       return answer(h, {});
     }
     if (url === `${SUPABASE}/rest/v1/rpc/booking_cap_release`) {
-      return Promise.resolve(Response.json(true));
+      return Promise.resolve(
+        stub.release === "500"
+          ? new Response('{"message":"boom"}', { status: 500 })
+          : Response.json(true),
+      );
     }
     if (url.includes("/calendar/v3/calendars/")) {
       if (stub.insert === "throw") throw new Error("google exploded");
@@ -405,25 +461,41 @@ Deno.test("#4743 slots: an unreadable day count shows every slot (fail open) and
 });
 
 // ─────────────────────────── BOOK ───────────────────────────
-Deno.test("#4743 book: hold after free/busy, before the event; release after the booking row, same id", async () => {
+Deno.test("#4743 book: hold after free/busy, before the event; the booking row carries the hold id and nothing releases it", async () => {
   const r = await run({}, bookBody());
   assertEquals(r.status, 200, JSON.stringify(r.body));
   const fb = at(r.calls, "freeBusy");
   const hold = at(r.calls, "rpc/booking_cap_hold");
   const ev = at(r.calls, "/calendar/v3/calendars/");
   const lead = at(r.calls, "/rest/v1/book_call_leads");
-  const rel = at(r.calls, "rpc/booking_cap_release");
   assert(
-    fb < hold && hold < ev && ev < lead && lead < rel,
-    `order ${fb} ${hold} ${ev} ${lead} ${rel}`,
+    fb >= 0 && fb < hold && hold < ev && ev < lead,
+    `order ${fb} ${hold} ${ev} ${lead}`,
   );
   const holdBody = r.calls[hold].body!;
   assertEquals(holdBody.p_scheduler_key, "host-demo");
   assertEquals(holdBody.p_call_at, bookingStart());
   assertMatch(String(holdBody.p_hold_id), /^[0-9a-f-]{36}$/);
-  assertEquals(r.calls[rel].body?.p_hold_id, holdBody.p_hold_id);
-  assertEquals(count(r.calls, "rpc/booking_cap_release"), 1);
+  // The database deletes the hold when this row lands (or when its
+  // duplicate is ignored): the request itself never releases it once the
+  // Google event exists, so the event counts toward its day throughout.
+  assertEquals(r.calls[lead].body?.cap_hold_id, holdBody.p_hold_id);
+  assertEquals(count(r.calls, "rpc/booking_cap_release"), 0);
   assertEquals(r.errors.filter((e) => e.includes("DAILY CAP")).length, 0);
+});
+
+Deno.test("#4743 book: a booking that was never held writes no cap_hold_id", async () => {
+  for (
+    const stub of [{ hold: "500" as const }, {
+      availability: { ...AVAILABILITY, daily_cap_minutes: undefined },
+    }]
+  ) {
+    const r = await run(stub, bookBody());
+    assertEquals(r.status, 200, JSON.stringify(stub));
+    const lead = r.calls[at(r.calls, "/rest/v1/book_call_leads")];
+    assert(lead, "the booking row is written");
+    assert(!("cap_hold_id" in (lead.body ?? {})), JSON.stringify(stub));
+  }
 });
 
 Deno.test("#4743 book: a full day is 409 daily_cap_reached before Google is asked to book", async () => {
@@ -438,7 +510,17 @@ Deno.test("#4743 book: a full day is 409 daily_cap_reached before Google is aske
 
 Deno.test("#4743 book: any other cap answer books anyway (fail open) and says so once, with no email", async () => {
   for (
-    const bad of ["500", "throw", "reject", "null", "array", "empty"] as const
+    const bad of [
+      "500",
+      "throw",
+      "reject",
+      "null",
+      "array",
+      "empty",
+      "text",
+      "otherReason",
+      "noReason",
+    ] as const
   ) {
     const r = await run({ hold: bad }, bookBody());
     assertEquals(r.status, 200, `${bad}: ${JSON.stringify(r.body)}`);
@@ -490,4 +572,30 @@ Deno.test("#4743 book: when the booking row cannot be written, the hold is kept 
   assertEquals(r.status, 200);
   assertEquals(count(r.calls, "rpc/booking_cap_hold"), 1);
   assertEquals(count(r.calls, "rpc/booking_cap_release"), 0);
+});
+
+Deno.test("#4743 book: a full day on a handed-off booking gives the handoff claim back", async () => {
+  const r = await run(
+    { hold: "full", handoff: true },
+    bookBody({ handoff_token: HANDOFF_TOKEN }),
+  );
+  assertEquals(r.status, 409);
+  assertEquals(r.body, { error: "daily_cap_reached" });
+  assertEquals(count(r.calls, "/calendar/v3/calendars/"), 0);
+  assertEquals(count(r.calls, "rpc/booking_handoff_release"), 1);
+  const rel = r.calls.find((c) =>
+    c.url.includes("rpc/booking_handoff_release")
+  )!;
+  assertEquals(rel.body?.p_claim_id, HANDOFF_CLAIM);
+  assertEquals(count(r.calls, "rpc/booking_cap_release"), 0);
+});
+
+Deno.test("#4743 book: a release that fails is logged once, by hold id, with no email", async () => {
+  const r = await run({ insert: "502", release: "500" }, bookBody());
+  assertEquals(r.status, 502);
+  const hold = r.calls.find((c) => c.url.includes("rpc/booking_cap_hold"))!;
+  const lines = r.errors.filter((e) => e.includes("DAILY CAP RELEASE FAILED"));
+  assertEquals(lines.length, 1);
+  assert(lines[0].includes(String(hold.body?.p_hold_id)), lines[0]);
+  assert(!lines[0].includes("@"), "no email in the log line");
 });
