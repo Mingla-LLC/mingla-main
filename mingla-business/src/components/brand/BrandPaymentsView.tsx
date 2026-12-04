@@ -82,6 +82,11 @@ import { NativePayoutsFlow } from "../stripe/NativePayoutsFlow";
 import { secureSetupT } from "../stripe/secureSetupCopy";
 import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
 import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
+import type { BrandPayoutCountryFieldProps } from "./BrandPayoutCountryField";
+// #4736 — loaded only when a phone host leaves Nigeria here (web never does).
+const loadBrandPayoutCountryField = (): ((props: BrandPayoutCountryFieldProps) => React.ReactElement) =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  (require("./BrandPayoutCountryField") as typeof import("./BrandPayoutCountryField")).BrandPayoutCountryField;
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 import { useBrandStripeAccountSession } from "../../hooks/useBrandStripeAccountSession";
@@ -275,6 +280,9 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   const disconnectPaystackMutation = useDisconnectPaystack();
   const clearPaystackMutation = useClearPaystackProvider();
   const [paystackEditing, setPaystackEditing] = useState<boolean>(false);
+  // #4736 — on a phone, "Choose a different country" on the Nigeria form opens
+  // the country field (confirm sheet + change_country), never clear_provider.
+  const [ngCountryChangeOpen, setNgCountryChangeOpen] = useState(false);
   // ORCH-0955 — Tax CTA opens new brand-stripe-tax-account-session that mints
   // an AccountSession with tax_registrations + tax_settings GA components,
   // rendered in the Mingla-hosted /connect-tax-registrations page via
@@ -623,6 +631,12 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
         showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
         return;
       }
+      if (Platform.OS !== "web") {
+        // #4736 — leaving Nigeria on a phone only ever goes through
+        // change_country (country list, then the confirm sheet).
+        setNgCountryChangeOpen(true);
+        return;
+      }
       clearPaystackMutation.mutate(brand.id, {
         // Leave the Nigerian rail, then open the country list to re-pick.
         // #3645 — the choice is cleared, so the remembered country is too, and
@@ -684,6 +698,19 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
               : null}
             bankAccountVerified={paystackStatusQuery.data?.is_verified === true}
           />
+          {ngCountryChangeOpen && Platform.OS !== "web" ? (
+            React.createElement(loadBrandPayoutCountryField(), {
+              brand,
+              defaultOpen: true,
+              testID: "payments-nigeria-change-country",
+              onBrandChanged: (): void => {
+                setNgCountryChangeOpen(false);
+                void paystackStatusQuery.refetch();
+                void refetchStripeStatus();
+                void refetchPayoutVisibility();
+              },
+            })
+          ) : null}
           {connected && !paystackEditing
             ? (
               null

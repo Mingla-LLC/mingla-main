@@ -238,7 +238,7 @@ describe("#4736 S4 — 3. wiring on the setup steps and Payments (phones only)",
   });
   test("Payments: Change opens the list, a different pick opens the sheet, a locked account shows the note", () => {
     expect(onboard).toMatch(/testID="onboard-change-country"/);
-    expect(onboard).toMatch(/if \(Platform\.OS === "web" \|\| !changingCountryRef\.current\) return false;[\s\S]*?setCountryChangeTo\(countryCode\);[\s\S]{0,40}COUNTRY_LIST_CLOSE_MS\);\s*return true;/);
+    expect(onboard).toMatch(/if \(Platform\.OS === "web" \|\| !changingCountryRef\.current\) \{\s*cancelPendingSheet\(\);\s*return false;[\s\S]*?setCountryChangeTo\(countryCode\);[\s\S]{0,40}COUNTRY_LIST_CLOSE_MS\);\s*return true;/);
     expect(onboard).toMatch(/if \(interceptCountryChangeRef\.current\(countryCode\)\) return;/);
     expect(onboard).toMatch(/changeBrandPayoutCountry\(brand\.id, to\)/);
     expect(onboard).toMatch(/bankCountryChange === "locked" \? \(\s*<BankCountryLockedNote/);

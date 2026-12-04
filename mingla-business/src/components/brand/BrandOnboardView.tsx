@@ -560,10 +560,27 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     },
     [],
   );
+  // #4736 pass 8 — leaving change mode (or picking the saved country again)
+  // inside the 400 ms window cancels the pending confirm sheet.
+  const cancelPendingSheet = (): void => {
+    if (pendingSheetTimer.current !== null) {
+      clearTimeout(pendingSheetTimer.current);
+      pendingSheetTimer.current = null;
+    }
+  };
+  useEffect(() => {
+    if (!changingCountry) cancelPendingSheet();
+  }, [changingCountry]);
   interceptCountryChangeRef.current = (countryCode: string): boolean => {
-    if (Platform.OS === "web" || !changingCountryRef.current) return false;
-    if (savedPayoutCountry === null || countryCode === savedPayoutCountry) return false;
-    if (pendingSheetTimer.current !== null) clearTimeout(pendingSheetTimer.current);
+    if (Platform.OS === "web" || !changingCountryRef.current) {
+      cancelPendingSheet();
+      return false;
+    }
+    if (savedPayoutCountry === null || countryCode === savedPayoutCountry) {
+      cancelPendingSheet();
+      return false;
+    }
+    cancelPendingSheet();
     pendingSheetTimer.current = setTimeout(() => {
       pendingSheetTimer.current = null;
       setCountryChangeTo(countryCode);
