@@ -91,11 +91,36 @@ COMMENT ON CONSTRAINT brands_custom_links_valid ON public.brands IS
 -- pattern): the old block must occur exactly once, or the migration fails.
 -- CREATE OR REPLACE from pg_get_functiondef keeps owner, grants, comment,
 -- SECURITY DEFINER and search_path.
-DO $ari$
+-- (Statement-level function, the #4720 pattern: a DO block that EXECUTEs a
+-- built-up statement is refused by the #1860 RLS gate, C7.)
+CREATE FUNCTION pg_temp.issue_4737_patch(
+  p_sig regprocedure,
+  p_marker text,
+  p_old text,
+  p_new text
+)
+RETURNS void
+LANGUAGE plpgsql
+AS $patch$
 DECLARE
-  v_sig regprocedure := 'public.ari_update_brand_context(uuid,uuid,integer,text,jsonb,jsonb,jsonb)'::regprocedure;
-  v_def text := pg_catalog.pg_get_functiondef('public.ari_update_brand_context(uuid,uuid,integer,text,jsonb,jsonb,jsonb)'::regprocedure);
-  v_old text := $old$  IF p_patch ? 'custom_links' AND jsonb_typeof(p_patch->'custom_links') <> 'null' AND (
+  v_def text := pg_catalog.pg_get_functiondef(p_sig);
+  v_count integer;
+BEGIN
+  IF position(p_marker IN v_def) > 0 THEN
+    RETURN; -- already patched (re-run)
+  END IF;
+  v_count := (length(v_def) - length(replace(v_def, p_old, ''))) / length(p_old);
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'issue_4737 patch precondition failed for %: old block found % times', p_sig, v_count;
+  END IF;
+  EXECUTE replace(v_def, p_old, p_new);
+END;
+$patch$;
+
+SELECT pg_temp.issue_4737_patch(
+  'public.ari_update_brand_context(uuid,uuid,integer,text,jsonb,jsonb,jsonb)'::regprocedure,
+  'public.brand_custom_links_valid(p_patch->''custom_links'')',
+  $old$  IF p_patch ? 'custom_links' AND jsonb_typeof(p_patch->'custom_links') <> 'null' AND (
     jsonb_typeof(p_patch->'custom_links') <> 'array'
     OR jsonb_array_length(p_patch->'custom_links') > 10 OR EXISTS (
       SELECT 1 FROM jsonb_array_elements(p_patch->'custom_links') e
@@ -105,20 +130,11 @@ DECLARE
         OR jsonb_typeof(e->'url') <> 'string'
         OR length(btrim(COALESCE(e->>'label',''))) NOT BETWEEN 1 AND 80
         OR COALESCE(e->>'url','') !~ '^https://' OR length(e->>'url') > 1000
-    )) THEN RAISE EXCEPTION 'invalid_custom_links' USING ERRCODE = '22023'; END IF;$old$;
-  v_new text := $new$  -- #4737: the same rule as the brands_custom_links_valid check.
+    )) THEN RAISE EXCEPTION 'invalid_custom_links' USING ERRCODE = '22023'; END IF;$old$,
+  $new$  -- #4737: the same rule as the brands_custom_links_valid check.
   IF p_patch ? 'custom_links' AND jsonb_typeof(p_patch->'custom_links') <> 'null'
     AND NOT public.brand_custom_links_valid(p_patch->'custom_links')
-  THEN RAISE EXCEPTION 'invalid_custom_links' USING ERRCODE = '22023'; END IF;$new$;
-  v_count integer;
-BEGIN
-  IF position('public.brand_custom_links_valid(p_patch->''custom_links'')' IN v_def) > 0 THEN
-    RETURN; -- already patched (re-run)
-  END IF;
-  v_count := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
-  IF v_count <> 1 THEN
-    RAISE EXCEPTION 'issue_4737 patch precondition failed for %: old block found % times', v_sig, v_count;
-  END IF;
-  EXECUTE replace(v_def, v_old, v_new);
-END
-$ari$;
+  THEN RAISE EXCEPTION 'invalid_custom_links' USING ERRCODE = '22023'; END IF;$new$
+);
+
+DROP FUNCTION pg_temp.issue_4737_patch(regprocedure, text, text, text);
