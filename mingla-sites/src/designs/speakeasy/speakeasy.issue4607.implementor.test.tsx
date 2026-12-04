@@ -156,6 +156,9 @@ describe("#4607 the approved Home on the demo bar", () => {
     for (const n of [1, 2, 3]) expect(html).toContain(HIRE(n).replaceAll("&", "&amp;"));
     expect((html.match(/Reserve this room/g) ?? []).length).toBe(3);
     expect(capacityLine({ capacity_standing: 120 })).toBe("Standing 120");
+    // rework 2 — a venue photo from the site's media, described by the room's name; no plain tile left.
+    expect(html).toMatch(/<img[^>]*alt="Main Room"[^>]*class="se-panel__img"|<img[^>]*class="se-panel__img"[^>]*alt="Main Room"/);
+    expect(html).not.toContain("se-panel--plain");
   });
 
   it("the bar card lists all 7 sections and 37 items with prices and chips, and no cart (ordering off)", () => {
@@ -266,6 +269,16 @@ describe("#4607 safety", () => {
     expect(out).not.toContain("<script>");
     expect(out).toContain("&lt;script&gt;");
     expect(out).toContain('<span class="se-amp">&amp;</span>');
+  });
+
+  it("rework 2: a room with no picture keeps the plain tile (no broken image)", () => {
+    const artifact = lanternRoom();
+    const rooms = homePage(artifact)!.blocks.find((block) => block.type === ("venue_spaces" as never)) as unknown as { spaces: Array<Record<string, unknown>> };
+    delete rooms.spaces[0]!.photo_url;
+    delete rooms.spaces[0]!.photo_alt;
+    expect(() => assertArtifactV2(artifact)).not.toThrow();
+    const html = render(artifact);
+    expect(html).toContain("se-panel se-panel--plain");
   });
 
   it("a room without a safe Mingla link is not drawn; a non-https picture is not drawn", () => {

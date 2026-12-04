@@ -327,7 +327,9 @@ $function$;
 -- spaces in the owner's order (at most 6): name, capacities, up to 8 features
 -- (amenities), the first https picture. NULL without exactly one verified
 -- venue or without a space. `hire_on` says whether the venue's private-hire
--- feature is on (the private-hire tab exists).
+-- feature is on (the private-hire tab exists). `venue_photos_on` says whether
+-- SITES_VENUE_PHOTOS covers the brand (Studio then gives a room with no picture
+-- of its own one of the venue's photos from the site library).
 CREATE OR REPLACE FUNCTION public.brand_site_venue_spaces_projection(p_site_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -384,6 +386,7 @@ BEGIN
     'brand_slug', v_brand.brand_slug,
     'hire_on', EXISTS (SELECT 1 FROM public.venue_features f
                        WHERE f.venue_id = v_venue.id AND f.feature_key = 'private_hire' AND f.enabled),
+    'venue_photos_on', public.brand_site_flag_on('SITES_VENUE_PHOTOS', v_brand.brand_id),
     'spaces', v_spaces);
 END;
 $function$;

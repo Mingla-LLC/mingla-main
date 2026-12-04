@@ -239,6 +239,12 @@ BEGIN
   ON CONFLICT (venue_id, feature_key) DO UPDATE SET enabled = true;
   PERFORM pg_temp.v_assert((public.brand_site_venue_spaces_projection((SELECT v FROM v_ids WHERE k = 'site_a'))->>'hire_on')::boolean,
     'T-7d hire_on follows the private-hire feature');
+  PERFORM pg_temp.v_assert((v_p->>'venue_photos_on')::boolean IS FALSE,
+    'T-7d2 venue_photos_on is off while SITES_VENUE_PHOTOS does not cover the brand');
+  INSERT INTO public.brand_site_flag_brands (flag_key, brand_id) VALUES ('SITES_VENUE_PHOTOS', (SELECT v FROM v_ids WHERE k = 'brand_a'));
+  PERFORM pg_temp.v_assert((public.brand_site_venue_spaces_projection((SELECT v FROM v_ids WHERE k = 'site_a'))->>'venue_photos_on')::boolean,
+    'T-7d3 venue_photos_on follows SITES_VENUE_PHOTOS for this brand');
+  DELETE FROM public.brand_site_flag_brands WHERE flag_key = 'SITES_VENUE_PHOTOS';
   PERFORM pg_temp.v_assert(public.brand_site_venue_spaces_projection((SELECT v FROM v_ids WHERE k = 'site_d')) IS NULL,
     'T-7e two verified venues: no projection (Mingla never guesses which venue)');
   PERFORM pg_temp.v_assert(NOT (public.brand_site_venue_spaces_projection((SELECT v FROM v_ids WHERE k = 'site_b'))::text

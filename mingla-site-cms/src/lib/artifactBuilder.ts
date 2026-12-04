@@ -32,6 +32,7 @@ import type { FileVideoIntegrity, StreamVideoRef } from "../contracts/generated/
 import { offeringCoverRenditions, MAX_COVER_SOURCE_BYTES, type CoverRenditionDeps } from "./offeringCoverRenditions";
 import type { ArtifactActionScope } from "../contracts/generated/artifactV2.ts";
 import { assertNoOutboundActionLinks } from "./bookingLock";
+import { assignRoomPhotos, venueLibraryPhotos } from "./roomPhotos";
 
 /*
  * #3149 wave 4 — where Mingla's own guest-facing flows live. Named once so a
@@ -61,6 +62,8 @@ export type VenueSpacesProjection = {
   venue_slug: string;
   brand_slug: string;
   hire_on: boolean;
+  /** #4607 rework 2 — SITES_VENUE_PHOTOS covers the brand (rooms without a picture take a venue photo). */
+  venue_photos_on: boolean;
   spaces: Array<{ id: string; name: string; photo_url: string | null; photo_alt: string | null; capacity_standing: number | null; capacity_seated: number | null; features: string[] }>;
 };
 
@@ -102,7 +105,7 @@ export function parseVenueSpaces(value: unknown): VenueSpacesProjection | null {
       features: Array.isArray(space.features) ? space.features.flatMap((feature: unknown) => plainText(feature, 60) ?? []).slice(0, 8) : [],
     }];
   });
-  return spaces.length ? { venue_id: venueId, venue_slug: venueSlug, brand_slug: brandSlug, hire_on: raw.hire_on === true, spaces } : null;
+  return spaces.length ? { venue_id: venueId, venue_slug: venueSlug, brand_slug: brandSlug, hire_on: raw.hire_on === true, venue_photos_on: raw.venue_photos_on === true, spaces } : null;
 }
 
 /** #4607 — only the slideshow draws `slides` and a third button; other hero layouts publish neither. */
@@ -935,13 +938,19 @@ export async function buildPublicationArtifact(
         case "venue_spaces": {
           if (!venueSpaces) return null;
           const base = `${MINGLA_HOST_ORIGIN}/b/${venueSpaces.brand_slug}/v/${venueSpaces.venue_slug}`;
+          // #4607 rework 2 — a room with no picture of its own takes one of the venue's own photos (one owner: assignRoomPhotos).
+          const pictured = assignRoomPhotos(
+            venueSpaces.spaces,
+            venueLibraryPhotos([...media.values()]).map((photo) => ({ id: photo.id, url: renderMedia(photo.id, "").url })),
+            venueSpaces.venue_photos_on,
+          );
           return {
             type: "venue_spaces",
             ...eyebrow,
             ...optionalText(raw.heading, "heading"),
             ...optionalText(raw.intro, "intro"),
             venue_id: venueSpaces.venue_id,
-            spaces: venueSpaces.spaces.map((space) => ({
+            spaces: pictured.map((space) => ({
               id: space.id,
               name: space.name,
               ...(space.photo_url ? { photo_url: space.photo_url } : {}),

@@ -217,8 +217,10 @@ const offlineFonts: FontPipelineDeps = {
   })),
   saveFaces: async () => {},
 };
-const mediaDoc = (mediaId: string) => ({
+const mediaDoc = (mediaId: string, index = 0) => ({
   id: mediaId, tenant: "t1", state: "READY", detected_mime: "image/jpeg", width: 1600, height: 900,
+  // #4607 rework 2 — two of the site's photos came in as venue photos (the library import names them).
+  original_filename_safe: index === 1 ? "Venue - Lantern Room 1.jpg" : index === 2 ? "Venue - Lantern Room 2.jpg" : "Upload.jpg",
   rendition_manifest: { renditions: [{ width: 1600, target_width: 1600, digest: "c".repeat(64), key: `approved/${SITE}/${mediaId}/1600.webp` }] },
 });
 
@@ -226,7 +228,7 @@ async function build(blocks: Array<Record<string, unknown>>, design = "speakeasy
   const tenant = { id: "t1", core_site_id: SITE, core_brand_id: BRAND, primary_hostname: "lantern.sites.localhost" };
   const settings = { id: "settings-1", tenant: "t1", display_name: "Lantern Room", design };
   const page = { id: "page-home", tenant: "t1", slug: "", title: "Home", enabled: true, blocks };
-  const media = MEDIA.map(mediaDoc);
+  const media = MEDIA.map((mediaId, index) => mediaDoc(mediaId, index));
   const collections: Record<string, unknown[]> = {
     pages: [page], navigation: [{ id: "nav-1", tenant: "t1", items: [] }], footer: [{ id: "footer-1", tenant: "t1" }],
     "site-settings": [settings], media,
@@ -309,6 +311,26 @@ describe("#4607 the publish builder", () => {
     expect(spaces[0]).toEqual({ id: SPACE_1, name: "Main Room", capacity_standing: 120, hire_url: `https://host.usemingla.com/b/lantern-room-bar/v/lantern-room?tab=hire&space=${SPACE_1}&src=site` });
     expect(spaces[1]).toMatchObject({ photo_url: "https://cdn.example/vault.jpg", photo_alt: "Brick vault", capacity_seated: 20, features: [{ text: "Private bar" }] });
     expect(core.calls.at(-1)).toBe(true);
+  });
+
+  it("rework 2: with SITES_VENUE_PHOTOS on, a room with no picture gets a venue photo (its own picture wins)", async () => {
+    core.spaces = {
+      venue_id: VENUE, venue_slug: "lantern-room", brand_slug: "lantern-room-bar", hire_on: true, venue_photos_on: true,
+      spaces: [
+        { id: SPACE_1, name: "Main Room", capacity_standing: 120 },
+        { id: SPACE_2, name: "The Vault", capacity_standing: 40, photo_url: "https://cdn.example/vault.jpg", photo_alt: "Brick vault" },
+        { id: id(77), name: "The Snug", capacity_seated: 10 },
+      ],
+    };
+    const [rooms] = await build([{ blockType: "venue_spaces", variant: "panels" }]);
+    const spaces = rooms!.spaces as Array<Record<string, unknown>>;
+    expect(spaces[0]).toMatchObject({ photo_url: `/media/${MEDIA[1]}/1600.webp`, photo_alt: "Main Room" });
+    expect(spaces[1]).toMatchObject({ photo_url: "https://cdn.example/vault.jpg", photo_alt: "Brick vault" });
+    expect(spaces[2]).toMatchObject({ photo_url: `/media/${MEDIA[2]}/1600.webp`, photo_alt: "The Snug" });
+    // Flag off: the plain tile.
+    core.spaces = { ...(core.spaces as object), venue_photos_on: false };
+    const [plain] = await build([{ blockType: "venue_spaces", variant: "panels" }]);
+    expect((plain!.spaces as Array<Record<string, unknown>>)[0]!.photo_url).toBeUndefined();
   });
 
   it("C.2.2: private hire off links to the venue page; no spaces drops the block", async () => {

@@ -191,7 +191,7 @@ export function capacityLine(space: Record<string, unknown>): string {
  * seated capacity, features, and "Reserve this room" to that space's own
  * private-hire flow on Mingla.
  */
-export function VenueSpacePanels({ block, index }: SharedBlockProps) {
+export function VenueSpacePanels({ block, index, ctx }: SharedBlockProps) {
   const id = sectionId(block, index);
   const spaces = rows(block.spaces).filter((space) => text(space.name) && isSafeHref(space.hire_url));
   if (!spaces.length) return null;
@@ -200,12 +200,15 @@ export function VenueSpacePanels({ block, index }: SharedBlockProps) {
       <div className="mg-wrap"><SecHead id={id} eyebrow={text(block.eyebrow)} heading={text(block.heading)} intro={text(block.intro)} /></div>
       <ul className={`se-panels se-panels--n${Math.min(spaces.length, 3)}`}>
         {spaces.map((space, spaceIndex) => {
-          const photo = typeof space.photo_url === "string" && space.photo_url.startsWith("https://") ? space.photo_url : null;
+          // The room's own picture (Mingla storage, https) or one of the venue's photos from this site's media (/media/…, #4607 rework 2).
+          const url = typeof space.photo_url === "string" ? space.photo_url : "";
+          const own = url.startsWith("/media/") ? url : null;
+          const photo = own ?? (url.startsWith("https://") ? url : null);
           const capacity = capacityLine(space);
           const features = rows(space.features).map((row) => text(row.text)).filter(Boolean);
           return (
             <li key={text(space.id) || spaceIndex} className={`se-panel${photo ? "" : " se-panel--plain"}`}>
-              {photo ? <img className="se-panel__img" src={photo} alt={text(space.photo_alt)} loading="lazy" decoding="async" /> : null}
+              {own ? <Photo artifact={ctx.artifact} url={own} alt={text(space.photo_alt) || text(space.name)} className="se-panel__img" sizes="(min-width: 900px) 33vw, 100vw" /> : photo ? <img className="se-panel__img" src={photo} alt={text(space.photo_alt)} loading="lazy" decoding="async" /> : null}
               <div className="se-panel__body">
                 <h3>{text(space.name)}</h3>
                 {capacity ? <p className="se-panel__cap">{capacity}</p> : null}

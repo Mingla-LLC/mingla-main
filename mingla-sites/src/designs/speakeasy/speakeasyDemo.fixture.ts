@@ -42,9 +42,10 @@ export function lanternRoom(): ArtifactV2 {
     { type: "marquee", variant: pick("marquee"), phrases: [{ text: "Cocktails" }, { text: "Candlelight" }, { text: "Late" }] },
     { type: "media_feature", variant: pick("media_feature"), media_url: fixtureMedia(FX(2)).url, alt: "Lantern Room", heading: "A candlelit bar below the street", caption: "Slow drinks, good company", alignment: "left" },
     { type: "venue_spaces", variant: pick("venue_spaces"), heading: "Our rooms", venue_id: SPACE(9), spaces: [
-      { id: SPACE(1), name: "Main Room", capacity_standing: 120, hire_url: HIRE(1) },
+      // #4607 rework 2 — rooms with no picture of their own show the venue's photos (as the builder publishes them).
+      { id: SPACE(1), name: "Main Room", photo_url: pictures[2]!.url, photo_alt: "Main Room", capacity_standing: 120, hire_url: HIRE(1) },
       { id: SPACE(2), name: "The Vault", photo_url: "https://proj.supabase.co/storage/v1/object/public/brand_covers/demo/vault.jpg", photo_alt: "A brick vault lit by candles", capacity_standing: 40, capacity_seated: 20, features: [{ text: "Private bar" }, { text: "Sound system" }], hire_url: HIRE(2) },
-      { id: SPACE(3), name: "The Snug", capacity_seated: 10, hire_url: HIRE(3) },
+      { id: SPACE(3), name: "The Snug", photo_url: pictures[3]!.url, photo_alt: "The Snug", capacity_seated: 10, hire_url: HIRE(3) },
     ] },
     { type: "menu_board", variant: pick("menu_board"), heading: "Menu", ordering: "off", table_ordering: true, venue_id: null, sections: demoMenu(), section_images: structuredClone(pictures.slice(0, 2)) },
     { type: "gallery", variant: pick("gallery"), heading: "The room", images: structuredClone(pictures) },
