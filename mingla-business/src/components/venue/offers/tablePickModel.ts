@@ -8,7 +8,7 @@
  * The table words, money lines, group rules and table refusals moved to the
  * shared owner @mingla/brand-rendering/venueFloor/guestTables (#3729).
  */
-import { tableGuestErrorCopy } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { tableGuestErrorCopy } from "@mingla/brand-rendering/venueFloor/guestTableCopy";
 
 import type { GuestWaitlistEntry } from "../../../services/venueTableGuestService";
 

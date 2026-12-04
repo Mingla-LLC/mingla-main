@@ -9,22 +9,36 @@
  * on touch a table lifts only in Arrange mode after a 300 ms hold; a mouse
  * drags straight away; the editor's buttons and keys move it with no gesture.
  */
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, type PanGesture, type PinchGesture, type SimultaneousGesture } from "react-native-gesture-handler";
-import {
-  VenueFloorCanvas,
-  VenueFloorLegend,
-  type FloorCanvasTable,
-  type FloorTableState,
-  type HitFrame,
+import type {
+  FloorCanvasTable,
+  FloorTableState,
+  HitFrame,
 } from "@mingla/brand-rendering/venueFloor/VenueFloorCanvas";
+import { loadVenueGuestScreens } from "../../guest/venueGuestOwner";
 import type { FloorColors } from "@mingla/brand-rendering/venueFloor/floorColors";
 
 import { color } from "../../../../constants/designSystem";
 import { HapticFeedback } from "../../../../utils/hapticFeedback";
 import { movedPastSlop, LIFT_HOLD_MS, tableLiftGesture, webPointerStart, webTouchAction, type GestureApi } from "./floorGestures";
 import type { FloorRoom, Landmark, PlanBox, TableShape } from "./floorModel";
+
+// #3729 — the shared floor renderer lives in the ONE Guest venue chunk and loads
+// when a floor is opened (web export hoists a module two lazy chunks share into
+// the eager `__common` boot payload). Honest loading state, never a dead tap.
+const VenueFloorCanvas = React.lazy(async () => ({
+  default: (await loadVenueGuestScreens()).VenueFloorCanvas,
+}));
+const VenueFloorLegend = React.lazy(async () => ({
+  default: (await loadVenueGuestScreens()).VenueFloorLegend,
+}));
+const FloorLoading = (): React.ReactElement => (
+  <View accessibilityRole="progressbar" accessibilityLabel="Loading the floor plan" style={styles.loading}>
+    <ActivityIndicator />
+  </View>
+);
 
 export type FloorTableTone = "free" | "booked" | "seated" | "pending" | "next" | "fit" | "dim" | "plain";
 
@@ -285,6 +299,7 @@ export function FloorMap({
     );
   };
   return (
+    <Suspense fallback={<FloorLoading />}>
     <VenueFloorCanvas
       room={room}
       tables={canvasTables}
@@ -303,12 +318,17 @@ export function FloorMap({
       testID={testID ?? "floor-map"}
       itemTestIDPrefix="floor"
     />
+    </Suspense>
   );
 }
 
 /** The legend: every state as a swatch AND a word. */
 export function FloorLegend({ items }: { items: ReadonlyArray<{ tone: FloorTableTone; label: string }> }): React.ReactElement {
-  return <VenueFloorLegend colors={hostFloorColors} textColor={color.text2} items={items.map((i) => ({ state: TONE_STATE[i.tone], label: i.label }))} />;
+  return (
+    <Suspense fallback={null}>
+      <VenueFloorLegend colors={hostFloorColors} textColor={color.text2} items={items.map((i) => ({ state: TONE_STATE[i.tone], label: i.label }))} />
+    </Suspense>
+  );
 }
 
 /** "Table 2 of 3 · with T4, T5" for one table of a booking that spans several. */
@@ -323,5 +343,6 @@ export function groupLineFor(tableId: string, group: ReadonlyArray<{ id: string;
 }
 
 const styles = StyleSheet.create({
+  loading: { minHeight: 160, alignItems: "center", justifyContent: "center" },
   webWrap: { position: "absolute", left: 0, top: 0, width: 0, height: 0, overflow: "visible" },
 });

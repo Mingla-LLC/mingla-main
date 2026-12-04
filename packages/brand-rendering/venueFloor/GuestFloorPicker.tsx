@@ -15,17 +15,8 @@ import type { ThemePalette } from "@mingla/offering-rendering/themePalette";
 
 import { guestFloorColors } from "./floorColors";
 import { defaultTableSize, parseRoom } from "./floorRoom";
-import {
-  chosenSingles,
-  groupLine,
-  groupSummary,
-  neededLine,
-  optionKey,
-  tableA11y,
-  tableWord,
-  tapTable,
-  type GuestTableOption,
-} from "./guestTables";
+import { chosenSingles, groupSummary, optionKey, type GuestTableOption } from "./guestTables";
+import { groupLine, neededLine, tableA11y, tableWord, tapTable } from "./guestTablePick";
 import { VenueFloorCanvas, VenueFloorLegend, type FloorCanvasTable, type FloorTableState } from "./VenueFloorCanvas";
 import { VenueFloorList } from "./VenueFloorList";
 

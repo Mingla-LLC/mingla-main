@@ -7,13 +7,12 @@
  * line, prices, conflicts and checkout address.
  */
 import {
-  mapGuestTableRow,
   optionTitle,
   pickMoneyLines,
-  tableA11y,
-  tableWord,
   type GuestTableOption,
 } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { mapGuestTableRow } from "@mingla/brand-rendering/venueFloor/guestTableRead";
+import { tableA11y, tableWord } from "@mingla/brand-rendering/venueFloor/guestTablePick";
 
 import {
   ABSOLUTE_PARTY_MAX,

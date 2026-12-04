@@ -14,22 +14,19 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 import { parsePublicVenueFeatures } from "@mingla/brand-rendering/venueFeatureRead";
 import { guestReservationFailureCopy } from "@mingla/brand-rendering/venueGuestReservationErrorCopy";
-import { chairLayout } from "@mingla/brand-rendering/venueFloor/floorRoom";
+import { chairLayout } from "@mingla/brand-rendering/venueFloor/floorChairs";
 import {
-  groupLine,
   groupSummary,
   guestVenueTablesKeys,
   lostTables,
   lostTablesPrompt,
-  mapGuestTableRow,
-  neededLine,
   pickMoneyLines,
   tableChoice,
   tableGuestErrorCopy,
-  tableWord,
-  tapTable,
   type GuestTableOption,
 } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { groupLine, neededLine, tableWord, tapTable } from "@mingla/brand-rendering/venueFloor/guestTablePick";
+import { mapGuestTableRow } from "@mingla/brand-rendering/venueFloor/guestTableRead";
 import { VenueFloorCanvas, type FloorCanvasTable } from "@mingla/brand-rendering/venueFloor/VenueFloorCanvas";
 import type { FloorColors } from "@mingla/brand-rendering/venueFloor/floorColors";
 

@@ -15,7 +15,7 @@
  * leader crossings) and Terrace at 324 px (leader T2 crosses pill T1).
  */
 import React from "react";
-import { describe, expect, it } from "@jest/globals";
+import { beforeAll, describe, expect, it } from "@jest/globals";
 import {
   bodyRect,
   centreDistance,
@@ -31,7 +31,10 @@ import {
   type PxRect,
 } from "@mingla/brand-rendering/venueFloor/floorLabels";
 import { roomHeight } from "@mingla/brand-rendering/venueFloor/floorRoom";
+import { warmFloorChunk } from "./warmFloorChunk";
 import { FloorMap, type FloorMapTable } from "../features/floor/FloorMap";
+
+beforeAll(warmFloorChunk);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

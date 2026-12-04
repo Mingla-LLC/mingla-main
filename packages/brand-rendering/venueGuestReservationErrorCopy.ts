@@ -1,4 +1,4 @@
-import { tableGuestErrorCopy } from "./venueFloor/guestTables";
+import { tableGuestErrorCopy } from "./venueFloor/guestTableCopy";
 
 /**
  * #3387 — one platform-free owner for actionable guest reservation refusals.

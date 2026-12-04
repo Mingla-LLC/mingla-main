@@ -9,149 +9,11 @@
  *    what is charged is always the server preview's total);
  *  - every table refusal in words, and the one query key for the map.
  */
+import { optionKey, type GuestTableOption } from "./guestTableCopy";
 
-export type GuestTableStatus = "free" | "taken" | "not_pickable" | "not_fit" | "combine";
-
-export interface GuestTableOption {
-  kind: "table" | "join";
-  tableIds: string[];
-  names: string[];
-  spaceId: string | null;
-  spaceName: string | null;
-  capacity: number;
-  shape: "round" | "rect" | "booth" | "sofa" | "high_top";
-  planX: number | null;
-  planY: number | null;
-  planW: number | null;
-  planH: number | null;
-  rotation: number;
-  status: GuestTableStatus;
-  minSpendMinor: number;
-  holdPerGuestMinor: number | null;
-  holdMinor: number | null;
-}
-
-const SHAPES = ["round", "rect", "booth", "sofa", "high_top"] as const;
-const STATUSES: readonly GuestTableStatus[] = ["free", "taken", "not_pickable", "not_fit", "combine"];
-const num = (v: unknown): number | null => {
-  if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
-  return null;
-};
-const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-
-/** One map row. An unknown status reads as taken (never pickable by mistake). */
-export function mapGuestTableRow(raw: unknown): GuestTableOption | null {
-  if (raw === null || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>;
-  const ids = strs(r.table_ids);
-  if (ids.length === 0) return null;
-  const shape = SHAPES.find((s) => s === r.shape) ?? "rect";
-  const status = STATUSES.find((s) => s === r.status) ?? "taken";
-  return {
-    kind: r.option_kind === "join" ? "join" : "table",
-    tableIds: ids,
-    names: strs(r.names),
-    spaceId: typeof r.space_id === "string" ? r.space_id : null,
-    spaceName: typeof r.space_name === "string" ? r.space_name : null,
-    capacity: num(r.capacity) ?? 0,
-    shape,
-    planX: num(r.plan_x),
-    planY: num(r.plan_y),
-    planW: num(r.plan_w),
-    planH: num(r.plan_h),
-    rotation: num(r.plan_rotation) ?? 0,
-    status,
-    minSpendMinor: num(r.min_spend_minor) ?? 0,
-    holdPerGuestMinor: num(r.hold_minor_per_guest),
-    holdMinor: num(r.hold_minor),
-  };
-}
-
-/** The smallest Supabase-client surface the read needs (each app passes its own client). */
-export interface GuestTablesRpcClient {
-  rpc: (name: string, params: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
-}
-
-export interface GuestTablesInput {
-  venueId: string;
-  date: string;
-  partySize: number;
-  slotStartUtc: string;
-  spaceId: string | null;
-}
-
-/** The guest table map for one time. Throws `tables_request_failed` on any error. */
-export async function fetchGuestTables(client: GuestTablesRpcClient, input: GuestTablesInput): Promise<GuestTableOption[]> {
-  const { data, error } = await client.rpc("pg_venue_available_tables", {
-    p_venue_id: input.venueId,
-    p_date: input.date,
-    p_party_size: input.partySize,
-    p_slot_start: input.slotStartUtc,
-    p_space_id: input.spaceId,
-  });
-  if (error !== null && error !== undefined) throw new Error("tables_request_failed");
-  return (Array.isArray(data) ? data : []).map(mapGuestTableRow).filter((o): o is GuestTableOption => o !== null);
-}
-
-/**
- * #3729 — the booking body's table pick and area, only when present (web and
- * Explorer send the same shape to venue-reservation-create).
- */
-export function tablePickBody(input: { tableIds?: readonly string[] | null; spaceId?: string | null }): {
-  tableIds?: string[];
-  spaceId?: string;
-} {
-  return {
-    ...(input.tableIds != null && input.tableIds.length > 0 ? { tableIds: [...input.tableIds] } : {}),
-    ...(input.spaceId != null && input.spaceId.length > 0 ? { spaceId: input.spaceId } : {}),
-  };
-}
-
-/** #3729 — the one query key for the guest table map (web and Explorer). */
-export const guestVenueTablesKeys = {
-  all: ["guestVenueTables"] as const,
-  slot: (venueId: string | null, date: string | null, partySize: number, slotStartUtc: string | null) =>
-    ["guestVenueTables", venueId, date, partySize, slotStartUtc] as const,
-};
-
-export const optionKey = (o: Pick<GuestTableOption, "tableIds">): string => [...o.tableIds].sort().join("+");
-
-/** The word on a table (and its list row). `order` numbers a table in a group. */
-export function tableWord(option: GuestTableOption, selected: boolean, order: number | null = null): string {
-  if (selected) return order !== null ? `Yours · ${order}` : "Yours";
-  switch (option.status) {
-    case "free":
-      return `Seats ${option.capacity}`;
-    case "combine":
-      return "Add to group";
-    case "taken":
-      return "Taken";
-    case "not_pickable":
-      return "Staff choose";
-    case "not_fit":
-    default:
-      return "Wrong size";
-  }
-}
-
-export function tableA11y(option: GuestTableOption, selected: boolean, money: (m: number) => string): string {
-  const name = option.names.join(" and ");
-  const parts = [`${name}, seats ${option.capacity}`];
-  if (selected) parts.push("your table");
-  else if (option.status === "free") parts.push("free");
-  else if (option.status === "combine") parts.push("too small alone, add it to a group of tables");
-  else if (option.status === "taken") parts.push("taken at this time");
-  else if (option.status === "not_pickable") parts.push("the venue chooses this table");
-  else parts.push("doesn't fit your party");
-  if (option.minSpendMinor > 0) parts.push(`spend at least ${money(option.minSpendMinor)}`);
-  if (option.holdPerGuestMinor !== null && option.holdPerGuestMinor > 0) {
-    parts.push(`${money(option.holdPerGuestMinor)} a guest to hold it`);
-  } else if (option.holdMinor !== null && option.holdMinor > 0) {
-    parts.push(`${money(option.holdMinor)} to hold this table`);
-  }
-  return parts.join(", ");
-}
+// Re-exported so Explorer and the guest chunk keep ONE import path; the eager
+// web bar imports guestTableCopy directly and never loads this file.
+export * from "./guestTableCopy";
 
 // ---------------------------------------------------------------- groups
 
@@ -172,58 +34,6 @@ export function groupSummary(chosen: readonly GuestTableOption[], party: number)
   const covered = chosen.length > 0 && seats >= party;
   const everyNeeded = chosen.length <= 1 || seats - smallest < party;
   return { count: chosen.length, seats, needed: Math.max(0, party - seats), covered, ready: covered && everyNeeded };
-}
-
-/** "2 tables · seats 4 of 4", "1 table · seats 2 of 6". */
-export function groupLine(summary: GroupSummary, party: number): string {
-  return `${summary.count} ${summary.count === 1 ? "table" : "tables"} · seats ${summary.seats} of ${party}`;
-}
-
-/** "Add a table: 2 more seats needed". */
-export function neededLine(summary: GroupSummary): string | null {
-  if (summary.needed <= 0) return null;
-  return `Add a table: ${summary.needed} more ${summary.needed === 1 ? "seat" : "seats"} needed`;
-}
-
-export type PickTapResult =
-  | { kind: "select"; ids: string[] }
-  | { kind: "refuse"; message: string }
-  | { kind: "none" };
-
-/**
- * What tapping a table does to the guest's choice (ordered single-table ids):
- *  - a chosen table is removed;
- *  - a free table that seats the party alone replaces the whole choice;
- *  - an "Add to group" table joins the group unless the seats are already
- *    covered ("You have enough seats…") or it would make a chosen table
- *    unneeded ("With T3 you won't need M1…");
- *  - taken, staff-choose and wrong-size tables do nothing (their word says why).
- */
-export function tapTable(
-  option: GuestTableOption,
-  chosenIds: readonly string[],
-  options: readonly GuestTableOption[],
-  party: number,
-): PickTapResult {
-  const id = option.tableIds[0];
-  if (id === undefined || option.kind !== "table") return { kind: "none" };
-  if (chosenIds.includes(id)) return { kind: "select", ids: chosenIds.filter((x) => x !== id) };
-  if (option.status === "free") return { kind: "select", ids: [id] };
-  if (option.status !== "combine") return { kind: "none" };
-  const singles = chosenSingles(chosenIds, options);
-  const current = groupSummary(singles, party);
-  // A whole-party table already chosen gives way to a group start.
-  if (singles.length === 1 && singles[0]?.status === "free") return { kind: "select", ids: [id] };
-  if (current.covered) return { kind: "refuse", message: "You have enough seats. Remove a table to swap." };
-  const next = [...singles, option];
-  const seats = next.reduce((s, o) => s + o.capacity, 0);
-  const smallest = [...next].sort((a, b) => a.capacity - b.capacity)[0];
-  if (smallest !== undefined && seats - smallest.capacity >= party && smallest !== option) {
-    const added = option.names[0] ?? "this table";
-    const drop = smallest.names[0] ?? "a table";
-    return { kind: "refuse", message: `With ${added} you won't need ${drop}. Remove ${drop} first.` };
-  }
-  return { kind: "select", ids: [...chosenIds, id] };
 }
 
 /** The single-table rows for the chosen ids, in the order chosen. */
@@ -328,36 +138,6 @@ export function choiceTitle(chosen: readonly GuestTableOption[]): string {
   if (chosen.length === 1 && chosen[0] !== undefined) return optionTitle(chosen[0]);
   return chosen.map((o) => o.names[0] ?? "Table").join(" + ");
 }
-
-/** Plain words for every table refusal the guest can meet (null: not a table code). */
-export function tableGuestErrorCopy(code: string): string | null {
-  switch (code) {
-    case "table_taken":
-      return "Someone just took that table. Pick another, or choose Any table.";
-    case "table_not_pickable":
-      return "The venue chooses that table. Pick another, or choose Any table.";
-    case "table_pick_unavailable":
-      return "Picking a table isn't open right now. Choose Any table instead.";
-    case "table_not_fit":
-      return "That table doesn't fit your party. Pick a bigger table.";
-    case "table_not_found":
-      return "That table isn't available any more. Pick another.";
-    case "table_pick_required":
-      return "Your group needs a few tables together at this time. Choose Pick my table and pick them on the floor.";
-    case "table_ids_invalid":
-    case "space_id_invalid":
-      return "That choice isn't valid any more. Pick again.";
-    case "large_party_not_needed":
-      return "A table fits your party, so you can book it straight away.";
-    case "tables_request_failed":
-      return "We couldn't load the tables. Try again.";
-    default:
-      return null;
-  }
-}
-
-/** Codes that send the guest back to the table step with a refreshed map. */
-export const TABLE_RACE_CODES: readonly string[] = ["table_taken", "table_not_pickable", "table_not_found"];
 
 // ---------------------------------------------------------------- the choice
 

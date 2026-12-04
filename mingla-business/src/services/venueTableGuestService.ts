@@ -9,11 +9,8 @@
  * The spaces' room shapes come with the public page read (`planShape`), so
  * there is no second page read here (#3729 SC-9).
  */
-import {
-  fetchGuestTables as fetchGuestTablesWith,
-  type GuestTableOption,
-  type GuestTablesInput,
-} from "@mingla/brand-rendering/venueFloor/guestTables";
+import type { GuestTableOption } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { fetchGuestTables as fetchGuestTablesWith, type GuestTablesInput } from "@mingla/brand-rendering/venueFloor/guestTableRead";
 
 import { supabase } from "./supabase";
 

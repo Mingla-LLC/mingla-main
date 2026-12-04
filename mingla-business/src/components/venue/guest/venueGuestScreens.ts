@@ -24,6 +24,10 @@ export { VenueGroupsPane } from "../offers/VenueGroupsPane";
 export { VenueHirePane } from "../offers/VenueHirePane";
 export { VenueHourPane } from "../offers/VenueHourPane";
 export { VenuePlansPane } from "../offers/VenuePlansPane";
+// #3729 — the Host's floor (FloorMap) draws with the same renderer; it loads it from here.
+export { VenueFloorCanvas, VenueFloorLegend } from "@mingla/brand-rendering/venueFloor/VenueFloorCanvas";
+// #3729 — the group, money and choice rules the reservation bar reads once "Pick my table" opens.
+export { lostTables, lostTablesPrompt, pickMoneyLines, tableChoice } from "@mingla/brand-rendering/venueFloor/guestTables";
 export { GuestFloorPicker } from "@mingla/brand-rendering/venueFloor/GuestFloorPicker";
 export { GuestWaitlistForm } from "../offers/GuestWaitlistForm";
 export { fetchGuestTables } from "../../../services/venueTableGuestService";

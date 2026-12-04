@@ -20,7 +20,6 @@ import {
   roomHeight,
   roomPlanShape,
   rotateBy,
-  seatDots,
   snap,
   undoPop,
   undoPush,
@@ -29,6 +28,7 @@ import {
   UNDO_LIMIT,
   type Placement,
 } from "../features/floor/floorModel";
+import { seatDots } from "@mingla/brand-rendering/venueFloor/floorChairs";
 import {
   nextTableName,
   tableDepositLine,

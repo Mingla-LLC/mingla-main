@@ -8,7 +8,8 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { FloorColors } from "./floorColors";
-import { optionKey, optionTitle, tableA11y, tableWord, type GuestTableOption } from "./guestTables";
+import { optionKey, optionTitle, type GuestTableOption } from "./guestTables";
+import { tableA11y, tableWord } from "./guestTablePick";
 
 export interface VenueFloorListProps {
   options: readonly GuestTableOption[];

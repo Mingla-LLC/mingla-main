@@ -80,13 +80,11 @@ import {
 } from "../../services/venueGuestReservationService";
 import {
   guestVenueTablesKeys,
-  lostTables,
-  lostTablesPrompt,
-  pickMoneyLines,
   TABLE_RACE_CODES,
-  tableChoice,
   tableGuestErrorCopy,
-} from "@mingla/brand-rendering/venueFloor/guestTables";
+} from "@mingla/brand-rendering/venueFloor/guestTableCopy";
+import type { PickMoneyLines } from "@mingla/brand-rendering/venueFloor/guestTables";
+import type { VenueGuestScreens } from "./guest/venueGuestOwner";
 // #4490 P5 / #3729 — the seat map (the shared picker) and the waitlist form
 // load only when a guest opens them, from the ONE Guest venue owner
 // (guest/venueGuestOwner.ts).
@@ -459,9 +457,29 @@ function GuestVenueReservationBody({
         spaceId: null,
       }),
   });
-  const choice = seat === "pick" ? tableChoice(chosenIds, tablesQuery.data ?? [], partySize) : null;
+  // #3729 — the group/money rules ship in the on-intent Guest chunk with the
+  // seat map; they are read once the guest opens "Pick my table" (the map
+  // itself shows its loading state until then, so nothing is hidden).
+  const [pickKit, setPickKit] = useState<VenueGuestScreens | null>(null);
+  useEffect(() => {
+    if (seat !== "pick" || pickKit !== null) return;
+    let live = true;
+    void loadVenueGuestScreens().then(
+      (kit) => {
+        if (live) setPickKit(kit);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [seat, pickKit]);
+  const choice = seat === "pick" && pickKit !== null ? pickKit.tableChoice(chosenIds, tablesQuery.data ?? [], partySize) : null;
   const pickReady = seat !== "pick" || big || (choice !== null && choice.ready);
-  const moneyLines = pickMoneyLines(choice?.options ?? null, partySize, (m) => formatVenueMoney(m, currency ?? "NGN", 2));
+  const moneyLines: PickMoneyLines =
+    pickKit !== null
+      ? pickKit.pickMoneyLines(choice?.options ?? null, partySize, (m) => formatVenueMoney(m, currency ?? "NGN", 2))
+      : { hold: null, minSpend: null, holdTotal: null };
   const submissionTruthRef = useRef<{
     canSubmit: boolean;
     reservedForUtc: string | null;
@@ -801,12 +819,12 @@ function GuestVenueReservationBody({
           setStep("pick");
           void tablesQuery.refetch().then((fresh) => {
             const options = fresh.data ?? [];
-            const lost = lostTables(chosenIds, options);
+            const lost = pickKit?.lostTables(chosenIds, options) ?? [];
             const kept = chosenIds.filter((id) => !lost.some((o) => o.tableIds[0] === id));
             const seats = options.filter((o) => kept.includes(o.tableIds[0] ?? "")).reduce((sum, o) => sum + o.capacity, 0);
             setChosenIds(kept);
             setRaceSpaceId(lost[0]?.spaceId ?? null);
-            setRaceNotice(lost.length > 0 ? lostTablesPrompt(lost, Math.max(0, partySize - seats)) : tableCopy);
+            setRaceNotice(lost.length > 0 && pickKit !== null ? pickKit.lostTablesPrompt(lost, Math.max(0, partySize - seats)) : tableCopy);
           });
         } else if (tableCopy !== null) {
           setError(tableCopy);

@@ -9,13 +9,16 @@
  * intersect".
  */
 import React from "react";
-import { describe, expect, it } from "@jest/globals";
+import { beforeAll, describe, expect, it } from "@jest/globals";
 import { Platform } from "react-native";
 
 import { bodyRect, layoutTableLabels, rectsIntersect, type LabelTableInput, type PxRect } from "@mingla/brand-rendering/venueFloor/floorLabels";
 import { defaultTableSize, roomHeight, type PlanBox, type TableShape } from "@mingla/brand-rendering/venueFloor/floorRoom";
+import { warmFloorChunk } from "./warmFloorChunk";
 import { FloorMap, type FloorMapTable } from "../features/floor/FloorMap";
 import { coveredBounds, groupPartyMaxOf, largePartyHint, placeUnplaced, ROOM_MARGIN, TABLE_GAP } from "../features/floor/floorModel";
+
+beforeAll(warmFloorChunk);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

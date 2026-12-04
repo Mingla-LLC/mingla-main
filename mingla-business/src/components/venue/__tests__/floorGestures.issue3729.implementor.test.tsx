@@ -10,8 +10,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 
+import { warmFloorChunk } from "./warmFloorChunk";
 import { FloorMap, groupLineFor, type FloorMapTable } from "../features/floor/FloorMap";
 import {
   clampZoom,
@@ -25,6 +26,8 @@ import {
   type GestureChain,
   type PinchChain,
 } from "../features/floor/floorGestures";
+
+beforeAll(warmFloorChunk);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 interface Node {

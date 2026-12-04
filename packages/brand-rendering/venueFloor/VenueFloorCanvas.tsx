@@ -17,8 +17,8 @@ import Svg, { Circle, Defs, Ellipse, G, Line, Path, Pattern, Rect, Text as SvgTe
 
 import type { FloorColors } from "./floorColors";
 import { layoutTableLabels, nameWidth, SMALL_TABLE_PX, type TableLabel } from "./floorLabels";
+import { chairLayout } from "./floorChairs";
 import {
-  chairLayout,
   coveredBounds,
   LANDMARK_LABEL,
   PLAN_WIDTH,

@@ -351,3 +351,30 @@ export function seatsLine(capacity: number, minParty: number | null): string {
 export function pairName(names: readonly string[]): string {
   return names.join(" + ");
 }
+
+/** The room as it is saved inside `plan_shape` (the site plan's keys are kept). */
+export function roomPlanShape(existing: unknown, room: FloorRoom): Record<string, unknown> {
+  const base =
+    existing !== null && typeof existing === "object" && !Array.isArray(existing)
+      ? { ...(existing as Record<string, unknown>) }
+      : {};
+  // The server's space check needs x / y / w / h numbers. A space that is not
+  // on the site plan yet gets a zero-size box, which the site plan reads as
+  // "not on the plan" (`mapPlanShape`), so its own arranging is untouched.
+  for (const key of ["x", "y", "w", "h"] as const) {
+    if (typeof base[key] !== "number") base[key] = 0;
+  }
+  base.room = {
+    shape: room.shape,
+    landmarks: room.landmarks.map((l) => ({
+      id: l.id,
+      kind: l.kind,
+      x: round1(l.x),
+      y: round1(l.y),
+      w: round1(l.w),
+      h: round1(l.h),
+      rotation: l.rotation,
+    })),
+  };
+  return base;
+}

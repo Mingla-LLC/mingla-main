@@ -7,11 +7,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 
+import { warmFloorChunk } from "./warmFloorChunk";
 import { FloorMap, type FloorMapTable } from "../features/floor/FloorMap";
 import { GuestFloorPicker } from "@mingla/brand-rendering/venueFloor/GuestFloorPicker";
 import type { GuestTableOption } from "@mingla/brand-rendering/venueFloor/guestTables";
+
+beforeAll(warmFloorChunk);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

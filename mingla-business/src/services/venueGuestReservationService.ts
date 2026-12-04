@@ -1,4 +1,4 @@
-import { tablePickBody } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { tablePickBody } from "@mingla/brand-rendering/venueFloor/guestTableCopy";
 import type { AvailableSlot } from "../types/venueReservation";
 import type { GuestManageReservation } from "../utils/guestReservationManage";
 import {

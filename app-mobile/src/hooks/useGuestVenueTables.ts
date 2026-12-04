@@ -1,9 +1,6 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import {
-  fetchGuestTables,
-  guestVenueTablesKeys,
-  type GuestTableOption,
-} from "@mingla/brand-rendering/venueFloor/guestTables";
+import { guestVenueTablesKeys, type GuestTableOption } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { fetchGuestTables } from "@mingla/brand-rendering/venueFloor/guestTableRead";
 
 import { supabase } from "../services/supabase";
 
