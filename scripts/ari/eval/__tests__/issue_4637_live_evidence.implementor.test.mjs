@@ -38,7 +38,7 @@ const EXPECTED_IDENTITY = {
   prompt_version: "v45",
   model_id: "gemini-3.6-flash",
   tool_registry_digest:
-    "60b36458ec8839c9ffae526300139c2543b4de2bd57d6c9193cefdac464cd99c",
+    "0c855f662b5453135d941335c9be6e8ea38758e7d4ddbc38193e159663b2dea3",
   tool_count: 200,
 };
 
