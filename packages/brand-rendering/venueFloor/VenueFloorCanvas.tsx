@@ -11,11 +11,12 @@
  * The renderer is gesture-free: the Host editor wraps each table's button
  * (`wrapTable`) with its own gestures; guests only tap.
  */
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import Svg, { Circle, Defs, Ellipse, G, Line, Path, Pattern, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FloorColors } from "./floorColors";
+import { layoutTableLabels, pillText, SMALL_TABLE_PX, type TableLabel } from "./floorLabels";
 import {
   chairLayout,
   coveredBounds,
@@ -99,8 +100,7 @@ export interface VenueFloorCanvasProps {
 
 /** Every table hit area is at least this big (px), centred on the table. */
 export const MIN_HIT = 44;
-/** Below this drawn size (px) a table's name moves into the pill under it. */
-export const SMALL_TABLE_PX = 36;
+export { SMALL_TABLE_PX };
 
 interface TableLook {
   fill: string;
@@ -308,6 +308,10 @@ export function VenueFloorCanvas({
   const scale = width / PLAN_WIDTH;
   const height = planH * scale;
   const byId = new Map(tables.map((t) => [t.id, t]));
+  const labels = useMemo(
+    () => (width > 0 ? layoutTableLabels(tables.map((t) => ({ id: t.id, name: t.name, box: t.box, seats: t.seats, word: t.word })), scale, width, height) : new Map<string, TableLabel>()),
+    [tables, scale, width, height],
+  );
   const centre = (t: FloorCanvasTable): { x: number; y: number } => ({ x: t.box.x + t.box.w / 2, y: t.box.y + t.box.h / 2 });
   // The lifted table draws last (on top).
   const ordered = liftedId === null ? tables : [...tables.filter((t) => t.id !== liftedId), ...tables.filter((t) => t.id === liftedId)];
@@ -383,6 +387,13 @@ export function VenueFloorCanvas({
                 </G>
               );
             })}
+            {tables.map((t) => {
+              const ld = labels.get(t.id)?.leader;
+              if (ld === undefined || ld === null) return null;
+              return (
+                <Line key={`lead-${t.id}`} x1={ld.x1 / scale} y1={ld.y1 / scale} x2={ld.x2 / scale} y2={ld.y2 / scale} stroke={c.inkMuted} strokeWidth={2 / scale} strokeLinecap="round" />
+              );
+            })}
           </Svg>
           {room.landmarks.map((l) => {
             if (onPressLandmark === undefined) return null;
@@ -415,12 +426,13 @@ export function VenueFloorCanvas({
             const hw = Math.max(MIN_HIT, dw);
             const hh = Math.max(MIN_HIT, dh);
             const frame: HitFrame = { left: cx - hw / 2, top: cy - hh / 2, width: hw, height: hh, scale };
-            const small = Math.min(t.box.w, t.box.h) * scale < SMALL_TABLE_PX;
+            const lab = labels.get(t.id);
+            const nameInside = lab?.nameInside ?? false;
             const onAccent = t.state === "yours";
             const lifted = t.id === liftedId;
-            const pillBelow = cy + dh / 2 + 22 <= height;
-            const pillTop = pillBelow ? hh / 2 + dh / 2 + 2 : hh / 2 - dh / 2 - 22;
             const word = t.word !== null && t.word.length > 0 ? t.word : null;
+            // Label rects are in map px; the button's children are positioned from the button's own corner.
+            const rel = (r: { left: number; top: number }): { left: number; top: number } => ({ left: r.left - frame.left, top: r.top - frame.top });
             const disabled = t.disabled === true || onPressTable === undefined;
             const child = (
               <Pressable
@@ -433,30 +445,31 @@ export function VenueFloorCanvas({
                 style={[styles.hit, { left: frame.left, top: frame.top, width: hw, height: hh }, lifted ? [styles.lifted, { shadowColor: c.ink }] : null]}
                 testID={`${itemPrefix}-table-${t.id}`}
               >
-                {!small ? (
+                {nameInside ? (
                   <Text numberOfLines={1} style={[styles.name, { color: onAccent ? c.accentInk : c.ink, maxWidth: Math.max(MIN_HIT, dw) }]}>
                     {t.name}
                   </Text>
                 ) : null}
-                {!small && t.seats > 0 ? (
+                {lab?.badge != null && t.seats > 0 ? (
                   <View
                     pointerEvents="none"
                     style={[
                       styles.badge,
-                      { left: hw / 2 + dw / 2 - 14, top: hh / 2 - dh / 2 - 8, backgroundColor: onAccent ? c.accent : c.plate, borderColor: onAccent ? c.accentInk : c.plateBorder },
+                      { ...rel(lab.badge), backgroundColor: onAccent ? c.accent : c.plate, borderColor: onAccent ? c.accentInk : c.plateBorder },
                     ]}
                   >
                     <PersonGlyph color={onAccent ? c.accentInk : c.inkMuted} />
                     <Text style={[styles.badgeText, { color: onAccent ? c.accentInk : c.ink }]}>{t.seats}</Text>
                   </View>
                 ) : null}
-                {small || word !== null ? (
+                {lab?.pill != null ? (
                   <View
                     pointerEvents="none"
                     style={[
                       styles.pill,
                       {
-                        top: pillTop,
+                        ...rel(lab.pill),
+                        width: lab.pill.width,
                         backgroundColor: onAccent ? c.accent : c.plate,
                         borderColor: onAccent ? c.accent : c.plateBorder,
                         borderStyle: t.state === "wrong_size" ? "dashed" : "solid",
@@ -464,7 +477,7 @@ export function VenueFloorCanvas({
                     ]}
                   >
                     <Text numberOfLines={1} style={[styles.pillText, { color: onAccent ? c.accentInk : t.state === "wrong_size" ? c.inkMuted : c.ink }]}>
-                      {[small ? t.name : null, word].filter((x): x is string => x !== null).join(" · ")}
+                      {pillText(nameInside ? null : t.name, word)}
                     </Text>
                   </View>
                 ) : null}
@@ -533,8 +546,8 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 11, lineHeight: 13, fontWeight: "700" },
   pill: {
     position: "absolute",
-    alignSelf: "center",
     paddingHorizontal: 6,
+    alignItems: "center",
     height: 20,
     borderRadius: 10,
     borderWidth: 1,

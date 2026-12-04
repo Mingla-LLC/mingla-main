@@ -270,7 +270,7 @@ export function FloorMap({
     state: TONE_STATE[t.tone],
     word: t.word.length > 0 ? t.word : null,
     accessibilityLabel: editing
-      ? `${t.accessibilityLabel}. ${arrange || !native ? "Hold and drag to move, or use the arrow buttons" : "Use the arrow buttons, or turn on Arrange tables to drag"}`
+      ? `${t.accessibilityLabel}. ${arrange ? "Hold and drag to move, or use the arrow buttons" : "Use the arrow buttons, or turn on Arrange tables to drag"}`
       : t.accessibilityLabel,
   }));
   // Native: only Arrange attaches a gesture. Web: pointers decide (mouse now, touch after the hold).

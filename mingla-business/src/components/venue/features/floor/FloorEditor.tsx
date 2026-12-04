@@ -40,6 +40,7 @@ import {
   defaultTableSize,
   floorErrorCopy,
   freeSpot,
+  placeUnplaced,
   overlappingTables,
   LANDMARK_KINDS,
   LANDMARK_LABEL,
@@ -729,13 +730,7 @@ export const FloorEditor = forwardRef<VenueModuleLeaveHandle, FloorEditorProps>(
           title={`${unplaced.length} ${unplaced.length === 1 ? "table isn't" : "tables aren't"} on the floor yet`}
           body={unplaced.map((t) => t.name).join(", ")}
           action={{ label: "Place them", onPress: () => {
-            let d = draft;
-            for (const t of unplaced) {
-              const size = defaultTableSize(t.shape, t.capacity);
-              const spot = freeSpot([...Object.values(d.places), ...d.room.landmarks], size, d.room.shape);
-              d = { ...d, places: { ...d.places, [t.id]: { ...spot, ...size, rotation: 0, shape: t.shape } } };
-            }
-            commit(d);
+            commit({ ...draft, places: placeUnplaced(draft.places, draft.room.landmarks, draft.room.shape, unplaced) });
           }, testID: "floor-place-all" }}
           testID="floor-unplaced"
         />

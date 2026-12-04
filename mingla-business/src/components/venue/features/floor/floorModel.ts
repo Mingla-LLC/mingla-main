@@ -24,6 +24,7 @@ import {
   type PlanBox,
   type FloorRoom,
   roomHeight,
+  defaultTableSize,
   normaliseRotation,
   round1,
   coveredBounds,
@@ -70,21 +71,80 @@ export function resizeBox(box: PlanBox, factor: number, roomShape: RoomShape): P
 }
 
 /**
+ * The least clear space (plan units) between two placed tables, so their chairs
+ * and benches (about 30 units out) never touch. Used by "Place them" (#3729 D-4).
+ */
+export const TABLE_GAP = 60;
+/** The least margin kept between a placed table and the room's walls. */
+export const ROOM_MARGIN = 40;
+
+/**
  * Where to put a table that is not on the floor yet: the first free spot on a
- * 120-unit grid, left to right, top to bottom; the room centre when full.
+ * 120-unit grid, left to right, top to bottom, at least TABLE_GAP clear of every
+ * other table and landmark and ROOM_MARGIN inside the walls; the room centre
+ * when full.
  */
 export function freeSpot(occupied: readonly PlanBox[], size: { w: number; h: number }, roomShape: RoomShape): { x: number; y: number } {
   const height = roomHeight(roomShape);
-  const step = 120;
-  for (let y = 40; y + size.h <= height - 20; y += step) {
-    for (let x = 40; x + size.w <= PLAN_WIDTH - 20; x += step) {
-      const hit = occupied.some(
-        (o) => x < o.x + o.w + 10 && x + size.w + 10 > o.x && y < o.y + o.h + 10 && y + size.h + 10 > o.y,
+  const step = 20;
+  const covered = occupied.map((o) => coveredBounds(o));
+  for (let y = ROOM_MARGIN; y + size.h <= height - ROOM_MARGIN; y += step) {
+    for (let x = ROOM_MARGIN; x + size.w <= PLAN_WIDTH - ROOM_MARGIN; x += step) {
+      const hit = covered.some(
+        (o) => x < o.right + TABLE_GAP && x + size.w + TABLE_GAP > o.left && y < o.bottom + TABLE_GAP && y + size.h + TABLE_GAP > o.top,
       );
       if (!hit) return { x, y };
     }
   }
   return { x: Math.round((PLAN_WIDTH - size.w) / 2), y: Math.round((height - size.h) / 2) };
+}
+
+/**
+ * "Place them" (#3729 D-4): put each table that is not on the floor yet on the
+ * first free spot, one after another, so each one counts as occupied for the next.
+ */
+export function placeUnplaced(
+  places: Readonly<Record<string, Placement>>,
+  landmarks: readonly PlanBox[],
+  roomShape: RoomShape,
+  unplaced: ReadonlyArray<{ id: string; shape: TableShape; capacity: number }>,
+): Record<string, Placement> {
+  const next: Record<string, Placement> = { ...places };
+  for (const t of unplaced) {
+    const size = defaultTableSize(t.shape, t.capacity);
+    const spot = freeSpot([...Object.values(next), ...landmarks], size, roomShape);
+    next[t.id] = { ...spot, ...size, rotation: 0, shape: t.shape };
+  }
+  return next;
+}
+
+/**
+ * #3729 D-2 — the biggest party that can book online with no single table big
+ * enough: the sum of every table a guest can pick (active, reservable, guest
+ * pickable), each counted at its party cap, at most 100. The same sum the
+ * database reader `issue_3729_group_party_max` returns; null when Pick a table
+ * is off (no group booking).
+ */
+export function groupPartyMaxOf(
+  tables: ReadonlyArray<{ capacity: number; maxParty: number | null; guestPickable: boolean; reservationPolicy: string; isActive: boolean }>,
+  pickATable: boolean,
+): number | null {
+  if (!pickATable) return null;
+  const sum = tables
+    .filter((t) => t.isActive && t.guestPickable && t.reservationPolicy === "reservable")
+    .reduce((n, t) => n + Math.min(t.maxParty ?? t.capacity, t.capacity), 0);
+  return Math.min(100, sum);
+}
+
+/**
+ * The "Large parties can ask" hint (on). With Pick a table on, guests book up
+ * to the group ceiling, so that is the number named; without it, the largest
+ * table is the limit.
+ */
+export function largePartyHint(max: number, isGroupCeiling: boolean): string {
+  const ask = "send a request you confirm; nothing is paid until you do. Switch it off to take only what your tables seat.";
+  if (isGroupCeiling) return `Guests can book up to ${max} online by picking tables together. Bigger groups ${ask}`;
+  return `On to start with. Groups bigger than your largest table${max > 0 ? ` (${max})` : ""} ${ask}`;
 }
 
 // ---------------------------------------------------------------- editor state
