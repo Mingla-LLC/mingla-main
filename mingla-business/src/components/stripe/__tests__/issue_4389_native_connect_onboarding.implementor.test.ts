@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389, amended #4736 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the platform and the native module is linked; on a phone, off, missing or a load error shows the in-app failure state, never a browser.
+// MINGLA-INVARIANT: I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the platform and the native module is linked; on a phone, off, missing or a load error shows the in-app failure state, never a browser (amended by #4736).
 /**
  * #4389 (decision S-11) — native secure setup behind a kill switch.
  *

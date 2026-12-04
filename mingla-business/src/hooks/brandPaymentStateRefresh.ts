@@ -16,8 +16,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 
-import { bankCountryChangeKeys } from "./bankCountryChangeKeys";
-import { brandKeys } from "./brandKeys";
+import { bankCountryChangeKeys, brandKeys } from "./brandKeys";
 import { brandPaystackKeys } from "./useBrandPaystack";
 import { brandStripeStatusKeys } from "./useBrandStripeStatus";
 

@@ -181,28 +181,25 @@ import {
   type SecureSetupSurface,
 } from "../stripe/nativeConnectOnboarding";
 import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
-// #4736 — the in-app answer when secure setup cannot open on a phone.
-import { ConnectSetupFailedState } from "../stripe/ConnectSetupFailedState";
-// #4736 (OD-1 b) — Add bank on a phone: the native payouts component in the app.
-import { NativePayoutsFlow } from "../stripe/NativePayoutsFlow";
-import { secureSetupT } from "../stripe/secureSetupCopy";
+// #4736 — phone-only pieces (the in-app failure state, Add bank through the
+// native payouts component, the bank country change), one module with an
+// inert web build so they stay out of the web boot chunk.
+import phoneBankSetup from "./phoneBankSetup";
+const {
+  BankCountryLockedNote,
+  ConnectSetupFailedState,
+  NativePayoutsFlow,
+  bankCountryChangeView,
+  loadChangeBankCountrySheet,
+  secureSetupT,
+  useBankCountryChangeStatus,
+} = phoneBankSetup;
 import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
 import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
 import { reportSecureSetupFailure } from "./brandSetupAnalytics";
-// #4736 S4 — change the bank country from Payments (phones). The sheet is
-// required on use (its Sheet primitive must not load with this screen).
-import { BankCountryLockedNote } from "./BankCountryLockedNote";
-import type { ChangeBankCountrySheetProps } from "./ChangeBankCountrySheet";
-const loadChangeBankCountrySheet = (): React.FC<ChangeBankCountrySheetProps> =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  (require("./ChangeBankCountrySheet") as typeof import("./ChangeBankCountrySheet")).ChangeBankCountrySheet;
 import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
-import {
-  bankCountryChangeKeys,
-  bankCountryChangeView,
-  useBankCountryChangeStatus,
-  type BankCountryChangeView,
-} from "../../hooks/useBankCountryChangeStatus";
+import { bankCountryChangeKeys } from "../../hooks/brandKeys";
+import type { BankCountryChangeView } from "../../hooks/useBankCountryChangeStatus";
 import { useNetInfoSafe } from "../../lib/netinfoSafe";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;

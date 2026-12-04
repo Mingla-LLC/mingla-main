@@ -87,23 +87,27 @@ import { getStripeSupportedCountry } from "../../src/constants/stripeSupportedCo
 // #4736 — partner payouts stay in the app on a phone: the native secure setup
 // for onboarding, the in-app failure / "on a computer" state otherwise.
 // Never a browser (I-4736-PHONE-NO-BROWSER-BANK).
-import {
+// Phone-only pieces come from one module with an inert web build (kept out
+// of the web boot chunk).
+import phoneBankSetup from "../../src/components/brand/phoneBankSetup";
+const {
   ConnectOnboardingNative,
-  isNativeConnectModuleAvailable,
-} from "../../src/components/stripe/ConnectOnboardingNative";
-import {
+  ConnectSetupFailedState,
+  NativePayoutsFlow,
   decideConnectOnboardingSurface,
+  isNativeConnectModuleAvailable,
   secureSetupFailureReason,
+  secureSetupT,
   unavailableSurfaceReason,
-  type SecureSetupFailureReason,
-  type SecureSetupSurface,
+  useNativeConnectOnboardingRelease,
+} = phoneBankSetup;
+import type {
+  SecureSetupFailureReason,
+  SecureSetupSurface,
 } from "../../src/components/stripe/nativeConnectOnboarding";
-import { ConnectSetupFailedState } from "../../src/components/stripe/ConnectSetupFailedState";
-import { useNativeConnectOnboardingRelease } from "../../src/hooks/useNativeConnectOnboardingRelease";
 import { reportSecureSetupFailure } from "../../src/components/brand/brandSetupAnalytics";
-// #4736 (OD-1 b) — partner payout management on a phone: native payouts component.
-import { NativePayoutsFlow } from "../../src/components/stripe/NativePayoutsFlow";
-import { secureSetupT } from "../../src/components/stripe/secureSetupCopy";
+// #4736 (OD-1 b) — partner payout management on a phone: native payouts
+// component (NativePayoutsFlow, from phoneBankSetup above).
 import { refreshPartnerAccountSession } from "../../src/services/partnerStripeService";
 
 const PARTNER_SUPPORT_MAILTO = "mailto:partners@usemingla.com" as const;

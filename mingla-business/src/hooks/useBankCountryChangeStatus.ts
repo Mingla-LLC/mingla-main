@@ -9,7 +9,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useAuth } from "../context/AuthContext";
 import type { BankCountryChangeStatus } from "../services/brandSetupService";
 
-import { bankCountryChangeKeys } from "./bankCountryChangeKeys";
+import { bankCountryChangeKeys } from "./brandKeys";
 
 export { bankCountryChangeKeys };
 

@@ -7,6 +7,8 @@
  * module does not pull the AppsFlyer and Supabase clients in with it.
  */
 
+import { sendSecureSetupFailureReport } from "./secureSetupFailureReport";
+
 export const BRAND_SETUP_EVENTS = [
   "brand_setup_step_viewed",
   "brand_setup_step_completed",
@@ -63,49 +65,8 @@ export interface SecureSetupFailureReport {
   attempt: number;
 }
 
-const readBuildFacts = (): { app_version: string | null; update_id: string | null } => {
-  let appVersion: string | null = null;
-  let updateId: string | null = null;
-  try {
-    // Lazy on purpose: a module-scope expo import breaks the render suites.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const constants = require("expo-constants") as { default?: { expoConfig?: { version?: string } } };
-    appVersion = constants.default?.expoConfig?.version ?? null;
-  } catch (error) {
-    console.warn("[brandSetupAnalytics] app version unreadable", error);
-  }
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const updates = require("expo-updates") as { updateId?: string | null };
-    updateId = typeof updates.updateId === "string" ? updates.updateId : null;
-  } catch (error) {
-    console.warn("[brandSetupAnalytics] update id unreadable", error);
-  }
-  return { app_version: appVersion, update_id: updateId };
-};
-
 export function reportSecureSetupFailure(report: SecureSetupFailureReport): void {
-  const seconds = report.secondsFromOpen === null ? null : Math.round(report.secondsFromOpen);
-  const facts = readBuildFacts();
-  void import("../../diagnostics/sentry")
-    .then(({ captureException }) => {
-      captureException(new Error("connect_secure_setup_failed"), {
-        tags: {
-          surface: report.surface,
-          reason: report.reason,
-          platform: report.platform,
-          app_version: facts.app_version ?? "unknown",
-          update_id: facts.update_id ?? "embedded",
-        },
-        extra: { seconds_from_open: seconds, attempt: report.attempt },
-      });
-    })
-    .catch((error: unknown) => console.warn("[brandSetupAnalytics] secure setup report failed", error));
-  trackBrandSetup("brand_setup_secure_setup_failed", {
-    brand_id: report.brandId,
-    platform: report.platform,
-    source: report.surface,
-    step: report.reason,
-    seconds_from_open: seconds,
-  });
+  // #4736 — the sender is a phone-only module (web has an inert one), so the
+  // update runtime and the report body stay out of the web boot chunk.
+  sendSecureSetupFailureReport(report, trackBrandSetup);
 }

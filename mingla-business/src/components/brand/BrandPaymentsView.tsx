@@ -74,19 +74,16 @@ import { useBrandPayoutVisibility } from "../../hooks/useBrandPayoutVisibility";
 import { useBrandStripeTaxAccountSession } from "../../hooks/useBrandStripeTaxAccountSession";
 // #4736 — a phone never opens a browser for payouts or tax: the host stays in
 // the app on the "finish on a computer" state (OD-1, I-4736-PHONE-NO-BROWSER-BANK).
-import { ConnectSetupFailedState } from "../stripe/ConnectSetupFailedState";
 import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
 import type { SecureSetupSurface } from "../stripe/nativeConnectOnboarding";
-// #4736 (OD-1 b) — Add bank / manage payouts on a phone: native payouts component.
-import { NativePayoutsFlow } from "../stripe/NativePayoutsFlow";
-import { secureSetupT } from "../stripe/secureSetupCopy";
+// #4736 (OD-1 b) — Add bank / manage payouts on a phone: native payouts
+// component. Phone-only pieces come from one module with an inert web build
+// (kept out of the web boot chunk).
+import phoneBankSetup from "./phoneBankSetup";
+const { ConnectSetupFailedState, NativePayoutsFlow, secureSetupT, useNativeConnectOnboardingRelease } = phoneBankSetup;
 import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
-import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
-import type { BrandPayoutCountryFieldProps } from "./BrandPayoutCountryField";
 // #4736 — loaded only when a phone host leaves Nigeria here (web never does).
-const loadBrandPayoutCountryField = (): ((props: BrandPayoutCountryFieldProps) => React.ReactElement) =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  (require("./BrandPayoutCountryField") as typeof import("./BrandPayoutCountryField")).BrandPayoutCountryField;
+import { loadBrandPayoutCountryField } from "./loadPhonePayoutCountryField";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 import { useBrandStripeAccountSession } from "../../hooks/useBrandStripeAccountSession";

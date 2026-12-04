@@ -51,3 +51,15 @@ export const brandKeys = {
   ): readonly ["brands", "feedback", string] =>
     [...brandKeys.all, "feedback", brandId] as const,
 };
+
+/**
+ * #4736 — the "can the bank country still change" answer (phones). Scoped to
+ * the signed-in user (the answer depends on who asks: owner or not), so a
+ * sign-in as someone else never reads another person's answer. Kept here (no
+ * auth import) so the payment-state refresh can reach it.
+ */
+export const bankCountryChangeKeys = {
+  all: ["bank-country-change"] as const,
+  user: (userId: string) => [...bankCountryChangeKeys.all, userId] as const,
+  status: (userId: string, brandId: string) => [...bankCountryChangeKeys.user(userId), brandId] as const,
+};

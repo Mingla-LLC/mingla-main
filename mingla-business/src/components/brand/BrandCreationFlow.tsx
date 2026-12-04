@@ -89,17 +89,18 @@ import { BrandPaystackOnboardView } from "./LazyBrandPaystackOnboardView";
 import { BRAND_SETUP_COPY as C, paystackDoneLine } from "./brandSetupCopy";
 import { PayoutCountryList, payoutCountryOption } from "./PayoutCountryList";
 import { trackBrandSetup } from "./brandSetupAnalytics";
-// #4736 S4 — change the bank country (phones), confirm sheet + locked note.
-import { BankCountryLockedNote } from "./BankCountryLockedNote";
-import { ChangeBankCountrySheet } from "./ChangeBankCountrySheet";
-import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
-import { secureSetupT } from "../stripe/secureSetupCopy";
-import {
-  bankCountryChangeKeys,
+// #4736 S4 — change the bank country (phones), confirm sheet + locked note:
+// phone-only, with an inert web build (kept out of the web boot chunk).
+import phoneBankSetup from "./phoneBankSetup";
+const {
+  BankCountryLockedNote,
   bankCountryChangeView,
+  loadChangeBankCountrySheet,
+  secureSetupT,
   useBankCountryChangeStatus,
-  type BankCountryChangeView,
-} from "../../hooks/useBankCountryChangeStatus";
+} = phoneBankSetup;
+import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
+import type { BankCountryChangeView } from "../../hooks/useBankCountryChangeStatus";
 
 const SETUP_SUPPORT_MAILTO = "mailto:support@usemingla.com" as const;
 const openSetupSupport = (): void => {
@@ -109,7 +110,7 @@ import { useCurrentBrandStore, type Brand } from "../../store/currentBrandStore"
 import { useUpdateCreatorAccount } from "../../hooks/useCreatorAccount";
 import { getBrand } from "../../services/brandsService";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { brandKeys } from "../../hooks/brandKeys";
+import { bankCountryChangeKeys, brandKeys } from "../../hooks/brandKeys";
 import { refreshAfterBankCountryChange } from "../../hooks/brandPaymentStateRefresh";
 import { brandStripeStatusKeys } from "../../hooks/useBrandStripeStatus";
 import type { BrandCreationPayoutState } from "../../utils/brandCreationPayoutState";
@@ -705,6 +706,9 @@ const CountryStep: React.FC<{
   };
   const submitRef = useRef(submit);
   submitRef.current = submit;
+  // Required on use: the sheet loads only when a phone host confirms a change.
+  const ChangeBankCountrySheet =
+    Platform.OS !== "web" && current !== null && confirmTo !== null ? loadChangeBankCountrySheet() : null;
 
   return (
     <>
@@ -752,7 +756,7 @@ const CountryStep: React.FC<{
         )}
         {error !== null ? <Text style={[styles.helper, styles.errorText]} accessibilityRole="alert">{error}</Text> : null}
         <InlineWriteError writeError={writeError} testID="brand-setup-country-error" />
-        {Platform.OS !== "web" && current !== null && confirmTo !== null ? (
+        {ChangeBankCountrySheet !== null && current !== null && confirmTo !== null ? (
           <ChangeBankCountrySheet
             visible
             from={current}
