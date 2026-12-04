@@ -126,6 +126,8 @@ import {
   stayDraftLengthProblems,
   stayLengthProblemCopy,
   emptyStayPendingText,
+  STAY_AMENITY_CAP_ERROR,
+  stayAmenityCapCopy,
   stayCommitPendingAmenity,
   stayOfferingDraftKey,
   stayPendingSignature,
@@ -998,11 +1000,19 @@ export function OfferingEditor({
       showResult(null);
     },
     mutationFn: async (
-      input: { amenities: string[] } | void,
+      input: { amenities: string[]; amenityLeftOver?: string } | void,
     ): Promise<StayInventorySnapshot> => {
       // #4718 — the amenity list as Save committed it (with any half-typed
       // amenity added), not the render's state, which has not caught up yet.
       const amenityList = input ? input.amenities : amenities;
+      // #4718 — the list is full and a typed amenity did not fit: refuse
+      // rather than save without it (a save closes the editor and clears
+      // the device draft, so the text would be gone).
+      if (input && input.amenityLeftOver && input.amenityLeftOver.trim().length > 0) {
+        const capError = new Error(stayAmenityCapCopy(input.amenityLeftOver, CHIP_MAX_COUNT));
+        capError.name = STAY_AMENITY_CAP_ERROR;
+        throw capError;
+      }
       const names = bulk ? normalizeList(bulkNames) : [name.trim()];
       if (names.length === 0 || names.some((item) => item.length === 0)) {
         throw new Error("name_required");
@@ -1350,7 +1360,8 @@ export function OfferingEditor({
   };
 
   const localValidation =
-    save.error instanceof Error && save.error.name === "StayTextTooLong"
+    save.error instanceof Error &&
+    (save.error.name === "StayTextTooLong" || save.error.name === STAY_AMENITY_CAP_ERROR)
       ? save.error.message
       : save.error instanceof Error &&
     ["name_required", "named_units_incomplete"].includes(save.error.message)
@@ -1605,7 +1616,7 @@ export function OfferingEditor({
     );
     setAmenities(committed.amenities);
     setPendingText((current) => ({ ...current, amenity: committed.pending }));
-    save.mutate({ amenities: committed.amenities });
+    save.mutate({ amenities: committed.amenities, amenityLeftOver: committed.pending });
   };
 
   const saveCta = (

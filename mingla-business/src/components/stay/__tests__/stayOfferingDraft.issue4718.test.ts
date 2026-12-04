@@ -12,6 +12,7 @@ import {
   parseStayOfferingDraftFields,
   parseStayPendingText,
   stayCommitPendingAmenity,
+  stayAmenityCapCopy,
   resolveStayDraftRestore,
   stayBulkNamesStillToCreate,
   stayCharCount,
@@ -565,5 +566,19 @@ describe("#4718 Save adds a half-typed amenity", () => {
       amenities: ["Wi-Fi"],
       pending: "",
     });
+  });
+});
+
+describe("#4718 a full amenity list refuses Save with the typed text named", () => {
+  it("names the text and the limit", () => {
+    expect(stayAmenityCapCopy("  Rooftop pool ", 30)).toBe(
+      "“Rooftop pool” isn’t in your amenities: 30 is the most you can add. Remove one, then Save again.",
+    );
+  });
+  it("shortens long text by characters, never splitting an emoji", () => {
+    const long = "🏊".repeat(45);
+    const copy = stayAmenityCapCopy(long, 30);
+    expect(copy.startsWith(`“${"🏊".repeat(39)}…”`)).toBe(true);
+    expect(stayAmenityCapCopy("a".repeat(40), 30)).toContain(`“${"a".repeat(40)}”`);
   });
 });

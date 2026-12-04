@@ -1374,7 +1374,7 @@ describe("#4718 half-typed text the host has not added yet", () => {
     await type(tree, "stay-offering-amenities", "Wi-Fi 6");
     await press(tree, "stay-offering-save");
     const call = mockMutateCalls[mockMutateCalls.length - 1];
-    expect(call.variables).toEqual({ amenities: ["Wi-Fi 6"] });
+    expect(call.variables).toEqual({ amenities: ["Wi-Fi 6"], amenityLeftOver: "" });
     expect(byTestId(tree, "stay-offering-amenities-chip-Wi-Fi 6")).toBeDefined();
     expect(input(tree, "stay-offering-amenities").props.value).toBe("");
     // The request carries it. Run the save from the render Save was pressed
@@ -1636,7 +1636,7 @@ describe("#4718 half-typed text: review follow-ups", () => {
     expect(input(tree, "stay-offering-amenities").props.value).toBe(LONG);
     await press(tree, "stay-offering-save");
     const call = mockMutateCalls[mockMutateCalls.length - 1];
-    expect(call.variables).toEqual({ amenities: [LONG] });
+    expect(call.variables).toEqual({ amenities: [LONG], amenityLeftOver: "" });
     mockUpdateOffering.mockResolvedValue(landed(6));
     mockCache = snapshot(5);
     await TestRenderer.act(async () => {
@@ -1661,6 +1661,52 @@ describe("#4718 half-typed text: review follow-ups", () => {
       pending: expect.objectContaining({ amenity: "" }),
     });
     await unmount(tree);
+  });
+
+  it("a full list refuses Save instead of dropping a typed amenity (Copilot on #4744)", async () => {
+    // 29 saved, one typed, then a suggestion tap fills the list to 30.
+    const saved = Array.from({ length: 29 }, (_, i) => `Extra ${i + 1}`);
+    const room = { ...EXISTING_ROOM, amenities: saved };
+    mockCache = snapshot(5, { offerings: [room] });
+    const tree = await mount(editor(room));
+    await settle();
+    await type(tree, "stay-offering-amenities", "Rooftop pool");
+    const suggestion = nodes(tree).find(
+      (node) =>
+        typeof node.props?.testID === "string" &&
+        (node.props.testID as string).startsWith("stay-offering-amenities-suggest-") &&
+        typeof node.props?.onPress === "function",
+    );
+    expect(suggestion).toBeDefined();
+    await TestRenderer.act(() => {
+      ((suggestion as RenderTreeNode).props.onPress as () => void)();
+    });
+    await press(tree, "stay-offering-save");
+    const call = mockMutateCalls[mockMutateCalls.length - 1];
+    expect(call.variables).toMatchObject({ amenityLeftOver: "Rooftop pool" });
+    expect((call.variables as { amenities: string[] }).amenities).toHaveLength(30);
+    let refusal: unknown;
+    await TestRenderer.act(async () => {
+      refusal = await call.options.mutationFn(call.variables).catch((error: unknown) => error);
+    });
+    expect(refusal).toBeInstanceOf(Error);
+    expect((refusal as Error).name).toBe("StayAmenityCap");
+    // Refused here: nothing was sent, and the typed text stays in the box.
+    expect(mockUpdateOffering).not.toHaveBeenCalled();
+    expect(input(tree, "stay-offering-amenities").props.value).toBe("Rooftop pool");
+    await settle();
+    expect((await stored(ROOM_KEY))?.fields).toMatchObject({
+      pending: expect.objectContaining({ amenity: "Rooftop pool" }),
+    });
+    await unmount(tree);
+    // The host is told why, on screen, not "check your connection".
+    mockSaveError = refusal as Error;
+    const shown = await mount(editor(room));
+    expect(text(shown)).toContain(
+      "“Rooftop pool” isn’t in your amenities: 30 is the most you can add. Remove one, then Save again.",
+    );
+    expect(text(shown)).not.toContain("couldn’t be reached");
+    await unmount(shown);
   });
 
   it("a suggestion tap keeps an amenity pulled back into the box", async () => {
