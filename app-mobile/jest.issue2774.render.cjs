@@ -46,6 +46,7 @@ module.exports = {
     "**/__tests__/issue_3729_reserve_table_step.implementor.render.test.tsx",
     // issue #3281 — the fresh experience options keep their add-ons.
     "**/__tests__/issue_3281_fresh_options_add_ons.implementor.test.ts",
+    "**/__tests__/issue_3281_page_party_counts.implementor.test.ts",
     // issue #3682 — mounts the consumer brand page and presses its X: with no
     // history (app opened by a brand link) it must land on the Explorer home.
     "**/__tests__/issue_3682_brand_close_fallback.render.test.tsx",
