@@ -1,7 +1,7 @@
 -- Issue #4736 S4 — change a brand's bank country until details are submitted
 -- (20290101064736_issue_4736_change_payout_country.sql), on the fully replayed
 -- PG17 schema.
--- MINGLA-INVARIANT: I-4736-COUNTRY-CHANGE-BEFORE-SUBMIT | issue #4736 | issue_4736_change_payout_country_internal (service role only, brand owner only) changes brands.payout_country only while nothing was submitted: no Paystack subaccount, no Paystack recipient still in use, no payouts row, and the attached payment account (if any) is the one the caller deleted, has charges and payouts off and no revenue rows; it detaches that account (clearing brands.stripe_connect_id through tg_sync_brand_stripe_cache) and clears the 15-minute setup window; a direct UPDATE stays locked.
+-- MINGLA-INVARIANT: I-4736-COUNTRY-CHANGE-BEFORE-SUBMIT | issue #4736 | issue_4736_change_payout_country_internal (service role, brand owner only) changes brands.payout_country only while nothing was submitted: no Paystack subaccount or recipient in use, no payouts row, and any attached payment account is the one the caller deleted, with charges and payouts off and no revenue rows; it detaches that account and clears the setup window. A direct UPDATE stays locked.
 --
 --   T1  only the brand owner (42501 otherwise); authenticated/anon cannot execute
 --   T2  a stale or different deleted-account id is refused (PT409)
