@@ -11,6 +11,7 @@ import {
   emptyStayPendingText,
   parseStayOfferingDraftFields,
   parseStayPendingText,
+  stayCommitPendingAmenity,
   resolveStayDraftRestore,
   stayBulkNamesStillToCreate,
   stayCharCount,
@@ -432,18 +433,35 @@ describe("#4718 half-typed text (not yet added) in the draft", () => {
     expect(parsed?.pending).toEqual(emptyStayPendingText());
   });
 
-  it.each([
-    ["a number", 7],
-    ["an array", []],
-    ["a prefix that is neither text nor null", { ...typed, bulkNames: { ...typed.bulkNames, prefix: 3 } }],
-    ["a missing builder", { unitNames: typed.unitNames, amenity: "Sau" }],
-    ["an amenity that is not text", { ...typed, amenity: ["Sau"] }],
-  ])("a malformed pending part (%s) drops only the pending text, never the draft", (_label, pending) => {
-    const raw = { ...JSON.parse(JSON.stringify(fields())), pending };
-    const parsed = parseStayOfferingDraftFields(raw);
-    expect(parsed).not.toBeNull();
-    expect(parsed?.description).toBe("A long description the host typed.");
-    expect(parsed?.pending).toEqual(emptyStayPendingText());
+  it.each([["a number", 7], ["an array", []], ["text", "garbage"]])(
+    "a pending part that is %s restores as nothing pending, never drops the draft",
+    (_label, pending) => {
+      const raw = { ...JSON.parse(JSON.stringify(fields())), pending };
+      const parsed = parseStayOfferingDraftFields(raw);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.description).toBe("A long description the host typed.");
+      expect(parsed?.pending).toEqual(emptyStayPendingText());
+    },
+  );
+
+  it("each pending part is read on its own: a bad one comes back empty, the rest as typed", () => {
+    const read = (pending: unknown) =>
+      parseStayOfferingDraftFields({ ...JSON.parse(JSON.stringify(fields())), pending })?.pending;
+    // A builder of another shape (an OTA rollback reading a newer draft) never
+    // costs the amenity: after Backspace it may be a saved amenity's only copy.
+    expect(read({ ...typed, bulkNames: { ...typed.bulkNames, prefix: 3 } })).toEqual({
+      ...typed,
+      bulkNames: emptyStayPendingText().bulkNames,
+    });
+    expect(read({ unitNames: typed.unitNames, amenity: "Sau" })).toEqual({
+      ...typed,
+      bulkNames: emptyStayPendingText().bulkNames,
+    });
+    expect(read({ ...typed, unitNames: { renamed: "Room 7" } })).toEqual({
+      ...typed,
+      unitNames: emptyStayPendingText().unitNames,
+    });
+    expect(read({ ...typed, amenity: ["Sau"] })).toEqual({ ...typed, amenity: "" });
   });
 
   it("keeps an untouched prefix (null) apart from one the host cleared (empty)", () => {
@@ -516,6 +534,36 @@ describe("#4718 half-typed text (not yet added) in the draft", () => {
       expect(sig({ amenity: "Sau" }, hidden)).not.toBe(
         stayPendingSignature(emptyStayPendingText(), hidden),
       );
+    });
+  });
+});
+
+describe("#4718 Save adds a half-typed amenity", () => {
+  it("adds it whole, even past what the box lets a host type (a pulled-back saved amenity)", () => {
+    const long = "Complimentary airport shuttle service daily";
+    expect(long.length).toBeGreaterThan(CHIP_MAX_LENGTH);
+    expect(stayCommitPendingAmenity(["Wi-Fi"], `  ${long} `, 30)).toEqual({
+      amenities: ["Wi-Fi", long],
+      pending: "",
+    });
+  });
+
+  it("a duplicate (any case) is already there: nothing added, the text goes", () => {
+    expect(stayCommitPendingAmenity(["Wi-Fi"], "wi-fi", 30)).toEqual({
+      amenities: ["Wi-Fi"],
+      pending: "",
+    });
+  });
+
+  it("with the list full nothing is added and the text stays where the host sees it", () => {
+    const full = Array.from({ length: 30 }, (_, i) => `A${i}`);
+    expect(stayCommitPendingAmenity(full, "Sauna", 30)).toEqual({ amenities: full, pending: "Sauna" });
+  });
+
+  it("whitespace is nothing", () => {
+    expect(stayCommitPendingAmenity(["Wi-Fi"], "   ", 30)).toEqual({
+      amenities: ["Wi-Fi"],
+      pending: "",
     });
   });
 });

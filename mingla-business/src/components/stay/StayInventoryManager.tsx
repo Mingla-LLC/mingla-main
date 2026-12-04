@@ -80,7 +80,7 @@ import {
 import { randomId } from "../../utils/randomId";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Button } from "../ui/Button";
-import { ChipInput, addChip } from "../ui/ChipInput";
+import { CHIP_MAX_COUNT, ChipInput } from "../ui/ChipInput";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { DateField } from "../ui/DateField";
 import type { IconName } from "../ui/Icon";
@@ -126,6 +126,7 @@ import {
   stayDraftLengthProblems,
   stayLengthProblemCopy,
   emptyStayPendingText,
+  stayCommitPendingAmenity,
   stayOfferingDraftKey,
   stayPendingSignature,
   type StayOfferingDraftFields,
@@ -1419,7 +1420,9 @@ export function OfferingEditor({
     // host can see; see stayPendingSignature).
     stayPendingSignature(pendingText, {
       bulkNames: bulk,
-      unitNames: namedUnitsActive,
+      // The room-name builder shows only for named rooms, never with shared
+      // spots.
+      unitNames: namedUnitsActive && !sharedCapacity,
       defaultPrefix: stayNamePatternDefault(kind),
     }),
   ]);
@@ -1595,10 +1598,14 @@ export function OfferingEditor({
       save.mutate();
       return;
     }
-    const committed = addChip(amenities, pendingText.amenity).values;
-    setAmenities(committed);
-    setPendingText((current) => ({ ...current, amenity: "" }));
-    save.mutate({ amenities: committed });
+    const committed = stayCommitPendingAmenity(
+      amenities,
+      pendingText.amenity,
+      CHIP_MAX_COUNT,
+    );
+    setAmenities(committed.amenities);
+    setPendingText((current) => ({ ...current, amenity: committed.pending }));
+    save.mutate({ amenities: committed.amenities });
   };
 
   const saveCta = (

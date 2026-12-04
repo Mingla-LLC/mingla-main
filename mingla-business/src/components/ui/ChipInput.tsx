@@ -149,6 +149,19 @@ export const ChipInput: React.FC<ChipInputProps> = ({
     setDraft("");
   };
 
+  /**
+   * #4718 — a suggestion tap adds that suggestion only: whatever the operator
+   * has typed (or pulled back with Backspace) stays in the box.
+   */
+  const addSuggestion = (suggestion: string): void => {
+    const result = addChip(values, suggestion);
+    if (result.duplicateOf !== null) {
+      setFlashed(result.duplicateOf);
+      return;
+    }
+    onChange(result.values);
+  };
+
   /** A typed comma commits everything before it and keeps the remainder. */
   const handleChangeText = (next: string): void => {
     if (!next.includes(",")) {
@@ -243,7 +256,7 @@ export const ChipInput: React.FC<ChipInputProps> = ({
               key={suggestion}
               accessibilityRole="button"
               accessibilityLabel={`Add ${suggestion}`}
-              onPress={() => commit(suggestion)}
+              onPress={() => addSuggestion(suggestion)}
               testID={`${testID}-suggest-${suggestion}`}
               style={styles.suggestion}
             >

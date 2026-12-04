@@ -18,6 +18,8 @@ import type {
   StayOfferingKind,
 } from "../../types/stayInventory";
 import { STAY_OFFERING_DRAFT_KEY_PREFIX } from "../../utils/stayOfferingDraftStorageKey";
+// Type only: erased at build time, so this pure module pulls in no UI code.
+import type { NameBuilderPending } from "../ui/NameBuilder";
 
 export interface StayOfferingDraftFields {
   kind: StayOfferingKind;
@@ -45,17 +47,12 @@ export interface StayOfferingDraftFields {
 }
 
 /**
- * #4718 — what a name builder holds before the host adds it. `prefix: null`
- * means untouched: the builder shows its default ("Room" / "Cabana"), which
- * follows the kind. An emptied prefix is `""`, never `null`, so the host can
- * clear it.
+ * #4718 — what a name builder holds before the host adds it (the builder's own
+ * shape: one definition). `prefix: null` means untouched: the builder shows its
+ * default ("Room" / "Cabana"), which follows the kind. An emptied prefix is
+ * `""`, never `null`, so the host can clear it.
  */
-export interface StayNamePending {
-  prefix: string | null;
-  from: string;
-  to: string;
-  draft: string;
-}
+export type StayNamePending = NameBuilderPending;
 
 export interface StayPendingText {
   bulkNames: StayNamePending;
@@ -118,33 +115,58 @@ function parseNamePending(value: unknown): StayNamePending | null {
 
 /**
  * The pending text of a stored draft. A draft written before this field
- * existed, or one whose pending part is malformed, restores with nothing
- * pending: losing half a typed word must never cost the host every field
- * they finished.
+ * existed restores with nothing pending, and each part is read on its own: a
+ * malformed one comes back empty, the others as typed. Losing half a typed
+ * word must never cost the host every field they finished, and the amenity
+ * box may hold the only copy of a saved amenity (Backspace pulls the last
+ * chip back into it).
  */
 export function parseStayPendingText(value: unknown): StayPendingText {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return emptyStayPendingText();
   }
   const raw = value as Record<string, unknown>;
-  const bulkNames = parseNamePending(raw.bulkNames);
-  const unitNames = parseNamePending(raw.unitNames);
-  if (bulkNames === null || unitNames === null || typeof raw.amenity !== "string") {
-    return emptyStayPendingText();
-  }
   return {
-    bulkNames,
-    unitNames,
-    amenity: clip(raw.amenity, STAY_PENDING_LIMITS.amenity),
+    bulkNames: parseNamePending(raw.bulkNames) ?? emptyStayNamePending(),
+    unitNames: parseNamePending(raw.unitNames) ?? emptyStayNamePending(),
+    amenity:
+      typeof raw.amenity === "string"
+        ? clip(raw.amenity, STAY_PENDING_LIMITS.amenity)
+        : "",
   };
+}
+
+/**
+ * #4718 — Save adds a half-typed amenity, as Enter would, but whole: a saved
+ * amenity pulled back into the box (Backspace) may be longer than what the box
+ * lets a host type, and Save must never cut it. A duplicate is already there,
+ * so the text goes. With the list full nothing is added and the text stays in
+ * the box, where the host can see it was not saved.
+ */
+export function stayCommitPendingAmenity(
+  amenities: readonly string[],
+  pending: string,
+  maxCount: number,
+): { amenities: string[]; pending: string } {
+  const trimmed = pending.trim();
+  if (trimmed.length === 0) return { amenities: [...amenities], pending: "" };
+  const lower = trimmed.toLowerCase();
+  if (amenities.some((value) => value.toLowerCase() === lower)) {
+    return { amenities: [...amenities], pending: "" };
+  }
+  if (amenities.length >= maxCount) {
+    return { amenities: [...amenities], pending };
+  }
+  return { amenities: [...amenities, trimmed], pending: "" };
 }
 
 /**
  * What the pending text adds to the editor's "unsaved changes" signature.
  * Whitespace alone is nothing. A builder the host cannot see (bulk off, named
- * rooms off) adds nothing either: its text stays in the draft, but the host is
- * never asked to discard words they cannot see. A prefix counts only when it
- * differs from the builder's default.
+ * rooms off or shared spots) adds nothing either: its text is kept while the
+ * editor is open and goes into the draft with any other unsaved change, but on
+ * its own it never asks the host to discard words they cannot see. A prefix
+ * counts only when it differs from the builder's default.
  */
 export function stayPendingSignature(
   pending: StayPendingText,
