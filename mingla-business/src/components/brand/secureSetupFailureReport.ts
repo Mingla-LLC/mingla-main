@@ -5,7 +5,7 @@
  * (`.web.ts`): web never sends this report, and the update runtime and this
  * body stay out of the web boot chunk.
  */
-import type { SecureSetupFailureReport } from "./brandSetupAnalytics";
+import type { SecureSetupFailureReport } from "./secureSetupFailureReportType";
 
 const readBuildFacts = (): { app_version: string | null; update_id: string | null } => {
   let appVersion: string | null = null;

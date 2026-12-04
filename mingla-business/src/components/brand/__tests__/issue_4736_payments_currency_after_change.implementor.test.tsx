@@ -45,7 +45,7 @@ jest.mock("../ChangeBankCountrySheet", () => {
 });
 jest.mock("../../ui/Button", () => {
   const { Pressable, Text } = require("react-native");
-  return { Button: ({ label, onPress }: { label: string; onPress: () => void }) => <Pressable onPress={onPress}><Text>{label}</Text></Pressable> };
+  return { Button: ({ label, onPress }: { label: string; onPress: () => void }) => <Pressable accessibilityLabel={label} onPress={onPress}><Text>{label}</Text></Pressable> };
 });
 
 type Node = { type: unknown; props: Record<string, unknown> };
