@@ -69,6 +69,14 @@ jest.mock("../../ui/Sheet", () => {
   };
 });
 
+// #4736 (#4756): the explainer pads its sheet above the Android nav bar with
+// useSafeAreaInsets(). This suite renders it without a SafeAreaProvider, so
+// supply fixed insets; the app root always mounts the provider.
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
 import { render, screen, fireEvent } from "@testing-library/react-native";
 
 import { BrandPayoutBreakdown } from "../BrandPayoutBreakdown";

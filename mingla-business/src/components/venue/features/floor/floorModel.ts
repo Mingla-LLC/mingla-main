@@ -352,6 +352,39 @@ export function pairName(names: readonly string[]): string {
   return names.join(" + ");
 }
 
+/** A reservation's tables, main table first, then the joined ones; no nulls or repeats (#3729). */
+export function reservationTableIds(r: {
+  tableId: string | null;
+  joinedTableIds?: readonly string[];
+}): string[] {
+  const ids: string[] = [];
+  for (const id of [r.tableId, ...(r.joinedTableIds ?? [])]) {
+    if (id !== null && id !== undefined && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * The one owner of a reservation's table words (#3729): "Table M1",
+ * "Tables M1 + M2 + T1". From 5 tables on, `max` shortens it to the first 3
+ * and "+ N more" (cards only); `a11y` always names every table.
+ */
+export function reservationTablesLabel(
+  names: readonly string[],
+  opts: { max: number },
+): { text: string; a11y: string } {
+  const noun = names.length === 1 ? "Table" : "Tables";
+  const shown =
+    names.length > opts.max && names.length > 4
+      ? `${pairName(names.slice(0, 3))} + ${names.length - 3} more`
+      : pairName(names);
+  const a11yNames =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+      : names.join("");
+  return { text: `${noun} ${shown}`, a11y: `${noun} ${a11yNames}` };
+}
+
 /** The room as it is saved inside `plan_shape` (the site plan's keys are kept). */
 export function roomPlanShape(existing: unknown, room: FloorRoom): Record<string, unknown> {
   const base =
