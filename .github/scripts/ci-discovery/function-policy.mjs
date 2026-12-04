@@ -11,7 +11,8 @@ export const CONTRACT_PATH = path.join(REPO_ROOT, "supabase/function-env.contrac
 export const CONFIG_PATH = path.join(REPO_ROOT, "supabase/config.toml");
 // #4561 phone code fallback: send-otp now requires SENTRY_DSN and SENTRY_ENVIRONMENT (top level, via _shared/sentryEdge.ts) in supabase/function-env.contract.json; re-sealed.
 // #4656 named malformed-ID errors: contact-import, marketing-send and support-send now log through _shared/structuredLog.ts, which reads SENTRY_DSN and SENTRY_ENVIRONMENT (optional, top level); re-sealed.
-export const CONTRACT_SHA256 = "9d9e8e87cb906ffffd6443e33c0c09f6d758459274486fe299c1a032174f420d";
+// #4736 partner delete: brand-stripe-detach now reports through _shared/sentryEdge.ts, which reads SENTRY_DSN and SENTRY_ENVIRONMENT (required, top level, as send-otp); re-sealed.
+export const CONTRACT_SHA256 = "1878be9f1dd885371f6c90d9e0667b54b8f4e9c66ffeeadc3b50221d73f453b3";
 export const CONFIG_SHA256 = "cc9d8f5f5e8f4819d27c6ac97367bc5c74216e1925f4860aacfe69d55431e4cd";
 export const FUNCTION_POLICY_FILE = "function-policy.json";
 export const SHARED_POLICY_SUFFIX = ".function-policy.json";

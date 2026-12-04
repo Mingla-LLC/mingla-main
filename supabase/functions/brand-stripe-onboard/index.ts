@@ -26,6 +26,13 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { generateIdempotencyKey } from "../_shared/idempotency.ts";
 import { writeAudit } from "../_shared/audit.ts";
+import {
+  buildChangeCountryDeps,
+  changePayoutCountry,
+  countryChangeStatus,
+} from "./changeCountry.ts";
+import { rowMarkedDeletedByMingla, wasDeletedByMingla } from "../_shared/partnerAccountDeletion.ts";
+import { decideSameCountryReuse, type SameCountryReuse } from "./reuseDecision.ts";
 import { stripeDetach, stripeRefreshStatus } from "../_shared/stripe.ts";
 import {
   buildStripeAccountSessionOperation,
@@ -124,7 +131,8 @@ interface OnboardRequestBody {
    */
   country?: string;
   /** #4389 — `refresh_status` reads the account live from Stripe (F4, R-5). */
-  action?: "onboard" | "refresh_status";
+  /** #4736 — `change_country` changes the bank country before submission. */
+  action?: "onboard" | "refresh_status" | "change_country" | "country_change_status";
   business_web_origin_override?: string;
 }
 
@@ -160,6 +168,9 @@ interface ExistingScaRow {
   charges_enabled: boolean | null;
   payouts_enabled: boolean | null;
   requirements: Record<string, unknown> | null;
+  /** #4736 rework 4 — Mingla deleted this account at the partner. */
+  partner_deleted_at?: string | null;
+  partner_deleted_account_id?: string | null;
 }
 
 interface BrandRow {
@@ -436,7 +447,11 @@ export const handler = async (req: Request): Promise<Response> => {
     const businessWebOrigin = businessWebOriginResult.origin;
 
     const isRefresh = body?.action === "refresh_status";
-    if (!isRefresh && !isValidReturnUrl(body?.return_url, businessWebOrigin)) {
+    // #4736 — change_country takes any rail's country (NG included), no return URL.
+    // #4736 rework 4 — country_change_status: the app asks the server's one
+    // rule whether Change is offered (read-only, never deletes).
+    const isChangeCountry = body?.action === "change_country" || body?.action === "country_change_status";
+    if (!isRefresh && !isChangeCountry && !isValidReturnUrl(body?.return_url, businessWebOrigin)) {
       return jsonResponse(
         { error: "validation_error", detail: "return_url_invalid_scheme" },
         400,
@@ -446,7 +461,7 @@ export const handler = async (req: Request): Promise<Response> => {
     const bodyCountry = body?.country === undefined || body?.country === null
       ? null
       : normalizeStripeCountry(body.country);
-    if (!isRefresh && body?.country != null && bodyCountry === null) {
+    if (!isRefresh && !isChangeCountry && body?.country != null && bodyCountry === null) {
       return jsonResponse(
         { error: "validation_error", detail: "country_unsupported" },
         400,
@@ -491,6 +506,25 @@ export const handler = async (req: Request): Promise<Response> => {
       return await refreshStripeSetupStatus(supabase, brand_id);
     }
 
+    // #4736 S4 — change the bank country before details are submitted. Owner
+    // only (biz_can_mutate_payouts_for_brand above); the RPC re-checks the
+    // owner and every refusal under row locks.
+    if (isChangeCountry) {
+      const changeDeps = buildChangeCountryDeps({
+        supabase,
+        brandId: brand_id,
+        userId,
+        retrieveAccount: (id) => retrieveStripeAccountState(id),
+        hasLocalMoneyMovement: (id) => hasLocalMoneyMovement(supabase, brand_id, id),
+        deleteAccount: (id) => deleteReplaceableStripeAccount(brand_id, id),
+        writeAudit: (row) => writeAudit(supabase, row),
+      });
+      const changed = body?.action === "country_change_status"
+        ? await countryChangeStatus(changeDeps)
+        : await changePayoutCountry(changeDeps, { country: body?.country });
+      return jsonResponse(changed.body, changed.status);
+    }
+
     // #3645 PR11c — version-aware Organiser Terms (parity with Paystack edge /
     // app CURRENT_MINGLA_TOS_VERSION). A non-null timestamp alone is not enough:
     // grandfathered / prior-version rows must re-accept 1.0 before onboard.
@@ -524,7 +558,7 @@ export const handler = async (req: Request): Promise<Response> => {
     const { data: existingSca, error: scaReadError } = await supabase
       .from("stripe_connect_accounts")
       .select(
-        "id, stripe_account_id, detached_at, country, default_currency, charges_enabled, payouts_enabled, requirements",
+        "id, stripe_account_id, detached_at, country, default_currency, charges_enabled, payouts_enabled, requirements, partner_deleted_at, partner_deleted_account_id",
       )
       .eq("brand_id", brand_id)
       .maybeSingle<ExistingScaRow>();
@@ -875,7 +909,55 @@ export const handler = async (req: Request): Promise<Response> => {
       const existingCountry = normalizeStripeCountry(existingSca.country);
       const countryMatches = existingCountry === country;
 
+      // #4736 rework 5 — only an account MINGLA deleted at the partner
+      // (partner_deleted_at, or our audited delete) is never revived: a new
+      // account is created. Any other detached row keeps main's same-country
+      // reactivation — a disconnect the partner refused (e.g. a balance)
+      // leaves a live, verified account that must come back, not be
+      // replaced. It is confirmed live first; only the partner's own "gone"
+      // (resource_missing / deleted) replaces it, and an unknown answer (a
+      // bare account_invalid on an account we did not delete) is a 502,
+      // never a silent new account. An attached row with an unknown answer is
+      // reused as before.
+      let reusable = true;
       if (countryMatches) {
+        let decision: SameCountryReuse;
+        try {
+          decision = await decideSameCountryReuse({
+            detached: existingSca.detached_at !== null && existingSca.detached_at !== undefined,
+            markedDeleted: rowMarkedDeletedByMingla(existingSca),
+            deletedByUs: () => wasDeletedByMingla(supabase, brand_id, existingSca.stripe_account_id as string),
+            retrieve: () => retrieveStripeAccountState(existingSca.stripe_account_id as string),
+          });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error("[brand-stripe-onboard] deletion record read failed:", message);
+          return jsonResponse({ error: "internal_error", detail: "reuse_check_failed" }, 500);
+        }
+        if (decision === "unknown") {
+          return jsonResponse({ error: "stripe_api_error", detail: "reuse_check_failed" }, 502);
+        }
+        reusable = decision === "reuse";
+      }
+
+      if (countryMatches && !reusable) {
+        try {
+          const created = await createAndPersistStripeAccount(
+            existingSca.stripe_account_id,
+          );
+          stripeAccountId = created.id;
+          scaRowId = created.scaRowId;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (message.startsWith("stripe_api_error:")) {
+            return jsonResponse(
+              { error: "stripe_api_error", detail: message.replace("stripe_api_error:", "") },
+              502,
+            );
+          }
+          return jsonResponse({ error: "internal_error", detail: "sca_upsert_failed" }, 500);
+        }
+      } else if (countryMatches) {
         // Same-country reactivation: reuse Stripe account and clear local soft detach.
         stripeAccountId = existingSca.stripe_account_id;
         scaRowId = existingSca.id;
@@ -907,7 +989,8 @@ export const handler = async (req: Request): Promise<Response> => {
             after: { detached_at: null },
           });
         }
-      } else if (existingSca.detached_at !== null) {
+      } else if (existingSca.detached_at !== null || rowMarkedDeletedByMingla(existingSca)) {
+        // #4736 rework 4 — detached, or deleted by Mingla at the partner: a new account.
         try {
           const created = await createAndPersistStripeAccount(
             existingSca.stripe_account_id,

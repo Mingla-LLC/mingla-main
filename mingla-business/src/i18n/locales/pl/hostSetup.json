@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Zapisano",
       "steps": "Kroki"
+    },
+    "secureSetup": {
+      "failedTitle": "Nie udało się otworzyć bezpiecznej konfiguracji",
+      "failedBody": "Sprawdź połączenie i spróbuj ponownie. Nic z tego, co wpisałeś, nie przepadło.",
+      "failedBodyRepeat": "Nadal się nie otwiera. Skontaktuj się z pomocą, a pomożemy Ci dokończyć. Nic z tego, co wpisałeś, nie przepadło.",
+      "tryAgain": "Spróbuj ponownie",
+      "retrying": "Ponawiam…",
+      "tryAgainA11y": "Spróbuj ponownie otworzyć bezpieczną konfigurację",
+      "contactSupport": "Skontaktuj się z pomocą",
+      "contactSupportA11y": "Napisz do pomocy Mingla",
+      "pausedTitle": "Konfiguracja banku jest wstrzymana",
+      "pausedBody": "Spróbuj później. Nic z tego, co wpisałeś, nie przepadło, a Twoje wydarzenia nadal się sprzedają.",
+      "backToPayments": "Wróć do płatności",
+      "announceFailed": "Bezpieczna konfiguracja się nie otworzyła. Spróbuj ponownie lub skontaktuj się z pomocą.",
+      "announcePaused": "Konfiguracja banku jest wstrzymana. Spróbuj później.",
+      "copyLink": "Kopiuj link",
+      "copyLinkA11y": "Kopiuj adres strony Mingla Host",
+      "linkCopied": "Link skopiowany",
+      "computer": {
+        "bank": {
+          "title": "Dodaj bank na komputerze",
+          "body": "Dodawanie banku nie jest jeszcze dostępne w aplikacji. Zaloguj się na komputerze, aby go dodać. Twoje wydarzenia nadal się sprzedają."
+        },
+        "manage": {
+          "title": "Zarządzaj wypłatami na komputerze",
+          "body": "Zmiana danych wypłat nie jest jeszcze dostępna w aplikacji. Zaloguj się na komputerze, aby je zmienić. Twoje wydarzenia nadal się sprzedają."
+        },
+        "tax": {
+          "title": "Dodaj dane podatkowe na komputerze",
+          "body": "Danych podatkowych nie można jeszcze dodać w aplikacji. Zaloguj się na komputerze, aby je dodać. Twoje wydarzenia nadal się sprzedają."
+        },
+        "partner": {
+          "title": "Zarządzaj wypłatami partnera na komputerze",
+          "body": "Zmiana danych wypłat partnera nie jest jeszcze dostępna w aplikacji. Zaloguj się na komputerze, aby je zmienić."
+        }
+      },
+      "close": "Zamknij",
+      "payoutsTitle": {
+        "bank": "Dodaj bank",
+        "manage": "Konto wypłat",
+        "partner": "Wypłaty partnera"
+      }
+    },
+    "countryChange": {
+      "change": "Zmień",
+      "changeA11y": "Zmień kraj banku, teraz {{country}}",
+      "sheetTitle": "Zmienić kraj banku?",
+      "now": "Teraz",
+      "new": "Nowy",
+      "bulletClose": "Zamykamy niedokończoną konfigurację dla {{from}}. Nic nie zostało przesłane, więc nic nie przepada.",
+      "bulletNext": "Następnie dodasz bank w {{to}}.",
+      "bulletCurrency": "Nowe ceny i wypłaty będą w {{currency}}.",
+      "confirm": "Przełącz na {{to}}",
+      "confirmA11y": "Przełącz kraj banku na {{to}}",
+      "keep": "Zostaw {{from}}",
+      "busy": "Przełączanie…",
+      "refused": "Twoje dane zostały już przesłane, więc kraj banku jest ustalony. Skontaktuj się z pomocą, aby go zmienić.",
+      "offline": "Nie udało się zmienić kraju. Sprawdź połączenie i spróbuj ponownie.",
+      "close": "Zamknij",
+      "done": "Kraj banku zmieniony na {{to}}",
+      "locked": "Kraj banku jest ustalony, ponieważ Twoje dane zostały przesłane. Skontaktuj się z pomocą, aby go zmienić.",
+      "lockedA11y": "Kraj banku {{country}}, {{currency}}, zablokowany",
+      "announceSwitching": "Przełączanie kraju banku.",
+      "forbidden": "Tylko właściciel marki może zmienić kraj banku."
     }
   },
   "doorMode": {

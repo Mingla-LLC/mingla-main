@@ -94,6 +94,8 @@ describe("#4389 analytics names are pinned", () => {
       "brand_setup_bank_now_chosen", "brand_draft_discarded", "brand_draft_continued", "ttp_home_card_shown",
       "ttp_home_card_cta", "ttp_home_card_not_now", "take_payment_opened", "take_payment_method_chosen",
       "ari_brand_switched", "door_sale_completed", "door_mode_opened",
+      // [TEST-MOD-APPROVED #4736] — S5 secure setup failure report.
+      "brand_setup_secure_setup_failed",
     ]);
   });
 });

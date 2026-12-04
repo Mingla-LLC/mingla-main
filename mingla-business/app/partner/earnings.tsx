@@ -13,7 +13,7 @@
  * Non-partners hit a friendly empty state directing them to support.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -27,7 +27,6 @@ import { showAlert } from "../../src/components/ui/showAlert";
 import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 // ORCH-1081 — AsyncStorage for the one-time welcome-to-portfolio toast.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 // ORCH-1331 — the screen gains its first text input (the NG bank form), so the
@@ -85,6 +84,33 @@ import { GlassCard } from "../../src/components/ui/GlassCard";
 import { IconChrome } from "../../src/components/ui/IconChrome";
 import { BrandStripeCountryPicker } from "../../src/components/brand/BrandStripeCountryPicker";
 import { getStripeSupportedCountry } from "../../src/constants/stripeSupportedCountries";
+// #4736 — partner payouts stay in the app on a phone: the native secure setup
+// for onboarding, the in-app failure / "on a computer" state otherwise.
+// Never a browser (I-4736-PHONE-NO-BROWSER-BANK).
+// Phone-only pieces come from one module with an inert web build (kept out
+// of the web boot chunk).
+import phoneBankSetup from "../../src/components/brand/phoneBankSetup";
+const {
+  ConnectOnboardingNative,
+  ConnectSetupFailedState,
+  NativePayoutsFlow,
+  decideConnectOnboardingSurface,
+  isNativeConnectModuleAvailable,
+  secureSetupFailureReason,
+  secureSetupT,
+  unavailableSurfaceReason,
+  useNativeConnectOnboardingRelease,
+} = phoneBankSetup;
+import type {
+  SecureSetupFailureReason,
+  SecureSetupSurface,
+} from "../../src/components/stripe/nativeConnectOnboarding";
+import { reportSecureSetupFailure } from "../../src/components/brand/brandSetupAnalytics";
+// #4736 (OD-1 b) — partner payout management on a phone: native payouts
+// component (NativePayoutsFlow, from phoneBankSetup above).
+import { refreshPartnerAccountSession } from "../../src/services/partnerStripeService";
+
+const PARTNER_SUPPORT_MAILTO = "mailto:partners@usemingla.com" as const;
 
 const RETURN_DEEP_LINK = "mingla-business://partner-onboarding-complete";
 
@@ -94,6 +120,41 @@ export default function PartnerEarningsScreen(): React.ReactElement {
   const startOnboarding = useStartPartnerStripeOnboarding();
   const refreshSession = useRefreshPartnerAccountSession();
   const detachStripe = useDetachPartnerStripe();
+  // #4736 — native secure setup for partner onboarding, and the in-app state
+  // when it cannot open (or for management, which has no in-app screen yet).
+  const nativeConnect = useNativeConnectOnboardingRelease(null, "partner");
+  const [partnerNativeSecret, setPartnerNativeSecret] = useState<string | null>(null);
+  const [partnerPayoutsOpen, setPartnerPayoutsOpen] = useState(false);
+  const mintPartnerPayoutsSecret = useCallback(
+    async (): Promise<string> => (await refreshPartnerAccountSession("payouts")).client_secret,
+    [],
+  );
+  const partnerLoadFailedRef = useRef(false);
+  const partnerOpenedAtRef = useRef<number | null>(null);
+  const partnerAttemptRef = useRef(0);
+  const [partnerFailure, setPartnerFailure] = useState<{
+    variant: "failed" | "paused" | "computer";
+    surface: SecureSetupSurface;
+  } | null>(null);
+  const showPartnerFailure = useCallback(
+    (reason: SecureSetupFailureReason | null, surface: SecureSetupSurface, variant: "failed" | "paused" | "computer"): void => {
+      if (reason !== null) {
+        partnerAttemptRef.current += 1;
+        const openedAt = partnerOpenedAtRef.current;
+        partnerOpenedAtRef.current = null;
+        reportSecureSetupFailure({
+          surface,
+          reason,
+          platform: Platform.OS,
+          brandId: null,
+          secondsFromOpen: openedAt === null ? null : (Date.now() - openedAt) / 1000,
+          attempt: partnerAttemptRef.current,
+        });
+      }
+      setPartnerFailure({ variant, surface });
+    },
+    [],
+  );
   // ORCH-1331 — Paystack rail status + detach (Nigeria).
   const paystackQuery = usePartnerPaystackStatus();
   const disconnectPaystack = useDisconnectPartnerPaystack();
@@ -179,38 +240,68 @@ export default function PartnerEarningsScreen(): React.ReactElement {
         if (typeof window !== "undefined") {
           window.location.href = result.onboarding_url;
         }
-      } else {
-        // Native: open via expo-web-browser auth session.
-        await WebBrowser.openAuthSessionAsync(
-          result.onboarding_url,
-          RETURN_DEEP_LINK,
-        );
-        // On return, refresh status.
-        statusQuery.refetch();
+        return;
       }
+      // #4736 — phone: the native secure setup, or the in-app state.
+      const surfaceInput = {
+        os: Platform.OS,
+        flagLive: nativeConnect.flagLive,
+        devForce: nativeConnect.devForce,
+        moduleAvailable: isNativeConnectModuleAvailable(),
+        loadFailed: partnerLoadFailedRef.current,
+      };
+      if (decideConnectOnboardingSurface(surfaceInput) === "native") {
+        partnerOpenedAtRef.current = Date.now();
+        setPartnerNativeSecret(result.client_secret);
+        return;
+      }
+      const reason = unavailableSurfaceReason(surfaceInput);
+      showPartnerFailure(reason, "partner_onboarding", reason === "sdk_load_error" ? "failed" : "paused");
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error("[partner/earnings] onboarding launch failed:", message);
+      showAlert("Couldn't start payout setup", "Check your connection and try again.");
     }
-  }, [statusQuery, startOnboarding, selectedCountry]);
+  }, [statusQuery, startOnboarding, selectedCountry, nativeConnect.flagLive, nativeConnect.devForce, showPartnerFailure]);
+
+  const handlePartnerNativeExit = useCallback((): void => {
+    setPartnerNativeSecret(null);
+    partnerOpenedAtRef.current = null;
+    void statusQuery.refetch();
+  }, [statusQuery]);
+
+  const handlePartnerNativeLoadError = useCallback((event: unknown): void => {
+    partnerLoadFailedRef.current = true;
+    setPartnerNativeSecret(null);
+    const reason = secureSetupFailureReason(event);
+    showPartnerFailure(reason, "partner_onboarding", reason === "native_unavailable" ? "paused" : "failed");
+  }, [showPartnerFailure]);
+
+  const handlePartnerRetry = useCallback((): void => {
+    partnerLoadFailedRef.current = false;
+    setPartnerFailure(null);
+    void handleStartOnboarding();
+  }, [handleStartOnboarding]);
+
+  const fetchPartnerFreshSecret = useCallback(async (): Promise<string> => {
+    const fresh = await refreshSession.mutateAsync("onboarding");
+    return fresh.client_secret;
+  }, [refreshSession]);
 
   const handleManageStripe = useCallback(async () => {
     if (!statusQuery.data) return;
+    if (Platform.OS !== "web") {
+      // #4736 (OD-1 b) — the native payouts component inside the app.
+      setPartnerPayoutsOpen(true);
+      return;
+    }
     try {
       const result = await refreshSession.mutateAsync("account_management");
       // Edge fn already builds the full URL with session + account_id +
       // return_to. The return_to it sets is the onboarding-complete deep
       // link, which iOS auth-session honors for dismissal — same effect.
-      if (Platform.OS === "web") {
-        if (typeof window !== "undefined") {
-          window.location.href = result.target_url;
-        }
-      } else {
-        await WebBrowser.openAuthSessionAsync(
-          result.target_url,
-          RETURN_DEEP_LINK,
-        );
-        statusQuery.refetch();
+      if (typeof window !== "undefined") {
+        window.location.href = result.target_url;
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -289,6 +380,47 @@ export default function PartnerEarningsScreen(): React.ReactElement {
           KeyboardAwareScrollView keeps the NG form's account input above the
           keyboard; keyboardShouldPersistTaps so the Verify CTA fires on the
           first tap with the keyboard up; drag dismisses. */}
+      {partnerNativeSecret !== null ? (
+        <ConnectOnboardingNative
+          key={partnerNativeSecret}
+          brandId=""
+          clientSecret={partnerNativeSecret}
+          fetchFreshClientSecret={fetchPartnerFreshSecret}
+          onExit={handlePartnerNativeExit}
+          onLoadError={handlePartnerNativeLoadError}
+        />
+      ) : null}
+      {Platform.OS !== "web" ? (
+        <NativePayoutsFlow
+          open={partnerPayoutsOpen}
+          title={secureSetupT("secureSetup.payoutsTitle.partner")}
+          surface="partner_management"
+          brandId={null}
+          mintSecret={mintPartnerPayoutsSecret}
+          native={nativeConnect}
+          onClose={(): void => {
+            setPartnerPayoutsOpen(false);
+            void statusQuery.refetch();
+          }}
+          onSupport={(): void => {
+            void Linking.openURL(PARTNER_SUPPORT_MAILTO);
+          }}
+        />
+      ) : null}
+      {partnerFailure !== null && Platform.OS !== "web" ? (
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <ConnectSetupFailedState
+            variant={partnerFailure.variant}
+            surface={partnerFailure.surface}
+            attempt={Math.max(1, partnerAttemptRef.current)}
+            onRetry={partnerFailure.variant === "failed" ? handlePartnerRetry : undefined}
+            onBack={(): void => setPartnerFailure(null)}
+            onSupport={(): void => {
+              void Linking.openURL(PARTNER_SUPPORT_MAILTO);
+            }}
+          />
+        </ScrollView>
+      ) : (
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
@@ -396,6 +528,7 @@ export default function PartnerEarningsScreen(): React.ReactElement {
           </>
         )}
       </ScrollView>
+      )}
     </SafeAreaView>
   );
 }

@@ -46,6 +46,8 @@ describe("#3645 — leaving bank setup refreshes the brand's payment state", () 
         ["brands", "list"],
         ["brand-stripe-status", "brand-1"],
         ["brand-paystack", "status", "brand-1"],
+        // [TEST-MOD-APPROVED #4736] Payments' payout screen (payout currency).
+        ["brand", "brand-1", "payout-screen"],
       ]);
 
       // No brand: nothing to refresh.

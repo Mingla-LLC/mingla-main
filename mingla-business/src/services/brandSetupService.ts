@@ -234,6 +234,67 @@ export async function refreshStripeSetupStatus(brandId: string): Promise<StripeS
   };
 }
 
+/**
+ * #4736 S4 — change the bank country before details are submitted
+ * (brand-stripe-onboard `change_country`, owner only). The server deletes the
+ * unused payment account first and refuses (409) once anything was submitted.
+ *   changed — the new country is saved;
+ *   refused — the country is set for good (details submitted / money moved);
+ *   forbidden — the signed-in person is not a brand owner (403);
+ *   offline — nothing changed (no connection, a temporary 503 from the
+ *             payment partner or a server error): Try again.
+ */
+export type PayoutCountryChangeOutcome = "changed" | "refused" | "forbidden" | "offline";
+
+export async function changeBrandPayoutCountry(
+  brandId: string,
+  country: string,
+): Promise<PayoutCountryChangeOutcome> {
+  const { supabase } = await import("./supabase");
+  const { error } = await supabase.functions.invoke("brand-stripe-onboard", {
+    body: { action: "change_country", brand_id: brandId, country },
+  });
+  if (!error) return "changed";
+  const status = (error as { context?: { status?: unknown } }).context?.status;
+  // #4736 rework 3 — only 409 is "set for good"; 503 (temporary) is Try again.
+  if (status === 409) return "refused";
+  if (status === 403) return "forbidden";
+  console.warn("[brandSetupService] change_country failed", { status: typeof status === "number" ? status : null });
+  return "offline";
+}
+
+/**
+ * #4736 rework 4 (P1-1) — the server's one rule for "can the bank country
+ * still change" (brand-stripe-onboard `country_change_status`: every local
+ * refusal plus the partner's own "details submitted"). The app never guesses
+ * it from the setup state.
+ *   true  — Change is offered;
+ *   false — set for good (reason says why) or not a brand owner ("forbidden");
+ *   null  — could not be checked right now (Change stays offered; the change
+ *           itself is checked again).
+ */
+export interface BankCountryChangeStatus {
+  changeable: boolean | null;
+  reason: string | null;
+}
+
+export async function fetchBankCountryChangeStatus(brandId: string): Promise<BankCountryChangeStatus> {
+  const { supabase } = await import("./supabase");
+  const { data, error } = await supabase.functions.invoke("brand-stripe-onboard", {
+    body: { action: "country_change_status", brand_id: brandId },
+  });
+  if (error) {
+    const status = (error as { context?: { status?: unknown } }).context?.status;
+    if (status === 403) return { changeable: false, reason: "forbidden" };
+    return { changeable: null, reason: "unknown" };
+  }
+  const r = isObject(data) ? data : {};
+  return {
+    changeable: typeof r.changeable === "boolean" ? r.changeable : null,
+    reason: typeof r.reason === "string" ? r.reason : null,
+  };
+}
+
 export interface TapLocationAddressInput {
   line1: string;
   line2?: string | null;

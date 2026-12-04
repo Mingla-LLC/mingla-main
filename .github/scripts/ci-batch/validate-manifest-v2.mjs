@@ -855,7 +855,12 @@ export function phase3dContractDigest(manifest) {
 // #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
 // #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
 // #3729 multi-table pick: listed 20290101093729 after 20290101033281 (sorted), skipped it in the filtered pre-#1931 replays and registered its pg17 suite and sidecar; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "7da6d2297a9b6899b8271b0d14c1b3756f2dc2f2c422cb709e5c20cdc47435e3";
+// #4737 brand custom links check: re-sealed after listing migration 20290101054737 and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #4737 rework: skipped 20290101054737 in the filtered #1931/#2117 replays (it patches ari_update_brand_context, whose #1023 body those lanes skip); re-sealed.
+// #4737 migration renamed 20290101054737 -> 20290101104737 (strictly after #3729 20290101093729) in every lane and replay skip; re-sealed.
+// #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
+// #3729: merged origin/main (#4736, #4737); ordered 20290101093729 before 20290101104737; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "34d93a42053d86b06014406938c5e6c7b693f2954f5081f6e8f0377792e25c83";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

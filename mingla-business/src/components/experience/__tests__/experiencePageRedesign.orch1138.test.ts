@@ -95,7 +95,9 @@ describe("ORCH-1138 Leg 3 — experience page redesign", () => {
 
   test("SC-3 a picked slot adds eventDateId; the null path is byte-identical", () => {
     // the route threads the chosen occurrence as a route param only when present.
-    expect(routeSrc).toMatch(/routeParams\.eventDateId = selection\.eventDateId/);
+    // issue #3281 — the pick's params come from the shared helper (pinned in
+    // issue_3281_experience_reserve_handoff.implementor.test.ts).
+    expect(routeSrc).toMatch(/Object\.assign\(routeParams, experienceSelectionRouteParams\(selection\)\)/);
     // the checkout service forwards eventDateId ONLY when present (byte-identical null path).
     expect(checkoutSvcSrc).toMatch(
       /input\.eventDateId !== undefined && input\.eventDateId\.length > 0/,
@@ -147,6 +149,6 @@ describe("ORCH-1138 Leg 3 — experience page redesign", () => {
     ).toMatch(/experienceTimeChoices/); // time bound to the occurrence window
     expect(pickerSrc).toMatch(/party/);
     // party-size maps to cart quantity (the route passes quantity to the checkout path).
-    expect(routeSrc).toMatch(/routeParams\.quantity = String\(selection\.quantity\)/);
+    expect(routeSrc).toMatch(/experienceSelectionRouteParams\(selection\)/);
   });
 });

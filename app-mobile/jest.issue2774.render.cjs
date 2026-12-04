@@ -44,6 +44,8 @@ module.exports = {
     // issue #3729 — Explorer guests pick one table or a group of tables; a
     // table lost at confirm returns them to the floor with details kept.
     "**/__tests__/issue_3729_reserve_table_step.implementor.render.test.tsx",
+    // issue #3281 — the fresh experience options keep their add-ons.
+    "**/__tests__/issue_3281_fresh_options_add_ons.implementor.test.ts",
     // issue #3682 — mounts the consumer brand page and presses its X: with no
     // history (app opened by a brand link) it must land on the Explorer home.
     "**/__tests__/issue_3682_brand_close_fallback.render.test.tsx",
@@ -53,6 +55,9 @@ module.exports = {
     // issue #3859 — mounts the real Explorer brand host and invokes its public
     // navigation callbacks through the shared parity-contract adapter.
     "**/__tests__/issue_3859_explorer_public_parity.implementor.happy.test.tsx",
+    // issue #4737 — Explorer maps a brand's socials, website and own links
+    // (useBrandBySlug), like buyer web and the Host app.
+    "**/__tests__/issue_4737_explorer_brand_links.test.ts",
     // issue #3859 — Explorer stays signed-in-only during auth expiry and
     // recovers the account recap without losing the buyer's cart lines.
     "**/__tests__/issue_3859_expired_session_guard.implementor.happy.render.test.tsx",

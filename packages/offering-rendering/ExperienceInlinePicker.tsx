@@ -115,7 +115,9 @@ export const ExperienceInlinePicker: React.FC<ExperienceInlinePickerProps> = ({
     party: 1,
   });
   const unitDetail =
-    unitPrice !== null
+    unitPrice === "Free"
+      ? unitPrice
+      : unitPrice !== null
       ? `${unitPrice} ${experiencePriceBasisLabel(
           state.selectedOption?.priceBasis,
           state.selectedOption?.blockMinutes,

@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Gespeichert",
       "steps": "Schritte"
+    },
+    "secureSetup": {
+      "failedTitle": "Die sichere Einrichtung ließ sich nicht öffnen",
+      "failedBody": "Prüfe deine Verbindung und versuche es erneut. Deine Eingaben gehen nicht verloren.",
+      "failedBodyRepeat": "Es öffnet sich immer noch nicht. Kontaktiere den Support, wir helfen dir beim Abschließen. Deine Eingaben gehen nicht verloren.",
+      "tryAgain": "Erneut versuchen",
+      "retrying": "Erneuter Versuch…",
+      "tryAgainA11y": "Sichere Einrichtung erneut öffnen",
+      "contactSupport": "Support kontaktieren",
+      "contactSupportA11y": "Mingla-Support per E-Mail schreiben",
+      "pausedTitle": "Die Bankeinrichtung ist pausiert",
+      "pausedBody": "Versuche es später erneut. Deine Eingaben gehen nicht verloren, und deine Events verkaufen weiter.",
+      "backToPayments": "Zurück zu Zahlungen",
+      "announceFailed": "Die sichere Einrichtung wurde nicht geöffnet. Versuche es erneut oder kontaktiere den Support.",
+      "announcePaused": "Die Bankeinrichtung ist pausiert. Versuche es später erneut.",
+      "copyLink": "Link kopieren",
+      "copyLinkA11y": "Webadresse von Mingla Host kopieren",
+      "linkCopied": "Link kopiert",
+      "computer": {
+        "bank": {
+          "title": "Füge deine Bank am Computer hinzu",
+          "body": "Eine Bank kannst du in der App noch nicht hinzufügen. Melde dich am Computer an, um sie hinzuzufügen. Deine Events verkaufen in der Zwischenzeit weiter."
+        },
+        "manage": {
+          "title": "Verwalte Auszahlungen am Computer",
+          "body": "Deine Auszahlungsdaten kannst du in der App noch nicht ändern. Melde dich am Computer an, um sie zu ändern. Deine Events verkaufen in der Zwischenzeit weiter."
+        },
+        "tax": {
+          "title": "Füge Steuerdaten am Computer hinzu",
+          "body": "Steuerdaten können in der App noch nicht hinzugefügt werden. Melde dich am Computer an, um sie hinzuzufügen. Deine Events verkaufen in der Zwischenzeit weiter."
+        },
+        "partner": {
+          "title": "Verwalte Partner-Auszahlungen am Computer",
+          "body": "Partner-Auszahlungsdaten kannst du in der App noch nicht ändern. Melde dich am Computer an, um sie zu ändern."
+        }
+      },
+      "close": "Schließen",
+      "payoutsTitle": {
+        "bank": "Bank hinzufügen",
+        "manage": "Auszahlungskonto",
+        "partner": "Partner-Auszahlungen"
+      }
+    },
+    "countryChange": {
+      "change": "Ändern",
+      "changeA11y": "Bankland ändern, derzeit {{country}}",
+      "sheetTitle": "Bankland ändern?",
+      "now": "Aktuell",
+      "new": "Neu",
+      "bulletClose": "Wir schließen die unfertige Einrichtung für {{from}}. Es wurde nichts übermittelt, also geht nichts verloren.",
+      "bulletNext": "Als Nächstes fügst du eine Bank in {{to}} hinzu.",
+      "bulletCurrency": "Neue Preise und Auszahlungen laufen in {{currency}}.",
+      "confirm": "Zu {{to}} wechseln",
+      "confirmA11y": "Bankland zu {{to}} wechseln",
+      "keep": "{{from}} behalten",
+      "busy": "Wird gewechselt…",
+      "refused": "Deine Daten wurden bereits übermittelt, daher steht dein Bankland fest. Kontaktiere den Support, um es zu ändern.",
+      "offline": "Das Land konnte nicht gewechselt werden. Prüfe deine Verbindung und versuche es erneut.",
+      "close": "Schließen",
+      "done": "Bankland zu {{to}} geändert",
+      "locked": "Dein Bankland steht fest, weil deine Daten übermittelt wurden. Kontaktiere den Support, um es zu ändern.",
+      "lockedA11y": "Bankland {{country}}, {{currency}}, gesperrt",
+      "announceSwitching": "Bankland wird gewechselt.",
+      "forbidden": "Nur Inhaber der Marke können das Bankland ändern."
     }
   },
   "doorMode": {

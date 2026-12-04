@@ -1,5 +1,6 @@
 import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
+import { Platform } from "react-native";
 
 import { MINGLA_BUSINESS_WEB_URL } from "../constants/platformUrl";
 import {
@@ -40,6 +41,12 @@ export const useBrandStripeTaxAccountSession = (): UseMutationResult<
     mutationFn: async (brandId: string) =>
       fetchBrandStripeTaxAccountSession(brandId),
     onSuccess: async (result) => {
+      // #4736 — Host web only. A phone never opens a browser for tax
+      // (I-4736-PHONE-NO-BROWSER-BANK): BrandPaymentsView shows "Add tax
+      // details on a computer" before any session is minted.
+      if (Platform.OS !== "web") {
+        throw new Error("tax_tools_web_only");
+      }
       await WebBrowser.openAuthSessionAsync(taxToolsUrl(result));
     },
   });
