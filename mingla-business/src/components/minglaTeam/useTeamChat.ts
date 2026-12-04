@@ -126,6 +126,9 @@ type Channel = ReturnType<typeof supabase.channel>;
 export function useTeamRealtime(userId: string | null, threadId: string | null, enabled: boolean): void {
   const queryClient = useQueryClient();
   const channelRef = useRef<Channel | null>(null);
+  // Per-instance topic suffix: supabase-js returns the already-subscribed channel for a repeated
+  // topic, so two mounted screens sharing a name would throw on `.on` (#4734).
+  const instanceId = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
   useEffect(() => {
     if (!enabled || userId === null) return undefined;
@@ -135,7 +138,7 @@ export function useTeamRealtime(userId: string | null, threadId: string | null, 
       if (threadId) void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "messages", threadId) });
     };
     const open = (): void => {
-      const name = threadId ? `team:${threadId}` : `team:list:${userId}`;
+      const name = `${threadId ? `team:${threadId}` : `team:list:${userId}`}:${instanceId.current}`;
       let channel = supabase.channel(name);
       if (threadId) {
         channel = channel

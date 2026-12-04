@@ -348,10 +348,11 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   // Realtime — pure JS SDK channel (web-safe). New messages and status
   // changes on this ticket re-read the thread.
   const conversationId = ticket?.conversation_id ?? null;
+  const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (conversationId === null) return;
     const channel = supabase
-      .channel(`conversation:${conversationId}`)
+      .channel(`conversation:${conversationId}:${channelNonce.current}`)
       .on(
         "postgres_changes",
         {

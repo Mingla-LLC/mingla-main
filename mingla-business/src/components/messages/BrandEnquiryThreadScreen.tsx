@@ -8,7 +8,7 @@
  * members and Mingla staff (D8) get the "no access" state.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -115,10 +115,11 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   const conversationId = enquiry?.conversation_id ?? null;
 
   const refetchThread = thread.refetch;
+  const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (!conversationId) return;
     const channel = supabase
-      .channel(`brand-enquiry:${enquiryId}`)
+      .channel(`brand-enquiry:${enquiryId}:${channelNonce.current}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },

@@ -11,7 +11,7 @@
  * Per SPEC §7.1.
  */
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
@@ -59,10 +59,11 @@ export const useSupportQueue = (active: boolean): UseSupportQueueResult => {
   // Realtime: new tickets + activity bumps refresh the queue live (web-safe pure
   // JS SDK channel — SPEC §2.10). This is how a WEB staffer learns of a new
   // ticket without a push (§7.2 degradation).
+  const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (!enabled) return;
     const channel = supabase
-      .channel("support:queue")
+      .channel(`support:queue:${channelNonce.current}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "support_tickets" },
