@@ -306,7 +306,8 @@ AS $function$
   FROM (
     SELECT p.path, left(btrim(p.venue_name), 80) AS venue_name, p.n, p.venue_order
     FROM (
-      SELECT substring(g.url FROM '/storage/v1/object/public/(brand_covers/' || p_brand_id::text || '/[A-Za-z0-9._/-]{1,400})$') AS path,
+      -- (PostgreSQL caps a regex repeat at 255, so the length is checked on its own below.)
+      SELECT substring(g.url FROM '/storage/v1/object/public/(brand_covers/' || p_brand_id::text || '/[A-Za-z0-9._/-]+)$') AS path,
         v.name AS venue_name, g.n,
         dense_rank() OVER (ORDER BY v.name, v.id) AS venue_order
       FROM public.venue_listings v
@@ -315,7 +316,7 @@ AS $function$
       WHERE p_brand_id IS NOT NULL AND v.brand_id = p_brand_id AND v.claim_status = 'verified'
         AND public.brand_site_venue_format(v.venue_category) IS NOT NULL
     ) p
-    WHERE p.path IS NOT NULL AND p.path !~ '(^|/)\.\.?(/|$)'
+    WHERE p.path IS NOT NULL AND char_length(p.path) <= 450 AND p.path !~ '(^|/)\.\.?(/|$)' AND p.path !~ '//'
     ORDER BY p.venue_order, p.n
     LIMIT 24
   ) x;
