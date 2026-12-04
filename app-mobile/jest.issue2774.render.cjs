@@ -47,6 +47,9 @@ module.exports = {
     // issue #3859 — mounts the real Explorer brand host and invokes its public
     // navigation callbacks through the shared parity-contract adapter.
     "**/__tests__/issue_3859_explorer_public_parity.implementor.happy.test.tsx",
+    // issue #4737 — Explorer maps a brand's socials, website and own links
+    // (useBrandBySlug), like buyer web and the Host app.
+    "**/__tests__/issue_4737_explorer_brand_links.test.ts",
     // issue #3859 — Explorer stays signed-in-only during auth expiry and
     // recovers the account recap without losing the buyer's cart lines.
     "**/__tests__/issue_3859_expired_session_guard.implementor.happy.render.test.tsx",

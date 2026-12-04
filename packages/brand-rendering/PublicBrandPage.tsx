@@ -112,6 +112,7 @@ import type {
   PublicBrandExperience,
   PublicBrandOfferingSection,
   PublicBrandPageProps,
+  PublicBrandTab,
   PublicBrandTicket,
   PublicBrandTrip,
   PublicBrandUpcoming,
@@ -134,17 +135,16 @@ import { priceFromLabel } from "@mingla/offering-rendering/priceFromLabel";
 import { BrandOfferingCard } from "./BrandOfferingCard";
 import { GlassTabs, type GlassTabNode } from "./GlassTabs";
 import { AccentLucideIcon } from "@mingla/offering-rendering/LucideIcons";
+// #4737 — the brand's own links in the About tab (one rules module).
+// #4737 rework — the links block loads only when a brand has links, through
+// the feature's ONE lazy owner (see customLinksLoader.ts). Type import only.
+import type { CustomLink } from "./customLinks";
+import { loadCustomLinks } from "./customLinksLoader";
 
 // #3426 — "past" is the date-decided Past tab (all four kinds). Happening now is
 // NOT a tab: it is a distinct block at the top of the Upcoming tab.
-type Tab =
-  | "about"
-  | "reservations"
-  | "upcoming"
-  | "past"
-  | "events"
-  | "trips"
-  | "experiences";
+// #4737 — the union lives in ./types (PublicBrandTab) so `initialTab` can name it.
+type Tab = PublicBrandTab;
 type SocialKind =
   | "website"
   | "instagram"
@@ -172,6 +172,9 @@ const loadMeasuredTextDisclosure = () => {
   }));
 };
 const DeferredMeasuredTextDisclosure = React.lazy(loadMeasuredTextDisclosure);
+const LazyCustomLinksBlock = React.lazy(() =>
+  loadCustomLinks().then((module) => ({ default: module.CustomLinksBlock })),
+);
 
 type Surface = ReturnType<typeof offeringSurfaceStyles>;
 
@@ -415,6 +418,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
   contentBottomInset = 24,
   foot = null,
   callbacks,
+  initialTab,
   // #3426 — the parameter carries its type DIRECTLY (not only via React.FC):
   // under a tsc graph where `react` does not resolve from packages/, React.FC is
   // `any` and every binding here would be implicitly any (TS7031) — the same
@@ -422,14 +426,17 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
 }: PublicBrandPageProps) => {
   void hideFloatingChrome;
   const { isDesktop } = useResponsiveLayout();
-  // issue #4420 wave 2 (D-B2) — Upcoming is the default tab whenever the
-  // Upcoming tab exists; otherwise About. A guest's own pick wins while its
-  // tab is visible.
-  const [selectedTab, setActiveTab] = useState<Tab | null>(null);
+  // #4737 (Seth, 3 Dec 2026) reverses #4420 D-B2: About is first and the
+  // default on every surface; a guest's pick wins while its tab is visible; a
+  // future initial-tab prop or ?tab= link seeds selectedTab.
+  const [selectedTab, setActiveTab] = useState<Tab | null>(initialTab ?? null);
+  // #4737 rework (P3-5) — a seeded `initialTab` waits for its tab to appear
+  // (data may still be loading); only a guest's own pick is dropped when its
+  // tab empties. The tab shown is the request when visible, else About.
+  const guestPickedTab = useRef<boolean>(false);
   const hasUpcomingTab =
     happeningNow.length > 0 || upcoming.length > 0 || upcomingHasMore;
-  const activeTab: Tab =
-    selectedTab ?? (hasUpcomingTab ? "upcoming" : "about");
+  const requestedTab: Tab = selectedTab ?? "about";
   const [muted, setMuted] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const toggleMute = (): void => setMuted((v) => !v);
@@ -519,7 +526,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
     const ended = previous.filter(
       (event: PublicBrandEvent) => !remainingIds.has(event.id),
     );
-    if (ended.length > 0 && activeTab === "events") {
+    if (ended.length > 0 && requestedTab === "events") {
       if (upcomingEvents.length === 0) {
         setActiveTab("about");
         setFocusTabRequest({ tab: "about", token: Date.now() });
@@ -551,7 +558,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
       });
     }
     previousCurrentEvents.current = upcomingEvents;
-  }, [activeTab, upcomingEvents]);
+  }, [requestedTab, upcomingEvents]);
   const upcomingTrips = useMemo(
     () =>
       trips
@@ -616,10 +623,16 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
     venuesLoadState,
   ]);
 
-  // State-guard: if the picked offering bucket empties, fall back to the
-  // default tab (Upcoming when it exists, else About).
+  const activeTab: Tab = visibleTabs.includes(requestedTab) ? requestedTab : "about";
+
+  // State-guard: if a guest's picked offering bucket empties, fall back to
+  // About. A seeded `initialTab` is kept until its tab appears (see above).
   useEffect(() => {
-    if (selectedTab !== null && !visibleTabs.includes(selectedTab)) {
+    if (
+      selectedTab !== null &&
+      guestPickedTab.current &&
+      !visibleTabs.includes(selectedTab)
+    ) {
       setActiveTab(null);
     }
   }, [selectedTab, visibleTabs]);
@@ -701,6 +714,28 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
   }, [brand.links]);
 
   const onExternal = callbacks.onOpenExternal ?? openUrl;
+
+  // #4737 — the brand's own links. The block (loaded on demand) reads them
+  // defensively: bad stored entries are dropped from display, never "fixed".
+  // Here only "does the brand hold any" decides whether to load it; the
+  // server check (brands_custom_links_valid) keeps stored entries valid.
+  // Native: the host opens the url (or onExternal when the host passes no
+  // handler). Web: the row is an anchor with target=_blank, so only the
+  // host's handler (analytics) runs.
+  const customLinksRaw: unknown = brand.links?.custom;
+  const hasCustomLinks = Array.isArray(customLinksRaw) && customLinksRaw.length > 0;
+  const handleOpenCustomLink = (link: CustomLink, position: number): void => {
+    if (callbacks.onOpenCustomLink !== undefined) {
+      callbacks.onOpenCustomLink(link, position);
+      return;
+    }
+    if (Platform.OS !== "web") onExternal(link.url);
+  };
+  // #4737 D4 — the empty-About peek: the first 2 rows the Upcoming tab shows.
+  const aboutUpcomingPreview = useMemo<PublicBrandUpcoming[]>(
+    () => [...happeningNow, ...upcoming].slice(0, 2),
+    [happeningNow, upcoming],
+  );
   const isVerified = venue?.isVerifiedVenue === true;
   const address =
     brand.address !== null && brand.address.trim().length > 0
@@ -846,6 +881,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
   ) : null;
 
   const handleTabSelect = (tab: Tab): void => {
+    guestPickedTab.current = true;
     setActiveTab(tab);
     if (tab === "reservations") {
       callbacks.onReservationsTabViewed?.();
@@ -953,7 +989,30 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
         onPress={callbacks.onOpenExperience}
       />
     ) : (
-      <AboutTab brand={brand} theme={resolvedTheme} palette={palette} />
+      <AboutTab
+        brand={brand}
+        theme={resolvedTheme}
+        palette={palette}
+        customLinksRaw={customLinksRaw}
+        hasCustomLinks={hasCustomLinks}
+        onOpenCustomLink={handleOpenCustomLink}
+        upcomingPreview={aboutUpcomingPreview}
+        upcomingCount={countForTab("upcoming")}
+        onSeeAllUpcoming={
+          hasUpcomingTab
+            ? () => {
+                guestPickedTab.current = true;
+                setActiveTab("upcoming");
+                setFocusTabRequest({ tab: "upcoming", token: Date.now() });
+              }
+            : undefined
+        }
+        onOpenUpcomingItem={(item: PublicBrandUpcoming) =>
+          callbacks.onOpenUpcoming?.(item)
+        }
+        surface={surface}
+        isDesktop={isDesktop}
+      />
     );
 
   // ---- body (right column on desktop / the sheet on phone) ----
@@ -2214,11 +2273,44 @@ const ReservationsPane = ({
 // ORCH-1155 — About pane: tagline → bio (4-line clamp + Read more).
 // #4111 D10 — the brand's email and phone rows are gone from the public page;
 // guests reach the brand through the foot's Message card.
-const AboutTab: React.FC<{
+// #4737 — then the brand's own links (CustomLinksBlock). When there is no
+// tagline, no bio and no valid link, the empty-About peek: a quiet line, the
+// first 2 upcoming rows (same card + routing as the Upcoming tab) and
+// "See all upcoming (n)" — no number while the list is capped.
+const ABOUT_PEEK_ROWS = 2;
+
+interface AboutTabProps {
   brand: PublicBrand;
   theme: ResolvedTheme;
   palette: ThemePalette;
-}> = ({ brand, theme, palette }) => {
+  customLinksRaw: unknown;
+  hasCustomLinks: boolean;
+  onOpenCustomLink: (link: CustomLink, position: number) => void;
+  upcomingPreview: PublicBrandUpcoming[];
+  upcomingCount: number | undefined;
+  onSeeAllUpcoming?: () => void;
+  onOpenUpcomingItem: (item: PublicBrandUpcoming) => void;
+  surface: Surface;
+  isDesktop: boolean;
+}
+
+// #4737 — the parameter carries its type directly (see the #3426 note on
+// PublicBrandPage's own parameter): under a tsc graph where `react` does not
+// resolve from packages/, React.FC is `any`.
+const AboutTab: React.FC<AboutTabProps> = ({
+  brand,
+  theme,
+  palette,
+  customLinksRaw,
+  hasCustomLinks,
+  onOpenCustomLink,
+  upcomingPreview,
+  upcomingCount,
+  onSeeAllUpcoming,
+  onOpenUpcomingItem,
+  surface,
+  isDesktop,
+}: AboutTabProps) => {
   const tagline =
     brand.tagline !== undefined && brand.tagline.trim().length > 0
       ? brand.tagline.trim()
@@ -2227,6 +2319,57 @@ const AboutTab: React.FC<{
     brand.bio !== undefined && brand.bio.trim().length > 0
       ? brand.bio.trim()
       : null;
+
+  if (tagline === null && bio === null && !hasCustomLinks) {
+    const peekRows = upcomingPreview.slice(0, ABOUT_PEEK_ROWS);
+    const hasPeek = peekRows.length > 0;
+    return (
+      <View style={styles.aboutWrap} testID="issue-4737-about-empty">
+        <Text
+          style={[
+            styles.aboutEmptyLine,
+            { color: hasPeek ? palette.secondaryText : palette.tertiaryText },
+          ]}
+        >
+          {hasPeek
+            ? `${brand.displayName} hasn't added an intro yet. Here's what's coming up.`
+            : `${brand.displayName} hasn't added an intro yet.`}
+        </Text>
+        {hasPeek ? (
+          <View style={styles.aboutPeek} testID="issue-4737-about-peek">
+            <UpcomingList
+              rows={peekRows}
+              theme={theme}
+              palette={palette}
+              surface={surface}
+              isDesktop={isDesktop}
+              emptyCopy="No upcoming offerings yet"
+              onPress={onOpenUpcomingItem}
+            />
+            {onSeeAllUpcoming !== undefined ? (
+              <Pressable
+                onPress={onSeeAllUpcoming}
+                accessibilityRole="link"
+                accessibilityLabel={
+                  upcomingCount !== undefined
+                    ? `See all upcoming, ${upcomingCount}`
+                    : "See all upcoming"
+                }
+                testID="issue-4737-about-see-all-upcoming"
+                style={({ pressed }) => [styles.aboutSeeAll, pressed && styles.pressedDim]}
+              >
+                <Text style={[styles.readMore, { color: themeTextAccent(palette) }]}>
+                  {upcomingCount !== undefined
+                    ? `See all upcoming (${upcomingCount})`
+                    : "See all upcoming"}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.aboutWrap}>
@@ -2241,6 +2384,16 @@ const AboutTab: React.FC<{
         </Text>
       ) : null}
       {bio !== null ? <ClampedBio text={bio} palette={palette} /> : null}
+      {hasCustomLinks ? (
+        <React.Suspense fallback={null}>
+          <LazyCustomLinksBlock
+            raw={customLinksRaw}
+            palette={palette}
+            onOpen={onOpenCustomLink}
+            resetKey={brand.id}
+          />
+        </React.Suspense>
+      ) : null}
     </View>
   );
 };
@@ -2518,6 +2671,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     marginTop: 8,
+  },
+  // #4737 — the empty-About peek.
+  aboutEmptyLine: {
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  aboutPeek: {
+    marginTop: 14,
+  },
+  aboutSeeAll: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  pressedDim: {
+    opacity: 0.7,
   },
   // Issue #1365 — Reservations tab venue list.
   locationsWrap: {

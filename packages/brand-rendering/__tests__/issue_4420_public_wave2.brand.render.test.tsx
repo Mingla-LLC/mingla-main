@@ -3,8 +3,9 @@
  *
  * Mounts the REAL shared PublicBrandPage through react-native-web and checks
  * what a guest gets:
- *   B-1 Upcoming is the default tab when anything is upcoming; the selected
- *       tab is ink-filled (the page's text colour), never the accent;
+ *   B-1 About is the default tab even with upcoming items (#4737 reverses
+ *       D-B2); the selected tab is ink-filled (the page's text colour), never
+ *       the accent, and pressing Upcoming selects it;
  *   B-2 one upcoming offering puts the "Next up" glass bar on the page, its
  *       button opens that offering;
  *   B-3 nothing upcoming: no bar, the calm empty card (no emoji), About is
@@ -14,7 +15,7 @@
  *   B-5 an offering card's action is a tonal pill (wash fill, ink text);
  *   B-6 desktop: Share is a ghost pill (no accent fill) under the flyer.
  *
- * fails-on-revert: About as the default fails B-1; deleting the bar or
+ * fails-on-revert: restoring the D-B2 Upcoming default fails B-1; deleting the bar or
  * gating it on >1 upcoming fails B-2; the 🗺️ emoji or a second Follow fails
  * B-3; counting a capped page fails B-4; an accent-filled card button fails
  * B-5; an accent-filled Share fails B-6.
@@ -270,10 +271,19 @@ beforeEach(() => {
 });
 
 describe("#4420 wave 2 — public brand page", () => {
-  test("B-1 Upcoming is the default tab and the selected tab is ink", async () => {
+  test("B-1 About is the default tab even with upcoming items (#4737 reverses D-B2)", async () => {
     const tree = await mount(props({ upcoming: [row("a")] }));
+    expect(tabStyle(tree, "about").backgroundColor).toBe(palette.primaryText);
+    expect(tabStyle(tree, "upcoming").backgroundColor).not.toBe(palette.primaryText);
+    expect(tabStyle(tree, "about").backgroundColor).not.toBe(palette.accent);
+    // A guest's pick wins: pressing Upcoming makes it the ink-filled tab.
+    const upcomingTab = byTestID(tree, "issue-4420-brand-tab-upcoming").find(
+      (n) => typeof n.props.onPress === "function",
+    );
+    await TestRenderer.act(() => {
+      (upcomingTab?.props.onPress as () => void)();
+    });
     expect(tabStyle(tree, "upcoming").backgroundColor).toBe(palette.primaryText);
-    expect(tabStyle(tree, "about").backgroundColor).not.toBe(palette.primaryText);
     expect(tabStyle(tree, "upcoming").backgroundColor).not.toBe(palette.accent);
     tree.unmount();
   });
