@@ -49,6 +49,7 @@ import {
   experienceBlockPillLabel,
   perStopTotalMinor,
 } from "./experienceWizardTypes";
+import { wholePriceTotalMajor } from "./experienceWholePrice";
 import { withCurrencyGlyph } from "@mingla/offering-rendering/currencyGlyph";
 import {
   priceDecimals,
@@ -62,6 +63,10 @@ import { isFeatureEnabled } from "../../config/featureFlags";
 // issue #3281 S3 — the Add-ons card loads only when EXPO_PUBLIC_FF_EXTRAS_ENABLED
 // is on, so flag-off editors and the Host web boot carry none of it.
 const LazyAddOnsEntry = React.lazy(() => import("../addOns/AddOnsEntry"));
+// issue #3281 C — each option's add-on switches, from the same chunk.
+const LazyTargetAddOnsSwitches = React.lazy(() =>
+  import("../addOns/AddOnsEntry").then((m) => ({ default: m.TargetAddOnsSwitches ?? ((): null => null) })),
+);
 
 const MAX_PRICE_OPTIONS = 8;
 
@@ -118,6 +123,8 @@ export interface ExperiencePricingStepProps {
    * EXPO_PUBLIC_FF_EXTRAS_ENABLED is on. Omitted: nothing changes.
    */
   addOnsEventId?: string | null;
+  /** issue #3281 — runs before the Add-ons editor opens (the wizard saves the options on screen). */
+  addOnsBeforeOpen?: () => Promise<boolean>;
 }
 
 const REFUND_HELPER_PAID =
@@ -126,11 +133,6 @@ const REFUND_HELPER_FREE =
   "This experience is free, so guests won't see this unless you add a price.";
 const refundSalesBannerCopy = (n: number): string =>
   `${n} guest${n === 1 ? "" : "s"} already booked under these terms. More-generous refunds or an extra tier save instantly — but you can't make terms worse for them here.`;
-
-const num = (s: string): number => {
-  const v = parseFloat(s);
-  return Number.isFinite(v) && v >= 0 ? v : 0;
-};
 
 export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
   currencySymbol,
@@ -171,6 +173,7 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
   setRefundPolicy,
   liveSoldCount = 0,
   addOnsEventId = null,
+  addOnsBeforeOpen,
 }) => {
   const n = stops.length;
   // Q1 (#3827) — locked on while private (an older private experience saved
@@ -185,7 +188,8 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
   const resolvedTotalMajor = isFree
     ? 0
     : pricingMode === "whole"
-      ? num(defaultOption?.priceMajor ?? wholePriceMajor)
+      ? // issue #3281 — the wizard's rule: a free first option is not the price.
+        wholePriceTotalMajor(priceOptions, wholePriceMajor)
       : // #3645 bundle 2A — the server's per-stop sum: each stop rounded to
         // minor units first. The summary, Total and costs preview all read it.
         perStopTotalMinor(stops) / 100;
@@ -362,8 +366,8 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
           {!isFree ? (
             <>
               {priceOptions.map((opt, idx) => (
+                <React.Fragment key={opt.clientId}>
                 <PriceOptionRow
-                  key={opt.clientId}
                   option={opt}
                   index={idx}
                   canRemove={priceOptions.length > 1}
@@ -372,6 +376,12 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
                   onPatch={patchOption}
                   onRemoveOrHide={removeOrHideOption}
                 />
+                {isFeatureEnabled("extras") ? (
+                  <React.Suspense fallback={null}>
+                    <LazyTargetAddOnsSwitches eventId={addOnsEventId} offering="experience" ticketTypeId={opt.ticketTypeId} targetName={opt.name} currency={currency} />
+                  </React.Suspense>
+                ) : null}
+                </React.Fragment>
               ))}
               {priceOptions.length < MAX_PRICE_OPTIONS ? (
                 <Pressable
@@ -521,7 +531,12 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
       {/* issue #3281 S3 — dark unless EXPO_PUBLIC_FF_EXTRAS_ENABLED is on. */}
       {isFeatureEnabled("extras") ? (
         <React.Suspense fallback={null}>
-          <LazyAddOnsEntry eventId={addOnsEventId} offering="experience" currency={currency} />
+          <LazyAddOnsEntry
+            eventId={addOnsEventId}
+            offering="experience"
+            currency={currency}
+            beforeOpen={addOnsBeforeOpen}
+          />
         </React.Suspense>
       ) : null}
       <GlassCard

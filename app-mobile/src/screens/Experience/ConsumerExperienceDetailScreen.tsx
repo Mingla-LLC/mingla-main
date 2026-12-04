@@ -152,12 +152,16 @@ import { shareContent } from "../../services/contentShareAdapter";
 import { useRecommendationsOptional } from "../../contexts/RecommendationsContext";
 import { glass } from "../../constants/designSystem";
 import { hueFromId } from "../../utils/hueFromId";
+import { applyFreshExperienceOptions } from "./freshExperienceOptions";
 import type { BusinessEventCard } from "../../types/mergedDiscover";
 import { CircleAlert } from "lucide-react-native";
 import { AccentLucideIcon } from "@mingla/offering-rendering/LucideIcons";
 import { themeFontFace } from "@mingla/offering-rendering/themeAccentStyle";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
-import { publicAddOnsSlot } from "../../components/addOns/publicAddOnsSlot";
+import {
+  publicAddOnsPickSlot,
+  type PageAddOnPicks,
+} from "../../components/addOns/publicAddOnsSlot";
 
 const ACCENT = "#FF6B35";
 
@@ -348,6 +352,35 @@ export default function ConsumerExperienceDetailScreen({
     null,
   );
   const [selectedQuantity, setSelectedQuantity] = useState<number>(1);
+  // issue #3281 — counts per option and the add-ons picked under each, set
+  // on the page; Reserve opens the cart with them (frozen per opening).
+  const [optionQuantities, setOptionQuantities] = useState<Record<string, number>>({});
+  const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
+  const [seededQuantities, setSeededQuantities] = useState<Record<string, number> | undefined>(undefined);
+  const [seededAddOns, setSeededAddOns] = useState<PageAddOnPicks | undefined>(undefined);
+  const experienceAddOnsSlot = useMemo(
+    () =>
+      publicAddOnsPickSlot({
+        picks: addOnPicks,
+        onPick: (ticketId, next) =>
+          setAddOnPicks((prev) => {
+            if (prev[ticketId] === next) return prev;
+            const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+            if (next === undefined || next.length === 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+        quantityOf: (ticketId) => optionQuantities[ticketId] ?? 0,
+        onQuantityChange: (ticketId, next) =>
+          setOptionQuantities((prev) => {
+            const out = { ...prev };
+            if (next <= 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+      }),
+    [addOnPicks, optionQuantities],
+  );
 
   // float→dock CTA visibility tracking (mirror the event screen 1:1).
   const [dockTopY, setDockTopY] = useState<number | null>(null);
@@ -643,6 +676,8 @@ export default function ConsumerExperienceDetailScreen({
       // these the consumer rendered the generic "Buy ticket" / "Get free ticket".
       buyVerb: "Reserve",
       freeVerb: "Reserve",
+      // issue #3281 — the lowest paid option, never "From Free" beside paid.
+      paidFloor: true,
     });
   }, [seed, tickets]);
 
@@ -650,6 +685,14 @@ export default function ConsumerExperienceDetailScreen({
   // (ORCH-1072 beginBooking, ported from EBES).
   const beginBooking = useCallback((): void => {
     if (tickets.length === 0) return;
+    // issue #3281 — the page's counts seed every chosen option (an open-daily
+    // party is chosen in its wizard instead); the add-ons ride either way.
+    const pageSeed: Record<string, number> = {};
+    for (const id of Object.keys(optionQuantities)) {
+      if ((optionQuantities[id] ?? 0) > 0) pageSeed[id] = optionQuantities[id];
+    }
+    setSeededQuantities(!openDaily && Object.keys(pageSeed).length > 0 ? pageSeed : undefined);
+    setSeededAddOns(addOnPicks);
     const sellable =
       tickets.find(
         (t) =>
@@ -684,7 +727,7 @@ export default function ConsumerExperienceDetailScreen({
       setSelectedEventDateId(null);
     }
     setCartVisible(true);
-  }, [tickets, bookableOccurrences, openDaily]);
+  }, [tickets, bookableOccurrences, openDaily, optionQuantities, addOnPicks]);
   const handleGuestSignIn = useCallback((): void => {
     setGuestSheetVisible(false);
     router.replace("/");
@@ -1233,69 +1276,9 @@ export default function ConsumerExperienceDetailScreen({
   // shared body's adaptive availability banner reads "Open daily" rather than
   // "{N} upcoming dates" with a past "Next" — the exact Seth-device symptom.
   offeringData.openDaily = openDaily;
-  // issue #3281 R2 — prefer fresh by-slug options when the public payload emits them.
-  if (
-    freshDetail !== null &&
-    Array.isArray(freshDetail.options) &&
-    freshDetail.options.length > 0
-  ) {
-    offeringData.options = freshDetail.options.map((opt) => ({
-      ticketTypeId: opt.ticketTypeId,
-      name: opt.name,
-      priceCents: opt.priceCents,
-      priceAllInCents: opt.priceAllInCents,
-      salePriceCents: opt.salePriceCents ?? null,
-      saleAllInCents: opt.saleAllInCents ?? null,
-      saleEndsAt: opt.saleEndsAt ?? null,
-      saleName: opt.saleName ?? null,
-      saleRemaining: opt.saleRemaining ?? null,
-      currency: opt.currency,
-      isFree: opt.isFree,
-      isUnlimited: opt.isUnlimited,
-      ticketsRemaining: opt.ticketsRemaining,
-      quantityTotal: opt.quantityTotal,
-      ...(opt.priceBasis !== undefined ? { priceBasis: opt.priceBasis } : {}),
-      ...(opt.blockMinutes !== undefined
-        ? { blockMinutes: opt.blockMinutes }
-        : {}),
-      ...(opt.minBlocks !== undefined ? { minBlocks: opt.minBlocks } : {}),
-      ...(opt.maxBlocks !== undefined ? { maxBlocks: opt.maxBlocks } : {}),
-      ...(opt.groupMax !== undefined ? { groupMax: opt.groupMax } : {}),
-    }));
-    if (freshDetail.ticket !== null) {
-      offeringData.ticket = {
-        ticketTypeId: freshDetail.ticket.ticketTypeId,
-        name: freshDetail.ticket.name,
-        priceCents: freshDetail.ticket.priceCents,
-        priceAllInCents: freshDetail.ticket.priceAllInCents,
-        salePriceCents: freshDetail.ticket.salePriceCents ?? null,
-        saleAllInCents: freshDetail.ticket.saleAllInCents ?? null,
-        saleEndsAt: freshDetail.ticket.saleEndsAt ?? null,
-        saleName: freshDetail.ticket.saleName ?? null,
-        saleRemaining: freshDetail.ticket.saleRemaining ?? null,
-        currency: freshDetail.ticket.currency,
-        isFree: freshDetail.ticket.isFree,
-        isUnlimited: freshDetail.ticket.isUnlimited,
-        ticketsRemaining: freshDetail.ticket.ticketsRemaining,
-        quantityTotal: freshDetail.ticket.quantityTotal,
-        ...(freshDetail.ticket.priceBasis !== undefined
-          ? { priceBasis: freshDetail.ticket.priceBasis }
-          : {}),
-        ...(freshDetail.ticket.blockMinutes !== undefined
-          ? { blockMinutes: freshDetail.ticket.blockMinutes }
-          : {}),
-        ...(freshDetail.ticket.minBlocks !== undefined
-          ? { minBlocks: freshDetail.ticket.minBlocks }
-          : {}),
-        ...(freshDetail.ticket.maxBlocks !== undefined
-          ? { maxBlocks: freshDetail.ticket.maxBlocks }
-          : {}),
-        ...(freshDetail.ticket.groupMax !== undefined
-          ? { groupMax: freshDetail.ticket.groupMax }
-          : {}),
-      };
-    }
-  }
+  // issue #3281 R2 — prefer fresh by-slug options when the public payload emits
+  // them; every option (and the one-ticket case) keeps its add-ons.
+  applyFreshExperienceOptions(offeringData, freshDetail);
   // issue #3281 R3 — merge spacing / notice / scope / stop offsets / seats from
   // the fresh by-slug detail (seed adapter does not carry these fields).
   if (freshDetail !== null) {
@@ -1548,7 +1531,8 @@ export default function ConsumerExperienceDetailScreen({
                 about/itinerary[shared StopSpine — per-stop VIDEO preserved]/map/
                 price). The DOCKED reserve bar rides as the LAST body child. */}
             <ExperienceOfferingBody
-              addOns={publicAddOnsSlot()}
+              addOns={experienceAddOnsSlot}
+              pickOnPage
               data={offeringData}
               brand={offeringBrand}
               palette={palette}
@@ -1683,6 +1667,8 @@ export default function ConsumerExperienceDetailScreen({
         fallbackCurrency={seed.currency}
         initialTicketTypeId={initialTicketTypeId}
         initialQuantity={selectedQuantity}
+        initialQuantities={seededQuantities}
+        initialAddOns={seededAddOns}
         buyerName={explorerCheckoutContact.normalized.name}
         buyerEmail={explorerCheckoutContact.normalized.email}
         buyerPhone={explorerCheckoutContact.normalized.phone}

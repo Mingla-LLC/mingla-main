@@ -56,10 +56,18 @@ import { BrandsYouFollowManageSheet } from "../components/profile/BrandsYouFollo
 import type { BrandFollowRow } from "../services/brandFollowsService";
 import { resolveExplorerPublicPath } from "../services/publicParityNativeAdapter";
 import { useExplorerBrandMessage } from "../components/brandEnquiry/useExplorerBrandMessage";
+import { useOpenInMingla } from "../components/InAppBrowserProvider";
+import {
+  BRAND_CUSTOM_LINK_TAPPED,
+  customLinkTapProps,
+  readCustomLinks,
+} from "@mingla/brand-rendering/customLinks";
 
 export default function ConsumerBrandProfileScreen(): React.ReactElement {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // #4737 — a brand's own links open in Mingla's in-app browser.
+  const inAppBrowser = useOpenInMingla();
   const params = useLocalSearchParams<{ slug: string | string[] }>();
   const slug = Array.isArray(params.slug) ? params.slug[0] : params.slug;
   const publicSlug = typeof slug === "string" ? slug : null;
@@ -387,6 +395,21 @@ export default function ConsumerBrandProfileScreen(): React.ReactElement {
           ) : null
         }
         callbacks={{
+          // #4737 — a tap on one of the brand's own links (About tab): counted
+          // once, then opened in the in-app browser at the exact url.
+          onOpenCustomLink: (link: { label: string; url: string }, position: number) => {
+            postHogService.capture(
+              BRAND_CUSTOM_LINK_TAPPED,
+              { ...customLinkTapProps({
+                brand: { id: detail.brand.id, slug: detail.brand.slug },
+                url: link.url,
+                position,
+                linkCount: readCustomLinks(detail.brand.links?.custom).length,
+                surface: "explorer",
+              }) },
+            );
+            inAppBrowser.open(link.url, link.label);
+          },
           // #4111 — desktop side-panel Message (wide layouts), only when the
           // brand takes messages.
           onMessage: brandMessage.available ? () => brandMessage.open() : undefined,

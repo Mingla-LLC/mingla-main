@@ -101,12 +101,28 @@ jest.mock("../../../hooks/useBrands", () => {
   return { brandKeys };
 });
 
+// #4736 rework 7 — the status answer can be held back ("no answer yet").
+let mockStatusAnswer: () => Promise<unknown> = () =>
+  Promise.resolve({ data: { changeable: true, reason: null }, error: null });
+jest.mock("../ChangeBankCountrySheet", () => {
+  const { View } = require("react-native");
+  return {
+    ChangeBankCountrySheet: (props: { from: string; to: string }) => (
+      <View testID="change-bank-country-sheet" accessibilityHint={`${props.from}->${props.to}`} />
+    ),
+  };
+});
 jest.mock("../../../services/supabase", () => ({
   supabase: {
     from: jest.fn(),
     functions: {
+      // [TEST-MOD-APPROVED #4736] — the screen also asks the server whether
+      // the bank country can change (read-only); that question is answered
+      // here and kept out of the mutation counts these tests pin.
       invoke: (name: string, options: { body: Record<string, unknown> }) =>
-        mockInvoke(name, options),
+        options?.body?.action === "country_change_status"
+          ? mockStatusAnswer()
+          : mockInvoke(name, options),
     },
     auth: {},
   },
@@ -356,6 +372,64 @@ describe("#3645 native rework — Back leaves, only the explicit choice clears, 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(requestsFor("clear_provider")).toEqual([]);
     expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  // [TEST-MOD-APPROVED #4736] rework 7 (P2-3): on a phone the Nigeria form's
+  // "choose a different country" never clears the provider, even before the
+  // server has answered; the list opens in change mode and a card-rail pick
+  // opens the confirm sheet (the server decides at change_country).
+  test("N2-phone: before any server answer, 'choose a different country' sends no clear_provider and a UK pick opens the sheet", async () => {
+    Object.defineProperty(require("react-native").Platform, "OS", { configurable: true, get: () => "ios" });
+    mockStatusAnswer = () => new Promise(() => undefined); // never answers
+    try {
+      tree = await mount(brandOf({ ...NIGERIA, paymentProvider: "paystack", payoutCountry: "NG" }));
+      await cancelForm(tree);
+      expect(requestsFor("clear_provider")).toEqual([]);
+      expect(count(tree, "paystack-view")).toBe(0);
+      expect(count(tree, "country-picker")).toBe(1);
+      await TestRenderer.act(async () => {
+        (only(tree as TestTree, "country-picker").props.onChange as (c: string) => void)("GB");
+      });
+      await flush();
+      expect(requestsFor("clear_provider")).toEqual([]);
+      expect(requestsFor("select_provider")).toEqual([]);
+      // The confirm sheet waits for the list's own sheet to close (a second
+      // modal presented during that dismissal never shows on iOS).
+      expect(count(tree as TestTree, "change-bank-country-sheet")).toBe(0);
+      await TestRenderer.act(async () => {
+        await new Promise<void>((r) => setTimeout(r, 450));
+      });
+      const sheet = only(tree, "change-bank-country-sheet");
+      expect(sheet.props.accessibilityHint).toBe("NG->GB");
+    } finally {
+      Object.defineProperty(require("react-native").Platform, "OS", { configurable: true, get: () => "web" });
+      mockStatusAnswer = () => Promise.resolve({ data: { changeable: true, reason: null }, error: null });
+    }
+  });
+
+  // #4736 pass 8 nit: picking the saved country again inside the 400 ms
+  // window cancels the pending confirm sheet.
+  test("N2-phone-cancel: a pick then the saved country inside the window opens no sheet", async () => {
+    Object.defineProperty(require("react-native").Platform, "OS", { configurable: true, get: () => "ios" });
+    mockStatusAnswer = () => new Promise(() => undefined);
+    try {
+      tree = await mount(brandOf({ ...NIGERIA, paymentProvider: "paystack", payoutCountry: "NG" }));
+      await cancelForm(tree);
+      const pick = (code: string) => (only(tree as TestTree, "country-picker").props.onChange as (c: string) => void)(code);
+      await TestRenderer.act(async () => { pick("GB"); });
+      await TestRenderer.act(async () => { pick("NG"); });
+      await TestRenderer.act(async () => {
+        await new Promise<void>((r) => setTimeout(r, 450));
+      });
+      expect(count(tree as TestTree, "change-bank-country-sheet")).toBe(0);
+      // Back to the list in change mode: no stale sheet for the abandoned pick.
+      if (count(tree as TestTree, "paystack-view") === 1) await cancelForm(tree as TestTree);
+      expect(count(tree as TestTree, "change-bank-country-sheet")).toBe(0);
+      expect(requestsFor("clear_provider")).toEqual([]);
+    } finally {
+      Object.defineProperty(require("react-native").Platform, "OS", { configurable: true, get: () => "web" });
+      mockStatusAnswer = () => Promise.resolve({ data: { changeable: true, reason: null }, error: null });
+    }
   });
 
   test("N2: the form's 'choose a different country' is what clears, then the picker returns", async () => {

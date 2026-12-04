@@ -444,7 +444,9 @@ describe("#2524 guard 4 — ceiling-locked", () => {
         // Seth raised common raw to 2,960,000 on 2026-12-02 (threshold
         // 2,948,000), and eager raw to 4,025,000 the same day (threshold
         // 4,000,000).
-        common: { raw: 2_948_000, brotli: 595_000 },
+        // REPOINTED by issue #3281 [TEST-MOD-APPROVED #3281]: ceiling 2,963,000
+        // on 2026-12-03 (threshold 2,951,000).
+        common: { raw: 2_951_000, brotli: 595_000 },
         eager: { raw: 4_000_000, brotli: 823_000 },
       },
     );
@@ -507,7 +509,8 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     };
     assert.equal(assessCeilingRunway(measured).ok, true);
     // REPOINTED by issue #4677 [TEST-MOD-APPROVED #4677]: ceiling 2,960,000 on 2026-12-02.
-    assert.equal(CEILING.common.raw - measured.common.raw, 29_685);
+    // REPOINTED by issue #3281 [TEST-MOD-APPROVED #3281]: ceiling 2,963,000 on 2026-12-03.
+    assert.equal(CEILING.common.raw - measured.common.raw, 32_685);
     assert.ok(CEILING.common.raw - measured.common.raw >= REFUSAL_RUNWAY.common);
   });
 
@@ -532,7 +535,7 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     assert.deepEqual(derived.runway, JSON.parse(JSON.stringify(REFUSAL_RUNWAY)));
 
     const drifted = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8")
-      .replace("raw: 2_960_000", "raw: 3_000_000");
+      .replace("raw: 2_963_000", "raw: 3_000_000");
     assert.throws(() => assertCeilingMirrorMatchesBudgetSource(drifted), (error) =>
       error instanceof AutomergeError && error.code === "MIRROR_DRIFTED");
   });
@@ -562,7 +565,7 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     // [TEST-MOD-APPROVED #3872] [TEST-MOD-APPROVED #4490]
     const source = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8");
     assert.match(source, /const PR_DELTA_ALLOWANCE = \{ common: 12_000, eager: 25_000 \};/);
-    assert.match(source, /common: \{ raw: 2_960_000, brotli: 607_000 \}/);
+    assert.match(source, /common: \{ raw: 2_963_000, brotli: 607_000 \}/);
     assert.match(source, /eager: \{ raw: 4_025_000, brotli: 848_000 \}/);
   });
 });

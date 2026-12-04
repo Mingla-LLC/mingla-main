@@ -5,12 +5,13 @@
  *
  * Replaces the Cycle 2 simulated state machine with the real flow:
  *  - Calls brand-stripe-onboard edge fn → Mingla-hosted onboarding URL
- *  - Opens URL via expo-web-browser.openAuthSessionAsync (system browser modal)
- *  - #4389 S-11: on iPhone/Android, when the server switch
- *    biz_native_connect_onboarding is on and the native module is linked, the
- *    secure setup opens as the NATIVE full-screen component instead
- *    (ConnectOnboardingNative). Flag off, module missing or a load error fall
- *    back to the browser sheet automatically.
+ *  - Host web assigns the Mingla-hosted onboarding page (same tab)
+ *  - #4389 S-11: on iPhone/Android the secure setup opens as the NATIVE
+ *    full-screen component (ConnectOnboardingNative) when the server switch
+ *    biz_native_connect_onboarding is on and the native module is linked.
+ *  - #4736: a phone NEVER opens a browser (I-4736-PHONE-NO-BROWSER-BANK).
+ *    Flag off, module missing, a load error or a timeout show the in-app
+ *    failure / paused state (ConnectSetupFailedState) and are reported.
  *  - On dismiss: refreshes status from server; transitions state machine
  *  - DELETED: long-press dev gesture (R-NEW-6 production back-door mitigation)
  *  - DELETED: 1.5s simulated delay (was fake)
@@ -73,7 +74,6 @@ import {
 // constant is what breaks the ORCH-1165 clearance invariant).
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as WebBrowser from "expo-web-browser";
 import * as Haptics from "expo-haptics";
 
 import {
@@ -164,7 +164,7 @@ import {
   buildAccountManagementWebReturnUrl,
   isSafeAccountManagementTargetUrl,
 } from "../../utils/accountManagementOpen";
-import { refreshBrandPaymentState } from "../../hooks/brandPaymentStateRefresh";
+import { refreshAfterBankCountryChange, refreshBrandPaymentState } from "../../hooks/brandPaymentStateRefresh";
 // #4389 S-11 — native secure setup behind the server kill switch.
 import {
   ConnectOnboardingNative,
@@ -174,11 +174,48 @@ import {
   decideBrandSetupExit,
   decideConnectOnboardingSurface,
   nativeConnectLoadErrorMessage,
+  secureSetupFailureReason,
+  unavailableSurfaceReason,
   type NativeConnectExit,
+  type SecureSetupFailureReason,
+  type SecureSetupSurface,
 } from "../stripe/nativeConnectOnboarding";
 import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
+// #4736 — phone-only pieces (the in-app failure state, Add bank through the
+// native payouts component, the bank country change), one module with an
+// inert web build so they stay out of the web boot chunk.
+import phoneBankSetup from "./phoneBankSetup";
+const {
+  BankCountryLockedNote,
+  ConnectSetupFailedState,
+  NativePayoutsFlow,
+  bankCountryChangeView,
+  loadChangeBankCountrySheet,
+  secureSetupT,
+  useBankCountryChangeStatus,
+} = phoneBankSetup;
+import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
+import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
+import { reportSecureSetupFailure } from "./brandSetupAnalytics";
+import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
+import { bankCountryChangeKeys } from "../../hooks/brandKeys";
+import type { BankCountryChangeView } from "../../hooks/useBankCountryChangeStatus";
+import { useNetInfoSafe } from "../../lib/netinfoSafe";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
+/** #4736 — the country list's sheet close (240 ms) plus margin. */
+export const COUNTRY_LIST_CLOSE_MS = 400;
+
+/** #4736 — what the phone shows instead of a browser. */
+interface SecureSetupFailure {
+  variant: "failed" | "paused" | "computer";
+  surface: SecureSetupSurface;
+  computerKind?: ComputerStopGapKind;
+}
+
+/** "flag_off" and a missing module are a pause, not something Try again fixes. */
+const failureVariantForReason = (reason: SecureSetupFailureReason): "failed" | "paused" =>
+  reason === "flag_off" || reason === "native_unavailable" ? "paused" : "failed";
 // #3645 — there is NO default country. Bank setup opens on the country the
 // host chose (see `resolveBankSetupSeedCountry`) or on nothing at all.
 // orch-strict-grep-allow stripe-country-out-of-scope — Nigeria is the Paystack rail, deliberately outside the Stripe allowlist.
@@ -358,9 +395,16 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     clientSecret: string;
     onboardingUrl: string;
   } | null>(null);
-  // Set once the native screen reported a load error: this screen then uses the
-  // browser sheet until it is left.
+  // Set once the native screen reported a load error; cleared by Try again,
+  // which mints a fresh session (#4736: never a browser on a phone).
   const nativeLoadFailedRef = useRef(false);
+  // #4736 — the in-app failure / paused / computer state, and its reporting facts.
+  const [secureSetupFailure, setSecureSetupFailure] = useState<SecureSetupFailure | null>(null);
+  const failureAttemptRef = useRef(0);
+  const netInfo = useNetInfoSafe();
+  const offlineRef = useRef(false);
+  offlineRef.current = netInfo?.isConnected === false || netInfo?.isInternetReachable === false;
+  const nativeOpenedAtRef = useRef<number | null>(null);
   const initialCountryRail = resolveBankConnectRailForCountry(initialCountry);
   const chosenCountryHint =
     initialCountryRail !== null && initialCountryRail.provider === "stripe"
@@ -486,7 +530,62 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   const [reopenPickerOnReturn, setReopenPickerOnReturn] = useState(
     countryChoiceRequested,
   );
+  // #4736 S4 — "Change" on the saved country (phones): the list opens, and a
+  // different pick goes through the confirm sheet (change_country) instead of
+  // being applied here.
+  const [changingCountry, setChangingCountry] = useState(false);
+  const changingCountryRef = useRef(false);
+  changingCountryRef.current = changingCountry;
+  const [countryChangeTo, setCountryChangeTo] = useState<string | null>(null);
+  const [nigeriaChangeLocked, setNigeriaChangeLocked] = useState(false);
+  // The country the change starts from: the saved one (Payments Change), or
+  // Nigeria when the host leaves the Nigeria form (rework 4, P2-3).
+  const [changeFrom, setChangeFrom] = useState<string | null>(null);
+  const savedPayoutCountry = changeFrom ?? brand?.payoutCountry ?? null;
+  const interceptCountryChangeRef = useRef((countryCode: string): boolean => {
+    void countryCode;
+    return false;
+  });
+  // #4736 rework 7 — the pick arrives while the country list's own sheet is
+  // still closing. On iOS a second modal presented during that dismissal never
+  // shows, so the pick looked ignored (the country stayed). The confirm sheet
+  // opens once the list has closed.
+  const pendingSheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => (): void => {
+      if (pendingSheetTimer.current !== null) clearTimeout(pendingSheetTimer.current);
+    },
+    [],
+  );
+  // #4736 pass 8 — leaving change mode (or picking the saved country again)
+  // inside the 400 ms window cancels the pending confirm sheet.
+  const cancelPendingSheet = (): void => {
+    if (pendingSheetTimer.current !== null) {
+      clearTimeout(pendingSheetTimer.current);
+      pendingSheetTimer.current = null;
+    }
+  };
+  useEffect(() => {
+    if (!changingCountry) cancelPendingSheet();
+  }, [changingCountry]);
+  interceptCountryChangeRef.current = (countryCode: string): boolean => {
+    if (Platform.OS === "web" || !changingCountryRef.current) {
+      cancelPendingSheet();
+      return false;
+    }
+    if (savedPayoutCountry === null || countryCode === savedPayoutCountry) {
+      cancelPendingSheet();
+      return false;
+    }
+    cancelPendingSheet();
+    pendingSheetTimer.current = setTimeout(() => {
+      pendingSheetTimer.current = null;
+      setCountryChangeTo(countryCode);
+    }, COUNTRY_LIST_CLOSE_MS);
+    return true;
+  };
   const handleCountryChange = useCallback((countryCode: string): void => {
+    if (interceptCountryChangeRef.current(countryCode)) return;
     setReopenPickerOnReturn(false);
     countryTouchedRef.current = true;
     setCountryTouched(true);
@@ -521,7 +620,11 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     setSelectedCountry(countryCode);
   }, [brand?.id, selectPaystackProvider]);
 
-  const savedStripeCountry = statusQuery.data?.country ?? null;
+  // #4736 rework 4 (P2-2) — a detached (or Mingla-deleted) account's country
+  // is history, never the brand's: after a country change it must not seed
+  // the row or "heal" the saved country back.
+  const savedStripeCountry =
+    statusQuery.data?.detached_at == null ? statusQuery.data?.country ?? null : null;
   // #3645 — the remembered pick is never authoritative over a real account:
   // once the account's country is known, a different remembered one is
   // corrected (fire-and-forget).
@@ -589,8 +692,20 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // setup, locked once a payment account exists). With one saved, the row is a
   // read-only summary, never the picker — unless the host came here to choose
   // a different country.
+  // #4736 rework 4 (P1-1) — Change / locked follow the server's one rule.
+  // Asked only while a saved country is on screen: the saved-country card
+  // (idle, card rail) or the Nigeria form, whose "Choose a different
+  // country" follows the same answer (rework 5).
+  const countryChangeQuery = useBankCountryChangeStatus(
+    brand?.id ?? null,
+    Platform.OS !== "web" &&
+      brand?.payoutCountry != null &&
+      (paystackSelected ||
+        (!countryChoiceRequested && selectedCountry !== null && viewState === "idle")),
+  );
+  const bankCountryChange: BankCountryChangeView = bankCountryChangeView(countryChangeQuery.data);
   const countryFixed =
-    brand?.payoutCountry != null && !countryChoiceRequested && selectedCountry !== null;
+    brand?.payoutCountry != null && !countryChoiceRequested && !changingCountry && selectedCountry !== null;
   const fixedCountryOption = countryFixed ? payoutCountryOption(selectedCountry) : null;
   // #4389 — from setup the intro is skipped once: the secure setup starts by
   // itself when the country is known and the terms are accepted.
@@ -827,46 +942,35 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     [queryClient, statusQuery],
   );
 
-  const openBrowserSheetAndSettle = useCallback(
-    async (brandId: string, onboardingUrl: string): Promise<void> => {
-      const browserResult = await WebBrowser.openAuthSessionAsync(
-        onboardingUrl,
-        RETURN_DEEP_LINK,
-      );
-      // Brand setup owns the way out of the browser sheet too (same rule as
-      // the native screen).
-      if (onNativeExit !== undefined) {
-        onNativeExit(await decideSetupExit(brandId));
-        return;
-      }
-      const outcome = await settleOutcome(brandId);
-
-      if (browserResult.type === "success") {
-        applyOnboardingOutcome(outcome);
-      } else if (
-        browserResult.type === "cancel" ||
-        browserResult.type === "dismiss"
-      ) {
-        // Dismissed browser windows can still complete Stripe steps. Trust the
-        // bounded settlement if Stripe now reports a real account state.
-        if (outcome !== "session-expired") {
-          applyOnboardingOutcome(outcome);
-        } else {
-          setViewState("cancelled");
-          fireHaptic("warning");
-          announceForAccessibility(
-            "Onboarding cancelled. Your progress is saved.",
-          );
-        }
-      } else {
-        applyOnboardingOutcome("session-expired");
-      }
+  // #4736 — report once and show the in-app state; a phone never opens a browser.
+  const showSecureSetupFailure = useCallback(
+    (reason: SecureSetupFailureReason, failure: SecureSetupFailure): void => {
+      failureAttemptRef.current += 1;
+      const openedAt = nativeOpenedAtRef.current;
+      nativeOpenedAtRef.current = null;
+      reportSecureSetupFailure({
+        surface: failure.surface,
+        reason,
+        platform: Platform.OS,
+        brandId: brand?.id ?? null,
+        secondsFromOpen: openedAt === null ? null : (Date.now() - openedAt) / 1000,
+        attempt: failureAttemptRef.current,
+      });
+      setSecureSetupFailure(failure);
+      setViewState("idle");
+      fireHaptic("warning");
     },
-    [applyOnboardingOutcome, decideSetupExit, onNativeExit, settleOutcome],
+    [brand?.id],
   );
 
   const handleStart = useCallback(async (): Promise<void> => {
     if (brand === null || selectedCountry === null || startInProgressRef.current) {
+      return;
+    }
+    // #4736 rework 4 (P2-1) — offline on a phone: our own failure state at
+    // once, never the web view's raw "net::ERR_INTERNET_DISCONNECTED" page.
+    if (Platform.OS !== "web" && offlineRef.current) {
+      showSecureSetupFailure("offline", { variant: "failed", surface: "onboarding" });
       return;
     }
     startInProgressRef.current = true;
@@ -916,14 +1020,17 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
 
       // #4389 S-11 — native secure setup when the server switch is on, the
       // native module is linked and it has not failed to load on this screen.
-      const surface = decideConnectOnboardingSurface({
+      // #4736 — every other phone case is the in-app failure / paused state.
+      const surfaceInput = {
         os: Platform.OS,
         flagLive: nativeConnect.flagLive,
         devForce: nativeConnect.devForce,
         moduleAvailable: isNativeConnectModuleAvailable(),
         loadFailed: nativeLoadFailedRef.current,
-      });
+      };
+      const surface = decideConnectOnboardingSurface(surfaceInput);
       if (surface === "native") {
+        nativeOpenedAtRef.current = Date.now();
         setNativeSession({
           brandId: brand.id,
           clientSecret: result.client_secret,
@@ -931,8 +1038,8 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
         });
         return;
       }
-
-      await openBrowserSheetAndSettle(brand.id, result.onboarding_url);
+      const reason = unavailableSurfaceReason(surfaceInput);
+      showSecureSetupFailure(reason, { variant: failureVariantForReason(reason), surface: "onboarding" });
     } catch (err) {
       // #4677 A — one wording owner: never a server code on screen.
       const message = describeUserFacingError(err, {
@@ -995,9 +1102,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     nativeConnect.devForce,
     nativeConnect.flagLive,
     onboardMutation,
-    openBrowserSheetAndSettle,
     returnPath,
     selectedCountry,
+    showSecureSetupFailure,
   ]);
 
   useEffect(() => {
@@ -1040,30 +1147,28 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     }
   }, [applyOnboardingOutcome, decideSetupExit, nativeSession, onNativeExit, settleOutcome]);
 
-  // #4389 S-11 — the native screen failed to load: fall back to the browser
-  // sheet with the same setup link, automatically.
+  // #4389 S-11 / #4736 — the native screen failed to load (SDK error, timeout
+  // or unsafe settings): the host stays in the app on the failure state, and
+  // it is reported. Never a browser.
   const handleNativeLoadError = useCallback((event: unknown): void => {
     const session = nativeSession;
-    console.warn("[BrandOnboardView] native secure setup failed to load; using the browser sheet", {
-      brandId: session?.brandId ?? null,
+    console.warn("[BrandOnboardView] native secure setup failed to load", {
       reason: nativeConnectLoadErrorMessage(event),
     });
     nativeLoadFailedRef.current = true;
     setNativeSession(null);
     if (session === null) return;
-    void openBrowserSheetAndSettle(session.brandId, session.onboardingUrl).catch(
-      (err: unknown) => {
-        const message = describeUserFacingError(err, {
-          screen: "brand_payments_onboard_browser",
-          fallback: "Onboarding failed. Tap try again.",
-        });
-        setViewState("failed-network");
-        setErrorMessage(message);
-        fireHaptic("error");
-        announceForAccessibility("Onboarding failed. Tap try again.");
-      },
-    );
-  }, [nativeSession, openBrowserSheetAndSettle]);
+    const reason = secureSetupFailureReason(event);
+    showSecureSetupFailure(reason, { variant: failureVariantForReason(reason), surface: "onboarding" });
+  }, [nativeSession, showSecureSetupFailure]);
+
+  // #4736 — Try again mints a fresh session and opens the native screen again.
+  const handleSecureSetupRetry = useCallback((): void => {
+    nativeLoadFailedRef.current = false;
+    setSecureSetupFailure(null);
+    setErrorMessage(null);
+    void handleStart();
+  }, [handleStart]);
 
   const handleNativeStepChange = useCallback((step: string): void => {
     console.info("[BrandOnboardView] native secure setup step", {
@@ -1100,12 +1205,26 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // ANY reason: the request, or the browser refusing to open the window (a
   // popup blocker refuses a window opened after a request). Never silent.
   const [addBankFailed, setAddBankFailed] = useState(false);
+  const [payoutsOpen, setPayoutsOpen] = useState(false);
+  const mintPayoutsSecret = useCallback(async (): Promise<string> => {
+    if (brand === null) throw new Error("brand_missing");
+    return (await fetchBrandStripeAccountSession(brand.id, "payouts")).clientSecret;
+  }, [brand]);
+  const handlePayoutsClose = useCallback((): void => {
+    setPayoutsOpen(false);
+    void statusQuery.refetch();
+  }, [statusQuery]);
   const handleAddBank = useCallback(async (): Promise<void> => {
     if (brand === null || accountSession.isPending) return;
     setAddBankFailed(false);
+    if (Platform.OS !== "web") {
+      // #4736 (OD-1 b) — a phone adds the bank in the native payouts
+      // component inside the app (NativePayoutsFlow mints the session).
+      setPayoutsOpen(true);
+      return;
+    }
     try {
       // #3645 — HTTPS Host web: same-tab assign + return URL (popup-safe).
-      // Native / non-HTTPS keep openAuthSessionAsync + deep link.
       const webReturnUrl =
         typeof window !== "undefined"
           ? buildAccountManagementWebReturnUrl(window.location.origin, brand.id)
@@ -1129,18 +1248,15 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
         window.location.assign(result.targetUrl);
         return;
       }
-      const result = await accountSession.mutateAsync({
-        brandId: brand.id,
-        surface: "account_management",
-      });
-      await WebBrowser.openAuthSessionAsync(result.targetUrl, RETURN_DEEP_LINK);
-      await statusQuery.refetch();
+      // Host web over plain HTTP (local preview only) has no hosted return:
+      // a visible failure, never a dead tap (#4736 removed the pop-up here).
+      throw new Error("Bank setup requires a secure HTTPS page.");
     } catch {
       setAddBankFailed(true);
       fireHaptic("error");
       announceForAccessibility(ADD_BANK_OPEN_FAILED_COPY);
     }
-  }, [accountSession, brand, statusQuery]);
+  }, [accountSession, brand]);
 
   const handleSupport = useCallback((): void => {
     void Linking.openURL(SUPPORT_MAILTO);
@@ -1237,9 +1353,35 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     // the picker comes back once the server has confirmed, and a failed clear
     // is shown while Back still works.
     const backToPicker = onCancel;
+    // #4736 rework 4 (P2-3) — on a phone, leaving Nigeria for a card-rail
+    // country goes through the same confirm sheet and change_country as every
+    // other change (no clear-provider write): the list opens in change mode.
+    const startNigeriaCountryChange = (): void => {
+      countryTouchedRef.current = true;
+      setCountryTouched(true);
+      setChangeFrom(NIGERIA_COUNTRY);
+      setChangingCountry(true);
+      setReopenPickerOnReturn(true);
+      setSelectFailure(null);
+      setPaystackSelected(false);
+      setSelectedCountry(null);
+    };
     const chooseDifferentCountry = (): void => {
       if (railSwitchInFlightRef.current) return;
       setErrorMessage(null);
+      // #4736 rework 7 (P2-3) — on a phone this NEVER falls through to the
+      // clear-provider path. A lock (the server said false) shows the locked
+      // note; anything else — changeable, could not check, or no answer yet —
+      // opens the list in change mode, so the confirm sheet appears and the
+      // server decides at change_country.
+      if (Platform.OS !== "web") {
+        if (countryChangeQuery.data?.changeable === false && bankCountryChange === "locked") {
+          setNigeriaChangeLocked(true);
+          return;
+        }
+        startNigeriaCountryChange();
+        return;
+      }
       railSwitchInFlightRef.current = true;
       clearPaystackProvider.mutate(brand.id)
         .then(() => {
@@ -1339,6 +1481,8 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               />
             </View>
           ) : (
+            <>
+            {nigeriaChangeLocked ? <BankCountryLockedNote onSupport={handleSupport} /> : null}
             <BrandPaystackOnboardView
               brandId={brand.id}
               brandName={brand.displayName}
@@ -1348,8 +1492,43 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               // #4389 — from setup: the form alone (the country was chosen at
               // its own step, so no "Choose a different country" either).
               hideIntro={fromSetup}
+              // #4736 S4 — from setup too, a phone can go back and choose a
+              // different country (until a bank is attached).
+              showChooseCountry={Platform.OS !== "web"}
             />
+            </>
           )}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // #4736 S4 — the confirm sheet module loads only when a change is confirmed.
+  const ChangeSheet =
+    Platform.OS !== "web" && countryChangeTo !== null ? loadChangeBankCountrySheet() : null;
+
+  // #4736 — phones only: the in-app failure / paused / computer state.
+  if (secureSetupFailure !== null && Platform.OS !== "web") {
+    return (
+      <View style={styles.host}>
+        {renderTopBar({ onBack: onCancel, backLabel: "Back" })}
+        <ScrollView
+          style={styles.bodyScroll}
+          contentContainerStyle={[
+            styles.body,
+            { paddingBottom: Math.max(insets.bottom, space[6]) },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <ConnectSetupFailedState
+            variant={secureSetupFailure.variant}
+            surface={secureSetupFailure.surface}
+            computerKind={secureSetupFailure.computerKind}
+            attempt={failureAttemptRef.current}
+            onRetry={secureSetupFailure.variant === "failed" ? handleSecureSetupRetry : undefined}
+            onBack={secureSetupFailure.variant === "computer" ? handleDone : onCancel}
+            onSupport={handleSupport}
+          />
         </ScrollView>
       </View>
     );
@@ -1358,6 +1537,60 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   return (
     <View style={styles.host}>
       {renderTopBar()}
+
+      {/* #4736 S4 — confirm a bank country change (phones). */}
+      {ChangeSheet !== null && savedPayoutCountry !== null && countryChangeTo !== null ? (
+        <ChangeSheet
+          visible
+          from={savedPayoutCountry}
+          to={countryChangeTo}
+          change={async (to) => {
+            const { changeBrandPayoutCountry } = await import("../../services/brandSetupService");
+            return changeBrandPayoutCountry(brand.id, to);
+          }}
+          onClose={(): void => setCountryChangeTo(null)}
+          onRefused={(): void => {
+            setChangingCountry(false);
+            setChangeFrom(null);
+            void queryClient.invalidateQueries({ queryKey: bankCountryChangeKeys.all });
+            invalidateBrand(queryClient, brand.id);
+            void statusQuery.refetch();
+          }}
+          onDone={(to): void => {
+            setCountryChangeTo(null);
+            setChangingCountry(false);
+            setChangeFrom(null);
+            // #4736 P3 — brand, payout screen (currency), status, can-change.
+            refreshAfterBankCountryChange(queryClient, brand.id);
+            setReopenPickerOnReturn(false);
+            countryTouchedRef.current = true;
+            setCountryTouched(true);
+            if (to === NIGERIA_COUNTRY) {
+              setPaystackSelected(true);
+            } else {
+              setPaystackSelected(false);
+              setSelectedCountry(to);
+            }
+            void statusQuery.refetch();
+            announceForAccessibility(secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }));
+          }}
+          onSupport={handleSupport}
+        />
+      ) : null}
+
+      {/* #4736 (OD-1 b) — Add bank on a phone, inside the app. */}
+      {Platform.OS !== "web" ? (
+        <NativePayoutsFlow
+          open={payoutsOpen}
+          title={secureSetupT("secureSetup.payoutsTitle.bank")}
+          surface="account_management"
+          brandId={brand.id}
+          mintSecret={mintPayoutsSecret}
+          native={nativeConnect}
+          onClose={handlePayoutsClose}
+          onSupport={handleSupport}
+        />
+      ) : null}
 
       {/* #4389 S-11 — the native secure setup, full screen over this route. */}
       {nativeSession !== null ? (
@@ -1563,11 +1796,31 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               <View style={styles.prereqCard}>
                 {fixedCountryOption !== null ? (
                   // #4389 — the saved bank country, read-only.
+                  <>
                   <GlassCard variant="base" padding={space[4]}>
-                    <Text style={styles.countrySummary} testID="onboard-country-summary">
-                      {`${flagEmoji(fixedCountryOption.country)} ${fixedCountryOption.name} · ${fixedCountryOption.currency}`}
-                    </Text>
+                    <View style={styles.countrySummaryRow}>
+                      <Text style={styles.countrySummary} testID="onboard-country-summary">
+                        {`${flagEmoji(fixedCountryOption.country)} ${fixedCountryOption.name} · ${fixedCountryOption.currency}`}
+                      </Text>
+                      {Platform.OS !== "web" && bankCountryChange === "change" ? (
+                        <Button
+                          label={secureSetupT("countryChange.change")}
+                          onPress={(): void => {
+                            setChangingCountry(true);
+                            setReopenPickerOnReturn(true);
+                          }}
+                          variant="ghost"
+                          size="sm"
+                          accessibilityLabel={secureSetupT("countryChange.changeA11y", { country: fixedCountryOption.name })}
+                          testID="onboard-change-country"
+                        />
+                      ) : null}
+                    </View>
                   </GlassCard>
+                  {Platform.OS !== "web" && bankCountryChange === "locked" ? (
+                    <BankCountryLockedNote onSupport={handleSupport} />
+                  ) : null}
+                  </>
                 ) : (
                   <BrandStripeCountryPicker
                     value={selectedCountry}
@@ -1660,7 +1913,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
             <View style={styles.stateBlock}>
               <Spinner size={48} color={color.text1} />
               <Text style={styles.stateTitle}>
-                {nativeSession !== null
+                {nativeSession !== null || Platform.OS !== "web"
                   ? "Finish secure setup"
                   : "Complete onboarding in the browser"}
               </Text>
@@ -2081,7 +2334,14 @@ const styles = StyleSheet.create({
     marginTop: space[4],
     width: "100%",
   },
+  countrySummaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space[3],
+  },
   countrySummary: {
+    flexShrink: 1,
     fontSize: type.body.fontSize,
     lineHeight: type.body.lineHeight,
     fontWeight: "600",

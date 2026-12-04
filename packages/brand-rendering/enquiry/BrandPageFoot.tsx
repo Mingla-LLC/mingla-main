@@ -307,8 +307,10 @@ export const BrandPageFoot = forwardRef<BrandPageFootHandle, BrandPageFootProps>
             testID={`${testID}-message-button`}
             style={({ pressed }) => [styles.lineBtn, { borderWidth: 1, borderColor: neutralControl(palette) }, pressed && styles.pressed]}
           >
-            <Text numberOfLines={2} style={[styles.lineLabel, { color: palette.primaryText }]}>
-              {`Message ${brandName}`}
+            {/* #4737 (Seth, 3 Dec 2026): the label is just "Message", always one
+                line; the accessibility label above keeps the brand name. */}
+            <Text numberOfLines={1} style={[styles.lineLabel, { color: palette.primaryText }]}>
+              Message
             </Text>
           </Pressable>
         </View>

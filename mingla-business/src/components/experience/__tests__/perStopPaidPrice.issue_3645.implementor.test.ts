@@ -42,7 +42,9 @@ describe("issue #3645 2A — per-stop total in minor units", () => {
     const src = fs.readFileSync(path.join(__dirname, "../ExperienceCreatorWizard.tsx"), "utf8");
     const rule = src.slice(src.indexOf("const pricingValid = useMemo"), src.indexOf("}, [", src.indexOf("const pricingValid = useMemo")));
     expect(rule).toMatch(/if \(isFree\) return true;/);
-    expect(rule).toMatch(/if \(pricingMode === "whole"\) return paidPriceHasMinorUnits\(resolvedTotalMajor\);/);
+    // issue #3281 — whole price checks every option in any order (a free first
+    // option beside a paid one is valid; was the first option's amount only).
+    expect(rule).toMatch(/if \(pricingMode === "whole"\) return wholePriceOptionsValid\(priceOptions\);/);
     expect(rule).toMatch(/stops\.every\(\(s\) => stopPriceEntryIsValid\(s\.priceMajor\)\) &&\s*perStopTotalMinor\(stops\) > 0/);
     // The payload sends each stop exactly the way perStopTotalMinor counts it,
     // and a free experience sends every stop price as 0 (create/publish and live save).

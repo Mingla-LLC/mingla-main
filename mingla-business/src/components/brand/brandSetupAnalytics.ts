@@ -7,6 +7,11 @@
  * module does not pull the AppsFlyer and Supabase clients in with it.
  */
 
+import type { SecureSetupFailureReport } from "./secureSetupFailureReportType";
+import { sendSecureSetupFailureReport } from "./secureSetupFailureReport";
+
+export type { SecureSetupFailureReport };
+
 export const BRAND_SETUP_EVENTS = [
   "brand_setup_step_viewed",
   "brand_setup_step_completed",
@@ -22,6 +27,8 @@ export const BRAND_SETUP_EVENTS = [
   "ari_brand_switched",
   "door_sale_completed",
   "door_mode_opened",
+  // #4736 — the phone could not open secure setup (reportSecureSetupFailure).
+  "brand_setup_secure_setup_failed",
 ] as const;
 
 export type BrandSetupEvent = (typeof BRAND_SETUP_EVENTS)[number];
@@ -44,4 +51,10 @@ export function trackBrandSetup(event: BrandSetupEvent, props: Record<string, Va
   void import("../../services/appsFlyerService")
     .then(({ logAppsFlyerEvent }) => logAppsFlyerEvent(event, clean))
     .catch((error: unknown) => console.warn("[brandSetupAnalytics] event failed", event, error));
+}
+
+export function reportSecureSetupFailure(report: SecureSetupFailureReport): void {
+  // #4736 — the sender is a phone-only module (web has an inert one), so the
+  // update runtime and the report body stay out of the web boot chunk.
+  sendSecureSetupFailureReport(report, trackBrandSetup);
 }

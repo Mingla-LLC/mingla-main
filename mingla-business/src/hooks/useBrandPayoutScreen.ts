@@ -5,8 +5,10 @@ import {
   type BrandPayoutScreenDTO,
 } from "../utils/payoutScreen";
 
-export const brandPayoutScreenKey = (brandId: string) =>
-  ["brand", brandId, "payout-screen"] as const;
+import { brandKeys } from "./brandKeys";
+
+/** #4736 — the key lives in brandKeys (one key per entity); kept for callers. */
+export const brandPayoutScreenKey = (brandId: string) => brandKeys.payoutScreen(brandId);
 
 export function useBrandPayoutScreen(
   brandId: string | null,

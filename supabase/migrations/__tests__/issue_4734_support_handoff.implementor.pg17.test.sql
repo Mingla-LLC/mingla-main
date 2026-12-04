@@ -4,7 +4,7 @@
 -- MINGLA-INVARIANT: I-4734-SEND-KEYS-PRIVATE | issue #4734 | issue_4734_support_send_keys has RLS on, no anon or authenticated privilege, is not in any publication, and the three #4734 functions are service role only (T-AUTH here).
 --
 -- Issue #4734 (server) -- implementor suite for
--- 20290101044734_issue_4734_support_handoff_and_send_keys.sql on the fully
+-- 20290101124734_issue_4734_support_handoff_and_send_keys.sql on the fully
 -- replayed PG17 schema.
 --
 --   Part 1 (two sessions, dblink): fixtures are committed so a second

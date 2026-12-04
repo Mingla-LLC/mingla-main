@@ -35,6 +35,8 @@ interface CapturedMutation {
   onError?: (error: unknown) => void;
 }
 let mockCaptured: CapturedMutation[] = [];
+// What each `mutate` call was given (the save passes Save's committed list).
+let mockMutateCalls: { options: CapturedMutation; variables: unknown }[] = [];
 let mockSaveError: Error | null = null;
 // A one-entry query cache: what the list (and the next open) reads.
 let mockCache: unknown;
@@ -51,7 +53,9 @@ jest.mock("@tanstack/react-query", () => ({
     // The save (the only one with onMutate) can be put in a failed state.
     const error = typeof options.onMutate === "function" ? mockSaveError : null;
     return {
-      mutate: jest.fn(),
+      mutate: jest.fn((variables?: unknown) => {
+        mockMutateCalls.push({ options, variables });
+      }),
       mutateAsync: jest.fn(),
       isPending: false,
       isError: error !== null,
@@ -192,6 +196,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { OfferingEditor, StayInventoryManager } from "../StayInventoryManager";
 import { stayOfferingDraftKey } from "../stayOfferingDraft";
+import { ChipInput } from "../../ui/ChipInput";
+import { NameBuilder } from "../../ui/NameBuilder";
 import { clearStayOfferingDraftsFromDevice } from "../../../utils/clearStayOfferingDrafts";
 import { noteStayDraftWipe } from "../../../utils/stayOfferingDraftStorageKey";
 
@@ -396,6 +402,7 @@ beforeEach(async () => {
   onClose.mockReset();
   onDirtyChange.mockReset();
   mockCreateOffering.mockReset();
+  mockMutateCalls = [];
 });
 
 describe("#4718 the editor keeps what the host typed", () => {
@@ -1257,6 +1264,466 @@ describe("#4718 a deliberate close ends the draft", () => {
     await settle();
     expect(byTestId(tree, "stay-offering-name")).toBeUndefined();
     expect(await stored(NEW_KEY)).toBeNull();
+    await unmount(tree);
+  });
+});
+
+describe("#4718 half-typed text the host has not added yet", () => {
+  async function keyPress(tree: RenderTree, testID: string, key: string): Promise<void> {
+    const node = nodes(tree).find(
+      (candidate) =>
+        candidate.props?.testID === testID && typeof candidate.props?.onKeyPress === "function",
+    );
+    expect(node).toBeDefined();
+    await TestRenderer.act(() => {
+      ((node as RenderTreeNode).props.onKeyPress as (e: unknown) => void)({
+        nativeEvent: { key },
+      });
+    });
+  }
+  async function submit(tree: RenderTree, testID: string): Promise<void> {
+    const node = nodes(tree).find(
+      (candidate) =>
+        candidate.props?.testID === testID &&
+        typeof candidate.props?.onSubmitEditing === "function",
+    );
+    expect(node).toBeDefined();
+    await TestRenderer.act(() => {
+      ((node as RenderTreeNode).props.onSubmitEditing as () => void)();
+    });
+  }
+  const pendingOf = async (key: string): Promise<Record<string, unknown>> =>
+    ((await stored(key))?.fields as Record<string, unknown>).pending as Record<string, unknown>;
+
+  it("an amenity typed but not added survives a resize remount, as text, not a chip", async () => {
+    mockIsWideDesktop = true;
+    const wide = await mount(editor());
+    await type(wide, "stay-offering-name", "Spa room");
+    await type(wide, "stay-offering-amenities", "Sau");
+    await settle();
+    expect(await pendingOf(NEW_KEY)).toMatchObject({ amenity: "Sau" });
+    await unmount(wide);
+    mockIsWideDesktop = false;
+    const narrow = await mount(editor());
+    await settle();
+    expect(input(narrow, "stay-offering-amenities").props.value).toBe("Sau");
+    expect(byTestId(narrow, "stay-offering-amenities-chip-Sau")).toBeUndefined();
+    await unmount(narrow);
+  });
+
+  it("room names typed in the builder (one name and the pattern) survive a remount", async () => {
+    const first = await mount(editor());
+    await type(first, "stay-offering-name", "Suite");
+    await press(first, "stay-units-named");
+    await type(first, "stay-unit-names", "Room 7");
+    await type(first, "stay-unit-names-prefix", "Suite");
+    await type(first, "stay-unit-names-from", "1");
+    await type(first, "stay-unit-names-to", "9");
+    await settle();
+    await unmount(first);
+    const second = await mount(editor());
+    await settle();
+    expect(input(second, "stay-unit-names").props.value).toBe("Room 7");
+    expect(input(second, "stay-unit-names-prefix").props.value).toBe("Suite");
+    expect(input(second, "stay-unit-names-from").props.value).toBe("1");
+    expect(input(second, "stay-unit-names-to").props.value).toBe("9");
+    expect(text(second)).toContain("Suite 1");
+    // Typed, not added: no name was created from it.
+    expect(byTestId(second, "stay-unit-names-chip-Room 7")).toBeUndefined();
+    await unmount(second);
+  });
+
+  it("the untouched prefix shows its default, and the host can clear it", async () => {
+    const tree = await mount(editor());
+    await press(tree, "stay-units-named");
+    expect(input(tree, "stay-unit-names-prefix").props.value).toBe("Room");
+    await type(tree, "stay-unit-names-from", "101");
+    await type(tree, "stay-unit-names-to", "102");
+    expect(text(tree)).toContain("Room 101");
+    await type(tree, "stay-unit-names-prefix", "");
+    // Cleared stays cleared: it never snaps back to "Room".
+    expect(input(tree, "stay-unit-names-prefix").props.value).toBe("");
+    await unmount(tree);
+  });
+
+  it("Backspace pulls a saved amenity back into the box; a remount keeps it there, never twice", async () => {
+    const first = await mount(editor(EXISTING_ROOM));
+    await settle();
+    expect(byTestId(first, "stay-offering-amenities-chip-Wi-Fi")).toBeDefined();
+    await keyPress(first, "stay-offering-amenities", "Backspace");
+    await settle();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect((await stored(ROOM_KEY))?.fields).toMatchObject({
+      amenities: [],
+      pending: expect.objectContaining({ amenity: "Wi-Fi" }),
+    });
+    await unmount(first);
+    const second = await mount(editor(EXISTING_ROOM));
+    await settle();
+    expect(input(second, "stay-offering-amenities").props.value).toBe("Wi-Fi");
+    expect(byTestId(second, "stay-offering-amenities-chip-Wi-Fi")).toBeUndefined();
+    await unmount(second);
+  });
+
+  it("Save adds a half-typed amenity, so a pulled-back one is never deleted", async () => {
+    mockUpdateOffering.mockResolvedValue(landed(6));
+    mockCache = snapshot(5);
+    const tree = await mount(editor(EXISTING_ROOM));
+    await settle();
+    await keyPress(tree, "stay-offering-amenities", "Backspace");
+    await type(tree, "stay-offering-amenities", "Wi-Fi 6");
+    await press(tree, "stay-offering-save");
+    const call = mockMutateCalls[mockMutateCalls.length - 1];
+    expect(call.variables).toEqual({ amenities: ["Wi-Fi 6"], amenityLeftOver: "" });
+    expect(byTestId(tree, "stay-offering-amenities-chip-Wi-Fi 6")).toBeDefined();
+    expect(input(tree, "stay-offering-amenities").props.value).toBe("");
+    // The request carries it. Run the save from the render Save was pressed
+    // in (as React Query does): its state does not have the new chip yet, so
+    // only the variables can carry it. Later writes of this save are not
+    // under test.
+    await TestRenderer.act(async () => {
+      await call.options.mutationFn(call.variables).catch(() => undefined);
+    });
+    expect(mockUpdateOffering).toHaveBeenCalledWith(
+      expect.objectContaining({
+        patch: expect.objectContaining({ amenities: ["Wi-Fi 6"] }),
+      }),
+    );
+    await unmount(tree);
+  });
+
+  it("Save with no half-typed amenity sends the list as it is", async () => {
+    const tree = await mount(editor(EXISTING_ROOM));
+    await settle();
+    await type(tree, "stay-offering-amenities", "   ");
+    await press(tree, "stay-offering-save");
+    expect(mockMutateCalls[mockMutateCalls.length - 1].variables).toBeUndefined();
+    expect(byTestId(tree, "stay-offering-amenities-chip-Wi-Fi")).toBeDefined();
+    await unmount(tree);
+  });
+
+  it("a half-typed room name is never added on Save (that would create a room)", async () => {
+    const tree = await mount(editor());
+    await type(tree, "stay-offering-name", "Suite");
+    await press(tree, "stay-units-named");
+    await type(tree, "stay-unit-names", "Room 7");
+    await press(tree, "stay-offering-save");
+    expect(mockMutateCalls[mockMutateCalls.length - 1].variables).toBeUndefined();
+    expect(byTestId(tree, "stay-unit-names-chip-Room 7")).toBeUndefined();
+    await unmount(tree);
+  });
+
+  it("Enter adds the amenity and the draft stops holding it as pending", async () => {
+    const tree = await mount(editor());
+    await type(tree, "stay-offering-name", "Spa room");
+    await type(tree, "stay-offering-amenities", "Sauna");
+    await submit(tree, "stay-offering-amenities");
+    await settle();
+    expect((await stored(NEW_KEY))?.fields).toMatchObject({
+      amenities: ["Sauna"],
+      pending: expect.objectContaining({ amenity: "" }),
+    });
+    await unmount(tree);
+  });
+
+  it("a comma adds what came before it and keeps the rest pending, across a remount", async () => {
+    const first = await mount(editor());
+    await type(first, "stay-offering-amenities", "Pool,Gym,Sa");
+    await settle();
+    await unmount(first);
+    const second = await mount(editor());
+    await settle();
+    expect(byTestId(second, "stay-offering-amenities-chip-Pool")).toBeDefined();
+    expect(byTestId(second, "stay-offering-amenities-chip-Gym")).toBeDefined();
+    expect(input(second, "stay-offering-amenities").props.value).toBe("Sa");
+    await unmount(second);
+  });
+
+  it("only half-typed text is unsaved work: it is kept, and closing asks first", async () => {
+    const tree = await mount(editor());
+    onDirtyChange.mockReset();
+    await type(tree, "stay-offering-amenities", "Sau");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    await settle();
+    expect(await pendingOf(NEW_KEY)).toMatchObject({ amenity: "Sau" });
+    // Clearing it again is clean, and the draft goes.
+    await type(tree, "stay-offering-amenities", "");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    await settle();
+    expect(await stored(NEW_KEY)).toBeNull();
+    await unmount(tree);
+  });
+
+  it("Discard after typing only half an amenity leaves nothing behind", async () => {
+    const tree = await mount(
+      <StayInventoryManager brandId="brand-4718" venueId={VENUE} mode="inventory" />,
+    );
+    await press(tree, "stay-inventory-empty-add");
+    await type(tree, "stay-offering-amenities", "Sau");
+    await settle();
+    expect(await stored(NEW_KEY)).not.toBeNull();
+    await press(tree, "stay-offering-cancel");
+    await press(tree, "stay-offering-discard-confirm");
+    await settle();
+    expect(await stored(NEW_KEY)).toBeNull();
+    await unmount(tree);
+  });
+
+  it("Start over clears the half-typed text and puts the prefix back", async () => {
+    await seed(NEW_KEY, {
+      fields: draftFields({
+        namedUnits: true,
+        pending: {
+          bulkNames: { prefix: null, from: "", to: "", draft: "" },
+          unitNames: { prefix: "Suite", from: "1", to: "9", draft: "Room 7" },
+          amenity: "Sau",
+        },
+      }),
+    });
+    const tree = await mount(editor());
+    await settle();
+    expect(input(tree, "stay-offering-amenities").props.value).toBe("Sau");
+    expect(input(tree, "stay-unit-names").props.value).toBe("Room 7");
+    await press(tree, "stay-offering-draft-start-over");
+    await settle();
+    expect(input(tree, "stay-offering-amenities").props.value).toBe("");
+    expect(byTestId(tree, "stay-unit-names")).toBeUndefined();
+    // Clean again, and nothing is written back.
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    await settle();
+    expect(await stored(NEW_KEY)).toBeNull();
+    // Showing the builder again: nothing pending, the default prefix.
+    await press(tree, "stay-units-named");
+    expect(input(tree, "stay-unit-names").props.value).toBe("");
+    expect(input(tree, "stay-unit-names-prefix").props.value).toBe("Room");
+    await unmount(tree);
+  });
+
+  it("a stored draft with a corrupt pending part still restores everything else", async () => {
+    await seed(NEW_KEY, { fields: draftFields({ pending: "garbage" }) });
+    const tree = await mount(editor());
+    await settle();
+    expect(input(tree, "stay-offering-name").props.value).toBe("Kept suite");
+    expect(input(tree, "stay-offering-amenities").props.value).toBe("");
+    await unmount(tree);
+  });
+});
+
+describe("#4718 half-typed text: review follow-ups", () => {
+  const LONG = "Complimentary airport shuttle service daily";
+  async function keyPress(tree: RenderTree, testID: string, key: string): Promise<void> {
+    const node = nodes(tree).find(
+      (candidate) =>
+        candidate.props?.testID === testID && typeof candidate.props?.onKeyPress === "function",
+    );
+    expect(node).toBeDefined();
+    await TestRenderer.act(() => {
+      ((node as RenderTreeNode).props.onKeyPress as (e: unknown) => void)({
+        nativeEvent: { key },
+      });
+    });
+  }
+  async function submit(tree: RenderTree, testID: string): Promise<void> {
+    const node = nodes(tree).find(
+      (candidate) =>
+        candidate.props?.testID === testID &&
+        typeof candidate.props?.onSubmitEditing === "function",
+    );
+    expect(node).toBeDefined();
+    await TestRenderer.act(() => {
+      ((node as RenderTreeNode).props.onSubmitEditing as () => void)();
+    });
+  }
+
+  it("ChipInput without the new props still keeps its own typed text (other editors)", async () => {
+    const changes: string[][] = [];
+    function Host(): React.ReactElement {
+      const [values, setValues] = React.useState<string[]>([]);
+      return (
+        <ChipInput
+          label="Includes"
+          helper="Add what is included"
+          values={values}
+          onChange={(next) => {
+            changes.push(next);
+            setValues(next);
+          }}
+          suggestions={["Parking"]}
+          placeholder="Type and press enter"
+          testID="plain-chips"
+        />
+      );
+    }
+    const tree = await mount(<Host />);
+    await type(tree, "plain-chips", "Sau");
+    expect(input(tree, "plain-chips").props.value).toBe("Sau");
+    await press(tree, "plain-chips-suggest-Parking");
+    // A suggestion tap adds only the suggestion; the typed text stays.
+    expect(input(tree, "plain-chips").props.value).toBe("Sau");
+    await submit(tree, "plain-chips");
+    expect(changes[changes.length - 1]).toEqual(["Parking", "Sau"]);
+    expect(input(tree, "plain-chips").props.value).toBe("");
+    await keyPress(tree, "plain-chips", "Backspace");
+    expect(input(tree, "plain-chips").props.value).toBe("Sau");
+    expect(changes[changes.length - 1]).toEqual(["Parking"]);
+    await unmount(tree);
+  });
+
+  it("NameBuilder without the new props still keeps its own typed text and adds the pattern", async () => {
+    const changes: string[][] = [];
+    function Host(): React.ReactElement {
+      const [values, setValues] = React.useState<string[]>([]);
+      return (
+        <NameBuilder
+          label="Room names"
+          helper="One per room"
+          values={values}
+          onChange={(next) => {
+            changes.push(next);
+            setValues(next);
+          }}
+          placeholder="Room 101"
+          patternPlaceholder="Cabana"
+          testID="plain-names"
+        />
+      );
+    }
+    const tree = await mount(<Host />);
+    expect(input(tree, "plain-names-prefix").props.value).toBe("Cabana");
+    await type(tree, "plain-names-prefix", "Hut");
+    await type(tree, "plain-names-from", "1");
+    await type(tree, "plain-names-to", "2");
+    expect(input(tree, "plain-names-prefix").props.value).toBe("Hut");
+    expect(input(tree, "plain-names-from").props.value).toBe("1");
+    expect(input(tree, "plain-names-to").props.value).toBe("2");
+    await press(tree, "plain-names-add-pattern");
+    expect(changes[changes.length - 1]).toEqual(["Hut 1", "Hut 2"]);
+    await type(tree, "plain-names", "Hut 9");
+    expect(input(tree, "plain-names").props.value).toBe("Hut 9");
+    await submit(tree, "plain-names");
+    expect(changes[changes.length - 1]).toEqual(["Hut 1", "Hut 2", "Hut 9"]);
+    expect(input(tree, "plain-names").props.value).toBe("");
+    await unmount(tree);
+  });
+
+  it("the bulk room-name builder keeps its typed text across a remount", async () => {
+    const first = await mount(editor());
+    await press(first, "stay-add-bulk");
+    await type(first, "stay-bulk-names", "Garden room");
+    await type(first, "stay-bulk-names-from", "3");
+    await settle();
+    await unmount(first);
+    const second = await mount(editor());
+    await settle();
+    expect(input(second, "stay-bulk-names").props.value).toBe("Garden room");
+    expect(input(second, "stay-bulk-names-from").props.value).toBe("3");
+    await unmount(second);
+  });
+
+  it("a place's builder starts from 'Cabana'", async () => {
+    const tree = await mount(editor());
+    await press(tree, "stay-add-place");
+    await press(tree, "stay-units-named");
+    expect(input(tree, "stay-unit-names-prefix").props.value).toBe("Cabana");
+    await unmount(tree);
+  });
+
+  it("Save keeps a long saved amenity whole after Backspace pulled it back", async () => {
+    const room = { ...EXISTING_ROOM, amenities: [LONG] };
+    const tree = await mount(editor(room));
+    await settle();
+    await keyPress(tree, "stay-offering-amenities", "Backspace");
+    expect(input(tree, "stay-offering-amenities").props.value).toBe(LONG);
+    await press(tree, "stay-offering-save");
+    const call = mockMutateCalls[mockMutateCalls.length - 1];
+    expect(call.variables).toEqual({ amenities: [LONG], amenityLeftOver: "" });
+    mockUpdateOffering.mockResolvedValue(landed(6));
+    mockCache = snapshot(5);
+    await TestRenderer.act(async () => {
+      await call.options.mutationFn(call.variables).catch(() => undefined);
+    });
+    expect(mockUpdateOffering).toHaveBeenCalledWith(
+      expect.objectContaining({ patch: expect.objectContaining({ amenities: [LONG] }) }),
+    );
+    await unmount(tree);
+  });
+
+  it("a Save that does not land keeps the added amenity, in the form and the draft", async () => {
+    const tree = await mount(editor(EXISTING_ROOM));
+    await settle();
+    await type(tree, "stay-offering-amenities", "Sauna");
+    await press(tree, "stay-offering-save");
+    // The mocked save never answers: as if the network dropped.
+    await settle();
+    expect(byTestId(tree, "stay-offering-amenities-chip-Sauna")).toBeDefined();
+    expect((await stored(ROOM_KEY))?.fields).toMatchObject({
+      amenities: ["Wi-Fi", "Sauna"],
+      pending: expect.objectContaining({ amenity: "" }),
+    });
+    await unmount(tree);
+  });
+
+  it("a full list refuses Save instead of dropping a typed amenity (Copilot on #4744)", async () => {
+    // 29 saved, one typed, then a suggestion tap fills the list to 30.
+    const saved = Array.from({ length: 29 }, (_, i) => `Extra ${i + 1}`);
+    const room = { ...EXISTING_ROOM, amenities: saved };
+    mockCache = snapshot(5, { offerings: [room] });
+    const tree = await mount(editor(room));
+    await settle();
+    await type(tree, "stay-offering-amenities", "Rooftop pool");
+    const suggestion = nodes(tree).find(
+      (node) =>
+        typeof node.props?.testID === "string" &&
+        (node.props.testID as string).startsWith("stay-offering-amenities-suggest-") &&
+        typeof node.props?.onPress === "function",
+    );
+    expect(suggestion).toBeDefined();
+    await TestRenderer.act(() => {
+      ((suggestion as RenderTreeNode).props.onPress as () => void)();
+    });
+    await press(tree, "stay-offering-save");
+    const call = mockMutateCalls[mockMutateCalls.length - 1];
+    expect(call.variables).toMatchObject({ amenityLeftOver: "Rooftop pool" });
+    expect((call.variables as { amenities: string[] }).amenities).toHaveLength(30);
+    let refusal: unknown;
+    await TestRenderer.act(async () => {
+      refusal = await call.options.mutationFn(call.variables).catch((error: unknown) => error);
+    });
+    expect(refusal).toBeInstanceOf(Error);
+    expect((refusal as Error).name).toBe("StayAmenityCap");
+    // Refused here: nothing was sent, and the typed text stays in the box.
+    expect(mockUpdateOffering).not.toHaveBeenCalled();
+    expect(input(tree, "stay-offering-amenities").props.value).toBe("Rooftop pool");
+    await settle();
+    expect((await stored(ROOM_KEY))?.fields).toMatchObject({
+      pending: expect.objectContaining({ amenity: "Rooftop pool" }),
+    });
+    await unmount(tree);
+    // The host is told why, on screen, not "check your connection".
+    mockSaveError = refusal as Error;
+    const shown = await mount(editor(room));
+    expect(text(shown)).toContain(
+      "“Rooftop pool” isn’t in your amenities: 30 is the most you can add. Remove one, then Save again.",
+    );
+    expect(text(shown)).not.toContain("couldn’t be reached");
+    await unmount(shown);
+  });
+
+  it("a suggestion tap keeps an amenity pulled back into the box", async () => {
+    const tree = await mount(editor(EXISTING_ROOM));
+    await settle();
+    await keyPress(tree, "stay-offering-amenities", "Backspace");
+    const suggestion = nodes(tree).find(
+      (node) =>
+        typeof node.props?.testID === "string" &&
+        (node.props.testID as string).startsWith("stay-offering-amenities-suggest-") &&
+        typeof node.props?.onPress === "function",
+    );
+    expect(suggestion).toBeDefined();
+    await TestRenderer.act(() => {
+      ((suggestion as RenderTreeNode).props.onPress as () => void)();
+    });
+    expect(input(tree, "stay-offering-amenities").props.value).toBe("Wi-Fi");
     await unmount(tree);
   });
 });

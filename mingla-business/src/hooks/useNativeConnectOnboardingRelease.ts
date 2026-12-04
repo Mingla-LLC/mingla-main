@@ -29,7 +29,7 @@ export const nativeConnectOnboardingKeys = {
 const ONE_MINUTE_MS = 60 * 1000;
 
 export const fetchNativeConnectOnboardingRelease = async (
-  brandId: string,
+  brandId: string | null,
 ): Promise<NativeConnectReleaseAnswer> => {
   const { data, error } = await supabase.rpc("biz_native_connect_onboarding", {
     p_brand_id: brandId,
@@ -68,23 +68,25 @@ export const readNativeConnectDevForce = (
 
 export const useNativeConnectOnboardingRelease = (
   brandId: string | null,
+  // #4736 — partner payouts have no brand: the platform switch is read with
+  // p_brand_id null (the RPC then ignores test_brand_ids).
+  scope: "brand" | "partner" = "brand",
 ): { flagLive: boolean; devForce: boolean } => {
   const { isAuthReady } = useAuth();
   const os = Platform.OS;
   const query = useQuery({
-    queryKey: nativeConnectOnboardingKeys.byBrand(brandId ?? ""),
-    queryFn: () => fetchNativeConnectOnboardingRelease(brandId as string),
+    queryKey: nativeConnectOnboardingKeys.byBrand(scope === "partner" ? "partner" : brandId ?? ""),
+    queryFn: () => fetchNativeConnectOnboardingRelease(scope === "partner" ? null : brandId),
     enabled:
       isAuthReady &&
-      brandId !== null &&
-      brandId.length > 0 &&
+      (scope === "partner" || (brandId !== null && brandId.length > 0)) &&
       (os === "ios" || os === "android"),
     staleTime: ONE_MINUTE_MS,
   });
   useEffect(() => {
     if (!query.isError) return;
     console.warn(
-      "[useNativeConnectOnboardingRelease] switch unread; using the browser sheet",
+      "[useNativeConnectOnboardingRelease] switch unread; showing the in-app paused state",
       query.error,
     );
   }, [query.isError, query.error]);

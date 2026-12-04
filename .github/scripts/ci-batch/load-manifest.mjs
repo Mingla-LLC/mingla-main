@@ -595,7 +595,14 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4691 room service on approval, tester adversarial suite: registered issue_4691_room_service_on_approval.tester.adversarial and its sidecar after the implementor suite in the #1931 and #2117 inventories; re-sealed.
 // #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
 // #4599 Ari multi-model continuation cost: listed 20281231014599 after 20281231004691 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (which already skips #4637), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "30ee83b8cb2bd863d76dba7d042d1d0a7197940f6f7a75e7f25d22a63f2ffc49";
+// #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
+// #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
+// #4737 brand custom links check (merged origin/main c45dbf9bfb, after #3281 20290101033281): listed 20290101054737 after 20281231014599 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar after #4720 in the #1931 and #2117 inventories; re-sealed.
+// #4737 rework: skipped 20290101054737 in the filtered #1931/#2117 replays (it patches ari_update_brand_context, whose #1023 body those lanes skip); re-sealed.
+// #4737 migration renamed 20290101054737 -> 20290101104737 (strictly after #3729 20290101093729) in the #1857, #1931 and #2117 lanes and the #1931/#2117 replay skips; merged origin/main; re-sealed.
+// #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
+// #4734 support hand-off and send keys: merged origin/main 26caac69ea (#4736); moved the migration to 20290101124734 (strictly after #4736 20290101114736) and listed it after #4736 in every lane; kept its two pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "b0dc7bcbdb59955aa6c467480dad9667da60903d7fca19cfebeda191eb515dc8";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

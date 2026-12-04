@@ -1,5 +1,5 @@
 -- Issue #4734 (server) -- tester adversarial suite for
--- 20290101044734_issue_4734_support_handoff_and_send_keys.sql on the fully
+-- 20290101124734_issue_4734_support_handoff_and_send_keys.sql on the fully
 -- replayed PG17 schema. Angles the implementor suite does not take:
 --
 --   Part 1 (several sessions, dblink; fixtures committed, removed at the end)

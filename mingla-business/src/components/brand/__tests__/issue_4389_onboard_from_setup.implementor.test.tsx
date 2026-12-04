@@ -29,6 +29,10 @@ const mockStart = jest.fn(async (_input: Record<string, unknown>) => ({
   client_secret: "secret_test",
 }));
 const mockOpenAuthSession = jest.fn(async () => ({ type: "cancel" }));
+// [TEST-MOD-APPROVED #4736] — a phone opens the native secure setup or the
+// in-app paused state; never the browser sheet (decision D1).
+let mockNativeLive = true;
+const mockReport = jest.fn();
 
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -58,7 +62,7 @@ jest.mock("../../../hooks/useStartBrandStripeOnboarding", () => ({
   useStartBrandStripeOnboarding: () => ({ isPending: false, mutate: jest.fn(), mutateAsync: (input: Record<string, unknown>) => mockStart(input) }),
 }));
 jest.mock("../../../hooks/useNativeConnectOnboardingRelease", () => ({
-  useNativeConnectOnboardingRelease: () => ({ flagLive: false, devForce: false }),
+  useNativeConnectOnboardingRelease: () => ({ flagLive: mockNativeLive, devForce: false }),
 }));
 jest.mock("../../../hooks/useBrandStripeStatus", () => ({
   brandStripeStatusKeys: { detail: (id: string) => ["brand-stripe-status", id] as const },
@@ -112,9 +116,16 @@ jest.mock("../../ui/Spinner", () => {
   return { Spinner: () => <View testID="spinner" /> };
 });
 jest.mock("../../door/tap/TapToPayOnboardingCard", () => ({ TapToPayOnboardingCard: (): null => null }));
-jest.mock("../../stripe/ConnectOnboardingNative", () => ({
-  ConnectOnboardingNative: (): null => null,
-  isNativeConnectModuleAvailable: (): boolean => false,
+jest.mock("../../stripe/ConnectOnboardingNative", () => {
+  const { View } = require("react-native");
+  return {
+    ConnectOnboardingNative: () => <View testID="native-secure-setup" />,
+    isNativeConnectModuleAvailable: (): boolean => true,
+  };
+});
+jest.mock("../brandSetupAnalytics", () => ({
+  trackBrandSetup: jest.fn(),
+  reportSecureSetupFailure: (...args: unknown[]) => mockReport(...args),
 }));
 jest.mock("../../onboarding/MinglaToSAcceptanceGate", () => {
   const ReactActual = jest.requireActual("react") as typeof React;
@@ -216,6 +227,8 @@ describe("#4389 — bank setup from brand setup skips the intro", () => {
 
   beforeEach(() => {
     mockTermsAccepted = true;
+    mockNativeLive = true;
+    mockReport.mockClear();
     mockStart.mockClear();
     mockOpenAuthSession.mockClear();
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -230,11 +243,23 @@ describe("#4389 — bank setup from brand setup skips the intro", () => {
     tree = await mount(brandOf({}), true);
     expect(mockStart).toHaveBeenCalledTimes(1);
     expect(mockStart.mock.calls[0]![0]).toMatchObject({ brandId: BRAND_ID, country: "US" });
-    expect(mockOpenAuthSession).toHaveBeenCalledTimes(1);
+    expect(count(tree, "native-secure-setup")).toBe(1);
+    expect(mockOpenAuthSession).not.toHaveBeenCalled();
     expect(count(tree, "country-picker")).toBe(0);
     expect(count(tree, "tos-gate")).toBe(0);
     expect(count(tree, "onboard-have-ready")).toBe(0);
     expect(textOf(tree.root)).not.toContain("Connect your bank");
+  });
+
+  test("S1b (#4736): switch off from setup: the in-app paused state, reported once, never a browser", async () => {
+    mockNativeLive = false;
+    tree = await mount(brandOf({}), true);
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(count(tree, "secure-setup-paused")).toBe(1);
+    expect(count(tree, "native-secure-setup")).toBe(0);
+    expect(mockOpenAuthSession).not.toHaveBeenCalled();
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0]![0]).toMatchObject({ surface: "onboarding", reason: "flag_off", platform: "ios", brandId: BRAND_ID });
   });
 
   test("S2: terms not accepted: the terms gate alone, nothing started, no loading line, no intro", async () => {

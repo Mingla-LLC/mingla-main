@@ -233,7 +233,7 @@ Deno.test("the new owner's push is queued by the hand-off function, never from h
   assert(!code.includes("support_assigned"), "no notification type is used");
   const migration = await Deno.readTextFile(
     new URL(
-      "../../migrations/20290101044734_issue_4734_support_handoff_and_send_keys.sql",
+      "../../migrations/20290101124734_issue_4734_support_handoff_and_send_keys.sql",
       import.meta.url,
     ),
   );

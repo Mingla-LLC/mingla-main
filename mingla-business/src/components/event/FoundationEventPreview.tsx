@@ -52,6 +52,7 @@ import {
 } from "@mingla/offering-rendering";
 // issue #3281 S2 — each ticket/package/option's add-ons (EXPO_PUBLIC_FF_EXTRAS_ENABLED; off = no slot).
 import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
+import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 export interface FoundationEventPreviewProps {
   event: PublicEventProps;
   brand: PublicBrandProps | null;
@@ -113,6 +114,11 @@ export interface FoundationEventPreviewProps {
   // ORCH-1167 — the inline ticket box state (LIFTED to the adapter for the cart).
   ticketQuantities: Record<string, number>;
   onChangeTicketQuantity: (ticketTypeId: string, qty: number) => void;
+  /**
+   * issue #3281 — the add-ons slot; the public page passes one that lets the
+   * buyer pick add-ons under a chosen ticket. Omitted: the read-only list.
+   */
+  addOnsSlot?: OfferingAddOnsSlot | null;
   onProceedToCart: () => void;
   submitting?: boolean;
   /**
@@ -182,6 +188,7 @@ export const FoundationEventPreview: React.FC<FoundationEventPreviewProps> = ({
   purchaseBlockedLabel = null,
   ticketQuantities,
   onChangeTicketQuantity,
+  addOnsSlot = publicAddOnsSlot,
   onProceedToCart,
   submitting = false,
   socialProof = null,
@@ -218,7 +225,7 @@ export const FoundationEventPreview: React.FC<FoundationEventPreviewProps> = ({
   // adapter anyway.
   const body = (
     <EventOfferingBody
-      addOns={publicAddOnsSlot}
+      addOns={addOnsSlot}
       event={event}
       brand={brand}
       variant={variant}

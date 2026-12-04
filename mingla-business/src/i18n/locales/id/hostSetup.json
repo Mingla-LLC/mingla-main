@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Tersimpan",
       "steps": "Langkah"
+    },
+    "secureSetup": {
+      "failedTitle": "Kami tidak bisa membuka penyiapan aman",
+      "failedBody": "Periksa koneksi Anda lalu coba lagi. Tidak ada yang Anda isi yang hilang.",
+      "failedBodyRepeat": "Masih belum terbuka. Hubungi dukungan dan kami bantu menyelesaikannya. Tidak ada yang Anda isi yang hilang.",
+      "tryAgain": "Coba lagi",
+      "retrying": "Mencoba lagi…",
+      "tryAgainA11y": "Coba buka penyiapan aman lagi",
+      "contactSupport": "Hubungi dukungan",
+      "contactSupportA11y": "Kirim email ke dukungan Mingla",
+      "pausedTitle": "Penyiapan bank dijeda",
+      "pausedBody": "Coba lagi nanti. Tidak ada yang Anda isi yang hilang, dan acara Anda tetap terjual.",
+      "backToPayments": "Kembali ke pembayaran",
+      "announceFailed": "Penyiapan aman tidak terbuka. Coba lagi atau hubungi dukungan.",
+      "announcePaused": "Penyiapan bank dijeda. Coba lagi nanti.",
+      "copyLink": "Salin tautan",
+      "copyLinkA11y": "Salin alamat web Mingla Host",
+      "linkCopied": "Tautan disalin",
+      "computer": {
+        "bank": {
+          "title": "Tambahkan bank Anda di komputer",
+          "body": "Menambahkan bank belum tersedia di aplikasi. Masuk di komputer untuk menambahkannya. Sementara itu acara Anda tetap terjual."
+        },
+        "manage": {
+          "title": "Kelola pencairan di komputer",
+          "body": "Mengubah detail pencairan belum tersedia di aplikasi. Masuk di komputer untuk mengubahnya. Sementara itu acara Anda tetap terjual."
+        },
+        "tax": {
+          "title": "Tambahkan data pajak di komputer",
+          "body": "Data pajak belum bisa ditambahkan di aplikasi. Masuk di komputer untuk menambahkannya. Sementara itu acara Anda tetap terjual."
+        },
+        "partner": {
+          "title": "Kelola pencairan mitra di komputer",
+          "body": "Mengubah detail pencairan mitra belum tersedia di aplikasi. Masuk di komputer untuk mengubahnya."
+        }
+      },
+      "close": "Tutup",
+      "payoutsTitle": {
+        "bank": "Tambahkan bank",
+        "manage": "Akun pencairan",
+        "partner": "Pencairan mitra"
+      }
+    },
+    "countryChange": {
+      "change": "Ubah",
+      "changeA11y": "Ubah negara bank, sekarang {{country}}",
+      "sheetTitle": "Ubah negara bank?",
+      "now": "Sekarang",
+      "new": "Baru",
+      "bulletClose": "Kami menutup penyiapan {{from}} yang belum selesai. Belum ada yang dikirim, jadi tidak ada yang hilang.",
+      "bulletNext": "Selanjutnya Anda akan menambahkan bank di {{to}}.",
+      "bulletCurrency": "Harga dan pencairan baru memakai {{currency}}.",
+      "confirm": "Beralih ke {{to}}",
+      "confirmA11y": "Alihkan negara bank ke {{to}}",
+      "keep": "Tetap {{from}}",
+      "busy": "Mengalihkan…",
+      "refused": "Data Anda sudah dikirim, jadi negara bank Anda sudah ditetapkan. Hubungi dukungan untuk mengubahnya.",
+      "offline": "Kami tidak bisa mengubah negara. Periksa koneksi Anda lalu coba lagi.",
+      "close": "Tutup",
+      "done": "Negara bank diubah ke {{to}}",
+      "locked": "Negara bank Anda ditetapkan karena data Anda sudah dikirim. Hubungi dukungan untuk mengubahnya.",
+      "lockedA11y": "Negara bank {{country}}, {{currency}}, terkunci",
+      "announceSwitching": "Mengalihkan negara bank.",
+      "forbidden": "Hanya pemilik merek yang bisa mengubah negara bank."
     }
   },
   "doorMode": {

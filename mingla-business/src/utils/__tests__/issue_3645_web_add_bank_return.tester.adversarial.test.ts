@@ -37,7 +37,10 @@ describe("#3645 — web Add bank return (tester adversarial)", () => {
       expect(assignIdx).toBeGreaterThan(httpsBranch);
       const popupIdx = source.indexOf("openAuthSessionAsync", httpsBranch);
       // Popup path must come AFTER the same-tab return (native fallback).
-      expect(popupIdx).toBeGreaterThan(assignIdx);
+      // [TEST-MOD-APPROVED #4736] — BrandOnboardView has no pop-up left (a
+      // phone opens the native payouts component); where one remains it
+      // must still come after the same-tab return.
+      if (popupIdx > -1) expect(popupIdx).toBeGreaterThan(assignIdx);
     }
   });
 

@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Echekwara",
       "steps": "Usoro"
+    },
+    "secureSetup": {
+      "failedTitle": "Anyị enweghị ike imepe nhazi nchekwa",
+      "failedBody": "Lelee njikọ gị wee nwaa ọzọ. Ọ dịghị ihe ị tinyere furu efu.",
+      "failedBodyRepeat": "Ọ ka emepeghị. Kpọtụrụ ndị nkwado, anyị ga-enyere gị aka mezue ya. Ọ dịghị ihe ị tinyere furu efu.",
+      "tryAgain": "Nwaa ọzọ",
+      "retrying": "Na-anwa ọzọ…",
+      "tryAgainA11y": "Nwaa imepe nhazi nchekwa ọzọ",
+      "contactSupport": "Kpọtụrụ ndị nkwado",
+      "contactSupportA11y": "Zitere ndị nkwado Mingla email",
+      "pausedTitle": "Akwụsịtụrụ nhazi ụlọ akụ",
+      "pausedBody": "Nwaa ọzọ ma emechaa. Ọ dịghị ihe ị tinyere furu efu, mmemme gị ka na-ere.",
+      "backToPayments": "Laghachi na ịkwụ ụgwọ",
+      "announceFailed": "Nhazi nchekwa emepeghị. Nwaa ọzọ ma ọ bụ kpọtụrụ ndị nkwado.",
+      "announcePaused": "Akwụsịtụrụ nhazi ụlọ akụ. Nwaa ọzọ ma emechaa.",
+      "copyLink": "Detuo njikọ",
+      "copyLinkA11y": "Detuo adreesị weebụ Mingla Host",
+      "linkCopied": "E detuola njikọ",
+      "computer": {
+        "bank": {
+          "title": "Tinye ụlọ akụ gị na kọmputa",
+          "body": "Ịtinye ụlọ akụ adịbeghị n'ime ngwa. Banye na kọmputa ka ị tinye ya. Mmemme gị ka na-ere ka ọ dị ugbu a."
+        },
+        "manage": {
+          "title": "Jikwaa ịkwụ ụgwọ na kọmputa",
+          "body": "Ịgbanwe nkọwa ịkwụ ụgwọ gị adịbeghị n'ime ngwa. Banye na kọmputa ka ị gbanwee ha. Mmemme gị ka na-ere ka ọ dị ugbu a."
+        },
+        "tax": {
+          "title": "Tinye nkọwa ụtụ isi na kọmputa",
+          "body": "Enweghị ike itinye nkọwa ụtụ isi n'ime ngwa ugbu a. Banye na kọmputa ka ị tinye ha. Mmemme gị ka na-ere ka ọ dị ugbu a."
+        },
+        "partner": {
+          "title": "Jikwaa ịkwụ ụgwọ onye mmekọ na kọmputa",
+          "body": "Ịgbanwe nkọwa ịkwụ ụgwọ onye mmekọ adịbeghị n'ime ngwa. Banye na kọmputa ka ị gbanwee ha."
+        }
+      },
+      "close": "Mechie",
+      "payoutsTitle": {
+        "bank": "Tinye ụlọ akụ",
+        "manage": "Akaụntụ ịkwụ ụgwọ",
+        "partner": "Ịkwụ ụgwọ onye mmekọ"
+      }
+    },
+    "countryChange": {
+      "change": "Gbanwee",
+      "changeA11y": "Gbanwee obodo ụlọ akụ, ugbu a {{country}}",
+      "sheetTitle": "Gbanwee obodo ụlọ akụ?",
+      "now": "Ugbu a",
+      "new": "Ọhụrụ",
+      "bulletClose": "Anyị ga-emechi nhazi {{from}} ezughị ezu. Ọ dịghị ihe e zitere, ya mere ọ dịghị ihe ga-efu.",
+      "bulletNext": "Ị ga-etinye ụlọ akụ na {{to}} ọzọ.",
+      "bulletCurrency": "Ọnụahịa na ịkwụ ụgwọ ọhụrụ ga-eji {{currency}}.",
+      "confirm": "Gbanwee gaa {{to}}",
+      "confirmA11y": "Gbanwee obodo ụlọ akụ gaa {{to}}",
+      "keep": "Hapụ {{from}}",
+      "busy": "Na-agbanwe…",
+      "refused": "E zigala nkọwa gị, ya mere obodo ụlọ akụ gị edozila. Kpọtụrụ ndị nkwado ka ịgbanwee ya.",
+      "offline": "Anyị enweghị ike ịgbanwe obodo. Lelee njikọ gị wee nwaa ọzọ.",
+      "close": "Mechie",
+      "done": "Agbanweela obodo ụlọ akụ gaa {{to}}",
+      "locked": "Obodo ụlọ akụ gị edozila n'ihi na e zigala nkọwa gị. Kpọtụrụ ndị nkwado ka ịgbanwee ya.",
+      "lockedA11y": "Obodo ụlọ akụ {{country}}, {{currency}}, emechiri",
+      "announceSwitching": "Na-agbanwe obodo ụlọ akụ.",
+      "forbidden": "Naanị onye nwe akara nwere ike ịgbanwe obodo ụlọ akụ."
     }
   },
   "doorMode": {

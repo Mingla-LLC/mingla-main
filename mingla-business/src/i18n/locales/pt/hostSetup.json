@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Salvo",
       "steps": "Etapas"
+    },
+    "secureSetup": {
+      "failedTitle": "Não conseguimos abrir a configuração segura",
+      "failedBody": "Verifique sua conexão e tente de novo. Nada do que você digitou foi perdido.",
+      "failedBodyRepeat": "Ainda não abre. Fale com o suporte e ajudaremos você a terminar. Nada do que você digitou foi perdido.",
+      "tryAgain": "Tentar de novo",
+      "retrying": "Tentando de novo…",
+      "tryAgainA11y": "Tentar abrir a configuração segura de novo",
+      "contactSupport": "Falar com o suporte",
+      "contactSupportA11y": "Enviar e-mail ao suporte da Mingla",
+      "pausedTitle": "A configuração bancária está pausada",
+      "pausedBody": "Tente mais tarde. Nada do que você digitou foi perdido, e seus eventos continuam vendendo.",
+      "backToPayments": "Voltar aos pagamentos",
+      "announceFailed": "A configuração segura não abriu. Tente de novo ou fale com o suporte.",
+      "announcePaused": "A configuração bancária está pausada. Tente mais tarde.",
+      "copyLink": "Copiar link",
+      "copyLinkA11y": "Copiar o endereço web do Mingla Host",
+      "linkCopied": "Link copiado",
+      "computer": {
+        "bank": {
+          "title": "Adicione seu banco em um computador",
+          "body": "Ainda não é possível adicionar um banco no app. Entre em um computador para adicioná-lo. Seus eventos continuam vendendo enquanto isso."
+        },
+        "manage": {
+          "title": "Gerencie os repasses em um computador",
+          "body": "Ainda não é possível alterar seus dados de repasse no app. Entre em um computador para alterá-los. Seus eventos continuam vendendo enquanto isso."
+        },
+        "tax": {
+          "title": "Adicione os dados fiscais em um computador",
+          "body": "Ainda não é possível adicionar dados fiscais no app. Entre em um computador para adicioná-los. Seus eventos continuam vendendo enquanto isso."
+        },
+        "partner": {
+          "title": "Gerencie os repasses de parceiro em um computador",
+          "body": "Ainda não é possível alterar os dados de repasse de parceiro no app. Entre em um computador para alterá-los."
+        }
+      },
+      "close": "Fechar",
+      "payoutsTitle": {
+        "bank": "Adicionar um banco",
+        "manage": "Conta de repasse",
+        "partner": "Repasses de parceiro"
+      }
+    },
+    "countryChange": {
+      "change": "Alterar",
+      "changeA11y": "Alterar o país do banco, agora {{country}}",
+      "sheetTitle": "Alterar o país do banco?",
+      "now": "Atual",
+      "new": "Novo",
+      "bulletClose": "Encerramos a configuração inacabada de {{from}}. Nada foi enviado, então nada se perde.",
+      "bulletNext": "Em seguida, você adicionará um banco em {{to}}.",
+      "bulletCurrency": "Novos preços e repasses usam {{currency}}.",
+      "confirm": "Mudar para {{to}}",
+      "confirmA11y": "Mudar o país do banco para {{to}}",
+      "keep": "Manter {{from}}",
+      "busy": "Alterando…",
+      "refused": "Seus dados já foram enviados, então o país do banco está definido. Fale com o suporte para alterá-lo.",
+      "offline": "Não conseguimos alterar o país. Verifique sua conexão e tente de novo.",
+      "close": "Fechar",
+      "done": "País do banco alterado para {{to}}",
+      "locked": "O país do seu banco está definido porque seus dados foram enviados. Fale com o suporte para alterá-lo.",
+      "lockedA11y": "País do banco {{country}}, {{currency}}, bloqueado",
+      "announceSwitching": "Alterando o país do banco.",
+      "forbidden": "Só um proprietário da marca pode alterar o país do banco."
     }
   },
   "doorMode": {

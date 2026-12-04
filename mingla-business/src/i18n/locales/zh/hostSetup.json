@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "已保存",
       "steps": "步骤"
+    },
+    "secureSetup": {
+      "failedTitle": "无法打开安全设置",
+      "failedBody": "请检查网络连接后重试。你填写的内容不会丢失。",
+      "failedBodyRepeat": "仍然无法打开。请联系客服，我们会帮你完成。你填写的内容不会丢失。",
+      "tryAgain": "重试",
+      "retrying": "正在重试…",
+      "tryAgainA11y": "重新打开安全设置",
+      "contactSupport": "联系客服",
+      "contactSupportA11y": "给 Mingla 客服发邮件",
+      "pausedTitle": "银行设置已暂停",
+      "pausedBody": "请稍后再试。你填写的内容不会丢失，活动也会继续售卖。",
+      "backToPayments": "返回付款",
+      "announceFailed": "安全设置未能打开。请重试或联系客服。",
+      "announcePaused": "银行设置已暂停。请稍后再试。",
+      "copyLink": "复制链接",
+      "copyLinkA11y": "复制 Mingla Host 网址",
+      "linkCopied": "链接已复制",
+      "computer": {
+        "bank": {
+          "title": "请在电脑上添加银行",
+          "body": "应用内暂时无法添加银行。请在电脑上登录后添加。在此期间你的活动会继续售卖。"
+        },
+        "manage": {
+          "title": "请在电脑上管理收款",
+          "body": "应用内暂时无法更改收款信息。请在电脑上登录后更改。在此期间你的活动会继续售卖。"
+        },
+        "tax": {
+          "title": "请在电脑上添加税务信息",
+          "body": "应用内暂时无法添加税务信息。请在电脑上登录后添加。在此期间你的活动会继续售卖。"
+        },
+        "partner": {
+          "title": "请在电脑上管理合作伙伴收款",
+          "body": "应用内暂时无法更改合作伙伴收款信息。请在电脑上登录后更改。"
+        }
+      },
+      "close": "关闭",
+      "payoutsTitle": {
+        "bank": "添加银行",
+        "manage": "收款账户",
+        "partner": "合作伙伴收款"
+      }
+    },
+    "countryChange": {
+      "change": "更改",
+      "changeA11y": "更改银行所在国家，当前为 {{country}}",
+      "sheetTitle": "要更改银行所在国家吗？",
+      "now": "当前",
+      "new": "新",
+      "bulletClose": "我们会关闭未完成的 {{from}} 设置。尚未提交任何内容，因此不会丢失任何信息。",
+      "bulletNext": "接下来你将添加 {{to}} 的银行。",
+      "bulletCurrency": "新价格和收款将使用 {{currency}}。",
+      "confirm": "切换到 {{to}}",
+      "confirmA11y": "将银行所在国家切换到 {{to}}",
+      "keep": "保留 {{from}}",
+      "busy": "正在切换…",
+      "refused": "你的信息已提交，银行所在国家已确定。如需更改请联系客服。",
+      "offline": "无法更改国家。请检查网络连接后重试。",
+      "close": "关闭",
+      "done": "银行所在国家已改为 {{to}}",
+      "locked": "你的信息已提交，银行所在国家已确定。如需更改请联系客服。",
+      "lockedA11y": "银行所在国家 {{country}}，{{currency}}，已锁定",
+      "announceSwitching": "正在切换银行所在国家。",
+      "forbidden": "只有品牌所有者可以更改银行所在国家。"
     }
   },
   "doorMode": {

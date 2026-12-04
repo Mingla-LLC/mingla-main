@@ -1,13 +1,14 @@
-// orch-strict-grep-allow safearea-on-fullscreen-routes — renders NativeConnectWebOnlyFallback, which wraps in SafeScreen
+// orch-strict-grep-allow safearea-on-fullscreen-routes — renders no screen: an old secure-setup link redirects (#4736)
+/**
+ * /connect-account-management on a phone (#4736 S2). Expo Router needs this
+ * non-web sibling of the .web page. A phone never opens the hosted page or a
+ * browser: the link goes to the brand's Payments page (valid brand_id) or to
+ * Account.
+ */
 import React from "react";
 
-import { NativeConnectWebOnlyFallback } from "../src/components/stripe/NativeConnectWebOnlyFallback";
+import { ConnectLinkRedirect } from "../src/components/stripe/ConnectLinkRedirect";
 
-export default function ConnectAccountManagementNativeRoute(): React.ReactElement {
-  return (
-    <NativeConnectWebOnlyFallback
-      title="Open payout tools in the browser"
-      body="Payout and tax tools run in Mingla's hosted web page. Return to payments and open Manage payouts and tax again."
-    />
-  );
+export default function ConnectLinkNativeRoute(): React.ReactElement {
+  return <ConnectLinkRedirect />;
 }

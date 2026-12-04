@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "kind": "exclude",
+  "path": "packages/brand-rendering/__tests__/issue_4737_custom_links.tester_adversarial.test.ts",
+  "reason": "Runs in the issue-4737-about-links self-registering Jest suite (jest.issue4737.custom-links.cjs); it uses Jest globals and is not a standalone Deno test."
+}
