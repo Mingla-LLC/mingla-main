@@ -43,7 +43,7 @@ export type ReserveOutcome =
   | { outcome: "succeeded"; reservationId: string }
   | { outcome: "canceled" }
   | { outcome: "review"; quote: VenueReservationPreview }
-  | { outcome: "failed"; message: string };
+  | { outcome: "failed"; message: string; code?: string };
 
 const MERCHANT_DISPLAY_NAME = "Mingla";
 
@@ -80,6 +80,9 @@ export const useReserveTable = (
       return {
         outcome: "failed",
         message: guestReservationFailureCopy(originalMessage) ?? originalMessage,
+        // #3729: the server's code, so the sheet can recover a table race
+        // (nothing was charged: the create failed before any payment).
+        code: originalMessage,
       };
     }
 

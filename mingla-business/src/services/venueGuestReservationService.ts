@@ -1,3 +1,4 @@
+import { tablePickBody } from "@mingla/brand-rendering/venueFloor/guestTables";
 import type { AvailableSlot } from "../types/venueReservation";
 import type { GuestManageReservation } from "../utils/guestReservationManage";
 import {
@@ -210,8 +211,7 @@ export async function createGuestVenueReservation(
           organicJourneyToken: input.organicJourneyToken ?? null,
           discountCode: input.discountCode ?? null,
           quoteDigest: input.quoteDigest ?? null,
-          ...(input.tableIds != null && input.tableIds.length > 0 ? { tableIds: input.tableIds } : {}),
-          ...(input.spaceId != null ? { spaceId: input.spaceId } : {}),
+          ...tablePickBody(input),
           ...(input.requestLargeParty === true ? { requestLargeParty: true } : {}),
         },
       },

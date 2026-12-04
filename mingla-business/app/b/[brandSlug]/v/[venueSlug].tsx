@@ -42,7 +42,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 // (ORCH-1083 bundle-budget breach). Enforced by i-1047-biz-bundle-budget-deferral.
 import { PublicVenueScreen } from "@mingla/brand-rendering/PublicVenueScreen";
 // #4490 — pure and import-light: what the venue sells decides the page.
-import { venueTabFromParam, type VenueFeaturePlanView } from "@mingla/brand-rendering/venueFeaturePage";
+import { spacePlansFrom, venueTabFromParam, type VenueFeaturePlanView } from "@mingla/brand-rendering/venueFeaturePage";
 import { PublicMenuSections } from "@mingla/brand-rendering/PublicMenuSections";
 import {
   classifyPublicVenueRouteState,
@@ -602,7 +602,7 @@ function PublicVenueRouteBody(): React.ReactElement {
             ? {
                 tables: features.tables,
                 // #3729 — the rooms come with this one page read (no second read).
-                spacePlans: Object.fromEntries(features.spaces.map((sp) => [sp.id, sp.planShape ?? null])),
+                spacePlans: spacePlansFrom(features),
                 brandSlug: typeof brandSlug === "string" ? brandSlug : null,
                 venueSlug: typeof venueSlug === "string" ? venueSlug : null,
                 venueName: venue?.name ?? null,

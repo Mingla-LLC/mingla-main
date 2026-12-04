@@ -94,6 +94,20 @@ export async function fetchGuestTables(client: GuestTablesRpcClient, input: Gues
   return (Array.isArray(data) ? data : []).map(mapGuestTableRow).filter((o): o is GuestTableOption => o !== null);
 }
 
+/**
+ * #3729 — the booking body's table pick and area, only when present (web and
+ * Explorer send the same shape to venue-reservation-create).
+ */
+export function tablePickBody(input: { tableIds?: readonly string[] | null; spaceId?: string | null }): {
+  tableIds?: string[];
+  spaceId?: string;
+} {
+  return {
+    ...(input.tableIds != null && input.tableIds.length > 0 ? { tableIds: [...input.tableIds] } : {}),
+    ...(input.spaceId != null && input.spaceId.length > 0 ? { spaceId: input.spaceId } : {}),
+  };
+}
+
 /** #3729 — the one query key for the guest table map (web and Explorer). */
 export const guestVenueTablesKeys = {
   all: ["guestVenueTables"] as const,

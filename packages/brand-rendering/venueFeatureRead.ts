@@ -419,6 +419,18 @@ const parseSpace = (raw: unknown): VenueFeatureSpaceView | null => {
 };
 
 /**
+ * #3729 — spaceId → the space's raw planShape, from the one page read (the
+ * table picker draws each room from it).
+ */
+export function spacePlansFrom(
+  features: { spaces: readonly VenueFeatureSpaceView[] } | null | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const sp of features?.spaces ?? []) out[sp.id] = sp.planShape ?? null;
+  return out;
+}
+
+/**
  * The features half of `pg_public_venue_page` / `biz_preview_venue_page`
  * (the venue row is mapped by the host app). Null for anything that is not the
  * documented shape, so the caller falls back to today's page.

@@ -4,8 +4,13 @@
  * The consumer 3-step reserve flow, in ONE BaseBottomSheet (theme "dark",
  * opaque Android fill via the BaseBottomSheet system / Android-glass policy):
  *
- *   Step 1 — party size + date.  CTA "See times".
+ *   Step 1 — party size + date (+ #3729 "Where would you like to sit?":
+ *            Anywhere, each area, Pick my table).  CTA "See times".
  *   Step 2 — live slot grid from the engine (VenueSlotPicker). CTA "Continue".
+ *   Step 2b — #3729, only after "Pick my table": the host's floor in the
+ *            venue's theme; one table or a group of tables (seats cover the
+ *            party, every table needed). A table lost at confirm brings the
+ *            guest back here with every detail kept, nothing charged.
  *   Step 3 — confirm / review (ALWAYS, even FREE — locked decision 3): venue ·
  *            day · time · party. Collect a phone if the signed-in user has none
  *            (the venue contacts the guest). FREE → "Confirm reservation";
@@ -60,6 +65,18 @@ import {
 } from "../../services/venueReservationService";
 import { discountReasonCopy } from "@mingla/offering-rendering/discountReasonCopy";
 import { guestReservationFailureCopy } from "@mingla/brand-rendering/venueGuestReservationErrorCopy";
+import type { VenueFeatureTablesView } from "@mingla/brand-rendering/venueFeaturePage";
+import {
+  lostTables,
+  lostTablesPrompt,
+  pickMoneyLines,
+  TABLE_RACE_CODES,
+  tableChoice,
+} from "@mingla/brand-rendering/venueFloor/guestTables";
+import { createThemePalette, type ThemePalette } from "@mingla/offering-rendering/themePalette";
+import { resolveTheme } from "@mingla/offering-rendering/themeResolver";
+import { useGuestVenueTables } from "../../hooks/useGuestVenueTables";
+import { VenueReserveTableStep } from "./VenueReserveTableStep";
 import { postHogService } from "../../services/postHogService";
 
 export interface VenueReserveSheetProps {
@@ -95,6 +112,15 @@ export interface VenueReserveSheetProps {
    * "Book a table" with minimum-spend tables, otherwise "Reserve a table").
    */
   title?: string;
+  /**
+   * #3729 — the venue's tables block from its page (pick a table, seating
+   * areas, the group party cap). Absent: today's flow (the venue seats you).
+   */
+  tables?: VenueFeatureTablesView | null;
+  /** #3729 — each space's raw planShape (the rooms the floor draws). */
+  spacePlans?: Readonly<Record<string, unknown>>;
+  /** #3729 — the venue's theme for the floor (the sheet stays Explorer dark). */
+  palette?: ThemePalette | null;
   /** Optional public-venue analytics seam; no guest or slot PII is passed. */
   onAvailabilityResultViewed?: () => void;
   onSlotSelected?: () => void;
@@ -103,7 +129,8 @@ export interface VenueReserveSheetProps {
   ) => void;
 }
 
-type Step = "party" | "slots" | "confirm";
+type Step = "party" | "slots" | "table" | "confirm";
+const EMPTY_PLANS: Readonly<Record<string, unknown>> = {};
 
 const phoneCountryKnown = (iso: string): boolean =>
   getCountryByCode(iso) !== undefined;
@@ -201,17 +228,39 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
   onReservationFailed,
   partyMax = null,
   title = "Reserve a table",
+  tables = null,
+  spacePlans = EMPTY_PLANS,
+  palette = null,
 }) => {
   const insets = useSafeAreaInsets();
-  const maxParty = reservePartyCap(partyMax);
+  // #3729 — seating choice; groups lift the cap to the venue's pickable seats (D-8).
+  const pickOn = tables?.pickATable === true;
+  const seatingAreas = tables?.seatingAreas ?? [];
+  const tableMax = reservePartyCap(partyMax ?? tables?.partyMax ?? null);
+  const maxParty = pickOn ? Math.max(tableMax, reservePartyCap(tables?.groupPartyMax ?? null)) : tableMax;
+  const floorPalette = useMemo(() => palette ?? createThemePalette(resolveTheme(null, null)), [palette]);
+  const [seatChoice, setSeatChoice] = useState<string>("any");
+  const [chosenIds, setChosenIds] = useState<string[]>([]);
+  const [raceNotice, setRaceNotice] = useState<string | null>(null);
+  const [raceSpaceId, setRaceSpaceId] = useState<string | null>(null);
   const { user, profile } = useAppStore();
   const reserve = useReserveTable(user?.id);
 
   const [step, setStep] = useState<Step>("party");
   const [partySize, setPartySize] = useState(2);
+  const groupOnly = pickOn && partySize > tableMax;
+  const seat = groupOnly ? "pick" : seatChoice;
+  const showSeating = (seatingAreas.length > 1 || pickOn) && !groupOnly;
+  const seatSpaceId = seat !== "any" && seat !== "pick" ? seat : null;
   const dateOptions = useMemo(buildDateOptions, []);
   const [date, setDate] = useState(dateOptions[0]?.value ?? "");
   const [selectedSlot, setSelectedSlot] = useState<VenueSlot | null>(null);
+  // A new party or day clears a table choice that may no longer fit.
+  useEffect(() => {
+    setChosenIds([]);
+    setRaceNotice(null);
+    setRaceSpaceId(null);
+  }, [partySize, date]);
 
   // Phone collection (only when the signed-in user has none on file).
   const [phoneInput, setPhoneInput] = useState("");
@@ -240,10 +289,21 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
   // META-ORCH-1255(C): venue-keyed (p_venue_id) so a multi-venue brand's
   // slots come from THIS venue's tables/hours, never a sibling's.
   const slotsQuery = useVenueAvailability(
-    step === "slots" || step === "confirm" ? venueId : null,
-    step === "slots" || step === "confirm" ? date : null,
-    step === "slots" || step === "confirm" ? partySize : null,
+    step !== "party" ? venueId : null,
+    step !== "party" ? date : null,
+    step !== "party" ? partySize : null,
+    seatSpaceId,
   );
+  // #3729 — the floor for the chosen time (Pick my table only).
+  const tablesQuery = useGuestVenueTables({
+    venueId,
+    date,
+    partySize,
+    slotStartUtc: selectedSlot?.slotStartUtc ?? null,
+    enabled: visible && seat === "pick" && (step === "table" || step === "confirm"),
+  });
+  const choice = seat === "pick" ? tableChoice(chosenIds, tablesQuery.data ?? [], partySize) : null;
+  const pickedIds = choice !== null && choice.ready ? choice.tableIds : null;
 
   useEffect(() => {
     if (slotsQuery.data === undefined) return;
@@ -311,6 +371,8 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
           phoneCountryIso: needsPhone ? countryCode : null,
         },
         discountCode,
+        tableIds: pickedIds,
+        spaceId: seatSpaceId,
       }
     : null;
   const preview = useQuery({
@@ -321,11 +383,14 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
       partySize,
       composedPhoneE164,
       discountCode,
+      pickedIds?.join("+") ?? null,
+      seatSpaceId,
     ],
     enabled:
       visible &&
       step === "confirm" &&
       previewInput !== null &&
+      (seat !== "pick" || pickedIds !== null) &&
       phoneOk &&
       buyerEmail.length > 0,
     queryFn: () => previewVenueReservation(previewInput!),
@@ -384,6 +449,10 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
   const resetAndClose = (): void => {
     setStep("party");
     setSelectedSlot(null);
+    setSeatChoice("any");
+    setChosenIds([]);
+    setRaceNotice(null);
+    setRaceSpaceId(null);
     setError(null);
     setSubmitting(false);
     setDiscountDraft("");
@@ -431,6 +500,8 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
           },
           discountCode,
           quoteDigest: checkoutPreview.quoteDigest,
+          tableIds: pickedIds,
+          spaceId: seatSpaceId,
         },
         // ORCH-1244 (Apple 4.9) — the on-screen venue name becomes the Apple Pay
         // summary line label (not the bare merchant name "Mingla").
@@ -461,6 +532,24 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
         });
         setReviewQuote(outcome.quote);
         setError("Your discount or total changed. Review the updated amount.");
+        return;
+      }
+      // #3729 — a table lost at confirm never stops the booking: nothing was
+      // charged (the create failed before any payment), every detail stays,
+      // and the guest is back on the floor with the lost table Taken and the
+      // rest still chosen. Continue goes straight back here.
+      if (seat === "pick" && outcome.code !== undefined && TABLE_RACE_CODES.includes(outcome.code)) {
+        const fresh = await tablesQuery.refetch();
+        const map = fresh.data ?? [];
+        const lost = lostTables(chosenIds, map);
+        const kept = chosenIds.filter((id) => !lost.some((o) => o.tableIds[0] === id));
+        const seats = map.filter((o) => kept.includes(o.tableIds[0] ?? "")).reduce((sum, o) => sum + o.capacity, 0);
+        setChosenIds(kept);
+        setRaceSpaceId(lost[0]?.spaceId ?? null);
+        setRaceNotice(lost.length > 0 ? lostTablesPrompt(lost, Math.max(0, partySize - seats)) : outcome.message);
+        setError(null);
+        setStep("table");
+        onReservationFailed?.("create_failed");
         return;
       }
       setError(outcome.message);
@@ -593,6 +682,44 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
             })}
           </View>
 
+          {showSeating ? (
+            <>
+              <Text style={[styles.sectionLabel, { marginTop: 20 }]}>WHERE WOULD YOU LIKE TO SIT?</Text>
+              <View style={styles.dateGrid} testID="venue-reserve-seating">
+                {[
+                  { key: "any", label: "Anywhere" },
+                  ...seatingAreas.map((a) => ({ key: a.spaceId, label: a.name })),
+                  ...(pickOn ? [{ key: "pick", label: "Pick my table" }] : []),
+                ].map((o) => {
+                  const sel = seatChoice === o.key;
+                  return (
+                    <Pressable
+                      key={o.key}
+                      onPress={() => {
+                        setSeatChoice(o.key);
+                        setChosenIds([]);
+                        setRaceNotice(null);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: sel }}
+                      accessibilityLabel={o.key === "pick" ? "Pick my table on the floor plan" : `Sit ${o.label}`}
+                      style={({ pressed }) => [styles.dateChip, sel && styles.dateChipSelected, pressed && !sel && styles.dateChipPressed]}
+                      testID={`venue-reserve-seat-${o.key}`}
+                    >
+                      <Text style={[styles.dateChipText, sel && styles.dateChipTextSelected]} numberOfLines={1}>
+                        {o.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          ) : groupOnly ? (
+            <Text style={styles.partyCapNote} testID="venue-reserve-group-only">
+              {`No single table seats ${partySize}. You'll pick tables that together seat your group.`}
+            </Text>
+          ) : null}
+
           <Pressable
             onPress={() => {
               setSelectedSlot(null);
@@ -620,8 +747,12 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
             onRetry={() => void slotsQuery.refetch()}
             selectedSlotUtc={selectedSlot?.slotStartUtc ?? null}
             onSelect={(slot) => {
+              if (slot.slotStartUtc !== selectedSlot?.slotStartUtc) {
+                setChosenIds([]);
+                setRaceNotice(null);
+              }
               setSelectedSlot(slot);
-              setStep("confirm");
+              setStep(seat === "pick" ? "table" : "confirm");
               onSlotSelected?.();
             }}
           />
@@ -637,6 +768,34 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
         </View>
       )}
 
+      {/* ── Step 2b — #3729 pick your table(s) ────────────────────────────── */}
+      {step === "table" && selectedSlot && (
+        <VenueReserveTableStep
+          palette={floorPalette}
+          options={tablesQuery.data}
+          isLoading={tablesQuery.isLoading}
+          isError={tablesQuery.isError}
+          onRetry={() => void tablesQuery.refetch()}
+          spacePlans={spacePlans}
+          chosenIds={chosenIds}
+          onChange={(ids) => {
+            setChosenIds(ids);
+            setRaceNotice(null);
+          }}
+          party={partySize}
+          money={(m) => formatMoney(m, currency ?? "NGN")}
+          notice={raceNotice}
+          initialSpaceId={raceSpaceId}
+          onContinue={() => setStep("confirm")}
+          onChooseAnywhere={() => {
+            setSeatChoice("any");
+            setChosenIds([]);
+            setStep("confirm");
+          }}
+          onBack={() => setStep("slots")}
+        />
+      )}
+
       {/* ── Step 3 — confirm / review (ALWAYS, even FREE) ─────────────────── */}
       {step === "confirm" && selectedSlot && (
         <View style={styles.stepBody}>
@@ -648,7 +807,29 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
               text={`${dateOptions.find((d) => d.value === date)?.label ?? date} · ${selectedSlot.label}`}
             />
             <SummaryRow icon="people-outline" text={`Party of ${partySize}`} />
+            {choice !== null && choice.ready ? (
+              <SummaryRow icon="restaurant-outline" text={choice.title} />
+            ) : seatSpaceId !== null ? (
+              <SummaryRow icon="restaurant-outline" text={seatingAreas.find((a) => a.spaceId === seatSpaceId)?.name ?? "Your area"} />
+            ) : null}
           </View>
+          {choice !== null && choice.ready ? (
+            <View style={styles.tableMoney} testID="venue-reserve-confirm-table-money">
+              {(() => {
+                const lines = pickMoneyLines(choice.options, partySize, (m) => formatMoney(m, currency ?? "NGN"));
+                return (
+                  <>
+                    {lines.minSpend !== null ? <Text style={styles.confirmNote}>{lines.minSpend}</Text> : null}
+                    {lines.holdTotal !== null ? <Text style={styles.confirmNote}>{`${lines.holdTotal}.`}</Text> : null}
+                    {lines.hold !== null ? <Text style={styles.confirmNote}>{lines.hold}</Text> : null}
+                  </>
+                );
+              })()}
+              <Pressable onPress={() => setStep("table")} accessibilityRole="button" accessibilityLabel="Change your tables" style={styles.backLink}>
+                <Text style={styles.backLinkText}>Change tables</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {needsPhone && (
             <View style={styles.phoneBlock}>
@@ -1020,6 +1201,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "rgba(255,255,255,0.5)",
   },
+  tableMoney: { gap: 4, marginTop: 10 },
   summaryCard: {
     gap: 14,
     padding: 16,
