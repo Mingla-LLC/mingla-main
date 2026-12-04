@@ -343,7 +343,7 @@ describe("#4255 W5 sign-out clears team data", () => {
     mockChannel.mockReturnValue(channel);
     const qc = client();
     const view = await mount(<QueryClientProvider client={qc}><Live userId="u-staff" /></QueryClientProvider>);
-    expect(mockChannel).toHaveBeenCalledWith(`team:${THREAD}`);
+    expect(mockChannel).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^team:${THREAD}:`)));
     await TestRenderer.act(async () => { view.update(<QueryClientProvider client={qc}><Live userId={null} /></QueryClientProvider>); });
     expect(mockRemoveChannel).toHaveBeenCalledWith(channel);
     expect(mockChannel).toHaveBeenCalledTimes(1);
