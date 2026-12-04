@@ -33,6 +33,6 @@ export const LazyChangeCountryButton: React.FC<ChangeCountryButtonProps> = (prop
 
 /** Screen-reader text; "" until the pieces have loaded on web. */
 export const countryChangeAnnouncement = (
-  key: "done" | "lockedA11y",
+  key: "done" | "lockedA11y" | "refused",
   vars: Record<string, string>,
 ): string => impl().countryChangeText(key, vars);

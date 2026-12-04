@@ -110,7 +110,22 @@ describe("#4736 — bank country change on Host web", () => {
   test("no web null stand-in for the sheet, and the web parts load the real pieces", () => {
     expect(fs.existsSync(path.join(ROOT, "src/components/brand/ChangeBankCountrySheet.web.tsx"))).toBe(false);
     const web = read("src/components/brand/bankCountryChangeParts.web.tsx");
-    expect(web).toMatch(/import\("\.\/ChangeBankCountrySheet"\)/);
+    // One web chunk holds the real sheet with the note and button (a second
+    // chunk would share the secure-setup copy and hoist both into __common).
+    expect(web).toMatch(/import\("\.\/bankCountryChangeWebChunk"\)/);
+    expect(read("src/components/brand/bankCountryChangeWebChunk.ts")).toMatch(
+      /export \{ ChangeBankCountrySheet \} from "\.\/ChangeBankCountrySheet"/,
+    );
+    // The payout-country field opens the sheet through the same parts, never
+    // by requiring the sheet module itself.
+    const field = read("src/components/brand/BrandPayoutCountryField.tsx");
+    expect(field).toMatch(/LazyChangeBankCountrySheet/);
+    expect(field).not.toMatch(/require\("\.\/ChangeBankCountrySheet"\)/);
+    // Both flows reach the country list through its parts (own web chunk).
+    expect(read("src/components/brand/payoutCountryListParts.web.tsx")).toMatch(/import\("\.\/PayoutCountryList"\)/);
+    for (const file of ["src/components/brand/BrandCreationFlow.tsx", "src/components/payouts/GetPaidSheet.tsx"]) {
+      expect(read(file)).toMatch(/from "(\.\/|\.\.\/brand\/)payoutCountryListParts"/);
+    }
     expect(read("src/components/brand/loadPhonePayoutCountryField.web.ts")).toMatch(/import\("\.\/BrandPayoutCountryField"\)/);
   });
   test("no Platform.OS web gate on any country-change piece", () => {

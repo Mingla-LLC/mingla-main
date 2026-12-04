@@ -37,6 +37,6 @@ export const ChangeCountryButton: React.FC<ChangeCountryButtonProps> = ({ countr
 
 /** Announce text after a change (screen readers), or the locked label. */
 export const countryChangeText = (
-  key: "done" | "lockedA11y",
+  key: "done" | "lockedA11y" | "refused",
   vars: Record<string, string>,
 ): string => secureSetupT(`countryChange.${key}`, vars);

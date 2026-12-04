@@ -373,6 +373,28 @@ const brandDeleteHttpError = (
 export const BRAND_DELETE_AUTH_NOT_READY_MESSAGE =
   "We couldn't confirm you're signed in. Nothing was deleted. Try again.";
 
+/** #4736 — how long a delete waits on the auth client for a session token. */
+export const BRAND_DELETE_SESSION_TIMEOUT_MS = 2_000;
+
+/** The session's access token, or null when none arrives within `ms`. */
+async function sessionTokenWithin(
+  auth: { getSession: () => Promise<{ data: { session: { access_token?: string | null } | null } }> },
+  ms: number,
+): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timedOut = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([
+      auth.getSession().then(({ data }) => data.session?.access_token ?? null),
+      timedOut,
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 async function invokeBrandDeleteRequest(
   body: Record<string, unknown>,
   accessToken: string | null,
@@ -382,14 +404,15 @@ async function invokeBrandDeleteRequest(
     return await supabase.functions.invoke("brand-delete", { body });
   }
   // #4736 — the caller passes AuthContext's token (one auth instance, rule 11).
-  // When it has none at this instant, ask the same Supabase auth client through
-  // the bounded lane lookup before giving up; only a real timeout or a missing
-  // session ends here, and then the host is told plainly nothing was deleted.
+  // When it has none at this instant, ask the same Supabase auth client, for
+  // at most BRAND_DELETE_SESSION_TIMEOUT_MS, before giving up; only a real
+  // timeout or a missing session ends here, and then the host is told plainly
+  // nothing was deleted. (Read here, not through the video lane's edge client,
+  // which would hoist that client into the web boot chunk.)
   let token = accessToken !== null && accessToken.length > 0 ? accessToken : null;
   if (token === null) {
     try {
-      const { resolveLaneAccessToken } = await import("./laneEdgeInvoke");
-      token = await resolveLaneAccessToken();
+      token = await sessionTokenWithin(supabase.auth, BRAND_DELETE_SESSION_TIMEOUT_MS);
     } catch {
       token = null;
     }

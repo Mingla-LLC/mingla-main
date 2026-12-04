@@ -88,7 +88,9 @@ import { createRetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
 import { LazyF4TapToPayCard } from "../door/LazyDoorSaleScreens";
 import { BrandPaystackOnboardView } from "./LazyBrandPaystackOnboardView";
 import { BRAND_SETUP_COPY as C, paystackDoneLine } from "./brandSetupCopy";
-import { PayoutCountryList, payoutCountryOption } from "./PayoutCountryList";
+// #4736 — the list loads with its step on web (see payoutCountryListParts.web).
+import { LazyPayoutCountryList as PayoutCountryList } from "./payoutCountryListParts";
+import { payoutCountryOption } from "./payoutCountryOptions";
 import { trackBrandSetup } from "./brandSetupAnalytics";
 // #4736 — change the bank country (phone AND web): confirm sheet, locked note
 // and Change button. On web they load on demand (out of the boot chunk).

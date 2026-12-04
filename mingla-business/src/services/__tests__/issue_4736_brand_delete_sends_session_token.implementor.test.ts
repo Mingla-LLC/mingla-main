@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 const mockSupabaseFetch = jest.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const mockFallbackInvoke = jest.fn();
-const mockResolveLaneAccessToken = jest.fn<() => Promise<string>>();
+const mockGetSession = jest.fn<() => Promise<{ data: { session: { access_token?: string } | null } }>>();
 
 jest.mock("../supabase", () => ({
   laneEdgeEndpoint: {
@@ -20,14 +20,15 @@ jest.mock("../supabase", () => ({
     headers: {},
   },
   supabaseFetch: (url: string, init: RequestInit) => mockSupabaseFetch(url, init),
-  supabase: { functions: { invoke: (...args: unknown[]) => mockFallbackInvoke(...args) } },
-}));
-jest.mock("../laneEdgeInvoke", () => ({
-  resolveLaneAccessToken: () => mockResolveLaneAccessToken(),
+  supabase: {
+    functions: { invoke: (...args: unknown[]) => mockFallbackInvoke(...args) },
+    auth: { getSession: () => mockGetSession() },
+  },
 }));
 
 import {
   BRAND_DELETE_AUTH_NOT_READY_MESSAGE,
+  BRAND_DELETE_SESSION_TIMEOUT_MS,
   deleteBrandClosingPayments,
 } from "../brandSetupService";
 
@@ -43,11 +44,11 @@ const authHeader = (): unknown =>
 beforeEach(() => {
   mockSupabaseFetch.mockReset();
   mockFallbackInvoke.mockReset();
-  mockResolveLaneAccessToken.mockReset();
+  mockGetSession.mockReset();
 });
 
 describe("#4736 typed-name brand delete sends with the session token", () => {
-  test("1 — AuthContext's token goes on the request; the lane lookup is not needed", async () => {
+  test("1 — AuthContext's token goes on the request; the session lookup is not needed", async () => {
     mockSupabaseFetch.mockResolvedValue(okResponse());
     await expect(deleteBrandClosingPayments("brand-1", "Lantern Room", "session-tok")).resolves.toEqual({
       ok: true,
@@ -60,21 +61,19 @@ describe("#4736 typed-name brand delete sends with the session token", () => {
     expect(mockSupabaseFetch.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({ brand_id: "brand-1", confirm_name: "Lantern Room" }),
     );
-    expect(mockResolveLaneAccessToken).not.toHaveBeenCalled();
+    expect(mockGetSession).not.toHaveBeenCalled();
   });
 
-  test("2 — no session token in hand: the bounded lane lookup supplies one and the request still goes", async () => {
+  test("2 — no session token in hand: the bounded session lookup supplies one and the request still goes", async () => {
     mockSupabaseFetch.mockResolvedValue(okResponse());
-    mockResolveLaneAccessToken.mockResolvedValue("lane-tok");
+    mockGetSession.mockResolvedValue({ data: { session: { access_token: "client-tok" } } });
     await expect(deleteBrandClosingPayments("brand-1", "Lantern Room", null)).resolves.toMatchObject({ ok: true });
-    expect(mockResolveLaneAccessToken).toHaveBeenCalledTimes(1);
-    expect(authHeader()).toBe("Bearer lane-tok");
+    expect(mockGetSession).toHaveBeenCalledTimes(1);
+    expect(authHeader()).toBe("Bearer client-tok");
   });
 
   test("3 — neither source has a token: a clear, retryable error and nothing is sent", async () => {
-    mockResolveLaneAccessToken.mockRejectedValue(
-      Object.assign(new Error("Finishing sign-in"), { name: "BusinessAuthNotReadyError" }),
-    );
+    mockGetSession.mockResolvedValue({ data: { session: null } });
     await expect(deleteBrandClosingPayments("brand-1", "Lantern Room", null)).rejects.toMatchObject({
       name: "BusinessAuthNotReadyError",
       message: BRAND_DELETE_AUTH_NOT_READY_MESSAGE,
@@ -84,6 +83,20 @@ describe("#4736 typed-name brand delete sends with the session token", () => {
     );
     expect(mockSupabaseFetch).not.toHaveBeenCalled();
     expect(mockFallbackInvoke).not.toHaveBeenCalled();
+  });
+
+  test("3b — the auth client never answers: the wait is bounded and nothing is sent", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetSession.mockReturnValue(new Promise(() => undefined));
+      const pending = deleteBrandClosingPayments("brand-1", "Lantern Room", null);
+      const settled = expect(pending).rejects.toMatchObject({ message: BRAND_DELETE_AUTH_NOT_READY_MESSAGE });
+      await jest.advanceTimersByTimeAsync(BRAND_DELETE_SESSION_TIMEOUT_MS);
+      await settled;
+      expect(mockSupabaseFetch).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("4 — a server refusal (money still owed) comes back as a blocker, not an error", async () => {

@@ -43,7 +43,8 @@ import { Spinner } from "../ui/Spinner";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { LazyChangeBankCountrySheet } from "../brand/bankCountryChangeParts";
 import { BrandPaystackOnboardView } from "../brand/LazyBrandPaystackOnboardView";
-import { PayoutCountryList } from "../brand/PayoutCountryList";
+// #4736 — loads with the country step on web (see payoutCountryListParts.web).
+import { LazyPayoutCountryList as PayoutCountryList } from "../brand/payoutCountryListParts";
 import { flagEmoji, payoutCountryOption } from "../brand/payoutCountryOptions";
 import { GET_PAID_COPY } from "./getPaidCopy";
 

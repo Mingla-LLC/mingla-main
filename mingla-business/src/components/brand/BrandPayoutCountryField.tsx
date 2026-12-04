@@ -25,8 +25,7 @@
 
 import React, { useCallback, useContext, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, StyleSheet, Text, View } from "react-native";
-import type { ChangeBankCountrySheetProps } from "./ChangeBankCountrySheet";
-import { secureSetupT } from "../stripe/secureSetupCopy";
+import { countryChangeAnnouncement, LazyChangeBankCountrySheet } from "./bankCountryChangeParts";
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 
 import { Button } from "../ui/Button";
@@ -60,11 +59,9 @@ import {
   space,
   type,
 } from "../../constants/designSystem";
-// #4736 — the sheet loads only when a change is confirmed (its Sheet primitive
-// must not load with every creator that shows this field).
-const loadChangeBankCountrySheet = (): React.FC<ChangeBankCountrySheetProps> =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  (require("./ChangeBankCountrySheet") as typeof import("./ChangeBankCountrySheet")).ChangeBankCountrySheet;
+// #4736 — the confirm sheet loads only when a change is confirmed, through
+// `bankCountryChangeParts` like every other screen (on web: the one
+// country-change chunk, so the sheet and its copy stay out of `__common`).
 /** #4736 — the country list sheet closes first (iOS drops a modal presented mid-dismissal). */
 const COUNTRY_LIST_CLOSE_MS = 400;
 const FIELD_SUPPORT_MAILTO = "mailto:support@usemingla.com" as const;
@@ -368,7 +365,7 @@ export function BrandPayoutCountryField({
         warningText={lockedCopy}
       />
       {changeTo !== null ? (
-        React.createElement(loadChangeBankCountrySheet(), {
+        React.createElement(LazyChangeBankCountrySheet, {
           visible: true,
           from: NIGERIA_BANK_CONNECT_RAIL.countryCode,
           to: changeTo.countryCode,
@@ -379,7 +376,8 @@ export function BrandPayoutCountryField({
           onClose: (): void => setChangeTo(null),
           onRefused: (): void => {
             setFailure({
-              message: secureSetupT("countryChange.refused"),
+              // The sheet that refused is loaded, so its copy is too.
+              message: countryChangeAnnouncement("refused", {}),
               retryable: false,
               countryCode: changeTo.countryCode,
             });
