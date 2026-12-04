@@ -23,7 +23,9 @@ export interface ReservationMonthViewProps {
   grouped: ReadonlyMap<string, Reservation[]>;
   todayKey: string;
   timeZone: string;
-  tableDisplayFor: (reservation: Reservation) => string | null;
+  tableDisplayFor: (
+    reservation: Reservation,
+  ) => { text: string; a11y: string } | null;
   onSelect: (reservation: Reservation) => void;
   onOverflow: (dayKey: string) => void;
   entryRefFor?: (

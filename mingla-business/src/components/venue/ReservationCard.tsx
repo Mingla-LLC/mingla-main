@@ -45,7 +45,7 @@ const TONE_BACKGROUND: Record<string, string> = {
 
 export interface ReservationCardProps {
   reservation: Reservation;
-  tableDisplay: string | null;
+  tableDisplay: { text: string; a11y: string } | null;
   timeZone: string;
   onPress: (reservation: Reservation) => void;
   density?: ReservationCardDensity;
@@ -69,7 +69,7 @@ export function ReservationCard({
     TONE_BACKGROUND[presentation.tone] ?? color.fill.tile;
   const guest = reservation.guestName?.trim() || "Guest";
   const metadata = [`Party of ${reservation.partySize}`];
-  if (tableDisplay !== null) metadata.push(tableDisplay);
+  if (tableDisplay !== null) metadata.push(tableDisplay.text);
   const refundNeedsAttention =
     reservation.refund?.financialState === "needs_attention" ||
     reservation.refund?.financialState === "failed_terminal";
@@ -78,7 +78,7 @@ export function ReservationCard({
     timeZone,
   );
   const accessibilityLabel = `${dateTimeLabel}, ${guest}, party of ${reservation.partySize}${
-    tableDisplay === null ? "" : `, ${tableDisplay}`
+    tableDisplay === null ? "" : `, ${tableDisplay.a11y}`
   }, ${presentation.label}${refundNeedsAttention ? ", refund needs attention" : ""}.`;
   const compact = density !== "agenda";
 

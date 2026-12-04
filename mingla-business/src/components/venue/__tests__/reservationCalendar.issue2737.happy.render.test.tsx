@@ -101,7 +101,7 @@ describe("issue #2737 responsive reservation calendar render", () => {
           grouped={groupReservationsByVenueDay(rows, "Africa/Lagos")}
           todayKey="2026-08-27"
           timeZone="Africa/Lagos"
-          tableDisplayFor={() => "Table T10"}
+          tableDisplayFor={() => ({ text: "Table T10", a11y: "Table T10" })}
           onSelect={onSelect}
         />,
       );
@@ -140,7 +140,7 @@ describe("issue #2737 responsive reservation calendar render", () => {
           grouped={grouped}
           todayKey="2026-08-27"
           timeZone="Africa/Lagos"
-          tableDisplayFor={() => "Table T10"}
+          tableDisplayFor={() => ({ text: "Table T10", a11y: "Table T10" })}
           onSelect={jest.fn()}
           onOverflow={onOverflow}
         />,

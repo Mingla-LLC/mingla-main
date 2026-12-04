@@ -9,6 +9,7 @@ import type {
   ReservationStatus,
   VenueTable,
 } from "../../types/venueReservation";
+import { reservationTableIds } from "./features/floor/floorModel";
 import { venueDayKeyForInstant } from "./reservationCalendarModel";
 import { groupTablesByZone } from "./venueTableZones";
 
@@ -89,7 +90,8 @@ export function tableSlotsAt(input: {
 }): TableSlotZone[] {
   const holders = new Map<string, Reservation>();
   for (const r of input.reservations) {
-    if (r.tableId === null || !HOLDING.has(r.status)) continue;
+    const heldIds = reservationTableIds(r);
+    if (heldIds.length === 0 || !HOLDING.has(r.status)) continue;
     let dayKey: string;
     try {
       dayKey = venueDayKeyForInstant(r.reservedFor, input.timeZone);
@@ -101,8 +103,10 @@ export function tableSlotsAt(input: {
     const end = start + turnMinutesFor(r.partySize, input.turnTimes);
     if (input.minuteOfDay < start || input.minuteOfDay >= end) continue;
     // Two holders on one table: the earlier start wins (it is seated first).
-    const prior = holders.get(r.tableId);
-    if (prior === undefined || prior.reservedFor > r.reservedFor) holders.set(r.tableId, r);
+    for (const id of heldIds) {
+      const prior = holders.get(id);
+      if (prior === undefined || prior.reservedFor > r.reservedFor) holders.set(id, r);
+    }
   }
   const active = input.tables.filter((t) => t.isActive);
   return groupTablesByZone(active).map((group) => {
