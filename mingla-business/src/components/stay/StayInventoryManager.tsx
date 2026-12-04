@@ -80,7 +80,7 @@ import {
 import { randomId } from "../../utils/randomId";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Button } from "../ui/Button";
-import { ChipInput } from "../ui/ChipInput";
+import { CHIP_MAX_COUNT, ChipInput } from "../ui/ChipInput";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { DateField } from "../ui/DateField";
 import type { IconName } from "../ui/Icon";
@@ -125,8 +125,12 @@ import {
   stayCharCounter,
   stayDraftLengthProblems,
   stayLengthProblemCopy,
+  emptyStayPendingText,
+  stayCommitPendingAmenity,
   stayOfferingDraftKey,
+  stayPendingSignature,
   type StayOfferingDraftFields,
+  type StayPendingText,
 } from "./stayOfferingDraft";
 import { endStayDraft } from "./stayDraftStorage";
 import { useStayOfferingDraft } from "./useStayOfferingDraft";
@@ -777,6 +781,11 @@ interface OfferingEditorProps {
  * null). The editor opens with this, and "Start over" returns to it for the
  * record the host's own writes last left, never an older one.
  */
+/** #4718 — what a name builder's "Starts with" shows until the host edits it. */
+function stayNamePatternDefault(kind: StayOfferingKind): string {
+  return kind === "room" ? "Room" : "Cabana";
+}
+
 function stayEditorFieldsFromRecord(
   record: StayOfferingRecord | null,
   currencyCode: string | null,
@@ -817,6 +826,7 @@ function stayEditorFieldsFromRecord(
     sharedCapacity: record?.inventory_basis === "shared_capacity",
     overnightOnly: record?.access_scope === "overnight_guests_only",
     media: [],
+    pending: emptyStayPendingText(),
   };
 }
 
@@ -860,6 +870,11 @@ export function OfferingEditor({
   const [namedUnits, setNamedUnits] = useState(opening.namedUnits);
   const [sharedCapacity, setSharedCapacity] = useState(opening.sharedCapacity);
   const [overnightOnly, setOvernightOnly] = useState(opening.overnightOnly);
+  // #4718 — text typed into a name builder or the amenity box but not added
+  // yet. Held here (not in the controls) so the device draft keeps it.
+  const [pendingText, setPendingText] = useState<StayPendingText>(
+    opening.pending,
+  );
   const [media, setMedia] = useState<StayMediaInput[]>(opening.media);
   const [removedMediaIds, setRemovedMediaIds] = useState<string[]>([]);
   const [mediaError, setMediaError] = useState<string | null>(null);
@@ -982,7 +997,12 @@ export function OfferingEditor({
     onMutate: () => {
       showResult(null);
     },
-    mutationFn: async (): Promise<StayInventorySnapshot> => {
+    mutationFn: async (
+      input: { amenities: string[] } | void,
+    ): Promise<StayInventorySnapshot> => {
+      // #4718 — the amenity list as Save committed it (with any half-typed
+      // amenity added), not the render's state, which has not caught up yet.
+      const amenityList = input ? input.amenities : amenities;
       const names = bulk ? normalizeList(bulkNames) : [name.trim()];
       if (names.length === 0 || names.some((item) => item.length === 0)) {
         throw new Error("name_required");
@@ -1084,7 +1104,7 @@ export function OfferingEditor({
         maxAdults: kind === "room" ? asPositiveInteger(maxGuests) : undefined,
         maxChildren: kind === "room" ? 0 : undefined,
         placePricingBasis: kind === "place" ? "per_booking" : undefined,
-        amenities: normalizeList(amenities),
+        amenities: normalizeList(amenityList),
         accessScope:
           kind === "place" && overnightOnly
             ? "overnight_guests_only"
@@ -1162,7 +1182,7 @@ export function OfferingEditor({
                 name: names[0],
                 description: description.trim(),
                 confirmationMode,
-                amenities: normalizeList(amenities),
+                amenities: normalizeList(amenityList),
                 accessScope:
                   kind === "place" && overnightOnly
                     ? "overnight_guests_only"
@@ -1396,6 +1416,15 @@ export function OfferingEditor({
     overnightOnly,
     media.length,
     removedMediaIds.length,
+    // #4718 — half-typed text is the host's work too (only in builders the
+    // host can see; see stayPendingSignature).
+    stayPendingSignature(pendingText, {
+      bulkNames: bulk,
+      // The room-name builder shows only for named rooms, never with shared
+      // spots.
+      unitNames: namedUnitsActive && !sharedCapacity,
+      defaultPrefix: stayNamePatternDefault(kind),
+    }),
   ]);
   const baselineSignatureRef = useRef<string | null>(null);
   // #4718 — "Start over" puts the saved record back: that is the new clean.
@@ -1488,6 +1517,7 @@ export function OfferingEditor({
     sharedCapacity,
     overnightOnly,
     media,
+    pending: pendingText,
   };
   const applyDraftFields = (
     fields: StayOfferingDraftFields,
@@ -1530,6 +1560,7 @@ export function OfferingEditor({
     setSharedCapacity(fields.sharedCapacity);
     setOvernightOnly(fields.overnightOnly);
     setMedia(fields.media.filter((item) => !attached.has(item.storageObjectId)));
+    setPendingText(fields.pending);
   };
   // The newest version of the saved room this device knows of, from the same
   // cache the list (and so the next open's `existing`) reads. A draft whose
@@ -1558,11 +1589,29 @@ export function OfferingEditor({
     rebaselineRef.current = true;
     keptDraft.startOver();
   };
+  // #4718 — a half-typed amenity is added on Save, as Enter would. Backspace
+  // on an empty box pulls the last chip back into it for editing, so without
+  // this a Save right then would delete an amenity that is already saved.
+  // Half-typed room names are NOT added: that would create rooms.
+  const submitSave = (): void => {
+    if (pendingText.amenity.trim().length === 0) {
+      save.mutate();
+      return;
+    }
+    const committed = stayCommitPendingAmenity(
+      amenities,
+      pendingText.amenity,
+      CHIP_MAX_COUNT,
+    );
+    setAmenities(committed.amenities);
+    setPendingText((current) => ({ ...current, amenity: committed.pending }));
+    save.mutate({ amenities: committed.amenities });
+  };
 
   const saveCta = (
     <Button
       label={ctaLabel}
-      onPress={() => save.mutate()}
+      onPress={submitSave}
       loading={save.isPending}
       disabled={uploading || (!canManageInventory && !canManageFinance)}
       fullWidth
@@ -1860,9 +1909,16 @@ export function OfferingEditor({
                 placeholder={
                   kind === "room" ? "Ocean-view double" : "Pool cabana"
                 }
-                patternPlaceholder={kind === "room" ? "Room" : "Cabana"}
+                patternPlaceholder={stayNamePatternDefault(kind)}
                 editable={canManageInventory}
                 testID="stay-bulk-names"
+                pending={pendingText.bulkNames}
+                onPendingChange={(update) =>
+                  setPendingText((current) => ({
+                    ...current,
+                    bulkNames: update(current.bulkNames),
+                  }))
+                }
               />
             ) : (
               <LabeledInput
@@ -1900,6 +1956,10 @@ export function OfferingEditor({
               placeholder="Anything else? Type it and press enter"
               editable={canManageInventory}
               testID="stay-offering-amenities"
+              draft={pendingText.amenity}
+              onDraftChange={(amenity) =>
+                setPendingText((current) => ({ ...current, amenity }))
+              }
             />
           </Section>
 
@@ -2046,9 +2106,16 @@ export function OfferingEditor({
                       values={unitNames}
                       onChange={setUnitNames}
                       placeholder={kind === "room" ? "Room 101" : "Cabana 1"}
-                      patternPlaceholder={kind === "room" ? "Room" : "Cabana"}
+                      patternPlaceholder={stayNamePatternDefault(kind)}
                       editable={canManageInventory}
                       testID="stay-unit-names"
+                      pending={pendingText.unitNames}
+                      onPendingChange={(update) =>
+                        setPendingText((current) => ({
+                          ...current,
+                          unitNames: update(current.unitNames),
+                        }))
+                      }
                     />
                   ) : null}
                   {/* #4691 — each saved room's own actions. Only once the
