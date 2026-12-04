@@ -73,6 +73,22 @@ export interface TermsCheckboxRowProps {
 /** Web: a label click must toggle, never start a text selection. */
 const noSelect = Platform.OS === "web" ? ({ userSelect: "none" } as unknown as TextStyle) : null;
 
+/**
+ * Web: react-native-web turns Space into a press only for button roles, so a
+ * focused checkbox row ignored it. Toggle on Space (Enter and click already
+ * press); preventDefault stops the page scrolling.
+ */
+const spaceKey = (onToggle: () => void, disabled: boolean) =>
+  Platform.OS === "web"
+    ? {
+        onKeyDown: (e: { key?: string; preventDefault?: () => void }): void => {
+          if (e.key !== " " && e.key !== "Spacebar") return;
+          e.preventDefault?.();
+          if (!disabled) onToggle();
+        },
+      }
+    : null;
+
 export const TermsCheckboxRow: React.FC<TermsCheckboxRowProps> = ({
   checked,
   onToggle,
@@ -112,6 +128,7 @@ export const TermsCheckboxRow: React.FC<TermsCheckboxRowProps> = ({
         aria-checked={checked}
         disabled={disabled}
         onPress={onToggle}
+        {...spaceKey(onToggle, disabled)}
         hitSlop={4}
         style={({ pressed }) => [
           styles.row,
