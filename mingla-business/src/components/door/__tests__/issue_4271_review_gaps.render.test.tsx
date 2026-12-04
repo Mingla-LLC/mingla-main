@@ -553,11 +553,13 @@ describe("G3 iPhone says the full name, Android never says iPhone", () => {
 });
 
 describe("G4 every failed state offers Get help, and it opens Help & Support", () => {
-  test("it is the Account tab's own Help & Support route", () => {
+  // #4734 SC-18/19 moved the support entry off the Account tab (support now
+  // lives with the chats), so this proves "Get help" points at the real Help &
+  // Support screen rather than at an Account row.
+  test("it opens the real Help & Support route", () => {
     expect(HELP_AND_SUPPORT_ROUTE).toBe("/account/support");
-    const account = read("app/(tabs)/account.tsx");
-    expect(account).toContain("router.push(HELP_AND_SUPPORT_ROUTE as never);");
-    expect(account).not.toContain('"/account/support"');
+    expect(read("app/account/support.tsx")).toContain("Help & Support");
+    expect(read("app/(tabs)/account.tsx")).not.toContain('"/account/support"');
   });
 
   describe("setup", () => {
