@@ -163,7 +163,34 @@ export function callView(call, timeZone) {
     // #4571 W4: the host card this demo is linked to, or whether it still needs linking.
     record: call.record && typeof call.record.id === "string" ? { id: call.record.id, name: call.record.name || "Host card" } : null,
     needsLinking: call.needs_linking === true,
+    ...demoTaker(call),
   };
+}
+
+// #4743: who takes a booked Host demo. The server sends a name (never an
+// address), whether it is the viewer, and the assigned_at stamp that Hand to
+// sends back unchanged so a change made meanwhile is refused, not overwritten.
+function demoTaker(call) {
+  const isDemo = call.audience === "host" && !callIsOff(call.status);
+  const name = typeof call.assigned_name === "string" && call.assigned_name.trim() ? call.assigned_name.trim() : null;
+  return {
+    isDemo,
+    assignedName: call.audience === "host" ? name : null,
+    assignedToMe: call.audience === "host" && !!name && call.assigned_to_me === true,
+    assignedAt: typeof call.assigned_at === "string" && call.assigned_at ? call.assigned_at : null,
+    needsSomeone: isDemo && !name,
+  };
+}
+
+// #4743: refusals from admin_demo_pick_up / admin_demo_hand_to whose server
+// words are written for the person on screen ("Ade is taking this call.").
+const DEMO_REFUSALS = new Set(["taken", "changed_since", "not_active", "not_found", "not_a_teammate", "cannot_see_calls", "needs_a_person"]);
+
+/** The server's own words for a demo refusal, or null (the screen words it). */
+export function demoRefusalWords(error) {
+  const token = typeof error?.token === "string" ? error.token : "";
+  const message = typeof error?.message === "string" ? error.message.trim() : "";
+  return DEMO_REFUSALS.has(token) && /\s/.test(message) ? message : null;
 }
 
 /** The [from, to) instants for the days on screen, from the viewer's local midnight. */
