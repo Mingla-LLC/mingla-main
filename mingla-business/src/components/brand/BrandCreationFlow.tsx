@@ -111,7 +111,6 @@ import { useUpdateCreatorAccount } from "../../hooks/useCreatorAccount";
 import { getBrand } from "../../services/brandsService";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { bankCountryChangeKeys, brandKeys } from "../../hooks/brandKeys";
-import { refreshAfterBankCountryChange } from "../../hooks/brandPaymentStateRefresh";
 import { brandStripeStatusKeys } from "../../hooks/useBrandStripeStatus";
 import type { BrandCreationPayoutState } from "../../utils/brandCreationPayoutState";
 import { useCurrentBrandRole } from "../../hooks/useCurrentBrandRole";
@@ -780,6 +779,11 @@ const CountryStep: React.FC<{
             onDone={(to) => {
               setConfirmTo(null);
               // #4736 P3 — brand, payout screen (currency), status, can-change.
+              // Required on use: the refresh's key modules must not load with
+              // this flow (the setup render harness mocks the query library).
+              const { refreshAfterBankCountryChange } =
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                require("../../hooks/brandPaymentStateRefresh") as typeof import("../../hooks/brandPaymentStateRefresh");
               refreshAfterBankCountryChange(queryClient, brandId);
               try {
                 AccessibilityInfo.announceForAccessibility(
