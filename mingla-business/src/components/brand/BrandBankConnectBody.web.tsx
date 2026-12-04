@@ -981,6 +981,7 @@ export default function BrandBankConnectBody(): React.ReactElement {
                 label="I agree to the Mingla Organiser Terms"
                 acceptedLabel="You accepted the Organiser Terms"
                 readTermsLabel="Read the full terms"
+                readTermsA11yLabel="Open Mingla Organiser Terms"
                 onReadTerms={handleOpenTerms}
               />
 

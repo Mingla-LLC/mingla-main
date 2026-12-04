@@ -60,6 +60,7 @@ import { healRememberedPayoutCountry } from "../../services/brandPayoutCountrySe
 // #1180 — held-payout receipt + release history (both rails) + explainer sheet.
 import { BrandPayoutOverview } from "./BrandPayoutOverview";
 import { BrandPayoutTimelineExplainer } from "./BrandPayoutTimelineExplainer";
+import { LazyGetPaidSheet } from "../payouts/LazyGetPaidSheet";
 import {
   useBrandPaystackStatus,
   useDisconnectPaystack,
@@ -240,13 +241,10 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   const { allowed: canMutatePayouts } = useCanManageBrandPayments(
     brand?.id ?? null,
   );
-  const handleMutatePayouts = useCallback((): void => {
-    if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
-      return;
-    }
-    onOpenOnboard();
-  }, [canMutatePayouts, onOpenOnboard]);
+  // #4736 — the one get-paid entry. A teammate who is not the owner sees the
+  // owner's name there (D3) instead of a cut-off "no permission" toast.
+  const [getPaidOpen, setGetPaidOpen] = useState(false);
+
 
   // V3 (Sub-C Session A): live status query gives access to requirements
   // shape for the KycRemediationCard. Sibling-pattern: cached + Realtime-fed.
@@ -256,6 +254,15 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     liveStatus: stripeStatusQuery.data?.status,
     cachedStatus: brand?.stripeStatus,
   });
+  // #4736 — no payment account yet (or not the owner): the get-paid sheet.
+  // An account that needs more goes on to finish setup as before.
+  const handleMutatePayouts = useCallback((): void => {
+    if (!canMutatePayouts || stripeStatus === "not_connected") {
+      setGetPaidOpen(true);
+      return;
+    }
+    onOpenOnboard();
+  }, [canMutatePayouts, stripeStatus, onOpenOnboard]);
   // META-ORCH-1076 — Paystack rail. Enabled only for paystack brands; harmless
   // (disabled) for every Stripe brand. Hook runs unconditionally per React rules.
   const isPaystackBrand = brand?.paymentProvider === "paystack";
@@ -290,7 +297,7 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   } | null>(null);
   const handleOpenAccountManagement = useCallback(async (): Promise<void> => {
     if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+      setGetPaidOpen(true);
       return;
     }
     if (brand?.id === undefined || accountSession.isPending) return;
@@ -623,7 +630,7 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     // this same screen. Scroll to it and focus its first field.
     const handleGoToBankForm = (): void => {
       if (!canMutatePayouts) {
-        showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+        setGetPaidOpen(true);
         return;
       }
       if (connected) setPaystackEditing(true);
@@ -713,6 +720,12 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
           visible={explainerVisible}
           onClose={handleCloseExplainer}
           isNgBrand
+        />
+        <LazyGetPaidSheet
+          visible={getPaidOpen}
+          brandId={brand.id}
+          onClose={(): void => setGetPaidOpen(false)}
+          onDone={(): void => void paystackStatusQuery.refetch()}
         />
       </View>
     );
@@ -890,6 +903,15 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
       />
 
       {/* #1180 — "How payouts work" explainer sheet (Stripe rail). */}
+      <LazyGetPaidSheet
+        visible={getPaidOpen}
+        brandId={brand.id}
+        onClose={(): void => setGetPaidOpen(false)}
+        onDone={(): void => {
+          void refetchStripeStatus();
+          void refetchPayoutVisibility();
+        }}
+      />
       <BrandPayoutTimelineExplainer
         visible={explainerVisible}
         onClose={handleCloseExplainer}

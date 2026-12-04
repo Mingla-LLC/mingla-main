@@ -54,11 +54,6 @@ export function brandSetupStepperSteps(
   });
 }
 
-/** #4736 — whether setup may say a bank is attached (one rule for F4 and the rail). */
-export function setupBankAttached(
-  facts: { bankConnected: boolean; stripeState: StripeSetupState; provider: "stripe" | "paystack" } | null,
-): boolean {
-  if (facts === null) return false;
-  return facts.provider === "paystack" ? facts.bankConnected : facts.bankConnected || facts.stripeState === "submitted";
-}
+/** #4736 — whether setup may say a bank is attached (the one shared rule). */
+export { payoutBankAttached as setupBankAttached } from "../../utils/payoutBankAttached";
 

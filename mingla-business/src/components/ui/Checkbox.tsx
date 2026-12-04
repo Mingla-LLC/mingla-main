@@ -61,6 +61,8 @@ export interface TermsCheckboxRowProps {
   acceptedLabel: string;
   /** "Read the full terms": its own link below the row. */
   readTermsLabel?: string;
+  /** Screen-reader label for the link (defaults to `readTermsLabel`). */
+  readTermsA11yLabel?: string;
   onReadTerms?: () => void;
   disabled?: boolean;
   testID?: string;
@@ -78,6 +80,7 @@ export const TermsCheckboxRow: React.FC<TermsCheckboxRowProps> = ({
   label,
   acceptedLabel,
   readTermsLabel,
+  readTermsA11yLabel,
   onReadTerms,
   disabled = false,
   testID = "terms-row",
@@ -128,7 +131,7 @@ export const TermsCheckboxRow: React.FC<TermsCheckboxRowProps> = ({
       <Pressable
         testID={`${testID}-read`}
         accessibilityRole="link"
-        accessibilityLabel={readTermsLabel}
+        accessibilityLabel={readTermsA11yLabel ?? readTermsLabel}
         onPress={onReadTerms}
         style={styles.readLink}
       >

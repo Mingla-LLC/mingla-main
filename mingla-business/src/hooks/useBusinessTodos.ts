@@ -51,6 +51,7 @@ import { venueClaimBannerVariant } from "../services/venueClaimBannerLogic";
 import { useVenueClaimOpenCountsByVenue } from "./useVenueClaimFeedback";
 import { useVenueOrderMetricsForVenues } from "./useVenueOrderMetrics";
 import { useBrandPayoutScreen } from "./useBrandPayoutScreen";
+import { waitingForBankCents } from "../utils/payoutScreen";
 import { formatCurrency } from "../utils/currency";
 import { useCurrentBrandRole } from "./useCurrentBrandRole";
 import { canViewBrandPayments } from "../utils/brandPaymentsPermission";
@@ -327,9 +328,10 @@ export function useBusinessTodos(): BusinessTodo[] {
     if (data === null || data === undefined) return undefined;
     const waiting = data.releases.find((release) => release.hostState === "waiting_for_bank");
     if (waiting !== undefined) {
+      // #4736 — the same total Payments shows (all waiting money, not one release).
       return {
         kind: "add_bank",
-        amountLabel: formatCurrency(waiting.netReleaseCents, waiting.currency, true),
+        amountLabel: formatCurrency(waitingForBankCents(data.releases), waiting.currency, true),
       };
     }
     if (data.releases.some((release) => release.hostState === "couldnt_send")) {
