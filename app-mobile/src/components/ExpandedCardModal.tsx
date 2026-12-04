@@ -82,6 +82,7 @@ import VenueExperiencesSection from "./expandedCard/VenueExperiencesSection";
 // affordance + 3-step sheet appear ONLY for a place whose verified-claimed
 // brand has reservations enabled (useVenueReservable gate — no dead tap).
 import VenueReserveSheet from "./expandedCard/VenueReserveSheet";
+import { spacePlansFrom } from "@mingla/brand-rendering/venueFeaturePage";
 import { useVenueReservable } from "../hooks/useVenueReservable";
 // #4490 — the main button follows what the venue sells, not its type.
 import { useVenueFeaturesForPlace } from "../hooks/useVenueFeaturesForPlace";
@@ -2597,6 +2598,9 @@ export default function ExpandedCardModal({
             venueName={card.title}
             currency={venueReservable.currency}
             partyMax={venueFeatures?.features.tables?.partyMax ?? null}
+            // #3729 — areas, Pick my table and the rooms, from the same read.
+            tables={venueFeatures?.features.tables ?? null}
+            spacePlans={spacePlansFrom(venueFeatures?.features ?? null)}
             // W3 fix 4 (W3-N32): the sheet says what its button said.
             title={t(`cards:${deckCta.labelKey}`, { defaultValue: deckCta.fallbackLabel })}
             onReserved={() => {

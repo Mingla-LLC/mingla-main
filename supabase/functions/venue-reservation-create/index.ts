@@ -75,7 +75,7 @@ import {
   resolveProviderRouting,
 } from "../_shared/paymentProvider.ts";
 import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../_shared/businessWebOrigin.ts";
-import { tableHoldCharge, tablePickStatus } from "./tablePick.ts";
+import { parseTableIds, tableHoldCharge, tablePickCheck } from "./tablePick.ts";
 import {
   logReservationFloorRefusal,
   reservationProviderFloorRefusal,
@@ -303,17 +303,12 @@ serve(wrapEdgeHandler("venue-reservation-create", async (req) => {
   // #4490 P5 — table pick / seating area / big-party request.
   const uuidShape =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (
-    body.tableIds !== undefined && body.tableIds !== null &&
-    (!Array.isArray(body.tableIds) || body.tableIds.length < 1 ||
-      body.tableIds.length > 2 ||
-      body.tableIds.some((id) => typeof id !== "string" || !uuidShape.test(id)))
-  ) {
-    return jsonResponse({ error: "table_ids_invalid" }, 400);
+  // #3729: up to 100 tables (a table group), de-duplicated, first = booking's table.
+  const parsedTableIds = parseTableIds(body.tableIds);
+  if (parsedTableIds.error !== null) {
+    return jsonResponse({ error: parsedTableIds.error }, 400);
   }
-  const tableIds: string[] = Array.isArray(body.tableIds)
-    ? (body.tableIds as string[]).map((id) => id.toLowerCase())
-    : [];
+  const tableIds: string[] = parsedTableIds.ids;
   if (
     body.spaceId !== undefined && body.spaceId !== null &&
     (typeof body.spaceId !== "string" || !uuidShape.test(body.spaceId))
@@ -529,11 +524,31 @@ serve(wrapEdgeHandler("venue-reservation-create", async (req) => {
   if (!slotOk) {
     return jsonResponse({ error: "slot_unavailable" }, 409);
   }
+  // #3729 (D-8): a time open only for a table group needs the guest's pick.
+  if (tableIds.length === 0) {
+    const { data: seatsWithoutPick, error: seatErr } = await supabase.rpc(
+      "issue_3729_seat_without_pick",
+      {
+        p_venue_id: venueId,
+        p_slot: reservedForIso,
+        p_party: partySize,
+        p_space_id: spaceId,
+      },
+    );
+    if (seatErr !== null) {
+      console.error(
+        "[venue-reservation-create] seat_without_pick failed",
+        seatErr,
+      );
+    } else if (seatsWithoutPick === false) {
+      return jsonResponse({ error: "table_pick_required" }, 409);
+    }
+  }
   // #4490 P5: the picked table (or joined pair) must be free and pickable at
   // that time (the database checks again under the table lock).
   let tableHoldCents = 0;
   if (tableIds.length > 0) {
-    const pick = await tablePickStatus(
+    const pick = await tablePickCheck(
       supabase,
       venueId,
       reservedForIso,
@@ -542,8 +557,8 @@ serve(wrapEdgeHandler("venue-reservation-create", async (req) => {
     );
     if (pick !== "free") {
       return jsonResponse(
-        { error: pick === "not_found" ? "table_not_found" : pick },
-        pick === "not_found" ? 404 : 409,
+        { error: pick },
+        pick === "table_not_found" ? 404 : 409,
       );
     }
     const { data: terms, error: termsError } = await supabase.rpc(
@@ -1964,6 +1979,8 @@ function classifyRpcError(error: unknown, ctx: string): Response {
       "table_not_pickable",
       "table_pick_unavailable",
       "table_not_fit",
+      "table_pick_required",
+      "table_not_found",
     ]
   ) {
     if (msg.includes(code)) return jsonResponse({ error: code }, 409);

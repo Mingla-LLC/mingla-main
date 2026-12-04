@@ -1,12 +1,14 @@
 /**
- * #4490 P5-3 — the guest's table choices as pure data (unit-tested):
- *  - the party size range (the venue's partyMax, up to 100; above it a
- *    big-party request when the venue allows one);
- *  - the word on each table of the seat map (never colour alone);
- *  - the hold and minimum-spend lines shown before paying;
- *  - the waitlist and notify-me copy, and every server refusal in words.
+ * #4490 P5-3 — the guest's party range and waitlist words as pure data
+ * (unit-tested):
+ *  - the party size range (the venue's partyMax, up to 100; #3729 D-8: up to
+ *    the venue's group cap when Pick a table is on; above it a big-party
+ *    request when the venue allows one);
+ *  - the waitlist and notify-me copy, and every waitlist refusal in words.
+ * The table words, money lines, group rules and table refusals moved to the
+ * shared owner @mingla/brand-rendering/venueFloor/guestTables (#3729).
  */
-import type { GuestTableOption, GuestWaitlistEntry } from "../../../services/venueTableGuestService";
+import type { GuestWaitlistEntry } from "../../../services/venueTableGuestService";
 
 import { DEFAULT_PARTY_MAX } from "./tablesFlow";
 
@@ -18,132 +20,32 @@ export interface PartyRange {
   max: number;
   /** The biggest party a table (or joined pair) seats online. */
   tableMax: number;
+  /** #3729 D-8 — the biggest party a guest can book by picking several tables (= tableMax when off). */
+  groupMax: number;
   bigPartyAllowed: boolean;
 }
 
-export function partyRange(tables: { partyMax: number | null; largePartyRequest: boolean | null } | null): PartyRange {
+export function partyRange(
+  tables: { partyMax: number | null; groupPartyMax?: number | null; largePartyRequest: boolean | null } | null,
+): PartyRange {
   const tableMax = tables?.partyMax != null && tables.partyMax > 0 ? Math.min(ABSOLUTE_PARTY_MAX, tables.partyMax) : DEFAULT_PARTY_MAX;
+  const groupMax = Math.max(tableMax, Math.min(ABSOLUTE_PARTY_MAX, tables?.groupPartyMax ?? 0));
   const bigPartyAllowed = tables?.largePartyRequest === true;
-  return { max: bigPartyAllowed ? ABSOLUTE_PARTY_MAX : tableMax, tableMax, bigPartyAllowed };
+  return { max: bigPartyAllowed ? ABSOLUTE_PARTY_MAX : groupMax, tableMax, groupMax, bigPartyAllowed };
 }
 
 export function isBigParty(party: number, range: PartyRange): boolean {
-  return range.bigPartyAllowed && party > range.tableMax;
+  return range.bigPartyAllowed && party > range.groupMax;
+}
+
+/** #3729 D-8 — no single table or pair seats the party: the guest picks a group of tables. */
+export function needsTableGroup(party: number, range: PartyRange): boolean {
+  return party > range.tableMax && party <= range.groupMax;
 }
 
 /** "Up to 8", "Up to 8 online · bigger groups ask". */
 export function partyDetail(range: PartyRange): string {
-  return range.bigPartyAllowed ? `Up to ${range.tableMax} online · bigger groups ask` : `Up to ${range.tableMax}`;
-}
-
-/** The word on a table of the seat map. */
-export function tableWord(option: GuestTableOption, selected: boolean): string {
-  if (selected) return "Yours";
-  switch (option.status) {
-    case "free":
-      return `Seats ${option.capacity}`;
-    case "taken":
-      return "Taken";
-    case "not_pickable":
-      return "Staff choose";
-    case "not_fit":
-    default:
-      return "Wrong size";
-  }
-}
-
-export function tableA11y(option: GuestTableOption, selected: boolean, money: (m: number) => string): string {
-  const name = option.names.join(" and ");
-  const parts = [`${name}, seats ${option.capacity}`];
-  if (selected) parts.push("your table");
-  else if (option.status === "free") parts.push("free");
-  else if (option.status === "taken") parts.push("taken at this time");
-  else if (option.status === "not_pickable") parts.push("the venue chooses this table");
-  else parts.push("doesn't fit your party");
-  if (option.minSpendMinor > 0) parts.push(`spend at least ${money(option.minSpendMinor)}`);
-  if (option.holdPerGuestMinor !== null && option.holdPerGuestMinor > 0) {
-    parts.push(`${money(option.holdPerGuestMinor)} a guest to hold it`);
-  } else if (option.holdMinor !== null && option.holdMinor > 0) {
-    parts.push(`${money(option.holdMinor)} to hold this table`);
-  }
-  return parts.join(", ");
-}
-
-export interface PickMoneyLines {
-  /** "₦5,000 a guest holds it and comes off your bill." */
-  hold: string | null;
-  /** "Spend at least ₦80,000 on food and drinks." */
-  minSpend: string | null;
-  /** "₦20,000 to hold it for 4." */
-  holdTotal: string | null;
-}
-
-export function pickMoneyLines(option: GuestTableOption | null, party: number, money: (m: number) => string): PickMoneyLines {
-  if (option === null) return { hold: null, minSpend: null, holdTotal: null };
-  const per = option.holdPerGuestMinor;
-  const total = option.holdMinor ?? (per !== null ? per * party : null);
-  return {
-    hold:
-      per !== null && per > 0
-        ? `${money(per)} a guest holds it and comes off your bill.`
-        : total !== null && total > 0
-          ? "Comes off your bill."
-          : null,
-    holdTotal:
-      total !== null && total > 0
-        ? per !== null && per > 0
-          ? `${money(total)} to hold it for ${party}`
-          : `${money(total)} to hold this table`
-        : null,
-    minSpend: option.minSpendMinor > 0 ? `Spend at least ${money(option.minSpendMinor)} on food and drinks. It's settled at the venue.` : null,
-  };
-}
-
-/** "B1 + B2 · seats 8" for a joined pair. */
-export function optionTitle(option: GuestTableOption): string {
-  return option.kind === "join" ? `${option.names.join(" + ")} · joined, seats ${option.capacity}` : option.names[0] ?? "Table";
-}
-
-/** Plain words for every table / waitlist refusal the guest can meet. */
-export function tableGuestErrorCopy(code: string): string | null {
-  switch (code) {
-    case "table_taken":
-      return "Someone just took that table. Pick another, or choose Any table.";
-    case "table_not_pickable":
-      return "The venue chooses that table. Pick another, or choose Any table.";
-    case "table_pick_unavailable":
-      return "Picking a table isn't open right now. Choose Any table instead.";
-    case "table_not_fit":
-      return "That table doesn't fit your party. Pick a bigger table.";
-    case "table_not_found":
-      return "That table isn't available any more. Pick another.";
-    case "table_ids_invalid":
-    case "space_id_invalid":
-      return "That choice isn't valid any more. Pick again.";
-    case "large_party_not_needed":
-      return "A table fits your party, so you can book it straight away.";
-    case "tables_request_failed":
-      return "We couldn't load the tables. Try again.";
-    case "waitlist_invalid":
-    case "waitlist_date_invalid":
-      return "Check the day and times, then try again.";
-    case "waitlist_guest_invalid":
-      return "Add your name, and an email or a phone number we can reach you on.";
-    case "waitlist_party_too_large":
-      return "That party is bigger than the venue seats. Contact the venue directly.";
-    case "waitlist_closed":
-      return "The venue isn't taking waitlist sign-ups online right now.";
-    case "waitlist_already_joined":
-      return "You're already on this waitlist for that day. Check the link we sent you.";
-    case "waitlist_not_found":
-      return "We couldn't find this waitlist place. It may have ended, or the link is incomplete.";
-    case "waitlist_token_required":
-      return "Open this page from the link we sent you.";
-    case "rate_limited":
-      return "That's a lot of tries in a short time. Wait a few minutes, then try again.";
-    default:
-      return null;
-  }
+  return range.bigPartyAllowed ? `Up to ${range.groupMax} online · bigger groups ask` : `Up to ${range.groupMax}`;
 }
 
 /** The waitlist page's headline and line. */

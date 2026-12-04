@@ -78,16 +78,21 @@ import { formatVenueMoney } from "@mingla/brand-rendering/venueMoney";
 import {
   confirmGuestVenueReservation,
 } from "../../services/venueGuestReservationService";
-import type { GuestTableOption } from "../../services/venueTableGuestService";
-// #4490 P5 — the seat map and the waitlist form load only when a guest opens them.
-// Both come from the ONE Guest venue owner (guest/venueGuestOwner.ts).
-const VenueFloorPick = React.lazy(async () => ({
-  default: (await loadVenueGuestScreens()).VenueFloorPick,
+import {
+  guestVenueTablesKeys,
+  TABLE_RACE_CODES,
+} from "@mingla/brand-rendering/venueFloor/guestTableCopy";
+import type { PickMoneyLines } from "@mingla/brand-rendering/venueFloor/guestTables";
+import type { VenueGuestScreens } from "./guest/venueGuestOwner";
+// #4490 P5 / #3729 — the seat map (the shared picker) and the waitlist form
+// load only when a guest opens them, from the ONE Guest venue owner
+// (guest/venueGuestOwner.ts).
+const GuestFloorPicker = React.lazy(async () => ({
+  default: (await loadVenueGuestScreens()).GuestFloorPicker,
 }));
 const GuestWaitlistForm = React.lazy(async () => ({
   default: (await loadVenueGuestScreens()).GuestWaitlistForm,
 }));
-const optionKey = (o: Pick<GuestTableOption, "tableIds">): string => [...o.tableIds].sort().join("+");
 import {
   clearPending,
   readPendingForVenue,
@@ -96,11 +101,9 @@ import {
 } from "./offers/tablePendingReturn";
 import {
   isBigParty,
-  optionTitle,
+  needsTableGroup,
   partyDetail,
   partyRange,
-  pickMoneyLines,
-  tableGuestErrorCopy,
   windowChoices,
 } from "./offers/tablePickModel";
 
@@ -159,6 +162,12 @@ interface GuestVenueReservationProps {
    * areas, big-party request, guest waitlist). Absent = today's flow, up to 12.
    */
   tables?: VenueFeatureTablesView | null;
+  /**
+   * #3729 — each seating space's raw `planShape` (from the page's one
+   * `pg_public_venue_page` read), so "Pick my table" draws the host's rooms
+   * without a second read.
+   */
+  spacePlans?: Readonly<Record<string, unknown>>;
   /** #4490 P5 — for the floor's room shapes and the page the guest returns to. */
   brandSlug?: string | null;
   venueSlug?: string | null;
@@ -260,6 +269,8 @@ const phoneStartCountry = (
     phoneCountryKnown,
   ) ?? "US";
 
+const EMPTY_PLANS: Readonly<Record<string, unknown>> = {};
+
 export function GuestVenueReservation(
   props: GuestVenueReservationProps,
 ): React.ReactElement {
@@ -288,6 +299,7 @@ function GuestVenueReservationBody({
   initialPartySize = null,
   onReservationBarChange,
   tables = null,
+  spacePlans = EMPTY_PLANS,
   brandSlug = null,
   venueSlug = null,
   venueName = null,
@@ -298,8 +310,11 @@ function GuestVenueReservationBody({
   const seatingAreas = tables?.seatingAreas ?? [];
   const pickOn = tables?.pickATable === true;
   const showSeating = seatingAreas.length > 1 || pickOn;
-  const [seat, setSeat] = useState<string>("any");
-  const [picked, setPicked] = useState<GuestTableOption | null>(null);
+  const [seatChoice, setSeat] = useState<string>("any");
+  // #3729 — the chosen tables (ids, first chosen first); kept across a refused booking.
+  const [chosenIds, setChosenIds] = useState<string[]>([]);
+  const [raceNotice, setRaceNotice] = useState<string | null>(null);
+  const [raceSpaceId, setRaceSpaceId] = useState<string | null>(null);
   const [waitlistMode, setWaitlistMode] = useState<"tonight" | "notify" | null>(null);
   const [bigTimeUtc, setBigTimeUtc] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
@@ -352,6 +367,10 @@ function GuestVenueReservationBody({
   );
   const [partySize, setPartySize] = useState(Math.min(initialPartySize ?? 2, partyRange(tables).max));
   const big = isBigParty(partySize, range);
+  // #3729 D-8 — a party no single table seats books a group of tables: the
+  // only way to sit is Pick my table.
+  const groupOnly = pickOn && needsTableGroup(partySize, range);
+  const seat = groupOnly ? "pick" : seatChoice;
   const seatSpaceId = seat !== "any" && seat !== "pick" ? seat : null;
   const [date, setDate] = useState<string | null>(
     (initialDate && dates.some((option) => option.value === initialDate) ? initialDate : null) ?? dates[0]?.value ?? null,
@@ -425,7 +444,7 @@ function GuestVenueReservationBody({
         : undefined;
   // #4490 P5 — the table map for the chosen time ("Pick my table").
   const tablesQuery = useQuery({
-    queryKey: ["guestVenueTables", venueId, date, partySize, selectedSlot?.slotStartUtc ?? null],
+    queryKey: guestVenueTablesKeys.slot(venueId, date, partySize, selectedSlot?.slotStartUtc ?? null),
     enabled: seat === "pick" && !big && selectedSlot !== undefined && date !== null,
     staleTime: 10_000,
     queryFn: async () =>
@@ -437,17 +456,29 @@ function GuestVenueReservationBody({
         spaceId: null,
       }),
   });
-  const plansQuery = useQuery({
-    queryKey: ["guestVenueSpacePlans", brandSlug, venueSlug],
-    enabled: seat === "pick" && brandSlug !== null && venueSlug !== null,
-    staleTime: 60_000,
-    queryFn: async () =>
-      (await loadVenueGuestScreens()).fetchGuestSpacePlans({ brandSlug: brandSlug ?? "", venueSlug: venueSlug ?? "" }),
-  });
-  const pickedLive =
-    picked === null ? null : (tablesQuery.data ?? []).find((o) => optionKey(o) === optionKey(picked)) ?? null;
-  const pickReady = seat !== "pick" || big || (pickedLive !== null && pickedLive.status === "free");
-  const moneyLines = pickMoneyLines(pickedLive, partySize, (m) => formatVenueMoney(m, currency ?? "NGN", 2));
+  // #3729 — the group/money rules ship in the on-intent Guest chunk with the
+  // seat map; they are read once the guest opens "Pick my table" (the map
+  // itself shows its loading state until then, so nothing is hidden).
+  const [pickKit, setPickKit] = useState<VenueGuestScreens | null>(null);
+  useEffect(() => {
+    if (seat !== "pick" || pickKit !== null) return;
+    let live = true;
+    void loadVenueGuestScreens().then(
+      (kit) => {
+        if (live) setPickKit(kit);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [seat, pickKit]);
+  const choice = seat === "pick" && pickKit !== null ? pickKit.tableChoice(chosenIds, tablesQuery.data ?? [], partySize) : null;
+  const pickReady = seat !== "pick" || big || (choice !== null && choice.ready);
+  const moneyLines: PickMoneyLines =
+    pickKit !== null
+      ? pickKit.pickMoneyLines(choice?.options ?? null, partySize, (m) => formatVenueMoney(m, currency ?? "NGN", 2))
+      : { hold: null, minSpend: null, holdTotal: null };
   const submissionTruthRef = useRef<{
     canSubmit: boolean;
     reservedForUtc: string | null;
@@ -489,7 +520,7 @@ function GuestVenueReservationBody({
 
   const previewEnabled =
     selectedSlot !== undefined && !contactInvalid && normalizedPhone !== null && !big && pickReady;
-  const pickedIds = seat === "pick" && pickedLive !== null ? pickedLive.tableIds : null;
+  const pickedIds = seat === "pick" && choice !== null && choice.ready ? choice.tableIds : null;
   const reservationPreview = useQuery({
     queryKey: [
       "venueReservationPreview",
@@ -580,7 +611,9 @@ function GuestVenueReservationBody({
   ]);
 
   useEffect(() => {
-    setPicked(null);
+    setChosenIds([]);
+    setRaceNotice(null);
+    setRaceSpaceId(null);
   }, [date, partySize, selectedUtc, bigTimeUtc]);
 
   useEffect(() => {
@@ -735,7 +768,7 @@ function GuestVenueReservationBody({
         venuePath: brandSlug !== null && venueSlug !== null ? `/b/${brandSlug}/v/${venueSlug}?tab=reservations` : null,
         venueName,
         summary: [
-          pickedLive !== null ? optionTitle(pickedLive) : null,
+          choice !== null ? choice.title : null,
           date !== null ? venueBarDayLabel(date) : null,
           selectedSlot?.slotLocalLabel ?? null,
           `${partySize} ${partySize === 1 ? "guest" : "guests"}`,
@@ -776,10 +809,28 @@ function GuestVenueReservationBody({
         // #3387 — a refusal the guest can act on gets its own sentence.
         // prettier-ignore -- #3393 source contract audits this exact refusal owner.
         // #4490 P5 — a table refusal has its own words (and refreshes the map).
-        const tableCopy = tableGuestErrorCopy(errorCode);
-        if (tableCopy !== null) {
+        // The table words load with the guest chunk (a failed load just means no table copy).
+        const tableCopy = await loadVenueGuestScreens().then(
+          (screens) => screens.tableGuestErrorCopy(errorCode),
+          () => null,
+        );
+        if (tableCopy !== null && TABLE_RACE_CODES.includes(errorCode) && seat === "pick") {
+          // #3729 — the race never stops the booking: nothing was charged,
+          // every field stays, the guest lands back on the table step with
+          // the map refreshed, the lost table Taken and the rest still chosen.
+          setError(null);
+          setStep("pick");
+          void tablesQuery.refetch().then((fresh) => {
+            const options = fresh.data ?? [];
+            const lost = pickKit?.lostTables(chosenIds, options) ?? [];
+            const kept = chosenIds.filter((id) => !lost.some((o) => o.tableIds[0] === id));
+            const seats = options.filter((o) => kept.includes(o.tableIds[0] ?? "")).reduce((sum, o) => sum + o.capacity, 0);
+            setChosenIds(kept);
+            setRaceSpaceId(lost[0]?.spaceId ?? null);
+            setRaceNotice(lost.length > 0 && pickKit !== null ? pickKit.lostTablesPrompt(lost, Math.max(0, partySize - seats)) : tableCopy);
+          });
+        } else if (tableCopy !== null) {
           setError(tableCopy);
-          setPicked(null);
           void tablesQuery.refetch();
         } else {
         setError(
@@ -824,8 +875,8 @@ function GuestVenueReservationBody({
   const barCta = big && barStep === "details" ? "Send request" : barCopy.ctaLabel;
   const barSubtitle = big
     ? `${partySize} guests · large party request · nothing to pay now`
-    : pickedLive !== null && barStep === "pick"
-      ? `${partySize} ${partySize === 1 ? "guest" : "guests"} · ${optionTitle(pickedLive)}`
+    : choice !== null && barStep === "pick"
+      ? `${partySize} ${partySize === 1 ? "guest" : "guests"} · ${choice.title}`
       : barCopy.subtitle;
   const barActionRef = useRef<() => void>(() => undefined);
   barActionRef.current =
@@ -895,7 +946,7 @@ function GuestVenueReservationBody({
                 venueBarDayLabel(date),
                 selectedSlot?.slotLocalLabel ?? null,
                 `${partySize} ${partySize === 1 ? "guest" : "guests"}`,
-                pickedLive !== null && pickedLive.names.length > 0 ? pickedLive.names.join(" + ") : null,
+                choice !== null && choice.names.length > 0 ? choice.names.join(" + ") : null,
                 occasion.trim().length > 0 ? occasion.trim() : null,
               ]
                 .filter((x): x is string => x !== null)
@@ -1061,9 +1112,9 @@ function GuestVenueReservationBody({
                 {occasion.trim()}
               </Text>
             ) : null}
-            {pickedLive !== null ? (
+            {choice !== null ? (
               <Text style={[styles.body, { color: palette.primaryText }]} testID="issue-4490-your-table-name">
-                {optionTitle(pickedLive)}
+                {choice.title}
               </Text>
             ) : null}
             {moneyLines.hold !== null ? (
@@ -1140,7 +1191,7 @@ function GuestVenueReservationBody({
           }
         />
       </OfferingPanel>
-      {showSeating && !big ? (
+      {showSeating && !big && !groupOnly ? (
         <>
           <OfferingSubLabel palette={palette}>Where would you like to sit?</OfferingSubLabel>
           <OfferingChipRow accessibilityLabel="Where would you like to sit" testID="issue-4490-seating-areas">
@@ -1154,11 +1205,12 @@ function GuestVenueReservationBody({
                 palette={palette}
                 label={o.label}
                 role="button"
-                selected={seat === o.key}
+                selected={seatChoice === o.key}
                 accessibilityLabel={o.key === "pick" ? "Pick my table on the floor plan" : `Sit ${o.label}`}
                 onPress={() => {
                   setSeat(o.key);
-                  setPicked(null);
+                  setChosenIds([]);
+                  setRaceNotice(null);
                   if (o.key !== "pick") setSelectedUtc(null);
                 }}
               />
@@ -1296,26 +1348,39 @@ function GuestVenueReservationBody({
             </View>
           ) : (
             <>
+              {groupOnly ? (
+                <Text style={[styles.body, { color: palette.secondaryText }]} testID="issue-3729-group-only">
+                  {`No single table seats ${partySize}. Pick tables that together seat your group.`}
+                </Text>
+              ) : null}
               <React.Suspense fallback={<ActivityIndicator color={palette.accent} />}>
-              <VenueFloorPick
+              <GuestFloorPicker
+                key={raceSpaceId ?? "floor"}
                 palette={palette}
                 options={tablesQuery.data ?? []}
-                spacePlans={plansQuery.data ?? {}}
-                selectedKey={pickedLive !== null ? optionKey(pickedLive) : null}
-                onSelect={(o) => setPicked(o)}
+                spacePlans={spacePlans}
+                chosenIds={chosenIds}
+                onChange={(ids) => {
+                  setChosenIds(ids);
+                  setRaceNotice(null);
+                }}
+                party={partySize}
                 money={(m) => formatVenueMoney(m, currency ?? "NGN", 2)}
+                notice={raceNotice}
+                initialSpaceId={raceSpaceId}
+                testID="issue-3729-floor-picker"
               />
               </React.Suspense>
-              {!(tablesQuery.data ?? []).some((o) => o.status === "free") ? (
+              {!(tablesQuery.data ?? []).some((o) => o.status === "free" || o.status === "combine") ? (
                 <Text style={[styles.body, { color: palette.secondaryText }]}>
                   Every table that fits is taken at this time. Pick another time, or choose Anywhere.
                 </Text>
               ) : null}
-              {pickedLive !== null ? (
+              {choice !== null && choice.ready ? (
                 <View style={[styles.pickNote, { backgroundColor: palette.accentWash, borderColor: palette.panelBorder }]} testID="issue-4490-pick-money">
-                  <Text style={[styles.yourTableTitle, { color: palette.primaryText }]}>{optionTitle(pickedLive)}</Text>
+                  <Text style={[styles.yourTableTitle, { color: palette.primaryText }]}>{choice.title}</Text>
                   <Text style={[styles.body, { color: palette.secondaryText }]}>
-                    {`Seats up to ${pickedLive.capacity}${pickedLive.spaceName !== null ? ` · ${pickedLive.spaceName}` : ""}`}
+                    {`Seats up to ${choice.seats}${choice.spaceNames.length > 0 ? ` · ${choice.spaceNames.join(", ")}` : ""}`}
                   </Text>
                   {moneyLines.minSpend !== null ? <Text style={[styles.body, { color: palette.primaryText }]}>{moneyLines.minSpend}</Text> : null}
                   {moneyLines.holdTotal !== null ? <Text style={[styles.body, { color: palette.primaryText }]}>{`${moneyLines.holdTotal}.`}</Text> : null}
@@ -1324,9 +1389,9 @@ function GuestVenueReservationBody({
                     <Text style={[styles.body, { color: palette.secondaryText }]}>Your usual booking terms apply. You&apos;ll see the price before you pay.</Text>
                   ) : null}
                 </View>
-              ) : (
+              ) : choice === null ? (
                 <Text style={[styles.body, { color: palette.secondaryText }]}>Choose an outlined table, or one from the list.</Text>
-              )}
+              ) : null}
             </>
           )}
         </View>
@@ -1549,7 +1614,7 @@ function GuestVenueReservationBody({
                     <Text
                       style={[styles.body, { color: palette.secondaryText }]}
                     >
-                      {pickedLive !== null && pickedLive.holdMinor !== null && pickedLive.holdMinor > 0 ? "Table hold" : "Deposit"}
+                      {choice !== null && choice.hasHold ? (choice.tableIds.length > 1 ? "Tables hold" : "Table hold") : "Deposit"}
                     </Text>
                     <Text
                       style={[

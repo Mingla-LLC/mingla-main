@@ -472,6 +472,10 @@ module.exports = {
     // this node runner cannot parse. Reuse the #1532 boundary stub (plain View
     // roots, chainable Gesture builders). A suite's own jest.mock still wins.
     "^react-native-gesture-handler$": "<rootDir>/jest.issue1532.gesture-handler-stub.cjs",
+    // #3729 — the floor editor's lift haptic loads expo-haptics (ESM source);
+    // the existing no-op boundary stub keeps node suites loading. A suite's
+    // own jest.mock("expo-haptics") still wins.
+    "^expo-haptics$": "<rootDir>/jest.orch1147r2.haptics-stub.cjs",
     // issue #1023 wave 2 — the shared Google font loader (reached by every
     // suite that mounts the Theme sheet) imports expo-font, a native module
     // whose ESM build cannot run under node. A lightweight manual mock
