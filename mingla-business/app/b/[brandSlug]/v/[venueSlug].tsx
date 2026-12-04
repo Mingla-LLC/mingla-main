@@ -601,6 +601,8 @@ function PublicVenueRouteBody(): React.ReactElement {
           {...(features?.tables != null && tablesBlockChangesFlow(features.tables)
             ? {
                 tables: features.tables,
+                // #3729 — the rooms come with this one page read (no second read).
+                spacePlans: Object.fromEntries(features.spaces.map((sp) => [sp.id, sp.planShape ?? null])),
                 brandSlug: typeof brandSlug === "string" ? brandSlug : null,
                 venueSlug: typeof venueSlug === "string" ? venueSlug : null,
                 venueName: venue?.name ?? null,
@@ -608,7 +610,7 @@ function PublicVenueRouteBody(): React.ReactElement {
             : {})}
         />
       ),
-    [prefill.date, prefill.time, prefill.party, prefill.checkin, prefill.checkout, prefill.guests, prefill.room, features?.tables, brandSlug, venueSlug, venue?.name],
+    [prefill.date, prefill.time, prefill.party, prefill.checkin, prefill.checkout, prefill.guests, prefill.room, features?.tables, features?.spaces, brandSlug, venueSlug, venue?.name],
   );
 
   // #4490 P2 — the Entry tab: pick a day and guests, then checkout.

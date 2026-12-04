@@ -7,17 +7,22 @@
  * line, prices, conflicts and checkout address.
  */
 import {
+  mapGuestTableRow,
+  optionTitle,
+  pickMoneyLines,
+  tableA11y,
+  tableWord,
+  type GuestTableOption,
+} from "@mingla/brand-rendering/venueFloor/guestTables";
+
+import {
   ABSOLUTE_PARTY_MAX,
   dayWords,
   defaultNotifyRange,
   isBigParty,
-  optionTitle,
   partyDetail,
   partyRange,
-  pickMoneyLines,
-  tableA11y,
-  tableGuestErrorCopy,
-  tableWord,
+  waitlistGuestErrorCopy as tableGuestErrorCopy,
   waitlistStateCopy,
   windowChoices,
 } from "../offers/tablePickModel";
@@ -32,7 +37,7 @@ import {
   releaseLine,
 } from "../offers/hourGuestModel";
 import { isPendingFresh, parsePending, PENDING_TTL_MS } from "../offers/tablePendingReturn";
-import { mapGuestTableRow, mapGuestWaitlistEntry, type GuestTableOption } from "../../../services/venueTableGuestService";
+import { mapGuestWaitlistEntry } from "../../../services/venueTableGuestService";
 
 const naira = (minor: number): string => `N${(minor / 100).toLocaleString("en-GB")}`;
 

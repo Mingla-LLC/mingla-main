@@ -1,3 +1,5 @@
+import { tableGuestErrorCopy } from "./venueFloor/guestTables";
+
 /**
  * #3387 — one platform-free owner for actionable guest reservation refusals.
  * Unmapped errors retain each caller's existing fallback and payment behavior.
@@ -14,6 +16,9 @@ export const BELOW_PROVIDER_MINIMUM_COPY =
   "This deposit is too small to pay by card. Contact the venue to reserve. Nothing has been charged.";
 
 export function guestReservationFailureCopy(errorCode: string): string | null {
+  // #3729 — table refusals have one owner (the same words on web and Explorer).
+  const tableCopy = tableGuestErrorCopy(errorCode);
+  if (tableCopy !== null) return tableCopy;
   if (errorCode === "deposit_amount_unconfigured") {
     return DEPOSIT_UNCONFIGURED_COPY;
   }

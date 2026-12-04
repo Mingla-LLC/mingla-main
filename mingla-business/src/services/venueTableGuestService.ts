@@ -2,106 +2,31 @@
  * #4490 P5-3 — the guest's tables and waitlist reads/writes (anon; buying and
  * joining never need an account, and nothing here calls useAuth).
  *
- *  - `pg_venue_available_tables`: the table map for a time (free / taken /
- *    not pickable / doesn't fit), with each table's hold and minimum spend;
- *  - edge `venue-waitlist`: join (returns the private token once), get, leave;
- *  - the spaces' room shapes from the public page read.
+ *  - `pg_venue_available_tables`: the table map for a time, read through the
+ *    shared owner in @mingla/brand-rendering/venueFloor/guestTables (#3729:
+ *    Explorer reads the same rows the same way);
+ *  - edge `venue-waitlist`: join (returns the private token once), get, leave.
+ * The spaces' room shapes come with the public page read (`planShape`), so
+ * there is no second page read here (#3729 SC-9).
  */
+import {
+  fetchGuestTables as fetchGuestTablesWith,
+  type GuestTableOption,
+  type GuestTablesInput,
+} from "@mingla/brand-rendering/venueFloor/guestTables";
+
 import { supabase } from "./supabase";
 
-export type GuestTableStatus = "free" | "taken" | "not_pickable" | "not_fit";
-
-export interface GuestTableOption {
-  kind: "table" | "join";
-  tableIds: string[];
-  names: string[];
-  spaceId: string | null;
-  spaceName: string | null;
-  capacity: number;
-  shape: "round" | "rect" | "booth" | "sofa" | "high_top";
-  planX: number | null;
-  planY: number | null;
-  planW: number | null;
-  planH: number | null;
-  rotation: number;
-  status: GuestTableStatus;
-  minSpendMinor: number;
-  holdPerGuestMinor: number | null;
-  holdMinor: number | null;
+/** The table map for a time, with this app's Supabase client. */
+export function fetchGuestTables(input: GuestTablesInput): Promise<GuestTableOption[]> {
+  return fetchGuestTablesWith(supabase, input);
 }
 
-const SHAPES = ["round", "rect", "booth", "sofa", "high_top"] as const;
-const STATUSES: readonly GuestTableStatus[] = ["free", "taken", "not_pickable", "not_fit"];
 const n = (v: unknown): number | null => {
   if (typeof v === "number" && Number.isFinite(v)) return v;
   if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
   return null;
 };
-const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-
-export function mapGuestTableRow(raw: unknown): GuestTableOption | null {
-  if (raw === null || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>;
-  const ids = strs(r.table_ids);
-  if (ids.length === 0) return null;
-  const shape = SHAPES.find((s) => s === r.shape) ?? "rect";
-  const status = STATUSES.find((s) => s === r.status) ?? "taken";
-  return {
-    kind: r.option_kind === "join" ? "join" : "table",
-    tableIds: ids,
-    names: strs(r.names),
-    spaceId: typeof r.space_id === "string" ? r.space_id : null,
-    spaceName: typeof r.space_name === "string" ? r.space_name : null,
-    capacity: n(r.capacity) ?? 0,
-    shape,
-    planX: n(r.plan_x),
-    planY: n(r.plan_y),
-    planW: n(r.plan_w),
-    planH: n(r.plan_h),
-    rotation: n(r.plan_rotation) ?? 0,
-    status,
-    minSpendMinor: n(r.min_spend_minor) ?? 0,
-    holdPerGuestMinor: n(r.hold_minor_per_guest),
-    holdMinor: n(r.hold_minor),
-  };
-}
-
-export async function fetchGuestTables(input: {
-  venueId: string;
-  date: string;
-  partySize: number;
-  slotStartUtc: string;
-  spaceId: string | null;
-}): Promise<GuestTableOption[]> {
-  const { data, error } = await supabase.rpc("pg_venue_available_tables", {
-    p_venue_id: input.venueId,
-    p_date: input.date,
-    p_party_size: input.partySize,
-    p_slot_start: input.slotStartUtc,
-    p_space_id: input.spaceId,
-  });
-  if (error !== null) throw new Error("tables_request_failed");
-  return (Array.isArray(data) ? data : []).map(mapGuestTableRow).filter((o): o is GuestTableOption => o !== null);
-}
-
-/** Each space's raw `plan_shape` (its floor plan's room lives in `.room`). */
-export async function fetchGuestSpacePlans(input: { brandSlug: string; venueSlug: string }): Promise<Record<string, unknown>> {
-  const { data, error } = await supabase.rpc("pg_public_venue_page", {
-    p_brand_slug: input.brandSlug,
-    p_venue_slug: input.venueSlug,
-  });
-  if (error !== null) throw new Error("page_request_failed");
-  const out: Record<string, unknown> = {};
-  const spaces = data !== null && typeof data === "object" && Array.isArray((data as { spaces?: unknown }).spaces)
-    ? ((data as { spaces: unknown[] }).spaces)
-    : [];
-  for (const raw of spaces) {
-    if (raw === null || typeof raw !== "object") continue;
-    const s = raw as Record<string, unknown>;
-    if (typeof s.id === "string") out[s.id] = s.planShape ?? null;
-  }
-  return out;
-}
 
 // ---------------------------------------------------------------- waitlist
 

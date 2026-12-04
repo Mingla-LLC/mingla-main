@@ -11,6 +11,7 @@
     "react-native": "*",
     "expo-blur": "*",
     "lottie-react-native": "*",
-    "lucide-react-native": "*"
+    "lucide-react-native": "*",
+    "react-native-svg": "*"
   }
 }

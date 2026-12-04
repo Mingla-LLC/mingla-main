@@ -13,9 +13,10 @@
  * words for every server refusal.
  */
 
-// #4490 — the room, its landmarks and a table's default size live in
-// floorRoom.ts (the guest seat map loads only that); re-exported here.
-export * from "./floorRoom";
+// #4490 / #3729 — the room, its landmarks, a table's default size, the chair
+// rule and covered bounds live in the shared package (one owner for every
+// floor); re-exported here so the editor's imports stay put.
+export * from "@mingla/brand-rendering/venueFloor/floorRoom";
 import {
   PLAN_WIDTH,
   type TableShape,
@@ -25,7 +26,8 @@ import {
   roomHeight,
   normaliseRotation,
   round1,
-} from "./floorRoom";
+  coveredBounds,
+} from "@mingla/brand-rendering/venueFloor/floorRoom";
 
 
 export function rotateBy(box: PlanBox, delta: number): PlanBox {
@@ -83,30 +85,6 @@ export function freeSpot(occupied: readonly PlanBox[], size: { w: number; h: num
     }
   }
   return { x: Math.round((PLAN_WIDTH - size.w) / 2), y: Math.round((height - size.h) / 2) };
-}
-
-/** Seat dots around a table (plan units, centres). Nothing for very big tables. */
-export function seatDots(shape: TableShape, box: Pick<PlanBox, "w" | "h">, seats: number): Array<{ x: number; y: number }> {
-  const n = Math.max(0, Math.min(16, seats));
-  if (n === 0) return [];
-  const gap = 14;
-  if (shape === "round" || shape === "high_top") {
-    const r = box.w / 2 + gap;
-    return Array.from({ length: n }, (_, k) => {
-      const a = (k / n) * Math.PI * 2 - Math.PI / 2;
-      return { x: box.w / 2 + Math.cos(a) * r, y: box.h / 2 + Math.sin(a) * r };
-    });
-  }
-  if (shape === "booth" || shape === "sofa") {
-    // One long side (the sofa back is the other).
-    return Array.from({ length: n }, (_, k) => ({ x: ((k + 0.5) * box.w) / n, y: box.h + gap }));
-  }
-  const top = Math.ceil(n / 2);
-  const bottom = n - top;
-  return [
-    ...Array.from({ length: top }, (_, k) => ({ x: ((k + 0.5) * box.w) / top, y: -gap })),
-    ...Array.from({ length: bottom }, (_, k) => ({ x: ((k + 0.5) * box.w) / bottom, y: box.h + gap })),
-  ];
 }
 
 // ---------------------------------------------------------------- editor state
@@ -177,18 +155,6 @@ export function changedPlaces(
     });
   }
   return out;
-}
-
-/** The box a table really covers once rotated (axis-aligned bounds). */
-export function coveredBounds(p: PlanBox): { left: number; top: number; right: number; bottom: number } {
-  const rad = (normaliseRotation(p.rotation) * Math.PI) / 180;
-  const cos = Math.abs(Math.cos(rad));
-  const sin = Math.abs(Math.sin(rad));
-  const w = p.w * cos + p.h * sin;
-  const h = p.w * sin + p.h * cos;
-  const cx = p.x + p.w / 2;
-  const cy = p.y + p.h / 2;
-  return { left: cx - w / 2, top: cy - h / 2, right: cx + w / 2, bottom: cy + h / 2 };
 }
 
 /**

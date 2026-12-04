@@ -30,7 +30,7 @@ import { Icon } from "../../ui/Icon";
 import { Input } from "../../ui/Input";
 import { revealFocusedField } from "./revealFocusedField";
 import { saveWaitlistToken } from "./tablePendingReturn";
-import { defaultNotifyRange, tableGuestErrorCopy } from "./tablePickModel";
+import { defaultNotifyRange, waitlistGuestErrorCopy } from "./tablePickModel";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -148,7 +148,7 @@ export function GuestWaitlistForm({
       router.push(`/visit/waitlist/${result.entry.waitlistId}${result.token !== null ? `#t=${result.token}` : ""}` as never);
     } catch (e) {
       const code = e instanceof GuestWaitlistError ? e.code : "waitlist_request_failed";
-      setError(tableGuestErrorCopy(code) ?? "We couldn't add you. Check your details and try again.");
+      setError(waitlistGuestErrorCopy(code) ?? "We couldn't add you. Check your details and try again.");
     } finally {
       busyRef.current = false;
       setBusy(false);
