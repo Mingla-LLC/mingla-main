@@ -73,7 +73,8 @@ const unmarked = (html: string): string => {
 describe("#4453 D: section marks change nothing a visitor or an owner can see", () => {
   it("covers every design", () => {
     expect(new Set(FIXTURES.map(([, design]) => design))).toEqual(new Set(DESIGN_KEYS));
-    expect(DESIGN_KEYS).toHaveLength(11);
+    // #4607 — Speakeasy is the twelfth design.
+    expect(DESIGN_KEYS).toHaveLength(12);
   });
 
   describe.each(FIXTURES)("%s", (_name, _design, make) => {

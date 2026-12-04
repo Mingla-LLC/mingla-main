@@ -73,4 +73,6 @@ export const VOYAGE_BLOCK_VARIANTS: BlockVariantMap<VoyageBlockProps> = {
   // #4453 milestone 7b — the shared page-set layouts.
   page_links: { cards: shared.page_links!.cards!, list: shared.page_links!.list! },
   facts_table: { split: shared.facts_table!.split! },
+  // #4607 — the Rooms block is drawn by Speakeasy only (its layout list here is empty).
+  venue_spaces: {},
 };

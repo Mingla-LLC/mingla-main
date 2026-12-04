@@ -253,7 +253,8 @@ function Block({ block, context, primaryHeading = false, facts, pill, live, page
     case "menu_link": return <section className="menu-link"><Eyebrow label={block.eyebrow} heading={text(block.heading, "Explore the menu")} /><h2>{text(block.heading, "Explore the menu")}</h2><SafeLink href={block.href} context={context} ctaKind="menu" className="button accent">{text(block.label, "View menu")}</SafeLink></section>;
     case "menu_board": {
       const sections = items(block.sections);
-      const orderable = typeof block.venue_id === "string";
+      // #4607 C.1.6 — ordering "off": the table QR takes orders, the website shows the menu and says so.
+      const orderable = typeof block.venue_id === "string" && block.ordering !== "off";
       /*
        * ORDERING IS ON only when the published site names one verified venue.
        * With no venue — or more than one — Mingla will not guess which kitchen
@@ -274,7 +275,7 @@ function Block({ block, context, primaryHeading = false, facts, pill, live, page
         );
         return <section className="menu-board"><Eyebrow label={block.eyebrow} heading={text(block.heading, "Menu")} /><h2>{text(block.heading, "Menu")}</h2>{block.note ? <p className="menu-note">{text(block.note)}</p> : null}<MenuCart items={cartItems} context={context} /></section>;
       }
-      return <section className="menu-board"><Eyebrow label={block.eyebrow} heading={text(block.heading, "Menu")} /><h2>{text(block.heading, "Menu")}</h2>{block.note ? <p className="menu-note">{text(block.note)}</p> : null}{sections.map((section, sectionIndex) => <div className="menu-section" id={menuSectionSlug(text(section.name))} key={`${text(section.name)}-${sectionIndex}`}><h3>{text(section.name)}</h3>{section.description ? <p className="menu-section-note">{text(section.description)}</p> : null}<ul className="menu-list">{items(section.items).map((item, itemIndex) => { const price = formatMenuPrice(item.price_minor, item.currency); return <li className="menu-row" key={`${text(item.name)}-${itemIndex}`}><div className="menu-row-head"><span className="menu-item-name">{text(item.name)}</span><span className="menu-leader" aria-hidden="true" />{price ? <span className="menu-price">{price}</span> : null}</div>{item.description ? <p className="menu-item-note">{text(item.description)}</p> : null}</li>; })}</ul></div>)}</section>;
+      return <section className="menu-board"><Eyebrow label={block.eyebrow} heading={text(block.heading, "Menu")} /><h2>{text(block.heading, "Menu")}</h2>{block.note ? <p className="menu-note">{text(block.note)}</p> : null}{block.ordering === "off" ? <p className="menu-note">Order from your table: scan the QR code.</p> : null}{sections.map((section, sectionIndex) => <div className="menu-section" id={menuSectionSlug(text(section.name))} key={`${text(section.name)}-${sectionIndex}`}><h3>{text(section.name)}</h3>{section.description ? <p className="menu-section-note">{text(section.description)}</p> : null}<ul className="menu-list">{items(section.items).map((item, itemIndex) => { const price = formatMenuPrice(item.price_minor, item.currency); return <li className="menu-row" key={`${text(item.name)}-${itemIndex}`}><div className="menu-row-head"><span className="menu-item-name">{text(item.name)}</span><span className="menu-leader" aria-hidden="true" />{price ? <span className="menu-price">{price}</span> : null}</div>{item.description ? <p className="menu-item-note">{text(item.description)}</p> : null}</li>; })}</ul></div>)}</section>;
     }
     /*
      * #3149 wave 4 -- A TASTE OF THE MENU, AND IT IS THE REAL MENU.
@@ -482,6 +483,8 @@ export const ATELIER_BLOCK_VARIANTS: BlockVariantMap<AtelierBlockProps> = {
   availability: {}, ticket_tiers: {}, process_steps: {},
   // #4453 milestone 7b — the page-set blocks, in atelier's neutral cards and facts list (its stylesheet already styles both).
   page_links: { neutral: NeutralBlock }, facts_table: { neutral: NeutralBlock },
+  // #4607 — the Rooms block is drawn by Speakeasy only (its layout list here is empty).
+  venue_spaces: {},
 };
 
 function renderBlock(block: RestaurantBlock, props: Omit<AtelierBlockProps, "block">): React.ReactNode {
@@ -696,7 +699,7 @@ export function AtelierPage({
   const orderablePage = sitePages(artifact).find((page) =>
     page.enabled === true &&
     (page.blocks ?? []).some(
-      (block) => block.type === "menu_board" && typeof block.venue_id === "string",
+      (block) => block.type === "menu_board" && typeof block.venue_id === "string" && block.ordering !== "off",
     ));
   /*
    * #2830 — a site you can order from says so in the header, as gogi's does.
