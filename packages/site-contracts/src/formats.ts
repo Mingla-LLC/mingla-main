@@ -322,6 +322,8 @@ export const FORMAT_PAGE_SETS: Readonly<Record<FormatKey, readonly FormatPage[]>
   restaurants: [
     page("menu", "Menu", [s("menu_board"), s("cta")], { planned: "menu", listing: true }),
     page("reserve", "Reserve", [s("venue_reservation"), s("availability", { source: "venue_slots" }), s("process_steps"), s("faq")]),
+    // #4607 C.2.1 — the venue's own rooms; placed only when its spaces are in Mingla, and then it stands in for "Private dining" (ROOMS_REPLACE).
+    page("rooms", "Private hire", [s("venue_spaces"), s("gallery"), REQUEST]),
     page("private-dining", "Private dining", [s("feature_cards"), s("offering_grid", { kind: "event", mode: "upcoming" }), s("gallery"), REQUEST]),
     page("about", "About", [s("rich_text", { page: "about" }), s("feature_cards"), s("testimonials", { from_collection: true })]),
     page("visit", "Visit", [s("hours_location"), s("contact_details"), s("contact_form"), s("faq"), s("newsletter_signup")]),
@@ -368,6 +370,39 @@ export const FORMAT_PAGE_SETS: Readonly<Record<FormatKey, readonly FormatPage[]>
   ],
 };
 
+/** #4607 C.2.1 — per format: a placed "Private hire" (rooms) page stands in for these pages of the same format. */
+export const ROOMS_REPLACE: Readonly<Partial<Record<FormatKey, { readonly page: string; readonly replaces: readonly string[] }>>> = {
+  restaurants: { page: "rooms", replaces: ["private-dining"] },
+};
+
+/**
+ * #4607 C.2.1 — a design's own Home for a format, when it has one (Speakeasy's
+ * bar Home: the slideshow, the ticker, a picture with words, the rooms, a taste
+ * of the menu, the edge-to-edge gallery, hours, the closing band and the
+ * sign-up). Each section is still placed only when eligible; the format's
+ * page set is unchanged.
+ */
+export const DESIGN_FORMAT_RECIPES: Readonly<Partial<Record<DesignKey, Partial<Record<FormatKey, readonly FormatSection[]>>>>> = {
+  speakeasy: {
+    restaurants: [
+      s("hero", undefined, ["booking_bar", "show_rating"]),
+      s("marquee"),
+      s("media_feature", undefined, undefined, "the room, in the owner's words"),
+      s("venue_spaces"),
+      s("menu_preview"),
+      s("gallery"),
+      s("hours_location"),
+      s("cta", undefined, undefined, "the closing band"),
+      s("newsletter_signup"),
+    ],
+  },
+};
+
+/** The Home recipe a composition uses: the design's own for the format, else the format's. */
+export function formatRecipe(format: FormatKey, design?: DesignKey | null): readonly FormatSection[] {
+  return (design ? DESIGN_FORMAT_RECIPES[design]?.[format] : undefined) ?? FORMAT_RECIPES[format];
+}
+
 /**
  * v2.1 §1.2 — the detail-page base each format's listing pages want, per
  * offering kind (restaurants keep `events`; hotels keep `rooms` and
@@ -387,8 +422,8 @@ export const FORMAT_DETAIL_BASES: Readonly<Record<FormatKey, Readonly<Partial<Re
 
 /* ───────────────────────── style fit (v2 §6.3 + v2.1 §2.4, N4) ───────────────────────── */
 
-/** The ten styles Ari and the look picker offer (Atelier stays for gögi only). */
-export const STYLE_KEYS: readonly DesignKey[] = ["voyage", "nocturne", "haven", "grid", "pop", "journal", "maison", "sunset", "pulse", "terra"];
+/** The styles Ari and the look picker offer (Atelier stays for gögi only); #4607 adds Speakeasy (eleven). */
+export const STYLE_KEYS: readonly DesignKey[] = ["voyage", "nocturne", "haven", "grid", "pop", "journal", "maison", "sunset", "pulse", "terra", "speakeasy"];
 
 export function isStyleKey(value: unknown): value is DesignKey {
   return typeof value === "string" && (STYLE_KEYS as readonly string[]).includes(value);
@@ -446,6 +481,28 @@ const AVOID: Readonly<Record<FormatKey, { readonly styles: readonly DesignKey[];
   experiences: { styles: ["pulse", "grid"], line: "Pulse and Grid: too loud for a slow ritual." },
 };
 
+/**
+ * #4607 C.2.4 — Speakeasy leads the restaurants picks for a bar: the owner's
+ * venue word (bar, lounge, cocktail) or the verified venue's category
+ * (bar_lounge, club). It is then ★ first, with this fixed reason; for any
+ * other restaurant it is ○ (fits).
+ */
+export const STYLE_PICK_OVERRIDES: Readonly<{ style: DesignKey; format: FormatKey; words: readonly string[]; categories: readonly string[]; reason: string }> = {
+  style: "speakeasy",
+  format: "restaurants",
+  words: ["bar", "lounge", "cocktail"],
+  categories: ["bar_lounge", "club"],
+  reason: "Low light, old gold and a bar-card menu, made for a cocktail bar.",
+};
+
+/** Whether the bar override applies to these signals. */
+export function barOverride(format: FormatKey, signals: StyleSignals = {}): boolean {
+  if (format !== STYLE_PICK_OVERRIDES.format) return false;
+  const word = (signals.venue_descriptor ?? "").toLowerCase();
+  if (STYLE_PICK_OVERRIDES.words.some((w) => new RegExp(`\\b${w}`).test(word))) return true;
+  return (signals.venue_categories ?? []).some((category) => STYLE_PICK_OVERRIDES.categories.includes(category));
+}
+
 /** Each style in a few fixed words (for the ○ reasons). */
 const STYLE_TRAIT: Readonly<Record<string, string>> = {
   voyage: "Bright photos and a sociable voice",
@@ -458,6 +515,7 @@ const STYLE_TRAIT: Readonly<Record<string, string>> = {
   sunset: "Retro, golden-hour warmth",
   pulse: "Neon, kinetic energy",
   terra: "Earthy, handmade warmth",
+  speakeasy: "Low-lit, gold-edged bar pages",
 };
 
 const FORMAT_NOUN: Readonly<Record<FormatKey, string>> = {
@@ -498,13 +556,15 @@ export type StyleSignals = {
   readonly venue_descriptor?: string | null;
   /** Styles whose every candidate is within distance 1 of a live site (§6.6: they drop behind ○). */
   readonly taken?: ReadonlySet<DesignKey> | readonly DesignKey[];
+  /** #4607 — the raw categories of the brand's verified venues (Core's compose facts). */
+  readonly venue_categories?: readonly string[] | null;
 };
 
 /** Descriptor chip → the styles it leans towards (v2 §6.3 rule 2). */
 export const MOOD_STYLES: Readonly<Record<string, readonly DesignKey[]>> = {
   Nightclub: ["pulse", "nocturne"],
   Rooftop: ["pulse", "nocturne"],
-  "Cocktail bar": ["nocturne"],
+  "Cocktail bar": ["speakeasy", "nocturne"],
   Gallery: ["grid", "journal"],
   "Café": ["terra", "sunset"],
   Studio: ["journal", "grid"],
@@ -528,9 +588,13 @@ export type StyleFit = {
 export function styleFit(format: FormatKey, signals: StyleSignals = {}): StyleFit[] {
   const mood = MOOD_STYLES[signals.venue_descriptor ?? ""] ?? [];
   const taken = new Set<DesignKey>(signals.taken ?? []);
-  const pickOrder = PICKS[format].map(([key]) => key);
+  // #4607 C.2.4 — for a bar, Speakeasy is the first ★ pick.
+  const bar = barOverride(format, signals);
+  const pickOrder = [...(bar ? [STYLE_PICK_OVERRIDES.style] : []), ...PICKS[format].map(([key]) => key)];
+  const levelOf = (style: DesignKey): StyleFitLevel => (bar && style === STYLE_PICK_OVERRIDES.style ? "pick" : styleFitLevel(format, style));
+  const reasonOf = (style: DesignKey): string => (bar && style === STYLE_PICK_OVERRIDES.style ? STYLE_PICK_OVERRIDES.reason : styleFitReason(format, style));
   const rank = (style: DesignKey): number => {
-    const level = styleFitLevel(format, style);
+    const level = levelOf(style);
     const levelRank = level === "avoid" ? 4 : (taken.has(style) ? 2 : 0) + (level === "pick" ? 0 : 1);
     const moodRank = mood.includes(style) ? 0 : 1;
     const order = level === "pick" ? pickOrder.indexOf(style) : STYLE_KEYS.indexOf(style);
@@ -538,7 +602,7 @@ export function styleFit(format: FormatKey, signals: StyleSignals = {}): StyleFi
   };
   return [...STYLE_KEYS]
     .sort((a, b) => rank(a) - rank(b))
-    .map((style) => ({ style, fit: styleFitLevel(format, style), reason: styleFitReason(format, style), taken: taken.has(style) }));
+    .map((style) => ({ style, fit: levelOf(style), reason: reasonOf(style), taken: taken.has(style) }));
 }
 
 /** The top `count` styles Ari may suggest (never ✕). Milestone 10's three picks. */

@@ -158,10 +158,22 @@ export const BLOCK_CATALOG = {
       },
       media_url: { kind: "media_url", required: true, label: "Picture" },
       video_url: { kind: "video_url", label: "Background film" },
+      /*
+       * #4607 C.2.1 — the slideshow hero's further pictures (the first slide
+       * is `media_url`). Drawn only by HERO_LAYOUTS_WITH_SLIDES; every other
+       * layout's published hero leaves it out. Held from Ari's frozen tool
+       * declarations (ARI_EXCLUDED_FIELDS); the design pass places it.
+       */
+      slides: { kind: "media_list", min: 0, max: 6, label: "Slideshow pictures" },
+      /*
+       * #4607 C.2.1 — up to three buttons (the slideshow hero draws Reserve,
+       * the menu and private hire). Ari's frozen declaration keeps two
+       * (ARI_LIST_MAX); layouts other than the slideshow draw the first two.
+       */
       ctas: {
         kind: "list",
         min: 0,
-        max: 2,
+        max: 3,
         required: true,
         label: "Buttons",
         item: {
@@ -300,6 +312,16 @@ export const BLOCK_CATALOG = {
       note: { kind: "text", max: 300, label: "Note" },
       venue_id: { kind: "uuid", label: "Ordering venue" },
       sections: menuSections,
+      /*
+       * #4607 C.1.6 — ordering starts from the table QR, never the website.
+       * `off`: no cart, the "order from your table" note instead. Absent: a
+       * stored block keeps its behaviour (cart with a verified venue). New
+       * compositions write `off` (I-SITES-WEBSITE-NO-ORDERING-BY-DEFAULT).
+       * Mingla sets it; Ari never does (ARI_EXCLUDED_FIELDS).
+       */
+      ordering: { kind: "enum", values: ["off", "cart"], label: "Ordering on the website" },
+      /* #4607 C.2.1 — a picture beside each menu section, by order (drawn by the bar card layout). */
+      section_images: { kind: "media_list", min: 1, max: 8, label: "Pictures beside the menu sections" },
     },
   },
   menu_preview: {
@@ -812,6 +834,48 @@ export const BLOCK_CATALOG = {
       },
     },
   },
+  /*
+   * #4607 C.2.1 — the venue's rooms (Private hire): each space's name,
+   * picture, standing and seated capacity, features and its own Mingla
+   * private-hire link. Like `menu_board.sections`, the spaces are never
+   * typed in Studio or by Ari: the builder fills them at publish from Core's
+   * projection (verified venue of this brand, active spaces only) and drops
+   * the block when there are none. Drawn by designs that offer a layout for
+   * it (Speakeasy); every other design's list is empty.
+   */
+  venue_spaces: {
+    label: "Rooms",
+    description: "Your venue's rooms and spaces from Mingla, each with its private-hire link.",
+    pageKinds: ANY_PAGE,
+    fields: {
+      eyebrow,
+      heading: heading(),
+      intro: { kind: "text", max: 300, label: "Line under the heading" },
+      venue_id: { kind: "uuid", label: "Venue" },
+      spaces: {
+        kind: "list",
+        min: 1,
+        max: 6,
+        label: "Spaces (from Mingla)",
+        item: {
+          id: { kind: "uuid", required: true, label: "Mingla space" },
+          name: { kind: "text", max: 80, required: true, label: "Name" },
+          photo_url: { kind: "href", label: "Picture (from Mingla)" },
+          photo_alt: { kind: "text", max: 240, label: "Picture description" },
+          capacity_standing: { kind: "integer", min: 1, max: 100_000, label: "Standing" },
+          capacity_seated: { kind: "integer", min: 1, max: 100_000, label: "Seated" },
+          features: {
+            kind: "list",
+            min: 1,
+            max: 8,
+            label: "Features",
+            item: { text: { kind: "text", max: 60, required: true, label: "Feature" } },
+          },
+          hire_url: { kind: "mingla_href", required: true, label: "Mingla private-hire page" },
+        },
+      },
+    },
+  },
   contact_details: {
     label: "Contact details",
     description: "Your email and where you are, in tiles.",
@@ -852,7 +916,7 @@ export type BlockValidationContext = {
 };
 
 /** #4453 PR 2 — blocks whose every button is a booking action (offerings and booking blocks). */
-export const BOOKING_BLOCK_TYPES: readonly string[] = ["offering_grid", "offering_history", "venue_reservation", "menu_board", "availability", "ticket_tiers"];
+export const BOOKING_BLOCK_TYPES: readonly string[] = ["offering_grid", "offering_history", "venue_reservation", "menu_board", "availability", "ticket_tiers", "venue_spaces"];
 
 /**
  * #4453 milestone 5 — the block types SITES_BOOKING_BLOCKS offers. They are
@@ -861,7 +925,8 @@ export const BOOKING_BLOCK_TYPES: readonly string[] = ["offering_grid", "offerin
  * one is never flagged.
  * [TRANSITIONAL] booking blocks held from Ari's frozen tool declarations — PR 7 (merged) already offers them through the design pass while SITES_ARI_DESIGN_PASS is on; exit: when the frozen pre-#4453 declarations (#3355 I-ARI-ROLLOUT-OFF-IS-MAIN) are retired, these lists stop being held from Ari.
  */
-export const BOOKING_BLOCK_NEW_TYPES: readonly BlockType[] = ["availability", "ticket_tiers", "process_steps"];
+// #4607 — `venue_spaces` (Rooms) joins them: offered with SITES_BOOKING_BLOCKS, placed by the design pass, never declared to Ari.
+export const BOOKING_BLOCK_NEW_TYPES: readonly BlockType[] = ["availability", "ticket_tiers", "process_steps", "venue_spaces"];
 /** #4453 milestone 5 — new fields on existing blocks, offered with the flag and held from Ari the same way. */
 export const BOOKING_BLOCK_NEW_FIELDS: readonly string[] = ["hero.booking_bar", "hero.booking_target_id", "hero.show_rating", "testimonials.show_rating", "gallery.captions"];
 /**
