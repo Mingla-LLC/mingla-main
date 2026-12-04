@@ -82,7 +82,7 @@ const own = (name: string) => `brand_covers/${BRAND}/gallery/${name}.jpg`;
 Deno.test("#4607 C.1.5 I-SITES-LIBRARY-VENUE-PHOTOS-OWN-BRAND: only this brand's prefix, each once, in Core's order", () => {
   const sources = venuePhotoSources(BRAND, [
     { path: own("one"), venue_name: "Lantern Room", n: 1 },
-    { path: `brand_covers/${OTHER_BRAND}/gallery/foreign.jpg`, venue_name: "Elsewhere", n: 2 },
+    { path: `brand_covers/${OTHER_BRAND}/gallery/foreign.jpg`, venue_name: "Harmattan Club", n: 2 },
     { path: `event_covers/${BRAND}/x.jpg`, venue_name: "Lantern Room", n: 3 },
     { path: `brand_covers/${BRAND}/gallery/../../${OTHER_BRAND}/x.jpg`, venue_name: "Lantern Room", n: 4 },
     { path: `brand_covers/${BRAND}//double.jpg`, venue_name: "Lantern Room", n: 5 },

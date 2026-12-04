@@ -110,12 +110,12 @@ BEGIN
     ((SELECT v FROM v_ids WHERE k = 'place_b'), 'g-4607-b', 'Harmattan Club', 6.45, 3.39, ARRAY[
       'https://proj.supabase.co/storage/v1/object/public/brand_covers/' || (SELECT v FROM v_ids WHERE k = 'brand_b') || '/gallery/club.jpg']);
   INSERT INTO public.venue_listings(id, brand_id, place_pool_id, slug, name, lat, lng, venue_category, claim_status) VALUES
-    ((SELECT v FROM v_ids WHERE k = 'bar'), (SELECT v FROM v_ids WHERE k = 'brand_a'), (SELECT v FROM v_ids WHERE k = 'place_a'), 'lantern-room', 'Lantern Room', 40.71, -74.0, 'bar_lounge', 'verified'),
-    ((SELECT v FROM v_ids WHERE k = 'bar_pending'), (SELECT v FROM v_ids WHERE k = 'brand_a'), (SELECT v FROM v_ids WHERE k = 'place_pending'), 'lantern-pending', 'Lantern Pending', 40.72, -74.1, 'bar_lounge', 'pending_review'),
-    ((SELECT v FROM v_ids WHERE k = 'club'), (SELECT v FROM v_ids WHERE k = 'brand_b'), (SELECT v FROM v_ids WHERE k = 'place_b'), 'harmattan-club', 'Harmattan Club', 6.45, 3.39, 'club', 'verified'),
-    ((SELECT v FROM v_ids WHERE k = 'cafe'), (SELECT v FROM v_ids WHERE k = 'brand_c'), NULL, 'lantern-cafe', 'Lantern Cafe', 40.73, -74.2, 'cafe', 'verified'),
-    ((SELECT v FROM v_ids WHERE k = 'd_bar'), (SELECT v FROM v_ids WHERE k = 'brand_d'), NULL, 'two-bar', 'Two Bar', 40.74, -74.3, 'bar_lounge', 'verified'),
-    ((SELECT v FROM v_ids WHERE k = 'd_kitchen'), (SELECT v FROM v_ids WHERE k = 'brand_d'), NULL, 'two-kitchen', 'Two Kitchen', 40.75, -74.4, 'restaurant', 'verified');
+    ((SELECT v FROM v_ids WHERE k = 'bar'), (SELECT v FROM v_ids WHERE k = 'brand_a'), (SELECT v FROM v_ids WHERE k = 'place_a'), 'lanternroom', 'Lantern Room', 40.71, -74.0, 'bar_lounge', 'verified'),
+    ((SELECT v FROM v_ids WHERE k = 'bar_pending'), (SELECT v FROM v_ids WHERE k = 'brand_a'), (SELECT v FROM v_ids WHERE k = 'place_pending'), 'lanternpending', 'Lantern Pending', 40.72, -74.1, 'bar_lounge', 'pending_review'),
+    ((SELECT v FROM v_ids WHERE k = 'club'), (SELECT v FROM v_ids WHERE k = 'brand_b'), (SELECT v FROM v_ids WHERE k = 'place_b'), 'harmattanclub', 'Harmattan Club', 6.45, 3.39, 'club', 'verified'),
+    ((SELECT v FROM v_ids WHERE k = 'cafe'), (SELECT v FROM v_ids WHERE k = 'brand_c'), NULL, 'lanterncafe', 'Lantern Cafe', 40.73, -74.2, 'cafe', 'verified'),
+    ((SELECT v FROM v_ids WHERE k = 'd_bar'), (SELECT v FROM v_ids WHERE k = 'brand_d'), NULL, 'twobar', 'Two Bar', 40.74, -74.3, 'bar_lounge', 'verified'),
+    ((SELECT v FROM v_ids WHERE k = 'd_kitchen'), (SELECT v FROM v_ids WHERE k = 'brand_d'), NULL, 'twokitchen', 'Two Kitchen', 40.75, -74.4, 'restaurant', 'verified');
   INSERT INTO public.venue_reservation_settings(brand_id, venue_id, reservations_enabled) VALUES
     ((SELECT v FROM v_ids WHERE k = 'brand_a'), (SELECT v FROM v_ids WHERE k = 'bar'), true),
     ((SELECT v FROM v_ids WHERE k = 'brand_b'), (SELECT v FROM v_ids WHERE k = 'club'), true),
@@ -173,7 +173,7 @@ BEGIN
       AND v_slots->>'timezone' = 'America/New_York',
     'T-4a table slots resolve for a verified bar with reservations on');
   PERFORM pg_temp.v_assert(v_target->>'kind' = 'venue_table'
-      AND v_target->>'base_url' = 'https://host.usemingla.com/b/lantern-room-4607/v/lantern-room',
+      AND v_target->>'base_url' = 'https://host.usemingla.com/b/lantern-room-4607/v/lanternroom',
     'T-4b the hero booking target resolves for the bar');
   PERFORM pg_temp.v_assert(public.brand_site_booking_target((SELECT v FROM v_ids WHERE k = 'site_b'), 'venue_table', (SELECT v FROM v_ids WHERE k = 'club')) IS NOT NULL,
     'T-4c and for a club');
@@ -223,7 +223,7 @@ DO $t7$
 DECLARE
   v_p jsonb := public.brand_site_venue_spaces_projection((SELECT v FROM v_ids WHERE k = 'site_a'));
 BEGIN
-  PERFORM pg_temp.v_assert(v_p->>'venue_slug' = 'lantern-room' AND v_p->>'brand_slug' = 'lantern-room-4607'
+  PERFORM pg_temp.v_assert(v_p->>'venue_slug' = 'lanternroom' AND v_p->>'brand_slug' = 'lantern-room-4607'
       AND v_p->>'venue_id' = (SELECT v FROM v_ids WHERE k = 'bar')::text AND (v_p->>'hire_on')::boolean IS FALSE
       AND jsonb_array_length(v_p->'spaces') = 2,
     'T-7a the one verified venue, its slugs, two active hireable spaces: ' || COALESCE(v_p::text, 'null'));
