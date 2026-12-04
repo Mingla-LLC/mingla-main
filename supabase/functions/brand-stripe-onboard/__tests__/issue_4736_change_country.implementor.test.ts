@@ -12,6 +12,7 @@
 import { assert, assertEquals } from "https://deno.land/std@0.190.0/testing/asserts.ts";
 
 import { decideSameCountryReuse } from "../reuseDecision.ts";
+import { wasDeletedByMingla } from "../../_shared/partnerAccountDeletion.ts";
 import {
   changePayoutCountry,
   type ChangeCountryDeps,
@@ -404,11 +405,32 @@ Deno.test("rework 5: a detached account we did NOT delete with a bare account_in
   assertEquals(gone, "create_new");
 });
 
-Deno.test("rework 5: brand-stripe-detach records a delete the partner CONFIRMED, and only then", async () => {
-  const detach = await Deno.readTextFile(new URL("../../brand-stripe-detach/index.ts", import.meta.url));
-  assert(detach.includes("partnerConfirmedDeleted = (deleted as { deleted?: unknown } | null)?.deleted === true;"));
-  const guard = detach.indexOf("if (partnerConfirmedDeleted) {");
-  assert(guard > -1);
-  assert(detach.indexOf('supabase.rpc("issue_4736_record_partner_account_deleted"') > guard);
-  assert(detach.indexOf("action: PARTNER_DELETED_AUDIT_ACTION") > guard);
+Deno.test("pass 6: main's legacy detach_completed (attached at the time) counts as our delete -> reconnect creates a NEW account; a no-op one does not", async () => {
+  const fake = (before: unknown) => ({
+    from: (table: string) => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        in: () => q,
+        limit: async () => ({ data: table === "audit_log" ? [{ action: "stripe_connect.detach_completed", before }] : [], error: null }),
+        maybeSingle: async () => ({ data: { partner_deleted_at: null }, error: null }),
+      };
+      return q;
+    },
+  });
+  const live = async () => ({ id: "acct_test4736", details_submitted: true, charges_enabled: true });
+  const deleted = await decideSameCountryReuse({
+    detached: true,
+    partnerDeletedAt: null,
+    deletedByUs: () => wasDeletedByMingla(fake({ detached_at: null }), "b", "acct_test4736"),
+    retrieve: live,
+  });
+  assertEquals(deleted, "create_new");
+  const noOp = await decideSameCountryReuse({
+    detached: true,
+    partnerDeletedAt: null,
+    deletedByUs: () => wasDeletedByMingla(fake({ detached_at: "2026-11-30T10:00:00Z" }), "b", "acct_test4736"),
+    retrieve: live,
+  });
+  assertEquals(noOp, "reuse");
 });
