@@ -156,6 +156,12 @@ import {
   applyFreshExperienceOptions,
   ticketsWithPageAddOns,
 } from "./freshExperienceOptions";
+import {
+  cartCountsAfterPicker,
+  pagePartyCounts,
+  pickerStartFromPage,
+  type PagePartyCounts,
+} from "./pagePartyCounts";
 import type { BusinessEventCard } from "../../types/mergedDiscover";
 import { CircleAlert } from "lucide-react-native";
 import { AccentLucideIcon } from "@mingla/offering-rendering/LucideIcons";
@@ -361,6 +367,13 @@ export default function ConsumerExperienceDetailScreen({
   const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
   const [seededQuantities, setSeededQuantities] = useState<Record<string, number> | undefined>(undefined);
   const [seededAddOns, setSeededAddOns] = useState<PageAddOnPicks | undefined>(undefined);
+  // issue #3281 — an open-daily experience keeps the page's counts for its
+  // picker: the picker opens on them and the cart keeps them (pagePartyCounts).
+  const [openDailyPageCounts, setOpenDailyPageCounts] = useState<Record<string, number> | undefined>(undefined);
+  const pagePartyRef = useRef<{
+    counts: PagePartyCounts | undefined;
+    start: { optionId: string; party: number } | undefined;
+  }>({ counts: undefined, start: undefined });
   const experienceAddOnsSlot = useMemo(
     () =>
       publicAddOnsPickSlot({
@@ -695,6 +708,7 @@ export default function ConsumerExperienceDetailScreen({
       if ((optionQuantities[id] ?? 0) > 0) pageSeed[id] = optionQuantities[id];
     }
     setSeededQuantities(!openDaily && Object.keys(pageSeed).length > 0 ? pageSeed : undefined);
+    setOpenDailyPageCounts(openDaily && Object.keys(pageSeed).length > 0 ? pageSeed : undefined);
     setSeededAddOns(addOnPicks);
     const sellable =
       tickets.find(
@@ -782,6 +796,14 @@ export default function ConsumerExperienceDetailScreen({
         setInitialTicketTypeId(sel.ticketTypeId);
       }
       setSelectedQuantity(sel.quantity >= 1 ? Math.floor(sel.quantity) : 1);
+      // issue #3281 — the page's per-option counts stand unless the buyer
+      // changed the option or the party in the picker.
+      setSeededQuantities(
+        cartCountsAfterPicker(pagePartyRef.current.counts, pagePartyRef.current.start, {
+          ticketTypeId: sel.ticketTypeId,
+          partySize: sel.partySize,
+        }),
+      );
       setReservePickerVisible(false);
       setCartVisible(true);
     },
@@ -1340,6 +1362,19 @@ export default function ConsumerExperienceDetailScreen({
   // issue #3281 — the cart sheet's own ticket read has no add-ons; hand it the
   // page's, or every add-on picked on the page is dropped at checkout.
   const cartExtrasTickets = ticketsWithPageAddOns(ticketsQuery.data, offeringData);
+  // issue #3281 — the reserve picker's options, and where it opens from the page.
+  const reservePickerOptions =
+    Array.isArray(offeringData.options) && offeringData.options.length > 0
+      ? offeringData.options
+      : offeringData.ticket !== null
+        ? [offeringData.ticket]
+        : undefined;
+  const pageCountsForParty =
+    openDailyPageCounts !== undefined && reservePickerOptions !== undefined
+      ? pagePartyCounts(openDailyPageCounts, reservePickerOptions)
+      : undefined;
+  const pickerStart = pickerStartFromPage(pageCountsForParty, reservePickerOptions ?? []);
+  pagePartyRef.current = { counts: pageCountsForParty, start: pickerStart };
   const offeringBrand = buildExperienceOfferingBrandFromSeed(seed);
   // #4111 Wave D (D6) — Follow + Message; Message opens the sheet with this
   // experience picked.
@@ -1651,13 +1686,9 @@ export default function ConsumerExperienceDetailScreen({
         minNoticeMinutes={offeringData.minNoticeMinutes ?? 120}
         eventId={seed.eventId}
         capacityScope={offeringData.capacityScope ?? "total"}
-        options={
-          Array.isArray(offeringData.options) && offeringData.options.length > 0
-            ? offeringData.options
-            : offeringData.ticket !== null
-              ? [offeringData.ticket]
-              : undefined
-        }
+        options={reservePickerOptions}
+        initialOptionId={pickerStart?.optionId ?? null}
+        initialParty={pickerStart?.party ?? null}
         onCancel={handleReserveCancel}
         onConfirm={handleReserveConfirm}
       />

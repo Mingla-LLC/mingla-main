@@ -3495,6 +3495,7 @@
         "mingla-business/src/hooks/useExperienceDraftAdapter.ts",
         "app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx",
         "app-mobile/src/screens/Experience/freshExperienceOptions.ts",
+        "app-mobile/src/screens/Experience/pagePartyCounts.ts",
         "mingla-business/src/components/experience/experienceDraftPlaceholder.ts",
         "mingla-business/src/components/experience/experienceWholePrice.ts",
         "mingla-business/src/utils/experienceListSubline.ts"
