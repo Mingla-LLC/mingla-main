@@ -120,6 +120,12 @@ export interface ExperienceReservePickerProps {
   eventId?: string | null;
   /** issue #3281 R3 — capacity scope (drives slot remaining fetch). */
   capacityScope?: "total" | "per_day" | "per_start" | null;
+  /**
+   * issue #3281 — where the picker opens when the buyer already chose on the
+   * page: that option and that party size, instead of the first option and 2.
+   */
+  initialOptionId?: string | null;
+  initialParty?: number | null;
   onCancel: () => void;
   onConfirm: (selection: ExperienceReserveSelection) => void;
 }
@@ -219,6 +225,8 @@ export const ExperienceReservePicker: React.FC<
   minNoticeMinutes: propsMinNoticeMinutes = null,
   eventId = null,
   capacityScope = null,
+  initialOptionId = null,
+  initialParty = null,
   onCancel,
   onConfirm,
 }) => {
@@ -241,14 +249,23 @@ export const ExperienceReservePicker: React.FC<
   // Reset the wizard + selection on each fresh open (parity with business).
   useEffect(() => {
     if (visible) {
-      setSelectedOptionId(optionList[0]?.ticketTypeId ?? null);
+      const startOption =
+        initialOptionId !== null &&
+        optionList.some((o) => o.ticketTypeId === initialOptionId)
+          ? initialOptionId
+          : (optionList[0]?.ticketTypeId ?? null);
+      setSelectedOptionId(startOption);
       setSelectedDateId(null);
       setSelectedMinute(null);
       setSelectedBlocks(null);
-      setParty(2);
+      setParty(
+        typeof initialParty === "number" && Number.isFinite(initialParty) && initialParty >= 1
+          ? Math.floor(initialParty)
+          : 2,
+      );
       setStep("day");
     }
-  }, [visible, optionList]);
+  }, [visible, optionList, initialOptionId, initialParty]);
 
   const selectedOption = useMemo(() => {
     if (optionList.length === 0) return null;
