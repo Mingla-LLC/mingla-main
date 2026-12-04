@@ -857,7 +857,8 @@ export function phase3dContractDigest(manifest) {
 // #4737 brand custom links check: re-sealed after listing migration 20290101054737 and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #4737 rework: skipped 20290101054737 in the filtered #1931/#2117 replays (it patches ari_update_brand_context, whose #1023 body those lanes skip); re-sealed.
 // #4737 migration renamed 20290101054737 -> 20290101104737 (strictly after #3729 20290101093729) in every lane and replay skip; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "a7a248c22b7f317b50e497447e0fc73f8a7b9ecf7b56c66975979bce58d58fcc";
+// #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "c120e9e68c2a2c597e73a62373737f013d7051f62bd15e3ae88bcd145138f0b0";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

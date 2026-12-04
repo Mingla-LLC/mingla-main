@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Opgeslagen",
       "steps": "Stappen"
+    },
+    "secureSetup": {
+      "failedTitle": "We konden de beveiligde instelling niet openen",
+      "failedBody": "Controleer je verbinding en probeer het opnieuw. Niets van wat je hebt ingevuld gaat verloren.",
+      "failedBodyRepeat": "Het opent nog steeds niet. Neem contact op met support, dan helpen we je verder. Niets van wat je hebt ingevuld gaat verloren.",
+      "tryAgain": "Opnieuw proberen",
+      "retrying": "Opnieuw proberen…",
+      "tryAgainA11y": "De beveiligde instelling opnieuw openen",
+      "contactSupport": "Contact met support",
+      "contactSupportA11y": "Mail de support van Mingla",
+      "pausedTitle": "Bankinstelling is gepauzeerd",
+      "pausedBody": "Probeer het later opnieuw. Niets van wat je hebt ingevuld gaat verloren en je evenementen blijven verkopen.",
+      "backToPayments": "Terug naar betalingen",
+      "announceFailed": "De beveiligde instelling ging niet open. Probeer het opnieuw of neem contact op met support.",
+      "announcePaused": "Bankinstelling is gepauzeerd. Probeer het later opnieuw.",
+      "copyLink": "Link kopiëren",
+      "copyLinkA11y": "Het webadres van Mingla Host kopiëren",
+      "linkCopied": "Link gekopieerd",
+      "computer": {
+        "bank": {
+          "title": "Voeg je bank toe op een computer",
+          "body": "Een bank toevoegen kan nog niet in de app. Log in op een computer om hem toe te voegen. Je evenementen blijven intussen verkopen."
+        },
+        "manage": {
+          "title": "Beheer uitbetalingen op een computer",
+          "body": "Je uitbetalingsgegevens wijzigen kan nog niet in de app. Log in op een computer om ze te wijzigen. Je evenementen blijven intussen verkopen."
+        },
+        "tax": {
+          "title": "Voeg belastinggegevens toe op een computer",
+          "body": "Belastinggegevens toevoegen kan nog niet in de app. Log in op een computer om ze toe te voegen. Je evenementen blijven intussen verkopen."
+        },
+        "partner": {
+          "title": "Beheer partneruitbetalingen op een computer",
+          "body": "Partneruitbetalingsgegevens wijzigen kan nog niet in de app. Log in op een computer om ze te wijzigen."
+        }
+      },
+      "close": "Sluiten",
+      "payoutsTitle": {
+        "bank": "Bank toevoegen",
+        "manage": "Uitbetalingsrekening",
+        "partner": "Partneruitbetalingen"
+      }
+    },
+    "countryChange": {
+      "change": "Wijzigen",
+      "changeA11y": "Bankland wijzigen, nu {{country}}",
+      "sheetTitle": "Bankland wijzigen?",
+      "now": "Nu",
+      "new": "Nieuw",
+      "bulletClose": "We sluiten de onafgemaakte instelling voor {{from}}. Er is niets ingediend, dus er gaat niets verloren.",
+      "bulletNext": "Daarna voeg je een bank in {{to}} toe.",
+      "bulletCurrency": "Nieuwe prijzen en uitbetalingen gebruiken {{currency}}.",
+      "confirm": "Overstappen naar {{to}}",
+      "confirmA11y": "Bankland wijzigen naar {{to}}",
+      "keep": "{{from}} houden",
+      "busy": "Bezig met wijzigen…",
+      "refused": "Je gegevens zijn al ingediend, dus je bankland staat vast. Neem contact op met support om het te wijzigen.",
+      "offline": "We konden het land niet wijzigen. Controleer je verbinding en probeer het opnieuw.",
+      "close": "Sluiten",
+      "done": "Bankland gewijzigd naar {{to}}",
+      "locked": "Je bankland staat vast omdat je gegevens zijn ingediend. Neem contact op met support om het te wijzigen.",
+      "lockedA11y": "Bankland {{country}}, {{currency}}, vergrendeld",
+      "announceSwitching": "Bankland wordt gewijzigd.",
+      "forbidden": "Alleen een eigenaar van het merk kan het bankland wijzigen."
     }
   },
   "doorMode": {

@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Đã lưu",
       "steps": "Các bước"
+    },
+    "secureSetup": {
+      "failedTitle": "Không mở được thiết lập bảo mật",
+      "failedBody": "Kiểm tra kết nối rồi thử lại. Những gì bạn đã nhập không bị mất.",
+      "failedBodyRepeat": "Vẫn chưa mở được. Hãy liên hệ hỗ trợ, chúng tôi sẽ giúp bạn hoàn tất. Những gì bạn đã nhập không bị mất.",
+      "tryAgain": "Thử lại",
+      "retrying": "Đang thử lại…",
+      "tryAgainA11y": "Thử mở lại thiết lập bảo mật",
+      "contactSupport": "Liên hệ hỗ trợ",
+      "contactSupportA11y": "Gửi email cho bộ phận hỗ trợ Mingla",
+      "pausedTitle": "Thiết lập ngân hàng đang tạm dừng",
+      "pausedBody": "Hãy thử lại sau. Những gì bạn đã nhập không bị mất và sự kiện của bạn vẫn tiếp tục bán.",
+      "backToPayments": "Quay lại thanh toán",
+      "announceFailed": "Thiết lập bảo mật không mở được. Hãy thử lại hoặc liên hệ hỗ trợ.",
+      "announcePaused": "Thiết lập ngân hàng đang tạm dừng. Hãy thử lại sau.",
+      "copyLink": "Sao chép liên kết",
+      "copyLinkA11y": "Sao chép địa chỉ web Mingla Host",
+      "linkCopied": "Đã sao chép liên kết",
+      "computer": {
+        "bank": {
+          "title": "Thêm ngân hàng trên máy tính",
+          "body": "Chưa thể thêm ngân hàng trong ứng dụng. Đăng nhập trên máy tính để thêm. Trong lúc đó sự kiện của bạn vẫn tiếp tục bán."
+        },
+        "manage": {
+          "title": "Quản lý khoản chi trả trên máy tính",
+          "body": "Chưa thể đổi thông tin chi trả trong ứng dụng. Đăng nhập trên máy tính để đổi. Trong lúc đó sự kiện của bạn vẫn tiếp tục bán."
+        },
+        "tax": {
+          "title": "Thêm thông tin thuế trên máy tính",
+          "body": "Chưa thể thêm thông tin thuế trong ứng dụng. Đăng nhập trên máy tính để thêm. Trong lúc đó sự kiện của bạn vẫn tiếp tục bán."
+        },
+        "partner": {
+          "title": "Quản lý chi trả đối tác trên máy tính",
+          "body": "Chưa thể đổi thông tin chi trả đối tác trong ứng dụng. Đăng nhập trên máy tính để đổi."
+        }
+      },
+      "close": "Đóng",
+      "payoutsTitle": {
+        "bank": "Thêm ngân hàng",
+        "manage": "Tài khoản chi trả",
+        "partner": "Chi trả đối tác"
+      }
+    },
+    "countryChange": {
+      "change": "Đổi",
+      "changeA11y": "Đổi quốc gia ngân hàng, hiện là {{country}}",
+      "sheetTitle": "Đổi quốc gia ngân hàng?",
+      "now": "Hiện tại",
+      "new": "Mới",
+      "bulletClose": "Chúng tôi sẽ đóng phần thiết lập {{from}} chưa xong. Chưa có gì được gửi, nên không mất gì.",
+      "bulletNext": "Tiếp theo bạn sẽ thêm ngân hàng ở {{to}}.",
+      "bulletCurrency": "Giá và khoản chi trả mới dùng {{currency}}.",
+      "confirm": "Chuyển sang {{to}}",
+      "confirmA11y": "Chuyển quốc gia ngân hàng sang {{to}}",
+      "keep": "Giữ {{from}}",
+      "busy": "Đang chuyển…",
+      "refused": "Thông tin của bạn đã được gửi nên quốc gia ngân hàng đã cố định. Liên hệ hỗ trợ để đổi.",
+      "offline": "Không đổi được quốc gia. Kiểm tra kết nối rồi thử lại.",
+      "close": "Đóng",
+      "done": "Đã đổi quốc gia ngân hàng sang {{to}}",
+      "locked": "Quốc gia ngân hàng của bạn đã cố định vì thông tin đã được gửi. Liên hệ hỗ trợ để đổi.",
+      "lockedA11y": "Quốc gia ngân hàng {{country}}, {{currency}}, đã khóa",
+      "announceSwitching": "Đang chuyển quốc gia ngân hàng.",
+      "forbidden": "Chỉ chủ sở hữu thương hiệu mới đổi được quốc gia ngân hàng."
     }
   },
   "doorMode": {

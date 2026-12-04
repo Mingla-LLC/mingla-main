@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Sparat",
       "steps": "Steg"
+    },
+    "secureSetup": {
+      "failedTitle": "Vi kunde inte öppna den säkra konfigurationen",
+      "failedBody": "Kontrollera anslutningen och försök igen. Inget du har fyllt i går förlorat.",
+      "failedBodyRepeat": "Den öppnas fortfarande inte. Kontakta supporten så hjälper vi dig att slutföra. Inget du har fyllt i går förlorat.",
+      "tryAgain": "Försök igen",
+      "retrying": "Försöker igen…",
+      "tryAgainA11y": "Försök öppna den säkra konfigurationen igen",
+      "contactSupport": "Kontakta supporten",
+      "contactSupportA11y": "Mejla Minglas support",
+      "pausedTitle": "Bankkonfigurationen är pausad",
+      "pausedBody": "Försök igen senare. Inget du har fyllt i går förlorat och dina evenemang fortsätter att sälja.",
+      "backToPayments": "Tillbaka till betalningar",
+      "announceFailed": "Den säkra konfigurationen öppnades inte. Försök igen eller kontakta supporten.",
+      "announcePaused": "Bankkonfigurationen är pausad. Försök igen senare.",
+      "copyLink": "Kopiera länk",
+      "copyLinkA11y": "Kopiera webbadressen till Mingla Host",
+      "linkCopied": "Länken kopierad",
+      "computer": {
+        "bank": {
+          "title": "Lägg till din bank på en dator",
+          "body": "Det går inte att lägga till en bank i appen än. Logga in på en dator för att lägga till den. Dina evenemang fortsätter att sälja under tiden."
+        },
+        "manage": {
+          "title": "Hantera utbetalningar på en dator",
+          "body": "Det går inte att ändra dina utbetalningsuppgifter i appen än. Logga in på en dator för att ändra dem. Dina evenemang fortsätter att sälja under tiden."
+        },
+        "tax": {
+          "title": "Lägg till skatteuppgifter på en dator",
+          "body": "Skatteuppgifter kan inte läggas till i appen än. Logga in på en dator för att lägga till dem. Dina evenemang fortsätter att sälja under tiden."
+        },
+        "partner": {
+          "title": "Hantera partnerutbetalningar på en dator",
+          "body": "Det går inte att ändra partnerutbetalningsuppgifter i appen än. Logga in på en dator för att ändra dem."
+        }
+      },
+      "close": "Stäng",
+      "payoutsTitle": {
+        "bank": "Lägg till en bank",
+        "manage": "Utbetalningskonto",
+        "partner": "Partnerutbetalningar"
+      }
+    },
+    "countryChange": {
+      "change": "Ändra",
+      "changeA11y": "Ändra bankland, nu {{country}}",
+      "sheetTitle": "Byta bankland?",
+      "now": "Nu",
+      "new": "Nytt",
+      "bulletClose": "Vi stänger den ofärdiga konfigurationen för {{from}}. Inget skickades in, så inget går förlorat.",
+      "bulletNext": "Sedan lägger du till en bank i {{to}}.",
+      "bulletCurrency": "Nya priser och utbetalningar använder {{currency}}.",
+      "confirm": "Byt till {{to}}",
+      "confirmA11y": "Byt bankland till {{to}}",
+      "keep": "Behåll {{from}}",
+      "busy": "Byter…",
+      "refused": "Dina uppgifter har redan skickats in, så ditt bankland är fastställt. Kontakta supporten för att ändra det.",
+      "offline": "Vi kunde inte byta land. Kontrollera anslutningen och försök igen.",
+      "close": "Stäng",
+      "done": "Banklandet ändrat till {{to}}",
+      "locked": "Ditt bankland är fastställt eftersom dina uppgifter skickades in. Kontakta supporten för att ändra det.",
+      "lockedA11y": "Bankland {{country}}, {{currency}}, låst",
+      "announceSwitching": "Byter bankland.",
+      "forbidden": "Endast en ägare av varumärket kan ändra banklandet."
     }
   },
   "doorMode": {

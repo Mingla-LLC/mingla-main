@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "A sẹ ẹre",
       "steps": "Emwi ne a ru"
+    },
+    "secureSetup": {
+      "failedTitle": "Ma i sẹtin rhie ẹkpẹ ọ mwẹ ẹtin ladian",
+      "failedBody": "Ghe ẹmwẹ ọnrẹn ne ọ ghi ya ruẹ ẹre. Emwi ne u rhie ye i fu.",
+      "failedBodyRepeat": "Ọ ma he ladian. Gualọ ighẹ ẹdinmwiamẹ, ma gha rhie obọ ye ne u ru ẹre fo. Emwi ne u rhie ye i fu.",
+      "tryAgain": "Ghi ruẹ ẹre",
+      "retrying": "A ghi ruẹ ẹre…",
+      "tryAgainA11y": "Ghi ruẹ ẹre ne u rhie ẹkpẹ ọ mwẹ ẹtin ladian",
+      "contactSupport": "Gualọ ighẹ ẹdinmwiamẹ",
+      "contactSupportA11y": "Gbẹ email ladian ne ẹdinmwiamẹ Mingla",
+      "pausedTitle": "A mu ẹkpẹ ọ bank khian kpẹẹ",
+      "pausedBody": "Ghi ruẹ ẹre ẹghẹ okpa. Emwi ne u rhie ye i fu, ẹmwi ọghuẹ ye gha khian.",
+      "backToPayments": "Werriegbe ye ẹkpẹ igho",
+      "announceFailed": "Ẹkpẹ ọ mwẹ ẹtin ma ladian. Ghi ruẹ ẹre ra gualọ ighẹ ẹdinmwiamẹ.",
+      "announcePaused": "A mu ẹkpẹ ọ bank khian kpẹẹ. Ghi ruẹ ẹre ẹghẹ okpa.",
+      "copyLink": "Gbẹ ẹmwẹ ọnrẹn khiẹn",
+      "copyLinkA11y": "Gbẹ adẹrẹsi Mingla Host khiẹn",
+      "linkCopied": "A gbẹ ẹmwẹ ọnrẹn khiẹn",
+      "computer": {
+        "bank": {
+          "title": "Rhie bank ruẹ ye kọmputa",
+          "body": "A ma he sẹtin rhie bank ye app na. Ruọ ye kọmputa ne u rhie ẹre. Ẹmwi ọghuẹ ye gha khian."
+        },
+        "manage": {
+          "title": "Ya kọmputa kpẹẹ igho ruẹ",
+          "body": "A ma he sẹtin wẹẹ ẹmwẹ igho ruẹ ye app na. Ruọ ye kọmputa ne u wẹẹ ẹre. Ẹmwi ọghuẹ ye gha khian."
+        },
+        "tax": {
+          "title": "Rhie ẹmwẹ ikpẹ ruẹ ye kọmputa",
+          "body": "A ma he sẹtin rhie ẹmwẹ ikpẹ ye app na. Ruọ ye kọmputa ne u rhie ẹre. Ẹmwi ọghuẹ ye gha khian."
+        },
+        "partner": {
+          "title": "Ya kọmputa kpẹẹ igho ọtẹn ruẹ",
+          "body": "A ma he sẹtin wẹẹ ẹmwẹ igho ọtẹn ye app na. Ruọ ye kọmputa ne u wẹẹ ẹre."
+        }
+      },
+      "close": "Mu ẹre gbẹ",
+      "payoutsTitle": {
+        "bank": "Rhie bank",
+        "manage": "Akanti igho",
+        "partner": "Igho ọtẹn"
+      }
+    },
+    "countryChange": {
+      "change": "Wẹẹ",
+      "changeA11y": "Wẹẹ ẹvbo bank, ẹghẹ na {{country}}",
+      "sheetTitle": "U gha wẹẹ ẹvbo bank?",
+      "now": "Ẹghẹ na",
+      "new": "Ọkpan",
+      "bulletClose": "Ma gha mu ẹkpẹ {{from}} ne i fo khian kpẹẹ. A ma gbẹ emwi rrọọ, emwi i fu.",
+      "bulletNext": "U gha rhie bank ye {{to}} vbe ẹghẹ okpa.",
+      "bulletCurrency": "Igho ọkpan gha ya {{currency}}.",
+      "confirm": "Wẹẹ ye {{to}}",
+      "confirmA11y": "Wẹẹ ẹvbo bank ye {{to}}",
+      "keep": "Mu {{from}} ye",
+      "busy": "A wẹẹ ẹre…",
+      "refused": "A gbẹ ẹmwẹ ruẹ rrọọ, ẹvbo bank ruẹ fo. Gualọ ighẹ ẹdinmwiamẹ ne u wẹẹ ẹre.",
+      "offline": "Ma i sẹtin wẹẹ ẹvbo. Ghe ẹmwẹ ọnrẹn ne ọ ghi ya ruẹ ẹre.",
+      "close": "Mu ẹre gbẹ",
+      "done": "A wẹẹ ẹvbo bank ye {{to}}",
+      "locked": "Ẹvbo bank ruẹ fo rhunmwuda a gbẹ ẹmwẹ ruẹ rrọọ. Gualọ ighẹ ẹdinmwiamẹ ne u wẹẹ ẹre.",
+      "lockedA11y": "Ẹvbo bank {{country}}, {{currency}}, a gbẹ ẹre",
+      "announceSwitching": "A wẹẹ ẹvbo bank.",
+      "forbidden": "Ọmwa ne ọ ye aro ọghe brand ọkpa ọ sẹtin wẹẹ ẹvbo bank."
     }
   },
   "doorMode": {

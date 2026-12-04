@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "An adana",
       "steps": "Matakai"
+    },
+    "secureSetup": {
+      "failedTitle": "Ba mu iya buɗe saitin tsaro ba",
+      "failedBody": "Duba haɗin intanet ɗinka ka sake gwadawa. Babu abin da ka shigar da ya ɓace.",
+      "failedBodyRepeat": "Har yanzu bai buɗe ba. Tuntuɓi tallafi za mu taimaka maka ka gama. Babu abin da ka shigar da ya ɓace.",
+      "tryAgain": "Sake gwadawa",
+      "retrying": "Ana sake gwadawa…",
+      "tryAgainA11y": "Sake gwada buɗe saitin tsaro",
+      "contactSupport": "Tuntuɓi tallafi",
+      "contactSupportA11y": "Aika imel zuwa tallafin Mingla",
+      "pausedTitle": "An dakatar da saitin banki",
+      "pausedBody": "Sake gwadawa nan gaba. Babu abin da ka shigar da ya ɓace, kuma tarukanka na ci gaba da sayarwa.",
+      "backToPayments": "Koma zuwa biyan kuɗi",
+      "announceFailed": "Saitin tsaro bai buɗe ba. Sake gwadawa ko tuntuɓi tallafi.",
+      "announcePaused": "An dakatar da saitin banki. Sake gwadawa nan gaba.",
+      "copyLink": "Kwafi hanyar haɗi",
+      "copyLinkA11y": "Kwafi adireshin yanar gizon Mingla Host",
+      "linkCopied": "An kwafi hanyar haɗi",
+      "computer": {
+        "bank": {
+          "title": "Ƙara bankinka a kwamfuta",
+          "body": "Ba a iya ƙara banki a cikin manhaja tukuna. Shiga a kwamfuta don ƙara shi. Tarukanka na ci gaba da sayarwa a halin yanzu."
+        },
+        "manage": {
+          "title": "Sarrafa biyan kuɗi a kwamfuta",
+          "body": "Ba a iya canza bayanan biyan kuɗinka a cikin manhaja tukuna. Shiga a kwamfuta don canza su. Tarukanka na ci gaba da sayarwa a halin yanzu."
+        },
+        "tax": {
+          "title": "Ƙara bayanan haraji a kwamfuta",
+          "body": "Ba a iya ƙara bayanan haraji a cikin manhaja tukuna. Shiga a kwamfuta don ƙara su. Tarukanka na ci gaba da sayarwa a halin yanzu."
+        },
+        "partner": {
+          "title": "Sarrafa biyan kuɗin abokin hulɗa a kwamfuta",
+          "body": "Ba a iya canza bayanan biyan kuɗin abokin hulɗa a cikin manhaja tukuna. Shiga a kwamfuta don canza su."
+        }
+      },
+      "close": "Rufe",
+      "payoutsTitle": {
+        "bank": "Ƙara banki",
+        "manage": "Asusun biyan kuɗi",
+        "partner": "Biyan kuɗin abokin hulɗa"
+      }
+    },
+    "countryChange": {
+      "change": "Canza",
+      "changeA11y": "Canza ƙasar banki, yanzu {{country}}",
+      "sheetTitle": "A canza ƙasar banki?",
+      "now": "Yanzu",
+      "new": "Sabuwa",
+      "bulletClose": "Za mu rufe saitin {{from}} da ba a gama ba. Ba a aika komai ba, don haka babu abin da zai ɓace.",
+      "bulletNext": "Daga nan za ka ƙara banki a {{to}}.",
+      "bulletCurrency": "Sabbin farashi da biyan kuɗi za su yi amfani da {{currency}}.",
+      "confirm": "Koma zuwa {{to}}",
+      "confirmA11y": "Canza ƙasar banki zuwa {{to}}",
+      "keep": "Bar {{from}}",
+      "busy": "Ana canzawa…",
+      "refused": "An riga an aika bayananka, don haka an tabbatar da ƙasar bankinka. Tuntuɓi tallafi don canza ta.",
+      "offline": "Ba mu iya canza ƙasar ba. Duba haɗin intanet ɗinka ka sake gwadawa.",
+      "close": "Rufe",
+      "done": "An canza ƙasar banki zuwa {{to}}",
+      "locked": "An tabbatar da ƙasar bankinka saboda an aika bayananka. Tuntuɓi tallafi don canza ta.",
+      "lockedA11y": "Ƙasar banki {{country}}, {{currency}}, a kulle",
+      "announceSwitching": "Ana canza ƙasar banki.",
+      "forbidden": "Mai alamar kaɗai ne zai iya canza ƙasar banki."
     }
   },
   "doorMode": {

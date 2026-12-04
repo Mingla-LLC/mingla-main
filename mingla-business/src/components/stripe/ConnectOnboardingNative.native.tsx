@@ -25,6 +25,8 @@ import {
   CONNECT_ONBOARDING_COLLECTION_OPTIONS,
   CONNECT_ONBOARDING_PRIVACY_URL,
   CONNECT_ONBOARDING_TERMS_URL,
+  buildNativeConnectInjectedObject,
+  findWebViewInjectionHazards,
 } from "./nativeConnectOnboarding";
 import { MINGLA_CONNECT_APPEARANCE } from "./connectAppearance";
 
@@ -33,12 +35,12 @@ import { MINGLA_CONNECT_APPEARANCE } from "./connectAppearance";
  * on unmount (an unmounted-while-presented modal stays on screen: seen on the
  * iOS 26.5 simulator, #4389). On a load error the modal is hidden first through
  * the `dismissed` prop (patches/@stripe+stripe-react-native+0.65.1.patch), and
- * the browser-sheet fallback runs after the dismiss animation.
+ * the caller's in-app failure state (#4736) shows after the dismiss animation.
  */
 export const NATIVE_CONNECT_DISMISS_SETTLE_MS = 700;
 /**
  * A screen that neither starts its loader nor reports an error within this
- * time is treated as a load error (falls back to the browser sheet), so a hung
+ * time is treated as a load error (the in-app failure state, #4736), so a hung
  * native screen can never strand the host on a spinner.
  */
 export const NATIVE_CONNECT_LOAD_TIMEOUT_MS = 25000;
@@ -50,6 +52,11 @@ export interface ConnectOnboardingNativeProps {
   onExit: () => void;
   onLoadError: (event: unknown) => void;
   onStepChange?: (step: string) => void;
+  /**
+   * #4736 — mints a fresh client secret when the SDK asks again. Defaults to
+   * the brand's onboarding session; partner payouts pass their own.
+   */
+  fetchFreshClientSecret?: () => Promise<string>;
 }
 
 type StripeConnectModule = typeof import("@stripe/stripe-react-native");
@@ -65,7 +72,8 @@ export const isNativeConnectModuleAvailable = (): boolean => {
 };
 
 let cachedModule: StripeConnectModule | null = null;
-const loadStripeConnectModule = (): StripeConnectModule | null => {
+/** #4736 — shared with ConnectPayoutsNative (one lazy SDK load). */
+export const loadStripeConnectModule = (): StripeConnectModule | null => {
   if (cachedModule !== null) return cachedModule;
   if (!isNativeConnectModuleAvailable()) return null;
   try {
@@ -79,7 +87,7 @@ const loadStripeConnectModule = (): StripeConnectModule | null => {
   }
 };
 
-const readPublishableKey = (): string | null => {
+export const readPublishableKey = (): string | null => {
   // expo-constants is read lazily: a module-scope expo import breaks every
   // render suite that reaches this file through BrandOnboardView.
   let extra: Record<string, unknown> | undefined;
@@ -99,14 +107,28 @@ const readPublishableKey = (): string | null => {
 /** #4420: the shared Graphite appearance (same tokens as the web pages). */
 const APPEARANCE = MINGLA_CONNECT_APPEARANCE;
 
+/**
+ * #4736 (I-4736-CONNECT-INJECTION-SAFE) — the settings this screen hands to
+ * the web view, checked once: a character the web view's template-literal
+ * injection would corrupt fails fast as `injection_unsafe` instead of a 25 s
+ * blank screen.
+ */
+export const nativeConnectInjectionHazards = (): string[] =>
+  findWebViewInjectionHazards(buildNativeConnectInjectedObject(APPEARANCE));
+
 export const ConnectOnboardingNative: React.FC<ConnectOnboardingNativeProps> = ({
   brandId,
   clientSecret,
   onExit,
   onLoadError,
   onStepChange,
+  fetchFreshClientSecret,
 }) => {
-  const sdk = loadStripeConnectModule();
+  const fetchFreshRef = useRef(fetchFreshClientSecret);
+  fetchFreshRef.current = fetchFreshClientSecret;
+  const hazards = useMemo(() => nativeConnectInjectionHazards(), []);
+  const injectionUnsafe = hazards.length > 0;
+  const sdk = injectionUnsafe ? null : loadStripeConnectModule();
   const publishableKey = readPublishableKey();
   // The first fetch returns the secret already minted; later ones mint fresh.
   const firstSecretUsedRef = useRef(false);
@@ -139,6 +161,7 @@ export const ConnectOnboardingNative: React.FC<ConnectOnboardingNativeProps> = (
           firstSecretUsedRef.current = true;
           return clientSecret;
         }
+        if (fetchFreshRef.current !== undefined) return fetchFreshRef.current();
         const fresh = await fetchBrandStripeAccountSession(brandId, "onboarding");
         return fresh.clientSecret;
       },
@@ -149,20 +172,34 @@ export const ConnectOnboardingNative: React.FC<ConnectOnboardingNativeProps> = (
   const unavailable = sdk === null || connectInstance === null;
   useEffect(() => {
     if (!unavailable) return;
-    // Not silent: the caller falls back to the browser sheet.
+    // Not silent: the caller shows the in-app failure state and reports it.
+    if (injectionUnsafe) {
+      onLoadErrorRef.current({
+        error: { type: "injection_unsafe", message: "injection_unsafe" },
+      });
+      return;
+    }
     onLoadErrorRef.current({
       error: {
         type: "native_unavailable",
         message: publishableKey === null ? "publishable_key_missing" : "native_module_missing",
       },
     });
-  }, [unavailable, publishableKey]);
+  }, [unavailable, publishableKey, injectionUnsafe]);
 
   const handleLoadErrorRef = useRef(handleLoadError);
   handleLoadErrorRef.current = handleLoadError;
   useEffect(() => {
     if (unavailable) return;
     const timer = setTimeout(() => {
+      // #4736 rework 3 (review finding 4) — onLoaderStart is the LATEST public
+      // signal @stripe/stripe-react-native 0.65.1 exposes: the page calls
+      // pageDidLoad as soon as its bridge is up (before the component exists), and
+      // the component's "componentLoaded" message is consumed inside
+      // EmbeddedComponent for analytics only (no prop). After onLoaderStart the
+      // component draws its own loading and error UI (the partner's documented
+      // contract), and any later failure still arrives through onLoadError.
+      // A later "content shown" timer needs an SDK patch (out of scope).
       if (loadedRef.current) return;
       handleLoadErrorRef.current({
         error: { type: "load_timeout", message: "native_load_timeout" },

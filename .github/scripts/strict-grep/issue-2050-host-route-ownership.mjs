@@ -58,11 +58,8 @@ const CONSUMER_AASA_4490 = [
 const OPERATOR = [
   "/accept-brand-invitation",
   "/accept-scanner-invitation",
-  "/connect-onboarding",
-  "/connect-account-management",
-  "/connect-partner-onboarding",
-  "/connect-partner-account-management",
-  "/connect-tax-registrations",
+  // #4736 S3 — the secure-setup pages (/connect-*) are no longer claimed: a
+  // phone keeps bank setup in the app, and a tapped link opens the web page.
   "/stripe-onboarding-return",
 ];
 const BROWSER_ONLY = ["/auth", "/pay", "/checkout", "/reserve", "/booking", "/oauth"];

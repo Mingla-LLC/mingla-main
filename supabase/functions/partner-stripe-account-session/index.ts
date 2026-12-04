@@ -23,6 +23,10 @@ import {
   type AccountSessionComponents,
   createAccountSession,
 } from "../_shared/stripeBlueprintClient.ts";
+import {
+  NATIVE_PAYOUTS_SURFACE,
+  nativePayoutsComponents,
+} from "../_shared/nativePayoutsSession.ts";
 import { resolveBusinessWebOrigin } from "../_shared/businessWebOrigin.ts";
 import {
   corsHeaders,
@@ -38,7 +42,8 @@ if (!BUSINESS_WEB_ORIGIN) {
   );
 }
 
-type AccountSessionSurface = "account_management" | "onboarding";
+// #4736 (OD-1 b) — "payouts": the native payouts component inside the app.
+type AccountSessionSurface = "account_management" | "onboarding" | "payouts";
 
 interface RequestBody {
   surface?: AccountSessionSurface;
@@ -53,7 +58,8 @@ interface PartnerScaRow {
 }
 
 function isSurface(value: unknown): value is AccountSessionSurface {
-  return value === "account_management" || value === "onboarding";
+  return value === "account_management" || value === "onboarding" ||
+    value === NATIVE_PAYOUTS_SURFACE;
 }
 
 function targetPathForSurface(surface: AccountSessionSurface): string {
@@ -65,6 +71,7 @@ function targetPathForSurface(surface: AccountSessionSurface): string {
 function componentsForSurface(
   surface: AccountSessionSurface,
 ): AccountSessionComponents {
+  if (surface === NATIVE_PAYOUTS_SURFACE) return nativePayoutsComponents();
   if (surface === "account_management") {
     return {
       account_management: {
@@ -180,10 +187,16 @@ serve(async (req) => {
     return jsonResponse({ error: "stripe_api_error", detail: message }, 502);
   }
 
-  const url = new URL(targetPathForSurface(body.surface), `${businessWebOrigin}/`);
-  url.searchParams.set("session", accountSession.client_secret);
-  url.searchParams.set("account_id", userId);
-  url.searchParams.set("return_to", "mingla-business://partner-onboarding-complete");
+  // #4736 — the payouts session is used natively only; its web answer is the
+  // partner earnings page, with no session in the link.
+  const url = body.surface === NATIVE_PAYOUTS_SURFACE
+    ? new URL("/partner/earnings", `${businessWebOrigin}/`)
+    : new URL(targetPathForSurface(body.surface), `${businessWebOrigin}/`);
+  if (body.surface !== NATIVE_PAYOUTS_SURFACE) {
+    url.searchParams.set("session", accountSession.client_secret);
+    url.searchParams.set("account_id", userId);
+    url.searchParams.set("return_to", "mingla-business://partner-onboarding-complete");
+  }
 
   await writeAudit(supabase as never, {
     user_id: userId,

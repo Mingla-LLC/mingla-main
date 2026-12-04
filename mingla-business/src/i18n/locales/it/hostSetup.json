@@ -193,6 +193,70 @@
     "stepper": {
       "saved": "Salvato",
       "steps": "Passaggi"
+    },
+    "secureSetup": {
+      "failedTitle": "Non siamo riusciti ad aprire la configurazione sicura",
+      "failedBody": "Controlla la connessione e riprova. Nulla di ciò che hai inserito è andato perso.",
+      "failedBodyRepeat": "Ancora non si apre. Contatta l'assistenza e ti aiuteremo a finire. Nulla di ciò che hai inserito è andato perso.",
+      "tryAgain": "Riprova",
+      "retrying": "Nuovo tentativo…",
+      "tryAgainA11y": "Riprova ad aprire la configurazione sicura",
+      "contactSupport": "Contatta l'assistenza",
+      "contactSupportA11y": "Scrivi all'assistenza Mingla",
+      "pausedTitle": "La configurazione bancaria è in pausa",
+      "pausedBody": "Riprova più tardi. Nulla di ciò che hai inserito è andato perso e i tuoi eventi continuano a vendere.",
+      "backToPayments": "Torna ai pagamenti",
+      "announceFailed": "La configurazione sicura non si è aperta. Riprova o contatta l'assistenza.",
+      "announcePaused": "La configurazione bancaria è in pausa. Riprova più tardi.",
+      "copyLink": "Copia link",
+      "copyLinkA11y": "Copia l'indirizzo web di Mingla Host",
+      "linkCopied": "Link copiato",
+      "computer": {
+        "bank": {
+          "title": "Aggiungi la tua banca da un computer",
+          "body": "Non puoi ancora aggiungere una banca nell'app. Accedi da un computer per aggiungerla. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "manage": {
+          "title": "Gestisci i pagamenti da un computer",
+          "body": "Non puoi ancora modificare i dati di pagamento nell'app. Accedi da un computer per modificarli. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "tax": {
+          "title": "Aggiungi i dati fiscali da un computer",
+          "body": "Non puoi ancora aggiungere i dati fiscali nell'app. Accedi da un computer per aggiungerli. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "partner": {
+          "title": "Gestisci i pagamenti partner da un computer",
+          "body": "Non puoi ancora modificare i dati di pagamento partner nell'app. Accedi da un computer per modificarli."
+        }
+      },
+      "close": "Chiudi",
+      "payoutsTitle": {
+        "bank": "Aggiungi una banca",
+        "manage": "Conto pagamenti",
+        "partner": "Pagamenti partner"
+      }
+    },
+    "countryChange": {
+      "change": "Cambia",
+      "changeA11y": "Cambia il paese della banca, ora {{country}}",
+      "sheetTitle": "Cambiare il paese della banca?",
+      "now": "Attuale",
+      "new": "Nuovo",
+      "bulletClose": "Chiudiamo la configurazione incompleta per {{from}}. Non è stato inviato nulla, quindi non si perde nulla.",
+      "bulletNext": "Poi aggiungerai una banca in {{to}}.",
+      "bulletCurrency": "Nuovi prezzi e pagamenti useranno {{currency}}.",
+      "confirm": "Passa a {{to}}",
+      "confirmA11y": "Passa il paese della banca a {{to}}",
+      "keep": "Mantieni {{from}}",
+      "busy": "Cambio in corso…",
+      "refused": "I tuoi dati sono già stati inviati, quindi il paese della banca è fissato. Contatta l'assistenza per cambiarlo.",
+      "offline": "Non siamo riusciti a cambiare il paese. Controlla la connessione e riprova.",
+      "close": "Chiudi",
+      "done": "Paese della banca cambiato in {{to}}",
+      "locked": "Il paese della tua banca è fissato perché i tuoi dati sono stati inviati. Contatta l'assistenza per cambiarlo.",
+      "lockedA11y": "Paese della banca {{country}}, {{currency}}, bloccato",
+      "announceSwitching": "Cambio del paese della banca.",
+      "forbidden": "Solo un proprietario del brand può cambiare il paese della banca."
     }
   },
   "doorMode": {

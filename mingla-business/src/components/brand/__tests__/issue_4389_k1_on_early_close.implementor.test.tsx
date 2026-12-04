@@ -10,8 +10,9 @@
  * started → Get paid with K1 ("closed-early").
  *
  * FAILS ON REVERT: classify by the settled outcome alone (drop decideSetupExit)
- * → N1/B1 report "finished"; drop the browser-sheet brand-setup branch → B1/B2
- * never call onNativeExit.
+ * → N1 reports "finished". #4736: B1/B2 now pin the native load-error path —
+ * the host stays in the app on the failure state (no exit, no browser) and
+ * Try again reopens the native screen, whose exit follows N1/N2.
  */
 
 /* eslint-disable @typescript-eslint/no-require-imports, import/first */
@@ -120,9 +121,12 @@ jest.mock("../../ui/Spinner", () => {
   return { Spinner: () => <View testID="spinner" /> };
 });
 jest.mock("../../door/tap/TapToPayOnboardingCard", () => ({ TapToPayOnboardingCard: (): null => null }));
+let mockNativeOnLoadError: ((event: unknown) => void) | null = null;
+jest.mock("../brandSetupAnalytics", () => ({ trackBrandSetup: jest.fn(), reportSecureSetupFailure: jest.fn() }));
 jest.mock("../../stripe/ConnectOnboardingNative", () => ({
-  ConnectOnboardingNative: (p: { onExit: () => void }): null => {
+  ConnectOnboardingNative: (p: { onExit: () => void; onLoadError: (event: unknown) => void }): null => {
     mockNativeOnExit = p.onExit;
+    mockNativeOnLoadError = p.onLoadError;
     return null;
   },
   isNativeConnectModuleAvailable: (): boolean => mockNative,
@@ -160,7 +164,7 @@ import type { Brand } from "../../../store/currentBrandStore";
 
 const TestRenderer = require("react-test-renderer") as {
   act: (callback: () => Promise<void> | void) => Promise<void> | void;
-  create: (element: React.ReactElement) => { unmount: () => void };
+  create: (element: React.ReactElement) => { unmount: () => void; root: { findAllByProps: (p: Record<string, unknown>) => { type: unknown; props: Record<string, unknown> }[] } };
 };
 
 const brand = {
@@ -187,7 +191,8 @@ const flush = async (): Promise<void> => {
 };
 
 describe("#4389 P2 — closing the secure setup early from brand setup shows K1", () => {
-  let tree: { unmount: () => void } | null = null;
+  type Node = { type: unknown; props: Record<string, unknown> };
+  let tree: { unmount: () => void; root: { findAllByProps: (p: Record<string, unknown>) => Node[] } } | null = null;
   let queryClient: QueryClient;
   const onExit = jest.fn();
 
@@ -209,6 +214,8 @@ describe("#4389 P2 — closing the secure setup early from brand setup shows K1"
     mockTermsAccepted = true;
     mockNative = false;
     mockNativeOnExit = null;
+    mockNativeOnLoadError = null;
+    mockStart.mockClear();
     mockRefresh.mockClear();
     onExit.mockClear();
     mockOpenAuthSession.mockClear();
@@ -239,17 +246,36 @@ describe("#4389 P2 — closing the secure setup early from brand setup shows K1"
     expect(onExit).toHaveBeenCalledWith("finished");
   });
 
-  test("B1: browser sheet dismissed with nothing submitted → closed-early (K1)", async () => {
-    mockRefresh.mockImplementationOnce(async () => ({ state: "not_started", due: [] }));
+  // [TEST-MOD-APPROVED #4736] — the browser sheet was removed on phones
+  // (decision D1). What B1/B2 protected (leaving setup lands on the right
+  // F4/K1 step) now runs through the native screen's retry.
+  test("B1: native load error from setup → in-app failure state; the host is not sent anywhere, no browser", async () => {
+    mockNative = true;
     await open();
-    expect(mockOpenAuthSession).toHaveBeenCalledTimes(1);
-    expect(mockRefresh).toHaveBeenCalledWith(BRAND_ID);
-    expect(onExit).toHaveBeenCalledWith("closed-early");
+    expect(mockNativeOnLoadError).not.toBeNull();
+    await TestRenderer.act(async () => mockNativeOnLoadError?.({ error: { type: "load_timeout" } }));
+    await flush();
+    expect(mockOpenAuthSession).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
+    expect(tree?.root.findAllByProps({ testID: "secure-setup-failed" }).length ?? 0).toBeGreaterThan(0);
   });
 
-  test("B2: browser sheet returned after submitting → finished (F4)", async () => {
-    mockRefresh.mockImplementationOnce(async () => ({ state: "submitted", due: [] }));
+  test("B2: Try again mints a fresh session and reopens the native screen; leaving it after submitting → finished (F4)", async () => {
+    mockNative = true;
     await open();
+    await TestRenderer.act(async () => mockNativeOnLoadError?.({ error: { type: "load_timeout" } }));
+    await flush();
+    mockNativeOnExit = null;
+    const retry = tree?.root.findAllByProps({ testID: "secure-setup-try-again" }).find((n) => typeof n.props.onPress === "function");
+    expect(retry).toBeDefined();
+    await TestRenderer.act(async () => (retry?.props.onPress as () => void)());
+    await flush();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(mockNativeOnExit).not.toBeNull();
+    mockRefresh.mockImplementationOnce(async () => ({ state: "submitted", due: [] }));
+    await TestRenderer.act(async () => mockNativeOnExit?.());
+    await flush();
     expect(onExit).toHaveBeenCalledWith("finished");
+    expect(mockOpenAuthSession).not.toHaveBeenCalled();
   });
 });

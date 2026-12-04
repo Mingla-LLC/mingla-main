@@ -228,7 +228,12 @@ jest.mock("../../../services/brandSetupService", () => ({
 jest.mock("../../../hooks/useBrandStripeStatus", () => ({
   brandStripeStatusKeys: { detail: (id: string) => ["brand-stripe-status", id] },
 }));
-jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: harness.invalidate }) }));
+// [TEST-MOD-APPROVED #4736] — the flow asks the server whether the bank
+// country can change (useBankCountryChangeStatus); no answer here.
+jest.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: harness.invalidate }),
+  useQuery: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
 
 import { BrandCreationFlow, DraftInProgress, draftDiscardFailureMessage } from "../BrandCreationFlow";
 

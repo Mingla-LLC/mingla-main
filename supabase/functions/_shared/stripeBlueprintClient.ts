@@ -88,6 +88,17 @@ export interface AccountSessionComponents {
       disable_stripe_user_authentication?: boolean;
     };
   };
+  /** #4736 (OD-1 b) — the native payouts component (bank + payout schedule). */
+  payouts?: {
+    enabled: boolean;
+    features?: {
+      external_account_collection?: boolean;
+      edit_payout_schedule?: boolean;
+      standard_payouts?: boolean;
+      instant_payouts?: boolean;
+      disable_stripe_user_authentication?: boolean;
+    };
+  };
 }
 
 export interface CreateAccountSessionInput {

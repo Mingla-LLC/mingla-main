@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the platform and the native module is linked; off, missing or a load error falls back to the browser sheet.
+// MINGLA-INVARIANT: I-4389-NATIVE-CONNECT-KILL-SWITCH | issue #4389 | The native secure setup screen opens only when the server switch biz_native_connect_onboarding is on for the platform and the native module is linked; on a phone, off, missing or a load error shows the in-app failure state, never a browser (amended by #4736).
 /**
  * #4389 (decision S-11) — native secure setup behind a kill switch.
  *
@@ -43,20 +43,23 @@ describe("#4389 S-11 — 1. which surface opens (every fallback branch)", () => 
     expect(decideConnectOnboardingSurface(ON)).toBe("native");
     expect(decideConnectOnboardingSurface({ ...ON, os: "android" })).toBe("native");
   });
-  test("flag off → browser sheet", () => {
-    expect(decideConnectOnboardingSurface({ ...ON, flagLive: false })).toBe("browser");
+  // [TEST-MOD-APPROVED #4736] — a phone never gets the browser sheet now
+  // (decision D1): every non-native case is "unavailable" (in-app failure state).
+  test("flag off → unavailable (in-app paused state), never the browser", () => {
+    expect(decideConnectOnboardingSurface({ ...ON, flagLive: false })).toBe("unavailable");
+    expect(decideConnectOnboardingSurface({ ...ON, os: "android", flagLive: false })).toBe("unavailable");
   });
-  test("native module missing → browser sheet, even with the flag or dev override on", () => {
-    expect(decideConnectOnboardingSurface({ ...ON, moduleAvailable: false })).toBe("browser");
+  test("native module missing → unavailable, even with the flag or dev override on", () => {
+    expect(decideConnectOnboardingSurface({ ...ON, moduleAvailable: false })).toBe("unavailable");
     expect(
       decideConnectOnboardingSurface({ ...ON, moduleAvailable: false, devForce: true }),
-    ).toBe("browser");
+    ).toBe("unavailable");
   });
-  test("a load error already fired → browser sheet, even with the flag on", () => {
-    expect(decideConnectOnboardingSurface({ ...ON, loadFailed: true })).toBe("browser");
+  test("a load error already fired → unavailable, even with the flag on", () => {
+    expect(decideConnectOnboardingSurface({ ...ON, loadFailed: true })).toBe("unavailable");
     expect(
       decideConnectOnboardingSurface({ ...ON, loadFailed: true, devForce: true }),
-    ).toBe("browser");
+    ).toBe("unavailable");
   });
   test("web never opens the native screen", () => {
     expect(decideConnectOnboardingSurface({ ...ON, os: "web" })).toBe("browser");
@@ -118,13 +121,22 @@ describe("#4389 S-11 — 4. BrandOnboardView wiring", () => {
     expect(view).toMatch(/loadFailed: nativeLoadFailedRef\.current/);
     expect(view).toMatch(/useNativeConnectOnboardingRelease\(brand\?\.id \?\? null\)/);
   });
-  test("onLoadError latches and reopens the SAME setup link in the browser sheet", () => {
-    const body = view.slice(view.indexOf("const handleNativeLoadError"));
+  // [TEST-MOD-APPROVED #4736] — decision D1: a load error keeps the host in
+  // the app on the failure state (reported), never the browser sheet.
+  test("onLoadError latches, reports and shows the in-app failure state", () => {
+    const body = view.slice(view.indexOf("const handleNativeLoadError"), view.indexOf("const handleSecureSetupRetry"));
     expect(body).toMatch(/nativeLoadFailedRef\.current = true/);
-    expect(body).toMatch(/openBrowserSheetAndSettle\(session\.brandId, session\.onboardingUrl\)/);
+    expect(body).toMatch(/showSecureSetupFailure\(reason, \{ variant: failureVariantForReason\(reason\), surface: "onboarding" \}\)/);
+    expect(body).not.toMatch(/openAuthSessionAsync|openBrowserAsync|Linking\.openURL/);
+    const report = view.slice(view.indexOf("const showSecureSetupFailure"));
+    expect(report).toMatch(/reportSecureSetupFailure\(\{/);
   });
-  test("the browser sheet path is unchanged (same deep link)", () => {
-    expect(view).toMatch(/WebBrowser\.openAuthSessionAsync\(\s*onboardingUrl,\s*RETURN_DEEP_LINK,?\s*\)/);
+  test("Try again clears the latch and mints a fresh session", () => {
+    const retry = view.slice(view.indexOf("const handleSecureSetupRetry"));
+    expect(retry).toMatch(/nativeLoadFailedRef\.current = false;[\s\S]*void handleStart\(\)/);
+  });
+  test("no browser sheet is left in the bank setup screen", () => {
+    expect(view).not.toMatch(/expo-web-browser|WebBrowser\./);
   });
   test("Host web still assigns the web page (never the native screen)", () => {
     const start = view.slice(view.indexOf("const handleStart"));
@@ -192,7 +204,7 @@ describe("#4389 S-11 — 5. Host web keeps the web component; native mirrors its
     // Host copy never names the partner or says "business".
     expect(native).toMatch(/title="Secure setup"/);
   });
-  test("a load error hides the iOS modal BEFORE the browser-sheet fallback; a silent hang times out", () => {
+  test("a load error hides the iOS modal BEFORE the in-app failure state; a silent hang times out", () => {
     const native = stripComments(read("src/components/stripe/ConnectOnboardingNative.native.tsx"));
     // The modal only dismisses on visible true -> false (never on unmount).
     expect(native).toMatch(/dismissed=\{dismissed\}/);
@@ -228,10 +240,10 @@ describe("#4389 S-11 — 6. the native module probe", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require("../ConnectOnboardingNative.native");
   };
-  test("module missing → false (browser sheet)", () => {
+  test("module missing → false (in-app paused state)", () => {
     expect(load(() => null).isNativeConnectModuleAvailable()).toBe(false);
   });
-  test("probe throws → false (browser sheet)", () => {
+  test("probe throws → false (in-app paused state)", () => {
     expect(
       load(() => {
         throw new Error("no registry");
