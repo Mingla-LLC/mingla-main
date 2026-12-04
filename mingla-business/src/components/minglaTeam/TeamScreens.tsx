@@ -421,7 +421,7 @@ function TeamHome({ userId, supportStaff, supportOnly }: { userId: string; suppo
             style={[styles.segmentButton, tab === key && styles.segmentButtonOn]}
             testID={`team-tab-${key}`}
           >
-            <Text style={[styles.segmentText, tab === key && styles.segmentTextOn]}>{n ? `${label} · ${n}` : label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2} style={[styles.segmentText, tab === key && styles.segmentTextOn]}>{n ? `${label} · ${n}` : label}</Text>
           </Pressable>
         );
       })}
@@ -765,7 +765,7 @@ const styles = StyleSheet.create({
   segmentWrap: { flexShrink: 0 },
   hidden: { display: "none" },
   segment: { flexDirection: "row", margin: space[4], marginBottom: space[2], padding: 3, gap: 3, borderRadius: radius.md, backgroundColor: brandGroupChat.surface },
-  segmentButton: { flex: 1, minHeight: 34, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  segmentButton: { flex: 1, minWidth: 0, paddingHorizontal: 4, minHeight: 34, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
   segmentButtonOn: { backgroundColor: brandGroupChat.surfaceRaised },
   segmentText: { color: brandGroupChat.textSecondary, fontSize: 13, fontWeight: "500" },
   segmentTextOn: { color: brandGroupChat.textPrimary, fontWeight: "700" },

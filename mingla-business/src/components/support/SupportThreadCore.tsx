@@ -662,7 +662,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         </View>
       ) : (
         <>
-          {banner !== null && !isInternalTicket ? (
+          {banner !== null && !isInternalTicket && !(staffMode && (banner.kind === "waiting_mingla" || banner.kind === "mingla_replied")) ? (
             <View
               style={[
                 styles.statusLine,
@@ -702,7 +702,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               loadingLabel={t("chat.opening")}
               retryLabel={supportCopy("thread.retry")}
               onRetry={() => void refetch()}
-              empty={<Text style={styles.threadEmptyText}>{supportCopy("thread.empty")}</Text>}
+              empty={ticket?.status === "resolved" || ticket?.status === "closed" ? null : <Text style={styles.threadEmptyText}>{supportCopy("thread.empty")}</Text>}
               newestMessageId={newestMessage?.id ?? null}
               newestIsMine={newestIsMine}
               newMessageLabel={supportCopy("thread.new_message")}
