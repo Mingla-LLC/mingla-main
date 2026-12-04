@@ -18,6 +18,8 @@ import type {
   StayOfferingKind,
 } from "../../types/stayInventory";
 import { STAY_OFFERING_DRAFT_KEY_PREFIX } from "../../utils/stayOfferingDraftStorageKey";
+// Type only: erased at build time, so this pure module pulls in no UI code.
+import type { NameBuilderPending } from "../ui/NameBuilder";
 
 export interface StayOfferingDraftFields {
   kind: StayOfferingKind;
@@ -40,6 +42,166 @@ export interface StayOfferingDraftFields {
   sharedCapacity: boolean;
   overnightOnly: boolean;
   media: StayMediaInput[];
+  /** Text typed into a builder or the amenity box but not added yet. */
+  pending: StayPendingText;
+}
+
+/**
+ * #4718 — what a name builder holds before the host adds it (the builder's own
+ * shape: one definition). `prefix: null` means untouched: the builder shows its
+ * default ("Room" / "Cabana"), which follows the kind. An emptied prefix is
+ * `""`, never `null`, so the host can clear it.
+ */
+export type StayNamePending = NameBuilderPending;
+
+export interface StayPendingText {
+  bulkNames: StayNamePending;
+  unitNames: StayNamePending;
+  amenity: string;
+}
+
+export const emptyStayNamePending = (): StayNamePending => ({
+  prefix: null,
+  from: "",
+  to: "",
+  draft: "",
+});
+
+export const emptyStayPendingText = (): StayPendingText => ({
+  bulkNames: emptyStayNamePending(),
+  unitNames: emptyStayNamePending(),
+  amenity: "",
+});
+
+/**
+ * Generous caps for what a stored draft may bring back. They guard against a
+ * corrupt blob, not the host: over-long text is cut, never refused, because
+ * refusing would drop the whole draft (a saved amenity longer than the box's
+ * own limit can be pulled back into it with Backspace).
+ */
+export const STAY_PENDING_LIMITS = {
+  prefix: 120,
+  number: 12,
+  draft: 120,
+  amenity: 200,
+} as const;
+
+/** The first `max` characters, counting code points (an emoji is one). */
+function clip(value: string, max: number): string {
+  const points = Array.from(value);
+  return points.length > max ? points.slice(0, max).join("") : value;
+}
+
+function parseNamePending(value: unknown): StayNamePending | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const raw = value as Record<string, unknown>;
+  if (
+    (raw.prefix !== null && typeof raw.prefix !== "string") ||
+    typeof raw.from !== "string" ||
+    typeof raw.to !== "string" ||
+    typeof raw.draft !== "string"
+  ) {
+    return null;
+  }
+  return {
+    prefix: raw.prefix === null ? null : clip(raw.prefix, STAY_PENDING_LIMITS.prefix),
+    from: clip(raw.from, STAY_PENDING_LIMITS.number),
+    to: clip(raw.to, STAY_PENDING_LIMITS.number),
+    draft: clip(raw.draft, STAY_PENDING_LIMITS.draft),
+  };
+}
+
+/**
+ * The pending text of a stored draft. A draft written before this field
+ * existed restores with nothing pending, and each part is read on its own: a
+ * malformed one comes back empty, the others as typed. Losing half a typed
+ * word must never cost the host every field they finished, and the amenity
+ * box may hold the only copy of a saved amenity (Backspace pulls the last
+ * chip back into it).
+ */
+export function parseStayPendingText(value: unknown): StayPendingText {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return emptyStayPendingText();
+  }
+  const raw = value as Record<string, unknown>;
+  return {
+    bulkNames: parseNamePending(raw.bulkNames) ?? emptyStayNamePending(),
+    unitNames: parseNamePending(raw.unitNames) ?? emptyStayNamePending(),
+    amenity:
+      typeof raw.amenity === "string"
+        ? clip(raw.amenity, STAY_PENDING_LIMITS.amenity)
+        : "",
+  };
+}
+
+/**
+ * #4718 — Save adds a half-typed amenity, as Enter would, but whole: a saved
+ * amenity pulled back into the box (Backspace) may be longer than what the box
+ * lets a host type, and Save must never cut it. A duplicate is already there,
+ * so the text goes. With the list full nothing is added and the text stays in
+ * the box, where the host can see it was not saved.
+ */
+export function stayCommitPendingAmenity(
+  amenities: readonly string[],
+  pending: string,
+  maxCount: number,
+): { amenities: string[]; pending: string } {
+  const trimmed = pending.trim();
+  if (trimmed.length === 0) return { amenities: [...amenities], pending: "" };
+  const lower = trimmed.toLowerCase();
+  if (amenities.some((value) => value.toLowerCase() === lower)) {
+    return { amenities: [...amenities], pending: "" };
+  }
+  if (amenities.length >= maxCount) {
+    return { amenities: [...amenities], pending };
+  }
+  return { amenities: [...amenities, trimmed], pending: "" };
+}
+
+/** The `Error.name` of Save's local refusal when the amenity list is full. */
+export const STAY_AMENITY_CAP_ERROR = "StayAmenityCap";
+
+/**
+ * #4718 — what Save says when the list is full and a typed amenity would be
+ * lost. Save refuses instead of saving without it: the save closes the editor
+ * and clears the device draft, so the text would be gone.
+ */
+export function stayAmenityCapCopy(text: string, maxCount: number): string {
+  const chars = Array.from(text.trim());
+  const shown = chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : chars.join("");
+  return `“${shown}” isn’t in your amenities: ${maxCount} is the most you can add. Remove one, then Save again.`;
+}
+
+/**
+ * What the pending text adds to the editor's "unsaved changes" signature.
+ * Whitespace alone is nothing. A builder the host cannot see (bulk off, named
+ * rooms off or shared spots) adds nothing either: its text is kept while the
+ * editor is open and goes into the draft with any other unsaved change, but on
+ * its own it never asks the host to discard words they cannot see. A prefix
+ * counts only when it differs from the builder's default.
+ */
+export function stayPendingSignature(
+  pending: StayPendingText,
+  visible: { bulkNames: boolean; unitNames: boolean; defaultPrefix: string },
+): string {
+  const names = (value: StayNamePending, shown: boolean): unknown =>
+    shown
+      ? [
+          value.prefix === null || value.prefix === visible.defaultPrefix
+            ? null
+            : value.prefix,
+          value.from.trim(),
+          value.to.trim(),
+          value.draft.trim(),
+        ]
+      : null;
+  return JSON.stringify([
+    names(pending.bulkNames, visible.bulkNames),
+    names(pending.unitNames, visible.unitNames),
+    pending.amenity.trim(),
+  ]);
 }
 
 export interface StayOfferingDraft {
@@ -160,6 +322,7 @@ export function parseStayOfferingDraftFields(
     sharedCapacity: raw.sharedCapacity,
     overnightOnly: raw.overnightOnly,
     media,
+    pending: parseStayPendingText(raw.pending),
   };
 }
 
