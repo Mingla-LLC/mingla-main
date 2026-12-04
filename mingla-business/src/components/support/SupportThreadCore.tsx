@@ -73,6 +73,7 @@ import type { HostChatOutboxItem } from "../hostChat/hostChatOutbox";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { SupportImageStrip, SupportImageViewer } from "./SupportMedia";
 import { pickSupportImages, SupportPhotoAccessError } from "./supportImagePicker";
+import { useOpenAfterSheetGone } from "./useOpenAfterSheetGone";
 import {
   MAX_SUPPORT_IMAGES,
   addSupportImages,
@@ -506,6 +507,8 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   // #4734 design 07: Hand to a teammate, from Manage, on a chat that is mine or nobody's.
   const [handOpen, setHandOpen] = useState(false);
   const canHand = staffMode && ticket !== null && ticket.status !== "closed" && (claimBar === "mine" || (data?.holderId ?? null) === null);
+  // The Manage sheet must have really gone before this one opens (iOS drops a second native modal).
+  const handAfterManage = useOpenAfterSheetGone(() => setHandOpen(true));
   const handSettled = useCallback((result: SupportHandOffResult): void => {
     if (result.ok) {
       setHandOpen(false);
@@ -630,7 +633,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Manage this chat"
-            onPress={() => setManageOpen(true)}
+            onPress={() => { handAfterManage.cancel(); setManageOpen(true); }}
             style={styles.iconButton}
             testID="support-thread-manage"
           >
@@ -832,7 +835,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       )}
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
       {staffMode && ticket !== null ? (
-        <Sheet visible={manageOpen} onClose={() => setManageOpen(false)} snapPoint="half" testID="support-manage-sheet">
+        <Sheet visible={manageOpen} onClose={() => { handAfterManage.cancel(); setManageOpen(false); }} onDismissed={handAfterManage.onDismissed} snapPoint="half" testID="support-manage-sheet">
           <View style={styles.manage}>
             <Text style={styles.manageTitle} accessibilityRole="header">Manage</Text>
             <Text style={styles.manageLabel}>
@@ -862,8 +865,8 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                 label={t("chat.hand_title")}
                 variant="secondary"
                 onPress={() => {
+                  handAfterManage.request();
                   setManageOpen(false);
-                  setHandOpen(true);
                 }}
                 testID="support-manage-hand"
               />
