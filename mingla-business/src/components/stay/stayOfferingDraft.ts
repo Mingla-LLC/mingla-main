@@ -160,6 +160,20 @@ export function stayCommitPendingAmenity(
   return { amenities: [...amenities, trimmed], pending: "" };
 }
 
+/** The `Error.name` of Save's local refusal when the amenity list is full. */
+export const STAY_AMENITY_CAP_ERROR = "StayAmenityCap";
+
+/**
+ * #4718 — what Save says when the list is full and a typed amenity would be
+ * lost. Save refuses instead of saving without it: the save closes the editor
+ * and clears the device draft, so the text would be gone.
+ */
+export function stayAmenityCapCopy(text: string, maxCount: number): string {
+  const chars = Array.from(text.trim());
+  const shown = chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : chars.join("");
+  return `“${shown}” isn’t in your amenities: ${maxCount} is the most you can add. Remove one, then Save again.`;
+}
+
 /**
  * What the pending text adds to the editor's "unsaved changes" signature.
  * Whitespace alone is nothing. A builder the host cannot see (bulk off, named
