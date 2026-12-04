@@ -301,7 +301,21 @@
       "ownerBody": "Ụgwọ na-aga n'ụlọ akụ onye nwe ya, ya mere {{owner}} na-edozi ya. Ire ahịa gị na-aga n'ihu, ego na-echere n'udo ruo mgbe etinyere ụlọ akụ.",
       "loading": "Anyị na-ewete nkọwa ịkwụ ụgwọ gị…",
       "loadError": "Enweghị ike ibudata nkọwa ịkwụ ụgwọ. Lelee njikọ gị ma nwaa ọzọ.",
-      "close": "Mechie"
+      "close": "Mechie",
+      "titlePlain": "Nata ego",
+      "change": "Gbanwee",
+      "countryTitle": "Ebee ka ị ga-anata ego?",
+      "countryBody": "Họrọ obodo akaụntụ akụ gị dị. Ọnụ ahịa na ịkwụ ụgwọ na-eji ego obodo ahụ.",
+      "continue": "Gaa n'ihu",
+      "back": "Azụ",
+      "termsRow": "Ekwenyere m na Usoro Onye Nhazi Mingla",
+      "termsAccepted": "Ị nabatala Usoro Onye Nhazi",
+      "readTerms": "Gụọ usoro",
+      "termsHint": "Kaa akara Usoro Onye Nhazi ka ị gaa n'ihu.",
+      "secureBody": "Na ihuenyo na-esote, ị ga-etinye NJ gị na nkọwa akụ. Kwadebe ha.",
+      "secureCta": "Gaa n'ihu na nhazi nchekwa",
+      "retry": "Nwaa ọzọ",
+      "ownerFallback": "onye nwe ya"
     }
   },
   "doorMode": {

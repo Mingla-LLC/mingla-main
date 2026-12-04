@@ -301,7 +301,21 @@
       "ownerBody": "Uitbetalingen gaan naar de bank van de eigenaar, dus {{owner}} stelt ze in. Je verkopen lopen door en het geld wacht veilig tot er een bank is.",
       "loading": "Je uitbetalingsgegevens worden geladen…",
       "loadError": "Je uitbetalingsgegevens konden niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
-      "close": "Sluiten"
+      "close": "Sluiten",
+      "titlePlain": "Betaald worden",
+      "change": "Wijzigen",
+      "countryTitle": "Waar wil je geld ontvangen?",
+      "countryBody": "Kies het land van je bankrekening. Prijzen en uitbetalingen gebruiken de valuta daarvan.",
+      "continue": "Doorgaan",
+      "back": "Terug",
+      "termsRow": "Ik ga akkoord met de Mingla-organisatorvoorwaarden",
+      "termsAccepted": "Je hebt de Organisatorvoorwaarden geaccepteerd",
+      "readTerms": "Voorwaarden lezen",
+      "termsHint": "Vink de organisatorvoorwaarden aan om door te gaan.",
+      "secureBody": "Op het volgende scherm voeg je je ID en bankgegevens toe. Houd ze bij de hand.",
+      "secureCta": "Doorgaan naar beveiligde instelling",
+      "retry": "Opnieuw proberen",
+      "ownerFallback": "de eigenaar"
     }
   },
   "doorMode": {

@@ -301,7 +301,21 @@
       "ownerBody": "Les versements vont sur la banque du propriétaire, donc {{owner}} les configure. Vos ventes continuent, et l'argent attend en sécurité jusqu'à l'ajout d'une banque.",
       "loading": "Récupération de vos informations de versement…",
       "loadError": "Impossible de charger vos informations de versement. Vérifiez votre connexion et réessayez.",
-      "close": "Fermer"
+      "close": "Fermer",
+      "titlePlain": "Être payé",
+      "change": "Modifier",
+      "countryTitle": "Où recevrez-vous vos fonds ?",
+      "countryBody": "Choisissez le pays de votre compte bancaire. Les prix et les versements utilisent sa devise.",
+      "continue": "Continuer",
+      "back": "Retour",
+      "termsRow": "J'accepte les Conditions organisateur de Mingla",
+      "termsAccepted": "Vous avez accepté les Conditions organisateur",
+      "readTerms": "Lire les conditions",
+      "termsHint": "Cochez les Conditions organisateur pour continuer.",
+      "secureBody": "À l'écran suivant, vous ajouterez votre pièce d'identité et vos coordonnées bancaires. Préparez-les.",
+      "secureCta": "Continuer vers la configuration sécurisée",
+      "retry": "Réessayer",
+      "ownerFallback": "le propriétaire"
     }
   },
   "doorMode": {

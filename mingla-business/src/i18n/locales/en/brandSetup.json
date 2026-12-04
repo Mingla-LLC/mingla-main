@@ -19,11 +19,7 @@
     "f2": {
       "title": "Where will you collect funds?",
       "body": "Pick the country your bank account is in. Prices and payouts use its currency.",
-      "search": "Search bank countries",
-      "suggested": "Suggested",
       "footnote": "Payouts go to a bank in {{country}}, in {{currency}}.",
-      "noMatch": "No bank country matches '{{query}}'.",
-      "cantPayOut": "Mingla can't pay out there yet",
       "locked": "Payouts are already set up for a bank in {{country}}. To use another country, disconnect payments first.",
       "forbidden": "Only the brand owner can change payout settings.",
       "conflict": "This was changed on another device to {{country}}.",

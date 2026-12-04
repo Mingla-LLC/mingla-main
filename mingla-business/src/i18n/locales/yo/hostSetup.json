@@ -301,7 +301,21 @@
       "ownerBody": "Owó ń lọ sí báǹkì olùní, nítorí náà {{owner}} ló ń ṣètò rẹ̀. Títà rẹ ń bá a lọ, owó sì ń dúró láìléwu títí a ó fi fi báǹkì kún un.",
       "loading": "À ń mú àlàyé ìsanwó rẹ wá…",
       "loadError": "A kò lè ṣí àlàyé ìsanwó. Ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
-      "close": "Pa á dé"
+      "close": "Pa á dé",
+      "titlePlain": "Gba owó",
+      "change": "Yí padà",
+      "countryTitle": "Níbo ni o ti máa gba owó?",
+      "countryBody": "Yan orílẹ̀-èdè tí àkọọ́lẹ̀ báǹkì rẹ wà. Owó ọjà àti ìsanwó máa lo owó orílẹ̀-èdè náà.",
+      "continue": "Tẹ̀síwájú",
+      "back": "Padà",
+      "termsRow": "Mo gba Àwọn Òfin Olùṣètò Mingla",
+      "termsAccepted": "O ti gba Àwọn Òfin Olùṣètò",
+      "readTerms": "Ka àwọn òfin",
+      "termsHint": "Sàmì sí Àwọn Òfin Olùṣètò láti tẹ̀síwájú.",
+      "secureBody": "Ní ojú-ìwé tó kàn, o máa fi ìwé ìdánimọ̀ àti àlàyé báǹkì rẹ kún un. Ṣètò wọn sílẹ̀.",
+      "secureCta": "Tẹ̀síwájú sí ìṣètò aláàbò",
+      "retry": "Tún gbìyànjú",
+      "ownerFallback": "ẹni tó ni"
     }
   },
   "doorMode": {

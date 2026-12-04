@@ -301,7 +301,21 @@
       "ownerBody": "Bayaran masuk ke bank pemilik, jadi {{owner}} yang menetapkannya. Jualan diteruskan, dan wang menunggu dengan selamat sehingga bank ditambah.",
       "loading": "Mendapatkan butiran bayaran anda…",
       "loadError": "Butiran bayaran tidak dapat dimuatkan. Semak sambungan dan cuba lagi.",
-      "close": "Tutup"
+      "close": "Tutup",
+      "titlePlain": "Terima bayaran",
+      "change": "Tukar",
+      "countryTitle": "Di mana anda akan menerima dana?",
+      "countryBody": "Pilih negara akaun bank anda. Harga dan pembayaran menggunakan mata wangnya.",
+      "continue": "Teruskan",
+      "back": "Kembali",
+      "termsRow": "Saya bersetuju dengan Terma Penganjur Mingla",
+      "termsAccepted": "Anda telah menerima Terma Penganjur",
+      "readTerms": "Baca terma",
+      "termsHint": "Tandakan Terma Penganjur untuk meneruskan.",
+      "secureBody": "Pada skrin seterusnya anda akan menambah ID dan butiran bank. Sediakannya.",
+      "secureCta": "Teruskan ke persediaan selamat",
+      "retry": "Cuba lagi",
+      "ownerFallback": "pemilik"
     }
   },
   "doorMode": {

@@ -301,7 +301,21 @@
       "ownerBody": "Pembayaran masuk ke bank pemilik, jadi {{owner}} yang mengaturnya. Penjualan tetap berjalan, dan uang menunggu dengan aman sampai bank ditambahkan.",
       "loading": "Mengambil data pembayaran Anda…",
       "loadError": "Data pembayaran tidak bisa dimuat. Periksa koneksi lalu coba lagi.",
-      "close": "Tutup"
+      "close": "Tutup",
+      "titlePlain": "Terima pembayaran",
+      "change": "Ubah",
+      "countryTitle": "Di mana kamu akan menerima dana?",
+      "countryBody": "Pilih negara rekening bankmu. Harga dan pencairan memakai mata uangnya.",
+      "continue": "Lanjut",
+      "back": "Kembali",
+      "termsRow": "Saya setuju dengan Ketentuan Penyelenggara Mingla",
+      "termsAccepted": "Anda sudah menyetujui Ketentuan Penyelenggara",
+      "readTerms": "Baca ketentuan",
+      "termsHint": "Centang Ketentuan Penyelenggara untuk melanjutkan.",
+      "secureBody": "Di layar berikutnya kamu akan menambahkan ID dan detail bank. Siapkan dulu.",
+      "secureCta": "Lanjut ke pengaturan aman",
+      "retry": "Coba lagi",
+      "ownerFallback": "pemilik"
     }
   },
   "doorMode": {

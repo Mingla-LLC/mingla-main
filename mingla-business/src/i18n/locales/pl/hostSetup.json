@@ -301,7 +301,21 @@
       "ownerBody": "Wypłaty trafiają do banku właściciela, więc konfiguruje je {{owner}}. Sprzedaż trwa, a pieniądze bezpiecznie czekają na dodanie banku.",
       "loading": "Pobieramy dane wypłat…",
       "loadError": "Nie udało się wczytać danych wypłat. Sprawdź połączenie i spróbuj ponownie.",
-      "close": "Zamknij"
+      "close": "Zamknij",
+      "titlePlain": "Otrzymuj płatności",
+      "change": "Zmień",
+      "countryTitle": "Gdzie chcesz otrzymywać środki?",
+      "countryBody": "Wybierz kraj swojego konta bankowego. Ceny i wypłaty korzystają z jego waluty.",
+      "continue": "Dalej",
+      "back": "Wstecz",
+      "termsRow": "Akceptuję Warunki dla organizatorów Mingla",
+      "termsAccepted": "Zaakceptowano Warunki dla organizatorów",
+      "readTerms": "Przeczytaj warunki",
+      "termsHint": "Zaznacz Warunki dla organizatorów, aby kontynuować.",
+      "secureBody": "Na następnym ekranie dodasz dokument tożsamości i dane bankowe. Miej je pod ręką.",
+      "secureCta": "Przejdź do bezpiecznej konfiguracji",
+      "retry": "Spróbuj ponownie",
+      "ownerFallback": "właściciel"
     }
   },
   "doorMode": {

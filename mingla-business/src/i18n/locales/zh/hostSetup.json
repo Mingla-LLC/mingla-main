@@ -301,7 +301,21 @@
       "ownerBody": "款项会进入所有者的银行，因此由 {{owner}} 设置。销售照常进行，款项会安全保留，直到添加银行。",
       "loading": "正在获取收款信息…",
       "loadError": "无法加载收款信息。请检查网络连接后重试。",
-      "close": "关闭"
+      "close": "关闭",
+      "titlePlain": "收款",
+      "change": "更改",
+      "countryTitle": "你要在哪里收款？",
+      "countryBody": "选择你银行账户所在的国家/地区。价格和打款将使用其货币。",
+      "continue": "继续",
+      "back": "返回",
+      "termsRow": "我同意 Mingla 主办方条款",
+      "termsAccepted": "你已接受组织者条款",
+      "readTerms": "阅读条款",
+      "termsHint": "请勾选主办方条款以继续。",
+      "secureBody": "下一屏需要添加你的身份证件和银行信息，请提前准备好。",
+      "secureCta": "继续进行安全设置",
+      "retry": "重试",
+      "ownerFallback": "所有者"
     }
   },
   "doorMode": {

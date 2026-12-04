@@ -301,7 +301,21 @@
       "ownerBody": "Os pagamentos vão para o banco do dono, então {{owner}} os configura. Suas vendas continuam e o dinheiro fica guardado até um banco ser adicionado.",
       "loading": "Carregando seus dados de recebimento…",
       "loadError": "Não conseguimos carregar seus dados de recebimento. Verifique sua conexão e tente de novo.",
-      "close": "Fechar"
+      "close": "Fechar",
+      "titlePlain": "Receber pagamentos",
+      "change": "Alterar",
+      "countryTitle": "Onde você vai receber os valores?",
+      "countryBody": "Escolha o país da sua conta bancária. Preços e repasses usam a moeda dele.",
+      "continue": "Continuar",
+      "back": "Voltar",
+      "termsRow": "Concordo com os Termos do Organizador da Mingla",
+      "termsAccepted": "Você aceitou os Termos do Organizador",
+      "readTerms": "Ler termos",
+      "termsHint": "Marque os Termos do Organizador para continuar.",
+      "secureBody": "Na próxima tela você vai adicionar seu documento e seus dados bancários. Deixe-os à mão.",
+      "secureCta": "Continuar para a configuração segura",
+      "retry": "Tentar de novo",
+      "ownerFallback": "o dono"
     }
   },
   "doorMode": {

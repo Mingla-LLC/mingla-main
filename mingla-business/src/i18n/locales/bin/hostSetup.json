@@ -301,7 +301,21 @@
       "ownerBody": "Igho gha la bank ọmwa ne ọ ye ẹre, ẹre {{owner}} gha ru ẹre. Ifiẹ ruẹ gha ya, igho gha mudia vbe ẹkpokpo kẹ vbe a ghi ye bank.",
       "loading": "Ma gha rhie ẹmwata igho ruẹ dee…",
       "loadError": "Ma i sẹtin rhie ẹmwata igho ruẹ dee. Ghẹẹ ẹmwẹ ne ọ la ẹre, ne ẹ wa danmwẹ ẹre ẹgbe ọvbehe.",
-      "close": "Gbe ẹre"
+      "close": "Gbe ẹre",
+      "titlePlain": "Miẹ igho",
+      "change": "Rhie wẹẹ",
+      "countryTitle": "Vbe ehe ne u gha miẹ igho?",
+      "countryBody": "Kpaye ẹvbo ne akaunti banki ruẹ ye. Ugho vbe igho ne a gha ha gha ya igho ẹvbo na.",
+      "continue": "Gha dee",
+      "back": "Vbe ẹghe",
+      "termsRow": "I ya ẹmwẹ Ẹkpẹ Ọnọ Ruẹ Emwi Mingla",
+      "termsAccepted": "Ụ́ rhiẹre ẹmwẹ Organiser Terms",
+      "readTerms": "Tie ẹmwẹ na",
+      "termsHint": "Ya ẹrhọ ye Ẹkpẹ Ọnọ Ruẹ Emwi ne u gha dee.",
+      "secureBody": "Vbe ọdẹ ọ gha dee, u gha ya ID vbe ẹmwẹ banki ruẹ fiaẹ. Ru ẹre ladian.",
+      "secureCta": "Gha dee ye ẹkpẹ ọ mwẹ ẹtin",
+      "retry": "Ke gberra",
+      "ownerFallback": "ọnọ nọ ye ẹre"
     }
   },
   "doorMode": {

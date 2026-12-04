@@ -301,7 +301,21 @@
       "ownerBody": "Kuɗi yana zuwa bankin mai shi, don haka {{owner}} ne ke saita shi. Tallace-tallace suna ci gaba, kuma kuɗin yana jira lafiya har sai an ƙara banki.",
       "loading": "Ana samo bayanan biyan kuɗinka…",
       "loadError": "Ba a iya loda bayanan biyan kuɗi ba. Duba haɗin intanet ka sake gwadawa.",
-      "close": "Rufe"
+      "close": "Rufe",
+      "titlePlain": "Karɓi kuɗi",
+      "change": "Canza",
+      "countryTitle": "Ina za ka karɓi kuɗi?",
+      "countryBody": "Zaɓi ƙasar asusun bankinka. Farashi da biyan kuɗi suna amfani da kuɗin ƙasar.",
+      "continue": "Ci gaba",
+      "back": "Baya",
+      "termsRow": "Na amince da Sharuɗɗan Mai Shiryawa na Mingla",
+      "termsAccepted": "Kun amince da Sharuɗɗan Mai Shiryawa",
+      "readTerms": "Karanta sharuɗɗa",
+      "termsHint": "Yi alama a Sharuɗɗan Mai Shiryawa don ci gaba.",
+      "secureBody": "A shafi na gaba za ka ƙara katin shaida da bayanan banki. Ka shirya su.",
+      "secureCta": "Ci gaba zuwa saitin tsaro",
+      "retry": "Sake gwadawa",
+      "ownerFallback": "mai shi"
     }
   },
   "doorMode": {

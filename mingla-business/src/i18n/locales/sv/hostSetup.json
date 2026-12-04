@@ -301,7 +301,21 @@
       "ownerBody": "Utbetalningar går till ägarens bank, så {{owner}} ställer in dem. Din försäljning fortsätter och pengarna väntar säkert tills en bank läggs till.",
       "loading": "Hämtar dina utbetalningsuppgifter…",
       "loadError": "Det gick inte att läsa in dina utbetalningsuppgifter. Kontrollera anslutningen och försök igen.",
-      "close": "Stäng"
+      "close": "Stäng",
+      "titlePlain": "Få betalt",
+      "change": "Ändra",
+      "countryTitle": "Var vill du ta emot pengar?",
+      "countryBody": "Välj landet där ditt bankkonto finns. Priser och utbetalningar använder dess valuta.",
+      "continue": "Fortsätt",
+      "back": "Tillbaka",
+      "termsRow": "Jag godkänner Minglas villkor för arrangörer",
+      "termsAccepted": "Du har godkänt arrangörsvillkoren",
+      "readTerms": "Läs villkoren",
+      "termsHint": "Kryssa i villkoren för arrangörer för att fortsätta.",
+      "secureBody": "På nästa skärm lägger du till ID och bankuppgifter. Ha dem redo.",
+      "secureCta": "Fortsätt till säker konfiguration",
+      "retry": "Försök igen",
+      "ownerFallback": "ägaren"
     }
   },
   "doorMode": {

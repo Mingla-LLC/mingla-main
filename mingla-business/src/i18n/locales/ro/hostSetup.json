@@ -301,7 +301,21 @@
       "ownerBody": "Plățile merg în banca proprietarului, așa că {{owner}} le configurează. Vânzările continuă, iar banii așteaptă în siguranță până se adaugă o bancă.",
       "loading": "Se încarcă datele plăților…",
       "loadError": "Nu am putut încărca datele plăților. Verifică conexiunea și încearcă din nou.",
-      "close": "Închide"
+      "close": "Închide",
+      "titlePlain": "Primește bani",
+      "change": "Schimbă",
+      "countryTitle": "Unde vrei să primești banii?",
+      "countryBody": "Alege țara contului tău bancar. Prețurile și plățile folosesc moneda ei.",
+      "continue": "Continuă",
+      "back": "Înapoi",
+      "termsRow": "Sunt de acord cu Termenii pentru organizatori Mingla",
+      "termsAccepted": "Ai acceptat Termenii pentru organizatori",
+      "readTerms": "Citește termenii",
+      "termsHint": "Bifează Termenii pentru organizatori ca să continui.",
+      "secureBody": "Pe ecranul următor vei adăuga actul de identitate și datele bancare. Ține-le la îndemână.",
+      "secureCta": "Continuă spre configurarea securizată",
+      "retry": "Încearcă din nou",
+      "ownerFallback": "proprietarul"
     }
   },
   "doorMode": {

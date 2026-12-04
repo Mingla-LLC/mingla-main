@@ -301,7 +301,21 @@
       "ownerBody": "Ödemeler sahibin bankasına gider, bu yüzden {{owner}} ayarlar. Satışların sürer ve para bir banka eklenene kadar güvenle bekler.",
       "loading": "Ödeme bilgilerin alınıyor…",
       "loadError": "Ödeme bilgilerin yüklenemedi. Bağlantını kontrol edip tekrar dene.",
-      "close": "Kapat"
+      "close": "Kapat",
+      "titlePlain": "Ödeme al",
+      "change": "Değiştir",
+      "countryTitle": "Parayı nereden almak istersin?",
+      "countryBody": "Banka hesabının bulunduğu ülkeyi seç. Fiyatlar ve ödemeler o ülkenin para birimini kullanır.",
+      "continue": "Devam",
+      "back": "Geri",
+      "termsRow": "Mingla Organizatör Koşulları'nı kabul ediyorum",
+      "termsAccepted": "Organizatör Koşullarını kabul ettiniz",
+      "readTerms": "Koşulları oku",
+      "termsHint": "Devam etmek için Organizatör Koşulları'nı işaretle.",
+      "secureBody": "Sonraki ekranda kimlik ve banka bilgilerini ekleyeceksin. Hazır tut.",
+      "secureCta": "Güvenli kuruluma devam et",
+      "retry": "Tekrar dene",
+      "ownerFallback": "sahip"
     }
   },
   "doorMode": {

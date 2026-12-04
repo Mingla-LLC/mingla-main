@@ -39,7 +39,21 @@
       "ownerBody": "Payouts go to the owner's bank, so {{owner}} sets them up. Your sales keep coming in, and the money waits safely until a bank is added.",
       "loading": "Getting your payout details…",
       "loadError": "We couldn't load your payout details. Check your connection and try again.",
-      "close": "Close"
+      "close": "Close",
+      "titlePlain": "Get paid",
+      "change": "Change",
+      "countryTitle": "Where will you collect funds?",
+      "countryBody": "Pick the country your bank account is in. Prices and payouts use its currency.",
+      "continue": "Continue",
+      "back": "Back",
+      "termsRow": "I agree to the Mingla Organiser Terms",
+      "termsAccepted": "You accepted the Organiser Terms",
+      "readTerms": "Read terms",
+      "termsHint": "Tick the Organiser Terms to continue.",
+      "secureBody": "On the next screen you'll add your ID and bank details. Have them ready.",
+      "secureCta": "Continue to secure setup",
+      "retry": "Try again",
+      "ownerFallback": "the owner"
     }
   }
 }

@@ -15,7 +15,9 @@ import {
   space,
   type,
 } from "../../constants/designSystem";
-import { BRAND_SETUP_COPY } from "./brandSetupCopy";
+// #4736 — the shared words only: GetPaidSheet shows this list too, and the
+// full setup copy must stay in the setup chunk (not the web boot chunk).
+import { BRAND_SETUP_SHARED_COPY as BRAND_SETUP_COPY } from "./brandSetupSharedCopy";
 // Text-only state: this list stays free of the icon (svg) runtime.
 import { CenteredState } from "../ui/CenteredState";
 import { CountryChoiceRow } from "./CountryChoiceRow";

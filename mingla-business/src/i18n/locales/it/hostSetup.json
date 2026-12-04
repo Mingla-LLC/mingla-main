@@ -301,7 +301,21 @@
       "ownerBody": "I pagamenti vanno sulla banca del titolare, quindi li configura {{owner}}. Le vendite continuano e il denaro resta al sicuro finché non viene aggiunta una banca.",
       "loading": "Recupero dei dati di pagamento…",
       "loadError": "Impossibile caricare i dati di pagamento. Controlla la connessione e riprova.",
-      "close": "Chiudi"
+      "close": "Chiudi",
+      "titlePlain": "Ricevi pagamenti",
+      "change": "Cambia",
+      "countryTitle": "Dove vuoi ricevere i fondi?",
+      "countryBody": "Scegli il paese del tuo conto bancario. Prezzi e pagamenti usano la sua valuta.",
+      "continue": "Continua",
+      "back": "Indietro",
+      "termsRow": "Accetto i Termini per organizzatori di Mingla",
+      "termsAccepted": "Hai accettato i Termini per gli organizzatori",
+      "readTerms": "Leggi i termini",
+      "termsHint": "Spunta i Termini per organizzatori per continuare.",
+      "secureBody": "Nella schermata successiva aggiungerai documento d'identità e dati bancari. Tienili pronti.",
+      "secureCta": "Continua alla configurazione sicura",
+      "retry": "Riprova",
+      "ownerFallback": "il proprietario"
     }
   },
   "doorMode": {

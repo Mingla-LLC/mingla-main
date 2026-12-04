@@ -301,7 +301,21 @@
       "ownerBody": "Tiền được chuyển vào ngân hàng của chủ sở hữu, nên {{owner}} sẽ thiết lập. Doanh số vẫn tiếp tục, tiền được giữ an toàn cho đến khi thêm ngân hàng.",
       "loading": "Đang tải thông tin nhận tiền…",
       "loadError": "Không tải được thông tin nhận tiền. Kiểm tra kết nối rồi thử lại.",
-      "close": "Đóng"
+      "close": "Đóng",
+      "titlePlain": "Nhận tiền",
+      "change": "Đổi",
+      "countryTitle": "Bạn sẽ nhận tiền ở đâu?",
+      "countryBody": "Chọn quốc gia của tài khoản ngân hàng. Giá và khoản thanh toán dùng đơn vị tiền tệ của quốc gia đó.",
+      "continue": "Tiếp tục",
+      "back": "Quay lại",
+      "termsRow": "Tôi đồng ý với Điều khoản Nhà tổ chức của Mingla",
+      "termsAccepted": "Bạn đã chấp nhận Điều khoản nhà tổ chức",
+      "readTerms": "Đọc điều khoản",
+      "termsHint": "Đánh dấu Điều khoản Nhà tổ chức để tiếp tục.",
+      "secureBody": "Ở màn hình tiếp theo, bạn sẽ thêm giấy tờ tùy thân và thông tin ngân hàng. Hãy chuẩn bị sẵn.",
+      "secureCta": "Tiếp tục đến thiết lập bảo mật",
+      "retry": "Thử lại",
+      "ownerFallback": "chủ sở hữu"
     }
   },
   "doorMode": {

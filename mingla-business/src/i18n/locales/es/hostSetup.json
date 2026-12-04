@@ -301,7 +301,21 @@
       "ownerBody": "Los pagos van al banco del propietario, así que {{owner}} los configura. Tus ventas siguen entrando y el dinero espera seguro hasta que se añada un banco.",
       "loading": "Cargando tus datos de cobro…",
       "loadError": "No pudimos cargar tus datos de cobro. Revisa tu conexión e inténtalo de nuevo.",
-      "close": "Cerrar"
+      "close": "Cerrar",
+      "titlePlain": "Cobrar",
+      "change": "Cambiar",
+      "countryTitle": "¿Dónde recibirás los fondos?",
+      "countryBody": "Elige el país de tu cuenta bancaria. Los precios y los pagos usan su moneda.",
+      "continue": "Continuar",
+      "back": "Atrás",
+      "termsRow": "Acepto las Condiciones para organizadores de Mingla",
+      "termsAccepted": "Aceptaste las Condiciones para organizadores",
+      "readTerms": "Leer condiciones",
+      "termsHint": "Marca las Condiciones para organizadores para continuar.",
+      "secureBody": "En la siguiente pantalla añadirás tu identificación y tus datos bancarios. Tenlos a mano.",
+      "secureCta": "Continuar a la configuración segura",
+      "retry": "Reintentar",
+      "ownerFallback": "el propietario"
     }
   },
   "doorMode": {

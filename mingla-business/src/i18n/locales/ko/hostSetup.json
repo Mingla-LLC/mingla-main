@@ -301,7 +301,21 @@
       "ownerBody": "정산은 소유자의 은행으로 가므로 {{owner}} 님이 설정합니다. 판매는 계속되고, 은행이 추가될 때까지 돈은 안전하게 보관돼요.",
       "loading": "정산 정보를 불러오는 중…",
       "loadError": "정산 정보를 불러오지 못했어요. 연결을 확인하고 다시 시도하세요.",
-      "close": "닫기"
+      "close": "닫기",
+      "titlePlain": "대금 받기",
+      "change": "변경",
+      "countryTitle": "어디에서 대금을 받으시겠어요?",
+      "countryBody": "은행 계좌가 있는 국가를 선택하세요. 가격과 정산은 해당 국가의 통화를 사용해요.",
+      "continue": "계속",
+      "back": "뒤로",
+      "termsRow": "Mingla 주최자 약관에 동의합니다",
+      "termsAccepted": "주최자 약관에 동의했습니다",
+      "readTerms": "약관 읽기",
+      "termsHint": "계속하려면 주최자 약관에 체크하세요.",
+      "secureBody": "다음 화면에서 신분증과 은행 정보를 추가해요. 미리 준비하세요.",
+      "secureCta": "보안 설정으로 계속",
+      "retry": "다시 시도",
+      "ownerFallback": "소유자"
     }
   },
   "doorMode": {

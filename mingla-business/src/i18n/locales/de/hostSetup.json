@@ -301,7 +301,21 @@
       "ownerBody": "Auszahlungen gehen auf die Bank des Inhabers, daher richtet {{owner}} sie ein. Deine Verkäufe laufen weiter, und das Geld wartet sicher, bis eine Bank hinzugefügt ist.",
       "loading": "Deine Auszahlungsdaten werden geladen…",
       "loadError": "Deine Auszahlungsdaten konnten nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
-      "close": "Schließen"
+      "close": "Schließen",
+      "titlePlain": "Bezahlt werden",
+      "change": "Ändern",
+      "countryTitle": "Wo möchtest du Geld erhalten?",
+      "countryBody": "Wähle das Land deines Bankkontos. Preise und Auszahlungen nutzen dessen Währung.",
+      "continue": "Weiter",
+      "back": "Zurück",
+      "termsRow": "Ich stimme den Mingla-Veranstalterbedingungen zu",
+      "termsAccepted": "Du hast die Veranstalterbedingungen akzeptiert",
+      "readTerms": "Bedingungen lesen",
+      "termsHint": "Hake die Veranstalterbedingungen an, um fortzufahren.",
+      "secureBody": "Auf dem nächsten Bildschirm gibst du deinen Ausweis und deine Bankdaten ein. Halte sie bereit.",
+      "secureCta": "Weiter zur sicheren Einrichtung",
+      "retry": "Erneut versuchen",
+      "ownerFallback": "der Inhaber"
     }
   },
   "doorMode": {
