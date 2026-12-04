@@ -152,6 +152,7 @@ import { shareContent } from "../../services/contentShareAdapter";
 import { useRecommendationsOptional } from "../../contexts/RecommendationsContext";
 import { glass } from "../../constants/designSystem";
 import { hueFromId } from "../../utils/hueFromId";
+import { applyFreshExperienceOptions } from "./freshExperienceOptions";
 import type { BusinessEventCard } from "../../types/mergedDiscover";
 import { CircleAlert } from "lucide-react-native";
 import { AccentLucideIcon } from "@mingla/offering-rendering/LucideIcons";
@@ -675,6 +676,8 @@ export default function ConsumerExperienceDetailScreen({
       // these the consumer rendered the generic "Buy ticket" / "Get free ticket".
       buyVerb: "Reserve",
       freeVerb: "Reserve",
+      // issue #3281 — the lowest paid option, never "From Free" beside paid.
+      paidFloor: true,
     });
   }, [seed, tickets]);
 
@@ -1273,69 +1276,9 @@ export default function ConsumerExperienceDetailScreen({
   // shared body's adaptive availability banner reads "Open daily" rather than
   // "{N} upcoming dates" with a past "Next" — the exact Seth-device symptom.
   offeringData.openDaily = openDaily;
-  // issue #3281 R2 — prefer fresh by-slug options when the public payload emits them.
-  if (
-    freshDetail !== null &&
-    Array.isArray(freshDetail.options) &&
-    freshDetail.options.length > 0
-  ) {
-    offeringData.options = freshDetail.options.map((opt) => ({
-      ticketTypeId: opt.ticketTypeId,
-      name: opt.name,
-      priceCents: opt.priceCents,
-      priceAllInCents: opt.priceAllInCents,
-      salePriceCents: opt.salePriceCents ?? null,
-      saleAllInCents: opt.saleAllInCents ?? null,
-      saleEndsAt: opt.saleEndsAt ?? null,
-      saleName: opt.saleName ?? null,
-      saleRemaining: opt.saleRemaining ?? null,
-      currency: opt.currency,
-      isFree: opt.isFree,
-      isUnlimited: opt.isUnlimited,
-      ticketsRemaining: opt.ticketsRemaining,
-      quantityTotal: opt.quantityTotal,
-      ...(opt.priceBasis !== undefined ? { priceBasis: opt.priceBasis } : {}),
-      ...(opt.blockMinutes !== undefined
-        ? { blockMinutes: opt.blockMinutes }
-        : {}),
-      ...(opt.minBlocks !== undefined ? { minBlocks: opt.minBlocks } : {}),
-      ...(opt.maxBlocks !== undefined ? { maxBlocks: opt.maxBlocks } : {}),
-      ...(opt.groupMax !== undefined ? { groupMax: opt.groupMax } : {}),
-    }));
-    if (freshDetail.ticket !== null) {
-      offeringData.ticket = {
-        ticketTypeId: freshDetail.ticket.ticketTypeId,
-        name: freshDetail.ticket.name,
-        priceCents: freshDetail.ticket.priceCents,
-        priceAllInCents: freshDetail.ticket.priceAllInCents,
-        salePriceCents: freshDetail.ticket.salePriceCents ?? null,
-        saleAllInCents: freshDetail.ticket.saleAllInCents ?? null,
-        saleEndsAt: freshDetail.ticket.saleEndsAt ?? null,
-        saleName: freshDetail.ticket.saleName ?? null,
-        saleRemaining: freshDetail.ticket.saleRemaining ?? null,
-        currency: freshDetail.ticket.currency,
-        isFree: freshDetail.ticket.isFree,
-        isUnlimited: freshDetail.ticket.isUnlimited,
-        ticketsRemaining: freshDetail.ticket.ticketsRemaining,
-        quantityTotal: freshDetail.ticket.quantityTotal,
-        ...(freshDetail.ticket.priceBasis !== undefined
-          ? { priceBasis: freshDetail.ticket.priceBasis }
-          : {}),
-        ...(freshDetail.ticket.blockMinutes !== undefined
-          ? { blockMinutes: freshDetail.ticket.blockMinutes }
-          : {}),
-        ...(freshDetail.ticket.minBlocks !== undefined
-          ? { minBlocks: freshDetail.ticket.minBlocks }
-          : {}),
-        ...(freshDetail.ticket.maxBlocks !== undefined
-          ? { maxBlocks: freshDetail.ticket.maxBlocks }
-          : {}),
-        ...(freshDetail.ticket.groupMax !== undefined
-          ? { groupMax: freshDetail.ticket.groupMax }
-          : {}),
-      };
-    }
-  }
+  // issue #3281 R2 — prefer fresh by-slug options when the public payload emits
+  // them; every option (and the one-ticket case) keeps its add-ons.
+  applyFreshExperienceOptions(offeringData, freshDetail);
   // issue #3281 R3 — merge spacing / notice / scope / stop offsets / seats from
   // the fresh by-slug detail (seed adapter does not carry these fields).
   if (freshDetail !== null) {
