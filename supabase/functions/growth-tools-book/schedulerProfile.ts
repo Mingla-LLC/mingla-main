@@ -22,6 +22,11 @@ export interface SchedulerProfile {
   maxOpenDays: number;
   /** #4238: availability.booker_window, in the booker's own time zone; null = none. */
   bookerWindow?: BookerWindow | null;
+  /**
+   * #4743: availability.daily_cap_minutes — booked call minutes a scheduler day
+   * (in `timeZone`) may hold, for the whole team. null = no cap.
+   */
+  dailyCapMinutes?: number | null;
 }
 
 export interface SchedulerConfig {
@@ -112,7 +117,17 @@ export function legacySchedulerProfile(
     bookerWindow: audience === "host"
       ? { startMinute: 660, endMinute: 1200 }
       : null,
+    // #4743: the host demo matches its registry row (4 hours a day).
+    dailyCapMinutes: audience === "host" ? 240 : null,
   };
+}
+
+/** #4743: an integer 10..1440, else no cap (the database CHECK is the same). */
+export function parseDailyCap(raw: unknown): number | null {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 10 &&
+      raw <= 1440
+    ? raw
+    : null;
 }
 
 function availability(
@@ -127,6 +142,7 @@ function availability(
     | "lookaheadDays"
     | "maxOpenDays"
     | "bookerWindow"
+    | "dailyCapMinutes"
   >
   | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -158,6 +174,7 @@ function availability(
     lookaheadDays,
     maxOpenDays,
     bookerWindow: parseBookerWindow(a.booker_window),
+    dailyCapMinutes: parseDailyCap(a.daily_cap_minutes),
   };
 }
 
