@@ -27,6 +27,10 @@ export const BRAND_DELETE_COPY = {
     get undoBody(): string { return t("delete.undoBody"); },
     get previewErrorTitle(): string { return t("delete.previewErrorTitle"); },
     get previewErrorBody(): string { return t("delete.previewErrorBody"); },
+    // #4736 D8 — the confirm step's plain warning when a payment account closes.
+    get paymentCloseTitle(): string { return t("delete.paymentCloseTitle"); },
+    get paymentCloseBody(): string { return t("delete.paymentCloseBody"); },
+    get authNotReady(): string { return t("delete.authNotReady"); },
     get closedOnDelete(): string { return BRAND_DELETE_SHARED_COPY.delete.closedOnDelete; },
     get none(): string { return BRAND_DELETE_SHARED_COPY.delete.none; },
     get restoreTitle(): string { return BRAND_DELETE_SHARED_COPY.delete.restoreTitle; },

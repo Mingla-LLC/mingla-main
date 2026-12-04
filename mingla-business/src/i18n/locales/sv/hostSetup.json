@@ -176,7 +176,10 @@
       "previewErrorTitle": "Det gick inte att läsa in detaljerna",
       "previewErrorBody": "Du kan fortsätta, men siffrorna visas inte.",
       "bankPayouts": "Utbetalningar till banken",
-      "bankPayoutsSwitchedOff": "Stängs av"
+      "bankPayoutsSwitchedOff": "Stängs av",
+      "paymentCloseTitle": "Det här stänger också varumärkets betalkonto för gott.",
+      "paymentCloseBody": "Utbetalningarna slutar och du kan inte öppna kontot igen senare. Pengar som inte har betalats ut än måste först nå din bank. För att sälja igen behöver du ställa in utbetalningar från början.",
+      "authNotReady": "Vi kunde inte bekräfta att du är inloggad. Inget raderades. Försök igen."
     },
     "onboard": {
       "title": "Koppla din bank",

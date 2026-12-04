@@ -176,7 +176,10 @@
       "previewErrorTitle": "Ayrıntılar yüklenemedi",
       "previewErrorBody": "Devam edebilirsin ama sayılar gösterilmez.",
       "bankPayouts": "Bankaya ödemeler",
-      "bankPayoutsSwitchedOff": "Kapatılacak"
+      "bankPayoutsSwitchedOff": "Kapatılacak",
+      "paymentCloseTitle": "Bu, markanın ödeme hesabını da kalıcı olarak kapatır.",
+      "paymentCloseBody": "Ödemeler durur ve hesabı daha sonra yeniden açamazsın. Henüz ödenmemiş para önce bankana ulaşmalıdır. Yeniden satış yapmak için ödemeleri sıfırdan kurman gerekir.",
+      "authNotReady": "Oturum açtığını doğrulayamadık. Hiçbir şey silinmedi. Tekrar dene."
     },
     "onboard": {
       "title": "Bankanı bağla",

@@ -176,7 +176,10 @@
       "previewErrorTitle": "Impossibile caricare i dettagli",
       "previewErrorBody": "Puoi continuare, ma i numeri non vengono mostrati.",
       "bankPayouts": "Pagamenti in banca",
-      "bankPayoutsSwitchedOff": "Verranno disattivati"
+      "bankPayoutsSwitchedOff": "Verranno disattivati",
+      "paymentCloseTitle": "Questo chiude anche per sempre l'account di pagamento di questo brand.",
+      "paymentCloseBody": "I pagamenti si fermano e non potrai riaprire l'account in seguito. I soldi non ancora versati devono prima arrivare sul tuo conto. Per vendere di nuovo dovresti configurare i pagamenti da zero.",
+      "authNotReady": "Non siamo riusciti a confermare che hai effettuato l'accesso. Non è stato eliminato nulla. Riprova."
     },
     "onboard": {
       "title": "Collega la tua banca",

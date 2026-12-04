@@ -176,7 +176,10 @@
       "previewErrorTitle": "Không tải được chi tiết",
       "previewErrorBody": "Bạn vẫn có thể tiếp tục, nhưng các con số sẽ không hiển thị.",
       "bankPayouts": "Chi trả về ngân hàng",
-      "bankPayoutsSwitchedOff": "Sẽ bị tắt"
+      "bankPayoutsSwitchedOff": "Sẽ bị tắt",
+      "paymentCloseTitle": "Thao tác này cũng đóng vĩnh viễn tài khoản thanh toán của thương hiệu.",
+      "paymentCloseBody": "Các khoản chi trả sẽ dừng và bạn không thể mở lại tài khoản sau này. Số tiền chưa được chi trả phải về ngân hàng của bạn trước. Để bán lại, bạn sẽ phải thiết lập chi trả từ đầu.",
+      "authNotReady": "Chúng tôi không thể xác nhận bạn đã đăng nhập. Không có gì bị xóa. Hãy thử lại."
     },
     "onboard": {
       "title": "Kết nối ngân hàng",

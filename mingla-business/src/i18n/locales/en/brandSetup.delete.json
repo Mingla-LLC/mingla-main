@@ -13,7 +13,10 @@
       "undoTitle": "You can't undo this in the app",
       "undoBody": "Once it's deleted, only support can bring it back.",
       "previewErrorTitle": "Couldn't load the details",
-      "previewErrorBody": "You can still continue, but the numbers aren't shown."
+      "previewErrorBody": "You can still continue, but the numbers aren't shown.",
+      "paymentCloseTitle": "This also closes this brand's payment account for good.",
+      "paymentCloseBody": "Payouts stop and you can't reopen the account later. Any money not yet paid out must reach your bank first. To sell again you would set up payouts from scratch.",
+      "authNotReady": "We couldn't confirm you're signed in. Nothing was deleted. Try again."
     }
   }
 }

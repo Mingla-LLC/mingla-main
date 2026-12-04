@@ -176,7 +176,10 @@
       "previewErrorTitle": "Não foi possível carregar os detalhes",
       "previewErrorBody": "Você pode continuar, mas os números não aparecem.",
       "bankPayouts": "Repasses ao banco",
-      "bankPayoutsSwitchedOff": "Serão desativados"
+      "bankPayoutsSwitchedOff": "Serão desativados",
+      "paymentCloseTitle": "Isso também encerra para sempre a conta de pagamentos desta marca.",
+      "paymentCloseBody": "Os repasses param e você não poderá reabrir a conta depois. Todo dinheiro ainda não repassado precisa chegar ao seu banco primeiro. Para vender de novo, você teria que configurar os repasses do zero.",
+      "authNotReady": "Não conseguimos confirmar que você está conectado. Nada foi excluído. Tente de novo."
     },
     "onboard": {
       "title": "Conecte seu banco",

@@ -366,6 +366,13 @@ const brandDeleteHttpError = (
  * The service stays in the setup chunk instead of hoisting the video lane's
  * larger edge client into the shared web boot bundle.
  */
+/**
+ * #4736 — the reason shown when no signed-in token could be found for a
+ * delete. It is truthful (the request was never sent) and retryable.
+ */
+export const BRAND_DELETE_AUTH_NOT_READY_MESSAGE =
+  "We couldn't confirm you're signed in. Nothing was deleted. Try again.";
+
 async function invokeBrandDeleteRequest(
   body: Record<string, unknown>,
   accessToken: string | null,
@@ -374,11 +381,23 @@ async function invokeBrandDeleteRequest(
   if (laneEdgeEndpoint === null || laneEdgeEndpoint === undefined) {
     return await supabase.functions.invoke("brand-delete", { body });
   }
-  if (accessToken === null || accessToken.length === 0) {
-    throw Object.assign(
-      new Error("Finishing sign-in. No delete request was sent; try again in a moment."),
-      { name: "BusinessAuthNotReadyError" },
-    );
+  // #4736 — the caller passes AuthContext's token (one auth instance, rule 11).
+  // When it has none at this instant, ask the same Supabase auth client through
+  // the bounded lane lookup before giving up; only a real timeout or a missing
+  // session ends here, and then the host is told plainly nothing was deleted.
+  let token = accessToken !== null && accessToken.length > 0 ? accessToken : null;
+  if (token === null) {
+    try {
+      const { resolveLaneAccessToken } = await import("./laneEdgeInvoke");
+      token = await resolveLaneAccessToken();
+    } catch {
+      token = null;
+    }
+  }
+  if (typeof token !== "string" || token.length === 0) {
+    throw Object.assign(new Error(BRAND_DELETE_AUTH_NOT_READY_MESSAGE), {
+      name: "BusinessAuthNotReadyError",
+    });
   }
   let response: Response;
   try {
@@ -388,7 +407,7 @@ async function invokeBrandDeleteRequest(
         ...laneEdgeEndpoint.headers,
         "Content-Type": "application/json",
         apikey: laneEdgeEndpoint.anonKey,
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(body),
     });
@@ -486,8 +505,17 @@ async function invokeBrandDelete(
   };
 }
 
-export function deleteBrandClosingPayments(brandId: string, confirmName: string): Promise<BrandDeleteOutcome> {
-  return invokeBrandDelete({ brand_id: brandId, confirm_name: confirmName });
+/**
+ * #4736 — the typed-name delete. `accessToken` is AuthContext's session token,
+ * passed down by `useSoftDeleteBrand`; before #4736 it was never passed, so
+ * every production build refused to send the request (MINGLA-BUSINESS-4J).
+ */
+export function deleteBrandClosingPayments(
+  brandId: string,
+  confirmName: string,
+  accessToken: string | null,
+): Promise<BrandDeleteOutcome> {
+  return invokeBrandDelete({ brand_id: brandId, confirm_name: confirmName }, accessToken);
 }
 
 /** N1 "Discard and start new" (S-12): owner only, no name typing. */

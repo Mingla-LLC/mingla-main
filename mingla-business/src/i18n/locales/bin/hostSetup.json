@@ -176,7 +176,10 @@
       "previewErrorTitle": "Ma i sẹtin ya ẹmwẹ na rre",
       "previewErrorBody": "Ọ sẹtin kpa iyẹn ọ, sokpan ima i rhie ọnrẹn mu.",
       "bankPayouts": "Ugho banki",
-      "bankPayoutsSwitchedOff": "Ima gha rhie ẹre ladian"
+      "bankPayoutsSwitchedOff": "Ima gha rhie ẹre ladian",
+      "paymentCloseTitle": "Ọna gha mu akaunti egho brand na rhunmwuda vbe ẹghẹ hia.",
+      "paymentCloseBody": "Egho ẹi gha rre ọkpa-ọkpa, u ẹi gha sẹtin rhie akaunti na ru vbe ẹghẹ ọvbehe. Egho ne ẹi rre ẹse gha sẹ bank ruẹ ọkaro. Deghẹ u ho ne u khian ẹse, u gha ya payouts ru vbe obọ ọkaro.",
+      "authNotReady": "Ma i sẹtin rẹn wẹẹ u rre ọkpa. Emwi ọkpa ẹi wọ. Gie ru ẹse."
     },
     "onboard": {
       "title": "Gu banki ruẹ ye ọ",

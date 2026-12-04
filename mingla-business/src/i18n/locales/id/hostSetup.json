@@ -176,7 +176,10 @@
       "previewErrorTitle": "Detail tidak dapat dimuat",
       "previewErrorBody": "Kamu tetap bisa lanjut, tetapi angkanya tidak ditampilkan.",
       "bankPayouts": "Pencairan ke bank",
-      "bankPayoutsSwitchedOff": "Akan dinonaktifkan"
+      "bankPayoutsSwitchedOff": "Akan dinonaktifkan",
+      "paymentCloseTitle": "Ini juga menutup akun pembayaran merek ini untuk selamanya.",
+      "paymentCloseBody": "Pencairan berhenti dan kamu tidak bisa membuka kembali akun ini nanti. Uang yang belum dicairkan harus masuk ke bankmu dulu. Untuk berjualan lagi, kamu perlu menyiapkan pencairan dari awal.",
+      "authNotReady": "Kami tidak bisa memastikan kamu sudah masuk. Tidak ada yang dihapus. Coba lagi."
     },
     "onboard": {
       "title": "Hubungkan bank Anda",

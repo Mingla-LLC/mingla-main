@@ -176,7 +176,10 @@
       "previewErrorTitle": "Details konden niet worden geladen",
       "previewErrorBody": "Je kunt doorgaan, maar de aantallen worden niet getoond.",
       "bankPayouts": "Uitbetalingen naar de bank",
-      "bankPayoutsSwitchedOff": "Worden uitgeschakeld"
+      "bankPayoutsSwitchedOff": "Worden uitgeschakeld",
+      "paymentCloseTitle": "Hiermee wordt ook de betaalrekening van dit merk definitief gesloten.",
+      "paymentCloseBody": "Uitbetalingen stoppen en je kunt de rekening later niet heropenen. Geld dat nog niet is uitbetaald, moet eerst op je bankrekening staan. Om weer te verkopen stel je uitbetalingen helemaal opnieuw in.",
+      "authNotReady": "We konden niet bevestigen dat je bent ingelogd. Er is niets verwijderd. Probeer het opnieuw."
     },
     "onboard": {
       "title": "Koppel je bank",

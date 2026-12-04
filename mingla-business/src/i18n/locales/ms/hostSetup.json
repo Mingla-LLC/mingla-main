@@ -176,7 +176,10 @@
       "previewErrorTitle": "Butiran tidak dapat dimuatkan",
       "previewErrorBody": "Anda masih boleh teruskan, tetapi angka tidak ditunjukkan.",
       "bankPayouts": "Bayaran ke bank",
-      "bankPayoutsSwitchedOff": "Akan dimatikan"
+      "bankPayoutsSwitchedOff": "Akan dimatikan",
+      "paymentCloseTitle": "Ini juga menutup akaun pembayaran jenama ini buat selamanya.",
+      "paymentCloseBody": "Pembayaran keluar berhenti dan anda tidak boleh membuka semula akaun itu kemudian. Wang yang belum dibayar mesti sampai ke bank anda dahulu. Untuk menjual semula, anda perlu menyediakan pembayaran dari awal.",
+      "authNotReady": "Kami tidak dapat mengesahkan anda telah log masuk. Tiada apa-apa dipadam. Cuba lagi."
     },
     "onboard": {
       "title": "Sambungkan bank anda",

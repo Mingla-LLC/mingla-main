@@ -176,7 +176,10 @@
       "previewErrorTitle": "Details konnten nicht geladen werden",
       "previewErrorBody": "Du kannst trotzdem fortfahren, aber die Zahlen werden nicht angezeigt.",
       "bankPayouts": "Bankauszahlungen",
-      "bankPayoutsSwitchedOff": "Werden abgeschaltet"
+      "bankPayoutsSwitchedOff": "Werden abgeschaltet",
+      "paymentCloseTitle": "Damit wird auch das Zahlungskonto dieser Marke endgültig geschlossen.",
+      "paymentCloseBody": "Auszahlungen enden und du kannst das Konto später nicht wieder öffnen. Noch nicht ausgezahltes Geld muss zuerst auf deinem Bankkonto ankommen. Um wieder zu verkaufen, richtest du Auszahlungen von Grund auf neu ein.",
+      "authNotReady": "Wir konnten nicht bestätigen, dass du angemeldet bist. Es wurde nichts gelöscht. Versuch es noch einmal."
     },
     "onboard": {
       "title": "Bank verbinden",

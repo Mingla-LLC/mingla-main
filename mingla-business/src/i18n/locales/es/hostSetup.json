@@ -176,7 +176,10 @@
       "previewErrorTitle": "No se pudieron cargar los detalles",
       "previewErrorBody": "Puedes continuar, pero no se muestran las cifras.",
       "bankPayouts": "Pagos al banco",
-      "bankPayoutsSwitchedOff": "Se desactivarán"
+      "bankPayoutsSwitchedOff": "Se desactivarán",
+      "paymentCloseTitle": "Esto también cierra para siempre la cuenta de pagos de esta marca.",
+      "paymentCloseBody": "Los pagos se detienen y no podrás volver a abrir la cuenta más adelante. El dinero que aún no se haya pagado debe llegar antes a tu banco. Para volver a vender, tendrías que configurar los pagos desde cero.",
+      "authNotReady": "No pudimos confirmar que hayas iniciado sesión. No se eliminó nada. Inténtalo de nuevo."
     },
     "onboard": {
       "title": "Conecta tu banco",
