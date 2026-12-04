@@ -78,7 +78,7 @@ export function addChip(
   return { values: [...values, trimmed], duplicateOf: null };
 }
 
-export interface ChipInputProps {
+interface ChipInputBaseProps {
   label: string;
   helper: string;
   values: string[];
@@ -91,6 +91,16 @@ export interface ChipInputProps {
   testID: string;
 }
 
+/**
+ * #4718 — either both (the parent keeps the text not yet added as a chip, e.g.
+ * in a device draft) or neither (the input keeps it itself, as before).
+ */
+type ChipInputDraftProps =
+  | { draft?: undefined; onDraftChange?: undefined }
+  | { draft: string; onDraftChange: (draft: string) => void };
+
+export type ChipInputProps = ChipInputBaseProps & ChipInputDraftProps;
+
 export const ChipInput: React.FC<ChipInputProps> = ({
   label,
   helper,
@@ -100,8 +110,12 @@ export const ChipInput: React.FC<ChipInputProps> = ({
   placeholder,
   editable = true,
   testID,
+  draft: controlledDraft,
+  onDraftChange,
 }) => {
-  const [draft, setDraft] = useState("");
+  const [localDraft, setLocalDraft] = useState("");
+  const draft = controlledDraft ?? localDraft;
+  const setDraft = onDraftChange ?? setLocalDraft;
   const [flashed, setFlashed] = useState<string | null>(null);
 
   useEffect(() => {

@@ -6,8 +6,11 @@ import {
   STAY_DRAFT_MAX_AGE_MS,
   STAY_DRAFT_MAX_COUNT,
   STAY_DRAFT_QUIET_RESTORE_MS,
+  STAY_PENDING_LIMITS,
   STAY_TEXT_LIMITS,
+  emptyStayPendingText,
   parseStayOfferingDraftFields,
+  parseStayPendingText,
   resolveStayDraftRestore,
   stayBulkNamesStillToCreate,
   stayCharCount,
@@ -18,8 +21,11 @@ import {
   stayDraftWriteDecision,
   stayLengthProblemCopy,
   stayOfferingDraftKey,
+  stayPendingSignature,
   type StayOfferingDraftFields,
+  type StayPendingText,
 } from "../stayOfferingDraft";
+import { CHIP_MAX_LENGTH } from "../../ui/ChipInput";
 import { STAY_OFFERING_DRAFT_KEY_PREFIX } from "../../../utils/stayOfferingDraftStorageKey";
 
 const NOW = 1_800_000_000_000;
@@ -45,6 +51,7 @@ const fields = (over: Partial<StayOfferingDraftFields> = {}): StayOfferingDraftF
   sharedCapacity: false,
   overnightOnly: false,
   media: [{ storageObjectId: "obj-1", isCover: true, altText: "Room photo 1" }],
+  pending: emptyStayPendingText(),
   ...over,
 });
 
@@ -169,7 +176,12 @@ describe("#4718 restore decision", () => {
 });
 
 describe("#4718 stored fields are read all or nothing", () => {
-  const keys = Object.keys(fields()) as (keyof StayOfferingDraftFields)[];
+  // `pending` (half-typed text) is the one lenient part: a missing or malformed
+  // one restores as nothing pending, never drops the draft. Its own block
+  // below covers that.
+  const keys = (Object.keys(fields()) as (keyof StayOfferingDraftFields)[]).filter(
+    (key) => key !== "pending",
+  );
 
   it("reads a complete draft and strips unknown photo keys", () => {
     const parsed = parseStayOfferingDraftFields({
@@ -394,5 +406,116 @@ describe("#4718 when the editor writes, clears or waits", () => {
   it("restores quietly within seconds (a resize), and says so after longer", () => {
     expect(stayDraftAnnounceRestore(NOW - STAY_DRAFT_QUIET_RESTORE_MS + 1, NOW)).toBe(false);
     expect(stayDraftAnnounceRestore(NOW - STAY_DRAFT_QUIET_RESTORE_MS, NOW)).toBe(true);
+  });
+});
+
+describe("#4718 half-typed text (not yet added) in the draft", () => {
+  const typed: StayPendingText = {
+    bulkNames: { prefix: "Suite", from: "1", to: "9", draft: "Garden room" },
+    unitNames: { prefix: null, from: "", to: "", draft: "Room 7" },
+    amenity: "Sau",
+  };
+
+  it("round-trips through storage exactly as typed", () => {
+    const parsed = parseStayOfferingDraftFields(
+      JSON.parse(JSON.stringify(fields({ pending: typed }))),
+    );
+    expect(parsed?.pending).toEqual(typed);
+  });
+
+  it("restores a draft written before this field existed, with nothing pending", () => {
+    const legacy = JSON.parse(JSON.stringify(fields())) as Record<string, unknown>;
+    delete legacy.pending;
+    const parsed = parseStayOfferingDraftFields(legacy);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.name).toBe("Ocean-view double");
+    expect(parsed?.pending).toEqual(emptyStayPendingText());
+  });
+
+  it.each([
+    ["a number", 7],
+    ["an array", []],
+    ["a prefix that is neither text nor null", { ...typed, bulkNames: { ...typed.bulkNames, prefix: 3 } }],
+    ["a missing builder", { unitNames: typed.unitNames, amenity: "Sau" }],
+    ["an amenity that is not text", { ...typed, amenity: ["Sau"] }],
+  ])("a malformed pending part (%s) drops only the pending text, never the draft", (_label, pending) => {
+    const raw = { ...JSON.parse(JSON.stringify(fields())), pending };
+    const parsed = parseStayOfferingDraftFields(raw);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.description).toBe("A long description the host typed.");
+    expect(parsed?.pending).toEqual(emptyStayPendingText());
+  });
+
+  it("keeps an untouched prefix (null) apart from one the host cleared (empty)", () => {
+    const cleared = parseStayPendingText({
+      ...typed,
+      bulkNames: { ...typed.bulkNames, prefix: "" },
+    });
+    expect(cleared.bulkNames.prefix).toBe("");
+    expect(parseStayPendingText(typed).unitNames.prefix).toBeNull();
+  });
+
+  it("cuts over-long text by characters (an emoji is one) and keeps the rest of the draft", () => {
+    // A saved amenity longer than the box's own limit can be pulled back into
+    // it with Backspace: it must come back, not sink the whole draft.
+    const long = "🛁".repeat(STAY_PENDING_LIMITS.amenity + 5);
+    const parsed = parseStayOfferingDraftFields({
+      ...JSON.parse(JSON.stringify(fields())),
+      pending: {
+        ...typed,
+        amenity: long,
+        bulkNames: { ...typed.bulkNames, draft: "x".repeat(500), from: "1".repeat(40) },
+      },
+    });
+    expect(parsed).not.toBeNull();
+    expect(Array.from(parsed?.pending.amenity ?? "")).toHaveLength(STAY_PENDING_LIMITS.amenity);
+    expect(parsed?.pending.amenity.startsWith("🛁")).toBe(true);
+    expect(parsed?.pending.bulkNames.draft).toHaveLength(STAY_PENDING_LIMITS.draft);
+    expect(parsed?.pending.bulkNames.from).toHaveLength(STAY_PENDING_LIMITS.number);
+    expect(parsed?.name).toBe("Ocean-view double");
+    // The restore cap never cuts what the box itself accepts.
+    expect(STAY_PENDING_LIMITS.amenity).toBeGreaterThanOrEqual(CHIP_MAX_LENGTH);
+    expect(STAY_PENDING_LIMITS.draft).toBeGreaterThanOrEqual(STAY_TEXT_LIMITS.name);
+  });
+
+  describe("unsaved-changes signature", () => {
+    const both = { bulkNames: true, unitNames: true, defaultPrefix: "Room" };
+    const clean = stayPendingSignature(emptyStayPendingText(), both);
+    const sig = (pending: Partial<StayPendingText>, visible = both): string =>
+      stayPendingSignature({ ...emptyStayPendingText(), ...pending }, visible);
+    const names = (over: Partial<StayPendingText["bulkNames"]>) => ({
+      ...emptyStayPendingText().bulkNames,
+      ...over,
+    });
+
+    it("whitespace alone is not a change", () => {
+      expect(sig({ amenity: "   " })).toBe(clean);
+      expect(sig({ bulkNames: names({ draft: "  ", from: " " }) })).toBe(clean);
+    });
+
+    it("typed text is a change, in every box", () => {
+      expect(sig({ amenity: "Sau" })).not.toBe(clean);
+      expect(sig({ bulkNames: names({ draft: "Room 7" }) })).not.toBe(clean);
+      expect(sig({ unitNames: names({ from: "101" }) })).not.toBe(clean);
+      expect(sig({ unitNames: names({ to: "120" }) })).not.toBe(clean);
+    });
+
+    it("an untouched prefix, or one put back to the default, is not a change; a cleared one is", () => {
+      expect(sig({ bulkNames: names({ prefix: null }) })).toBe(clean);
+      expect(sig({ bulkNames: names({ prefix: "Room" }) })).toBe(clean);
+      expect(sig({ bulkNames: names({ prefix: "" }) })).not.toBe(clean);
+      expect(sig({ bulkNames: names({ prefix: "Suite" }) })).not.toBe(clean);
+    });
+
+    it("text in a builder the host cannot see is not a change (the draft still keeps it)", () => {
+      const hidden = { bulkNames: false, unitNames: false, defaultPrefix: "Room" };
+      expect(
+        sig({ bulkNames: names({ draft: "Room 7" }), unitNames: names({ from: "101" }) }, hidden),
+      ).toBe(stayPendingSignature(emptyStayPendingText(), hidden));
+      // The amenity box is always showing.
+      expect(sig({ amenity: "Sau" }, hidden)).not.toBe(
+        stayPendingSignature(emptyStayPendingText(), hidden),
+      );
+    });
   });
 });

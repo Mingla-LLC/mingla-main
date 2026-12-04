@@ -122,7 +122,18 @@ export function namePatternPreview(names: readonly string[]): string {
   return `${names.slice(0, 3).join(", ")} … ${names[names.length - 1]}`;
 }
 
-export interface NameBuilderProps {
+/**
+ * #4718 — what the builder holds before the host adds it. `prefix: null` is
+ * untouched (shows `patternPlaceholder`); `""` is a prefix the host cleared.
+ */
+export interface NameBuilderPending {
+  prefix: string | null;
+  from: string;
+  to: string;
+  draft: string;
+}
+
+interface NameBuilderBaseProps {
   label: string;
   helper: string;
   values: string[];
@@ -136,6 +147,23 @@ export interface NameBuilderProps {
   testID: string;
 }
 
+/**
+ * Either both (the parent keeps the not-yet-added text, e.g. in a device
+ * draft) or neither (the builder keeps it itself, as before #4718).
+ */
+type NameBuilderPendingProps =
+  | { pending?: undefined; onPendingChange?: undefined }
+  | {
+      pending: NameBuilderPending;
+      onPendingChange: (
+        update: (current: NameBuilderPending) => NameBuilderPending,
+      ) => void;
+    };
+
+export type NameBuilderProps = NameBuilderBaseProps & NameBuilderPendingProps;
+
+const UNTOUCHED: NameBuilderPending = { prefix: null, from: "", to: "", draft: "" };
+
 export const NameBuilder: React.FC<NameBuilderProps> = ({
   label,
   helper,
@@ -145,11 +173,28 @@ export const NameBuilder: React.FC<NameBuilderProps> = ({
   patternPlaceholder = "Room",
   editable = true,
   testID,
+  pending: controlled,
+  onPendingChange,
 }) => {
-  const [prefix, setPrefix] = useState(patternPlaceholder);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [draft, setDraft] = useState("");
+  const [local, setLocal] = useState<NameBuilderPending>(() => ({
+    ...UNTOUCHED,
+    // Uncontrolled, the default is fixed when the builder mounts (as before).
+    prefix: patternPlaceholder,
+  }));
+  const held = controlled ?? local;
+  const update = (key: keyof NameBuilderPending, next: string): void => {
+    if (onPendingChange) {
+      onPendingChange((current) => ({ ...current, [key]: next }));
+    } else {
+      setLocal((current) => ({ ...current, [key]: next }));
+    }
+  };
+  const prefix = held.prefix ?? patternPlaceholder;
+  const { from, to, draft } = held;
+  const setPrefix = (next: string): void => update("prefix", next);
+  const setFrom = (next: string): void => update("from", next);
+  const setTo = (next: string): void => update("to", next);
+  const setDraft = (next: string): void => update("draft", next);
 
   const generated = useMemo(
     () => buildPatternNames(prefix, from, to),

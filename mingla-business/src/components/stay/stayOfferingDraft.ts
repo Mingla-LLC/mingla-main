@@ -40,6 +40,132 @@ export interface StayOfferingDraftFields {
   sharedCapacity: boolean;
   overnightOnly: boolean;
   media: StayMediaInput[];
+  /** Text typed into a builder or the amenity box but not added yet. */
+  pending: StayPendingText;
+}
+
+/**
+ * #4718 — what a name builder holds before the host adds it. `prefix: null`
+ * means untouched: the builder shows its default ("Room" / "Cabana"), which
+ * follows the kind. An emptied prefix is `""`, never `null`, so the host can
+ * clear it.
+ */
+export interface StayNamePending {
+  prefix: string | null;
+  from: string;
+  to: string;
+  draft: string;
+}
+
+export interface StayPendingText {
+  bulkNames: StayNamePending;
+  unitNames: StayNamePending;
+  amenity: string;
+}
+
+export const emptyStayNamePending = (): StayNamePending => ({
+  prefix: null,
+  from: "",
+  to: "",
+  draft: "",
+});
+
+export const emptyStayPendingText = (): StayPendingText => ({
+  bulkNames: emptyStayNamePending(),
+  unitNames: emptyStayNamePending(),
+  amenity: "",
+});
+
+/**
+ * Generous caps for what a stored draft may bring back. They guard against a
+ * corrupt blob, not the host: over-long text is cut, never refused, because
+ * refusing would drop the whole draft (a saved amenity longer than the box's
+ * own limit can be pulled back into it with Backspace).
+ */
+export const STAY_PENDING_LIMITS = {
+  prefix: 120,
+  number: 12,
+  draft: 120,
+  amenity: 200,
+} as const;
+
+/** The first `max` characters, counting code points (an emoji is one). */
+function clip(value: string, max: number): string {
+  const points = Array.from(value);
+  return points.length > max ? points.slice(0, max).join("") : value;
+}
+
+function parseNamePending(value: unknown): StayNamePending | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const raw = value as Record<string, unknown>;
+  if (
+    (raw.prefix !== null && typeof raw.prefix !== "string") ||
+    typeof raw.from !== "string" ||
+    typeof raw.to !== "string" ||
+    typeof raw.draft !== "string"
+  ) {
+    return null;
+  }
+  return {
+    prefix: raw.prefix === null ? null : clip(raw.prefix, STAY_PENDING_LIMITS.prefix),
+    from: clip(raw.from, STAY_PENDING_LIMITS.number),
+    to: clip(raw.to, STAY_PENDING_LIMITS.number),
+    draft: clip(raw.draft, STAY_PENDING_LIMITS.draft),
+  };
+}
+
+/**
+ * The pending text of a stored draft. A draft written before this field
+ * existed, or one whose pending part is malformed, restores with nothing
+ * pending: losing half a typed word must never cost the host every field
+ * they finished.
+ */
+export function parseStayPendingText(value: unknown): StayPendingText {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return emptyStayPendingText();
+  }
+  const raw = value as Record<string, unknown>;
+  const bulkNames = parseNamePending(raw.bulkNames);
+  const unitNames = parseNamePending(raw.unitNames);
+  if (bulkNames === null || unitNames === null || typeof raw.amenity !== "string") {
+    return emptyStayPendingText();
+  }
+  return {
+    bulkNames,
+    unitNames,
+    amenity: clip(raw.amenity, STAY_PENDING_LIMITS.amenity),
+  };
+}
+
+/**
+ * What the pending text adds to the editor's "unsaved changes" signature.
+ * Whitespace alone is nothing. A builder the host cannot see (bulk off, named
+ * rooms off) adds nothing either: its text stays in the draft, but the host is
+ * never asked to discard words they cannot see. A prefix counts only when it
+ * differs from the builder's default.
+ */
+export function stayPendingSignature(
+  pending: StayPendingText,
+  visible: { bulkNames: boolean; unitNames: boolean; defaultPrefix: string },
+): string {
+  const names = (value: StayNamePending, shown: boolean): unknown =>
+    shown
+      ? [
+          value.prefix === null || value.prefix === visible.defaultPrefix
+            ? null
+            : value.prefix,
+          value.from.trim(),
+          value.to.trim(),
+          value.draft.trim(),
+        ]
+      : null;
+  return JSON.stringify([
+    names(pending.bulkNames, visible.bulkNames),
+    names(pending.unitNames, visible.unitNames),
+    pending.amenity.trim(),
+  ]);
 }
 
 export interface StayOfferingDraft {
@@ -160,6 +286,7 @@ export function parseStayOfferingDraftFields(
     sharedCapacity: raw.sharedCapacity,
     overnightOnly: raw.overnightOnly,
     media,
+    pending: parseStayPendingText(raw.pending),
   };
 }
 
