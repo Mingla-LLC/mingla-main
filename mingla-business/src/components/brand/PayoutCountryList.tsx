@@ -7,7 +7,7 @@
  * region, when supported) on top. Host copy never names a payment partner.
  */
 import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import {
   color,
@@ -18,6 +18,7 @@ import {
 import { BRAND_SETUP_COPY } from "./brandSetupCopy";
 // Text-only state: this list stays free of the icon (svg) runtime.
 import { CenteredState } from "../ui/CenteredState";
+import { CountryChoiceRow } from "./CountryChoiceRow";
 
 export {
   PAYOUT_COUNTRY_OPTIONS,
@@ -58,26 +59,19 @@ export const PayoutCountryList: React.FC<PayoutCountryListProps> = ({
 
   const renderRow = (o: PayoutCountryOption): React.ReactElement => {
     const isSel = o.country === selected;
+    // #4736 — the shared country row (paper / ink / tick when selected).
     return (
-      <Pressable
+      <CountryChoiceRow
         key={o.country}
-        ref={isSel ? selectedRowRef : undefined}
+        rowRef={isSel ? selectedRowRef : undefined}
         testID={`${testID}-row-${o.country}`}
-        accessibilityRole="radio"
-        accessibilityState={{ checked: isSel, disabled }}
-        accessibilityLabel={`${o.name}, ${o.currency}`}
+        lead={flagEmoji(o.country)}
+        name={o.name}
+        currency={o.currency}
+        selected={isSel}
         disabled={disabled}
         onPress={() => onSelect(o.country)}
-        // #4579 retest P3-4 — read-only (not the owner, or locked): the other
-        // rows are dimmed so a tap that does nothing is expected; the current
-        // country stays at full strength.
-        style={[styles.row, isSel && styles.rowSelected, disabled && !isSel && styles.rowDisabled]}
-      >
-        <Text style={styles.flag}>{flagEmoji(o.country)}</Text>
-        <Text style={styles.name} numberOfLines={2}>{o.name}</Text>
-        <Text style={styles.currency}>{o.currency}</Text>
-        <View style={[styles.radio, isSel && styles.radioOn]} />
-      </Pressable>
+      />
     );
   };
 
@@ -134,27 +128,5 @@ const styles = StyleSheet.create({
     backgroundColor: color.fill.inset,
     overflow: "hidden",
   },
-  row: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: space[4],
-    gap: space[2],
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.line,
-  },
-  rowSelected: { backgroundColor: color.fill.tabOn },
-  rowDisabled: { opacity: 0.45 },
-  flag: { fontSize: 20, width: 28 },
-  name: { flex: 1, fontSize: type.body.fontSize, color: color.text1 },
-  currency: { fontSize: type.small.fontSize, color: color.text3 },
-  radio: {
-    width: 20,
-    height: 20,
-    borderRadius: radius.full,
-    borderWidth: 2,
-    borderColor: color.lineStrong,
-  },
-  radioOn: { borderColor: color.paper, backgroundColor: color.paper },
   root: { flexGrow: 1 },
 });

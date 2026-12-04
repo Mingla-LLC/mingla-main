@@ -92,6 +92,12 @@ export interface BrandPaystackOnboardViewProps {
   hideIntro?: boolean;
   /** #4736 — keep "Choose a different country" even when the intro is hidden. */
   showChooseCountry?: boolean;
+  /**
+   * #4736 D2 — the parent (brand setup's Get paid step, GetPaidSheet) already
+   * took the Organiser Terms acceptance before showing this form, so this view
+   * does not ask a second time. Terms are accepted once, in one place.
+   */
+  termsHandledByParent?: boolean;
 }
 
 const ACCOUNT_LEN = 10;
@@ -110,6 +116,7 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
   focusFirstFieldSignal = 0,
   hideIntro = false,
   showChooseCountry = false,
+  termsHandledByParent = false,
 }) => {
   const isUpdate = mode === "update";
   const { isAuthReady, user } = useAuth();
@@ -123,7 +130,7 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
   const handleTosPassed = useCallback((): void => {
     setTosPassed(true);
   }, []);
-  const showBankForm = userId === null || tosPassed;
+  const showBankForm = userId === null || tosPassed || termsHandledByParent;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const safeArea = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
@@ -440,7 +447,7 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
     <GlassCard variant="elevated" padding={space[6]}>
       {/* #3645 PR11c — shared Organiser Terms door for every Paystack bank form
           site (BrandOnboardView, BrandBankConnectBody, BrandPaymentsView). */}
-      {userId !== null ? (
+      {userId !== null && !termsHandledByParent ? (
         <MinglaToSAcceptanceGate
           brandId={brandId}
           userId={userId}
