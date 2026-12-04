@@ -8,7 +8,7 @@
  * Copy never names the payment partner and never says "business".
  */
 import React, { useEffect, useState } from "react";
-import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import type { PayoutCountryChangeOutcome } from "../../services/brandSetupService";
@@ -106,8 +106,13 @@ export const ChangeBankCountrySheet: React.FC<ChangeBankCountrySheetProps> = ({
   );
 
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint="half" testID="change-bank-country-sheet">
-      <View style={styles.body}>
+    <Sheet visible={visible} onClose={onClose} snapPoint={0.85} testID="change-bank-country-sheet">
+      <ScrollView
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        testID="change-bank-country-scroll"
+      >
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
             {secureSetupT("countryChange.sheetTitle")}
@@ -180,13 +185,13 @@ export const ChangeBankCountrySheet: React.FC<ChangeBankCountrySheetProps> = ({
             testID="change-bank-country-keep"
           />
         </View>
-      </View>
+      </ScrollView>
     </Sheet>
   );
 };
 
 const styles = StyleSheet.create({
-  body: { paddingTop: space[2], paddingHorizontal: space[5], paddingBottom: 28, gap: space[4] },
+  body: { paddingTop: space[2], paddingHorizontal: space[5], paddingBottom: 48, gap: space[4] },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space[3] },
   title: {
     flex: 1,
