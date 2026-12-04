@@ -465,6 +465,8 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     whenMode: experience.whenMode,
     recurrenceRule: experience.recurrenceRule,
     timeZone: experience.timezone,
+    // issue #3281 — the booked start, on the experience's clock.
+    bookedStartIso: seedBookedStartAt,
   });
 
   return (

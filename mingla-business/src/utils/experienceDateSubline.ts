@@ -40,6 +40,12 @@ export interface ExperienceDateSublineInput {
   timezone?: string | null;
   /** Same as `timezone` (buyer checkout callers pass this spelling). */
   timeZone?: string | null;
+  /**
+   * issue #3281 — the start the buyer booked (checkout's `bookedStartAt`).
+   * Given and valid, the line names that day and time instead of the
+   * schedule ("Every day · Next: Thu 10 Dec" hid the picked time).
+   */
+  bookedStartIso?: string | null;
 }
 
 function formatDayLine(iso: string, timezone?: string | null): string {
@@ -125,6 +131,12 @@ export function formatExperienceDateSubline(
   }
 
   const tz = input.timezone ?? input.timeZone;
+  const booked = input.bookedStartIso ?? null;
+  if (booked !== null && Number.isFinite(new Date(booked).getTime())) {
+    const day = formatDayLine(booked, tz);
+    const time = formatTimeLine(booked, tz);
+    return `${head}${time.length > 0 ? `${day} · ${time}` : day}`.trim();
+  }
   if (input.whenMode === "single") {
     const earliest = earliestIso(validIsos) ?? validIsos[0];
     const day = formatDayLine(earliest, tz);

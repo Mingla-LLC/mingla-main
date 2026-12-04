@@ -50,6 +50,7 @@ import {
   priceFallbackDecimals,
 } from "@mingla/offering-rendering/priceDecimals";
 import { experienceRemainingChipText } from "@mingla/offering-rendering/experienceR3";
+import { experienceActiveUnitCents } from "@mingla/offering-rendering/experienceReserveModel";
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
 import { Icon } from "../ui/Icon";
 import { BOTTOM_NAV_CONTENT_HEIGHT } from "../../hooks/useAppLayout";
@@ -444,25 +445,12 @@ export const ExperienceReservePicker: React.FC<
     setParty((p) => Math.min(Math.max(1, p), partyMax));
   }, [partyMax]);
 
-  const activeUnitCents = useMemo((): number | null => {
-    if (
-      selectedOption !== null &&
-      typeof selectedOption.priceAllInCents === "number" &&
-      selectedOption.priceAllInCents > 0
-    ) {
-      return selectedOption.priceAllInCents;
-    }
-    if (
-      selectedOption !== null &&
-      typeof selectedOption.priceCents === "number" &&
-      selectedOption.priceCents > 0
-    ) {
-      return selectedOption.priceCents;
-    }
-    return typeof unitAllInCents === "number" && unitAllInCents > 0
-      ? unitAllInCents
-      : null;
-  }, [selectedOption, unitAllInCents]);
+  // issue #3281 — the shared rule: a chosen free option is 0 (never the
+  // page's paid fallback), so Kids beside Adult reads "Reserve · Free".
+  const activeUnitCents = useMemo(
+    (): number | null => experienceActiveUnitCents(selectedOption, unitAllInCents),
+    [selectedOption, unitAllInCents],
+  );
 
   const canConfirm =
     mode === "slots"
@@ -484,6 +472,7 @@ export const ExperienceReservePicker: React.FC<
     const code = (selectedOption?.currency ?? currency ?? "")
       .trim()
       .toUpperCase();
+    if (unit === 0) return "Reserve · Free";
     if (unit === null || code.length !== 3) return "Reserve →";
     const major = (unit * groupsOrPeople * blocks) / 100;
     try {
