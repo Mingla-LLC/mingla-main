@@ -30,6 +30,7 @@ import type {
   TicketQuoteNotice,
 } from "@mingla/offering-rendering/discountQuote";
 import { getVenueOrganicJourneyToken } from "./venueOrganicCaptureService";
+import { tablePickBody } from "@mingla/brand-rendering/venueFloor/guestTables";
 
 export interface VenueReservationBuyer {
   name: string;
@@ -58,6 +59,13 @@ export interface CreateVenueReservationInput {
   guestNotes?: string | null;
   discountCode?: string | null;
   quoteDigest?: string | null;
+  /**
+   * #3729 — the tables the guest picked (first chosen first; one table, a
+   * preset pair or a group). Sent only when present.
+   */
+  tableIds?: string[] | null;
+  /** #3729 — the seating area the guest chose ("Where would you like to sit?"). */
+  spaceId?: string | null;
 }
 
 export interface VenueReservationPreview {
@@ -192,6 +200,7 @@ export async function createVenueReservation(
         ...(input.guestNotes ? { guestNotes: input.guestNotes } : {}),
         discountCode: input.discountCode ?? null,
         quoteDigest: input.quoteDigest ?? null,
+        ...tablePickBody(input),
         organicJourneyToken: getVenueOrganicJourneyToken({
           brandId: input.brandId,
           venueId: input.venueId,
@@ -244,6 +253,7 @@ export async function previewVenueReservation(
         ...(input.occasion ? { occasion: input.occasion } : {}),
         ...(input.guestNotes ? { guestNotes: input.guestNotes } : {}),
         discountCode: input.discountCode ?? null,
+        ...tablePickBody(input),
       },
     },
   );

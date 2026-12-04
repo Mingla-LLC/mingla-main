@@ -24,9 +24,15 @@ export { VenueGroupsPane } from "../offers/VenueGroupsPane";
 export { VenueHirePane } from "../offers/VenueHirePane";
 export { VenueHourPane } from "../offers/VenueHourPane";
 export { VenuePlansPane } from "../offers/VenuePlansPane";
-export { VenueFloorPick } from "../offers/VenueFloorPick";
+// #3729 — the Host's floor (FloorMap) draws with the same renderer; it loads it from here.
+export { VenueFloorCanvas, VenueFloorLegend } from "@mingla/brand-rendering/venueFloor/VenueFloorCanvas";
+// #3729 — the group, money and choice rules the reservation bar reads once "Pick my table" opens.
+export { lostTables, lostTablesPrompt, pickMoneyLines, tableChoice } from "@mingla/brand-rendering/venueFloor/guestTables";
+// #3729 — the table refusal words load with the guest chunk, not in the eager bar.
+export { tableGuestErrorCopy } from "@mingla/brand-rendering/venueTableErrorCopy";
+export { GuestFloorPicker } from "@mingla/brand-rendering/venueFloor/GuestFloorPicker";
 export { GuestWaitlistForm } from "../offers/GuestWaitlistForm";
-export { fetchGuestSpacePlans, fetchGuestTables } from "../../../services/venueTableGuestService";
+export { fetchGuestTables } from "../../../services/venueTableGuestService";
 export { VisitBooking } from "../offers/VisitBooking";
 export { VisitMembership } from "../offers/VisitMembership";
 export { VisitWaitlist } from "../offers/VisitWaitlist";

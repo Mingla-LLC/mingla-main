@@ -22,7 +22,8 @@ import {
 import { ScrollView } from "../../../wrappers/SmartScrollView";
 import { Button } from "../../ui/Button";
 import { readWaitlistToken, saveWaitlistToken } from "./tablePendingReturn";
-import { dayWords, tableGuestErrorCopy, waitlistStateCopy } from "./tablePickModel";
+import { dayWords, waitlistStateCopy } from "./tablePickModel";
+import { waitlistGuestErrorCopy } from "./waitlistCopy";
 import { VenueClaimCard, parseVenueHandoff } from "./VenueAppHandoff";
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -122,7 +123,7 @@ export function VisitWaitlist({ waitlistId, safeTop, safeBottom }: VisitWaitlist
       setConfirmLeave(false);
     } catch (e) {
       const code = e instanceof GuestWaitlistError ? e.code : "waitlist_request_failed";
-      setLeaveError(tableGuestErrorCopy(code) ?? "We couldn't take you off. Try again.");
+      setLeaveError(waitlistGuestErrorCopy(code) ?? "We couldn't take you off. Try again.");
     } finally {
       setLeaving(false);
     }

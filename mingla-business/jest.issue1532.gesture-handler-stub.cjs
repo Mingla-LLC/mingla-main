@@ -38,6 +38,11 @@ const chain = () => {
     "blocksExternalGesture",
     "withTestId",
     "runOnJS",
+    // #3729 — the floor editor's lift and zoom gestures.
+    "activateAfterLongPress",
+    "minPointers",
+    "maxPointers",
+    "onChange",
   ]) {
     api[key] = () => api;
   }
@@ -48,6 +53,7 @@ module.exports = {
   __esModule: true,
   Gesture: {
     Pan: chain,
+    Pinch: chain,
     Tap: chain,
     Native: chain,
     Simultaneous: chain,

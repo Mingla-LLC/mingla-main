@@ -37,14 +37,16 @@ interface EngineSlotRow {
 export const venueAvailabilityKeys = {
   all: ["venueAvailability"] as const,
   // META-ORCH-1255(C): the engine is venue-keyed — the key carries venueId.
-  query: (venueId: string, date: string, partySize: number) =>
-    [...venueAvailabilityKeys.all, venueId, date, partySize] as const,
+  // #3729: a seating area narrows the times (null = anywhere).
+  query: (venueId: string, date: string, partySize: number, spaceId: string | null = null) =>
+    [...venueAvailabilityKeys.all, venueId, date, partySize, spaceId] as const,
 };
 
 async function fetchVenueSlots(
   venueId: string,
   date: string,
   partySize: number,
+  spaceId: string | null,
 ): Promise<VenueSlot[]> {
   // META-ORCH-1255(C): pass p_venue_id — the venue_listings row from the
   // reservable resolver's additive venue_id column. The legacy p_brand_id arm
@@ -55,6 +57,7 @@ async function fetchVenueSlots(
     p_venue_id: venueId,
     p_date: date,
     p_party_size: partySize,
+    ...(spaceId !== null ? { p_space_id: spaceId } : {}),
   });
   if (error !== null) throw error;
   const rows = (data ?? []) as EngineSlotRow[];
@@ -70,6 +73,7 @@ export function useVenueAvailability(
   venueId: string | null | undefined,
   date: string | null | undefined,
   partySize: number | null | undefined,
+  spaceId: string | null = null,
 ): UseQueryResult<VenueSlot[]> {
   const enabled =
     typeof venueId === "string" &&
@@ -84,9 +88,10 @@ export function useVenueAvailability(
       venueId ?? "none",
       date ?? "none",
       partySize ?? 0,
+      spaceId,
     ),
     queryFn: () =>
-      fetchVenueSlots(venueId as string, date as string, partySize as number),
+      fetchVenueSlots(venueId as string, date as string, partySize as number, spaceId),
     enabled,
     // Slots go stale fast — short window, refetch on focus.
     // ORCH-1148: the focus comment was aspirational — make it real so returning to

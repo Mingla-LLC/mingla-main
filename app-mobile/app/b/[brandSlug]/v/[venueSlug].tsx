@@ -85,6 +85,7 @@ import type {
 // #4490 Explorer W3 — the shared one-argument tab parser (every `?tab=` the
 // buyer web page accepts) and the plan row type for the Plans pane.
 import {
+  spacePlansFrom,
   venueTabFromParam,
   type VenueFeaturePlanView,
 } from "@mingla/brand-rendering/venueFeaturePage";
@@ -824,6 +825,12 @@ export default function ConsumerPublicVenueRoute(): React.ReactElement {
           venueName={venue.name}
           currency={venue.reservability.currency}
           countryCode={venue.countryCode}
+          // #4490 D-1 / #3729 — the venue's own party cap, its tables block
+          // (areas, Pick my table, the group cap), the rooms and its theme.
+          partyMax={features?.tables?.partyMax ?? null}
+          tables={features?.tables ?? null}
+          spacePlans={spacePlansFrom(features)}
+          palette={context.palette}
           onAvailabilityResultViewed={onAvailabilityResultViewed}
           onSlotSelected={onSlotSelected}
           onReservationFailed={onReservationFailed}
@@ -839,7 +846,7 @@ export default function ConsumerPublicVenueRoute(): React.ReactElement {
         />
       );
     },
-    [onAvailabilityResultViewed, onReservationFailed, onSlotSelected, venue],
+    [features, onAvailabilityResultViewed, onReservationFailed, onSlotSelected, venue],
   );
 
 

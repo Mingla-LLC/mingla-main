@@ -1,8 +1,9 @@
 /**
- * #4490 P5-2 — the floor plan's room (shape, landmarks, plan units) and a
- * table's default size, as pure data. Split from floorModel.ts (which
- * re-exports it) so the guest's seat map (VenueFloorPick) never loads the
- * Host floor editor's model.
+ * #4490 P5-2 / #3729 — the floor plan's room (shape, landmarks, plan units), a
+ * table's default size and where its chairs stand, as pure data. Moved from
+ * mingla-business (#3729) so the one floor renderer (VenueFloorCanvas) and
+ * every surface that draws a floor (public venue page, Explorer, the Host
+ * editor and live floor) read one owner.
  */
 
 export function normaliseRotation(deg: number): number {
@@ -119,33 +120,6 @@ function boxFrom(v: Record<string, unknown>): PlanBox | null {
   return { x, y, w, h, rotation: normaliseRotation(n("rotation") ?? 0) };
 }
 
-/** The room as it is saved inside `plan_shape` (the site plan's keys are kept). */
-export function roomPlanShape(existing: unknown, room: FloorRoom): Record<string, unknown> {
-  const base =
-    existing !== null && typeof existing === "object" && !Array.isArray(existing)
-      ? { ...(existing as Record<string, unknown>) }
-      : {};
-  // The server's space check needs x / y / w / h numbers. A space that is not
-  // on the site plan yet gets a zero-size box, which the site plan reads as
-  // "not on the plan" (`mapPlanShape`), so its own arranging is untouched.
-  for (const key of ["x", "y", "w", "h"] as const) {
-    if (typeof base[key] !== "number") base[key] = 0;
-  }
-  base.room = {
-    shape: room.shape,
-    landmarks: room.landmarks.map((l) => ({
-      id: l.id,
-      kind: l.kind,
-      x: round1(l.x),
-      y: round1(l.y),
-      w: round1(l.w),
-      h: round1(l.h),
-      rotation: l.rotation,
-    })),
-  };
-  return base;
-}
-
 // ---------------------------------------------------------------- tables
 
 /** The size a new table of this shape and seats starts at (plan units). */
@@ -168,4 +142,16 @@ export function defaultTableSize(shape: TableShape, seats: number): { w: number;
     default:
       return { w: Math.min(320, 60 + s * 15), h: s <= 2 ? 70 : 90 };
   }
+}
+
+/** The box a table really covers once rotated (axis-aligned bounds). */
+export function coveredBounds(p: PlanBox): { left: number; top: number; right: number; bottom: number } {
+  const rad = (normaliseRotation(p.rotation) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const w = p.w * cos + p.h * sin;
+  const h = p.w * sin + p.h * cos;
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h / 2;
+  return { left: cx - w / 2, top: cy - h / 2, right: cx + w / 2, bottom: cy + h / 2 };
 }
