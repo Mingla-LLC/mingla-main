@@ -1734,7 +1734,7 @@ function selfTest() {
     // #4523 — the in-repo calendar link must stay a local path, never a registry pin.
     ["publicPackage", '"@mingla/calendar-web": "file:../packages/calendar-web"', '"@mingla/calendar-web": "1.0.0"', "production dependency isolation"],
     ["cmsPackage", '"next": "16.4.6"', '"next": "15.5.0"', "next major must remain"],
-    ["cmsPackage", '"dompurify": "3.4.17"', '"dompurify": "3.4.16"', "DOMPurify override"],
+    ["cmsPackage", '"dompurify": "3.5.1"', '"dompurify": "3.4.16"', "DOMPurify override"],
     ["publicPackage", '"dompurify": "3.4.17"', '"dompurify": "3.4.16"', "DOMPurify override"],
     // [TEST-MOD-APPROVED #2829] W9r: the Mingla address line now lives in Addresses.
     ["businessAddresses", "Your website always keeps its Mingla address.", "Configure custom domain", "deferred domain UI"],
