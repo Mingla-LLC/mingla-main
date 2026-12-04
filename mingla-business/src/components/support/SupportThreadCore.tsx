@@ -28,7 +28,6 @@ import {
   Image,
   Platform,
   Pressable,
-  ScrollView as ManageScrollView,
   StyleSheet,
   Text,
   View,
@@ -105,28 +104,15 @@ import {
   listSupportHolderNames,
 } from "../../services/supportStaffService";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
-import { Sheet } from "../ui/Sheet";
 import { heldByWords, staffClaimBar, staffThreadReadOnly, takeOverTitle } from "./staffInboxClaim";
 import { createSupportDeliver, failedSupportDelivery, type SupportDeliver, type SupportOutboxPayload, type SupportThreadView } from "./supportSendRetry";
 import { SupportHandOffSheet } from "./SupportHandOffSheet";
+import { SupportManageSheet } from "./SupportManageSheet";
 import { supportQueueKeys } from "../../hooks/useSupportQueue";
 
 /** #4734 SC-15: where Back goes with no history: the Support tab for staff, Messages for hosts. */
 export const STAFF_SUPPORT_HOME = "/team?tab=support";
 export const HOST_SUPPORT_HOME = "/messages";
-
-const STATUS_CHOICES = [
-  ["open", "Open"],
-  ["pending", "Pending"],
-  ["resolved", "Resolved"],
-  ["closed", "Closed"],
-] as const;
-const PRIORITY_CHOICES = [
-  ["low", "Low"],
-  ["normal", "Normal"],
-  ["high", "High"],
-  ["urgent", "Urgent"],
-] as const;
 
 interface SupportThreadCoreProps {
   ticketId: string;
@@ -837,44 +823,26 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
       )}
       <SupportImageViewer url={viewerUrl} onClose={() => setViewerUrl(null)} />
       {staffMode && ticket !== null ? (
-        <Sheet visible={manageOpen} onClose={() => { handAfterManage.cancel(); setManageOpen(false); }} onDismissed={handAfterManage.onDismissed} snapPoint={0.75} testID="support-manage-sheet">
-          <ManageScrollView style={styles.manageScroll} contentContainerStyle={styles.manage} showsVerticalScrollIndicator={false} testID="support-manage-scroll">
-            <Text style={styles.manageTitle} accessibilityRole="header">Manage</Text>
-            <Text style={styles.manageLabel}>
-              {claimBar === "mine" ? "You have this" : claimBar === "claim" ? "Nobody has this yet" : heldByWords(data?.holderName)}
-            </Text>
-            <Text style={styles.manageLabel}>Status</Text>
-            <View style={styles.manageRow}>
-              {STATUS_CHOICES.map(([value, label]) => (
-                <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: ticket.status === value, disabled: manageBusy }} accessibilityLabel={`Status ${label}`}
-                  disabled={manageBusy} onPress={() => void changeStatus(value)} style={[styles.manageChip, ticket.status === value && styles.manageChipOn]} testID={`support-status-${value}`}>
-                  <Text style={styles.manageChipText}>{label}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.manageLabel}>Priority</Text>
-            <View style={styles.manageRow}>
-              {PRIORITY_CHOICES.map(([value, label]) => (
-                <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: ticket.priority === value, disabled: manageBusy }} accessibilityLabel={`Priority ${label}`}
-                  disabled={manageBusy} onPress={() => void changePriority(value)} style={[styles.manageChip, ticket.priority === value && styles.manageChipOn]} testID={`support-priority-${value}`}>
-                  <Text style={styles.manageChipText}>{label}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {claimBar === "claim" ? <Button label="Claim" variant="secondary" loading={claiming} onPress={() => void handleClaim()} /> : null}
-            {canHand ? (
-              <Button
-                label={t("chat.hand_title")}
-                variant="secondary"
-                onPress={() => {
-                  handAfterManage.request();
-                  setManageOpen(false);
-                }}
-                testID="support-manage-hand"
-              />
-            ) : null}
-          </ManageScrollView>
-        </Sheet>
+        <SupportManageSheet
+          visible={manageOpen}
+          onClose={() => { handAfterManage.cancel(); setManageOpen(false); }}
+          onDismissed={handAfterManage.onDismissed}
+          holderWords={claimBar === "mine" ? "You have this" : claimBar === "claim" ? "Nobody has this yet" : heldByWords(data?.holderName)}
+          status={ticket.status}
+          priority={ticket.priority}
+          manageBusy={manageBusy}
+          onChangeStatus={changeStatus}
+          onChangePriority={changePriority}
+          showClaim={claimBar === "claim"}
+          claiming={claiming}
+          onClaim={handleClaim}
+          canHand={canHand}
+          onHand={() => {
+            handAfterManage.request();
+            setManageOpen(false);
+          }}
+          handLabel={t("chat.hand_title")}
+        />
       ) : null}
       {canHand && ticket !== null ? (
         <SupportHandOffSheet visible={handOpen} ticketId={ticket.id} onClose={() => setHandOpen(false)} onSettled={handSettled} />
@@ -1055,14 +1023,6 @@ const styles = StyleSheet.create({
   },
   claimBar: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, backgroundColor: color.fill.tile },
   claimText: { flex: 1, color: color.text2, fontSize: 13, lineHeight: 18 },
-  manageScroll: { flex: 1 },
-  manage: { gap: space[3], padding: space[5], paddingBottom: space[7] },
-  manageTitle: { color: color.text1, fontSize: 17, fontWeight: "700" },
-  manageLabel: { color: color.text2, fontSize: 13, fontWeight: "600" },
-  manageRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  manageChip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: color.line, justifyContent: "center" },
-  manageChipOn: { backgroundColor: color.card3, borderColor: color.lineStrong },
-  manageChipText: { color: color.text1, fontSize: 13, fontWeight: "600" },
   closedBox: {
     paddingHorizontal: space[4],
     paddingTop: space[4],

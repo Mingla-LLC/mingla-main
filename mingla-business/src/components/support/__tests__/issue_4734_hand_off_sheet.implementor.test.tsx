@@ -161,7 +161,7 @@ describe("thread wiring (Manage and refresh)", () => {
 
   test("Manage offers Hand to a teammate only on a chat that is mine or nobody's, never a closed one", () => {
     expect(src).toContain('const canHand = staffMode && ticket !== null && ticket.status !== "closed" && (claimBar === "mine" || (data?.holderId ?? null) === null);');
-    expect(src).toContain('testID="support-manage-hand"');
+    expect(readFileSync(join(__dirname, "../SupportManageSheet.tsx"), "utf8")).toContain('testID="support-manage-hand"');
   });
 
   test("a hand-off closes the sheet with a toast and refreshes the queue and the thread; a failure keeps it open", () => {

@@ -86,6 +86,8 @@ describe("#4734 hand-off opens after Manage has gone", () => {
     const src = readFileSync(join(__dirname, "..", "SupportThreadCore.tsx"), "utf8");
     expect(src).toContain("onDismissed={handAfterManage.onDismissed}");
     expect(src).toContain("handAfterManage.request();");
+    expect(src).toMatch(/handAfterManage\.request\(\);\s*setManageOpen\(false\);/);
+    expect(src).toMatch(/<SupportManageSheet[\s\S]*?onDismissed=\{handAfterManage\.onDismissed\}/);
     expect(src).not.toMatch(/setManageOpen\(false\);\s*setHandOpen\(true\);/);
   });
 });
