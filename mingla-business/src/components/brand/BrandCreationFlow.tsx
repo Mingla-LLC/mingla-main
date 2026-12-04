@@ -760,7 +760,12 @@ const CountryStep: React.FC<{
               const { changeBrandPayoutCountry } = await import("../../services/brandSetupService");
               return changeBrandPayoutCountry(brandId, to);
             }}
-            onClose={() => setConfirmTo(null)}
+            onClose={() => {
+              // #4736 rework 7 (P3) — "Keep" also puts the list back on the
+              // saved country, not the pick the host decided against.
+              setConfirmTo(null);
+              setSelected(current);
+            }}
             onRefused={() => {
               setCountryRefused(true);
               setSelected(current);

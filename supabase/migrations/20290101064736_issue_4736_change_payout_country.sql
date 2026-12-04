@@ -30,15 +30,54 @@
 -- confirms the delete (and by the change RPC when it detaches). A row with it
 -- set is never reused, revived or polled.
 --
+-- #4736 rework 7 (device P1-A): the "deleted by us" proof is tied to the
+-- deleted ACCOUNT ID, not to the brand's one row. partner_deleted_account_id
+-- is stored beside partner_deleted_at, every reader requires it to equal the
+-- row's CURRENT stripe_account_id (issue_4736_sca_deleted_by_mingla here; the
+-- shared TS helper rowMarkedDeletedByMingla in edge functions), and a trigger
+-- clears both whenever a new stripe_account_id is written, so no path (the
+-- onboard upsert on brand_id included) can carry the mark onto a live account.
+--
 -- Rollback:
+--   DROP TRIGGER IF EXISTS issue_4736_sca_clear_stale_deleted_mark ON public.stripe_connect_accounts;
+--   DROP FUNCTION IF EXISTS public.issue_4736_tg_sca_clear_stale_deleted_mark();
+--   DROP FUNCTION IF EXISTS public.issue_4736_sca_deleted_by_mingla(public.stripe_connect_accounts);
 --   DROP FUNCTION IF EXISTS public.issue_4736_record_partner_account_deleted(uuid,text);
+--   ALTER TABLE public.stripe_connect_accounts DROP COLUMN IF EXISTS partner_deleted_account_id;
 --   ALTER TABLE public.stripe_connect_accounts DROP COLUMN IF EXISTS partner_deleted_at;
 --   DROP FUNCTION IF EXISTS public.issue_4736_change_payout_country_internal(uuid,uuid,text,text);
 --   DROP FUNCTION IF EXISTS public.issue_4736_payout_country_change_precheck(uuid,uuid,text);
 --   DROP FUNCTION IF EXISTS public.issue_4736_payout_country_refusal(uuid,uuid,text,text);
 
 ALTER TABLE public.stripe_connect_accounts
-  ADD COLUMN IF NOT EXISTS partner_deleted_at timestamptz;
+  ADD COLUMN IF NOT EXISTS partner_deleted_at timestamptz,
+  ADD COLUMN IF NOT EXISTS partner_deleted_account_id text;
+COMMENT ON COLUMN public.stripe_connect_accounts.partner_deleted_account_id IS
+  '#4736: the account id partner_deleted_at is about. The mark counts only while it equals stripe_account_id.';
+
+-- The one rule every SQL reader uses.
+CREATE OR REPLACE FUNCTION public.issue_4736_sca_deleted_by_mingla(p_row public.stripe_connect_accounts)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO 'public','pg_temp' AS $f$
+  SELECT p_row.partner_deleted_at IS NOT NULL
+     AND p_row.partner_deleted_account_id IS NOT NULL
+     AND p_row.partner_deleted_account_id = p_row.stripe_account_id;
+$f$;
+
+-- A new stripe_account_id on the row (onboard upsert on brand_id, any other
+-- writer) clears a mark that was about a different account.
+CREATE OR REPLACE FUNCTION public.issue_4736_tg_sca_clear_stale_deleted_mark()
+RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public','pg_temp' AS $f$
+BEGIN
+  IF NEW.partner_deleted_account_id IS DISTINCT FROM NEW.stripe_account_id THEN
+    NEW.partner_deleted_at := NULL;
+    NEW.partner_deleted_account_id := NULL;
+  END IF;
+  RETURN NEW;
+END $f$;
+DROP TRIGGER IF EXISTS issue_4736_sca_clear_stale_deleted_mark ON public.stripe_connect_accounts;
+CREATE TRIGGER issue_4736_sca_clear_stale_deleted_mark
+  BEFORE INSERT OR UPDATE ON public.stripe_connect_accounts
+  FOR EACH ROW EXECUTE FUNCTION public.issue_4736_tg_sca_clear_stale_deleted_mark();
 COMMENT ON COLUMN public.stripe_connect_accounts.partner_deleted_at IS
   '#4736: set when Mingla deleted this account at the payment partner (change_country). Local proof the account is gone: never reused, revived or polled.';
 
@@ -49,7 +88,9 @@ CREATE OR REPLACE FUNCTION public.issue_4736_record_partner_account_deleted(
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
 BEGIN
   UPDATE public.stripe_connect_accounts
-     SET partner_deleted_at = coalesce(partner_deleted_at, now()), updated_at = now()
+     SET partner_deleted_at = coalesce(partner_deleted_at, now()),
+         partner_deleted_account_id = p_stripe_account_id,
+         updated_at = now()
    WHERE brand_id = p_brand_id AND stripe_account_id = p_stripe_account_id;
   RETURN FOUND;
 END $f$;
@@ -96,13 +137,14 @@ GRANT EXECUTE ON FUNCTION public.issue_4736_payout_country_refusal(uuid,uuid,tex
 CREATE OR REPLACE FUNCTION public.issue_4736_payout_country_change_precheck(
   p_brand_id uuid, p_user_id uuid, p_country text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
-DECLARE v_reason text; v_account text; v_deleted timestamptz;
+DECLARE v_reason text; v_account text; v_deleted boolean;
 BEGIN
   v_reason := public.issue_4736_payout_country_refusal(p_brand_id, p_user_id, p_country, NULL);
-  SELECT stripe_account_id, partner_deleted_at INTO v_account, v_deleted FROM public.stripe_connect_accounts
-   WHERE brand_id=p_brand_id AND detached_at IS NULL;
+  SELECT s.stripe_account_id, public.issue_4736_sca_deleted_by_mingla(s) INTO v_account, v_deleted
+    FROM public.stripe_connect_accounts s
+   WHERE s.brand_id=p_brand_id AND s.detached_at IS NULL;
   RETURN jsonb_build_object('ok', v_reason IS NULL, 'reason', v_reason, 'attached_stripe_account_id', v_account,
-    'attached_partner_deleted', v_deleted IS NOT NULL);
+    'attached_partner_deleted', coalesce(v_deleted, false));
 END $f$;
 REVOKE ALL ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4736_payout_country_change_precheck(uuid,uuid,text) TO service_role;
@@ -125,7 +167,8 @@ BEGIN
     RAISE EXCEPTION 'payout_country_locked' USING ERRCODE='PT409', DETAIL=v_reason; END IF;
   IF v_sca.id IS NOT NULL THEN
     UPDATE public.stripe_connect_accounts
-       SET detached_at=now(), partner_deleted_at=coalesce(partner_deleted_at, now()), updated_at=now()
+       SET detached_at=now(), partner_deleted_at=coalesce(partner_deleted_at, now()),
+           partner_deleted_account_id=v_sca.stripe_account_id, updated_at=now()
      WHERE id=v_sca.id;
   END IF;
   UPDATE public.brands SET payments_setup_started_at=NULL WHERE id=p_brand_id;
@@ -135,6 +178,9 @@ END $f$;
 REVOKE ALL ON FUNCTION public.issue_4736_change_payout_country_internal(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4736_change_payout_country_internal(uuid,uuid,text,text) TO service_role;
 
+REVOKE ALL ON FUNCTION public.issue_4736_tg_sca_clear_stale_deleted_mark() FROM PUBLIC, anon, authenticated;
+COMMENT ON FUNCTION public.issue_4736_sca_deleted_by_mingla(public.stripe_connect_accounts) IS
+  '#4736: true only when partner_deleted_at is set AND partner_deleted_account_id is the row''s current stripe_account_id.';
 COMMENT ON FUNCTION public.issue_4736_record_partner_account_deleted(uuid,text) IS
   '#4736: records that Mingla deleted this account at the payment partner (stripe_connect_accounts.partner_deleted_at). Service role only.';
 COMMENT ON FUNCTION public.issue_4736_payout_country_refusal(uuid,uuid,text,text) IS

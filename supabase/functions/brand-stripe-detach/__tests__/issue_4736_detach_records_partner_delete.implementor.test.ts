@@ -86,7 +86,10 @@ const fakeClient = (auditRows: { action: string; before: unknown }[], partnerDel
       eq: () => q,
       in: () => q,
       limit: async () => ({ data: table === "audit_log" ? auditRows : [], error: null }),
-      maybeSingle: async () => ({ data: { partner_deleted_at: partnerDeletedAt }, error: null }),
+      maybeSingle: async () => ({
+        data: { stripe_account_id: "acct_test4736", partner_deleted_at: partnerDeletedAt, partner_deleted_account_id: partnerDeletedAt ? "acct_test4736" : null },
+        error: null,
+      }),
     };
     return q;
   },

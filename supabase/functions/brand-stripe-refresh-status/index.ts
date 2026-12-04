@@ -19,6 +19,7 @@
  * webhook delivery is delayed or in tests.
  */
 
+import { rowMarkedDeletedByMingla } from "../_shared/partnerAccountDeletion.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 // @ts-ignore — Deno ESM import
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -153,7 +154,7 @@ serve(async (req) => {
     // Read existing stripe_connect_accounts row
     const { data: scaRow, error: scaReadError } = await supabase
       .from("stripe_connect_accounts")
-      .select("stripe_account_id, charges_enabled, payouts_enabled, requirements, detached_at, country, default_currency, partner_deleted_at")
+      .select("stripe_account_id, charges_enabled, payouts_enabled, requirements, detached_at, country, default_currency, partner_deleted_at, partner_deleted_account_id")
       .eq("brand_id", brand_id)
       .maybeSingle();
     if (scaReadError) {
@@ -189,7 +190,10 @@ serve(async (req) => {
     // live first (brand-stripe-onboard). Polling it would only refresh a row
     // nothing reads and turn any outside deletion into 502 noise. The
     // derived status already reads detached as not connected.
-    if (scaRow.detached_at !== null || scaRow.partner_deleted_at) {
+    // rework 7 (P1-A): the mark counts only for THIS account
+    // (rowMarkedDeletedByMingla), so a new live account on the same row is
+    // always polled.
+    if (scaRow.detached_at !== null || rowMarkedDeletedByMingla(scaRow)) {
       const { data: storedStatus, error: storedError } = await supabase.rpc(
         "pg_derive_brand_stripe_status",
         { p_brand_id: brand_id },
@@ -203,7 +207,7 @@ serve(async (req) => {
         charges_enabled: false,
         payouts_enabled: false,
         requirements: scaRow.requirements ?? {},
-        detached_at: scaRow.detached_at ?? scaRow.partner_deleted_at,
+        detached_at: scaRow.detached_at ?? scaRow.partner_deleted_at ?? null,
         stripe_account_id: scaRow.stripe_account_id,
         country: scaRow.country ?? null,
         default_currency: scaRow.default_currency ?? null,

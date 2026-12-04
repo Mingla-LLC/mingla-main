@@ -17,6 +17,22 @@ export const PARTNER_DELETED_AUDIT_ACTION = "stripe_connect.partner_account_dele
 type Client = any;
 
 /**
+ * #4736 rework 7 (P1-A) — the ONE rule for the row mark: it counts only when
+ * it is about the row's CURRENT account. The brand has one row, reused for a
+ * new account on reconnect; a mark about the old, deleted account must never
+ * make the new, live one look deleted. (SQL twin: issue_4736_sca_deleted_by_mingla;
+ * a trigger also clears the mark whenever a new stripe_account_id is written.)
+ */
+export function rowMarkedDeletedByMingla(row: {
+  stripe_account_id?: string | null;
+  partner_deleted_at?: string | null;
+  partner_deleted_account_id?: string | null;
+} | null | undefined): boolean {
+  if (!row || !row.partner_deleted_at || !row.stripe_account_id) return false;
+  return row.partner_deleted_account_id === row.stripe_account_id;
+}
+
+/**
  * Main's disconnect (before #4736) wrote only "stripe_connect.detach_completed"
  * after a partner delete that did not throw. It counts as proof ONLY when the
  * row was attached at that moment (`before.detached_at` null): an entry with a
@@ -42,12 +58,12 @@ export async function wasDeletedByMingla(
 ): Promise<boolean> {
   const { data: row, error } = await supabase
     .from("stripe_connect_accounts")
-    .select("partner_deleted_at")
+    .select("stripe_account_id, partner_deleted_at, partner_deleted_account_id")
     .eq("brand_id", brandId)
     .eq("stripe_account_id", stripeAccountId)
     .maybeSingle();
   if (error) throw error;
-  if (row?.partner_deleted_at) return true;
+  if (rowMarkedDeletedByMingla(row)) return true;
   const { data: audit, error: auditError } = await supabase
     .from("audit_log")
     .select("action, before")

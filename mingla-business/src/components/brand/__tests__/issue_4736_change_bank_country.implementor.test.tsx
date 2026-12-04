@@ -81,13 +81,22 @@ describe("#4736 rework 5 — the answer belongs to the person asking, and the Ni
     expect(bankCountryChangeKeys.status("user-a", "brand-1")).not.toEqual(bankCountryChangeKeys.status("user-b", "brand-1"));
     expect(bankCountryChangeKeys.status("user-a", "brand-1").slice(0, 1)).toEqual([...bankCountryChangeKeys.all]);
   });
-  test("leaving the Nigeria form reroutes only on changeable or unknown; locked shows the lock; the question is asked there", () => {
+  test("leaving the Nigeria form on a phone: a lock shows the lock, anything else (incl. no answer) opens the sheet path", () => {
     const ROOT = path.resolve(__dirname, "../../../..");
     const onboard = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandOnboardView.tsx"), "utf8");
-    expect(onboard).toMatch(/countryChangeQuery\.data !== undefined && answer !== false\) \{\s*startNigeriaCountryChange\(\);/);
-    expect(onboard).toMatch(/bankCountryChange === "locked"\) \{\s*setNigeriaChangeLocked\(true\);/);
+    // rework 7 (P2-3): on a phone, only a lock stops the reroute; no answer
+    // yet never falls through to clear-provider (behaviour: N2-phone).
+    expect(onboard).toMatch(/countryChangeQuery\.data\?\.changeable === false && bankCountryChange === "locked"\) \{\s*setNigeriaChangeLocked\(true\);\s*return;\s*\}\s*startNigeriaCountryChange\(\);/);
     expect(onboard).toMatch(/\(paystackSelected \|\|/);
     expect(onboard).toMatch(/nigeriaChangeLocked \? <BankCountryLockedNote/);
+  });
+});
+
+describe("#4736 rework 7 — P3: Keep puts the list back on the saved country", () => {
+  test("the Country step's sheet close restores the saved selection", () => {
+    const ROOT = path.resolve(__dirname, "../../../..");
+    const flow = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandCreationFlow.tsx"), "utf8");
+    expect(flow).toMatch(/onClose=\{\(\) => \{[\s\S]{0,240}setConfirmTo\(null\);\s*setSelected\(current\);/);
   });
 });
 
@@ -229,7 +238,7 @@ describe("#4736 S4 — 3. wiring on the setup steps and Payments (phones only)",
   });
   test("Payments: Change opens the list, a different pick opens the sheet, a locked account shows the note", () => {
     expect(onboard).toMatch(/testID="onboard-change-country"/);
-    expect(onboard).toMatch(/if \(Platform\.OS === "web" \|\| !changingCountryRef\.current\) return false;[\s\S]*?setCountryChangeTo\(countryCode\);\s*return true;/);
+    expect(onboard).toMatch(/if \(Platform\.OS === "web" \|\| !changingCountryRef\.current\) return false;[\s\S]*?setCountryChangeTo\(countryCode\);[\s\S]{0,40}COUNTRY_LIST_CLOSE_MS\);\s*return true;/);
     expect(onboard).toMatch(/if \(interceptCountryChangeRef\.current\(countryCode\)\) return;/);
     expect(onboard).toMatch(/changeBrandPayoutCountry\(brand\.id, to\)/);
     expect(onboard).toMatch(/bankCountryChange === "locked" \? \(\s*<BankCountryLockedNote/);

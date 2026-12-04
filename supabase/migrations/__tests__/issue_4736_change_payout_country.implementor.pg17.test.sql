@@ -23,6 +23,10 @@
 --       issue_4736_record_partner_account_deleted sets partner_deleted_at, the
 --       pre-check reports it, the change RPC detaches with it set, and the
 --       round trip GB -> NG -> GB leaves no attached row to revive
+--   T13 (rework 7, device P1-A) the mark is about an ACCOUNT: writing a new
+--       stripe_account_id on the brand's row (the onboard upsert) clears it, a
+--       mark about another account never counts, and the pre-check then sees
+--       the new live account as attached and NOT deleted
 --
 -- FAILS-ON-REVERT: replay without 20290101064736 -> the function is missing and
 -- T1 stops; dropping any refusal in the function fails T7; dropping the
@@ -312,6 +316,33 @@ begin
     where stripe_account_id = 'acct_test4736d' and partner_deleted_at is not null and detached_at is not null));
   perform pg_temp.expect('T12 the change RPC records its own detach too (T9 account)', exists (select 1 from public.stripe_connect_accounts
     where stripe_account_id = 'acct_test4736c' and partner_deleted_at is not null and detached_at is not null));
+end $t$;
+
+-- ── T13 a new account on the same row clears the old mark ──────────────────
+do $t$
+declare v jsonb; r public.stripe_connect_accounts%rowtype;
+begin
+  -- Brand d is on GB with no attached row (T12). Onboarding writes a new
+  -- live account onto the brand's one row (upsert on brand_id).
+  update public.stripe_connect_accounts
+     set stripe_account_id = 'acct_test4736d_new', detached_at = null, country = 'GB'
+   where brand_id = '47360000-0000-4000-b000-000000000004';
+  select * into r from public.stripe_connect_accounts where brand_id = '47360000-0000-4000-b000-000000000004';
+  perform pg_temp.expect('T13 the new account carries no deleted mark',
+    r.partner_deleted_at is null and r.partner_deleted_account_id is null, concat_ws('/', r.partner_deleted_at, r.partner_deleted_account_id));
+  perform pg_temp.expect('T13 the SQL rule says not deleted', not public.issue_4736_sca_deleted_by_mingla(r));
+  update public.brands set payout_country = 'GB' where id = '47360000-0000-4000-b000-000000000004' and payout_country is distinct from 'GB';
+  v := public.issue_4736_payout_country_change_precheck('47360000-0000-4000-b000-000000000004', pg_temp.uid('owner'), 'IE');
+  perform pg_temp.expect('T13 the pre-check sees the live account, not a deleted one',
+    v->>'attached_stripe_account_id' = 'acct_test4736d_new' and (v->>'attached_partner_deleted')::boolean = false, v::text);
+  -- A mark about another account never counts (belt and braces beside the trigger).
+  r.partner_deleted_at := now(); r.partner_deleted_account_id := 'acct_someone_else';
+  perform pg_temp.expect('T13 a mark about another account does not count', not public.issue_4736_sca_deleted_by_mingla(r));
+  -- Recording a delete of THIS account does count.
+  perform public.issue_4736_record_partner_account_deleted('47360000-0000-4000-b000-000000000004', 'acct_test4736d_new');
+  select * into r from public.stripe_connect_accounts where brand_id = '47360000-0000-4000-b000-000000000004';
+  perform pg_temp.expect('T13 recording this account marks it', public.issue_4736_sca_deleted_by_mingla(r)
+    and r.partner_deleted_account_id = 'acct_test4736d_new');
 end $t$;
 
 rollback;

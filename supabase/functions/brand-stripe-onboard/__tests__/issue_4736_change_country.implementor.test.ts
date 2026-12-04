@@ -12,7 +12,7 @@
 import { assert, assertEquals } from "https://deno.land/std@0.190.0/testing/asserts.ts";
 
 import { decideSameCountryReuse } from "../reuseDecision.ts";
-import { wasDeletedByMingla } from "../../_shared/partnerAccountDeletion.ts";
+import { rowMarkedDeletedByMingla, wasDeletedByMingla } from "../../_shared/partnerAccountDeletion.ts";
 import {
   changePayoutCountry,
   type ChangeCountryDeps,
@@ -347,7 +347,7 @@ Deno.test("rework 5 wiring: onboarding decides same-country reuse through decide
   assert(onboard.includes('reusable = decision === "reuse";'));
   assert(!onboard.includes("if (wasDetached || existingSca.partner_deleted_at) {"), "a detached row alone must not block revival");
   const refresh = await Deno.readTextFile(new URL("../../brand-stripe-refresh-status/index.ts", import.meta.url));
-  const skip = refresh.indexOf("if (scaRow.detached_at !== null || scaRow.partner_deleted_at) {");
+  const skip = refresh.indexOf("if (scaRow.detached_at !== null || rowMarkedDeletedByMingla(scaRow)) {");
   const retrieve = refresh.indexOf("account = await stripe.accounts.retrieve(");
   assert(skip > -1 && retrieve > skip, "refresh-status answers detached/deleted rows before any partner read");
 });
@@ -358,7 +358,7 @@ const accountInvalid = () => Object.assign(new Error("does not have access to ac
 Deno.test("rework 5 BLOCKER: disconnect refused by the partner (account still live), then same-country reconnect revives the SAME account", async () => {
   const decision = await decideSameCountryReuse({
     detached: true,
-    partnerDeletedAt: null,
+    markedDeleted: false,
     deletedByUs: async () => false,
     retrieve: async () => ({ id: "acct_test4736live", details_submitted: true, charges_enabled: true, payouts_enabled: true }),
   });
@@ -368,8 +368,8 @@ Deno.test("rework 5 BLOCKER: disconnect refused by the partner (account still li
 Deno.test("rework 5: disconnect confirmed deleted (recorded by us), then reconnect creates a NEW account — no partner read needed", async () => {
   let reads = 0;
   for (const proof of [
-    { partnerDeletedAt: "2026-12-03T00:00:00Z", deletedByUs: async () => false },
-    { partnerDeletedAt: null, deletedByUs: async () => true },
+    { markedDeleted: true, deletedByUs: async () => false },
+    { markedDeleted: false, deletedByUs: async () => true },
   ]) {
     const decision = await decideSameCountryReuse({
       detached: true,
@@ -384,21 +384,21 @@ Deno.test("rework 5: disconnect confirmed deleted (recorded by us), then reconne
 Deno.test("rework 5: a detached account we did NOT delete with a bare account_invalid is unknown (502), never a silent new account", async () => {
   const detached = await decideSameCountryReuse({
     detached: true,
-    partnerDeletedAt: null,
+    markedDeleted: false,
     deletedByUs: async () => false,
     retrieve: async () => { throw accountInvalid(); },
   });
   assertEquals(detached, "unknown");
   const attached = await decideSameCountryReuse({
     detached: false,
-    partnerDeletedAt: null,
+    markedDeleted: false,
     deletedByUs: async () => false,
     retrieve: async () => { throw accountInvalid(); },
   });
   assertEquals(attached, "reuse", "attached + unknown keeps the account, as before #4736");
   const gone = await decideSameCountryReuse({
     detached: true,
-    partnerDeletedAt: null,
+    markedDeleted: false,
     deletedByUs: async () => false,
     retrieve: async () => { throw Object.assign(new Error("No such account"), { code: "resource_missing" }); },
   });
@@ -421,16 +421,79 @@ Deno.test("pass 6: main's legacy detach_completed (attached at the time) counts 
   const live = async () => ({ id: "acct_test4736", details_submitted: true, charges_enabled: true });
   const deleted = await decideSameCountryReuse({
     detached: true,
-    partnerDeletedAt: null,
+    markedDeleted: false,
     deletedByUs: () => wasDeletedByMingla(fake({ detached_at: null }), "b", "acct_test4736"),
     retrieve: live,
   });
   assertEquals(deleted, "create_new");
   const noOp = await decideSameCountryReuse({
     detached: true,
-    partnerDeletedAt: null,
+    markedDeleted: false,
     deletedByUs: () => wasDeletedByMingla(fake({ detached_at: "2026-11-30T10:00:00Z" }), "b", "acct_test4736"),
     retrieve: live,
   });
   assertEquals(noOp, "reuse");
+});
+
+// ── rework 7 (device P1-A): the mark is about an ACCOUNT, not the row ──────
+Deno.test("rework 7 P1-A: a mark left over from the deleted account never makes the new live account look deleted", () => {
+  const stale = { stripe_account_id: "acct_new_live", partner_deleted_at: "2026-12-04T00:45:20Z", partner_deleted_account_id: "acct_old_deleted" };
+  assertEquals(rowMarkedDeletedByMingla(stale), false);
+  assertEquals(rowMarkedDeletedByMingla({ ...stale, partner_deleted_account_id: null }), false, "a mark with no account id proves nothing");
+  assertEquals(rowMarkedDeletedByMingla({ ...stale, partner_deleted_account_id: "acct_new_live" }), true);
+  assertEquals(rowMarkedDeletedByMingla(null), false);
+});
+
+Deno.test("rework 7 P1-A: after GB->NG->GB, a later GB->IE on the NEW live account runs the live checks and DELETES it", async () => {
+  // The row now holds the new live account; the old mark (if any survived) is about the old id.
+  const staleRowClient = {
+    from: (table: string) => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        in: () => q,
+        limit: async () => ({ data: table === "audit_log" ? [] : [], error: null }),
+        maybeSingle: async () => ({
+          data: { stripe_account_id: "acct_new_live", partner_deleted_at: "2026-12-04T00:45:20Z", partner_deleted_account_id: "acct_old_deleted" },
+          error: null,
+        }),
+      };
+      return q;
+    },
+  };
+  const calls: Calls = [];
+  const r = await changePayoutCountry(
+    deps({
+      precheck: async (c) => {
+        calls.push(`precheck:${c}`);
+        return { ok: true, reason: null, attached_stripe_account_id: "acct_new_live", attached_partner_deleted: false };
+      },
+      deletedByUs: (id) => wasDeletedByMingla(staleRowClient, "b", id),
+    }, calls),
+    { country: "IE" },
+  );
+  assertEquals(r.status, 200);
+  assertEquals(calls.slice(0, 4), ["precheck:IE", "retrieve", "money", "delete:acct_new_live"]);
+});
+
+Deno.test("rework 7 P1-A: after a confirmed-delete disconnect, the reconnect's new account is treated as live (reuse decision reads the id-tied mark)", async () => {
+  const decision = await decideSameCountryReuse({
+    detached: false,
+    markedDeleted: rowMarkedDeletedByMingla({ stripe_account_id: "acct_new_live", partner_deleted_at: "2026-12-04T00:50:00Z", partner_deleted_account_id: "acct_old_deleted" }),
+    deletedByUs: async () => false,
+    retrieve: async () => ({ id: "acct_new_live", details_submitted: false }),
+  });
+  assertEquals(decision, "reuse");
+});
+
+Deno.test("rework 7 P1-A wiring: every reader goes through rowMarkedDeletedByMingla", async () => {
+  const onboard = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
+  const refresh = await Deno.readTextFile(new URL("../../brand-stripe-refresh-status/index.ts", import.meta.url));
+  const shared = await Deno.readTextFile(new URL("../../_shared/partnerAccountDeletion.ts", import.meta.url));
+  assert(onboard.includes("markedDeleted: rowMarkedDeletedByMingla(existingSca),"));
+  assert(onboard.includes("existingSca.detached_at !== null || rowMarkedDeletedByMingla(existingSca)"));
+  assert(!/existingSca\.partner_deleted_at\)/.test(onboard));
+  assert(refresh.includes("if (scaRow.detached_at !== null || rowMarkedDeletedByMingla(scaRow)) {"));
+  assert(!/scaRow\.partner_deleted_at\)/.test(refresh));
+  assert(shared.includes("if (rowMarkedDeletedByMingla(row)) return true;"));
 });

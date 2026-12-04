@@ -31,7 +31,7 @@ import {
   changePayoutCountry,
   countryChangeStatus,
 } from "./changeCountry.ts";
-import { wasDeletedByMingla } from "../_shared/partnerAccountDeletion.ts";
+import { rowMarkedDeletedByMingla, wasDeletedByMingla } from "../_shared/partnerAccountDeletion.ts";
 import { decideSameCountryReuse, type SameCountryReuse } from "./reuseDecision.ts";
 import { stripeDetach, stripeRefreshStatus } from "../_shared/stripe.ts";
 import {
@@ -170,6 +170,7 @@ interface ExistingScaRow {
   requirements: Record<string, unknown> | null;
   /** #4736 rework 4 — Mingla deleted this account at the partner. */
   partner_deleted_at?: string | null;
+  partner_deleted_account_id?: string | null;
 }
 
 interface BrandRow {
@@ -557,7 +558,7 @@ export const handler = async (req: Request): Promise<Response> => {
     const { data: existingSca, error: scaReadError } = await supabase
       .from("stripe_connect_accounts")
       .select(
-        "id, stripe_account_id, detached_at, country, default_currency, charges_enabled, payouts_enabled, requirements, partner_deleted_at",
+        "id, stripe_account_id, detached_at, country, default_currency, charges_enabled, payouts_enabled, requirements, partner_deleted_at, partner_deleted_account_id",
       )
       .eq("brand_id", brand_id)
       .maybeSingle<ExistingScaRow>();
@@ -924,7 +925,7 @@ export const handler = async (req: Request): Promise<Response> => {
         try {
           decision = await decideSameCountryReuse({
             detached: existingSca.detached_at !== null && existingSca.detached_at !== undefined,
-            partnerDeletedAt: existingSca.partner_deleted_at,
+            markedDeleted: rowMarkedDeletedByMingla(existingSca),
             deletedByUs: () => wasDeletedByMingla(supabase, brand_id, existingSca.stripe_account_id as string),
             retrieve: () => retrieveStripeAccountState(existingSca.stripe_account_id as string),
           });
@@ -988,7 +989,7 @@ export const handler = async (req: Request): Promise<Response> => {
             after: { detached_at: null },
           });
         }
-      } else if (existingSca.detached_at !== null || existingSca.partner_deleted_at) {
+      } else if (existingSca.detached_at !== null || rowMarkedDeletedByMingla(existingSca)) {
         // #4736 rework 4 — detached, or deleted by Mingla at the partner: a new account.
         try {
           const created = await createAndPersistStripeAccount(

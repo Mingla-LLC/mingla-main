@@ -206,6 +206,8 @@ import {
 import { useNetInfoSafe } from "../../lib/netinfoSafe";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
+/** #4736 — the country list's sheet close (240 ms) plus margin. */
+export const COUNTRY_LIST_CLOSE_MS = 400;
 
 /** #4736 — what the phone shows instead of a browser. */
 interface SecureSetupFailure {
@@ -547,10 +549,25 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     void countryCode;
     return false;
   });
+  // #4736 rework 7 — the pick arrives while the country list's own sheet is
+  // still closing. On iOS a second modal presented during that dismissal never
+  // shows, so the pick looked ignored (the country stayed). The confirm sheet
+  // opens once the list has closed.
+  const pendingSheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => (): void => {
+      if (pendingSheetTimer.current !== null) clearTimeout(pendingSheetTimer.current);
+    },
+    [],
+  );
   interceptCountryChangeRef.current = (countryCode: string): boolean => {
     if (Platform.OS === "web" || !changingCountryRef.current) return false;
     if (savedPayoutCountry === null || countryCode === savedPayoutCountry) return false;
-    setCountryChangeTo(countryCode);
+    if (pendingSheetTimer.current !== null) clearTimeout(pendingSheetTimer.current);
+    pendingSheetTimer.current = setTimeout(() => {
+      pendingSheetTimer.current = null;
+      setCountryChangeTo(countryCode);
+    }, COUNTRY_LIST_CLOSE_MS);
     return true;
   };
   const handleCountryChange = useCallback((countryCode: string): void => {
@@ -1338,16 +1355,17 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     const chooseDifferentCountry = (): void => {
       if (railSwitchInFlightRef.current) return;
       setErrorMessage(null);
-      // #4736 rework 5 — reroute only when the server said changeable (true)
-      // or could not check (null); a lock shows the locked note instead, and
-      // no answer yet keeps the existing clear-provider path.
-      const answer = countryChangeQuery.data?.changeable;
-      if (Platform.OS !== "web" && countryChangeQuery.data !== undefined && answer !== false) {
+      // #4736 rework 7 (P2-3) — on a phone this NEVER falls through to the
+      // clear-provider path. A lock (the server said false) shows the locked
+      // note; anything else — changeable, could not check, or no answer yet —
+      // opens the list in change mode, so the confirm sheet appears and the
+      // server decides at change_country.
+      if (Platform.OS !== "web") {
+        if (countryChangeQuery.data?.changeable === false && bankCountryChange === "locked") {
+          setNigeriaChangeLocked(true);
+          return;
+        }
         startNigeriaCountryChange();
-        return;
-      }
-      if (Platform.OS !== "web" && bankCountryChange === "locked") {
-        setNigeriaChangeLocked(true);
         return;
       }
       railSwitchInFlightRef.current = true;

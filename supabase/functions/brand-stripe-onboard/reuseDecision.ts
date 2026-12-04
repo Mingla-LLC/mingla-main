@@ -18,11 +18,12 @@ export type SameCountryReuse = "reuse" | "create_new" | "unknown";
 
 export async function decideSameCountryReuse(input: {
   detached: boolean;
-  partnerDeletedAt: string | null | undefined;
+  /** rowMarkedDeletedByMingla(row): the mark is about THIS account (rework 7). */
+  markedDeleted: boolean;
   deletedByUs: () => Promise<boolean>;
   retrieve: () => Promise<unknown>;
 }): Promise<SameCountryReuse> {
-  if (input.partnerDeletedAt) return "create_new";
+  if (input.markedDeleted) return "create_new";
   if (await input.deletedByUs()) return "create_new";
   try {
     return isGoneStripeAccount(await input.retrieve()) ? "create_new" : "reuse";
