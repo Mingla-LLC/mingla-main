@@ -97,7 +97,7 @@ test("out-of-order independent create results never leak failure into a free res
     const pending = run(input);
     expect(await run({ ...input, venueId: "other-venue" })).toEqual({ outcome: "succeeded", reservationId: "free-independent" });
     release(refusal({ error: code }));
-    expect(await pending).toEqual({ outcome: "failed", message: advice });
+    expect(await pending).toEqual({ outcome: "failed", message: advice, code }); // #3729: failed results now carry the server error code
     expect(mockInvoke).toHaveBeenCalledTimes(2);
     expect(mockInvalidate).toHaveBeenCalledTimes(1);
     expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["myReservations", "tester-3387"] });
@@ -110,7 +110,7 @@ test("manual retry after refusal still obeys the server fee and completes only a
   mockInvoke.mockResolvedValueOnce(refusal({ message: code })).mockResolvedValueOnce(fee)
     .mockResolvedValueOnce(result({ status: "completed", reservationId: "paid-retry" }));
   await withHook(async run => {
-    expect(await run(input)).toEqual({ outcome: "failed", message: advice });
+    expect(await run(input)).toEqual({ outcome: "failed", message: advice, code }); // #3729: failed results now carry the server error code
     expect(mockInit).not.toHaveBeenCalled();
     expect(mockInvalidate).not.toHaveBeenCalled();
     expect(await run({ ...input, partySize: 2 })).toEqual({ outcome: "succeeded", reservationId: "paid-retry" });
@@ -125,7 +125,7 @@ test("manual retry after refusal still obeys the server fee and completes only a
 test("decoder precedence preserves unknown error even when a competing message contains the deposit code", async () => {
   mockInvoke.mockResolvedValue(refusal({ error: "slot_unavailable", message: code }));
   await withHook(async run => {
-    expect(await run(input)).toEqual({ outcome: "failed", message: "slot_unavailable" });
+    expect(await run(input)).toEqual({ outcome: "failed", message: "slot_unavailable", code: "slot_unavailable" }); // #3729: failed results now carry the server error code
     expect(mockInvoke).toHaveBeenCalledTimes(1);
     expect(mockInit).not.toHaveBeenCalled();
     expect(mockInvalidate).not.toHaveBeenCalled();

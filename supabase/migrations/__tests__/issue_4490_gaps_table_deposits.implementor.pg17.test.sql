@@ -1,8 +1,8 @@
 -- #4490 spec 07 B (table deposit modes; 20281203304490): PostgreSQL 17 proof.
 --
--- MINGLA-INVARIANT: I-4490-TABLE-HOLD-SERVER-TRUTH | issue #4490 | a table hold is computed from the table's one valid deposit mode by database helpers; joined tables take the maximum, never the sum, and an unpaid reservation cannot consume a table with a positive hold.
+-- MINGLA-INVARIANT: I-4490-TABLE-HOLD-SERVER-TRUTH | issue #4490 | a table hold is computed from the table's one valid deposit mode by database helpers; joined tables (#3729: any table group) add their flat and share holds and count the highest per-guest rate x party once, and an unpaid reservation cannot consume a table with a positive hold.
 --
--- FAILS-ON-REVERT: changing the joined wrapper from max to sum makes T-4 fail;
+-- FAILS-ON-REVERT: changing the joined wrapper back to max (pre-#3729) makes T-4 fail;
 -- restoring the writer's old hold_minor_per_guest gate makes T-7 fail for a
 -- per-table hold; removing the legacy mapping makes T-6 fail.
 \set ON_ERROR_STOP on
@@ -234,7 +234,7 @@ BEGIN
 END
 $t3$;
 
--- T-4: joined tables take max, not sum; mixed modes never pretend per-guest.
+-- T-4 (#3729 rule 4): a per-guest hold counts once, flat holds add; mixed modes never pretend per-guest.
 SELECT public.t4490b_reset();
 DO $t4$
 DECLARE
@@ -243,17 +243,17 @@ BEGIN
   PERFORM public.t4490b_ok(
     public.issue_4490_table_hold_minor_for(
       ARRAY[public.t4490b_id('per_guest'), public.t4490b_id('per_table')], 4
-    ) = 2000,
-    'T-4a a joined pair takes the larger hold, never the sum'
+    ) = 3600,
+    'T-4a a joined pair adds the per-guest hold (500 x 4) and the flat hold (1600)'
   );
   v_terms := public.issue_4490_table_pick_terms(
     '44903100-0000-4000-9000-0000000000a1',
     ARRAY[public.t4490b_id('per_guest'), public.t4490b_id('per_table')], 4
   );
   PERFORM public.t4490b_ok(
-    (v_terms->>'holdMinor')::bigint = 2000
+    (v_terms->>'holdMinor')::bigint = 3600
       AND v_terms->'holdPerGuestMinor' = 'null'::jsonb
-      AND v_terms->>'holdBasis' = 'per_guest',
+      AND v_terms->>'holdBasis' = 'mixed',
     'T-4b mixed modes return the total and its winning basis, not a false per-guest rate'
   );
 END

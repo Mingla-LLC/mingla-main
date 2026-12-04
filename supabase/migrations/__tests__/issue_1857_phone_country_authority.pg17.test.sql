@@ -113,7 +113,10 @@ BEGIN
     -- [TEST-MOD-APPROVED #4490] spec 07 B (20281203304490) last-writes the same
     -- signature so every positive table hold (not only per-guest holds) requires
     -- payment. Phone-country validation, SECURITY DEFINER and grants are unchanged.
-    ('public.pg_create_guest_reservation(uuid,timestamp with time zone,integer,text,text,uuid,text,text,text,integer,character,text,text,text,text,text,text,text,uuid[],uuid)', '2ee2090a42f7c9787b15c403be591484'),
+    -- [TEST-MOD-APPROVED #3729] 20290101093729 last-writes the guest writer: a
+    -- time that only a table group can seat needs the guest's table pick
+    -- (table_pick_required). Phone-country validation and grants are unchanged.
+    ('public.pg_create_guest_reservation(uuid,timestamp with time zone,integer,text,text,uuid,text,text,text,integer,character,text,text,text,text,text,text,text,uuid[],uuid)', '6e85508d938e0674e76f46ee17dbd60c'),
     ('public.pg_finalize_guest_reservation(uuid,text)', '277c7c86ee9d901dbbddf1c3991727f0'),
     -- 20270327001773_issue_1773_reservation_stay_ingest.sql is the legitimate current last writer of these two definitions.
     ('public.biz_resolve_brand_person_source(uuid,uuid,text,uuid,uuid,uuid,text,text,timestamp with time zone)', 'eddd993b656af66cd75f588a5df64b5f'),

@@ -7,11 +7,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 
+import { warmFloorChunk } from "./warmFloorChunk";
 import { FloorMap, type FloorMapTable } from "../features/floor/FloorMap";
-import { VenueFloorPick } from "../offers/VenueFloorPick";
-import type { GuestTableOption } from "../../../services/venueTableGuestService";
+import { GuestFloorPicker } from "@mingla/brand-rendering/venueFloor/GuestFloorPicker";
+import type { GuestTableOption } from "@mingla/brand-rendering/venueFloor/guestTables";
+
+beforeAll(warmFloorChunk);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,6 +59,7 @@ describe("Host floor map", () => {
     });
     expect(String(tree.root.findByProps({ testID: "floor-table-b" }).props.accessibilityLabel)).toMatch(/arrow buttons/);
     expect(String(tree.root.findByProps({ testID: "floor-landmark-l" }).props.accessibilityLabel)).toMatch(/^Bar/);
+    // #3729 — the label says how to move it without a gesture.
   });
 });
 
@@ -88,29 +92,32 @@ describe("Guest seat map", () => {
     primaryText: "p",
     secondaryText: "s",
     tertiaryText: "t",
-  } as unknown as Parameters<typeof VenueFloorPick>[0]["palette"];
+  } as unknown as Parameters<typeof GuestFloorPicker>[0]["palette"];
   it("labels free and taken tables in words; a taken one can't be picked", () => {
     const onSelect = jest.fn();
     let tree!: Renderer;
     act(() => {
       tree = TestRenderer.create(
-        <VenueFloorPick
+        <GuestFloorPicker
           palette={palette}
           options={[base, { ...base, tableIds: ["t2"], names: ["B4"], status: "taken" }]}
           spacePlans={{}}
-          selectedKey={null}
-          onSelect={onSelect}
-          money={(m) => `N${m / 100}`}
+          chosenIds={[]}
+          onChange={onSelect}
+          party={4}
+          money={(m: number) => `N${m / 100}`}
+          testID="venue-floor-pick"
         />,
       );
     });
-    const free = tree.root.findByProps({ testID: "venue-floor-pick-row-t1" });
-    const taken = tree.root.findByProps({ testID: "venue-floor-pick-row-t2" });
+    const free = tree.root.findByProps({ testID: "venue-floor-pick-list-row-t1" });
+    const taken = tree.root.findByProps({ testID: "venue-floor-pick-list-row-t2" });
     expect(String(free.props.accessibilityLabel)).toBe("B3, seats 4, free, N5000 a guest to hold it");
     expect(String(taken.props.accessibilityLabel)).toContain("taken at this time");
     expect(taken.props.disabled).toBe(true);
     act(() => (free.props.onPress as () => void)());
     expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(["t1"]);
   });
 });
 
@@ -123,7 +130,9 @@ describe("tokens only", () => {
     "features/floor/TableForm.tsx",
     "features/floor/VenueTablesInSpaces.tsx",
     "features/offers/HourEditor.tsx",
-    "offers/VenueFloorPick.tsx",
+    "../../../../packages/brand-rendering/venueFloor/VenueFloorCanvas.tsx",
+    "../../../../packages/brand-rendering/venueFloor/VenueFloorList.tsx",
+    "../../../../packages/brand-rendering/venueFloor/GuestFloorPicker.tsx",
     "offers/GuestWaitlistForm.tsx",
     "offers/VisitWaitlist.tsx",
     "offers/VenueHourPane.tsx",

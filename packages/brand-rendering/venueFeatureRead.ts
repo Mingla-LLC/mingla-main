@@ -124,10 +124,21 @@ export interface VenueFeatureSpaceView {
   setting: "indoor" | "covered" | "outdoor";
   capacityStanding: number | null;
   capacitySeated: number | null;
+  /**
+   * #3729 — the space's raw `plan_shape` (its floor's room lives in `.room`,
+   * read by `parseRoom`), so the table picker needs no second page read.
+   */
+  planShape?: unknown;
 }
 
 export interface VenueFeatureTablesView {
+  /** The biggest party one table or preset pair seats. */
   partyMax: number | null;
+  /**
+   * #3729 (D-8) — with Pick a table on, the biggest party a guest can book
+   * online by picking a group of tables (null: picking off / old server).
+   */
+  groupPartyMax?: number | null;
   pickATable: boolean | null;
   holdFromMinor: number | null;
   minSpendFromMinor: number | null;
@@ -403,8 +414,21 @@ const parseSpace = (raw: unknown): VenueFeatureSpaceView | null => {
     setting,
     capacityStanding: asInt(raw.capacityStanding),
     capacitySeated: asInt(raw.capacitySeated),
+    planShape: raw.planShape ?? null,
   };
 };
+
+/**
+ * #3729 — spaceId → the space's raw planShape, from the one page read (the
+ * table picker draws each room from it).
+ */
+export function spacePlansFrom(
+  features: { spaces: readonly VenueFeatureSpaceView[] } | null | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const sp of features?.spaces ?? []) out[sp.id] = sp.planShape ?? null;
+  return out;
+}
 
 /**
  * The features half of `pg_public_venue_page` / `biz_preview_venue_page`
@@ -441,6 +465,7 @@ export function parsePublicVenueFeatures(
         ? null
         : {
             partyMax: asInt(tables.partyMax),
+            groupPartyMax: asInt(tables.groupPartyMax),
             pickATable: asBoolOrNull(tables.pickATable),
             holdFromMinor: asInt(tables.holdFromMinor),
             minSpendFromMinor: asInt(tables.minSpendFromMinor),
