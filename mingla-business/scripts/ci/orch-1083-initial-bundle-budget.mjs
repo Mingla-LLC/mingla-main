@@ -186,7 +186,11 @@ const HARD_CEILING = {
   // 2026-12-03 — __common raw 2_960_000 → 2_963_000 after #4738 (#3281) was
   // recorded at 2,950,876 B: baseline + the 12,000 B per-PR allowance
   // (2,962,876 B) had passed the ceiling (Seth approved in chat).
-  common: { raw: 2_963_000, brotli: 607_000 },
+  // 2026-12-04 — __common raw 2_963_000 → 2_967_000: the record of main after
+  // #4740 (#4737) measured 2,951,493 B, so baseline + the 12,000 B per-PR
+  // allowance (2,963,493 B) had passed the ceiling and no record could merge
+  // (Seth approved in chat, toward #3281).
+  common: { raw: 2_967_000, brotli: 607_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.

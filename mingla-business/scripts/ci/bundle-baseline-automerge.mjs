@@ -118,7 +118,7 @@ const apiVersion = "2022-11-28";
  * proves the copy is still true.
  */
 export const CEILING = Object.freeze({
-  common: Object.freeze({ raw: 2_963_000, brotli: 607_000 }),
+  common: Object.freeze({ raw: 2_967_000, brotli: 607_000 }),
   eager: Object.freeze({ raw: 4_025_000, brotli: 848_000 }),
 });
 
