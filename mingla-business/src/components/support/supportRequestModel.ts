@@ -392,7 +392,13 @@ export function supportTicketDetails(
     return Number.isFinite(ms) ? new Date(ms).toLocaleDateString() : "";
   };
   const banner = supportStatusBanner(ticket, options.nowMs);
-  const status = banner.kind === "closed" ? supportCopy("details.status_closed") : supportBannerTitle(banner.kind);
+  // #4734: staff see the plain ticket status (as in Manage), never the host-facing sentence.
+  const staffStatusKey = ticket.status === "new" ? "open" : ticket.status;
+  const status = options.staffMode
+    ? supportCopy(`staff.status_${staffStatusKey}`)
+    : banner.kind === "closed"
+      ? supportCopy("details.status_closed")
+      : supportBannerTitle(banner.kind);
   const shared = options.staffMode
     ? supportCopy(`staff.visibility_${ticket.visibility ?? "person"}`)
     : ticket.visibility === "brand"

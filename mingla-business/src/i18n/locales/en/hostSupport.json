@@ -105,6 +105,10 @@
     "visibility_internal": "Internal",
     "visibility_person": "Person",
     "visibility_brand": "Brand team",
+    "status_open": "Open",
+    "status_pending": "Pending",
+    "status_resolved": "Resolved",
+    "status_closed": "Closed",
     "host_chip": "Host",
     "explorer_chip": "Explorer",
     "images": "{{count}} images"
