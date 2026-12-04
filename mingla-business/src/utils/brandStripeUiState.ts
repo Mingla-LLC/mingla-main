@@ -124,6 +124,12 @@ export function deriveBrandStripePresentation(args: {
    * without requirements, so passing `false` alongside one changes nothing.
    */
   statusQuerySucceeded?: boolean;
+  /**
+   * #4736 D6 — the account's `details_submitted`. A never-submitted account's
+   * first requirements usually arrive as `past_due` (no deadline yet), which
+   * must still read as unfinished setup, not "limited". Absent = unknown.
+   */
+  detailsSubmitted?: boolean | null;
 }): BrandStripePresentation {
   if (args.status !== "restricted") return args.status;
   // Order is load-bearing: "we don't know yet" outranks both of the answers
@@ -132,15 +138,21 @@ export function deriveBrandStripePresentation(args: {
   if (isStripePendingVerification(args.requirements)) {
     return "pending_verification";
   }
-  if (isStripeSetupUnfinished(args.requirements)) return "setup_unfinished";
+  if (isStripeSetupUnfinished(args.requirements, args.detailsSubmitted)) return "setup_unfinished";
   return args.status;
 }
 
 /** #4736 D6 — restricted only because onboarding items are still due (nothing late, nothing rejected). */
-export function isStripeSetupUnfinished(requirements: BrandStripeRequirementsShape | null | undefined): boolean {
+export function isStripeSetupUnfinished(
+  requirements: BrandStripeRequirementsShape | null | undefined,
+  detailsSubmitted?: boolean | null,
+): boolean {
   if (requirements === null || requirements === undefined) return false;
   const reason = requirements.disabled_reason ?? "";
   if (reason.startsWith("rejected")) return false;
+  // Never submitted: whatever Stripe lists (currently or past due) is the
+  // host's first setup, not a problem with a live account.
+  if (detailsSubmitted === false) return true;
   const pastDue = requirements.past_due ?? [];
   const currentlyDue = requirements.currently_due ?? [];
   return pastDue.length === 0 && currentlyDue.length > 0;
@@ -484,6 +496,8 @@ export interface BrandStripeBannerInput {
    * `BrandPaymentsView` passes `stripeStatusQuery.isSuccess`.
    */
   statusQuerySucceeded?: boolean;
+  /** #4736 D6 — see deriveBrandStripePresentation. */
+  detailsSubmitted?: boolean | null;
 }
 
 /**
@@ -500,6 +514,7 @@ export function resolveBrandStripeBannerConfig(
     status: input.status,
     requirements: input.requirements,
     statusQuerySucceeded: input.statusQuerySucceeded,
+    detailsSubmitted: input.detailsSubmitted,
   });
   const base = BRAND_STRIPE_BANNER_CONFIG[presentation];
   if (base === null) return null;

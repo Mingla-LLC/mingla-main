@@ -342,7 +342,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   }, [accountSession, brand?.id, canMutatePayouts]);
   const handleOpenTaxDashboard = useCallback((): void => {
     if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+      // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
       return;
     }
     if (brand?.id === undefined || taxAccountSession.isPending) return;
@@ -360,7 +361,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   const [detachSheetVisible, setDetachSheetVisible] = useState<boolean>(false);
   const handleOpenDetach = useCallback((): void => {
     if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+      // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
       return;
     }
     setDetachSheetVisible(true);
@@ -421,6 +423,7 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     status: stripeStatus,
     requirements: stripeRequirements,
     statusQuerySucceeded: stripeStatusQuery.isSuccess,
+    detailsSubmitted: stripeStatusQuery.data?.details_submitted ?? null,
     accountBusinessUrl,
   });
 
@@ -589,7 +592,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
       paystackStatusQuery.data?.connected === true;
     const handleDisconnect = (): void => {
       if (!canMutatePayouts) {
-        showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+        // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
         return;
       }
       showAlert(
@@ -619,7 +623,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     };
     const handleClearProvider = (): void => {
       if (!canMutatePayouts) {
-        showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+        // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
         return;
       }
       // #4736 — leaving Nigeria (phone and web) only ever goes through

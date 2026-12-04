@@ -193,3 +193,56 @@ describe("#4736 D6 — calm amber while setup is unfinished; red only for a real
     expect(ui.deriveBrandStripePresentation({ status: "restricted", requirements: { currently_due: ["x"], past_due: [], disabled_reason: "rejected.other" }, statusQuerySucceeded: true })).toBe("restricted");
   });
 });
+
+describe("#4736 review round — never-submitted account, Home entry, owner name, copy, flash", () => {
+  const ui = require("../../../utils/brandStripeUiState") as typeof import("../../../utils/brandStripeUiState");
+  test("D6: a never-submitted account whose first items arrive as past_due is calm amber, not red", () => {
+    const firstRequirements = { currently_due: ["external_account", "individual.dob.day"], past_due: ["external_account", "individual.dob.day"], disabled_reason: "requirements.past_due" };
+    expect(ui.deriveBrandStripePresentation({ status: "restricted", requirements: firstRequirements, statusQuerySucceeded: true, detailsSubmitted: false })).toBe("setup_unfinished");
+    const banner = ui.resolveBrandStripeBannerConfig({ status: "restricted", requirements: firstRequirements, statusQuerySucceeded: true, detailsSubmitted: false });
+    expect(banner?.destructive).toBe(false);
+    // Submitted and now late: a real problem, still red. Rejected: always red.
+    expect(ui.deriveBrandStripePresentation({ status: "restricted", requirements: firstRequirements, statusQuerySucceeded: true, detailsSubmitted: true })).toBe("restricted");
+    expect(ui.deriveBrandStripePresentation({ status: "restricted", requirements: { ...firstRequirements, disabled_reason: "rejected.fraud" }, statusQuerySucceeded: true, detailsSubmitted: false })).toBe("restricted");
+    expect(read("src/components/brand/BrandPaymentsView.tsx")).toMatch(/detailsSubmitted: stripeStatusQuery\.data\?\.details_submitted \?\? null/);
+  });
+
+  test("Home's 'Add a bank' to-do opens the get-paid sheet, for a teammate too", () => {
+    const { buildBusinessTodos } = require("../../../utils/businessTodos") as { buildBusinessTodos?: unknown };
+    const todos = read("src/utils/businessTodos.ts");
+    expect(todos).toMatch(/\{ kind: "open_get_paid", brandId: input\.getPaidBrandId \}/);
+    expect(todos).toMatch(/item\.canCallerFix \|\| todo\.action\.kind === "open_get_paid"/);
+    expect(read("src/utils/businessTodoDispatch.ts")).toMatch(/case "open_get_paid":\s*handlers\.openGetPaid\(action\.brandId\);/);
+    expect(read("app/(tabs)/home.tsx")).toMatch(/openGetPaid: \(brandId\) => setGetPaidBrandId\(brandId\)/);
+    expect(read("app/(tabs)/home.tsx")).toMatch(/<LazyGetPaidSheet/);
+    expect(read("src/hooks/useBusinessTodos.ts")).toMatch(/getPaidBrandId: currentBrand\?\.id/);
+    void buildBusinessTodos;
+  });
+
+  test("a teammate is told the owner's name, never a cut-off toast", () => {
+    const { brandOwnerDisplayName, ownerOnlyPayoutsLine } = require("../../../utils/brandOwnerName") as typeof import("../../../utils/brandOwnerName");
+    expect(brandOwnerDisplayName([{ role: "brand_admin", displayName: "Tobi" }, { role: "brand_owner", displayName: " Ada Okafor " }], "x")).toBe("Ada Okafor");
+    expect(ownerOnlyPayoutsLine("Ada")).toMatch(/^Only Ada can/);
+    const payments = read("src/components/brand/BrandPaymentsView.tsx");
+    expect(payments).not.toMatch(/showAlert\(BRAND_PAYMENTS_DENIED_TITLE/);
+    expect(read("src/components/brand/BrandPaymentsPermissionGate.tsx")).toMatch(/ownerOnlyPayoutsLine\(ownerName\)/);
+    expect(read("src/components/brand/BrandOnboardView.tsx")).toMatch(/ownerOnlyPayoutsLine\(deniedOwnerName\)/);
+  });
+
+  test("GetPaidSheet copy is in the locale files (no hard-coded English table)", () => {
+    const sheet = read("src/components/payouts/GetPaidSheet.tsx");
+    expect(sheet).not.toMatch(/TRANSITIONAL/);
+    expect(sheet).toMatch(/from "\.\/getPaidCopy"/);
+    const en = JSON.parse(read("src/i18n/locales/en/brandSetup.getPaid.json")) as { brandSetup: { getPaid: Record<string, string> } };
+    const fr = JSON.parse(read("src/i18n/locales/fr/hostSetup.json")) as { brandSetup: { getPaid: Record<string, string> } };
+    expect(Object.keys(fr.brandSetup.getPaid).sort()).toEqual(Object.keys(en.brandSetup.getPaid).sort());
+    expect(fr.brandSetup.getPaid.ownerBody).toContain("{{owner}}");
+    expect(JSON.stringify(en)).not.toMatch(/stripe|paystack/i);
+  });
+
+  test("no light flash: every stack card and the web page paint the dark canvas", () => {
+    expect(read("app/_layout.tsx")).toMatch(/contentStyle: \{ backgroundColor: color\.canvas \}/);
+    expect(read("app/+html.tsx")).toMatch(/background-color:#0f0f11/);
+    expect(color.canvas).toBe("#0f0f11");
+  });
+});

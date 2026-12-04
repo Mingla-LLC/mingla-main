@@ -91,7 +91,7 @@ describe("08-O3B wiring and the web split (source)", () => {
   const read = (rel: string): string => fs.readFileSync(path.join(appRoot, rel), "utf8");
 
   test("the root Stack sits inside the column; web resolves passthrough files", () => {
-    expect(read("app/_layout.tsx")).toContain("<NativeTabletColumn><Stack screenOptions={{ headerShown: false }} /></NativeTabletColumn>");
+    expect(read("app/_layout.tsx")).toContain("<NativeTabletColumn><Stack screenOptions={STACK_SCREEN_OPTIONS} /></NativeTabletColumn>");
     const webColumn = read("src/components/ui/NativeTabletColumn.web.tsx");
     expect(webColumn).toContain("({ children }) => <>{children}</>");
     expect(webColumn).not.toMatch(/deviceOrientation|useWindowDimensions/);

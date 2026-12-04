@@ -191,6 +191,7 @@ describe("#3355 P5 — roles (C9), adversarial", () => {
         openUniversalCreator: () => calls.push("creator"),
         route: (r) => calls.push(r),
         openPendingInvite: () => calls.push("invite"),
+        openGetPaid: (brandId: string) => calls.push(`get-paid:${brandId}`),
       },
     );
     expect(calls).toEqual([]);

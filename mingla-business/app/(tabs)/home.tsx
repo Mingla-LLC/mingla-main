@@ -138,6 +138,7 @@ import {
 import { tapToPayBrandEligible } from "../../src/utils/tapToPayBrandEligible";
 import { tapToPayMayAcceptTerms } from "../../src/utils/brandRole";
 import { doorEventIdsToday, homeTapCardMode } from "../../src/utils/homeTakePayment";
+import { LazyGetPaidSheet } from "../../src/components/payouts/LazyGetPaidSheet";
 
 // #3355 — the brand switcher loads when the owner opens it, the way Hub,
 // Account and Marketing load it (#3493); a static import here, in the staff
@@ -304,6 +305,8 @@ export default function HomeTab(): React.ReactElement {
     restorableLocalDraftKeys,
   });
   const [sheetVisible, setSheetVisible] = useState<boolean>(false);
+  // #4736 — the brand whose get-paid sheet is open from the to-do (null: closed).
+  const [getPaidBrandId, setGetPaidBrandId] = useState<string | null>(null);
   // ORCH-0826 M0: universal creator sheet (Create event/experience/trip)
   const [isUniversalCreatorOpen, setIsUniversalCreatorOpen] =
     useState<boolean>(false);
@@ -827,6 +830,8 @@ export default function HomeTab(): React.ReactElement {
         openPendingInvite: (invitationId, brandName) => {
           router.push(pendingBrandInviteRoute(invitationId, brandName) as never);
         },
+        // #4736 — "Add a bank to get paid" opens the get-paid sheet in place.
+        openGetPaid: (brandId) => setGetPaidBrandId(brandId),
       });
     },
     [router],
@@ -1224,6 +1229,13 @@ export default function HomeTab(): React.ReactElement {
 
       {/* #3355 — the switcher loads when the owner opens it, like Hub,
           Account and Marketing already do (#3493). */}
+      {getPaidBrandId !== null ? (
+        <LazyGetPaidSheet
+          visible
+          brandId={getPaidBrandId}
+          onClose={() => setGetPaidBrandId(null)}
+        />
+      ) : null}
       {sheetVisible ? (
         <Suspense fallback={null}>
           <LazyBrandSwitcherSheet

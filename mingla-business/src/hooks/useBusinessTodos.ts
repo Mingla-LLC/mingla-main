@@ -419,6 +419,7 @@ export function useBusinessTodos(): BusinessTodo[] {
         hasDraftPaidOffering: hasAnyDraftPaidOffering(drafts),
         stripeRoute:
           currentBrand !== null ? `/brand/${currentBrand.id}/payments` : "",
+        getPaidBrandId: currentBrand?.id,
         draftRoute: mostRecentDraftRoute(drafts),
         draftTitle: mostRecentDraftTitle(drafts),
         venueClaimPending: false,

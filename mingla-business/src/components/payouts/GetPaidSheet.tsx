@@ -16,10 +16,9 @@
  * A teammate who is not the owner sees the owner's name instead (D3).
  *
  * Sheet at 0.85 with a pinned footer clear of the Android nav bar (#4756).
- * Copy is plain and provider-neutral. [TRANSITIONAL] English only, like the
- * rest of Payments — exit: the Payments copy moves to the locale files.
+ * Copy is plain and provider-neutral, in every Host language (getPaidCopy).
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,6 +33,7 @@ import { bankCountryChangeView, useBankCountryChangeStatus } from "../../hooks/u
 import { CURRENT_MINGLA_TOS_VERSION, ORGANISER_TERMS_URL, useAcceptMinglaToS } from "../../hooks/useMinglaToSAcceptance";
 import { BRAND_ROLE_RANK } from "../../utils/brandRole";
 import { payoutBankAttached } from "../../utils/payoutBankAttached";
+import { brandOwnerDisplayName } from "../../utils/brandOwnerName";
 import { Button } from "../ui/Button";
 import { TermsCheckboxRow } from "../ui/Checkbox";
 import { Sheet } from "../ui/Sheet";
@@ -45,6 +45,7 @@ import { LazyChangeBankCountrySheet } from "../brand/bankCountryChangeParts";
 import { BrandPaystackOnboardView } from "../brand/LazyBrandPaystackOnboardView";
 import { PayoutCountryList } from "../brand/PayoutCountryList";
 import { flagEmoji, payoutCountryOption } from "../brand/payoutCountryOptions";
+import { GET_PAID_COPY } from "./getPaidCopy";
 
 export type GetPaidStep = "intro" | "country" | "terms" | "bank" | "done";
 
@@ -61,66 +62,7 @@ export interface GetPaidSheetProps {
 
 const SUPPORT_MAILTO = "mailto:support@usemingla.com";
 
-export const GET_PAID_COPY = {
-  loading: "Getting your payout details…",
-  loadError: "We couldn't load your payout details. Check your connection and try again.",
-  retry: "Try again",
-  title: (brand: string): string => (brand.length > 0 ? `Get paid for ${brand}` : "Get paid"),
-  intro: "It takes about 5 minutes. Have these ready:",
-  needId: "Photo ID",
-  needIdBody: (ng: boolean): string => (ng ? "Only if we need it later" : "Passport or driving licence"),
-  needBank: "Your bank details",
-  needBankBody: (country: string | null): string =>
-    country === "NG"
-      ? "Bank name and 10-digit account number"
-      : country === "GB"
-        ? "Sort code and account number"
-        : country === "US"
-          ? "Routing and account number"
-          : "Your bank account number",
-  needTime: "About 5 minutes",
-  needTimeBody: "You can stop and come back. We save as you go.",
-  countryLabel: "Payout country",
-  paidIn: (currency: string): string => `Paid in ${currency}`,
-  noCountry: "Not chosen yet",
-  change: "Change",
-  choose: "Choose",
-  lockOpen: "You can change this until you add a bank. After that it's fixed.",
-  lockLocked: "Locked because a bank is attached. To get paid in another country, contact support.",
-  contactSupport: "Contact support",
-  countryTitle: "Where should we pay you?",
-  countryBody: "Pick the country your bank is in. You can change it until you add a bank.",
-  useCountry: (name: string): string => `Use ${name}`,
-  pickCountry: "Pick a country to continue",
-  continue: "Continue",
-  notNow: "Not now",
-  back: "Back",
-  termsTitle: "The Organiser Terms",
-  termsBody:
-    "In short: you run your events, guests pay through Mingla, Mingla keeps a flat 4.5% and pays card fees, and refunds follow your policy.",
-  termsRow: "I agree to the Mingla Organiser Terms",
-  termsAccepted: "You accepted the Organiser Terms",
-  readTerms: "Read the full terms",
-  termsHint: "Tick the box to continue",
-  agreeContinue: "Agree and continue",
-  termsError: "We couldn't save that. Check your connection and try again.",
-  bankTitleNg: "Your Nigerian bank",
-  bankTitleChange: "Change your bank",
-  bankBodyNg: "Payouts are paid in NGN. Your country stays Nigeria.",
-  secureTitle: "Your bank",
-  secureBody: "You'll add your ID and bank details on a secure screen. It takes a few minutes.",
-  secureCta: "Continue to secure setup",
-  successTitle: "You're set to get paid",
-  successBody: "Money from your sales goes to this account about a day after each sale.",
-  reviewTitle: "We're checking your details",
-  reviewBody: "This usually takes a few minutes, sometimes a day. Keep selling. We'll tell you when payouts are on.",
-  done: "Done",
-  ownerTitle: "Only the brand owner can add a bank",
-  ownerBody: (owner: string): string =>
-    `Payouts go to the owner's bank, so ${owner} sets them up. Your sales keep coming in, and the money waits safely until a bank is added.`,
-  ownerFallback: "the brand owner",
-  close: "Close",
-} as const;
+export { GET_PAID_COPY };
 
 
 export const GetPaidSheet: React.FC<GetPaidSheetProps> = ({
@@ -140,10 +82,7 @@ export const GetPaidSheet: React.FC<GetPaidSheetProps> = ({
   const role = useCurrentBrandRole(brandId);
   const notOwner = !role.isLoading && !role.isError && role.role !== null && role.rank < BRAND_ROLE_RANK.brand_owner;
   const team = useBrandTeamMemberDirectory(visible && notOwner ? brandId : null);
-  const ownerName = useMemo(() => {
-    const owner = team.data?.find((m) => m.role === "brand_owner" && (m.displayName ?? "").trim().length > 0);
-    return owner?.displayName?.trim() ?? GET_PAID_COPY.ownerFallback;
-  }, [team.data]);
+  const ownerName = brandOwnerDisplayName(team.data, GET_PAID_COPY.ownerFallback);
   const country = facts?.payoutCountry ?? null;
   const changeQuery = useBankCountryChangeStatus(brandId, visible && country !== null);
   const changeView = bankCountryChangeView(changeQuery.data);
@@ -354,7 +293,7 @@ export const GetPaidSheet: React.FC<GetPaidSheetProps> = ({
               variant="ghost"
               size="sm"
               testID="get-paid-change-country"
-              accessibilityLabel={option === null ? GET_PAID_COPY.choose : `${GET_PAID_COPY.change} ${GET_PAID_COPY.countryLabel.toLowerCase()}`}
+              accessibilityLabel={option === null ? GET_PAID_COPY.choose : `${GET_PAID_COPY.change}: ${GET_PAID_COPY.countryLabel}`}
             />
           ) : null}
         </View>

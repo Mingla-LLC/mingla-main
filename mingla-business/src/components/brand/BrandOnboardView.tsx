@@ -200,6 +200,8 @@ import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccoun
 import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
 import { reportSecureSetupFailure } from "./brandSetupAnalytics";
 import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
+import { useBrandTeamMemberDirectory } from "../../hooks/useBrandTeamMemberDirectory";
+import { brandOwnerDisplayName, ownerOnlyPayoutsLine } from "../../utils/brandOwnerName";
 import { bankCountryChangeKeys } from "../../hooks/brandKeys";
 import {
   bankCountryChangeView,
@@ -704,6 +706,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
         (!countryChoiceRequested && selectedCountry !== null && viewState === "idle")),
   );
   const bankCountryChange: BankCountryChangeView = bankCountryChangeView(countryChangeQuery.data);
+  // #4736 D3 — a refused (not-owner) setup names the owner instead of a dead end.
+  const ownerTeam = useBrandTeamMemberDirectory(viewState === "permission-denied" ? brand?.id ?? null : null);
+  const deniedOwnerName = brandOwnerDisplayName(ownerTeam.data, "");
   const countryFixed =
     brand?.payoutCountry != null && !countryChoiceRequested && !changingCountry && selectedCountry !== null;
   const fixedCountryOption = countryFixed ? payoutCountryOption(selectedCountry) : null;
@@ -1623,7 +1628,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               >
                 {BRAND_PAYMENTS_DENIED_TITLE}
               </Text>
-              <Text style={styles.stateSub}>{BRAND_PAYMENTS_DENIED_BODY}</Text>
+              <Text style={styles.stateSub} testID="onboard-denied-owner">
+                {deniedOwnerName.length > 0 ? ownerOnlyPayoutsLine(deniedOwnerName) : BRAND_PAYMENTS_DENIED_BODY}
+              </Text>
             </View>
             <View style={styles.actionsCol}>
               <Button

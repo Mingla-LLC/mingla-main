@@ -30,6 +30,9 @@ export default function Root({ children }: PropsWithChildren) {
         />
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: MOBILE_WEB_BLUR_KILL }} />
+        {/* #4736 — dark canvas from the very first paint (no light flash
+            before the app or a lazily loaded route draws). */}
+        <style dangerouslySetInnerHTML={{ __html: "html,body,#root{background-color:#0f0f11;}" }} />
       </head>
       <body>{children}</body>
     </html>
