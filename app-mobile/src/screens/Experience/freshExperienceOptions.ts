@@ -66,3 +66,30 @@ export function applyFreshExperienceOptions(
     data.ticket = { ...data.ticket, buyerExtras: fresh.ticket.buyerExtras };
   }
 }
+
+/**
+ * issue #3281 — the cart sheet's own ticket read (`usePublicEventTickets`)
+ * carries no add-ons, so an add-on picked on the page matched nothing there and
+ * `fitExtrasToLine` dropped it without a word: the buyer paid without it. The
+ * page already holds each option's add-ons; this hands them to the sheet as its
+ * `extrasTickets`, the same way the event screen passes its bundle's tickets.
+ * Returns undefined when no ticket has add-ons, so the sheet keeps its own read.
+ */
+export function cartTicketsWithPageAddOns<T extends { id: string; buyerExtras?: unknown }>(
+  tickets: readonly T[] | undefined,
+  data: Pick<ExperienceOfferingData, "options" | "ticket">,
+): T[] | undefined {
+  if (tickets === undefined || tickets.length === 0) return undefined;
+  const byId = new Map<string, unknown>();
+  for (const option of [...(data.options ?? []), ...(data.ticket != null ? [data.ticket] : [])]) {
+    if (option.buyerExtras !== undefined && !byId.has(option.ticketTypeId)) {
+      byId.set(option.ticketTypeId, option.buyerExtras);
+    }
+  }
+  if (byId.size === 0) return undefined;
+  return tickets.map((ticket) =>
+    ticket.buyerExtras === undefined && byId.has(ticket.id)
+      ? { ...ticket, buyerExtras: byId.get(ticket.id) }
+      : ticket,
+  );
+}
