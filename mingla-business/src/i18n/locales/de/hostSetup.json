@@ -36,6 +36,7 @@
       "change": "Ändern",
       "terms": "Ich stimme den Mingla-Veranstalterbedingungen zu",
       "readTerms": "Bedingungen lesen",
+      "termsAccepted": "Du hast die Veranstalterbedingungen akzeptiert",
       "termsHint": "Hake die Veranstalterbedingungen an, um fortzufahren.",
       "stripeBody": "Auf dem nächsten Bildschirm gibst du deinen Ausweis und deine Bankdaten ein. Halte sie bereit.",
       "stripeCta": "Weiter zur sicheren Einrichtung",
@@ -56,6 +57,7 @@
       "ngDone": "Bank verbunden. Du kannst jetzt verkaufen.",
       "ngReadyNoBank": "Du kannst jetzt verkaufen. Füge unter Auszahlungen eine Bank hinzu, um dein Geld zu erhalten.",
       "done": "Alles bereit.",
+      "noBankTitle": "Füge eine Bank hinzu, um ausgezahlt zu werden.",
       "refreshErrorTitle": "Gerade keine Prüfung möglich.",
       "refreshErrorBody": "Wir halten dich auf dem Laufenden.",
       "retry": "Erneut versuchen",
@@ -148,7 +150,8 @@
       "name": "Gib deiner Marke einen Namen",
       "country": "Bankland",
       "pay": "Bezahlt werden",
-      "done": "Alles bereit"
+      "done": "Alles bereit",
+      "doneNoBank": "Bereit zum Verkaufen"
     },
     "offerings": {
       "event": "Ein Event",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Gespeichert",
+      "noBank": "Noch keine Bank",
       "steps": "Schritte"
     },
     "secureSetup": {

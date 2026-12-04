@@ -36,6 +36,7 @@
       "change": "更改",
       "terms": "我同意 Mingla 主办方条款",
       "readTerms": "阅读条款",
+      "termsAccepted": "你已接受组织者条款",
       "termsHint": "请勾选主办方条款以继续。",
       "stripeBody": "下一屏需要添加你的身份证件和银行信息，请提前准备好。",
       "stripeCta": "继续进行安全设置",
@@ -56,6 +57,7 @@
       "ngDone": "银行已连接，可以开始售卖了。",
       "ngReadyNoBank": "可以开始售卖了。在打款中添加银行账户即可收款。",
       "done": "一切就绪。",
+      "noBankTitle": "添加银行账户即可收款。",
       "refreshErrorTitle": "暂时无法查看。",
       "refreshErrorBody": "我们会通知你。",
       "retry": "重试",
@@ -148,7 +150,8 @@
       "name": "为你的品牌命名",
       "country": "银行所在国家/地区",
       "pay": "收款",
-      "done": "一切就绪"
+      "done": "一切就绪",
+      "doneNoBank": "可以开始销售"
     },
     "offerings": {
       "event": "一场活动",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "已保存",
+      "noBank": "尚未添加银行",
       "steps": "步骤"
     },
     "secureSetup": {

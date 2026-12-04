@@ -36,6 +36,7 @@
       "change": "Yí padà",
       "terms": "Mo gba Àwọn Òfin Olùṣètò Mingla",
       "readTerms": "Ka àwọn òfin",
+      "termsAccepted": "O ti gba Àwọn Òfin Olùṣètò",
       "termsHint": "Sàmì sí Àwọn Òfin Olùṣètò láti tẹ̀síwájú.",
       "stripeBody": "Ní ojú-ìwé tó kàn, o máa fi ìwé ìdánimọ̀ àti àlàyé báǹkì rẹ kún un. Ṣètò wọn sílẹ̀.",
       "stripeCta": "Tẹ̀síwájú sí ìṣètò aláàbò",
@@ -56,6 +57,7 @@
       "ngDone": "Báǹkì ti so pọ̀. O ti ṣetán láti tà.",
       "ngReadyNoBank": "O ti ṣetán láti tà. Fi báǹkì kún un ní Ìsanwó kí o lè gba owó rẹ.",
       "done": "Gbogbo rẹ̀ ti ṣetán.",
+      "noBankTitle": "Ṣàfikún báǹkì kí o lè gba owó.",
       "refreshErrorTitle": "A kò lè ṣàyẹ̀wò báyìí.",
       "refreshErrorBody": "A máa jẹ́ kí o mọ̀.",
       "retry": "Tún gbìyànjú",
@@ -148,7 +150,8 @@
       "name": "Fún àmì-ìdámọ̀ rẹ ní orúkọ",
       "country": "Orílẹ̀-èdè báǹkì",
       "pay": "Gba owó",
-      "done": "Gbogbo rẹ̀ ti ṣetán"
+      "done": "Gbogbo rẹ̀ ti ṣetán",
+      "doneNoBank": "Ṣetán láti tà"
     },
     "offerings": {
       "event": "Ìṣẹ̀lẹ̀ kan",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Ti fipamọ",
+      "noBank": "Kò sí báǹkì síbẹ̀",
       "steps": "Àwọn ìgbésẹ̀"
     },
     "secureSetup": {

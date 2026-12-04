@@ -36,6 +36,7 @@
       "change": "Wijzigen",
       "terms": "Ik ga akkoord met de Mingla-organisatorvoorwaarden",
       "readTerms": "Voorwaarden lezen",
+      "termsAccepted": "Je hebt de Organisatorvoorwaarden geaccepteerd",
       "termsHint": "Vink de organisatorvoorwaarden aan om door te gaan.",
       "stripeBody": "Op het volgende scherm voeg je je ID en bankgegevens toe. Houd ze bij de hand.",
       "stripeCta": "Doorgaan naar beveiligde instelling",
@@ -56,6 +57,7 @@
       "ngDone": "Bank gekoppeld. Je kunt verkopen.",
       "ngReadyNoBank": "Je kunt verkopen. Voeg een bank toe bij Uitbetalingen om betaald te worden.",
       "done": "Alles is klaar.",
+      "noBankTitle": "Voeg een bank toe om uitbetaald te worden.",
       "refreshErrorTitle": "Kan nu niet controleren.",
       "refreshErrorBody": "We houden je op de hoogte.",
       "retry": "Opnieuw proberen",
@@ -148,7 +150,8 @@
       "name": "Geef je merk een naam",
       "country": "Bankland",
       "pay": "Betaald worden",
-      "done": "Alles is klaar"
+      "done": "Alles is klaar",
+      "doneNoBank": "Klaar om te verkopen"
     },
     "offerings": {
       "event": "Een evenement",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Opgeslagen",
+      "noBank": "Nog geen bank",
       "steps": "Stappen"
     },
     "secureSetup": {

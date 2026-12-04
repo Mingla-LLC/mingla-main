@@ -36,6 +36,7 @@
       "change": "Modifier",
       "terms": "J'accepte les Conditions organisateur de Mingla",
       "readTerms": "Lire les conditions",
+      "termsAccepted": "Vous avez accepté les Conditions organisateur",
       "termsHint": "Cochez les Conditions organisateur pour continuer.",
       "stripeBody": "À l'écran suivant, vous ajouterez votre pièce d'identité et vos coordonnées bancaires. Préparez-les.",
       "stripeCta": "Continuer vers la configuration sécurisée",
@@ -56,6 +57,7 @@
       "ngDone": "Banque connectée. Vous êtes prêt à vendre.",
       "ngReadyNoBank": "Vous êtes prêt à vendre. Ajoutez une banque dans Versements pour être payé.",
       "done": "Tout est prêt.",
+      "noBankTitle": "Ajoutez une banque pour être payé.",
       "refreshErrorTitle": "Impossible de vérifier pour le moment.",
       "refreshErrorBody": "Nous vous tiendrons informé.",
       "retry": "Réessayer",
@@ -148,7 +150,8 @@
       "name": "Nommez votre marque",
       "country": "Pays bancaire",
       "pay": "Être payé",
-      "done": "Tout est prêt"
+      "done": "Tout est prêt",
+      "doneNoBank": "Prêt à vendre"
     },
     "offerings": {
       "event": "Un événement",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Enregistré",
+      "noBank": "Pas encore de banque",
       "steps": "Étapes"
     },
     "secureSetup": {

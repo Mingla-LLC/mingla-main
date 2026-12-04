@@ -36,6 +36,7 @@
       "change": "Canza",
       "terms": "Na amince da Sharuɗɗan Mai Shiryawa na Mingla",
       "readTerms": "Karanta sharuɗɗa",
+      "termsAccepted": "Kun amince da Sharuɗɗan Mai Shiryawa",
       "termsHint": "Yi alama a Sharuɗɗan Mai Shiryawa don ci gaba.",
       "stripeBody": "A shafi na gaba za ka ƙara katin shaida da bayanan banki. Ka shirya su.",
       "stripeCta": "Ci gaba zuwa saitin tsaro",
@@ -56,6 +57,7 @@
       "ngDone": "An haɗa banki. Ka shirya sayarwa.",
       "ngReadyNoBank": "Ka shirya sayarwa. Ƙara banki a cikin Biya don a biya ka.",
       "done": "Komai ya shirya.",
+      "noBankTitle": "Ƙara banki don a biya ka.",
       "refreshErrorTitle": "Ba a iya dubawa yanzu ba.",
       "refreshErrorBody": "Za mu sanar da kai.",
       "retry": "Sake gwadawa",
@@ -148,7 +150,8 @@
       "name": "Saka wa alamarka sunan",
       "country": "Ƙasar banki",
       "pay": "Karɓi kuɗi",
-      "done": "Komai ya shirya"
+      "done": "Komai ya shirya",
+      "doneNoBank": "A shirye don sayarwa"
     },
     "offerings": {
       "event": "Taro",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "An adana",
+      "noBank": "Babu banki tukuna",
       "steps": "Matakai"
     },
     "secureSetup": {

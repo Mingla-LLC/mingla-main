@@ -156,7 +156,6 @@ import { useSwitchAccount } from "../../hooks/useSwitchAccount";
 // issue_3645_ng_select_provider.source.test.ts (append-only suite).
 /* eslint-disable import/no-duplicates */
 import { useSelectPaystackProvider } from "../../hooks/useBrandPaystack";
-import { useClearPaystackProvider } from "../../hooks/useBrandPaystack";
 /* eslint-enable import/no-duplicates */
 import { describePayoutCountrySwitchFailure } from "../../utils/payoutCountrySwitchCopy";
 import { buildBankSetupWebReturnUrl } from "../../utils/bankSetupReturn";
@@ -186,20 +185,27 @@ import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectO
 // inert web build so they stay out of the web boot chunk.
 import phoneBankSetup from "./phoneBankSetup";
 const {
-  BankCountryLockedNote,
   ConnectSetupFailedState,
   NativePayoutsFlow,
-  bankCountryChangeView,
-  loadChangeBankCountrySheet,
   secureSetupT,
-  useBankCountryChangeStatus,
 } = phoneBankSetup;
+// #4736 — the bank country change on every surface (loaded on demand on web).
+import {
+  LazyBankCountryLockedNote as BankCountryLockedNote,
+  LazyChangeBankCountrySheet,
+  LazyChangeCountryButton,
+  countryChangeAnnouncement,
+} from "./bankCountryChangeParts";
 import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
 import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
 import { reportSecureSetupFailure } from "./brandSetupAnalytics";
 import { invalidateBrand } from "../../hooks/useBrandSetupChecklist";
 import { bankCountryChangeKeys } from "../../hooks/brandKeys";
-import type { BankCountryChangeView } from "../../hooks/useBankCountryChangeStatus";
+import {
+  bankCountryChangeView,
+  useBankCountryChangeStatus,
+  type BankCountryChangeView,
+} from "../../hooks/useBankCountryChangeStatus";
 import { useNetInfoSafe } from "../../lib/netinfoSafe";
 
 const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
@@ -502,14 +508,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // observer's `isPending` under StrictMode's effect replay, which would
   // strand the "Updating your payout country…" spinner.
   const selectMutateAsync = useSelectPaystackProvider().mutateAsync;
-  const clearMutateAsync = useClearPaystackProvider().mutateAsync;
   const selectPaystackProvider = useMemo(
     () => ({ mutate: (brandId: string): Promise<void> => selectMutateAsync(brandId) }),
     [selectMutateAsync],
-  );
-  const clearPaystackProvider = useMemo(
-    () => ({ mutate: (brandId: string): Promise<void> => clearMutateAsync(brandId) }),
-    [clearMutateAsync],
   );
   const [selectPending, setSelectPending] = useState(false);
   // `isPending` is one render behind; this ref is set the moment a switch is
@@ -569,7 +570,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     if (!changingCountry) cancelPendingSheet();
   }, [changingCountry]);
   interceptCountryChangeRef.current = (countryCode: string): boolean => {
-    if (Platform.OS === "web" || !changingCountryRef.current) {
+    if (!changingCountryRef.current) {
       cancelPendingSheet();
       return false;
     }
@@ -698,8 +699,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
   // country" follows the same answer (rework 5).
   const countryChangeQuery = useBankCountryChangeStatus(
     brand?.id ?? null,
-    Platform.OS !== "web" &&
-      brand?.payoutCountry != null &&
+    brand?.payoutCountry != null &&
       (paystackSelected ||
         (!countryChoiceRequested && selectedCountry !== null && viewState === "idle")),
   );
@@ -1369,37 +1369,16 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     const chooseDifferentCountry = (): void => {
       if (railSwitchInFlightRef.current) return;
       setErrorMessage(null);
-      // #4736 rework 7 (P2-3) — on a phone this NEVER falls through to the
-      // clear-provider path. A lock (the server said false) shows the locked
-      // note; anything else — changeable, could not check, or no answer yet —
-      // opens the list in change mode, so the confirm sheet appears and the
-      // server decides at change_country.
-      if (Platform.OS !== "web") {
-        if (countryChangeQuery.data?.changeable === false && bankCountryChange === "locked") {
-          setNigeriaChangeLocked(true);
-          return;
-        }
-        startNigeriaCountryChange();
+      // #4736 rework 7 (P2-3), now phone AND web — this NEVER clears the
+      // provider. A lock (the server said false) shows the locked note;
+      // anything else — changeable, could not check, or no answer yet — opens
+      // the list in change mode, so the confirm sheet appears and the server
+      // decides at change_country.
+      if (countryChangeQuery.data?.changeable === false && bankCountryChange === "locked") {
+        setNigeriaChangeLocked(true);
         return;
       }
-      railSwitchInFlightRef.current = true;
-      clearPaystackProvider.mutate(brand.id)
-        .then(() => {
-          countryTouchedRef.current = true;
-          setCountryTouched(true);
-          setReopenPickerOnReturn(true);
-          setSelectFailure(null);
-          setPaystackSelected(false);
-          // #3645 — nothing chosen: it used to be reset to the United Kingdom.
-          setSelectedCountry(null);
-          void rememberBrandPayoutCountry(brand.id, null);
-        })
-        .catch((err: unknown) => {
-          setErrorMessage(describePayoutCountrySwitchFailure(err).message);
-        })
-        .finally(() => {
-          railSwitchInFlightRef.current = false;
-        });
+      startNigeriaCountryChange();
     };
     // A clear in flight keeps the form mounted (typed bank details survive a
     // failed clear); only the switch TO Nigeria withholds it.
@@ -1494,7 +1473,7 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               hideIntro={fromSetup}
               // #4736 S4 — from setup too, a phone can go back and choose a
               // different country (until a bank is attached).
-              showChooseCountry={Platform.OS !== "web"}
+              showChooseCountry
             />
             </>
           )}
@@ -1503,9 +1482,6 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     );
   }
 
-  // #4736 S4 — the confirm sheet module loads only when a change is confirmed.
-  const ChangeSheet =
-    Platform.OS !== "web" && countryChangeTo !== null ? loadChangeBankCountrySheet() : null;
 
   // #4736 — phones only: the in-app failure / paused / computer state.
   if (secureSetupFailure !== null && Platform.OS !== "web") {
@@ -1538,9 +1514,9 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
     <View style={styles.host}>
       {renderTopBar()}
 
-      {/* #4736 S4 — confirm a bank country change (phones). */}
-      {ChangeSheet !== null && savedPayoutCountry !== null && countryChangeTo !== null ? (
-        <ChangeSheet
+      {/* #4736 — confirm a bank country change (phone and web). */}
+      {savedPayoutCountry !== null && countryChangeTo !== null ? (
+        <LazyChangeBankCountrySheet
           visible
           from={savedPayoutCountry}
           to={countryChangeTo}
@@ -1572,7 +1548,8 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
               setSelectedCountry(to);
             }
             void statusQuery.refetch();
-            announceForAccessibility(secureSetupT("countryChange.done", { to: payoutCountryOption(to)?.name ?? to }));
+            const announcement = countryChangeAnnouncement("done", { to: payoutCountryOption(to)?.name ?? to });
+            if (announcement.length > 0) announceForAccessibility(announcement);
           }}
           onSupport={handleSupport}
         />
@@ -1802,22 +1779,19 @@ export const BrandOnboardView: React.FC<BrandOnboardViewProps> = ({
                       <Text style={styles.countrySummary} testID="onboard-country-summary">
                         {`${flagEmoji(fixedCountryOption.country)} ${fixedCountryOption.name} · ${fixedCountryOption.currency}`}
                       </Text>
-                      {Platform.OS !== "web" && bankCountryChange === "change" ? (
-                        <Button
-                          label={secureSetupT("countryChange.change")}
+                      {bankCountryChange === "change" ? (
+                        <LazyChangeCountryButton
+                          countryName={fixedCountryOption.name}
                           onPress={(): void => {
                             setChangingCountry(true);
                             setReopenPickerOnReturn(true);
                           }}
-                          variant="ghost"
-                          size="sm"
-                          accessibilityLabel={secureSetupT("countryChange.changeA11y", { country: fixedCountryOption.name })}
                           testID="onboard-change-country"
                         />
                       ) : null}
                     </View>
                   </GlassCard>
-                  {Platform.OS !== "web" && bankCountryChange === "locked" ? (
+                  {bankCountryChange === "locked" ? (
                     <BankCountryLockedNote onSupport={handleSupport} />
                   ) : null}
                   </>

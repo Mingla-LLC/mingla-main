@@ -36,6 +36,7 @@
       "change": "Đổi",
       "terms": "Tôi đồng ý với Điều khoản Nhà tổ chức của Mingla",
       "readTerms": "Đọc điều khoản",
+      "termsAccepted": "Bạn đã chấp nhận Điều khoản nhà tổ chức",
       "termsHint": "Đánh dấu Điều khoản Nhà tổ chức để tiếp tục.",
       "stripeBody": "Ở màn hình tiếp theo, bạn sẽ thêm giấy tờ tùy thân và thông tin ngân hàng. Hãy chuẩn bị sẵn.",
       "stripeCta": "Tiếp tục đến thiết lập bảo mật",
@@ -56,6 +57,7 @@
       "ngDone": "Đã kết nối ngân hàng. Bạn đã sẵn sàng bán.",
       "ngReadyNoBank": "Bạn đã sẵn sàng bán. Thêm ngân hàng trong mục Thanh toán để nhận tiền.",
       "done": "Mọi thứ đã sẵn sàng.",
+      "noBankTitle": "Thêm ngân hàng để nhận tiền.",
       "refreshErrorTitle": "Chưa kiểm tra được lúc này.",
       "refreshErrorBody": "Chúng tôi sẽ cập nhật cho bạn.",
       "retry": "Thử lại",
@@ -148,7 +150,8 @@
       "name": "Đặt tên cho thương hiệu của bạn",
       "country": "Quốc gia ngân hàng",
       "pay": "Nhận tiền",
-      "done": "Mọi thứ đã sẵn sàng"
+      "done": "Mọi thứ đã sẵn sàng",
+      "doneNoBank": "Sẵn sàng bán"
     },
     "offerings": {
       "event": "Một sự kiện",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Đã lưu",
+      "noBank": "Chưa có ngân hàng",
       "steps": "Các bước"
     },
     "secureSetup": {

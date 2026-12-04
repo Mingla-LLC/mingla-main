@@ -36,6 +36,7 @@
       "change": "Değiştir",
       "terms": "Mingla Organizatör Koşulları'nı kabul ediyorum",
       "readTerms": "Koşulları oku",
+      "termsAccepted": "Organizatör Koşullarını kabul ettiniz",
       "termsHint": "Devam etmek için Organizatör Koşulları'nı işaretle.",
       "stripeBody": "Sonraki ekranda kimlik ve banka bilgilerini ekleyeceksin. Hazır tut.",
       "stripeCta": "Güvenli kuruluma devam et",
@@ -56,6 +57,7 @@
       "ngDone": "Banka bağlandı. Satışa hazırsın.",
       "ngReadyNoBank": "Satışa hazırsın. Ödemeni almak için Ödemeler bölümünden bir banka ekle.",
       "done": "Her şey hazır.",
+      "noBankTitle": "Ödeme almak için bir banka ekleyin.",
       "refreshErrorTitle": "Şu anda kontrol edilemedi.",
       "refreshErrorBody": "Seni bilgilendireceğiz.",
       "retry": "Tekrar dene",
@@ -148,7 +150,8 @@
       "name": "Markana bir ad ver",
       "country": "Banka ülkesi",
       "pay": "Ödeme al",
-      "done": "Her şey hazır"
+      "done": "Her şey hazır",
+      "doneNoBank": "Satışa hazır"
     },
     "offerings": {
       "event": "Bir etkinlik",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Kaydedildi",
+      "noBank": "Henüz banka yok",
       "steps": "Adımlar"
     },
     "secureSetup": {

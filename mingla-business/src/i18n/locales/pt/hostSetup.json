@@ -36,6 +36,7 @@
       "change": "Alterar",
       "terms": "Concordo com os Termos do Organizador da Mingla",
       "readTerms": "Ler termos",
+      "termsAccepted": "Você aceitou os Termos do Organizador",
       "termsHint": "Marque os Termos do Organizador para continuar.",
       "stripeBody": "Na próxima tela você vai adicionar seu documento e seus dados bancários. Deixe-os à mão.",
       "stripeCta": "Continuar para a configuração segura",
@@ -56,6 +57,7 @@
       "ngDone": "Banco conectado. Você já pode vender.",
       "ngReadyNoBank": "Você já pode vender. Adicione um banco em Pagamentos para receber.",
       "done": "Tudo pronto.",
+      "noBankTitle": "Adicione um banco para receber.",
       "refreshErrorTitle": "Não foi possível verificar agora.",
       "refreshErrorBody": "Vamos avisar você.",
       "retry": "Tentar de novo",
@@ -148,7 +150,8 @@
       "name": "Dê um nome à sua marca",
       "country": "País bancário",
       "pay": "Receber pagamentos",
-      "done": "Tudo pronto"
+      "done": "Tudo pronto",
+      "doneNoBank": "Pronto para vender"
     },
     "offerings": {
       "event": "Um evento",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Salvo",
+      "noBank": "Ainda sem banco",
       "steps": "Etapas"
     },
     "secureSetup": {

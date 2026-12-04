@@ -9,9 +9,8 @@
  *     currency. Nothing else on the brand moves.
  *   - Nigeria: the brand is put on the Nigerian payout rail with the same
  *     `select_provider` call the bank screens make, which also sets naira.
- *   - Leaving Nigeria: on a PHONE (#4736) the confirm sheet and
- *     `change_country` (the server's one rule decides); on web, `clear_provider`,
- *     then the new currency, as before.
+ *   - Leaving Nigeria (#4736, phone and web): the confirm sheet and
+ *     `change_country`; the server's one rule decides.
  *   - A brand that already has a payment account cannot change country here;
  *     the row is disabled and says why, in the same words as the bank screen.
  *
@@ -25,7 +24,7 @@
  */
 
 import React, { useCallback, useContext, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, StyleSheet, Text, View } from "react-native";
 import type { ChangeBankCountrySheetProps } from "./ChangeBankCountrySheet";
 import { secureSetupT } from "../stripe/secureSetupCopy";
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
@@ -38,10 +37,7 @@ import { useAuth } from "../../context/AuthContext";
 import { brandKeys } from "../../hooks/brandKeys";
 import { refreshAfterBankCountryChange } from "../../hooks/brandPaymentStateRefresh";
 import { useUpdateBrand } from "../../hooks/useBrands";
-import {
-  clearPaystackProvider,
-  selectPaystackProvider,
-} from "../../services/brandPaystackService";
+import { selectPaystackProvider } from "../../services/brandPaystackService";
 import { joinBrandDescription } from "../../services/brandMapping";
 import { rememberBrandPayoutCountry } from "../../services/brandPayoutCountryService";
 import type { Brand } from "../../types/brand";
@@ -254,10 +250,10 @@ export function BrandPayoutCountryField({
       const onNigeriaRail = requestedNigeriaRef.current ??
         (brand.paymentProvider?.trim().toLowerCase() === "paystack");
 
-      // #4736 — on a phone, never clear the Nigerian provider here: leaving
+      // #4736 — never clear the Nigerian provider here (phone and web): leaving
       // Nigeria opens the confirm sheet (change_country decides), once the
       // country list has closed.
-      if (Platform.OS !== "web" && onNigeriaRail && !wantsNigeria) {
+      if (onNigeriaRail && !wantsNigeria) {
         inFlightRef.current = false;
         setPendingBoth(false);
         if (changeTimerRef.current !== null) clearTimeout(changeTimerRef.current);
@@ -282,10 +278,6 @@ export function BrandPayoutCountryField({
               defaultCurrency: rail.currency,
             };
           } else {
-            if (onNigeriaRail) {
-              await clearPaystackProvider(brand.id);
-              requestedNigeriaRef.current = false;
-            }
             if (accountId === null) {
               throw new Error("payout_country_no_account");
             }
@@ -375,7 +367,7 @@ export function BrandPayoutCountryField({
         helperText={lockedCopy === null ? helper : null}
         warningText={lockedCopy}
       />
-      {changeTo !== null && Platform.OS !== "web" ? (
+      {changeTo !== null ? (
         React.createElement(loadChangeBankCountrySheet(), {
           visible: true,
           from: NIGERIA_BANK_CONNECT_RAIL.countryCode,

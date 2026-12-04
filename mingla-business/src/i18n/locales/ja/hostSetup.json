@@ -36,6 +36,7 @@
       "change": "変更",
       "terms": "Mingla主催者規約に同意します",
       "readTerms": "規約を読む",
+      "termsAccepted": "主催者規約に同意済みです",
       "termsHint": "続けるには主催者規約にチェックを入れてください。",
       "stripeBody": "次の画面で本人確認書類と銀行情報を入力します。準備しておいてください。",
       "stripeCta": "安全な設定に進む",
@@ -56,6 +57,7 @@
       "ngDone": "銀行を接続しました。販売を始められます。",
       "ngReadyNoBank": "販売を始められます。入金を受け取るには、振込設定で銀行を追加してください。",
       "done": "準備完了です。",
+      "noBankTitle": "受け取るには銀行口座を追加してください。",
       "refreshErrorTitle": "今は確認できませんでした。",
       "refreshErrorBody": "結果はお知らせします。",
       "retry": "もう一度試す",
@@ -148,7 +150,8 @@
       "name": "ブランド名を決めましょう",
       "country": "銀行の国",
       "pay": "支払いを受け取る",
-      "done": "準備完了"
+      "done": "準備完了",
+      "doneNoBank": "販売の準備ができました"
     },
     "offerings": {
       "event": "イベント",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "保存済み",
+      "noBank": "銀行口座はまだありません",
       "steps": "ステップ"
     },
     "secureSetup": {

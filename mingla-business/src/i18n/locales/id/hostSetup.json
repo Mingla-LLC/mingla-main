@@ -36,6 +36,7 @@
       "change": "Ubah",
       "terms": "Saya setuju dengan Ketentuan Penyelenggara Mingla",
       "readTerms": "Baca ketentuan",
+      "termsAccepted": "Anda sudah menyetujui Ketentuan Penyelenggara",
       "termsHint": "Centang Ketentuan Penyelenggara untuk melanjutkan.",
       "stripeBody": "Di layar berikutnya kamu akan menambahkan ID dan detail bank. Siapkan dulu.",
       "stripeCta": "Lanjut ke pengaturan aman",
@@ -56,6 +57,7 @@
       "ngDone": "Bank terhubung. Kamu siap berjualan.",
       "ngReadyNoBank": "Kamu siap berjualan. Tambahkan bank di Pencairan agar dibayar.",
       "done": "Semua siap.",
+      "noBankTitle": "Tambahkan bank untuk menerima pembayaran.",
       "refreshErrorTitle": "Belum bisa memeriksa sekarang.",
       "refreshErrorBody": "Kami akan memberi tahu kamu.",
       "retry": "Coba lagi",
@@ -148,7 +150,8 @@
       "name": "Beri nama brand kamu",
       "country": "Negara bank",
       "pay": "Terima pembayaran",
-      "done": "Semua siap"
+      "done": "Semua siap",
+      "doneNoBank": "Siap berjualan"
     },
     "offerings": {
       "event": "Sebuah acara",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Tersimpan",
+      "noBank": "Belum ada bank",
       "steps": "Langkah"
     },
     "secureSetup": {

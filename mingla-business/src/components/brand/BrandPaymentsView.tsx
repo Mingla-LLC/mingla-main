@@ -56,16 +56,12 @@ import { BrandStripeOrphanedRefundsSection } from "./BrandStripeOrphanedRefundsS
 import { BrandStripeDetachConfirmSheet } from "./BrandStripeDetachConfirmSheet";
 // META-ORCH-1076 Phase 2 — Paystack (NG) payout onboarding surface.
 import { BrandPaystackOnboardView } from "./LazyBrandPaystackOnboardView";
-import {
-  healRememberedPayoutCountry,
-  rememberBrandPayoutCountry,
-} from "../../services/brandPayoutCountryService";
+import { healRememberedPayoutCountry } from "../../services/brandPayoutCountryService";
 // #1180 — held-payout receipt + release history (both rails) + explainer sheet.
 import { BrandPayoutOverview } from "./BrandPayoutOverview";
 import { BrandPayoutTimelineExplainer } from "./BrandPayoutTimelineExplainer";
 import {
   useBrandPaystackStatus,
-  useClearPaystackProvider,
   useDisconnectPaystack,
 } from "../../hooks/useBrandPaystack";
 import { useBrandStripeStatus } from "../../hooks/useBrandStripeStatus";
@@ -164,13 +160,6 @@ export interface BrandPaymentsViewProps {
   /** Opens the canonical payout detail route for one ledger release. */
   onOpenPayout?: (releaseId: string) => void;
   /**
-   * #3645 — opens bank setup for a host who asked for a DIFFERENT country
-   * (the Nigerian form's "Choose a different country"). Bank setup then opens
-   * its country list with nothing chosen instead of sending a brand with a
-   * Nigerian address straight back to Nigeria. Falls back to `onOpenOnboard`.
-   */
-  onChooseDifferentCountry?: () => void;
-  /**
    * #4271 — opens Tap to Pay setup for this brand. The route owns navigation;
    * without it the Tap to Pay button is not shown.
    */
@@ -233,7 +222,6 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   onOpenOnboard,
   onOpenReports,
   onContactSupport = onOpenOnboard,
-  onChooseDifferentCountry,
   onOpenTapToPay,
 }) => {
   const insets = useSafeAreaInsets();
@@ -275,7 +263,6 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     isPaystackBrand ? (brand?.id ?? null) : null,
   );
   const disconnectPaystackMutation = useDisconnectPaystack();
-  const clearPaystackMutation = useClearPaystackProvider();
   const [paystackEditing, setPaystackEditing] = useState<boolean>(false);
   // #4736 — on a phone, "Choose a different country" on the Nigeria form opens
   // the country field (confirm sheet + change_country), never clear_provider.
@@ -628,22 +615,9 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
         showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
         return;
       }
-      if (Platform.OS !== "web") {
-        // #4736 — leaving Nigeria on a phone only ever goes through
-        // change_country (country list, then the confirm sheet).
-        setNgCountryChangeOpen(true);
-        return;
-      }
-      clearPaystackMutation.mutate(brand.id, {
-        // Leave the Nigerian rail, then open the country list to re-pick.
-        // #3645 — the choice is cleared, so the remembered country is too, and
-        // bank setup is told the host came to choose (nothing preselected, no
-        // automatic move back to Nigeria).
-        onSuccess: () => {
-          void rememberBrandPayoutCountry(brand.id, null);
-          (onChooseDifferentCountry ?? onOpenOnboard)();
-        },
-      });
+      // #4736 — leaving Nigeria (phone and web) only ever goes through
+      // change_country (country list, then the confirm sheet).
+      setNgCountryChangeOpen(true);
     };
     // #3645 — "Add bank" on the status card: the bank form is further down
     // this same screen. Scroll to it and focus its first field.
@@ -695,7 +669,7 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
               : null}
             bankAccountVerified={paystackStatusQuery.data?.is_verified === true}
           />
-          {ngCountryChangeOpen && Platform.OS !== "web" ? (
+          {ngCountryChangeOpen ? (
             React.createElement(loadBrandPayoutCountryField(), {
               brand,
               defaultOpen: true,

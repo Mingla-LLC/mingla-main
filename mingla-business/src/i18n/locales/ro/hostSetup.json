@@ -36,6 +36,7 @@
       "change": "Schimbă",
       "terms": "Sunt de acord cu Termenii pentru organizatori Mingla",
       "readTerms": "Citește termenii",
+      "termsAccepted": "Ai acceptat Termenii pentru organizatori",
       "termsHint": "Bifează Termenii pentru organizatori ca să continui.",
       "stripeBody": "Pe ecranul următor vei adăuga actul de identitate și datele bancare. Ține-le la îndemână.",
       "stripeCta": "Continuă spre configurarea securizată",
@@ -56,6 +57,7 @@
       "ngDone": "Bancă conectată. Poți începe să vinzi.",
       "ngReadyNoBank": "Poți începe să vinzi. Adaugă o bancă în Plăți ca să primești banii.",
       "done": "Totul e gata.",
+      "noBankTitle": "Adaugă o bancă pentru a fi plătit.",
       "refreshErrorTitle": "Nu putem verifica acum.",
       "refreshErrorBody": "Te ținem la curent.",
       "retry": "Încearcă din nou",
@@ -148,7 +150,8 @@
       "name": "Dă un nume brandului tău",
       "country": "Țara băncii",
       "pay": "Primește bani",
-      "done": "Totul e gata"
+      "done": "Totul e gata",
+      "doneNoBank": "Gata de vânzare"
     },
     "offerings": {
       "event": "Un eveniment",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Salvat",
+      "noBank": "Încă nicio bancă",
       "steps": "Pași"
     },
     "secureSetup": {

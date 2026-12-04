@@ -36,6 +36,7 @@
       "change": "Tukar",
       "terms": "Saya bersetuju dengan Terma Penganjur Mingla",
       "readTerms": "Baca terma",
+      "termsAccepted": "Anda telah menerima Terma Penganjur",
       "termsHint": "Tandakan Terma Penganjur untuk meneruskan.",
       "stripeBody": "Pada skrin seterusnya anda akan menambah ID dan butiran bank. Sediakannya.",
       "stripeCta": "Teruskan ke persediaan selamat",
@@ -56,6 +57,7 @@
       "ngDone": "Bank disambungkan. Anda sedia untuk menjual.",
       "ngReadyNoBank": "Anda sedia untuk menjual. Tambah bank dalam Pembayaran untuk menerima wang.",
       "done": "Semuanya sedia.",
+      "noBankTitle": "Tambah bank untuk menerima bayaran.",
       "refreshErrorTitle": "Tidak dapat menyemak sekarang.",
       "refreshErrorBody": "Kami akan memaklumkan anda.",
       "retry": "Cuba lagi",
@@ -148,7 +150,8 @@
       "name": "Namakan jenama anda",
       "country": "Negara bank",
       "pay": "Terima bayaran",
-      "done": "Semuanya sedia"
+      "done": "Semuanya sedia",
+      "doneNoBank": "Sedia untuk menjual"
     },
     "offerings": {
       "event": "Satu acara",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Disimpan",
+      "noBank": "Belum ada bank",
       "steps": "Langkah"
     },
     "secureSetup": {

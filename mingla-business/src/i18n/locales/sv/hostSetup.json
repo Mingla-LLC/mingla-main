@@ -36,6 +36,7 @@
       "change": "Ändra",
       "terms": "Jag godkänner Minglas villkor för arrangörer",
       "readTerms": "Läs villkoren",
+      "termsAccepted": "Du har godkänt arrangörsvillkoren",
       "termsHint": "Kryssa i villkoren för arrangörer för att fortsätta.",
       "stripeBody": "På nästa skärm lägger du till ID och bankuppgifter. Ha dem redo.",
       "stripeCta": "Fortsätt till säker konfiguration",
@@ -56,6 +57,7 @@
       "ngDone": "Banken är ansluten. Du kan börja sälja.",
       "ngReadyNoBank": "Du kan börja sälja. Lägg till en bank under Utbetalningar för att få betalt.",
       "done": "Allt är klart.",
+      "noBankTitle": "Lägg till en bank för att få betalt.",
       "refreshErrorTitle": "Kunde inte kontrollera just nu.",
       "refreshErrorBody": "Vi håller dig uppdaterad.",
       "retry": "Försök igen",
@@ -148,7 +150,8 @@
       "name": "Ge ditt varumärke ett namn",
       "country": "Bankland",
       "pay": "Få betalt",
-      "done": "Allt är klart"
+      "done": "Allt är klart",
+      "doneNoBank": "Redo att sälja"
     },
     "offerings": {
       "event": "Ett evenemang",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Sparat",
+      "noBank": "Ingen bank än",
       "steps": "Steg"
     },
     "secureSetup": {

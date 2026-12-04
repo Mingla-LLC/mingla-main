@@ -36,14 +36,29 @@ export function brandSetupStepperTarget(
 export function brandSetupStepperSteps(
   step: BrandSetupStep,
   stripeState: StripeSetupState | null,
+  /**
+   * #4736 — a bank is attached (Nigeria: the server's bankConnected; card
+   * rail: details submitted). Without one the rail never says "You're all
+   * set" or marks Get paid "Saved".
+   */
+  bankAttached = true,
 ): StepperStep[] {
   const current = STEP_INDEX[step] - 1;
   return BRAND_SETUP_STEPS.map((s, index): StepperStep => {
-    const base = { id: s, label: C.stepNames[s] };
+    const label = s === "done" && !bankAttached ? C.stepNames.doneNoBank : C.stepNames[s];
+    const base = { id: s, label };
     if (index >= current) return base;
-    return brandSetupStepperTarget(step, stripeState, index) !== null
-      ? { ...base, state: "done" }
-      : { ...base, state: "locked", lockedReason: C.common.saved };
+    if (brandSetupStepperTarget(step, stripeState, index) !== null) return { ...base, state: "done" };
+    const lockedReason = s === "pay" && !bankAttached ? C.common.noBank : C.common.saved;
+    return { ...base, state: "locked", lockedReason };
   });
+}
+
+/** #4736 — whether setup may say a bank is attached (one rule for F4 and the rail). */
+export function setupBankAttached(
+  facts: { bankConnected: boolean; stripeState: StripeSetupState; provider: "stripe" | "paystack" } | null,
+): boolean {
+  if (facts === null) return false;
+  return facts.provider === "paystack" ? facts.bankConnected : facts.bankConnected || facts.stripeState === "submitted";
 }
 

@@ -36,6 +36,7 @@
       "change": "Gbanwee",
       "terms": "Ekwenyere m na Usoro Onye Nhazi Mingla",
       "readTerms": "Gụọ usoro",
+      "termsAccepted": "Ị nabatala Usoro Onye Nhazi",
       "termsHint": "Kaa akara Usoro Onye Nhazi ka ị gaa n'ihu.",
       "stripeBody": "Na ihuenyo na-esote, ị ga-etinye NJ gị na nkọwa akụ. Kwadebe ha.",
       "stripeCta": "Gaa n'ihu na nhazi nchekwa",
@@ -56,6 +57,7 @@
       "ngDone": "Ejikọrọ akụ. Ị dị njikere ire ahịa.",
       "ngReadyNoBank": "Ị dị njikere ire ahịa. Tinye akụ na Ịkwụ ụgwọ ka a kwụọ gị ụgwọ.",
       "done": "Ihe niile adịla njikere.",
+      "noBankTitle": "Tinye ụlọ akụ ka a kwụọ gị ụgwọ.",
       "refreshErrorTitle": "Enweghị ike inyocha ugbu a.",
       "refreshErrorBody": "Anyị ga-agwa gị.",
       "retry": "Nwaa ọzọ",
@@ -148,7 +150,8 @@
       "name": "Gụọ akara gị aha",
       "country": "Obodo akụ",
       "pay": "Nata ego",
-      "done": "Ihe niile adịla njikere"
+      "done": "Ihe niile adịla njikere",
+      "doneNoBank": "Dị njikere ire ere"
     },
     "offerings": {
       "event": "Otu mmemme",
@@ -192,6 +195,7 @@
     },
     "stepper": {
       "saved": "Echekwara",
+      "noBank": "Enweghị ụlọ akụ ka",
       "steps": "Usoro"
     },
     "secureSetup": {
