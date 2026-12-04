@@ -13,7 +13,7 @@
  *  5. Web: `touch-action: pan-y` on tables and the editor map (never `none`);
  *     a mouse drags straight away (desktop, unchanged).
  *
- * MINGLA-INVARIANT: I-3729-FLOOR-PAGE-SCROLLS | issue #3729 | on the Host floor editor a one-finger move that starts on a table, a landmark or the room scrolls the page; a table moves only in Arrange mode after a 300 ms hold (touch) or a mouse drag; no table gets touch-action none and no gesture refuses to hand back before a lift. Enforced by floorGestures.issue3729.implementor.test.ts.
+ * Invariant: see I-3729-FLOOR-PAGE-SCROLLS in floorGestures.issue3729.implementor.test.tsx.
  */
 
 export const LIFT_HOLD_MS = 300;

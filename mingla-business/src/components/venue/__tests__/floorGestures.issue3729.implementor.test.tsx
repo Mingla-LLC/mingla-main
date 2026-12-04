@@ -1,12 +1,10 @@
 /**
  * #3729 SC-10..SC-14 — the Host floor editor never traps the page scroll.
- *
- * MINGLA-INVARIANT: I-3729-FLOOR-PAGE-SCROLLS | issue #3729 | on the Host floor editor a one-finger move that starts on a table, a landmark or the room scrolls the page; a table moves only in Arrange mode after a 300 ms hold (touch) or a mouse drag; no table gets touch-action none and no gesture refuses to hand back before a lift.
- *
  * FAILS-ON-REVERT (seen): restoring the 3 px capture responder in FloorMap
  * (PanResponder with onMoveShouldSetPanResponderCapture) fails "no responder
  * claims a move"; dropping activateAfterLongPress fails "lifts only after 300 ms".
  */
+// MINGLA-INVARIANT: I-3729-FLOOR-PAGE-SCROLLS | issue #3729 | on the Host floor editor a one-finger move that starts on a table, a landmark or the room scrolls the page; a table moves only in Arrange mode after a 300 ms hold (touch) or a mouse drag; no table gets touch-action none and no gesture refuses to hand back before a lift.
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";

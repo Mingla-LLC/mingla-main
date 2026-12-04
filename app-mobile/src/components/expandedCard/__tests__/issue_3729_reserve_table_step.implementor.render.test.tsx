@@ -8,15 +8,13 @@
  * took T2): no payment sheet, the guest is back on the floor with T1 still
  * chosen, the prompt names T2, the discount and phone are kept; picking T3 and
  * confirming books T1 + T3 with exactly one successful reserve call.
- *
- * MINGLA-INVARIANT: I-3729-EXPLORER-SENDS-THE-PICK | issue #3729 | the Explorer reserve sheet sends the guest's chosen table ids and area to the booking edge on preview and create, and a table race returns the guest to the table step with every other detail kept and nothing charged.
- *
  * FAILS-ON-REVERT (seen): dropping `tableIds: pickedIds` from the sheet's
  * reserve input fails "confirm sends both table ids"; dropping the race branch
  * fails "back on the floor with T1 still chosen".
  *
  * Runs under app-mobile/jest.issue2774.render.cjs.
  */
+// MINGLA-INVARIANT: I-3729-EXPLORER-SENDS-THE-PICK | issue #3729 | the Explorer reserve sheet sends the guest's chosen table ids and area to the booking edge on preview and create, and a table race returns the guest to the table step with every other detail kept and nothing charged.
 import React from "react";
 
 const TestRenderer = require("react-test-renderer") as typeof import("react-test-renderer");

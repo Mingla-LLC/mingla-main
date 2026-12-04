@@ -1,13 +1,11 @@
 /**
  * #3729 tester rework (D-1..D-4) — label layout on phone and desktop maps, the
  * host "large parties" ceiling, the move hint, and "Place them" spacing.
- *
- * MINGLA-INVARIANT: I-3729-FLOOR-LABELS-CLEAR | issue #3729 | table labels (name pills, seat badges) are placed by layoutTableLabels in packages/brand-rendering/venueFloor/floorLabels.ts: inside the map, never on another label or any table's body.
- *
  * FAILS-ON-REVERT (seen): the old canvas put every small table's pill straight
  * under it; M1, M2 and H1 at 390 px then overlap, failing "no label rectangles
  * intersect".
  */
+// MINGLA-INVARIANT: I-3729-FLOOR-LABELS-CLEAR | issue #3729 | table labels (name pills, seat badges) are placed by layoutTableLabels in packages/brand-rendering/venueFloor/floorLabels.ts: inside the map, never on another label or any table's body.
 import React from "react";
 import { beforeAll, describe, expect, it } from "@jest/globals";
 import { Platform } from "react-native";

@@ -2,13 +2,11 @@
  * #3729 — the shared floor owner (@mingla/brand-rendering/venueFloor): the
  * guest table rules, money lines and refusal copy both apps read, the page
  * parser's room shapes, and the one renderer's tap targets and words.
- *
- * MINGLA-INVARIANT: I-3729-ONE-FLOOR-OWNER | issue #3729 | the guest table words, group rules, money lines and table refusal copy live only in packages/brand-rendering/venueFloor/guestTables.ts; Business and Explorer import them, and every table on the shared renderer is a labelled button at least 44 x 44 px whose state is a word, never colour alone.
- *
  * FAILS-ON-REVERT (seen): removing the table delegation from
  * guestReservationFailureCopy fails "Explorer and web say the same words";
  * dropping MIN_HIT from the canvas fails "every table hit area is >= 44 px".
  */
+// MINGLA-INVARIANT: I-3729-ONE-FLOOR-OWNER | issue #3729 | the guest table words, group rules, money lines and table refusal copy live only in packages/brand-rendering/venueFloor/guestTables.ts; Business and Explorer import them, and every table on the shared renderer is a labelled button at least 44 x 44 px whose state is a word, never colour alone.
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 

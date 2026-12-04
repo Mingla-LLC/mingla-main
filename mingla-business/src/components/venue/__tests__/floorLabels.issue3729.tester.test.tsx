@@ -7,13 +7,11 @@
  * (native) at 390 px is about 330 to 340 px; the host editor on a phone about
  * 358 px; buyer web at 1280 px is about 578 to 600 px. A sweep over every
  * width from 280 to 720 px backs those spot checks up.
- *
- * MINGLA-INVARIANT: I-3729-FLOOR-LABELS-HARD | issue #3729 | layoutTableLabels never returns a pill on a pill, badge or marker, a pill or badge on any table body, a pill that reads as another table's (centre nearer another table without a leader, or hugging another table), a leader line through another table, pill, badge or marker, or anything outside the map; pill widths are an upper bound of the rendered text, so a table name is never cut.
- *
  * FAILS-ON-REVERT: at a8c692c6e4 (cost-based placement, 6.3 px per character)
  * this fails pillWidth("M3"), Main room at 324 px (pill H1 on pill M2, five
  * leader crossings) and Terrace at 324 px (leader T2 crosses pill T1).
  */
+// MINGLA-INVARIANT: I-3729-FLOOR-LABELS-HARD | issue #3729 | layoutTableLabels never returns a pill on a pill, badge or marker, a pill or badge on any table body, a pill that reads as another table's (centre nearer another table without a leader, or hugging another table), a leader line through another table, pill, badge or marker, or anything outside the map; pill widths are an upper bound of the rendered text, so a table name is never cut.
 import React from "react";
 import { beforeAll, describe, expect, it } from "@jest/globals";
 import {
