@@ -46,7 +46,7 @@ export function lanternRoom(): ArtifactV2 {
       { id: SPACE(2), name: "The Vault", photo_url: "https://proj.supabase.co/storage/v1/object/public/brand_covers/demo/vault.jpg", photo_alt: "A brick vault lit by candles", capacity_standing: 40, capacity_seated: 20, features: [{ text: "Private bar" }, { text: "Sound system" }], hire_url: HIRE(2) },
       { id: SPACE(3), name: "The Snug", capacity_seated: 10, hire_url: HIRE(3) },
     ] },
-    { type: "menu_board", variant: pick("menu_board"), heading: "Menu", ordering: "off", venue_id: null, sections: demoMenu(), section_images: structuredClone(pictures.slice(0, 2)) },
+    { type: "menu_board", variant: pick("menu_board"), heading: "Menu", ordering: "off", table_ordering: true, venue_id: null, sections: demoMenu(), section_images: structuredClone(pictures.slice(0, 2)) },
     { type: "gallery", variant: pick("gallery"), heading: "The room", images: structuredClone(pictures) },
     { type: "hours_location", variant: pick("hours_location"), heading: "Find us", address: "1 Lantern Lane", hours: [{ day: "Every day", value: "5pm to 2am" }] },
     { type: "cta", variant: pick("cta"), heading: "See you downstairs", body: "Tables from 5pm.", label: "Reserve", href: "/trips" },

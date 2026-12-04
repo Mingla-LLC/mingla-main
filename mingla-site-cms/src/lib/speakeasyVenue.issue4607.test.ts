@@ -18,10 +18,10 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-const core = vi.hoisted(() => ({ spaces: null as unknown, calls: [] as boolean[] }));
+const core = vi.hoisted(() => ({ spaces: null as unknown, calls: [] as boolean[], tableOrdering: false, spacesUnavailable: false, observed: [] as string[] }));
 const stored = new Map<string, Uint8Array>();
 vi.mock("./config", () => ({ cmsConfig: () => ({ artifactBucket: "artifact-bucket" }) }));
-vi.mock("./observability", () => ({ emitCmsObservation: async () => {} }));
+vi.mock("./observability", () => ({ emitCmsObservation: async (row: { metric: string }) => { core.observed.push(row.metric); } }));
 vi.mock("./gateway", () => ({
   readCoreProjection: async (_path: string, _site: string, _op: string, _ids: string[], includeMenu: boolean, includeVenue: boolean, _feed: boolean, includeSpaces: boolean) => {
     core.calls.push(includeSpaces === true);
@@ -36,6 +36,8 @@ vi.mock("./gateway", () => ({
       venue_slug: includeVenue ? "lantern-room" : null,
       brand_slug: includeVenue ? "lantern-room-bar" : null,
       venue_spaces: includeSpaces ? core.spaces : null,
+      ...(includeSpaces && core.spacesUnavailable ? { venue_spaces_unavailable: true } : {}),
+      table_ordering: includeMenu ? core.tableOrdering : false,
     };
   },
 }));
@@ -145,6 +147,8 @@ describe("#4607 composer v2 — the Speakeasy bar Home", () => {
     expect(rooms.title).toBe("Private hire");
     expect(rooms.blocks.map((block) => block.blockType)).toEqual(["page_header", "venue_spaces", "gallery", "cta", "page_links"]);
     expect(result.left_out_pages).toContainEqual({ key: "private-dining", reason: "NO_ELIGIBLE_SECTIONS" });
+    // rework 1 — the header's Reserve opens the Reserve page, never the Menu.
+    expect(result.header_cta).toEqual({ label: "Reserve", slug: "reserve" });
   });
 
   it("without spaces, the rooms page and the Book a room button are left out and Private dining stays", () => {
@@ -266,6 +270,29 @@ describe("#4607 the publish builder", () => {
     const [stored] = await build([{ blockType: "menu_board", heading: "Menu" }]);
     expect(stored!.ordering).toBeUndefined();
     expect(stored!.venue_id).toBe("00000000-0000-4000-8000-00000000b001");
+  });
+
+  it("rework 1: an ordering-off menu claims table ordering only when the venue's table QR ordering is on", async () => {
+    core.tableOrdering = false;
+    const [off] = await build([{ blockType: "menu_board", heading: "Menu", ordering: "off" }]);
+    expect(off!.table_ordering).toBeUndefined();
+    core.tableOrdering = true;
+    const [on] = await build([{ blockType: "menu_board", heading: "Menu", ordering: "off" }]);
+    expect(on!.table_ordering).toBe(true);
+    // A cart menu never carries it (the cart is the website's own ordering).
+    const [cart] = await build([{ blockType: "menu_board", heading: "Menu", ordering: "cart" }]);
+    expect(cart!.table_ordering).toBeUndefined();
+    core.tableOrdering = false;
+  });
+
+  it("rework 1: Core could not read the rooms: the publish succeeds without Rooms, and the reason is recorded", async () => {
+    core.spaces = null;
+    core.spacesUnavailable = true;
+    core.observed.length = 0;
+    const blocks = await build([HERO, { blockType: "venue_spaces", variant: "panels" }]);
+    expect(blocks.map((block) => block.type)).toEqual(["hero"]);
+    expect(core.observed).toContain("publish.venue_spaces_unavailable");
+    core.spacesUnavailable = false;
   });
 
   it("C.2.2: Rooms is filled from Core, each space with its own private-hire link", async () => {

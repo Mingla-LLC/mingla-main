@@ -734,7 +734,9 @@ export function composeFormatSite(input: ComposeV2Input): ComposeV2Result | null
   const menu = ordered.length > 6 ? { items: ordered.slice(0, 5), more: ordered.slice(5) } : { items: ordered, more: [] };
 
   const action = FORMAT_PRIMARY_ACTION[format];
-  const bookingPage = placedEntries.find((entry) => entry.listing) ?? null;
+  // #4607 rework 1 — a venue's header "Reserve" opens its Reserve page (the reservation block) when placed, never the Menu.
+  const reservePage = placedEntries.find((entry) => entry.sections.some((section) => section.type === "venue_reservation")) ?? null;
+  const bookingPage = reservePage ?? placedEntries.find((entry) => entry.listing) ?? null;
   const design = DESIGNS[input.design];
   const header = compositionHeader(design);
   const heroBlock = homeBlocks.find((block) => block.blockType === "hero");

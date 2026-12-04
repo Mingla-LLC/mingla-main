@@ -53,7 +53,7 @@ export function MenuNeutral({ block }: { block: Block }) {
     <Shell block={block} fallback="Menu">
       {text(block.note) ? <p className="nb-note">{text(block.note)}</p> : null}
       {/* #4607 C.1.6 — ordering "off": guests order from the table QR. */}
-      {block.ordering === "off" ? <p className="nb-note">Order from your table: scan the QR code.</p> : null}
+      {block.ordering === "off" && block.table_ordering === true ? <p className="nb-note">Order from your table: scan the QR code.</p> : null}
       {rows(block.sections).slice(0, sectionLimit).map((section, sectionIndex) => (
         <div className="nb-menu-section" key={sectionIndex}>
           <h3>{text(section.name)}</h3>

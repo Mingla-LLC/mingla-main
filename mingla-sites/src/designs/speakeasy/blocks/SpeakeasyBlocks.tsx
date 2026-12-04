@@ -150,7 +150,7 @@ export function MenuBarCard({ block, index, ctx }: SharedBlockProps) {
           );
         })}
       </div>
-      {block.ordering === "off" ? <p className="se-menu__qr">{ORDER_FROM_TABLE}</p> : null}
+      {block.ordering === "off" && block.table_ordering === true ? <p className="se-menu__qr">{ORDER_FROM_TABLE}</p> : null}
     </Blk>
   );
 }

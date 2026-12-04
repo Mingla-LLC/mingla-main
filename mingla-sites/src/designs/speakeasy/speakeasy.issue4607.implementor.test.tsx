@@ -27,6 +27,7 @@ import type { FormsContext } from "../../lib/siteForms";
 import { DESIGN_RENDERERS, SHARED_STYLESHEET } from "../registry";
 import type { SharedContext } from "../shared/parts";
 import { SPEAKEASY_BLOCK_VARIANTS } from "./SpeakeasyPage";
+import { MenuNeutral } from "../../components/v2/neutral/RestaurantNeutral";
 import { HIRE, lanternRoom } from "./speakeasyDemo.fixture";
 import { ORDER_FROM_TABLE, SPEAKEASY_SIGNATURE_BLOCKS, capacityLine, wordmarkParts } from "./blocks/SpeakeasyBlocks";
 
@@ -171,6 +172,30 @@ describe("#4607 the approved Home on the demo bar", () => {
 
   it("the structure is pinned (390 and 1440 share one markup: the layout is CSS)", () => {
     expect(structure(html)).toMatchSnapshot();
+  });
+});
+
+describe("#4607 rework 1 the table-QR line is Mingla's fact, never a default", () => {
+  const menuOf = (artifact: ArtifactV2) => homePage(artifact)!.blocks.find((block) => block.type === "menu_board") as unknown as Record<string, unknown>;
+  it("bar card: the line shows only when the venue's table ordering is on", () => {
+    const on = lanternRoom();
+    expect(render(on)).toContain(ORDER_FROM_TABLE);
+    const off = lanternRoom();
+    delete menuOf(off).table_ordering;
+    expect(() => assertArtifactV2(off)).not.toThrow();
+    expect(render(off)).not.toContain(ORDER_FROM_TABLE);
+  });
+
+  it("the shared columns and the neutral menu follow the same rule", () => {
+    const artifact = lanternRoom();
+    const page = homePage(artifact)!;
+    const ctx: SharedContext = { artifact, page, forms, analytics: { siteId: artifact.site_id, brandId: artifact.brand_id, publicationId: artifact.publication_id } };
+    const menu = { ...menuOf(artifact) };
+    const Columns = SPEAKEASY_BLOCK_VARIANTS.menu_board.columns as unknown as React.ComponentType<{ block: unknown; index: number; ctx: SharedContext }>;
+    expect(renderToStaticMarkup(<Columns block={{ ...menu, variant: "columns" }} index={0} ctx={ctx} />)).toContain(ORDER_FROM_TABLE);
+    expect(renderToStaticMarkup(<Columns block={{ ...menu, variant: "columns", table_ordering: undefined }} index={0} ctx={ctx} />)).not.toContain(ORDER_FROM_TABLE);
+    expect(renderToStaticMarkup(<MenuNeutral block={{ ...menu, type: "menu_board" } as never} />)).toContain(ORDER_FROM_TABLE);
+    expect(renderToStaticMarkup(<MenuNeutral block={{ ...menu, type: "menu_board", table_ordering: undefined } as never} />)).not.toContain(ORDER_FROM_TABLE);
   });
 });
 

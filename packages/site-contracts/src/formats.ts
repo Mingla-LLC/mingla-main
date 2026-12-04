@@ -490,7 +490,8 @@ const AVOID: Readonly<Record<FormatKey, { readonly styles: readonly DesignKey[];
 export const STYLE_PICK_OVERRIDES: Readonly<{ style: DesignKey; format: FormatKey; words: readonly string[]; categories: readonly string[]; reason: string }> = {
   style: "speakeasy",
   format: "restaurants",
-  words: ["bar", "lounge", "cocktail"],
+  // Whole words only (#4607 rework 1): "barbecue" and "barbershop" are not bars.
+  words: ["bar", "bars", "lounge", "lounges", "cocktail", "cocktails", "speakeasy"],
   categories: ["bar_lounge", "club"],
   reason: "Low light, old gold and a bar-card menu, made for a cocktail bar.",
 };
@@ -499,7 +500,8 @@ export const STYLE_PICK_OVERRIDES: Readonly<{ style: DesignKey; format: FormatKe
 export function barOverride(format: FormatKey, signals: StyleSignals = {}): boolean {
   if (format !== STYLE_PICK_OVERRIDES.format) return false;
   const word = (signals.venue_descriptor ?? "").toLowerCase();
-  if (STYLE_PICK_OVERRIDES.words.some((w) => new RegExp(`\\b${w}`).test(word))) return true;
+  const words = word.split(/[^a-z]+/).filter(Boolean);
+  if (STYLE_PICK_OVERRIDES.words.some((w) => words.includes(w))) return true;
   return (signals.venue_categories ?? []).some((category) => STYLE_PICK_OVERRIDES.categories.includes(category));
 }
 

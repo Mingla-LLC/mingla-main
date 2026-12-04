@@ -244,6 +244,41 @@ export const ARI_ALWAYS_LAYOUTS: Readonly<Partial<Record<BlockType, readonly str
   gallery: ["mosaic"],
 };
 
+/**
+ * #4607 rework 1 — Ari's frozen declarations (#3355) name only the generic
+ * menu and gallery layouts of atelier and voyage (menu `atelier|neutral`,
+ * gallery `atelier|voyage`), which most designs do not draw. This is the ONE
+ * owner of how a declared layout name lands on a site's design: a name the
+ * design draws stays; a declared generic name the design does not draw
+ * becomes that design's own menu or gallery layout (its pick when Ari may
+ * choose it, else its first Ari layout). Studio applies it to every block
+ * Ari writes before validating against the site's design, so a menu and a
+ * gallery Ari places land on every design.
+ */
+export const ARI_ALIASED_TYPES: readonly BlockType[] = ["menu_board", "gallery"];
+
+/** The design's alias map for Ari's declared layout names: `{ menu_board: { atelier: "bar-card", neutral: "bar-card" }, gallery: {...} }`. */
+export function ariLayoutAliases(design: DesignDefinition): Partial<Record<BlockType, Readonly<Record<string, string>>>> {
+  const out: Partial<Record<BlockType, Record<string, string>>> = {};
+  for (const type of ARI_ALIASED_TYPES) {
+    const declared = [...new Set(ARI_DESIGN_KEYS.flatMap((key) => frozenAriDesignVariants(DESIGNS[key], type)))];
+    const allowed = ariDesignVariants(design, type);
+    const pick = design.picks[type];
+    const target = pick && allowed.includes(pick) ? pick : allowed[0];
+    if (!target) continue;
+    const map: Record<string, string> = {};
+    for (const name of declared) if (!design.variants[type].includes(name)) map[name] = target;
+    out[type] = map;
+  }
+  return out;
+}
+
+/** The layout a block Ari wrote takes on this design (unchanged unless it is an aliased declared name). */
+export function resolveAriLayout(design: DesignDefinition, type: string, variant: unknown): unknown {
+  if (typeof variant !== "string" || !(ARI_ALIASED_TYPES as readonly string[]).includes(type)) return variant;
+  return ariLayoutAliases(design)[type as BlockType]?.[variant] ?? variant;
+}
+
 /** The pre-#4607 Ari layouts (shared layouts held without exception): only Ari's frozen declarations read this. */
 export function frozenAriDesignVariants(design: DesignDefinition, type: BlockType): string[] {
   const held = SHARED_LAYOUTS[type] ?? [];

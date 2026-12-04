@@ -499,6 +499,7 @@ export async function buildPublicationArtifact(
   let venueSlug: string | null = null;
   let brandSlug: string | null = null;
   let venueSpaces: VenueSpacesProjection | null = null;
+  let tableOrdering = false;
   let offeringsSnapshot: SiteOffering[] = [];
   if (offeringIds.size || wantsMenu || wantsVenue || wantsFeed || wantsSpaces) {
     const projection = input.planMode ? input.planMode.projection : await readCoreProjection(
@@ -546,6 +547,26 @@ export async function buildPublicationArtifact(
     venueSlug = slugOf(projection.venue_slug);
     brandSlug = slugOf(projection.brand_slug);
     venueSpaces = parseVenueSpaces(projection.venue_spaces);
+    // #4607 rework 1 — Core could not read the rooms: the Rooms block is left out (never a failed publish), and the reason is recorded.
+    if (wantsSpaces && projection.venue_spaces_unavailable === true) {
+      void emitCmsObservation({
+        event: "mingla_sites_state",
+        metric: "publish.venue_spaces_unavailable",
+        request_id: crypto.randomUUID(),
+        operation_id: input.operationId,
+        site_id: String(input.tenant.core_site_id),
+        publication_id: input.publicationId,
+        direction: "core_to_cms",
+        route: "/publish",
+        state_transition: "rooms_read->section_left_out",
+        latency_ms: 0,
+        retry_count: 0,
+        safe_error_code: "SERVICE_TEMPORARILY_UNAVAILABLE",
+        status_code: null,
+        version: "sites-v1",
+      });
+    }
+    tableOrdering = projection.table_ordering === true;
   }
   /*
    * Group Mingla's flat rows into the sections the renderer draws. The order is
@@ -989,6 +1010,8 @@ export async function buildPublicationArtifact(
             venue_id: raw.ordering === "off" ? null : menuVenueId,
             sections: menuSections,
             ...(raw.ordering === "off" || raw.ordering === "cart" ? { ordering: raw.ordering } : {}),
+            // #4607 rework 1 — the venue's table QR ordering is on (Mingla's fact): only then does an "off" menu say "order from your table".
+            ...(raw.ordering === "off" && tableOrdering ? { table_ordering: true } : {}),
             ...((raw.section_images || []).length
               ? { section_images: (raw.section_images || []).slice(0, 8).map((row: AnyDoc) => renderMedia(row.media, String(row.alt || ""))) }
               : {}),

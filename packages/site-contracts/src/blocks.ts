@@ -320,6 +320,12 @@ export const BLOCK_CATALOG = {
        * Mingla sets it; Ari never does (ARI_EXCLUDED_FIELDS).
        */
       ordering: { kind: "enum", values: ["off", "cart"], label: "Ordering on the website" },
+      /*
+       * #4607 rework 1 — Mingla's own fact, filled at publish: the venue's
+       * table ordering (the table QR) is on. Only then does a menu with
+       * ordering "off" tell guests to order from their table. Never typed.
+       */
+      table_ordering: { kind: "boolean", label: "Table QR ordering is on (from Mingla)" },
       /* #4607 C.2.1 — a picture beside each menu section, by order (drawn by the bar card layout). */
       section_images: { kind: "media_list", min: 1, max: 8, label: "Pictures beside the menu sections" },
     },

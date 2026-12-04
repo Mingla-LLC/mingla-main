@@ -294,7 +294,7 @@ export function MenuBoardColumns({ block, index }: SharedBlockProps) {
       </div>
       {text(block.note) ? <p className="mg-mfoot">{text(block.note)}</p> : null}
       {/* #4607 C.1.6 — ordering "off": guests order from the table QR. */}
-      {block.ordering === "off" ? <p className="mg-mfoot">Order from your table: scan the QR code.</p> : null}
+      {block.ordering === "off" && block.table_ordering === true ? <p className="mg-mfoot">Order from your table: scan the QR code.</p> : null}
     </Blk>
   );
 }

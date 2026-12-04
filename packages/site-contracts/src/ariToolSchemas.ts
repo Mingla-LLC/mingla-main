@@ -77,6 +77,7 @@ export const ARI_EXCLUDED_FIELDS: Readonly<Record<string, string>> = {
   "hero.slides": "the slideshow pictures are placed by the design pass from the website's photos",
   "menu_board.ordering": "ordering on the website is Mingla's setting (it starts from the table QR)",
   "menu_board.section_images": "the pictures beside the menu sections are placed by the design pass",
+  "menu_board.table_ordering": "whether the venue takes orders at the table comes from the venue in Mingla",
   "venue_spaces.venue_id": "the rooms come from the venue in Mingla",
   "venue_spaces.spaces": "the rooms come from the venue in Mingla",
 };

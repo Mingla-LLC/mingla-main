@@ -85,6 +85,19 @@ describe("#4453 style fit (v2 §6.3 + v2.1 §2.4, N4)", () => {
     expect(topStylePicks("trips")[0]!.style).toBe("voyage");
   });
 
+  it("#4607 rework 1: the bar pick matches whole words only (bar, lounge, cocktail…), never barbecue or barbershop", () => {
+    for (const descriptor of ["Cocktail bar", "Wine bar", "Rooftop lounge", "Cocktails", "Speakeasy", "BAR & grill"]) {
+      expect(topStylePicks("restaurants", { venue_descriptor: descriptor })[0]!.style, descriptor).toBe("speakeasy");
+    }
+    for (const descriptor of ["Barbecue", "Barbershop", "Barista café", "Embargo kitchen", "Crowbar diner"]) {
+      expect(topStylePicks("restaurants", { venue_descriptor: descriptor })[0]!.style, descriptor).not.toBe("speakeasy");
+    }
+    expect(topStylePicks("restaurants", { venue_categories: ["club"] })[0]!.style).toBe("speakeasy");
+    expect(topStylePicks("restaurants", { venue_categories: ["restaurant"] })[0]!.style).toBe("nocturne");
+    // Never outside the restaurants format.
+    expect(topStylePicks("events", { venue_descriptor: "Cocktail bar" })[0]!.style).not.toBe("speakeasy");
+  });
+
   it("reasons are 77 fixed sentences (N5): deterministic, distinct per pair, never a model call", () => {
     const all = FORMAT_KEYS.flatMap((format) => STYLE_KEYS.map((style) => styleFitReason(format, style)));
     // #4607 — eleven styles (Speakeasy added) x seven formats.
