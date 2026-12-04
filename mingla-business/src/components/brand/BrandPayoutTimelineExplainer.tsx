@@ -10,6 +10,7 @@
 
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   color,
@@ -70,12 +71,15 @@ const LEGEND: ReadonlyArray<{ term: string; def: string }> = [
 export const BrandPayoutTimelineExplainer: React.FC<
   BrandPayoutTimelineExplainerProps
 > = ({ visible, onClose, isNgBrand }) => {
+  const insets = useSafeAreaInsets();
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint="half">
+    <Sheet visible={visible} onClose={onClose} snapPoint={0.85}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        testID="payout-explainer-scroll"
       >
         <Text style={styles.title}>How payouts work</Text>
 

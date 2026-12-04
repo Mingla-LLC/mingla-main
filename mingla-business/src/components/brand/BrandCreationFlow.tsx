@@ -1124,7 +1124,7 @@ const K1Sheet: React.FC<{
     });
   };
   return (
-    <Sheet visible={visible} onClose={bankNow} snapPoint="half">
+    <Sheet visible={visible} onClose={bankNow} snapPoint={0.85}>
       <SheetScrollLayout
         testID="brand-setup-k1"
         footer={
@@ -1251,7 +1251,7 @@ export const DraftInProgress: React.FC<{
         <View style={styles.gap8} />
         <Button label={C.n1.discardNew} onPress={() => setConfirming(true)} variant="secondary" size="lg" fullWidth />
       </View>
-      <Sheet visible={confirming} onClose={() => setConfirming(false)} snapPoint="half">
+      <Sheet visible={confirming} onClose={() => setConfirming(false)} snapPoint={0.85}>
         <SheetScrollLayout
           testID="brand-setup-n1-confirm"
           footer={
