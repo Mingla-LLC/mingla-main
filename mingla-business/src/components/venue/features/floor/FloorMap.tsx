@@ -1,36 +1,30 @@
 /**
- * #4490 P5-2 — FloorMap (`fl-live`, `fl-seat`, `fl-edit`, `ph-floor`): one
- * space's room drawn to scale with its tables where they stand.
+ * #4490 P5-2 / #3729 — FloorMap (`fl-live`, `fl-seat`, `fl-edit`, `ph-floor`):
+ * the Host's floor, drawn by the ONE shared renderer (VenueFloorCanvas) in
+ * Business tokens, with the Host's gestures around it.
  *
  * Every table is a labelled button that carries its state as a WORD ("Free",
- * "Seated", "Booked", "Fits 8", "Taken"), never colour alone; the outline
- * style differs per state too (solid, double, dashed, dimmed). Colours are
- * design tokens only. In edit mode a table (or a landmark) drags with a mouse
- * or a finger; the editor around it offers keys and buttons for the same
- * moves, so nothing needs a drag.
+ * "Seated", "Booked", "Fits 8", "Taken"), never colour alone. Moving a table
+ * follows the gesture contract in floorGestures.ts: the page always scrolls;
+ * on touch a table lifts only in Arrange mode after a 300 ms hold; a mouse
+ * drags straight away; the editor's buttons and keys move it with no gesture.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Platform, StyleSheet, View } from "react-native";
+import { Gesture, GestureDetector, type PanGesture, type PinchGesture, type SimultaneousGesture } from "react-native-gesture-handler";
 import {
-  PanResponder,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type LayoutChangeEvent,
-} from "react-native";
+  VenueFloorCanvas,
+  VenueFloorLegend,
+  type FloorCanvasTable,
+  type FloorTableState,
+  type HitFrame,
+} from "@mingla/brand-rendering/venueFloor/VenueFloorCanvas";
+import type { FloorColors } from "@mingla/brand-rendering/venueFloor/floorColors";
 
-import { color, radius, space, type } from "../../../../constants/designSystem";
-import {
-  LANDMARK_LABEL,
-  PLAN_WIDTH,
-  roomHeight,
-  seatDots,
-  type FloorRoom,
-  type Landmark,
-  type PlanBox,
-  type TableShape,
-} from "./floorModel";
+import { color } from "../../../../constants/designSystem";
+import { HapticFeedback } from "../../../../utils/hapticFeedback";
+import { movedPastSlop, LIFT_HOLD_MS, tableLiftGesture, webPointerStart, webTouchAction, type GestureApi } from "./floorGestures";
+import type { FloorRoom, Landmark, PlanBox, TableShape } from "./floorModel";
 
 export type FloorTableTone = "free" | "booked" | "seated" | "pending" | "next" | "fit" | "dim" | "plain";
 
@@ -51,284 +45,202 @@ export interface FloorMapProps {
   tables: readonly FloorMapTable[];
   selectedId: string | null;
   onSelect?: (id: string) => void;
-  /** Edit mode: tables and landmarks drag; `final` is true on release. */
+  /** The host may move things (a mouse drags straight away on the web). */
   editing?: boolean;
+  /** #3729 — Arrange mode: on touch, a 300 ms hold lifts a table. */
+  arrange?: boolean;
   onMove?: (kind: "table" | "landmark", id: string, box: PlanBox, final: boolean) => void;
-  /** 1 = fit the width; 2 = twice as big (the parent scrolls). */
+  /** The editor's map zoom (1-3), so a drag follows the finger. */
   zoom?: number;
-  /** Fixed drawing width (px) instead of measuring (tests, the zoomed view). */
+  /** Fixed drawing width (px) instead of measuring (tests, the editor). */
   width?: number;
   showSeats?: boolean;
+  /** #3729 — dotted lines between the tables of one booking. */
+  links?: ReadonlyArray<readonly [string, string]>;
   testID?: string;
 }
 
-function toneStyle(tone: FloorTableTone): object {
-  switch (tone) {
-    case "seated":
-      return styles.toneSeated;
-    case "booked":
-      return styles.toneBooked;
-    case "pending":
-      return styles.tonePending;
-    case "fit":
-      return styles.toneFit;
-    case "dim":
-      return styles.toneDim;
-    case "next":
-    case "free":
-    case "plain":
-    default:
-      return styles.toneFree;
-  }
-}
+/** Business tokens for the shared renderer (no orange on the floor). */
+export const hostFloorColors: FloorColors = {
+  page: color.canvas,
+  roomFill: color.fill.inset,
+  wall: color.lineStrong,
+  grid: color.line,
+  landmark: color.fill.tile,
+  landmarkInk: color.text2,
+  tableFill: color.fill.tile,
+  ink: color.text1,
+  inkMuted: color.text2,
+  accent: color.textStrong,
+  accentInk: color.canvas,
+  accentText: color.textStrong,
+  muted: color.fill.inset,
+  hatch: color.lineStrong,
+  chair: color.fill.handle,
+  chairFree: color.fill.handle,
+  ring: color.focus,
+  plate: color.canvas,
+  plateBorder: color.lineStrong,
+  guide: color.info,
+  live: {
+    booked: color.info,
+    bookedTint: color.infoTint,
+    seated: color.success,
+    seatedTint: color.successTint,
+    pending: color.warning,
+    pendingTint: color.warningTint,
+  },
+};
 
-function shapeStyle(shape: TableShape): object {
-  switch (shape) {
-    case "round":
-    case "high_top":
-      return styles.shapeRound;
-    case "booth":
-      return styles.shapeBooth;
-    case "sofa":
-      return styles.shapeSofa;
-    case "rect":
-    default:
-      return styles.shapeRect;
-  }
-}
+const TONE_STATE: Readonly<Record<FloorTableTone, FloorTableState>> = {
+  free: "live_free",
+  booked: "booked",
+  seated: "seated",
+  pending: "pending",
+  next: "next",
+  fit: "fit",
+  dim: "dim",
+  plain: "plain",
+};
 
-interface DragHandlers {
+// The real gesture builders behind the contract's small interface.
+const rngh: GestureApi<PanGesture, PinchGesture, SimultaneousGesture> = {
+  Pan: () => Gesture.Pan(),
+  Pinch: () => Gesture.Pinch(),
+  Simultaneous: (a, b) => Gesture.Simultaneous(a, b),
+};
+export const floorGestureApi = rngh;
+
+interface MoveTarget {
   kind: "table" | "landmark";
   id: string;
   box: PlanBox;
-  scale: number;
-  editing: boolean;
-  onMove?: FloorMapProps["onMove"];
-  onSelect?: (id: string) => void;
 }
 
-type DragResponder = { panHandlers: object };
+interface LiftProps {
+  target: MoveTarget;
+  unitsPerPx: number;
+  arrange: boolean;
+  onMove?: FloorMapProps["onMove"];
+  onSelect?: (id: string) => void;
+  setLifted: (id: string | null) => void;
+  children: React.ReactElement;
+}
 
-function useDrag({ kind, id, box, scale, editing, onMove, onSelect }: DragHandlers): DragResponder {
-  const start = useRef<PlanBox>(box);
-  const live = useRef({ box, scale, onMove, onSelect });
-  live.current = { box, scale, onMove, onSelect };
-  return useMemo(
-    (): DragResponder =>
-      // A test renderer without PanResponder still draws the floor (no drag).
-      typeof PanResponder?.create !== "function"
-        ? { panHandlers: {} }
-        : PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_e, g) => editing && (Math.abs(g.dx) > 3 || Math.abs(g.dy) > 3),
-        // Take the gesture from the table's own button once it moves (a tap still selects).
-        onMoveShouldSetPanResponderCapture: (_e, g) => editing && (Math.abs(g.dx) > 3 || Math.abs(g.dy) > 3),
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
-          start.current = live.current.box;
-          live.current.onSelect?.(id);
-        },
-        onPanResponderMove: (_e, g) => {
-          const s = live.current.scale;
-          if (s <= 0) return;
-          live.current.onMove?.(kind, id, { ...start.current, x: start.current.x + g.dx / s, y: start.current.y + g.dy / s }, false);
-        },
-        onPanResponderRelease: (_e, g) => {
-          const s = live.current.scale;
-          if (s <= 0) return;
-          live.current.onMove?.(kind, id, { ...start.current, x: start.current.x + g.dx / s, y: start.current.y + g.dy / s }, true);
-        },
-      }),
-    [editing, id, kind],
-  );
+/** Native Arrange: the lift gesture around one table's button. */
+function NativeLift({ target, unitsPerPx, onMove, onSelect, setLifted, children }: LiftProps): React.ReactElement {
+  const live = useRef({ target, unitsPerPx, onMove, onSelect });
+  live.current = { target, unitsPerPx, onMove, onSelect };
+  const gesture = useMemo(() => {
+    const at = (dx: number, dy: number): PlanBox => {
+      const { box } = live.current.target;
+      return { ...box, x: box.x + dx * live.current.unitsPerPx, y: box.y + dy * live.current.unitsPerPx };
+    };
+    return tableLiftGesture(rngh, {
+      onLift: () => {
+        setLifted(live.current.target.id);
+        live.current.onSelect?.(live.current.target.id);
+        HapticFeedback.buttonPress();
+      },
+      onMove: (dx, dy) => live.current.onMove?.(live.current.target.kind, live.current.target.id, at(dx, dy), false),
+      onDrop: (dx, dy) => {
+        live.current.onMove?.(live.current.target.kind, live.current.target.id, at(dx, dy), true);
+        setLifted(null);
+      },
+      onCancel: () => setLifted(null),
+    });
+  }, [setLifted]);
+  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
 }
 
 /**
- * Web: drag with pointer events on the DOM node (mouse, pen and touch in a
- * browser). The responder system above stays for native.
+ * Web: pointer events on a zero-size wrapper (the button inside keeps its own
+ * place). Mouse and pen drag straight away; touch lifts only in Arrange after
+ * the hold; `touch-action` stays `pan-y`, so the page scrolls.
  */
-function useWebDrag(
-  nodeRef: React.RefObject<View | null>,
-  input: { kind: "table" | "landmark"; id: string; box: PlanBox; scale: number; editing: boolean; onMove?: FloorMapProps["onMove"]; onSelect?: (id: string) => void },
-): void {
-  const live = useRef(input);
-  live.current = input;
+function WebLift({ target, unitsPerPx, arrange, onMove, onSelect, setLifted, children }: LiftProps): React.ReactElement {
+  const nodeRef = useRef<View | null>(null);
+  const live = useRef({ target, unitsPerPx, arrange, onMove, onSelect });
+  live.current = { target, unitsPerPx, arrange, onMove, onSelect };
   useEffect(() => {
-    if (Platform.OS !== "web" || !input.editing) return undefined;
     const node = nodeRef.current as unknown as HTMLElement | null;
     if (node === null || typeof node.addEventListener !== "function") return undefined;
     let start: { x: number; y: number; box: PlanBox } | null = null;
-    let moved = false;
-    const delta = (e: PointerEvent): PlanBox | null => {
-      if (start === null || live.current.scale <= 0) return null;
-      const s = live.current.scale;
-      return { ...start.box, x: start.box.x + (e.clientX - start.x) / s, y: start.box.y + (e.clientY - start.y) / s };
+    let dragging = false;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    const at = (e: PointerEvent): PlanBox | null => {
+      if (start === null) return null;
+      const k = live.current.unitsPerPx;
+      return { ...start.box, x: start.box.x + (e.clientX - start.x) * k, y: start.box.y + (e.clientY - start.y) * k };
+    };
+    // Only a lifted touch blocks the page scroll (non-passive, so it can).
+    const blockScroll = (e: TouchEvent): void => {
+      if (dragging) e.preventDefault();
+    };
+    const finish = (): void => {
+      if (holdTimer !== null) clearTimeout(holdTimer);
+      holdTimer = null;
+      start = null;
+      dragging = false;
+      setLifted(null);
+      window.removeEventListener("pointermove", onMoveEvt);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("touchmove", blockScroll);
     };
     const onMoveEvt = (e: PointerEvent): void => {
       if (start === null) return;
-      if (!moved && Math.abs(e.clientX - start.x) < 4 && Math.abs(e.clientY - start.y) < 4) return;
-      moved = true;
+      if (!dragging) {
+        if (e.pointerType === "touch") {
+          // A move before the hold completes is a page scroll.
+          if (movedPastSlop(e.clientX - start.x, e.clientY - start.y)) finish();
+          return;
+        }
+        if (Math.abs(e.clientX - start.x) < 4 && Math.abs(e.clientY - start.y) < 4) return;
+        dragging = true;
+      }
       e.preventDefault();
-      const b = delta(e);
-      if (b !== null) live.current.onMove?.(live.current.kind, live.current.id, b, false);
+      const b = at(e);
+      if (b !== null) live.current.onMove?.(live.current.target.kind, live.current.target.id, b, false);
     };
     const onUp = (e: PointerEvent): void => {
-      if (start !== null && moved) {
-        const b = delta(e);
-        if (b !== null) live.current.onMove?.(live.current.kind, live.current.id, b, true);
+      if (start !== null && dragging) {
+        const b = at(e);
+        if (b !== null) live.current.onMove?.(live.current.target.kind, live.current.target.id, b, true);
       }
-      start = null;
-      window.removeEventListener("pointermove", onMoveEvt);
-      window.removeEventListener("pointerup", onUp);
+      finish();
     };
     const onDown = (e: PointerEvent): void => {
       if (e.button !== 0) return;
-      start = { x: e.clientX, y: e.clientY, box: live.current.box };
-      moved = false;
-      live.current.onSelect?.(live.current.id);
+      const decision = webPointerStart(e.pointerType, live.current.arrange);
+      if (decision === "ignore") return;
+      start = { x: e.clientX, y: e.clientY, box: live.current.target.box };
+      dragging = false;
+      live.current.onSelect?.(live.current.target.id);
       window.addEventListener("pointermove", onMoveEvt);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", finish);
+      if (decision === "hold") {
+        window.addEventListener("touchmove", blockScroll, { passive: false });
+        holdTimer = setTimeout(() => {
+          if (start === null) return;
+          dragging = true;
+          setLifted(live.current.target.id);
+        }, LIFT_HOLD_MS);
+      }
     };
-    node.style.touchAction = "none";
+    node.style.touchAction = webTouchAction();
     node.style.cursor = "grab";
     node.addEventListener("pointerdown", onDown);
     return () => {
       node.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMoveEvt);
-      window.removeEventListener("pointerup", onUp);
+      finish();
     };
-  }, [input.editing, nodeRef]);
-}
-
-function TableNode({
-  table,
-  scale,
-  selected,
-  editing,
-  showSeats,
-  onSelect,
-  onMove,
-}: {
-  table: FloorMapTable;
-  scale: number;
-  selected: boolean;
-  editing: boolean;
-  showSeats: boolean;
-  onSelect?: (id: string) => void;
-  onMove?: FloorMapProps["onMove"];
-}): React.ReactElement {
-  const drag = useDrag({ kind: "table", id: table.id, box: table.box, scale, editing, onMove, onSelect });
-  const nodeRef = useRef<View | null>(null);
-  useWebDrag(nodeRef, { kind: "table", id: table.id, box: table.box, scale, editing, onMove, onSelect });
-  const w = table.box.w * scale;
-  const h = table.box.h * scale;
-  const compact = w < 56 || h < 34;
-  const dots = showSeats && w >= 28 ? seatDots(table.shape, table.box, table.seats) : [];
-  const dotSize = Math.max(5, Math.min(10, 9 * scale * 1.6));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the live ref carries every changing input
+  }, []);
   return (
-    <View
-      ref={nodeRef}
-      style={[
-        styles.tableWrap,
-        {
-          left: table.box.x * scale,
-          top: table.box.y * scale,
-          width: w,
-          height: h,
-          transform: [{ rotate: `${table.box.rotation}deg` }],
-        },
-      ]}
-      {...(editing && Platform.OS !== "web" ? drag.panHandlers : {})}
-    >
-      {dots.map((d, i) => (
-        <View
-          key={i}
-          pointerEvents="none"
-          style={[
-            styles.seat,
-            table.tone === "dim" ? styles.seatDim : null,
-            { width: dotSize, height: dotSize, left: d.x * scale - dotSize / 2, top: d.y * scale - dotSize / 2 },
-          ]}
-        />
-      ))}
-      <Pressable
-        onPress={onSelect !== undefined ? () => onSelect(table.id) : undefined}
-        disabled={onSelect === undefined}
-        accessibilityRole="button"
-        accessibilityLabel={editing ? `${table.accessibilityLabel}. Drag to move, or use the arrow buttons` : table.accessibilityLabel}
-        accessibilityState={{ selected }}
-        style={[styles.table, shapeStyle(table.shape), toneStyle(table.tone), selected ? styles.selected : null]}
-        testID={`floor-table-${table.id}`}
-      >
-        <Text style={[styles.tableName, compact ? styles.tableNameCompact : null]} numberOfLines={1}>
-          {table.name}
-        </Text>
-        {!compact && table.word.length > 0 ? (
-          <Text style={styles.tableWord} numberOfLines={1}>
-            {table.word}
-          </Text>
-        ) : null}
-      </Pressable>
-    </View>
-  );
-}
-
-function LandmarkNode({
-  landmark,
-  scale,
-  selected,
-  editing,
-  onSelect,
-  onMove,
-}: {
-  landmark: Landmark;
-  scale: number;
-  selected: boolean;
-  editing: boolean;
-  onSelect?: (id: string) => void;
-  onMove?: FloorMapProps["onMove"];
-}): React.ReactElement {
-  const drag = useDrag({ kind: "landmark", id: landmark.id, box: landmark, scale, editing, onMove, onSelect });
-  const nodeRef = useRef<View | null>(null);
-  useWebDrag(nodeRef, { kind: "landmark", id: landmark.id, box: landmark, scale, editing, onMove, onSelect });
-  const label = LANDMARK_LABEL[landmark.kind];
-  const inner = (
-    <Text style={styles.landmarkText} numberOfLines={1}>
-      {label}
-    </Text>
-  );
-  return (
-    <View
-      ref={nodeRef}
-      style={[
-        styles.landmark,
-        selected ? styles.selected : null,
-        {
-          left: landmark.x * scale,
-          top: landmark.y * scale,
-          width: landmark.w * scale,
-          height: landmark.h * scale,
-          transform: [{ rotate: `${landmark.rotation}deg` }],
-        },
-      ]}
-      {...(editing && Platform.OS !== "web" ? drag.panHandlers : {})}
-    >
-      {editing && onSelect !== undefined ? (
-        <Pressable
-          onPress={() => onSelect(landmark.id)}
-          accessibilityRole="button"
-          accessibilityLabel={`${label}. Drag to move, or use the arrow buttons`}
-          accessibilityState={{ selected }}
-          style={styles.landmarkPress}
-          testID={`floor-landmark-${landmark.id}`}
-        >
-          {inner}
-        </Pressable>
-      ) : (
-        <View style={styles.landmarkPress} accessibilityLabel={label}>
-          {inner}
-        </View>
-      )}
+    <View ref={nodeRef} style={styles.webWrap}>
+      {children}
     </View>
   );
 }
@@ -339,145 +251,77 @@ export function FloorMap({
   selectedId,
   onSelect,
   editing = false,
+  arrange = false,
   onMove,
   zoom = 1,
-  width: fixedWidth,
+  width,
   showSeats = true,
+  links,
   testID,
 }: FloorMapProps): React.ReactElement {
-  const [measured, setMeasured] = useState(0);
-  const onLayout = (event: LayoutChangeEvent): void => {
-    if (fixedWidth !== undefined) return;
-    const w = event.nativeEvent.layout.width;
-    if (Math.abs(w - measured) > 0.5) setMeasured(w);
+  const [liftedId, setLifted] = useState<string | null>(null);
+  const native = Platform.OS !== "web";
+  const canvasTables: FloorCanvasTable[] = tables.map((t) => ({
+    id: t.id,
+    name: t.name,
+    shape: t.shape,
+    box: t.box,
+    seats: t.seats,
+    state: TONE_STATE[t.tone],
+    word: t.word.length > 0 ? t.word : null,
+    accessibilityLabel: editing
+      ? `${t.accessibilityLabel}. ${arrange || !native ? "Hold and drag to move, or use the arrow buttons" : "Use the arrow buttons, or turn on Arrange tables to drag"}`
+      : t.accessibilityLabel,
+  }));
+  // Native: only Arrange attaches a gesture. Web: pointers decide (mouse now, touch after the hold).
+  const movable = editing && (native ? arrange : true);
+  const wrap = (target: MoveTarget, child: React.ReactElement, frame: HitFrame): React.ReactElement => {
+    const unitsPerPx = frame.scale > 0 ? 1 / (frame.scale * Math.max(1, zoom)) : 0;
+    const Lift = native ? NativeLift : WebLift;
+    return (
+      <Lift target={target} unitsPerPx={unitsPerPx} arrange={arrange} onMove={onMove} onSelect={onSelect} setLifted={setLifted}>
+        {child}
+      </Lift>
+    );
   };
-  const base = fixedWidth ?? measured;
-  const drawWidth = base * zoom;
-  const scale = drawWidth / PLAN_WIDTH;
-  const height = roomHeight(room.shape) * scale;
-  const round = room.shape === "round";
   return (
-    <View onLayout={onLayout} style={fixedWidth !== undefined ? { width: fixedWidth * zoom } : styles.measure} testID={testID}>
-      {drawWidth > 0 ? (
-        <View
-          style={[styles.room, round ? styles.roomRound : null, { width: drawWidth, height }]}
-          accessibilityLabel={editing ? "Floor plan, editing" : "Floor plan"}
-        >
-          {room.shape === "l_shape" ? (
-            <View
-              pointerEvents="none"
-              style={[styles.lCut, { width: drawWidth * 0.42, height: height * 0.42 }]}
-              accessibilityLabel="Not part of the room"
-            />
-          ) : null}
-          {room.landmarks.map((l) => (
-            <LandmarkNode
-              key={l.id}
-              landmark={l}
-              scale={scale}
-              selected={selectedId === l.id}
-              editing={editing}
-              onSelect={onSelect}
-              onMove={onMove}
-            />
-          ))}
-          {tables.map((t) => (
-            <TableNode
-              key={t.id}
-              table={t}
-              scale={scale}
-              selected={selectedId === t.id}
-              editing={editing}
-              showSeats={showSeats}
-              onSelect={onSelect}
-              onMove={onMove}
-            />
-          ))}
-        </View>
-      ) : (
-        <View style={{ height: 240 }} />
-      )}
-    </View>
+    <VenueFloorCanvas
+      room={room}
+      tables={canvasTables}
+      colors={hostFloorColors}
+      selectedId={selectedId}
+      liftedId={liftedId}
+      onPressTable={onSelect}
+      onPressLandmark={editing ? onSelect : undefined}
+      wrapTable={movable ? (t, child, frame) => wrap({ kind: "table", id: t.id, box: t.box }, child, frame) : undefined}
+      wrapLandmark={movable ? (l: Landmark, child, frame) => wrap({ kind: "landmark", id: l.id, box: l }, child, frame) : undefined}
+      links={links}
+      showGrid={editing && arrange}
+      showChairs={showSeats}
+      width={width}
+      accessibilityLabel={editing ? (arrange ? "Floor plan, arranging tables" : "Floor plan, editing") : "Floor plan"}
+      testID={testID ?? "floor-map"}
+      itemTestIDPrefix="floor"
+    />
   );
 }
 
 /** The legend: every state as a swatch AND a word. */
 export function FloorLegend({ items }: { items: ReadonlyArray<{ tone: FloorTableTone; label: string }> }): React.ReactElement {
-  return (
-    <View style={styles.legend} accessibilityLabel={`Legend: ${items.map((i) => i.label).join(", ")}`}>
-      {items.map((i) => (
-        <View key={i.label} style={styles.legendItem}>
-          <View style={[styles.legendSwatch, toneStyle(i.tone)]} />
-          <Text style={styles.legendText}>{i.label}</Text>
-        </View>
-      ))}
-    </View>
-  );
+  return <VenueFloorLegend colors={hostFloorColors} textColor={color.text2} items={items.map((i) => ({ state: TONE_STATE[i.tone], label: i.label }))} />;
+}
+
+/** "Table 2 of 3 · with T4, T5" for one table of a booking that spans several. */
+export function groupLineFor(tableId: string, group: ReadonlyArray<{ id: string; name: string }>): string | null {
+  if (group.length < 2) return null;
+  const i = group.findIndex((g) => g.id === tableId);
+  if (i < 0) return null;
+  return `Table ${i + 1} of ${group.length} · with ${group
+    .filter((g) => g.id !== tableId)
+    .map((g) => g.name)
+    .join(", ")}`;
 }
 
 const styles = StyleSheet.create({
-  measure: { width: "100%" },
-  room: {
-    position: "relative",
-    alignSelf: "flex-start",
-    borderRadius: radius.lg,
-    borderWidth: 2,
-    borderColor: color.lineStrong,
-    backgroundColor: color.fill.inset,
-    overflow: "visible",
-  },
-  roomRound: { borderRadius: radius.full },
-  lCut: {
-    position: "absolute",
-    right: -2,
-    top: -2,
-    backgroundColor: color.canvas,
-    borderLeftWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: color.lineStrong,
-    borderBottomLeftRadius: radius.md,
-  },
-  landmark: {
-    position: "absolute",
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: color.lineStrong,
-    backgroundColor: color.fill.tile,
-  },
-  landmarkPress: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: space[1] },
-  landmarkText: { ...type.label, color: color.text2 },
-  tableWrap: { position: "absolute" },
-  seat: {
-    position: "absolute",
-    borderRadius: radius.full,
-    backgroundColor: color.fill.handle,
-  },
-  seatDim: { opacity: 0.4 },
-  table: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 2,
-    borderWidth: 1.5,
-    overflow: "hidden",
-  },
-  shapeRound: { borderRadius: radius.full },
-  shapeRect: { borderRadius: radius.sm },
-  shapeBooth: { borderRadius: radius.md, borderTopWidth: 5 },
-  shapeSofa: { borderRadius: radius.lg, borderBottomWidth: 5 },
-  toneFree: { backgroundColor: color.fill.tile, borderColor: color.line },
-  toneSeated: { backgroundColor: color.successTint, borderColor: color.success },
-  toneBooked: { backgroundColor: color.infoTint, borderColor: color.info, borderWidth: 3 },
-  tonePending: { backgroundColor: color.warningTint, borderColor: color.warning, borderStyle: "dashed" },
-  toneFit: { backgroundColor: color.fill.tile, borderColor: color.textStrong, borderWidth: 2.5 },
-  toneDim: { backgroundColor: color.fill.inset, borderColor: color.line, opacity: 0.55, borderStyle: "dotted" },
-  selected: { borderColor: color.focus, borderWidth: 3 },
-  tableName: { ...type.caption, color: color.text1, fontWeight: "700" },
-  tableNameCompact: { fontSize: 10, lineHeight: 12 },
-  tableWord: { ...type.label, color: color.text2, fontSize: 10, lineHeight: 12 },
-  legend: { flexDirection: "row", flexWrap: "wrap", gap: space[3], alignItems: "center" },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: space[1] },
-  legendSwatch: { width: 16, height: 16, borderRadius: radius.xs, borderWidth: 1.5 },
-  legendText: { ...type.caption, color: color.text2 },
+  webWrap: { position: "absolute", left: 0, top: 0, width: 0, height: 0, overflow: "visible" },
 });

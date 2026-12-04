@@ -357,20 +357,13 @@ export function TableForm({
         disabled={!canEdit}
         testID={`${testID}-accessible`}
       />
-      <SwitchRow
-        title="Can be joined"
-        hint="Push it together with another table for a bigger party."
-        value={draft.combinable}
-        onChange={(combinable) => patch({ combinable, joinsWith: combinable ? draft.joinsWith : [] })}
-        disabled={!canEdit}
-        testID={`${testID}-combinable`}
-      />
+      {/* #3729 D-7: no "Can be joined" switch; guests can book any tables together. A preset pair is a one-tap suggestion. */}
       {draft.combinable ? (
         <View style={styles.joins}>
-          <Text style={styles.label}>Joins with</Text>
+          <Text style={styles.label}>Suggest as a pair with (optional)</Text>
           {joinCandidates.length === 0 ? (
             <Text style={styles.hint}>
-              No other table in this space can be joined yet. Switch on ‘Can be joined’ on the table next to it.
+              No other table in this space can be suggested as a pair yet. Guests can still book several tables together.
             </Text>
           ) : (
             <View style={styles.chips} accessibilityLabel="Joins with">

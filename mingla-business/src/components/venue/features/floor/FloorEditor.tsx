@@ -3,7 +3,9 @@
  *
  * Choose the room's shape, add landmarks (bar, stage, door…), put tables on
  * the floor and move them. Every move works three ways:
- *  - drag with a mouse or a finger;
+ *  - drag: a mouse drags straight away; on a phone (#3729) turn on "Arrange
+ *    tables", then press and hold a table for 300 ms to lift it. The page
+ *    always scrolls; pinch and two fingers zoom and move the map only;
  *  - keys on a computer (arrows move, Shift moves further, R rotates,
  *    + / - resize, Ctrl/Cmd+Z undoes, Esc lets go);
  *  - buttons (Up, Down, Left, Right, Rotate, Smaller, Bigger), so a phone or
@@ -16,7 +18,8 @@
  * the table panel; the layout is saved with "Save layout".
  */
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { Platform, ScrollView as RNScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
 
 import { color, radius, space, type } from "../../../../constants/designSystem";
 import { useTouchFloor } from "../../../../hooks/useTouchFloor";
@@ -29,7 +32,8 @@ import { PickerSheetHead } from "../../../ui/PickerSheetHead";
 import { Sheet } from "../../../ui/Sheet";
 import { ScrollView as SmartScrollView } from "../../../../wrappers/SmartScrollView";
 import type { VenueModuleLeaveHandle } from "../../venueLeaveContract";
-import { FloorMap, type FloorMapTable } from "./FloorMap";
+import { FloorMap, floorGestureApi, type FloorMapTable } from "./FloorMap";
+import { clampZoom, mapZoomGesture, webTouchAction, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from "./floorGestures";
 import {
   changedPlaces,
   clampBox,
@@ -47,6 +51,7 @@ import {
   ROOM_SHAPES,
   roomPlanShape,
   rotateBy,
+  roomHeight,
   sameRoom,
   seatsLine,
   SHAPE_LABEL,
@@ -149,6 +154,93 @@ export const FloorEditor = forwardRef<VenueModuleLeaveHandle, FloorEditorProps>(
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snapOn, setSnapOn] = useState(true);
   const [zoom, setZoom] = useState(1);
+  // #3729 — Arrange mode (touch lift) is off whenever the editor opens.
+  const [arrange, setArrange] = useState(false);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [mapWidth, setMapWidth] = useState(0);
+  const mapHeight = (roomHeight(draft.room.shape) * mapWidth) / 1000;
+  const clampPan = useCallback(
+    (p: { x: number; y: number }, z: number): { x: number; y: number } => {
+      const mx = ((z - 1) * mapWidth) / 2;
+      const my = ((z - 1) * mapHeight) / 2;
+      return { x: Math.max(-mx, Math.min(mx, p.x)), y: Math.max(-my, Math.min(my, p.y)) };
+    },
+    [mapHeight, mapWidth],
+  );
+  const setZoomTo = useCallback(
+    (z: number): void => {
+      const next = clampZoom(z);
+      setZoom(next);
+      setPan((p) => clampPan(p, next));
+    },
+    [clampPan],
+  );
+  const gestureStart = useRef({ zoom: 1, pan: { x: 0, y: 0 } });
+  const live = useRef({ zoom, pan });
+  live.current = { zoom, pan };
+  const zoomGesture = useMemo(
+    () =>
+      mapZoomGesture(floorGestureApi, {
+        onPinch: (scale) => {
+          if (gestureStart.current.zoom === 0) gestureStart.current = { zoom: live.current.zoom, pan: live.current.pan };
+          setZoomTo((gestureStart.current.zoom || 1) * scale);
+        },
+        onPinchEnd: () => {
+          gestureStart.current = { zoom: 0, pan: live.current.pan };
+        },
+        onPan: (dx, dy) => {
+          if (gestureStart.current.zoom === 0) gestureStart.current = { zoom: live.current.zoom, pan: live.current.pan };
+          setPan(clampPan({ x: gestureStart.current.pan.x + dx, y: gestureStart.current.pan.y + dy }, live.current.zoom));
+        },
+        onPanEnd: () => {
+          gestureStart.current = { zoom: 0, pan: live.current.pan };
+        },
+      }),
+    [clampPan, setZoomTo],
+  );
+  // Web: pinch with two touches on the map only (its touch-action is pan-y,
+  // so the browser never zooms the page from here).
+  const mapNodeRef = useRef<View | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web") return undefined;
+    const node = mapNodeRef.current as unknown as HTMLElement | null;
+    if (node === null || typeof node.addEventListener !== "function") return undefined;
+    const touches = new Map<number, { x: number; y: number }>();
+    let startDist = 0;
+    let startZoom = 1;
+    const dist = (): number => {
+      const [a, b] = [...touches.values()];
+      return a !== undefined && b !== undefined ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    };
+    const down = (e: PointerEvent): void => {
+      if (e.pointerType !== "touch") return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        startDist = dist();
+        startZoom = live.current.zoom;
+      }
+    };
+    const move = (e: PointerEvent): void => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2 && startDist > 0) setZoomTo(startZoom * (dist() / startDist));
+    };
+    const up = (e: PointerEvent): void => {
+      touches.delete(e.pointerId);
+      if (touches.size < 2) startDist = 0;
+    };
+    node.style.touchAction = webTouchAction();
+    node.addEventListener("pointerdown", down);
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", up);
+    node.addEventListener("pointercancel", up);
+    return () => {
+      node.removeEventListener("pointerdown", down);
+      node.removeEventListener("pointermove", move);
+      node.removeEventListener("pointerup", up);
+      node.removeEventListener("pointercancel", up);
+    };
+  }, [setZoomTo]);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [formFor, setFormFor] = useState<{ tableId: string | null } | null>(null);
@@ -516,13 +608,17 @@ export const FloorEditor = forwardRef<VenueModuleLeaveHandle, FloorEditorProps>(
         accessibilityLabel={snapOn ? "Snap to grid is on. Turn it off" : "Snap to grid is off. Turn it on"}
         testID="floor-snap"
       />
-      <Button
-        label={zoom === 1 ? "Zoom in" : "Zoom out"}
-        variant="secondary"
-        size="sm"
-        onPress={() => setZoom((z) => (z === 1 ? 2 : 1))}
-        testID="floor-zoom"
-      />
+      {canEdit ? (
+        <Button
+          label={arrange ? "Done arranging" : "Arrange tables"}
+          variant="secondary"
+          size="sm"
+          onPress={() => setArrange((a) => !a)}
+          accessibilityLabel={arrange ? "Done arranging tables" : "Arrange tables: hold a table, then drag it"}
+          accessibilityState={{ selected: arrange }}
+          testID="floor-arrange"
+        />
+      ) : null}
       <View style={styles.grow} />
       {dirty ? <Text style={styles.unsaved}>Unsaved layout</Text> : null}
       {dirty ? (
@@ -542,33 +638,57 @@ export const FloorEditor = forwardRef<VenueModuleLeaveHandle, FloorEditorProps>(
     </View>
   );
 
-  const map = (
-    <View style={styles.mapWrap}>
-      {zoom > 1 ? (
-        <RNScrollView horizontal style={styles.zoomScroll} contentContainerStyle={styles.zoomContent} testID="floor-zoom-scroll">
+  const onMapLayout = (e: LayoutChangeEvent): void => {
+    const w = e.nativeEvent.layout.width;
+    if (Math.abs(w - mapWidth) > 0.5) setMapWidth(w);
+  };
+  const mapInner = (
+    <View
+      ref={mapNodeRef}
+      onLayout={onMapLayout}
+      style={[styles.mapClip, { height: mapHeight > 0 ? mapHeight : undefined }]}
+      testID="floor-map-frame"
+    >
+      {mapWidth > 0 ? (
+        <View style={{ width: mapWidth, transform: [{ translateX: pan.x }, { translateY: pan.y }, { scale: zoom }] }}>
           <FloorMap
             room={draft.room}
             tables={mapTables}
             selectedId={selectedId}
             onSelect={setSelectedId}
             editing={canEdit}
+            arrange={arrange}
             onMove={onMove}
-            width={Math.max(280, (wide ? width - 720 : width - 48))}
             zoom={zoom}
+            width={mapWidth}
             testID="floor-map-edit"
           />
-        </RNScrollView>
-      ) : (
-        <FloorMap
-          room={draft.room}
-          tables={mapTables}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          editing={canEdit}
-          onMove={onMove}
-          testID="floor-map-edit"
+        </View>
+      ) : null}
+    </View>
+  );
+  const map = (
+    <View style={styles.mapWrap}>
+      {Platform.OS === "web" ? mapInner : <GestureDetector gesture={zoomGesture}>{mapInner}</GestureDetector>}
+      <View style={styles.zoomRow}>
+        <Button label="−" variant="secondary" size="sm" onPress={() => setZoomTo(zoom - ZOOM_STEP)} disabled={zoom <= ZOOM_MIN} accessibilityLabel="Zoom out" testID="floor-zoom-out" />
+        <Button
+          label="Fit"
+          variant="secondary"
+          size="sm"
+          onPress={() => {
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}
+          disabled={zoom === 1}
+          accessibilityLabel="Fit the room to the screen"
+          testID="floor-zoom-fit"
         />
-      )}
+        <Button label="+" variant="secondary" size="sm" onPress={() => setZoomTo(zoom + ZOOM_STEP)} disabled={zoom >= ZOOM_MAX} accessibilityLabel="Zoom in" testID="floor-zoom-in" />
+        <Text style={styles.hint}>
+          {arrange ? "Hold a table, then drag it. Pinch to zoom the map." : canEdit ? "Tap a table to select it. Turn on Arrange tables to drag." : "Pinch to zoom the map."}
+        </Text>
+      </View>
     </View>
   );
 
@@ -677,9 +797,9 @@ const styles = StyleSheet.create({
   twoCol: { flexDirection: "row", alignItems: "flex-start", gap: space[5] },
   mapCol: { flex: 1, minWidth: 0, gap: space[3] },
   sideCol: { width: 340, gap: space[4] },
-  mapWrap: { width: "100%" },
-  zoomScroll: { width: "100%" },
-  zoomContent: { paddingBottom: space[3], paddingRight: space[3] },
+  mapWrap: { width: "100%", gap: space[2] },
+  mapClip: { width: "100%", overflow: "hidden", borderRadius: radius.lg },
+  zoomRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space[2] },
   card: {
     gap: space[3],
     padding: space[4],

@@ -93,6 +93,8 @@ export interface VenueFloorCanvasProps {
   width?: number;
   accessibilityLabel?: string;
   testID?: string;
+  /** Prefix for each table / landmark button's testID (defaults to testID). */
+  itemTestIDPrefix?: string;
 }
 
 /** Every table hit area is at least this big (px), centred on the table. */
@@ -288,7 +290,9 @@ export function VenueFloorCanvas({
   width: fixedWidth,
   accessibilityLabel = "Floor plan",
   testID = "venue-floor-canvas",
+  itemTestIDPrefix,
 }: VenueFloorCanvasProps): React.ReactElement {
+  const itemPrefix = itemTestIDPrefix ?? testID;
   const [measured, setMeasured] = useState(0);
   const [hatchId] = useState(() => {
     canvasCount += 1;
@@ -397,7 +401,7 @@ export function VenueFloorCanvas({
                 accessibilityRole="button"
                 accessibilityLabel={LANDMARK_LABEL[l.kind]}
                 style={[styles.hit, { left: frame.left, top: frame.top, width: frame.width, height: frame.height }]}
-                testID={`${testID}-landmark-${l.id}`}
+                testID={`${itemPrefix}-landmark-${l.id}`}
               />
             );
             return wrapLandmark !== undefined ? <React.Fragment key={l.id}>{wrapLandmark(l, child, frame)}</React.Fragment> : child;
@@ -427,7 +431,7 @@ export function VenueFloorCanvas({
                 accessibilityLabel={t.accessibilityLabel}
                 accessibilityState={{ selected: t.state === "yours" || selectedId === t.id, disabled: t.disabled === true }}
                 style={[styles.hit, { left: frame.left, top: frame.top, width: hw, height: hh }, lifted ? [styles.lifted, { shadowColor: c.ink }] : null]}
-                testID={`${testID}-table-${t.id}`}
+                testID={`${itemPrefix}-table-${t.id}`}
               >
                 {!small ? (
                   <Text numberOfLines={1} style={[styles.name, { color: onAccent ? c.accentInk : c.ink, maxWidth: Math.max(MIN_HIT, dw) }]}>

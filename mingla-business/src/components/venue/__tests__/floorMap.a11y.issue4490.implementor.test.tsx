@@ -56,6 +56,7 @@ describe("Host floor map", () => {
     });
     expect(String(tree.root.findByProps({ testID: "floor-table-b" }).props.accessibilityLabel)).toMatch(/arrow buttons/);
     expect(String(tree.root.findByProps({ testID: "floor-landmark-l" }).props.accessibilityLabel)).toMatch(/^Bar/);
+    // #3729 — the label says how to move it without a gesture.
   });
 });
 

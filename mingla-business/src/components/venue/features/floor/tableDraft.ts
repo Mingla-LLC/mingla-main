@@ -43,7 +43,11 @@ export function tableDraftFrom(
       holdPerTableMinor: null,
       holdShareBps: null,
       guestPickable: true,
-      combinable: false,
+      // #3729 D-7: the "Can be joined" switch is gone (guests group any
+      // tables). [TRANSITIONAL] the combinable column stays only so preset
+      // pairs (venue_table_joins) keep their server check; new tables are
+      // pairable. Exit: drop the column with the preset-pair check.
+      combinable: true,
       joinsWith: [],
       accessible: false,
       walkInOnly: false,

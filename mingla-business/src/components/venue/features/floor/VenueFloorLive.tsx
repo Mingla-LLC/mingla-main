@@ -28,7 +28,7 @@ import { Chip } from "../../../ui/Pill";
 import { PickerSheetHead } from "../../../ui/PickerSheetHead";
 import { Sheet } from "../../../ui/Sheet";
 import { formatCurrency } from "../../../../utils/currency";
-import { FloorLegend, FloorMap, type FloorMapTable, type FloorTableTone } from "./FloorMap";
+import { FloorLegend, FloorMap, groupLineFor, type FloorMapTable, type FloorTableTone } from "./FloorMap";
 import {
   defaultTableSize,
   floorErrorCopy,
@@ -144,6 +144,24 @@ export function VenueFloorLive({
   const fitIds = new Set((suggestions.data?.options ?? []).filter((o) => o.free && o.kind === "table").flatMap((o) => o.tableIds));
   const money = (minor: number): string => (currency === null ? String(minor / 100) : formatCurrency(minor, currency, true).replace(/\.00$/, ""));
 
+  // #3729 (R7) — one booking on several tables: "Table 2 of 3 · with T4, T5".
+  const bookingTables = useMemo(() => {
+    const out = new Map<string, Array<{ id: string; name: string }>>();
+    for (const t of allTables) {
+      const rid = t.now?.reservationId;
+      if (rid === undefined || rid === null || rid === "") continue;
+      out.set(rid, [...(out.get(rid) ?? []), { id: t.id, name: t.name }]);
+    }
+    for (const list of out.values()) list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    return out;
+  }, [allTables]);
+  const groupOf = (t: VenueFloorTable): Array<{ id: string; name: string }> =>
+    t.now !== null ? (bookingTables.get(t.now.reservationId) ?? []) : [];
+  const mapLinks: Array<readonly [string, string]> = [];
+  for (const list of bookingTables.values()) {
+    const here = list.filter((g) => current?.tables.some((t) => t.id === g.id && t.planX !== null && t.planY !== null));
+    for (let i = 1; i < here.length; i += 1) mapLinks.push([here[i - 1]?.id ?? "", here[i]?.id ?? ""]);
+  }
   const mapTables: FloorMapTable[] =
     current === null
       ? []
@@ -163,7 +181,7 @@ export function VenueFloorLive({
                   ? "Taken"
                   : `Seats ${t.capacity}`
               : t.now !== null
-                ? `${LIVE_STATE_WORD[state]} · ${t.now.partySize}`
+                ? `${LIVE_STATE_WORD[state]} · ${t.now.partySize}${groupOf(t).length > 1 ? ` · ${groupOf(t).findIndex((g) => g.id === t.id) + 1} of ${groupOf(t).length}` : ""}`
                 : t.next !== null
                   ? `Next ${clockIn(t.next.reservedFor, timeZone)}`
                   : "Free";
@@ -175,7 +193,7 @@ export function VenueFloorLive({
               seats: t.capacity,
               word,
               tone,
-              accessibilityLabel: `${t.name}, ${seatsLine(t.capacity, t.minParty)}, ${seatingMode ? (fits ? "fits this party" : "doesn't fit or is taken") : liveTableLine(facts, (iso) => clockIn(iso, timeZone))}`,
+              accessibilityLabel: `${t.name}, ${seatsLine(t.capacity, t.minParty)}, ${seatingMode ? (fits ? "fits this party" : "doesn't fit or is taken") : liveTableLine(facts, (iso) => clockIn(iso, timeZone))}${!seatingMode && groupLineFor(t.id, groupOf(t)) !== null ? `, ${groupLineFor(t.id, groupOf(t))}` : ""}`,
             };
           });
   const unplacedHere = current?.tables.filter((t) => t.planX === null || t.planY === null) ?? [];
@@ -242,7 +260,10 @@ export function VenueFloorLive({
         {selected.minSpendMinor > 0 ? <Text style={styles.meta}>{`Minimum spend ${money(selected.minSpendMinor)}`}</Text> : null}
         {selected.now !== null ? (
           <>
-            <Text style={styles.line}>{`${clockIn(selected.now.reservedFor, timeZone)} · ${selected.now.guestName ?? "Guest"} · ${selected.now.partySize}${selected.now.joined ? " · joined tables" : ""}`}</Text>
+            <Text style={styles.line}>{`${clockIn(selected.now.reservedFor, timeZone)} · ${selected.now.guestName ?? "Guest"} · ${selected.now.partySize}${groupLineFor(selected.id, groupOf(selected)) !== null ? "" : selected.now.joined ? " · joined tables" : ""}`}</Text>
+            {groupLineFor(selected.id, groupOf(selected)) !== null ? (
+              <Text style={styles.meta} testID="floor-live-group">{groupLineFor(selected.id, groupOf(selected))}</Text>
+            ) : null}
             <Text style={styles.stateWord}>{LIVE_STATE_WORD[liveTableState({ now: selected.now, next: null })]}</Text>
             {selected.now.freeAround !== null ? <Text style={styles.meta}>{`Free around ${clockIn(selected.now.freeAround, timeZone)}`}</Text> : null}
             {selected.now.minSpendMinor > 0 ? <Text style={styles.meta}>{`They spend at least ${money(selected.now.minSpendMinor)}`}</Text> : null}
@@ -436,7 +457,7 @@ export function VenueFloorLive({
       {wide ? (
         <View style={styles.twoCol}>
           <View style={styles.mapCol}>
-            <FloorMap room={parseRoom(current.planShape)} tables={mapTables} selectedId={selectedId} onSelect={onSelectTable} testID="floor-live-map" />
+            <FloorMap room={parseRoom(current.planShape)} tables={mapTables} selectedId={selectedId} onSelect={onSelectTable} links={mapLinks} testID="floor-live-map" />
             <FloorLegend
               items={[
                 { tone: "free", label: "Free" },
@@ -453,7 +474,7 @@ export function VenueFloorLive({
         </View>
       ) : (
         <>
-          <FloorMap room={parseRoom(current.planShape)} tables={mapTables} selectedId={selectedId} onSelect={onSelectTable} testID="floor-live-map" />
+          <FloorMap room={parseRoom(current.planShape)} tables={mapTables} selectedId={selectedId} onSelect={onSelectTable} links={mapLinks} testID="floor-live-map" />
           <FloorLegend
             items={[
               { tone: "free", label: "Free" },
