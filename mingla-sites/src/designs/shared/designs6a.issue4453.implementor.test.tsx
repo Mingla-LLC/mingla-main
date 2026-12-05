@@ -25,8 +25,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BLOCK_CATALOG, type BlockType, type FieldSpec } from "../../contracts/generated/blocks.ts";
 import { assertArtifactV2, type ArtifactV2 } from "../../contracts/generated/artifactV2.ts";
 import {
-  ARI_DESIGN_KEYS, DESIGN_KEYS, DESIGNS, HAVEN, MAISON, NOCTURNE, SHARED_LAYOUTS, compositionVariant, type DesignDefinition,
-} from "../../contracts/generated/designs.ts";
+  ARI_DESIGN_KEYS, DESIGN_KEYS, DESIGNS, HAVEN, MAISON, NOCTURNE, SHARED_LAYOUTS, compositionVariant, type DesignDefinition, SIGNATURE_ONLY_BLOCK_TYPES } from "../../contracts/generated/designs.ts";
 import { ariVariants } from "../../contracts/generated/ariToolSchemas.ts";
 import { W5, w5EndedTrips } from "../../contracts/w5Content.fixture";
 import { offeringCard, offeringFilters, type LiveOfferings } from "../../lib/offeringCards";
@@ -124,7 +123,8 @@ describe("#4453 6a §3.3 each design draws exactly the layouts it offers", () =>
         expect(Object.keys(map[type]), `${design.key} ${type}`).toEqual([...variants]);
         expect(variants[0], `${design.key} ${type} default`).toBe(compositionVariant(design, type));
         const shared = SHARED_LAYOUTS[type];
-        if (!shared) expect(variants).toEqual(["neutral"]);
+        // #4607 — a signature-only type (Rooms) has no neutral layout: a design without its own offers none.
+        if (!shared) expect(variants).toEqual(SIGNATURE_ONLY_BLOCK_TYPES.includes(type) ? [] : ["neutral"]);
         else for (const layout of shared) expect(variants).toContain(layout);
       }
     });
@@ -179,6 +179,8 @@ function sentinelBlock(type: BlockType, artifact: ArtifactV2): { block: Record<s
     if (type === "offering_grid" && ["offerings", "offering_ids"].includes(key)) { expected.splice(before); continue; }
     // #4453 milestone 7b — fact badges are drawn by the shared hero layouts only (HERO_LAYOUTS_WITH_FACTS; the builder drops them elsewhere).
     if (type === "hero" && key === "fact_badges") { expected.splice(before); continue; }
+    // #4607 — the slideshow pictures and the menu's section pictures are drawn by Speakeasy's own layouts only (the builder drops them elsewhere).
+    if ((type === "hero" && key === "slides") || (type === "menu_board" && key === "section_images")) { expected.splice(before); continue; }
     block[key] = v;
   }
   if (type === "offering_grid") block.mode = "upcoming";

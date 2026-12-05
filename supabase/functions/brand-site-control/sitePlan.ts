@@ -103,7 +103,8 @@ export function brandCoverPhotoPath(brand: Record<string, unknown>): string | nu
  * Studio imports each ONCE (by checksum).
  */
 export type LibrarySource = {
-  kind: "brand_logo" | "brand_cover" | "event_flyer";
+  // #4607 C.1.5 — `venue_photo`: the brand's verified venues' gallery photos.
+  kind: "brand_logo" | "brand_cover" | "event_flyer" | "venue_photo";
   label: string;
   path?: string;
   stream_poster?: { host: string; video_id: string; file: string };
@@ -111,8 +112,10 @@ export type LibrarySource = {
 
 const LIBRARY_PATH_RE = /^\/storage\/v1\/object\/public\/((?:brand_avatars|brand_covers|event_covers)\/[A-Za-z0-9._/-]{1,400})$/;
 const STREAM_STILL_RE = /^https:\/\/([a-z0-9-]{1,63}\.b-cdn\.net)\/([0-9a-f-]{36})\/(thumbnail(?:_[A-Za-z0-9]{1,16})?\.jpg)$/;
-export const MAX_LIBRARY_SOURCES = 13;
+// #4607 C.1.5 — logo + cover + up to 20 venue photos (Seth, 4 Dec 2026) + up to 11 flyers, at most 36 in all.
+export const MAX_LIBRARY_SOURCES = 36;
 const MAX_FLYERS = 11;
+export const MAX_VENUE_PHOTOS = 20;
 
 function storagePath(url: unknown): string | null {
   if (typeof url !== "string" || url.length > 1000) return null;
@@ -151,7 +154,40 @@ function libraryText(value: unknown, fallback: string): string {
   return text || fallback;
 }
 
-export function brandLibrarySources(brand: JsonObject, offerings: readonly unknown[]): LibrarySource[] {
+/** One venue photo as Core's `brand_site_venue_photos_for_brand` returns it (a storage path, the venue's name, its place). */
+export type VenuePhotoRow = { path?: unknown; venue_name?: unknown; n?: unknown };
+
+/**
+ * #4607 C.1.5 — the venue photos a library may bring in: storage paths under
+ * THIS brand's own `brand_covers/<brandId>/` prefix only (the bucket's RLS
+ * writes by brand prefix; this re-checks the tenant on read), each once, in
+ * Core's order, at most MAX_VENUE_PHOTOS.
+ *
+ * INVARIANT sites-library-venue-photos-own-brand: brandLibrarySources never emits a venue_photo path outside brand_covers/<brandId>/ (test: issue_4607_venue_sites.test.ts)
+ */
+export function venuePhotoSources(brandId: string, rows: readonly unknown[]): LibrarySource[] {
+  if (!UUID.test(brandId)) return [];
+  const prefix = `brand_covers/${brandId.toLowerCase()}/`;
+  const seen = new Set<string>();
+  const counts = new Map<string, number>();
+  const out: LibrarySource[] = [];
+  for (const raw of rows) {
+    if (out.length >= MAX_VENUE_PHOTOS) break;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const row = raw as VenuePhotoRow;
+    const path = typeof row.path === "string" ? row.path : "";
+    if (!path.toLowerCase().startsWith(prefix) || !/^brand_covers\/[A-Za-z0-9._/-]{1,400}$/.test(path) || seen.has(path)) continue;
+    if (path.split("/").some((part) => part === "" || part === "." || part === "..")) continue;
+    seen.add(path);
+    const venue = libraryText(row.venue_name, "Venue");
+    const n = (counts.get(venue) ?? 0) + 1;
+    counts.set(venue, n);
+    out.push({ kind: "venue_photo", label: `Venue - ${venue} ${n}`, path });
+  }
+  return out;
+}
+
+export function brandLibrarySources(brand: JsonObject, offerings: readonly unknown[], venuePhotos: readonly LibrarySource[] = []): LibrarySource[] {
   const name = libraryText(brand.name, "Your brand");
   const out: LibrarySource[] = [];
   const logo = storagePath(brand.profile_photo_url);
@@ -159,6 +195,8 @@ export function brandLibrarySources(brand: JsonObject, offerings: readonly unkno
   const type = brand.cover_media_type;
   const cover = type === "image" ? picture(brand.cover_media_url) : type === "video" || type === "gif" ? picture(brand.cover_media_poster_url) : null;
   if (cover) out.push({ kind: "brand_cover", label: `Cover - ${name}`, ...cover });
+  // #4607 C.1.5 — then the venue's own photos (already checked to this brand's prefix), then the flyers.
+  out.push(...venuePhotos.filter((source) => source.kind === "venue_photo").slice(0, MAX_VENUE_PHOTOS));
   const flyers = offerings
     .filter((row): row is JsonObject => Boolean(row) && typeof row === "object" && !Array.isArray(row))
     .filter((row) => row.kind === "event" && row.status !== "cancelled" && typeof row.title === "string")
@@ -178,6 +216,17 @@ export function brandLibrarySources(brand: JsonObject, offerings: readonly unkno
     }
   }
   return out.slice(0, MAX_LIBRARY_SOURCES);
+}
+
+/**
+ * #4607 C.1.5 — the brand's venue photos for its library, only while
+ * SITES_VENUE_PHOTOS covers the brand (storage growth stays controlled,
+ * #1643). Any failed read is no photos (never a failed Build).
+ */
+async function libraryVenuePhotos(ctx: SitePlanContext, brandId: string): Promise<LibrarySource[]> {
+  if (!(await brandFlagOn(ctx.serviceRpc, "SITES_VENUE_PHOTOS", brandId))) return [];
+  const result = await ctx.serviceRpc("brand_site_venue_photos_for_brand", { p_brand_id: brandId });
+  return !result.error && Array.isArray(result.data) ? venuePhotoSources(brandId, result.data) : [];
 }
 
 /** The brand's offerings as the website feed reads them (one owner of the cover-still rule), or none. */
@@ -383,7 +432,7 @@ export async function handleSitePlanRoute(
     if (!UUID.test(siteId)) return planFailure("NOT_FOUND", 404, operationId);
     const brand = ctx.brandPictures ? await ctx.brandPictures(brandId) : null;
     if (!brand) return planFailure("SERVICE_TEMPORARILY_UNAVAILABLE", 503, operationId);
-    const sources = brandLibrarySources(brand, await libraryOfferings(ctx, brandId));
+    const sources = brandLibrarySources(brand, await libraryOfferings(ctx, brandId), await libraryVenuePhotos(ctx, brandId));
     return ctx.callCms({
       siteId,
       operationId,
@@ -446,7 +495,8 @@ export async function handleSitePlanRoute(
           // Kept one release for a Studio that does not read library_sources yet.
           ...(brandCoverPhotoPath(brand) ? { cover_photo_path: brandCoverPhotoPath(brand) } : {}),
           // #4572 item 3 — the logo, the cover still and the event flyers, imported once.
-          library_sources: brandLibrarySources(brand, await libraryOfferings(ctx, brandId)),
+          // #4607 C.1.5 — and the verified venues' photos (SITES_VENUE_PHOTOS).
+          library_sources: brandLibrarySources(brand, await libraryOfferings(ctx, brandId), await libraryVenuePhotos(ctx, brandId)),
         },
         ...(proof.reviewDrafts || designPass ? { review_drafts: true } : {}),
         ...(proof.rows.length ? { setup_content: proof.rows } : {}),

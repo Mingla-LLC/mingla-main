@@ -272,3 +272,17 @@ export const PAYOUT_STATE_COPY: Record<HostPayoutState, {
   paused: { label: "Paused", detail: "Mingla paused payouts on your account. Your sales are safe and keep adding up.", action: "support" },
   cancelled: { label: "Refunded to buyers", detail: "This event was cancelled. Buyers were refunded from this payout.", action: null },
 };
+
+/**
+ * #4736 — the one "waiting for your bank" amount. Home's to-do, the Home
+ * revenue card and Payments all read this, so a host never sees two numbers
+ * for the same money: every unpaid release held only because no bank is
+ * attached, summed (net, as the payout rows show it).
+ */
+export function waitingForBankCents(
+  releases: ReadonlyArray<Pick<PayoutScreenReleaseDTO, "hostState" | "netReleaseCents">>,
+): number {
+  return releases
+    .filter((release) => release.hostState === "waiting_for_bank")
+    .reduce((sum, release) => sum + release.netReleaseCents, 0);
+}

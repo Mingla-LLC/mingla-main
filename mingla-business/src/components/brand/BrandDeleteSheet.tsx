@@ -217,7 +217,13 @@ export const BrandDeleteSheet: React.FC<BrandDeleteSheetProps> = ({
         tags: { feature: "brand-delete", issue: "1835" },
         extra: { brandId: brand.id },
       });
-      setSubmitError(brandDeleteErrorMessage(error));
+      // #4736 — no signed-in token could be found: the request was never
+      // sent. Say so plainly and keep the retry (the name stays typed).
+      setSubmitError(
+        isBrandDeleteAuthNotReady(error)
+          ? BRAND_DELETE_COPY.delete.authNotReady
+          : brandDeleteErrorMessage(error),
+      );
     }
   }, [canConfirm, brand, accountId, softDeleteMutation, onDeleted, onClose, step, isOwner, confirmInput]);
 
@@ -467,6 +473,9 @@ export const BrandDeleteSheet: React.FC<BrandDeleteSheetProps> = ({
               Type the brand name exactly to delete it.
             </Text>
             <Text style={styles.brandLabelLarge}>{brand.displayName}</Text>
+            {counts !== null && closesPaymentAccount(counts) ? (
+              <PaymentAccountCloseWarning />
+            ) : null}
             <View
               style={[
                 styles.inputWrap,
@@ -546,6 +555,41 @@ export const BrandDeleteSheet: React.FC<BrandDeleteSheetProps> = ({
     </Sheet>
   );
 };
+
+/** #4736 — the error a delete throws when no signed-in token was found. */
+export function isBrandDeleteAuthNotReady(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "BusinessAuthNotReadyError"
+  );
+}
+
+/**
+ * #4736 D8 — a delete closes the brand's payment account for good (the
+ * brand-delete core deletes the connected account and switches the bank
+ * payouts off; I-4389-DELETE-CLOSES-PROVIDERS). The confirm step says so
+ * whenever the preview shows an account or bank payouts.
+ */
+export function closesPaymentAccount(
+  counts: Pick<BrandCascadePreviewCounts, "hasStripeConnect" | "hasBankPayouts">,
+): boolean {
+  return counts.hasStripeConnect || counts.hasBankPayouts;
+}
+
+export const PaymentAccountCloseWarning: React.FC = () => (
+  <View
+    style={[styles.warnCard, styles.warnCardDanger]}
+    testID="brand-delete-payment-close-warning"
+    accessibilityRole="alert"
+  >
+    <Icon name="flag" size={18} color={color.errorText} />
+    <View style={styles.warnTextCol}>
+      <Text style={styles.warnTitleDanger}>{BRAND_DELETE_COPY.delete.paymentCloseTitle}</Text>
+      <Text style={styles.warnBody}>{BRAND_DELETE_COPY.delete.paymentCloseBody}</Text>
+    </View>
+  </View>
+);
 
 /**
  * #4389 D1 — the payment account row of the delete preview. The value is a

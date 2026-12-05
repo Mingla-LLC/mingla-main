@@ -23,12 +23,12 @@
  *                             booking page).
  */
 import {
-  FORMAT_PAGE_SETS, FORMAT_PRIMARY_ACTION, FORMAT_RECIPES, SIMILAR_TO_LIVE_SITE, SIMILAR_TO_LIVE_SITE_MESSAGE, STYLE_KEYS,
+  FORMAT_PAGE_SETS, FORMAT_PRIMARY_ACTION, SIMILAR_TO_LIVE_SITE, SIMILAR_TO_LIVE_SITE_MESSAGE, STYLE_KEYS, formatRecipe,
   UNIQUE_MIN_DISTANCE, isStyleKey, similarLiveSites, skippedLine, styleFit, styleFitLevel, type FormatKey,
 } from "../contracts/generated/formats.ts";
 import { ARI_DESIGN_KEYS, DESIGNS, FOOTER_VARIANTS, HEADER_VARIANTS, type DesignKey } from "../contracts/generated/designs.ts";
 import { BLOCK_TYPES } from "../contracts/generated/blocks.ts";
-import { sectionEligibility } from "../contracts/generated/sectionSources.ts";
+import { ARI_SECTION_SOURCES, SECTION_REASON_FIX, sectionEligibility, type SectionReason } from "../contracts/generated/sectionSources.ts";
 import { composeFormatSite, type ComposeV2Input, type ComposeV2Result } from "./composeFormat";
 import { inventoryAndSources, loadStudioRecords, type SignedDesignPass } from "./designPassInputs";
 import { pageAllDraft, writeComposition } from "./designPassWrite";
@@ -309,7 +309,8 @@ export async function runDesignPassAction(action: string, args: AnyDoc, ctx: Ari
     if (!composed) refuse("VALIDATION_FAILED", { problems: ["tick what the brand offers in the website plan first"] });
     const format: FormatKey = composed.format;
     const taken = takenStyles(base, styles, signed.live_fingerprints);
-    const fit = styleFit(format, { venue_descriptor: signed.plan?.venue_descriptor ?? null, taken }).filter((entry) => styles.includes(entry.style));
+    // #4607 C.2.4 — the verified venue's category (a bar or club) puts Speakeasy first.
+    const fit = styleFit(format, { venue_descriptor: signed.plan?.venue_descriptor ?? null, taken, venue_categories: signed.facts.venue_categories }).filter((entry) => styles.includes(entry.style));
     const verdict = (type: string, options: AnyDoc = {}) => sectionEligibility(type, base.inventory, options);
     return {
       format,
@@ -318,7 +319,7 @@ export async function runDesignPassAction(action: string, args: AnyDoc, ctx: Ari
       styles: fit.map((entry) => ({ ...entry, pickable_by_ari: entry.fit !== "avoid" })),
       skipped_line: skippedLine(format),
       current_design: currentDesign,
-      recipe: FORMAT_RECIPES[format].map((section) => ({ type: section.type, ...(section.role ? { role: section.role } : {}), ...verdictOf(verdict(section.type, section.options ?? {})) })),
+      recipe: formatRecipe(format, base.design).map((section) => ({ type: section.type, ...(section.role ? { role: section.role } : {}), ...verdictOf(verdict(section.type, section.options ?? {}), section.type) })),
       page_set: FORMAT_PAGE_SETS[format].map((entry) => ({
         slug: entry.slug,
         label: entry.label,
@@ -403,7 +404,8 @@ export async function runDesignPassAction(action: string, args: AnyDoc, ctx: Ari
         kept: composed.pages.filter((page) => !composed.create.includes(page) && !composed.replace.some((entry) => entry.page === page) && composed.fillHome !== page).map((page) => page.slug),
         left_out: composed.left_out_pages,
         ...(Object.keys(composed.routes).length ? { detail_bases: composed.routes } : {}),
-        skipped: composed.skipped,
+        // #4607 C.1.4 — each left-out section names its reason and the fix, in the owner's words.
+        skipped: composed.skipped.map((row) => (SECTION_REASON_FIX[row.reason as SectionReason] ? { ...row, why: SECTION_REASON_FIX[row.reason as SectionReason] } : row)),
         ...(similar > 0 ? { warnings: [{ code: SIMILAR_TO_LIVE_SITE, message: SIMILAR_TO_LIVE_SITE_MESSAGE, min_distance: UNIQUE_MIN_DISTANCE }] } : {}),
         fingerprint: composed.fingerprint,
         work_log_id: id,
@@ -471,6 +473,15 @@ export async function runDesignPassAction(action: string, args: AnyDoc, ctx: Ari
   return { changed: Object.keys(changes), work_log_id: id, draft_only: true };
 }
 
-function verdictOf(verdict: { eligible: boolean; reason: string | null }): { eligible: boolean; reason?: string } {
-  return verdict.eligible ? { eligible: true } : { eligible: false, reason: verdict.reason ?? "NO_SOURCE" };
+/**
+ * #4607 C.1.4 — an unavailable section says why and what fixes it, in the
+ * owner's words (fixed Mingla text), and where its content comes from, so
+ * Ari never tells an owner a section is "not supported".
+ */
+function verdictOf(verdict: { eligible: boolean; reason: string | null }, type?: string): { eligible: boolean; reason?: string; why?: string; source?: string } {
+  if (verdict.eligible) return { eligible: true };
+  const reason = verdict.reason ?? "NO_SOURCE";
+  const why = SECTION_REASON_FIX[reason as SectionReason];
+  const source = type ? ARI_SECTION_SOURCES[type] : undefined;
+  return { eligible: false, reason, ...(why ? { why } : {}), ...(source ? { source } : {}) };
 }

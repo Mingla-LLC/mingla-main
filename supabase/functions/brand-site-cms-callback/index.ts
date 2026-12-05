@@ -11,6 +11,7 @@ import {
 } from "../_shared/sitesContracts.ts";
 import { resolveCmsToCoreVerifier } from "../_shared/sitesSecurity.ts";
 import { observeSitesRequest } from "../_shared/sitesObservability.ts";
+import { readTableOrdering, readVenueSpaces } from "./venueExtras.ts";
 import { bunnyBinding, handleSiteVideoRoute, serviceVideoStore } from "./siteVideos.ts";
 
 function decodeEnvelope(value: string | null): unknown {
@@ -494,6 +495,7 @@ async function handleBrandSiteCmsCallbackRequest(
       let menuVenueId: string | null = null;
       let venueSlug: string | null = null;
       let brandSlug: string | null = null;
+      let tableOrdering = false;
       if (includes.has("menu")) {
         const menuResult = await service.rpc("brand_site_menu_projection", {
           p_site_id: siteId,
@@ -528,6 +530,12 @@ async function handleBrandSiteCmsCallbackRequest(
           ? venueResult.data
           : null;
         /*
+         * #4607 rework 1 — is that venue's table ordering (the table QR) on?
+         * A website menu with ordering off says "order from your table" only
+         * then. A failed read is "not on": the line is left out, never claimed.
+         */
+        if (includes.has("menu")) tableOrdering = await readTableOrdering(service as never, menuVenueId);
+        /*
          * #3149 wave 5 — the SLUGS for that venue's public page.
          *
          * `venue_public_view` is the anon read model and is defined
@@ -556,6 +564,13 @@ async function handleBrandSiteCmsCallbackRequest(
             : null;
         }
       }
+      // #4607 C.2.2 — the venue's rooms for the Rooms block: the site's one
+      // verified venue's active, hireable spaces (Core resolves the brand from
+      // the site; never another brand's). Read only when the builder asks.
+      // A failed read never fails the publish: the Rooms block is left out and the reason reported.
+      const spaces = includes.has("spaces")
+        ? await readVenueSpaces(service as never, siteId)
+        : { venue_spaces: null };
       // #2829 W4 — the live offerings feed, frozen into the publication as
       // the site's fallback snapshot (`offerings_snapshot`) when Core cannot
       // be reached at request time. Read only when the builder asks for it.
@@ -581,6 +596,8 @@ async function handleBrandSiteCmsCallbackRequest(
           menu_venue_id: menuVenueId,
           venue_slug: venueSlug,
           brand_slug: brandSlug,
+          ...spaces,
+          table_ordering: tableOrdering,
         },
       });
     }

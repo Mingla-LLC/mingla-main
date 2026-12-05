@@ -81,7 +81,16 @@ export type BrandStripePresentation =
    * pointed the other way, so this is its own state: no red, no button, and
    * copy that says exactly what is true — we are still checking.
    */
-  | "status_unresolved";
+  | "status_unresolved"
+  /**
+   * #4736 D6 — `restricted` only because setup is not finished yet: items are
+   * `currently_due` with nothing `past_due` and no rejection. That is the
+   * normal state right after a host starts adding a bank, so it reads as a
+   * calm amber "finish setting up" with a plain Continue, never the red
+   * "Action required — your account is limited". Red stays for a real
+   * problem: anything `past_due` or a rejection.
+   */
+  | "setup_unfinished";
 
 /**
  * The single place the split is decided. Reuses `isStripePendingVerification`
@@ -115,6 +124,12 @@ export function deriveBrandStripePresentation(args: {
    * without requirements, so passing `false` alongside one changes nothing.
    */
   statusQuerySucceeded?: boolean;
+  /**
+   * #4736 D6 — the account's `details_submitted`. A never-submitted account's
+   * first requirements usually arrive as `past_due` (no deadline yet), which
+   * must still read as unfinished setup, not "limited". Absent = unknown.
+   */
+  detailsSubmitted?: boolean | null;
 }): BrandStripePresentation {
   if (args.status !== "restricted") return args.status;
   // Order is load-bearing: "we don't know yet" outranks both of the answers
@@ -123,7 +138,24 @@ export function deriveBrandStripePresentation(args: {
   if (isStripePendingVerification(args.requirements)) {
     return "pending_verification";
   }
+  if (isStripeSetupUnfinished(args.requirements, args.detailsSubmitted)) return "setup_unfinished";
   return args.status;
+}
+
+/** #4736 D6 — restricted only because onboarding items are still due (nothing late, nothing rejected). */
+export function isStripeSetupUnfinished(
+  requirements: BrandStripeRequirementsShape | null | undefined,
+  detailsSubmitted?: boolean | null,
+): boolean {
+  if (requirements === null || requirements === undefined) return false;
+  const reason = requirements.disabled_reason ?? "";
+  if (reason.startsWith("rejected")) return false;
+  // Never submitted: whatever Stripe lists (currently or past due) is the
+  // host's first setup, not a problem with a live account.
+  if (detailsSubmitted === false) return true;
+  const pastDue = requirements.past_due ?? [];
+  const currentlyDue = requirements.currently_due ?? [];
+  return pastDue.length === 0 && currentlyDue.length > 0;
 }
 
 /** The two ViewStates a failed `useBrandStripeStatus` may resolve to. */
@@ -275,6 +307,11 @@ export function getBrandProfileStripeBannerCopy(
       };
     case "active":
       return null;
+    case "setup_unfinished":
+      return {
+        title: "Finish setting up payouts",
+        sub: "A few details are still needed. Tap to continue.",
+      };
     case "restricted":
       return {
         title: "Action required",
@@ -297,6 +334,8 @@ export function getBrandProfileStripeOperationsSub(
       return "Checking…";
     case "active":
       return "Active";
+    case "setup_unfinished":
+      return "Setup unfinished";
     case "restricted":
       return "Action required";
   }
@@ -390,6 +429,16 @@ export const BRAND_STRIPE_BANNER_CONFIG: Record<
     ctaVariant: "destructive",
     destructive: true,
   },
+  // #4736 D6 — calm amber, a plain Continue (not destructive).
+  setup_unfinished: {
+    icon: "clock",
+    iconColor: color.warning,
+    title: "Finish setting up payouts",
+    sub: "A few details are still needed before you can be paid. Nothing is wrong.",
+    ctaLabel: "Continue setup",
+    ctaVariant: "primary",
+    destructive: false,
+  },
   // Issue #3258 (review follow-up). Same warm treatment as the other
   // non-destructive entries, and CTA-less for the same reason the
   // pending-verification entry is: we do not yet know that there is anything
@@ -447,6 +496,8 @@ export interface BrandStripeBannerInput {
    * `BrandPaymentsView` passes `stripeStatusQuery.isSuccess`.
    */
   statusQuerySucceeded?: boolean;
+  /** #4736 D6 — see deriveBrandStripePresentation. */
+  detailsSubmitted?: boolean | null;
 }
 
 /**
@@ -463,6 +514,7 @@ export function resolveBrandStripeBannerConfig(
     status: input.status,
     requirements: input.requirements,
     statusQuerySucceeded: input.statusQuerySucceeded,
+    detailsSubmitted: input.detailsSubmitted,
   });
   const base = BRAND_STRIPE_BANNER_CONFIG[presentation];
   if (base === null) return null;

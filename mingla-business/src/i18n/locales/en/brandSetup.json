@@ -19,11 +19,7 @@
     "f2": {
       "title": "Where will you collect funds?",
       "body": "Pick the country your bank account is in. Prices and payouts use its currency.",
-      "search": "Search bank countries",
-      "suggested": "Suggested",
       "footnote": "Payouts go to a bank in {{country}}, in {{currency}}.",
-      "noMatch": "No bank country matches '{{query}}'.",
-      "cantPayOut": "Mingla can't pay out there yet",
       "locked": "Payouts are already set up for a bank in {{country}}. To use another country, disconnect payments first.",
       "forbidden": "Only the brand owner can change payout settings.",
       "conflict": "This was changed on another device to {{country}}.",
@@ -36,6 +32,7 @@
       "change": "Change",
       "terms": "I agree to the Mingla Organiser Terms",
       "readTerms": "Read terms",
+      "termsAccepted": "You accepted the Organiser Terms",
       "termsHint": "Tick the Organiser Terms to continue.",
       "stripeBody": "On the next screen you'll add your ID and bank details. Have them ready.",
       "stripeCta": "Continue to secure setup",
@@ -56,6 +53,7 @@
       "ngDone": "Bank connected. You're ready to sell.",
       "ngReadyNoBank": "You're ready to sell. Add a bank in Payouts to get paid.",
       "done": "You're all set.",
+      "noBankTitle": "Add a bank to get paid.",
       "refreshErrorTitle": "Couldn't check right now.",
       "refreshErrorBody": "We'll update you.",
       "retry": "Try again",
@@ -108,10 +106,12 @@
       "name": "Name your brand",
       "country": "Bank country",
       "pay": "Get paid",
-      "done": "You're all set"
+      "done": "You're all set",
+      "doneNoBank": "Ready to sell"
     },
     "stepper": {
       "saved": "Saved",
+      "noBank": "No bank yet",
       "steps": "Steps"
     }
   }

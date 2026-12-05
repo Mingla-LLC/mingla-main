@@ -65,8 +65,12 @@ describe("#2830 the menu belongs to Mingla", () => {
       (match) => match[1],
     );
     const arrayFields = [...menuBlock.matchAll(/type:\s*"(array|group)"/g)];
-    expect(fieldNames.sort()).toEqual(["note"]);
-    expect(arrayFields).toHaveLength(0);
+    // #4607 — `ordering` (off: order from the table QR) and `section_images`
+    // (pictures beside the sections: a media relation and its description) are
+    // presentation too; the one array holds pictures, never a dish or a price.
+    expect(fieldNames.sort()).toEqual(["note", "ordering", "section_images"]);
+    expect(arrayFields).toHaveLength(1);
+    expect(menuBlock).toContain("fields: [readyMedia(), accessibleAlt()]");
     for (const forbidden of ["price", "items", "currency"]) {
       expect(fieldNames).not.toContain(forbidden);
     }
@@ -186,7 +190,8 @@ describe("#2830 the menu belongs to Mingla", () => {
   });
 
   it("the venue reaches the artifact so the cart knows where to send an order", () => {
-    expect(builder).toContain("venue_id: menuVenueId");
+    // #4607 C.1.6 — unless the menu's ordering is "off" (the table QR takes orders).
+    expect(builder).toContain('venue_id: raw.ordering === "off" ? null : menuVenueId');
     expect(callback).toContain("brand_site_orderable_venue");
   });
 

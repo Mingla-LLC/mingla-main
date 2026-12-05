@@ -39,7 +39,11 @@ describe("#4572 D3 — brand pictures into the library", () => {
       [{ kind: "brand_logo", label: "x", path: "brand_avatars/a.jpg", stream_poster: still }],
       [{ kind: "other", label: "x", path: "brand_avatars/a.jpg" }],
       [{ kind: "event_flyer", label: "x", stream_poster: { ...still, file: "../x.jpg" } }],
-      Array.from({ length: 14 }, () => good[0]),
+      // #4607 — the cap is 36 (logo, cover, 20 venue photos, 11 flyers); one more is refused whole.
+      Array.from({ length: 37 }, () => good[0]),
+      // #4607 — a venue photo is a brand_covers file, never another bucket or a stream still.
+      [{ kind: "venue_photo", label: "Venue - x 1", path: "event_covers/e/f.jpg" }],
+      [{ kind: "venue_photo", label: "Venue - x 1", stream_poster: still }],
     ]) expect(parseLibrarySources(bad)).toBeNull();
   });
 

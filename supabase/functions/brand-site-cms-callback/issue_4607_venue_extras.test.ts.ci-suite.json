@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/brand-site-cms-callback/issue_4607_venue_extras.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4607-brand-site-cms-callback-venue-extras",
+  "profile": "deno-2-unit"
+}

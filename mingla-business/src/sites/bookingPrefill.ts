@@ -15,6 +15,8 @@ export type VenuePrefill = {
   checkout: string | null;
   guests: number | null;
   room: string | null;
+  /** #4607 C.2.2 — the space a website's "Reserve this room" named (a uuid; anything else is ignored). */
+  space: string | null;
 };
 
 type Param = string | string[] | undefined;
@@ -51,6 +53,7 @@ export function venuePrefill(params: Record<string, Param>): VenuePrefill {
   const checkin = prefillDate(params.checkin);
   const checkout = prefillDate(params.checkout);
   const room = first(params.room);
+  const space = first(params.space);
   return {
     // `book` and `stay` both open the booking tab (the venue's category decides which body it shows).
     tab: tab === "book" || tab === "stay" || tab === "reservations" ? "reservations" : null,
@@ -62,5 +65,6 @@ export function venuePrefill(params: Record<string, Param>): VenuePrefill {
     checkout: checkin && checkout && checkout > checkin ? checkout : null,
     guests: prefillCount(params.guests),
     room: room && UUID.test(room) ? room.toLowerCase() : null,
+    space: space && UUID.test(space) ? space.toLowerCase() : null,
   };
 }

@@ -13,6 +13,7 @@ export const BUSINESS_TODO_ACTION_KINDS = [
   "route",
   "open_pending_invite",
   "info",
+  "open_get_paid",
 ] as const satisfies ReadonlyArray<BusinessTodoAction["kind"]>;
 
 export type BusinessTodoActionKind = (typeof BUSINESS_TODO_ACTION_KINDS)[number];
@@ -22,6 +23,8 @@ export interface BusinessTodoDispatchHandlers {
   openUniversalCreator: () => void;
   route: (route: string) => void;
   openPendingInvite: (invitationId: string, brandName: string) => void;
+  /** #4736 — open GetPaidSheet for this brand. */
+  openGetPaid: (brandId: string) => void;
 }
 
 /**
@@ -46,6 +49,9 @@ export function dispatchBusinessTodoAction(
       return;
     case "open_pending_invite":
       handlers.openPendingInvite(action.invitationId, action.brandName);
+      return;
+    case "open_get_paid":
+      handlers.openGetPaid(action.brandId);
       return;
     case "info":
       // #3355 P5 — a row this member cannot act on. BusinessTodoToggle renders

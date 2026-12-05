@@ -432,45 +432,19 @@ describe("#3645 native rework — Back leaves, only the explicit choice clears, 
     }
   });
 
-  test("N2: the form's 'choose a different country' is what clears, then the picker returns", async () => {
+  // #4736 round 2 — web follows the phone rule: no clear_provider; the form
+  // returns to the list in change mode (the old N2/N3 web clear cases are gone
+  // with the clear path itself).
+  test("N2-web: 'choose a different country' sends no clear_provider and returns to the list", async () => {
     tree = await mount(brandOf({ ...NIGERIA, paymentProvider: "paystack" }));
 
     await cancelForm(tree);
 
-    expect(requestsFor("clear_provider")).toEqual([
-      { action: "clear_provider", brand_id: BRAND_ID },
-    ]);
+    expect(requestsFor("clear_provider")).toEqual([]);
     expect(onCancel).not.toHaveBeenCalled();
     expect(count(tree, "paystack-view")).toBe(0);
     expect(count(tree, "country-picker")).toBe(1);
   });
-
-  test.each([
-    ["offline", { data: null, error: new TypeError("Network request failed") }],
-    [
-      "a bank is already connected (409)",
-      edgeFailure({ error: "conflict", detail: "disconnect_first" }),
-    ],
-  ] as [string, InvokeResult][])(
-    "N3: when the clear fails (%s) the error shows and Back still leaves",
-    async (_label, failure) => {
-      tree = await mount(brandOf({ ...NIGERIA, paymentProvider: "paystack" }));
-      mockInvoke.mockResolvedValueOnce(failure);
-
-      await cancelForm(tree);
-
-      const message = textOf(only(tree, "onboard-rail-switch-error"));
-      expect(message.trim().length).toBeGreaterThan(20);
-      expect(message).not.toMatch(/stripe|paystack|clear_?provider|disconnect_first/i);
-      // Still on the form, not silently on the other rail.
-      expect(count(tree, "paystack-view")).toBe(1);
-
-      await pressLabel(tree, "Back");
-
-      expect(onCancel).toHaveBeenCalledTimes(1);
-      expect(requestsFor("clear_provider")).toHaveLength(1);
-    },
-  );
 
   test("N4: a Nigeria-by-address brand on the card rail sends exactly one select_provider on mount, form only after success", async () => {
     const pending = deferred();

@@ -27,6 +27,7 @@ import * as migration_20261117_100000_issue_4453_page_set_blocks from './2026111
 import * as migration_20261118_100000_issue_4453_ari_pages from './20261118_100000_issue_4453_ari_pages';
 import * as migration_20261119_100000_issue_4453_draft_changes from './20261119_100000_issue_4453_draft_changes';
 import * as migration_20261123_100000_issue_4575_design_options from './20261123_100000_issue_4575_design_options';
+import * as migration_20261204_100000_issue_4607_speakeasy_venue from './20261204_100000_issue_4607_speakeasy_venue';
 
 export const migrations = [
   {
@@ -173,5 +174,10 @@ export const migrations = [
     up: migration_20261123_100000_issue_4575_design_options.up,
     down: migration_20261123_100000_issue_4575_design_options.down,
     name: '20261123_100000_issue_4575_design_options',
+  },
+  {
+    up: migration_20261204_100000_issue_4607_speakeasy_venue.up,
+    down: migration_20261204_100000_issue_4607_speakeasy_venue.down,
+    name: '20261204_100000_issue_4607_speakeasy_venue',
   },
 ];

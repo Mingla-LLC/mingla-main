@@ -18,7 +18,7 @@ import { siteBlocks } from "../blocks/siteBlocks";
 import { BLOCK_CATALOG, isBlockType, type BlockType, type FieldSpec } from "../contracts/generated/blocks.ts";
 import { ARI_BLOCK_TYPES } from "../contracts/generated/blocks.ts";
 import { ariCopyFields, ARI_RICH_TEXT_MAX } from "../contracts/generated/ariToolSchemas.ts";
-import { assertDesignOptions, compositionVariant, DESIGN_KEYS, DESIGNS, isAriDesignKey, type DesignKey } from "../contracts/generated/designs.ts";
+import { assertDesignOptions, compositionVariant, DESIGN_KEYS, DESIGNS, HERO_LAYOUTS_WITH_SLIDES, isAriDesignKey, type DesignKey } from "../contracts/generated/designs.ts";
 import { BUTTON_SHAPES, MOTION_PRESETS, RADIUS_PRESETS, type OwnerTokenOverrides } from "../contracts/generated/tokens.ts";
 import { MAX_BLOCKS_PER_PAGE, MAX_NAV_ITEMS, MAX_NAV_LABEL_LENGTH } from "../contracts/generated/limits.ts";
 import { MAX_HERO_VIDEO_MS } from "../contracts/generated/video.ts";
@@ -95,6 +95,7 @@ export const SECTION_WORDS: Readonly<Record<BlockType, string>> = {
   page_links: "More pages",
   facts_table: "Good to know",
   contact_details: "Contact details",
+  venue_spaces: "Your rooms",
 };
 
 const GRID_WORDS: Readonly<Record<string, string>> = { trip: "Your trips", event: "Your events", experience: "Your experiences", stay: "Your stays" };
@@ -158,6 +159,12 @@ const LAYOUT_WORDS: Readonly<Record<string, string>> = {
   "accordion-columns": "Two columns",
   "brand-film": "Film",
   neutral: "Standard",
+  // #4607 — Speakeasy's own layouts.
+  slideshow: "Slideshow",
+  "bar-card": "Bar card",
+  "edge-mosaic": "Edge-to-edge mosaic",
+  "split-large": "Large picture beside words",
+  panels: "Tall panels",
 };
 
 export function layoutLabel(design: DesignKey, key: string): string {
@@ -520,7 +527,9 @@ const MEDIA_LAYOUT: ReadonlyMap<string, MediaLayout> = new Map(siteBlocks.map((c
 /** Studio's media field → the catalogue field that says whether it is required. */
 const CATALOG_MEDIA_KEY: Readonly<Record<string, string>> = { media: "media_url", video: "video_url", poster: "poster_url", images: "images" };
 const SLOT_WORDS: Readonly<Record<string, string>> = { media: "Photo", video: "Video", poster: "Video cover photo" };
-const LIST_SLOT_WORDS: Readonly<Record<string, string>> = { images: "Photo", members: "Portrait" };
+const LIST_SLOT_WORDS: Readonly<Record<string, string>> = { images: "Photo", members: "Portrait", slides: "Slide", section_images: "Menu photo" };
+/** #4607 — photo lists only one layout draws: offered only on that layout (a photo that shows nowhere is never asked for). */
+const LIST_ONLY_ON_LAYOUT: Readonly<Record<string, readonly string[]>> = { slides: HERO_LAYOUTS_WITH_SLIDES, section_images: ["bar-card"] };
 
 function catalogMedia(type: string, key: string): FieldSpec | undefined {
   if (!isBlockType(type)) return undefined;
@@ -540,6 +549,8 @@ export function sectionMedia(block: AnyDoc, thumbs: ReadonlyMap<string, string> 
   };
   for (const name of layout.top) slot(name, SLOT_WORDS[name] ?? "Photo", block[name]);
   for (const { list, field } of layout.lists) {
+    const only = LIST_ONLY_ON_LAYOUT[list];
+    if (only && !only.includes(String(block.variant ?? ""))) continue;
     const rows = Array.isArray(block[list]) ? block[list] as AnyDoc[] : [];
     const words = LIST_SLOT_WORDS[list] ?? "Photo";
     rows.forEach((row, index) => slot(`${list}.${index}`, `${words} ${index + 1}`, row?.[field]));
