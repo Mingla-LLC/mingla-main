@@ -62,10 +62,12 @@ jest.mock("../../../utils/openMapsTarget", () => ({
 }));
 jest.mock("../../ui/Toast", () => ({ toastManager: { error: jest.fn(), show: jest.fn() } }));
 
+const mockOpenURL = jest.fn((_url: string) => undefined);
+jest.mock("../../InAppBrowserProvider", () => ({
+  useOpenInMingla: () => ({ open: (url: string) => mockOpenURL(url), openDocument: jest.fn() }),
+}));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const RN = require("react-native") as { Linking: { openURL: (url: string) => Promise<unknown> }; Alert: { alert: jest.Mock } };
-const mockOpenURL = jest.fn(async (_url: string) => true);
-RN.Linking.openURL = mockOpenURL as unknown as (url: string) => Promise<unknown>;
+const RN = require("react-native") as { Alert: { alert: jest.Mock } };
 const mockAlert = jest.fn();
 (RN.Alert as unknown as { alert: jest.Mock }).alert = mockAlert;
 

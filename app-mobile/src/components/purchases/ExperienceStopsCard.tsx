@@ -15,8 +15,8 @@
  * takes messages → the message sheet with this booking picked; its email →
  * the mail app; its phone → the dialler; none → Mingla support.
  */
-import React, { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useMemo } from "react";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -42,6 +42,9 @@ import {
 } from "../../services/purchasesService";
 import { openMapsTarget } from "../../utils/openMapsTarget";
 import { useExplorerBrandMessage } from "../brandEnquiry/useExplorerBrandMessage";
+// #4261 — links open through Mingla: web pages in the in-app browser,
+// tel: / mailto: to the system (a failure toasts).
+import { useOpenInMingla } from "../InAppBrowserProvider";
 import { toastManager } from "../ui/Toast";
 
 export interface ExperienceStopsCardProps {
@@ -168,6 +171,7 @@ function StopRow({
   card: ExperienceStopsCardProps;
 }): React.ReactElement {
   const { t } = useTranslation("purchases");
+  const openInMingla = useOpenInMingla();
   const view = bookedStopView(booked, stop);
   const name = stop.placeName ?? `Stop ${index + 1}`;
   const startLabel = formatInZone(
@@ -246,9 +250,7 @@ function StopRow({
                           const url =
                             part.kind === "url" ? part.value : meetingPointTel(part.value);
                           if (url === null) return;
-                          void Linking.openURL(url).catch(() => {
-                            toastManager.error(t("ticket.stops.contactFailed"), 3000);
-                          });
+                          openInMingla.open(url);
                         }}
                       >
                         {part.value}
@@ -309,7 +311,7 @@ function MessageBrandButton({
     [identity.data],
   );
   const message = useExplorerBrandMessage({ brand, entry: "offering" });
-  const [busy, setBusy] = useState(false);
+  const openInMingla = useOpenInMingla();
   const brandName = card.brandName.trim().length > 0 ? card.brandName : t("ticket.stops.yourHost");
   const dayLabel = formatInZone(bookedStartAt, card.timezone, {
     weekday: "short",
@@ -365,27 +367,18 @@ function MessageBrandButton({
       openSupport();
       return;
     }
-    setBusy(true);
-    void Linking.openURL(url)
-      .catch(() => {
-        // No mail or phone app: Mingla support still answers.
-        openSupport();
-      })
-      .finally(() => setBusy(false));
-  }, [bookedStartAt, brand, card.eventId, card.experienceTitle, channels.data, message, openSupport, subject]);
+    openInMingla.open(url);
+  }, [bookedStartAt, brand, card.eventId, card.experienceTitle, channels.data, message, openInMingla, openSupport, subject]);
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("ticket.stops.messageBrand", { brand: brandName })}
-        accessibilityState={{ disabled: busy }}
-        disabled={busy}
         onPress={onPress}
         style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
         testID="experience-stops-message-brand"
       >
-        {busy ? <ActivityIndicator color="#ffffff" size="small" /> : null}
         <Text style={styles.primaryBtnText}>
           {t("ticket.stops.messageBrand", { brand: brandName })}
         </Text>
