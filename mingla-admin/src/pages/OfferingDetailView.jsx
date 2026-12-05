@@ -465,6 +465,13 @@ function tripSections(trip, cb) {
   ];
 }
 
+// #3281 3d — the stop's address choice, as the Host names it (read only here).
+const STOP_ADDRESS_LABELS = {
+  public: "Show address",
+  after_booking: "After booking",
+  host_sends: "Host sends it",
+};
+
 function experienceSections(exp, cb) {
   return [
     {
@@ -482,6 +489,12 @@ function experienceSections(exp, cb) {
                     <span className="text-xs text-[var(--color-text-tertiary)]">
                       {(Array.isArray(stop.image_urls) ? stop.image_urls.length : 0)} images
                     </span>
+                    {/* #3281 3d — who sees this stop's street (read only). */}
+                    {STOP_ADDRESS_LABELS[stop.address_visibility] && (
+                      <span className="text-xs text-[var(--color-text-secondary)]" data-testid="stop-address-visibility">
+                        {"· " + STOP_ADDRESS_LABELS[stop.address_visibility]}
+                      </span>
+                    )}
                   </span>
                   {stop.ai_description && <span className="text-sm">{stop.ai_description}</span>}
                   {cb?.dispatch && (
