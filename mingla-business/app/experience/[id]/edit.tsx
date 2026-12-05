@@ -123,6 +123,10 @@ function detailToInitialDraft(
     imageUrls: s.imageUrls,
     startTime: s.startTime,
     startOffsetMinutes: s.startOffsetMinutes ?? null,
+    // issue #3281 3d — the stored choice round-trips through a live edit.
+    ...(s.addressVisibility !== undefined
+      ? { addressVisibility: s.addressVisibility }
+      : {}),
     priceMajor: centsToMajor(s.priceCents),
     description: s.description,
   }));

@@ -33,6 +33,13 @@ export const EXPERIENCE_HOST_SENDS_MEETING_POINT = "Your host will send the meet
 export const EXPERIENCE_MEETING_POINT_NOT_SENT =
   "Your host hasn't sent the meeting point yet. Message them";
 
+/** START HERE / THEN / END WITH from index + count (single owner). */
+export function stopLabelForIndex(index: number, total: number): string {
+  if (index === 0) return "START HERE";
+  if (index === total - 1 && total > 1) return "END WITH";
+  return "THEN";
+}
+
 /** Narrow an untrusted value; anything unknown is null (callers decide). */
 export const parseStopAddressVisibility = (
   raw: unknown,

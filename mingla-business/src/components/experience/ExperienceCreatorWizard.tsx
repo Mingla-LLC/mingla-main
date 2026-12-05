@@ -155,6 +155,7 @@ import {
   type ExperienceStopDraft,
   stopPriceEntryIsValid,
   perStopTotalMinor,
+  stopAddressVisibilityPayload,
 } from "./experienceWizardTypes";
 import {
   adoptSavedTicketIds,
@@ -1222,6 +1223,11 @@ export const ExperienceCreatorWizard: React.FC<
         pass_mingla_fee: pricingSwitches.passMinglaFee,
         pass_service_fee: pricingSwitches.passServiceFee,
         stops: stops.map((s, i) => ({
+          // issue #3281 3d — who sees this stop's street. Single location mode
+          // sends Stop 1's choice for every stop (the server enforces the
+          // same). An older draft without the key sends nothing, so the
+          // server keeps the stored value.
+          ...stopAddressVisibilityPayload(stops, i, locationMode),
           stop_order: i,
           place_id: s.placeId,
           place_name: s.placeName.trim(),

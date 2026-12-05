@@ -35,7 +35,10 @@ import type { CheckoutPaymentMethod } from "../../../../../src/components/checko
 import { useManagedEventRoute } from "../../../../../src/hooks/useManagedEventRoute";
 import { formatCurrency } from "../../../../../src/utils/currency";
 import { deferAfterDismiss } from "../../../../../src/utils/deferAfterDismiss";
-import { useEventOrderById } from "../../../../../src/hooks/useEventOrders";
+import {
+  useEventOrderById,
+  useEventOrders,
+} from "../../../../../src/hooks/useEventOrders";
 import { useTripEventBalances } from "../../../../../src/hooks/useOrderInstallments";
 import { featureFlags } from "../../../../../src/config/featureFlags";
 import {
@@ -179,6 +182,11 @@ const GuestAnswersCard = React.lazy(() =>
     default: m.GuestAnswersCard,
   })),
 );
+// issue #3281 3e — the Meeting point card (and its sheet) loads with the order
+// screen's own chunk, only for an experience order.
+const MeetingPointCard = React.lazy(() =>
+  import("../../../../../src/components/orders/MeetingPointCard"),
+);
 const FALLBACK_COPY =
   "Something went wrong. Nothing was charged. Try again. Guests already added won't be added twice.";
 const guestListMessage = (
@@ -260,6 +268,12 @@ export default function OrderDetailRoute(): React.ReactElement {
   // from their earliest day). Keyed like every other public read of this event.
   const publicEventQuery = usePublicEventById(
     typeof eventId === "string" ? eventId : null,
+  );
+  // issue #3281 3e — every order of an experience, for "Send to everyone on
+  // {date}" (the list screen's cached read; disabled for other offerings).
+  const isExperience = event?.event_type === "experience";
+  const experienceOrders = useEventOrders(
+    isExperience && typeof eventId === "string" ? eventId : null,
   );
 
   const [resendSubmitting, setResendSubmitting] = useState<boolean>(false);
@@ -776,6 +790,24 @@ export default function OrderDetailRoute(): React.ReactElement {
             last
           />
         </GlassCard>
+
+        {/* issue #3281 3e — Meeting point, under "Booked time" (design §4). */}
+        {isExperience && event !== null ? (
+          <React.Suspense fallback={null}>
+            <MeetingPointCard
+              order={order}
+              event={{
+                id: order.eventId,
+                name: event.name,
+                timezone: event.timezone ?? null,
+                singleStartAt:
+                  event.whenMode === "single" ? (event.masterStartAtUtc ?? null) : null,
+              }}
+              orders={experienceOrders.data ?? [order]}
+              onNotice={showToast}
+            />
+          </React.Suspense>
+        ) : null}
 
         {linkedPayout !== null && linkedSale !== null ? (
           <Pressable

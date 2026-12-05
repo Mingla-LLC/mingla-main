@@ -98,6 +98,10 @@ function currentBrandId(): string | null {
   }
 }
 
+/** #3281 3e: "/orders/{id}" for a real order id, "/orders" for the list, else "". */
+const orderPath = (sub: unknown, orderId: unknown): string =>
+  sub !== "orders" ? "" : UUID_RE.test(String(orderId)) ? `/orders/${orderId}` : "/orders";
+
 /** Fallback when payments has no brand context: the account tab. */
 const ACCOUNT_FALLBACK = "/(tabs)/account";
 const UUID_RE =
@@ -162,7 +166,8 @@ export function parseBusinessDeepLink(
   switch (head) {
     case "event": {
       const eventId = rest[0];
-      return eventId ? `/event/${eventId}` : null;
+      // #3281 3e: event/{id}/orders/{orderId} (business.meeting_point_due) opens that order.
+      return eventId ? `/event/${eventId}${orderPath(rest[1], rest[2])}` : null;
     }
     case "payments": {
       const brandId = currentBrandId();
@@ -350,6 +355,14 @@ export function resolveBusinessNavTarget(
     case "business.cancel_refunds_released":
     case "business.new_review":
       return eventId ? `/event/${eventId}` : ACCOUNT_FALLBACK;
+
+    // #3281 3e: the meeting point reminder opens the order (or the orders list).
+    case "business.meeting_point_due": {
+      const id = data.eventId ?? data.event_id;
+      return typeof id === "string" && UUID_RE.test(id)
+        ? `/event/${id}${orderPath("orders", data.orderId ?? data.order_id)}`
+        : ACCOUNT_FALLBACK;
+    }
 
     case "business.dispute_opened":
     case "business.dispute_action_needed":

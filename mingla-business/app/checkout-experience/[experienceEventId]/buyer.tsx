@@ -510,6 +510,9 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
           buyerContact: result.buyerContact,
           receipt: result.receipt,
           claim: result.claim,
+          // issue #3281 3d/3e — the booked view of the stops.
+          experienceStops: result.experienceStops,
+          experienceStopsUnavailable: result.experienceStopsUnavailable,
           attachedToAccount: result.attachedToAccount,
           boughtForSomeoneElse: result.boughtForSomeoneElse,
           tickets: result.tickets,

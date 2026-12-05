@@ -1,5 +1,10 @@
 import { supabase } from "./supabase";
-import type { OrderRecord, OrderSource, RefundRecord } from "../store/orderStore";
+import type {
+  OrderMeetingPoint,
+  OrderRecord,
+  OrderSource,
+  RefundRecord,
+} from "../store/orderStore";
 import { isCompOrder, liveTicketCount } from "../utils/compOrders";
 import { busiestNightSoldByTicketType } from "../utils/perNightCapacity";
 import { reportNonFatal } from "../diagnostics/reportNonFatal";
@@ -45,6 +50,26 @@ export interface RefundRow {
   refund_line_items: RefundLineItemRow[];
 }
 
+interface MeetingPointRow {
+  meeting_point: string | null;
+  sent_at: string | null;
+  revision: number | null;
+}
+
+/** issue #3281 3e — the embedded meeting point, or null when none was sent. */
+export const meetingPointFromRow = (
+  embed: OrderRow["experience_meeting_points"],
+): OrderMeetingPoint | null => {
+  const row = Array.isArray(embed) ? embed[0] : embed;
+  if (row === null || row === undefined) return null;
+  if (typeof row.meeting_point !== "string" || row.meeting_point.trim().length === 0) return null;
+  return {
+    text: row.meeting_point,
+    sentAt: typeof row.sent_at === "string" ? row.sent_at : "",
+    revision: typeof row.revision === "number" ? row.revision : 1,
+  };
+};
+
 export interface OrderRow {
   id: string;
   event_id: string;
@@ -66,6 +91,11 @@ export interface OrderRow {
   payment_status: string;
   confirmed_at: string | null;
   booked_start_at?: string | null;
+  /** issue #3281 3e — one row per order (PK); PostgREST may return an object or a list. */
+  experience_meeting_points?:
+    | MeetingPointRow
+    | MeetingPointRow[]
+    | null;
   created_at: string;
   // ORCH-0787 cancellation columns
   cancelled_at: string | null;
@@ -218,6 +248,7 @@ export const fetchEventOrders = async (
       payment_status,
       confirmed_at,
       booked_start_at,
+      experience_meeting_points ( meeting_point, sent_at, revision ),
       created_at,
       cancelled_at,
       cancelled_by,
@@ -388,6 +419,10 @@ export const mapEventOrderRows = (rows: OrderRow[]): OrderRecord[] => {
       order.booked_start_at.length > 0
         ? { bookedStartAt: order.booked_start_at }
         : {}),
+      ...((): { meetingPoint?: OrderMeetingPoint } => {
+        const meetingPoint = meetingPointFromRow(order.experience_meeting_points);
+        return meetingPoint === null ? {} : { meetingPoint };
+      })(),
       lines: order.order_line_items.map((line) => {
         const refundedQty = refundedQtyByLine[line.id] ?? 0;
         const refundedAmountCents = refundedAmountByLine[line.id] ?? 0;

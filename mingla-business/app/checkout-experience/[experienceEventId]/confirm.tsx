@@ -42,6 +42,9 @@ import {
   readCheckoutResumePayload,
 } from "../../../src/components/checkout/checkoutPersistence";
 import { BuyerClaimCard } from "../../../src/components/offering/LazyPublicParts";
+// issue #3281 3d/3e — the booked view of the stops (this route's chunk only).
+import { ExperienceBookedStopsCard } from "../../../src/components/checkout/ExperienceBookedStopsCard";
+import { resolveTheme } from "@mingla/offering-rendering/themeResolver";
 import { LazyYoureInFollowCard as YoureInFollowCard } from "../../../src/components/checkout/LazyYoureInFollowCard";
 
 // #4514 wave 5 — "After they purchase": the hand-off to the page's form loads
@@ -282,6 +285,9 @@ function CheckoutExperienceConfirmScreenInner({
           buyerContact: order.buyerContact,
           receipt: order.receipt,
           claim: order.claim,
+          // issue #3281 3d/3e — the booked view of the stops.
+          experienceStops: order.experienceStops,
+          experienceStopsUnavailable: order.experienceStopsUnavailable,
           attachedToAccount: order.attachedToAccount,
           boughtForSomeoneElse: order.boughtForSomeoneElse,
           tickets: order.tickets,
@@ -359,6 +365,9 @@ function CheckoutExperienceConfirmScreenInner({
         buyerContact: order.buyerContact,
         receipt: order.receipt,
         claim: order.claim,
+        // issue #3281 3d/3e — the booked view of the stops.
+        experienceStops: order.experienceStops,
+        experienceStopsUnavailable: order.experienceStopsUnavailable,
         attachedToAccount: order.attachedToAccount,
         boughtForSomeoneElse: order.boughtForSomeoneElse,
         tickets: order.tickets,
@@ -474,6 +483,36 @@ function CheckoutExperienceConfirmScreenInner({
     [claimCode],
   );
 
+  // issue #3281 3d/3e — "Try again" on Your stops re-reads this confirmation
+  // with the same possession proof; nothing else changes.
+  const stopsSessionId = result?.checkoutSessionId ?? null;
+  const stopsToken = result?.buyerStatusToken ?? null;
+  const reloadExperienceStops = useCallback(async (): Promise<{
+    experienceStops: unknown;
+    unavailable: boolean;
+  }> => {
+    if (stopsSessionId === null || stopsToken === null) {
+      throw new Error("confirmation_proof_missing");
+    }
+    const fresh = await confirmTicketCheckout(stopsSessionId, stopsToken);
+    return {
+      experienceStops: fresh.order?.experienceStops,
+      unavailable: fresh.order?.experienceStopsUnavailable === true || fresh.order === null,
+    };
+  }, [stopsSessionId, stopsToken]);
+  const stopsBrand = useMemo(
+    () =>
+      experienceBrand === null
+        ? null
+        : {
+            id: experienceBrand.id,
+            name: experienceBrand.name,
+            slug: experienceBrand.slug,
+            theme: resolveTheme(experienceBrand.theme, null),
+          },
+    [experienceBrand],
+  );
+
   if (result === null) {
     // A verified terminal payment outcome outranks the calm spinner.
     if (terminalFailure !== null) {
@@ -558,6 +597,22 @@ function CheckoutExperienceConfirmScreenInner({
           body={youreInLine(result.receipt, experience !== null && experience.title.trim().length > 0 ? experience.title : "your experience", { one: "spot", many: "spots" })}
           testID="checkout-youre-in-hero"
         />
+        {result.experienceStops !== undefined ||
+        result.experienceStopsUnavailable === true ? (
+          <ExperienceBookedStopsCard
+            experienceStops={result.experienceStops}
+            unavailable={result.experienceStopsUnavailable === true}
+            onReload={reloadExperienceStops}
+            brand={stopsBrand}
+            experienceTitle={
+              experience !== null && experience.title.trim().length > 0
+                ? experience.title
+                : "your experience"
+            }
+            timezone={experience?.timezone ?? null}
+            orderRef={result.receipt?.orderRef ?? null}
+          />
+        ) : null}
         <React.Suspense fallback={null}>
           <PurchaseFormHandoff
             checkoutSessionId={result.checkoutSessionId ?? null}

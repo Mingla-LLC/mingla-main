@@ -30,14 +30,11 @@ import { accentFill } from "./themeAccentStyle";
 import {
   EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK,
   experienceStopGuestLines,
+  stopLabelForIndex,
 } from "./experienceStopAddress";
 
-/** START HERE / THEN / END WITH from index + count (single owner). */
-export function stopLabelForIndex(index: number, total: number): string {
-  if (index === 0) return "START HERE";
-  if (index === total - 1 && total > 1) return "END WITH";
-  return "THEN";
-}
+/** START HERE / THEN / END WITH from index + count (single owner: experienceStopAddress). */
+export { stopLabelForIndex };
 
 /**
  * issue #3281 Round 1 — copy when a stop's street address is withheld.
