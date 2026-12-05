@@ -28,6 +28,7 @@
 --        member), at once for a booking made inside 2 h (once, never with the 2 h
 --        one, never from a 24 h run), none once sent, none without a valid ticket
 --        (revert: the "now" branch, the prior-2h check, the rank filter)
+--   S-*  retest (rework): the #4473 shared-holder arm; see the S-* block
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -420,5 +421,115 @@ SELECT pg_temp.ok(pg_temp.due_rows(pg_temp.o('f16'), 'now') = 0,
 SELECT pg_temp.ok(pg_temp.due_rows(pg_temp.o('f14')) = 0 AND pg_temp.due_rows(pg_temp.o('f15')) = 0
   AND pg_temp.due_rows(pg_temp.o('f17')) = 0 AND pg_temp.due_rows(pg_temp.o('f11')) = 2,
   'T-9 none once sent, none without a valid ticket, none without a host_sends stop; no duplicates');
+
+-- ---------------------------------------------------------------------------
+-- S-*: retest of the #4473 shared-holder arm (3d experience_stops policy and 3e
+-- issue_3281_caller_booked_order). On A (stop 0 host_sends, stop 1 after_booking).
+-- Users: order owner b1, live proven holder b2, wrong-kind holder b4, refunded-order
+-- holder b5, holder of an order on R b6.
+--   S-1  a live proven holder reads its own order's booked view and the after-booking
+--        street, never the "I'll send it" street, and never another order's meeting
+--        point or booked view (revert: s.source_id = p_order_id)
+--   S-2  once the holder no longer proves the purchase contact (not revoked yet), it
+--        reads nothing (revert: issue_4473_holder_proves in either arm)
+--   S-3  a holder row of another kind that names the order reads nothing
+--        (revert: s.kind = 'order' in either arm)
+--   S-4  a holder of a refunded order reads nothing (revert: the payment_status check)
+--   S-5  a holder of an order on another experience reads none of A's streets
+--        (revert: o.event_id = e.id in the 3d arm)
+-- ---------------------------------------------------------------------------
+DO $s_fix$
+DECLARE
+  u uuid;
+  r record;
+BEGIN
+  FOREACH u IN ARRAY ARRAY['32813f00-0000-4000-8000-0000000000b3', '32813f00-0000-4000-8000-0000000000b4',
+                           '32813f00-0000-4000-8000-0000000000b5', '32813f00-0000-4000-8000-0000000000b6',
+                           '32813f00-0000-4000-8000-0000000000b7', '32813f00-0000-4000-8000-0000000000b8']::uuid[] LOOP
+    INSERT INTO auth.users(id, email) VALUES (u, 'i3281s-' || u || '@example.test');
+    INSERT INTO public.profiles(id, email) VALUES (u, 'i3281s-' || u || '@example.test') ON CONFLICT (id) DO NOTHING;
+  END LOOP;
+  -- b3 owns the orders; b4..b8 prove the purchase contact.
+  INSERT INTO public.account_claim_contacts(user_id, channel, value, verified_via)
+    SELECT x.uid, 'email', 'i3281s-shared@example.test', 'email_code'
+      FROM unnest(ARRAY['32813f00-0000-4000-8000-0000000000b3', '32813f00-0000-4000-8000-0000000000b4',
+                        '32813f00-0000-4000-8000-0000000000b5', '32813f00-0000-4000-8000-0000000000b6',
+                        '32813f00-0000-4000-8000-0000000000b7', '32813f00-0000-4000-8000-0000000000b8']::uuid[]) AS x(uid);
+  FOR r IN SELECT * FROM (VALUES
+      ('c31', 'e01', 'paid'), ('c32', 'e01', 'refunded'), ('c33', 'e02', 'paid')) AS t(k, ev, status)
+  LOOP
+    INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_name, buyer_email, payment_status, source,
+        booked_start_at, created_at)
+      VALUES (('32813f00-0000-4000-8000-000000000' || r.k)::uuid, ('32813f00-0000-4000-8000-000000000' || r.ev)::uuid,
+        '32813f00-0000-4000-8000-0000000000b3', 'Ada Obi', 'i3281s-shared@example.test', r.status,
+        'manual_import', timestamptz '2030-01-10 13:00 Pacific/Auckland', now() - interval '3 days');
+    INSERT INTO public.tickets(order_id, event_id, ticket_type_id, status, qr_code)
+      SELECT ('32813f00-0000-4000-8000-000000000' || r.k)::uuid, tt.event_id, tt.id,
+             CASE WHEN r.status = 'paid' THEN 'valid' ELSE 'void' END, 'i3281s-qr-' || r.k
+        FROM public.ticket_types tt WHERE tt.event_id = ('32813f00-0000-4000-8000-000000000' || r.ev)::uuid;
+  END LOOP;
+  INSERT INTO public.purchase_shared_holders(kind, source_id, user_id) VALUES
+    ('order', '32813f00-0000-4000-8000-000000000c31', '32813f00-0000-4000-8000-0000000000b4'),
+    ('order', '32813f00-0000-4000-8000-000000000c31', '32813f00-0000-4000-8000-0000000000b8'),
+    ('order', '32813f00-0000-4000-8000-000000000c32', '32813f00-0000-4000-8000-0000000000b6'),
+    ('order', '32813f00-0000-4000-8000-000000000c33', '32813f00-0000-4000-8000-0000000000b7');
+END
+$s_fix$;
+
+-- A wrong-kind row cannot be written through the #4473 guard; written here past it.
+ALTER TABLE public.purchase_shared_holders DISABLE TRIGGER purchase_shared_holders_4473_guard;
+INSERT INTO public.purchase_shared_holders(kind, source_id, user_id)
+  VALUES ('reservation', '32813f00-0000-4000-8000-000000000c31', '32813f00-0000-4000-8000-0000000000b5');
+ALTER TABLE public.purchase_shared_holders ENABLE TRIGGER purchase_shared_holders_4473_guard;
+-- b8 stops proving the purchase contact (the sweep has not revoked it yet).
+DELETE FROM public.account_claim_contacts
+ WHERE user_id = '32813f00-0000-4000-8000-0000000000b8' AND value = 'i3281s-shared@example.test';
+-- Both A orders get a meeting point.
+SELECT pg_temp.call_as('32813f00-0000-4000-8000-0000000000a2',
+  format('SELECT public.biz_experience_send_meeting_point(%L, %L)', '32813f00-0000-4000-8000-000000000c31', 'Shared gate.')) IS NOT NULL;
+SELECT pg_temp.call_as('32813f00-0000-4000-8000-0000000000a2',
+  format('SELECT public.biz_experience_send_meeting_point(%L, %L)', pg_temp.o('f01'), 'Own gate.')) IS NOT NULL;
+
+-- What p_uid reads: A's streets directly, the meeting points of p_order and f01, and
+-- whether pg_my_experience_stops answers for p_order and f01.
+CREATE FUNCTION pg_temp.s_reads(p_uid uuid, p_order uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_streets text; v_mine integer; v_other integer; v_rpc text; v_rpc_other text;
+BEGIN
+  PERFORM pg_temp.act(p_uid);
+  SET LOCAL ROLE authenticated;
+  SELECT COALESCE(string_agg(address, '|' ORDER BY stop_order), '') INTO v_streets
+    FROM public.experience_stops WHERE event_id = '32813f00-0000-4000-8000-000000000e01';
+  SELECT count(*) INTO v_mine FROM public.experience_meeting_points WHERE order_id = p_order;
+  SELECT count(*) INTO v_other FROM public.experience_meeting_points WHERE order_id = pg_temp.o('f01');
+  RESET ROLE;
+  v_rpc := COALESCE(pg_temp.err_as('authenticated', p_uid,
+    format('SELECT public.pg_my_experience_stops(%L)', p_order)), 'ok');
+  v_rpc_other := COALESCE(pg_temp.err_as('authenticated', p_uid,
+    format('SELECT public.pg_my_experience_stops(%L)', pg_temp.o('f01'))), 'ok');
+  RETURN v_streets || ' mp=' || v_mine || ' other_mp=' || v_other
+    || ' rpc=' || CASE WHEN v_rpc = 'ok' THEN 'ok' ELSE 'refused' END
+    || ' other_rpc=' || CASE WHEN v_rpc_other = 'ok' THEN 'ok' ELSE 'refused' END;
+END $$;
+
+SELECT pg_temp.ok(pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b4', '32813f00-0000-4000-8000-000000000c31')
+    = '2 After Lane mp=1 other_mp=0 rpc=ok other_rpc=refused',
+  'S-1 a live proven holder reads its order and the after-booking street only, got '
+  || pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b4', '32813f00-0000-4000-8000-000000000c31'));
+SELECT pg_temp.ok(pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b8', '32813f00-0000-4000-8000-000000000c31')
+    = ' mp=0 other_mp=0 rpc=refused other_rpc=refused',
+  'S-2 a holder that no longer proves the contact reads nothing, got '
+  || pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b8', '32813f00-0000-4000-8000-000000000c31'));
+SELECT pg_temp.ok(pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b5', '32813f00-0000-4000-8000-000000000c31')
+    = ' mp=0 other_mp=0 rpc=refused other_rpc=refused',
+  'S-3 a holder row of another kind reads nothing, got '
+  || pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b5', '32813f00-0000-4000-8000-000000000c31'));
+SELECT pg_temp.ok(pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b6', '32813f00-0000-4000-8000-000000000c32')
+    = ' mp=0 other_mp=0 rpc=refused other_rpc=refused',
+  'S-4 a holder of a refunded order reads nothing, got '
+  || pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b6', '32813f00-0000-4000-8000-000000000c32'));
+SELECT pg_temp.ok(pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b7', '32813f00-0000-4000-8000-000000000c33')
+    LIKE ' mp=0 other_mp=0 %other_rpc=refused',
+  'S-5 a holder of an order on another experience reads none of A''s streets, got '
+  || pg_temp.s_reads('32813f00-0000-4000-8000-0000000000b7', '32813f00-0000-4000-8000-000000000c33'));
 
 ROLLBACK;
