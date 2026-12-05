@@ -187,7 +187,10 @@ describe("#4575 the migration", () => {
     expect(down!.match(/DROP TYPE/g)).toHaveLength(4);
   });
 
-  it("is registered last in the migrations index", () => {
-    expect(migrations.at(-1)!.name).toBe("20261123_100000_issue_4575_design_options");
+  it("is registered in the migrations index, after every earlier migration", () => {
+    // #4607 registers its own migration after this one; the order is what matters.
+    const names = migrations.map((migration) => migration.name);
+    expect(names).toContain("20261123_100000_issue_4575_design_options");
+    expect(names.indexOf("20261123_100000_issue_4575_design_options")).toBe(names.indexOf("20261119_100000_issue_4453_draft_changes") + 1);
   });
 });

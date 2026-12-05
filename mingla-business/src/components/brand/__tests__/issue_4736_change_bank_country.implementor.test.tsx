@@ -225,25 +225,25 @@ describe("#4736 rework 3 — 2b. not a brand owner, and what each server answer 
   });
 });
 
-describe("#4736 S4 — 3. wiring on the setup steps and Payments (phones only)", () => {
+describe("#4736 S4 — 3. wiring on the setup steps and Payments (phone and web, round 2)", () => {
   const ROOT = path.resolve(__dirname, "../../../..");
   const flow = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandCreationFlow.tsx"), "utf8");
   const onboard = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandOnboardView.tsx"), "utf8");
-  test("setup: Pay step and Country step read the server answer on a phone; web keeps its rule", () => {
+  test("setup: Pay step and Country step read the server answer on every surface", () => {
     expect(flow).toMatch(/changeView=\{countryChange\}/);
-    expect(flow).toMatch(/Platform\.OS !== "web"\s*\?\s*countryChange === "locked"/);
-    expect(flow).toMatch(/if \(Platform\.OS !== "web" && current !== null\) \{\s*setConfirmTo\(selected\);/);
+    expect(flow).toMatch(/locked=\{facts !== null && countryChange === "locked"\}/);
+    expect(flow).toMatch(/if \(current !== null\) \{\s*setConfirmTo\(selected\);/);
     expect(flow).toMatch(/changeBrandPayoutCountry\(brandId, to\)/);
     expect(flow).toMatch(/<BankCountryLockedNote/);
   });
   test("Payments: Change opens the list, a different pick opens the sheet, a locked account shows the note", () => {
     expect(onboard).toMatch(/testID="onboard-change-country"/);
-    expect(onboard).toMatch(/if \(Platform\.OS === "web" \|\| !changingCountryRef\.current\) \{\s*cancelPendingSheet\(\);\s*return false;[\s\S]*?setCountryChangeTo\(countryCode\);[\s\S]{0,40}COUNTRY_LIST_CLOSE_MS\);\s*return true;/);
+    expect(onboard).toMatch(/if \(!changingCountryRef\.current\) \{\s*cancelPendingSheet\(\);\s*return false;[\s\S]*?setCountryChangeTo\(countryCode\);[\s\S]{0,40}COUNTRY_LIST_CLOSE_MS\);\s*return true;/);
     expect(onboard).toMatch(/if \(interceptCountryChangeRef\.current\(countryCode\)\) return;/);
     expect(onboard).toMatch(/changeBrandPayoutCountry\(brand\.id, to\)/);
     expect(onboard).toMatch(/bankCountryChange === "locked" \? \(\s*<BankCountryLockedNote/);
     // P2-3: leaving the Nigeria form on a phone goes through the sheet.
     expect(onboard).toMatch(/setChangeFrom\(NIGERIA_COUNTRY\);\s*setChangingCountry\(true\);/);
-    expect(onboard).toMatch(/showChooseCountry=\{Platform\.OS !== "web"\}/);
+    expect(onboard).toMatch(/showChooseCountry\n/);
   });
 });

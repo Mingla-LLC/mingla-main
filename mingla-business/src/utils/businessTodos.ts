@@ -92,7 +92,10 @@ export type BusinessTodoAction =
   | { kind: "open_pending_invite"; invitationId: string; brandName: string }
   // #3355 P5 (C9) — a row this member cannot act on. It names who can and is
   // rendered as plain text (no chevron, no tap), never as a dead button.
-  | { kind: "info" };
+  | { kind: "info" }
+  // #4736 — "Add a bank to get paid" opens the get-paid sheet for this brand
+  // in place (a teammate who is not the owner sees the owner's name there).
+  | { kind: "open_get_paid"; brandId: string };
 
 export interface BusinessTodo {
   id: string;
@@ -272,6 +275,8 @@ export interface BusinessTodoInput {
   hasDraftPaidOffering: boolean;
   /** Route to the brand's Stripe payments screen. */
   stripeRoute: string;
+  /** #4736 — the brand the get-paid sheet opens for (absent: route to Payments). */
+  getPaidBrandId?: string;
   /** Route to the most-recent draft, or null when there is none. */
   draftRoute: string | null;
   /** #4304 — that draft's name, shown in the "Finish your draft" row. */
@@ -613,7 +618,9 @@ export function buildBusinessTodos(input: BusinessTodoInput): BusinessTodo[] {
     return {
       ...todo,
       sublabel: readinessSublabel(item, todo.sublabel ?? ""),
-      action: item.canCallerFix ? todo.action : { kind: "info" },
+      // #4736 D3 — the get-paid sheet names the owner itself, so a teammate
+      // keeps the tap (no bare "Ask the brand owner" row).
+      action: item.canCallerFix || todo.action.kind === "open_get_paid" ? todo.action : { kind: "info" },
       readinessKey: item.key,
     };
   };
@@ -659,7 +666,9 @@ export function buildBusinessTodos(input: BusinessTodoInput): BusinessTodo[] {
             ? `Add a bank to get ${input.payoutAttention.amountLabel}`
             : "Add a bank to get paid",
           sublabel: "Your sales are waiting. Takes about a minute.",
-          action: { kind: "route", route: input.stripeRoute },
+          action: input.getPaidBrandId !== undefined
+            ? { kind: "open_get_paid", brandId: input.getPaidBrandId }
+            : { kind: "route", route: input.stripeRoute },
         },
         HOME_MONEY_READINESS_KEYS.canBePaidOut,
       ),
@@ -688,7 +697,9 @@ export function buildBusinessTodos(input: BusinessTodoInput): BusinessTodo[] {
           id: "add_bank_to_get_paid",
           label: "Add a bank to get paid",
           sublabel: "You can keep selling. Your money waits until you add a bank.",
-          action: { kind: "route", route: input.stripeRoute },
+          action: input.getPaidBrandId !== undefined
+            ? { kind: "open_get_paid", brandId: input.getPaidBrandId }
+            : { kind: "route", route: input.stripeRoute },
         },
         HOME_MONEY_READINESS_KEYS.canBePaidOut,
       ),

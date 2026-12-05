@@ -387,25 +387,10 @@ describe("#3645 retest — tester adversarial: native Back and the automatic Nig
     expect(count(tree, "onboard-rail-switch-error")).toBe(1);
     expect(count(tree, "onboard-rail-retry")).toBe(1);
 
-    mockInvoke.mockResolvedValueOnce(
-      edgeFailure({ error: "internal_error", detail: "brand_update_failed" }),
-    );
+    // #4736 round 2 — "Choose a different country" never sends a client
+    // clear (phone or web): it opens the list in change mode.
     await pressId(tree, "onboard-rail-choose-country");
-    expect(sent()).toEqual(["select_provider", "clear_provider"]);
-    const message = textOf(only(tree, "onboard-rail-switch-error"));
-    expect(message).not.toMatch(/stripe|paystack|internal_error|brand_update/i);
-    expect(count(tree, "country-picker")).toBe(0);
-
-    await pressLabel(tree, "Back");
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(sent()).toEqual(["select_provider", "clear_provider"]);
-
-    await pressId(tree, "onboard-rail-choose-country");
-    expect(sent()).toEqual([
-      "select_provider",
-      "clear_provider",
-      "clear_provider",
-    ]);
+    expect(sent()).toEqual(["select_provider"]);
     expect(count(tree, "country-picker")).toBe(1);
     expect(count(tree, "onboard-rail-switch-error")).toBe(0);
   });

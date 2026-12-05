@@ -109,25 +109,25 @@ describe("#4736 pass 8 — the payout country field on a phone never clears Nige
     await TestRenderer.act(async () => tree.unmount());
   });
 
-  test("web keeps today's behaviour: clear_provider, then the new currency", async () => {
+  // #4736 round 2 — web now follows the same rule (no clear_provider).
+  test("web too: leaving Nigeria opens the confirm sheet and never sends clear_provider", async () => {
     setOs("web");
     const tree = await mountAndPick("GB");
-    await TestRenderer.act(async () => { await wait(10); });
-    expect(mockClear).toHaveBeenCalledWith(nigeriaBrand.id);
-    expect(host(tree, "change-bank-country-sheet")).toHaveLength(0);
+    await TestRenderer.act(async () => { await wait(450); });
+    expect(mockClear).not.toHaveBeenCalled();
+    expect(host(tree, "change-bank-country-sheet")).toHaveLength(1);
     await TestRenderer.act(async () => tree.unmount());
   });
 });
 
-describe("#4736 pass 8 — the Payments Nigeria form on a phone", () => {
+describe("#4736 pass 8 — the Payments Nigeria form (phone and web)", () => {
   test("'Choose a different country' opens the change field before any clear_provider", () => {
     const ROOT = path.resolve(__dirname, "../../../..");
     const payments = fs.readFileSync(path.join(ROOT, "src/components/brand/BrandPaymentsView.tsx"), "utf8");
     const handler = payments.slice(payments.indexOf("const handleClearProvider = (): void => {"));
-    const phone = handler.search(/if \(Platform\.OS !== "web"\) \{[\s\S]{0,200}setNgCountryChangeOpen\(true\);\s*return;/);
-    const clear = handler.indexOf("clearPaystackMutation.mutate(");
-    expect(phone).toBeGreaterThan(-1);
-    expect(clear).toBeGreaterThan(phone);
-    expect(payments).toMatch(/loadBrandPayoutCountryField\(\), \{\s*brand,\s*defaultOpen: true,/);
+    // #4736 round 2 — phone and web: always the change field, never a clear.
+    expect(handler).toMatch(/^const handleClearProvider = \(\): void => \{[\s\S]{0,400}setNgCountryChangeOpen\(true\);\s*\};/);
+    expect(payments).not.toMatch(/clearPaystackMutation/);
+    expect(payments).toMatch(/\{ngCountryChangeOpen \? \(\s*React\.createElement\(loadBrandPayoutCountryField\(\), \{\s*brand,\s*defaultOpen: true,/);
   });
 });

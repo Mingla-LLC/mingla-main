@@ -181,6 +181,7 @@ import {
   useConsumerTripGuide,
   type ConsumerTripTierEnrichment,
 } from "../../hooks/useConsumerTripOfferingData";
+import { ticketsWithTripAddOns } from "./tripCartAddOns";
 import type { DiscoverTripRow } from "../../services/tripsDiscoveryService";
 import { shareContent } from "../../services/contentShareAdapter";
 import type { BusinessEventCard } from "../../types/mergedDiscover";
@@ -723,6 +724,12 @@ export default function ConsumerTripDetailScreen({
         : EMPTY_TRIP_OFFERING_DATA,
     [detail, tierEnrichment, tripGuide],
   );
+  // issue #3281 — the cart's tickets (ticket_types) carry no add-ons; give it
+  // each package's add-ons so a pick made on the page reaches the cart.
+  const cartExtrasTickets = useMemo(
+    () => ticketsWithTripAddOns(ticketsQuery.data, offeringData.tiers),
+    [ticketsQuery.data, offeringData.tiers],
+  );
   // META-ORCH-1174 Leg B3 — Reserve opens the cart DIRECTLY, seeded with the
   // SELECTED LINES (DEC-B). `lines` carries the §10 multi-package selection; we
   // stash it as initialQuantities so the cart lands pre-populated + editable (the
@@ -756,6 +763,8 @@ export default function ConsumerTripDetailScreen({
     quantities,
     planChoiceByTier,
     onReserve: onReserveFromBody,
+    // issue #3281 — the Total counts add-ons picked on the page.
+    addOnPicks,
   });
 
   // ORCH-1181 — the per-package installment sub-line shown on each cart tile
@@ -1442,6 +1451,7 @@ export default function ConsumerTripDetailScreen({
         // confirmation step). Empty/undefined → single-tier seed (Leg-A behavior).
         initialQuantities={seededQuantities}
         initialAddOns={seededAddOns}
+        extrasTickets={cartExtrasTickets}
         buyerName={explorerCheckoutContact.normalized.name}
         buyerEmail={explorerCheckoutContact.normalized.email}
         buyerPhone={explorerCheckoutContact.normalized.phone}

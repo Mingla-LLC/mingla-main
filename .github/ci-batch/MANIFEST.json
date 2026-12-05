@@ -18132,6 +18132,7 @@
         "supabase/migrations/20290101104737_issue_4737_brand_custom_links_check.sql",
         "supabase/migrations/20290101114736_issue_4736_change_payout_country.sql",
         "supabase/migrations/20290101124734_issue_4734_support_handoff_and_send_keys.sql",
+        "supabase/migrations/20290101134607_issue_4607_sites_venue_categories.sql",
         "supabase/migrations/20290101134743_issue_4743_demo_cap_and_pickup.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
@@ -20206,6 +20207,7 @@
         "supabase/migrations/20290101104737_issue_4737_brand_custom_links_check.sql",
         "supabase/migrations/20290101114736_issue_4736_change_payout_country.sql",
         "supabase/migrations/20290101124734_issue_4734_support_handoff_and_send_keys.sql",
+        "supabase/migrations/20290101134607_issue_4607_sites_venue_categories.sql",
         "supabase/migrations/20290101134743_issue_4743_demo_cap_and_pickup.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -22312,6 +22314,8 @@
         "supabase/migrations/__tests__/issue_4599_ari_multi_model_continuation_cost.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4599_ari_unconfirmed_gap.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4599_ari_unconfirmed_gap.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4607_sites_venue_categories.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4607_sites_venue_categories.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4618_release_card_hygiene.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4618_release_card_hygiene.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4618_release_card_hygiene.tester.adversarial.pg17.test.sql",
@@ -26447,6 +26451,7 @@
         "supabase/migrations/20290101104737_issue_4737_brand_custom_links_check.sql",
         "supabase/migrations/20290101114736_issue_4736_change_payout_country.sql",
         "supabase/migrations/20290101124734_issue_4734_support_handoff_and_send_keys.sql",
+        "supabase/migrations/20290101134607_issue_4607_sites_venue_categories.sql",
         "supabase/migrations/20290101134743_issue_4743_demo_cap_and_pickup.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -28553,6 +28558,8 @@
         "supabase/migrations/__tests__/issue_4599_ari_multi_model_continuation_cost.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4599_ari_unconfirmed_gap.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4599_ari_unconfirmed_gap.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4607_sites_venue_categories.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4607_sites_venue_categories.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4618_release_card_hygiene.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4618_release_card_hygiene.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4618_release_card_hygiene.tester.adversarial.pg17.test.sql",
@@ -55953,5 +55960,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "10bcd2f67157350286a2310b594a191e74f6b09c6331ebd9a5bf86ea5aa21559"
+  "phase3eContractSha256": "4e29430dc81cb21f4b76d4c2d974b0baf1c309016e57f32ed5c517527b34dac8"
 }

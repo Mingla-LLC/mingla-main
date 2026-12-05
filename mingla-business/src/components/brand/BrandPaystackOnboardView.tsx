@@ -92,6 +92,12 @@ export interface BrandPaystackOnboardViewProps {
   hideIntro?: boolean;
   /** #4736 — keep "Choose a different country" even when the intro is hidden. */
   showChooseCountry?: boolean;
+  /**
+   * #4736 D2 — the parent (brand setup's Get paid step, GetPaidSheet) already
+   * took the Organiser Terms acceptance before showing this form, so this view
+   * does not ask a second time. Terms are accepted once, in one place.
+   */
+  termsHandledByParent?: boolean;
 }
 
 const ACCOUNT_LEN = 10;
@@ -110,6 +116,7 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
   focusFirstFieldSignal = 0,
   hideIntro = false,
   showChooseCountry = false,
+  termsHandledByParent = false,
 }) => {
   const isUpdate = mode === "update";
   const { isAuthReady, user } = useAuth();
@@ -123,7 +130,10 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
   const handleTosPassed = useCallback((): void => {
     setTosPassed(true);
   }, []);
-  const showBankForm = userId === null || tosPassed;
+  // #4736 (Seth, 2026-12-04): the terms sheet closes without accepting. Nothing
+  // is written; the card keeps a "Review the terms" button that reopens it.
+  const [tosDismissed, setTosDismissed] = useState(false);
+  const showBankForm = userId === null || tosPassed || termsHandledByParent;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const safeArea = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
@@ -440,11 +450,13 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
     <GlassCard variant="elevated" padding={space[6]}>
       {/* #3645 PR11c — shared Organiser Terms door for every Paystack bank form
           site (BrandOnboardView, BrandBankConnectBody, BrandPaymentsView). */}
-      {userId !== null ? (
+      {userId !== null && !termsHandledByParent && !tosDismissed ? (
         <MinglaToSAcceptanceGate
           brandId={brandId}
           userId={userId}
           onPassed={handleTosPassed}
+          onDismiss={(): void => setTosDismissed(true)}
+          dismissLabel="Not now"
           subtitle="A quick read before you connect your Nigerian bank."
         />
       ) : null}
@@ -456,6 +468,16 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
           <Text style={styles.subtitle}>
             Accept the Organiser Terms to continue with bank setup.
           </Text>
+          {tosDismissed ? (
+            <Button
+              label="Review the Organiser Terms"
+              variant="primary"
+              size="lg"
+              fullWidth
+              onPress={(): void => setTosDismissed(false)}
+              testID="paystack-reopen-terms"
+            />
+          ) : null}
         </>
       ) : (
         <>

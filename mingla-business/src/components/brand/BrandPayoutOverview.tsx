@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -13,6 +13,7 @@ import {
   formatClearDate,
   isProviderHold,
   PAYOUT_STATE_COPY,
+  waitingForBankCents,
   type HostPayoutState,
   type PayoutScreenReleaseDTO,
 } from "../../utils/payoutScreen";
@@ -166,6 +167,8 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   suppressAttention = false,
 }) => {
   const query = useBrandPayoutScreen(brandId);
+  // #4736 D7 — Disconnect sits behind "…", away from Change.
+  const [bankMenuOpen, setBankMenuOpen] = useState(false);
   const { isWideDesktop } = useResponsiveLayout();
   const data = query.data ?? null;
   const unpaid = useMemo(
@@ -221,7 +224,14 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     : next?.hostState === "waiting_for_bank"
       ? "WAITING FOR YOUR BANK"
       : "NEXT PAYOUT";
-  const heroAmount = next === null ? 0 : amountFor(next);
+  // #4736 — waiting for a bank: ONE number, every waiting payout summed (the
+  // same total Home's to-do shows), and no second "Coming to you" figure.
+  const waitingForBank = next?.hostState === "waiting_for_bank";
+  const heroAmount = next === null
+    ? 0
+    : waitingForBank
+      ? waitingForBankCents(data?.releases ?? [])
+      : amountFor(next);
   const latestBank = bankAccountLabel ??
     data?.releases.find((release) => release.bankMask !== null)?.bankMask ?? null;
   const hasSuccessfulPayout = data?.releases.some((release) => release.hostState === "paid") ?? false;
@@ -244,7 +254,9 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   );
   const kpiTiles = (
     <View style={[styles.kpis, isWideDesktop ? styles.kpisWideTiles : null]}>
-      <KpiTile label="Coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Sold, not sent yet" style={styles.kpi} />
+      {waitingForBank ? null : (
+        <KpiTile label="Coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Sold, not sent yet" style={styles.kpi} />
+      )}
       <KpiTile label="Paid this month" value={renderMoney(data?.paidThisMonthCents ?? 0)} sub="Reached your bank" style={styles.kpi} />
     </View>
   );
@@ -282,9 +294,33 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
       <View style={styles.bankActions}>
         <Button label="Change bank account" onPress={onOpenBank} variant="secondary" size="md" />
         {onDisconnectBank !== undefined ? (
-          <Button label="Disconnect bank" onPress={onDisconnectBank} variant="ghost" size="md" />
+          <Pressable
+            testID="payout-bank-more"
+            onPress={() => setBankMenuOpen((open) => !open)}
+            accessibilityRole="button"
+            accessibilityLabel="More bank options"
+            accessibilityState={{ expanded: bankMenuOpen }}
+            style={({ pressed }) => [styles.moreButton, pressed ? styles.pressed : null]}
+          >
+            <Icon name="moreH" size={20} color={color.text1} />
+          </Pressable>
         ) : null}
       </View>
+      {onDisconnectBank !== undefined && bankMenuOpen ? (
+        <View style={styles.bankMenu} testID="payout-bank-menu">
+          {/* The confirm sheet / dialog still follows the tap. */}
+          <Button
+            label="Disconnect bank"
+            onPress={() => {
+              setBankMenuOpen(false);
+              onDisconnectBank();
+            }}
+            variant="ghost"
+            size="md"
+            testID="payout-bank-disconnect"
+          />
+        </View>
+      ) : null}
     </GlassCard>
   ) : null;
   const csvButton = (
@@ -396,7 +432,9 @@ const styles = StyleSheet.create({
   amount: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: "700", color: color.text1 },
   statePill: { alignSelf: "flex-end", marginTop: 3, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   statePillText: { fontSize: 11, lineHeight: 14, fontWeight: "700" },
-  bankActions: { marginTop: space[4], flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  bankActions: { marginTop: space[4], flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space[2] },
+  moreButton: { width: 44, height: 44, borderRadius: radius.full, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.controlOutline },
+  bankMenu: { marginTop: space[2], alignSelf: "flex-start", borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.card2 },
 });
 
 export default BrandPayoutOverview;

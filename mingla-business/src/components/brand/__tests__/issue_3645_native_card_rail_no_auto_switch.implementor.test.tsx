@@ -622,9 +622,10 @@ describe("#3645 native — the country row opens on the brand's choice, and a ho
     });
     await flush();
 
-    expect(requestsFor("clear_provider")).toHaveLength(1);
+    // #4736 round 2 — no client clear on any surface: the list opens in
+    // change mode and change_country decides.
+    expect(requestsFor("clear_provider")).toHaveLength(0);
     expect(count(tree, "paystack-view")).toBe(0);
-    expect(pickerText(tree)).toBe("");
   });
 
   test("N8: an explicit card-rail country hint seeds the row ahead of everything saved", async () => {

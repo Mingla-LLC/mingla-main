@@ -861,8 +861,9 @@ export function phase3dContractDigest(manifest) {
 // #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
 // #3729: merged origin/main (#4736, #4737); ordered 20290101093729 before 20290101104737; re-sealed.
 // #4734 support hand-off and send keys: merged origin/main 1ecd39c3ff (#3729); moved the migration to 20290101124734 (strictly after #4736 20290101114736) and listed it after #4736 in every lane; kept its two pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
-// #4743 demo cap and pick-up: listed 20290101134743 after #4734 20290101124734 in the #1857, #1931 and #2117 lanes; added its two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped it by exact filename in both filtered replays (it re-creates #4640 functions those replays skip); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "10bcd2f67157350286a2310b594a191e74f6b09c6331ebd9a5bf86ea5aa21559";
+// #4607 venue sites: listed 20290101134607 after #4734 20290101124734 in every lane that lists every migration (1857, 1931, 2117) and its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+// #4743 demo cap and pick-up (merged origin/main with #4607): listed 20290101134743 after #4607 20290101134607 in the #1857, #1931 and #2117 lanes; added its two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped it by exact filename in both filtered replays (it re-creates #4640 functions those replays skip); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "4e29430dc81cb21f4b76d4c2d974b0baf1c309016e57f32ed5c517527b34dac8";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

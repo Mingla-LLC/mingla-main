@@ -25,7 +25,7 @@
  *     write (ARI_EXCLUDED_FIELDS, each with its reason).
  */
 import { ARI_BLOCK_TYPES, BLOCK_CATALOG, type BlockType, type FieldSpec } from "./blocks.ts";
-import { ARI_DESIGN_KEYS, ariDesignVariants, DESIGNS, type DesignKey } from "./designs.ts";
+import { ARI_DESIGN_KEYS, ariDesignVariants, DESIGN_KEYS, DESIGNS, frozenAriDesignVariants, type DesignKey } from "./designs.ts";
 import { OWNER_FONT_SLOT_KEYS } from "./fontSlots.ts";
 import { FORBIDDEN_TEXT, isSafeHref, UUID_RE } from "./safety.ts";
 import {
@@ -73,6 +73,22 @@ export const ARI_EXCLUDED_FIELDS: Readonly<Record<string, string>> = {
   "gallery.captions": "gallery captions are offered to Ari (with the claim check) in the Ari composition PR",
   // #4453 milestone 7b — composer v2 writes these from the owner's Q8 answers on the design pass; Ari never types them.
   "hero.fact_badges": "fact badges are the owner's own setup Quick facts, placed by the design pass",
+  // #4607 — new fields held from Ari's frozen declarations (#3355); the design pass and Studio set them.
+  "hero.slides": "the slideshow pictures are placed by the design pass from the website's photos",
+  "menu_board.ordering": "ordering on the website is Mingla's setting (it starts from the table QR)",
+  "menu_board.section_images": "the pictures beside the menu sections are placed by the design pass",
+  "menu_board.table_ordering": "whether the venue takes orders at the table comes from the venue in Mingla",
+  "venue_spaces.venue_id": "the rooms come from the venue in Mingla",
+  "venue_spaces.spaces": "the rooms come from the venue in Mingla",
+};
+
+/**
+ * #4607 — list maximums Ari's frozen declarations keep below the catalogue's
+ * (#3355 I-ARI-ROLLOUT-OFF-IS-MAIN): the hero takes a third button for the
+ * slideshow layout, which the design pass places; Ari still writes two.
+ */
+export const ARI_LIST_MAX: Readonly<Record<string, number>> = {
+  "hero.ctas": 2,
 };
 
 /** #4453 milestone 5 — enum values held from Ari until milestone 7 (the stay grid). */
@@ -156,7 +172,7 @@ function fieldSchema(spec: FieldSpec, path: string): JsonSchema | null {
       return {
         type: "array",
         minItems: spec.min,
-        maxItems: spec.max,
+        maxItems: ARI_LIST_MAX[path] ?? spec.max,
         description: spec.label,
         items: { type: "object", additionalProperties: false, properties, required },
       };
@@ -164,20 +180,36 @@ function fieldSchema(spec: FieldSpec, path: string): JsonSchema | null {
   }
 }
 
-/** Every layout any design draws for a block type (the site's own design narrows it on save). */
+/**
+ * Every layout any design draws for a block type (the site's own design narrows it on save).
+ * This is the DECLARED list (Ari's frozen tool declarations, #3355): it keeps
+ * the pre-#4607 filter, so ARI_ALWAYS_LAYOUTS never changes the declared bytes.
+ */
 export function ariVariants(type: BlockType): string[] {
-  return [...new Set(ARI_DESIGN_KEYS.flatMap((key) => ariDesignVariants(DESIGNS[key], type)))];
+  return [...new Set(ARI_DESIGN_KEYS.flatMap((key) => frozenAriDesignVariants(DESIGNS[key], type)))];
+}
+
+/**
+ * #4607 C.1.4 — the layouts a proposal may use when its site's design is not
+ * known yet (the Ari tool layer's check): every layout Ari may choose on ANY
+ * design. Studio then checks the block against the site's own design
+ * (`ariBlockProblems(block, design)`), so a menu or gallery on a Nocturne
+ * site passes in its own layout. Never declared to the model.
+ */
+export function ariProposalVariants(type: BlockType): string[] {
+  return [...new Set(DESIGN_KEYS.flatMap((key) => ariDesignVariants(DESIGNS[key], type)))];
 }
 
 /**
  * The schema of one block as Ari writes it. With `design`, the variant is
  * limited to what that design draws; without, to what any design draws.
+ * `proposal` (never declared) widens the design-less list to ariProposalVariants.
  */
-export function blockSchema(type: BlockType, design?: DesignKey): JsonSchema {
+export function blockSchema(type: BlockType, design?: DesignKey, proposal = false): JsonSchema {
   const spec = BLOCK_CATALOG[type];
   const properties: Record<string, JsonSchema> = {
     type: { type: "string", enum: [type] },
-    variant: { type: "string", enum: design ? ariDesignVariants(DESIGNS[design], type) : ariVariants(type), description: "Layout" },
+    variant: { type: "string", enum: design ? ariDesignVariants(DESIGNS[design], type) : proposal ? ariProposalVariants(type) : ariVariants(type), description: "Layout" },
   };
   const required = ["type", "variant"];
   for (const [key, field] of Object.entries(spec.fields) as Array<[string, FieldSpec]>) {
@@ -192,8 +224,8 @@ export function blockSchema(type: BlockType, design?: DesignKey): JsonSchema {
 }
 
 /** Every block a page may carry (under one design, or any). */
-export function blocksSchema(design?: DesignKey): JsonSchema {
-  return { anyOf: ARI_BLOCK_TYPES.map((type) => blockSchema(type, design)) };
+export function blocksSchema(design?: DesignKey, proposal = false): JsonSchema {
+  return { anyOf: ARI_BLOCK_TYPES.map((type) => blockSchema(type, design, proposal)) };
 }
 
 /** The catalogue as Ari reads it (get_block_catalog): label, purpose, layouts, fields. */
@@ -388,5 +420,5 @@ export function schemaProblems(value: unknown, schema: JsonSchema, path = "value
 
 /** Problems with one block Ari proposed (empty = acceptable). With `design`, its layout must be one that design draws. */
 export function ariBlockProblems(block: unknown, design?: DesignKey, path = "block"): string[] {
-  return schemaProblems(block, blocksSchema(design), path);
+  return schemaProblems(block, blocksSchema(design, true), path);
 }

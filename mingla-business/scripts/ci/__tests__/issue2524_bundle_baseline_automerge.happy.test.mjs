@@ -446,8 +446,11 @@ describe("#2524 guard 4 — ceiling-locked", () => {
         // 4,000,000).
         // REPOINTED by issue #3281 [TEST-MOD-APPROVED #3281]: ceiling 2,967,000
         // on 2026-12-04 (threshold 2,955,000).
-        common: { raw: 2_955_000, brotli: 595_000 },
-        eager: { raw: 4_000_000, brotli: 823_000 },
+        // REPOINTED by issue #4736 [TEST-MOD-APPROVED #4736]: Seth raised
+        // common raw to 2,977,000 and eager raw to 4,032,000 on 2026-12-05
+        // (thresholds 2,965,000 and 4,007,000).
+        common: { raw: 2_965_000, brotli: 595_000 },
+        eager: { raw: 4_007_000, brotli: 823_000 },
       },
     );
   });
@@ -510,7 +513,8 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     assert.equal(assessCeilingRunway(measured).ok, true);
     // REPOINTED by issue #4677 [TEST-MOD-APPROVED #4677]: ceiling 2,960,000 on 2026-12-02.
     // REPOINTED by issue #3281 [TEST-MOD-APPROVED #3281]: ceiling 2,967,000 on 2026-12-04.
-    assert.equal(CEILING.common.raw - measured.common.raw, 36_685);
+    // REPOINTED by issue #4736 [TEST-MOD-APPROVED #4736]: ceiling 2,977,000 on 2026-12-05.
+    assert.equal(CEILING.common.raw - measured.common.raw, 46_685);
     assert.ok(CEILING.common.raw - measured.common.raw >= REFUSAL_RUNWAY.common);
   });
 
@@ -535,7 +539,7 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     assert.deepEqual(derived.runway, JSON.parse(JSON.stringify(REFUSAL_RUNWAY)));
 
     const drifted = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8")
-      .replace("raw: 2_967_000", "raw: 3_000_000");
+      .replace("raw: 2_977_000", "raw: 3_000_000");
     assert.throws(() => assertCeilingMirrorMatchesBudgetSource(drifted), (error) =>
       error instanceof AutomergeError && error.code === "MIRROR_DRIFTED");
   });
@@ -561,12 +565,14 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     // On 2026-12-01 Seth moved __common brotli 597,000 -> 607,000 and eager
     // brotli 838,000 -> 848,000 after main's committed baseline (585,600 /
     // 813,863 B) passed the refusal margin.
+    // On 2026-12-05 Seth moved __common raw 2,967,000 -> 2,977,000 and eager
+    // raw 4,025,000 -> 4,032,000 after #4772 (#4736) was recorded.
     // PR_DELTA_ALLOWANCE is unchanged. [TEST-MOD-APPROVED #3493]
-    // [TEST-MOD-APPROVED #3872] [TEST-MOD-APPROVED #4490]
+    // [TEST-MOD-APPROVED #3872] [TEST-MOD-APPROVED #4490] [TEST-MOD-APPROVED #4736]
     const source = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8");
     assert.match(source, /const PR_DELTA_ALLOWANCE = \{ common: 12_000, eager: 25_000 \};/);
-    assert.match(source, /common: \{ raw: 2_967_000, brotli: 607_000 \}/);
-    assert.match(source, /eager: \{ raw: 4_025_000, brotli: 848_000 \}/);
+    assert.match(source, /common: \{ raw: 2_977_000, brotli: 607_000 \}/);
+    assert.match(source, /eager: \{ raw: 4_032_000, brotli: 848_000 \}/);
   });
 });
 

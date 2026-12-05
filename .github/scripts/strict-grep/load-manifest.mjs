@@ -11,7 +11,9 @@ export const BOOTSTRAP_PATH = path.join(HERE, "MANIFEST.json");
 // #3643 Phase 3D: re-sealed after the #2198 and #2418 gates' enforcement moved
 // from their deleted per-issue workflows to the CI batch suites that now run them.
 // #3643 Wave 4: re-sealed after the workflow-properties regression test joined class A.
-export const BOOTSTRAP_SHA256 = "492ba928d7e6e8979c561d8969fc31585f839433a4ca1fff34f7b71e4afd9757";
+// #4736: re-sealed after the OTA critical-index floor module (self-test mode) and its
+// unit tests under scripts/ota joined class A (META-1383 P11 totality).
+export const BOOTSTRAP_SHA256 = "0c9e9e3f12b5fd009e73fc6a8abf0b0a01b58619b4c0cd291d2808c8219cbe80";
 export const DESCRIPTOR_SUFFIX = ".gate.json";
 
 function fail(code, detail = "") {

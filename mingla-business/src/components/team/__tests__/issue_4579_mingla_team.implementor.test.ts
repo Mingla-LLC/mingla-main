@@ -191,8 +191,11 @@ describe("#4579 chats show the Mingla mark and never an email", () => {
 describe("#4579 retest P3-4 — the read-only bank-country list is dimmed", () => {
   test("a disabled list dims every row but the current country; the step disables it for a non-owner", () => {
     const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-    const list = strip(read("mingla-business/src/components/brand/PayoutCountryList.tsx"));
-    expect(list).toMatch(/style=\{\[styles\.row, isSel && styles\.rowSelected, disabled && !isSel && styles\.rowDisabled\]\}/);
+    // #4736 — the row moved into CountryChoiceRow (shared with the country
+    // picker); the list passes `disabled` through to every row.
+    const list = strip(read("mingla-business/src/components/brand/CountryChoiceRow.tsx"));
+    expect(list).toMatch(/disabled && !selected \? styles\.rowDisabled : null/);
+    expect(strip(read("mingla-business/src/components/brand/PayoutCountryList.tsx"))).toMatch(/disabled=\{disabled\}/);
     expect(list).toMatch(/rowDisabled:\s*\{\s*opacity:\s*0\.45\s*\}/);
     const flow = strip(read("mingla-business/src/components/brand/BrandCreationFlow.tsx"));
     expect(flow).toMatch(/<PayoutCountryList[^>]*disabled=\{locked \|\| forbidden \|\| save\.isPending\}/);

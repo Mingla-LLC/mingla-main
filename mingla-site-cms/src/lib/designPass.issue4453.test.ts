@@ -239,7 +239,8 @@ describe("#4453 design brief", () => {
     const brief = await runDesignPassAction("get_site_design_brief", {}, ctx(signed()), deps);
     expect(brief.format).toBe("trips");
     const styles = brief.styles as Array<{ style: string; fit: string; reason: string; pickable_by_ari: boolean; taken: boolean }>;
-    expect(styles).toHaveLength(10);
+    // #4607 — eleven styles (Speakeasy added).
+    expect(styles).toHaveLength(11);
     expect(styles.filter((entry) => !entry.pickable_by_ari).map((entry) => entry.style).sort()).toEqual(["nocturne", "pulse"]);
     expect(styles[0]).toMatchObject({ style: "voyage", fit: "pick", reason: "Big landscapes and a sociable voice for group trips." });
     expect(brief.skipped_line).toBe("Ari skipped Pulse and Nocturne: after-dark looks for daylight trips.");

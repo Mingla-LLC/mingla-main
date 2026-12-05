@@ -63,8 +63,9 @@ describe("#4572 item 3 tester — what Core sends, Studio accepts", () => {
     expect(sources.length).toBeLessThanOrEqual(MAX_LIBRARY_SOURCES);
     for (const s of sources) expect(s.label.length).toBeLessThanOrEqual(160);
     expect(parseLibrarySources(sources)).not.toBeNull();
-    // one more than the cap is refused whole by Studio, so the cap on Core matters
-    expect(parseLibrarySources([...sources, sources[0]])).toBeNull();
+    // one more than the cap is refused whole by Studio, so the cap on Core matters (#4607: the cap is 36)
+    expect(parseLibrarySources(Array.from({ length: MAX_LIBRARY_SOURCES + 1 }, () => sources[0]))).toBeNull();
+    expect(parseLibrarySources(Array.from({ length: MAX_LIBRARY_SOURCES }, () => sources[0]))).not.toBeNull();
   });
 
   it("C-3 a '<' or '>' in an event title or brand name no longer refuses the whole compose envelope (fixed in Core's libraryText)", () => {

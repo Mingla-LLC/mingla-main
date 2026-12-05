@@ -1,6 +1,6 @@
 /*
  * #4453 milestone 7 — SITES_STYLE_LIBRARY gates which styles the Business
- * look pickers offer (off: Atelier and Voyage, as before; on: the ten styles
+ * look pickers offer (off: Atelier and Voyage, as before; on: the eleven styles, Speakeasy since #4607,
  * with their fixed fit). An owner may pick an "avoid" style: it shows the
  * fixed warning and is never blocked (D6). The plan read carries Core's flag.
  * That both pickers read lookPickerKeys (never DESIGN_KEYS) is a source-shape
@@ -15,9 +15,10 @@ describe("#4453 SITES_STYLE_LIBRARY look picker", () => {
     expect(lookPickerKeys(false, "nocturne")).toEqual(["nocturne", "atelier", "voyage"]);
   });
 
-  it("on: the ten styles (Atelier only when it is the design in use)", () => {
+  it("on: the eleven styles, Speakeasy included since #4607 (Atelier only when it is the design in use)", () => {
     const keys = lookPickerKeys(true, null);
-    expect(keys).toHaveLength(10);
+    expect(keys).toHaveLength(11);
+    expect(keys).toContain("speakeasy");
     expect(keys).not.toContain("atelier");
     expect(lookPickerKeys(true, "atelier")[0]).toBe("atelier");
   });

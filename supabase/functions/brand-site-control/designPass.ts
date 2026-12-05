@@ -30,7 +30,7 @@ export const DESIGN_PASS_ACTIONS: ReadonlySet<string> = new Set([
   "propose_site_chrome",
 ]);
 
-export async function brandFlagOn(rpc: ServiceRpc, flag: "SITES_ARI_DESIGN_PASS" | "SITES_STYLE_LIBRARY" | "SITES_ARI_ADD_PAGE", brandId: string): Promise<boolean> {
+export async function brandFlagOn(rpc: ServiceRpc, flag: "SITES_ARI_DESIGN_PASS" | "SITES_STYLE_LIBRARY" | "SITES_ARI_ADD_PAGE" | "SITES_VENUE_PHOTOS", brandId: string): Promise<boolean> {
   const { data, error } = await rpc("brand_site_flag_on", { p_flag: flag, p_brand_id: brandId });
   return !error && data === true;
 }
@@ -40,9 +40,21 @@ type FeedRow = { id?: unknown; kind?: unknown; start_at?: unknown; end_at?: unkn
 const KINDS = ["trip", "event", "experience"] as const;
 type Kind = (typeof KINDS)[number];
 const DATE_SOURCE: Readonly<Record<Kind, string>> = { trip: "trip_departures", event: "event_dates", experience: "experience_slots" };
-const VENUE_CATEGORY: Readonly<Record<string, "restaurants" | "play" | "art" | "hotels">> = {
-  restaurant: "restaurants",
+type VenueFormat = "restaurants" | "play" | "art" | "hotels";
+/**
+ * #4607 C.1.2 — Core's compose facts are keyed by site FORMAT
+ * (`brand_site_venue_format` owns the category mapping, 20290101134607).
+ * The old category keys are still read for one release (rolling deploy: a
+ * function deployed before the migration is applied still reads the old
+ * shape). [TRANSITIONAL] legacy category keys — exit: the release after
+ * 20290101134607 is applied in production, when only format keys arrive.
+ */
+const VENUE_FACT_KEY: Readonly<Record<string, VenueFormat>> = {
+  restaurants: "restaurants",
   play: "play",
+  art: "art",
+  hotels: "hotels",
+  restaurant: "restaurants",
   creative_and_arts: "art",
   stay: "hotels",
 };
@@ -69,6 +81,10 @@ export type ComposeFacts = {
   verified_venues: Partial<Record<"restaurants" | "play" | "art" | "hotels", number>>;
   venue_reservations_on: Partial<Record<"restaurants" | "play" | "art" | "hotels", boolean>>;
   open_venue_slots: Partial<Record<"restaurants" | "play" | "art" | "hotels", number>>;
+  /** #4607 — hireable spaces of the one verified venue per format (Rooms). */
+  venue_spaces: Partial<Record<VenueFormat, number>>;
+  /** #4607 — the raw categories of the brand's verified venues (the Speakeasy pick). */
+  venue_categories: string[];
   published_menu: boolean;
   live_stay_offerings: number;
   stay_offering_id: string | null;
@@ -95,6 +111,8 @@ export async function composeFacts(rpc: ServiceRpc, scope: FactsScope, feed: rea
     verified_venues: {},
     venue_reservations_on: {},
     open_venue_slots: {},
+    venue_spaces: {},
+    venue_categories: [],
     published_menu: false,
     live_stay_offerings: 0,
     stay_offering_id: null,
@@ -140,10 +158,17 @@ export async function composeFacts(rpc: ServiceRpc, scope: FactsScope, feed: rea
     facts.published_menu = raw.published_menu === true;
     facts.mingla_reviews = typeof raw.mingla_reviews === "number" ? raw.mingla_reviews : 0;
     const venues = (raw.venues ?? {}) as Record<string, JsonObject>;
-    for (const [category, row] of Object.entries(venues)) {
-      const format = VENUE_CATEGORY[category];
+    for (const [key, row] of Object.entries(venues)) {
+      const format = VENUE_FACT_KEY[key];
       if (!format || !row) continue;
+      // A format key wins over an old category key for the same format (one release of both shapes).
+      if (facts.verified_venues[format] !== undefined && key !== format) continue;
       facts.verified_venues[format] = typeof row.count === "number" ? row.count : 0;
+      const categories = Array.isArray(row.categories) ? row.categories : key === format ? [] : [key];
+      for (const category of categories) {
+        if (typeof category === "string" && /^[a-z_]{1,40}$/.test(category) && !facts.venue_categories.includes(category)) facts.venue_categories.push(category);
+      }
+      if (row.count === 1 && typeof row.spaces === "number" && Number.isInteger(row.spaces) && row.spaces >= 0) facts.venue_spaces[format] = row.spaces;
       if (row.count === 1 && typeof row.venue_id === "string") {
         facts.venue_id[format] = row.venue_id;
         facts.venue_reservations_on[format] = row.reservations_on === true;

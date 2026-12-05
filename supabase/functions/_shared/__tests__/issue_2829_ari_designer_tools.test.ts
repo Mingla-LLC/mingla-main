@@ -35,7 +35,7 @@ import { AGENT_TOOL_AUTHORIZATION, authorizeAgentTool } from "../agentToolAuthor
 import { compileGeminiToolDeclarations } from "../agentGemini.ts";
 import { ToolError } from "../agentToolHelpers.ts";
 import { ARI_BLOCK_TYPES, BLOCK_TYPES, BOOKING_BLOCK_NEW_TYPES, PAGE_SET_BLOCK_TYPES } from "../siteContracts/blocks.ts";
-import { ARI_DESIGN_KEYS, ariDesignVariants, DESIGNS, SHARED_LAYOUTS } from "../siteContracts/designs.ts";
+import { ARI_DESIGN_KEYS, DESIGNS, frozenAriDesignVariants, SHARED_LAYOUTS } from "../siteContracts/designs.ts";
 import { ARI_EXCLUDED_FIELDS } from "../siteContracts/ariToolSchemas.ts";
 import { MAX_NAV_ITEMS } from "../siteContracts/limits.ts";
 import { RAMP_ROLES, SINGLE_COLOR_ROLES } from "../siteContracts/tokens.ts";
@@ -67,7 +67,8 @@ Deno.test("#2829 W9b composition blocks are generated from the catalogue: every 
   // #4453 milestone 5 — every catalogue type EXCEPT the live booking blocks,
   // held from Ari until milestone 7 (the approved rule; #3355 declarations stay byte-identical).
   assertEquals(branches.map((branch) => branch.properties.type.enum[0]), [...ARI_BLOCK_TYPES]);
-  assertEquals([...BOOKING_BLOCK_NEW_TYPES], ["availability", "ticket_tiers", "process_steps"]);
+  // #4607 — the Rooms block joins them (placed by the design pass, never declared to Ari).
+  assertEquals([...BOOKING_BLOCK_NEW_TYPES], ["availability", "ticket_tiers", "process_steps", "venue_spaces"]);
   // #4453 milestone 7b — nor the page-set blocks (composer v2 places them; Ari's declarations never carry them).
   assertEquals([...PAGE_SET_BLOCK_TYPES], ["page_links", "facts_table"]);
   assertEquals([...ARI_BLOCK_TYPES], BLOCK_TYPES.filter((type) => !BOOKING_BLOCK_NEW_TYPES.includes(type) && !PAGE_SET_BLOCK_TYPES.includes(type)));
@@ -78,7 +79,8 @@ Deno.test("#2829 W9b composition blocks are generated from the catalogue: every 
     assert(!branches.some((branch) => branch.properties.type.enum[0] === held), `${held} is offered to Ari before milestone 7`);
   }
   const declared = JSON.stringify(branches);
-  for (const field of ["booking_bar", "booking_target_id", "show_rating", "captions", "fact_badges"]) {
+  // #4607 — the slideshow pictures, the menu's ordering switch and section pictures stay out of the frozen declarations too.
+  for (const field of ["booking_bar", "booking_target_id", "show_rating", "captions", "fact_badges", "slides", "ordering", "section_images"]) {
     assert(!declared.includes(`"${field}"`), `${field} is offered to Ari before milestone 7`);
   }
   for (const branch of branches) {
@@ -88,7 +90,9 @@ Deno.test("#2829 W9b composition blocks are generated from the catalogue: every 
     // #3355 frozen tool declarations byte-identical.
     // #4453 6a — and only the designs Ari may name (ARI_DESIGN_KEYS): the gallery designs
     // (nocturne, haven, maison) reach Ari in PR 7, so maison's own layouts stay out too.
-    const layouts = new Set(ARI_DESIGN_KEYS.flatMap((key) => ariDesignVariants(DESIGNS[key], type)));
+    // #4607 C.1.4 — the declarations keep the frozen (pre-#4607) filter; ARI_ALWAYS_LAYOUTS reach Ari
+    // through the per-design catalogue and the proposal check, never these bytes.
+    const layouts = new Set(ARI_DESIGN_KEYS.flatMap((key) => frozenAriDesignVariants(DESIGNS[key], type)));
     for (const own of ["maison-frame", "maison-rows", "maison-plates"]) {
       assert(!branch.properties.variant.enum.includes(own), `${type} offers the gallery layout ${own} to Ari before PR 7`);
     }

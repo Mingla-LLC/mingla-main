@@ -5,7 +5,7 @@
  *
  * Behavior:
  *  - If user has accepted CURRENT_MINGLA_TOS_VERSION → renders nothing; fires onPassed.
- *  - Otherwise → non-dismissible sheet with short summary, link to the public
+ *  - Otherwise → sheet with short summary, link to the public
  *    Organiser Terms, checkbox, and Accept CTA.
  *
  * Full legal text lives at ORGANISER_TERMS_URL (usemingla.com/organiser-terms).
@@ -24,7 +24,8 @@ import {
 import * as Haptics from "expo-haptics";
 
 import { Sheet } from "../ui/Sheet";
-import { Spinner } from "../ui/Spinner";
+import { Button } from "../ui/Button";
+import { TermsCheckboxRow } from "../ui/Checkbox";
 import {
   radius,
   space,
@@ -46,8 +47,9 @@ interface MinglaToSAcceptanceGateProps {
   onPassed: () => void;
   /**
    * N135 (#4490): when given, Escape and a tap outside close the sheet (the
-   * publish door: the host can back out without accepting). Absent, the sheet
-   * stays non-dismissible (payout onboarding).
+   * host can back out without accepting; nothing is written). #4736 (Seth,
+   * 2026-12-04): Nigeria payout onboarding passes it too. Absent, the sheet
+   * stays non-dismissible.
    */
   onDismiss?: () => void;
   /**
@@ -142,16 +144,16 @@ export function MinglaToSAcceptanceGate({
             We need to confirm you{"'"}ve accepted Mingla{"'"}s Organiser Terms
             before you continue. Try again in a moment.
           </Text>
-          <Pressable
+          <Button
+            label="Try again"
             onPress={(): void => {
               void acceptanceQuery.refetch();
             }}
-            style={styles.cta}
-            accessibilityRole="button"
+            variant="primary"
+            size="lg"
+            fullWidth
             accessibilityLabel="Retry loading terms"
-          >
-            <Text style={styles.ctaText}>Try again</Text>
-          </Pressable>
+          />
         </ScrollView>
       </Sheet>
     );
@@ -184,24 +186,19 @@ export function MinglaToSAcceptanceGate({
           </View>
         </ScrollView>
 
-        <Pressable
-          onPress={(): void => {
-            void Haptics.selectionAsync();
+        {/* #4736 — the shared terms row (whole row toggles, tick when on). */}
+        <TermsCheckboxRow
+          testID="tos-gate-agree"
+          checked={agreed}
+          onToggle={(): void => {
+            void Promise.resolve(Haptics.selectionAsync()).catch((error: unknown) =>
+              console.warn("[tos-gate] haptics unavailable", error),
+            );
             setAgreed((prev) => !prev);
           }}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: agreed }}
-          accessibilityLabel="I agree to the Mingla Organiser Terms"
-          style={styles.agreeRow}
-        >
-          <View style={[styles.checkbox, agreed ? styles.checkboxOn : null]}>
-            {agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
-          </View>
-          <Text style={styles.agreeText}>
-            I agree to the Mingla Organiser Terms (Version{" "}
-            {CURRENT_MINGLA_TOS_VERSION}).
-          </Text>
-        </Pressable>
+          label={`I agree to the Mingla Organiser Terms (Version ${CURRENT_MINGLA_TOS_VERSION}).`}
+          acceptedLabel="You accepted the Organiser Terms"
+        />
 
         {acceptMutation.isError ? (
           <Text style={styles.error}>
@@ -209,24 +206,19 @@ export function MinglaToSAcceptanceGate({
           </Text>
         ) : null}
 
-        <Pressable
+        {/* #4736 D5 — the shared paper / ink primary button (the orange CTA
+            with white text read 2.9:1). */}
+        <Button
+          testID="tos-gate-accept"
+          label={ctaLabel}
           onPress={handleAccept}
+          variant="primary"
+          size="lg"
+          fullWidth
           disabled={!agreed || acceptMutation.isPending}
-          accessibilityRole="button"
+          loading={acceptMutation.isPending}
           accessibilityLabel={ctaLabel}
-          accessibilityState={{ disabled: !agreed || acceptMutation.isPending }}
-          style={({ pressed }) => [
-            styles.cta,
-            !agreed ? styles.ctaDisabled : null,
-            pressed && agreed ? styles.ctaPressed : null,
-          ]}
-        >
-          {acceptMutation.isPending ? (
-            <Spinner size={24} color={color.textStrong} />
-          ) : (
-            <Text style={styles.ctaText}>{ctaLabel}</Text>
-          )}
-        </Pressable>
+        />
         {dismissLabel !== undefined && onDismiss !== undefined ? (
           <Pressable
             onPress={onDismiss}
@@ -244,8 +236,10 @@ export function MinglaToSAcceptanceGate({
 }
 
 const styles = StyleSheet.create({
+  // #4736 S-3 — flexShrink, not flex 1: inside the content-sized web card a
+  // flex 1 body could collapse and clip the agree row.
   body: {
-    flex: 1,
+    flexShrink: 1,
     paddingHorizontal: space[4],
     paddingTop: space[4],
     paddingBottom: space[6],
@@ -267,7 +261,7 @@ const styles = StyleSheet.create({
     paddingVertical: space[2],
   },
   // #4389 — the scrolling area above the agree row and CTA.
-  scrollArea: { flex: 1 },
+  scrollArea: { flexShrink: 1 },
   scrollAreaContent: { gap: space[2], paddingBottom: space[2] },
   scroll: {
     borderRadius: radius.md,
@@ -298,60 +292,9 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     textDecorationLine: "underline",
   },
-  agreeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[2],
-    paddingVertical: space[2],
-    minHeight: 44,
-  },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.sm,
-    borderWidth: 2,
-    borderColor: color.text3,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxOn: {
-    backgroundColor: color.accent,
-    borderColor: color.accent,
-  },
-  checkboxMark: {
-    color: color.textStrong,
-    fontWeight: "700",
-    fontSize: 16,
-  },
-  agreeText: {
-    flex: 1,
-    fontSize: type.body.fontSize,
-    color: color.text1,
-  },
   error: {
     fontSize: type.small.fontSize,
     color: color.danger,
-  },
-  cta: {
-    paddingVertical: space[4],
-    paddingHorizontal: space[6],
-    borderRadius: radius.md,
-    backgroundColor: color.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 52,
-  },
-  ctaPressed: {
-    opacity: 0.85,
-  },
-  ctaDisabled: {
-    opacity: 0.4,
-  },
-  ctaText: {
-    fontSize: type.body.fontSize,
-    color: color.textStrong,
-    fontWeight: "700",
-    letterSpacing: 0.4,
   },
   // #4677 A — "Not now": a quiet text button under the CTA (44pt target).
   secondaryCta: {
