@@ -171,8 +171,8 @@ test("#3606 the hourly watchdog cannot arm deactivation, alerting, or a backup",
       `${job} must exclude the watchdog cron '${cron}'`,
     );
     assert.ok(
-      condition.includes("github.event.inputs.mode != 'freshness-check'"),
-      `${job} must exclude a manual freshness-check dispatch`,
+      !condition.includes("github.event.inputs"),
+      `${job} reads no dispatch input (#4607: a manual dispatch is always a backup run)`,
     );
   }
 
