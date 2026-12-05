@@ -107,7 +107,7 @@ export function validateDesignOptionsField(value: unknown): true | string {
 const FIRST_DESIGN_OPTION_KEYS: readonly string[] = ["cover", "photos"];
 
 /** #4607 — the site-settings document as Studio answers it to Core and the Host app (see FIRST_DESIGN_OPTION_KEYS). */
-export function settingsForResponse<T extends Record<string, unknown> | null | undefined>(settings: T): T {
+export function settingsForResponse<T extends object | null | undefined>(settings: T): T {
   if (!settings || typeof settings !== "object") return settings;
   const stored = (settings as Record<string, unknown>).design_options;
   if (!stored || typeof stored !== "object" || Array.isArray(stored)) return settings;

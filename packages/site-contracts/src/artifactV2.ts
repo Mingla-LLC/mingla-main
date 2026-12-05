@@ -459,6 +459,37 @@ function fail(code: string): never {
   throw new Error(code);
 }
 
+/**
+ * #4607 — the contract code an artifact refusal names, for a log line or the
+ * owner's own preview: the code before any `:field` detail (never content),
+ * or null when the error is not a contract refusal.
+ */
+export function artifactRefusalCode(error: unknown): string | null {
+  const head = error instanceof Error ? error.message.split(":")[0]! : "";
+  return /^ARTIFACT_[A-Z_]+$/.test(head) ? head : null;
+}
+
+/** #4607 — what an owner is told when their draft preview is refused, for that code. */
+export function artifactRefusalReason(code: string | null): string {
+  switch (code) {
+    case "ARTIFACT_VARIANT_MISMATCH":
+    case "ARTIFACT_BLOCK_TYPE_MISMATCH":
+      return "One section uses a layout this design doesn't have.";
+    case "ARTIFACT_HOME_EMPTY":
+    case "ARTIFACT_HOME_MISSING":
+      return "The home page has no section this design can show.";
+    case "ARTIFACT_MEDIA_MISMATCH":
+      return "A photo or video on a page isn't ready to show.";
+    case "ARTIFACT_NAVIGATION_MISMATCH":
+    case "ARTIFACT_FOOTER_MISMATCH":
+      return "The menu or footer links to something that isn't on the site.";
+    case "ARTIFACT_TOO_LARGE":
+      return "The draft is too large to show.";
+    default:
+      return "Something in the draft can't be shown in this design.";
+  }
+}
+
 /** v2 media: same record rules as v1, but URLs are always relative to the site. */
 export function assertMediaRef(value: unknown, siteId: string): asserts value is MediaRef {
   if (

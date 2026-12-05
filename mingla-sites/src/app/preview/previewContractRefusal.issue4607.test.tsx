@@ -32,6 +32,7 @@ import { sha256 } from "../../lib/crypto";
 import { loadPreviewArtifact, parsePreviewArtifactKey, PreviewArtifactError } from "../../lib/previewArtifact";
 import { galleryArtifact } from "../../designs/shared/galleryDesigns.fixture";
 import PreviewPage from "./page";
+import { artifactRefusalReason } from "../../contracts/generated/artifactV2.ts";
 
 const SITE = galleryArtifact("maison").site_id;
 const OTHER_SITE = "bbbbbbbb-2222-4222-8222-222222222222";
@@ -78,15 +79,16 @@ describe("#4607 loadPreviewArtifact names why", () => {
 });
 
 describe("#4607 the preview page", () => {
-  it("a contract failure renders the private banner and the explanation with its code, and records preview.request.4xx", async () => {
+  it("a contract failure renders the private banner and the explanation for its code, and records it with the status served (200)", async () => {
     const { key } = await storedPreview();
     const html = await open(key);
     expect(html).toContain("Private preview");
     expect(html).toContain("This draft can&#x27;t be shown yet");
-    expect(html).toMatch(/One section uses a layout this design doesn(&#x27;|')t have \(ARTIFACT_[A-Z_]+\)/);
     const rows = recorded();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ metric: "preview.request.4xx", route: "/preview", site_id: SITE });
+    const code = rows[0]!.safe_error_code;
+    expect(html.replace(/&#x27;/g, "'")).toContain(`${artifactRefusalReason(code)} (${code})`);
+    expect(rows[0]).toMatchObject({ metric: "preview.request.refused", route: "/preview", site_id: SITE, status_code: 200 });
     expect(rows[0]!.safe_error_code).toMatch(/^ARTIFACT_[A-Z_]+$/);
     // Codes only: the section's own words never reach the log.
     expect(JSON.stringify(rows)).not.toContain("Our rooms");
@@ -96,7 +98,7 @@ describe("#4607 the preview page", () => {
     const { key } = await storedPreview();
     const other = key.replace(SITE, OTHER_SITE);
     await expect(open(other)).rejects.toThrow("NOT_FOUND");
-    expect(recorded()[0]).toMatchObject({ metric: "preview.request.4xx", safe_error_code: "HOST_MISMATCH" });
+    expect(recorded()[0]).toMatchObject({ metric: "preview.request.4xx", safe_error_code: "HOST_MISMATCH", status_code: 404 });
   });
 
   it("a malformed key is a plain 404 before anything is read", async () => {

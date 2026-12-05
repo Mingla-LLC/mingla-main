@@ -2,6 +2,7 @@ import { sha256 } from "./crypto";
 import { runtimeConfig } from "./config";
 import { assertSiteArtifact, declaredSchema, type SiteArtifact } from "./siteArtifact";
 import { readPrivateObject } from "./storageReader";
+import { artifactRefusalCode } from "../contracts/generated/artifactV2.ts";
 import type { SiteBinding } from "./coreGateway";
 
 /**
@@ -108,8 +109,7 @@ export async function loadPreviewArtifact(
   try {
     assertSiteArtifact({ ...artifact, publication_id: PREVIEW_CONTRACT_ID }, schema, bytes.byteLength);
   } catch (error) {
-    const code = error instanceof Error && /^ARTIFACT_[A-Z_]+$/.test(error.message) ? error.message : "ARTIFACT_INVALID";
-    throw new PreviewArtifactError(code, true);
+    throw new PreviewArtifactError(artifactRefusalCode(error) ?? "ARTIFACT_INVALID", true);
   }
   return artifact as unknown as SiteArtifact;
 }

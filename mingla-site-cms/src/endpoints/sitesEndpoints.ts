@@ -1635,7 +1635,7 @@ async function ari(req: PayloadRequest): Promise<Response> {
           renderer: "sites-v2",
           status: tenant.status,
           // #4607 — never a design option key an older Host app would refuse (siteLook.settingsForResponse).
-          settings: settingsForResponse((settings.docs[0] ?? null) as Record<string, unknown> | null),
+          settings: settingsForResponse(settings.docs[0] ?? null),
           pages: ariPageSummaries(pages.docs),
         },
       });

@@ -14,6 +14,8 @@
  * Status codes are unchanged (403 / 404 / 409 / 503); #4607 a draft the
  * contract refuses (PREVIEW_INVALID) answers 422 and names the contract code.
  */
+import { artifactRefusalReason } from "../contracts/generated/artifactV2.ts";
+
 export const PREVIEW_STALE = "mingla:preview-stale";
 export const PREVIEW_FAILED = "mingla:preview-failed";
 
@@ -25,8 +27,8 @@ export function previewRefusal(code: string, detail: string | null = null): Prev
   }
   // #4607 — the draft built something the site can't draw: say so, with the contract code (never content).
   if (code === "PREVIEW_INVALID") {
-    const named = detail && /^ARTIFACT_[A-Z_]+$/.test(detail) ? ` (${detail})` : "";
-    return { status: 422, message: `Your preview couldn't be drawn${named}: one section uses a layout this design doesn't have. Rebuild your pages or change that section in Studio.`, type: PREVIEW_FAILED };
+    const named = detail && /^ARTIFACT_[A-Z_]+$/.test(detail) ? detail : null;
+    return { status: 422, message: `Your preview couldn't be drawn${named ? ` (${named})` : ""}. ${artifactRefusalReason(named)} Rebuild your pages or change it in Studio.`, type: PREVIEW_FAILED };
   }
   const status = code === "FORBIDDEN" || code === "SESSION_EXPIRED"
     ? 403

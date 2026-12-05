@@ -15,7 +15,7 @@ import {
   siteRouting,
   tenantPagePaths,
 } from "./pageTree";
-import { assertArtifactV2, type ArtifactV2 } from "../contracts/generated/artifactV2.ts";
+import { artifactRefusalCode, assertArtifactV2, type ArtifactV2 } from "../contracts/generated/artifactV2.ts";
 import { upgradeV1ToV2 } from "../contracts/generated/upgradeV1ToV2.ts";
 import { parseOfferingsFeed, type SiteOffering } from "../contracts/generated/offerings.ts";
 import { ATELIER, designFor, HERO_LAYOUTS_WITH_BOOKING, HERO_LAYOUTS_WITH_FACTS, HERO_LAYOUTS_WITH_SLIDES, resolveDesignOptions, variantAfterDesignSwitch, type DesignDefinition, type FooterVariant, type HeaderVariant } from "../contracts/generated/designs.ts";
@@ -1782,7 +1782,7 @@ export async function buildPublicationArtifact(
       // A preview's publication id is `preview-…`, not a UUID: the contract is checked with a placeholder id.
       assertArtifactV2({ ...(JSON.parse(serialized) as AnyDoc), publication_id: PREVIEW_CONTRACT_PLACEHOLDER_ID }, new TextEncoder().encode(serialized).byteLength);
     } catch (error) {
-      const code = error instanceof Error && /^ARTIFACT_[A-Z_]+$/.test(error.message) ? error.message : "ARTIFACT_INVALID";
+      const code = artifactRefusalCode(error) ?? "ARTIFACT_INVALID";
       emitCmsObservation({
         event: "mingla_sites_state",
         metric: "preview.invalid",

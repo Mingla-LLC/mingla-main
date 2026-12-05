@@ -11,6 +11,7 @@ import {
   PreviewArtifactError,
 } from "../../lib/previewArtifact";
 import { emitPublicObservation, type PublicObservation } from "../../lib/observability";
+import { artifactRefusalReason } from "../../contracts/generated/artifactV2.ts";
 import { requestHost, resolveHostSite } from "../../lib/publication";
 import { loadPageExtras } from "../../lib/pageExtras";
 import { PreviewBridge } from "../../components/PreviewBridge";
@@ -77,7 +78,8 @@ export default async function PreviewPage({
     const code: PublicObservation["safe_error_code"] = error instanceof PreviewArtifactError ? (error.code as PublicObservation["safe_error_code"]) : "NOT_FOUND";
     emitPublicObservation({
       event: "mingla_sites_request",
-      metric: "preview.request.4xx",
+      // #4607 (tester D3) — the record names the status the viewer really gets: a 404, or the owner's explanation page (200).
+      metric: error instanceof PreviewArtifactError && error.contract ? "preview.request.refused" : "preview.request.4xx",
       request_id: crypto.randomUUID(),
       operation_id: null,
       site_id: parsed.siteId,
@@ -88,7 +90,7 @@ export default async function PreviewPage({
       latency_ms: 0,
       retry_count: 0,
       safe_error_code: code,
-      status_code: 404,
+      status_code: error instanceof PreviewArtifactError && error.contract ? 200 : 404,
       version: "sites-v1",
     });
     // A key, host or digest failure stays a plain 404. A contract failure of the
@@ -104,7 +106,7 @@ export default async function PreviewPage({
         </p>
         <main style={{ maxWidth: 560, margin: "96px auto", padding: "0 24px", font: "16px/1.5 system-ui, sans-serif" }}>
           <h1 style={{ fontSize: 22, margin: "0 0 12px" }}>This draft can&apos;t be shown yet</h1>
-          <p style={{ margin: 0 }}>{`One section uses a layout this design doesn't have (${error.code}). Rebuild your pages or change that section in Studio.`}</p>
+          <p style={{ margin: 0 }}>{`${artifactRefusalReason(error.code)} (${error.code}) Rebuild your pages or change it in Studio.`}</p>
         </main>
       </div>
     );
