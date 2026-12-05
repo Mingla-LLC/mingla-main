@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-SITES-BACKUP-KNOWS-DUPLICATE-TOMBSTONE | issue #4607 | The Sites backup accepts exactly the media row shape existingReadyCopy writes for a repeated upload (tombstoned, no kind, no manifest, no approved or quarantine key) and adds no reference for it; every wider tombstone without a manifest still fails closed.
+// MINGLA-INVARIANT: I-SITES-BACKUP-KNOWS-DUPLICATE-TOMBSTONE | issue #4607 | The Sites backup accepts exactly the two media row shapes with nothing left in storage (tombstoned, no manifest, no approved or quarantine key, and either no kind as existingReadyCopy writes for a repeated upload or no recovery date as runRetentionSweep writes when it purges) and adds no reference for them; both writers are pinned here and every wider tombstone without a manifest still fails closed.
 // MINGLA-INVARIANT: I-SITES-BACKUP-INVENTORY-FAILURE-NAMES-RULE | issue #4607 | Every Sites backup inventory rejection names its rule, row kind and row UUID through an allowlisted log line; no object key, digest, byte count, URL or payload is ever printed.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   INVENTORY_INVALID_RULES,
   buildReferenceMap,
-  isSupersededDuplicateUpload,
+  isTombstoneWithNothingStored,
   readDatabaseInventory,
 } from "../backup-sites-cms.mjs";
 import {
@@ -27,6 +27,7 @@ const TENANT = "10000000-0000-4000-8000-000000004607";
 const SITE = "20000000-0000-4000-8000-000000004607";
 const MEDIA = "30000000-0000-4000-8000-000000004607";
 const OTHER_MEDIA = "30000000-0000-4000-8000-000000004608";
+const MEDIA_PURGED = "30000000-0000-4000-8000-000000004609";
 const PUBLICATION = "40000000-0000-4000-8000-000000004607";
 const HASH = "a".repeat(64);
 const DIGEST = "b".repeat(64);
@@ -58,7 +59,7 @@ const readyRow = (overrides = {}) => ({
 });
 
 // ---------------------------------------------------------------------------
-// One owner per truth: the tombstone shape comes from mediaPipeline.ts itself.
+// One owner per truth: both "nothing stored" shapes come from mediaPipeline.ts.
 // ---------------------------------------------------------------------------
 
 const PINNED_TOMBSTONE_WRITE = [
@@ -69,26 +70,78 @@ const PINNED_TOMBSTONE_WRITE = [
   "recovery_until: new Date().toISOString(),",
 ];
 
-function existingReadyCopySource() {
+const PINNED_PURGE_WRITE = [
+  "approved_master_key: null,",
+  "rendition_manifest: null,",
+  "recovery_until: null,",
+];
+
+/** The columns of a media row the backup inventory reads. */
+const INVENTORY_MEDIA_COLUMNS = [
+  "tenant_id",
+  "media_id",
+  "state",
+  "kind",
+  "quarantine_key",
+  "approved_master_key",
+  "rendition_manifest",
+  "recovery_until",
+];
+
+function functionSource(signature) {
   const source = readFileSync(PIPELINE, "utf8");
-  const start = source.indexOf("export async function existingReadyCopy(");
-  assert.notEqual(start, -1, "existingReadyCopy must exist in mediaPipeline.ts");
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, `${signature} must exist in mediaPipeline.ts`);
   const end = source.indexOf("\n}\n", start);
-  assert.notEqual(end, -1, "existingReadyCopy must close");
+  assert.notEqual(end, -1, `${signature} must close`);
   return { source, body: source.slice(start, end) };
 }
 
+const existingReadyCopySource = () => functionSource("export async function existingReadyCopy(");
+const retentionSweepSource = () => functionSource("export async function runRetentionSweep(");
+
+const dataBlocks = (text) => [...text.matchAll(/data: \{\n([\s\S]*?)\n\s*\},/g)]
+  .map((block) => block[1].split("\n").map((line) => line.trim()).filter(Boolean));
+
 /** The `data` object existingReadyCopy writes, as written in the source. */
 function pinnedTombstoneWrite() {
-  const { body } = existingReadyCopySource();
-  const blocks = [...body.matchAll(/data: \{\n([\s\S]*?)\n\s*\},/g)];
+  const blocks = dataBlocks(existingReadyCopySource().body);
   assert.equal(blocks.length, 1, "existingReadyCopy writes exactly one data object");
-  return blocks[0][1].split("\n").map((line) => line.trim()).filter(Boolean);
+  return blocks[0];
 }
 
-/** The pinned write applied to the row it replaces: a never-processed upload. */
+/** The `data` object runRetentionSweep writes when a deleted row's time is up. */
+function pinnedPurgeWrite() {
+  const { body } = retentionSweepSource();
+  const eligible = body.indexOf("!mediaMayBePurged({");
+  assert.notEqual(eligible, -1, "runRetentionSweep must gate the purge on mediaMayBePurged");
+  const counted = body.indexOf("purgedMedia += 1;", eligible);
+  assert.notEqual(counted, -1, "runRetentionSweep must count the purge");
+  const blocks = dataBlocks(body.slice(eligible, counted));
+  assert.equal(blocks.length, 1, "the purge writes exactly one data object");
+  return blocks[0];
+}
+
+/** A pinned write applied to a row, keeping only the inventory columns. */
+function applyWrite(before, lines) {
+  const written = {};
+  for (const line of lines) {
+    const match = /^([a-z_]+): (.+),$/.exec(line);
+    assert.ok(match, `unparseable write field: ${line}`);
+    written[match[1]] = match[2] === "new Date().toISOString()"
+      ? FIXED_NOW
+      : JSON.parse(match[2]);
+  }
+  const row = {};
+  for (const column of INVENTORY_MEDIA_COLUMNS) {
+    row[column] = Object.hasOwn(written, column) ? written[column] : before[column];
+  }
+  return row;
+}
+
+/** existingReadyCopy's write on the row it replaces: a never-processed upload. */
 function duplicateTombstoneRow() {
-  const uploading = {
+  return applyWrite({
     tenant_id: TENANT,
     media_id: MEDIA,
     state: "UPLOADING",
@@ -96,21 +149,16 @@ function duplicateTombstoneRow() {
     quarantine_key: QUARANTINE,
     approved_master_key: null,
     rendition_manifest: null,
-  };
-  const written = {};
-  for (const line of pinnedTombstoneWrite()) {
-    const match = /^([a-z_]+): (.+),$/.exec(line);
-    assert.ok(match, `unparseable tombstone field: ${line}`);
-    written[match[1]] = match[2] === "new Date().toISOString()"
-      ? FIXED_NOW
-      : JSON.parse(match[2]);
-  }
-  // The backup inventory reads only these columns of the row.
-  const row = { ...uploading };
-  for (const column of Object.keys(uploading)) {
-    if (Object.hasOwn(written, column)) row[column] = written[column];
-  }
-  return row;
+    recovery_until: null,
+  }, pinnedTombstoneWrite());
+}
+
+/** runRetentionSweep's purge on a deleted, processed photo whose 30 days ran out. */
+function purgedPhotoRow() {
+  return applyWrite(readyRow({
+    state: "TOMBSTONED",
+    recovery_until: "2026-11-01T00:00:00.000Z",
+  }), pinnedPurgeWrite());
 }
 
 test("#4607 pin: existingReadyCopy's tombstone write keeps the exact shape the backup accepts", () => {
@@ -133,9 +181,18 @@ test("#4607 pin: existingReadyCopy's tombstone write keeps the exact shape the b
   assert.doesNotMatch(body, /approved_master_key|rendition_manifest|kind:/);
 });
 
-test("#4607 the duplicate-upload tombstone passes and adds no reference", () => {
-  const row = duplicateTombstoneRow();
-  assert.deepEqual(row, {
+test("#4607 pin: runRetentionSweep's purge write keeps the exact shape the backup accepts", () => {
+  assert.deepEqual(pinnedPurgeWrite(), PINNED_PURGE_WRITE);
+  const { body } = retentionSweepSource();
+  const eligible = body.indexOf("!mediaMayBePurged({");
+  const purge = body.slice(eligible, body.indexOf("purgedMedia += 1;", eligible));
+  // A row with nothing stored never reaches mediaStorageObjects (#4607 A1).
+  assert.match(purge, /const objects = nothingStored\s*\?\s*\[\]\s*:\s*mediaStorageObjects\(/);
+});
+
+test("#4607 both nothing-stored shapes pass and add no reference", () => {
+  const duplicate = duplicateTombstoneRow();
+  assert.deepEqual(duplicate, {
     tenant_id: TENANT,
     media_id: MEDIA,
     state: "TOMBSTONED",
@@ -143,35 +200,60 @@ test("#4607 the duplicate-upload tombstone passes and adds no reference", () => 
     quarantine_key: null,
     approved_master_key: null,
     rendition_manifest: null,
+    recovery_until: FIXED_NOW,
   });
-  assert.equal(isSupersededDuplicateUpload(row), true);
-  const result = buildReferenceMap(inventory([row]), SITE);
-  assert.equal(result.references.size, 0);
+  const purged = purgedPhotoRow();
+  assert.deepEqual(purged, {
+    tenant_id: TENANT,
+    media_id: MEDIA,
+    state: "TOMBSTONED",
+    kind: "image",
+    quarantine_key: null,
+    approved_master_key: null,
+    rendition_manifest: null,
+    recovery_until: null,
+  });
+  // The sweep then purges the duplicate too: it stays a nothing-stored row.
+  const sweptDuplicate = applyWrite(duplicate, pinnedPurgeWrite());
+  assert.equal(sweptDuplicate.recovery_until, null);
+
+  for (const [label, row] of [["duplicate", duplicate], ["purged", purged], ["swept duplicate", sweptDuplicate]]) {
+    assert.equal(isTombstoneWithNothingStored(row), true, label);
+    assert.equal(buildReferenceMap(inventory([row]), SITE).references.size, 0, label);
+  }
 
   // Absent and empty-string columns are the same shape.
   const sparse = { tenant_id: TENANT, media_id: MEDIA, state: "TOMBSTONED", approved_master_key: "", quarantine_key: "" };
   assert.equal(buildReferenceMap(inventory([sparse]), SITE).references.size, 0);
+  const sparsePurged = { tenant_id: TENANT, media_id: MEDIA, state: "TOMBSTONED", kind: "file_video" };
+  assert.equal(buildReferenceMap(inventory([sparsePurged]), SITE).references.size, 0);
 
-  // Beside a valid row it changes nothing about that row's references.
+  // Beside a valid row they change nothing about that row's references.
   const alone = buildReferenceMap(inventory([readyRow({ media_id: OTHER_MEDIA })]), SITE);
   const together = buildReferenceMap(
-    inventory([readyRow({ media_id: OTHER_MEDIA }), row]),
+    inventory([readyRow({ media_id: OTHER_MEDIA }), duplicate, { ...purged, media_id: MEDIA_PURGED }]),
     SITE,
   );
   assert.deepEqual([...together.references], [...alone.references]);
 });
 
-test("#4607 every near miss of the duplicate tombstone still fails with its rule", () => {
-  const base = duplicateTombstoneRow();
+test("#4607 every near miss of the nothing-stored shapes still fails with its rule", () => {
+  const duplicate = duplicateTombstoneRow();
+  const purged = purgedPhotoRow();
   const nearMisses = [
-    ["processed (has a kind)", { kind: "image" }],
-    ["approved key without a manifest", { approved_master_key: MASTER }],
-    ["quarantine key still set", { quarantine_key: QUARANTINE }],
-    ["READY instead of TOMBSTONED", { state: "READY" }],
+    // Processed and still inside its recovery window, but its manifest is gone.
+    ["kind set, recovery date set, no manifest", duplicate, { kind: "image" }],
+    ["duplicate with an approved key", duplicate, { approved_master_key: MASTER }],
+    ["duplicate with a quarantine key", duplicate, { quarantine_key: QUARANTINE }],
+    ["duplicate READY instead of TOMBSTONED", duplicate, { state: "READY" }],
+    ["purged with a leftover approved key", purged, { approved_master_key: MASTER }],
+    ["purged with a quarantine key", purged, { quarantine_key: QUARANTINE }],
+    ["purged READY instead of TOMBSTONED", purged, { state: "READY" }],
+    ["READY with nothing", purged, { state: "READY", kind: null }],
   ];
-  for (const [label, change] of nearMisses) {
+  for (const [label, base, change] of nearMisses) {
     const row = { ...base, ...change };
-    assert.equal(isSupersededDuplicateUpload(row), false, label);
+    assert.equal(isTombstoneWithNothingStored(row), false, label);
     assert.throws(
       () => buildReferenceMap(inventory([row]), SITE),
       (error) => {
@@ -188,10 +270,12 @@ test("#4607 every near miss of the duplicate tombstone still fails with its rule
       label,
     );
   }
-  // A manifest present means it is not the duplicate shape either: it is
-  // handled (and backed up) as an ordinary tombstone.
-  assert.equal(isSupersededDuplicateUpload({ ...base, rendition_manifest: manifest() }), false);
-  assert.equal(isSupersededDuplicateUpload({ ...base, state: "tombstoned" }), false);
+  // A manifest present means it is not a nothing-stored shape: it is handled
+  // (and backed up) as an ordinary tombstone.
+  assert.equal(isTombstoneWithNothingStored({ ...duplicate, rendition_manifest: manifest() }), false);
+  assert.equal(isTombstoneWithNothingStored({ ...purged, rendition_manifest: manifest() }), false);
+  assert.equal(isTombstoneWithNothingStored({ ...duplicate, state: "tombstoned" }), false);
+  assert.equal(isTombstoneWithNothingStored({ ...purged, state: "tombstoned" }), false);
 });
 
 // ---------------------------------------------------------------------------

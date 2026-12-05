@@ -6,7 +6,7 @@ import test from "node:test";
 
 import {
   buildReferenceMap,
-  isSupersededDuplicateUpload,
+  isTombstoneWithNothingStored,
 } from "../backup-sites-cms.mjs";
 import { SitesOpsError, safeCliFailureLine } from "../lib/sites-ops.mjs";
 
@@ -43,6 +43,8 @@ const duplicate = (overrides = {}) => ({
   quarantine_key: null,
   approved_master_key: null,
   rendition_manifest: null,
+  // existingReadyCopy stamps the recovery date "now" (#4607 addendum).
+  recovery_until: "2026-12-05T01:12:58.000Z",
   ...overrides,
 });
 const refKeys = (result) => [...result.references.keys()].sort();
@@ -58,7 +60,7 @@ test("#4607 tester: a legacy (pre-kind column) deleted photo with objects is sti
       rendition_manifest: imageManifest(),
     });
     if (kind === undefined) delete row.kind;
-    assert.equal(isSupersededDuplicateUpload(row), false);
+    assert.equal(isTombstoneWithNothingStored(row), false);
     const result = buildReferenceMap(inventory([row]), SITE);
     assert.deepEqual(refKeys(result), [
       `sites-media-approved/${approved("320.webp")}`,
@@ -77,7 +79,7 @@ test("#4607 tester: a legacy (pre-kind column) deleted photo with objects is sti
 
 test("#4607 tester: a tombstone that still holds a quarantine object keeps its (required) reference path", () => {
   const row = duplicate({ quarantine_key: `quarantine/${SITE}/${MEDIA}/x` });
-  assert.equal(isSupersededDuplicateUpload(row), false);
+  assert.equal(isTombstoneWithNothingStored(row), false);
   assert.throws(() => buildReferenceMap(inventory([row]), SITE), (error) =>
     error instanceof SitesOpsError && error.code === "DATABASE_INVENTORY_INVALID" &&
     error.details.rule === "READY_WITHOUT_MANIFEST");
@@ -101,18 +103,22 @@ test("#4607 tester: falsy-but-present values never count as empty (fail closed)"
     { quarantine_key: " " },
     { quarantine_key: 0 },
     { quarantine_key: false },
+    // A processed row is only the purged shape when its recovery date is null.
+    { kind: "image", recovery_until: "" },
+    { kind: "image", recovery_until: 0 },
+    { kind: "image", recovery_until: false },
   ];
   for (const change of cases) {
     const row = duplicate(change);
-    assert.equal(isSupersededDuplicateUpload(row), false, JSON.stringify(change));
+    assert.equal(isTombstoneWithNothingStored(row), false, JSON.stringify(change));
     assert.throws(() => buildReferenceMap(inventory([row]), SITE), SitesOpsError, JSON.stringify(change));
   }
   // The state enum is exact; a mis-cased state is never the duplicate shape.
   for (const state of ["tombstoned", " TOMBSTONED", "READY", "UPLOADING"]) {
-    assert.equal(isSupersededDuplicateUpload(duplicate({ state })), false, state);
+    assert.equal(isTombstoneWithNothingStored(duplicate({ state })), false, state);
   }
-  assert.equal(isSupersededDuplicateUpload(null), false);
-  assert.equal(isSupersededDuplicateUpload(undefined), false);
+  assert.equal(isTombstoneWithNothingStored(null), false);
+  assert.equal(isTombstoneWithNothingStored(undefined), false);
 });
 
 test("#4607 tester: the skip never bypasses tenant scope or the media id check", () => {

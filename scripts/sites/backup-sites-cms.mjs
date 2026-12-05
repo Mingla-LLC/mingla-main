@@ -74,7 +74,8 @@ SELECT json_build_object(
       'kind', kind,
       'quarantine_key', quarantine_key,
       'approved_master_key', approved_master_key,
-      'rendition_manifest', rendition_manifest
+      'rendition_manifest', rendition_manifest,
+      'recovery_until', recovery_until
     ) ORDER BY id)
     FROM sites_cms.media
   ), '[]'::json),
@@ -138,19 +139,26 @@ function inventoryInvalid(rule, context) {
 const emptyValue = (value) => value === null || value === undefined || value === "";
 
 /*
- * #4607 — the row `existingReadyCopy` (mingla-site-cms/src/lib/mediaPipeline.ts,
- * #4572 D12) writes when an upload repeats a READY item: the never-processed
- * UPLOADING row is tombstoned, its quarantine object deleted and its quarantine
- * key nulled. It never had approved objects, so it owns nothing to back up.
- * Exactly that shape and nothing wider: a row with a kind was processed, and a
- * processed row without its manifest is still an error.
+ * #4607 — a deleted media row with nothing left in storage. Two writers in
+ * mingla-site-cms/src/lib/mediaPipeline.ts make it, and both are pinned by
+ * scripts/sites/__tests__/issue_4607_backup_inventory_rules.test.mjs:
+ *   - `existingReadyCopy` (#4572 D12) tombstones a never-processed repeated
+ *     upload: no kind, no manifest, no keys (recovery_until stamped "now").
+ *   - `runRetentionSweep` purges a deleted photo after its 30 days: it keeps
+ *     its kind but loses manifest, approved key and recovery_until.
+ * Exactly those shapes and nothing wider: a row with a kind whose recovery
+ * date is still set was processed and is still in its recovery window, so a
+ * missing manifest there is an error.
  */
-export function isSupersededDuplicateUpload(media) {
+export function isTombstoneWithNothingStored(media) {
   return media?.state === "TOMBSTONED" &&
-    (media.kind === null || media.kind === undefined) &&
     (media.rendition_manifest === null || media.rendition_manifest === undefined) &&
     emptyValue(media.approved_master_key) &&
-    emptyValue(media.quarantine_key);
+    emptyValue(media.quarantine_key) &&
+    (
+      media.kind === null || media.kind === undefined ||
+      media.recovery_until === null || media.recovery_until === undefined
+    );
 }
 
 export function readDatabaseInventory(env, spawn) {
@@ -259,8 +267,8 @@ export function buildReferenceMap(inventory, siteId) {
       inventoryDetails("MEDIA_ID_NOT_UUID", { row: "media" }),
     );
     const row = { row: "media", id: mediaId };
-    // #4607 — a superseded duplicate upload owns no storage object: no references.
-    if (isSupersededDuplicateUpload(media)) continue;
+    // #4607 — a deleted row with nothing stored owns no object: no references.
+    if (isTombstoneWithNothingStored(media)) continue;
     const state = String(media.state || "UNKNOWN").slice(0, 32);
     add(
       owner,

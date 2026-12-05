@@ -1164,12 +1164,17 @@ export async function runRetentionSweep(
       })
     )
       continue;
-    const objects = mediaStorageObjects(
-      item,
-      tenantId,
-      siteId,
-      String(item.id),
-    );
+    // #4607 — a deleted row with no manifest and no approved key stored
+    // nothing (a repeated upload that existingReadyCopy tombstoned): there is
+    // no object to delete, so it gets only the purge write below.
+    const nothingStored =
+      (item.rendition_manifest === null || item.rendition_manifest === undefined) &&
+      (item.approved_master_key === null ||
+        item.approved_master_key === undefined ||
+        item.approved_master_key === "");
+    const objects = nothingStored
+      ? []
+      : mediaStorageObjects(item, tenantId, siteId, String(item.id));
     for (const object of objects) {
       await deleteObject(cmsConfig().approvedBucket, object.approvedKey);
       await deleteObject(cmsConfig().recoveryBucket, object.recoveryKey);
