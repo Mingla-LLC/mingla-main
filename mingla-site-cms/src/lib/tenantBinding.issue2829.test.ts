@@ -19,6 +19,7 @@ vi.mock("./observability", () => ({ emitCmsObservation: async () => {} }));
 import { bindRequestTenant } from "./tenantIntegrity";
 import { NON_CONTENT_TENANT_COLLECTIONS, TENANT_MEDIA_HOLDERS } from "./mediaHolders";
 import { Pages } from "../collections/Pages";
+import { inFakeTransaction } from "./pageTreeLockTestKit.issue4607";
 
 const TENANT = "00000000-0000-4000-8000-000000000c01";
 const OTHER = "00000000-0000-4000-8000-000000000c09";
@@ -87,8 +88,9 @@ describe("#2829 every tenant content collection binds its writes", () => {
       find: async () => ({ docs: [], totalDocs: 0 }),
     };
     let data: Doc = { slug: "", title: "Home", kind: "standard", blocks: [], revision: 1 };
+    const req = inFakeTransaction({ user: studio, context: {}, payload });
     for (const hook of Pages.hooks?.beforeChange ?? []) {
-      data = (await run(hook, { data, operation: "create", req: { user: studio, context: {}, payload } })) ?? data;
+      data = (await run(hook, { data, operation: "create", req })) ?? data;
     }
     expect(data.tenant).toBe(TENANT);
   });

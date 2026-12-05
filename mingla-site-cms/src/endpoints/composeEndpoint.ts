@@ -66,16 +66,19 @@ export type ComposeStage =
 
 const FIELD_PATH = /^[A-Za-z0-9_.\[\]-]{1,120}$/;
 const PG_CODE = /^[0-9A-Z]{5}$/;
+const TREE_PROBLEM = /^[A-Z_]{1,40}$/;
 
 /**
  * #4607 §4.2 — a value-free diagnosis of a refused compose or photo import:
  * the step it stopped at, the error's class, a Postgres code and Payload's
  * field paths. Never the message, values, ids, names or URLs.
+ * #4607 page-tree lock spec §3.4 — plus the page-tree rule that refused
+ * (`tree_problem`, a fixed code the Pages hook puts on the error's cause).
  */
 export function refusalDiagnosis(stage: ComposeStage, error: unknown, code: string): {
-  stage: ComposeStage; error_class: string | null; pg_code: string | null; field_paths: string[]; code: string;
+  stage: ComposeStage; error_class: string | null; pg_code: string | null; field_paths: string[]; tree_problem: string | null; code: string;
 } {
-  const record = (error ?? {}) as { constructor?: { name?: unknown }; code?: unknown; cause?: { code?: unknown }; data?: { errors?: unknown } };
+  const record = (error ?? {}) as { constructor?: { name?: unknown }; code?: unknown; cause?: { code?: unknown; tree_problem?: unknown }; data?: { errors?: unknown } };
   const name = error !== null && typeof error === "object" ? record.constructor?.name : null;
   const pg = [record.code, record.cause?.code].find((value) => typeof value === "string" && PG_CODE.test(value));
   const rows = Array.isArray(record.data?.errors) ? record.data.errors as unknown[] : [];
@@ -88,6 +91,9 @@ export function refusalDiagnosis(stage: ComposeStage, error: unknown, code: stri
     error_class: typeof name === "string" && name ? name.slice(0, 60) : null,
     pg_code: typeof pg === "string" ? pg : null,
     field_paths: fieldPaths,
+    tree_problem: typeof record.cause?.tree_problem === "string" && TREE_PROBLEM.test(record.cause.tree_problem)
+      ? record.cause.tree_problem
+      : null,
     code,
   };
 }

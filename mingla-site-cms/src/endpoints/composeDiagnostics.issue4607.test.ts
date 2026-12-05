@@ -110,6 +110,7 @@ describe("#4607 SC-7 — a refused compose names itself, with no values", () => 
       error_class: "ValidationError",
       pg_code: null,
       field_paths: ["blocks.0.slides.1.media", "blocks.2.heading"],
+      tree_problem: null,
       code: "SERVICE_TEMPORARILY_UNAVAILABLE",
     });
     for (const line of errors) {
@@ -149,7 +150,7 @@ describe("#4607 SC-7 — a refused compose names itself, with no values", () => 
     expect(out.field_paths).toHaveLength(10);
     expect(out.pg_code).toBeNull();
     expect(out.error_class).toBe("Object");
-    expect(refusalDiagnosis("verify", "a string", "FORBIDDEN")).toEqual({ stage: "verify", error_class: null, pg_code: null, field_paths: [], code: "FORBIDDEN" });
+    expect(refusalDiagnosis("verify", "a string", "FORBIDDEN")).toEqual({ stage: "verify", error_class: null, pg_code: null, field_paths: [], tree_problem: null, code: "FORBIDDEN" });
     expect(refusalDiagnosis("verify", null, "FORBIDDEN").error_class).toBeNull();
   });
 });
