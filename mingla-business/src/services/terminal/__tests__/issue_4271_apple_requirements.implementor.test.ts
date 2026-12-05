@@ -284,7 +284,8 @@ describe("B3 the Terminal session lives at the root", () => {
 
   test("the host is a sibling of the Stack, never a wrapper", () => {
     const layout = read("app/_layout.tsx");
-    expect(layout).toMatch(/<Stack screenOptions=\{\{ headerShown: false \}\} \/>[\s\S]{0,160}<TapToPayTerminalHost \/>/);
+    // #4736: the Stack's options moved to the STACK_SCREEN_OPTIONS const (dark canvas card).
+    expect(layout).toMatch(/<Stack screenOptions=\{(?:\{ headerShown: false \}|STACK_SCREEN_OPTIONS)\} \/>[\s\S]{0,160}<TapToPayTerminalHost \/>/);
     expect(layout).not.toMatch(/<TapToPayTerminalHost[^/]*>\s*<Stack/);
     expect(fs.existsSync(path.join(BIZ_ROOT, "src/components/door/tap/TapToPayTerminalBoundary.tsx"))).toBe(false);
   });

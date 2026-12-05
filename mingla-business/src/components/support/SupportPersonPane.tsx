@@ -11,9 +11,11 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 
 import { color, space } from "../../constants/designSystem";
 import { useAuth } from "../../context/AuthContext";
+import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { useSupportTickets } from "../../hooks/useSupportTickets";
 // #4420 keyboard rule: the past-conversations view holds the new-request form
 // (summary + message), so the scroller keeps the focused field above the keyboard.
@@ -52,11 +54,27 @@ export const SupportPersonPane: React.FC<SupportPersonPaneProps> = ({
   bottomInset,
 }) => {
   const { user } = useAuth();
+  const router = useRouter();
+  // #4734: below the desktop columns (a phone, or a narrow window) the page
+  // chrome would take about half the screen and the keyboard the rest, so a
+  // conversation never opens inline here: it opens on the full-screen thread
+  // route Messages uses (app/support/[ticketId].tsx), and Back returns here.
+  const { isWideDesktop } = useResponsiveLayout();
+  const fullScreenThread = !isWideDesktop;
   const { data: tickets, isLoading, isError, refetch } = useSupportTickets();
   const [view, setView] = useState<PaneView>(startNew ? { kind: "new" } : { kind: "auto" });
 
+  const openTicket = (ticketId: string): void => {
+    if (fullScreenThread) router.push(`/support/${ticketId}` as never);
+    else setView({ kind: "thread", ticketId });
+  };
+
   useEffect(() => {
-    if (focusTicketId !== null) setView({ kind: "thread", ticketId: focusTicketId });
+    if (focusTicketId === null) return;
+    if (fullScreenThread) router.push(`/support/${focusTicketId}` as never);
+    else setView({ kind: "thread", ticketId: focusTicketId });
+    // Opens once per hand-over; the layout and router are read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTicketId]);
   useEffect(() => {
     if (startNew) setView({ kind: "new" });
@@ -72,7 +90,7 @@ export const SupportPersonPane: React.FC<SupportPersonPaneProps> = ({
   const resolved: PaneView =
     view.kind !== "auto"
       ? view
-      : openConversationId !== null
+      : openConversationId !== null && !fullScreenThread
         ? { kind: "thread", ticketId: openConversationId }
         : { kind: "past" };
 
@@ -112,7 +130,7 @@ export const SupportPersonPane: React.FC<SupportPersonPaneProps> = ({
         <SupportTabPanel
           onToast={onToast}
           startNew={resolved.kind === "new"}
-          onOpenTicket={(ticketId) => setView({ kind: "thread", ticketId })}
+          onOpenTicket={openTicket}
           showOnlineBanner={false}
           singleColumn
         />

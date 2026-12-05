@@ -22,6 +22,7 @@ export const GET_PAID_COPY = {
   get needId(): string { return g("needId"); },
   needIdBody: (ng: boolean): string => g(ng ? "needIdBodyNg" : "needIdBody"),
   get needBank(): string { return g("needBank"); },
+  // orch-strict-grep-allow stripe-country-out-of-scope — Nigeria is the Paystack rail, deliberately outside the Stripe allowlist.
   needBankBody: (country: string | null): string =>
     g(country === "NG" ? "needBankNg" : country === "GB" ? "needBankGb" : country === "US" ? "needBankUs" : "needBankOther"),
   get needTime(): string { return g("needTime"); },

@@ -26,7 +26,7 @@
     "equalities, so a row cannot be registered before its file exists."
   ],
   "expectedStrictGrepMjsFiles": 663,
-  "selfTestWiredFloor": 423,
+  "selfTestWiredFloor": 424,
   "classAShardCount": 3,
   "unenforcedCap": 2,
   "fixtureCap": 9,
@@ -9409,6 +9409,28 @@
         "self-test"
       ],
       "selfTest": "wired",
+      "jobKeys": []
+    },
+    {
+      "script": "scripts/ota/served-critical-index.mjs",
+      "kind": "file",
+      "enforcement": "batch:A",
+      "invocation": "node",
+      "modes": [
+        "self-test"
+      ],
+      "selfTest": "wired",
+      "jobKeys": []
+    },
+    {
+      "script": "scripts/ota/served-critical-index.test.mjs",
+      "kind": "file",
+      "enforcement": "batch:A",
+      "invocation": "node",
+      "modes": [
+        "plain"
+      ],
+      "selfTest": "none",
       "jobKeys": []
     },
     {
