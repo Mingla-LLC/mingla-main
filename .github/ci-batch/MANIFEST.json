@@ -20630,8 +20630,12 @@
         "supabase/migrations/__tests__/issue_3197_public_search_auto_promotion.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.implementor.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.implementor.happy.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_3e_meeting_point.implementor.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_3e_meeting_point.implementor.happy.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_3281_3e_meeting_point.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_3281_3e_meeting_point.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_add_on_all_options.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_add_on_all_options.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_add_on_authoring.implementor.pg17.test.sql",
@@ -26880,8 +26884,12 @@
         "supabase/migrations/__tests__/issue_3197_public_search_auto_promotion.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.implementor.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.implementor.happy.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_3281_3d_stop_address_choice.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_3e_meeting_point.implementor.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_3e_meeting_point.implementor.happy.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_3281_3e_meeting_point.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_3281_3e_meeting_point.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_add_on_all_options.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_add_on_all_options.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_add_on_authoring.implementor.pg17.test.sql",
@@ -55974,5 +55982,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "6cd1618688cd4c66e88028a85126fa456e1dd8e186ae0d3df231007defd65c3b"
+  "phase3eContractSha256": "7a5079aa4531dad7a2ddecd7f41aaf74bf0382036193035af9f511f717cadb69"
 }
