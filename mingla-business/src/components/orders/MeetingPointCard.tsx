@@ -34,6 +34,7 @@ import {
   orderNeedsMeetingPoint,
   orderTakesMeetingPoint,
 } from "../../services/meetingPointService";
+import { useEventOrders } from "../../hooks/useEventOrders";
 import { formatBookedStart } from "../../utils/bookedStart";
 import { deferAfterDismiss } from "../../utils/deferAfterDismiss";
 import { Button } from "../ui/Button";
@@ -69,8 +70,6 @@ export interface MeetingPointEventInfo {
 export interface MeetingPointCardProps {
   order: OrderRecord;
   event: MeetingPointEventInfo;
-  /** Every order of the event (the "Send to everyone" count). */
-  orders: readonly OrderRecord[];
   /** Raised once a sheet has fully gone (iOS shows one modal at a time). */
   onNotice: (message: string) => void;
 }
@@ -108,10 +107,13 @@ type SheetMode = { kind: "order" } | { kind: "date"; localDate: string; dayLabel
 export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
   order,
   event,
-  orders,
   onNotice,
 }) => {
   const stopsQuery = useHostSendsStops(event.id, true);
+  // Every order of the event, for the "Send to everyone on {date}" count (the
+  // orders list's cached read; this order alone until it answers).
+  const ordersRead = useEventOrders(event.id);
+  const orders = ordersRead.data ?? [order];
   const sendOne = useSendMeetingPoint(event.id);
   const sendDate = useSendMeetingPointToDate(event.id);
   const [mode, setMode] = useState<SheetMode | null>(null);

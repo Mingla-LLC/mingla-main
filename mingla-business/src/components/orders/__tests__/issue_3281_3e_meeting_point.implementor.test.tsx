@@ -56,6 +56,10 @@ jest.mock("../../../hooks/useMeetingPoint", () => ({
   useSendMeetingPoint: () => ({ mutateAsync: mockSendOne, isPending: false }),
   useSendMeetingPointToDate: () => ({ mutateAsync: mockSendDate, isPending: false }),
 }));
+const mockOrders: { data: unknown } = { data: null };
+jest.mock("../../../hooks/useEventOrders", () => ({
+  useEventOrders: () => ({ data: mockOrders.data }),
+}));
 jest.mock("../../ui/Sheet", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const R = require("react") as typeof React;
@@ -148,9 +152,10 @@ const event = { id: EVENT_ID, name: "Island Day Out", timezone: "Africa/Lagos", 
 const mount = async (o: OrderRecord, orders: OrderRecord[] = [o]): Promise<{ tree: Tree; notices: string[] }> => {
   const notices: string[] = [];
   let tree!: Tree;
+  mockOrders.data = orders;
   await act(async () => {
     tree = TestRenderer.create(
-      <MeetingPointCard order={o} event={event} orders={orders} onNotice={(m) => notices.push(m)} />,
+      <MeetingPointCard order={o} event={event} onNotice={(m) => notices.push(m)} />,
     );
   });
   return { tree, notices };

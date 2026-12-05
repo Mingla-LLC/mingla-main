@@ -35,10 +35,7 @@ import type { CheckoutPaymentMethod } from "../../../../../src/components/checko
 import { useManagedEventRoute } from "../../../../../src/hooks/useManagedEventRoute";
 import { formatCurrency } from "../../../../../src/utils/currency";
 import { deferAfterDismiss } from "../../../../../src/utils/deferAfterDismiss";
-import {
-  useEventOrderById,
-  useEventOrders,
-} from "../../../../../src/hooks/useEventOrders";
+import { useEventOrderById } from "../../../../../src/hooks/useEventOrders";
 import { useTripEventBalances } from "../../../../../src/hooks/useOrderInstallments";
 import { featureFlags } from "../../../../../src/config/featureFlags";
 import {
@@ -269,12 +266,8 @@ export default function OrderDetailRoute(): React.ReactElement {
   const publicEventQuery = usePublicEventById(
     typeof eventId === "string" ? eventId : null,
   );
-  // issue #3281 3e — every order of an experience, for "Send to everyone on
-  // {date}" (the list screen's cached read; disabled for other offerings).
+  // issue #3281 3e — only an experience order can take a meeting point.
   const isExperience = event?.event_type === "experience";
-  const experienceOrders = useEventOrders(
-    isExperience && typeof eventId === "string" ? eventId : null,
-  );
 
   const [resendSubmitting, setResendSubmitting] = useState<boolean>(false);
   // ORCH-0787: real sheet/dialog state replacing the hardcoded `false` action flags.
@@ -803,7 +796,6 @@ export default function OrderDetailRoute(): React.ReactElement {
                 singleStartAt:
                   event.whenMode === "single" ? (event.masterStartAtUtc ?? null) : null,
               }}
-              orders={experienceOrders.data ?? [order]}
               onNotice={showToast}
             />
           </React.Suspense>

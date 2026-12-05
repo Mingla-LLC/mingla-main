@@ -77,8 +77,11 @@ describe("ORCH-1138 Leg 3 — experience page redesign", () => {
     expect(adapterSrc).toMatch(/description:\s*s\.description/);
     expect(adapterSrc).toMatch(/lat:\s*s\.lat/);
     // the shared body renders the vibe chips + the stop-1 map (coords-gated).
+    // [TEST-MOD-APPROVED #3281] 3d: the map is stop 1's, and only when that
+    // stop's address choice is "Show address" (an exact pin).
     expect(bodySrc).toMatch(/vibeLabels/);
-    expect(bodySrc).toMatch(/s\.lat !== null && s\.lng !== null/);
+    expect(bodySrc).toMatch(/firstStop\.lat !== null &&\s*firstStop\.lng !== null/);
+    expect(bodySrc).toMatch(/experienceStopGuestLines\(firstStop\)\.exactPin/);
     expect(bodySrc).toMatch(/buildStaticMapUrl/);
   });
 
