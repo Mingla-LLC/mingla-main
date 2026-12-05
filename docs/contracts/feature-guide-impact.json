@@ -1867,6 +1867,7 @@
         "mingla-business/src/components/addOns/publicAddOnsSlot.tsx",
         "mingla-business/src/hooks/useTripCheckoutAddOns.ts",
         "packages/offering-rendering/tripPageAddOnsTotal.ts",
+        "app-mobile/src/screens/Trip/tripCartAddOns.ts",
         "app-mobile/src/components/addOns/publicAddOnsSlot.tsx",
         "app-mobile/src/config/featureFlags.ts",
         "app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx",
