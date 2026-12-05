@@ -190,7 +190,12 @@ const HARD_CEILING = {
   // #4740 (#4737) measured 2,951,493 B, so baseline + the 12,000 B per-PR
   // allowance (2,963,493 B) had passed the ceiling and no record could merge
   // (Seth approved in chat, toward #3281).
-  common: { raw: 2_967_000, brotli: 607_000 },
+  // 2026-12-05 — __common raw 2_967_000 → 2_977_000: the record of main after
+  // #4772 (#4736) measured 2,964,240 B, so baseline + the 12,000 B per-PR
+  // allowance (2,976,240 B) had passed the ceiling and no record could merge
+  // (Seth approved in chat, toward #4736, on condition that #4772's host-only
+  // eager code moves behind an on-intent chunk as the follow-up on #4736).
+  common: { raw: 2_977_000, brotli: 607_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.
@@ -201,7 +206,10 @@ const HARD_CEILING = {
   // 2026-12-02 — eager raw 4_015_000 → 4_025_000 after #4701 (#4677) was
   // recorded at 3,986,980 B, leaving 3,020 B over one 25,000 B allowance
   // (Seth approved in chat).
-  eager: { raw: 4_025_000, brotli: 848_000 },
+  // 2026-12-05 — eager raw 4_025_000 → 4_032_000 after #4772 (#4736) was
+  // recorded at 4,006,219 B: baseline + the 25,000 B per-PR allowance
+  // (4,031,219 B) had passed the ceiling (Seth approved in chat, toward #4736).
+  eager: { raw: 4_032_000, brotli: 848_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
@@ -310,8 +318,8 @@ if (process.argv.includes("--self-test")) {
     const only = E[0] ?? {};
     checks.push(["one-time allowance: the general allowance is still 12,000 / 25,000",
       PR_DELTA_ALLOWANCE.common === 12_000 && PR_DELTA_ALLOWANCE.eager === 25_000]);
-    // 2026-12-04: entries six and seven are #4736 (PR #4772, and its bridge PR #4775), Seth approved 12,500 B in chat.
-    checks.push(["one-time allowance: the table holds exactly seven entries (#4596, #4490, #3493, #4677, #3281, #4736 x2)", E.length === 7]);
+    // 2026-12-04/05: entries six to eight are #4736 (PR #4772, its bridge PR #4775, and bridge PR #4777), Seth approved in chat.
+    checks.push(["one-time allowance: the table holds exactly eight entries (#4596, #4490, #3493, #4677, #3281, #4736 x3)", E.length === 8]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&

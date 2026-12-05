@@ -241,14 +241,20 @@ $t4$;
 DO $t5$
 DECLARE
   v_row jsonb;
+  -- [TEST-MOD-APPROVED #3645] 2026-12-04 (Seth approved fixing main's red):
+  -- this case hard-coded clears_at 2026-12-02T00:00Z. The release row is due
+  -- "now() - 2 days" and the host read goes late_on_us once now() passes
+  -- clears_at + 2 days, so the fixed date started failing on 2026-12-04.
+  -- The date is now today's 00:00Z, so the same behaviour is asserted on any day.
+  v_clears constant timestamptz := date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
 BEGIN
   PERFORM pg_temp.tx_assert(public.record_stripe_provider_available_on(
-    '3645f000-0000-4000-8000-0000000000c1', to_timestamp(1796169600)), 'T5 Stripe available_on 1796169600 recorded');
+    '3645f000-0000-4000-8000-0000000000c1', v_clears), 'T5 Stripe available_on recorded');
   v_row := pg_temp.tx_row('3645f000-0000-4000-8000-0000000000b1', '3645f000-0000-4000-8000-0000000000c1');
   PERFORM pg_temp.tx_assert(v_row->>'host_state' = 'on_its_way'
     AND v_row->>'ledger_status' = 'blocked_balance'
-    AND (v_row->>'clears_at')::timestamptz = '2026-12-02 00:00:00+00',
-    'T5 on_its_way with clears_at 2026-12-02T00:00Z even in an LA session: ' || coalesce(v_row::text, '<missing>'));
+    AND (v_row->>'clears_at')::timestamptz = v_clears,
+    'T5 on_its_way with clears_at today 00:00Z even in an LA session: ' || coalesce(v_row::text, '<missing>'));
   -- The sweep pays it once the funds are available.
   UPDATE public.brand_payout_releases SET status = 'in_flight', stripe_execution_claimed_at = now()
    WHERE id = '3645f000-0000-4000-8000-0000000000c1';
