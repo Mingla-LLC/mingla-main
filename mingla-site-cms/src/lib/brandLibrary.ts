@@ -5,6 +5,7 @@ import { completeUpload, createUploadGrant } from "./mediaPipeline";
 import { writeObject } from "./objectStore";
 import { emitCmsObservation } from "./observability";
 import { MAX_COVER_SOURCE_BYTES, type CoverRenditionDeps } from "./offeringCoverRenditions";
+import type { SiteClaim } from "./siteClaims";
 
 /*
  * #4572 item 3 (D3) — "Choose a photo" starts with the brand's own pictures.
@@ -122,7 +123,7 @@ function fileName(label: string, type: string): string {
   return `${base}.${type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg"}`;
 }
 
-async function importOne(scoped: PayloadRequest, tenantId: string, source: LibrarySource, deps: BrandLibraryDeps): Promise<string | null> {
+async function importOne(scoped: PayloadRequest, tenantId: string, source: LibrarySource, deps: BrandLibraryDeps, inRun: Map<string, Promise<string | null>>): Promise<string | null> {
   const fetched = source.path ? await deps.fetchCover(source.path) : source.stream_poster ? await deps.fetchStill(source.stream_poster) : null;
   const type = fetched?.contentType.split(";")[0]!.trim().toLowerCase() ?? "";
   if (!fetched || fetched.bytes.byteLength === 0 || !PICTURE_TYPES.has(type)) {
@@ -134,6 +135,16 @@ async function importOne(scoped: PayloadRequest, tenantId: string, source: Libra
     return null;
   }
   const digest = await sha256(fetched.bytes);
+  // #4607 — the pool runs several sources at once: the same picture under two
+  // names waits for the first copy instead of making a second row.
+  const running = inRun.get(digest);
+  if (running) return running;
+  const copied = copyOnce(scoped, tenantId, source, type, fetched.bytes, digest);
+  inRun.set(digest, copied);
+  return copied;
+}
+
+async function copyOnce(scoped: PayloadRequest, tenantId: string, source: LibrarySource, type: string, bytes: Uint8Array, digest: string): Promise<string | null> {
   const existing = await scoped.payload.find({
     collection: "media",
     overrideAccess: true,
@@ -146,11 +157,11 @@ async function importOne(scoped: PayloadRequest, tenantId: string, source: Libra
     ] },
   });
   if (existing.docs[0]) return String(existing.docs[0].id);
-  const grant = await createUploadGrant(scoped, { filename: fileName(source.label, type), content_type: type, bytes: fetched.bytes.byteLength });
+  const grant = await createUploadGrant(scoped, { filename: fileName(source.label, type), content_type: type, bytes: bytes.byteLength });
   const media = await scoped.payload.findByID({ collection: "media", id: grant.media_id, overrideAccess: true, depth: 0, showHiddenFields: true }) as { quarantine_key?: unknown };
   if (typeof media.quarantine_key !== "string") throw new Error("INVALID_STATE");
-  await writeObject(cmsConfig().quarantineBucket, media.quarantine_key, fetched.bytes, type);
-  const done = await completeUpload(scoped, String(grant.media_id), digest, fetched.bytes.byteLength) as { id?: unknown; state?: unknown } | null;
+  await writeObject(cmsConfig().quarantineBucket, media.quarantine_key, bytes, type);
+  const done = await completeUpload(scoped, String(grant.media_id), digest, bytes.byteLength) as { id?: unknown; state?: unknown } | null;
   if (done?.state !== "READY") {
     observe("library_import->refused", "MEDIA_REJECTED");
     return null;
@@ -158,23 +169,154 @@ async function importOne(scoped: PayloadRequest, tenantId: string, source: Libra
   return String(done.id ?? grant.media_id);
 }
 
-/** Every source, in order, each once; a picture that can't come in is skipped (observed), never thrown. */
+export type LibraryImportOptions = {
+  /** At most this many pictures in flight (default 3). */
+  concurrency?: number;
+  /** No new picture starts once this much time has passed (default 150 s); pictures already in flight finish. */
+  budgetMs?: number;
+  now?: () => number;
+};
+export type LibraryImportResult = { items: ImportedLibraryItem[]; not_started: number };
+
+export const LIBRARY_IMPORT_CONCURRENCY = 3;
+export const LIBRARY_IMPORT_BUDGET_MS = 150_000;
+
+/**
+ * Every source, each once, at most `concurrency` at a time, until the time
+ * budget runs out (#4607). The answer follows Core's order, not the order the
+ * copies finished in, so the hero pick stays the same. A picture that can't
+ * come in is skipped (observed), never thrown; sources the budget left out are
+ * counted in `not_started` (always the tail of the list: sources start in order).
+ */
 export async function importBrandLibrary(
   scoped: PayloadRequest,
   tenantId: string,
   sources: readonly LibrarySource[],
   deps: BrandLibraryDeps,
-): Promise<ImportedLibraryItem[]> {
-  const out: ImportedLibraryItem[] = [];
-  for (const source of sources.slice(0, MAX_LIBRARY_SOURCES)) {
-    try {
-      const mediaId = await importOne(scoped, tenantId, source, deps);
-      if (mediaId && !out.some((item) => item.mediaId === mediaId)) out.push({ kind: source.kind, mediaId });
-    } catch {
-      observe("library_import->failed", "SERVICE_TEMPORARILY_UNAVAILABLE");
+  opts: LibraryImportOptions = {},
+): Promise<LibraryImportResult> {
+  const list = sources.slice(0, MAX_LIBRARY_SOURCES);
+  const concurrency = Math.max(1, Math.floor(opts.concurrency ?? LIBRARY_IMPORT_CONCURRENCY));
+  const budgetMs = opts.budgetMs ?? LIBRARY_IMPORT_BUDGET_MS;
+  const now = opts.now ?? Date.now;
+  const start = now();
+  const results: (string | null)[] = new Array(list.length).fill(null);
+  const inRun = new Map<string, Promise<string | null>>();
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < list.length && now() - start < budgetMs) {
+      const index = next;
+      next += 1;
+      try {
+        // Each copy gets its own request: the media pipeline sets flags on the
+        // request's context (and Payload a transaction id on the request) for
+        // the length of one copy, so copies in flight together never share them.
+        results[index] = await importOne(ownRequest(scoped), tenantId, list[index]!, deps, inRun);
+      } catch {
+        observe("library_import->failed", "SERVICE_TEMPORARILY_UNAVAILABLE");
+      }
     }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker));
+  const notStarted = list.length - next;
+  if (notStarted > 0) observe("library_import->budget_reached", "SERVICE_TEMPORARILY_UNAVAILABLE", "compose.brand_library_budget");
+  const items: ImportedLibraryItem[] = [];
+  results.forEach((mediaId, index) => {
+    if (mediaId && !items.some((item) => item.mediaId === mediaId)) items.push({ kind: list[index]!.kind, mediaId });
+  });
+  return { items, not_started: notStarted };
+}
+
+function ownRequest(req: PayloadRequest): PayloadRequest {
+  return { ...req, transactionID: undefined, context: { ...req.context } } as PayloadRequest;
+}
+
+/**
+ * #4607 — what compose copies before answering: at most ONE source, the one
+ * the hero would take (the first brand cover, else the first flyer, the same
+ * order as libraryHeroPicture). Everything else comes in after the answer.
+ */
+export function splitLibrarySources(sources: readonly LibrarySource[]): { now: LibrarySource[]; later: LibrarySource[] } {
+  const list = sources.slice(0, MAX_LIBRARY_SOURCES);
+  const heroIndex = list.findIndex((source) => source.kind === "brand_cover") >= 0
+    ? list.findIndex((source) => source.kind === "brand_cover")
+    : list.findIndex((source) => source.kind === "event_flyer");
+  if (heroIndex < 0) return { now: [], later: list };
+  return { now: [list[heroIndex]!], later: list.filter((_, index) => index !== heroIndex) };
+}
+
+/** Runs a task after the response has gone (Next's `after()` in the endpoint; a recorder in tests). */
+export type ScheduleAfterResponse = (task: () => Promise<void>) => void;
+
+export type BackgroundLibraryDeps = {
+  library: BrandLibraryDeps;
+  schedule: ScheduleAfterResponse;
+  now?: () => number;
+  /** A library-import claim this request already holds and hands over (the photo import endpoint). */
+  heldClaim?: SiteClaim;
+  budgetMs?: number;
+};
+
+/**
+ * #4607 — the library import, after the response. One per site at a time:
+ * the `library-import:<tenant>` claim is taken first (or handed over), and a
+ * live claim means an import is already running, so nothing is scheduled. The
+ * task runs on its own request (no transaction of the answered request) with
+ * the same signed authority, and gives the claim back when it ends. Never
+ * throws to the caller.
+ */
+export async function startLibraryImportInBackground(
+  scoped: PayloadRequest,
+  tenantId: string,
+  siteId: string,
+  sources: readonly LibrarySource[],
+  deps: BackgroundLibraryDeps,
+): Promise<{ scheduled: boolean }> {
+  let claim: SiteClaim | null = deps.heldClaim ?? null;
+  let releaseSiteWork: ((req: PayloadRequest, held: SiteClaim) => Promise<void>) | null = null;
+  try {
+    // Loaded on use, like the cover reader below: the claim ledger pulls in the design-pass module.
+    const claims = await import("./siteClaims");
+    releaseSiteWork = claims.releaseSiteWork;
+    const { claimSiteWork, libraryImportClaimKey, LIBRARY_IMPORT_CLAIM_TTL_MS } = claims;
+    if (sources.length === 0) {
+      if (claim) await releaseSiteWork(scoped, claim);
+      return { scheduled: false };
+    }
+    if (!claim) claim = await claimSiteWork(scoped, libraryImportClaimKey(tenantId), LIBRARY_IMPORT_CLAIM_TTL_MS, "library_import", siteId, deps.now);
+    if (!claim) {
+      observe("library_import->already_running", "OPERATION_IN_PROGRESS", "compose.brand_library_background");
+      return { scheduled: false };
+    }
+    const held = claim;
+    const background = backgroundRequest(scoped, tenantId);
+    const list = [...sources];
+    deps.schedule(async () => {
+      try {
+        await importBrandLibrary(background, tenantId, list, deps.library, { concurrency: LIBRARY_IMPORT_CONCURRENCY, budgetMs: deps.budgetMs ?? LIBRARY_IMPORT_BUDGET_MS, now: deps.now });
+        observe("library_import->background_done", null, "compose.brand_library_background");
+      } catch {
+        observe("library_import->background_failed", "SERVICE_TEMPORARILY_UNAVAILABLE", "compose.brand_library_background");
+      } finally {
+        await claims.releaseSiteWork(background, held);
+      }
+    });
+    return { scheduled: true };
+  } catch {
+    // Claiming or scheduling failed: nothing runs in the background, so the claim goes back now.
+    if (claim && releaseSiteWork) await releaseSiteWork(scoped, claim);
+    observe("library_import->not_scheduled", "SERVICE_TEMPORARILY_UNAVAILABLE", "compose.brand_library_background");
+    return { scheduled: false };
   }
-  return out;
+}
+
+/** A fresh local request for work after the response: the same signed authority, no transaction of the answered request. */
+function backgroundRequest(scoped: PayloadRequest, tenantId: string): PayloadRequest {
+  return {
+    ...scoped,
+    transactionID: undefined,
+    context: { ...scoped.context, minglaSignedCore: true, minglaInternalTenantId: tenantId },
+  } as PayloadRequest;
 }
 
 /** The hero's picture from the library: the brand cover still, else the first flyer still. */
@@ -192,10 +334,10 @@ export function defaultBrandLibraryDeps(): BrandLibraryDeps {
   };
 }
 
-function observe(transition: string, code: string): void {
+function observe(transition: string, code: string | null, metric = "compose.brand_library_skipped"): void {
   emitCmsObservation({
     event: "mingla_sites_state",
-    metric: "compose.brand_library_skipped",
+    metric,
     request_id: crypto.randomUUID(),
     operation_id: null,
     site_id: null,

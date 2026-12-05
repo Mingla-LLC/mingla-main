@@ -49,9 +49,10 @@ describe("#4572 D3 — brand pictures into the library", () => {
 
   it("imports each source once, in order, and picks the cover still for the hero", async () => {
     const fetchCover = vi.fn(async () => jpeg);
-    const fetchStill = vi.fn(async () => jpeg);
+    // #4607 — a different picture (the pool reuses one copy per checksum within a run).
+    const fetchStill = vi.fn(async () => ({ ...jpeg, bytes: new Uint8Array([0xff, 0xd8, 0xff, 9, 9, 9]) }));
     completeUpload.mockResolvedValueOnce({ id: "logo-m", state: "READY" }).mockResolvedValueOnce({ id: "cover-m", state: "READY" });
-    const items = await importBrandLibrary(scoped(), "t1", parseLibrarySources([
+    const { items } = await importBrandLibrary(scoped(), "t1", parseLibrarySources([
       { kind: "brand_logo", label: "Logo - Kolanut", path: "brand_avatars/b/logo.png" },
       { kind: "brand_cover", label: "Cover - Kolanut", stream_poster: still },
     ])!, { fetchCover, fetchStill });
@@ -62,7 +63,7 @@ describe("#4572 D3 — brand pictures into the library", () => {
 
   it("a second run reuses what is there (checksum) and adds nothing", async () => {
     completeUpload.mockClear();
-    const items = await importBrandLibrary(scoped([{ id: "already" }]), "t1", [{ kind: "brand_logo", label: "Logo", path: "brand_avatars/b/logo.png" }], { fetchCover: async () => jpeg, fetchStill: async () => null });
+    const { items } = await importBrandLibrary(scoped([{ id: "already" }]), "t1", [{ kind: "brand_logo", label: "Logo", path: "brand_avatars/b/logo.png" }], { fetchCover: async () => jpeg, fetchStill: async () => null });
     expect(items).toEqual([{ kind: "brand_logo", mediaId: "already" }]);
     expect(completeUpload).not.toHaveBeenCalled();
   });
@@ -78,7 +79,7 @@ describe("#4572 D3 — brand pictures into the library", () => {
     expect(await redirect(still)).toBeNull();
     const huge = streamStillFetcher(["vz-abc123.b-cdn.net"], async () => new Response("x", { status: 200, headers: { "content-length": String(16 * 1024 * 1024) } }));
     expect(await huge(still)).toBeNull();
-    const items = await importBrandLibrary(scoped(), "t1", [{ kind: "event_flyer", label: "Flyer", stream_poster: still }], { fetchCover: async () => null, fetchStill: async () => ({ bytes: new Uint8Array([1]), contentType: "text/html" }) });
+    const { items } = await importBrandLibrary(scoped(), "t1", [{ kind: "event_flyer", label: "Flyer", stream_poster: still }], { fetchCover: async () => null, fetchStill: async () => ({ bytes: new Uint8Array([1]), contentType: "text/html" }) });
     expect(items).toEqual([]);
     expect(videoCdnHosts("vz-a.b-cdn.net, BAD HOST ,vz-b.b-cdn.net")).toEqual(["vz-a.b-cdn.net", "vz-b.b-cdn.net"]);
   });
