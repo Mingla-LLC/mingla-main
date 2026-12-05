@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEACTIVATING_RECOVERY_CODES,
+  INVENTORY_INVALID_RULES,
   SITES_BUCKETS,
   TENANT_DOCUMENTS_SQL,
   callCore,
@@ -46,6 +47,8 @@ import {
   writePlainBundle,
   writeSafeResult,
 } from "./lib/sites-ops.mjs";
+
+export { INVENTORY_INVALID_RULES };
 
 /** Every object the backup keeps: a bucket's listing minus ephemeral style previews. */
 async function listBackedUpObjects(config, bucket, fetchImpl) {
@@ -119,7 +122,38 @@ function verifyPostgres17(env, spawn) {
   }
 }
 
-function readDatabaseInventory(env, spawn) {
+/*
+ * #4607 — the details every inventory rejection carries: which rule, which row
+ * kind, which row (UUID only) and which reference field. `safeCliFailureLine`
+ * prints them through an allowlist; nothing here is ever a key or digest.
+ */
+function inventoryDetails(rule, { row = "inventory", id = null, field = null } = {}) {
+  return { rule, row, id, field };
+}
+
+function inventoryInvalid(rule, context) {
+  fail("DATABASE_INVENTORY_INVALID", inventoryDetails(rule, context));
+}
+
+const emptyValue = (value) => value === null || value === undefined || value === "";
+
+/*
+ * #4607 — the row `existingReadyCopy` (mingla-site-cms/src/lib/mediaPipeline.ts,
+ * #4572 D12) writes when an upload repeats a READY item: the never-processed
+ * UPLOADING row is tombstoned, its quarantine object deleted and its quarantine
+ * key nulled. It never had approved objects, so it owns nothing to back up.
+ * Exactly that shape and nothing wider: a row with a kind was processed, and a
+ * processed row without its manifest is still an error.
+ */
+export function isSupersededDuplicateUpload(media) {
+  return media?.state === "TOMBSTONED" &&
+    (media.kind === null || media.kind === undefined) &&
+    (media.rendition_manifest === null || media.rendition_manifest === undefined) &&
+    emptyValue(media.approved_master_key) &&
+    emptyValue(media.quarantine_key);
+}
+
+export function readDatabaseInventory(env, spawn) {
   const output = runCommand(
     "psql",
     ["-X", "--no-psqlrc", "--tuples-only", "--no-align", "--command", INVENTORY_SQL],
@@ -130,20 +164,23 @@ function readDatabaseInventory(env, spawn) {
   try {
     value = JSON.parse(output);
   } catch {
-    fail("DATABASE_INVENTORY_INVALID");
+    inventoryInvalid("INVENTORY_JSON_UNPARSEABLE");
   }
   if (
     !value || !Array.isArray(value.tenants) || !Array.isArray(value.media) ||
     !Array.isArray(value.publications) || !value.counts ||
     !Number.isSafeInteger(Number(value.counts.tenants)) ||
     !Number.isSafeInteger(Number(value.counts.documents))
-  ) fail("DATABASE_INVENTORY_INVALID");
+  ) inventoryInvalid("INVENTORY_SHAPE");
   value.counts.tenants = Number(value.counts.tenants);
   value.counts.documents = Number(value.counts.documents);
   for (const tenant of value.tenants) {
     tenant.documents = Number(tenant?.documents);
     if (!Number.isSafeInteger(tenant.documents) || tenant.documents < 0) {
-      fail("DATABASE_INVENTORY_INVALID");
+      inventoryInvalid("TENANT_DOCUMENTS_NOT_COUNT", {
+        row: "tenant",
+        id: typeof tenant?.tenant_id === "string" ? tenant.tenant_id : null,
+      });
     }
   }
   return value;
@@ -184,16 +221,17 @@ export function buildReferenceMap(inventory, siteId) {
     expectedDigest = null,
     expectedBytes = null,
     optionalPresence = false,
+    context = {},
   ) => {
     if (key === null || key === undefined || key === "") return;
-    if (typeof key !== "string") fail("DATABASE_INVENTORY_INVALID");
+    if (typeof key !== "string") inventoryInvalid("REF_KEY_NOT_STRING", context);
     if (expectedDigest !== null && !/^[0-9a-f]{64}$/.test(expectedDigest)) {
-      fail("DATABASE_INVENTORY_INVALID");
+      inventoryInvalid("REF_DIGEST_INVALID", context);
     }
     if (
       expectedBytes !== null &&
       (!Number.isSafeInteger(expectedBytes) || expectedBytes < 1)
-    ) fail("DATABASE_INVENTORY_INVALID");
+    ) inventoryInvalid("REF_BYTES_INVALID", context);
     validateObjectIdentity(bucket, key, owner.site_id, owner.tenant_id);
     const identity = `${bucket}/${key}`;
     const previous = references.get(identity);
@@ -201,7 +239,7 @@ export function buildReferenceMap(inventory, siteId) {
       previous &&
       (previous.expected_digest !== expectedDigest ||
         previous.expected_bytes !== expectedBytes)
-    ) fail("DATABASE_INVENTORY_CONFLICT");
+    ) fail("DATABASE_INVENTORY_CONFLICT", inventoryDetails("REF_CONFLICT", context));
     references.set(identity, {
       state: previous && previous.state !== state
         ? `${previous.state}+${state}`
@@ -215,7 +253,14 @@ export function buildReferenceMap(inventory, siteId) {
   };
   for (const media of inventory.media) {
     const owner = ownerOf(media);
-    requireUuid(String(media.media_id), "DATABASE_INVENTORY_INVALID");
+    const mediaId = requireUuid(
+      String(media.media_id),
+      "DATABASE_INVENTORY_INVALID",
+      inventoryDetails("MEDIA_ID_NOT_UUID", { row: "media" }),
+    );
+    const row = { row: "media", id: mediaId };
+    // #4607 — a superseded duplicate upload owns no storage object: no references.
+    if (isSupersededDuplicateUpload(media)) continue;
     const state = String(media.state || "UNKNOWN").slice(0, 32);
     add(
       owner,
@@ -225,28 +270,29 @@ export function buildReferenceMap(inventory, siteId) {
       null,
       null,
       state === "UPLOADING",
+      { ...row, field: "quarantine" },
     );
     const manifest = media.rendition_manifest;
     // #2830 — a stream video lives on the stream service: READY with nothing
     // in Sites storage is its normal state. It must also hold no object here.
     if (media.kind === "stream_video") {
       if (manifest !== null && manifest !== undefined || media.approved_master_key) {
-        fail("DATABASE_INVENTORY_INVALID");
+        inventoryInvalid("STREAM_VIDEO_HOLDS_OBJECT", row);
       }
       continue;
     }
     if (
       ["READY", "TOMBSTONED"].includes(state) &&
       (!manifest || typeof manifest !== "object" || Array.isArray(manifest))
-    ) fail("DATABASE_INVENTORY_INVALID");
+    ) inventoryInvalid("READY_WITHOUT_MANIFEST", row);
     if (manifest !== null && manifest !== undefined) {
       if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
-        fail("DATABASE_INVENTORY_INVALID");
+        inventoryInvalid("MANIFEST_NOT_OBJECT", row);
       }
       if (
         !manifest.master || typeof manifest.master !== "object" ||
         manifest.master.key !== media.approved_master_key
-      ) fail("DATABASE_INVENTORY_INVALID");
+      ) inventoryInvalid("MASTER_KEY_MISMATCH", { ...row, field: "master" });
       add(
         owner,
         "sites-media-approved",
@@ -254,6 +300,8 @@ export function buildReferenceMap(inventory, siteId) {
         `media:${state}`,
         manifest.master.digest,
         manifest.master.bytes,
+        false,
+        { ...row, field: "master" },
       );
       if (state === "TOMBSTONED") {
         add(
@@ -263,12 +311,15 @@ export function buildReferenceMap(inventory, siteId) {
           `media:${state}`,
           manifest.master.digest,
           manifest.master.bytes,
+          false,
+          { ...row, field: "master" },
         );
       }
       if (manifest.renditions !== undefined && !Array.isArray(manifest.renditions)) {
-        fail("DATABASE_INVENTORY_INVALID");
+        inventoryInvalid("RENDITIONS_NOT_LIST", row);
       }
-      for (const rendition of manifest.renditions || []) {
+      for (const [index, rendition] of (manifest.renditions || []).entries()) {
+        const renditionRow = { ...row, field: `rendition[${index}]` };
         add(
           owner,
           "sites-media-approved",
@@ -276,6 +327,8 @@ export function buildReferenceMap(inventory, siteId) {
           `media:${state}`,
           rendition?.digest,
           rendition?.bytes,
+          false,
+          renditionRow,
         );
         if (state === "TOMBSTONED") {
           add(
@@ -285,25 +338,39 @@ export function buildReferenceMap(inventory, siteId) {
             `media:${state}`,
             rendition?.digest,
             rendition?.bytes,
+            false,
+            renditionRow,
           );
         }
       }
     } else if (media.approved_master_key) {
-      fail("DATABASE_INVENTORY_INVALID");
+      inventoryInvalid("APPROVED_KEY_WITHOUT_MANIFEST", row);
     }
   }
   for (const publication of inventory.publications) {
     const owner = ownerOf(publication);
+    // The inventory carries no publication id today; one is named only when
+    // present and a UUID, so the printed line never carries anything else.
+    const publicationRow = {
+      row: "publication",
+      id: typeof publication.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+        .test(publication.id)
+        ? publication.id
+        : null,
+    };
     if (
       String(publication.status) === "published" &&
       (!publication.artifact_key || !publication.artifact_digest)
-    ) fail("DATABASE_INVENTORY_INVALID");
+    ) inventoryInvalid("PUBLISHED_WITHOUT_ARTIFACT", publicationRow);
     add(
       owner,
       "sites-publication-artifacts",
       publication.artifact_key,
       `publication:${String(publication.status || "unknown").slice(0, 32)}`,
       publication.artifact_digest || null,
+      null,
+      false,
+      { ...publicationRow, field: "artifact" },
     );
   }
   return { references, tenantId: signingTenant.tenant_id, tenants };
