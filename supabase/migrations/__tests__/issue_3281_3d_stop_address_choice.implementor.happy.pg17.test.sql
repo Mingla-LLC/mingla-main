@@ -474,6 +474,29 @@ END
 $writers$;
 
 -- ---------------------------------------------------------------------------
+-- A-1: Ari. The create payload carries each stop's choice through to the writer;
+-- the read-back Ari edits from says it, so an unrelated edit keeps it (F-E).
+-- ---------------------------------------------------------------------------
+DO $ari$
+DECLARE
+  v jsonb;
+  v_event uuid := (SELECT id FROM public.events WHERE title = 'Writer A' AND brand_id = '32813d00-0000-4000-8000-0000000000b2');
+BEGIN
+  v := public.issue_1973_agent_experience_payload(
+    '{"title":"Ari","stops":[{"name":"A","address_visibility":"host_sends"},{"name":"B"}]}'::jsonb);
+  PERFORM pg_temp.ok(v->'stops'->0->>'address_visibility' = 'host_sends'
+    AND v->'stops'->1->'address_visibility' = 'null'::jsonb,
+    'A-1 Ari''s create payload carries a stop''s choice, and none when not given');
+  PERFORM pg_temp.act('32813d00-0000-4000-8000-0000000000a6');
+  v := public.issue_1973_current_experience_payload(v_event);
+  PERFORM pg_temp.ok(
+    (SELECT string_agg(s->>'address_visibility', ',' ORDER BY (s->>'stop_order')::int)
+       FROM jsonb_array_elements(v->'stops') s) = pg_temp.vis(v_event),
+    'A-1 the read-back Ari edits from says each stop''s choice, got ' || COALESCE(v->>'stops', 'NULL'));
+END
+$ari$;
+
+-- ---------------------------------------------------------------------------
 -- N-1: the guest change notice fingerprint (#3827).
 -- ---------------------------------------------------------------------------
 DO $notice$
