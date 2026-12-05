@@ -22,6 +22,15 @@
 --   Q-1..Q-3  a booking made inside 2 h: an at-once reminder, once per order, never
 --             together with the 2 h one
 --   G-1       grants and categories
+--   K-1       a cancelled order that still says paid: its buyer and ticket holder read
+--             no meeting point, booked view or after-booking street (revert: the
+--             cancelled checks in issue_3281_caller_booked_order /
+--             issue_3281_caller_booked_experience)
+--   K-2       meeting point words that are only whitespace, invisible or control
+--             characters are refused (revert: issue_3281_meeting_point_text_ok)
+--   K-3       a live #4473 shared holder reads the booked view and the after-booking
+--             street; revoked, or once the order is cancelled, nothing (revert: the
+--             shared-holder arm)
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -491,5 +500,112 @@ SELECT pg_temp.ok(
   AND (SELECT default_channels = ARRAY['inapp', 'push'] FROM public.notification_categories
         WHERE key = 'business.meeting_point_due'),
   'G-1 the two notification categories exist with their channels');
+
+-- ---------------------------------------------------------------------------
+-- K-*: rework (tester P3-1, P3-2, #4473 shared holders).
+-- Users: cancelled buyer a9 + holder aa (order f50), shared order owner ab and
+-- shared holder ac (order f51).
+-- ---------------------------------------------------------------------------
+DO $k_fix$
+DECLARE
+  v_x uuid := '32813e00-0000-4000-8000-000000000e01';
+  u uuid;
+  r record;
+BEGIN
+  FOREACH u IN ARRAY ARRAY['32813e00-0000-4000-8000-0000000000a9', '32813e00-0000-4000-8000-0000000000aa',
+                           '32813e00-0000-4000-8000-0000000000ab', '32813e00-0000-4000-8000-0000000000ac']::uuid[] LOOP
+    INSERT INTO auth.users(id, email) VALUES (u, 'i3281e-' || u || '@example.test');
+    INSERT INTO public.profiles(id, email) VALUES (u, 'i3281e-' || u || '@example.test') ON CONFLICT (id) DO NOTHING;
+  END LOOP;
+  INSERT INTO public.account_claim_contacts(user_id, channel, value, verified_via) VALUES
+    ('32813e00-0000-4000-8000-0000000000ab', 'email', 'i3281e-shared@example.test', 'email_code'),
+    ('32813e00-0000-4000-8000-0000000000ac', 'email', 'i3281e-shared@example.test', 'email_code');
+  FOR r IN SELECT * FROM (VALUES
+      ('f50', '32813e00-0000-4000-8000-0000000000a9'::uuid, NULL::text, '32813e00-0000-4000-8000-0000000000aa'::uuid),
+      ('f51', '32813e00-0000-4000-8000-0000000000ab', 'i3281e-shared@example.test', NULL::uuid)) AS t(k, buyer, email, holder)
+  LOOP
+    INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_name, buyer_email, payment_status, source,
+        booked_start_at, created_at)
+      VALUES (('32813e00-0000-4000-8000-000000000' || r.k)::uuid, v_x, r.buyer, 'Kemi Ade', r.email, 'paid',
+        'manual_import', now() + interval '20 hours', now() - interval '3 days');
+    INSERT INTO public.tickets(order_id, event_id, ticket_type_id, status, qr_code, holder_user_id)
+      SELECT ('32813e00-0000-4000-8000-000000000' || r.k)::uuid, v_x, tt.id, 'valid', 'i3281e-qr-' || r.k, r.holder
+        FROM public.ticket_types tt WHERE tt.event_id = v_x;
+  END LOOP;
+  INSERT INTO public.purchase_shared_holders(kind, source_id, user_id)
+    VALUES ('order', '32813e00-0000-4000-8000-000000000f51', '32813e00-0000-4000-8000-0000000000ac');
+END
+$k_fix$;
+
+-- The meeting point is sent while f50 is active; then it is cancelled with no refund.
+SELECT pg_temp.send('32813e00-0000-4000-8000-0000000000a2', '32813e00-0000-4000-8000-000000000f50', 'Gate C, 2 Hidden Yard.');
+SELECT pg_temp.send('32813e00-0000-4000-8000-0000000000a2', '32813e00-0000-4000-8000-000000000f51', 'Gate D, 2 Hidden Yard.');
+SELECT pg_temp.ok(pg_temp.err_as('32813e00-0000-4000-8000-0000000000a9',
+    $q$SELECT public.pg_my_experience_stops('32813e00-0000-4000-8000-000000000f50')$q$) IS NULL,
+  'K-1 setup: the active order''s buyer reads the booked view');
+UPDATE public.orders SET cancelled_at = now() WHERE id = '32813e00-0000-4000-8000-000000000f50';
+
+CREATE FUNCTION pg_temp.k_reads(p_uid uuid, p_order uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  v_points integer;
+  v_stops text;
+BEGIN
+  PERFORM pg_temp.act(p_uid);
+  SET LOCAL ROLE authenticated;
+  SELECT count(*) INTO v_points FROM public.experience_meeting_points WHERE order_id = p_order;
+  SELECT COALESCE(string_agg(address, '|' ORDER BY stop_order), '') INTO v_stops
+    FROM public.experience_stops WHERE event_id = '32813e00-0000-4000-8000-000000000e01';
+  RESET ROLE;
+  RETURN v_points || ':' || v_stops;
+END $$;
+
+SELECT pg_temp.ok(
+  pg_temp.err_as(w.uid, $q$SELECT public.pg_my_experience_stops('32813e00-0000-4000-8000-000000000f50')$q$)
+    LIKE '%order_not_found%'
+  AND pg_temp.k_reads(w.uid, '32813e00-0000-4000-8000-000000000f50') = '0:',
+  'K-1 a cancelled order that still says paid: ' || w.label
+  || ' reads no meeting point, booked view or after-booking street, got '
+  || pg_temp.k_reads(w.uid, '32813e00-0000-4000-8000-000000000f50'))
+FROM (VALUES ('its buyer', '32813e00-0000-4000-8000-0000000000a9'::uuid),
+             ('its ticket holder', '32813e00-0000-4000-8000-0000000000aa')) AS w(label, uid);
+
+SELECT pg_temp.ok(
+  pg_temp.err_as('32813e00-0000-4000-8000-0000000000a2', format(
+    'SELECT public.biz_experience_send_meeting_point(%L, %L)', '32813e00-0000-4000-8000-000000000f01', w.txt))
+    LIKE '%meeting_point_text_invalid%'
+  AND pg_temp.err_as('32813e00-0000-4000-8000-0000000000a2', format(
+    'SELECT public.biz_experience_send_meeting_point_to_date(%L, %L, %L)', '32813e00-0000-4000-8000-000000000e01',
+    (now() + interval '3 days')::date, w.txt))
+    LIKE '%meeting_point_text_invalid%',
+  'K-2 meeting point words that are only ' || w.label || ' are refused')
+FROM (VALUES ('newlines and tabs', E'\n\t \n'),
+             ('a carriage return and a form feed', E'\r\f'),
+             ('zero-width and no-break spaces', U&'\200B\00A0\FEFF'),
+             ('control characters', E'\x01\x02\x7f')) AS w(label, txt);
+SELECT pg_temp.ok((pg_temp.send('32813e00-0000-4000-8000-0000000000a2', '32813e00-0000-4000-8000-000000000f01',
+    E'\tSide door\n')->>'status') = 'updated',
+  'K-2 words with real characters around whitespace are still sent');
+
+SELECT pg_temp.ok(
+  pg_temp.err_as('32813e00-0000-4000-8000-0000000000ac',
+    $q$SELECT public.pg_my_experience_stops('32813e00-0000-4000-8000-000000000f51')$q$) IS NULL
+  AND pg_temp.k_reads('32813e00-0000-4000-8000-0000000000ac', '32813e00-0000-4000-8000-000000000f51') = '1:1 Booked Road',
+  'K-3 a live shared holder reads the booked view, the meeting point and the after-booking street, got '
+  || pg_temp.k_reads('32813e00-0000-4000-8000-0000000000ac', '32813e00-0000-4000-8000-000000000f51'));
+UPDATE public.purchase_shared_holders SET revoked_at = now(), revoked_reason = 'contact_lost'
+ WHERE source_id = '32813e00-0000-4000-8000-000000000f51' AND user_id = '32813e00-0000-4000-8000-0000000000ac';
+SELECT pg_temp.ok(
+  pg_temp.err_as('32813e00-0000-4000-8000-0000000000ac',
+    $q$SELECT public.pg_my_experience_stops('32813e00-0000-4000-8000-000000000f51')$q$) LIKE '%order_not_found%'
+  AND pg_temp.k_reads('32813e00-0000-4000-8000-0000000000ac', '32813e00-0000-4000-8000-000000000f51') = '0:',
+  'K-3 a revoked shared holder reads nothing');
+UPDATE public.purchase_shared_holders SET revoked_at = NULL, revoked_reason = NULL
+ WHERE source_id = '32813e00-0000-4000-8000-000000000f51' AND user_id = '32813e00-0000-4000-8000-0000000000ac';
+UPDATE public.orders SET cancelled_at = now() WHERE id = '32813e00-0000-4000-8000-000000000f51';
+SELECT pg_temp.ok(
+  pg_temp.err_as('32813e00-0000-4000-8000-0000000000ac',
+    $q$SELECT public.pg_my_experience_stops('32813e00-0000-4000-8000-000000000f51')$q$) LIKE '%order_not_found%'
+  AND pg_temp.k_reads('32813e00-0000-4000-8000-0000000000ac', '32813e00-0000-4000-8000-000000000f51') = '0:',
+  'K-3 a shared holder of a cancelled order reads nothing');
 
 ROLLBACK;

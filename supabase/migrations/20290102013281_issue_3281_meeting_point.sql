@@ -85,8 +85,10 @@ REVOKE ALL ON TABLE public.experience_meeting_points FROM PUBLIC, anon, authenti
 GRANT SELECT ON TABLE public.experience_meeting_points TO authenticated;
 GRANT ALL ON TABLE public.experience_meeting_points TO service_role;
 
--- The order's buyer (paid or partly refunded) or a holder of one of its valid or used
--- tickets. Owner rights so the check reads orders and tickets without row policies.
+-- The order's buyer (paid or partly refunded), a holder of one of its valid or used
+-- tickets, or a live #4473 shared holder of it, while the order is not cancelled (a
+-- no-refund cancellation keeps payment_status paid). Owner rights so the check reads
+-- orders and tickets without row policies.
 CREATE OR REPLACE FUNCTION public.issue_3281_caller_booked_order(p_order_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -99,18 +101,32 @@ AS $function$
         SELECT 1 FROM public.orders o
          WHERE o.id = p_order_id
            AND o.buyer_user_id = auth.uid()
-           AND o.payment_status IN ('paid', 'partial_refund'))
+           AND o.payment_status IN ('paid', 'partial_refund')
+           AND o.cancelled_at IS NULL)
       OR EXISTS (
         SELECT 1 FROM public.tickets t
+          JOIN public.orders o ON o.id = t.order_id
          WHERE t.order_id = p_order_id
            AND t.holder_user_id = auth.uid()
-           AND t.status IN ('valid', 'used'))
+           AND t.status IN ('valid', 'used')
+           AND o.cancelled_at IS NULL)
+      OR EXISTS (
+        SELECT 1 FROM public.purchase_shared_holders s
+          JOIN public.orders o ON o.id = s.source_id
+         WHERE s.source_id = p_order_id
+           AND s.kind = 'order'
+           AND s.user_id = auth.uid()
+           AND s.revoked_at IS NULL
+           AND o.payment_status IN ('paid', 'partial_refund')
+           AND o.cancelled_at IS NULL
+           AND public.issue_4473_holder_proves('order', o.id, auth.uid()))
     )
 $function$;
 
 COMMENT ON FUNCTION public.issue_3281_caller_booked_order(uuid) IS
-  '#3281 3e: true when the signed-in caller bought this order (paid or partly refunded) or '
-  'holds one of its valid or used tickets.';
+  '#3281 3e: true when the signed-in caller bought this order (paid or partly refunded), '
+  'holds one of its valid or used tickets, or is a live #4473 shared holder of it, while '
+  'the order is not cancelled.';
 REVOKE ALL ON FUNCTION public.issue_3281_caller_booked_order(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_caller_booked_order(uuid) TO authenticated, service_role;
 
@@ -297,6 +313,26 @@ $function$;
 REVOKE ALL ON FUNCTION public.issue_3281_experience_needs_meeting_point(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_experience_needs_meeting_point(uuid) TO service_role;
 
+-- Meeting point words: 1 to 500 characters after trimming, and at least one character
+-- that is not whitespace or a control character (a line of tabs and newlines is not a
+-- meeting point).
+CREATE OR REPLACE FUNCTION public.issue_3281_meeting_point_text_ok(p_text text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT p_text IS NOT NULL
+    AND pg_catalog.char_length(p_text) BETWEEN 1 AND 500
+    AND p_text ~ '[^[:space:][:cntrl:]\u00a0\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]'
+$function$;
+
+COMMENT ON FUNCTION public.issue_3281_meeting_point_text_ok(text) IS
+  '#3281 3e: meeting point words are 1-500 characters and not only whitespace, invisible '
+  'or control characters.';
+REVOKE ALL ON FUNCTION public.issue_3281_meeting_point_text_ok(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_3281_meeting_point_text_ok(text) TO service_role;
+
 -- ── 5. Host: send one booking its meeting point ───────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.biz_experience_send_meeting_point(p_order_id uuid, p_text text)
  RETURNS jsonb
@@ -338,7 +374,7 @@ BEGIN
   IF NOT public.issue_3281_experience_needs_meeting_point(v_order.event_id) THEN
     RAISE EXCEPTION 'meeting_point_not_needed';
   END IF;
-  IF char_length(v_text) NOT BETWEEN 1 AND 500 THEN
+  IF NOT public.issue_3281_meeting_point_text_ok(v_text) THEN
     RAISE EXCEPTION 'meeting_point_text_invalid';
   END IF;
 
@@ -407,7 +443,7 @@ BEGIN
   IF p_date IS NULL THEN
     RAISE EXCEPTION 'meeting_point_date_invalid';
   END IF;
-  IF char_length(v_text) NOT BETWEEN 1 AND 500 THEN
+  IF NOT public.issue_3281_meeting_point_text_ok(v_text) THEN
     RAISE EXCEPTION 'meeting_point_text_invalid';
   END IF;
 
@@ -607,7 +643,7 @@ BEGIN
         SELECT b.account_id AS user_id FROM public.brands b WHERE b.id = p.brand_id
         UNION
         SELECT m.user_id FROM public.brand_team_members m
-         WHERE m.brand_id = p.brand_id AND m.accepted_at IS NOT NULL AND m.removed_at IS NULL
+         WHERE m.brand_id = p.brand_id AND m.accepted_at IS NOT NULL
       ) candidate
      WHERE candidate.user_id IS NOT NULL
        AND public.biz_brand_effective_rank(p.brand_id, candidate.user_id)

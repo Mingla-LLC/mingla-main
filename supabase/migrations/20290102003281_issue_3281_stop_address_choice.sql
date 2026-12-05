@@ -284,6 +284,58 @@ COMMENT ON FUNCTION public.issue_3281_caller_is_stop_team(uuid) IS
 REVOKE ALL ON FUNCTION public.issue_3281_caller_is_stop_team(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_caller_is_stop_team(uuid) TO authenticated, service_role;
 
+-- A guest who booked this experience: the buyer of a paid (or partly refunded) order that
+-- is not cancelled, a holder of a valid or used ticket on such an order, or a live #4473
+-- shared holder of one. A cancelled order reads nothing more, even while it still says
+-- paid (the no-refund cancellation keeps payment_status). Owner rights so the check
+-- reads orders and tickets without the caller's row policies.
+CREATE OR REPLACE FUNCTION public.issue_3281_caller_booked_experience(p_event_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT auth.uid() IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+        FROM public.events e
+       WHERE e.id = p_event_id
+         AND e.deleted_at IS NULL
+         AND (
+           EXISTS (
+             SELECT 1 FROM public.orders o
+              WHERE o.event_id = e.id
+                AND o.buyer_user_id = auth.uid()
+                AND o.payment_status IN ('paid', 'partial_refund')
+                AND o.cancelled_at IS NULL)
+           OR EXISTS (
+             SELECT 1 FROM public.tickets t
+               JOIN public.orders o ON o.id = t.order_id
+              WHERE t.event_id = e.id
+                -- Whole-row JSON as in issue_4420_caller_reads_exact_stops (keeps the
+                -- filtered pre-#1931 replay buildable).
+                AND to_jsonb(t)->>'holder_user_id' = auth.uid()::text
+                AND t.status IN ('valid', 'used')
+                AND o.cancelled_at IS NULL)
+           OR EXISTS (
+             SELECT 1 FROM public.purchase_shared_holders s
+               JOIN public.orders o ON o.id = s.source_id
+              WHERE s.user_id = auth.uid() AND s.kind = 'order'
+                AND s.revoked_at IS NULL AND o.event_id = e.id
+                AND o.payment_status IN ('paid', 'partial_refund')
+                AND o.cancelled_at IS NULL
+                AND public.issue_4473_holder_proves('order', o.id, auth.uid()))
+         )
+    )
+$function$;
+
+COMMENT ON FUNCTION public.issue_3281_caller_booked_experience(uuid) IS
+  '#3281 3d: true when the signed-in caller booked this experience (an active, not '
+  'cancelled order: buyer, valid/used ticket holder or live #4473 shared holder). The '
+  'experience_stops booked read policy.';
+REVOKE ALL ON FUNCTION public.issue_3281_caller_booked_experience(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_3281_caller_booked_experience(uuid) TO authenticated, service_role;
+
 ALTER POLICY experience_stops_select_public ON public.experience_stops
   USING (
     -- #3281 3d: only a stop whose own setting is public is read directly.
@@ -308,7 +360,7 @@ CREATE POLICY experience_stops_select_team ON public.experience_stops
 CREATE POLICY experience_stops_select_booked ON public.experience_stops
   FOR SELECT TO authenticated
   USING (address_visibility <> 'host_sends'
-         AND public.issue_4420_caller_reads_exact_stops(event_id));
+         AND public.issue_3281_caller_booked_experience(event_id));
 
 COMMENT ON POLICY experience_stops_select_public ON public.experience_stops IS
   '#3281 3d: public read of a published public experience''s stops whose own setting is '
@@ -498,9 +550,12 @@ SELECT pg_temp.issue_3281_3d_patch(
   1);
 
 -- ── 15. Writers ───────────────────────────────────────────────────────────────────────
--- Transaction-local memory of an experience's stop settings, keyed by stop_order, with
--- the street each was chosen for. Written just before biz_publish_experience deletes
--- and re-inserts the stops; read and cleared by the r3 helper.
+-- Transaction-local memory of an experience's stops as they were before a writer
+-- changed them: each stop's id, map place id, street and setting, stamped with the
+-- statement that took it. Taken just before biz_publish_experience deletes and
+-- re-inserts the stops, and by the trigger below just before any writer first changes,
+-- adds or removes a stop of the experience. Read and cleared by the r3 helper, which
+-- carries a setting by the stop's identity, never by its position.
 CREATE OR REPLACE FUNCTION public.issue_3281_remember_stop_visibility(p_event_id uuid)
  RETURNS void
  LANGUAGE sql
@@ -511,21 +566,69 @@ AS $function$
     'mingla.issue_3281_prev_stop_visibility',
     pg_catalog.jsonb_build_object(
       'event_id', p_event_id,
+      'stamp', pg_catalog.statement_timestamp(),
       'stops', COALESCE((
-        SELECT pg_catalog.jsonb_object_agg(
-                 s.stop_order::text,
-                 pg_catalog.jsonb_build_object('v', s.address_visibility, 'a', COALESCE(s.address, '')))
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                 'id', s.id,
+                 'p', COALESCE(s.place_id, ''),
+                 'a', COALESCE(s.address, ''),
+                 'v', s.address_visibility) ORDER BY s.stop_order)
           FROM public.experience_stops s
-         WHERE s.event_id = p_event_id), '{}'::jsonb))::text,
+         WHERE s.event_id = p_event_id), '[]'::jsonb))::text,
     true);
 $function$;
 
 COMMENT ON FUNCTION public.issue_3281_remember_stop_visibility(uuid) IS
-  '#3281 3d: remembers an experience''s stop settings for the rest of the transaction, so '
-  'biz_publish_experience''s delete and re-insert keeps them (read by '
-  'issue_3281_apply_experience_r3_settings).';
+  '#3281 3d: remembers an experience''s stops (id, map place id, street, setting) for the '
+  'rest of the statement, so a writer that rewrites or replaces them keeps each setting '
+  'with its stop (read by issue_3281_apply_experience_r3_settings).';
 REVOKE ALL ON FUNCTION public.issue_3281_remember_stop_visibility(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_remember_stop_visibility(uuid) TO service_role;
+
+-- The first change to an experience's stops in a statement remembers them all first
+-- (biz_update_live_experience rewrites stops in place by position; biz_create_experience
+-- and biz_publish_experience insert them). No-op once this statement remembered them.
+CREATE OR REPLACE FUNCTION public.issue_3281_stop_identity_snapshot()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_event uuid;
+  v_prev jsonb;
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND NOT (OLD.place_id IS DISTINCT FROM NEW.place_id
+              OR OLD.address IS DISTINCT FROM NEW.address) THEN
+    RETURN NEW;
+  END IF;
+  v_event := CASE WHEN TG_OP = 'DELETE' THEN OLD.event_id ELSE NEW.event_id END;
+  v_prev := NULLIF(pg_catalog.current_setting('mingla.issue_3281_prev_stop_visibility', true), '')::jsonb;
+  -- Remember again unless this statement already remembered this experience and the
+  -- row being changed or removed is still as remembered (so a change made earlier in the
+  -- same statement by something that is not a writer never leaves a stale memory).
+  IF v_prev IS NULL
+     OR v_prev->>'event_id' IS DISTINCT FROM v_event::text
+     OR (v_prev->>'stamp')::timestamptz IS DISTINCT FROM pg_catalog.statement_timestamp()
+     OR (TG_OP <> 'INSERT' AND NOT EXISTS (
+           SELECT 1 FROM jsonb_array_elements(v_prev->'stops') e
+            WHERE e->>'id' = OLD.id::text
+              AND e->>'p' = COALESCE(OLD.place_id, '')
+              AND e->>'a' = COALESCE(OLD.address, ''))) THEN
+    PERFORM public.issue_3281_remember_stop_visibility(v_event);
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_3281_stop_identity_snapshot() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS issue_3281_stop_identity_snapshot ON public.experience_stops;
+CREATE TRIGGER issue_3281_stop_identity_snapshot
+  BEFORE INSERT OR DELETE OR UPDATE OF place_id, address ON public.experience_stops
+  FOR EACH ROW
+  EXECUTE FUNCTION public.issue_3281_stop_identity_snapshot();
 
 -- The stored theme.experience_meta.venue_text always equals what the persisted stops say
 -- (one owner: the stops). No-op when it already does.
@@ -582,8 +685,15 @@ DECLARE
   v_ordinal bigint;
   v_visibility text;
   v_explicit integer[] := ARRAY[]::integer[];
+  v_explicit_vis text[] := ARRAY[]::text[];
   v_prev jsonb;
   v_location_mode text;
+  v_fallback text;
+  v_match jsonb;
+  v_ident text;
+  v_row_place text;
+  v_row_street text;
+  v_row_vis text;
 BEGIN
   IF p_payload IS NULL THEN
     RETURN;
@@ -687,15 +797,20 @@ BEGIN
   END IF;
 
   -- #3281 3d: each stop's address setting. A stop object that says it sets it
-  -- (validated); one that does not keeps the stored value. A draft publish deletes
-  -- and re-inserts the stops, so its stored values come from the transaction-local
-  -- memory written just before that delete: a remembered setting is carried to the
-  -- stop at the same position, except that "public" is carried only while the street
-  -- is unchanged (a key-less edit never makes a new street public).
+  -- (validated). A stop object without the key keeps its own setting by IDENTITY, never
+  -- by position: when this statement changed, added or removed stops, the stops as they
+  -- were are remembered (issue_3281_stop_identity_snapshot / the publish memory), and a
+  -- key-less stop takes the setting of the remembered stop it is: the stop id it sends,
+  -- else the same map place id, else the same street. "public" is carried only while
+  -- the street is unchanged (a key-less edit never makes a new street public). A
+  -- key-less stop that is none of them takes the most restrictive setting the
+  -- experience already uses (host_sends over after_booking), never "public".
   v_prev := NULLIF(pg_catalog.current_setting('mingla.issue_3281_prev_stop_visibility', true), '')::jsonb;
   IF v_prev IS NOT NULL THEN
     PERFORM pg_catalog.set_config('mingla.issue_3281_prev_stop_visibility', '', true);
-    IF v_prev->>'event_id' IS DISTINCT FROM p_event_id::text THEN
+    IF v_prev->>'event_id' IS DISTINCT FROM p_event_id::text
+       OR (v_prev->>'stamp')::timestamptz IS DISTINCT FROM pg_catalog.statement_timestamp()
+       OR jsonb_typeof(v_prev->'stops') IS DISTINCT FROM 'array' THEN
       v_prev := NULL;
     END IF;
   END IF;
@@ -723,19 +838,82 @@ BEGIN
        WHERE event_id = p_event_id AND stop_order = v_order
          AND address_visibility IS DISTINCT FROM v_visibility;
       v_explicit := v_explicit || v_order;
+      v_explicit_vis := v_explicit_vis || v_visibility;
     END LOOP;
   END IF;
 
-  IF v_prev IS NOT NULL THEN
-    UPDATE public.experience_stops s
-       SET address_visibility = prev.value->>'v'
-      FROM jsonb_each(COALESCE(v_prev->'stops', '{}'::jsonb)) AS prev
-     WHERE s.event_id = p_event_id
-       AND s.stop_order = prev.key::integer
-       AND NOT (s.stop_order = ANY (v_explicit))
-       AND prev.value->>'v' IN ('public', 'after_booking', 'host_sends')
-       AND (prev.value->>'v' <> 'public' OR COALESCE(s.address, '') = prev.value->>'a')
-       AND s.address_visibility IS DISTINCT FROM prev.value->>'v';
+  IF v_prev IS NOT NULL AND p_payload ? 'stops' AND jsonb_typeof(p_payload->'stops') = 'array' THEN
+    -- The most restrictive setting already in use (remembered or stated now); a stop
+    -- with no identity never gets less than after_booking.
+    SELECT CASE max(CASE x.v WHEN 'host_sends' THEN 3 WHEN 'after_booking' THEN 2 ELSE 1 END)
+             WHEN 3 THEN 'host_sends' ELSE 'after_booking' END
+      INTO v_fallback
+      FROM (
+        SELECT e->>'v' AS v FROM jsonb_array_elements(v_prev->'stops') e
+        UNION ALL
+        SELECT unnest(v_explicit_vis)
+      ) x
+     WHERE x.v IN ('public', 'after_booking', 'host_sends');
+    v_fallback := COALESCE(v_fallback, 'after_booking');
+
+    FOR v_stop, v_ordinal IN
+      SELECT value, ordinality FROM jsonb_array_elements(p_payload->'stops') WITH ORDINALITY
+    LOOP
+      IF jsonb_typeof(v_stop) IS DISTINCT FROM 'object' THEN
+        CONTINUE;
+      END IF;
+      v_order := COALESCE(NULLIF(v_stop->>'stop_order', '')::integer,
+                          NULLIF(v_stop->>'stopOrder', '')::integer,
+                          (v_ordinal - 1)::integer);
+      IF v_order = ANY (v_explicit) THEN
+        CONTINUE;
+      END IF;
+      SELECT s.place_id, s.address, s.address_visibility
+        INTO v_row_place, v_row_street, v_row_vis
+        FROM public.experience_stops s
+       WHERE s.event_id = p_event_id AND s.stop_order = v_order;
+      IF NOT FOUND THEN
+        CONTINUE;
+      END IF;
+
+      v_match := NULL;
+      v_ident := NULLIF(COALESCE(v_stop->>'id', v_stop->>'stop_id', v_stop->>'stopId'), '');
+      IF v_ident IS NOT NULL THEN
+        SELECT e INTO v_match
+          FROM jsonb_array_elements(v_prev->'stops') e
+         WHERE e->>'id' = v_ident
+         LIMIT 1;
+      END IF;
+      IF v_match IS NULL AND NULLIF(v_row_place, '') IS NOT NULL THEN
+        SELECT e INTO v_match
+          FROM jsonb_array_elements(v_prev->'stops') e
+         WHERE e->>'p' = v_row_place
+         ORDER BY CASE e->>'v' WHEN 'host_sends' THEN 3 WHEN 'after_booking' THEN 2 ELSE 1 END DESC
+         LIMIT 1;
+      END IF;
+      IF v_match IS NULL AND NULLIF(v_row_street, '') IS NOT NULL THEN
+        SELECT e INTO v_match
+          FROM jsonb_array_elements(v_prev->'stops') e
+         WHERE e->>'a' = v_row_street
+         ORDER BY CASE e->>'v' WHEN 'host_sends' THEN 3 WHEN 'after_booking' THEN 2 ELSE 1 END DESC
+         LIMIT 1;
+      END IF;
+
+      IF v_match IS NOT NULL AND v_match->>'v' IN ('public', 'after_booking', 'host_sends') THEN
+        v_visibility := v_match->>'v';
+        IF v_visibility = 'public' AND COALESCE(v_row_street, '') <> COALESCE(v_match->>'a', '') THEN
+          v_visibility := 'after_booking';
+        END IF;
+      ELSE
+        v_visibility := v_fallback;
+      END IF;
+
+      IF v_row_vis IS DISTINCT FROM v_visibility THEN
+        UPDATE public.experience_stops
+           SET address_visibility = v_visibility
+         WHERE event_id = p_event_id AND stop_order = v_order;
+      END IF;
+    END LOOP;
   END IF;
 
   -- Single location: every stop shares stop 1's place, so it shares its setting.
@@ -780,10 +958,13 @@ REVOKE ALL ON FUNCTION public.issue_3281_stop_visibility_venue_line() FROM PUBLI
 
 DROP TRIGGER IF EXISTS issue_3281_stop_visibility_venue_line ON public.experience_stops;
 CREATE TRIGGER issue_3281_stop_visibility_venue_line
-  AFTER UPDATE OF address_visibility, stop_order ON public.experience_stops
+  AFTER UPDATE OF address_visibility, stop_order, address ON public.experience_stops
   FOR EACH ROW
+  -- address: a street change on the first stop (which the street-change trigger may
+  -- withhold in the same row) re-stores the line, so it never keeps an old public street.
   WHEN (OLD.address_visibility IS DISTINCT FROM NEW.address_visibility
-        OR OLD.stop_order IS DISTINCT FROM NEW.stop_order)
+        OR OLD.stop_order IS DISTINCT FROM NEW.stop_order
+        OR OLD.address IS DISTINCT FROM NEW.address)
   EXECUTE FUNCTION public.issue_3281_stop_visibility_venue_line();
 
 -- A public stop whose street changes without the writer restating its setting (an

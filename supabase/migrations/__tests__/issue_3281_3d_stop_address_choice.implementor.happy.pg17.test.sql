@@ -23,6 +23,15 @@
 --        after_booking is not
 --   L-1  legacy mapping: after it, the per-stop rule equals the old theme rule
 --   G-1  helpers are not callable by app clients
+--   I-*  a writer that gets stops without the key keeps each setting with its stop's
+--        identity (the stop id it sends, else its map place id, else its street),
+--        never its position: an older client that swaps an after-booking and an "I'll
+--        send it" stop on a booked live experience, a draft publish that swaps them, a
+--        stop id match, and a key-less stop with no identity taking the most
+--        restrictive setting in use, never "public" (revert: the identity block in the
+--        r3 helper, or the snapshot trigger)
+--   I-5  a direct street change on a public first stop re-stores the stored venue
+--        line (revert: address in the venue-line trigger)
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -593,5 +602,122 @@ SELECT pg_temp.ok(
   AND has_function_privilege('anon', 'public.links_page_week()', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.issue_3281_caller_is_stop_team(uuid)', 'EXECUTE'),
   'G-1 the public readers keep their grants; the team check is not callable by anon');
+
+-- ---------------------------------------------------------------------------
+-- I-*: settings follow the stop, not its position (tester P2-1, P3-3).
+-- ---------------------------------------------------------------------------
+-- p_stops: ordered list of 'F' (the First stop) / 'S' (Second) / 'M' (First, moved to a
+-- new place) / 'N' (a new place),
+-- each key-less unless p_vis gives it; p_ids optionally sends a stop id per entry.
+CREATE FUNCTION pg_temp.ordered(p_title text, p_stops text[], p_vis text[] DEFAULT ARRAY[]::text[],
+                                p_ids uuid[] DEFAULT ARRAY[]::uuid[])
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT pg_temp.payload(p_title, ARRAY[NULL, NULL]::text[])
+    || jsonb_build_object('stops', (
+      SELECT jsonb_agg(jsonb_strip_nulls(
+               CASE k.code
+                 WHEN 'F' THEN jsonb_build_object('place_name', 'First', 'ai_description', 'The first stop',
+                   'address', '1 First Street, Ikeja', 'place_id', 'i3281d-w-1', 'lat', 6.5, 'lng', 3.4)
+                 WHEN 'S' THEN jsonb_build_object('place_name', 'Second', 'ai_description', 'The second stop',
+                   'address', '2 Second Road, Yaba', 'place_id', 'i3281d-w-2', 'lat', 6.51, 'lng', 3.41)
+                 WHEN 'M' THEN jsonb_build_object('place_name', 'First', 'ai_description', 'The first stop, moved',
+                   'address', '6 Moved Place, Ikeja', 'place_id', 'i3281d-w-m', 'lat', 6.52, 'lng', 3.39)
+                 ELSE jsonb_build_object('place_name', 'New', 'ai_description', 'A new stop',
+                   'address', '5 New Place, Surulere', 'place_id', 'i3281d-w-n', 'lat', 6.49, 'lng', 3.35)
+               END
+               || jsonb_build_object('city', 'Lagos', 'country_code', 'ng', 'stop_order', k.n - 1,
+                    'address_visibility', p_vis[k.n], 'id', p_ids[k.n])) ORDER BY k.n)
+        FROM unnest(p_stops) WITH ORDINALITY AS k(code, n)))
+$$;
+
+CREATE FUNCTION pg_temp.streets(p_event uuid) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT string_agg(address || '=' || address_visibility, ',' ORDER BY stop_order)
+    FROM public.experience_stops WHERE event_id = p_event
+$$;
+
+DO $identity$
+DECLARE
+  v_owner uuid := '32813d00-0000-4000-8000-0000000000a6';
+  v_buyer uuid := '32813d00-0000-4000-8000-0000000000a5';
+  v_s uuid;
+  v_d uuid;
+  v_p uuid;
+  v_first uuid;
+  v_second uuid;
+  v_read text;
+BEGIN
+  -- I-1 the tester's repro: published, booked, then an older client swaps the stops.
+  PERFORM pg_temp.act(v_owner);
+  v_s := (public.biz_create_experience('32813d00-0000-4000-8000-0000000000b2',
+            pg_temp.ordered('Writer S', ARRAY['F', 'S'], ARRAY['after_booking', 'host_sends']), false)->'event'->>'id')::uuid;
+  PERFORM public.biz_publish_experience(v_s, pg_temp.ordered('Writer S', ARRAY['F', 'S'], ARRAY['after_booking', 'host_sends']), true);
+  INSERT INTO public.orders(id, event_id, buyer_user_id, payment_status, source)
+    VALUES ('32813d00-0000-4000-8000-000000000f21', v_s, v_buyer, 'paid', 'manual_import');
+  INSERT INTO public.tickets(order_id, event_id, ticket_type_id, status, qr_code)
+    SELECT '32813d00-0000-4000-8000-000000000f21', v_s, tt.id, 'valid', 'i3281d-qr-f21'
+      FROM public.ticket_types tt WHERE tt.event_id = v_s LIMIT 1;
+  PERFORM pg_temp.act(v_owner);
+  PERFORM public.biz_update_live_experience(v_s, pg_temp.ordered('Writer S', ARRAY['S', 'F']), 'We swapped the order');
+  PERFORM pg_temp.ok(pg_temp.streets(v_s) = '2 Second Road, Yaba=host_sends,1 First Street, Ikeja=after_booking',
+    'I-1 a key-less live swap keeps "I''ll send it" with its stop, got ' || COALESCE(pg_temp.streets(v_s), 'NULL'));
+  PERFORM pg_temp.act(v_buyer);
+  SET LOCAL ROLE authenticated;
+  SELECT COALESCE(string_agg(address, '|' ORDER BY stop_order), '') INTO v_read
+    FROM public.experience_stops WHERE event_id = v_s;
+  RESET ROLE;
+  PERFORM pg_temp.ok(v_read = '1 First Street, Ikeja',
+    'I-1 the booked guest never reads the "I''ll send it" street after the swap, got ' || v_read);
+  PERFORM pg_temp.ok(public.issue_3281_booked_experience_stops('32813d00-0000-4000-8000-000000000f21')::text
+    NOT LIKE '%2 Second Road%',
+    'I-1 nor through the booked view');
+
+  -- I-2 a draft publish that swaps them (public carried with its unchanged street).
+  PERFORM pg_temp.act(v_owner);
+  v_d := (public.biz_create_experience('32813d00-0000-4000-8000-0000000000b2',
+            pg_temp.ordered('Writer D', ARRAY['F', 'S'], ARRAY['public', 'host_sends']), false)->'event'->>'id')::uuid;
+  PERFORM public.biz_publish_experience(v_d, pg_temp.ordered('Writer D', ARRAY['S', 'F']), false);
+  PERFORM pg_temp.ok(pg_temp.streets(v_d) = '2 Second Road, Yaba=host_sends,1 First Street, Ikeja=public',
+    'I-2 a key-less draft swap keeps each setting with its stop, got ' || COALESCE(pg_temp.streets(v_d), 'NULL'));
+
+  -- I-3 a stop id the client sends wins over the place: the stop that was First is
+  -- re-pointed at a new place and keeps its own (withheld) setting.
+  SELECT id INTO v_first FROM public.experience_stops WHERE event_id = v_s AND place_id = 'i3281d-w-1';
+  SELECT id INTO v_second FROM public.experience_stops WHERE event_id = v_s AND place_id = 'i3281d-w-2';
+  PERFORM pg_temp.act(v_owner);
+  PERFORM public.biz_update_live_experience(v_s,
+    pg_temp.ordered('Writer S', ARRAY['M', 'S'], ARRAY[]::text[], ARRAY[v_first, v_second]), 'A new first place');
+  PERFORM pg_temp.ok(pg_temp.streets(v_s) = '6 Moved Place, Ikeja=after_booking,2 Second Road, Yaba=host_sends',
+    'I-3 a sent stop id carries that stop''s setting, got ' || COALESCE(pg_temp.streets(v_s), 'NULL'));
+
+  -- I-4 no identity: a key-less new place takes the most restrictive setting in use.
+  PERFORM pg_temp.act(v_owner);
+  PERFORM public.biz_update_live_experience(v_s, pg_temp.ordered('Writer S', ARRAY['S', 'F', 'N']), 'Three places');
+  PERFORM pg_temp.ok(pg_temp.streets(v_s)
+      = '2 Second Road, Yaba=host_sends,1 First Street, Ikeja=host_sends,5 New Place, Surulere=host_sends',
+    'I-4 key-less stops with no remembered identity take host_sends, got ' || COALESCE(pg_temp.streets(v_s), 'NULL'));
+  -- ... and never "public", even when every stop in use is public.
+  PERFORM pg_temp.act(v_owner);
+  v_p := (public.biz_create_experience('32813d00-0000-4000-8000-0000000000b2',
+            pg_temp.ordered('Writer P', ARRAY['F', 'S'], ARRAY['public', 'public']), false)->'event'->>'id')::uuid;
+  PERFORM public.biz_publish_experience(v_p, pg_temp.ordered('Writer P', ARRAY['F', 'N']), false);
+  PERFORM pg_temp.ok(pg_temp.streets(v_p) = '1 First Street, Ikeja=public,5 New Place, Surulere=after_booking',
+    'I-4 a key-less new place is never made public, got ' || COALESCE(pg_temp.streets(v_p), 'NULL'));
+  -- ... and a key-less stop in a create takes the most restrictive setting stated.
+  PERFORM pg_temp.act(v_owner);
+  v_p := (public.biz_create_experience('32813d00-0000-4000-8000-0000000000b2',
+            pg_temp.ordered('Writer Q', ARRAY['F', 'S'], ARRAY['host_sends', NULL]), false)->'event'->>'id')::uuid;
+  PERFORM pg_temp.ok(pg_temp.vis(v_p) = 'host_sends,host_sends',
+    'I-4 create: a key-less stop next to "I''ll send it" takes it, got ' || COALESCE(pg_temp.vis(v_p), 'NULL'));
+
+  -- I-5 a direct street change on a public first stop re-stores the stored line.
+  UPDATE public.experience_stops SET address_visibility = 'public' WHERE event_id = v_d AND stop_order = 0;
+  PERFORM pg_temp.ok(pg_temp.venue(v_d) = '2 Second Road, Yaba',
+    'I-5 setup: a public first stop stores its street, got ' || COALESCE(pg_temp.venue(v_d), 'NULL'));
+  UPDATE public.experience_stops SET address = '8 Moved Road, Yaba' WHERE event_id = v_d AND stop_order = 0;
+  PERFORM pg_temp.ok(pg_temp.vis(v_d) = 'after_booking,public' AND pg_temp.venue(v_d) = 'Lagos, NG',
+    'I-5 a direct street change withholds the first stop and drops its old street from the stored line, got '
+    || COALESCE(pg_temp.vis(v_d), 'NULL') || ' / ' || COALESCE(pg_temp.venue(v_d), 'NULL'));
+END
+$identity$;
 
 ROLLBACK;
