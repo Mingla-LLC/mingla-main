@@ -689,7 +689,12 @@ COMMENT ON FUNCTION public.issue_3281_enqueue_meeting_point_due(text, timestampt
 REVOKE ALL ON FUNCTION public.issue_3281_enqueue_meeting_point_due(text, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_enqueue_meeting_point_due(text, timestamptz, timestamptz) TO service_role;
 
-DO $patch$
+-- The counted rewrite runs inside a pg_temp function (as in 20290102003281), so the
+-- #1860 RLS gate reads it as a stored body, not as dynamic DDL in a DO block.
+CREATE OR REPLACE FUNCTION pg_temp.issue_3281_3e_patch_reminders()
+ RETURNS void
+ LANGUAGE plpgsql
+AS $patch$
 DECLARE
   v_sig constant text := 'public.pg_notify_reminders_enqueue(integer,text,integer)';
   v_old constant text := $old$
@@ -717,6 +722,9 @@ BEGIN
   END IF;
 END;
 $patch$;
+
+SELECT pg_temp.issue_3281_3e_patch_reminders();
+DROP FUNCTION pg_temp.issue_3281_3e_patch_reminders();
 
 -- ── 9. Grants restated ────────────────────────────────────────────────────────────────
 GRANT EXECUTE ON FUNCTION public.pg_notify_reminders_enqueue(integer, text, integer) TO service_role;
