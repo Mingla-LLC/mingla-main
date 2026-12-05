@@ -21,18 +21,20 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { color, radius, space, type } from "../../constants/designSystem";
 import type { OrderRecord } from "../../store/orderStore";
 import {
-  useHostSendsStops,
   useSendMeetingPoint,
   useSendMeetingPointToDate,
 } from "../../hooks/useMeetingPoint";
+import {
+  orderNeedsMeetingPoint,
+  orderTakesMeetingPoint,
+  useHostSendsStops,
+} from "../../hooks/useMeetingPointStops";
 import {
   localDateInZone,
   MEETING_POINT_ERROR_COPY,
   MEETING_POINT_MAX_LENGTH,
   meetingPointDayLabel,
   meetingPointErrorMessage,
-  orderNeedsMeetingPoint,
-  orderTakesMeetingPoint,
 } from "../../services/meetingPointService";
 import { useEventOrders } from "../../hooks/useEventOrders";
 import { formatBookedStart } from "../../utils/bookedStart";

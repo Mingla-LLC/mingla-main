@@ -44,10 +44,8 @@ jest.mock("../../../services/supabase", () => ({
 }));
 
 import { ExperienceBookedStopsCard } from "../ExperienceBookedStopsCard";
-import {
-  EXPERIENCE_HOST_SENDS_MEETING_POINT,
-  EXPERIENCE_MEETING_POINT_NOT_SENT,
-} from "@mingla/offering-rendering/experienceStopAddress";
+import { EXPERIENCE_HOST_SENDS_MEETING_POINT } from "@mingla/offering-rendering/experienceStopAddress";
+import { EXPERIENCE_MEETING_POINT_NOT_SENT } from "@mingla/offering-rendering/experienceBookedStops";
 
 type Node = {
   type: unknown;

@@ -152,33 +152,6 @@ export const sendMeetingPointToDate = async (
   };
 };
 
-export interface HostSendsStop {
-  id: string;
-  stopOrder: number;
-  placeName: string;
-}
-
-/**
- * The experience's "I'll send it" stops, in order (the brand team reads every
- * stop row). Empty → the experience needs no meeting point. Throws on error.
- */
-export const fetchHostSendsStops = async (eventId: string): Promise<HostSendsStop[]> => {
-  const { data, error } = await supabase
-    .from("experience_stops")
-    .select("id, stop_order, place_name")
-    .eq("event_id", eventId)
-    .eq("address_visibility", "host_sends")
-    .order("stop_order", { ascending: true });
-  if (error) throw error;
-  return ((data ?? []) as Array<{ id: string; stop_order: number; place_name: string | null }>).map(
-    (row) => ({
-      id: row.id,
-      stopOrder: row.stop_order,
-      placeName: (row.place_name ?? "").trim(),
-    }),
-  );
-};
-
 /** YYYY-MM-DD of an instant in a zone (UTC for an unknown zone, never the phone's). */
 export const localDateInZone = (iso: string, timeZone: string | null | undefined): string | null => {
   const d = new Date(iso);
@@ -209,23 +182,3 @@ export const meetingPointDayLabel = (iso: string, timeZone: string | null | unde
   }
 };
 
-/**
- * The order takes a meeting point: its experience has an "I'll send it" stop
- * and the booking is live (paid or partly refunded, not cancelled). Same rule
- * as the server's send check and reminder sweep.
- */
-export const orderTakesMeetingPoint = (
-  order: { status: string; cancelledAt: string | null },
-  hostSendsStopCount: number,
-): boolean =>
-  hostSendsStopCount > 0 &&
-  (order.status === "paid" || order.status === "refunded_partial") &&
-  order.cancelledAt === null;
-
-/** "Needs meeting point" pill: takes one, and none has been sent yet. */
-export const orderNeedsMeetingPoint = (
-  order: { status: string; cancelledAt: string | null; meetingPoint?: unknown },
-  hostSendsStopCount: number,
-): boolean =>
-  orderTakesMeetingPoint(order, hostSendsStopCount) &&
-  (order.meetingPoint === null || order.meetingPoint === undefined);

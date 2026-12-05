@@ -22,17 +22,19 @@ import { Platform } from "react-native";
 import type { ResolvedTheme } from "@mingla/offering-rendering";
 import { buildMapsDeepLink } from "@mingla/offering-rendering/mapsDeepLink";
 import {
-  bookedStopView,
   EXPERIENCE_HOST_SENDS_MEETING_POINT,
+  stopLabelForIndex,
+} from "@mingla/offering-rendering/experienceStopAddress";
+import {
   EXPERIENCE_MEETING_POINT_NOT_SENT,
+  bookedStopView,
   meetingPointContactPath,
   meetingPointContactSubject,
   meetingPointMailto,
   meetingPointTel,
   parseBookedExperienceStops,
-  stopLabelForIndex,
   type BookedExperienceStops,
-} from "@mingla/offering-rendering/experienceStopAddress";
+} from "@mingla/offering-rendering/experienceBookedStops";
 
 import { radius as radiusTokens, space } from "../../constants/designSystem";
 import { checkoutStyles, color } from "./checkoutTheme";

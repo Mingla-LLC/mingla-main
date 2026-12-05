@@ -72,11 +72,9 @@ const mockAlert = jest.fn();
 (RN.Alert as unknown as { alert: jest.Mock }).alert = mockAlert;
 
 import { ExperienceStopsCard } from "../ExperienceStopsCard";
-import {
-  EXPERIENCE_HOST_SENDS_MEETING_POINT,
-  EXPERIENCE_MEETING_POINT_NOT_SENT,
-  parseBookedExperienceStops,
-} from "@mingla/offering-rendering/experienceStopAddress";
+import { EXPERIENCE_HOST_SENDS_MEETING_POINT } from "@mingla/offering-rendering/experienceStopAddress";
+import { EXPERIENCE_MEETING_POINT_NOT_SENT } from "@mingla/offering-rendering/experienceBookedStops";
+import { parseBookedExperienceStops } from "@mingla/offering-rendering/experienceBookedStops";
 
 const booked = (mp: Record<string, unknown>) =>
   parseBookedExperienceStops({

@@ -23,16 +23,18 @@ import { useQuery } from "@tanstack/react-query";
 // DEEP specifiers: suites mock the offering barrel.
 import { resolveTheme } from "@mingla/offering-rendering/themeResolver";
 import {
-  bookedStopView,
   EXPERIENCE_HOST_SENDS_MEETING_POINT,
+  stopLabelForIndex,
+} from "@mingla/offering-rendering/experienceStopAddress";
+import {
   EXPERIENCE_MEETING_POINT_NOT_SENT,
+  bookedStopView,
   meetingPointContactPath,
   meetingPointMailto,
   meetingPointTel,
-  stopLabelForIndex,
   type BookedExperienceStop,
   type BookedExperienceStops,
-} from "@mingla/offering-rendering/experienceStopAddress";
+} from "@mingla/offering-rendering/experienceBookedStops";
 
 import { purchaseKeys } from "../../hooks/queryKeys";
 import { useBrandIdentity } from "../../hooks/useBrandEnquiries";

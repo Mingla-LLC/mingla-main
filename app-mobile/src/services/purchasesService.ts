@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import {
   parseBookedExperienceStops,
   type BookedExperienceStops,
-} from "@mingla/offering-rendering/experienceStopAddress";
+} from "@mingla/offering-rendering/experienceBookedStops";
 import type {
   PurchaseOrderSource,
   PurchaseRsvpSource,

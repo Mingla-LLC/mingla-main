@@ -49,9 +49,9 @@ import {
 } from "./experienceWizardTypes";
 import {
   DEFAULT_STOP_ADDRESS_VISIBILITY,
-  STOP_ADDRESS_CHOICES,
   type StopAddressVisibility,
 } from "@mingla/offering-rendering/experienceStopAddress";
+import { STOP_ADDRESS_CHOICES } from "@mingla/offering-rendering/experienceStopAddressChoices";
 
 const STOP_THUMB = 64;
 

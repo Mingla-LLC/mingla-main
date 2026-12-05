@@ -51,8 +51,11 @@ const mockStops: { data: Array<{ id: string; stopOrder: number; placeName: strin
 };
 const mockSendOne = jest.fn<(v: { orderId: string; text: string }) => Promise<unknown>>();
 const mockSendDate = jest.fn<(v: { localDate: string; text: string }) => Promise<unknown>>();
-jest.mock("../../../hooks/useMeetingPoint", () => ({
+jest.mock("../../../hooks/useMeetingPointStops", () => ({
+  ...(jest.requireActual("../../../hooks/useMeetingPointStops") as object),
   useHostSendsStops: () => ({ data: mockStops.data, status: mockStops.status, refetch: jest.fn() }),
+}));
+jest.mock("../../../hooks/useMeetingPoint", () => ({
   useSendMeetingPoint: () => ({ mutateAsync: mockSendOne, isPending: false }),
   useSendMeetingPointToDate: () => ({ mutateAsync: mockSendDate, isPending: false }),
 }));
@@ -93,9 +96,9 @@ import {
   MEETING_POINT_ERROR_COPY,
   MeetingPointError,
   meetingPointErrorCode,
-  orderNeedsMeetingPoint,
   sendMeetingPoint,
 } from "../../../services/meetingPointService";
+import { orderNeedsMeetingPoint } from "../../../hooks/useMeetingPointStops";
 import { meetingPointFromRow } from "../../../services/eventOrdersService";
 import { resolveBusinessNavTarget } from "../../../services/businessNotificationRouting";
 import { MeetingPointCard } from "../MeetingPointCard";

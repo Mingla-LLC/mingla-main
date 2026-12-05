@@ -33,11 +33,11 @@ import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Input } from "../../../../src/components/ui/Input";
 import { OrderListCard } from "../../../../src/components/orders/OrderListCard";
-import { useHostSendsStops } from "../../../../src/hooks/useMeetingPoint";
 import {
   orderNeedsMeetingPoint,
   orderTakesMeetingPoint,
-} from "../../../../src/services/meetingPointService";
+  useHostSendsStops,
+} from "../../../../src/hooks/useMeetingPointStops";
 
 type FilterKey = "all" | "paid" | "refunded" | "cancelled";
 

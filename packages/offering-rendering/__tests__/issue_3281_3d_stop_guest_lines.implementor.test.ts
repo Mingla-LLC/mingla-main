@@ -27,16 +27,18 @@ import {
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 import {
-  bookedStopView,
   EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK,
   EXPERIENCE_HOST_SENDS_MEETING_POINT,
-  EXPERIENCE_MEETING_POINT_NOT_SENT,
   experienceStopGuestLines,
+} from "../experienceStopAddress.ts";
+import {
+  EXPERIENCE_MEETING_POINT_NOT_SENT,
+  bookedStopView,
   meetingPointContactPath,
   meetingPointMailto,
   meetingPointTel,
   parseBookedExperienceStops,
-} from "../experienceStopAddress.ts";
+} from "../experienceBookedStops.ts";
 
 const read = async (rel: string): Promise<string> =>
   await Deno.readTextFile(new URL(rel, import.meta.url));
