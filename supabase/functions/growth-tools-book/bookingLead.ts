@@ -44,6 +44,8 @@ export interface BookingLeadInput {
   /** #4452: the form submission id only once it was validated (same email, ≤ 7 days). */
   formSubmissionId?: string | null;
   schedulerKey?: string;
+  /** #4743: the day-cap hold this booking replaces (the insert trigger deletes it). */
+  capHoldId?: string | null;
 }
 
 export interface BookingLeadRow {
@@ -80,6 +82,7 @@ export interface BookingLeadRow {
   consent_text?: string | null;
   consent_at?: string | null;
   scheduler_key?: string;
+  cap_hold_id?: string;
 }
 
 /** Only an https link is stored for the Meet and the calendar event. */
@@ -142,6 +145,9 @@ export function buildBookingLead(input: BookingLeadInput): BookingLeadRow {
     event_url: httpsOrNull(input.eventUrl),
     source: source === "" ? null : source,
     ...(input.schedulerKey ? { scheduler_key: input.schedulerKey } : {}),
+    // #4743: only when this request holds day capacity, which also means the
+    // column exists (booking_cap_hold ships in the same migration).
+    ...(input.capHoldId ? { cap_hold_id: input.capHoldId } : {}),
     // #4452: present only when the page sent them, so an old-shape booking row is unchanged.
     ...(input.extras
       ? {

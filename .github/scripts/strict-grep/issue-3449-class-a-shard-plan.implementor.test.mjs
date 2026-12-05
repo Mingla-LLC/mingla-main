@@ -165,9 +165,12 @@ const EXPECTED_PLAN = Object.freeze({
   // the reviewed tool from four class-a-shard-aggregate artifacts (this PR's
   // run 45483891659 and main 45442869898, 45429918736, 45414540026): shard 1
   // ran 626 s against the 600 s bound while shards 2 and 3 ran about 270 s.
-  executions: 1079,
-  loadsSeconds: [296.8, 296.9, 296.8],
-  counts: [33, 531, 515],
+  // [TEST-MOD-APPROVED #4736] Re-derived after #4736 registered the OTA
+  // critical-index floor module (scripts/ota/served-critical-index.mjs, self-test)
+  // and its test (plain) as batch:A, +2 executions. Read off the plan command as above.
+  executions: 1081,
+  loadsSeconds: [296.9, 296.9, 296.9],
+  counts: [34, 531, 516],
 });
 
 const tempDir = (label) =>

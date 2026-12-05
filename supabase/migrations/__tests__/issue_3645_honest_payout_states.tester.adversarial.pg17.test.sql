@@ -247,6 +247,10 @@ $t4$;
 DO $t5$
 DECLARE
   v_row jsonb;
+  -- [TEST-MOD-APPROVED #3645] 2026-12-04 (Seth approved fixing main's red):
+  -- this case hard-coded clears_at 2026-12-02T00:00Z. The release row is due
+  -- "now() - 2 days" and the host read goes late_on_us once now() passes
+  -- clears_at + 2 days, so the fixed date started failing on 2026-12-04.
   -- Stripe's available_on is a UTC-midnight epoch. Five days ahead keeps the
   -- hold inside its clear+2d window whatever day the suite runs; in this LA
   -- session that midnight reads as the previous local afternoon.

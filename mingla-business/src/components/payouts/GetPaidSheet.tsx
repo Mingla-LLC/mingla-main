@@ -89,6 +89,7 @@ export const GetPaidSheet: React.FC<GetPaidSheetProps> = ({
   const changeView = bankCountryChangeView(changeQuery.data);
   const countryLocked = changeView === "locked";
   const option = payoutCountryOption(country);
+  // orch-strict-grep-allow stripe-country-out-of-scope — Nigeria is the Paystack rail, deliberately outside the Stripe allowlist.
   const isNg = facts?.provider === "paystack" || country === "NG";
 
   const [step, setStep] = useState<GetPaidStep>(startAt);

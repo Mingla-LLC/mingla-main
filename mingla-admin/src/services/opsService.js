@@ -147,6 +147,13 @@ export const fetchCalendar = (from, to, today) =>
 // [from, to) instants, read beside ops_calendar (which it does not change).
 export const fetchCalendarCalls = (fromIso, toIso, showTest) =>
   call(() => supabase.rpc("admin_calendar_calls", { p_from: fromIso, p_to: toIso, p_show_test: !!showTest }));
+// #4743: a person who can see booked calls picks up a Host demo no one has, or
+// hands it to a teammate (null lets it go). expectedAssignedAt is the
+// assigned_at string the panel read, passed back untouched (never through
+// new Date(), which would drop microseconds and refuse every hand-on).
+export const pickUpDemo = (callId) => call(() => supabase.rpc("admin_demo_pick_up", { p_call_id: callId }));
+export const handDemoTo = (callId, teammate, expectedAssignedAt) =>
+  call(() => supabase.rpc("admin_demo_hand_to", { p_call_id: callId, p_teammate: teammate || null, p_expected_assigned_at: expectedAssignedAt || null }));
 // #4571 W5 (the Week view): a host or creator card's next phone follow-up, and the
 // open Work cards due, for the same days. Both take at most 100 days.
 export const fetchCalendarCallbacks = (from, to) =>

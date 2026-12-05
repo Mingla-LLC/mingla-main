@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4743",
+  "suite": {
+    "id": "issue-4743-admin-demo-pickup",
+    "class": "admin-node20-install",
+    "originPaths": [
+      "mingla-admin/src/**",
+      "supabase/migrations/20290101134743_issue_4743_demo_cap_and_pickup.sql"
+    ],
+    "steps": [
+      {
+        "name": "Admin Calendar: who takes a booked Host demo, Pick up and Hand to",
+        "cwd": "mingla-admin",
+        "run": "node --test src/pages/__tests__/issue4743_demo_pickup.implementor.test.js",
+        "commandId": "assert:issue-4743-admin-demo-pickup:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test src/pages/__tests__/issue4743_demo_pickup.implementor.test.js"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4743",
+    "runtime": {
+      "name": "node",
+      "version": "20"
+    },
+    "setupProfile": "admin-node20-install",
+    "cwd": "mingla-admin",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-admin/src/pages/__tests__/issue4743_demo_pickup.implementor.test.js"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: admin-node20-install",
+    "timingSeconds": {
+      "p50": 3,
+      "p95": 8,
+      "evidence": "Local targeted run 2026-12-04"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 60
+  }
+}
