@@ -264,7 +264,8 @@ describe("#4596/#3493 named one-time entries, as the movement gate reads them", 
 
   test("one table: #4601, #4600 and the #4610 deadlock bridge are frozen, capped and dated", () => {
     // [TEST-MOD-APPROVED #4736] Seth approved a one-time 12,500 B allowance for #4772 on 2026-12-04.
-    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 7); // #4596, #4490, #3493, #4677, #3281 (#4738), then #4736 (#4772 and its bridge #4775)
+    // [TEST-MOD-APPROVED #4736] 2026-12-05: #4772's cap raised to 14,000 B and bridge #4777 added (Seth).
+    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 8); // #4596, #4490, #3493, #4677, #3281 (#4738), then #4736 (#4772, bridges #4775 and #4777)
     const [only] = ONE_TIME_PR_ALLOWANCE;
     assert.deepEqual(
       { issue: only.issue, pr: only.pr, headRef: only.headRef, common: only.common, expiresAfter: only.expiresAfter, approvedBy: only.approvedBy },
