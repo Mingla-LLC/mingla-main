@@ -165,7 +165,8 @@ BEGIN
   v_cap := CASE WHEN s.availability ? 'daily_cap_minutes' THEN (s.availability->>'daily_cap_minutes')::integer END;
   IF v_cap IS NULL THEN RETURN jsonb_build_object('ok', true, 'capped', false); END IF;
   v_day := (p_call_at AT TIME ZONE s.time_zone)::date;
-  PERFORM pg_advisory_xact_lock(hashtextextended('booking_cap:' || s.key || ':' || v_day::text, 0));
+  -- to_char, not ::text: the key must not depend on the session's DateStyle.
+  PERFORM pg_advisory_xact_lock(hashtextextended('booking_cap:' || s.key || ':' || to_char(v_day, 'YYYY-MM-DD'), 0));
   DELETE FROM public.booking_day_holds h WHERE h.created_at < clock_timestamp() - interval '1 hour';
   -- The same hold asked for twice (a retry) is already counted: answer ok.
   IF EXISTS (SELECT 1 FROM public.booking_day_holds h WHERE h.id = p_hold_id) THEN
@@ -200,7 +201,7 @@ GRANT EXECUTE ON FUNCTION public.booking_cap_release(uuid) TO service_role;
 
 CREATE FUNCTION public.booking_day_minutes(p_scheduler_key text, p_from timestamptz, p_to timestamptz)
 RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE s public.booking_scheduler_profiles; v_out jsonb;
 BEGIN
@@ -257,29 +258,37 @@ GRANT EXECUTE ON FUNCTION public.issue_4743_demo_done_means(text, text) TO servi
 
 -- New owners and watchers for a demo card: the assignee (or Kunle) first,
 -- the previous system owner off, anyone added by hand kept, the owner never
--- a watcher, and at least one watcher (Seth, else Kunle).
+-- a watcher, and the system watcher (Seth, or Kunle when Seth owns the card)
+-- always there. A card that would need more than 10 owners or watchers is
+-- refused, never trimmed: trimming would drop someone added by hand.
 CREATE FUNCTION public.issue_4743_demo_people(
   p_owners text[], p_watchers text[], p_old_owner text, p_new_owner text,
   OUT owners text[], OUT watchers text[])
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp
 AS $$
+DECLARE v_sys text;
 BEGIN
   owners := ARRAY[p_new_owner] || ARRAY(
     SELECT x FROM unnest(COALESCE(p_owners, ARRAY[]::text[])) WITH ORDINALITY AS o(x, n)
      WHERE x IS DISTINCT FROM p_new_owner AND x IS DISTINCT FROM p_old_owner ORDER BY n);
-  owners := owners[1:10];
   watchers := ARRAY(
     SELECT x FROM unnest(COALESCE(p_watchers, ARRAY[]::text[])) WITH ORDINALITY AS w(x, n)
      WHERE NOT x = ANY (owners) ORDER BY n);
-  IF cardinality(watchers) = 0 THEN
-    watchers := ARRAY[CASE WHEN 'seth@usemingla.com' = ANY (owners) THEN 'kunle@usemingla.com' ELSE 'seth@usemingla.com' END];
-    IF watchers[1] = ANY (owners) THEN
-      -- Seth and Kunle both own the card: the second owner watches instead.
+  v_sys := CASE WHEN 'seth@usemingla.com' = ANY (owners) THEN 'kunle@usemingla.com' ELSE 'seth@usemingla.com' END;
+  IF v_sys = ANY (owners) THEN
+    -- Seth and Kunle both own the card: with no one watching, the second
+    -- owner watches instead.
+    IF cardinality(watchers) = 0 THEN
       watchers := ARRAY[owners[2]];
       owners := array_remove(owners, owners[2]);
     END IF;
+  ELSIF NOT v_sys = ANY (watchers) THEN
+    watchers := watchers || v_sys;
   END IF;
-  watchers := watchers[1:10];
+  IF cardinality(owners) > 10 OR cardinality(watchers) > 10 THEN
+    RAISE EXCEPTION 'too_many_people: This call''s Work card already has 10 owners or watchers. Remove someone on the Work board, then try again.'
+      USING ERRCODE = '22023';
+  END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.issue_4743_demo_people(text[], text[], text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4743_demo_people(text[], text[], text, text) TO service_role;
@@ -418,12 +427,17 @@ CREATE FUNCTION public.issue_4743_assign(b public.book_call_leads, p_to text, p_
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE v_at timestamptz := clock_timestamp(); v_cards integer;
+DECLARE v_at timestamptz := clock_timestamp(); v_cards integer; v_old text;
 BEGIN
+  -- Lock the row here too (the callers already hold it, so this costs
+  -- nothing), and take the previous assignee from the locked row, not from
+  -- the caller's copy.
+  SELECT k.assigned_to INTO v_old FROM public.book_call_leads k WHERE k.id = b.id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'not_found: That call is not in the calendar any more.' USING ERRCODE = 'P0002'; END IF;
   UPDATE public.book_call_leads k SET assigned_to = p_to, assigned_at = v_at, assigned_by = p_actor WHERE k.id = b.id;
   PERFORM public.crm_audit(p_actor, 'demo.assign', 'book_call_lead', b.id::text,
-    jsonb_build_object('how', p_how, 'from', b.assigned_to, 'to', p_to, 'call_at', b.call_at));
-  v_cards := public.issue_4743_booking_cards_follow(b.id, b.assigned_to, p_actor);
+    jsonb_build_object('how', p_how, 'from', v_old, 'to', p_to, 'call_at', b.call_at));
+  v_cards := public.issue_4743_booking_cards_follow(b.id, v_old, p_actor);
   RETURN jsonb_build_object('ok', true, 'id', b.id,
     'assigned_name', CASE WHEN p_to IS NULL THEN NULL ELSE public.ops_name(p_to) END,
     'assigned_to_me', p_to IS NOT DISTINCT FROM p_actor AND p_to IS NOT NULL,
@@ -441,6 +455,9 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'not_found: That call is not in the calendar any more.' USING ERRCODE = 'P0002'; END IF;
   IF b.status NOT IN ('booked', 'moved') THEN
     RAISE EXCEPTION 'not_active: This demo was cancelled or declined.' USING ERRCODE = '22023';
+  END IF;
+  IF b.audience IS DISTINCT FROM 'host' THEN
+    RAISE EXCEPTION 'not_a_demo: Only a Host demo has someone who takes it.' USING ERRCODE = '22023';
   END IF;
   IF b.assigned_to = v_me THEN
     RETURN jsonb_build_object('ok', true, 'id', b.id, 'already_yours', true, 'assigned_name', public.ops_name(v_me),
@@ -467,6 +484,9 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'not_found: That call is not in the calendar any more.' USING ERRCODE = 'P0002'; END IF;
   IF b.status NOT IN ('booked', 'moved') THEN
     RAISE EXCEPTION 'not_active: This demo was cancelled or declined.' USING ERRCODE = '22023';
+  END IF;
+  IF b.audience IS DISTINCT FROM 'host' THEN
+    RAISE EXCEPTION 'not_a_demo: Only a Host demo has someone who takes it.' USING ERRCODE = '22023';
   END IF;
   IF b.assigned_at IS DISTINCT FROM p_expected_assigned_at THEN
     RAISE EXCEPTION 'changed_since: Someone changed who takes this call. Reload and try again.'

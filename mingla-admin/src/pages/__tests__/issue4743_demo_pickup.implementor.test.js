@@ -152,10 +152,10 @@ describe("#4743 DP-2 the server's real refusal texts", () => {
   // migration itself, goes through the same parse the service uses and comes
   // back as the person-facing sentence (a % becomes a teammate's name).
   const sql = read("../../../../supabase/migrations/20290101134743_issue_4743_demo_cap_and_pickup.sql");
-  const body = sql.slice(sql.indexOf("CREATE FUNCTION public.issue_4743_actor()"), sql.indexOf("REVOKE ALL ON FUNCTION public.admin_demo_hand_to("));
+  const body = sql.slice(sql.indexOf("CREATE FUNCTION public.issue_4743_demo_people("), sql.indexOf("REVOKE ALL ON FUNCTION public.admin_demo_hand_to("));
   const raised = [...body.matchAll(/RAISE EXCEPTION '([a-z_]+): ([^']+)'/g)].map((m) => ({ token: m[1], text: m[2].replace(/%/g, "Kemi") }));
   it("finds the demo refusals in the migration", () => {
-    assert.deepEqual([...new Set(raised.map((r) => r.token))].sort(), ["cannot_see_calls", "changed_since", "needs_a_person", "not_a_teammate", "not_active", "not_found", "taken"]);
+    assert.deepEqual([...new Set(raised.map((r) => r.token))].sort(), ["cannot_see_calls", "changed_since", "needs_a_person", "not_a_demo", "not_a_teammate", "not_active", "not_found", "taken", "too_many_people"]);
   });
   for (const r of raised) {
     it(`${r.token}: "${r.text}" reaches the screen as written`, () => {

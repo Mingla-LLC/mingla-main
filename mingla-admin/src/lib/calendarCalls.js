@@ -184,7 +184,7 @@ function demoTaker(call) {
 
 // #4743: refusals from admin_demo_pick_up / admin_demo_hand_to whose server
 // words are written for the person on screen ("Ade is taking this call.").
-const DEMO_REFUSALS = new Set(["taken", "changed_since", "not_active", "not_found", "not_a_teammate", "cannot_see_calls", "needs_a_person"]);
+const DEMO_REFUSALS = new Set(["taken", "changed_since", "not_active", "not_a_demo", "not_found", "not_a_teammate", "cannot_see_calls", "needs_a_person", "too_many_people"]);
 
 /** The server's own words for a demo refusal, or null (the screen words it). */
 export function demoRefusalWords(error) {

@@ -45,6 +45,10 @@ DECLARE
 BEGIN
   PERFORM dblink_connect('i4743_a', v_conn);
   PERFORM dblink_connect('i4743_b', v_conn);
+  -- The two bookers' sessions format dates differently: the day lock must
+  -- still be the same lock (its key never depends on DateStyle).
+  PERFORM dblink_exec('i4743_a', $q$SET datestyle = 'ISO, MDY'$q$);
+  PERFORM dblink_exec('i4743_b', $q$SET datestyle = 'SQL, DMY'$q$);
   -- Session A holds, then keeps its transaction (and the day lock) open for a second.
   PERFORM dblink_send_query('i4743_a', $q$
     SELECT (public.booking_cap_hold('race-4743-cap', '2031-06-03 15:00-04', '47439000-0000-4000-a000-00000000000a')->>'ok')

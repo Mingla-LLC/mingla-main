@@ -35,6 +35,11 @@
 --   CONNECTOR list_calendar's booked and moved Host demos carry assigned (a
 --             name or Needs someone); Creator and Local calls and cancelled or
 --             declined demos carry none.
+--   AUDIENCE  Creator and Local calls cannot be picked up or handed on.
+--   PEOPLE    the system watcher is always kept; more than 10 owners or
+--             watchers is refused, never trimmed.
+--   VOLATILE  the day read, day count and hold are VOLATILE.
+--   ASSIGN    the previous taker comes from the locked row.
 --   STAMP     Hand to with the assigned_at string Admin reads from
 --             admin_calendar_calls; a display name resolves, an ambiguous one
 --             is not a teammate.
@@ -620,6 +625,78 @@ begin
     perform pg_temp.chk('CARDS', 'the card-people rule holds with Kunle and Seth both owning', sqlerrm, 'ok');
   end;
   set constraints all deferred;
+end;
+$t$;
+
+-- ───────────────────────────── REVIEW (PR #4771) ─────────────────────────────
+-- Host demos only; people never trimmed; the system watcher kept; the day
+-- read is VOLATILE; the assign step trusts the locked row, not its caller.
+do $t$
+declare v text; v_cr uuid; v_lo uuid; v_b uuid; r record; v_err text; v_row public.book_call_leads;
+  v_tao text := 'tao.d4743@test.local'; v_kemi text := 'kemi.d4743@test.local';
+  v_seth text := 'seth@usemingla.com'; v_kunle text := 'kunle@usemingla.com';
+  v_ten text[] := array(select format('hand%s.d4743@test.local', g) from generate_series(1, 10) g);
+begin
+  insert into public.book_call_leads (booking_key, audience, name, email, city, creator_makes, call_at, social_platform, social_url,
+                                      booker_time_zone, scheduler_key, status)
+  values ('slot:d4743-rv_cr', 'creator', 'Creator Review', 'rv_cr@private-mail.ng', 'Lagos', 'video',
+          now() + interval '3 days', 'instagram', 'https://instagram.com/rv_cr', 'Africa/Lagos', 'creator-call', 'booked')
+  returning id into v_cr;
+  insert into public.book_call_leads (booking_key, audience, name, email, city, first_place, call_at, social_platform, social_url,
+                                      booker_time_zone, scheduler_key, status)
+  values ('slot:d4743-rv_lo', 'local', 'Local Review', 'rv_lo@private-mail.ng', 'Lagos', 'Terra Kulture',
+          now() + interval '3 days 1 hour', 'instagram', 'https://instagram.com/rv_lo', 'Africa/Lagos', 'local-call', 'booked')
+  returning id into v_lo;
+  perform pg_temp.lk('AUDIENCE', 'a Creator call cannot be picked up',
+    pg_temp.person('tao', format('select public.admin_demo_pick_up(%L)::text', v_cr)), 'ERR:22023:not_a_demo%');
+  perform pg_temp.lk('AUDIENCE', 'a Local call cannot be picked up',
+    pg_temp.person('tao', format('select public.admin_demo_pick_up(%L)::text', v_lo)), 'ERR:22023:not_a_demo%');
+  perform pg_temp.lk('AUDIENCE', 'a Creator call cannot be handed on',
+    pg_temp.person('tao', format('select public.admin_demo_hand_to(%L, %L, null)::text', v_cr, v_kemi)), 'ERR:22023:not_a_demo%');
+  perform pg_temp.lk('AUDIENCE', 'a Local call cannot be handed on',
+    pg_temp.person('tao', format('select public.admin_demo_hand_to(%L, %L, null)::text', v_lo, v_kemi)), 'ERR:22023:not_a_demo%');
+  perform pg_temp.chk('AUDIENCE', 'neither call has anyone taking it',
+    (select count(*)::text from public.book_call_leads where id in (v_cr, v_lo) and assigned_to is not null), '0');
+
+  -- Seth picks up a call Kunle held by default, with Kemi added by hand.
+  select * into r from public.issue_4743_demo_people(array[v_kunle], array[v_seth, v_kemi], v_kunle, v_seth);
+  perform pg_temp.chk('PEOPLE', 'Seth picks up: Seth owns, Kemi keeps watching, Kunle watches for Seth',
+    array_to_string(r.owners, ',') || ' / ' || array_to_string(r.watchers, ','), v_seth || ' / ' || v_kemi || ',' || v_kunle);
+  select * into r from public.issue_4743_demo_people(array[v_seth], array[v_kemi, v_kunle], v_seth, v_tao);
+  perform pg_temp.chk('PEOPLE', 'Seth hands on to Tao: Seth watches again, the others are kept',
+    array_to_string(r.owners, ',') || ' / ' || array_to_string(r.watchers, ','), v_tao || ' / ' || v_kemi || ',' || v_kunle || ',' || v_seth);
+  select * into r from public.issue_4743_demo_people(array[v_tao], array[]::text[], v_tao, v_kemi);
+  perform pg_temp.chk('PEOPLE', 'no one watching: Seth is added',
+    array_to_string(r.owners, ',') || ' / ' || array_to_string(r.watchers, ','), v_kemi || ' / ' || v_seth);
+  begin
+    select * into r from public.issue_4743_demo_people(v_ten, array[v_seth], 'gone@x', v_tao);
+    v_err := 'no error: ' || cardinality(r.owners);
+  exception when others then v_err := sqlstate || ':' || sqlerrm;
+  end;
+  perform pg_temp.lk('PEOPLE', 'ten owners added by hand plus the new taker is refused, never trimmed', v_err, '22023:too_many_people:%');
+  begin
+    select * into r from public.issue_4743_demo_people(array[v_tao], v_ten, v_tao, v_kemi);
+    v_err := 'no error: ' || cardinality(r.watchers);
+  exception when others then v_err := sqlstate || ':' || sqlerrm;
+  end;
+  perform pg_temp.lk('PEOPLE', 'ten watchers added by hand plus Seth is refused, never trimmed', v_err, '22023:too_many_people:%');
+
+  perform pg_temp.chk('VOLATILE', 'the day read and the day count are VOLATILE (they read clock_timestamp)',
+    (select string_agg(p.proname || '=' || p.provolatile::text, ',' order by p.proname) from pg_proc p
+      where p.pronamespace = 'public'::regnamespace and p.proname in ('booking_day_minutes', 'issue_4743_day_minutes', 'booking_cap_hold')),
+    'booking_cap_hold=v,booking_day_minutes=v,issue_4743_day_minutes=v');
+
+  -- The assign step reads the previous taker from the locked row: a stale
+  -- copy that says Kemi still audits and hands over from Tao.
+  v_b := pg_temp.booking('rv_stale', now()::timestamp + interval '3 days 2 hours', 'booked', 'host-demo', 'Stale Copy');
+  v := pg_temp.person('tao', format('select public.admin_demo_pick_up(%L)::text', v_b));
+  if v like 'ERR:%' then raise exception 'pick-up failed: %', v; end if;
+  select * into v_row from public.book_call_leads k where k.id = v_b;
+  v_row.assigned_to := v_kemi;
+  perform public.issue_4743_assign(v_row, v_kemi, v_tao, 'hand_to');
+  perform pg_temp.chk('ASSIGN', 'a stale caller copy does not change who it was taken from',
+    (select metadata->>'from' from public.admin_audit_log where action = 'demo.assign' and target_id = v_b::text
+       and metadata->>'how' = 'hand_to'), v_tao);
 end;
 $t$;
 
