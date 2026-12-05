@@ -263,7 +263,8 @@ describe("#4596/#3493 named one-time entries, as the movement gate reads them", 
     assessCommonBaselineMovement(2_744_094, 2_744_094 + delta, entry ? { oneTimeCap: entry.common } : {});
 
   test("one table: #4601, #4600 and the #4610 deadlock bridge are frozen, capped and dated", () => {
-    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 5); // #4596, #4490, #3493, #4677, then #3281 (#4738)
+    // [TEST-MOD-APPROVED #4736] Seth approved a one-time 12,500 B allowance for #4772 on 2026-12-04.
+    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 6); // #4596, #4490, #3493, #4677, #3281 (#4738), then #4736 (#4772)
     const [only] = ONE_TIME_PR_ALLOWANCE;
     assert.deepEqual(
       { issue: only.issue, pr: only.pr, headRef: only.headRef, common: only.common, expiresAfter: only.expiresAfter, approvedBy: only.approvedBy },

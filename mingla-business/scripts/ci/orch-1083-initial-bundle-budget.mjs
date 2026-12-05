@@ -310,7 +310,8 @@ if (process.argv.includes("--self-test")) {
     const only = E[0] ?? {};
     checks.push(["one-time allowance: the general allowance is still 12,000 / 25,000",
       PR_DELTA_ALLOWANCE.common === 12_000 && PR_DELTA_ALLOWANCE.eager === 25_000]);
-    checks.push(["one-time allowance: the table holds exactly five entries (#4596, #4490, #3493, #4677, #3281)", E.length === 5]);
+    // 2026-12-04: sixth entry #4736 (PR #4772), Seth approved 12,500 B in chat.
+    checks.push(["one-time allowance: the table holds exactly six entries (#4596, #4490, #3493, #4677, #3281, #4736)", E.length === 6]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&
