@@ -65,22 +65,22 @@ on:
     - cron: "23 19 * * *"
     - cron: "37 * * * *"
   workflow_dispatch:
-    inputs:
-      mode:
-        description: "backup = take and verify a snapshot; freshness-check = watchdog only"
-        type: choice
-        default: backup
-        options:
-          - backup
-          - freshness-check
   pull_request:
     paths:
       - ".github/workflows/sites-backup-restore.yml"
       - "scripts/sites/**"
+      # #4607 — the contracts import the #2909 gate's recovery checks.
+      - "scripts/ci/main-health.mjs"
 
 permissions:
   contents: read
 
+# [WORKFLOW-MOD-APPROVED #4607] `workflow_dispatch` is input-free so a manual run
+# can certify recovery: the merge gate (#2909/#3458) accepts a dispatch as
+# recovery evidence only when the dispatch block is empty, because GitHub's runs
+# API does not say which inputs a dispatch used. A manual run is always a full
+# backup; the watchdog runs only on its `37 * * * *` schedule.
+#
 # [WORKFLOW-MOD-APPROVED #2241] PR contract runs cancel only an obsolete
 # generation of the same PR; schedule/dispatch production runs stay unique
 # and non-cancellable so backup/restore work cannot pending-displace.
@@ -130,6 +130,10 @@ jobs:
           scripts/sites/__tests__/issue_2829_goldens_arm64_job.test.mjs
           scripts/sites/__tests__/issue_2829_parity_capture_settle.test.mjs
           scripts/sites/__tests__/issue_2829_edge_host_gateway.test.mjs
+          scripts/sites/__tests__/issue_4607_backup_inventory_rules.test.mjs
+          scripts/sites/__tests__/issue_4607_backup_inventory_rules.tester.adversarial.test.mjs
+          scripts/sites/__tests__/issue_4607_dispatch_recovery.test.mjs
+          scripts/sites/__tests__/issue_4607_dispatch_recovery.tester.adversarial.test.mjs
 
   backup_restore:
     name: "Private backup and isolated restore"
@@ -146,8 +150,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
-      github.event.schedule != '37 * * * *' &&
-      github.event.inputs.mode != 'freshness-check'
+      github.event.schedule != '37 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: mingla-sites-production
@@ -358,7 +361,6 @@ jobs:
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
       github.event.schedule != '37 * * * *' &&
-      github.event.inputs.mode != 'freshness-check' &&
       needs.backup_restore.result != 'success' &&
       needs.backup_restore.outputs.recovery_deactivate != 'false'
     runs-on: ubuntu-latest
@@ -386,7 +388,6 @@ jobs:
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
       github.event.schedule != '37 * * * *' &&
-      github.event.inputs.mode != 'freshness-check' &&
       (needs.contracts.result != 'success' ||
       needs.backup_restore.result != 'success' ||
       needs.deactivate.result == 'failure')
@@ -435,7 +436,6 @@ jobs:
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
       github.event.schedule != '37 * * * *' &&
-      github.event.inputs.mode != 'freshness-check' &&
       needs.backup_restore.result == 'success'
     outputs:
       retention_outcome: ${{ steps.report.outputs.retention_outcome }}
@@ -519,7 +519,6 @@ jobs:
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
       github.event.schedule != '37 * * * *' &&
-      github.event.inputs.mode != 'freshness-check' &&
       (needs.retention.outputs.retention_outcome == 'failure' ||
       needs.retention.result == 'failure' ||
       needs.retention.result == 'cancelled')
@@ -560,7 +559,6 @@ jobs:
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
       github.event.schedule != '37 * * * *' &&
-      github.event.inputs.mode != 'freshness-check' &&
       needs.backup_restore.result == 'success'
     outputs:
       code: ${{ steps.report.outputs.code }}
@@ -624,7 +622,6 @@ jobs:
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
       github.event.schedule != '37 * * * *' &&
-      github.event.inputs.mode != 'freshness-check' &&
       needs.cms_migrations.result != 'skipped' &&
       needs.cms_migrations.outputs.code != 'CMS_MIGRATIONS_CURRENT'
     runs-on: ubuntu-latest
@@ -657,8 +654,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
-      (github.event.schedule == '37 * * * *' ||
-      github.event.inputs.mode == 'freshness-check')
+      github.event.schedule == '37 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

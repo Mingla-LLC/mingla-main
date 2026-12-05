@@ -382,7 +382,6 @@ test("#2830 T-2.1 retention runs only after a verified backup, in its own job", 
     "github.event_name != 'pull_request'",
     "github.ref == 'refs/heads/main'",
     `github.event.schedule != '${WATCHDOG_CRON}'`,
-    "github.event.inputs.mode != 'freshness-check'",
     "needs.backup_restore.result == 'success'",
   ]) assert.ok(condition.includes(clause), `retention if: carries ${clause}`);
   assert.match(retention.head, /^ {4}environment: mingla-sites-production$/m);
@@ -436,7 +435,6 @@ test("#2830 T-2.1 a failed sweep is still reported, by a job with no production 
     "github.event_name != 'pull_request'",
     "github.ref == 'refs/heads/main'",
     `github.event.schedule != '${WATCHDOG_CRON}'`,
-    "github.event.inputs.mode != 'freshness-check'",
     "needs.retention.outputs.retention_outcome == 'failure'",
   ]) assert.ok(alert.condition.includes(clause), `housekeeping_alert if: carries ${clause}`);
   assert.equal(/^ {4}environment:/m.test(alert.head), false, "the alert job holds no environment");
@@ -676,12 +674,11 @@ test("#2830 a classified non-readiness backup failure still holds the pilot up (
   assert.equal(results.retention.result, "skipped");
 });
 
-test("#2830 the watchdog cron, a freshness dispatch and a pull request start no sweep and no alert", () => {
+test("#2830 the watchdog cron, a pull request and an off-main dispatch start no sweep and no alert", () => {
   const events = [
     { event_name: "schedule", ref: "refs/heads/main", event: { schedule: WATCHDOG_CRON } },
-    { event_name: "workflow_dispatch", ref: "refs/heads/main", event: { inputs: { mode: "freshness-check" } } },
     { event_name: "pull_request", ref: "refs/pull/1/merge", event: {} },
-    { event_name: "workflow_dispatch", ref: "refs/heads/some-branch", event: { inputs: { mode: "backup" } } },
+    { event_name: "workflow_dispatch", ref: "refs/heads/some-branch", event: {} },
   ];
   for (const github of events) {
     const { results } = simulate(jobs, github, (name) =>
@@ -695,7 +692,7 @@ test("#2830 the watchdog cron, a freshness dispatch and a pull request start no 
   // A manual backup dispatch on main does run the sweep.
   const manual = simulate(
     jobs,
-    { event_name: "workflow_dispatch", ref: "refs/heads/main", event: { inputs: { mode: "backup" } } },
+    { event_name: "workflow_dispatch", ref: "refs/heads/main", event: {} },
     () => ({}),
   );
   assert.equal(manual.results.retention.result, "success");

@@ -19,6 +19,7 @@ import { collectMediaIds } from "../lib/mediaFields";
 import { assertHeroVideoLengths } from "../lib/videoRules";
 import { findAllTenantPages } from "../lib/tenantPages";
 import { pageTreePaths, relationId, treePageOf, type TreeProblem } from "../lib/pageTree";
+import { lockPageTree } from "../lib/pageTreeLock";
 import {
   MAX_BLOCKS_PER_PAGE,
   MAX_PAGE_TITLE_LENGTH,
@@ -43,6 +44,11 @@ const enforcePage: CollectionBeforeChangeHook = async ({
   req,
 }) => {
   const tenantId = requestTenant(req);
+  // #4607 I-SITES-PAGE-TREE-SERIALIZED (declared in
+  // lib/pageTreeLock.issue4607.test.ts) — this site's page-tree lock is
+  // taken FIRST, on this request's own transaction, before the revision
+  // check and before the tree read below, and held until it commits.
+  await lockPageTree(req, tenantId);
   if (
     operation === "update" &&
     Number(data.revision) !== Number(originalDoc?.revision)
@@ -51,6 +57,10 @@ const enforcePage: CollectionBeforeChangeHook = async ({
   const merged = { ...(originalDoc ?? {}), ...data } as Record<string, unknown>;
   const slug = typeof merged.slug === "string" ? merged.slug.trim() : "";
   const kind = merged.kind === "collection_index" ? "collection_index" : "standard";
+  // #4607 — this tree read MUST stay after lockPageTree and MUST pass `req`
+  // (same transaction): under READ COMMITTED it then sees every page a writer
+  // that held the lock before us committed. Moving it above the lock, or onto
+  // another connection, reopens the duplicate-address race.
   const others = (await findAllTenantPages(req, tenantId, {
     overrideAccess: req.context?.minglaSignedCore === true,
   })).filter((page) => !originalDoc?.id || String(page.id) !== String(originalDoc.id));
@@ -68,11 +78,16 @@ const enforcePage: CollectionBeforeChangeHook = async ({
   if (!tree.ok) {
     // A field-level refusal Studio shows beside the field (HTTP 400), in
     // plain words, instead of a bare 500.
-    throw new ValidationError({
+    const refusal = new ValidationError({
       collection: "pages",
       errors: [TREE_PROBLEM_COPY[tree.problem]],
       req,
     });
+    // #4607 §3.4 — the rule that refused (a fixed code, never a value), for
+    // the compose refusal log. Payload's `cause` mirrors `data`; it is not
+    // sent to clients, so the response body is unchanged.
+    refusal.cause = { ...(refusal.cause as object | undefined), tree_problem: tree.problem };
+    throw refusal;
   }
   const blocks = Array.isArray(data.blocks) ? data.blocks : originalDoc?.blocks ?? [];
   for (const raw of blocks) {
@@ -118,6 +133,10 @@ const TREE_PROBLEM_COPY: Record<TreeProblem, { path: string; message: string }> 
  * pages under it (its children would lose their address).
  */
 const protectPage: CollectionBeforeDeleteHook = async ({ id, req }) => {
+  // #4607 I-SITES-PAGE-TREE-SERIALIZED — locked before any read, so a delete
+  // can't race a child being added under this page.
+  const tenantId = requestTenant(req);
+  await lockPageTree(req, tenantId);
   const page = await req.payload.findByID({
     collection: "pages",
     id,
@@ -126,7 +145,7 @@ const protectPage: CollectionBeforeDeleteHook = async ({ id, req }) => {
     depth: 0,
   });
   if (!page.slug) throw new Error("INVALID_STATE");
-  const children = await findAllTenantPages(req, requestTenant(req), {
+  const children = await findAllTenantPages(req, tenantId, {
     where: { parent: { equals: id } },
   });
   if (children.length > 0) throw new Error("INVALID_STATE");

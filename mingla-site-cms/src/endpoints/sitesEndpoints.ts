@@ -150,6 +150,8 @@ export const SAFE_FAILURE_COPY: Readonly<Record<string, { message: string; retry
   OUTBOUND_ACTION_LINK: { message: OUTBOUND_ACTION_LINK_MESSAGE, retryable: false },
   BOOKING_LINK_UNVERIFIED: { message: BOOKING_LINK_UNVERIFIED_MESSAGE, retryable: true },
   UNREVIEWED_SECTIONS: { message: UNREVIEWED_SECTIONS_MESSAGE, retryable: false },
+  // #4607 — a page save waited out the page-tree lock (Host copy: brandSitesService OPERATION_IN_PROGRESS).
+  OPERATION_IN_PROGRESS: { message: "Another website change is still running.", retryable: true },
   SERVICE_TEMPORARILY_UNAVAILABLE: { message: GENERIC_FAILURE_MESSAGE, retryable: true },
 };
 
@@ -218,6 +220,8 @@ function safeFailure(error: unknown, returnUrl?: string) {
       "MEDIA_IN_USE_LIVE",
       // #4572 item 1 — a missing record is its own refusal, not an outage.
       "NOT_FOUND",
+      // #4607 — a page save waited out the page-tree lock.
+      "OPERATION_IN_PROGRESS",
     ].includes(error.message)
       ? error.message
       : "SERVICE_TEMPORARILY_UNAVAILABLE";
