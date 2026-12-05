@@ -606,7 +606,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4734 support hand-off and send keys: merged origin/main 1ecd39c3ff (#3729); moved the migration to 20290101124734 (strictly after #4736 20290101114736) and listed it after #4736 in every lane; kept its two pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
 // #4607 venue sites: listed 20290101134607 after #4734 20290101124734 in every lane that lists every migration (1857, 1931, 2117) and its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4743 demo cap and pick-up (merged origin/main with #4607): listed 20290101134743 after #4607 20290101134607 in the #1857, #1931 and #2117 lanes; added its two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped it by exact filename in both filtered replays (it re-creates #4640 functions those replays skip); re-sealed.
-export const BOOTSTRAP_SHA256 = "95a4dea1abbed6a5a56f8dcc23404b5213b77f2879822d0fa481399e9dc9f3ca";
+// #3281 3d/3e stop address choice and meeting point: listed 20290102003281 and 20290102013281 after #4743 20290101134743 in the #1857, #1931 and #2117 lanes; added their two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped both by exact filename in both filtered replays (md5-guarded patches of bodies those replays skip); re-sealed.
+export const BOOTSTRAP_SHA256 = "5880e7d98f9437819a3bfa4b0b9d7a1e3de028f0caa3b16e94c49faec0b06e2d";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

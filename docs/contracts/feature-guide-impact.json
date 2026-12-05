@@ -7656,7 +7656,9 @@
         "mingla-business/src/components/experience/ExperienceCreatorWizard.tsx",
         "mingla-business/src/components/experience/experienceWizardTypes.ts",
         "packages/offering-rendering/ExperienceOfferingBody.tsx",
-        "supabase/migrations/20281228023281_issue_3281_experience_publish_area_line.sql"
+        "supabase/migrations/20281228023281_issue_3281_experience_publish_area_line.sql",
+        "supabase/migrations/20290102003281_issue_3281_stop_address_choice.sql",
+        "supabase/migrations/20290102013281_issue_3281_meeting_point.sql"
       ]
     }
   ]
