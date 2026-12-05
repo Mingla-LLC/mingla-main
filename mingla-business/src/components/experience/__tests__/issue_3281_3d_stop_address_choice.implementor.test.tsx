@@ -9,6 +9,7 @@
  *            single mode sends Stop 1's choice for every stop; a draft from an
  *            older build (no choice) sends no key, so the server keeps it.
  *   ROUNDTRIP the Host detail read maps address_visibility back (live edit).
+ *   COPY     stop_address_visibility_invalid has plain wizard words (rework).
  *
  * FAILS-ON-REVERT: delete the <StopAddressChoiceRows …/> render in
  * ExperienceStopCard (DEFAULT, PICK red), the "Address choice follows Stop 1"
@@ -166,5 +167,21 @@ describe("#3281 3d — Host round trip", () => {
     expect(detail).toContain("parseStopAddressVisibility(");
     const edit = read("../../../../app/experience/[id]/edit.tsx");
     expect(edit).toContain("addressVisibility: s.addressVisibility");
+  });
+
+  test("COPY: a refused address choice reads as plain words, not the generic error", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("node:fs") as typeof import("node:fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("node:path") as typeof import("node:path");
+    const wizard = fs.readFileSync(path.resolve(__dirname, "../ExperienceCreatorWizard.tsx"), "utf8");
+    const map = wizard.slice(wizard.indexOf("const RPC_ERROR_COPY"), wizard.indexOf("};", wizard.indexOf("const RPC_ERROR_COPY")));
+    expect(map).toMatch(/stop_address_visibility_invalid:\s*"Choose who sees each stop's address[^"]*"/);
+    // The server raises exactly that code.
+    const migration = fs.readFileSync(
+      path.resolve(__dirname, "../../../../../supabase/migrations/20290102003281_issue_3281_stop_address_choice.sql"),
+      "utf8",
+    );
+    expect(migration).toContain("RAISE EXCEPTION 'stop_address_visibility_invalid'");
   });
 });

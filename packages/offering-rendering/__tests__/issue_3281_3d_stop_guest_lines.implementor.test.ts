@@ -118,6 +118,10 @@ Deno.test("#3281 3e CONTACT: never a dead tap", () => {
   assertEquals(meetingPointContactPath({ takesMessages: false, email: "a@b.co", phone: "+234 1" }), "email");
   assertEquals(meetingPointContactPath({ takesMessages: false, email: " ", phone: "+234 803 555 0100" }), "phone");
   assertEquals(meetingPointContactPath({ takesMessages: false, email: null, phone: null }), "support");
+  // Rework (tester P3-4): a value that cannot form a link falls through.
+  assertEquals(meetingPointContactPath({ takesMessages: false, email: "hello at harmattan", phone: "+234 803 555 0100" }), "phone");
+  assertEquals(meetingPointContactPath({ takesMessages: false, email: "hello at harmattan", phone: "call me" }), "support");
+  assertEquals(meetingPointContactPath({ takesMessages: false, email: null, phone: "ext" }), "support");
   assertEquals(meetingPointMailto("hello@harmattanclub.ng", "About my booking"), "mailto:hello@harmattanclub.ng?subject=About%20my%20booking");
   assertEquals(meetingPointMailto("not an email", "x"), null);
   assertEquals(meetingPointTel("+234 803 555 0100"), "tel:+2348035550100");

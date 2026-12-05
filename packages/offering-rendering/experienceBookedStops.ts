@@ -147,8 +147,12 @@ export const meetingPointContactPath = (input: {
   phone: string | null | undefined;
 }): MeetingPointContactPath => {
   if (input.takesMessages) return "enquiry";
-  if (text(input.email) !== null) return "email";
-  if (text(input.phone) !== null) return "phone";
+  // A value that cannot form a mailto: / tel: link falls through to the next
+  // path (a malformed brand email goes to the phone, then to Mingla support).
+  const email = text(input.email);
+  if (email !== null && meetingPointMailto(email, "") !== null) return "email";
+  const phone = text(input.phone);
+  if (phone !== null && meetingPointTel(phone) !== null) return "phone";
   return "support";
 };
 
