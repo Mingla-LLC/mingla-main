@@ -112,7 +112,7 @@ describe("#4607 SC-9 — the photo import answers inside Core's 15 s", () => {
 
     await settle(tasks[0]!());
     expect(reads).toEqual(SEVENTEEN.map((source) => source.path));
-    expect(store.nonces).toEqual([]);
+    expect(store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled"))).toEqual([]);
   });
 
   it("a short library finishes inside the slice: pending false, the claim given back, nothing scheduled", async () => {
@@ -120,7 +120,7 @@ describe("#4607 SC-9 — the photo import answers inside Core's 15 s", () => {
     const { json } = await bringIn(store, SEVENTEEN.slice(0, 3));
     expect(json.data).toEqual({ imported: 3, offered: 3, pending: false });
     expect(tasks).toEqual([]);
-    expect(store.nonces).toEqual([]);
+    expect(store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled"))).toEqual([]);
   });
 
   it("a run already filling the library answers 200 already_running and copies nothing", async () => {
@@ -155,7 +155,10 @@ describe("#4607 SC-9 — the photo import answers inside Core's 15 s", () => {
     const { response, json } = await bringIn(store);
     expect(response.status).toBe(200);
     expect(json.data).toEqual({ imported: 6, offered: 17, pending: false });
-    expect(store.nonces).toEqual([]);
+    // The 3 copies still running at the deadline keep the claim; it goes back when they end (#4607 retest P3).
+    expect(store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled")).map((row) => String(row.nonce).split(":")[0])).toEqual(["library-import"]);
+    await settle(new Promise((resolve) => setTimeout(resolve, 20_000)));
+    expect(store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled"))).toEqual([]);
   });
 
   it("an uncoded error in the endpoint itself is 503 with the diagnosis line", async () => {

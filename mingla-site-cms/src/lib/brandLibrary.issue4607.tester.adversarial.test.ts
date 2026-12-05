@@ -133,7 +133,7 @@ describe("probe 1 — claim lifecycle", () => {
     // Run 1's release matched its own expiry only: run 2's claim is still there.
     expect(s.nonces.map((row) => row.expires_at)).toEqual(newer);
     await settle(tasks[1]!());
-    expect(s.nonces).toEqual([]);
+    expect(s.nonces.filter((row) => !String(row.nonce).startsWith("library-settled"))).toEqual([]);
   });
 
   it("on Vercel a claim cannot expire while its function lives: the import TTL covers the route's maxDuration, and both budgets fit inside it", () => {

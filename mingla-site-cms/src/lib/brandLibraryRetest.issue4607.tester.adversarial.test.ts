@@ -120,7 +120,7 @@ describe("retest D1 — what is still missing after every copy has run", () => {
 
   // RESIDUAL P2: the cover is also venue photo 1 (a common upload). Venue photo 1 is de-duplicated to the
   // "Cover - …" row by checksum, so "Venue - Lantern Room 1.jpg" never exists and every Rebuild reports 1.
-  it.fails("the cover reused as a venue photo: nothing is missing once the library has run", async () => {
+  it("the cover reused as a venue photo: nothing is missing once the library has run", async () => {
     const s = store();
     const later = [venue(1), venue(2)];
     const same = (path: string) => (path === venue(1).path ? cover.path! : path);
@@ -129,7 +129,7 @@ describe("retest D1 — what is still missing after every copy has run", () => {
   });
 
   // RESIDUAL P2: one flyer reused for a recurring night.
-  it.fails("one flyer reused for two nights: nothing is missing once the library has run", async () => {
+  it("one flyer reused for two nights: nothing is missing once the library has run", async () => {
     const s = store();
     const later = [flyer(2), flyer(3)];
     const same = (path: string) => (path === flyer(3).path ? flyer(2).path! : path);
@@ -138,11 +138,34 @@ describe("retest D1 — what is still missing after every copy has run", () => {
   });
 
   // RESIDUAL P2: a source that can never come in (a 404, a HEIC, an oversized file) is "still coming in" forever.
-  it.fails("a source that can never be read is not reported as still coming in", async () => {
+  it("a source that can never be read is not reported as still coming in", async () => {
     const s = store();
     const later = [venue(1), venue(2)];
     await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, undefined, (path) => path === venue(2).path)));
     expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(0);
+  });
+
+  it("round 2: an unreadable source is settled for an hour, then counts as still coming in again", async () => {
+    const s = store();
+    const later = [venue(1), venue(2)];
+    await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, undefined, (path) => path === venue(2).path)));
+    expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(0);
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(1);
+    // A later run retries it: the source is read again.
+    const reads: string[] = [];
+    const watch: BrandLibraryDeps = { ...reader(10, undefined, () => true), fetchCover: async (path) => { reads.push(path); return null; } };
+    await settle(library.importBrandLibrary(s.req, TENANT, later, watch));
+    expect(reads).toContain(venue(2).path);
+  });
+
+  it("round 2: a transient failure (a thrown read) is NOT settled, so it stays pending", async () => {
+    const s = store();
+    const later = [venue(1), venue(2)];
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const flaky: BrandLibraryDeps = { ...reader(100), fetchCover: async (path) => { if (path === venue(2).path) throw new Error("socket hang up"); return reader(100).fetchCover(path); } };
+    await settle(library.importBrandLibrary(s.req, TENANT, later, flaky));
+    expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(1);
   });
 
   it("a label with characters the file name strips is still matched", async () => {
@@ -179,9 +202,11 @@ describe("retest D2 — the hard deadline", () => {
       library: reader(10), schedule: () => { throw new Error("after() outside a request scope"); }, heldClaim: claim, waitFor: slice.finished,
     });
     expect(result).toEqual({ scheduled: false });
-    // KNOWN P3: the claim is already gone here while copies still run (a new import could start and copy them again).
-    expect(s.nonces).toEqual([]);
+    // P3 (fixed): the claim is held while copies still run, and goes back once they end.
+    expect(s.nonces.map((row) => row.nonce)).toEqual([claim.nonce]);
     await settle(slice.finished);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(s.nonces.filter((row) => row.nonce === claim.nonce)).toEqual([]);
   });
 });
 

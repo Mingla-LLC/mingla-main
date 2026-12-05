@@ -186,13 +186,13 @@ describe("#4607 SC-1 — compose answers inside Core's 15 s, the library comes i
     expect(ran).toBe(0);
     expect((json.data as Doc).library_pending).toBe(FULL_LIBRARY.length - 1);
     // The compose claim was given back; the library-import claim is held for the background run.
-    expect(store.nonces.map((row) => String(row.nonce).split(":")[0])).toEqual(["library-import"]);
+    expect(store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled")).map((row) => String(row.nonce).split(":")[0])).toEqual(["library-import"]);
 
     // The background run copies the other 32, never more than 3 at once, then gives its claim back.
     await settle(tasks[0]!());
     expect(ran).toBe(1);
     expect(reads.slice(1).sort()).toEqual(FULL_LIBRARY.filter((source) => source !== cover).map((source) => source.path!).sort());
-    expect(store.nonces).toEqual([]);
+    expect(store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled"))).toEqual([]);
   });
 
   it("the hero's picture is the first flyer when there is no cover", async () => {

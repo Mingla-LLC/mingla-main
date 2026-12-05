@@ -267,15 +267,21 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
       // photos took 40-97 s), and the next Rebuild puts them in the rooms.
       stage = "library_hero";
       const libraryDeps = composeDeps.libraryDeps();
-      const { now: heroSource, later } = splitLibrarySources(parsed.librarySources);
-      const library = (await importBrandLibrary(scoped, tenantId, heroSource, libraryDeps, { concurrency: 1, now: composeDeps.now })).items;
+      const { now: heroSource, later: laterSources } = splitLibrarySources(parsed.librarySources);
+      // The hero read is capped (answer by 8 s, well inside Core's 15 s): a slow read moves the
+      // hero to the background list, and the answer carries on without it.
+      const heroRun = await importBrandLibrary(scoped, tenantId, heroSource, libraryDeps, { concurrency: 1, now: composeDeps.now, budgetMs: LIBRARY_IMPORT_SYNC_BUDGET_MS, hardDeadline: true });
+      const heroSlow = heroRun.in_flight > 0 || heroRun.not_started > 0;
+      const later = heroSlow ? [...heroSource, ...laterSources] : laterSources;
+      const library = heroRun.items;
       let coverMediaId = libraryHeroPicture(library) ??
-        (parsed.coverPhotoPath ? await importBrandCover(scoped, tenantId, parsed.coverPhotoPath, storageCoverRenditionDeps()) : null);
+        (parsed.coverPhotoPath && !heroSlow ? await importBrandCover(scoped, tenantId, parsed.coverPhotoPath, storageCoverRenditionDeps()) : null);
       stage = "library_schedule";
       const background = await startLibraryImportInBackground(scoped, tenantId, envelope.site_id, later, {
         library: libraryDeps,
         schedule: composeDeps.schedule,
         now: composeDeps.now,
+        waitFor: heroRun.in_flight > 0 ? heroRun.finished : undefined,
       });
       // #4607 D1 — "still coming in" counts only what Studio does not have yet (one query,
       // no downloads), so once every photo is in a Rebuild reports 0.

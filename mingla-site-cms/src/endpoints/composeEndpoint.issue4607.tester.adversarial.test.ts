@@ -181,7 +181,7 @@ async function bringIn(store: ReturnType<typeof fakeStore>, sources: LibrarySour
   return { response, json: await response.json() as Doc, elapsedMs: Date.now() - startedAt };
 }
 
-const keys = (store: ReturnType<typeof fakeStore>) => store.nonces.map((row) => String(row.nonce).split(":")[0]).sort();
+const keys = (store: ReturnType<typeof fakeStore>) => store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled")).map((row) => String(row.nonce).split(":")[0]).sort();
 
 describe("probe 1 — the compose claim versus the after-response copy", () => {
   it("a second Rebuild while the first one's background copy is still running: 200, nothing scheduled, one pool only", async () => {
@@ -199,7 +199,7 @@ describe("probe 1 — the compose claim versus the after-response copy", () => {
     expect(keys(store)).toEqual(["library-import"]);
 
     await settle(tasks[0]!());
-    expect(store.nonces).toEqual([]);
+    expect(store.nonces.filter((row) => !String(row.nonce).startsWith("library-settled"))).toEqual([]);
     // Free again: the third Rebuild schedules its own copy.
     await compose(store);
     expect(tasks).toHaveLength(2);
@@ -300,6 +300,23 @@ describe("rework D2 — hard deadline, same claim, nothing duplicated", () => {
     const line = errors.find((row) => row.startsWith("[library-import] copy failed"));
     expect(line).toContain("Error");
     expect(line).not.toMatch(/brand_covers|Lantern|READ_TIMEOUT/);
+  });
+});
+
+describe("round 2 — the hero read is capped", () => {
+  it("a hero read slower than the cap: compose answers by about 8 s without it, the hero moves to the background list and the claim is held until its read ends", async () => {
+    const store = fakeStore();
+    const reads: string[] = [];
+    const { response, json, elapsedMs } = await compose(store, FULL_LIBRARY, reads, 12_000);
+    expect(response.status).toBe(200);
+    expect(elapsedMs).toBeLessThanOrEqual(LIBRARY_IMPORT_SYNC_BUDGET_MS + 500);
+    expect((json.data as Doc).library_pending).toBe(FULL_LIBRARY.length);
+    expect(keys(store)).toEqual(["library-import"]);
+    expect(tasks).toHaveLength(1);
+    // Only the hero's read was started before the answer.
+    expect(reads).toEqual([cover.path]);
+    await settle(tasks[0]!());
+    expect(keys(store)).toEqual([]);
   });
 });
 

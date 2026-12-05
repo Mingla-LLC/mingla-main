@@ -141,18 +141,18 @@ function withReadTimeout<T>(read: Promise<T>): Promise<T> {
  */
 const inFlightCopies = new Map<string, Promise<string | null>>();
 
-async function importOne(scoped: PayloadRequest, tenantId: string, source: LibrarySource, deps: BrandLibraryDeps, inRun: Map<string, Promise<string | null>>): Promise<string | null> {
+async function importOne(scoped: PayloadRequest, tenantId: string, source: LibrarySource, deps: BrandLibraryDeps, inRun: Map<string, Promise<string | null>>): Promise<{ id: string | null; unreadable: boolean }> {
   const fetched = source.path
     ? await withReadTimeout(deps.fetchCover(source.path))
     : source.stream_poster ? await withReadTimeout(deps.fetchStill(source.stream_poster)) : null;
   const type = fetched?.contentType.split(";")[0]!.trim().toLowerCase() ?? "";
   if (!fetched || fetched.bytes.byteLength === 0 || !PICTURE_TYPES.has(type)) {
     observe("library_read->skipped", "VALIDATION_FAILED");
-    return null;
+    return { id: null, unreadable: true };
   }
   if (fetched.bytes.byteLength > MAX_COVER_SOURCE_BYTES) {
     observe("library_read->too_large", "MEDIA_REJECTED");
-    return null;
+    return { id: null, unreadable: true };
   }
   const digest = await sha256(fetched.bytes);
   // #4607 — the pool runs several sources at once: the same picture under two
@@ -160,13 +160,13 @@ async function importOne(scoped: PayloadRequest, tenantId: string, source: Libra
   // This run's own copies stay for the whole run; copies of other runs are shared while in flight.
   const key = `${tenantId}:${digest}`;
   const running = inRun.get(digest) ?? inFlightCopies.get(key);
-  if (running) return running;
+  if (running) return { id: await running, unreadable: false };
   const copied = copyOnce(scoped, tenantId, source, type, fetched.bytes, digest);
   inRun.set(digest, copied);
   inFlightCopies.set(key, copied);
   const leave = (): void => { if (inFlightCopies.get(key) === copied) inFlightCopies.delete(key); };
   copied.then(leave, leave);
-  return copied;
+  return { id: await copied, unreadable: false };
 }
 
 async function copyOnce(scoped: PayloadRequest, tenantId: string, source: LibrarySource, type: string, bytes: Uint8Array, digest: string): Promise<string | null> {
@@ -194,14 +194,15 @@ async function copyOnce(scoped: PayloadRequest, tenantId: string, source: Librar
   return String(done.id ?? grant.media_id);
 }
 
-/**
- * #4607 D1 — how many of these sources have no READY picture in the tenant's
- * Media yet: one query, no downloads. A source's file name is fixed by its label
- * (the extension follows the picture's type, so all three are looked for).
- */
-export async function countMissingLibrarySources(scoped: PayloadRequest, tenantId: string, sources: readonly LibrarySource[]): Promise<number> {
-  if (sources.length === 0) return 0;
-  const namesOf = (label: string): string[] => ["image/jpeg", "image/png", "image/webp"].map((type) => fileName(label, type).replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 160));
+const SETTLED_LONG_MS = 30 * 24 * 60 * 60_000;
+/** An unreadable source is retried by a later Rebuild once this has passed (it is retried at every Rebuild anyway; this only ends the "settled" count). */
+const SETTLED_UNREADABLE_MS = 60 * 60_000;
+
+const namesOf = (label: string): string[] => ["image/jpeg", "image/png", "image/webp"].map((type) => fileName(label, type));
+
+/** The sources with no READY picture under their own label in the tenant's Media: one query, no downloads. */
+async function sourcesWithoutOwnPicture(scoped: PayloadRequest, tenantId: string, sources: readonly LibrarySource[]): Promise<LibrarySource[]> {
+  if (sources.length === 0) return [];
   const wanted = [...new Set(sources.flatMap((source) => namesOf(source.label)))];
   const found = await scoped.payload.find({
     collection: "media",
@@ -216,7 +217,64 @@ export async function countMissingLibrarySources(scoped: PayloadRequest, tenantI
     ] },
   });
   const present = new Set(found.docs.map((doc) => (doc as { original_filename_safe?: unknown }).original_filename_safe).filter((name): name is string => typeof name === "string"));
-  return sources.filter((source) => !namesOf(source.label).some((name) => present.has(name))).length;
+  return sources.filter((source) => !namesOf(source.label).some((name) => present.has(name)));
+}
+
+/**
+ * #4607 — "settled" labels. A source whose picture matched one already in is
+ * de-duplicated (no row under its own label), and one that can't be read never
+ * gets a row, so by file name alone they look missing forever. When a run ends
+ * with every still-label-less source accounted for (copied, de-duplicated, or
+ * unreadable), it records ONE row in the existing claim ledger
+ * (`gateway-nonces`, no migration): `library-settled:<tenant>:<8 hex of the
+ * label set's hash>`. Compose counts a missing set as pending unless that exact
+ * set has a live row. De-duplicated rows last 30 days; if any source was
+ * unreadable the row lasts 1 hour, so an unreadable source is "still coming in"
+ * again after that (it is also retried by every Rebuild, which schedules the
+ * whole list). Chosen over a new column or table (migration) and over per-label
+ * rows (up to 33 per site).
+ */
+async function settledKey(tenantId: string, missing: readonly LibrarySource[]): Promise<string> {
+  const labels = [...new Set(missing.map((source) => source.label))].sort();
+  return `library-settled:${tenantId}:${(await sha256(labels.join("\n"))).slice(0, 8)}`;
+}
+
+async function recordSettled(scoped: PayloadRequest, tenantId: string, list: readonly LibrarySource[], settled: ReadonlyMap<string, "dedup" | "unreadable">, now: () => number): Promise<void> {
+  try {
+    const siteId = (scoped.user as { siteId?: unknown } | null | undefined)?.siteId;
+    if (typeof siteId !== "string" || settled.size === 0) return;
+    const missing = await sourcesWithoutOwnPicture(scoped, tenantId, list);
+    if (missing.length === 0 || !missing.every((source) => settled.has(source.label))) return;
+    const unreadable = missing.some((source) => settled.get(source.label) === "unreadable");
+    await scoped.payload.create({
+      collection: "gateway-nonces",
+      overrideAccess: true,
+      data: {
+        nonce: await settledKey(tenantId, missing),
+        direction: "core_to_cms",
+        site_id: siteId,
+        operation_id: "library_settled",
+        expires_at: new Date(now() + (unreadable ? SETTLED_UNREADABLE_MS : SETTLED_LONG_MS)).toISOString(),
+      } as never,
+    });
+  } catch (error) {
+    // A duplicate row (the same set already recorded) is fine; anything else only costs an honest "still coming in".
+    if ((error as { code?: unknown } | null)?.code !== "23505") console.error("[library-import] could not record settled", JSON.stringify(copyFailureClass(error)));
+  }
+}
+
+/**
+ * #4607 D1 — how many of these sources are still to come in: those with no
+ * READY picture under their own label, unless that exact set was recorded as
+ * settled by a finished run.
+ */
+export async function countMissingLibrarySources(scoped: PayloadRequest, tenantId: string, sources: readonly LibrarySource[], now: () => number = Date.now): Promise<number> {
+  const missing = await sourcesWithoutOwnPicture(scoped, tenantId, sources);
+  if (missing.length === 0) return 0;
+  const key = await settledKey(tenantId, missing);
+  const row = (await scoped.payload.find({ collection: "gateway-nonces", overrideAccess: true, depth: 0, limit: 1, pagination: false, where: { nonce: { equals: key } } })).docs[0] as { expires_at?: unknown } | undefined;
+  if (row && Date.parse(String(row.expires_at ?? "")) > now()) return 0;
+  return new Set(missing.map((source) => source.label)).size;
 }
 
 export type LibraryImportOptions = {
@@ -264,6 +322,7 @@ export async function importBrandLibrary(
   const start = now();
   const results: (string | null)[] = new Array(list.length).fill(null);
   const inRun = new Map<string, Promise<string | null>>();
+  const settled = new Map<string, "dedup" | "unreadable">();
   let next = 0;
   let stopped = false;
   const worker = async (): Promise<void> => {
@@ -274,7 +333,10 @@ export async function importBrandLibrary(
         // Each copy gets its own request: the media pipeline sets flags on the
         // request's context (and Payload a transaction id on the request) for
         // the length of one copy, so copies in flight together never share them.
-        results[index] = await importOne(ownRequest(scoped), tenantId, list[index]!, deps, inRun);
+        const one = await importOne(ownRequest(scoped), tenantId, list[index]!, deps, inRun);
+        results[index] = one.id;
+        if (one.unreadable) settled.set(list[index]!.label, "unreadable");
+        else if (one.id) settled.set(list[index]!.label, "dedup");
       } catch (error) {
         observe("library_import->failed", "SERVICE_TEMPORARILY_UNAVAILABLE");
         // #4607 D4 — the class only (never a message, path or id), so a background failure can be diagnosed.
@@ -284,7 +346,7 @@ export async function importBrandLibrary(
     }
   };
   let finishedCount = 0;
-  const workers = Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker)).then(() => undefined);
+  const workers = Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker)).then(() => recordSettled(scoped, tenantId, list, settled, now));
   let answeredEarly = false;
   if (opts.hardDeadline) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -396,7 +458,13 @@ export async function startLibraryImportInBackground(
     return { scheduled: true };
   } catch {
     // Claiming or scheduling failed: nothing runs in the background, so the claim goes back now.
-    if (claim && releaseSiteWork) await releaseSiteWork(scoped, claim);
+    // #4607 — copies the answered request left running still hold the site: the claim goes back when they end (or expires).
+    if (claim && releaseSiteWork) {
+      const give = releaseSiteWork;
+      const held = claim;
+      if (deps.waitFor) void deps.waitFor.then(() => give(scoped, held), () => give(scoped, held));
+      else await give(scoped, held);
+    }
     observe("library_import->not_scheduled", "SERVICE_TEMPORARILY_UNAVAILABLE", "compose.brand_library_background");
     return { scheduled: false };
   }

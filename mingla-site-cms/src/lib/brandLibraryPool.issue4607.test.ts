@@ -178,7 +178,7 @@ describe("#4607 SC-5 — one background import per site", () => {
     expect(tasks).toHaveLength(1);
     expect(s.nonces.map((row) => row.nonce)).toEqual([libraryImportClaimKey(TENANT)]);
     await settle(tasks[0]!());
-    expect(s.nonces).toEqual([]);
+    expect(s.nonces.filter((row) => !String(row.nonce).startsWith("library-settled"))).toEqual([]);
     expect(createUploadGrant).toHaveBeenCalledTimes(2);
     // Free again: the next schedule is accepted.
     expect(await startLibraryImportInBackground(s.req, TENANT, SITE, [venue(3)], { library: deps, schedule })).toEqual({ scheduled: true });
