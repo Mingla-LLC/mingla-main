@@ -392,16 +392,17 @@ GRANT EXECUTE ON FUNCTION public.issue_4743_can_take_calls(text) TO service_role
 CREATE FUNCTION public.issue_4743_actor() RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE v_email text; v_via text;
+DECLARE v_email text;
 BEGIN
   IF auth.uid() IS NULL OR NOT (public.is_admin_user() OR COALESCE(public.admin_team_can('beta_leads'), false)) THEN
     RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
   END IF;
   SELECT lower(btrim(u.email)) INTO v_email FROM auth.users u WHERE u.id = auth.uid();
-  v_via := (SELECT c.agent FROM public.team_agent_calls c
-             WHERE c.xact_id = pg_current_xact_id_if_assigned() AND c.actor_uid = auth.uid()
-             ORDER BY c.started_at DESC LIMIT 1);
-  IF v_via IS NOT NULL THEN
+  -- An agent's request, through the shared helper, so the private request
+  -- table keeps its short list of readers (#3802 TA-6). Every gateway that
+  -- could reach these functions (team_agent_call, ops_agent_call) checks the
+  -- crm area first, which is what lets ops_agent_request() see the request.
+  IF public.ops_agent_request() THEN
     RAISE EXCEPTION 'needs_a_person: A person picks up or hands on a demo call, in Admin.' USING ERRCODE = '42501';
   END IF;
   v_email := public.ops_team_email(v_email);
