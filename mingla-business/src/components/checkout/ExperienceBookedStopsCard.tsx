@@ -157,6 +157,7 @@ export const ExperienceBookedStopsCard: React.FC<ExperienceBookedStopsCardProps>
             void reload();
           }}
           accessibilityRole="button"
+          accessibilityLabel={BOOKED_STOPS_COPY.retry}
           style={({ pressed }) => [styles.ghostBtn, pressed && styles.pressed]}
           testID="booked-stops-retry"
         >

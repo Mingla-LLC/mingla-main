@@ -359,7 +359,7 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
               </Text>
               <IconChrome
                 icon="close"
-                size={32}
+                size={36}
                 onPress={close}
                 accessibilityLabel="Close"
               />
