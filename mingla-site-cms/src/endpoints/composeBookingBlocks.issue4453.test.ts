@@ -182,7 +182,11 @@ describe("#4453 Fault 2 — compose on a design pass meets the booking-blocks pa
     const logs: string[] = [];
     vi.spyOn(console, "info").mockImplementation((line: unknown) => { logs.push(String(line)); });
     const { payload } = fakePayload();
-    payload.create.mockImplementation(async () => { throw new Error("BOOKING_BLOCKS_OFF"); });
+    // #4607 — the compose claim (gateway-nonces) is taken first; the page write refuses.
+    payload.create.mockImplementation(async ({ collection }: { collection: string }) => {
+      if (collection === "gateway-nonces") return { id: "claim" };
+      throw new Error("BOOKING_BLOCKS_OFF");
+    });
     const raw = JSON.stringify(body({ booking_blocks: false }));
     const req = { text: async () => raw, headers: new Headers(), payload, context: {}, user: null } as unknown as PayloadRequest;
     const response = await composeEndpoints[0]!.handler(req);

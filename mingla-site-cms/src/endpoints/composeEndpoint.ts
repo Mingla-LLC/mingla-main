@@ -1,4 +1,5 @@
 import type { Endpoint, PayloadRequest } from "payload";
+import { after } from "next/server";
 import { composeFromPlan, type ComposeBrand, type ComposePlan, type ComposedPage } from "../lib/composeFromPlan";
 import { findAllTenantPages } from "../lib/tenantPages";
 import { sitesJsonResponse } from "../lib/http";
@@ -7,7 +8,11 @@ import { verifyCoreRequest } from "../lib/gateway";
 import { PLAN_OFFERING_KEYS } from "../contracts/generated/sitePlan.ts";
 import { scopedRequest } from "./contentEndpoint";
 import { importBrandCover } from "../lib/brandCoverImport";
-import { defaultBrandLibraryDeps, importBrandLibrary, libraryHeroPicture, parseLibrarySources, type LibrarySource } from "../lib/brandLibrary";
+import {
+  countMissingLibrarySources, defaultBrandLibraryDeps, importBrandLibrary, MAX_LIBRARY_SOURCES, libraryHeroPicture, parseLibrarySources, splitLibrarySources, startLibraryImportInBackground,
+  type BrandLibraryDeps, type LibrarySource, type ScheduleAfterResponse,
+} from "../lib/brandLibrary";
+import { claimSiteWork, composeClaimKey, COMPOSE_CLAIM_TTL_MS, libraryImportClaimKey, LIBRARY_IMPORT_CLAIM_TTL_MS, releaseSiteWork, type SiteClaim } from "../lib/siteClaims";
 import { defaultHeroPictureDeps, heroPictureFromOfferings } from "../lib/heroPictureImport";
 import { storageCoverRenditionDeps } from "../lib/artifactBuilder";
 import { materializeSetupContent, parseStagedRows, type StagedSetupRow } from "../lib/setupContent";
@@ -33,6 +38,58 @@ type AnyDoc = Record<string, unknown>;
 
 function failure(code: string, status: number): Response {
   return sitesJsonResponse({ ok: false, error: { code } }, status);
+}
+
+/*
+ * #4607 (spec comment 7429263691 §4.2) — what compose and the photo import
+ * reach for outside the request: the library's readers, the after-response
+ * scheduler (Next's `after()`, proven to run inside a Payload endpoint on
+ * `next start`) and the clock. Tests swap these for a slow reader, a recorder
+ * and a test clock; nothing else in the endpoint moves.
+ */
+export const composeDeps: {
+  libraryDeps: () => BrandLibraryDeps;
+  schedule: ScheduleAfterResponse;
+  now: () => number;
+} = {
+  libraryDeps: defaultBrandLibraryDeps,
+  schedule: (task) => after(task),
+  now: () => Date.now(),
+};
+
+/** "Bring in my brand and venue photos" copies for this long before answering; the rest comes in after the answer. */
+export const LIBRARY_IMPORT_SYNC_BUDGET_MS = 8_000;
+
+export type ComposeStage =
+  | "verify" | "parse" | "tenant" | "claim" | "setup_content" | "records" | "library_hero" | "library_schedule" | "compose" | "write" | "menu"
+  | "import" | "schedule";
+
+const FIELD_PATH = /^[A-Za-z0-9_.\[\]-]{1,120}$/;
+const PG_CODE = /^[0-9A-Z]{5}$/;
+
+/**
+ * #4607 §4.2 — a value-free diagnosis of a refused compose or photo import:
+ * the step it stopped at, the error's class, a Postgres code and Payload's
+ * field paths. Never the message, values, ids, names or URLs.
+ */
+export function refusalDiagnosis(stage: ComposeStage, error: unknown, code: string): {
+  stage: ComposeStage; error_class: string | null; pg_code: string | null; field_paths: string[]; code: string;
+} {
+  const record = (error ?? {}) as { constructor?: { name?: unknown }; code?: unknown; cause?: { code?: unknown }; data?: { errors?: unknown } };
+  const name = error !== null && typeof error === "object" ? record.constructor?.name : null;
+  const pg = [record.code, record.cause?.code].find((value) => typeof value === "string" && PG_CODE.test(value));
+  const rows = Array.isArray(record.data?.errors) ? record.data.errors as unknown[] : [];
+  const fieldPaths = rows
+    .map((row) => (row && typeof row === "object" ? (row as { path?: unknown }).path : null))
+    .filter((path): path is string => typeof path === "string" && FIELD_PATH.test(path))
+    .slice(0, 10);
+  return {
+    stage,
+    error_class: typeof name === "string" && name ? name.slice(0, 60) : null,
+    pg_code: typeof pg === "string" ? pg : null,
+    field_paths: fieldPaths,
+    code,
+  };
 }
 
 function text(value: unknown, max: number): string | null {
@@ -129,12 +186,19 @@ function pageData(page: ComposedPage, tenantId: string): AnyDoc {
 }
 
 async function composeDraft(req: PayloadRequest): Promise<Response> {
+  const startedAt = composeDeps.now();
   let raw = "";
+  let stage: ComposeStage = "verify";
+  let siteId: string | null = null;
+  let claim: SiteClaim | null = null;
   try {
     raw = (await req.text?.()) || "";
     const envelope = await verifyCoreRequest(req, raw, "/api/internal/compose-from-plan");
+    siteId = envelope.site_id;
+    stage = "parse";
     const parsed = parseComposeBody(JSON.parse(raw), envelope.site_id);
     if (!parsed) return failure("VALIDATION_FAILED", 400);
+    stage = "tenant";
     const tenant = (await req.payload.find({
       collection: "tenants",
       overrideAccess: true,
@@ -144,6 +208,12 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
     })).docs[0];
     if (!tenant || tenant.core_brand_id !== parsed.brandId) return failure("FORBIDDEN", 403);
     const tenantId = String(tenant.id);
+    // #4607 — one compose per site at a time: a second Rebuild while one runs
+    // (an owner retrying after Core stopped waiting) is turned away, never run
+    // over the first. Given back in `finally` on every path.
+    stage = "claim";
+    claim = await claimSiteWork(req, composeClaimKey(tenantId), COMPOSE_CLAIM_TTL_MS, "compose_from_plan", envelope.site_id, composeDeps.now);
+    if (!claim) throw new Error("OPERATION_IN_PROGRESS");
     // Server-side work under Core's signed authority, bound to THIS tenant
     // (the same shape as Core's provisioning call).
     const internal = {
@@ -163,6 +233,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
 
     // #4453 — the owner's setup entries exist in Studio before composing
     // (each once: a rerun finds it by its setup_ref).
+    stage = "setup_content";
     const materialized = await materializeSetupContent(req, {
       tenantId,
       siteId: envelope.site_id,
@@ -171,6 +242,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
       rows: parsed.setupContent,
     });
 
+    stage = "records";
     const pages = await findAllTenantPages(internal, tenant.id, { overrideAccess: true });
     // #4453 milestone 7 — composer v2: the brand's format in its chosen style,
     // only from Mingla's facts and the owner's own answers; every section Draft.
@@ -187,17 +259,41 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
       })).docs[0] as unknown as AnyDoc | undefined;
       const design = siteDesignKey(settingsDoc, parsed.designPass.design_key);
       const scoped = scopedRequest(req, { action: "compose_from_plan", userId: parsed.userId, siteId: envelope.site_id, brandId: parsed.brandId, rank: 50, args: {} }, tenantId);
-      // #4572 item 3 — the brand's own pictures into the library first; the
-      // hero takes the cover still, then the first flyer still.
-      const library = await importBrandLibrary(scoped, tenantId, parsed.librarySources, defaultBrandLibraryDeps());
+      // #4572 item 3 — the brand's own pictures into the library; the hero
+      // takes the cover still, then the first flyer still.
+      // #4607 I-SITES-COMPOSE-NO-SYNC-LIBRARY — only the hero's ONE picture is
+      // copied before answering. The logo, the venue photos and the other
+      // flyers come in after the answer (Core stops waiting at 15 s; 17 venue
+      // photos took 40-97 s), and the next Rebuild puts them in the rooms.
+      stage = "library_hero";
+      const libraryDeps = composeDeps.libraryDeps();
+      const { now: heroSource, later: laterSources } = splitLibrarySources(parsed.librarySources);
+      // The hero read is capped (answer by 8 s, well inside Core's 15 s): a slow read moves the
+      // hero to the background list, and the answer carries on without it.
+      const heroRun = await importBrandLibrary(scoped, tenantId, heroSource, libraryDeps, { concurrency: 1, now: composeDeps.now, budgetMs: LIBRARY_IMPORT_SYNC_BUDGET_MS, hardDeadline: true });
+      const heroSlow = heroRun.in_flight > 0 || heroRun.not_started > 0;
+      const later = heroSlow ? [...heroSource, ...laterSources] : laterSources;
+      const library = heroRun.items;
       let coverMediaId = libraryHeroPicture(library) ??
-        (parsed.coverPhotoPath ? await importBrandCover(scoped, tenantId, parsed.coverPhotoPath, storageCoverRenditionDeps()) : null);
+        (parsed.coverPhotoPath && !heroSlow ? await importBrandCover(scoped, tenantId, parsed.coverPhotoPath, storageCoverRenditionDeps()) : null);
+      stage = "library_schedule";
+      const background = await startLibraryImportInBackground(scoped, tenantId, envelope.site_id, later, {
+        library: libraryDeps,
+        schedule: composeDeps.schedule,
+        now: composeDeps.now,
+        waitFor: heroRun.in_flight > 0 ? heroRun.finished : undefined,
+      });
+      // #4607 D1 — "still coming in" counts only what Studio does not have yet (one query,
+      // no downloads), so once every photo is in a Rebuild reports 0.
+      const libraryPending = background.scheduled ? await countMissingLibrarySources(scoped, tenantId, later) : 0;
+      stage = "records";
       const records = await loadStudioRecords(req, tenant.id);
       // #4453 booking-first Home — no brand cover and no photo in Media: the
       // hero takes the next offering's own Mingla picture (imported once).
-      if (!coverMediaId && records.photos.length === 0) {
+      if (!coverMediaId && records.photos.length === 0 && !heroSlow) {
         coverMediaId = await heroPictureFromOfferings(scoped, { tenantId, next: parsed.designPass.facts.next_offering }, defaultHeroPictureDeps(envelope.site_id));
       }
+      stage = "compose";
       const { inventory, sources } = inventoryAndSources({
         signed: parsed.designPass,
         records,
@@ -229,6 +325,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
         replaceDrafts: true,
       });
       if (composed) {
+        stage = "write";
         const written = await writeComposition(req, internal, tenantId, composed);
         const present = new Set(written.idBySlug.keys());
         return sitesJsonResponse({
@@ -245,6 +342,8 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
             skipped: composed.skipped,
             materialized: materialized.map((row) => ({ id: row.id, entry_id: row.entry_id })),
             draft_only: true,
+            // #4607 — photos still coming in after this answer (Host says "Rebuild again in a minute").
+            library_pending: libraryPending,
           },
         }, 200);
       }
@@ -280,6 +379,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
       currentWordmark: typeof navigation?.wordmark === "string" ? navigation.wordmark : null,
       coverMediaId,
     });
+    stage = "compose";
     let result = compose(null);
     // #2829 W11 (A17) — Home opens with the brand's cover photo when Studio is
     // about to write Home and the brand has one: imported once through the
@@ -288,6 +388,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
     // failed draft.
     const writesHome = Boolean(result.fillHome) || result.create.some((page) => page.key === "home");
     if (parsed.coverPhotoPath && writesHome) {
+      stage = "library_hero";
       // Core authorized this compose for a brand admin or owner (rank 50).
       const scoped = scopedRequest(req, {
         action: "compose_from_plan",
@@ -301,6 +402,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
       if (coverMediaId) result = compose(coverMediaId);
     }
 
+    stage = "write";
     const idBySlug = new Map<string, string>();
     for (const page of pages) if (!page.parent) idBySlug.set(typeof page.slug === "string" ? page.slug : "", String(page.id));
     const created: string[] = [];
@@ -332,6 +434,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
 
     // The menu in M1 order (Home is the logo), then any other item the owner
     // already had, up to the menu's limit.
+    stage = "menu";
     const target = (slug: string) => idBySlug.get(slug);
     const planned = new Set([...result.menu.items, ...result.menu.more].map((entry) => target(entry.slug)));
     const items: AnyDoc[] = result.menu.items
@@ -394,6 +497,8 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
     }, 200);
   } catch (error) {
     const code = error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "SERVICE_TEMPORARILY_UNAVAILABLE";
+    // #4607 — what kind of failure it was, with no values (spec §4.2).
+    console.error("[compose] refused", JSON.stringify(refusalDiagnosis(stage, error, code)));
     // #4453 — the refusal's own code (a fixed upper-case word, never a
     // message), so a failed compose is visible in the logs, not null.
     emitCmsObservation({
@@ -401,18 +506,20 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
       metric: "cms.compose.refused",
       request_id: crypto.randomUUID(),
       operation_id: null,
-      site_id: null,
+      site_id: siteId,
       publication_id: null,
       direction: "core_to_cms",
       route: "/internal/compose-from-plan",
       state_transition: "compose_started->compose_refused",
-      latency_ms: 0,
+      latency_ms: Math.max(0, Math.round(composeDeps.now() - startedAt)),
       retry_count: 0,
       safe_error_code: code,
       status_code: code === "SERVICE_TEMPORARILY_UNAVAILABLE" ? 503 : code === "FORBIDDEN" ? 403 : 409,
       version: "sites-v1",
     });
     return failure(code, code === "SERVICE_TEMPORARILY_UNAVAILABLE" ? 503 : code === "FORBIDDEN" ? 403 : 409);
+  } finally {
+    if (claim) await releaseSiteWork(req, claim);
   }
 }
 
@@ -441,22 +548,56 @@ export function parseLibraryImportBody(value: unknown, envelopeSiteId: string): 
 }
 
 async function libraryImport(req: PayloadRequest): Promise<Response> {
+  let stage: ComposeStage = "verify";
+  let claim: SiteClaim | null = null;
+  let handedOver = false;
   try {
     const raw = (await req.text?.()) || "";
     const envelope = await verifyCoreRequest(req, raw, "/api/internal/library-import");
+    stage = "parse";
     const parsed = parseLibraryImportBody(JSON.parse(raw), envelope.site_id);
     if (!parsed) return failure("VALIDATION_FAILED", 400);
+    stage = "tenant";
     const tenant = (await req.payload.find({
       collection: "tenants", overrideAccess: true, depth: 0, limit: 1, where: { core_site_id: { equals: envelope.site_id } },
     })).docs[0];
     if (!tenant || tenant.core_brand_id !== parsed.brandId) return failure("FORBIDDEN", 403);
     const tenantId = String(tenant.id);
+    // #4607 — one photo import per site: a run already filling the library is
+    // not an error, the photos are on their way.
+    stage = "claim";
+    claim = await claimSiteWork(req, libraryImportClaimKey(tenantId), LIBRARY_IMPORT_CLAIM_TTL_MS, "library_import", envelope.site_id, composeDeps.now);
+    if (!claim) {
+      return sitesJsonResponse({ ok: true, data: { imported: 0, offered: parsed.sources.length, pending: true, already_running: true } }, 200);
+    }
     const scoped = scopedRequest(req, { action: "library_import", userId: parsed.userId, siteId: envelope.site_id, brandId: parsed.brandId, rank: 20, args: {} }, tenantId);
-    const imported = await importBrandLibrary(scoped, tenantId, parsed.sources, defaultBrandLibraryDeps());
-    return sitesJsonResponse({ ok: true, data: { imported: imported.length, offered: parsed.sources.length } }, 200);
+    // #4607 — copy for up to 8 s (Core stops waiting at 15 s), then answer and
+    // finish the rest after the answer, under the SAME claim (handed over, so
+    // no second import can start in between).
+    stage = "import";
+    const libraryDeps = composeDeps.libraryDeps();
+    const sources = parsed.sources.slice(0, MAX_LIBRARY_SOURCES);
+    const slice = await importBrandLibrary(scoped, tenantId, sources, libraryDeps, { concurrency: 3, budgetMs: LIBRARY_IMPORT_SYNC_BUDGET_MS, now: composeDeps.now, hardDeadline: true });
+    stage = "schedule";
+    const rest = slice.not_started > 0 ? sources.slice(sources.length - slice.not_started) : [];
+    handedOver = true;
+    const background = await startLibraryImportInBackground(scoped, tenantId, envelope.site_id, rest, {
+      library: libraryDeps,
+      schedule: composeDeps.schedule,
+      now: composeDeps.now,
+      heldClaim: claim,
+      // Copies still running at the deadline carry on under this same claim.
+      waitFor: slice.in_flight > 0 ? slice.finished : undefined,
+    });
+    return sitesJsonResponse({ ok: true, data: { imported: slice.items.length, offered: parsed.sources.length, pending: background.scheduled } }, 200);
   } catch (error) {
-    if (error instanceof Error && ["FORBIDDEN", "SESSION_EXPIRED"].includes(error.message)) return failure(error.message, 403);
-    return failure("SERVICE_TEMPORARILY_UNAVAILABLE", 503);
+    const known = error instanceof Error && ["FORBIDDEN", "SESSION_EXPIRED"].includes(error.message) ? error.message : null;
+    const code = known ?? "SERVICE_TEMPORARILY_UNAVAILABLE";
+    console.error("[library-import] refused", JSON.stringify(refusalDiagnosis(stage, error, code)));
+    return known ? failure(known, 403) : failure("SERVICE_TEMPORARILY_UNAVAILABLE", 503);
+  } finally {
+    // Handed over: the background task (or the hand-over itself) gives the claim back.
+    if (claim && !handedOver) await releaseSiteWork(req, claim);
   }
 }
 

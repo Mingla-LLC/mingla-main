@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { brandSiteKeys } from "../../../sites/brandSiteKeys";
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -109,7 +109,16 @@ export function photosNewestFirst<T extends { id: string }>(items: readonly T[],
   return [...items].sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
 }
 
-type ImportState = { phase: "idle" } | { phase: "importing" } | { phase: "failed" } | { phase: "none_found" };
+type ImportState = { phase: "idle" } | { phase: "importing"; pending?: true } | { phase: "failed" } | { phase: "none_found" };
+
+/*
+ * #4607 — Studio answers "Bring in my brand and venue photos" after about 8 s
+ * and copies the rest after it answers (`pending`). The chooser keeps
+ * "Bringing in…" while the list (read every 1.5 s) still grows, and settles
+ * once the count has not changed for 2 reads in a row, or after 90 s.
+ */
+export const PENDING_SETTLE_READS = 2;
+export const PENDING_MAX_MS = 90_000;
 
 /** Your website's photos, or upload one from this device. */
 export function PhotoChooser({ visible, onClose, onPick, kind = "image" }: {
@@ -132,7 +141,10 @@ export function PhotoChooser({ visible, onClose, onPick, kind = "image" }: {
     setImportState({ phase: "importing" });
     bring.mutate(undefined, {
       onSuccess: (result) => {
-        if (result.imported > 0) {
+        if (result.pending) {
+          setImportState({ phase: "importing", pending: true });
+          if (result.imported > 0) toast("Bringing in your brand and venue photos. They'll appear here as they're ready.", "success");
+        } else if (result.imported > 0) {
           setImportState({ phase: "idle" });
           toast(result.imported === 1 ? "1 brand photo added" : `${result.imported} brand photos added`, "success");
         } else {
@@ -142,6 +154,27 @@ export function PhotoChooser({ visible, onClose, onPick, kind = "image" }: {
       onError: () => setImportState({ phase: "failed" }),
     });
   }, [bring, toast]);
+
+  // #4607 — while the rest comes in after Studio answered: settle once the
+  // polled count holds still for PENDING_SETTLE_READS reads, or after PENDING_MAX_MS.
+  const pendingImport = importState.phase === "importing" && importState.pending === true;
+  const settle = useRef<{ count: number | null; still: number }>({ count: null, still: 0 });
+  const libraryCount = library.data?.length ?? null;
+  useEffect(() => {
+    if (!pendingImport) {
+      settle.current = { count: null, still: 0 };
+      return;
+    }
+    const timer = setTimeout(() => setImportState({ phase: "idle" }), PENDING_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [pendingImport]);
+  useEffect(() => {
+    if (!pendingImport || libraryCount === null) return;
+    const seen = settle.current;
+    if (seen.count === libraryCount) seen.still += 1;
+    else settle.current = { count: libraryCount, still: 0 };
+    if (settle.current.still >= PENDING_SETTLE_READS) setImportState({ phase: "idle" });
+  }, [pendingImport, libraryCount, library.dataUpdatedAt]);
 
   // Opening an empty library brings the brand's pictures in once, by itself.
   const empty = kind === "image" && visible && library.isSuccess && (library.data ?? []).length === 0;
