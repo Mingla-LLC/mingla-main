@@ -155,6 +155,7 @@ import {
   type ExperienceStopDraft,
   stopPriceEntryIsValid,
   perStopTotalMinor,
+  stopAddressVisibilityPayload,
 } from "./experienceWizardTypes";
 import {
   adoptSavedTicketIds,
@@ -455,6 +456,9 @@ const RPC_ERROR_COPY: Record<string, string> = {
     "Per-day spots need one start time per day. Choose \"Per start time\" or widen the start spacing.",
   booking_spacing_invalid: "Choose how often guests can start (15 min to 2 hours).",
   capacity_scope_invalid: "Choose how spots are counted.",
+  // #3281 3d — a stop's "Who sees the address" choice was not one of the three.
+  stop_address_visibility_invalid:
+    "Choose who sees each stop's address: show it, share it after booking, or send it yourself.",
 };
 
 /** #3645 — the draft is saved before the host leaves for bank setup. */
@@ -1222,6 +1226,11 @@ export const ExperienceCreatorWizard: React.FC<
         pass_mingla_fee: pricingSwitches.passMinglaFee,
         pass_service_fee: pricingSwitches.passServiceFee,
         stops: stops.map((s, i) => ({
+          // issue #3281 3d — who sees this stop's street. Single location mode
+          // sends Stop 1's choice for every stop (the server enforces the
+          // same). An older draft without the key sends nothing, so the
+          // server keeps the stored value.
+          ...stopAddressVisibilityPayload(stops, i, locationMode),
           stop_order: i,
           place_id: s.placeId,
           place_name: s.placeName.trim(),

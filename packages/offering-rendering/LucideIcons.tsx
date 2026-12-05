@@ -231,6 +231,13 @@ export const Clock: React.FC<LucideIconProps> = (props) => (
   </LucideFrame>
 );
 
+/** lucide `message-circle` — a speech bubble (#3281 3d "I'll send it" line). */
+export const MessageCircle: React.FC<LucideIconProps> = (props) => (
+  <LucideFrame {...props}>
+    <Path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+  </LucideFrame>
+);
+
 /** lucide `sparkles` — the four-point star + two tiny accents (vibe chips). */
 export const Sparkles: React.FC<LucideIconProps> = (props) => (
   <LucideFrame {...props}>

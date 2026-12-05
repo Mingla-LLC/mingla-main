@@ -42,6 +42,7 @@ import { selectAriTools } from "../agentToolsets.ts";
 import { DOMAIN_REFUSED_CODE } from "../ariRefusalCopy.ts";
 import { ARI_CAPABILITY_INDEX, ARI_TOOL_RULES } from "../agentSystemPrompt.ts";
 import { ariToolDeclarations } from "../ariToolDescriptions.ts";
+import { buildLegacySystemPrompt } from "../agentSystemPromptLegacy.ts";
 import { buildFlowProbeDeps } from "../ariFlows/edge.ts";
 
 const BRAND = "11111111-1111-4111-8111-111111111111";
@@ -162,6 +163,8 @@ Deno.test("manage_experience_stops types every stop key the wizard sends", () =>
   assertEquals(items.type, "object");
   assertEquals(Object.keys(items.properties).sort(), [
     "address",
+    // #3281 3d: each stop's address choice (the wizard control ships later).
+    "address_visibility",
     "ai_description",
     "city",
     "coordinate_precision",
@@ -179,6 +182,37 @@ Deno.test("manage_experience_stops types every stop key the wizard sends", () =>
   ]);
   assertEquals(items.properties.start_offset_minutes.nullable, true);
   assertEquals(items.properties.start_offset_minutes.maximum, 32767);
+  assertEquals(items.properties.address_visibility.enum, [
+    "public",
+    "after_booking",
+    "host_sends",
+  ]);
+});
+
+// #3281 3d — Ari creates each stop with its address choice; no new tool sends a
+// meeting point, and the experience rules say why Ari refuses.
+Deno.test("#3281 3d create_experience stops take address_visibility; Ari refuses to send a meeting point", () => {
+  const create = schemaOf("create_experience").properties.stops.items;
+  assertEquals(create.properties.address_visibility.enum, [
+    "public",
+    "after_booking",
+    "host_sends",
+  ]);
+  assertEquals(AGENT_TOOLS.some((tool) => /meeting_point/.test(tool.name)), false);
+  for (const tool of ["create_experience", "manage_experience_stops", "update_experience"]) {
+    assertEquals(
+      ARI_TOOL_RULES[tool].some((rule) =>
+        rule.startsWith("You can't send a meeting point for the host.")
+      ),
+      true,
+      tool,
+    );
+  }
+  assertEquals(
+    buildLegacySystemPrompt(null, [], { injectStrictReminder: false })
+      .includes("You can't send a meeting point for the host."),
+    true,
+  );
 });
 
 // ── Canonicalization before the receipt binds the args ─────────────────────

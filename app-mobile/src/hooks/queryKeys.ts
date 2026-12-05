@@ -100,6 +100,13 @@ export const purchaseKeys = {
   // connection. Logout and account change drop it with every purchases key.
   guestPack: (userId: string, eventId: string) =>
     [...purchaseKeys.all, "guestPack", userId, eventId] as const,
+  // issue #3281 3e — an experience ticket's booked stops + meeting point
+  // (pg_my_experience_stops), and the brand's public contact channels for the
+  // "Message {Brand}" fallbacks. Under the purchases prefix: logout drops them.
+  experienceStops: (userId: string, orderId: string) =>
+    [...purchaseKeys.all, "experienceStops", userId, orderId] as const,
+  brandChannels: (userId: string, brandId: string) =>
+    [...purchaseKeys.all, "brandChannels", userId, brandId] as const,
 };
 
 // Issue #4522 — one balance key factory. Collection invalidates both this

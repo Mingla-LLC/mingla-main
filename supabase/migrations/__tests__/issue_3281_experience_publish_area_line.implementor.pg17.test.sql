@@ -10,6 +10,9 @@
 --   P-4  a draft that holds the street is rewritten to the area line
 --   P-5  the repair refuses an unknown body; app clients cannot call it; the
 --        writer keeps its grants
+-- #3281 3d (20290102003281) re-stores venue_text from the saved stops after every
+-- save, so P-2 takes that step out too (inside this transaction) to keep the old
+-- failure live; issue_3281_3d_stop_address_choice proves the new owner.
 -- Fails on revert: without the migration the repair function does not exist.
 BEGIN;
 
@@ -99,6 +102,14 @@ BEGIN
 
   -- P-2: the writer as it can be left (this transaction only).
   EXECUTE replace(pg_get_functiondef(v_sig), v_new, v_old);
+  -- #3281 3d (20290102003281) also put a one-line insertion into the writer and
+  -- re-stores venue_text from the saved stops after every save. Take both back
+  -- out here (this transaction only), so the writer is exactly the body the
+  -- repair knows and the old failure is live again.
+  EXECUTE replace(pg_get_functiondef(v_sig),
+    E'  PERFORM public.issue_3281_remember_stop_visibility(p_event_id);\n', '');
+  CREATE OR REPLACE FUNCTION public.issue_3281_restore_experience_venue_text(p_event_id uuid)
+    RETURNS boolean LANGUAGE sql AS 'SELECT false';
   PERFORM pg_temp.ok(md5(pg_get_functiondef(v_sig)) = 'afd8549974954f542696d6e42cc26e9d',
     'P-2 the put-back body matches the md5 the repair accepts, got ' || md5(pg_get_functiondef(v_sig)));
   v_event := pg_temp.draft('Before the repair');

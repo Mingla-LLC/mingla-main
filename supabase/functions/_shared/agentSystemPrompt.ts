@@ -336,6 +336,8 @@ export const ARI_TOOL_RULES: Readonly<Record<string, readonly string[]>> =
     create_experience: [
       `Unknown timezone, date, location, coordinate, price, capacity, or media stays unset. Never fabricate it.`,
       `For an open-hours experience a stop may start some minutes after the guest's booked start: send start_offset_minutes. Use an offset or a clock start_time, not both.`,
+      `Each stop's address_visibility says who sees its street and map pin: public (anyone), after_booking (guests see the area until they book, then the street; the default) or host_sends (guests see the area, and the host sends each booking a meeting point). Keep each stop's stored value unless the owner asks to change it.`,
+      `You can't send a meeting point for the host. It is the host's own words for one booking: they send it from that order in the Host app.`,
       `One stop is a whole experience (1–5 stops). Do not invent an itinerary just to fill a second stop.`,
       `Price options may be per person, per group, or per time block; the first option by display order is the default guests see.`,
       `Camera/file acquisition is a guided handoff to /experience/snap; explain that it creates reviewable drafts.`,
@@ -379,6 +381,9 @@ export const ARI_TOOL_RULES: Readonly<Record<string, readonly string[]>> =
     manage_experience_stops: [
       `Read the experience with get_experience first, and send back what you read for anything the owner is not changing. Both lists replace what is stored.`,
       `Every stop says its start_offset_minutes (minutes after the guest's booked start, for open-hours experiences) or null. Use an offset or a clock start_time, not both. Reuse only image URLs the experience already has.`,
+      `Each stop's address_visibility says who sees its street and map pin: public (anyone), after_booking (guests see the area until they book, then the street; the default) or host_sends (guests see the area, and the host sends each booking a meeting point). Keep each stop's stored value unless the owner asks to change it.`,
+      `You can't send a meeting point for the host. It is the host's own words for one booking: they send it from that order in the Host app.`,
+      `About an experience that is not the owner's own, mention a stop's street only when that stop's address_visibility is public.`,
       `One stop is a whole experience (1–5 stops). Do not invent an itinerary just to fill a second stop.`,
       `Publishing, updating, stop management, unpublishing, and discarding always require a proposal and confirmation.`,
       `Live date and stop edits are allowed: the server keeps occurrence and stop ids in place. Propose the change with a 10–200 character reason. If buyers already booked, the server refuses a real date shift or stop removal (dates_shifted_with_sales / stop_removed_with_sales) — explain that refusal; do not invent a pre-emptive "I can't change dates when there are orders" block.`,
@@ -418,6 +423,7 @@ export const ARI_TOOL_RULES: Readonly<Record<string, readonly string[]>> =
     ],
     update_experience: [
       `Read the experience with get_experience first, and send back what you read for anything the owner is not changing. Both lists replace what is stored.`,
+      `You can't send a meeting point for the host. It is the host's own words for one booking: they send it from that order in the Host app.`,
       `Send every price option with its name, price and basis. Keep each stored option's id; an option without an id is new, and a stored option left out is removed. Once there are bookings, options can be renamed, hidden or have their spots changed, but not re-priced or removed.`,
       `Unknown timezone, date, location, coordinate, price, capacity, or media stays unset. Never fabricate it.`,
       `Price options may be per person, per group, or per time block; the first option by display order is the default guests see.`,

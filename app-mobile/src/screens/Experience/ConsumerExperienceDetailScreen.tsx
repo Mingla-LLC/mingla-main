@@ -1331,6 +1331,11 @@ export default function ConsumerExperienceDetailScreen({
         ...(typeof s.startOffsetMinutes === "number"
           ? { startOffsetMinutes: s.startOffsetMinutes }
           : {}),
+        // issue #3281 3d — the stop's own address choice + area line.
+        ...(s.addressVisibility !== undefined
+          ? { addressVisibility: s.addressVisibility }
+          : {}),
+        ...(s.areaLine !== undefined ? { areaLine: s.areaLine } : {}),
         lat: s.lat,
         lng: s.lng,
         media: (s.imageUrls ?? []).map((url) => ({

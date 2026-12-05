@@ -42,6 +42,10 @@ import {
   type OfferingGalleryImage,
 } from "@mingla/offering-rendering";
 import { themeInputFromFields } from "@mingla/offering-rendering/themeResolver";
+import {
+  parseStopAddressVisibility,
+  type StopAddressVisibility,
+} from "@mingla/offering-rendering/experienceStopAddress";
 // issue #3284 — the three-state refund-terms reader. DEEP specifier on purpose: it
 // is pure, and a partial barrel mock cannot blank it.
 import {
@@ -61,6 +65,13 @@ export interface PublicExperienceStop {
   startTime: string | null;
   /** issue #3281 R3 — minutes after the booked start (open-hours stops). */
   startOffsetMinutes?: number | null;
+  /**
+   * issue #3281 3d — who sees this stop's street (reader `addressVisibility`).
+   * Absent on an older reader; the shared spine reads that as today's rule.
+   */
+  addressVisibility?: StopAddressVisibility;
+  /** issue #3281 3d — the reader's area line ("Lekki, NG"); null when unknown. */
+  areaLine?: string | null;
   // ORCH-1138 Leg 3 — close the §F.5 read-path gaps: the stop's authored blurb
   // (experience_stops.ai_description) + its coords (lat/lng) so the page renders
   // the real per-stop description + the stop-1 map (rule 9: null → omit, never
@@ -68,6 +79,23 @@ export interface PublicExperienceStop {
   description: string | null;
   lat: number | null;
   lng: number | null;
+}
+
+/**
+ * issue #3281 3d — a stop's address choice + area line from either reader
+ * shape. An unknown or absent choice is left out (today's rule applies).
+ */
+function stopAddressFields(
+  visibility: unknown,
+  areaLine: unknown,
+): Pick<PublicExperienceStop, "addressVisibility" | "areaLine"> {
+  const parsed = parseStopAddressVisibility(visibility);
+  return {
+    ...(parsed !== null ? { addressVisibility: parsed } : {}),
+    ...(typeof areaLine === "string" && areaLine.trim().length > 0
+      ? { areaLine }
+      : {}),
+  };
 }
 
 export type PublicExperiencePriceBasis = "person" | "group" | "block";
@@ -547,6 +575,7 @@ function mapExperience(input: MapInput): PublicExperience {
       address: s.address,
       imageUrls: Array.isArray(s.image_urls) ? s.image_urls : [],
       startTime: s.start_time ?? null,
+      ...stopAddressFields(s.address_visibility, s.area_line),
       // ORCH-1138 Leg 3 (§4.2) — real authored blurb + coords (null → omit).
       description:
         typeof s.ai_description === "string" && s.ai_description.length > 0
@@ -633,6 +662,9 @@ async function loadPublicExperienceStops(
       ai_description: s.description ?? "",
       lat: typeof s.lat === "number" ? s.lat : null,
       lng: typeof s.lng === "number" ? s.lng : null,
+      // issue #3281 3d — carried to the page's stop card.
+      address_visibility: parseStopAddressVisibility(s.addressVisibility),
+      area_line: typeof s.areaLine === "string" ? s.areaLine : null,
     })),
     error: null,
   };
@@ -733,6 +765,9 @@ interface RpcExpStop {
   /** issue #3281 R3 — additive; camelCase (or snake) when the RPC emits it. */
   startOffsetMinutes?: number | null;
   start_offset_minutes?: number | null;
+  /** issue #3281 3d — additive per stop. */
+  addressVisibility?: unknown;
+  areaLine?: string | null;
   lat: number | null;
   lng: number | null;
   imageUrls: unknown;
@@ -893,6 +928,7 @@ function mapRpcPayload(p: RpcExpPayload): PublicExperiencePayload {
             ),
           }
         : {}),
+      ...stopAddressFields(s.addressVisibility, s.areaLine),
       description:
         typeof s.description === "string" && s.description.length > 0
           ? s.description

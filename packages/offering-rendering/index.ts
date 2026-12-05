@@ -325,6 +325,10 @@ export {
   stopLabelForIndex,
   EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK,
 } from "./StopSpine";
+// issue #3281 3d/3e — the stop address words and the booked view are
+// deep-imports only ("@mingla/offering-rendering/experienceStopAddress",
+// ".../experienceBookedStops"), so the barrel adds nothing to the boot chunk.
+export type { StopAddressVisibility } from "./experienceStopAddress";
 export type { StopSpineProps } from "./StopSpine";
 export {
   experienceWindowMinutes,

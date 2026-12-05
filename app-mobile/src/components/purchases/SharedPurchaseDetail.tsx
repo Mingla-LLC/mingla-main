@@ -19,6 +19,7 @@ import QRCode from "react-native-qrcode-svg";
 import Svg, { Circle, Path } from "react-native-svg";
 
 import { DoorModeModal } from "./DoorModeModal";
+import { ExperienceStopsCard } from "./ExperienceStopsCard";
 import { GuestPackCard } from "./GuestPackCard";
 import { PURCHASE_SHEET_COLORS as C } from "./purchaseSheetTheme";
 import type { PurchaseTicket } from "../../services/purchasesService";
@@ -145,12 +146,15 @@ export function SharedPurchaseDetail({
   onAddToCalendar,
   onOpenEventPage,
   onOpenChat,
+  userId = null,
 }: {
   item: PurchaseTimelineItem;
   qrSize: number;
   onAddToCalendar: () => void;
   onOpenEventPage: (purchase: SharedPurchase) => void;
   onOpenChat: (conversationId: string, eventId: string) => void;
+  /** #3281 3e — the signed-in account, for the experience stops read. */
+  userId?: string | null;
 }): React.ReactElement {
   const { t } = useTranslation("purchases");
   const purchase = item.raw as SharedPurchase;
@@ -302,6 +306,32 @@ export function SharedPurchaseDetail({
                 })
           }
           startsAtIso={purchase.startsAt}
+        />
+      ) : null}
+
+      {/* #3281 3e — a live #4473 shared holder of an experience booking sees
+          its stops and meeting point too (pg_my_experience_stops admits a
+          live shared holder of an active order). */}
+      {purchase.kind === "order" &&
+      purchase.offeringType === "experience" &&
+      typeof purchase.orderId === "string" &&
+      purchase.orderId.length > 0 &&
+      purchase.eventId !== null &&
+      purchase.cancelledAt === null &&
+      (purchase.paymentStatus === "paid" || purchase.paymentStatus === "partial_refund") &&
+      userId !== null ? (
+        <ExperienceStopsCard
+          userId={userId}
+          orderId={purchase.orderId}
+          eventId={purchase.eventId}
+          brandId={purchase.brand?.id ?? null}
+          brandSlug={purchase.brand?.slug ?? null}
+          brandName={purchase.brand?.name ?? item.brandName ?? ""}
+          experienceTitle={item.title}
+          timezone={purchase.timezone}
+          bookingLine={[item.title, timeLine, purchase.orderId.slice(0, 8).toUpperCase()]
+            .filter((part): part is string => typeof part === "string" && part.length > 0)
+            .join(" · ")}
         />
       ) : null}
 

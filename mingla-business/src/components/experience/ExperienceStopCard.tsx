@@ -47,6 +47,11 @@ import {
   type ExperienceStopDraft,
   stopPriceEntryIsValid,
 } from "./experienceWizardTypes";
+import {
+  DEFAULT_STOP_ADDRESS_VISIBILITY,
+  type StopAddressVisibility,
+} from "@mingla/offering-rendering/experienceStopAddress";
+import { STOP_ADDRESS_CHOICES } from "@mingla/offering-rendering/experienceStopAddressChoices";
 
 const STOP_THUMB = 64;
 
@@ -323,9 +328,21 @@ const ExperienceStopCardImpl: React.FC<ExperienceStopCardProps> = ({
               }}
               error={addrError}
             />
+            {/* issue #3281 3d — who sees this address (rows, not a segmented
+                bar: "Share after booking" would wrap at phone width). */}
+            <StopAddressChoiceRows
+              stopNumber={i + 1}
+              value={stop.addressVisibility ?? DEFAULT_STOP_ADDRESS_VISIBILITY}
+              onChange={(next) => onPatch(cid, { addressVisibility: next })}
+            />
           </>
         ) : (
-          <Text style={styles.inheritHint}>Shares the location set on Stop 1.</Text>
+          <>
+            <Text style={styles.inheritHint}>Shares the location set on Stop 1.</Text>
+            <Text style={styles.inheritHint} testID={`stop-${i + 1}-address-choice-follows`}>
+              Address choice follows Stop 1
+            </Text>
+          </>
         )}
 
         {/* Photos */}
@@ -443,6 +460,57 @@ const ExperienceStopCardImpl: React.FC<ExperienceStopCardProps> = ({
  */
 export const ExperienceStopCard = React.memo(ExperienceStopCardImpl);
 ExperienceStopCard.displayName = "ExperienceStopCard";
+
+/**
+ * issue #3281 3d — "Who sees the address": three full-width radio rows; the
+ * chosen row shows its helper line (design §1–2, accepted design call).
+ */
+export const StopAddressChoiceRows: React.FC<{
+  stopNumber: number;
+  value: StopAddressVisibility;
+  onChange: (next: StopAddressVisibility) => void;
+}> = ({ stopNumber, value, onChange }) => (
+  <View style={styles.choiceBlock}>
+    <Text style={styles.fieldLabel} nativeID={`stop-${stopNumber}-address-choice-label`}>
+      Who sees the address
+    </Text>
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={`Stop ${stopNumber}: who sees the address`}
+      style={styles.choiceList}
+    >
+      {STOP_ADDRESS_CHOICES.map((choice) => {
+        const on = choice.value === value;
+        return (
+          <Pressable
+            key={choice.value}
+            onPress={() => {
+              if (!on) onChange(choice.value);
+            }}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={choice.label}
+            accessibilityHint={choice.helper}
+            testID={`stop-${stopNumber}-address-choice-${choice.value}`}
+            style={({ pressed }) => [
+              styles.choiceRow,
+              on && styles.choiceRowOn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={[styles.radio, on && styles.radioOn]}>
+              {on ? <View style={styles.radioDot} /> : null}
+            </View>
+            <View style={styles.choiceText}>
+              <Text style={styles.choiceLabel}>{choice.label}</Text>
+              {on ? <Text style={styles.helper}>{choice.helper}</Text> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  </View>
+);
 
 interface IconBtnProps {
   icon: "chevU" | "chevD" | "trash";
@@ -571,6 +639,47 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   pressed: { opacity: 0.7 },
+  choiceBlock: { gap: space[2], marginTop: space[1] },
+  choiceList: { gap: space[2] },
+  choiceRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space[3],
+    minHeight: 48,
+    paddingHorizontal: space[3],
+    paddingVertical: space[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.fill.inset,
+  },
+  choiceRowOn: {
+    borderColor: color.accentLine,
+    backgroundColor: color.fill.tabOn,
+  },
+  radio: {
+    width: 20,
+    height: 20,
+    marginTop: 1,
+    borderRadius: radius.full,
+    borderWidth: 2,
+    borderColor: color.text3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioOn: { borderColor: color.accent },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: radius.full,
+    backgroundColor: color.accent,
+  },
+  choiceText: { flex: 1, gap: 2 },
+  choiceLabel: {
+    fontSize: type.body.fontSize,
+    fontWeight: "600",
+    color: color.text1,
+  },
 });
 
 export default ExperienceStopCard;

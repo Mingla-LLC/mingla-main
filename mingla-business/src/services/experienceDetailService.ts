@@ -20,6 +20,10 @@ import type { RefundPolicy } from "./refundPolicyService";
 // barrel mock cannot blank it).
 import { parseOfferingRefundPolicy } from "@mingla/offering-rendering/offeringRefundPolicy";
 import {
+  parseStopAddressVisibility,
+  type StopAddressVisibility,
+} from "@mingla/offering-rendering/experienceStopAddress";
+import {
   asExperienceIntent,
   normalizeExperienceIntents,
   type ExperienceIntentId,
@@ -40,6 +44,11 @@ export interface ExperienceStopRow {
   startTime: string | null;
   /** issue #3281 R3 — minutes after guest start (open-hours). */
   startOffsetMinutes?: number | null;
+  /**
+   * issue #3281 3d — who sees this stop's street. Absent when the row carried
+   * no known value (the wizard then sends no key and the server keeps it).
+   */
+  addressVisibility?: StopAddressVisibility;
   priceCents: number;
   /** META-ORCH-1059 CHANGE 3 — per-stop blurb (experience_stops.ai_description). */
   description: string;
@@ -338,7 +347,7 @@ export async function getExperienceDetail(
       supabase
         .from("experience_stops")
         .select(
-          "id, stop_order, place_id, place_name, address, city, region, country_code, lat, lng, image_urls, start_time, start_offset_minutes, price_cents, ai_description",
+          "id, stop_order, place_id, place_name, address, city, region, country_code, lat, lng, image_urls, start_time, start_offset_minutes, address_visibility, price_cents, ai_description",
         )
         .eq("event_id", eventId)
         .order("stop_order", { ascending: true }),
@@ -492,6 +501,12 @@ export async function getExperienceDetail(
         typeof s.start_offset_minutes === "number"
           ? s.start_offset_minutes
           : null,
+      ...((): { addressVisibility?: StopAddressVisibility } => {
+        const visibility = parseStopAddressVisibility(
+          (s as { address_visibility?: unknown }).address_visibility,
+        );
+        return visibility === null ? {} : { addressVisibility: visibility };
+      })(),
       priceCents: s.price_cents,
       description: typeof s.ai_description === "string" ? s.ai_description : "",
     })),

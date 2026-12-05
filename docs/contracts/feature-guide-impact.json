@@ -156,7 +156,12 @@
         "mingla-business/src/utils/orderRefundActions.ts",
         "mingla-business/src/utils/planOrderScreen.ts",
         "supabase/functions/_shared/paystackRefundRouter.ts",
-        "supabase/functions/_shared/email/buyerLifecycleAdapters.ts"
+        "supabase/functions/_shared/email/buyerLifecycleAdapters.ts",
+        "mingla-business/src/components/orders/MeetingPointCard.tsx",
+        "mingla-business/src/hooks/useMeetingPoint.ts",
+        "mingla-business/src/services/meetingPointService.ts",
+        "mingla-business/src/hooks/useMeetingPointStops.ts",
+        "mingla-business/src/services/meetingPointStops.ts"
       ]
     },
     {
@@ -6364,7 +6369,10 @@
         "mingla-business/app/checkout-experience/[experienceEventId]/confirm.tsx",
         "mingla-business/app/checkout-experience/[experienceEventId]/payment.tsx",
         "mingla-business/app/checkout-trip/[tripEventId]/intake.tsx",
-        "mingla-business/src/components/checkout/tripCheckoutResume.ts"
+        "mingla-business/src/components/checkout/tripCheckoutResume.ts",
+        "app-mobile/src/components/purchases/ExperienceStopsCard.tsx",
+        "mingla-business/src/components/checkout/ExperienceBookedStopsCard.tsx",
+        "packages/offering-rendering/experienceBookedStops.ts"
       ]
     },
     {
@@ -7656,7 +7664,11 @@
         "mingla-business/src/components/experience/ExperienceCreatorWizard.tsx",
         "mingla-business/src/components/experience/experienceWizardTypes.ts",
         "packages/offering-rendering/ExperienceOfferingBody.tsx",
-        "supabase/migrations/20281228023281_issue_3281_experience_publish_area_line.sql"
+        "supabase/migrations/20281228023281_issue_3281_experience_publish_area_line.sql",
+        "supabase/migrations/20290102003281_issue_3281_stop_address_choice.sql",
+        "supabase/migrations/20290102013281_issue_3281_meeting_point.sql",
+        "packages/offering-rendering/experienceStopAddress.ts",
+        "packages/offering-rendering/experienceStopAddressChoices.ts"
       ]
     }
   ]
