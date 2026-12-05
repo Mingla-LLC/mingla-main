@@ -27,6 +27,10 @@ import { offeringSurfaceStyles, type ThemePalette } from "./themePalette";
 import type { ExperienceOfferingStop } from "./experienceOfferingTypes";
 import { experienceStopOffsetLabel } from "./experienceR3";
 import { accentFill } from "./themeAccentStyle";
+import {
+  EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK,
+  experienceStopGuestLines,
+} from "./experienceStopAddress";
 
 /** START HERE / THEN / END WITH from index + count (single owner). */
 export function stopLabelForIndex(index: number, total: number): string {
@@ -38,9 +42,10 @@ export function stopLabelForIndex(index: number, total: number): string {
 /**
  * issue #3281 Round 1 — copy when a stop's street address is withheld.
  * Same sentence family as events ("Address shared after you get tickets").
+ * issue #3281 3d — the words now live in experienceStopAddress (one owner);
+ * re-exported here for existing importers.
  */
-export const EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK =
-  "Address shared after you book";
+export { EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK };
 
 export interface StopSpineProps {
   stops: ExperienceOfferingStop[];
@@ -86,6 +91,7 @@ export const StopSpine: React.FC<StopSpineProps> = ({
         // guest sees, not the stored stop_order (which can start at 1 or skip
         // after a stop is removed, so the first stop read "2").
         const position = idx + 1;
+        const guest = experienceStopGuestLines(stop);
         return (
           <View key={stop.id} style={styles.stop}>
             <View style={[styles.stopDot, accentFill(palette)]}>
@@ -105,15 +111,29 @@ export const StopSpine: React.FC<StopSpineProps> = ({
                   {stop.placeName}
                 </Text>
               ) : null}
-              {stop.address !== null && stop.address.trim().length > 0 ? (
+              {/* issue #3281 3d — the guest's pre-booking lines follow the
+                  stop's own setting: street (Show address), or the area and
+                  the approved sentence (Share after booking / I'll send it).
+                  No area known → the sentence alone (never invented). */}
+              {guest.street !== null ? (
                 <Text style={[styles.stopAddr, surface.tertiaryText]} numberOfLines={2}>
-                  {stop.address}
+                  {guest.street}
                 </Text>
-              ) : (
-                <Text style={[styles.stopAddr, surface.tertiaryText]} numberOfLines={2}>
-                  {EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK}
+              ) : null}
+              {guest.area !== null ? (
+                <Text style={[styles.stopAddr, surface.tertiaryText]} numberOfLines={1}>
+                  {guest.area}
                 </Text>
-              )}
+              ) : null}
+              {guest.notice !== null ? (
+                <Text
+                  style={[styles.stopAddr, surface.tertiaryText]}
+                  numberOfLines={2}
+                  testID={`stop-spine-notice-${position}`}
+                >
+                  {guest.notice}
+                </Text>
+              ) : null}
               {stop.description !== null && stop.description.trim().length > 0 ? (
                 <Text style={[styles.stopBlurb, surface.secondaryText]}>
                   {stop.description}

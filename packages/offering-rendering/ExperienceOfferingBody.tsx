@@ -77,6 +77,7 @@ import type { OfferingAddOnsSlot } from "./OfferingAddOnsBlock";
 import { priceDecimals, priceFallbackDecimals } from "./priceDecimals";
 import { EventCoverMedia } from "./EventCoverMedia";
 import { StopSpine } from "./StopSpine";
+import { experienceStopGuestLines } from "./experienceStopAddress";
 import {
   BadgeCheck,
   Calendar,
@@ -458,8 +459,17 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
   // consumer + business/web render identical copy; closes the consumer gap).
   const availability = experienceAvailabilityBanner(data);
 
-  // First stop with coords → "Where you'll start" map (rule 9: no placeholder).
-  const mapStop = data.stops.find((s) => s.lat !== null && s.lng !== null);
+  // "Where you'll start" map (rule 9: no placeholder). issue #3281 3d — the
+  // exact pin only for a stop whose setting is "Show address", and only the
+  // first stop (the title says where the guest STARTS).
+  const firstStop = data.stops[0];
+  const mapStop =
+    firstStop !== undefined &&
+    firstStop.lat !== null &&
+    firstStop.lng !== null &&
+    experienceStopGuestLines(firstStop).exactPin
+      ? firstStop
+      : undefined;
   const mapUrl =
     mapStop !== undefined && mapStop.lat !== null && mapStop.lng !== null
       ? buildStaticMapUrl({

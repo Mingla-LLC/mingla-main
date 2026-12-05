@@ -325,6 +325,13 @@ export {
   stopLabelForIndex,
   EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK,
 } from "./StopSpine";
+// issue #3281 3d/3e — the approved guest words only. The booked-view helpers
+// stay off the barrel (deep-import "@mingla/offering-rendering/experienceStopAddress").
+export {
+  EXPERIENCE_HOST_SENDS_MEETING_POINT,
+  EXPERIENCE_MEETING_POINT_NOT_SENT,
+} from "./experienceStopAddress";
+export type { StopAddressVisibility } from "./experienceStopAddress";
 export type { StopSpineProps } from "./StopSpine";
 export {
   experienceWindowMinutes,
