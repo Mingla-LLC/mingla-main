@@ -375,7 +375,7 @@ describe("probe 6 — the refusal line stays value-free for hostile error shapes
     });
     Object.assign(error, { code: "ENOTFOUND", cause: { code: "owner" } });
     const line = JSON.stringify(refusalDiagnosis("write", error, "SERVICE_TEMPORARILY_UNAVAILABLE"));
-    expect(JSON.parse(line)).toEqual({ stage: "write", error_class: "ValidationError", pg_code: null, field_paths: ["hero.title"], code: "SERVICE_TEMPORARILY_UNAVAILABLE" });
+    expect(JSON.parse(line)).toEqual({ stage: "write", error_class: "ValidationError", pg_code: null, field_paths: ["hero.title"], tree_problem: null, code: "SERVICE_TEMPORARILY_UNAVAILABLE" });
     expect(line).not.toMatch(/@|https?:|token|owner/);
   });
 

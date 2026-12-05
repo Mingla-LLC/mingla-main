@@ -181,7 +181,7 @@ describe("#4607 SC-9 — the photo import answers inside Core's 15 s", () => {
     const { response } = await bringIn(store);
     expect(response.status).toBe(503);
     const line = errors.find((row) => row.startsWith("[library-import] refused"))!;
-    expect(JSON.parse(line.slice("[library-import] refused ".length))).toEqual({ stage: "tenant", error_class: "Error", pg_code: "08006", field_paths: [], code: "SERVICE_TEMPORARILY_UNAVAILABLE" });
+    expect(JSON.parse(line.slice("[library-import] refused ".length))).toEqual({ stage: "tenant", error_class: "Error", pg_code: "08006", field_paths: [], tree_problem: null, code: "SERVICE_TEMPORARILY_UNAVAILABLE" });
     expect(line).not.toContain("db down");
   });
 });

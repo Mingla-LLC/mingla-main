@@ -10,6 +10,7 @@
  */
 import type { PayloadRequest } from "payload";
 import { Pages } from "../collections/Pages";
+import { inFakeTransaction } from "../lib/pageTreeLockTestKit.issue4607";
 import { SiteSettings } from "../collections/SiteSettings";
 import { Navigation } from "../collections/Navigation";
 
@@ -105,6 +106,8 @@ export function makeStore() {
     const config = HOOKED[collection];
     if (!config) return next;
     let out = next;
+    // #4607 — Payload opens a transaction for the write (the page-tree lock needs one).
+    if (req) inFakeTransaction(req);
     for (const hook of config.hooks?.beforeChange ?? []) {
       out = ((await hook({ data: out, originalDoc, req, operation, collection: config, context: req?.context ?? {} } as never)) ?? out) as Doc;
     }

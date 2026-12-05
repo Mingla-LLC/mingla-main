@@ -1453,6 +1453,8 @@ const NAMED_CODES = new Set<string>([
   "FORBIDDEN", "NOT_FOUND", "VALIDATION_FAILED", "REVISION_CONFLICT", "REVIEW_NOT_CONFIRMED",
   "TITLE_REQUIRED", "QUOTE_REQUIRED", "SLUG_TAKEN", "SLUG_INVALID", "CATEGORY_IN_USE",
   "CONTENT_LIMIT_EXCEEDED", "MEDIA_REJECTED", "MEDIA_PROCESSING", "VIDEO_TOO_LONG",
+  // #4607 — a page save that waited out the page-tree lock: 409, never a 503.
+  "OPERATION_IN_PROGRESS",
   // #4453 milestone 11 — the owner's Ari-page actions ("Ari needs this", "Publish this page", "Remove").
   "QUESTION_NOT_FOUND", "PAGE_NOT_ARI_DRAFT", "UNSELLABLE_OFFER", "BOOKING_THROUGH_ENQUIRY",
   // #4453 website workspace — the section editor, the look and undo / redo.

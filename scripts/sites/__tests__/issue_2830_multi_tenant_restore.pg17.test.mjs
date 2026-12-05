@@ -118,7 +118,7 @@ function sourceSql(objects) {
       id uuid PRIMARY KEY,
       tenant_id uuid REFERENCES sites_cms.tenants(id) ON DELETE SET NULL,
       state text, kind text, quarantine_key text, approved_master_key text,
-      rendition_manifest jsonb
+      rendition_manifest jsonb, recovery_until timestamptz
     );
     CREATE TABLE sites_cms.publication_jobs (
       id uuid PRIMARY KEY,

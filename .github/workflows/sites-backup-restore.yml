@@ -130,6 +130,8 @@ jobs:
           scripts/sites/__tests__/issue_2829_goldens_arm64_job.test.mjs
           scripts/sites/__tests__/issue_2829_parity_capture_settle.test.mjs
           scripts/sites/__tests__/issue_2829_edge_host_gateway.test.mjs
+          scripts/sites/__tests__/issue_4607_backup_inventory_rules.test.mjs
+          scripts/sites/__tests__/issue_4607_backup_inventory_rules.tester.adversarial.test.mjs
 
   backup_restore:
     name: "Private backup and isolated restore"

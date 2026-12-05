@@ -72,6 +72,41 @@ const S3_RETRYABLE_STATUSES = Object.freeze(new Set([
   504,
 ]));
 
+/*
+ * #4607 — every Sites backup inventory rejection names the rule it broke. One
+ * opaque DATABASE_INVENTORY_INVALID used to cover fourteen conditions, so the
+ * failing row could only be found with a production read. The set is frozen:
+ * `safeCliFailureLine` prints a rule only when it is one of these names.
+ */
+export const INVENTORY_INVALID_RULES = Object.freeze(new Set([
+  "INVENTORY_JSON_UNPARSEABLE",
+  "INVENTORY_SHAPE",
+  "TENANT_DOCUMENTS_NOT_COUNT",
+  "MEDIA_ID_NOT_UUID",
+  "STREAM_VIDEO_HOLDS_OBJECT",
+  "READY_WITHOUT_MANIFEST",
+  "MANIFEST_NOT_OBJECT",
+  "MASTER_KEY_MISMATCH",
+  "RENDITIONS_NOT_LIST",
+  "APPROVED_KEY_WITHOUT_MANIFEST",
+  "REF_KEY_NOT_STRING",
+  "REF_DIGEST_INVALID",
+  "REF_BYTES_INVALID",
+  "PUBLISHED_WITHOUT_ARTIFACT",
+  "REF_CONFLICT",
+]));
+const INVENTORY_FAILURE_CODES = Object.freeze(new Set([
+  "DATABASE_INVENTORY_INVALID",
+  "DATABASE_INVENTORY_CONFLICT",
+]));
+const INVENTORY_ROW_KINDS = Object.freeze(new Set([
+  "inventory",
+  "tenant",
+  "media",
+  "publication",
+]));
+const INVENTORY_FIELD_RE = /^(master|artifact|quarantine|rendition\[\d{1,3}\])$/;
+
 export class SitesOpsError extends Error {
   constructor(code, details = null) {
     super(code);
@@ -95,8 +130,8 @@ export function requiredEnv(env, name) {
   return value;
 }
 
-export function requireUuid(value, code = "INVALID_SITE_ID") {
-  if (typeof value !== "string" || !UUID_RE.test(value)) fail(code);
+export function requireUuid(value, code = "INVALID_SITE_ID", details = null) {
+  if (typeof value !== "string" || !UUID_RE.test(value)) fail(code, details);
   return value.toLowerCase();
 }
 
@@ -1217,6 +1252,23 @@ export function safeCliFailureLine(error) {
       /^(?:[1-5][0-9]{2}|FETCH_ERROR|BODY_READ_ERROR)$/.test(details.status)
     ) {
       fields.push(`status=${details.status}`);
+    }
+  }
+  if (INVENTORY_FAILURE_CODES.has(code) && error instanceof SitesOpsError) {
+    // #4607 — allowlisted fields only: never a key, digest, byte count, URL or
+    // payload. Anything that does not match its allowlist is dropped silently.
+    const details = error.details;
+    if (typeof details?.rule === "string" && INVENTORY_INVALID_RULES.has(details.rule)) {
+      fields.push(`rule=${details.rule}`);
+    }
+    if (typeof details?.row === "string" && INVENTORY_ROW_KINDS.has(details.row)) {
+      fields.push(`row=${details.row}`);
+    }
+    if (typeof details?.id === "string" && UUID_RE.test(details.id)) {
+      fields.push(`id=${details.id.toLowerCase()}`);
+    }
+    if (typeof details?.field === "string" && INVENTORY_FIELD_RE.test(details.field)) {
+      fields.push(`field=${details.field}`);
     }
   }
   return `SITES_OPS_ERROR code=${code}${fields.length ? ` ${fields.join(" ")}` : ""}\n`;

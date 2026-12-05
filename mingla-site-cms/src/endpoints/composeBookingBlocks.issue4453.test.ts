@@ -21,6 +21,7 @@ vi.mock("../lib/gateway", () => ({
 import type { PayloadRequest } from "payload";
 import { composeEndpoints } from "./composeEndpoint";
 import { Pages } from "../collections/Pages";
+import { inFakeTransaction } from "../lib/pageTreeLockTestKit.issue4607";
 import { usesBookingBlocksFeature } from "../contracts/generated/blocks.ts";
 
 const SITE = "44530000-0000-4000-8000-00000000a001";
@@ -53,6 +54,7 @@ function fakePayload() {
   let nextId = 1;
   async function runHooks(data: Doc, originalDoc: Doc | undefined, req: PayloadRequest, operation: "create" | "update") {
     let next = data;
+    inFakeTransaction(req);
     for (const hook of Pages.hooks?.beforeChange ?? []) {
       next = ((await hook({ data: next, originalDoc, req, operation, collection: Pages, context: req.context } as never)) ?? next) as Doc;
     }

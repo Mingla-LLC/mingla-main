@@ -41,6 +41,7 @@ import { tombstoneMedia } from "./mediaPipeline";
 import { mediaFieldPaths, mediaPathLabel, type MediaPathStep } from "./mediaFields";
 import { NON_CONTENT_TENANT_COLLECTIONS, TENANT_MEDIA_HOLDERS, tenantMediaInUse } from "./mediaHolders";
 import { Pages } from "../collections/Pages";
+import { inFakeTransaction } from "./pageTreeLockTestKit.issue4607";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000b01";
 const SITE_ID = "00000000-0000-4000-8000-000000000b02";
@@ -172,12 +173,12 @@ describe("#2829 writes check every page media field is the site's own ready medi
   )("a page referencing media that is not this site's in $label is refused", async ({ steps }) => {
     const data = { ...docWithMediaAt(steps, MEDIA_ID), revision: 1 };
     delete (data as Doc).id;
-    const req = {
+    const req = inFakeTransaction({
       context: {},
       user: { id: "user-1", tenantId: TENANT_ID, siteId: SITE_ID },
       // No media of this tenant exists, so any reference must be refused.
       payload: payloadWith({ pages: [], media: [] }),
-    };
+    });
     await expect(
       enforce({ data, originalDoc: undefined, operation: "create", req } as never),
     ).rejects.toThrow("MEDIA_REJECTED");
