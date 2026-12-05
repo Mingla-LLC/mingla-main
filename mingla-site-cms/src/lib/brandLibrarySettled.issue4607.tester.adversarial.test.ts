@@ -113,7 +113,8 @@ describe("final retest — the settled ledger", () => {
   it("a new venue photo changes the label set: it counts as coming in, and the set settles again once it is in", async () => {
     const s = store();
     const before = [venue(1), venue(2)];
-    await settle(library.importBrandLibrary(s.req, TENANT, [cover, ...before], reader(100, twin(cover, venue(1)))));
+    await settle(library.importBrandLibrary(s.req, TENANT, [cover], reader(100, twin(cover, venue(1))))); // the cover lands first, so venue 1 is the de-duplicated one
+    await settle(library.importBrandLibrary(s.req, TENANT, before, reader(100, twin(cover, venue(1)))));
     expect(await library.countMissingLibrarySources(s.req, TENANT, before)).toBe(0);
     const after = [...before, venue(3)];
     expect(await library.countMissingLibrarySources(s.req, TENANT, after)).toBe(2);
@@ -157,7 +158,8 @@ describe("final retest — the settled ledger", () => {
   it("a de-duplicated source is still settled after 30 days of Rebuilds", async () => {
     const s = store();
     const later = [venue(1), venue(2)];
-    await settle(library.importBrandLibrary(s.req, TENANT, [cover, ...later], reader(100, twin(cover, venue(1)))));
+    await settle(library.importBrandLibrary(s.req, TENANT, [cover], reader(100, twin(cover, venue(1))))); // the cover lands first, so venue 1 is the de-duplicated one
+    await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, twin(cover, venue(1)))));
     await vi.advanceTimersByTimeAsync(31 * DAY);
     await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, twin(cover, venue(1)))));
     expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(0);
@@ -171,11 +173,73 @@ describe("final retest — the settled ledger", () => {
   it("R2-3: a 30-day row still answers 0 after a photo goes missing, and the next run copies it again", async () => {
     const s = store();
     const later = [venue(1), venue(2)];
-    await settle(library.importBrandLibrary(s.req, TENANT, [cover, ...later], reader(100, twin(cover, venue(1)))));
+    await settle(library.importBrandLibrary(s.req, TENANT, [cover], reader(100, twin(cover, venue(1))))); // the cover lands first, so venue 1 is the de-duplicated one
+    await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, twin(cover, venue(1)))));
     rows.splice(rows.findIndex((row) => String(row.original_filename_safe).startsWith("Cover")), 1);
     expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(0);
     createUploadGrant.mockClear();
     await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, twin(cover, venue(1)))));
     expect(createUploadGrant).toHaveBeenCalled();
+  });
+});
+
+describe("round 3 — renewing an expired settled row", () => {
+  it("two runs racing to renew the same expired row leave exactly one live row, and no error is logged", async () => {
+    const s = store();
+    const later = [venue(1), venue(2)];
+    const broken = reader(100, undefined, (path) => path === venue(2).path);
+    await settle(library.importBrandLibrary(s.req, TENANT, later, broken));
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { errors.push(args.map(String).join(" ")); });
+    await settle(Promise.all([library.importBrandLibrary(s.req, TENANT, later, broken), library.importBrandLibrary(s.req, TENANT, later, broken)]));
+    const settledRows = s.nonces.filter((row) => String(row.nonce).startsWith("library-settled"));
+    expect(settledRows).toHaveLength(1);
+    expect(Date.parse(String(settledRows[0]!.expires_at))).toBeGreaterThan(Date.now());
+    expect(errors.filter((row) => row.includes("could not record settled"))).toEqual([]);
+    expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(0);
+  });
+
+  it("a live row is never deleted: a later run leaves it (and its expiry) untouched", async () => {
+    const s = store();
+    const later = [venue(1), venue(2)];
+    await settle(library.importBrandLibrary(s.req, TENANT, [cover], reader(100, twin(cover, venue(1))))); // the cover lands first, so venue 1 is the de-duplicated one
+    await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, twin(cover, venue(1)))));
+    const before = s.nonces.filter((row) => String(row.nonce).startsWith("library-settled")).map((row) => ({ ...row }));
+    expect(before).toHaveLength(1);
+    const deletes = (s.req.payload.delete as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(DAY);
+    await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, twin(cover, venue(1)))));
+    expect((s.req.payload.delete as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(deletes);
+    expect(s.nonces.filter((row) => String(row.nonce).startsWith("library-settled"))).toEqual(before);
+  });
+
+  it("a row that turns live between the read and the delete survives (the delete matches the expiry it read)", async () => {
+    const s = store();
+    const later = [venue(1), venue(2)];
+    const broken = reader(100, undefined, (path) => path === venue(2).path);
+    await settle(library.importBrandLibrary(s.req, TENANT, later, broken));
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    // Another run renews the row just after this run read the expired one.
+    const find = s.req.payload.find as unknown as { getMockImplementation: () => (arg: { collection: string; where?: Record<string, unknown> }) => Promise<{ docs: Array<Record<string, unknown>> }>; mockImplementation: (impl: unknown) => void };
+    const inner = find.getMockImplementation();
+    let swapped = false;
+    find.mockImplementation(async (arg: { collection: string; where?: Record<string, unknown> }) => {
+      const result = { docs: (await inner(arg)).docs.map((doc) => ({ ...doc })) };
+      if (!swapped && arg.collection === "gateway-nonces" && String(((arg.where?.nonce as Record<string, unknown> | undefined)?.equals) ?? "").startsWith("library-settled") && result.docs.length) {
+        swapped = true;
+        const row = s.nonces.find((item) => String(item.nonce).startsWith("library-settled"))!;
+        row.expires_at = new Date(Date.now() + DAY).toISOString();
+      }
+      return result;
+    });
+    await settle(library.importBrandLibrary(s.req, TENANT, later, broken));
+    const rowsNow = s.nonces.filter((row) => String(row.nonce).startsWith("library-settled"));
+    expect(swapped).toBe(true);
+    // The delete ran with the stale expiry it read, and matched nothing.
+    const deleteCalls = (s.req.payload.delete as unknown as { mock: { calls: Array<[{ where: Record<string, unknown> }]> } }).mock.calls.filter(([call]) => String(((call.where.nonce as Record<string, unknown>).equals)).startsWith("library-settled"));
+    expect(deleteCalls).toHaveLength(1);
+    expect(rowsNow).toHaveLength(1);
+    expect(Date.parse(String(rowsNow[0]!.expires_at))).toBeGreaterThan(Date.now() + DAY - 1000);
   });
 });
