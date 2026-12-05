@@ -43,20 +43,16 @@ describe("#3645 — native: back from the Nigeria form clears the rail, failures
     );
   });
 
-  it("choosing a different country calls clear_provider and only returns to the picker on success", () => {
+  // #4736 round 2 — superseded: choosing a different country never clears
+  // the provider on any surface; it opens the change list and the server's
+  // change_country rule decides (or shows the locked note).
+  it("choosing a different country never calls clear_provider (phone and web)", () => {
     const start = CODE.indexOf("const chooseDifferentCountry");
     expect(start).toBeGreaterThanOrEqual(0);
     const region = CODE.slice(start, CODE.indexOf("return (", start));
-    expect(region).toMatch(/clearPaystackProvider\.mutate\(\s*brand\.id/);
-    // Rework 2: the clear is awaited as a promise (pending/callbacks owned by
-    // the screen), so success is the `.then` and failure the `.catch`.
-    const onSuccess = region.indexOf(".then(");
-    const leaveForm = region.indexOf("setPaystackSelected(false)");
-    const onFailure = region.indexOf(".catch(");
-    expect(onSuccess).toBeGreaterThanOrEqual(0);
-    expect(leaveForm).toBeGreaterThan(onSuccess);
-    expect(onFailure).toBeGreaterThan(leaveForm);
-    expect(region.slice(onFailure)).toMatch(/setErrorMessage\(/);
+    expect(region).not.toMatch(/clearPaystackProvider/);
+    expect(region).toMatch(/startNigeriaCountryChange\(\);/);
+    expect(region).toMatch(/setNigeriaChangeLocked\(true\);/);
   });
 
   it("renders the stored switch error above the Nigeria bank form", () => {
@@ -76,7 +72,8 @@ describe("#3645 — native: back from the Nigeria form clears the rail, failures
     expect(uses).toHaveLength(3);
     expect(CODE).toMatch(/onCancel=\{chooseDifferentCountry\}/);
     expect(CODE).not.toMatch(/onBack:\s*chooseDifferentCountry/);
-    expect((CODE.match(/clearPaystackProvider\.mutate\(/g) ?? [])).toHaveLength(1);
+    // #4736 round 2 — no client clear at all (change_country decides).
+    expect((CODE.match(/clearPaystackProvider\.mutate\(/g) ?? [])).toHaveLength(0);
   });
 
   it("the Nigeria pick stores provider-neutral copy, not the raw service error", () => {

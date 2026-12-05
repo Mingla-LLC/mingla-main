@@ -601,9 +601,13 @@ export interface UseSoftDeleteBrandResult {
 
 export const useSoftDeleteBrand = (): UseSoftDeleteBrandResult => {
   const queryClient = useQueryClient();
+  // #4736 — send the delete with the token AuthContext already holds (one auth
+  // instance, Constitution rule 11), exactly as useDiscardDraftBrand does.
+  const { session } = useAuth();
+  const accessToken = session?.access_token ?? null;
   const mutation = useMutation<SoftDeleteResult, Error, SoftDeleteBrandInput>({
     mutationFn: async ({ brandId, confirmName }) => {
-      const result = await softDeleteBrand(brandId, confirmName);
+      const result = await softDeleteBrand(brandId, confirmName, accessToken);
       return result;
     },
     onSuccess: (result, { brandId, accountId }) => {

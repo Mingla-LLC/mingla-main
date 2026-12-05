@@ -42,6 +42,7 @@ describe("businessTodoDispatch #3660", () => {
         "route",
         "open_pending_invite",
         "info",
+        "open_get_paid", // #4736
       ].includes(k),
     );
     expect(uniqueInUnion.sort()).toEqual([...BUSINESS_TODO_ACTION_KINDS].sort());
@@ -54,6 +55,9 @@ describe("businessTodoDispatch #3660", () => {
     expect(hubSrc).toContain("pendingBrandInviteRoute");
     expect(homeSrc).toContain("openPendingInvite");
     expect(hubSrc).toContain("openPendingInvite");
+    // #4736 — the get-paid to-do is consumed on both surfaces too.
+    expect(homeSrc).toContain("openGetPaid");
+    expect(hubSrc).toContain("openGetPaid");
   });
 
   test("open_pending_invite dispatches to the dedicated accept route, not Account", () => {
@@ -73,6 +77,7 @@ describe("businessTodoDispatch #3660", () => {
       route: (path) => calls.push(`route:${path}`),
       openPendingInvite: (id, name) =>
         calls.push(pendingBrandInviteRoute(id, name)),
+      openGetPaid: (brandId) => calls.push(`get-paid:${brandId}`),
     });
     expect(calls).toEqual([
       pendingBrandInviteRoute("inv-1", "Demo"),
@@ -105,6 +110,7 @@ describe("businessTodoDispatch #3660", () => {
             openUniversalCreator: () => undefined,
             route: () => undefined,
             openPendingInvite: () => undefined,
+            openGetPaid: () => undefined,
           },
         ),
       ).not.toThrow();

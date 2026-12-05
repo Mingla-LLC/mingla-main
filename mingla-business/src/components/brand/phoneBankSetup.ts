@@ -10,13 +10,10 @@
  * and jest use this file. One default object (not named exports) keeps the
  * web stand-in small.
  *
- * The change sheet is reached through a loader, required on use: its Sheet
- * primitive must not load with the screens that import this module.
+ * The bank country change is NOT here any more (#4736): web has it too, so
+ * it lives in `bankCountryChangeParts` (loaded on demand on web).
  */
-import type React from "react";
 
-import { BankCountryLockedNote } from "./BankCountryLockedNote";
-import type { ChangeBankCountrySheetProps } from "./ChangeBankCountrySheet";
 import { ConnectOnboardingNative, isNativeConnectModuleAvailable } from "../stripe/ConnectOnboardingNative";
 import { ConnectSetupFailedState } from "../stripe/ConnectSetupFailedState";
 import { NativePayoutsFlow } from "../stripe/NativePayoutsFlow";
@@ -26,26 +23,17 @@ import {
   unavailableSurfaceReason,
 } from "../stripe/nativeConnectOnboarding";
 import { secureSetupT } from "../stripe/secureSetupCopy";
-import { bankCountryChangeView, useBankCountryChangeStatus } from "../../hooks/useBankCountryChangeStatus";
 import { useNativeConnectOnboardingRelease } from "../../hooks/useNativeConnectOnboardingRelease";
 
-const loadChangeBankCountrySheet = (): React.FC<ChangeBankCountrySheetProps> =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  (require("./ChangeBankCountrySheet") as typeof import("./ChangeBankCountrySheet")).ChangeBankCountrySheet;
-
 const phoneBankSetup = {
-  BankCountryLockedNote,
   ConnectOnboardingNative,
   ConnectSetupFailedState,
   NativePayoutsFlow,
-  bankCountryChangeView,
   decideConnectOnboardingSurface,
   isNativeConnectModuleAvailable,
-  loadChangeBankCountrySheet,
   secureSetupFailureReason,
   secureSetupT,
   unavailableSurfaceReason,
-  useBankCountryChangeStatus,
   useNativeConnectOnboardingRelease,
 };
 
