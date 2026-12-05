@@ -245,10 +245,13 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
     issue: 4736,
     pr: 4772,
     headRef: "4736-bank-flow-polish",
-    common: 12_500,
-    eager: 12_500,
+    // Raised 12,500 -> 14,000 B (Seth, 2026-12-05): main measured +12,607 B
+    // (#4772 plus #4774 and #4776) before the ratchet could bank #4772, so the
+    // baseline could not record main and every PR failed the movement gate.
+    common: 14_000,
+    eager: 14_000,
     expiresAfter: "2026-12-18",
-    approvedBy: "Seth, 2026-12-04",
+    approvedBy: "Seth, 2026-12-04; raised 2026-12-05",
     reason:
       "#4736: brand delete auth, web payout-country change, terms rows that toggle by click, " +
       "Space and Enter, readable selected choices and the streamlined get-paid flow. The " +
@@ -270,6 +273,19 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "so this follow-up (which lands that entry and #4772's CI fixes) measures the same " +
       "already-merged +11.9 KB against a baseline that cannot bank it yet. Same cap, same " +
       "expiry; it carries no new boot growth of its own.",
+  }),
+  Object.freeze({
+    issue: 4736,
+    pr: 4777,
+    headRef: "3645-dated-t5-fix",
+    common: 14_000,
+    eager: 14_000,
+    expiresAfter: "2026-12-18",
+    approvedBy: "Seth, 2026-12-05",
+    reason:
+      "Bridge: this PR (#3645's dated-test fix) lands the raised #4772 cap so main's ratchet " +
+      "can bank #4772; it measures main's already-merged +12.6 KB against the stale baseline. " +
+      "It carries no boot growth of its own.",
   }),
 ]);
 
