@@ -71,6 +71,33 @@ export function blockTypesOf(page: AnyDoc): string[] {
   return blocks.flatMap((block) => (typeof block.blockType === "string" ? [block.blockType] : []));
 }
 
+/**
+ * #4607 — every section type a page has ever held, from its saved versions
+ * (Payload keeps the last 50 per page). Null when the history cannot be read.
+ */
+export async function typesEverHeld(req: PayloadRequest, internal: PayloadRequest, pageId: string): Promise<Set<string> | null> {
+  try {
+    const versions = await req.payload.findVersions({
+      collection: "pages",
+      overrideAccess: true,
+      req: internal,
+      depth: 0,
+      pagination: false,
+      where: { parent: { equals: pageId } },
+    });
+    const types = new Set<string>();
+    for (const row of versions.docs as unknown as AnyDoc[]) {
+      const version = row.version as AnyDoc | undefined;
+      for (const block of (Array.isArray(version?.blocks) ? version.blocks : []) as AnyDoc[]) {
+        if (typeof block.blockType === "string") types.add(block.blockType);
+      }
+    }
+    return types;
+  } catch {
+    return null;
+  }
+}
+
 export async function writeComposition(
   req: PayloadRequest,
   internal: PayloadRequest,
@@ -108,13 +135,18 @@ export async function writeComposition(
   // #4607 — a kept page gains the Mingla-sourced sections it lacks. Every
   // stored block is sent back unchanged (same id, so it keeps its review
   // stamp); only the new blocks are stamped Draft.
+  // #4607 (tester D2) — only a section type the page NEVER held: one the owner
+  // deleted is their choice and never comes back (its saved versions show it).
   const added: string[] = [];
   for (const { id, page, blocks } of result.addTo ?? []) {
     const stored = pages.find((candidate) => String(candidate.id) === id);
     if (!stored || !blocks.length) continue;
     const current = Array.isArray(stored.blocks) ? [...(stored.blocks as AnyDoc[])] : [];
-    const have = new Set(current.map((block) => block.blockType));
-    const fresh = blocks.filter((block) => !have.has(block.blockType));
+    const held = await typesEverHeld(req, internal, id);
+    // The history could not be read: add nothing (never put back what an owner removed).
+    if (held === null) continue;
+    for (const block of current) if (typeof block.blockType === "string") held.add(block.blockType);
+    const fresh = blocks.filter((block) => !held.has(block.blockType));
     if (!fresh.length) continue;
     const opening = current[0]?.blockType === "page_header" || current[0]?.blockType === "hero" ? 1 : 0;
     current.splice(opening, 0, ...fresh);

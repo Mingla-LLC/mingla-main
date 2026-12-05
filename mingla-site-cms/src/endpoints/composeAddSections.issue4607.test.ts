@@ -53,6 +53,8 @@ function fakePayload() {
   const pages: Doc[] = [];
   const navigation: Doc[] = [];
   const settings: Doc[] = [];
+  // Payload's saved versions of each page (every create and update).
+  const versions: Doc[] = [];
   const media: Doc[] = MEDIA.map((id) => ({ id, tenant: TENANT, state: "READY", kind: "image" }));
   let nextId = 1;
   async function runHooks(data: Doc, originalDoc: Doc | undefined, req: PayloadRequest, operation: "create" | "update") {
@@ -79,10 +81,12 @@ function fakePayload() {
       return { docs, totalDocs: docs.length };
     }),
     count: vi.fn(async () => ({ totalDocs: 0 })),
+    findVersions: vi.fn(async ({ where }: { where: { parent: { equals: string } } }) => ({ docs: versions.filter((row) => row.parent === where.parent.equals) })),
     create: vi.fn(async ({ collection, data, req }: { collection: string; data: Doc; req: PayloadRequest }) => {
       if (collection === "pages") {
         const stored = { ...(await runHooks(data, undefined, req, "create")), id: `page-${nextId++}` };
         pages.push(stored);
+        versions.push({ parent: stored.id, version: structuredClone(stored) });
         return stored;
       }
       const stored = { ...data, id: `${collection}-${nextId++}` };
@@ -95,10 +99,11 @@ function fakePayload() {
       const original = list[index]!;
       const next = collection === "pages" ? await runHooks(data, original, req, "update") : data;
       list[index] = { ...original, ...next };
+      if (collection === "pages") versions.push({ parent: id, version: structuredClone(list[index]) });
       return list[index];
     }),
   };
-  return { payload, pages, settings };
+  return { payload, pages, settings, versions };
 }
 
 const VENUE = "46070000-0000-4000-8000-00000000c001";
@@ -251,5 +256,28 @@ describe("#4607 Rebuild adds the Mingla sections a kept page lacks", () => {
     expect(second.response.status).toBe(200);
     expect((second.json.data as Doc).added).toEqual([]);
     expect(types(pageBySlug(second.pages, "menu"))).not.toContain("menu_board");
+  });
+
+  it("D2: a Mingla section the owner deleted is never put back (its page once held it)", async () => {
+    const { first } = await firstBuildWithOwnerEdits();
+    const second = await compose(true, first.store);
+    expect(types(pageBySlug(second.pages, "menu"))).toContain("menu_board");
+    // The owner deletes the menu (an owner save is a new version of the page).
+    const menu = pageBySlug(second.pages, "menu");
+    menu.blocks = blocksOf(menu).filter((block) => block.blockType !== "menu_board");
+    second.store.versions.push({ parent: menu.id, version: structuredClone(menu) });
+    const kept = JSON.stringify(menu.blocks);
+    const third = await compose(true, second.store);
+    expect(third.response.status).toBe(200);
+    expect((third.json.data as Doc).added).not.toContain("menu");
+    expect(JSON.stringify(pageBySlug(third.pages, "menu").blocks)).toBe(kept);
+  });
+
+  it("D2: a page whose history cannot be read gains nothing", async () => {
+    const { first } = await firstBuildWithOwnerEdits();
+    first.store.payload.findVersions.mockRejectedValue(new Error("DB_DOWN"));
+    const second = await compose(true, first.store);
+    expect(second.response.status).toBe(200);
+    expect((second.json.data as Doc).added).toEqual([]);
   });
 });
