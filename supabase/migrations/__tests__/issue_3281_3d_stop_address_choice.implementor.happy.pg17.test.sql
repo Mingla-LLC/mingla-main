@@ -32,6 +32,12 @@
 --        r3 helper, or the snapshot trigger)
 --   I-5  a direct street change on a public first stop re-stores the stored venue
 --        line (revert: address in the venue-line trigger)
+--   I-6  a key-less live edit that lists the same stop order twice (the writer rewrites
+--        a row twice in one statement) never moves an "I'll send it" street to after
+--        booking (revert: the snapshot trigger replacing a remembered stop)
+--   I-7  stop ids that contradict the stops' places and streets never make a stop less
+--        private than any stop it could be; an id that agrees is still honoured
+--        (revert: the id-first match in the r3 helper)
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -719,5 +725,92 @@ BEGIN
     || COALESCE(pg_temp.vis(v_d), 'NULL') || ' / ' || COALESCE(pg_temp.venue(v_d), 'NULL'));
 END
 $identity$;
+
+-- ---------------------------------------------------------------------------
+-- I-6 / I-7: the memory never replaces a remembered stop, and an id that disagrees
+-- with the stop's own place and street never wins on its own (tester retest N-1, N-2).
+-- ---------------------------------------------------------------------------
+-- p_payload's stops with their stop_order replaced by p_orders.
+CREATE FUNCTION pg_temp.reordered(p_payload jsonb, p_orders integer[]) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_set(p_payload, '{stops}', (
+    SELECT jsonb_agg(x.e || jsonb_build_object('stop_order', p_orders[x.n]) ORDER BY x.n)
+      FROM jsonb_array_elements(p_payload->'stops') WITH ORDINALITY AS x(e, n)))
+$$;
+
+-- A published, booked experience: First after_booking, Second host_sends.
+CREATE FUNCTION pg_temp.booked_fs(p_title text, p_order uuid) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v uuid;
+BEGIN
+  PERFORM pg_temp.act('32813d00-0000-4000-8000-0000000000a6');
+  v := (public.biz_create_experience('32813d00-0000-4000-8000-0000000000b2',
+          pg_temp.ordered(p_title, ARRAY['F', 'S'], ARRAY['after_booking', 'host_sends']), false)->'event'->>'id')::uuid;
+  PERFORM public.biz_publish_experience(v, pg_temp.ordered(p_title, ARRAY['F', 'S'], ARRAY['after_booking', 'host_sends']), true);
+  INSERT INTO public.orders(id, event_id, buyer_user_id, payment_status, source)
+    VALUES (p_order, v, '32813d00-0000-4000-8000-0000000000a5', 'paid', 'manual_import');
+  INSERT INTO public.tickets(order_id, event_id, ticket_type_id, status, qr_code)
+    SELECT p_order, v, tt.id, 'valid', 'i3281d-qr-' || p_order FROM public.ticket_types tt
+     WHERE tt.event_id = v LIMIT 1;
+  RETURN v;
+END $$;
+
+-- What the booked guest reads: the table rows, then the booked view.
+CREATE FUNCTION pg_temp.guest_reads(p_event uuid, p_order uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.act('32813d00-0000-4000-8000-0000000000a5');
+  SET LOCAL ROLE authenticated;
+  SELECT COALESCE(string_agg(address, '|' ORDER BY stop_order), '') INTO v
+    FROM public.experience_stops WHERE event_id = p_event;
+  RESET ROLE;
+  RETURN v || ' / ' || public.issue_3281_booked_experience_stops(p_order)::text;
+END $$;
+
+DO $memory$
+DECLARE
+  v_e uuid;
+  v_row0 uuid;
+  v_row1 uuid;
+  v_res jsonb;
+BEGIN
+  -- I-6 stop orders 1 F, 0 S, 0 F, 1 S: the rows end exactly as they began.
+  v_e := pg_temp.booked_fs('Writer I6', '32813d00-0000-4000-8000-000000000f22');
+  PERFORM pg_temp.act('32813d00-0000-4000-8000-0000000000a6');
+  v_res := public.biz_update_live_experience(v_e,
+    pg_temp.reordered(pg_temp.ordered('Writer I6', ARRAY['F', 'S', 'F', 'S']), ARRAY[1, 0, 0, 1]),
+    'Tidying up the stops');
+  PERFORM pg_temp.ok(v_res->>'ok' = 'true', 'I-6 setup: the live edit is accepted, got ' || COALESCE(v_res->>'error', v_res->>'ok', 'NULL'));
+  PERFORM pg_temp.ok(pg_temp.streets(v_e) = '1 First Street, Ikeja=after_booking,2 Second Road, Yaba=host_sends',
+    'I-6 a stop order listed twice keeps each setting with its stop, got ' || COALESCE(pg_temp.streets(v_e), 'NULL'));
+  PERFORM pg_temp.ok(pg_temp.guest_reads(v_e, '32813d00-0000-4000-8000-000000000f22') NOT LIKE '%2 Second Road%',
+    'I-6 the booked guest never reads the "I''ll send it" street, got '
+    || pg_temp.guest_reads(v_e, '32813d00-0000-4000-8000-000000000f22'));
+
+  -- I-7 a swap where each entry carries the id of the row at its position (ids that
+  -- contradict the places and streets).
+  v_e := pg_temp.booked_fs('Writer I7', '32813d00-0000-4000-8000-000000000f23');
+  SELECT id INTO v_row0 FROM public.experience_stops WHERE event_id = v_e AND stop_order = 0;
+  SELECT id INTO v_row1 FROM public.experience_stops WHERE event_id = v_e AND stop_order = 1;
+  PERFORM pg_temp.act('32813d00-0000-4000-8000-0000000000a6');
+  PERFORM public.biz_update_live_experience(v_e,
+    pg_temp.ordered('Writer I7', ARRAY['S', 'F'], ARRAY[]::text[], ARRAY[v_row0, v_row1]), 'We swapped the two stops');
+  PERFORM pg_temp.ok(pg_temp.streets(v_e) = '2 Second Road, Yaba=host_sends,1 First Street, Ikeja=host_sends',
+    'I-7 mis-matched stop ids never make a stop less private than any stop it could be, got '
+    || COALESCE(pg_temp.streets(v_e), 'NULL'));
+  PERFORM pg_temp.ok(pg_temp.guest_reads(v_e, '32813d00-0000-4000-8000-000000000f23') NOT LIKE '%2 Second Road%',
+    'I-7 the booked guest never reads the "I''ll send it" street, got '
+    || pg_temp.guest_reads(v_e, '32813d00-0000-4000-8000-000000000f23'));
+
+  -- I-7 an id that agrees with its stop's place is honoured after a swap.
+  PERFORM pg_temp.act('32813d00-0000-4000-8000-0000000000a6');
+  PERFORM public.biz_update_live_experience(v_e,
+    pg_temp.ordered('Writer I7', ARRAY['F', 'S'], ARRAY['after_booking', 'host_sends']), 'Back as it was');
+  SELECT id INTO v_row0 FROM public.experience_stops WHERE event_id = v_e AND stop_order = 0;
+  SELECT id INTO v_row1 FROM public.experience_stops WHERE event_id = v_e AND stop_order = 1;
+  PERFORM public.biz_update_live_experience(v_e,
+    pg_temp.ordered('Writer I7', ARRAY['S', 'F'], ARRAY[]::text[], ARRAY[v_row1, v_row0]), 'We swapped the two stops');
+  PERFORM pg_temp.ok(pg_temp.streets(v_e) = '2 Second Road, Yaba=host_sends,1 First Street, Ikeja=after_booking',
+    'I-7 stop ids that agree with their places carry each setting, got ' || COALESCE(pg_temp.streets(v_e), 'NULL'));
+END
+$memory$;
 
 ROLLBACK;

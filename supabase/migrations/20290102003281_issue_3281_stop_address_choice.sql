@@ -556,38 +556,66 @@ SELECT pg_temp.issue_3281_3d_patch(
 -- re-inserts the stops, and by the trigger below just before any writer first changes,
 -- adds or removes a stop of the experience. Read and cleared by the r3 helper, which
 -- carries a setting by the stop's identity, never by its position.
+-- Within one statement and one experience the memory only grows: a stop already
+-- remembered is never replaced (a writer that changes the same row twice would
+-- otherwise remember it with the street it has by then and its old setting), and a stop
+-- this statement inserted ('ins') is never remembered at all.
 CREATE OR REPLACE FUNCTION public.issue_3281_remember_stop_visibility(p_event_id uuid)
  RETURNS void
- LANGUAGE sql
+ LANGUAGE plpgsql
  VOLATILE
  SET search_path TO ''
 AS $function$
-  SELECT pg_catalog.set_config(
+DECLARE
+  v_prev jsonb;
+  v_kept jsonb := '[]'::jsonb;
+  v_ins jsonb := '[]'::jsonb;
+BEGIN
+  v_prev := NULLIF(pg_catalog.current_setting('mingla.issue_3281_prev_stop_visibility', true), '')::jsonb;
+  IF v_prev IS NOT NULL
+     AND v_prev->>'event_id' = p_event_id::text
+     AND (v_prev->>'stamp')::timestamptz = pg_catalog.statement_timestamp()
+     AND pg_catalog.jsonb_typeof(v_prev->'stops') = 'array' THEN
+    v_kept := v_prev->'stops';
+    IF pg_catalog.jsonb_typeof(v_prev->'ins') = 'array' THEN
+      v_ins := v_prev->'ins';
+    END IF;
+  END IF;
+
+  PERFORM pg_catalog.set_config(
     'mingla.issue_3281_prev_stop_visibility',
     pg_catalog.jsonb_build_object(
       'event_id', p_event_id,
       'stamp', pg_catalog.statement_timestamp(),
-      'stops', COALESCE((
+      'ins', v_ins,
+      'stops', v_kept || COALESCE((
         SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                  'id', s.id,
                  'p', COALESCE(s.place_id, ''),
                  'a', COALESCE(s.address, ''),
                  'v', s.address_visibility) ORDER BY s.stop_order)
           FROM public.experience_stops s
-         WHERE s.event_id = p_event_id), '[]'::jsonb))::text,
+         WHERE s.event_id = p_event_id
+           AND NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements(v_kept) k
+                            WHERE k->>'id' = s.id::text)
+           AND NOT (v_ins @> pg_catalog.jsonb_build_array(s.id::text))), '[]'::jsonb))::text,
     true);
+END
 $function$;
 
 COMMENT ON FUNCTION public.issue_3281_remember_stop_visibility(uuid) IS
   '#3281 3d: remembers an experience''s stops (id, map place id, street, setting) for the '
   'rest of the statement, so a writer that rewrites or replaces them keeps each setting '
-  'with its stop (read by issue_3281_apply_experience_r3_settings).';
+  'with its stop (read by issue_3281_apply_experience_r3_settings). Within one statement '
+  'it only adds stops not yet remembered; it never replaces one.';
 REVOKE ALL ON FUNCTION public.issue_3281_remember_stop_visibility(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_remember_stop_visibility(uuid) TO service_role;
 
 -- The first change to an experience's stops in a statement remembers them all first
 -- (biz_update_live_experience rewrites stops in place by position; biz_create_experience
--- and biz_publish_experience insert them). No-op once this statement remembered them.
+-- and biz_publish_experience insert them). Later changes in the same statement only add
+-- a stop that is not remembered yet, and a row this statement inserts is marked so it
+-- is never remembered as if it had been there before.
 CREATE OR REPLACE FUNCTION public.issue_3281_stop_identity_snapshot()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -605,18 +633,23 @@ BEGIN
   END IF;
   v_event := CASE WHEN TG_OP = 'DELETE' THEN OLD.event_id ELSE NEW.event_id END;
   v_prev := NULLIF(pg_catalog.current_setting('mingla.issue_3281_prev_stop_visibility', true), '')::jsonb;
-  -- Remember again unless this statement already remembered this experience and the
-  -- row being changed or removed is still as remembered (so a change made earlier in the
-  -- same statement by something that is not a writer never leaves a stale memory).
+  -- Remember (or add to the memory) unless this statement already remembered this
+  -- experience and the row being changed or removed is in it, as it was or as it was
+  -- inserted by this statement. Never replaces a remembered stop.
   IF v_prev IS NULL
      OR v_prev->>'event_id' IS DISTINCT FROM v_event::text
      OR (v_prev->>'stamp')::timestamptz IS DISTINCT FROM pg_catalog.statement_timestamp()
-     OR (TG_OP <> 'INSERT' AND NOT EXISTS (
-           SELECT 1 FROM jsonb_array_elements(v_prev->'stops') e
-            WHERE e->>'id' = OLD.id::text
-              AND e->>'p' = COALESCE(OLD.place_id, '')
-              AND e->>'a' = COALESCE(OLD.address, ''))) THEN
+     OR (TG_OP <> 'INSERT'
+         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prev->'stops') e
+                          WHERE e->>'id' = OLD.id::text)
+         AND NOT (COALESCE(v_prev->'ins', '[]'::jsonb) @> jsonb_build_array(OLD.id::text))) THEN
     PERFORM public.issue_3281_remember_stop_visibility(v_event);
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    v_prev := current_setting('mingla.issue_3281_prev_stop_visibility', true)::jsonb;
+    PERFORM set_config('mingla.issue_3281_prev_stop_visibility',
+      jsonb_set(v_prev, '{ins}', COALESCE(v_prev->'ins', '[]'::jsonb) || jsonb_build_array(NEW.id::text))::text,
+      true);
   END IF;
   RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END
@@ -689,7 +722,8 @@ DECLARE
   v_prev jsonb;
   v_location_mode text;
   v_fallback text;
-  v_match jsonb;
+  v_match_vis text;
+  v_public_street boolean;
   v_ident text;
   v_row_place text;
   v_row_street text;
@@ -800,10 +834,10 @@ BEGIN
   -- (validated). A stop object without the key keeps its own setting by IDENTITY, never
   -- by position: when this statement changed, added or removed stops, the stops as they
   -- were are remembered (issue_3281_stop_identity_snapshot / the publish memory), and a
-  -- key-less stop takes the setting of the remembered stop it is: the stop id it sends,
-  -- else the same map place id, else the same street. "public" is carried only while
-  -- the street is unchanged (a key-less edit never makes a new street public). A
-  -- key-less stop that is none of them takes the most restrictive setting the
+  -- key-less stop takes the most restrictive setting of every remembered stop it could
+  -- be: the stop id it sends, the same map place id, the same street. "public" is
+  -- carried only while the street is unchanged (a key-less edit never makes a new
+  -- street public). A key-less stop that is none of them takes the most restrictive setting the
   -- experience already uses (host_sends over after_booking), never "public".
   v_prev := NULLIF(pg_catalog.current_setting('mingla.issue_3281_prev_stop_visibility', true), '')::jsonb;
   IF v_prev IS NOT NULL THEN
@@ -876,32 +910,25 @@ BEGIN
         CONTINUE;
       END IF;
 
-      v_match := NULL;
+      -- Every remembered stop this one could be: the stop id it sends, the same map
+      -- place id, the same street. The most restrictive of them wins, so a key-less or
+      -- mis-id'd stop never ends less private than any stop it might be (a stop id that
+      -- agrees with neither the row's place nor its street is only one candidate).
+      -- "public" survives only when a remembered public stop has this very street.
       v_ident := NULLIF(COALESCE(v_stop->>'id', v_stop->>'stop_id', v_stop->>'stopId'), '');
-      IF v_ident IS NOT NULL THEN
-        SELECT e INTO v_match
-          FROM jsonb_array_elements(v_prev->'stops') e
-         WHERE e->>'id' = v_ident
-         LIMIT 1;
-      END IF;
-      IF v_match IS NULL AND NULLIF(v_row_place, '') IS NOT NULL THEN
-        SELECT e INTO v_match
-          FROM jsonb_array_elements(v_prev->'stops') e
-         WHERE e->>'p' = v_row_place
-         ORDER BY CASE e->>'v' WHEN 'host_sends' THEN 3 WHEN 'after_booking' THEN 2 ELSE 1 END DESC
-         LIMIT 1;
-      END IF;
-      IF v_match IS NULL AND NULLIF(v_row_street, '') IS NOT NULL THEN
-        SELECT e INTO v_match
-          FROM jsonb_array_elements(v_prev->'stops') e
-         WHERE e->>'a' = v_row_street
-         ORDER BY CASE e->>'v' WHEN 'host_sends' THEN 3 WHEN 'after_booking' THEN 2 ELSE 1 END DESC
-         LIMIT 1;
-      END IF;
+      SELECT CASE max(CASE e->>'v' WHEN 'host_sends' THEN 3 WHEN 'after_booking' THEN 2 ELSE 1 END)
+               WHEN 3 THEN 'host_sends' WHEN 2 THEN 'after_booking' WHEN 1 THEN 'public' END,
+             bool_or(e->>'a' = COALESCE(v_row_street, '') AND e->>'v' = 'public')
+        INTO v_match_vis, v_public_street
+        FROM jsonb_array_elements(v_prev->'stops') e
+       WHERE e->>'v' IN ('public', 'after_booking', 'host_sends')
+         AND ((v_ident IS NOT NULL AND e->>'id' = v_ident)
+              OR (NULLIF(v_row_place, '') IS NOT NULL AND e->>'p' = v_row_place)
+              OR (NULLIF(v_row_street, '') IS NOT NULL AND e->>'a' = v_row_street));
 
-      IF v_match IS NOT NULL AND v_match->>'v' IN ('public', 'after_booking', 'host_sends') THEN
-        v_visibility := v_match->>'v';
-        IF v_visibility = 'public' AND COALESCE(v_row_street, '') <> COALESCE(v_match->>'a', '') THEN
+      IF v_match_vis IS NOT NULL THEN
+        v_visibility := v_match_vis;
+        IF v_visibility = 'public' AND NOT COALESCE(v_public_street, false) THEN
           v_visibility := 'after_booking';
         END IF;
       ELSE

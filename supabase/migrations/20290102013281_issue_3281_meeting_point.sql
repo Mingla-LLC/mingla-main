@@ -314,8 +314,17 @@ REVOKE ALL ON FUNCTION public.issue_3281_experience_needs_meeting_point(uuid) FR
 GRANT EXECUTE ON FUNCTION public.issue_3281_experience_needs_meeting_point(uuid) TO service_role;
 
 -- Meeting point words: 1 to 500 characters after trimming, and at least one character
--- that is not whitespace or a control character (a line of tabs and newlines is not a
--- meeting point).
+-- that is not whitespace, a control character, or an invisible or format character (a
+-- line of tabs and newlines, or of blank-looking letters, is not a meeting point).
+-- Postgres regular expressions have no Unicode category classes, so the invisible and
+-- format characters are listed: no-break and other spaces; soft hyphen U+00AD; combining
+-- grapheme joiner U+034F; Arabic letter mark U+061C; Hangul fillers U+115F, U+1160,
+-- U+3164, U+FFA0; Khmer invisible vowels U+17B4-U+17B5; Mongolian free variation
+-- selectors and vowel separator U+180B-U+180F; zero-width, bidi and invisible operator
+-- controls U+200B-U+200F, U+202A-U+202E, U+2060-U+206F; Braille blank U+2800; variation
+-- selectors U+FE00-U+FE0F and U+E0100-U+E01EF; BOM U+FEFF; interlinear annotation
+-- controls U+FFF9-U+FFFB; shorthand format controls U+1BCA0-U+1BCA3; musical format
+-- controls U+1D173-U+1D17A; tag characters U+E0000-U+E007F.
 CREATE OR REPLACE FUNCTION public.issue_3281_meeting_point_text_ok(p_text text)
  RETURNS boolean
  LANGUAGE sql
@@ -324,7 +333,11 @@ CREATE OR REPLACE FUNCTION public.issue_3281_meeting_point_text_ok(p_text text)
 AS $function$
   SELECT p_text IS NOT NULL
     AND pg_catalog.char_length(p_text) BETWEEN 1 AND 500
-    AND p_text ~ '[^[:space:][:cntrl:]\u00a0\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]'
+    AND p_text ~ ('[^[:space:][:cntrl:]'
+      || '\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f'
+      || '\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164'
+      || '\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb'
+      || '\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e007f\U000e0100-\U000e01ef]')
 $function$;
 
 COMMENT ON FUNCTION public.issue_3281_meeting_point_text_ok(text) IS

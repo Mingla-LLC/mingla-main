@@ -28,6 +28,11 @@
 --             issue_3281_caller_booked_experience)
 --   K-2       meeting point words that are only whitespace, invisible or control
 --             characters are refused (revert: issue_3281_meeting_point_text_ok)
+--   K-4       meeting point words made only of blank-looking or format characters
+--             (Braille blank, Hangul fillers, variation selectors, the combining
+--             grapheme joiner, tag characters, soft hyphen, word joiner, bidi
+--             isolates) are refused; real words with a variation selector are sent
+--             (revert: the listed characters in issue_3281_meeting_point_text_ok)
 --   K-3       a live #4473 shared holder reads the booked view and the after-booking
 --             street; revoked, or once the order is cancelled, nothing (revert: the
 --             shared-holder arm)
@@ -607,5 +612,25 @@ SELECT pg_temp.ok(
     $q$SELECT public.pg_my_experience_stops('32813e00-0000-4000-8000-000000000f51')$q$) LIKE '%order_not_found%'
   AND pg_temp.k_reads('32813e00-0000-4000-8000-0000000000ac', '32813e00-0000-4000-8000-000000000f51') = '0:',
   'K-3 a shared holder of a cancelled order reads nothing');
+
+-- K-4 invisible and format characters (tester retest N-3).
+SELECT pg_temp.ok(
+  pg_temp.err_as('32813e00-0000-4000-8000-0000000000a2', format(
+    'SELECT public.biz_experience_send_meeting_point(%L, %L)', '32813e00-0000-4000-8000-000000000f01', w.txt))
+    LIKE '%meeting_point_text_invalid%'
+  AND pg_temp.err_as('32813e00-0000-4000-8000-0000000000a2', format(
+    'SELECT public.biz_experience_send_meeting_point_to_date(%L, %L, %L)', '32813e00-0000-4000-8000-000000000e01',
+    (now() + interval '3 days')::date, w.txt))
+    LIKE '%meeting_point_text_invalid%',
+  'K-4 meeting point words that are only ' || w.label || ' are refused')
+FROM (VALUES ('Braille blanks', U&'\2800\2800\2800'),
+             ('Hangul fillers', U&'\115F\1160\3164\FFA0'),
+             ('variation selectors', U&'\FE0F\FE00\+0E0100\+0E01EF'),
+             ('a combining grapheme joiner', U&'\034F\034F'),
+             ('tag characters', U&'\+0E0001\+0E0020\+0E0041\+0E007F'),
+             ('a soft hyphen, word joiner and bidi isolates', U&'\00AD\2060\2066\2069')) AS w(label, txt);
+SELECT pg_temp.ok((pg_temp.send('32813e00-0000-4000-8000-0000000000a2', '32813e00-0000-4000-8000-000000000f01',
+    U&'Fountain \26F2\FE0F by the side door')->>'status') = 'updated',
+  'K-4 real words with a variation selector are still sent');
 
 ROLLBACK;
