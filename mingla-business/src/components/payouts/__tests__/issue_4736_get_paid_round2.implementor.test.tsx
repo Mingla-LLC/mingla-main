@@ -257,7 +257,8 @@ describe("#4736 review round — never-submitted account, Home entry, owner name
 
   test("no light flash: every stack card and the web page paint the dark canvas", () => {
     expect(read("app/_layout.tsx")).toMatch(/contentStyle: \{ backgroundColor: color\.canvas \}/);
-    expect(read("app/+html.tsx")).toMatch(/background-color:#0f0f11/);
+    // The web page paints the canvas token (the #4420 gate forbids a literal there).
+    expect(read("app/+html.tsx")).toMatch(/background-color:\$\{color\.canvas\}/);
     expect(color.canvas).toBe("#0f0f11");
   });
 });

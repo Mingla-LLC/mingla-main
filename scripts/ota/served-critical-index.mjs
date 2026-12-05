@@ -10,8 +10,9 @@
  * closed). The only exception is a first publish on a brand-new runtime with no
  * served update (HTTP 404), and only when MINGLA_OTA_FIRST_PUBLISH_RUNTIME names
  * that exact runtime. Enforced by publish-production-ota.sh (business) through
- * this module; unit-tested by served-critical-index.test.mjs. Runs only when a
- * person publishes, never in PR CI (no PR gate depends on an external service).
+ * this module; unit-tested by served-critical-index.test.mjs. The served-index
+ * read runs only when a person publishes; PR CI runs only the network-free
+ * --self-test and the unit tests (no PR gate depends on an external service).
  *
  * Why: running apps compare the index of an offered update with their own. An
  * OTA built from main at index 0 while phones run 6 is offered as NON-critical,
@@ -21,6 +22,7 @@
  * CLI (used by mingla-business/scripts/ota/publish-production-ota.sh):
  *   node scripts/ota/served-critical-index.mjs --project-id <id> --platform <ios|android>
  *        --runtime <runtimeVersion> --local <criticalIndex>
+ *   node scripts/ota/served-critical-index.mjs --self-test   (network-free; PR CI)
  * Exit 0 = publish may proceed (prints CRITICAL / NON-CRITICAL / FIRST PUBLISH);
  * exit 1 = refused (lower than served, or the served index could not be read).
  */
@@ -210,4 +212,40 @@ const isEntryPoint =
   process.argv[1] !== undefined &&
   realHref(fileURLToPath(import.meta.url)) === realHref(process.argv[1]);
 
-if (isEntryPoint) await main();
+// --self-test: network-free checks of the floor decision and the response
+// reader, so the strict-grep batch runs this module in PR CI (META-1383 P11).
+function selfTest() {
+  const failures = [];
+  const expect = (name, actual, wanted) => {
+    if (actual !== wanted) failures.push(`${name}: got ${JSON.stringify(actual)}, want ${JSON.stringify(wanted)}`);
+  };
+  const served = (index) => ({ kind: "served", index });
+  const decide = (input) => decideCriticalIndexFloor({ runtime: "1.0.0", ...input }).verdict;
+  expect("lower than served refuses", decide({ local: 0, served: served(6) }), "below_floor");
+  expect("equal to served is non-critical", decide({ local: 6, served: served(6) }), "non_critical");
+  expect("higher than served is critical", decide({ local: 7, served: served(6) }), "critical");
+  expect("a non-integer local refuses", decide({ local: 1.5, served: served(0) }), "below_floor");
+  expect("nothing served refuses without the env", decide({ local: 0, served: { kind: "none_served" } }), "none_served_refused");
+  expect("nothing served, env names another runtime, refuses",
+    decide({ local: 0, served: { kind: "none_served" }, firstPublishRuntime: "2.0.0" }), "none_served_refused");
+  expect("nothing served, env names this runtime, first publish",
+    decide({ local: 0, served: { kind: "none_served" }, firstPublishRuntime: "1.0.0" }), "first_publish");
+  expect("HTTP 404 reads as none served", servedCriticalIndexFromResponse({ status: 404 }).kind, "none_served");
+  const throws = (fn) => {
+    try { fn(); return false; } catch (error) { return error instanceof ServedIndexUnreadableError; }
+  };
+  expect("HTTP 500 fails closed", throws(() => servedCriticalIndexFromResponse({ status: 500 })), true);
+  expect("an unparseable body fails closed",
+    throws(() => servedCriticalIndexFromResponse({ status: 200, contentType: "application/json", rawBody: "{" })), true);
+  if (failures.length > 0) {
+    console.error("#4736 OTA critical-index floor self-test FAIL:");
+    for (const failure of failures) console.error("  - " + failure);
+    process.exit(1);
+  }
+  console.log("#4736 OTA critical-index floor self-test PASS (10 cases)");
+}
+
+if (isEntryPoint) {
+  if (process.argv.includes("--self-test")) selfTest();
+  else await main();
+}
