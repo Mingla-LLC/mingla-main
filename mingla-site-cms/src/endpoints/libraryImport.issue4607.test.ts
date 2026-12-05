@@ -99,12 +99,12 @@ async function bringIn(store: ReturnType<typeof fakeStore>, sources: LibrarySour
 }
 
 describe("#4607 SC-9 — the photo import answers inside Core's 15 s", () => {
-  it("17 venue photos at 3 s each: 9 copied in the 8 s slice, answers pending, the other 8 finish after the answer", async () => {
+  it("17 venue photos at 3 s each: 6 finished and 3 still running at the 8 s deadline, answers pending, the other 8 finish after the answer", async () => {
     const store = fakeStore();
     const { response, json, elapsedMs } = await bringIn(store);
     expect(response.status, JSON.stringify(json)).toBe(200);
     expect(elapsedMs).toBeLessThan(10_000);
-    expect(json.data).toEqual({ imported: 9, offered: 17, pending: true });
+    expect(json.data).toEqual({ imported: 6, offered: 17, pending: true });
     expect(reads).toEqual(SEVENTEEN.slice(0, 9).map((source) => source.path));
     // The claim was handed over, not given back: no second import can start before the rest is in.
     expect(store.nonces.map((row) => row.nonce)).toEqual([libraryImportClaimKey(TENANT)]);
@@ -154,7 +154,7 @@ describe("#4607 SC-9 — the photo import answers inside Core's 15 s", () => {
     composeDeps.schedule = () => { throw new Error("after() outside a request scope"); };
     const { response, json } = await bringIn(store);
     expect(response.status).toBe(200);
-    expect(json.data).toEqual({ imported: 9, offered: 17, pending: false });
+    expect(json.data).toEqual({ imported: 6, offered: 17, pending: false });
     expect(store.nonces).toEqual([]);
   });
 

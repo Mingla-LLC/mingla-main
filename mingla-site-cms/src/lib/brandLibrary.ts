@@ -123,8 +123,28 @@ function fileName(label: string, type: string): string {
   return `${base}.${type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg"}`;
 }
 
+/** One source read may not hold a run past its budget (#4607 D2): a hung read counts as a failed copy. */
+export const LIBRARY_READ_TIMEOUT_MS = 20_000;
+
+function withReadTimeout<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("READ_TIMEOUT")), LIBRARY_READ_TIMEOUT_MS); });
+  read.catch(() => undefined);
+  return Promise.race([read, timeout]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
+/**
+ * #4607 D3 — copies in flight in THIS process, by tenant and checksum, shared by
+ * every run: compose's hero copy and a photo-import run over the same list wait
+ * for one copy instead of each making a row. An entry leaves when its copy ends.
+ * (A second server instance can't see this map; the READY lookup covers copies that finished.)
+ */
+const inFlightCopies = new Map<string, Promise<string | null>>();
+
 async function importOne(scoped: PayloadRequest, tenantId: string, source: LibrarySource, deps: BrandLibraryDeps, inRun: Map<string, Promise<string | null>>): Promise<string | null> {
-  const fetched = source.path ? await deps.fetchCover(source.path) : source.stream_poster ? await deps.fetchStill(source.stream_poster) : null;
+  const fetched = source.path
+    ? await withReadTimeout(deps.fetchCover(source.path))
+    : source.stream_poster ? await withReadTimeout(deps.fetchStill(source.stream_poster)) : null;
   const type = fetched?.contentType.split(";")[0]!.trim().toLowerCase() ?? "";
   if (!fetched || fetched.bytes.byteLength === 0 || !PICTURE_TYPES.has(type)) {
     observe("library_read->skipped", "VALIDATION_FAILED");
@@ -137,10 +157,15 @@ async function importOne(scoped: PayloadRequest, tenantId: string, source: Libra
   const digest = await sha256(fetched.bytes);
   // #4607 — the pool runs several sources at once: the same picture under two
   // names waits for the first copy instead of making a second row.
-  const running = inRun.get(digest);
+  // This run's own copies stay for the whole run; copies of other runs are shared while in flight.
+  const key = `${tenantId}:${digest}`;
+  const running = inRun.get(digest) ?? inFlightCopies.get(key);
   if (running) return running;
   const copied = copyOnce(scoped, tenantId, source, type, fetched.bytes, digest);
   inRun.set(digest, copied);
+  inFlightCopies.set(key, copied);
+  const leave = (): void => { if (inFlightCopies.get(key) === copied) inFlightCopies.delete(key); };
+  copied.then(leave, leave);
   return copied;
 }
 
@@ -169,14 +194,51 @@ async function copyOnce(scoped: PayloadRequest, tenantId: string, source: Librar
   return String(done.id ?? grant.media_id);
 }
 
+/**
+ * #4607 D1 — how many of these sources have no READY picture in the tenant's
+ * Media yet: one query, no downloads. A source's file name is fixed by its label
+ * (the extension follows the picture's type, so all three are looked for).
+ */
+export async function countMissingLibrarySources(scoped: PayloadRequest, tenantId: string, sources: readonly LibrarySource[]): Promise<number> {
+  if (sources.length === 0) return 0;
+  const namesOf = (label: string): string[] => ["image/jpeg", "image/png", "image/webp"].map((type) => fileName(label, type).replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 160));
+  const wanted = [...new Set(sources.flatMap((source) => namesOf(source.label)))];
+  const found = await scoped.payload.find({
+    collection: "media",
+    overrideAccess: true,
+    depth: 0,
+    pagination: false,
+    limit: wanted.length,
+    where: { and: [
+      { tenant: { equals: tenantId } },
+      { state: { equals: "READY" } },
+      { original_filename_safe: { in: wanted } },
+    ] },
+  });
+  const present = new Set(found.docs.map((doc) => (doc as { original_filename_safe?: unknown }).original_filename_safe).filter((name): name is string => typeof name === "string"));
+  return sources.filter((source) => !namesOf(source.label).some((name) => present.has(name))).length;
+}
+
 export type LibraryImportOptions = {
   /** At most this many pictures in flight (default 3). */
   concurrency?: number;
   /** No new picture starts once this much time has passed (default 150 s); pictures already in flight finish. */
   budgetMs?: number;
   now?: () => number;
+  /**
+   * #4607 D2 — a HARD answer deadline: at `budgetMs` the call answers with what is
+   * done, while copies already running carry on (see `finished`); none start after it.
+   */
+  hardDeadline?: boolean;
 };
-export type LibraryImportResult = { items: ImportedLibraryItem[]; not_started: number };
+export type LibraryImportResult = {
+  items: ImportedLibraryItem[];
+  not_started: number;
+  /** Copies still running when the answer was given (hard deadline only). */
+  in_flight: number;
+  /** Resolves (never rejects) when every started copy has ended. */
+  finished: Promise<void>;
+};
 
 export const LIBRARY_IMPORT_CONCURRENCY = 3;
 export const LIBRARY_IMPORT_BUDGET_MS = 150_000;
@@ -203,8 +265,9 @@ export async function importBrandLibrary(
   const results: (string | null)[] = new Array(list.length).fill(null);
   const inRun = new Map<string, Promise<string | null>>();
   let next = 0;
+  let stopped = false;
   const worker = async (): Promise<void> => {
-    while (next < list.length && now() - start < budgetMs) {
+    while (!stopped && next < list.length && now() - start < budgetMs) {
       const index = next;
       next += 1;
       try {
@@ -212,19 +275,45 @@ export async function importBrandLibrary(
         // request's context (and Payload a transaction id on the request) for
         // the length of one copy, so copies in flight together never share them.
         results[index] = await importOne(ownRequest(scoped), tenantId, list[index]!, deps, inRun);
-      } catch {
+      } catch (error) {
         observe("library_import->failed", "SERVICE_TEMPORARILY_UNAVAILABLE");
+        // #4607 D4 — the class only (never a message, path or id), so a background failure can be diagnosed.
+        console.error("[library-import] copy failed", JSON.stringify(copyFailureClass(error)));
       }
+      finishedCount += 1;
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker));
+  let finishedCount = 0;
+  const workers = Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker)).then(() => undefined);
+  let answeredEarly = false;
+  if (opts.hardDeadline) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<"deadline">((resolve) => { timer = setTimeout(() => resolve("deadline"), Math.max(0, budgetMs)); });
+    answeredEarly = (await Promise.race([workers.then(() => "done" as const), deadline])) === "deadline";
+    if (timer) clearTimeout(timer);
+    // Nothing starts after the deadline; copies already running finish on their own.
+    if (answeredEarly) stopped = true;
+  } else {
+    await workers;
+  }
   const notStarted = list.length - next;
+  const inFlight = next - finishedCount;
   if (notStarted > 0) observe("library_import->budget_reached", "SERVICE_TEMPORARILY_UNAVAILABLE", "compose.brand_library_budget");
   const items: ImportedLibraryItem[] = [];
   results.forEach((mediaId, index) => {
     if (mediaId && !items.some((item) => item.mediaId === mediaId)) items.push({ kind: list[index]!.kind, mediaId });
   });
-  return { items, not_started: notStarted };
+  return { items, not_started: notStarted, in_flight: answeredEarly ? inFlight : 0, finished: workers };
+}
+
+/** The error's class name and (Postgres-shaped) code only: no message, path, id or other value. */
+function copyFailureClass(error: unknown): { error_class: string; pg_code: string | null } {
+  const name = (error as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+  const code = (error as { code?: unknown } | null)?.code;
+  return {
+    error_class: typeof name === "string" && /^[A-Za-z0-9_]{1,60}$/.test(name) ? name : "unknown",
+    pg_code: typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : null,
+  };
 }
 
 function ownRequest(req: PayloadRequest): PayloadRequest {
@@ -255,6 +344,8 @@ export type BackgroundLibraryDeps = {
   /** A library-import claim this request already holds and hands over (the photo import endpoint). */
   heldClaim?: SiteClaim;
   budgetMs?: number;
+  /** Copies the answered request left running: the task waits for them first, so the claim covers them too (#4607 D2). */
+  waitFor?: Promise<void>;
 };
 
 /**
@@ -279,7 +370,7 @@ export async function startLibraryImportInBackground(
     const claims = await import("./siteClaims");
     releaseSiteWork = claims.releaseSiteWork;
     const { claimSiteWork, libraryImportClaimKey, LIBRARY_IMPORT_CLAIM_TTL_MS } = claims;
-    if (sources.length === 0) {
+    if (sources.length === 0 && !deps.waitFor) {
       if (claim) await releaseSiteWork(scoped, claim);
       return { scheduled: false };
     }
@@ -293,7 +384,8 @@ export async function startLibraryImportInBackground(
     const list = [...sources];
     deps.schedule(async () => {
       try {
-        await importBrandLibrary(background, tenantId, list, deps.library, { concurrency: LIBRARY_IMPORT_CONCURRENCY, budgetMs: deps.budgetMs ?? LIBRARY_IMPORT_BUDGET_MS, now: deps.now });
+        if (deps.waitFor) await deps.waitFor;
+        if (list.length > 0) await importBrandLibrary(background, tenantId, list, deps.library, { concurrency: LIBRARY_IMPORT_CONCURRENCY, budgetMs: deps.budgetMs ?? LIBRARY_IMPORT_BUDGET_MS, now: deps.now });
         observe("library_import->background_done", null, "compose.brand_library_background");
       } catch {
         observe("library_import->background_failed", "SERVICE_TEMPORARILY_UNAVAILABLE", "compose.brand_library_background");

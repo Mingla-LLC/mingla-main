@@ -259,13 +259,56 @@ describe("probe 3 — the time budget really bounds the answer", () => {
     expect(elapsedMs).toBeLessThanOrEqual(LIBRARY_IMPORT_SYNC_BUDGET_MS + perPicture);
   });
 
-  // KNOWN DEFECT P2: no new copy starts after 8 s, but copies started at 5.7 s still run to 11.4 s, and nothing
-  // times a read out. At the forensics' measured slow speed SC-9 ("under 10 s") does not hold; at > 7 s a picture
-  // the answer passes Core's 15 s again.
-  it.fails("SC-9: at the measured slow speed (5.7 s a picture) the photo import still answers in under 10 s", async () => {
+  // D2 (fixed): the 8 s slice is a hard answer deadline; copies in flight carry on in the background under the same claim.
+  it("SC-9: at the measured slow speed (5.7 s a picture) the photo import still answers in under 10 s", async () => {
     const store = fakeStore();
     const { elapsedMs } = await bringIn(store, FULL_LIBRARY.filter((source) => source.kind === "venue_photo").slice(0, 17), [], 5700);
     expect(elapsedMs).toBeLessThan(10_000);
+  });
+});
+
+describe("rework D2 — hard deadline, same claim, nothing duplicated", () => {
+  it("copies running at the deadline are not abandoned: the claim is held until they end, then the rest follows", async () => {
+    const store = fakeStore();
+    const reads: string[] = [];
+    const sources = FULL_LIBRARY.filter((source) => source.kind === "venue_photo").slice(0, 10);
+    const { json, elapsedMs } = await bringIn(store, sources, reads, 5700);
+    expect(elapsedMs).toBeLessThanOrEqual(LIBRARY_IMPORT_SYNC_BUDGET_MS + 500);
+    expect(json.data).toMatchObject({ pending: true });
+    expect(keys(store)).toEqual(["library-import"]);
+    const startedBefore = reads.length;
+    await settle(tasks[0]!());
+    expect(keys(store)).toEqual([]);
+    // Each source read exactly once overall: nothing abandoned, nothing repeated.
+    expect(new Set(reads).size).toBe(sources.length);
+    expect(reads.length).toBe(sources.length);
+    expect(reads.length).toBeGreaterThan(startedBefore - 1);
+  });
+
+  it("a read that never answers can't hold the run: it times out and is counted as a failed copy", async () => {
+    const store = fakeStore();
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { errors.push(args.map(String).join(" ")); });
+    composeDeps.libraryDeps = () => ({ fetchCover: () => new Promise(() => undefined), fetchStill: async () => null });
+    const raw = JSON.stringify({ kind: "library_import", site_id: SITE, brand_id: BRAND, user_id: USER, sources: [venue(1), venue(2)] });
+    const req = { text: async () => raw, headers: new Headers(), payload: store.payload, context: {}, user: null } as unknown as PayloadRequest;
+    const response = await settle(Promise.resolve(composeEndpoints[1]!.handler(req)));
+    expect(response.status).toBe(200);
+    await settle(tasks[0]!());
+    expect(keys(store)).toEqual([]);
+    // D4: the failure carries its class only.
+    const line = errors.find((row) => row.startsWith("[library-import] copy failed"));
+    expect(line).toContain("Error");
+    expect(line).not.toMatch(/brand_covers|Lantern|READ_TIMEOUT/);
+  });
+});
+
+describe("rework D1 — library_pending counts only what is missing", () => {
+  it("with some later photos already in, only the missing ones are counted", async () => {
+    const later = FULL_LIBRARY.filter((source) => source !== cover);
+    const have = later.slice(0, 20).map((source, i) => ({ id: `m-${i}`, tenant: TENANT, state: "READY", original_filename_safe: `${source.label}.png` }));
+    const { json } = await compose(fakeStore({ media: have }));
+    expect((json.data as Doc).library_pending).toBe(later.length - 20);
   });
 });
 
@@ -276,11 +319,13 @@ describe("probe 5 — what library_pending tells the owner", () => {
     expect(FULL_LIBRARY.length).toBe(33);
   });
 
-  // KNOWN DEFECT P1: every picture is already READY in Studio (the fake store finds a READY row for every
+  // D1 (fixed): every picture is already READY in Studio (the fake store finds a READY row for every
   // checksum), the background copy has finished, and the owner Rebuilds again as told: Studio still reports
   // 32 pending, so Host says "Your venue photos are still coming in. Rebuild again in a minute" on EVERY Rebuild.
-  it.fails("once every photo is in, the next Rebuild reports nothing pending", async () => {
-    const store = fakeStore();
+  it("once every photo is in, the next Rebuild reports nothing pending", async () => {
+    // Every later source now has its READY row (the background copy has finished).
+    const later = FULL_LIBRARY.filter((source) => source !== cover);
+    const store = fakeStore({ media: later.map((source, i) => ({ id: `m-${i}`, tenant: TENANT, state: "READY", original_filename_safe: `${source.label}.jpg` })) });
     await compose(store);
     await settle(tasks[0]!());
     const again = await compose(store);

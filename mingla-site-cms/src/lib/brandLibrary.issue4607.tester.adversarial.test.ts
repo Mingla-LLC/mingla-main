@@ -9,7 +9,7 @@
  *     second name for the same picture waits on it;
  *   - a background run whose every copy fails is observed, never thrown and
  *     never silent, and gives its claim back.
- * KNOWN GAP (pinned with it.fails, flip to it() when fixed): two SEPARATE runs
+ * D3 (fixed in the rework): two SEPARATE runs
  * (compose's synchronous hero copy and a photo-import run) can copy the same
  * picture twice, because the in-run map is per run and the READY lookup does
  * not see a copy still in flight.
@@ -212,10 +212,10 @@ describe("probe 2 — checksum de-dupe under concurrency", () => {
     expect(rows.filter((row) => row.state === "READY")).toHaveLength(2);
   });
 
-  // KNOWN GAP P3 (#4607 tester): compose copies the hero under the compose claim only; a photo-import run
+  // D3 (fixed: copies in flight are shared per tenant and checksum across runs). Was: compose copies the hero under the compose claim only; a photo-import run
   // (library-import claim) over the same list copies the cover at the same time. Neither sees the other's
   // in-flight copy, so the cover lands twice. Flip to it() once compose's hero copy is covered.
-  it.fails("compose's hero copy and a photo-import run at the same time copy the cover once", async () => {
+  it("compose's hero copy and a photo-import run at the same time copy the cover once", async () => {
     const a = store();
     const heroCopy = importBrandLibrary(a.req, TENANT, [cover], reader(500), { concurrency: 1 });
     const photoImport = importBrandLibrary(a.req, TENANT, [cover, venue(1)], reader(500), { concurrency: 3 });

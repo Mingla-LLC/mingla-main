@@ -9,7 +9,7 @@ import { PLAN_OFFERING_KEYS } from "../contracts/generated/sitePlan.ts";
 import { scopedRequest } from "./contentEndpoint";
 import { importBrandCover } from "../lib/brandCoverImport";
 import {
-  defaultBrandLibraryDeps, importBrandLibrary, MAX_LIBRARY_SOURCES, libraryHeroPicture, parseLibrarySources, splitLibrarySources, startLibraryImportInBackground,
+  countMissingLibrarySources, defaultBrandLibraryDeps, importBrandLibrary, MAX_LIBRARY_SOURCES, libraryHeroPicture, parseLibrarySources, splitLibrarySources, startLibraryImportInBackground,
   type BrandLibraryDeps, type LibrarySource, type ScheduleAfterResponse,
 } from "../lib/brandLibrary";
 import { claimSiteWork, composeClaimKey, COMPOSE_CLAIM_TTL_MS, libraryImportClaimKey, LIBRARY_IMPORT_CLAIM_TTL_MS, releaseSiteWork, type SiteClaim } from "../lib/siteClaims";
@@ -277,8 +277,9 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
         schedule: composeDeps.schedule,
         now: composeDeps.now,
       });
-      // "Photos still coming in" (not an exact count): what was handed to the background.
-      const libraryPending = background.scheduled ? later.length : 0;
+      // #4607 D1 — "still coming in" counts only what Studio does not have yet (one query,
+      // no downloads), so once every photo is in a Rebuild reports 0.
+      const libraryPending = background.scheduled ? await countMissingLibrarySources(scoped, tenantId, later) : 0;
       stage = "records";
       const records = await loadStudioRecords(req, tenant.id);
       // #4453 booking-first Home — no brand cover and no photo in Media: the
@@ -570,7 +571,7 @@ async function libraryImport(req: PayloadRequest): Promise<Response> {
     stage = "import";
     const libraryDeps = composeDeps.libraryDeps();
     const sources = parsed.sources.slice(0, MAX_LIBRARY_SOURCES);
-    const slice = await importBrandLibrary(scoped, tenantId, sources, libraryDeps, { concurrency: 3, budgetMs: LIBRARY_IMPORT_SYNC_BUDGET_MS, now: composeDeps.now });
+    const slice = await importBrandLibrary(scoped, tenantId, sources, libraryDeps, { concurrency: 3, budgetMs: LIBRARY_IMPORT_SYNC_BUDGET_MS, now: composeDeps.now, hardDeadline: true });
     stage = "schedule";
     const rest = slice.not_started > 0 ? sources.slice(sources.length - slice.not_started) : [];
     handedOver = true;
@@ -579,6 +580,8 @@ async function libraryImport(req: PayloadRequest): Promise<Response> {
       schedule: composeDeps.schedule,
       now: composeDeps.now,
       heldClaim: claim,
+      // Copies still running at the deadline carry on under this same claim.
+      waitFor: slice.in_flight > 0 ? slice.finished : undefined,
     });
     return sitesJsonResponse({ ok: true, data: { imported: slice.items.length, offered: parsed.sources.length, pending: background.scheduled } }, 200);
   } catch (error) {
