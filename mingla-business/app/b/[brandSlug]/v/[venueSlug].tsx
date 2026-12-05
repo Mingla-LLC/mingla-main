@@ -221,6 +221,8 @@ function PublicVenueRouteBody(): React.ReactElement {
     checkout?: string | string[];
     guests?: string | string[];
     room?: string | string[];
+    // #4607 C.2.2 — a website's "Reserve this room": the space to preselect on the Private hire tab.
+    space?: string | string[];
   }>();
   const prefill = useMemo(() => venuePrefill(params), [params]);
   const brandSlug = Array.isArray(params.brandSlug)
@@ -686,10 +688,11 @@ function PublicVenueRouteBody(): React.ReactElement {
             palette={context.palette}
             theme={context.theme}
             onBookingBarChange={context.onBookingBarChange}
+            preferredSpaceId={prefill.space}
           />
         </React.Suspense>
       ) : null,
-    [brandSlug, venueSlug],
+    [brandSlug, venueSlug, prefill.space],
   );
 
   // #4490 P5 — the By the hour tab: place, day, start, length, then checkout.

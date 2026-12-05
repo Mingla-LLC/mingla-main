@@ -949,6 +949,7 @@ export async function updateBrand(
 export async function softDeleteBrand(
   brandId: string,
   confirmName?: string,
+  accessToken: string | null = null,
 ): Promise<SoftDeleteResult> {
   // Step 1 — count scheduled OR live events whose end_at is in the future.
   // DB enum is draft/scheduled/live/ended/cancelled; "upcoming" is a UI bucket.
@@ -1001,7 +1002,7 @@ export async function softDeleteBrand(
   // transaction. A direct client UPDATE of deleted_at is refused by the
   // database for any brand with a payment account.
   const { deleteBrandClosingPayments } = await import("./brandSetupService");
-  const outcome = await deleteBrandClosingPayments(brandId, confirmName ?? "");
+  const outcome = await deleteBrandClosingPayments(brandId, confirmName ?? "", accessToken);
   if (!outcome.ok) {
     if (outcome.error === "delete_blocked") {
       return { rejected: true, reason: "delete_blocked", upcomingEventCount: 0, blockers: outcome.blockers };

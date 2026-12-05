@@ -52,6 +52,8 @@ export type ContentInventory = {
   readonly public_ticket_tiers?: number;
   readonly published_menu?: boolean;
   readonly booking_target?: boolean;
+  /** #4607 — active, hireable spaces of the brand's one verified venue (Rooms). */
+  readonly venue_spaces?: number;
 };
 
 export type SectionReason =
@@ -82,7 +84,9 @@ export type SectionReason =
   | "NO_MENU"
   | "NO_BOOKING_TARGET"
   /** #4453 milestone 7b — "Keep exploring" needs at least 2 other pages to link to. */
-  | "NO_OTHER_PAGES";
+  | "NO_OTHER_PAGES"
+  /** #4607 — Rooms needs the verified venue's spaces in Mingla. */
+  | "NO_SPACES";
 
 export type SectionEligibility = { readonly eligible: true; readonly reason: null } | { readonly eligible: false; readonly reason: SectionReason };
 
@@ -180,10 +184,16 @@ export function sectionEligibility(type: string, inventory: ContentInventory, op
       return n(inventory.ticker_phrases) >= TICKER_PHRASES_MIN ? yes : no("NO_PHRASES");
     case "venue_reservation":
       return n(inventory.verified_venues) === 1 && inventory.venue_reservations_on === true ? yes : no("NO_VERIFIED_VENUE");
+    // #4607 — the taster shows the same Mingla menu, so it needs it too.
     case "menu_board":
+    case "menu_preview":
       return n(inventory.verified_venues) >= 1 && inventory.published_menu === true ? yes : no("NO_MENU");
     case "ticket_tiers":
       return n(inventory.public_ticket_tiers) >= 1 ? yes : no("NO_TICKET_TIERS");
+    // #4607 — the venue's rooms, from its one verified venue's active spaces.
+    case "venue_spaces":
+      if (n(inventory.verified_venues) !== 1) return no("NO_VERIFIED_VENUE");
+      return n(inventory.venue_spaces) >= 1 ? yes : no("NO_SPACES");
     case "availability":
       if (options.source === "venue_slots") {
         if (n(inventory.verified_venues) !== 1 || inventory.venue_reservations_on !== true) return no("NO_VERIFIED_VENUE");
@@ -219,6 +229,47 @@ export const ARI_SECTION_SOURCES: Readonly<Record<string, string>> = {
   contact_form: "Mingla's question form",
   facts_table: "the quick facts you gave in setup",
   page_links: "the other pages on your website",
+  // #4607 C.1.4 — the venue sections name their Mingla source too.
+  menu_board: "the menu of your verified venue on Mingla",
+  venue_reservation: "table reservations at your verified venue on Mingla",
+  availability: "the open times at your verified venue or your offerings on Mingla",
+  venue_spaces: "the rooms and spaces of your verified venue on Mingla",
+};
+
+/**
+ * #4607 C.1.4 — why a section is not on the website, in the owner's words,
+ * and what to do about it. Fixed, Mingla-written text (no model call): Ari's
+ * brief and the Website workspace say this instead of "not supported".
+ */
+export const SECTION_REASON_FIX: Readonly<Record<SectionReason, string>> = {
+  TOO_FEW_TRIPS_FOR_SEARCH: "The trip search needs at least two upcoming trips. Add another trip on Mingla.",
+  NO_PHOTO: "There is no photo yet. Add a cover photo, or bring in your brand and venue photos.",
+  NO_UPCOMING: "Nothing upcoming is on sale yet. Publish a trip, event or experience on Mingla.",
+  NO_PAST: "Nothing has ended yet. This shows once your first trip or event is over.",
+  NO_CONFIRMED_REVIEWS: "There are no confirmed reviews yet. Add a review your guest wrote and confirm it.",
+  REVIEWS_ONLY_FROM_COLLECTION: "Reviews come only from your confirmed Reviews, never typed in.",
+  NO_DESTINATIONS: "There are no destinations yet. Add a place in Destinations.",
+  NO_STORIES: "There are no stories yet. Write a story in Stories.",
+  NO_VIDEO: "There is no film yet. Upload a video to your Media.",
+  TOO_FEW_VALUE_POINTS: "This needs at least two things that make you different. Add them in setup.",
+  NO_FAQ: "There are no questions yet. Answer a few common questions in setup.",
+  NO_PHOTOS: "There are not enough photos yet. Bring in your brand and venue photos, or upload more.",
+  NO_TEXT: "There is no bio yet. Add a short bio to your brand.",
+  NO_CONTACT: "There is no contact email or city yet. Add one to your brand.",
+  NO_PROCESS_STEPS: "This needs at least three steps of what happens when someone comes. Add them in setup.",
+  NO_FACTS: "There are no quick facts yet. Add a few in setup.",
+  NO_PHRASES: "The ticker needs at least two short phrases. Add them in setup.",
+  TOO_FEW_MINGLA_REVIEWS: "The Mingla rating shows from 20 approved Mingla reviews.",
+  NO_VERIFIED_VENUE: "This needs one verified venue with table reservations on. Verify your venue on Mingla and turn on table reservations.",
+  NO_LIVE_SLOTS: "There are no open table times in the next week. Check your venue's opening hours and tables on Mingla.",
+  NO_LIVE_NIGHTS: "There are no nights on sale yet. Open dates for your rooms on Mingla.",
+  NO_LIVE_DATES: "There are no bookable dates yet. Add dates on Mingla.",
+  NO_ROOMS: "There are no rooms on sale yet. Publish a room on Mingla.",
+  NO_TICKET_TIERS: "Your next event has no tickets on sale yet. Put tickets on sale on Mingla.",
+  NO_MENU: "This needs your menu on Mingla and one verified venue. Publish your menu and verify your venue on Mingla.",
+  NO_BOOKING_TARGET: "The booking bar needs your verified venue with reservations on, a room or an upcoming experience on Mingla.",
+  NO_OTHER_PAGES: "This links to your other pages; it shows once you have at least two.",
+  NO_SPACES: "This needs your venue's rooms and spaces on Mingla. Add your spaces to your venue.",
 };
 
 /** The empty inventory (a brand with nothing yet): a starting point for callers. */

@@ -35,6 +35,7 @@ import * as Haptics from "expo-haptics";
 
 import { Sheet } from "../ui/Sheet";
 import { PayoutCountryTriggerRow } from "./PayoutCountryTriggerRow";
+import { CountryChoiceRow } from "./CountryChoiceRow";
 import { Spinner } from "../ui/Spinner";
 import {
   color,
@@ -325,33 +326,19 @@ export function PayoutCountrySheet({
           >
             {filtered.map((r) => {
               const isSelected = r.code === selectedCode;
+              // #4736 — the shared country row (paper / ink / tick).
               return (
-                <Pressable
+                <CountryChoiceRow
                   key={r.code}
+                  testID={`stripe-country-row-${r.code}`}
+                  lead={r.code}
+                  leadIsCode
+                  name={r.name}
+                  sublabel={r.sublabel ?? null}
+                  currency={r.currency}
+                  selected={isSelected}
                   onPress={(): void => handlePick(r.code)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${r.name} (${r.currency})`}
-                  accessibilityState={{ selected: isSelected }}
-                  style={({ pressed }) => [
-                    styles.row,
-                    pressed ? styles.rowPressed : null,
-                    isSelected ? styles.rowSelected : null,
-                  ]}
-                >
-                  <View style={styles.rowLeft}>
-                    <Text style={styles.rowCode}>{r.code}</Text>
-                    <View>
-                      <Text style={styles.rowName}>{r.name}</Text>
-                      {r.sublabel != null ? (
-                        <Text style={styles.rowSublabel}>{r.sublabel}</Text>
-                      ) : null}
-                    </View>
-                  </View>
-                  <View style={styles.rowRight}>
-                    <Text style={styles.rowCurrency}>{r.currency}</Text>
-                    {isSelected ? <Text style={styles.rowCheck}>✓</Text> : null}
-                  </View>
-                </Pressable>
+                />
               );
             })}
           </ScrollView>
@@ -430,65 +417,6 @@ const styles = StyleSheet.create({
   listContent: {
     paddingBottom: space[6],
     gap: space[1],
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: space[4],
-    paddingHorizontal: space[4],
-    borderRadius: radius.sm,
-    minHeight: 56,
-    borderWidth: 1,
-    borderColor: "transparent",
-  },
-  rowPressed: {
-    backgroundColor: color.fill.inset,
-  },
-  rowSelected: {
-    backgroundColor: color.fill.tabOn,
-    borderColor: color.lineStrong,
-  },
-  rowLeft: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[2],
-  },
-  rowCode: {
-    fontSize: type.caption.fontSize,
-    fontWeight: "700",
-    color: color.text3,
-    letterSpacing: 1.2,
-    minWidth: 28,
-  },
-  rowName: {
-    fontSize: type.body.fontSize,
-    color: color.text1,
-    fontWeight: "500",
-  },
-  rowSublabel: {
-    fontSize: type.caption.fontSize,
-    color: color.text3,
-    marginTop: 1,
-  },
-  rowRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[2],
-  },
-  rowCurrency: {
-    fontSize: type.caption.fontSize,
-    fontWeight: "700",
-    color: color.text2,
-    letterSpacing: 0.8,
-  },
-  rowCheck: {
-    fontSize: 18,
-    color: color.text1,
-    fontWeight: "700",
-    minWidth: 20,
-    textAlign: "center",
   },
 });
 

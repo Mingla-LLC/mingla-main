@@ -443,12 +443,11 @@ describe("#3645 no currency is saved until a payout country is chosen", () => {
       `/brand/${BRAND.id}/connect?from=brand-create`,
     );
 
-    // Leaving Nigeria reverses the switch, then saves the new currency.
+    // #4736 round 2 — leaving Nigeria (phone and web) goes through the
+    // confirm sheet and change_country: no clear, no client currency write.
     await pick(tree, "DE");
-    expect(clearProvider).toHaveBeenCalledWith(BRAND.id);
-    expect(currencyWrites()).toEqual([
-      expect.objectContaining({ patch: { defaultCurrency: "EUR" } }),
-    ]);
+    expect(clearProvider).not.toHaveBeenCalled();
+    expect(currencyWrites()).toEqual([]);
     await TestRenderer.act(async () => tree.unmount());
   });
 
@@ -614,21 +613,8 @@ describe("#3645 the Payouts card says 'start selling now' only after a completed
     await TestRenderer.act(async () => tree.unmount());
   });
 
-  test("Nigeria, then another country whose currency save fails after the rail was cleared: no longer 'start selling now'", async () => {
-    const tree = await mountAtPayouts(BRAND);
-    await pick(tree, NIGERIA);
-    expect(line(tree)).toBe(SELL_NOW);
-
-    // The server takes the brand off the Nigerian rail, then the currency
-    // write fails. The brand is no longer one that sells before a bank.
-    updateBrand.mockRejectedValueOnce(new Error("network down"));
-    await pick(tree, "DE");
-    expect(clearProvider).toHaveBeenCalledWith(BRAND.id);
-    expect(allText(tree.root)).toContain(PAYOUT_COUNTRY_SWITCH_FAILED_COPY);
-    expect(line(tree)).toBe(CONNECT_FIRST);
-    await TestRenderer.act(async () => tree.unmount());
-  });
-
+  // #4736 round 2 — "currency save fails after the rail was cleared" is gone
+  // with the client clear itself (change_country owns the switch).
   test("Nigeria, then another country where clearing the rail itself fails: still not claimed", async () => {
     const tree = await mountAtPayouts(BRAND);
     await pick(tree, NIGERIA);

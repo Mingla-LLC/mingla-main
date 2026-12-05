@@ -192,8 +192,9 @@ const reservationOf = (artifact: unknown) =>
   homeBlocks(artifact).find((block) => block.type === "venue_reservation");
 
 /* The public venue page: /b/{brand_slug}/v/{venue_slug} and nothing else. */
+// #4607 C.1.3 — the venue's public page, opened on its reservations flow (Pick a table lives there), src=site attribution.
 const VENUE_PAGE =
-  /^https:\/\/host\.usemingla\.com\/b\/[a-z0-9][a-z0-9-]*\/v\/[a-z0-9][a-z0-9-]*$/;
+  /^https:\/\/host\.usemingla\.com\/b\/[a-z0-9][a-z0-9-]*\/v\/[a-z0-9][a-z0-9-]*\?tab=reservations&src=site$/;
 
 beforeEach(() => {
   stored.clear();
@@ -206,7 +207,7 @@ describe("#3149 wave 5 the booking button points at a page that takes bookings",
   it("builds the venue's PUBLIC page, and never a /reserve/ address", async () => {
     const { artifact } = await build([HERO, RESERVATION]);
     const block = reservationOf(artifact)!;
-    expect(block.url).toBe("https://host.usemingla.com/b/gogilagos/v/gogi");
+    expect(block.url).toBe("https://host.usemingla.com/b/gogilagos/v/gogi?tab=reservations&src=site");
     expect(block.url).toMatch(VENUE_PAGE);
     /*
      * THE REGRESSION GUARD. Asserting the shape alone would still pass for
@@ -230,7 +231,7 @@ describe("#3149 wave 5 the booking button points at a page that takes bookings",
     state.venueSlug = "second-room";
     const { artifact } = await build([HERO, RESERVATION]);
     expect(reservationOf(artifact)!.url).toBe(
-      "https://host.usemingla.com/b/another-brand/v/second-room",
+      "https://host.usemingla.com/b/another-brand/v/second-room?tab=reservations&src=site",
     );
     expect(reservationOf(artifact)!.url).toMatch(VENUE_PAGE);
   });

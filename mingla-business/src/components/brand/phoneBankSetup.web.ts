@@ -9,14 +9,11 @@ import type { PhoneBankSetup } from "./phoneBankSetup";
 const none = (): null => null;
 const NA = "native_unavailable";
 const answers: Record<string, unknown> = {
-  bankCountryChangeView: "hidden",
   decideConnectOnboardingSurface: "browser",
   isNativeConnectModuleAvailable: false,
-  loadChangeBankCountrySheet: none,
   secureSetupFailureReason: NA,
   secureSetupT: "",
   unavailableSurfaceReason: NA,
-  useBankCountryChangeStatus: { data: undefined },
   useNativeConnectOnboardingRelease: { flagLive: false, devForce: false },
 };
 

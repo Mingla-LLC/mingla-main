@@ -58,7 +58,7 @@ import {
   visibleDelta,
   visitsConversionLines,
 } from "../../utils/trafficAnalyticsMath";
-import { formatClearDate, isProviderHold } from "../../utils/payoutScreen";
+import { formatClearDate, isProviderHold, waitingForBankCents } from "../../utils/payoutScreen";
 import { tripToLiveEvent } from "../../utils/tripToLiveEvent";
 import { GlassCard } from "../ui/GlassCard";
 import { Skeleton } from "../ui/Skeleton";
@@ -648,7 +648,13 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
                 : nextPayout === null
                   ? ""
                   : `Next payout ${payoutDate(nextPayout.dueAt)}`;
-  const coming = payoutData?.comingToYouCents ?? 0;
+  // #4736 — no bank yet: the card shows the SAME waiting total as the to-do
+  // and Payments ("Waiting for your bank"), not a second "Coming to you".
+  const waitingForBank = nextPayout?.hostState === "waiting_for_bank";
+  const coming = waitingForBank
+    ? waitingForBankCents(payoutData?.releases ?? [])
+    : payoutData?.comingToYouCents ?? 0;
+  const comingLabel = waitingForBank ? "Waiting for your bank" : "Coming to you";
   const paidMonth = payoutData?.paidThisMonthCents ?? 0;
   const showComing = coming > 0 || warning;
   const payoutDataState = payout.data === null
@@ -663,7 +669,7 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
   const otherCurrencies = Object.entries(payoutData?.lifetimeSalesCents ?? {})
     .filter(([code, amount]) => code !== currency && amount > 0)
     .sort(([left], [right]) => left.localeCompare(right));
-  const moneyA11y = `Total lifetime revenue ${exactLifetime}. Coming to you ${formatCurrency(coming, currency, true)}. ${payoutStatus}. Open Payments`;
+  const moneyA11y = `Total lifetime revenue ${exactLifetime}. ${comingLabel} ${formatCurrency(coming, currency, true)}. ${payoutStatus}. Open Payments`;
   const dataError = businessPulseHasRetryableError({
     canViewMoney: canViewPayments,
     payoutError: payout.isError,
@@ -748,7 +754,7 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
             {showComing || payoutUnavailable ? (
               <View style={[styles.moneyRow, !isWideDesktop && styles.moneyRowPhone]}>
                 <View style={styles.rowCopy}>
-                  <Text style={styles.rowLabel}>Coming to you</Text>
+                  <Text style={styles.rowLabel}>{comingLabel}</Text>
                   {payoutStatus.length > 0 ? (
                     <Text style={[styles.rowStatus, warning && styles.warningText]}>
                       {payoutStatus}

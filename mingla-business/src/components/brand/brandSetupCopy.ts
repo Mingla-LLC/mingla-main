@@ -63,6 +63,8 @@ export const BRAND_SETUP_COPY = {
     get change(): string { return t("f3.change"); },
     get terms(): string { return t("f3.terms"); },
     get readTerms(): string { return t("f3.readTerms"); },
+    /** #4736 — the terms row once accepted (never a disabled empty box). */
+    get termsAccepted(): string { return t("f3.termsAccepted"); },
     get termsHint(): string { return t("f3.termsHint"); },
     get stripeBody(): string { return t("f3.stripeBody"); },
     get stripeCta(): string { return t("f3.stripeCta"); },
@@ -85,6 +87,8 @@ export const BRAND_SETUP_COPY = {
     /** #4389 P8 rework — Nigeria hold rail: can sell, no bank yet. */
     get ngReadyNoBank(): string { return t("f4.ngReadyNoBank"); },
     get done(): string { return t("f4.done"); },
+    /** #4736 — F4 heading when no bank is attached (never "You're all set"). */
+    get noBankTitle(): string { return t("f4.noBankTitle"); },
     get refreshErrorTitle(): string { return t("f4.refreshErrorTitle"); },
     get refreshErrorBody(): string { return t("f4.refreshErrorBody"); },
     get retry(): string { return t("f4.retry"); },
@@ -105,6 +109,8 @@ export const BRAND_SETUP_COPY = {
     progress: (step: number): string => t("common.progress", { step }),
     /** #4420 B7 — a passed setup step that is not reopened from the stepper. */
     get saved(): string { return t("stepper.saved"); },
+    /** #4736 — the Get paid step passed with no bank attached. */
+    get noBank(): string { return t("stepper.noBank"); },
     /** #4420 B7 — the phone Steps sheet title. */
     get steps(): string { return t("stepper.steps"); },
     get offline(): string { return BRAND_SETUP_SHARED_COPY.common.offline; },
@@ -138,6 +144,8 @@ export const BRAND_SETUP_COPY = {
     get country(): string { return t("stepNames.country"); },
     get pay(): string { return t("stepNames.pay"); },
     get done(): string { return t("stepNames.done"); },
+    /** #4736 — the last step's name while no bank is attached. */
+    get doneNoBank(): string { return t("stepNames.doneNoBank"); },
   },
 };
 

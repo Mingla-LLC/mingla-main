@@ -215,7 +215,9 @@ function sentinelBlock(type: BlockType, artifact: ArtifactV2): { block: Record<s
     // Alternative forms a block holds one OR the other of; each form is drawn by its own case below.
     if ((type === "offering_grid" && key === "offerings") || (type === "testimonials" && ["testimonial_ids"].includes(key)) ||
       (type === "offering_history" && ["offering_ids", "linked_offering_ids"].includes(key)) ||
-      (type === "menu_board" && key === "venue_id") || (type === "offering_grid" && key === "offering_ids")) {
+      (type === "menu_board" && key === "venue_id") || (type === "offering_grid" && key === "offering_ids") ||
+      // #4607 — the slideshow pictures and the menu's section pictures are drawn by Speakeasy's own layouts only (the builder drops them elsewhere).
+      (type === "hero" && key === "slides") || (type === "menu_board" && key === "section_images")) {
       expected.splice(before);
       continue;
     }

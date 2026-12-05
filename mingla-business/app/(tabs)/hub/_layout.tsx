@@ -229,6 +229,10 @@ export default function HubTabLayout(): React.ReactElement {
         openPendingInvite: (invitationId, brandName) => {
           router.push(pendingBrandInviteRoute(invitationId, brandName) as never);
         },
+        // #4736 — Hub sends the host to Payments, which opens the same sheet.
+        openGetPaid: (brandId) => {
+          router.push(`/brand/${brandId}/payments` as never);
+        },
       });
     },
     [router],

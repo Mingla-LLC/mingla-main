@@ -90,7 +90,8 @@ jest.mock("../../../hooks/useMinglaToSAcceptance", () => ({
   useAcceptMinglaToS: () => ({ isPending: false, mutateAsync: jest.fn() }),
   // #4389 — read only on the brand-setup entry (from=brand-create).
   useMinglaToSAcceptance: () => ({ data: undefined, isLoading: false }),
-  isCurrentMinglaToSAccepted: () => false,
+  // #4736 — terms on record: these cases test the country, not the terms row.
+  isCurrentMinglaToSAccepted: () => true,
 }));
 
 jest.mock("expo-haptics", () => ({

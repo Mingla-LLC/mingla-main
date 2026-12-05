@@ -1,7 +1,7 @@
 /**
  * N135 (#4490) — the Organiser Terms sheet at the publish door closes on
  * Escape / a tap outside (the Sheet's onClose) without accepting; payout
- * onboarding (no onDismiss) stays non-dismissible.
+ * onboarding is dismissible too (#4736).
  *
  * Fails-on-revert: going back to onClose={() => undefined} fails D-1.
  */
@@ -19,10 +19,11 @@ jest.mock("../../ui/Sheet", () => ({
 }));
 jest.mock("../../ui/Spinner", () => ({ Spinner: (): null => null }));
 jest.mock("expo-haptics", () => ({ notificationAsync: jest.fn(), NotificationFeedbackType: { Success: "s" } }));
+const mockAccept = jest.fn();
 const accepted = { data: null, isLoading: false, isError: false, refetch: jest.fn() };
 jest.mock("../../../hooks/useMinglaToSAcceptance", () => ({
   useMinglaToSAcceptance: () => accepted,
-  useAcceptMinglaToS: () => ({ isPending: false, mutate: jest.fn() }),
+  useAcceptMinglaToS: () => ({ isPending: false, mutate: mockAccept }),
   isCurrentMinglaToSAccepted: () => false,
   CURRENT_MINGLA_TOS_VERSION: "test",
   ORGANISER_TERMS_URL: "https://example.test/terms",
@@ -47,13 +48,28 @@ describe("N135 Organiser Terms dismissal", () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  test("D-2 without onDismiss (payout onboarding) closing does nothing", () => {
-    sheetCloses.length = 0;
+  // [TEST-MOD-APPROVED #4736] 2026-12-04: Seth decided Nigeria payout
+  // onboarding must be closable too. D-2 used to assert it stayed
+  // non-dismissible; it now asserts the wiring dismisses and writes nothing.
+  test("D-2 payout onboarding is dismissible and accepting nothing is written", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const src = (require("node:fs") as typeof import("node:fs")).readFileSync(
+      (require("node:path") as typeof import("node:path")).resolve(__dirname, "../../brand/BrandPaystackOnboardView.tsx"),
+      "utf8",
+    );
+    expect(src).toMatch(/<MinglaToSAcceptanceGate[\s\S]*onDismiss=/);
+    expect(src).toContain('dismissLabel="Not now"');
+    expect(src).toContain("paystack-reopen-terms");
     const onPassed = jest.fn();
+    accepted.data = null;
+    sheetCloses.length = 0;
+    const onDismiss = jest.fn();
     TestRenderer.act(() => {
-      TestRenderer.create(<MinglaToSAcceptanceGate brandId="b" userId="u" onPassed={onPassed} />);
+      TestRenderer.create(<MinglaToSAcceptanceGate brandId="b" userId="u" onPassed={onPassed} onDismiss={onDismiss} />);
     });
-    expect(() => sheetCloses[sheetCloses.length - 1]?.()).not.toThrow();
+    sheetCloses[sheetCloses.length - 1]?.();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(onPassed).not.toHaveBeenCalled();
+    expect(mockAccept).not.toHaveBeenCalled();
   });
 });

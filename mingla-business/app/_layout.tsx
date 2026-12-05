@@ -915,7 +915,7 @@ function RootLayoutInner(): React.ReactElement {
       <HostDesktopShell>
         {/* #4490 O3B: native tablets keep the phone layout in a centred
             column (floor screens full width); web and phones pass through. */}
-        <NativeTabletColumn><Stack screenOptions={{ headerShown: false }} /></NativeTabletColumn>
+        <NativeTabletColumn><Stack screenOptions={STACK_SCREEN_OPTIONS} /></NativeTabletColumn>
       </HostDesktopShell>
       {/* #4271: a SIBLING of the Stack, never a wrapper. Renders nothing unless Tap to Pay is live. */}
       <TapToPayTerminalHost />
@@ -936,6 +936,17 @@ const authRoutingStyles = StyleSheet.create({
     backgroundColor: color.canvas,
   },
 });
+
+/**
+ * #4736 — every screen's card paints the dark canvas from its first frame.
+ * Without it the navigator's default light theme (#f2f2f2) showed for about
+ * a second while a route's code loaded (Payments after a brand switch, Back
+ * from brand setup).
+ */
+const STACK_SCREEN_OPTIONS = {
+  headerShown: false,
+  contentStyle: { backgroundColor: color.canvas },
+} as const;
 
 export default function RootLayout(): React.ReactElement {
   // issue #1023 — DEV-ONLY `motion=<slug>` link switch (no-op in production).

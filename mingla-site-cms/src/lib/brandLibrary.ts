@@ -25,7 +25,13 @@ import { MAX_COVER_SOURCE_BYTES, type CoverRenditionDeps } from "./offeringCover
  * The source is named in the media's file name ("Logo - …", "Cover - …",
  * "Flyer - …"), which the chooser shows; no new Studio field.
  */
-export type LibrarySourceKind = "brand_logo" | "brand_cover" | "event_flyer";
+/*
+ * #4607 C.1.5 — `venue_photo`: the brand's verified venues' gallery photos
+ * (`brand_covers/<brand_id>/…`, labelled "Venue - <venue> <n>"), up to 20,
+ * through the same pipeline. Core sends them only while SITES_VENUE_PHOTOS
+ * covers the brand, already checked to the brand's own prefix.
+ */
+export type LibrarySourceKind = "brand_logo" | "brand_cover" | "event_flyer" | "venue_photo";
 export type LibrarySource = {
   kind: LibrarySourceKind;
   label: string;
@@ -34,8 +40,9 @@ export type LibrarySource = {
 };
 export type ImportedLibraryItem = { kind: LibrarySourceKind; mediaId: string };
 
-export const MAX_LIBRARY_SOURCES = 13;
-const KINDS: readonly LibrarySourceKind[] = ["brand_logo", "brand_cover", "event_flyer"];
+// #4607 — logo + cover + up to 20 venue photos + up to 11 flyers.
+export const MAX_LIBRARY_SOURCES = 36;
+const KINDS: readonly LibrarySourceKind[] = ["brand_logo", "brand_cover", "event_flyer", "venue_photo"];
 const PATH_RE = /^(?:brand_avatars|brand_covers|event_covers)\/[A-Za-z0-9._/-]{1,400}$/;
 const HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const VIDEO_ID_RE = /^[0-9a-f-]{36}$/;
@@ -68,10 +75,13 @@ export function parseLibrarySources(value: unknown): LibrarySource[] | null {
     if (hasPath === hasStill) return null;
     if (hasPath) {
       if (!pathOk(row.path)) return null;
+      // #4607 — a venue photo is only ever a file in brand_covers (never a stream still).
+      if (row.kind === "venue_photo" && !(row.path as string).startsWith("brand_covers/")) return null;
       out.push({ kind: row.kind as LibrarySourceKind, label: row.label.trim(), path: row.path });
       continue;
     }
     const still = row.stream_poster;
+    if (row.kind === "venue_photo") return null;
     if (!plain(still) || Object.keys(still).length !== 3 ||
       typeof still.host !== "string" || !HOST_RE.test(still.host) ||
       typeof still.video_id !== "string" || !VIDEO_ID_RE.test(still.video_id) ||

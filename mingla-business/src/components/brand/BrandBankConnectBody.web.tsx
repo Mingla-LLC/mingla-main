@@ -35,6 +35,7 @@ import { BrandPaystackOnboardView } from "./LazyBrandPaystackOnboardView";
 import { BrandStripeCountryPicker } from "./BrandStripeCountryPicker";
 import { BusinessAppDownloadCta } from "../invite/BusinessAppDownloadCta";
 import { Button } from "../ui/Button";
+import { TermsCheckboxRow } from "../ui/Checkbox";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 import { Spinner } from "../ui/Spinner";
@@ -643,10 +644,12 @@ export default function BrandBankConnectBody(): React.ReactElement {
   // #4389 — from brand setup (F3 took the Organiser Terms and the bank country
   // is saved): no intro, the embedded secure setup opens straight away. Terms
   // not on record, or no saved country, shows the screen as usual.
-  const termsQuery = useMinglaToSAcceptance(
-    isBrandCreateFunnel ? brand?.id ?? null : null,
-    isBrandCreateFunnel ? user?.id ?? null : null,
-  );
+  // #4736 — read on every entry (not only from setup): the shared terms row
+  // below shows "You accepted the Organiser Terms" once they are on record.
+  const termsQuery = useMinglaToSAcceptance(brand?.id ?? null, user?.id ?? null);
+  const termsOnRecord = isCurrentMinglaToSAccepted(termsQuery.data);
+  const [termsTicked, setTermsTicked] = useState(false);
+  const termsReady = termsOnRecord || termsTicked;
   const setupCountryFixed =
     isBrandCreateFunnel && (brand?.payoutCountry ?? null) !== null;
   const [autoStartDone, setAutoStartDone] = useState(false);
@@ -968,6 +971,20 @@ export default function BrandBankConnectBody(): React.ReactElement {
                 </View>
               ) : null}
 
+              {/* #4736 (T4) — the same terms row as every other money flow,
+                  instead of "By connecting your bank you agree…" fine print. */}
+              <TermsCheckboxRow
+                testID="bank-connect-terms"
+                checked={termsTicked}
+                accepted={termsOnRecord}
+                onToggle={(): void => setTermsTicked((v) => !v)}
+                label="I agree to the Mingla Organiser Terms"
+                acceptedLabel="You accepted the Organiser Terms"
+                readTermsLabel="Read the full terms"
+                readTermsA11yLabel="Open Mingla Organiser Terms"
+                onReadTerms={handleOpenTerms}
+              />
+
               <Button
                 label={
                   acceptTermsMutation.isPending || onboardMutation.isPending
@@ -983,6 +1000,7 @@ export default function BrandBankConnectBody(): React.ReactElement {
                 }
                 disabled={
                   selectedCountry === null ||
+                  !termsReady ||
                   acceptTermsMutation.isPending || onboardMutation.isPending
                 }
                 accessibilityLabel={
@@ -993,18 +1011,6 @@ export default function BrandBankConnectBody(): React.ReactElement {
                 testID="bank-connect-primary"
               />
 
-              <Pressable
-                onPress={handleOpenTerms}
-                accessibilityRole="link"
-                accessibilityLabel="Open Mingla Organiser Terms"
-                style={styles.legalPressable}
-              >
-                <Text style={styles.legal}>
-                  By connecting your bank you agree to Mingla{"’"}s{" "}
-                  <Text style={styles.legalLink}>Organiser Terms</Text>. Your
-                  data is encrypted.
-                </Text>
-              </Pressable>
             </>
           )}
           </>
@@ -1161,21 +1167,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space[2],
     paddingVertical: space[6],
-  },
-  legalPressable: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: space[2],
-  },
-  legal: {
-    fontSize: type.caption.fontSize,
-    lineHeight: type.caption.lineHeight,
-    color: color.text3,
-    textAlign: "center",
-  },
-  legalLink: {
-    color: color.text2,
-    textDecorationLine: "underline",
   },
   // #948 W4 [web-skip-download] — the Skip affordance. Kept deliberately quiet
   // (secondary/ghost) so it never competes with the primary "Add bank details".

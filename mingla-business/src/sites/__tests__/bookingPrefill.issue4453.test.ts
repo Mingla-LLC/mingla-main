@@ -7,7 +7,7 @@ import { prefillCount, prefillDate, prefillTime, venuePrefill } from "../booking
 describe("#4453 M5 venue page pre-fill", () => {
   it("reads a site's table link", () => {
     expect(venuePrefill({ tab: "book", date: "2026-11-20", time: "18:30", party: "4" })).toEqual({
-      tab: "reservations", date: "2026-11-20", time: "18:30", party: 4, checkin: null, checkout: null, guests: null, room: null,
+      tab: "reservations", date: "2026-11-20", time: "18:30", party: 4, checkin: null, checkout: null, guests: null, room: null, space: null,
     });
   });
   it("reads a site's stay link (checkout must follow check-in)", () => {

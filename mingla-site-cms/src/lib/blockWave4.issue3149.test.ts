@@ -532,7 +532,8 @@ describe("#3149 wave 4 a reservation points at Mingla, and is derived", () => {
      * RETURNS, not where a booking starts: its index renders "Payment
      * cancelled." The link is derived from the venue's public page instead.
      */
-    expect(block.url).toBe("https://host.usemingla.com/b/gogilagos/v/gogi");
+    // #4607 C.1.3 — opened on the venue's reservations flow (Pick a table), with src=site attribution.
+    expect(block.url).toBe("https://host.usemingla.com/b/gogilagos/v/gogi?tab=reservations&src=site");
     expect(block.url).not.toContain("/reserve/");
     const { assertRestaurantArtifact } = await publicContract();
     expect(() => assertRestaurantArtifact(artifact)).not.toThrow();
