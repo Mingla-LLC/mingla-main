@@ -13,6 +13,7 @@ import {
   EXPERIENCE_HOST_SENDS_MEETING_POINT,
   experienceConfirmationPlace,
   experienceItineraryLines,
+  bookedStopsReaderMissing,
   parseBookedExperienceStops,
 } from "../buyerConfirmationPayload.ts";
 
@@ -90,7 +91,7 @@ Deno.test("#3281 3d the parser fails closed: an unknown setting shows no street"
 // ---------------------------------------------------------------------------
 interface Result {
   data: unknown;
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
 }
 
 function fakeClient(eventType: string, rpcResult: Result, calls: string[]) {
@@ -173,4 +174,31 @@ Deno.test("#3281 3d a failed stops read is reported, never silently empty", asyn
   assert(payload !== null);
   assertEquals(payload.experienceStops, null);
   assert(payload.experienceStopsUnavailable);
+});
+
+Deno.test("#3281 release order: before the migrations the confirmation still sends, without stop streets", async () => {
+  const calls: string[] = [];
+  const payload = await build(fakeClient("experience", {
+    data: null,
+    error: {
+      code: "PGRST202",
+      message: "Could not find the function public.issue_3281_booked_experience_stops(p_order_id) in the schema cache",
+    },
+  }, calls));
+  assert(payload !== null);
+  assertEquals(payload.experienceStops, null);
+  assertFalse(payload.experienceStopsUnavailable);
+  assertEquals(experienceConfirmationPlace(payload.experienceStops), null);
+  assertEquals(experienceItineraryLines(payload.experienceStops), []);
+});
+
+Deno.test("#3281 release order: only a missing reader degrades; other errors still retry", () => {
+  assert(bookedStopsReaderMissing({ code: "PGRST202", message: "x" }));
+  assert(bookedStopsReaderMissing({
+    code: "42883",
+    message: "function public.issue_3281_booked_experience_stops(uuid) does not exist",
+  }));
+  assertFalse(bookedStopsReaderMissing({ code: "42883", message: "function public.other(uuid) does not exist" }));
+  assertFalse(bookedStopsReaderMissing({ code: "57014", message: "canceling statement" }));
+  assertFalse(bookedStopsReaderMissing(null));
 });

@@ -327,6 +327,21 @@ export function parseBookedExperienceStops(
   };
 }
 
+/**
+ * #3281 3d/3e release order — true when the database does not have the booked
+ * view yet (the 3e migration is not applied): PostgREST's "function not in the
+ * schema cache", or Postgres' undefined function naming it.
+ */
+export function bookedStopsReaderMissing(
+  error: { code?: unknown; message?: unknown } | null,
+): boolean {
+  if (error === null) return false;
+  if (error.code === "PGRST202") return true;
+  return error.code === "42883" &&
+    typeof error.message === "string" &&
+    error.message.includes("issue_3281_booked_experience_stops");
+}
+
 async function readBookedExperienceStops(
   client: BuyerConfirmationClient,
   orderId: string,
@@ -337,6 +352,13 @@ async function readBookedExperienceStops(
       "issue_3281_booked_experience_stops",
       { p_order_id: orderId },
     );
+    if (bookedStopsReaderMissing(error as { code?: unknown; message?: unknown } | null)) {
+      // Before the migrations run no stop can be "I'll send it": the email
+      // keeps the experience's own location line (no stop streets) instead
+      // of failing every confirmation.
+      console.warn(`${logPrefix} experience stops reader not deployed yet`, { orderId });
+      return { stops: null, unavailable: false };
+    }
     const stops = error === null ? parseBookedExperienceStops(data) : null;
     if (stops === null) {
       console.error(`${logPrefix} experience stops lookup failed`, {
