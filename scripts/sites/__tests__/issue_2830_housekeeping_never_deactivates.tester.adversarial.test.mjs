@@ -309,10 +309,9 @@ const MAIN = "refs/heads/main";
 const EVENTS = [
   { label: "backup cron 07:23", production: true, github: { event_name: "schedule", ref: MAIN, event: { schedule: "23 7 * * *" } } },
   { label: "backup cron 19:23", production: true, github: { event_name: "schedule", ref: MAIN, event: { schedule: "23 19 * * *" } } },
-  { label: "dispatch mode=backup on main", production: true, github: { event_name: "workflow_dispatch", ref: MAIN, event: { inputs: { mode: "backup" } } } },
+  { label: "manual dispatch on main (always a backup run)", production: true, github: { event_name: "workflow_dispatch", ref: MAIN, event: {} } },
   { label: "watchdog cron", watchdog: true, github: { event_name: "schedule", ref: MAIN, event: { schedule: "37 * * * *" } } },
-  { label: "dispatch mode=freshness-check", watchdog: true, github: { event_name: "workflow_dispatch", ref: MAIN, event: { inputs: { mode: "freshness-check" } } } },
-  { label: "dispatch mode=backup off main", github: { event_name: "workflow_dispatch", ref: "refs/heads/some-branch", event: { inputs: { mode: "backup" } } } },
+  { label: "manual dispatch off main", github: { event_name: "workflow_dispatch", ref: "refs/heads/some-branch", event: {} } },
   { label: "pull request", github: { event_name: "pull_request", ref: "refs/pull/1/merge", event: {} } },
 ];
 const JOB_ENDS = ["success", "failure", "cancelled"];
@@ -394,7 +393,7 @@ function brokenCopy(change) {
 }
 
 const EXCLUSIONS = "github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && " +
-  "github.event.schedule != '37 * * * *' && github.event.inputs.mode != 'freshness-check'";
+  "github.event.schedule != '37 * * * *'";
 
 test("#2830 tester: the reader sees every job and their real conditions", () => {
   assert.deepEqual(WORKFLOW.order, [
@@ -428,7 +427,7 @@ test("#2830 tester: the evaluator follows GitHub's comparison rules, not JavaScr
 
 test("#2830 tester: over the whole cross-product no housekeeping state deactivates, no failure is silent", () => {
   const { found, rows } = violations(WORKFLOW);
-  assert.equal(rows, 7 * 3 * 3 * 3 * 3 * 5 * 3, "the cross-product is the size it claims to be");
+  assert.equal(rows, 6 * 3 * 3 * 3 * 3 * 5 * 3, "the cross-product is the size it claims to be");
   assert.deepEqual(found.slice(0, 10), [], `${found.length} violated rows`);
 });
 

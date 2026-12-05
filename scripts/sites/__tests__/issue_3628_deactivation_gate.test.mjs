@@ -217,5 +217,5 @@ test("the watchdog cron exclusions on deactivate are untouched by #3628", () => 
     WORKFLOW.indexOf("  alert:"),
   );
   assert.match(gate, /github\.event\.schedule != '37 \* \* \* \*'/);
-  assert.match(gate, /github\.event\.inputs\.mode != 'freshness-check'/);
+  assert.doesNotMatch(gate, /github\.event\.inputs/, "#4607: a dispatch is input-free");
 });
