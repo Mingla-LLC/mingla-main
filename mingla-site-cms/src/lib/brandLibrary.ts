@@ -246,19 +246,22 @@ async function recordSettled(scoped: PayloadRequest, tenantId: string, list: rea
     const missing = await sourcesWithoutOwnPicture(scoped, tenantId, list);
     if (missing.length === 0 || !missing.every((source) => settled.has(source.label))) return;
     const unreadable = missing.some((source) => settled.get(source.label) === "unreadable");
-    await scoped.payload.create({
-      collection: "gateway-nonces",
-      overrideAccess: true,
-      data: {
-        nonce: await settledKey(tenantId, missing),
-        direction: "core_to_cms",
-        site_id: siteId,
-        operation_id: "library_settled",
-        expires_at: new Date(now() + (unreadable ? SETTLED_UNREADABLE_MS : SETTLED_LONG_MS)).toISOString(),
-      } as never,
-    });
+    const nonce = await settledKey(tenantId, missing);
+    const data = { nonce, direction: "core_to_cms", site_id: siteId, operation_id: "library_settled", expires_at: new Date(now() + (unreadable ? SETTLED_UNREADABLE_MS : SETTLED_LONG_MS)).toISOString() } as never;
+    try {
+      await scoped.payload.create({ collection: "gateway-nonces", overrideAccess: true, data });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "23505") throw error;
+      // The same set was recorded before. A live row stands; an expired one is cleared (matched by nonce AND
+      // expiry, so a fresh row survives) and the insert retried, as claimSiteWork does (#4607 R2-1).
+      const found = await scoped.payload.find({ collection: "gateway-nonces", overrideAccess: true, depth: 0, limit: 1, pagination: false, where: { nonce: { equals: nonce } } });
+      const expiresAt = (found.docs[0] as { expires_at?: unknown } | undefined)?.expires_at;
+      if (typeof expiresAt !== "string" || !(Date.parse(expiresAt) <= now())) return;
+      await scoped.payload.delete({ collection: "gateway-nonces", overrideAccess: true, where: { nonce: { equals: nonce }, expires_at: { equals: expiresAt } } });
+      await scoped.payload.create({ collection: "gateway-nonces", overrideAccess: true, data });
+    }
   } catch (error) {
-    // A duplicate row (the same set already recorded) is fine; anything else only costs an honest "still coming in".
+    // A lost race (another run wrote it first) is fine; anything else only costs an honest "still coming in", and is logged by class.
     if ((error as { code?: unknown } | null)?.code !== "23505") console.error("[library-import] could not record settled", JSON.stringify(copyFailureClass(error)));
   }
 }

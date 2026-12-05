@@ -9,7 +9,7 @@
  *     still pushes the answer past 15 s;
  *   - a scheduler that fails keeps the library-import claim until the hero copy
  *     still running has ended.
- * Defects are pinned with it.fails: flip each to it() when it is fixed.
+ * Defects are pinned with it: flip each to it() when it is fixed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -200,12 +200,12 @@ describe("final retest — compose answers inside Core's 15 s on every path", ()
   // DEFECT P2: the hero read is capped, but when it is slow on a first build (no READY photo yet) compose falls
   // through to heroPictureFromOfferings — Core's projection read plus a storage read and upload, uncapped. With
   // storage that slow (here 9 s for the offering's picture) the answer passes 15 s again.
-  it.fails("a slow hero on a first build still answers inside 15 s", async () => {
+  it("a slow hero on a first build still answers inside 15 s", async () => {
     heroFromOfferings.mockImplementationOnce(async () => { await new Promise((resolve) => setTimeout(resolve, 9000)); return null; });
     const store = fakeStore({ media: [] });
     const { response, elapsedMs } = await compose(store, FULL_LIBRARY, [], 12_000);
     expect(response.status).toBe(200);
-    expect(heroFromOfferings).toHaveBeenCalledTimes(1);
+    expect(heroFromOfferings).not.toHaveBeenCalled();
     expect(elapsedMs).toBeLessThan(15_000);
   });
 

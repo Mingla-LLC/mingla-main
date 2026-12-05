@@ -143,7 +143,7 @@ describe("final retest — the settled ledger", () => {
   // DEFECT P2: an expired settled row is never cleared or renewed. A permanently unreadable source (a 404, a HEIC)
   // is re-read by the next Rebuild, still unreadable, but recordSettled's insert hits the UNIQUE nonce and is
   // swallowed, so from hour 2 on the brand sees "still coming in" on every Rebuild — the original D1 symptom.
-  it.fails("an unreadable source re-read after the hour is settled again", async () => {
+  it("an unreadable source re-read after the hour is settled again", async () => {
     const s = store();
     const later = [venue(1), venue(2)];
     const broken = reader(100, undefined, (path) => path === venue(2).path);
@@ -154,7 +154,7 @@ describe("final retest — the settled ledger", () => {
   });
 
   // DEFECT P2 (latent, day 31): the same for a de-duplicated source after the 30-day row expires.
-  it.fails("a de-duplicated source is still settled after 30 days of Rebuilds", async () => {
+  it("a de-duplicated source is still settled after 30 days of Rebuilds", async () => {
     const s = store();
     const later = [venue(1), venue(2)];
     await settle(library.importBrandLibrary(s.req, TENANT, [cover, ...later], reader(100, twin(cover, venue(1)))));
@@ -166,11 +166,16 @@ describe("final retest — the settled ledger", () => {
   // KNOWN P3 (tolerable): the picture venue photo 1 was de-duplicated to is removed (the owner deletes the cover).
   // Venue photo 1 is now genuinely missing, but the live 30-day row for the same label set still answers 0.
   // The background copy still re-copies it (no READY row by checksum), so only the toast is less specific.
-  it.fails("a 30-day row never hides a photo that has become genuinely missing", async () => {
+  // R2-3 (accepted): today's tolerated behaviour is pinned: the live row answers 0 (toast less specific) and the
+  // background run still copies the photo again.
+  it("R2-3: a 30-day row still answers 0 after a photo goes missing, and the next run copies it again", async () => {
     const s = store();
     const later = [venue(1), venue(2)];
     await settle(library.importBrandLibrary(s.req, TENANT, [cover, ...later], reader(100, twin(cover, venue(1)))));
     rows.splice(rows.findIndex((row) => String(row.original_filename_safe).startsWith("Cover")), 1);
-    expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(1);
+    expect(await library.countMissingLibrarySources(s.req, TENANT, later)).toBe(0);
+    createUploadGrant.mockClear();
+    await settle(library.importBrandLibrary(s.req, TENANT, later, reader(100, twin(cover, venue(1)))));
+    expect(createUploadGrant).toHaveBeenCalled();
   });
 });

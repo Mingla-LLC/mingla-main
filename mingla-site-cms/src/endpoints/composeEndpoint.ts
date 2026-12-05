@@ -290,7 +290,7 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
       const records = await loadStudioRecords(req, tenant.id);
       // #4453 booking-first Home — no brand cover and no photo in Media: the
       // hero takes the next offering's own Mingla picture (imported once).
-      if (!coverMediaId && records.photos.length === 0) {
+      if (!coverMediaId && records.photos.length === 0 && !heroSlow) {
         coverMediaId = await heroPictureFromOfferings(scoped, { tenantId, next: parsed.designPass.facts.next_offering }, defaultHeroPictureDeps(envelope.site_id));
       }
       stage = "compose";
