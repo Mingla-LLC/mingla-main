@@ -15,8 +15,8 @@
  * takes messages → the message sheet with this booking picked; its email →
  * the mail app; its phone → the dialler; none → Mingla support.
  */
-import React, { useCallback, useMemo } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -47,6 +47,7 @@ import { useExplorerBrandMessage } from "../brandEnquiry/useExplorerBrandMessage
 // #4261 — links open through Mingla: web pages in the in-app browser,
 // tel: / mailto: to the system (a failure toasts).
 import { useOpenInMingla } from "../InAppBrowserProvider";
+import { MeetingPointSupportSheet } from "./MeetingPointSupportSheet";
 import { toastManager } from "../ui/Toast";
 
 export interface ExperienceStopsCardProps {
@@ -325,19 +326,19 @@ function MessageBrandButton({
       ? t("ticket.stops.contactSubject", { title: card.experienceTitle, date: dayLabel })
       : t("ticket.stops.contactSubjectNoDate", { title: card.experienceTitle });
 
+  // Design §9: the last step is the drawn "Get help with this booking" sheet,
+  // not a system dialog. Its button opens Mingla support for this booking.
+  const [supportOpen, setSupportOpen] = useState(false);
   const openSupport = useCallback((): void => {
-    Alert.alert(
-      t("ticket.stops.supportTitle"),
-      t("ticket.stops.supportBody", { brand: brandName, booking: card.bookingLine }),
-      [
-        { text: t("ticket.stops.cancel"), style: "cancel" },
-        {
-          text: t("ticket.stops.supportAction"),
-          onPress: () => router.push("/support/new?from=experience_meeting_point" as never),
-        },
-      ],
-    );
-  }, [brandName, card.bookingLine, router, t]);
+    setSupportOpen(true);
+  }, []);
+  const closeSupport = useCallback((): void => {
+    setSupportOpen(false);
+  }, []);
+  const contactSupport = useCallback((): void => {
+    setSupportOpen(false);
+    router.push("/support/new?from=experience_meeting_point" as never);
+  }, [router]);
 
   const onPress = useCallback((): void => {
     const path = meetingPointContactPath({
@@ -386,6 +387,13 @@ function MessageBrandButton({
         </Text>
       </Pressable>
       {message.overlays}
+      <MeetingPointSupportSheet
+        visible={supportOpen}
+        brandName={brandName}
+        bookingLine={card.bookingLine}
+        onClose={closeSupport}
+        onContactSupport={contactSupport}
+      />
     </>
   );
 }

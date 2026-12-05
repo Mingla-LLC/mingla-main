@@ -8,12 +8,14 @@
  *   DUE      within 24 h: the approved warning + Message {Brand}.
  *   SENT     the host's text, a phone number in it tappable, "Sent …".
  *   CONTACT  the four fallbacks, never a dead tap: takes messages → the sheet;
- *            email → mailto; phone → tel; none → Mingla support.
+ *            email → mailto; phone → tel (a malformed email falls through);
+ *            none → the drawn Mingla support sheet (not a system dialog).
  *   WIRED    the ticket screen mounts the card for experiences and the service
  *            reads pg_my_experience_stops (a received ticket reads its order).
  *
  * FAILS-ON-REVERT: drop the `due` branch in StopRow (DUE + CONTACT red), or the
- * support fallback in MessageBrandButton (CONTACT support red).
+ * support fallback in MessageBrandButton, or put Alert.alert back for the
+ * support step (CONTACT support red).
  */
 import React from "react";
 import fs from "node:fs";
@@ -66,6 +68,17 @@ const mockOpenURL = jest.fn((_url: string) => undefined);
 jest.mock("../../InAppBrowserProvider", () => ({
   useOpenInMingla: () => ({ open: (url: string) => mockOpenURL(url), openDocument: jest.fn() }),
 }));
+// The drawn support sheet (design §9): the shared sheet primitive is stubbed to
+// show its children while visible.
+const mockSheetProps: { last: Record<string, unknown> | null } = { last: null };
+jest.mock("../../ui/BaseBottomSheet", () => ({
+  BaseBottomSheet: (props: { visible: boolean; children: React.ReactNode }) => {
+    mockSheetProps.last = props as unknown as Record<string, unknown>;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return props.visible ? require("react").createElement("SheetProbe", null, props.children) : null;
+  },
+}));
+jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const RN = require("react-native") as { Alert: { alert: jest.Mock } };
 const mockAlert = jest.fn();
@@ -203,13 +216,25 @@ describe("#3281 3e — Explorer Your stops", () => {
     expect(mockOpenURL.mock.calls[1][0]).toBe("tel:+2348035550100");
     tree.unmount();
 
-    setChannels(null, null);
+    // Rework (tester P3-4): a malformed brand email falls through to the phone.
+    setChannels("hello at harmattan", "+234 803 555 0100");
     tree = await render();
     await press(tree, "experience-stops-message-brand");
-    expect(mockAlert).toHaveBeenCalledTimes(1);
-    const buttons = mockAlert.mock.calls[0][2] as Array<{ onPress?: () => void }>;
-    buttons[1].onPress?.();
+    expect(mockOpenURL.mock.calls[2][0]).toBe("tel:+2348035550100");
+    tree.unmount();
+
+    // None of them: the drawn "Get help with this booking" sheet, never a
+    // system dialog; its button opens Mingla support.
+    setChannels(null, null);
+    tree = await render();
+    expect(tree.root.findAll((n) => n.props?.testID === "meeting-point-support-sheet")).toHaveLength(0);
+    await press(tree, "experience-stops-message-brand");
+    expect(mockAlert).not.toHaveBeenCalled();
+    expect(tree.root.findAll((n) => n.props?.testID === "meeting-point-support-sheet").length).toBeGreaterThan(0);
+    expect(mockSheetProps.last?.wrapInRNModal).toBe(true);
+    await press(tree, "meeting-point-support-contact");
     expect(mockPush).toHaveBeenCalledWith("/support/new?from=experience_meeting_point");
+    expect(tree.root.findAll((n) => n.props?.testID === "meeting-point-support-sheet")).toHaveLength(0);
     tree.unmount();
   });
 
@@ -226,5 +251,10 @@ describe("#3281 3e — Explorer Your stops", () => {
     };
     expect(en.ticket.stops.title).toBe("Your stops");
     expect(en.ticket.stops.loadError).toBe("Couldn't load your stops. Try again.");
+    expect(en.ticket.stops.supportTitle).toBe("Get help with this booking");
+    expect(en.ticket.stops.supportWhy).toBe(
+      "{{brand}} hasn't set up a way to reach them yet. Mingla support will contact them for you.",
+    );
+    expect(en.ticket.stops.supportAction).toBe("Contact Mingla support");
   });
 });

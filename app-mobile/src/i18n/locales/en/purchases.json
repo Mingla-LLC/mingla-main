@@ -325,9 +325,9 @@
       "contactSubject": "About my booking for {{title}} on {{date}}",
       "contactSubjectNoDate": "About my booking for {{title}}",
       "supportTitle": "Get help with this booking",
-      "supportBody": "{{brand}} hasn't set up a way to reach them yet. Mingla support will contact them for you.\n\nBooking: {{booking}}",
+      "supportWhy": "{{brand}} hasn't set up a way to reach them yet. Mingla support will contact them for you.",
+      "supportBooking": "Booking: {{booking}}",
       "supportAction": "Contact Mingla support",
-      "cancel": "Cancel",
       "contactFailed": "Couldn't open that. Try again."
     }
   },

@@ -76,7 +76,7 @@ import { withCurrencyGlyph } from "./currencyGlyph";
 import type { OfferingAddOnsSlot } from "./OfferingAddOnsBlock";
 import { priceDecimals, priceFallbackDecimals } from "./priceDecimals";
 import { EventCoverMedia } from "./EventCoverMedia";
-import { StopSpine } from "./StopSpine";
+import { STOP_MAP_TILE_HEIGHT, StopSpine } from "./StopSpine";
 import { experienceStopGuestLines } from "./experienceStopAddress";
 import {
   BadgeCheck,
@@ -852,6 +852,14 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
             fontFamily={boldFamily}
             variant={variant}
             formatStopTime={resolveStopTime}
+            stopMapUrl={(stop) =>
+              buildStaticMapUrl({
+                lat: stop.lat,
+                lng: stop.lng,
+                accentHex: palette.accent,
+                height: STOP_MAP_TILE_HEIGHT,
+              })
+            }
           />
         </View>
       ) : null}
