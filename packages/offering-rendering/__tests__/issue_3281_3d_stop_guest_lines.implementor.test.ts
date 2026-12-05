@@ -12,13 +12,14 @@
  *   CONTACT  takes messages → enquiry; else email; else phone; else support.
  *   OWNER    the client sentence equals the server email's
  *            EXPERIENCE_HOST_SENDS_MEETING_POINT (one sentence, two runtimes).
- *   WIRED    StopSpine renders through experienceStopGuestLines; the body's
- *            "Where you'll start" map needs a "Show address" first stop.
+ *   WIRED    StopSpine renders through experienceStopGuestLines; only a "Show
+ *            address" stop gets a map tile; the body has no separate "Where
+ *            you'll start" map (Seth's decision on #3281).
  *
  * FAILS-ON-REVERT: let experienceStopGuestLines return the street for a
  * withheld stop (PRE red), drop the `?? "host_sends"` fail-closed default in
- * parseBookedExperienceStops (BOOKED red), or put the old
- * `data.stops.find((s) => s.lat !== null …)` map back (WIRED red).
+ * parseBookedExperienceStops (BOOKED red), drop the `guest.exactPin` check on the
+ * spine's tile, or put a separate start map back in the body (WIRED red).
  */
 import {
   assert,
@@ -135,11 +136,19 @@ Deno.test("#3281 3e OWNER: client and server say the same sentence", async () =>
   assertEquals(match[1], EXPERIENCE_HOST_SENDS_MEETING_POINT);
 });
 
-Deno.test("#3281 3d WIRED: spine lines and the start map follow the setting", async () => {
+Deno.test("#3281 3d WIRED: spine lines and map tiles follow the setting; no separate start map", async () => {
   const spine = await read("../StopSpine.tsx");
   assertStringIncludes(spine, "experienceStopGuestLines(stop)");
   assert(!spine.includes("{stop.address}"), "the spine must not print the raw address");
+  // Only a "Show address" stop (exact pin) asks for its map tile.
+  assert(
+    /stopMapUrl !== undefined && guest\.exactPin && stop\.lat !== null && stop\.lng !== null/.test(spine),
+    "the spine's map tile must be gated on the stop's exact pin",
+  );
   const body = await read("../ExperienceOfferingBody.tsx");
-  assertStringIncludes(body, "experienceStopGuestLines(firstStop).exactPin");
-  assert(!body.includes("data.stops.find((s) => s.lat !== null && s.lng !== null)"));
+  assertStringIncludes(body, "stopMapUrl={(stop) =>");
+  // The separate "Where you'll start" map is gone: one map per public stop only.
+  assert(!body.includes("Where you&rsquo;ll start"), "the body must not render a separate start map");
+  assert(!body.includes('testID="experience-body-map"'), "the body must not render a separate start map");
+  assert(!body.includes("StaticMapImage"), "the body must draw no map of its own");
 });
