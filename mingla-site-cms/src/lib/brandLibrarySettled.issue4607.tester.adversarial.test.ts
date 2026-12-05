@@ -27,6 +27,18 @@ import type { PayloadRequest } from "payload";
 import * as library from "./brandLibrary";
 import type { BrandLibraryDeps, LibrarySource } from "./brandLibrary";
 
+// The fake clock only stays honest when nothing waits on real time: WebCrypto's
+// digest resolves on the thread pool, so under CI load it let 100 ms fake steps
+// pass mid-copy and timing assertions drifted. A synchronous hash removes that.
+vi.mock("./crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./crypto")>();
+  const { createHash } = await import("node:crypto");
+  return {
+    ...actual,
+    sha256: async (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex"),
+  };
+});
+
 const TENANT = "46070000-0000-4000-8000-0000000af004";
 const SITE = "46070000-0000-4000-8000-0000000af001";
 type Doc = Record<string, unknown>;
