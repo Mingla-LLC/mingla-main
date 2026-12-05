@@ -315,7 +315,8 @@ fi
 echo "[preflight] OK extra.criticalIndex = ${CRITICAL_INDEX} (update-critical-index.json; raise it to make this publish critical)"
 
 # --- #4736 critical-index floor (I-4736-OTA-CRITICAL-INDEX-FLOOR) -------------
-# MINGLA-INVARIANT: I-4736-OTA-CRITICAL-INDEX-FLOOR | issue #4736 | A production
+# Invariant I-4736-OTA-CRITICAL-INDEX-FLOOR (declared in
+# .github/scripts/__tests__/issue-2107-critical-index-publish-guard.test.mjs): a production
 # OTA never carries a lower criticalIndex than the update the production channel
 # already serves for the same runtime and platform; an unreadable served index
 # refuses the publish (fail closed). Checked here, at publish time only, by

@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4736-GET-PAID-ONE-ENTRY | issue #4736 | Space toggles the terms row once on web; Enter and click stay single.
+// MINGLA-INVARIANT: I-4736-TERMS-SPACE-TOGGLE | issue #4736 | Space toggles the terms row once on web; Enter and click stay single.
 /**
  * FAILS-ON-REVERT: removing the web Space handler fails "Space toggles once".
  */

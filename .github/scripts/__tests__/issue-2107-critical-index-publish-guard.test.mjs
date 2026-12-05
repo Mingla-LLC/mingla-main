@@ -7,6 +7,7 @@
 // the resolved value is not a non-negative integer.
 //
 // MINGLA-INVARIANT: I-2107-OTA-CARRIES-CRITICAL-INDEX | issue #2107 | Both apps emit extra.criticalIndex and both production OTA wrappers abort before publishing without a non-negative integer.
+// MINGLA-INVARIANT: I-4736-OTA-CRITICAL-INDEX-FLOOR | issue #4736 | The business production OTA wrapper refuses to publish a criticalIndex lower than the one production already serves for that runtime and platform; an unreadable served index refuses the publish (fail closed).
 //
 // Driven through the wrappers' MINGLA_EAS_BIN seam pointed at a stub that never
 // publishes, against a throwaway COPY of each app directory, so the real
@@ -170,7 +171,7 @@ test("#2107 B1 — both app configs emit the counter into extra (so every build 
   }
 });
 
-// MINGLA-INVARIANT: I-4736-OTA-CRITICAL-INDEX-FLOOR | issue #4736 | The business production OTA wrapper refuses to publish a criticalIndex lower than the one production already serves for that runtime and platform.
+// I-4736-OTA-CRITICAL-INDEX-FLOOR (declared at the top of this file).
 test("#4736 floor — a counter lower than the served one never reaches the publish step; equal or higher does", () => {
   const app = "mingla-business";
   const low = drive(app, '{ "criticalIndex": 0 }', 6);
