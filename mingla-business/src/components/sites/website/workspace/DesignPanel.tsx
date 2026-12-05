@@ -26,7 +26,7 @@ import { GroupLabel, PanelNote, parts } from "./parts";
  * undoable change; there is no Save button. A hard-to-read pair gets a
  * one-tap fix here, and until it is fixed Publish says so.
  */
-/** #4575 — `designOptions`: Grid's cover and photos (kept across a design switch; the builder ignores them elsewhere). */
+/** #4575 — `designOptions`: Grid's cover and photos, #4607 Maison's type size (kept across a design switch; the builder ignores them elsewhere). */
 type Look = { design: string; tokens: OwnerTokenOverrides; fonts: OwnerFontOverrides; designOptions: DesignOptions };
 /** "As designed" and "not set" are the same choice; key order never matters. */
 const tidy = (value: unknown): unknown => {
@@ -234,7 +234,7 @@ export function DesignPanel({ ws, onAskAri }: { ws: Workspace; onAskAri: (reques
       ) : null}
 
       <DesignCard design={design} onChoose={chooseDesign} disabled={readOnly} hint="Switching keeps all your words, photos and pages. Colours and fonts change to the new style’s. Undo puts it back." />
-      <DesignOptionsCard design={design} options={current.designOptions} onOptions={(designOptions) => change({ designOptions }, "the Grid options")} disabled={readOnly} />
+      <DesignOptionsCard design={design} options={current.designOptions} onOptions={(designOptions) => change({ designOptions }, `the ${design.label} options`)} disabled={readOnly} />
       <CoverCard disabled={readOnly} />
       <ColoursCard design={design} resolved={resolved} tokens={current.tokens} disabled={readOnly} guard onTokens={(tokens) => change({ tokens }, "a colour")} />
       <FontsCard design={design} fonts={current.fonts} disabled={readOnly} onFonts={(fonts) => change({ fonts }, "a font")} />

@@ -64,7 +64,8 @@ export const DESIGN_RENDERERS: Readonly<Record<DesignKey, DesignRenderer>> = {
   // #4453 6a — the gallery designs: the shared page, chrome and library, each with its own stylesheet.
   nocturne: { stylesheet: (version) => `/designs/nocturne/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: NocturnePage },
   haven: { stylesheet: (version) => `/designs/haven/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: HavenPage },
-  maison: { stylesheet: (version) => `/designs/maison/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: MaisonPage },
+  // #4607 — Maison's compact type option (options-1.css, linked only when the artifact carries options).
+  maison: { stylesheet: (version) => `/designs/maison/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, optionsStylesheet: "/designs/maison/options-1.css", Page: MaisonPage },
   // #4453 6b — Journal, Grid and Terra, the same way.
   journal: { stylesheet: (version) => `/designs/journal/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: JournalPage },
   grid: { stylesheet: (version) => `/designs/grid/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, optionsStylesheet: "/designs/grid/options-1.css", Page: GridPage },

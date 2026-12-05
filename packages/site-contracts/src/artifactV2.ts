@@ -586,9 +586,10 @@ export function assertArtifactV2(value: unknown, serializedBytes?: number): asse
   if (options !== undefined) {
     const offered: readonly string[] = design.options ?? [];
     if (
-      !plainObject(options) || Object.keys(options).length === 0 || !hasOnlyKeys(options, ["cover", "photos"]) ||
+      !plainObject(options) || Object.keys(options).length === 0 || !hasOnlyKeys(options, ["cover", "photos", "type"]) ||
       ("cover" in options && options.cover !== "full") ||
       ("photos" in options && options.photos !== "colour") ||
+      ("type" in options && options.type !== "compact") ||
       Object.keys(options).some((key) => !offered.includes(key))
     ) fail("ARTIFACT_DESIGN_MISMATCH");
   }

@@ -154,7 +154,7 @@ describe("#4575 Studio's look includes the design options", () => {
     expect(field.type).toBe("group");
     expect(field.admin.condition({ design: "grid" })).toBe(true);
     for (const design of ["voyage", "atelier", "terra", undefined]) expect(field.admin.condition({ design })).toBe(false);
-    expect(field.fields.map((sub) => [sub.name, sub.options.map((option) => option.value)])).toEqual([["cover", ["full"]], ["photos", ["colour", "mono"]]]);
+    expect(field.fields.map((sub) => [sub.name, sub.options.map((option) => option.value)])).toEqual([["cover", ["full"]], ["photos", ["colour", "mono"]], ["type", ["compact"]]]);
     expect(field.validate).toBe(validateDesignOptionsField);
     expect(validateDesignOptionsField({ cover: "full", photos: null })).toBe(true);
     expect(validateDesignOptionsField(null)).toBe(true);

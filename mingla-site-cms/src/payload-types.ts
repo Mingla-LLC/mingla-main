@@ -1952,11 +1952,12 @@ export interface SiteSetting {
    */
   motion?: ('design' | 'calm' | 'lively' | 'none') | null;
   /**
-   * Grid only. Full-screen photo: each page opens on a full-screen photo with a black menu bar.
+   * Grid: full-screen photo opens each page on a full-screen photo with a black menu bar. Maison: compact type makes the display type smaller.
    */
   design_options?: {
     cover?: 'full' | null;
     photos?: ('colour' | 'mono') | null;
+    type?: 'compact' | null;
   };
   hidden_offering_ids?:
     | {
@@ -3214,6 +3215,7 @@ export interface SiteSettingsSelect<T extends boolean = true> {
     | {
         cover?: T;
         photos?: T;
+        type?: T;
       };
   hidden_offering_ids?: T;
   canonical_url?: T;
