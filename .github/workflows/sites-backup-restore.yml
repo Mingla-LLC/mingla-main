@@ -69,6 +69,8 @@ on:
     paths:
       - ".github/workflows/sites-backup-restore.yml"
       - "scripts/sites/**"
+      # #4607 — the contracts import the #2909 gate's recovery checks.
+      - "scripts/ci/main-health.mjs"
 
 permissions:
   contents: read
