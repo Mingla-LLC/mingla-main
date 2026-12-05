@@ -29,6 +29,10 @@ import {
   readRefundPolicyState,
   type RefundPolicyReadState,
 } from "@mingla/offering-rendering/offeringRefundPolicy";
+import {
+  parseStopAddressVisibility,
+  type StopAddressVisibility,
+} from "@mingla/offering-rendering/experienceStopAddress";
 
 export type ConsumerExperienceWhenMode = "single" | "recurring" | "multi_date";
 
@@ -42,10 +46,32 @@ export interface ConsumerExperienceStop {
   startTime: string | null;
   /** issue #3281 R3 — minutes after the booked start (open-hours stops). */
   startOffsetMinutes?: number | null;
+  /**
+   * issue #3281 3d — who sees this stop's street. Absent on an older reader:
+   * the shared spine reads that as today's rule.
+   */
+  addressVisibility?: StopAddressVisibility;
+  /** issue #3281 3d — "Lekki, NG" for a withheld stop; null when unknown. */
+  areaLine?: string | null;
   lat: number | null;
   lng: number | null;
   imageUrls: string[];
 }
+
+/**
+ * issue #3281 3d — the reader's per-stop address choice + area line. An
+ * unknown or absent choice is left out, so the spine keeps today's rule.
+ */
+export const consumerStopAddressFields = (
+  visibility: unknown,
+  areaLine: unknown,
+): Pick<ConsumerExperienceStop, "addressVisibility" | "areaLine"> => {
+  const parsed = parseStopAddressVisibility(visibility);
+  return {
+    ...(parsed !== null ? { addressVisibility: parsed } : {}),
+    ...(typeof areaLine === "string" && areaLine.trim().length > 0 ? { areaLine } : {}),
+  };
+};
 
 export type ConsumerExperiencePriceBasis = "person" | "group" | "block";
 
@@ -160,6 +186,9 @@ interface RpcStop {
   /** issue #3281 R3 — additive; camelCase (or snake) when the RPC emits it. */
   startOffsetMinutes?: number | null;
   start_offset_minutes?: number | null;
+  /** issue #3281 3d — additive per stop. */
+  addressVisibility?: unknown;
+  areaLine?: unknown;
   lat: number | null;
   lng: number | null;
   imageUrls: unknown;
@@ -348,6 +377,7 @@ function mapPayload(p: RpcPayload): ConsumerExperienceDetail {
             ),
           }
         : {}),
+      ...consumerStopAddressFields(s.addressVisibility, s.areaLine),
       lat: typeof s.lat === "number" ? s.lat : null,
       lng: typeof s.lng === "number" ? s.lng : null,
       imageUrls: Array.isArray(s.imageUrls)

@@ -49,6 +49,11 @@ module.exports = {
     "**/__tests__/issue_3281_page_party_counts.implementor.test.ts",
     // issue #3281 — Explorer's trip cart keeps the add-ons picked on the page.
     "**/__tests__/issue_3281_trip_cart_add_ons.implementor.test.ts",
+    // issue #3281 3d/3e — the experience page carries each stop's address
+    // choice; the ticket's "Your stops" card, its meeting point states and the
+    // four "Message {Brand}" fallbacks.
+    "**/__tests__/issue_3281_3d_consumer_stop_mapping.implementor.test.ts",
+    "**/__tests__/issue_3281_3e_experience_stops_card.implementor.render.test.tsx",
     // issue #3682 — mounts the consumer brand page and presses its X: with no
     // history (app opened by a brand link) it must land on the Explorer home.
     "**/__tests__/issue_3682_brand_close_fallback.render.test.tsx",

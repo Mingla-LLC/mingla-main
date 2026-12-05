@@ -1,5 +1,10 @@
 import { supabase } from "./supabase";
-import type { OrderRecord, OrderSource, RefundRecord } from "../store/orderStore";
+import type {
+  OrderMeetingPoint,
+  OrderRecord,
+  OrderSource,
+  RefundRecord,
+} from "../store/orderStore";
 import { isCompOrder, liveTicketCount } from "../utils/compOrders";
 import { busiestNightSoldByTicketType } from "../utils/perNightCapacity";
 import { reportNonFatal } from "../diagnostics/reportNonFatal";
@@ -45,6 +50,26 @@ export interface RefundRow {
   refund_line_items: RefundLineItemRow[];
 }
 
+interface MeetingPointRow {
+  meeting_point: string | null;
+  sent_at: string | null;
+  revision: number | null;
+}
+
+/** issue #3281 3e — the embedded meeting point, or null when none was sent. */
+export const meetingPointFromRow = (
+  embed: OrderRow["experience_meeting_points"],
+): OrderMeetingPoint | null => {
+  const row = Array.isArray(embed) ? embed[0] : embed;
+  if (row === null || row === undefined) return null;
+  if (typeof row.meeting_point !== "string" || row.meeting_point.trim().length === 0) return null;
+  return {
+    text: row.meeting_point,
+    sentAt: typeof row.sent_at === "string" ? row.sent_at : "",
+    revision: typeof row.revision === "number" ? row.revision : 1,
+  };
+};
+
 export interface OrderRow {
   id: string;
   event_id: string;
@@ -66,6 +91,11 @@ export interface OrderRow {
   payment_status: string;
   confirmed_at: string | null;
   booked_start_at?: string | null;
+  /** issue #3281 3e — one row per order (PK); PostgREST may return an object or a list. */
+  experience_meeting_points?:
+    | MeetingPointRow
+    | MeetingPointRow[]
+    | null;
   created_at: string;
   // ORCH-0787 cancellation columns
   cancelled_at: string | null;
@@ -191,14 +221,26 @@ const parseAbsorbedCents = (
   };
 };
 
-export const fetchEventOrders = async (
-  eventId: string,
-): Promise<OrderRecord[]> => {
-  // ORCH-0787: select includes refunds + refund_line_items (joined) for server-truth refund state.
-  // Also pulls orders.cancelled_at + cancellation_reason + refunded_amount_cents cache.
-  const { data, error } = await supabase
-    .from("orders")
-    .select(`
+/**
+ * issue #3281 3e — the meeting point embed. It names a table the 3e migration
+ * creates, so it is kept apart: if the web runs before that migration (release
+ * order), PostgREST refuses the whole read with PGRST200 and the orders list
+ * would not load at all.
+ */
+const ORDERS_MEETING_POINT_EMBED = `
+      experience_meeting_points ( meeting_point, sent_at, revision ),`;
+
+/** True when PostgREST does not know the meeting point table yet (PGRST200). */
+export const meetingPointEmbedMissing = (
+  error: { code?: unknown; message?: unknown; details?: unknown } | null,
+): boolean =>
+  error !== null &&
+  error.code === "PGRST200" &&
+  `${String(error.message ?? "")} ${String(error.details ?? "")}`.includes(
+    "experience_meeting_points",
+  );
+
+const ORDERS_SELECT_HEAD = `
       id,
       event_id,
       buyer_email,
@@ -217,7 +259,8 @@ export const fetchEventOrders = async (
       door_payment_method,
       payment_status,
       confirmed_at,
-      booked_start_at,
+      booked_start_at,`;
+const ORDERS_SELECT_TAIL = `
       created_at,
       cancelled_at,
       cancelled_by,
@@ -269,9 +312,39 @@ export const fetchEventOrders = async (
           amount_cents
         )
       )
-    `)
+    `;
+
+const selectEventOrders = async (
+  eventId: string,
+  withMeetingPoint: boolean,
+): Promise<{
+  data: unknown;
+  error: { code?: string; message: string; details?: string } | null;
+}> => {
+  const columns: string = `${ORDERS_SELECT_HEAD}${
+    withMeetingPoint ? ORDERS_MEETING_POINT_EMBED : ""
+  }${ORDERS_SELECT_TAIL}`;
+  return supabase
+    .from("orders")
+    .select(columns)
     .eq("event_id", eventId)
     .order("created_at", { ascending: false });
+};
+
+export const fetchEventOrders = async (
+  eventId: string,
+): Promise<OrderRecord[]> => {
+  // ORCH-0787: select includes refunds + refund_line_items (joined) for server-truth refund state.
+  // Also pulls orders.cancelled_at + cancellation_reason + refunded_amount_cents cache.
+  let { data, error } = await selectEventOrders(eventId, true);
+  if (meetingPointEmbedMissing(error)) {
+    // Release order: the list still loads, with no meeting points to show.
+    reportNonFatal("event-orders.meeting-point-embed-missing", error, {
+      feature: "event-orders",
+      eventId,
+    });
+    ({ data, error } = await selectEventOrders(eventId, false));
+  }
 
   if (error) throw error;
 
@@ -388,6 +461,10 @@ export const mapEventOrderRows = (rows: OrderRow[]): OrderRecord[] => {
       order.booked_start_at.length > 0
         ? { bookedStartAt: order.booked_start_at }
         : {}),
+      ...((): { meetingPoint?: OrderMeetingPoint } => {
+        const meetingPoint = meetingPointFromRow(order.experience_meeting_points);
+        return meetingPoint === null ? {} : { meetingPoint };
+      })(),
       lines: order.order_line_items.map((line) => {
         const refundedQty = refundedQtyByLine[line.id] ?? 0;
         const refundedAmountCents = refundedAmountByLine[line.id] ?? 0;

@@ -57,13 +57,17 @@ import { brandCanWaitStep } from "../ariFlows/brandGate.ts";
 import type { FlowContext } from "../ariFlows/types.ts";
 
 /** origin/main 7ace80fa0a, buildSystemPrompt on each fixture (sha-256). */
+// #3281 3d/3e intended change: the legacy (switch-off) prompt's EXPERIENCE
+// RULES gain the per-stop address choice, the meeting-point refusal and the
+// street rule for other brands' experiences (approved spec); each digest is
+// recomputed with this file's own sha256 over the same fixtures.
 const MAIN_PROMPT_DIGESTS: Record<string, string> = {
   "owner with an active brand, offerings and a task":
-    "5f8923ea6c2e3443057c8954b542aac583e8de37ccc2155eddb1c693092d73ae",
+    "5f6e3ac8c02a9d96c610923ceffe3413a724f34dcb466f894d8772369557f0ff",
   "no profile, no brands, first run, injection reminder":
-    "fa252906f21dab156d2c10978cca6648670dc9ade07f14c6d81b12841b138154",
+    "2cf7566be03012ddf633991174ea1015a753cf2aee69768ba77a0e4cd133cf71",
   "teammate, payout ready, legacy unscoped summary":
-    "65e687c809e6f14987a74fe1736558083c2552ab8a2a613ea0fa8b79f4ef6da4",
+    "f473ed2c1ed72cc3e9d9c3ae6d6cf955f040eae5bdb30040193dfc40e96dd0cc",
 };
 /** origin/main's AGENT_TOOLS as declared to the model (sha-256 of the JSON). */
 // #4238 W1 item 3: propose_ad_plan gains the sign-ups goal (enum and
@@ -102,8 +106,13 @@ const MAIN_PROMPT_DIGESTS: Record<string, string> = {
 // limit has no unit. The tool count stays 190 and the digest is recomputed the
 // same way. The off path's prompt digests and per-message selections are
 // unchanged.
+// #3281 3d/3e intended change: create_experience and manage_experience_stops
+// stops take address_visibility (public | after_booking | host_sends), and the
+// experience tools' rules name it and the meeting-point refusal. The tool count
+// stays 190 and the digest is recomputed the same way; the prompt digests above
+// change only by the legacy EXPERIENCE RULES lines.
 const MAIN_DECLARATIONS_DIGEST =
-  "55055915052c1a17fb68a523af063185af114ce2385d4d1d0f6429d08ad525c9";
+  "c1f220557de3c1f5c8981d17898ac4c03f76868c2f9185718fc157bcf88b3cb9";
 const MAIN_DECLARATION_COUNT = 190;
 /** origin/main's selectAriTools(inferAriToolsets(m), 12, m) names. */
 const MAIN_SELECTION: Record<string, string[]> = {

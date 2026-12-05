@@ -607,7 +607,7 @@ export const EXPERIENCE_STOP_OFFSET_REFUSAL =
 // Read-only: it never writes and needs no confirmation.
 const getExperience = writeTool(
   "get_experience",
-  "Read one experience's current editable graph: its status, the expected_revision every experience write needs, and the full stops (with start_offset_minutes) and price options (with their ids). Read it before update_experience or manage_experience_stops, and send back what you read for anything you are not changing.",
+  "Read one experience's current editable graph: its status, the expected_revision every experience write needs, and the full stops (with start_offset_minutes and address_visibility) and price options (with their ids). Read it before update_experience or manage_experience_stops, and send back what you read for anything you are not changing.",
   { event_id: UUID },
   ["event_id"],
   async (args, client, userId) => {
@@ -832,6 +832,13 @@ const manageExperienceStops = writeTool(
             nullable: true,
             description:
               "Minutes after the guest's booked start (open-hours experiences); null when the stop has none. Use this or start_time, not both.",
+          },
+          // issue #3281 3d — a stop sent without it keeps its stored value.
+          address_visibility: {
+            type: "string",
+            enum: ["public", "after_booking", "host_sends"],
+            description:
+              "Who sees this stop's street: public = everyone; after_booking = guests who booked (default); host_sends = the host sends each booking a meeting point. Send back the value get_experience returned unless the owner changes it.",
           },
           price_cents: { type: "integer", minimum: 0 },
           ai_description: { type: "string", maxLength: 280 },

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_3281_3d_booked_stops_payload.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-3281-3d-booked-stops-payload-implementor",
+  "profile": "deno-2-unit"
+}

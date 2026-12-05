@@ -159,6 +159,13 @@ export type OrderSource =
   | "legacy"
   | "comp";
 
+/** issue #3281 3e — one booking's sent meeting point. */
+export interface OrderMeetingPoint {
+  text: string;
+  sentAt: string;
+  revision: number;
+}
+
 export interface OrderRecord {
   // Identity
   id: string;
@@ -184,6 +191,11 @@ export interface OrderRecord {
   ticketDays?: OrderTicketDayRecord[];
   /** issue #3281 — open-daily booked start on the order, when set. */
   bookedStartAt?: string | null;
+  /**
+   * issue #3281 3e — the meeting point the host sent this booking (team read of
+   * experience_meeting_points). null/absent → none sent yet.
+   */
+  meetingPoint?: OrderMeetingPoint | null;
   totalGbpAtPurchase: number;
   /** Currency-neutral alias for new ORCH-0769 records. */
   totalAtPurchase?: number;

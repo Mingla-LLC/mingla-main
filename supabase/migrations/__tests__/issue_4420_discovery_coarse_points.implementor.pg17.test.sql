@@ -98,6 +98,12 @@ BEGIN
 END
 $$;
 
+-- #3281 3d (20290102003281): a visible address is now each stop's own setting
+-- (address_visibility), not the theme flag; the visible fixtures' stops say so.
+UPDATE public.experience_stops SET address_visibility = 'public'
+ WHERE event_id IN ('44230000-0000-4000-8000-000000000e02');
+
+
 CREATE TEMP TABLE t4420d_obs(path text, k text, payload text);
 GRANT ALL ON t4420d_obs TO anon, authenticated, service_role;
 

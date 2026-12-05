@@ -70,6 +70,7 @@ import {
   buildExperienceOfferingBrand,
   buildExperienceOfferingData,
 } from "./experienceOfferingAdapter";
+import { experienceStopGuestLines } from "@mingla/offering-rendering/experienceStopAddress";
 import type {
   PublicExperience,
   PublicExperienceBrand,
@@ -551,17 +552,30 @@ const LegacyExperiencePreview: React.FC<{
             <View style={styles.stopsList}>
               {experience.stops.map((stop) => {
                 const t = formatStopTime(stop.startTime);
+                // issue #3281 3d — exactly the guest's pre-booking lines for
+                // the stop's own setting (one owner: experienceStopGuestLines).
+                const guest = experienceStopGuestLines(stop);
                 return (
                   <View key={stop.id} style={styles.legacyStopCard}>
                     <Text style={styles.legacyStopOrder}>
                       STOP {stop.stopOrder + 1}
                     </Text>
                     <Text style={styles.legacyStopName}>{stop.placeName}</Text>
-                    <Text style={styles.legacyStopAddress} numberOfLines={2}>
-                      {stop.address.trim().length > 0
-                        ? stop.address
-                        : "Address shared after you book"}
-                    </Text>
+                    {guest.street !== null ? (
+                      <Text style={styles.legacyStopAddress} numberOfLines={2}>
+                        {guest.street}
+                      </Text>
+                    ) : null}
+                    {guest.area !== null ? (
+                      <Text style={styles.legacyStopAddress} numberOfLines={1}>
+                        {guest.area}
+                      </Text>
+                    ) : null}
+                    {guest.notice !== null ? (
+                      <Text style={styles.legacyStopAddress} numberOfLines={2}>
+                        {guest.notice}
+                      </Text>
+                    ) : null}
                     {t !== null && t.length > 0 ? (
                       <Text style={styles.legacyStopTime}>{t}</Text>
                     ) : null}

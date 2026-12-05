@@ -105,7 +105,11 @@ import {
 } from "../_shared/attendanceClaim.ts";
 import { resolveAttendanceClaimPepperRing } from "../_shared/governedAdSecret.ts";
 import { guestListPartyLine } from "../_shared/email/partyLine.ts";
-import { buildBuyerConfirmationPayload } from "../_shared/buyerConfirmationPayload.ts";
+import {
+  buildBuyerConfirmationPayload,
+  experienceConfirmationPlace,
+  experienceItineraryLines,
+} from "../_shared/buyerConfirmationPayload.ts";
 import { buildOrderConfirmationMessage } from "../_shared/orderConfirmationMessage.ts";
 import { guestPackExists } from "../_shared/guestPackPointer.ts";
 import { formatDateRange, formatMessageTime } from "../_shared/messageTime.ts";
@@ -1555,6 +1559,7 @@ export const handler = async (req: Request): Promise<Response> => {
     let place = context.bodyInput.event.isOnline
       ? "Online"
       : context.bodyInput.event.locationText;
+    let itineraryLines: string[] = [];
     if (isTrip) {
       const trip = ((order.events.theme as Record<string, unknown> | null)
         ?.business_trip as Record<string, unknown> | undefined) ?? {};
@@ -1564,24 +1569,13 @@ export const handler = async (req: Request): Promise<Response> => {
         ? trip.destinationLocationText
         : place;
     } else if (isExperience) {
-      const stopsResp = await supabase
-        .from("experience_stops")
-        .select("stop_order, place_name, address")
-        .eq("event_id", order.events.id)
-        .order("stop_order");
-      const expStops = (stopsResp.data ?? []) as Array<{
-        stop_order: number;
-        place_name: string | null;
-        address: string | null;
-      }>;
-      const first = expStops[0] ?? null;
-      if (typeof first?.address === "string" && first.address.trim()) {
-        place = first.address.trim();
-      } else if (
-        typeof first?.place_name === "string" && first.place_name.trim()
-      ) {
-        place = first.place_name.trim();
+      // #3281 3d/3e — the booked view of the stops (one owner): a stop the
+      // host sends a meeting point for never prints its stored street.
+      if (confirmation.experienceStopsUnavailable) {
+        throw new Error("experience_stops_unavailable");
       }
+      place = experienceConfirmationPlace(confirmation.experienceStops) ?? place;
+      itineraryLines = experienceItineraryLines(confirmation.experienceStops);
     }
 
     // issue #4522 E-7 — a trip's dates are its stored calendar dates (UTC
@@ -1647,7 +1641,9 @@ export const handler = async (req: Request): Promise<Response> => {
           ? formatDateRange(startAt, endAt, dateZone)
           : `${messageDate}, ${messageClock}`,
         place,
-        detailLines: partyLine === null ? undefined : [partyLine],
+        detailLines: partyLine === null && itineraryLines.length === 0
+          ? undefined
+          : [...itineraryLines, ...(partyLine === null ? [] : [partyLine])],
         hostAddedGuest,
         guestPack,
         receipt: {

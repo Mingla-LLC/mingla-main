@@ -179,6 +179,11 @@ const GuestAnswersCard = React.lazy(() =>
     default: m.GuestAnswersCard,
   })),
 );
+// issue #3281 3e — the Meeting point card (and its sheet) loads with the order
+// screen's own chunk, only for an experience order.
+const MeetingPointCard = React.lazy(() =>
+  import("../../../../../src/components/orders/MeetingPointCard"),
+);
 const FALLBACK_COPY =
   "Something went wrong. Nothing was charged. Try again. Guests already added won't be added twice.";
 const guestListMessage = (
@@ -261,6 +266,8 @@ export default function OrderDetailRoute(): React.ReactElement {
   const publicEventQuery = usePublicEventById(
     typeof eventId === "string" ? eventId : null,
   );
+  // issue #3281 3e — only an experience order can take a meeting point.
+  const isExperience = event?.event_type === "experience";
 
   const [resendSubmitting, setResendSubmitting] = useState<boolean>(false);
   // ORCH-0787: real sheet/dialog state replacing the hardcoded `false` action flags.
@@ -776,6 +783,23 @@ export default function OrderDetailRoute(): React.ReactElement {
             last
           />
         </GlassCard>
+
+        {/* issue #3281 3e — Meeting point, under "Booked time" (design §4). */}
+        {isExperience && event !== null ? (
+          <React.Suspense fallback={null}>
+            <MeetingPointCard
+              order={order}
+              event={{
+                id: order.eventId,
+                name: event.name,
+                timezone: event.timezone ?? null,
+                singleStartAt:
+                  event.whenMode === "single" ? (event.masterStartAtUtc ?? null) : null,
+              }}
+              onNotice={showToast}
+            />
+          </React.Suspense>
+        ) : null}
 
         {linkedPayout !== null && linkedSale !== null ? (
           <Pressable

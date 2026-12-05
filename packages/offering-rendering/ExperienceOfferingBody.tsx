@@ -37,7 +37,8 @@
  *   6.  Availability strip  (open-daily hours — surface-injected child)
  *   7.  About               (collapsible)
  *   8.  The itinerary       (shared StopSpine)
- *   9.  Where you'll start  (stop-1 map — lat/lng-gated)
+ *   9.  (removed, #3281 3d: the separate start map is gone; each "Show
+ *        address" stop carries its own map tile in the itinerary)
  *   10. Cancellation policy (#3284 — the shared OfferingRefundLadder, immediately
  *                            before the price card: the last content section
  *                            before this page's commitment block. Hidden when the
@@ -76,7 +77,7 @@ import { withCurrencyGlyph } from "./currencyGlyph";
 import type { OfferingAddOnsSlot } from "./OfferingAddOnsBlock";
 import { priceDecimals, priceFallbackDecimals } from "./priceDecimals";
 import { EventCoverMedia } from "./EventCoverMedia";
-import { StopSpine } from "./StopSpine";
+import { STOP_MAP_TILE_HEIGHT, StopSpine } from "./StopSpine";
 import {
   BadgeCheck,
   Calendar,
@@ -127,7 +128,6 @@ export interface RightNowFacts {
   readonly footnote?: string | null;
 }
 import { buildStaticMapUrl } from "./staticMapImage";
-import { StaticMapImage } from "./StaticMapFrame";
 import {
   experienceAvailabilityBanner as computeAvailabilityBanner,
   type AvailabilityBanner,
@@ -457,18 +457,6 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
   // ORCH-1186 Fix 1 — the ONE adaptive availability banner (computed in-body so
   // consumer + business/web render identical copy; closes the consumer gap).
   const availability = experienceAvailabilityBanner(data);
-
-  // First stop with coords → "Where you'll start" map (rule 9: no placeholder).
-  const mapStop = data.stops.find((s) => s.lat !== null && s.lng !== null);
-  const mapUrl =
-    mapStop !== undefined && mapStop.lat !== null && mapStop.lng !== null
-      ? buildStaticMapUrl({
-          lat: mapStop.lat,
-          lng: mapStop.lng,
-          accentHex: palette.accent,
-          height: isDesktop ? 300 : 180,
-        })
-      : null;
 
   const resolveStopTime = formatStopTime ?? (() => null);
 
@@ -842,43 +830,15 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
             fontFamily={boldFamily}
             variant={variant}
             formatStopTime={resolveStopTime}
+            stopMapUrl={(stop) =>
+              buildStaticMapUrl({
+                lat: stop.lat,
+                lng: stop.lng,
+                accentHex: palette.accent,
+                height: STOP_MAP_TILE_HEIGHT,
+              })
+            }
           />
-        </View>
-      ) : null}
-
-      {/* (9) Where you'll start — stop-1 map (only when lat/lng present, rule 9). */}
-      {mapStop !== undefined && mapUrl !== null ? (
-        <View style={styles.section} testID="experience-body-map">
-          <Text
-            style={[
-              styles.secTitle,
-              surface.primaryText,
-              boldFace,
-            ]}
-          >
-            Where you&rsquo;ll start
-          </Text>
-          <StaticMapImage
-            uri={mapUrl}
-            style={[
-              styles.mapBlock,
-              surface.card,
-              { height: isDesktop ? 300 : 180 },
-            ]}
-            accessibilityLabel={`Map of ${mapStop.placeName ?? "the first stop"}`}
-            testID="experience-body-map"
-          >
-            {/* #4334 N-6 — one pin only: Google's marker (drawn by the proxy). */}
-            {mapStop.placeName !== null ? (
-              <View
-                style={[styles.mapCapPill, { backgroundColor: palette.page }]}
-              >
-                <Text style={[styles.mapCap, surface.primaryText]}>
-                  {mapStop.placeName}
-                </Text>
-              </View>
-            ) : null}
-          </StaticMapImage>
         </View>
       ) : null}
 
@@ -1063,25 +1023,6 @@ const styles = StyleSheet.create({
   },
   brandName: { fontSize: 15, fontWeight: "800" },
   brandCta: { marginLeft: "auto", fontSize: 12, fontWeight: "800" },
-  // ---- map ----
-  mapBlock: {
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    overflow: "hidden",
-  },
-  // #4334 F-1 — the caption pill sits top-left: Google's logo and "Map data
-  // ©Google" own the bottom corners and must stay visible.
-  mapCapPill: {
-    position: "absolute",
-    left: 12,
-    top: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  mapCap: { fontSize: 12, fontWeight: "700" },
   // ---- price card ----
   pricingCard: {
     marginTop: 24,

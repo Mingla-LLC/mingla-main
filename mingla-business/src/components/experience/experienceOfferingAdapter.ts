@@ -141,6 +141,12 @@ export function buildExperienceOfferingData(
       ...(typeof s.startOffsetMinutes === "number"
         ? { startOffsetMinutes: s.startOffsetMinutes }
         : {}),
+      // issue #3281 3d — the stop's own address choice + area line (absent on
+      // an older payload: the shared spine reads that as today's rule).
+      ...(s.addressVisibility !== undefined
+        ? { addressVisibility: s.addressVisibility }
+        : {}),
+      ...(s.areaLine !== undefined ? { areaLine: s.areaLine } : {}),
       lat: s.lat,
       lng: s.lng,
       // experience_stops.image_urls are images (videos ride the cover). The shared

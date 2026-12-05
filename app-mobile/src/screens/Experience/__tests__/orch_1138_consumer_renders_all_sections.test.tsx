@@ -8,7 +8,7 @@
 // screen can't mount under the node harness; sibling
 // orch_1138_consumer_experience_foundation.test.tsx). Asserts the rework added
 // every mockup-load-bearing section: vibe chips, count-aware galleries, the
-// "Where you'll start" map, the City/dates/seats/start-time meta chips, the
+// per-stop map tiles, the City/dates/seats/start-time meta chips, the
 // sold-out/ended state banner, START HERE/THEN/END WITH labels + time pills, the
 // synchronous seed-theme fallback, and the open-daily ExperienceReservePicker
 // entry. SC-3..SC-10.
@@ -37,7 +37,7 @@ const screen = stripComments(
 );
 
 // ORCH-1183 [experience-standardize] — the hand-mirrored render sections (vibe
-// chips, meta chips, per-stop count-aware galleries, "Where you'll start" map,
+// chips, meta chips, per-stop count-aware galleries, per-stop map tiles,
 // START HERE/THEN/END WITH labels + time pills) were RETIRED into the ONE shared
 // @mingla/offering-rendering ExperienceOfferingBody (+ its StopSpine). The screen
 // now mounts the shared body; the seed adapter
@@ -78,12 +78,15 @@ ok(
   /CountAwareGallery/.test(spine) && /stop\.media\.map/.test(spine),
 );
 
-// ── SC-5: "Where you'll start" map (shared body, stop-1 coords) ──
+// ── SC-5: per-stop map tiles (shared body builds them, shared StopSpine draws them
+// only for a "Show address" stop). #3281 3d: the separate "Where you'll start"
+// map is gone; each public stop keeps its own tile. ──
 ok(
-  "SC-5 the shared body renders a 'Where you'll start' static map from stop-1 coords",
-  /Where you&rsquo;ll start/.test(body) &&
+  "SC-5 the shared body gives each public stop its own static map tile and draws no separate start map",
+  /stopMapUrl=\{\(stop\) =>/.test(body) &&
     /buildStaticMapUrl\(/.test(body) &&
-    /s\.lat !== null && s\.lng !== null/.test(body),
+    !/Where you&rsquo;ll start/.test(body) &&
+    /guest\.exactPin && stop\.lat !== null && stop\.lng !== null/.test(spine),
 );
 
 // ── SC-6: meta row City + dates + seats + start-time (adapter builds, body renders) ──

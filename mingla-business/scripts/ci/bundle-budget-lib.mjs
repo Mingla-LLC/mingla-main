@@ -287,6 +287,21 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "can bank #4772; it measures main's already-merged +12.6 KB against the stale baseline. " +
       "It carries no boot growth of its own.",
   }),
+  Object.freeze({
+    issue: 3281,
+    pr: 4784,
+    headRef: "3281-stop-address-choice",
+    common: 6_000,
+    eager: 6_000,
+    expiresAfter: "2026-12-19",
+    approvedBy: "Seth, 2026-12-05",
+    reason:
+      "#3281 3d + 3e: each stop's address choice and the meeting point. The guest stop lines, " +
+      "the stop mapping and the orders-list meeting point read are shared by boot-path routes " +
+      "(+4,786 B measured against the bundle baseline after moving the booked view, the Host " +
+      "choices and the send code behind their own screens). Splitting cohesive modules only to " +
+      "pass is not allowed.",
+  }),
 ]);
 
 /**

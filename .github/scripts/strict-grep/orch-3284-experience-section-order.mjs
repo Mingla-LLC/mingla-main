@@ -18,7 +18,8 @@
  *   (6)  Adaptive availability banner
  *   (7)  About
  *   (8)  The itinerary
- *   (9)  Where you'll start
+ *   (9)  (removed by #3281 3d: no separate start map; each "Show address"
+ *        stop carries its own map tile inside the itinerary)
  *   (10) Cancellation policy   → comment + testID "experience-body-cancellation"
  *   (11) Price card            → comment + testID "experience-body-price-card"
  *        All-in reassurance line (the price card's footnote — never separated
@@ -57,7 +58,6 @@ const ANCHORS = [
   ["(6) Adaptive availability", "(6) Adaptive availability"],
   ["(7) About", "(7) About"],
   ["(8) The itinerary", "(8) The itinerary"],
-  ["(9) Where you'll start", "(9) Where you"],
   ["(10) Cancellation policy", "(10) Cancellation policy"],
   ["(10) cancellation anchor", 'testID="experience-body-cancellation"'],
   ["(11) Price card", "(11) Price card"],

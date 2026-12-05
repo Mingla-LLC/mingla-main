@@ -50,6 +50,15 @@ const ROUND3_KEYS = [
   "stops[].start_offset_minutes",
 ];
 
+// #3281 3d — keys Ari's tools and the payload read-back must carry whether or
+// not the wizard sends them yet (the Host control ships in a later wave). When
+// the wizard sends one, it is also mapped in WIZARD_TO_ARI like every other key.
+export const ARI_REQUIRED = {
+  create: ["create_experience:stops[].address_visibility"],
+  update: ["manage_experience_stops:stops[].address_visibility"],
+  payload: ["stops[].address_visibility"],
+};
+
 // #3281 bundle 3 closed every gap; a new one is named here with its issue.
 const GAP_3281 = "not yet exposed to Ari; tracked on #3281";
 
@@ -375,7 +384,7 @@ function payloadPaths(s, failures) {
 
 // ---------------------------------------------------------------------------
 
-function check(s, config = { WIZARD_TO_ARI, ARI_REFUSES, ARI_OPAQUE }) {
+function check(s, config = { WIZARD_TO_ARI, ARI_REFUSES, ARI_OPAQUE, ARI_REQUIRED }) {
   const failures = [];
   const wizard = wizardPaths(s, failures);
   const ari = ariSurfaces(s, failures);
@@ -383,6 +392,15 @@ function check(s, config = { WIZARD_TO_ARI, ARI_REFUSES, ARI_OPAQUE }) {
 
   for (const key of ROUND3_KEYS) {
     if (!wizard.has(key)) failures.push(`round 3 key ${key} no longer sent by the wizard`);
+  }
+  for (const surface of ["create", "update"]) {
+    for (const target of config.ARI_REQUIRED?.[surface] ?? []) {
+      const [tool, ariPath] = String(target).split(":");
+      if (!ari.get(tool)?.get(ariPath)) failures.push(`${surface}: required ${target} is not in Ari's ${tool} schema`);
+    }
+  }
+  for (const key of config.ARI_REQUIRED?.payload ?? []) {
+    if (!payload.has(key)) failures.push(`${PAYLOAD_FN}: does not emit required key ${key}`);
   }
   for (const key of wizard) {
     if (!payload.has(key)) failures.push(`${PAYLOAD_FN}: does not emit wizard key ${key}`);
@@ -433,7 +451,7 @@ function check(s, config = { WIZARD_TO_ARI, ARI_REFUSES, ARI_OPAQUE }) {
 
 if (process.argv.includes("--self-test")) {
   const clone = (c) => JSON.parse(JSON.stringify(c));
-  const base = { WIZARD_TO_ARI, ARI_REFUSES, ARI_OPAQUE };
+  const base = { WIZARD_TO_ARI, ARI_REFUSES, ARI_OPAQUE, ARI_REQUIRED };
   const withConfig = (mutate) => { const c = clone(base); mutate(c); return c; };
   const replaceOnce = (text, from, to) => {
     if (!text.includes(from)) throw new Error(`self-test fixture drift: ${from}`);
@@ -457,8 +475,8 @@ if (process.argv.includes("--self-test")) {
     ["wizard sends a new stop key nobody mapped", {
       ...sources,
       wizard: replaceOnce(sources.wizard, "          stop_order: i,\n",
-        "          stop_order: i,\n          address_visibility: s.addressVisibility,\n"),
-    }, base, "create: wizard key stops[].address_visibility is not carried by Ari"],
+        "          stop_order: i,\n          brand_new_stop_key: s.brandNewStopKey,\n"),
+    }, base, "create: wizard key stops[].brand_new_stop_key is not carried by Ari"],
     ["new wizard key is also missing from the payload read-back", {
       ...sources,
       wizard: replaceOnce(sources.wizard, "        capacity_scope: capacityScope,\n",
@@ -499,6 +517,22 @@ if (process.argv.includes("--self-test")) {
       ...sources,
       payloadSql: replaceOnce(sources.payloadSql, "'min_notice_minutes', COALESCE(v_event.min_notice_minutes, 120),\n", ""),
     }, base, "does not emit wizard key min_notice_minutes"],
+    // #3281 3d — the stop address choice cannot quietly leave Ari or the read-back.
+    ["Ari create stops drop address_visibility", {
+      ...sources,
+      tools: replaceOnce(sources.tools, "            address_visibility: {\n", "            removed_visibility: {\n"),
+    }, base, "create: required create_experience:stops[].address_visibility is not in"],
+    ["Ari stop updates drop address_visibility", {
+      ...sources,
+      domain: replaceOnce(sources.domain, "          address_visibility: {\n", "          removed_visibility: {\n"),
+    }, base, "update: required manage_experience_stops:stops[].address_visibility is not in"],
+    ["payload read-back drops address_visibility", {
+      ...sources,
+      payloadSql: sources.payloadSql.replace(/'address_visibility',s\.address_visibility,\n\s*/g, ""),
+    }, base, "does not emit required key stops[].address_visibility"],
+    ["required list emptied", sources,
+      withConfig((c) => { c.ARI_REQUIRED.update = ["manage_experience_stops:stops[].no_such_key"]; }),
+      "update: required manage_experience_stops:stops[].no_such_key is not in"],
     ["payload read-back drops a stop key", {
       ...sources,
       payloadSql: sources.payloadSql.replace(/'start_offset_minutes',s\.start_offset_minutes,\n\s*/g, ""),

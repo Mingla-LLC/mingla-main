@@ -67,6 +67,7 @@ import {
 import { websiteSetupProposalCopy } from "./websiteSetupProposalCopy";
 import {
   ownerSafeProposalFields,
+  stopAddressProposalFields,
   readServerPresentation,
   SITE_PAGE_PLAN_COPY,
   toolProposalOwnerCopy,
@@ -847,13 +848,18 @@ function fieldsFor(
     }
     return out;
   }
+  // #3281 3d — each stop's address choice in words ("Address: after booking").
+  const stopAddressRows = stopAddressProposalFields(toolName, args);
   if (out.length === 0) {
     // #3355 P1 (D-5): the raw-argument listing is gone. The server's
     // presentation (or, for an older proposal, the same plumbing filter on
     // the Host) is the only generic fallback — no keys, ids or revisions.
-    return readServerPresentation(args)?.fields ?? ownerSafeProposalFields(args);
+    return [
+      ...(readServerPresentation(args)?.fields ?? ownerSafeProposalFields(args)),
+      ...stopAddressRows,
+    ];
   }
-  return out;
+  return [...out, ...stopAddressRows];
 }
 
 // ----------------------------------------------------------------------------
