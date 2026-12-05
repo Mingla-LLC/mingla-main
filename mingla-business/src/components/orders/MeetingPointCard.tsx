@@ -92,8 +92,8 @@ export const sentWhenLabel = (
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return "";
   const minutes = Math.floor((nowMs - then) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes >= 0 && minutes < 1) return "just now";
+  if (minutes >= 1 && minutes < 60) return `${minutes} min ago`;
   return formatBookedStart(iso, timeZone) ?? "";
 };
 
@@ -115,6 +115,9 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
   const sendOne = useSendMeetingPoint(event.id);
   const sendDate = useSendMeetingPointToDate(event.id);
   const [mode, setMode] = useState<SheetMode | null>(null);
+  // What the sheet shows while it animates closed (it stays mounted so its
+  // onDismissed can raise the toast once it has gone — iOS one-modal rule).
+  const [shownMode, setShownMode] = useState<SheetMode>({ kind: "order" });
   // The typed words survive closing the sheet (design: "what you typed is kept").
   const [draft, setDraft] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +151,7 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
   const openOrder = useCallback((): void => {
     setError(null);
     if (sent !== null && draft.trim().length === 0) setDraft(sent.text);
+    setShownMode({ kind: "order" });
     setMode({ kind: "order" });
   }, [draft, sent]);
 
@@ -227,18 +231,18 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
       ? null
       : `Stop ${firstStop.stopOrder + 1}${firstStop.placeName.length > 0 ? `, ${firstStop.placeName}` : ""}`;
   const needs = orderNeedsMeetingPoint(order, stops.length);
-  const editing = mode?.kind === "order" && sent !== null;
+  const editing = shownMode.kind === "order" && sent !== null;
   const sheetTitle =
-    mode?.kind === "date"
-      ? `Meeting point for everyone on ${mode.dayLabel}`
+    shownMode.kind === "date"
+      ? `Meeting point for everyone on ${shownMode.dayLabel}`
       : editing
         ? "Edit meeting point"
         : `Meeting point for ${guestFirst ?? "your guest"}`;
   const booked = formatBookedStart(startAt, event.timezone);
   const guests = guestCount(order);
   const sheetSub =
-    mode?.kind === "date"
-      ? `${mode.count} bookings · ${event.name}`
+    shownMode.kind === "date"
+      ? `${shownMode.count} bookings · ${event.name}`
       : [booked, event.name, `${guests} ${guests === 1 ? "guest" : "guests"}`]
           .filter((part): part is string => part !== null && part.length > 0)
           .join(" · ");
@@ -297,7 +301,9 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
         <Pressable
           onPress={() => {
             setError(null);
-            setMode({ kind: "date", localDate, dayLabel, count: sameDayCount });
+            const next: SheetMode = { kind: "date", localDate, dayLabel, count: sameDayCount };
+            setShownMode(next);
+            setMode(next);
           }}
           accessibilityRole="button"
           accessibilityLabel={`Send to everyone on ${dayLabel}`}
@@ -310,8 +316,7 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
         </Pressable>
       ) : null}
 
-      {mode !== null ? (
-        <Sheet
+      <Sheet
           visible={mode !== null}
           onClose={close}
           snapPoint="half"
@@ -356,7 +361,7 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
               />
             </View>
             {sheetSub.length > 0 ? <Text style={styles.meta}>{sheetSub}</Text> : null}
-            {mode.kind === "date" ? (
+            {shownMode.kind === "date" ? (
               <Text style={styles.body}>
                 Each guest gets their own message. A booking you sent its own meeting point keeps it.
               </Text>
@@ -386,7 +391,6 @@ export const MeetingPointCard: React.FC<MeetingPointCardProps> = ({
             <Text style={styles.counter}>{`${draft.length}/${MEETING_POINT_MAX_LENGTH}`}</Text>
           </SheetScrollLayout>
         </Sheet>
-      ) : null}
     </GlassCard>
   );
 };
