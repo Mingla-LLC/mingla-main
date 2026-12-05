@@ -257,6 +257,20 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "helpers): +11,866 B __common and +11,841 B eager measured against the bundle " +
       "baseline. Splitting cohesive modules only to pass is not allowed.",
   }),
+  Object.freeze({
+    issue: 4736,
+    pr: 4775,
+    headRef: "4736-post-merge-fixes",
+    common: 12_500,
+    eager: 12_500,
+    expiresAfter: "2026-12-18",
+    approvedBy: "Seth, 2026-12-04",
+    reason:
+      "Bridge for #4772's approved allowance: #4772 merged before its allowance entry did, " +
+      "so this follow-up (which lands that entry and #4772's CI fixes) measures the same " +
+      "already-merged +11.9 KB against a baseline that cannot bank it yet. Same cap, same " +
+      "expiry; it carries no new boot growth of its own.",
+  }),
 ]);
 
 /**
