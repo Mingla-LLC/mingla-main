@@ -812,6 +812,7 @@ export default function PurchaseDetailRoute(): React.ReactElement {
             onOpenChat={handleOpenSharedChat}
             onOpenEventPage={handleOpenSharedEventPage}
             qrSize={ticketQrSize}
+            userId={userId}
           />
         ) : (
           <>

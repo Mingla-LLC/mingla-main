@@ -11,7 +11,8 @@
  *            email → mailto; phone → tel (a malformed email falls through);
  *            none → the drawn Mingla support sheet (not a system dialog).
  *   WIRED    the ticket screen mounts the card for experiences and the service
- *            reads pg_my_experience_stops (a received ticket reads its order).
+ *            reads pg_my_experience_stops (a received ticket reads its order);
+ *            a #4473 shared holder's purchase detail mounts it too.
  *
  * FAILS-ON-REVERT: drop the `due` branch in StopRow (DUE + CONTACT red), or the
  * support fallback in MessageBrandButton, or put Alert.alert back for the
@@ -243,6 +244,12 @@ describe("#3281 3e — Explorer Your stops", () => {
     const screen = fs.readFileSync(path.join(root, "app/purchases/[kind]/[id].tsx"), "utf8");
     expect(screen).toContain("<ExperienceStopsCard");
     expect(screen).toContain('order.eventType === "experience"');
+    // #4473 — a live shared holder of the booking sees the card too.
+    const shared = fs.readFileSync(path.join(root, "src/components/purchases/SharedPurchaseDetail.tsx"), "utf8");
+    expect(shared).toContain("<ExperienceStopsCard");
+    expect(shared).toContain('purchase.offeringType === "experience"');
+    expect(shared).toContain("orderId={purchase.orderId}");
+    expect(screen).toMatch(/<SharedPurchaseDetail[\s\S]*?userId=\{userId\}/);
     const service = fs.readFileSync(path.join(root, "src/services/purchasesService.ts"), "utf8");
     expect(service).toContain('supabase.rpc("pg_my_experience_stops"');
     expect(service).toContain("stopsOrderId: row.order_id ?? null");
