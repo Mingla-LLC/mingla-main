@@ -1,7 +1,8 @@
 /**
  * #4453 milestone 7 — writes one composer v2 result to the site's DRAFT:
  * new pages, Home when still empty, pages Ari's pass may replace (every block
- * still an unreviewed Draft), and the header (menu in page-set order, the
+ * still an unreviewed Draft), #4607 the Mingla-sourced sections a kept page
+ * lacks (added, never replacing anything), and the header (menu in page-set order, the
  * format's header button, the design's header layout). Nothing here publishes.
  * The caller's request carries `minglaReviewSource`, so every block written is
  * stamped Draft (UNREVIEWED_SECTIONS blocks publish until the owner reviews).
@@ -64,12 +65,18 @@ export function pageAllDraft(page: AnyDoc): boolean {
   });
 }
 
+/** #4607 — the section types a stored page holds (the composer adds the Mingla-sourced ones it lacks). */
+export function blockTypesOf(page: AnyDoc): string[] {
+  const blocks = Array.isArray(page.blocks) ? page.blocks as AnyDoc[] : [];
+  return blocks.flatMap((block) => (typeof block.blockType === "string" ? [block.blockType] : []));
+}
+
 export async function writeComposition(
   req: PayloadRequest,
   internal: PayloadRequest,
   tenantId: string,
   result: ComposeV2Result,
-): Promise<{ created: string[]; replaced: string[]; idBySlug: Map<string, string> }> {
+): Promise<{ created: string[]; replaced: string[]; added: string[]; idBySlug: Map<string, string> }> {
   const pages = await findAllTenantPages(internal, tenantId, { overrideAccess: true });
   const idBySlug = new Map<string, string>();
   for (const page of pages) if (!page.parent) idBySlug.set(typeof page.slug === "string" ? page.slug : "", String(page.id));
@@ -97,6 +104,29 @@ export async function writeComposition(
     });
     // An empty Home filled is created; any page whose Drafts were replaced (Home included) is replaced.
     (filled ? created : replaced).push(page.key);
+  }
+  // #4607 — a kept page gains the Mingla-sourced sections it lacks. Every
+  // stored block is sent back unchanged (same id, so it keeps its review
+  // stamp); only the new blocks are stamped Draft.
+  const added: string[] = [];
+  for (const { id, page, blocks } of result.addTo ?? []) {
+    const stored = pages.find((candidate) => String(candidate.id) === id);
+    if (!stored || !blocks.length) continue;
+    const current = Array.isArray(stored.blocks) ? [...(stored.blocks as AnyDoc[])] : [];
+    const have = new Set(current.map((block) => block.blockType));
+    const fresh = blocks.filter((block) => !have.has(block.blockType));
+    if (!fresh.length) continue;
+    const opening = current[0]?.blockType === "page_header" || current[0]?.blockType === "hero" ? 1 : 0;
+    current.splice(opening, 0, ...fresh);
+    await req.payload.update({
+      collection: "pages",
+      id,
+      overrideAccess: true,
+      req: internal,
+      draft: true,
+      data: { blocks: current, revision: stored.revision } as never,
+    });
+    added.push(page.key);
   }
 
   const navigation = (await req.payload.find({
@@ -131,5 +161,5 @@ export async function writeComposition(
   } else {
     await req.payload.create({ collection: "navigation", overrideAccess: true, req: internal, draft: true, data: { tenant: tenantId, label: "Main navigation", ...navData } as never });
   }
-  return { created, replaced, idBySlug };
+  return { created, replaced, added, idBySlug };
 }

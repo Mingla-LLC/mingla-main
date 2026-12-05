@@ -31,7 +31,7 @@ import { BLOCK_TYPES } from "../contracts/generated/blocks.ts";
 import { ARI_SECTION_SOURCES, SECTION_REASON_FIX, sectionEligibility, type SectionReason } from "../contracts/generated/sectionSources.ts";
 import { composeFormatSite, type ComposeV2Input, type ComposeV2Result } from "./composeFormat";
 import { inventoryAndSources, loadStudioRecords, type SignedDesignPass } from "./designPassInputs";
-import { pageAllDraft, writeComposition } from "./designPassWrite";
+import { blockTypesOf, pageAllDraft, writeComposition } from "./designPassWrite";
 import { findAllTenantPages } from "./tenantPages";
 import { AriRefusal, type AriActionContext } from "./ariSiteActions";
 import type { WorkLogCite } from "../contracts/generated/ariToolSchemas.ts";
@@ -210,6 +210,8 @@ async function composeInput(ctx: AriActionContext, signed: SignedDesignPass, des
       topLevel: !page.parent,
       blockCount: Array.isArray(page.blocks) ? page.blocks.length : 0,
       allDraft: pageAllDraft(page as unknown as AnyDoc),
+      // #4607 — which sections a kept page holds (Build adds the Mingla-sourced ones it lacks).
+      blockTypes: blockTypesOf(page as unknown as AnyDoc),
     })),
     currentWordmark: null,
     replaceDrafts: true,
