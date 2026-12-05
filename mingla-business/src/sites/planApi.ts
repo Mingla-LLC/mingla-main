@@ -115,14 +115,16 @@ export async function requestBrandSiteStart(brandId: string): Promise<{ notified
   return { notified: typeof data?.notified === "number" ? data.notified : 0, alreadyAsked: data?.already_asked === true };
 }
 
-export async function composeBrandSiteFromPlan(brandId: string): Promise<{ siteId: string; pages: string[]; created: string[] }> {
-  const data = await invokeBrandSiteControl<{ site_id?: unknown; pages?: unknown; created?: unknown }>(
+export async function composeBrandSiteFromPlan(brandId: string): Promise<{ siteId: string; pages: string[]; created: string[]; libraryPending: number }> {
+  const data = await invokeBrandSiteControl<{ site_id?: unknown; pages?: unknown; created?: unknown; library_pending?: unknown }>(
     `/v1/brands/${brandId}/site/compose-from-plan`,
     "POST",
     { operation_id: createBrandSiteOperationId() },
   );
   const list = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
-  return { siteId: String(data?.site_id ?? ""), pages: list(data?.pages), created: list(data?.created) };
+  // #4607 — Studio copies the venue photos after it answers: how many are still coming in (0 from an older Studio).
+  const pending = typeof data?.library_pending === "number" && Number.isFinite(data.library_pending) ? Math.max(0, Math.floor(data.library_pending)) : 0;
+  return { siteId: String(data?.site_id ?? ""), pages: list(data?.pages), created: list(data?.created), libraryPending: pending };
 }
 
 /*

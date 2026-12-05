@@ -248,7 +248,7 @@ export function storageCoverRenditionDeps(): CoverRenditionDeps {
   return {
     async fetchCover(path) {
       const encoded = path.split("/").map(encodeURIComponent).join("/");
-      const response = await fetch(`${cmsConfig().coreBaseUrl}/storage/v1/object/public/${encoded}`, { redirect: "manual", cache: "no-store" });
+      const response = await fetch(`${cmsConfig().coreBaseUrl}/storage/v1/object/public/${encoded}`, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(20_000) });
       if (response.status !== 200) return null;
       if (Number(response.headers.get("content-length") ?? "0") > MAX_COVER_SOURCE_BYTES) return null;
       return { bytes: new Uint8Array(await response.arrayBuffer()), contentType: response.headers.get("content-type") ?? "" };
