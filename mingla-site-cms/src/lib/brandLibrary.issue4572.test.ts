@@ -55,7 +55,9 @@ describe("#4572 D3 — brand pictures into the library", () => {
     const { items } = await importBrandLibrary(scoped(), "t1", parseLibrarySources([
       { kind: "brand_logo", label: "Logo - Kolanut", path: "brand_avatars/b/logo.png" },
       { kind: "brand_cover", label: "Cover - Kolanut", stream_poster: still },
-    ])!, { fetchCover, fetchStill });
+      // #4607 — one at a time here: the mocked pipeline hands out ids in call order
+      // (the pool's own order guarantee is pinned in brandLibraryPool.issue4607.test.ts).
+    ])!, { fetchCover, fetchStill }, { concurrency: 1 });
     expect(items).toEqual([{ kind: "brand_logo", mediaId: "logo-m" }, { kind: "brand_cover", mediaId: "cover-m" }]);
     expect(libraryHeroPicture(items)).toBe("cover-m");
     expect(libraryHeroPicture([{ kind: "event_flyer", mediaId: "f" }])).toBe("f");
