@@ -112,12 +112,17 @@ export const parseAddOnRollout = (raw: unknown): AddOnRollout => {
   };
 };
 
-/** Read from the public trip reader's `addOnRollout` (absent before 20281202143281: all off). */
+/**
+ * Read from the public trip reader's `addOnRollout` (absent before 20281202143281: all off).
+ * issue #3281 — `undefined` while the read is in flight, so the checkout does not
+ * fit page picks to an all-off answer it has not actually read (a free package's
+ * add-on picked on the trip page arrived as 0). Off when disabled or on error.
+ */
 export const useAddOnRollout = (
   brandSlug: string | null,
   tripSlug: string | null,
   enabled: boolean,
-): AddOnRollout => {
+): AddOnRollout | undefined => {
   const b = brandSlug ?? "";
   const s = tripSlug ?? "";
   const query = useQuery<AddOnRollout, Error>({
@@ -134,7 +139,8 @@ export const useAddOnRollout = (
         : parseAddOnRollout((data as { addOnRollout?: unknown } | null)?.addOnRollout);
     },
   });
-  return query.data ?? ADD_ON_ROLLOUT_OFF;
+  if (!enabled || query.isError) return ADD_ON_ROLLOUT_OFF;
+  return query.data;
 };
 
 /**
@@ -146,9 +152,10 @@ export const useAddOnRollout = (
 export const addOnsTheServerTakes = (
   addOns: TripAddOnsByTicketType | undefined,
   packages: ReadonlyArray<{ ticketTypeId: string; hasPlan: boolean; isFree: boolean }>,
-  rollout: AddOnRollout,
+  rollout: AddOnRollout | undefined,
 ): TripAddOnsByTicketType | undefined => {
-  if (addOns === undefined) return undefined;
+  // issue #3281 — not known until both reads land.
+  if (addOns === undefined || rollout === undefined) return undefined;
   const out: Record<string, unknown> = {};
   for (const pkg of packages) {
     if (!(pkg.ticketTypeId in addOns)) continue;
