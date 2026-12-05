@@ -756,6 +756,8 @@ export default function ConsumerTripDetailScreen({
     quantities,
     planChoiceByTier,
     onReserve: onReserveFromBody,
+    // issue #3281 — the Total counts add-ons picked on the page.
+    addOnPicks,
   });
 
   // ORCH-1181 — the per-package installment sub-line shown on each cart tile
