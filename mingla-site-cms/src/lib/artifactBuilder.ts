@@ -15,7 +15,7 @@ import {
   siteRouting,
   tenantPagePaths,
 } from "./pageTree";
-import type { ArtifactV2 } from "../contracts/generated/artifactV2.ts";
+import { assertArtifactV2, type ArtifactV2 } from "../contracts/generated/artifactV2.ts";
 import { upgradeV1ToV2 } from "../contracts/generated/upgradeV1ToV2.ts";
 import { parseOfferingsFeed, type SiteOffering } from "../contracts/generated/offerings.ts";
 import { ATELIER, designFor, HERO_LAYOUTS_WITH_BOOKING, HERO_LAYOUTS_WITH_FACTS, HERO_LAYOUTS_WITH_SLIDES, resolveDesignOptions, variantAfterDesignSwitch, type DesignDefinition, type FooterVariant, type HeaderVariant } from "../contracts/generated/designs.ts";
@@ -346,6 +346,13 @@ export async function buildPublicationArtifact(
      * page and everything under it out.
      */
     includeAriDrafts?: boolean;
+    /**
+     * #4607 — check the artifact against the public contract before it is
+     * stored (the owner's private preview, which no candidate probe checks).
+     * A refused artifact is never stored: PreviewInvalidError carries the
+     * contract code (ARTIFACT_*).
+     */
+    checkContract?: boolean;
     /**
      * #4453 milestone 10 — a plan preview (dry run): Core's projection is
      * given (the brand's feed by brand; there may be no site), and nothing is
@@ -743,11 +750,20 @@ export async function buildPublicationArtifact(
   });
   // #2829 W3 — every block carries its layout: the variant Studio stored when
   // the design draws it, otherwise the design's default for that type.
+  // #4607 — a block the design draws no layout for at all (Rooms after a
+  // switch away from Speakeasy) is left out, never published without a
+  // layout; its content stays in Studio and returns on a design that draws it.
+  const notDrawn = new Set<string>();
   const blocks = (source: AnyDoc[]) =>
     source.map((raw) => {
       let shaped = shapeBlock(raw);
       if (!shaped || !isBlockType(raw.blockType)) return shaped;
-      const variant = variantAfterDesignSwitch(design, raw.blockType, typeof raw.variant === "string" ? raw.variant : null);
+      const switched = variantAfterDesignSwitch(design, raw.blockType, typeof raw.variant === "string" ? raw.variant : null);
+      if (switched === null) {
+        notDrawn.add(raw.blockType);
+        return null;
+      }
+      const variant: string = switched;
       // #4453 milestone 5 (tester P2-1) — a hero layout that does not draw the
       // booking bar or the rating never publishes them (Studio hides them too).
       // #4575 — with the full-screen cover a grid-index hero draws as the full-picture hero, which draws all of these.
@@ -1432,6 +1448,25 @@ export async function buildPublicationArtifact(
     // #4453 milestone 11 — a Draft-by-Ari page and everything under it is never enabled (only the preview keeps it).
     .map((entry) => (underAriDraft(entry.path) ? { ...entry, enabled: false } : entry))
     .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+  // #4607 — one record per block type left out because this design draws no layout for it (type and design only, never content).
+  for (const type of notDrawn) {
+    emitCmsObservation({
+      event: "mingla_sites_state",
+      metric: "publish.block_not_drawn",
+      request_id: crypto.randomUUID(),
+      operation_id: input.operationId,
+      site_id: String(input.tenant.core_site_id),
+      publication_id: input.publicationId,
+      direction: "cms_to_core",
+      route: "/publish",
+      state_transition: `${type}@${design.key}->section_left_out`,
+      latency_ms: 0,
+      retry_count: 0,
+      safe_error_code: "BLOCK_NOT_DRAWN",
+      status_code: null,
+      version: "sites-v1",
+    });
+  }
   const livePaths = new Map(
     renderedPages.filter((entry) => entry.enabled).map((entry) => [String(entry.page.id), entry.path]),
   );
@@ -1742,6 +1777,31 @@ export async function buildPublicationArtifact(
   // last good site stays.
   const digest = await sha256(serialized);
   const key = `publications/${input.tenant.core_site_id}/${input.publicationId}/${digest}.json`;
+  if (input.checkContract === true) {
+    try {
+      // A preview's publication id is `preview-…`, not a UUID: the contract is checked with a placeholder id.
+      assertArtifactV2({ ...(JSON.parse(serialized) as AnyDoc), publication_id: PREVIEW_CONTRACT_PLACEHOLDER_ID }, new TextEncoder().encode(serialized).byteLength);
+    } catch (error) {
+      const code = error instanceof Error && /^ARTIFACT_[A-Z_]+$/.test(error.message) ? error.message : "ARTIFACT_INVALID";
+      emitCmsObservation({
+        event: "mingla_sites_state",
+        metric: "preview.invalid",
+        request_id: crypto.randomUUID(),
+        operation_id: input.operationId,
+        site_id: String(input.tenant.core_site_id),
+        publication_id: input.publicationId,
+        direction: "cms_to_core",
+        route: "/preview",
+        state_transition: "preview_built->refused_before_store",
+        latency_ms: 0,
+        retry_count: 0,
+        safe_error_code: code,
+        status_code: null,
+        version: "sites-v1",
+      });
+      throw new PreviewInvalidError(code);
+    }
+  }
   // #4453 milestone 10 — a plan preview writes nothing here (the caller stores it under plan-previews/).
   if (input.planMode) {
     return {
@@ -1772,6 +1832,17 @@ export async function buildPublicationArtifact(
     fontWarnings: fonts.warnings,
     sectionIds,
   };
+}
+
+/** #4607 — a uuid-shaped stand-in for a preview's `preview-…` publication id, used only to check the contract. */
+const PREVIEW_CONTRACT_PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
+
+/** #4607 — the owner's preview was refused by the public contract before it was stored; `code` is the contract's ARTIFACT_* code. */
+export class PreviewInvalidError extends Error {
+  constructor(readonly code: string) {
+    super("PREVIEW_INVALID");
+    this.name = "PreviewInvalidError";
+  }
 }
 
 export async function probePublicationCandidate(input: {

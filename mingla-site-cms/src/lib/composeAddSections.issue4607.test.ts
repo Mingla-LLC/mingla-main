@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_INVENTORY, type ContentInventory } from "../contracts/generated/sectionSources.ts";
 import { composeFormatSite, MINGLA_SOURCED_SECTIONS, type ComposeV2Input } from "./composeFormat";
+import { DESIGN_KEYS, DESIGNS } from "../contracts/generated/designs.ts";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const VENUE = id(10);
@@ -101,5 +102,19 @@ describe("#4607 composer v2 adds the Mingla sections a kept page lacks", () => {
   it("a page already at the section limit is left as it is", () => {
     const full = kept("menu", ["page_header", ...Array.from({ length: 59 }, () => "rich_text")]);
     expect(composeFormatSite({ ...bar(), replaceDrafts: true, existing: [full] })!.addTo).toEqual([]);
+  });
+
+  it("never adds a section the site's design cannot draw (no Rooms on Maison; I-SITES-BUILT-ARTIFACT-DRAWABLE)", () => {
+    const existing = [kept("", ["hero", "cta"]), kept("rooms", ["page_header", "page_links"]), kept("reserve", ["page_header"]), kept("menu", ["page_header"])];
+    for (const key of DESIGN_KEYS) {
+      const result = composeFormatSite({ ...bar(key), replaceDrafts: true, existing })!;
+      for (const entry of result.addTo) {
+        for (const block of entry.blocks) {
+          const offered = DESIGNS[key].variants[block.blockType as keyof (typeof DESIGNS)[typeof key]["variants"]];
+          expect([key, entry.page.slug, block.blockType, offered.length > 0]).toEqual([key, entry.page.slug, block.blockType, true]);
+        }
+      }
+      if (key === "maison") expect(result.addTo.flatMap((entry) => entry.blocks.map((block) => block.blockType))).not.toContain("venue_spaces");
+    }
   });
 });

@@ -35,6 +35,20 @@ export const PREVIEW_KEY_HEADER = "x-mingla-preview-key";
 /** Stands in for a preview's `preview-…` id while the contract checks the rest. */
 const PREVIEW_CONTRACT_ID = "00000000-0000-4000-8000-000000000000";
 
+/**
+ * #4607 — why a preview could not be loaded. `message` stays NOT_FOUND for the
+ * key, host and digest failures (they reveal nothing); a CONTRACT failure of a
+ * key-authenticated artifact (the digest already matched, so the request holds
+ * the capability) carries the contract's ARTIFACT_* code, which the preview
+ * page may show its owner.
+ */
+export class PreviewArtifactError extends Error {
+  constructor(readonly code: string, readonly contract: boolean) {
+    super(contract ? code : "NOT_FOUND");
+    this.name = "PreviewArtifactError";
+  }
+}
+
 export type PreviewArtifactKey = {
   key: string;
   siteId: string;
@@ -63,7 +77,7 @@ export async function loadPreviewArtifact(
   const config = runtimeConfig();
   // #2829 — a preview renders only on its OWN site's host: the site in the
   // key must be the site Core resolved for the host the request arrived on.
-  if (parsed.siteId !== hostSite.site_id) throw new Error("NOT_FOUND");
+  if (parsed.siteId !== hostSite.site_id) throw new PreviewArtifactError("HOST_MISMATCH", false);
   // `no-store`, never `force-cache`: a draft changes between previews, and a
   // cached preview is the same lie in a different shape.
   const response = await readPrivateObject(
@@ -73,7 +87,7 @@ export async function loadPreviewArtifact(
   );
   if (!response.ok) throw new Error("NOT_FOUND");
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if ((await sha256(bytes)) !== parsed.digest) throw new Error("NOT_FOUND");
+  if ((await sha256(bytes)) !== parsed.digest) throw new PreviewArtifactError("ARTIFACT_DIGEST_MISMATCH", false);
   const artifact = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
   if (
     artifact?.site_id !== parsed.siteId ||
@@ -91,6 +105,11 @@ export async function loadPreviewArtifact(
   // v2; the contract it passes is the one its own declaration names.
   const schema = declaredSchema(artifact);
   if (schema === null) throw new Error("NOT_FOUND");
-  assertSiteArtifact({ ...artifact, publication_id: PREVIEW_CONTRACT_ID }, schema, bytes.byteLength);
+  try {
+    assertSiteArtifact({ ...artifact, publication_id: PREVIEW_CONTRACT_ID }, schema, bytes.byteLength);
+  } catch (error) {
+    const code = error instanceof Error && /^ARTIFACT_[A-Z_]+$/.test(error.message) ? error.message : "ARTIFACT_INVALID";
+    throw new PreviewArtifactError(code, true);
+  }
   return artifact as unknown as SiteArtifact;
 }

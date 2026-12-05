@@ -10,7 +10,8 @@ export type PublicObservation = {
   state_transition: string;
   latency_ms: number;
   retry_count: number;
-  safe_error_code: "NOT_FOUND" | "ARTIFACT_DIGEST_MISMATCH" | null;
+  /** #4607 — a preview also names a host mismatch or the contract's ARTIFACT_* code. */
+  safe_error_code: "NOT_FOUND" | "HOST_MISMATCH" | `ARTIFACT_${string}` | null;
   status_code: number | null;
   version: "sites-v1";
 };

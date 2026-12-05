@@ -8,6 +8,7 @@ import {
   buildRollbackPublicationArtifact,
   publicationDraftDigest,
   probePublicationCandidate,
+  PreviewInvalidError,
   V1_RENDERER_KEY,
 } from "../lib/artifactBuilder";
 import { buildExportEntries, buildZip, EXPORT_LINK_TTL_SECONDS, exportObjectKey } from "../lib/siteExport";
@@ -152,6 +153,8 @@ export const SAFE_FAILURE_COPY: Readonly<Record<string, { message: string; retry
   UNREVIEWED_SECTIONS: { message: UNREVIEWED_SECTIONS_MESSAGE, retryable: false },
   // #4607 — a page save waited out the page-tree lock (Host copy: brandSitesService OPERATION_IN_PROGRESS).
   OPERATION_IN_PROGRESS: { message: "Another website change is still running.", retryable: true },
+  // #4607 — the draft built an artifact the public contract refuses (the preview names the contract code).
+  PREVIEW_INVALID: { message: "Your preview couldn't be drawn. Rebuild your pages or change the section in Studio, then try again.", retryable: false },
   SERVICE_TEMPORARILY_UNAVAILABLE: { message: GENERIC_FAILURE_MESSAGE, retryable: true },
 };
 
@@ -175,11 +178,13 @@ function previewDraftRefusal(req: PayloadRequest, error: unknown): Response {
   } catch {
     fa = null;
   }
+  // #4607 — a contract refusal names its code on the page (never content).
+  const detail = error instanceof PreviewInvalidError ? error.code : null;
   return previewRefusalResponse(safeFailureCode(error), [
     cmsConfig().businessOrigin,
     cmsConfig().cmsOrigin,
     businessPreviewFrameAncestor(fa),
-  ]);
+  ], detail);
 }
 
 function safeFailure(error: unknown, returnUrl?: string) {
@@ -1940,6 +1945,8 @@ async function previewDraft(req: PayloadRequest): Promise<Response> {
       generatedAt: new Date().toISOString(),
       // #4453 milestone 11 — the owner's preview keeps Draft-by-Ari pages (disabled, marked); share links drop them (N10).
       includeAriDrafts: true,
+      // #4607 — checked against the public contract before it is stored (PREVIEW_INVALID names the contract code).
+      checkContract: true,
     });
     await storePreviewSections(built);
     // #2829 W10 — this is now the site's newest preview (private share links show it).

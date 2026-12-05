@@ -1930,13 +1930,16 @@ export function defaultVariant(design: DesignDefinition, type: BlockType): strin
 /**
  * Switching design keeps every block's content; each block's variant becomes
  * the new design's default for that type unless the new design also draws the
- * old variant.
+ * old variant. #4607 — null when the new design draws no layout for the type
+ * at all (Rooms on any design but Speakeasy; Atelier's booking blocks): the
+ * block is left out of what is published, and its content stays in Studio.
  */
 export function variantAfterDesignSwitch(
   to: DesignDefinition,
   type: BlockType,
   current: string | null | undefined,
-): string {
-  const offered = to.variants[type];
+): string | null {
+  const offered = to.variants[type] ?? [];
+  if (offered.length === 0) return null;
   return current && offered.includes(current) ? current : offered[0]!;
 }

@@ -8,7 +8,9 @@ import { normalizeRequestSegments } from "../../contracts/generated/routes.ts";
 import {
   loadPreviewArtifact,
   parsePreviewArtifactKey,
+  PreviewArtifactError,
 } from "../../lib/previewArtifact";
+import { emitPublicObservation, type PublicObservation } from "../../lib/observability";
 import { requestHost, resolveHostSite } from "../../lib/publication";
 import { loadPageExtras } from "../../lib/pageExtras";
 import { PreviewBridge } from "../../components/PreviewBridge";
@@ -70,8 +72,42 @@ export default async function PreviewPage({
   try {
     const hostSite = await resolveHostSite(requestHost(await headers()));
     artifact = await loadPreviewArtifact(parsed, hostSite);
-  } catch {
-    notFound();
+  } catch (error) {
+    // #4607 — never a silent failure: the real reason is recorded (codes only, never content).
+    const code: PublicObservation["safe_error_code"] = error instanceof PreviewArtifactError ? (error.code as PublicObservation["safe_error_code"]) : "NOT_FOUND";
+    emitPublicObservation({
+      event: "mingla_sites_request",
+      metric: "preview.request.4xx",
+      request_id: crypto.randomUUID(),
+      operation_id: null,
+      site_id: parsed.siteId,
+      publication_id: null,
+      direction: "public_runtime",
+      route: "/preview",
+      state_transition: "preview_load->refused",
+      latency_ms: 0,
+      retry_count: 0,
+      safe_error_code: code,
+      status_code: 404,
+      version: "sites-v1",
+    });
+    // A key, host or digest failure stays a plain 404. A contract failure of the
+    // artifact this key names (the digest matched, so the viewer holds the
+    // capability) tells its owner why, with the contract code only.
+    if (!(error instanceof PreviewArtifactError) || !error.contract) notFound();
+    const incomingRefused = await headers();
+    return (
+      <div data-preview="1" data-preview-refused={error.code}>
+        <style nonce={incomingRefused.get("x-nonce") ?? undefined}>{PREVIEW_STRIP_CSS}</style>
+        <p className="preview-banner" role="status" style={PREVIEW_BANNER_STYLE} title="Private preview — not live. Publishing is always a separate confirmation.">
+          {PREVIEW_BANNER_TEXT}
+        </p>
+        <main style={{ maxWidth: 560, margin: "96px auto", padding: "0 24px", font: "16px/1.5 system-ui, sans-serif" }}>
+          <h1 style={{ fontSize: 22, margin: "0 0 12px" }}>This draft can&apos;t be shown yet</h1>
+          <p style={{ margin: 0 }}>{`One section uses a layout this design doesn't have (${error.code}). Rebuild your pages or change that section in Studio.`}</p>
+        </main>
+      </div>
+    );
   }
   // #2830 — this page's pictures and videos come through the key, not the publication.
   artifact = withPreviewMediaKey(artifact, parsed.key);
