@@ -646,6 +646,8 @@ const ResolvedTripPage: React.FC<{
     quantities,
     planChoiceByTier,
     onReserve: handleTripReserve,
+    // issue #3281 — the Total counts add-ons picked on the page.
+    addOnPicks,
   });
 
   // ORCH-0875 booking-deadline state banner (route-owned; above the body content).

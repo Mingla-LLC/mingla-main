@@ -52,6 +52,10 @@ import type {
   TripOfferingTier,
   TripReserveLine,
 } from "./tripOfferingTypes";
+import {
+  tripPageAddOnsCentsByTier,
+  type TripPageAddOnPicks,
+} from "./tripPageAddOnsTotal";
 
 export type TripPaymentPlanChoice = "full" | "installments";
 
@@ -72,6 +76,11 @@ export interface UseTripOfferingStateInput {
   planChoiceByTier?: Record<string, TripPaymentPlanChoice>;
   /** Split-CTA onPress builders (the surface owns navigation/checkout). */
   onReserve: (choice?: TripPaymentPlanChoice, lines?: TripReserveLine[]) => void;
+  /**
+   * issue #3281 — add-ons picked on the page per package. Counted in the Total
+   * (all-in) for selected packages; in "Due today" only for packages paid in full.
+   */
+  addOnPicks?: TripPageAddOnPicks;
   /** Injectable for tests; default new Date(). */
   now?: Date;
 }
@@ -241,6 +250,7 @@ export function useTripOfferingState(
     quantities,
     planChoiceByTier,
     onReserve,
+    addOnPicks,
     now,
   } = input;
 
@@ -268,12 +278,19 @@ export function useTripOfferingState(
       qtyMap,
       effectivePlanByTier,
     );
-    const summedAllInCents = tripSummedAllInCents(tierLikes, qtyMap);
-    const summedDueTodayCents = tripSummedDueTodayCents(
-      tierLikes,
-      qtyMap,
-      effectivePlanByTier,
-    );
+    // issue #3281 — picked add-ons count toward the Total ("Free" with a $5
+    // transfer picked was wrong). A package on a plan keeps its due-today as is.
+    const addOnCentsByTier = tripPageAddOnsCentsByTier(data.tiers, qtyMap, addOnPicks);
+    let addOnsAllInCents = 0;
+    let addOnsDueTodayCents = 0;
+    for (const tierId of Object.keys(addOnCentsByTier)) {
+      const cents = addOnCentsByTier[tierId] ?? 0;
+      addOnsAllInCents += cents;
+      if (effectivePlanByTier[tierId] !== "installments") addOnsDueTodayCents += cents;
+    }
+    const summedAllInCents = tripSummedAllInCents(tierLikes, qtyMap) + addOnsAllInCents;
+    const summedDueTodayCents =
+      tripSummedDueTodayCents(tierLikes, qtyMap, effectivePlanByTier) + addOnsDueTodayCents;
     const anyLineOnPlan = tripAnyLineOnPlan(tierLikes, qtyMap, effectivePlanByTier);
 
     const tripCurrency = data.currency || selectedTier?.currency || "USD";
@@ -464,5 +481,5 @@ export function useTripOfferingState(
       anyLineOnPlan,
       clampQuantity,
     };
-  }, [data, paymentPlanChoice, quantities, planChoiceByTier, onReserve, now]);
+  }, [data, paymentPlanChoice, quantities, planChoiceByTier, onReserve, addOnPicks, now]);
 }
