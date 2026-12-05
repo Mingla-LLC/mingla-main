@@ -552,7 +552,9 @@ export function genericBuyerLinkRequest(
     hasMessageTimezone &&
     (category === "buyer_event_reminder" ||
       category === "buyer_event_updated" ||
-      category === "buyer_purchase_confirmation")
+      category === "buyer_purchase_confirmation" ||
+      // #3281 3e: the meeting point text links to the booking.
+      category === "buyer_meeting_point_sent")
   ) {
     const sourceId = from("order_id");
     return sourceId ? { kind: "order", sourceId } : null;
@@ -603,6 +605,9 @@ export function purchaseReminderDeepLink(
   const category = String(row.category_key ?? "");
   const route = category === "buyer_event_reminder"
     ? { kind: "order", id: payload.order_id, door: true }
+    // #3281 3e: a meeting point opens the booking (its stops and the words).
+    : category === "buyer_meeting_point_sent"
+    ? { kind: "order", id: payload.order_id, door: false }
     : category === "buyer_reservation_reminder"
     ? { kind: "reservation", id: payload.reservation_id, door: true }
     // #4490 Explorer W2: a guest's venue message opens that booking, plan or

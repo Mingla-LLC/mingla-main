@@ -979,6 +979,39 @@ export function renderCategoryMessage(
       };
     }
 
+    // #3281 3e — the host sent (or changed) a booking's meeting point. Only the
+    // email carries the host's words; push, in-app and the text name the booking
+    // and point to it (the dispatcher also keeps the words out of the inbox row).
+    case "buyer_meeting_point_sent": {
+      const updated = Number(payload.revision) > 1;
+      const meetingTime = typeof payload.reserved_for === "string" &&
+          typeof payload.timezone === "string"
+        ? formatMessageTime(payload.reserved_for, payload.timezone)
+        : null;
+      const onDate = meetingTime ? ` on ${meetingTime.date}` : "";
+      const atTime = meetingTime ? ` at ${meetingTime.time}` : "";
+      const verb = updated ? "updated the meeting point" : "sent the meeting point";
+      const words = str(payload.meeting_point).trim();
+      const link = str(payload.message_link_display, "usemingla.com/download");
+      return {
+        push: {
+          title: updated
+            ? `Meeting point updated by ${brand}`
+            : `Meeting point from ${brand}`,
+          body: `For ${eventTitle}${onDate}. Tap to see it.`,
+        },
+        email: {
+          subject: updated
+            ? `Your meeting point for ${eventTitle} has changed`
+            : `Your meeting point for ${eventTitle}`,
+          body: `${brand} ${verb} for ${eventTitle}${onDate}${atTime}.` +
+            (words ? `\n\n${words}` : "") +
+            `\n\nIt is also in your booking in the Mingla app.`,
+        },
+        sms: `${brand} ${verb} for ${eventTitle}${onDate}: ${link}`,
+      };
+    }
+
     case "buyer_event_reminder": {
       const context = issue4063BuyerContext(payload);
       if (context !== null) {
