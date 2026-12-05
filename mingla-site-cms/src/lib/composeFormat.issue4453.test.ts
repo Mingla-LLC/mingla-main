@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { composeFormatSite, plannedKeysOf, type ComposeV2Input } from "./composeFormat";
-import { FORMAT_DETAIL_BASES, FORMAT_KEYS, FORMAT_PAGE_SETS, FORMAT_RECIPES, type FormatKey } from "../contracts/generated/formats.ts";
+import { FORMAT_DETAIL_BASES, FORMAT_KEYS, FORMAT_PAGE_SETS, FORMAT_RECIPES, ROOMS_REPLACE, type FormatKey } from "../contracts/generated/formats.ts";
 import { EMPTY_INVENTORY, type ContentInventory } from "../contracts/generated/sectionSources.ts";
 import { STYLE_KEYS } from "../contracts/generated/formats.ts";
 import { tickerPhrases } from "../contracts/generated/sitePlan.ts";
@@ -108,12 +108,15 @@ describe("#4453 composer v2 — each format on a full fixture (SC-F2, SC-N4)", (
       expect(home.key).toBe("home");
       const order = FORMAT_RECIPES[format].map((section) => section.type);
       expect(home.blocks.map((block) => block.blockType)).toEqual(order);
-      expect(result.pages.slice(1).map((page) => page.slug)).toEqual(FORMAT_PAGE_SETS[format].map((page) => page.slug));
+      // #4607 — the restaurants "Private hire" (rooms) page needs the venue's spaces and a design that draws Rooms
+      // (Speakeasy); on this fixture's design it is left out and "Private dining" stays (composeSpeakeasy.issue4607.test.ts).
+      const roomsPage = ROOMS_REPLACE[format]?.page;
+      expect(result.pages.slice(1).map((page) => page.slug)).toEqual(FORMAT_PAGE_SETS[format].filter((page) => page.key !== roomsPage).map((page) => page.slug));
       for (const page of result.pages.slice(1)) {
         expect(page.blocks[0]).toMatchObject({ blockType: "page_header", heading: page.title });
       }
-      expect(result.left_out_pages).toEqual([]);
-      expect(result.menu.items.length + result.menu.more.length).toBe(FORMAT_PAGE_SETS[format].length);
+      expect(result.left_out_pages).toEqual(roomsPage ? [{ key: roomsPage, reason: "NO_ELIGIBLE_SECTIONS" }] : []);
+      expect(result.menu.items.length + result.menu.more.length).toBe(FORMAT_PAGE_SETS[format].length - (roomsPage ? 1 : 0));
       expect(result.header_cta?.label.length).toBeLessThanOrEqual(16);
     });
   }

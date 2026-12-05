@@ -25,8 +25,9 @@ END
 $a$;
 
 SELECT pg_temp.k6c_assert(
-  public.brand_site_design_keys() = ARRAY['atelier','voyage','nocturne','haven','maison','journal','grid','terra','pop','sunset','pulse']::text[],
-  'T-1a brand_site_design_keys() = the eleven keys, atelier to pulse');
+  -- #4607 adds speakeasy after pulse: the eleven 6c keys stay first, in order.
+  (public.brand_site_design_keys())[1:11] = ARRAY['atelier','voyage','nocturne','haven','maison','journal','grid','terra','pop','sunset','pulse']::text[],
+  'T-1a brand_site_design_keys() starts with the eleven keys, atelier to pulse');
 SELECT pg_temp.k6c_assert(public.brand_site_design_keys() = :'contract_design_keys'::text[],
   'T-1b brand_site_design_keys() = generated DESIGN_KEYS ' || :'contract_design_keys');
 

@@ -66,7 +66,7 @@ describe("#4572 item 3 — the brand's own photos", () => {
   it("an empty library brings them in once by itself, and says so while it runs", () => {
     const tree = open();
     expect(mockMutate).toHaveBeenCalledTimes(1);
-    expect(textOf(tree.root)).toContain("Bringing in your brand photos…");
+    expect(textOf(tree.root)).toContain("Bringing in your brand and venue photos…");
     expect(has(tree.root, "photo-importing")).toBe(true);
     // Opening again (same site) does not import again by itself.
     act(() => tree.unmount());
@@ -78,7 +78,7 @@ describe("#4572 item 3 — the brand's own photos", () => {
   it("a failed import says what happened and offers Try again, which runs it again", () => {
     mockMutate.mockImplementation((_input: unknown, options: { onError: () => void }) => options.onError());
     const tree = open();
-    expect(textOf(tree.root)).toContain("We couldn’t bring in your brand photos. Try again, or upload one from this device.");
+    expect(textOf(tree.root)).toContain("We couldn’t bring in your brand and venue photos. Try again, or upload one from this device.");
     expect(textOf(tree.root)).toContain("Try again");
     press(tree.root, "photo-bring-in");
     expect(mockMutate).toHaveBeenCalledTimes(2);
@@ -88,6 +88,8 @@ describe("#4572 item 3 — the brand's own photos", () => {
     mockMutate.mockImplementationOnce((_input: unknown, options: { onSuccess: (result: { imported: number; offered: number }) => void }) => options.onSuccess({ imported: 0, offered: 0 }));
     const tree = open();
     expect(textOf(tree.root)).toContain("We didn’t find any brand photos to bring in.");
+    // #4607 C.1.5 — the button names the venue photos it now brings in too.
+    expect(textOf(tree.root)).toContain("Bring in my brand and venue photos");
     mockMutate.mockImplementationOnce((_input: unknown, options: { onSuccess: (result: { imported: number; offered: number }) => void }) => options.onSuccess({ imported: 8, offered: 8 }));
     press(tree.root, "photo-bring-in");
     expect(mockToast).toHaveBeenCalledWith("8 brand photos added", "success");

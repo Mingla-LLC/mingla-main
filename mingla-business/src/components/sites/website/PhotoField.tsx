@@ -196,7 +196,7 @@ export function PhotoChooser({ visible, onClose, onPick, kind = "image" }: {
             ) : items.length === 0 && busy === null ? (
               importing ? (
                 <View style={styles.importing} role="status" accessibilityLiveRegion="polite" testID="photo-importing">
-                  <View style={styles.importLine}><ActivityIndicator size="small" color={ui.t2} /><Text style={styles.importText}>Bringing in your brand photos…</Text></View>
+                  <View style={styles.importLine}><ActivityIndicator size="small" color={ui.t2} /><Text style={styles.importText}>Bringing in your brand and venue photos…</Text></View>
                   <View style={styles.gridInner}>{[0, 1, 2, 3].map((index) => <View key={index} style={[styles.gridItem, styles.tilePlaceholder]} />)}</View>
                 </View>
               ) : (
@@ -205,13 +205,13 @@ export function PhotoChooser({ visible, onClose, onPick, kind = "image" }: {
                   <Text style={styles.emptyTitle}>No photos here yet</Text>
                   <Text style={styles.emptyBody}>
                     {importState.phase === "failed"
-                      ? "We couldn’t bring in your brand photos. Try again, or upload one from this device."
+                      ? "We couldn’t bring in your brand and venue photos. Try again, or upload one from this device."
                       : importState.phase === "none_found"
                         ? "We didn’t find any brand photos to bring in. Upload one from this device."
-                        : "Your brand already has a logo, a cover and event flyers. Bring them in to use them on your website."}
+                        : "Bring in your logo, cover, event flyers and venue photos to use them on your website."}
                   </Text>
                   <WButton
-                    label={importState.phase === "failed" ? "Try again" : "Bring in my brand photos"}
+                    label={importState.phase === "failed" ? "Try again" : "Bring in my brand and venue photos"}
                     variant="primary"
                     size="sm"
                     onPress={runImport}

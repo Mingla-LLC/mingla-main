@@ -18,7 +18,7 @@ import {
 import type { ArtifactV2 } from "../contracts/generated/artifactV2.ts";
 import { upgradeV1ToV2 } from "../contracts/generated/upgradeV1ToV2.ts";
 import { parseOfferingsFeed, type SiteOffering } from "../contracts/generated/offerings.ts";
-import { ATELIER, designFor, HERO_LAYOUTS_WITH_BOOKING, HERO_LAYOUTS_WITH_FACTS, resolveDesignOptions, variantAfterDesignSwitch, type DesignDefinition, type FooterVariant, type HeaderVariant } from "../contracts/generated/designs.ts";
+import { ATELIER, designFor, HERO_LAYOUTS_WITH_BOOKING, HERO_LAYOUTS_WITH_FACTS, HERO_LAYOUTS_WITH_SLIDES, resolveDesignOptions, variantAfterDesignSwitch, type DesignDefinition, type FooterVariant, type HeaderVariant } from "../contracts/generated/designs.ts";
 import { isBlockType } from "../contracts/generated/blocks.ts";
 import { PREVIEW_SECTION_ID_RE } from "../contracts/generated/previewSections.ts";
 import { resolveTokens } from "../contracts/generated/tokens.ts";
@@ -32,6 +32,7 @@ import type { FileVideoIntegrity, StreamVideoRef } from "../contracts/generated/
 import { offeringCoverRenditions, MAX_COVER_SOURCE_BYTES, type CoverRenditionDeps } from "./offeringCoverRenditions";
 import type { ArtifactActionScope } from "../contracts/generated/artifactV2.ts";
 import { assertNoOutboundActionLinks } from "./bookingLock";
+import { assignRoomPhotos, venueLibraryPhotos } from "./roomPhotos";
 
 /*
  * #3149 wave 4 — where Mingla's own guest-facing flows live. Named once so a
@@ -51,6 +52,67 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/i;
 
 function slugOf(value: unknown): string | null {
   return typeof value === "string" && SLUG_RE.test(value) ? value : null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** #4607 C.2.2 — Core's rooms projection, checked field by field (anything malformed is left out, never guessed). */
+export type VenueSpacesProjection = {
+  venue_id: string;
+  venue_slug: string;
+  brand_slug: string;
+  hire_on: boolean;
+  /** #4607 rework 2 — SITES_VENUE_PHOTOS covers the brand (rooms without a picture take a venue photo). */
+  venue_photos_on: boolean;
+  spaces: Array<{ id: string; name: string; photo_url: string | null; photo_alt: string | null; capacity_standing: number | null; capacity_seated: number | null; features: string[] }>;
+};
+
+const capacity = (value: unknown): number | null => (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 100_000 ? value : null);
+const plainText = (value: unknown, max: number): string | null => {
+  const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  return text && text.length <= max && !/[<>]/.test(text) ? text : null;
+};
+
+export function parseVenueSpaces(value: unknown): VenueSpacesProjection | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as AnyDoc;
+  const venueId = typeof raw.venue_id === "string" && UUID_RE.test(raw.venue_id) ? raw.venue_id.toLowerCase() : null;
+  const venueSlug = slugOf(raw.venue_slug);
+  const brandSlug = slugOf(raw.brand_slug);
+  if (!venueId || !venueSlug || !brandSlug || !Array.isArray(raw.spaces)) return null;
+  const spaces = (raw.spaces as unknown[]).slice(0, 6).flatMap((row) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return [];
+    const space = row as AnyDoc;
+    const id = typeof space.id === "string" && UUID_RE.test(space.id) ? space.id.toLowerCase() : null;
+    const name = plainText(space.name, 80);
+    if (!id || !name) return [];
+    let photo: string | null = null;
+    if (typeof space.photo_url === "string" && space.photo_url.length <= 2048) {
+      try {
+        const url = new URL(space.photo_url);
+        if (url.protocol === "https:" && !url.username && !url.password) photo = url.toString();
+      } catch {
+        photo = null;
+      }
+    }
+    return [{
+      id,
+      name,
+      photo_url: photo,
+      photo_alt: photo ? plainText(space.photo_alt, 240) : null,
+      capacity_standing: capacity(space.capacity_standing),
+      capacity_seated: capacity(space.capacity_seated),
+      features: Array.isArray(space.features) ? space.features.flatMap((feature: unknown) => plainText(feature, 60) ?? []).slice(0, 8) : [],
+    }];
+  });
+  return spaces.length ? { venue_id: venueId, venue_slug: venueSlug, brand_slug: brandSlug, hire_on: raw.hire_on === true, venue_photos_on: raw.venue_photos_on === true, spaces } : null;
+}
+
+/** #4607 — only the slideshow draws `slides` and a third button; other hero layouts publish neither. */
+function trimHero<T>(shaped: T, variant: string): T {
+  if (!shaped || typeof shaped !== "object" || HERO_LAYOUTS_WITH_SLIDES.includes(variant)) return shaped;
+  const { slides: _slides, ...rest } = shaped as Record<string, unknown>;
+  return { ...rest, ...(Array.isArray(rest.ctas) ? { ctas: (rest.ctas as unknown[]).slice(0, 2) } : {}) } as T;
 }
 
 // Payload documents are generated dynamically from the closed collection
@@ -429,13 +491,20 @@ export async function buildPublicationArtifact(
   for (const page of pagesResult.docs as AnyDoc[])
     for (const block of page.blocks || [])
       if (block.blockType === "venue_reservation") wantsVenue = true;
+  // #4607 C.2.2 — the venue's rooms, read only when a page shows them (same principle).
+  let wantsSpaces = false;
+  for (const page of pagesResult.docs as AnyDoc[])
+    for (const block of page.blocks || [])
+      if (block.blockType === "venue_spaces") wantsSpaces = true;
   let commercial: AnyDoc[] = [];
   let menuRows: AnyDoc[] = [];
   let menuVenueId: string | null = null;
   let venueSlug: string | null = null;
   let brandSlug: string | null = null;
+  let venueSpaces: VenueSpacesProjection | null = null;
+  let tableOrdering = false;
   let offeringsSnapshot: SiteOffering[] = [];
-  if (offeringIds.size || wantsMenu || wantsVenue || wantsFeed) {
+  if (offeringIds.size || wantsMenu || wantsVenue || wantsFeed || wantsSpaces) {
     const projection = input.planMode ? input.planMode.projection : await readCoreProjection(
       `/internal/v1/sites/${input.tenant.core_site_id}/projection`,
       input.tenant.core_site_id,
@@ -444,6 +513,7 @@ export async function buildPublicationArtifact(
       wantsMenu,
       wantsVenue,
       wantsFeed,
+      wantsSpaces,
     );
     /*
      * #2829 W4 — the feed as it is at publish, frozen as the fallback the
@@ -479,6 +549,27 @@ export async function buildPublicationArtifact(
      */
     venueSlug = slugOf(projection.venue_slug);
     brandSlug = slugOf(projection.brand_slug);
+    venueSpaces = parseVenueSpaces(projection.venue_spaces);
+    // #4607 rework 1 — Core could not read the rooms: the Rooms block is left out (never a failed publish), and the reason is recorded.
+    if (wantsSpaces && projection.venue_spaces_unavailable === true) {
+      void emitCmsObservation({
+        event: "mingla_sites_state",
+        metric: "publish.venue_spaces_unavailable",
+        request_id: crypto.randomUUID(),
+        operation_id: input.operationId,
+        site_id: String(input.tenant.core_site_id),
+        publication_id: input.publicationId,
+        direction: "core_to_cms",
+        route: "/publish",
+        state_transition: "rooms_read->section_left_out",
+        latency_ms: 0,
+        retry_count: 0,
+        safe_error_code: "SERVICE_TEMPORARILY_UNAVAILABLE",
+        status_code: null,
+        version: "sites-v1",
+      });
+    }
+    tableOrdering = projection.table_ordering === true;
   }
   /*
    * Group Mingla's flat rows into the sections the renderer draws. The order is
@@ -654,14 +745,20 @@ export async function buildPublicationArtifact(
   // the design draws it, otherwise the design's default for that type.
   const blocks = (source: AnyDoc[]) =>
     source.map((raw) => {
-      const shaped = shapeBlock(raw);
+      let shaped = shapeBlock(raw);
       if (!shaped || !isBlockType(raw.blockType)) return shaped;
       const variant = variantAfterDesignSwitch(design, raw.blockType, typeof raw.variant === "string" ? raw.variant : null);
       // #4453 milestone 5 (tester P2-1) — a hero layout that does not draw the
       // booking bar or the rating never publishes them (Studio hides them too).
       // #4575 — with the full-screen cover a grid-index hero draws as the full-picture hero, which draws all of these.
       const drawsFull = raw.blockType === "hero" && variant === "grid-index" && designOptions?.cover === "full";
-      if (drawsFull) return { ...shaped, variant };
+      if (drawsFull) return { ...trimHero(shaped, variant), variant };
+      // #4607 — the slideshow draws its slides and three buttons; every other hero layout draws neither.
+      if (raw.blockType === "hero") shaped = trimHero(shaped, variant);
+      if (raw.blockType === "hero" && HERO_LAYOUTS_WITH_SLIDES.includes(variant)) {
+        const { booking_bar: _bar, booking_target_id: _target, show_rating: _rating, fact_badges: _facts, ...rest } = shaped as Record<string, unknown>;
+        return { ...rest, variant };
+      }
       if (raw.blockType === "hero" && !HERO_LAYOUTS_WITH_BOOKING.includes(variant)) {
         const { booking_bar: _bar, booking_target_id: _target, show_rating: _rating, fact_badges: _facts, ...rest } = shaped as Record<string, unknown>;
         return { ...rest, variant };
@@ -707,6 +804,10 @@ export async function buildPublicationArtifact(
               label: row.label,
               href: row.href,
             })),
+            // #4607 C.2.1 — the slideshow's further pictures (absent when none; left out by other layouts below).
+            ...((raw.slides || []).length
+              ? { slides: (raw.slides || []).slice(0, 6).map((row: AnyDoc) => renderMedia(row.media, String(row.alt || ""))) }
+              : {}),
           };
         case "rich_text":
           return {
@@ -825,7 +926,42 @@ export async function buildPublicationArtifact(
             ...eyebrow,
             heading: raw.heading,
             body: raw.body,
-            url: `${MINGLA_HOST_ORIGIN}/b/${brandSlug}/v/${venueSlug}`,
+            // #4607 C.1.3 — straight into the reservations flow (Pick a table shows there when the venue has it on); src=site is attribution only.
+            url: `${MINGLA_HOST_ORIGIN}/b/${brandSlug}/v/${venueSlug}?tab=reservations&src=site`,
+          };
+        }
+        /*
+         * #4607 C.2.2 — the venue's rooms, from Mingla (never typed in Studio):
+         * each space's own private-hire link. Dropped when the brand has no
+         * single verified venue or the venue has no hireable space.
+         */
+        case "venue_spaces": {
+          if (!venueSpaces) return null;
+          const base = `${MINGLA_HOST_ORIGIN}/b/${venueSpaces.brand_slug}/v/${venueSpaces.venue_slug}`;
+          // #4607 rework 2 — a room with no picture of its own takes one of the venue's own photos (one owner: assignRoomPhotos).
+          const pictured = assignRoomPhotos(
+            venueSpaces.spaces,
+            venueLibraryPhotos([...media.values()]).map((photo) => ({ id: photo.id, url: renderMedia(photo.id, "").url })),
+            venueSpaces.venue_photos_on,
+          );
+          return {
+            type: "venue_spaces",
+            ...eyebrow,
+            ...optionalText(raw.heading, "heading"),
+            ...optionalText(raw.intro, "intro"),
+            venue_id: venueSpaces.venue_id,
+            spaces: pictured.map((space) => ({
+              id: space.id,
+              name: space.name,
+              ...(space.photo_url ? { photo_url: space.photo_url } : {}),
+              ...(space.photo_url && space.photo_alt ? { photo_alt: space.photo_alt } : {}),
+              ...(space.capacity_standing ? { capacity_standing: space.capacity_standing } : {}),
+              ...(space.capacity_seated ? { capacity_seated: space.capacity_seated } : {}),
+              ...(space.features.length ? { features: space.features.map((text) => ({ text })) } : {}),
+              hire_url: venueSpaces!.hire_on
+                ? `${base}?tab=hire&space=${space.id}&src=site`
+                : `${base}?src=site`,
+            })),
           };
         }
         case "video_feature": {
@@ -878,9 +1014,16 @@ export async function buildPublicationArtifact(
             note: raw.note ?? null,
             // NULL venue = show the menu, no cart. The brand has no verified
             // venue, or more than one, and Mingla will not guess which kitchen
-            // a website order belongs to.
-            venue_id: menuVenueId,
+            // a website order belongs to. #4607 C.1.6 — ordering "off" never
+            // carries the venue either: guests order from the table QR.
+            venue_id: raw.ordering === "off" ? null : menuVenueId,
             sections: menuSections,
+            ...(raw.ordering === "off" || raw.ordering === "cart" ? { ordering: raw.ordering } : {}),
+            // #4607 rework 1 — the venue's table QR ordering is on (Mingla's fact): only then does an "off" menu say "order from your table".
+            ...(raw.ordering === "off" && tableOrdering ? { table_ordering: true } : {}),
+            ...((raw.section_images || []).length
+              ? { section_images: (raw.section_images || []).slice(0, 8).map((row: AnyDoc) => renderMedia(row.media, String(row.alt || ""))) }
+              : {}),
           };
         }
         /*
