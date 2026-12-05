@@ -157,7 +157,13 @@ const NEXT_ADVISORY_FLOOR = Object.freeze([16, 3, 8]);
 const NEXT_MAJOR = 16;
 // #4057 raised both Sites trees to the patched 3.4.17 line. Treat that as an
 // advisory floor so a later safe patch does not make current main red again.
+// #4747 lifted the CMS tree past GHSA-hrxw-jjj6-2g2j (high, dompurify <3.5.0,
+// reached through monaco-editor), so the CMS floor is that advisory's first
+// patched release. The public runtime installs no dompurify (its override is
+// inert), so it keeps the 3.4.17 floor. Floors, not exact pins: a later safe
+// patch must stay green, a downgrade below the floor must go red.
 const DOMPURIFY_ADVISORY_FLOOR = Object.freeze([3, 4, 17]);
+const DOMPURIFY_CMS_ADVISORY_FLOOR = Object.freeze([3, 5, 0]);
 const DOMPURIFY_MAJOR = 3;
 // [TEST-MOD-APPROVED #2829] W9b retarget (A6 rules): the twelve-tool closed
 // registry, every tool at marketing manager, became the website designer's
@@ -262,12 +268,12 @@ function versionGte(actual, floor) {
   return true;
 }
 
-function assertDompurifyOverride(raw, label, failures) {
+function assertDompurifyOverride(raw, label, failures, floor = DOMPURIFY_ADVISORY_FLOOR) {
   const version = parseSemverTriple(raw);
   if (
     version === null ||
     version[0] !== DOMPURIFY_MAJOR ||
-    !versionGte(version, DOMPURIFY_ADVISORY_FLOOR)
+    !versionGte(version, floor)
   ) {
     failures.push(`${label}: DOMPurify override drifted`);
   }
@@ -935,7 +941,7 @@ export function violations(files) {
     "production dependency set/version drifted",
     failures,
   );
-  assertDompurifyOverride(cmsPackage.overrides?.dompurify, "CMS package", failures);
+  assertDompurifyOverride(cmsPackage.overrides?.dompurify, "CMS package", failures, DOMPURIFY_CMS_ADVISORY_FLOOR);
   const publicPackage = json(files.publicPackage ?? "", "public package", failures);
   assertProductionDependencies(
     publicPackage.dependencies,
@@ -1734,8 +1740,12 @@ function selfTest() {
     // #4523 — the in-repo calendar link must stay a local path, never a registry pin.
     ["publicPackage", '"@mingla/calendar-web": "file:../packages/calendar-web"', '"@mingla/calendar-web": "1.0.0"', "production dependency isolation"],
     ["cmsPackage", '"next": "16.4.6"', '"next": "15.5.0"', "next major must remain"],
-    ["cmsPackage", '"dompurify": "3.4.17"', '"dompurify": "3.4.16"', "DOMPurify override"],
-    ["publicPackage", '"dompurify": "3.4.17"', '"dompurify": "3.4.16"', "DOMPurify override"],
+    // Downgrade whatever override is live to just below its advisory floor, so
+    // a safe patch bump never strands this reversion on a string that is gone.
+    // 3.4.17 is the exact #4747 revert for the CMS tree.
+    ["cmsPackage", /"dompurify": "[^"]+"/, '"dompurify": "3.4.17"', "DOMPurify override"],
+    ["cmsPackage", /"dompurify": "[^"]+"/, '"dompurify": "4.0.0"', "DOMPurify override"],
+    ["publicPackage", /"dompurify": "[^"]+"/, '"dompurify": "3.4.16"', "DOMPurify override"],
     // [TEST-MOD-APPROVED #2829] W9r: the Mingla address line now lives in Addresses.
     ["businessAddresses", "Your website always keeps its Mingla address.", "Configure custom domain", "deferred domain UI"],
     ["businessPublish", "result_summary?.retryable === true", "result_summary?.retryable !== false", "terminal publication recovery"],
@@ -1772,6 +1782,13 @@ function selfTest() {
     const failures = violations(mutated);
     if (!failures.some((failure) => failure.includes(expected))) {
       throw new Error(`reversion not caught: ${key} / ${expected}`);
+    }
+  }
+  // A safe patch above each floor must stay green (floor, not exact pin).
+  for (const [key, version] of [["cmsPackage", "3.5.0"], ["cmsPackage", "3.9.99"], ["publicPackage", "3.4.17"], ["publicPackage", "3.5.1"]]) {
+    const bumped = { ...clean, [key]: clean[key].replace(/"dompurify": "[^"]+"/, `"dompurify": "${version}"`) };
+    if (violations(bumped).some((failure) => failure.includes("DOMPurify override"))) {
+      throw new Error(`safe DOMPurify patch flagged: ${key} / ${version}`);
     }
   }
   console.log(`#2830 Sites foundation self-test PASS (${reversions.length} true-source reversions)`);
