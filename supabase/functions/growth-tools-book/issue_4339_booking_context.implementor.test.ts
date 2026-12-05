@@ -268,6 +268,12 @@ async function withStubbedFetch(
     if (url.startsWith("https://api.resend.com/emails")) {
       return ok({ id: "email-1" });
     }
+    // [TEST-MOD] #4743: the host demo's daily cap answers "held" here, so the
+    // booking takes the normal path (not the fail-open one).
+    if (url.endsWith("/rest/v1/rpc/booking_cap_hold")) {
+      return ok({ ok: true, capped: true });
+    }
+    if (url.endsWith("/rest/v1/rpc/booking_cap_release")) return ok(true);
     throw new Error(`unexpected fetch in test: ${url}`);
   }) as typeof fetch;
   try {

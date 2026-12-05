@@ -5,7 +5,7 @@
 // submission (form_submission_id). slot_taken reloads the times; a calendar
 // outage says so and links to /schedule/<audience>.
 import { useCallback, useEffect, useState } from 'react'
-import { bookCall, fetchBookingSlots } from '@/lib/booking-call'
+import { DAY_FULL, bookCall, fetchBookingSlots } from '@/lib/booking-call'
 import { type BookingBasics, type Slot, SLOT_TAKEN, TEAM_WORDS, bookedLine, calendarDown, slotsByDay, timeLabel } from '@/lib/forms/booking'
 import { formEvent } from './form-events'
 
@@ -50,6 +50,8 @@ export function InformBooking({ basics, submissionId, first, preview, onBooked }
       return
     }
     if (res.error === 'slot_taken' || (res.error as string) === 'conflict') { setProblem(SLOT_TAKEN); setPick(null); void load(); return }
+    // #4743: the day filled up while they chose; the reload leaves it out.
+    if (res.error === 'daily_cap_reached') { setProblem(DAY_FULL); setPick(null); void load(); return }
     if (res.error === 'validation') { setProblem(`We need a little more to book this one. Book at ${scheduleFor(basics.audience)}.`); return }
     setProblem(calendarDown(basics.audience))
   }

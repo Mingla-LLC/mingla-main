@@ -7,6 +7,11 @@
 import { postGrowthTools, type GrowthToolsError } from './growth-tools-transport'
 import { leadEventIdFrom, type MarketingAdContext } from './marketing-ad-context'
 
+// #4743: the booking was refused because the team's calls for that day filled
+// up while the person chose (daily_cap_reached). Every booking surface shows
+// this, clears the chosen time and reloads the openings, which leave the day out.
+export const DAY_FULL = 'That day just filled up. Pick another day.'
+
 export interface BookingSlot {
   start: string
   end: string
