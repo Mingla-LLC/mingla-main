@@ -130,6 +130,9 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
   const handleTosPassed = useCallback((): void => {
     setTosPassed(true);
   }, []);
+  // #4736 (Seth, 2026-12-04): the terms sheet closes without accepting. Nothing
+  // is written; the card keeps a "Review the terms" button that reopens it.
+  const [tosDismissed, setTosDismissed] = useState(false);
   const showBankForm = userId === null || tosPassed || termsHandledByParent;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const safeArea = useSafeAreaInsets();
@@ -447,11 +450,13 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
     <GlassCard variant="elevated" padding={space[6]}>
       {/* #3645 PR11c — shared Organiser Terms door for every Paystack bank form
           site (BrandOnboardView, BrandBankConnectBody, BrandPaymentsView). */}
-      {userId !== null && !termsHandledByParent ? (
+      {userId !== null && !termsHandledByParent && !tosDismissed ? (
         <MinglaToSAcceptanceGate
           brandId={brandId}
           userId={userId}
           onPassed={handleTosPassed}
+          onDismiss={(): void => setTosDismissed(true)}
+          dismissLabel="Not now"
           subtitle="A quick read before you connect your Nigerian bank."
         />
       ) : null}
@@ -463,6 +468,16 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
           <Text style={styles.subtitle}>
             Accept the Organiser Terms to continue with bank setup.
           </Text>
+          {tosDismissed ? (
+            <Button
+              label="Review the Organiser Terms"
+              variant="primary"
+              size="lg"
+              fullWidth
+              onPress={(): void => setTosDismissed(false)}
+              testID="paystack-reopen-terms"
+            />
+          ) : null}
         </>
       ) : (
         <>

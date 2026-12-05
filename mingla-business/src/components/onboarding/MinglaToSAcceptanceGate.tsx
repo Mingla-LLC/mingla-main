@@ -5,7 +5,7 @@
  *
  * Behavior:
  *  - If user has accepted CURRENT_MINGLA_TOS_VERSION → renders nothing; fires onPassed.
- *  - Otherwise → non-dismissible sheet with short summary, link to the public
+ *  - Otherwise → sheet with short summary, link to the public
  *    Organiser Terms, checkbox, and Accept CTA.
  *
  * Full legal text lives at ORGANISER_TERMS_URL (usemingla.com/organiser-terms).
@@ -47,8 +47,9 @@ interface MinglaToSAcceptanceGateProps {
   onPassed: () => void;
   /**
    * N135 (#4490): when given, Escape and a tap outside close the sheet (the
-   * publish door: the host can back out without accepting). Absent, the sheet
-   * stays non-dismissible (payout onboarding).
+   * host can back out without accepting; nothing is written). #4736 (Seth,
+   * 2026-12-04): Nigeria payout onboarding passes it too. Absent, the sheet
+   * stays non-dismissible.
    */
   onDismiss?: () => void;
   /**
