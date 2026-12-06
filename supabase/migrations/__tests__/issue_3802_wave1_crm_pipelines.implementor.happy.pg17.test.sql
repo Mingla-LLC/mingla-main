@@ -1645,6 +1645,8 @@ begin
       -- #4571 W2: the one stage_at trigger on crm_activity (INVARIANT crm-activity-stage-at-written) is expected.
       (select count(*)::text from pg_trigger where tgrelid = v_tbl::regclass and not tgisinternal
           and not (v_tbl = 'public.crm_activity' and tgname = 'ops_4571_activity_stage_at')
+          -- #4794: the logged-touch draft link (INVARIANT team-draft-one-touch) is expected.
+          and not (v_tbl = 'public.crm_activity' and tgname = 'team_draft_link_logged_touch')
           -- #4571 W4: the Demo booked rule (INVARIANT crm-demo-before-demo-booked) is expected.
           and not (v_tbl = 'public.crm_records' and tgname = 'crm_4571_demo_stage_guard')), '0');
   end loop;

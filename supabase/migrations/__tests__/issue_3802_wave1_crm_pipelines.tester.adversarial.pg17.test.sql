@@ -396,6 +396,8 @@ begin
     -- #4571 W2: the one stage_at trigger on crm_activity (INVARIANT crm-activity-stage-at-written) is expected.
     perform pg_temp.x_eq('XA-1', r.relname || ': triggers', (select count(*)::text from pg_trigger where tgrelid = r.oid and not tgisinternal
         and not (r.relname = 'crm_activity' and tgname = 'ops_4571_activity_stage_at')
+        -- #4794: the logged-touch draft link (INVARIANT team-draft-one-touch) is expected.
+        and not (r.relname = 'crm_activity' and tgname = 'team_draft_link_logged_touch')
         -- #4571 W4: the Demo booked rule (INVARIANT crm-demo-before-demo-booked) is expected.
         and not (r.relname = 'crm_records' and tgname = 'crm_4571_demo_stage_guard')), '0');
     perform pg_temp.x_ok('XA-1', r.relname || ': no client role holds anything',

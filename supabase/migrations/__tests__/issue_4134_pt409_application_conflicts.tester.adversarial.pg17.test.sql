@@ -419,7 +419,11 @@ $fn$;
 -- #4571 W3 (20281130034571) re-defines team_agent_call (set_owners takes
 -- watcher_emails; my_day carries calls_due), so it is put back from section B
 -- (read from the migration file itself, not copied) and restored the same way.
+-- #4794 (20290103004794) re-defines team_draft_unsend (Undo on a draft linked
+-- to an already logged touch only unlinks it), so it is put back from section
+-- B (read from the migration file itself) and restored the same way.
 -------------------------------------------------------------------------------
+\set t4134_tdu `sed -n '/^CREATE OR REPLACE FUNCTION public.team_draft_unsend(p_id uuid)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 \set t4134_tac `sed -n '/^CREATE OR REPLACE FUNCTION public.team_agent_call(p_key_hash text, p_tool text, p_args jsonb, p_client text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 CREATE TEMP TABLE t4134_superseded AS
 SELECT p.oid, pg_temp.t4134_def(p.oid) AS def, md5(pg_temp.t4134_def(p.oid)) AS def_md5
@@ -442,7 +446,8 @@ SELECT p.oid, pg_temp.t4134_def(p.oid) AS def, md5(pg_temp.t4134_def(p.oid)) AS 
                  'public.issue_1389_cancel(uuid,text,text,text,uuid)'::regprocedure,
                  'public.issue_1389_cancel_preview(uuid,uuid[],bigint,uuid)'::regprocedure,
                  'public.issue_1389_prepare_payment(uuid,text,bigint,uuid)'::regprocedure,
-                 'public.team_agent_call(text,text,jsonb,text)'::regprocedure);
+                 'public.team_agent_call(text,text,jsonb,text)'::regprocedure,
+                 'public.team_draft_unsend(uuid)'::regprocedure);
 
 BEGIN;
 SET LOCAL search_path TO pg_catalog, pg_temp;
@@ -4526,6 +4531,8 @@ $function$
 ;
 -- #4571 W3: team_agent_call as section B wrote it.
 :t4134_tac
+-- #4794: team_draft_unsend as section B wrote it.
+:t4134_tdu
 COMMIT;
 
 -------------------------------------------------------------------------------
