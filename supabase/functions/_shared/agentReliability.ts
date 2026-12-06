@@ -502,6 +502,14 @@ export function mapLegacyAriErrorCode(legacy: string): AriErrorCode {
       return "CONFLICT";
     case "TIMEOUT":
       return "DEADLINE_EXCEEDED";
+    // #4711 — the Nigeria bank country saved but the payments step failed.
+    // Not retryable, and never "nothing was changed"; the owner sentence
+    // reaches the thread through the failure reply (ariFailureCopy.ts).
+    // The same when select_provider refused the caller: FORBIDDEN's sentence
+    // ("Nothing was changed") would be false, since the country did save.
+    case "NIGERIA_PAYMENTS_NOT_READY":
+    case "NIGERIA_PAYOUTS_NEED_OWNER":
+      return "PAYOUT_NOT_READY";
     case "TENANT_SCOPE_UNAVAILABLE":
     case "ROLE_CHECK_UNAVAILABLE":
     case "PAYOUT_CHECK_FAILED":

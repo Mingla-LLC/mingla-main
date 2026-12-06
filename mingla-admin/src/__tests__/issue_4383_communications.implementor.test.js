@@ -83,7 +83,7 @@ describe("C-1 the Communications menu group", () => {
     const group = NAV_GROUPS.find((g) => g.label === "Communications");
     assert.deepEqual(group.items.map((item) => [item.id, item.label, item.icon]), COMMUNICATIONS);
     // #4255 W4 took Notifications out of the menu (Messages is in the top bar): 33 + 7.
-    assert.equal(NAV_ITEMS.length, 42, "[TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
+    assert.equal(NAV_ITEMS.length, 43, "#4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
   });
 
   it("each screen is a page App draws, and its icon is registered", () => {

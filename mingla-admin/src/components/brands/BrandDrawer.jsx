@@ -418,7 +418,7 @@ export function BrandDrawer({ brandId, row: rowFromList, onClose, onChanged, onO
                           {waiting !== null && <span>· waiting {waiting} {waiting === 1 ? "day" : "days"}</span>}
                         </span>
                         {v.claim_status === "pending_review" && (
-                          <PageLink href="#/brands?tab=claims" onOpenSide={onOpenSide} hide className="text-xs font-medium text-[var(--color-brand-600)] underline-offset-2 hover:underline">
+                          <PageLink href="#/claims" onOpenSide={onOpenSide} hide className="text-xs font-medium text-[var(--color-brand-600)] underline-offset-2 hover:underline">
                             Review the claim
                           </PageLink>
                         )}

@@ -58,7 +58,7 @@ const MENU = [
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
   // #4383: what we tell hosts and explorers, each its own screen.
   ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "feature-guide:Feature guide"]], // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
-  ["Business", ["people:People", "brands:Brands", "business-offerings:Offerings"]],
+  ["Business", ["people:People", "brands:Brands", "claims:Venue claims", "business-offerings:Offerings"]], // #4711: + Venue claims
   ["Money", ["mingla-money:Mingla money", "business-payments:Payments", "business-orders:Orders", "business-money-ledger:Money ledger", "refund-operations:Refund operations", "subscriptions:Subscriptions", "pricing:Pricing and limits"]],
   ["Explorer app", ["placepool:Place pool"]],
   ["Growth", ["ad-engine:Ads"]],
@@ -79,7 +79,7 @@ const REDIRECTS = {
   "business-brands": ["brands", "brands"],
   "brand-sites": ["brands", "websites"],
   "business-venues": ["brands", "venues"],
-  claims: ["brands", "claims"],
+  // #4711: claims is its own page again (#/brands?tab=claims moves to it).
   "beta-leads": ["inbound", "beta"],
   "tool-leads": ["inbound", "tools"],
   leads: ["inbound", undefined], // #4452 A1.8: #/leads is the Leads list
@@ -119,7 +119,7 @@ describe("#4130 W0-1: the menu is the approved sidebar", () => {
     // #4255 W4: - Notifications (Messages is in the top bar).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(NAV_ITEMS.length, 42); // [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
+    assert.equal(NAV_ITEMS.length, 43); // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("Needs you, My agent and Guide are not menu entries; My agent and Guide keep their pages in the header", () => {
     const ids = NAV_ITEMS.map((i) => i.id);
@@ -313,7 +313,8 @@ describe("#4130 W0-7: the Work entry counts only your own waiting cards", () => 
   it("the badge sits on Work and reads cards, not drafts", () => {
     const sidebar = stripComments(read("components/layout/Sidebar.jsx"));
     // #4452 §7.2: + Brand groups' waiting count, from its own panel.
-    assert.ok(sidebar.includes('const waiting = item.id === "work-board" ? reviewCount.cards || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;'));
+    // #4711: + Venue claims' waiting count.
+    assert.ok(sidebar.includes('const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "work-board" ? reviewCount.cards || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;'));
     assert.equal(sidebar.includes('item.id === "drafts"'), false);
     const hook = stripComments(read("hooks/useReviewCount.js"));
     // #4270 (D20): the count is your own open cards due today or overdue.

@@ -47,6 +47,9 @@ export function toolErrorHttpStatus(code: string): number {
   if (
     [
       "PAYOUT_NOT_READY",
+      // #4711 — Nigeria saved; the payments step failed or was refused.
+      "NIGERIA_PAYMENTS_NOT_READY",
+      "NIGERIA_PAYOUTS_NEED_OWNER",
       "TAX_REGISTRATION_REQUIRED",
       "EVENT_CURRENCY_REQUIRED",
     ].includes(code)

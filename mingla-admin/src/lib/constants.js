@@ -186,6 +186,7 @@ export const NAV_GROUPS = [
     items: [
       { id: "people",                    label: "People",             icon: "Users" },
       { id: "brands",                    label: "Brands",             icon: "Building2" },
+      { id: "claims",                    label: "Venue claims",       icon: "MapPinCheck" }, // #4711: opens Brands > Venue claims
       { id: "business-offerings",        label: "Offerings",          icon: "CalendarDays" },
     ],
   },
