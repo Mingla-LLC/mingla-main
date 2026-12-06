@@ -281,6 +281,17 @@ language sql as $fn$
        where to_regprocedure(s) is not null))::text
 $fn$;
 
+-- The stand-in table's row count, or 'gone' when the table was dropped.
+create function pg_temp.g_rows() returns text
+language plpgsql as $fn$
+declare v bigint;
+begin
+  if to_regclass('public.team_drafts') is null then return 'gone'; end if;
+  execute 'select count(*) from public.team_drafts' into v;
+  return v::text;
+end;
+$fn$;
+
 create function pg_temp.g_standins(p_state text, p_created timestamptz) returns void
 language plpgsql as $fn$
 begin
@@ -324,7 +335,7 @@ select pg_temp.g_standins('waiting', timestamptz '2026-12-01 09:00+00');
 \ir ../20290105004794_issue_4794_drop_team_drafts.sql
 \set ON_ERROR_STOP on
 select pg_temp.g_check('G-1', 'a waiting draft aborts the migration: all eleven objects are still there', pg_temp.g_left(), '11');
-select pg_temp.g_check('G-1', 'and both rows are kept', (select count(*)::text from public.team_drafts), '2');
+select pg_temp.g_check('G-1', 'and both rows are kept', pg_temp.g_rows(), '2');
 select pg_temp.g_cleanup();
 
 -- G-2: a sent draft written one second after the export.
