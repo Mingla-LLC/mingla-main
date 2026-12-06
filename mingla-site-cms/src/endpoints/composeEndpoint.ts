@@ -18,7 +18,7 @@ import { storageCoverRenditionDeps } from "../lib/artifactBuilder";
 import { materializeSetupContent, parseStagedRows, type StagedSetupRow } from "../lib/setupContent";
 import { composeFormatSite, plannedKeysOf } from "../lib/composeFormat";
 import { inventoryAndSources, loadStudioRecords, parseSignedDesignPass, type SignedDesignPass } from "../lib/designPassInputs";
-import { pageAllDraft, sameMenu, writeComposition } from "../lib/designPassWrite";
+import { blockTypesOf, pageAllDraft, sameMenu, writeComposition } from "../lib/designPassWrite";
 import { isDesignKey, type DesignKey } from "../contracts/generated/designs.ts";
 import { emitCmsObservation } from "../lib/observability";
 
@@ -322,6 +322,8 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
           topLevel: !page.parent,
           blockCount: Array.isArray(page.blocks) ? page.blocks.length : 0,
           allDraft: pageAllDraft(page as unknown as AnyDoc),
+          // #4607 — which sections a kept page holds (Build adds the Mingla-sourced ones it lacks).
+          blockTypes: blockTypesOf(page as unknown as AnyDoc),
         })),
         currentWordmark: typeof navigationDoc?.wordmark === "string" ? navigationDoc.wordmark : null,
         // #4453 — "Rebuild my pages" builds again: a page whose every section
@@ -342,6 +344,8 @@ async function composeDraft(req: PayloadRequest): Promise<Response> {
             created: written.created,
             // #4453 — pages Build replaced (every section was still a Draft).
             replaced: written.replaced,
+            // #4607 — kept pages that gained a Mingla-sourced section (menu, reservation, rooms, availability).
+            added: written.added,
             composer: "v2",
             format: composed.format,
             left_out: composed.left_out_pages,

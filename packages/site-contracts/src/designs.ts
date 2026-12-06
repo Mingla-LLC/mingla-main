@@ -139,16 +139,18 @@ export type DesignChrome = {
  * #4575 — design options: a design may offer a small set of owner choices
  * that change how it draws without changing the design key or version (a
  * version bump would invalidate every published artifact of that design).
- * Only Grid offers any. Stored in the Site CMS settings group
+ * Grid offers its cover and photos; #4607 Maison offers compact type
+ * (`type: "compact"`: smaller display type, drawn by its options sheet).
+ * Stored in the Site CMS settings group
  * `design_options`; frozen into a published artifact as `design.options`
  * only when one changes the drawing (resolveDesignOptions).
  */
-export const DESIGN_OPTION_VALUES = { cover: ["full"], photos: ["colour", "mono"] } as const;
+export const DESIGN_OPTION_VALUES = { cover: ["full"], photos: ["colour", "mono"], type: ["compact"] } as const;
 export type DesignOptionKey = keyof typeof DESIGN_OPTION_VALUES;
 /** What an owner stores (Studio's group may hold nulls = not set). */
-export type DesignOptions = { cover?: "full" | null; photos?: "colour" | "mono" | null };
+export type DesignOptions = { cover?: "full" | null; photos?: "colour" | "mono" | null; type?: "compact" | null };
 /** What a published artifact carries: only what changes the drawing; never empty. */
-export type ResolvedDesignOptions = { cover?: "full"; photos?: "colour" };
+export type ResolvedDesignOptions = { cover?: "full"; photos?: "colour"; type?: "compact" };
 
 /**
  * #4453 §3.3 — the shared block library: every layout the runtime draws once
@@ -985,6 +987,8 @@ export const MAISON: DesignDefinition = {
   image: { filter: "soft", treatment: "Soft, slightly desaturated natural light; large square-cut frames that open slowly from the centre" },
   chrome: { header: ["center", "glass", "pill"], footer: ["giant", "columns"] },
   picks: MAISON_PICKS,
+  // #4607 — compact type: smaller display type (drawn by public/designs/maison/options-1.css).
+  options: ["type"],
 };
 
 /* ---------------- #4453 6b — Journal, Grid, Terra ---------------- */
@@ -1858,7 +1862,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * #4575 — a stored `design_options` value: null/undefined, or a plain object
- * with only `cover` and `photos`, each null/undefined or one of its values.
+ * with only `cover`, `photos` and (#4607) `type`, each null/undefined or one
+ * of its values.
  * Throws `DESIGN_OPTIONS_INVALID:<key>` (`:design_options` for a non-object).
  */
 export function assertDesignOptions(value: unknown): asserts value is DesignOptions {
@@ -1893,7 +1898,9 @@ export function resolveDesignOptions(design: DesignDefinition, stored: unknown):
     if (stored?.photos === "colour") resolved.photos = "colour";
     else if (stored?.photos !== "mono" && resolved.cover === "full") resolved.photos = "colour";
   }
-  return resolved.cover || resolved.photos ? resolved : null;
+  // #4607 — compact type; Standard (unset) is the design's own sizes.
+  if (offered.includes("type") && stored?.type === "compact") resolved.type = "compact";
+  return resolved.cover || resolved.photos || resolved.type ? resolved : null;
 }
 
 /**
@@ -1923,13 +1930,16 @@ export function defaultVariant(design: DesignDefinition, type: BlockType): strin
 /**
  * Switching design keeps every block's content; each block's variant becomes
  * the new design's default for that type unless the new design also draws the
- * old variant.
+ * old variant. #4607 — null when the new design draws no layout for the type
+ * at all (Rooms on any design but Speakeasy; Atelier's booking blocks): the
+ * block is left out of what is published, and its content stays in Studio.
  */
 export function variantAfterDesignSwitch(
   to: DesignDefinition,
   type: BlockType,
   current: string | null | undefined,
-): string {
-  const offered = to.variants[type];
+): string | null {
+  const offered = to.variants[type] ?? [];
+  if (offered.length === 0) return null;
   return current && offered.includes(current) ? current : offered[0]!;
 }

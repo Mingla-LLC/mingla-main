@@ -43,6 +43,7 @@ import {
 } from "../contracts/generated/formats.ts";
 import { sectionEligibility, type ContentInventory, type SectionReason } from "../contracts/generated/sectionSources.ts";
 import { DEFAULT_SITE_ROUTES } from "../contracts/generated/routes.ts";
+import { MAX_BLOCKS_PER_PAGE } from "../contracts/generated/limits.ts";
 import { compositionHeader, compositionVariant, DESIGNS, HERO_LAYOUTS_WITH_FACTS, HERO_LAYOUTS_WITH_SLIDES, type DesignKey } from "../contracts/generated/designs.ts";
 import { BOOKING_BLOCK_NEW_TYPES, isBlockType } from "../contracts/generated/blocks.ts";
 import { mainActionPage, tickerPhrases, type FaqItem, type ProcessStep, type QuickFacts, type ValuePoint } from "../contracts/generated/sitePlan.ts";
@@ -114,6 +115,13 @@ export type ComposeV2Result = {
   replace: Array<{ id: string; page: ComposeV2Page }>;
   /** Home, when it exists but is still empty from setup. */
   fillHome: ComposeV2Page | null;
+  /**
+   * #4607 — kept pages (the owner reviewed or edited a section) that gain the
+   * Mingla-sourced sections this composition now places on them and they lack
+   * (menu, reservation, rooms, availability). Additive only: every stored
+   * block stays as it is; the new ones go in after the page's opening block.
+   */
+  addTo: Array<{ id: string; page: ComposeV2Page; blocks: ComposedBlock[] }>;
   menu: { items: Array<{ key: string; label: string; slug: string }>; more: Array<{ key: string; label: string; slug: string }> };
   header_cta: { label: string; slug: string } | null;
   header_variant: string | null;
@@ -133,7 +141,7 @@ export type ComposeV2Input = {
   design: DesignKey;
   inventory: ContentInventory;
   sources: ComposeV2Sources;
-  existing: ReadonlyArray<ComposeExistingPage & { allDraft?: boolean }>;
+  existing: ReadonlyArray<ComposeExistingPage & { allDraft?: boolean; blockTypes?: readonly string[] }>;
   currentWordmark: string | null;
   /** Ari's design pass and Build ("Rebuild my pages") replace pages still entirely Draft (or empty). */
   replaceDrafts?: boolean;
@@ -580,6 +588,14 @@ function toPage(entry: FormatPage, blocks: ComposedBlock[], listing: boolean): C
 /** #4453 — the empty state of a ticked offering's page with nothing listed yet (fits trips, events and menus alike). */
 const WAITING_HEADING = "Be the first to hear";
 
+/**
+ * #4607 — the sections whose content comes from Mingla's own records. Build
+ * adds one of these to a kept page that lacks it once Mingla has the content
+ * (a menu published after the first build, a venue counted later), because a
+ * kept page is otherwise never composed again.
+ */
+export const MINGLA_SOURCED_SECTIONS: readonly string[] = ["menu_board", "menu_preview", "venue_reservation", "venue_spaces", "availability"];
+
 /** #4453 — the Contact page composed into an owner's existing, still-empty Contact. */
 const CONTACT_PAGE: FormatPage = {
   key: "contact",
@@ -716,12 +732,24 @@ export function composeFormatSite(input: ComposeV2Input): ComposeV2Result | null
   const topLevel = new Map(input.existing.filter((page) => page.topLevel).map((page) => [page.slug, page]));
   const create: ComposeV2Page[] = [];
   const replace: Array<{ id: string; page: ComposeV2Page }> = [];
+  const addTo: Array<{ id: string; page: ComposeV2Page; blocks: ComposedBlock[] }> = [];
   let fillHome: ComposeV2Page | null = null;
   for (const page of pages) {
     const found = topLevel.get(page.slug);
     if (!found) create.push(page);
     else if (found.blockCount === 0 && page.key === "home") fillHome = page;
     else if (input.replaceDrafts === true && (found.blockCount === 0 || found.allDraft === true)) replace.push({ id: found.id, page });
+    else if (input.replaceDrafts === true && Array.isArray(found.blockTypes)) {
+      // #4607 — a kept page gains the Mingla-sourced sections it lacks (each type once); nothing on it changes.
+      const have = new Set(found.blockTypes);
+      const missing: ComposedBlock[] = [];
+      for (const block of page.blocks) {
+        if (!MINGLA_SOURCED_SECTIONS.includes(block.blockType) || have.has(block.blockType)) continue;
+        have.add(block.blockType);
+        missing.push(block);
+      }
+      if (missing.length && found.blockCount + missing.length <= MAX_BLOCKS_PER_PAGE) addTo.push({ id: found.id, page, blocks: missing });
+    }
   }
 
   // ── Menu: primary pages in order, secondary listings, then About / Contact / FAQ last ──
@@ -760,6 +788,7 @@ export function composeFormatSite(input: ComposeV2Input): ComposeV2Result | null
     create,
     replace,
     fillHome,
+    addTo,
     menu,
     header_cta: bookingPage ? { label: action.short, slug: bookingPage.slug } : null,
     header_variant: header,

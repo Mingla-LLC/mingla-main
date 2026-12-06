@@ -134,6 +134,7 @@ export function GalleryPage({ design, blocks, artifact, page, live, forms, entry
       data-mg-look="gallery"
       data-mg-cover={artifact.design.options?.cover}
       data-mg-photos={artifact.design.options?.photos}
+      data-mg-type={artifact.design.options?.type}
       data-motion={motion["data-motion"]}
       data-mg-profile={motion["data-mg-profile"]}
       style={motion.style}

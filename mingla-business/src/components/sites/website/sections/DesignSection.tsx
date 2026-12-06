@@ -702,10 +702,11 @@ function FontPicker({ slot, current, onPick }: { slot: OwnerFontSlot; current: s
 }
 
 /**
- * #4575 — the design's own options (only Grid offers any): the top of every
- * page (the index sheet or a full-screen photo) and the photos (as designed,
- * full colour, or black and white). "Index sheet" and "As designed" store
- * nothing, so a site that never picks one publishes exactly as before.
+ * #4575 — the design's own options: Grid's top of every page (the index
+ * sheet or a full-screen photo) and its photos (as designed, full colour, or
+ * black and white); #4607 Maison's type size (Standard or Compact).
+ * "Index sheet", "As designed" and "Standard" store nothing, so a site that
+ * never picks one publishes exactly as before.
  */
 export function DesignOptionsCard({ design, options, onOptions, disabled }: {
   design: DesignDefinition;
@@ -722,7 +723,7 @@ export function DesignOptionsCard({ design, options, onOptions, disabled }: {
   };
   return (
     <Card testID="design-options">
-      <CardTitle>Grid options</CardTitle>
+      <CardTitle>{`${design.label} options`}</CardTitle>
       {design.options.includes("cover") ? (
         <View style={styles.shapeRow}>
           <Text style={styles.fieldLabel}>Top of the page</Text>
@@ -749,7 +750,25 @@ export function DesignOptionsCard({ design, options, onOptions, disabled }: {
           />
         </View>
       ) : null}
-      <Text style={styles.help}>Full-screen photo opens every page on its top photo across the whole screen, with a black menu bar and the grid drawn over your photos. As designed means full colour with the full-screen photo, black and white without it.</Text>
+      {design.options.includes("type") ? (
+        <View style={styles.shapeRow}>
+          <Text style={styles.fieldLabel}>Type size</Text>
+          <Segmented
+            label="Type size"
+            options={[{ value: "standard", label: "Standard" }, { value: "compact", label: "Compact" }]}
+            value={options.type ?? "standard"}
+            onChange={(value) => pick("type", value, "standard")}
+            disabled={disabled}
+            testIDPrefix="option-type"
+          />
+        </View>
+      ) : null}
+      {design.options.includes("cover") || design.options.includes("photos") ? (
+        <Text style={styles.help}>Full-screen photo opens every page on its top photo across the whole screen, with a black menu bar and the grid drawn over your photos. As designed means full colour with the full-screen photo, black and white without it.</Text>
+      ) : null}
+      {design.options.includes("type") ? (
+        <Text style={styles.help}>Compact makes the big headlines, section titles and story text smaller, so more of each page fits on the screen.</Text>
+      ) : null}
     </Card>
   );
 }

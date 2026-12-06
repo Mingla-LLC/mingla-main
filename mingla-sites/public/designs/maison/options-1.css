@@ -1,0 +1,25 @@
+/*
+ * #4607 — the "maison" design's options, version 1: compact type
+ * (`design.options.type = "compact"`). Maison's display type is drawn very
+ * large (1.css: the headline up to 122px, section titles up to 68px, the
+ * story paragraph up to 44px); compact brings each down so more of a page
+ * fits on the screen, and never makes a phone's type larger than Standard.
+ *
+ *              1440px wide        390px wide (phone)
+ *   headline   104 -> 63          42 -> 36
+ *   section    63  -> 40          34 -> 28
+ *   story      42  -> 27          26 -> 21
+ *
+ * Linked after maison/1.css ONLY when the artifact carries `design.options`
+ * (a Maison site without options links exactly what it did before). Every
+ * rule is gated on its option attribute on the page scope (`data-mg-type`),
+ * so it can never change a page that did not ask for it
+ * (I-SITES-DESIGN-OPTIONS-GATED). It only sets Maison's own size variables,
+ * which the shared library and 1.css read.
+ * Immutable: a change is options-2.css.
+ */
+[data-design="maison"] .mg-page[data-mg-type="compact"] {
+  --mg-h1-size: clamp(36px, 4.4vw, 64px);
+  --mg-h2-size: clamp(28px, 2.75vw, 40px);
+  --mg-man-size: clamp(21px, 1.9vw, 28px);
+}

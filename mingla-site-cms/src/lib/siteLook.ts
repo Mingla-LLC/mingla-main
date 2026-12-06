@@ -10,7 +10,7 @@ import {
   type OwnerTokenOverrides,
 } from "../contracts/generated/tokens.ts";
 import { findCatalogFont } from "../contracts/generated/fontCatalog.ts";
-import { assertDesignOptions, type DesignOptions } from "../contracts/generated/designs.ts";
+import { assertDesignOptions, designFor, type DesignOptions } from "../contracts/generated/designs.ts";
 
 /*
  * #2829 AD-2 — a site's look as Studio stores it: the design, the owner's
@@ -94,6 +94,27 @@ export function validateDesignOptionsField(value: unknown): true | string {
   } catch {
     return "That design option is not valid.";
   }
+}
+
+/**
+ * #4607 — the option keys every Host app since #4575 knows (`cover`, `photos`).
+ * A Host built before a newer key exists refuses the whole group when it sees
+ * an unknown key, even a null one (base `assertDesignOptions`), and then reads
+ * every option as unset: a Grid site would show its cover and photos as off,
+ * and changing one would clear the other. So a newer key leaves Studio only
+ * when it is set AND the site's design offers it.
+ */
+const FIRST_DESIGN_OPTION_KEYS: readonly string[] = ["cover", "photos"];
+
+/** #4607 — the site-settings document as Studio answers it to Core and the Host app (see FIRST_DESIGN_OPTION_KEYS). */
+export function settingsForResponse<T extends object | null | undefined>(settings: T): T {
+  if (!settings || typeof settings !== "object") return settings;
+  const stored = (settings as Record<string, unknown>).design_options;
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return settings;
+  const offered: readonly string[] = designFor((settings as Record<string, unknown>).design)?.options ?? [];
+  const kept = Object.fromEntries(Object.entries(stored as Record<string, unknown>).filter(([key, value]) =>
+    FIRST_DESIGN_OPTION_KEYS.includes(key) || (value !== null && value !== undefined && offered.includes(key))));
+  return { ...settings, design_options: kept };
 }
 
 /** #4575 — the stored `design_options` group, or null when none is stored. */
