@@ -23,24 +23,29 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { CountAwareGallery, type CountAwareGalleryItem } from "./CountAwareGallery";
+import { Clock, MessageCircle } from "./LucideIcons";
+import { StaticMapImage } from "./StaticMapFrame";
 import { offeringSurfaceStyles, type ThemePalette } from "./themePalette";
 import type { ExperienceOfferingStop } from "./experienceOfferingTypes";
 import { experienceStopOffsetLabel } from "./experienceR3";
 import { accentFill } from "./themeAccentStyle";
+import {
+  EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK,
+  EXPERIENCE_HOST_SENDS_MEETING_POINT,
+  experienceStopGuestLines,
+  stopLabelForIndex,
+} from "./experienceStopAddress";
 
-/** START HERE / THEN / END WITH from index + count (single owner). */
-export function stopLabelForIndex(index: number, total: number): string {
-  if (index === 0) return "START HERE";
-  if (index === total - 1 && total > 1) return "END WITH";
-  return "THEN";
-}
+/** START HERE / THEN / END WITH from index + count (single owner: experienceStopAddress). */
+export { stopLabelForIndex };
 
 /**
  * issue #3281 Round 1 — copy when a stop's street address is withheld.
  * Same sentence family as events ("Address shared after you get tickets").
+ * issue #3281 3d — the words now live in experienceStopAddress (one owner);
+ * re-exported here for existing importers.
  */
-export const EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK =
-  "Address shared after you book";
+export { EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK };
 
 export interface StopSpineProps {
   stops: ExperienceOfferingStop[];
@@ -55,8 +60,18 @@ export interface StopSpineProps {
    * pill.
    */
   formatStopTime: (startTime: string | null) => string | null;
+  /**
+   * issue #3281 3d — the static map URL for one stop's small map tile, or null
+   * for no tile. The spine asks only for a stop whose setting is "Show address"
+   * (exact pin allowed) and that has coordinates: never for a withheld stop.
+   * Omitted → no tiles.
+   */
+  stopMapUrl?: (stop: ExperienceOfferingStop) => string | null;
   testID?: string;
 }
+
+/** issue #3281 3d — the tile's height (design: 96 px, inside the stop card). */
+export const STOP_MAP_TILE_HEIGHT = 96;
 
 export const StopSpine: React.FC<StopSpineProps> = ({
   stops,
@@ -65,6 +80,7 @@ export const StopSpine: React.FC<StopSpineProps> = ({
   fontFamily,
   variant,
   formatStopTime,
+  stopMapUrl,
   testID,
 }) => {
   if (stops.length === 0) return null;
@@ -86,6 +102,15 @@ export const StopSpine: React.FC<StopSpineProps> = ({
         // guest sees, not the stored stop_order (which can start at 1 or skip
         // after a stop is removed, so the first stop read "2").
         const position = idx + 1;
+        const guest = experienceStopGuestLines(stop);
+        // issue #3281 3d — a small map for EVERY "Show address" stop; a
+        // withheld stop (exactPin false) never asks for one.
+        const tileUrl =
+          stopMapUrl !== undefined && guest.exactPin && stop.lat !== null && stop.lng !== null
+            ? stopMapUrl(stop)
+            : null;
+        const NoticeIcon =
+          guest.notice === EXPERIENCE_HOST_SENDS_MEETING_POINT ? MessageCircle : Clock;
         return (
           <View key={stop.id} style={styles.stop}>
             <View style={[styles.stopDot, accentFill(palette)]}>
@@ -105,19 +130,46 @@ export const StopSpine: React.FC<StopSpineProps> = ({
                   {stop.placeName}
                 </Text>
               ) : null}
-              {stop.address !== null && stop.address.trim().length > 0 ? (
+              {/* issue #3281 3d — the guest's pre-booking lines follow the
+                  stop's own setting: street (Show address), or the area and
+                  the approved sentence (Share after booking / I'll send it).
+                  No area known → the sentence alone (never invented). */}
+              {guest.street !== null ? (
                 <Text style={[styles.stopAddr, surface.tertiaryText]} numberOfLines={2}>
-                  {stop.address}
+                  {guest.street}
                 </Text>
-              ) : (
-                <Text style={[styles.stopAddr, surface.tertiaryText]} numberOfLines={2}>
-                  {EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK}
+              ) : null}
+              {guest.area !== null ? (
+                <Text style={[styles.stopAddr, surface.tertiaryText]} numberOfLines={1}>
+                  {guest.area}
                 </Text>
-              )}
+              ) : null}
+              {guest.notice !== null ? (
+                <View style={styles.noticeRow}>
+                  <View style={styles.noticeIcon} testID={`stop-spine-notice-icon-${position}`}>
+                    <NoticeIcon size={12} color={palette.tertiaryText} />
+                  </View>
+                  <Text
+                    style={[styles.stopAddr, styles.noticeText, surface.tertiaryText]}
+                    numberOfLines={2}
+                    testID={`stop-spine-notice-${position}`}
+                  >
+                    {guest.notice}
+                  </Text>
+                </View>
+              ) : null}
               {stop.description !== null && stop.description.trim().length > 0 ? (
                 <Text style={[styles.stopBlurb, surface.secondaryText]}>
                   {stop.description}
                 </Text>
+              ) : null}
+              {tileUrl !== null ? (
+                <StaticMapImage
+                  uri={tileUrl}
+                  style={[styles.stopMap, { backgroundColor: palette.accentWash }]}
+                  accessibilityLabel={`Map of ${stop.placeName ?? `stop ${position}`}`}
+                  testID={`stop-spine-map-${position}`}
+                />
               ) : null}
               {media.length > 0 ? (
                 <View style={styles.stopGallery}>
@@ -169,6 +221,10 @@ const styles = StyleSheet.create({
   stopTitle: { fontSize: 15, fontWeight: "800", marginTop: 4 },
   stopAddr: { fontSize: 12, lineHeight: 17, marginTop: 3 },
   stopBlurb: { fontSize: 13, lineHeight: 20, marginTop: 8 },
+  noticeRow: { flexDirection: "row", alignItems: "flex-start", gap: 5, marginTop: 3 },
+  noticeIcon: { marginTop: 2 },
+  noticeText: { marginTop: 0, flexShrink: 1 },
+  stopMap: { marginTop: 10, height: STOP_MAP_TILE_HEIGHT, borderRadius: 10 },
   stopGallery: { marginTop: 12 },
 });
 

@@ -43,6 +43,7 @@ import {
   VenuePurchaseDetail,
 } from "../../../src/components/purchases/VenuePurchaseDetail";
 import { TripBalanceCard } from "../../../src/components/purchases/TripBalanceCard";
+import { ExperienceStopsCard } from "../../../src/components/purchases/ExperienceStopsCard";
 import { SendTicketSheet } from "../../../src/components/purchases/SendTicketSheet";
 import RsvpPassSheet from "../../../src/components/activity/RsvpPassSheet";
 import { GuestPackCard } from "../../../src/components/purchases/GuestPackCard";
@@ -811,6 +812,7 @@ export default function PurchaseDetailRoute(): React.ReactElement {
             onOpenChat={handleOpenSharedChat}
             onOpenEventPage={handleOpenSharedEventPage}
             qrSize={ticketQrSize}
+            userId={userId}
           />
         ) : (
           <>
@@ -828,7 +830,35 @@ export default function PurchaseDetailRoute(): React.ReactElement {
               <PurchaseShareNote kind={item.kind} variant="owner" />
             ) : null}
 
-            {order?.isOnline ? (
+            {/* issue #3281 3d/3e — an experience ticket shows its stops: the
+                street + Open in maps, or the host's meeting point (or a way
+                to reach the host). Live bookings only. */}
+            {order !== null &&
+            order.eventType === "experience" &&
+            typeof order.stopsOrderId === "string" &&
+            order.stopsOrderId.length > 0 &&
+            order.cancelledAt === null &&
+            (order.paymentStatus === "paid" ||
+              order.paymentStatus === "partial_refund") &&
+            userId !== null ? (
+              <ExperienceStopsCard
+                userId={userId}
+                orderId={order.stopsOrderId}
+                eventId={order.eventId}
+                brandId={order.brandId}
+                brandSlug={order.brandSlug ?? null}
+                brandName={order.brandName}
+                experienceTitle={item.title}
+                timezone={order.timezone}
+                bookingLine={[
+                  item.title,
+                  formatTicketTimeLine(item.startsAt, item.timezone, null),
+                  order.stopsOrderId.slice(0, 8).toUpperCase(),
+                ]
+                  .filter((part): part is string => typeof part === "string" && part.length > 0)
+                  .join(" · ")}
+              />
+            ) : order?.isOnline ? (
               <View style={styles.venueBlock}>
                 <Text style={styles.venueText}>{t("ticket.onlineEvent")}</Text>
                 {order.onlineUrl ? (
