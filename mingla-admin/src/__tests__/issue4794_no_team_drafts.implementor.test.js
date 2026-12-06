@@ -126,6 +126,38 @@ describe("#4794 SC-3 / SC-4: no draft tile, chip, pill or count", () => {
   });
 });
 
+// Copy that still promises team drafts (P1-1 of the #4794 test pass): a verb
+// that saves or writes a draft for the person, or a saved draft as proof.
+// Narrow on purpose: email, ad, event, site and form drafts never match.
+export const DRAFT_PROMISE = /\b(?:writes?|saves?|saved|keeps?)\b[^.\n"`]{0,40}\bdrafts?\b[^.\n"`]{0,30}\b(?:for you|to review|for (?:your|their) review)\b|\bas a draft for you\b|\bdrafts? for you\b|\bsaved draft\b[^.\n"`]{0,40}\bchecked by Mingla\b/i;
+
+describe("#4794 P1-1: no Admin copy promises a team draft", () => {
+  it("the pattern catches the three retired lines and nothing like them that is unrelated", () => {
+    for (const bad of [
+      "It can read and update your pipelines, log what happened, and write drafts for you to review. It never sends.",
+      "It may log only a cold first message. It writes every follow-up or answer as a draft for you.",
+      "With at least one line of proof. A saved draft or a changed record is checked by Mingla; anything else shows.",
+    ]) assert.ok(DRAFT_PROMISE.test(bad), bad);
+    for (const fine of [
+      "Your saved draft is now shared",
+      "Website designed as a draft to review",
+      "A saved draft there is an edit of the coded page.",
+      "Draft kept · not saved yet",
+      "Save the event as a draft",
+      "It shows you any message in the chat, and you send it.",
+    ]) assert.equal(DRAFT_PROMISE.test(fine), false, fine);
+  });
+  it("no source file under src (tests aside) says it", () => {
+    const hits = [];
+    for (const file of sourceFiles(SRC)) {
+      fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+        if (DRAFT_PROMISE.test(line)) hits.push(`${path.relative(SRC, file)}:${i + 1}: ${line.trim().slice(0, 120)}`);
+      });
+    }
+    assert.deepEqual(hits, []);
+  });
+});
+
 describe("#4794 rule 8: the queues only the Drafts page drew are deleted", () => {
   it("ReviewQueue is gone and WordingQueue.jsx keeps only the card the work card draws", () => {
     assert.equal(fs.existsSync(path.join(SRC, "components/ops/ReviewQueue.jsx")), false);

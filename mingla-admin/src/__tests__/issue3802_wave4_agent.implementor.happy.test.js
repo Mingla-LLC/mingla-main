@@ -320,13 +320,14 @@ describe("#3802 A-4: what it can do is what the connector offers", () => {
     assert.equal(AGENT_NOT_YET.length, 2);
     assert.ok(AGENT_NOT_YET.some((l) => /in the browser or on your phone/.test(l)));
     assert.ok(AGENT_NOT_YET.some((l) => /^Undo a move, add beta leads to Hosts, and set targets: do these in Mingla Admin for now\.$/.test(l)));
-    assert.ok(AGENT_GUARDRAILS.includes("It may log only a cold first message. It writes every follow-up or answer as a draft for you."));
+    // [TEST-MOD #4794] C-2: drafts are shown in chat; a follow-up is logged only after a confirmed send.
+    assert.ok(AGENT_GUARDRAILS.includes("It shows you any message in the chat, and you send it. It logs a follow-up or answer only after you confirm it was sent."));
     assert.ok(AGENT_GUARDRAILS.includes("It cannot message a record marked Do not contact or Warm intro only, and it cannot lift that mark."));
     assert.ok(AGENT_GUARDRAILS.includes("It never sends an email, DM or WhatsApp for you."));
     assert.ok(AGENT_GUARDRAILS.includes("It cannot delete, manage keys or manage the team."));
     assert.equal(AGENT_GUARDRAILS.length, 7);
     assert.ok(PAGE.includes("It can read and"));
-    assert.ok(/write drafts for you to review\. It never sends\./.test(PAGE));
+    assert.ok(/It shows you any message in the chat; you send it\. It never sends\./.test(PAGE)); // [TEST-MOD #4794]
   });
 });
 
