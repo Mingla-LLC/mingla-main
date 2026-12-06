@@ -32,7 +32,6 @@ const SUCCESS_LINES = {
   check_contactable: "Checked who is contactable",
   list_beta_leads: "Read beta leads",
   team_summary: "Checked the team numbers",
-  list_drafts: "Read your drafts",
   list_content: "Read the content calendar",
 };
 
@@ -76,16 +75,11 @@ function successLine(call) {
   if (tool === "log_activity") return counted("Logged", countFor(call, "logged"), "activity item", "activity items");
   if (tool === "record_reply") return counted("Recorded", countFor(call, "logged"), "reply", "replies");
   if (tool === "log_emails") return counted("Logged", countFor(call, "logged"), "email");
-  if (tool === "save_drafts") return counted("Wrote", countFor(call, "saved"), "draft");
-  if (tool === "withdraw_drafts") return counted("Withdrew", countFor(call, "discarded"), "draft");
   if (tool === "add_content") return counted("Added", countFor(call, "created"), "content card");
   if (tool === "update_content") return counted("Updated", countFor(call, "updated"), "content card");
   if (tool === "assign_content") return counted("Updated owners on", countFor(call, "updated"), "content card");
   if (tool === "comment_content") return counted("Commented on", countFor(call, "commented"), "content card");
   if (tool === "move_content") return counted("Moved", countFor(call, "moved"), "content card");
-  if (tool === "update_draft") {
-    return (summaryCount(call?.summary, "updated") || 0) > 0 ? "Updated a draft" : "Checked a draft; no change was needed";
-  }
   if (tool === "upsert_record") {
     const created = summaryCount(call?.summary, "created") || 0;
     const logged = summaryCount(call?.summary, "logged") || 0;
@@ -108,8 +102,6 @@ function failureLine(outcome) {
   if (token === "not_found") return "Was refused: that item is no longer available";
   if (token === "do_not_contact") return "Was refused: contact rule says do not contact";
   if (token === "warm_intro_only") return "Was refused: a warm introduction is required";
-  if (token === "draft_edited") return "Was refused: you already edited that draft";
-  if (token === "too_many_drafts") return "Was refused: three drafts are already waiting for that card";
   if (token === "server_error" || token === "try_again") return "Agent request failed";
   if (token.startsWith("request_key") || token === "replayed_request") {
     return "Was refused: the request could not be safely repeated";

@@ -103,25 +103,21 @@ describe("#4423 P2-1: Messages keeps its numbers on a failed read and says they 
 });
 
 describe("#4423 P2-1 / P3-1: the hooks use the shared rules and the screens show them", () => {
-  it("4 useOpsPoll, useDraftCounts and useMessages keep data on failure and read again after the pause", () => {
+  it("4 useOpsPoll and useMessages keep data on failure and read again after the pause", () => {
+    // [TEST-MOD #4794] useDraftCounts.js is deleted (team drafts retired).
     const ops = read("hooks/useOpsWork.js");
     assert.match(ops, /setState\(\(prev\) => stateAfterFailure\(prev, \{ key, error, quiet, paused \}\)\);/);
     assert.match(ops, /whenCeilingLifts\(/);
     assert.match(ops, /paused: current \? !!state\.paused : false,/);
-    const drafts = read("hooks/useDraftCounts.js");
-    assert.match(drafts, /stateAfterFailure\(prev, \{ key, error, quiet, paused \}\)/);
-    assert.match(drafts, /whenCeilingLifts\(/);
-    assert.equal(/setState\(\{ key, data: null, error, loaded: true \}\)/.test(drafts), false, "a failed Try again never blanks the counts");
     const msgs = read("hooks/useMessages.js");
     assert.match(msgs, /emit\(messagesAfterRefresh\(state, \{/);
     assert.match(msgs, /whenCeilingLifts\(/);
     assert.match(msgs, /paused: !!current\.paused,/);
   });
-  it("5 Messages (the page), Home's draft counts and the board show the notice with Try again", () => {
+  it("5 Messages (the page) and the board show the notice with Try again", () => {
+    // [TEST-MOD #4794] Home's draft counts (and their notice) are retired.
     const body = read("components/messages/MessagesBody.jsx");
     assert.match(body, /\{messages\.stale && \(\s*<div data-messages-stale=""[\s\S]*?title="Messages may be out of date"[\s\S]*?onClick=\{\(\) => messages\.refetch\(\)\}>Try again<\/Button>[\s\S]*?\{messages\.paused \? STALE_PAUSED_WORDS : null\}/);
-    const home = read("pages/RoleHomePage.jsx");
-    assert.match(home, /\{!error && draftCounts\.stale && \(\s*<AlertCard variant="warning" title="Draft counts may be out of date"[\s\S]*?onClick=\{\(\) => draftCounts\.refetch\(\)\}>Try again<\/Button>[\s\S]*?\{draftCounts\.paused \? STALE_PAUSED_WORDS : null\}/);
     const board = read("pages/WorkBoardPage.jsx");
     assert.match(board, /\{list\.stale && <AlertCard variant="warning" title="The board may be out of date"[^\n]*>\{list\.paused \? STALE_PAUSED_WORDS : null\}<\/AlertCard>\}/);
     // MessagesBody is the one body of the full page (#4517: the panel is gone).

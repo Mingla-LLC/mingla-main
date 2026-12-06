@@ -157,7 +157,7 @@ Deno.test("#3980 W3 the Team dashboard and My day show the new panels and keep w
   assertMatch(team, /const summary = useCrmSummary\("team"\);/);
   const home = read("pages/RoleHomePage.jsx");
   assertMatch(home, /<AgentPromptStrip routine="my_plate" \/>\s*<MyCardsPanels \/>/);
-  assertMatch(home, /label="Drafts waiting"/);
+  assertNotMatch(home, /label="Drafts waiting"/); // [TEST-MOD #4794] the Drafts waiting tile is retired
   const panels = read("components/ops/TeamOpsPanels.jsx");
   for (const words of ["Runway", "Open calendar", "Turn next steps into cards", "Preview"]) {
     assert(panels.includes(words), words);

@@ -130,12 +130,9 @@ Deno.test("#3980 rework: Done means shows its whole text", () => {
 });
 
 Deno.test("#3980 rework: the To review header counts what the menu badge counts", () => {
-  const page = code("pages/DraftsPage.jsx");
-  assertMatch(page, /const reviewCount = useReviewCount\(\);/);
-  assertMatch(page, /const totalWaiting = reviewCount\.total;/);
-  assertMatch(page, /announceReviewChange\(\)/);
+  // [TEST-MOD #4794] the Drafts page is deleted; the count is the cards waiting for a person and the wording cards.
   const hook = code("hooks/useReviewCount.js");
-  assertMatch(hook, /total: waiting \+ needsPerson/);
+  assertMatch(hook, /total: needsPerson \+ wording,/);
   assertMatch(hook, /window\.addEventListener\(REVIEW_CHANGED, refresh\)/);
   // #4130: Needs you left the menu; Work carries the count of your own waiting cards.
   assertMatch(code("components/layout/Sidebar.jsx"), /item\.id === "work-board" \? reviewCount\.cards/);

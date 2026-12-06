@@ -57,12 +57,8 @@ const NEW_TOOLS = [
   // #4571 W6b: email an agent read with its own Gmail access.
   "log_emails",
 ];
-const DRAFT_TOOLS = [
-  "save_drafts",
-  "update_draft",
-  "list_drafts",
-  "withdraw_drafts",
-];
+// [TEST-MOD #4794] the four draft tools (save_drafts, update_draft,
+// list_drafts, withdraw_drafts) are retired: agents show drafts in chat.
 const CONTENT_TOOLS = [
   "list_content",
   "add_content",
@@ -73,9 +69,6 @@ const CONTENT_TOOLS = [
 ];
 const WRITES = [
   ...NEW_TOOLS.slice(1),
-  "save_drafts",
-  "update_draft",
-  "withdraw_drafts",
   ...CONTENT_TOOLS.slice(1),
 ];
 
@@ -95,7 +88,7 @@ function accepted(name: string, args: unknown): Record<string, unknown> {
   return r.args;
 }
 
-Deno.test("#3802 W-1: twenty-six tools, each group together, each saying what it is", () => {
+Deno.test("#3802 W-1: twenty-three tools, each group together, each saying what it is", () => {
   assertEquals(TEAM_AGENT_TOOLS.map((t) => t.name), [
     "get_started",
     "my_day",
@@ -107,21 +100,20 @@ Deno.test("#3802 W-1: twenty-six tools, each group together, each saying what it
     "list_beta_leads",
     "team_summary",
     ...NEW_TOOLS.slice(1),
-    ...DRAFT_TOOLS,
     ...CONTENT_TOOLS,
   ]);
-  // [TEST-MOD-APPROVED #3802] Four approved draft tools extend the catalog.
-  // #4571 W6b: log_emails makes 27.
-  assertEquals(TEAM_AGENT_TOOLS.length, 27);
+  // [TEST-MOD-APPROVED #3802] Four approved draft tools extended the catalog.
+  // #4571 W6b: log_emails made 27. [TEST-MOD #4794] the draft tools retire: 23.
+  assertEquals(TEAM_AGENT_TOOLS.length, 23);
   assertEquals(
     TEAM_AGENT_TOOLS.filter((t) => t.writes).map((t) => t.name),
     WRITES,
   );
-  assertEquals(toolsForRole("growth").length, 26);
+  assertEquals(toolsForRole("growth").length, 22);
   // #4255 (D3): a Founding partner holds a full-admin seat, so it is offered the admin tool too.
-  assertEquals(toolsForRole("partner").length, 27);
-  assertEquals(toolsForRole("admin").length, 27);
-  assertEquals(toolsForRole("owner").length, 27);
+  assertEquals(toolsForRole("partner").length, 23);
+  assertEquals(toolsForRole("admin").length, 23);
+  assertEquals(toolsForRole("owner").length, 23);
   assertEquals(
     toolsForRole("growth").map((t) => t.name),
     toolsForRole("owner").map((t) => t.name).filter((n) =>
@@ -569,7 +561,7 @@ Deno.test("#3802 W-4: every refusal a write tool can be given leaves in plain wo
     warm_intro_only:
       '"Palm Court" is marked Warm intro only: Knows the founder. Nothing was logged. Ask your person to make the introduction.',
     needs_a_person:
-      '"Palm Court" has already been contacted, so a follow-up or an answer is your person\'s to send and log. Tell them what you would say.',
+      '"Palm Court" has already been contacted, so a follow-up or an answer is your person\'s to send. Tell them what you would say. Once they tell you it was sent, log it with confirmed_sent.', // [TEST-MOD #4794] C-2 wording
     contact_rule_locked:
       '"Palm Court" carries a contact rule, so its name, its contact details, the rule and its reason are a person\'s to change. You can add a contact detail. Tell your person what you would change.',
     request_key_reused:
@@ -642,7 +634,9 @@ Deno.test("#3802 W-4: every refusal a write tool can be given leaves in plain wo
     const said of [
       "Run check_contactable before any outreach and before adding anyone.",
       "A record marked Do not contact or Warm intro only is not yours to message: say so and stop.",
-      "a follow-up or an answer is your person's to send and log.",
+      // [TEST-MOD #4794] C-2: a confirmed send may be logged by the agent.
+      "a follow-up or an answer once your person confirms it was sent (confirmed_sent). You never send.",
+      "Show any message you write in this chat; your person decides whether to send it.",
       "Always pass the stage you saw when you move a card.",
       "Send a request_key with every add and every log: a new one for each new request, and the same one only to repeat that same request.",
       "You never send a message and you never delete.",
@@ -661,7 +655,7 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
     const file of [
       "crmService.js",
       "teamAgentService.js",
-      "draftService.js",
+      // [TEST-MOD #4794] draftService.js is deleted with team drafts.
       "contentCalendarService.js",
     ]
   ) {
@@ -756,9 +750,7 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "team_agent_keys_overview",
       "team_agent_my_activity",
       "team_agent_setup_create",
-      "team_draft_mark_sent",
-      "team_draft_restore",
-      "team_draft_unsend",
+      // [TEST-MOD #4794] the team_draft_* screen functions are retired.
     ],
   );
 });
@@ -792,8 +784,18 @@ Deno.test("#3802 W-6: the manifest and the gateway's list in this migration are 
   const names3802 = [...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   assertEquals([...(/c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(w6bGateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
     [...names3802.slice(0, names3802.indexOf("record_reply") + 1), "log_emails", ...names3802.slice(names3802.indexOf("record_reply") + 1)]);
+  // [TEST-MOD #4794] Phase 1 (20290104014794) is the newest gateway body: the
+  // W6b lists without the four retired draft tools.
+  const p1File = Deno.readTextFileSync(new URL("../../../migrations/20290104014794_issue_4794_retire_team_drafts_phase1.sql", import.meta.url));
+  const p1Gateway = p1File.slice(p1File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call("), p1File.indexOf("\n$function$", p1File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call(")));
+  assert(p1Gateway.length > 1000, "the #4794 gateway body was found");
+  const DRAFT_TOOLS = ["save_drafts", "update_draft", "list_drafts", "withdraw_drafts"];
+  for (const key of ["c_tools", "c_writes"]) {
+    const names = (body: string) => [...(new RegExp(`${key} constant text\\[\\] := ARRAY\\[([^\\]]+)\\]`).exec(body)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    assertEquals(names(p1Gateway), names(w6bGateway).filter((n) => !DRAFT_TOOLS.includes(n)), key);
+  }
   assertEquals(
-    [...(/c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(w6bGateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
+    [...(/c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(p1Gateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
       [...(/c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(
         contentGateway[0],
       )?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
@@ -805,7 +807,7 @@ Deno.test("#3802 W-6: the manifest and the gateway's list in this migration are 
   );
   assert(writes);
   assertEquals(
-    [...(/c_writes constant text\[\] := ARRAY\[([^\]]+)\]/.exec(w6bGateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
+    [...(/c_writes constant text\[\] := ARRAY\[([^\]]+)\]/.exec(p1Gateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
       [...(/c_writes constant text\[\] := ARRAY\[([^\]]+)\]/.exec(
         contentGateway[0],
       )?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
@@ -825,6 +827,7 @@ Deno.test("#3802 W-6: the manifest and the gateway's list in this migration are 
         gateway[0].includes(`public.${fn}(`) ||
           latestGateway.includes(`public.${fn}(`) ||
           w6bGateway.includes(`public.${fn}(`) ||
+          p1Gateway.includes(`public.${fn}(`) ||
           contentGateway[0].includes(`public.${fn}(`),
         `the gateway never calls ${fn}`,
       );

@@ -320,7 +320,9 @@ describe("#4130 W0-7: the Work entry counts only your own waiting cards", () => 
     assert.ok(hook.includes('cards: work.status === "ready" ? workMenuCount(work.dueToday + work.overdue, ticketsNew) : null,'));
     assert.ok(hook.includes("dueTodayState({ enabled, data: counts.data, error: counts.error })"));
     assert.ok(hook.includes('canOpenPage(access, "work-board")'));
-    assert.ok(/needs_person_mine/.test(hook) && /draft_needed_mine/.test(hook) && /wording_mine/.test(hook), "only the _mine counts");
+    // [TEST-MOD #4794] the Draft needed count is retired (choice B-1).
+    assert.ok(/needs_person_mine/.test(hook) && /wording_mine/.test(hook), "only the _mine counts");
+    assert.ok(!/draft_needed_mine|useDraftCount/.test(hook), "no draft counts");
   });
 });
 

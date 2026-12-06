@@ -1,5 +1,6 @@
-// Issue #3980 (R8, B4) — Needs you › What hosts are told (owner and admins):
-// each "Recently shipped" card the GitHub bridge drafted, with its wording
+// Issue #3980 (R8, B4) — What hosts are told (owner and admins): the card for
+// each "Recently shipped" card (#4794: the Needs you queue itself is retired;
+// WordingCard is drawn on the work card by CardPersonPanels) the GitHub bridge drafted, with its wording
 // editable here. Publish saves it through the roadmap editor's own path and
 // closes the approval; Not needed archives the draft and closes the
 // approval; Write an announcement opens the announcements tab. Nothing
@@ -7,16 +8,12 @@
 import { useState } from "react";
 import { Button } from "../ui/Button";
 import { AlertCard, SectionCard } from "../ui/Card";
-import { Skeleton } from "../ui/Skeleton";
 import { PageLink } from "../ui/PanelStack";
 import { CONTROL_CLASS } from "../crm/fields";
 import { useToast } from "../../context/ToastContext";
 import * as ops from "../../services/opsService";
 import { upsertRoadmapCard } from "../../services/communityService";
-import { useOpsPoll } from "../../hooks/useOpsWork";
-import { useAuth } from "../../context/AuthContext";
-import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
-import { opsErrorWords, proofFromLines, todayIso } from "../../lib/opsModel";
+import { opsErrorWords, proofFromLines } from "../../lib/opsModel";
 
 const WORDS = "break-normal [overflow-wrap:normal] hyphens-none";
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
@@ -79,21 +76,5 @@ export function WordingCard({ card, myName, onDone, onOpenSide = null }) {
         </div>
       </div>
     </SectionCard>
-  );
-}
-
-export function WordingQueue({ onChanged }) {
-  const { access } = useAuth();
-  const read = useOpsPoll(() => ops.listReview(todayIso()), { key: `${access?.email || ""}|wording`, intervalMs: 30_000 });
-  const cards = Array.isArray(read.data?.wording) ? read.data.wording : [];
-  const people = usePeopleDirectory();
-  const myName = people.people.find((p) => p.me)?.name || String(access?.email || "").split("@")[0] || "a person";
-  if (read.loading) return <div className="flex flex-col gap-2" aria-busy="true"><Skeleton height={120} /></div>;
-  if (read.error && !read.data) return <AlertCard variant="error" title="Couldn’t load what hosts are told" action={<Button variant="secondary" className="min-h-11" onClick={() => read.refetch()}>Try again</Button>}>{opsErrorWords(read.error)}</AlertCard>;
-  if (!cards.length) return <SectionCard><p className="text-center text-[14px] font-semibold text-[var(--color-text-primary)]">You’re all caught up.</p></SectionCard>;
-  return (
-    <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
-      {cards.map((card) => <WordingCard key={card.id} card={card} myName={myName} onDone={() => { read.refetch({ quiet: true }); onChanged?.(); }} />)}
-    </div>
   );
 }

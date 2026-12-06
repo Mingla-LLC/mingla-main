@@ -105,8 +105,8 @@ const PAGES = {
   // ── Home ── #4130 Wave 0: the menu order (lib/constants.js NAV_GROUPS).
   overview: OverviewPage,
   // Issue #3980: everyone who works the pipelines. Needs you (#/drafts) was
-  // retired into Work's first column (#4130); Wave 1 opens its draft editor
-  // from the card.
+  // retired into Work (#4130); #4794 retired message drafts, so #/drafts
+  // opens Work (lib/adminRoutes.js).
   "work-board": WorkBoardPage,
   messages: MessagesPage,
   // ── Outreach ── #4130: Hosts and creators (two tabs) and Inbound leads.

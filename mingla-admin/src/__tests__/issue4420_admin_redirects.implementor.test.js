@@ -354,7 +354,7 @@ describe("R-5 shipped-wording approval still works without the Roadmap screen", 
     assert.match(wording, />Not needed</);
   });
   it("nothing in Admin links to the retired Roadmap screen", () => {
-    for (const rel of ["components/ops/WorkDetail.jsx", "components/ops/ReviewQueue.jsx", "components/ops/WordingQueue.jsx", "lib/opsModel.js"]) {
+    for (const rel of ["components/ops/WorkDetail.jsx", /* [TEST-MOD #4794] ReviewQueue.jsx deleted */ "components/ops/WordingQueue.jsx", "lib/opsModel.js"]) {
       const text = read(rel);
       assert.doesNotMatch(text, /#\/roadmap/, rel);
       assert.doesNotMatch(text, /roadmapDraftHref|Open the draft in Roadmap|open the Roadmap/, rel);

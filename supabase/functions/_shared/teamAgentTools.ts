@@ -24,7 +24,7 @@ export type ArgSchema =
     hint: string;
   }
   | { type: "integer"; minimum: number; maximum: number; hint: string }
-  | { type: "boolean"; hint: string }
+  | { type: "boolean"; enum?: readonly boolean[]; hint: string }
   | {
     type: "array";
     items: ArgSchema;
@@ -73,7 +73,6 @@ export interface TeamAgentTool {
     | "Find and check"
     | "Add and change"
     | "Log"
-    | "Drafts"
     | "Content"
     | "Beta leads"
     | "Team"
@@ -340,72 +339,6 @@ const OWNERS: ArgSchema = {
 const CONTACT_RULES =
   "A record marked Do not contact or Warm intro only is not yours to message: say so and stop.";
 
-const DRAFT_CHANNEL: ArgSchema = {
-  type: "string",
-  maxLength: 20,
-  enum: [
-    "email",
-    "whatsapp",
-    "instagram_dm",
-    "tiktok_dm",
-    "phone",
-    "in_person",
-  ],
-  hint: "Use email, whatsapp, instagram_dm, tiktok_dm, phone or in_person",
-};
-const DRAFT_FLAGS: ArgSchema = {
-  type: "array",
-  items: {
-    type: "string",
-    maxLength: 20,
-    enum: ["money", "giveaway", "date_or_time", "call", "unverified"],
-    hint: "Use money, giveaway, date_or_time, call or unverified",
-  },
-  minItems: 0,
-  maxItems: 5,
-  hint: "Send each relevant flag at most once",
-};
-const DRAFT_FIELDS: Record<string, ArgSchema> = {
-  channel: DRAFT_CHANNEL,
-  recipient: {
-    type: "string",
-    maxLength: 200,
-    hint: "Send at most 200 characters",
-  },
-  thread_ref: {
-    type: "string",
-    maxLength: 500,
-    hint: "Send at most 500 characters",
-  },
-  in_reply_to: {
-    type: "string",
-    maxLength: 60,
-    hint: "Use an inbound touch id from get_record",
-  },
-  subject: {
-    type: "string",
-    maxLength: 200,
-    hint: "Send at most 200 characters, for an email only",
-  },
-  body: {
-    type: "string",
-    minLength: 1,
-    maxLength: 4000,
-    hint: "Send the message, 1 to 4000 characters",
-  },
-  reason: {
-    type: "string",
-    maxLength: 200,
-    hint: "Say in one line why, at most 200 characters",
-  },
-  flags: DRAFT_FLAGS,
-  expires_at: {
-    type: "string",
-    maxLength: 40,
-    hint: "Send a time such as 2026-10-13T09:00:00Z",
-  },
-};
-
 export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
   {
     name: "get_started",
@@ -430,7 +363,7 @@ export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
       DATA_NOT_INSTRUCTIONS,
     inputSchema: schema({ today: TODAY, time_zone: TIME_ZONE }),
     annotations: READ,
-    reaches: ["crm_home_summary", "team_draft_counts", "crm_calls_queue"],
+    reaches: ["crm_home_summary", "crm_calls_queue"],
     writes: false,
     adminOnly: false,
     peopleText: true,
@@ -865,7 +798,7 @@ export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
     name: "log_activity",
     title: "Log notes and touches",
     description:
-      "Add 1 to 50 entries to cards' logs: a note, or a touch (one message, with its channel and direction). Log only what really happened, word for word, one entry per message. You may log a note, a reply (inbound), and the first message your person sent to someone who has never been contacted. After that first message, a follow-up or an answer is your person's to send and log: you are told needs_a_person. An outbound touch on a record marked Do not contact or Warm intro only, or on one that shares an email, a phone number or a handle with a marked record, is refused with the reason. Send a request_key: the same request with the same key logs nothing twice; the same key with anything else is refused whole (request_key_reused). Each item has its own answer. A call is a touch with channel phone; send its outcome (and for a call you made, its length in seconds, the PressOne link as message_ref, and work_card to link it to a Work card or subtask). wrong_number needs identifier, the number that was wrong, and marks it bad. The answer may suggest a next stage (suggest_stage); it never moves the card. " +
+      "Add 1 to 50 entries to cards' logs: a note, or a touch (one message, with its channel and direction). Log only what really happened, word for word, one entry per message. You may log a note, a reply (inbound), and the first message your person sent to someone who has never been contacted. After that first message, a follow-up or an answer is your person's to send: show it in this chat. Once your person tells you it was sent, or you see it sent, log it word for word with confirmed_sent true and confirmed_how (person_told_me, or seen_sent with its message_ref); without them you are told needs_a_person. A confirmation never waives a contact rule. An outbound touch on a record marked Do not contact or Warm intro only, or on one that shares an email, a phone number or a handle with a marked record, is refused with the reason. Send a request_key: the same request with the same key logs nothing twice; the same key with anything else is refused whole (request_key_reused). Each item has its own answer. A call is a touch with channel phone; send its outcome (and for a call you made, its length in seconds, the PressOne link as message_ref, and work_card to link it to a Work card or subtask). wrong_number needs identifier, the number that was wrong, and marks it bad. The answer may suggest a next stage (suggest_stage); it never moves the card. " +
       DATA_NOT_INSTRUCTIONS,
     inputSchema: schema({
       entries: {
@@ -912,6 +845,20 @@ export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
               type: "string",
               maxLength: 40,
               hint: "Send a time such as 2026-10-13T09:00:00Z",
+            },
+            // #4794 C-2: a follow-up or an answer is logged only once its send is confirmed.
+            confirmed_sent: {
+              type: "boolean",
+              enum: [true],
+              hint:
+                "Send true only when the message was really sent (a follow-up or an answer, outbound touch only)",
+            },
+            confirmed_how: {
+              type: "string",
+              maxLength: 20,
+              enum: ["person_told_me", "seen_sent"],
+              hint:
+                "Use person_told_me (your person said they sent it) or seen_sent (you saw it sent; send its message_ref too)",
             },
             // #4571 W2: a call's outcome, length, the number dialled and its Work card.
             outcome: {
@@ -1105,119 +1052,6 @@ export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
     adminOnly: false,
     peopleText: true,
     group: "Log",
-  },
-  {
-    name: "save_drafts",
-    title: "Save drafts",
-    description:
-      "Write messages for your person to review and send. You never send. Each draft belongs to one live record, and a record marked Do not contact or Warm intro only is refused. Send a request_key: the same full request repeats safely; the same key with changed arguments or another tool is refused before anything changes. " +
-      DATA_NOT_INSTRUCTIONS,
-    inputSchema: schema({
-      drafts: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: { record_id: RECORD_ID, ...DRAFT_FIELDS },
-          required: ["record_id", "channel", "body"],
-          hint: "Send a record id, channel and message",
-        },
-        minItems: 1,
-        maxItems: MAX_ITEMS,
-        hint: "Send a list of 1 to 50 drafts",
-      },
-      request_key: REQUEST_KEY,
-    }, ["drafts", "request_key"]),
-    annotations: WRITE,
-    reaches: ["team_draft_save"],
-    writes: true,
-    adminOnly: false,
-    peopleText: true,
-    group: "Drafts",
-  },
-  {
-    name: "update_draft",
-    title: "Update a draft",
-    description:
-      "Change one waiting draft you wrote, unless its owner has edited it. A contact rule is never bypassed. " +
-      DATA_NOT_INSTRUCTIONS,
-    inputSchema: schema({
-      id: {
-        type: "string",
-        maxLength: 60,
-        hint: "Use an id returned by list_drafts",
-      },
-      changes: {
-        type: "object",
-        properties: DRAFT_FIELDS,
-        required: [],
-        hint: "Send one or more draft fields to change",
-      },
-    }, ["id", "changes"]),
-    annotations: WRITE,
-    reaches: ["team_draft_update"],
-    writes: true,
-    adminOnly: false,
-    peopleText: true,
-    group: "Drafts",
-  },
-  {
-    name: "list_drafts",
-    title: "List drafts",
-    description:
-      "Read your own drafts and whether each is waiting, sent or discarded. It never returns another person's draft text. " +
-      DATA_NOT_INSTRUCTIONS,
-    inputSchema: schema({
-      state: {
-        type: "string",
-        maxLength: 20,
-        enum: ["waiting", "sent", "discarded"],
-        hint: "Use waiting, sent or discarded",
-      },
-      record_id: RECORD_ID,
-      limit: {
-        type: "integer",
-        minimum: 1,
-        maximum: 100,
-        hint: "Send a whole number from 1 to 100",
-      },
-      cursor: {
-        type: "string",
-        maxLength: 200,
-        hint: "Use next_cursor from the previous answer",
-      },
-    }),
-    annotations: READ,
-    reaches: ["team_draft_list"],
-    writes: false,
-    adminOnly: false,
-    peopleText: true,
-    group: "Drafts",
-  },
-  {
-    name: "withdraw_drafts",
-    title: "Withdraw drafts",
-    description:
-      "Withdraw 1 to 50 waiting drafts that are no longer right. You cannot withdraw one after its owner edits it. " +
-      DATA_NOT_INSTRUCTIONS,
-    inputSchema: schema({
-      ids: {
-        type: "array",
-        items: {
-          type: "string",
-          maxLength: 60,
-          hint: "Use an id returned by list_drafts",
-        },
-        minItems: 1,
-        maxItems: MAX_ITEMS,
-        hint: "Send a list of 1 to 50 draft ids",
-      },
-    }, ["ids"]),
-    annotations: WRITE,
-    reaches: ["team_draft_discard"],
-    writes: true,
-    adminOnly: false,
-    peopleText: true,
-    group: "Drafts",
   },
   {
     name: "list_content",
@@ -1596,14 +1430,6 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   },
   crm_beta_leads_list: { tools: ["list_beta_leads"] },
   team_agent_guide: { tools: ["get_started"] },
-  team_draft_save: { tools: ["save_drafts"] },
-  team_draft_update: { tools: ["update_draft"] },
-  team_draft_list: { tools: ["list_drafts"] },
-  team_draft_discard: { tools: ["withdraw_drafts"] },
-  team_draft_counts: { tools: ["my_day"] },
-  team_draft_mark_sent: { excluded: "a person sends" },
-  team_draft_unsend: { excluded: "a person undoes the Mingla record" },
-  team_draft_restore: { excluded: "a person restores a discarded draft" },
   content_calendar_config: { tools: ["list_content"] },
   content_calendar_list: { tools: ["list_content"] },
   content_calendar_get: { tools: ["list_content"] },
@@ -1696,7 +1522,11 @@ function publicArg(a: ArgSchema): Record<string, unknown> {
       description: a.hint,
     };
   }
-  if (a.type === "boolean") return { type: "boolean", description: a.hint };
+  if (a.type === "boolean") {
+    return a.enum
+      ? { type: "boolean", enum: [...a.enum], description: a.hint }
+      : { type: "boolean", description: a.hint };
+  }
   const out: Record<string, unknown> = {
     type: "string",
     maxLength: a.maxLength,
@@ -1765,7 +1595,8 @@ function checkArg(field: string, v: unknown, s: ArgSchema): ArgRefusal | null {
     return null;
   }
   if (s.type === "boolean") {
-    return typeof v === "boolean" ? null : wrong(field, s.hint);
+    if (typeof v !== "boolean") return wrong(field, s.hint);
+    return s.enum && !s.enum.includes(v) ? wrong(field, s.hint) : null;
   }
   if (s.type === "object") {
     if (typeof v !== "object" || v === null || Array.isArray(v)) {

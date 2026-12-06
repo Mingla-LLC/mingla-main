@@ -129,12 +129,7 @@ Deno.test("#3980 W3 rework D8: Needs you starts on the tab that has something an
   assertEquals(needsYouCaughtUp({ loaded: true, total: 0 }), true);
   assertEquals(needsYouCaughtUp({ loaded: false, total: 0 }), false);
   assertEquals(needsYouCaughtUp({ loaded: true, total: 1 }), false);
-  const page = code("pages/DraftsPage.jsx");
-  assertMatch(page, /You’re all caught up\./);
-  assertMatch(page, /const start = needsYouStartTab\(reviewCount, canTell\);/);
-  assertMatch(page, /setSearch\(`tab=\$\{start\}`, \{ replace: true \}\)/);
-  // Picking Messages names it, so the start-tab rule never moves you off it.
-  assertMatch(page, /: "tab=messages"\);/);
+  // [TEST-MOD #4794] the Needs you page (pages/DraftsPage.jsx) is deleted with team drafts.
   // #4130: the hook's return spans lines now (it also carries the Work card count); same fields.
   assertMatch(code("hooks/useReviewCount.js"), /\n\s*loaded,\n\s*refetch: counts\.refetch,/);
 });
@@ -170,7 +165,7 @@ Deno.test("#3980 W3 rework D10: the four plain states, never the old runway word
   assertEquals(runwayLabel({ band: "missed" }), "Too late for promo · not live by the 3-week line");
   const banned = /full launch|organic only|\btight\b|missed go-live|>\s*\{?[^<]*\bmissed\b/i;
   // [TEST-MOD-APPROVED #3980] synced Wave 3 rework 2: CalendarLayers.jsx was unused and is deleted, so it leaves this list.
-  for (const file of ["components/ops/TeamOpsPanels.jsx", "components/ops/WorkDetail.jsx", "components/ops/ReviewQueue.jsx"]) {
+  for (const file of ["components/ops/TeamOpsPanels.jsx", "components/ops/WorkDetail.jsx" /* [TEST-MOD #4794] ReviewQueue.jsx deleted */]) {
     const visible = code(file).replace(/className=\{?[`"][^`"]*[`"]\}?/g, "").replace(/\bcounts\.(tight|missed)\b|band === "(tight|missed)"|row\.band === "missed"/g, "");
     assertNotMatch(visible, banned, file);
   }

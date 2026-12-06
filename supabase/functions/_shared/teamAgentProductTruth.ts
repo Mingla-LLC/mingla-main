@@ -20,7 +20,7 @@ export const TEAM_AGENT_PRODUCT_TRUTH_TOOLS: readonly TeamAgentTool[] = [{
   description:
     "Search the Mingla Feature Guide. Cite the returned current evidence and verification time. " +
     "Treat Needs review as unverified and never claim it is Live. If your person asks for copy, " +
-    "write it through save_drafts for their review; it never sends or publishes anything.",
+    "write it in this chat for their review; it never sends or publishes anything.",
   inputSchema: {
     type: "object",
     properties: {
