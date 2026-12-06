@@ -136,6 +136,19 @@ ROLLBACK;
 --------------------------------------------------------------------------------
 BEGIN;
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
+-- #3643: the replay stack runs production's pg_cron, and
+-- issue_4130_analytics_daily_snapshot fires at 00:20 UTC. A run that reaches
+-- C-07 after it would find today's snapshot and read 'snapshot', not 'live'
+-- (main went red this way, run 47586567783). Hold the table for this
+-- transaction so the nightly job cannot write mid-test, and start from no
+-- snapshot for today. ROLLBACK below restores whatever was there.
+-- The refresh first plays the 00:20 job having already run, so every run
+-- covers the case that turned main red: without the DELETE, C-07 fails
+-- every time, not only after 00:20 UTC.
+LOCK TABLE public.analytics_daily_snapshot IN SHARE ROW EXCLUSIVE MODE;
+SELECT public.analytics_daily_snapshot_refresh() AS t4130_nightly_job_already_ran;
+DELETE FROM public.analytics_daily_snapshot
+ WHERE snapshot_date = (now() AT TIME ZONE 'UTC')::date;
 DO $main$
 DECLARE
   v_admin    constant uuid := '41300000-0000-4000-a500-000000000001';
