@@ -19,7 +19,7 @@
 --        the export instant and no longer waiting (G-3) lets it drop all
 --        eleven objects. G-1 and G-2 print the guard's ERROR on purpose.
 --
--- MINGLA-INVARIANT: I-4794-NO-DRAFT-TABLE | issue #4794 | public.team_drafts and the team_draft_* functions are gone; the drop migration aborts and drops nothing while any draft is waiting or newer than the private export.
+-- MINGLA-INVARIANT: I-4794-NO-DRAFT-TABLE | issue #4794 | public.team_drafts and the team_draft_* functions are gone; the drop migration aborts and drops nothing while any team_drafts row is waiting or newer than the private export.
 --
 -- FAILS-ON-REVERT: delete 20290105004794 (D-1 finds the table and functions);
 -- delete its guard DO block (G-1 and G-2 find the stand-ins dropped); move the
