@@ -33,23 +33,34 @@ export function ariProviderError(
 
 // ── Credentials ────────────────────────────────────────────────────────────
 //
-// OpenAI: OPENAI_API_KEY is already a governed secret (content moderation,
-// curated experiences, the API-health probe), so routing a job to OpenAI adds
-// no secret.
+// Ari's model keys live in ONE bundle secret, ARI_MODEL_KEYS (Seth, 6 Dec
+// 2026, #4599): a JSON object with a field per model company. A new company
+// becomes a new field, never a new secret.
 //
-// Anthropic: there is deliberately NO key read yet. A Claude key would be a
-// new Supabase secret; the standing hold in AGENTS.md says none is added
-// without Seth's go, and the manifest sits at its approved ceiling. Until he
-// approves it, every Claude entry in a routing chain is skipped and the chain
-// falls through to its next model. Turning Claude on is: Seth approves the
-// name, the secret is set and declared in supabase/secrets.manifest.json and
-// the function env contract, and this function reads it.
+//   anthropic       Claude
+//   openai          an OpenAI key just for Ari, so its spend shows separately
+//   amazon_bedrock  the Bedrock bearer token for Amazon Ergo
 //
-// Amazon: the same hold applies. Ergo on Bedrock needs a Bedrock API key (a
-// bearer token, proposed name AWS_BEARER_TOKEN_BEDROCK), which would be a new
-// secret; until Seth approves it every Amazon entry is skipped.
+// The bundle is read lazily and parsed once. A missing secret, bad JSON, a
+// non-object or an empty field means "no key" for that provider: its routing
+// entries are skipped and the chain falls through, exactly as before the
+// bundle existed. Nothing throws and nothing is logged (never the value, and
+// never which field failed). OpenAI falls back to the shared OPENAI_API_KEY
+// when the bundle has no openai field.
+//
+// Nothing here turns a model on: non-Gemini models run only when the
+// ari-4637-w2-routing switch lists them.
+
+type AriModelKeyField = "anthropic" | "openai" | "amazon_bedrock";
+
+const ARI_MODEL_KEY_FIELD: Partial<Record<AiProvider, AriModelKeyField>> = {
+  anthropic: "anthropic",
+  openai: "openai",
+  amazon: "amazon_bedrock",
+};
 
 let testCredentials: Partial<Record<AiProvider, string | null>> | null = null;
+let modelKeyBundle: Partial<Record<AriModelKeyField, string>> | undefined;
 
 /** Tests only: stand in for the deployed secrets. Pass null to clear. */
 export function setAriProviderCredentialsForTest(
@@ -58,10 +69,51 @@ export function setAriProviderCredentialsForTest(
   testCredentials = credentials;
 }
 
+/** Tests only: forget the parsed ARI_MODEL_KEYS so the next read parses again. */
+export function resetAriModelKeysForTest(): void {
+  modelKeyBundle = undefined;
+}
+
+/** Parses the ARI_MODEL_KEYS bundle. Never throws; unusable input is {}. */
+export function parseAriModelKeys(
+  raw: string | null | undefined,
+): Partial<Record<AriModelKeyField, string>> {
+  if (!raw || !raw.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const keys: Partial<Record<AriModelKeyField, string>> = {};
+  for (const field of ["anthropic", "openai", "amazon_bedrock"] as const) {
+    const value = (parsed as Record<string, unknown>)[field];
+    if (typeof value === "string" && value.trim()) keys[field] = value.trim();
+  }
+  return keys;
+}
+
+function ariModelKeys(): Partial<Record<AriModelKeyField, string>> {
+  if (modelKeyBundle === undefined) {
+    let raw: string | undefined;
+    try {
+      raw = Deno.env.get("ARI_MODEL_KEYS");
+    } catch {
+      raw = undefined;
+    }
+    modelKeyBundle = parseAriModelKeys(raw);
+  }
+  return modelKeyBundle;
+}
+
 export function ariProviderApiKey(provider: AiProvider): string | null {
   if (testCredentials && provider in testCredentials) {
     return testCredentials[provider] ?? null;
   }
+  const field = ARI_MODEL_KEY_FIELD[provider];
+  const bundled = field ? ariModelKeys()[field] : undefined;
+  if (bundled) return bundled;
   if (provider === "openai") {
     const key = Deno.env.get("OPENAI_API_KEY")?.trim();
     return key ? key : null;

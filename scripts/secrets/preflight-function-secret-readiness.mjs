@@ -173,6 +173,8 @@ export function assertLiveNameParity({
   // ceilings, so both modes require the exact 90-name manifest; the literal 90
   // below is the exact remediation count and any 91st live name fails
   // `unexpected:` because it is not declared.
+  // #4599: ARI_MODEL_KEYS is the 91st governed name; both modes require the
+  // exact 91-name manifest and the literal 91 below is the exact remediation count.
   const requiredLive = mode === "issue-2241-remediation"
     ? sortedUnique([...manifestNames, ...bandNames])
     : manifestNames;
@@ -197,8 +199,8 @@ export function assertLiveNameParity({
   }
   if (
     mode === "issue-2241-remediation" &&
-    liveUserManaged.length !== 90
-  ) throw new ReadinessError("remediation_requires_exact_90");
+    liveUserManaged.length !== 91
+  ) throw new ReadinessError("remediation_requires_exact_91");
   return { liveUserManaged, manifestNames, remediation };
 }
 

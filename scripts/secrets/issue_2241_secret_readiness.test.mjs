@@ -305,6 +305,7 @@ function receiptSet(nowMs = Date.parse("2026-08-31T12:00:00.000Z")) {
   };
 }
 
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
 test("#2241 happy: checked contract classifies the complete production import graph", () => {
   assert.deepEqual(auditFunctionSecretContract(), []);
   // [TEST-MOD-APPROVED #3200] 232 -> 231: #3200 retired
@@ -351,7 +352,7 @@ test("#2241 happy: checked contract classifies the complete production import gr
   // new function's contract entry and the deepEqual above fails with
   // `contract:function_set_mismatch` before this line is ever reached.
   assert.deepEqual(Object.keys(contract.functions).sort(), effectivePolicy.diskFunctions);
-  assert.equal(manifest.secrets.length, 90);
+  assert.equal(manifest.secrets.length, 91);
 });
 
 test("#2241 happy: every exact direct reader is bundle-first with only its matching fallback", () => {
@@ -1352,6 +1353,7 @@ test("#2241 happy: raw names-only reduction discards every non-name field", () =
   assert(!JSON.stringify(names).includes(canary));
 });
 
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
 test("#2241 happy: normal deploy accepts a selected function with every required top-level name", () => {
   const result = evaluateFunctionReadiness({
     contract,
@@ -1362,11 +1364,12 @@ test("#2241 happy: normal deploy accepts a selected function with every required
     mergedCommit,
   });
   assert.deepEqual(result.selected_functions, ["admin-place-search"]);
-  assert.equal(result.live_user_managed_count, 90);
+  assert.equal(result.live_user_managed_count, 91);
   assert.equal(result.bundle_receipts, 0);
 });
 
-test("#2241 happy: exact 90 remediation and protected receipt set pass once", () => {
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
+test("#2241 happy: exact 91 remediation and protected receipt set pass once", () => {
   const set = receiptSet();
   const result = evaluateFunctionReadiness({
     contract,
@@ -1386,7 +1389,7 @@ test("#2241 happy: exact 90 remediation and protected receipt set pass once", ()
     },
     verifyReceiptSet: set.authority.verifyReceiptSet,
   });
-  assert.equal(result.live_user_managed_count, 90);
+  assert.equal(result.live_user_managed_count, 91);
   assert.equal(result.selected_functions.length, 23);
   assert.throws(
     () =>
@@ -1477,7 +1480,8 @@ test("#2241 adversarial: exact live/project/function sets and in-memory authorit
   );
 });
 
-test("#2241 adversarial: exact 90 cardinality rejects both off-by-one directions", () => {
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
+test("#2241 adversarial: exact 91 cardinality rejects both off-by-one directions", () => {
   const normal = manifest.secrets.map((record) => record.name);
   const remediation = [...normal, ...ISSUE_2241_EXTRA_NAMES];
   for (const liveNames of [normal.slice(1), [...normal, "UNAPPROVED_EXTRA"]]) {
@@ -2434,7 +2438,8 @@ const ISSUE_2913_EXACT_PLATFORM_MANAGED = Object.freeze([
   "SUPABASE_URL",
 ]);
 
-test("#2913 happy: exact provider defaults preserve 90-name user-managed parity", () => {
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
+test("#2913 happy: exact provider defaults preserve 91-name user-managed parity", () => {
   assert.deepEqual(
     contract.platform_managed,
     ISSUE_2913_EXACT_PLATFORM_MANAGED,
@@ -2458,8 +2463,8 @@ test("#2913 happy: exact provider defaults preserve 90-name user-managed parity"
     mode: "issue-2241-remediation",
   });
 
-  assert.equal(normal.liveUserManaged.length, 90);
-  assert.equal(remediation.liveUserManaged.length, 90);
+  assert.equal(normal.liveUserManaged.length, 91);
+  assert.equal(remediation.liveUserManaged.length, 91);
 });
 
 test("#2913 adversarial: each new provider default is required by exact name", () => {
@@ -2587,10 +2592,11 @@ test("#2241 regression: the migration band is empty at the absolute ceiling", ()
   }
 });
 
-test("#2241 regression: remediation parity passes at exactly 90 and rejects 93", () => {
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
+test("#2241 regression: remediation parity passes at exactly 91 and rejects 94", () => {
   const declared = manifest.secrets.map((record) => record.name);
   const live = [...declared, ...ISSUE_2241_EXTRA_NAMES];
-  assert.equal(live.length, 90);
+  assert.equal(live.length, 91);
 
   const result = assertLiveNameParity({
     contract,
@@ -2599,7 +2605,7 @@ test("#2241 regression: remediation parity passes at exactly 90 and rejects 93",
     projectRef,
     mode: "issue-2241-remediation",
   });
-  assert.equal(result.liveUserManaged.length, 90);
+  assert.equal(result.liveUserManaged.length, 91);
 
   // The pre-narrowing live set can no longer satisfy the band: those three
   // names are gone from production, so expecting them is unsatisfiable.
