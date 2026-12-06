@@ -330,7 +330,7 @@ export const PACKAGE_CONSUMERS = {
   "card-identity": ["mingla-business"],
   // #4514 — the brand form renderer (buyer web, link page, Host builder preview).
   "form-rendering": ["mingla-business"],
-  "help-content": ["mingla-business"],
+  "help-content": ["mingla-business", "mingla-marketing"],
   "location-input": ["mingla-business"],
   "offering-rendering": ["mingla-business"],
   "payments-native": ["mingla-business"],
