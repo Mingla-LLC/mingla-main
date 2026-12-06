@@ -21,14 +21,15 @@ const RETIRED_DIRECT_NAMES = [
 // [TEST-MOD-APPROVED #4276] #4276 [secret count 91 approved by Seth]: GOOGLE_SEEDING_API_KEY is slot 91.
 // [TEST-MOD-APPROVED #4334] #4334 [secret count 90 approved by Seth]: the retired map-vendor token is unset on the live project and leaves the manifest; the substitution fixture now drops GOOGLE_SEEDING_API_KEY instead.
 
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st name; the exact-count assertions follow the governed manifest.
 test("issue #1436 adversarial: a same-count direct-name substitution cannot bypass exact-set parity", () => {
-  assert.equal(expectedNames.length, 90);
+  assert.equal(expectedNames.length, 91);
 
   for (const retiredName of RETIRED_DIRECT_NAMES) {
     const substitutedNames = expectedNames
       .filter((name) => name !== "GOOGLE_SEEDING_API_KEY")
       .concat(retiredName);
-    assert.equal(substitutedNames.length, 90);
+    assert.equal(substitutedNames.length, 91);
 
     const result = auditSecretBudget({
       manifest,
