@@ -358,7 +358,7 @@ export const AGENT_ABILITIES = [
   { tool: "update_records", group: "Add and change", title: "Updates cards", detail: "Fields, contact details and the next action, on up to 50 cards." },
   { tool: "move_stage", group: "Add and change", title: "Moves cards", detail: "Always from the stage it saw; Live sets itself." },
   { tool: "set_owners", group: "Add and change", title: "Sets owners", detail: "Who on the team owns each card." },
-  { tool: "log_activity", group: "Log", title: "Logs notes and touches", detail: "A note, a reply, or the first message to someone never contacted." },
+  { tool: "log_activity", group: "Log", title: "Logs notes and touches", detail: "A note, a reply, the first message to someone never contacted, or a follow-up only after you confirm it was sent (confirmed_sent, confirmed_how)." },
   { tool: "record_reply", group: "Log", title: "Records replies", detail: "Word for word, and moves the card to Replied." },
   // #4571 W6b: mail it read with its own Gmail access; Mingla keeps no mail key.
   { tool: "log_emails", group: "Log", title: "Logs emails", detail: "Headers and the first 300 characters only, matched to cards by address, so the weekly numbers and the cadence count them." },

@@ -31,9 +31,7 @@ Deno.test("#3980 W3 rework 2 DEV1: the wording card is listed only on What hosts
   // Anyone without the tab still reaches it here, so a person can approve it.
   assertEquals(spendQueueCards(cards, false).map((c: { id: string }) => c.id), ["a", "b", "c"]);
   assertEquals(spendQueueCards(null, true), []);
-  const queue = code("components/ops/ReviewQueue.jsx");
-  assertMatch(queue, /export function ReviewQueue\(\{[^}]*hideHostsTold = false \}\)/);
-  assertMatch(queue, /const cards = spendQueueCards\(queue\.data\?\.cards, hideHostsTold\);/);
+  // [TEST-MOD #4794] ReviewQueue.jsx was drawn only by the retired Drafts page and is deleted (Constitution rule 8).
   // [TEST-MOD #4794] pages/DraftsPage.jsx (which drew both queues) is deleted with team drafts.
 });
 

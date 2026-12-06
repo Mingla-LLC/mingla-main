@@ -1312,7 +1312,8 @@ describe("#3802 S-8: where the setup message and its code may go", () => {
     assert.deepEqual([...new Set(AGENT_ABILITIES.map((a) => a.group))], ["Your day", "Find and check", "Beta leads", "Team", "Add and change", "Log", "Content"]); // [TEST-MOD #4794] the Drafts group is retired
     assert.equal(AGENT_ABILITIES.find((a) => a.tool === "add_records").detail, "Up to 50 at once. A name, an email, a phone or a handle that is already there is skipped, never doubled.");
     assert.equal(AGENT_ABILITIES.find((a) => a.tool === "move_stage").detail, "Always from the stage it saw; Live sets itself.");
-    assert.equal(AGENT_ABILITIES.find((a) => a.tool === "log_activity").detail, "A note, a reply, or the first message to someone never contacted.");
+    // [TEST-MOD #4794] C-2: a follow-up is logged only after a confirmed send.
+    assert.equal(AGENT_ABILITIES.find((a) => a.tool === "log_activity").detail, "A note, a reply, the first message to someone never contacted, or a follow-up only after you confirm it was sent (confirmed_sent, confirmed_how).");
     assert.equal(AGENT_ABILITIES.find((a) => a.tool === "record_reply").detail, "Word for word, and moves the card to Replied.");
   });
 });

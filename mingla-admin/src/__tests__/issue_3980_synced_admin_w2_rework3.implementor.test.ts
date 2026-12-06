@@ -47,12 +47,7 @@ Deno.test("#3980 W2 rework 3: a Send card has its own To review group and its Ma
   for (const reason of ["send", "spend", "publish", "other", "unknown", undefined]) {
     assert(REVIEW_GROUPS.some((g) => g.id === reviewGroupOf({ person_reason: reason })), String(reason));
   }
-  const q = read("components/ops/ReviewQueue.jsx");
-  assertMatch(q, /\{personActionFor\(card\)\?\.action === "mark_sent" && <Button className="min-h-11" disabled=\{!online \|\| busy\} onClick=\{\(\) => setForm\("mark_sent"\)\}>Mark sent<\/Button>\}/);
-  assertMatch(q, /action === "mark_sent" \? "Marked sent"/);
-  // The form posts the action it was opened for (mark_sent goes to ops_work_person_action).
-  assertMatch(q, /onSubmit=\{\(note\) => act\(form === "sendback" \? "send_back" : form, note\)\}/);
-  assertMatch(q, /: await ops\.personAction\(card\.id, action, note, card\.revision\);/);
+  // [TEST-MOD #4794] ReviewQueue.jsx is deleted (drawn only by the retired Drafts page); Mark sent stays on the card.
   const w = read("components/ops/WorkDetail.jsx");
   assertMatch(w, /const submit = kind === "approve_spend" \? "Approve spend" : kind === "sendback" \? "Send back" : kind === "mark_sent" \? "Mark sent" : "Mark published";/);
 });

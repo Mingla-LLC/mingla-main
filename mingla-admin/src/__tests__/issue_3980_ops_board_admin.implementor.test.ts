@@ -176,7 +176,7 @@ Deno.test("#3980 the new screens: two columns, Undo, offline words, tokens only,
   // #4255 W2: the board is WorkBoard (columns are statuses).
   assertMatch(board, /<WorkBoard\b/);
   assertMatch(read("components/ops/AgentActivity.jsx"), /<TwoColumn/);
-  assertMatch(read("components/ops/ReviewQueue.jsx"), /<TwoColumn/);
+  // [TEST-MOD #4794] ReviewQueue.jsx is deleted with the retired Drafts page.
   // [TEST-MOD-APPROVED #3980] synced Wave 3 (D-11, R7, R8): Work, the Agent log page that opens Agent activity, Needs you.
   assertMatch(board, /You’re offline\. You can read Work; adding and changes need a connection\./);
   assertMatch(board, /title="Work"/);

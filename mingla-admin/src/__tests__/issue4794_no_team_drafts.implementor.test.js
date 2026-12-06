@@ -126,6 +126,15 @@ describe("#4794 SC-3 / SC-4: no draft tile, chip, pill or count", () => {
   });
 });
 
+describe("#4794 rule 8: the queues only the Drafts page drew are deleted", () => {
+  it("ReviewQueue is gone and WordingQueue.jsx keeps only the card the work card draws", () => {
+    assert.equal(fs.existsSync(path.join(SRC, "components/ops/ReviewQueue.jsx")), false);
+    const wording = fs.readFileSync(path.join(SRC, "components/ops/WordingQueue.jsx"), "utf8");
+    assert.ok(!/export function WordingQueue\b/.test(wording));
+    assert.match(wording, /export function WordingCard\(/);
+  });
+});
+
 describe("#4794 SC-5: Connect an agent lists no Drafts group", () => {
   it("no ability is a draft tool or in a Drafts group; plan steps name none", () => {
     assert.ok(!AGENT_ABILITIES.some((a) => a.group === "Drafts"));
@@ -133,5 +142,9 @@ describe("#4794 SC-5: Connect an agent lists no Drafts group", () => {
       assert.ok(!AGENT_ABILITIES.some((a) => a.tool === tool), tool);
       assert.ok(!PLAN_TOOLS.includes(tool), tool);
     }
+  });
+  it("log_activity says a follow-up is logged only after a confirmed send (C-2)", () => {
+    const log = AGENT_ABILITIES.find((a) => a.tool === "log_activity");
+    assert.match(log.detail, /follow-up only after you confirm it was sent \(confirmed_sent, confirmed_how\)/);
   });
 });
