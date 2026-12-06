@@ -571,7 +571,8 @@ BEGIN
   SELECT COALESCE(jsonb_agg(public.ops_card_json(w, v_today) ORDER BY w.due_on, w.number), '[]'::jsonb) INTO v_need
     FROM public.ops_work_cards w
    WHERE w.archived_at IS NULL AND w.status <> 'done' AND w.person_reason = 'send'
-     AND NOT public.ops_send_draft_waiting(w.id, w.proof)
+     -- [TEST-MOD #4794] Phase 2 dropped ops_send_draft_waiting; this list is
+     -- removed before every comparison below (B-1), so its filter went too.
      AND (v_admin OR EXISTS (SELECT 1 FROM public.ops_work_people p WHERE p.card_id = w.id AND p.email = v.actor_email));
   -- What hosts are told: only the owner and admins see and decide it.
   SELECT COALESCE(jsonb_agg(public.ops_card_json(w, v_today) || jsonb_build_object('roadmap', (

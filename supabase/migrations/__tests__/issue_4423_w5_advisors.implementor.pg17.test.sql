@@ -757,10 +757,8 @@ insert into w5_called values
   ('team_agent_my_activity', false, true),
   ('team_agent_setup_create', false, true),
   ('team_badge', false, true),
-  ('team_draft_counts', false, true),
-  ('team_draft_discard', false, true),
-  ('team_draft_list', false, true),
-  ('team_draft_mark_sent', false, true),
+  -- [TEST-MOD #4794] team_draft_counts, _discard, _list and _mark_sent were
+  -- dropped with team_drafts (20290105004794); nothing calls them any more.
   ('team_edit', false, true),
   ('team_get_messages', false, true),
   ('team_inbox', false, true),

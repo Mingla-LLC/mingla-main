@@ -302,13 +302,14 @@ begin
   perform pg_temp.tw_card('S1', 'W4130 Send with draft ready', 'gia.w4130@test.local', 'person', 2, interval '1 day');
   perform pg_temp.tw_card('S2', 'W4130 Send needs a draft',    'gia.w4130@test.local', 'person', 2, interval '1 day');
   perform pg_temp.tw_card('S3', 'W4130 Hal waits too',         'hal.w4130@test.local', 'person', 2, interval '1 day');
-  insert into public.team_drafts (owner_email, record_id, channel, body, original_body, created_via, request_key)
-  values ('gia.w4130@test.local', gen_random_uuid(), 'email', 'Hello from the test.', 'Hello from the test.', 'claude', 'w4130-wait-s1')
-  returning id into v_draft;
+  -- [TEST-MOD #4794] Phase 2 dropped team_drafts and ops_send_draft_waiting.
+  -- The first send card keeps a draft proof line from before, which must not
+  -- change how it is counted.
+  v_draft := gen_random_uuid();
   update public.ops_work_cards set proof = jsonb_build_array(jsonb_build_object('kind', 'draft', 'id', v_draft))
    where id = pg_temp.tw_id('S1');
-  perform pg_temp.tw_check('W1-WAIT', 'fixture: the first send card has its draft ready',
-    public.ops_send_draft_waiting(pg_temp.tw_id('S1'), (select proof from public.ops_work_cards where id = pg_temp.tw_id('S1')))::text, 'true');
+  perform pg_temp.tw_check('W1-WAIT', 'fixture: the draft-ready helper is gone',
+    (to_regprocedure('public.ops_send_draft_waiting(uuid,jsonb)') is null)::text, 'true');
 
   v_mine := pg_temp.tw_j(pg_temp.tw_as('growth', $q$select public.ops_my_counts()::text$q$));
   v_board := pg_temp.tw_j(pg_temp.tw_as('growth', $q$select public.ops_work_list('{"who":"mine","status":["person"],"done_days":0,"limit":1}'::jsonb)::text$q$));

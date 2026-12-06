@@ -283,12 +283,8 @@ insert into tw_people (who, id, email) values ('gia2', '39800000-0000-4000-a0ee-
 insert into auth.users (id, email, email_confirmed_at) values ('39800000-0000-4000-a0ee-000000000008', 'gia.other.v3980@test.local', now());
 insert into public.admin_team_members (email, role, status, accepted_at) values ('gia.other.v3980@test.local', 'growth', 'active', now());
 
-create function pg_temp.tw_waiting_draft(p_owner text, p_record uuid, p_key text) returns uuid
-language sql as $fn$
-  insert into public.team_drafts (owner_email, record_id, channel, body, original_body, created_via, request_key)
-  values (p_owner, p_record, 'email', 'Hello about the night', 'Hello about the night', 'claude', p_key)
-  returning id
-$fn$;
+-- [TEST-MOD #4794] Phase 2 dropped team_drafts; the unused waiting-draft
+-- fixture helper (a LANGUAGE sql body, checked at create time) went with it.
 
 create function pg_temp.tw_counts(p_who text) returns jsonb
 language sql as $fn$ select pg_temp.tw_j(pg_temp.tw_person(p_who, 'select public.ops_my_counts()::text')) $fn$;

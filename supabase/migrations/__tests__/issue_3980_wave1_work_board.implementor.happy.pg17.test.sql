@@ -427,14 +427,14 @@ $claims$;
 -- draft tools are unknown and write nothing; a person's override still works.
 -- Agent A logs a note on h6 so W1-CLOSE has a real record to prove with.
 do $send$
-declare v text; t text; v_before bigint;
+declare v text; t text;
 begin
-  select count(*) into v_before from public.team_drafts;
   foreach t in array array['save_drafts','update_draft','list_drafts','withdraw_drafts'] loop
     v := pg_temp.t3980_gw('A', t, format('{"drafts":[{"record_id":"%s","channel":"whatsapp","body":"Following up"}],"request_key":"w3980-a-%s"}', pg_temp.t3980_id('h5'), replace(t, '_', '-')));
     perform pg_temp.t3980_check('W1-SEND', t || ' is not a tool any more', pg_temp.t3980_get(v, 'error', 'token'), 'unknown_tool');
   end loop;
-  perform pg_temp.t3980_check('W1-SEND', 'and no draft was written', ((select count(*) from public.team_drafts) - v_before)::text, '0');
+  -- [TEST-MOD #4794] Phase 2 dropped team_drafts: there is nowhere left to write one.
+  perform pg_temp.t3980_check('W1-SEND', 'and there is no draft table to write to', (to_regclass('public.team_drafts') is null)::text, 'true');
   perform pg_temp.t3980_touch(pg_temp.t3980_id('h5')::uuid, interval '2 days');
   v := pg_temp.t3980_person('growth', format($q$select public.ops_contact_override(%L, 'The host asked for the menu today')::text$q$, pg_temp.t3980_id('h5')));
   perform pg_temp.t3980_check('W1-SEND', 'a person allows one more message for 24 hours',

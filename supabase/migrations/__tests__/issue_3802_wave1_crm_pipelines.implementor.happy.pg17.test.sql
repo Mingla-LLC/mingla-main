@@ -1669,7 +1669,7 @@ begin
       -- #4571 W4: a demo link or unlink writes a note on the card.
       -- [TEST-MOD #4238] the unfinished-forms sweep (service role, pg_cron) notes on a matching pipeline record
       -- that the person started a form and stopped (spec #4238 §6, approved by Seth 30 Nov 2026).
-      ('crm_activity',      'public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_demo_unlink,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.forms_move_stage,public.forms_route_submission,public.forms_sessions_sweep,public.forms_submit_core,public.ops_brand_autolink_one,public.team_draft_unsend'),
+      ('crm_activity',      'public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_demo_unlink,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.forms_move_stage,public.forms_route_submission,public.forms_sessions_sweep,public.forms_submit_core,public.ops_brand_autolink_one'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
       ('crm_request_keys',  'public.crm_reconcile_live,public.crm_request_claim,public.crm_request_finish')
     ) as v(tbl, want)
   loop
@@ -1691,11 +1691,12 @@ begin
       where n.nspname !~ '^pg_temp' and p.prosrc ~* 'update\s+public\.crm_records\s+set\s+stage\s*='),
     -- #4452: the automation "move stage" step (forms_move_stage) is the one new stage writer.
     'public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_reconcile_live,public.crm_record_move_stage,public.crm_record_undo_stage_move,public.forms_move_stage');
-  perform pg_temp.t3802w_check('W1-12', 'only the two exact Undo functions remove a log line',
+  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend, so one Undo function is left.
+  perform pg_temp.t3802w_check('W1-12', 'only the exact Undo function removes a log line',
     (select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname !~ '^pg_temp' and p.prosrc ~* 'delete\s+from\s+(public\.)?crm_activity\M'),
-    'public.crm_record_undo_stage_move,public.team_draft_unsend');
+    'public.crm_record_undo_stage_move');
   perform pg_temp.t3802w_check('W1-12', 'no pipeline function builds a statement at run time',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'crm\_%' and p.prosrc ~* '\mexecute\s'), '0');

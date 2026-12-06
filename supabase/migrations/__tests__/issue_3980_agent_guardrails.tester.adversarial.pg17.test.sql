@@ -397,15 +397,15 @@ select pg_temp.tx_keep('s1', pg_temp.tx_rec('X3980 Edge Refused Host')::text),
 -- and update_draft; those tools are gone, so every draft tool is unknown and
 -- changes nothing. The override checks stay: they never needed a draft.
 do $send$
-declare v text; t text; v_before bigint;
+declare v text; t text;
 begin
-  select count(*) into v_before from public.team_drafts;
   foreach t in array array['save_drafts','update_draft','list_drafts','withdraw_drafts'] loop
     v := pg_temp.tx_gw('GC', t, format('{"drafts":[{"record_id":"%s","channel":"email","body":"Hello"}],"ids":[],"id":"%s","changes":{},"request_key":"x3980-send-%s"}',
       pg_temp.tx_id('s2'), pg_temp.tx_id('s2'), lpad((array_position(array['save_drafts','update_draft','list_drafts','withdraw_drafts'], t))::text, 4, '0')));
     perform pg_temp.tx_check('X-SEND', t || ' is not a tool any more', pg_temp.tx_get(v, 'error', 'token'), 'unknown_tool');
   end loop;
-  perform pg_temp.tx_check('X-SEND', 'and none of those calls wrote a draft', ((select count(*) from public.team_drafts) - v_before)::text, '0');
+  -- [TEST-MOD #4794] Phase 2 dropped team_drafts: there is nowhere left to write one.
+  perform pg_temp.tx_check('X-SEND', 'and there is no draft table for them to write to', (to_regclass('public.team_drafts') is null)::text, 'true');
 
   perform pg_temp.tx_touch(pg_temp.tx_id('s5')::uuid, interval '2 hours');
   v := pg_temp.tx_agent_sql('growth', 'claude', format($q$select public.ops_contact_override(%L, 'My agent thinks it is urgent')::text$q$, pg_temp.tx_id('s5')));
