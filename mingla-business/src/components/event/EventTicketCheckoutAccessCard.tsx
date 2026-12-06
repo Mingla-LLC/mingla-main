@@ -213,6 +213,19 @@ export const EventTicketCheckoutAccessCard: React.FC<
   }
 
   if (access.error !== null && access.error !== undefined) {
+    // #3281 — only the brand owner may read or change this list (#2101). A
+    // brand admin gets FORBIDDEN on load: say so plainly, with no retry,
+    // instead of a load failure that "Try again" can never fix.
+    if (eventTicketCheckoutAccessErrorCode(access.error) === "FORBIDDEN") {
+      return (
+        <View style={hostStyle} testID={`${testID}-owner-only`}>
+          {heading}
+          <Text style={styles.body}>
+            Only the brand owner can see and change who may buy this ticket.
+          </Text>
+        </View>
+      );
+    }
     return (
       <View style={hostStyle} testID={`${testID}-error`}>
         {heading}

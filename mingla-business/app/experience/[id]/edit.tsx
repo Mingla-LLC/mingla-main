@@ -71,6 +71,7 @@ import {
 } from "../../../src/hooks/useExperienceDetail";
 import { experienceKeys } from "../../../src/hooks/useExperiencesByBrand";
 import { markJustPublished } from "../../../src/utils/justPublishedSignal";
+import { whenDraftSeedsSchedule } from "../../../src/utils/experienceWhenSeedSource";
 import { useExperienceSoldCount } from "../../../src/hooks/useExperienceSoldCount";
 // issue #3827 — whether buyers are emailed about a live edit, and the words.
 import { useEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
@@ -135,12 +136,14 @@ function detailToInitialDraft(
   // (theme.experience_meta.when_draft) so a DRAFT round-trips its date/time;
   // drafts have NO materialised event_dates, so the old dates-only path showed
   // a blank When. Fall back to event_dates for published rows (or pre-migration
-  // drafts that have no when_draft).
+  // drafts that have no when_draft). Issue #3281: a published row owns its
+  // schedule shape, so a when_draft whose mode disagrees with the row is stale
+  // and the row seeds instead (an open-daily experience opened as "Single").
   const wd = exp.whenDraft;
   const masterDate = exp.dates.find((d) => d.isMaster) ?? exp.dates[0] ?? null;
   let when: ExperienceWizardInitialDraft["when"];
 
-  if (wd !== null && (wd.when !== null || wd.multiDates !== null || wd.recurrenceRule !== null)) {
+  if (wd !== null && whenDraftSeedsSchedule(exp)) {
     // Hydrate from the saved raw When.
     if (wd.whenMode === "multi_date") {
       const multiDates: MultiDateEntry[] = (wd.multiDates ?? []).map((d, i) => ({
