@@ -608,7 +608,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4743 demo cap and pick-up (merged origin/main with #4607): listed 20290101134743 after #4607 20290101134607 in the #1857, #1931 and #2117 lanes; added its two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped it by exact filename in both filtered replays (it re-creates #4640 functions those replays skip); re-sealed.
 // #3281 3d/3e stop address choice and meeting point: listed 20290102003281 and 20290102013281 after #4743 20290101134743 in the #1857, #1931 and #2117 lanes; added their two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped both by exact filename in both filtered replays (md5-guarded patches of bodies those replays skip); re-sealed.
 // #3281 3d/3e tester: added the two tester adversarial pg17 suites and sidecars to the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "9dc68c4fb00eea7ee4c2847caff3be250c517ab812a5e5910463499b5f37514d";
+// #3281 3e meeting point email: listed 20290102023281 after 20290102013281 in the #1857, #1931 and #2117 lanes; skipped it by exact filename in both filtered replays (it re-creates the meeting point writer); re-sealed.
+export const BOOTSTRAP_SHA256 = "34e5403bb8d830035681e0791e5091373f24a332f893e0ea3bcc4450c6319d29";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
