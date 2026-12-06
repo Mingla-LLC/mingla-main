@@ -867,7 +867,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 3d/3e tester: added the two tester adversarial pg17 suites and sidecars to the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #3281 3e meeting point email: listed 20290102023281 after 20290102013281 in the #1857, #1931 and #2117 lanes; skipped it by exact filename in both filtered replays; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4794 retire team drafts Phase 1: re-sealed after registering 20290104014794 and its two pg17 suites; MANIFEST.json phase3eContractSha256 matches (Seth approved 6 Dec).
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "17cd2ba992be14b27ff86bc917cd6a3b3ac0ae530c3a84b2e8867fdc17e34f70";
+// #4794 drop team drafts Phase 2: re-sealed after registering 20290105004794 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches (Seth approved 6 Dec).
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "7b929608fb351de7abf837ee987e0b632622ed300fb41509d37e0c3145458bb2";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
