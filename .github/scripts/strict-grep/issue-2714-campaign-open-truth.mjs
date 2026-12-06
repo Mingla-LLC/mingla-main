@@ -234,7 +234,7 @@ function check(sources, migrationEntries, migrationSha) {
     "Emails sent before open tracking was enabled show — because those opens were never measured.",
   ]);
   requireAll("privacy", sources.privacy, [
-    "December 1, 2026",
+    "December 6, 2026",
     "Marketing email measurement",
     "campaigns.usemingla.com",
     "Resend",
@@ -335,7 +335,7 @@ if (process.argv.includes("--self-test")) {
   good.report =
     "recipientStats.opened / recipientStats.trackedDelivered What these numbers mean Opened is an estimate based on a tiny image in the email. Emails sent before open tracking was enabled show — because those opens were never measured.";
   good.privacy =
-    "December 1, 2026 Marketing email measurement campaigns.usemingla.com Resend";
+    "December 6, 2026 Marketing email measurement campaigns.usemingla.com Resend";
   good.ciManifest = migrationPath;
   good.overviewNoRevenueTest =
     "hasDeliveryCoverage hasOpenCoverage trackedDelivered openHealthy";

@@ -63,9 +63,13 @@ const BUILT = process.env.ISSUE_4339_BUILT === '1'
 // wording (1 Dec 2026: Google Fonts added, Cloudinary removed, current providers
 // named; privacy date December 1, 2026). Their built-only `text` pins still hold
 // the earlier article text and must be re-taken from a build (ISSUE_4339_BUILT=1).
+// #4599: privacy and terms module bytes re-pinned for Seth's approved Ari provider
+// wording (6 Dec 2026: Gemini is one of Ari's models; OpenAI, Anthropic and Amazon
+// Web Services named for Ari; privacy date December 6, 2026). Built-only `text`
+// pins are re-taken from a build, as for #1243.
 const LEGAL = {
-  'privacy-policy': { key: 'privacy', module: 'lib/privacyContent.ts', text: 'ac7e165cfb62ebc598371efe8e52f3aab91989848032430d90bf4369e44678f3', moduleSha: '01ac12ed5d8108771c8604370bc5720803fe69d1d73961ff94434f4d29e6699d' },
-  'terms-of-service': { key: 'terms', module: 'lib/termsContent.ts', text: '4a54ce1728ae12f75c349f3f39b1f5b2b0bfd99fa5b6828f90786fdfdf5a3fe9', moduleSha: '4f9606c03b458d812159c10c51eb5ca6668f2c001334e9904861e7935d00e9bf' },
+  'privacy-policy': { key: 'privacy', module: 'lib/privacyContent.ts', text: 'ac7e165cfb62ebc598371efe8e52f3aab91989848032430d90bf4369e44678f3', moduleSha: '8c89c4a5a10d04a0cc9f36d4ea5e98c82945dcc5a06cd2d88c37d13f63899754' },
+  'terms-of-service': { key: 'terms', module: 'lib/termsContent.ts', text: '4a54ce1728ae12f75c349f3f39b1f5b2b0bfd99fa5b6828f90786fdfdf5a3fe9', moduleSha: '9e3cf4365c8ccb7c1032d2cf1307c8eceda2958463a5fc7bb5390f4cc1ec0bb2' },
   'organiser-terms': { key: 'organiser', module: 'lib/organiserTermsContent.ts', text: '39f27a554b33a65e4433770b067b6593c78833feab64992ab837c107abcb64b8', moduleSha: '20e189ed504b312ee689516957a0db970d787413c741df70cfd8e0ba3451dde3' },
   'sms-terms': { key: 'sms', module: 'lib/smsTermsContent.ts', text: 'a9da87ccc105805c96a254ca6aa28d55071bf598ec9205d35be7d7a90f627fd0', moduleSha: '5e5bc19c3e54739c8ee4eeed7b2f36549843099b6d7c6b03fb77867fd72abbad' },
   'creator-agreement': { key: 'creator', module: 'lib/creatorAgreementContent.ts', text: 'b94c973ab5d7e82bad68f8a415ee738a08645248f65ddb8f107fba680ec631cc', moduleSha: '3cb320d01602848ea026acd6ecaa8d48b63929d84938daca6664606fcd436c9d' },
