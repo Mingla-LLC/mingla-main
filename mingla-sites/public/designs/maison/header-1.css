@@ -12,7 +12,9 @@
  * section (Maison's frame hero, a plain section) keeps the dark ink from
  * 1.css. Once the page moves (`data-scrolled`) the header has its own light
  * background and the dark ink from 1.css applies again. The section is found
- * with the shared `data-mg-hero` marker every hero-like section carries.
+ * with the shared `data-mg-hero` marker every hero-like section carries; the photo
+ * ink applies only to those that are drawn over a photo (`.mg-on-photo`), so the
+ * light arch hero keeps the dark ink.
  *
  * Linked after maison/1.css on every Maison page (the design's version is
  * unchanged, so every published Maison artifact keeps validating).
@@ -21,6 +23,6 @@
 [data-design="maison"] .mg-page:has(.mg-main > :first-child:is(.mg-band[data-mg-hero], :has(> .mg-band[data-mg-hero]:first-child))) .mg-hd--center:not([data-scrolled]) {
   color: var(--mg-band-ink);
 }
-[data-design="maison"] .mg-page:has(.mg-main > :first-child:is([data-mg-hero]:not(.ms-hero):not(.mg-band), :has(> [data-mg-hero]:first-child:not(.ms-hero):not(.mg-band)))) .mg-hd--center:not([data-scrolled]) {
+[data-design="maison"] .mg-page:has(.mg-main > :first-child:is([data-mg-hero].mg-on-photo, :has(> [data-mg-hero].mg-on-photo:first-child))) .mg-hd--center:not([data-scrolled]) {
   color: var(--mg-hero-ink);
 }
