@@ -33,6 +33,8 @@ export type DesignRenderer = {
   drawsNotFound?: boolean;
   /** #4575 — linked after the design's own sheet only when the artifact carries design options; immutable, a change is options-2.css. */
   optionsStylesheet?: string;
+  /** #4607 — a patch sheet linked on every page of the design right after its own sheet (the design version, and so every stored artifact, stays valid); immutable, a change is header-2.css. */
+  patchStylesheet?: string;
   Page: ComponentType<{
     artifact: ArtifactV2;
     page?: ArtifactPage;
@@ -65,7 +67,7 @@ export const DESIGN_RENDERERS: Readonly<Record<DesignKey, DesignRenderer>> = {
   nocturne: { stylesheet: (version) => `/designs/nocturne/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: NocturnePage },
   haven: { stylesheet: (version) => `/designs/haven/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: HavenPage },
   // #4607 — Maison's compact type option (options-1.css, linked only when the artifact carries options).
-  maison: { stylesheet: (version) => `/designs/maison/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, optionsStylesheet: "/designs/maison/options-1.css", Page: MaisonPage },
+  maison: { stylesheet: (version) => `/designs/maison/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, patchStylesheet: "/designs/maison/header-1.css", optionsStylesheet: "/designs/maison/options-1.css", Page: MaisonPage },
   // #4453 6b — Journal, Grid and Terra, the same way.
   journal: { stylesheet: (version) => `/designs/journal/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: JournalPage },
   grid: { stylesheet: (version) => `/designs/grid/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, optionsStylesheet: "/designs/grid/options-1.css", Page: GridPage },

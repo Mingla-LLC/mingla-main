@@ -1713,6 +1713,8 @@
         "mingla-site-cms/src/migrations/20261116_120000_issue_4453_designs_6a.ts",
         "mingla-sites/public/designs/haven/1.css",
         "mingla-sites/public/designs/maison/1.css",
+        "mingla-sites/public/designs/maison/header-1.css",
+        "mingla-sites/public/designs/maison/options-1.css",
         "mingla-sites/public/designs/nocturne/1.css",
         "mingla-sites/src/designs/haven/HavenPage.tsx",
         "mingla-sites/src/designs/maison/MaisonPage.tsx",
