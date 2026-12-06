@@ -2,15 +2,20 @@
 // (never Mingla Host), links the real store listings, and lists the exact Explorer taps.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 
 const root = new URL("../", import.meta.url);
-const registry = await import(
-  pathToFileURL(new URL("content/help/registry.ts", root).pathname)
-);
-const stores = await import(
-  pathToFileURL(new URL("lib/store-links.ts", root).pathname)
-);
+// TypeScript's own transpiler (a devDependency) so this runs on Node 20 and 22 alike;
+// Node 20 in CI cannot import a .ts file directly.
+const ts = createRequire(import.meta.url)("typescript");
+const importTs = (relativePath) => {
+  const js = ts.transpileModule(readFileSync(new URL(relativePath, root), "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
+  }).outputText;
+  return import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
+};
+const registry = await importTs("content/help/registry.ts");
+const stores = await importTs("lib/store-links.ts");
 
 const all = Object.values(registry).find(
   (v) => Array.isArray(v) && v.some((a) => a?.slug === "become-a-mingla-creator"),
