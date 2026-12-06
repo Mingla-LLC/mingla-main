@@ -1400,21 +1400,32 @@ export const HELP_VIDEOS: readonly HelpVideoRecord[] = [
     durationIso: 'PT0S',
     chapter: 'selling',
     intents: ['Get set up', 'Get paid', 'Market to customers'],
-    surfaces: ['Web', 'iOS', 'Android'],
+    surfaces: ['iOS', 'Android'],
     bambooEntryId: null,
     uploadedAt: '2026-10-26',
     hasCaptions: false,
     steps: [
       {
-        title: 'Set up Creator mode in Mingla Host',
+        title: 'Get Mingla Explorer',
         body:
-          'Add your public name, city, niches, social proof, agreement, payout details and showcase. Verification protects both sides; private contact details and handles stay hidden before a funded offer is accepted.',
-        links: [{ label: 'Mingla Host', href: 'https://host.usemingla.com' }],
+          'Creators use Mingla Explorer, the Mingla app for iPhone and Android. Mingla Host is the app hosts use to hire you, so you don’t need it.',
+        links: [
+          { label: 'Mingla · App Store', href: 'https://apps.apple.com/app/id6760440898' },
+          {
+            label: 'Mingla · Google Play',
+            href: 'https://play.google.com/store/apps/details?id=com.mingla.app.v2',
+          },
+        ],
+      },
+      {
+        title: 'Set up Creator mode in Explorer',
+        body:
+          'Open the Profile tab and scroll to Creator programs. Tap Earn with Mingla, then Make videos for hosts, then Start setup. Finish all six parts: Profile, Rates, Showcase video, Verify a social account, Payout account and Agreement. Hosts only see you once all six are done, and never see your handles or contact details until they hire you. Started already? Tap You’re a Mingla Creator, then Continue setup.',
       },
       {
         title: 'Browse briefs and send interest',
         body:
-          'Filter the Creator Hub by city, format, budget, date or saved gigs. A public brief shows enough to decide without revealing the host. Send a package and quote; this does not charge anyone.',
+          'In Explorer, open Creator and choose Find gigs. Filter by city or format, or show your saved gigs. A public brief shows enough to decide without revealing the host. Send a package and quote; this does not charge anyone.',
       },
       {
         title: 'Accept only the exact funded terms',
