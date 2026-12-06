@@ -7,8 +7,8 @@
 // Each RPC takes 200 ms of fake time, so in-flight dedupe matters.
 //
 // Done criteria asserted (exact counts where the timeline is deterministic):
-//   W1-D1  100 focus + 100 visibilitychange in 10 s  -> <= 14 RPCs (exactly 12)
-//   W1-D2  the same, continuously for 60 s           -> <= 42 RPCs (exactly 36)
+//   W1-D1  100 focus + 100 visibilitychange in 10 s  -> <= 14 RPCs (exactly 10)
+//   W1-D2  the same, continuously for 60 s           -> <= 42 RPCs (exactly 30)
 //   W1-D3  a hidden tab, 10 hidden->visible toggles elsewhere and 100 SIGNED_IN echoes -> 0
 //   W1-D4  one key answering 503: retries >= 30 s apart, then doubling
 //   plus the per-tab background budget (<= 60 per minute) under a storm.
@@ -23,6 +23,7 @@ import { createPollGate, createPoller, gatedRun } from "../lib/pollGate.js";
 import { decideAuthEvent } from "../lib/authEvents.js";
 
 // The Work tab's background reads (Forensics A): gate key, RPCs per read, timer.
+// [TEST-MOD #4794] the two draft reads (team_draft_list, team_draft_counts) are retired.
 const WORK_TAB = [
   ["auth-access", ["admin_team_my_access", "admin_team_my_operational_areas"], 30_000],
   ["ops:work-list", ["ops_work_list"], 30_000],
@@ -30,9 +31,7 @@ const WORK_TAB = [
   ["ops:people", ["ops_people_directory"], 300_000],
   ["ops:status-list", ["ops_status_list"], 60_000],
   ["ops:sprint-plan", ["ops_sprint_plan_get"], 60_000],
-  ["ops:draft-list", ["team_draft_list"], 30_000],
   ["ops:my-counts", ["ops_my_counts"], 30_000],
-  ["draft-counts", ["team_draft_counts"], 30_000],
   ["messages", ["team_badge", "team_inbox"], 30_000],
 ];
 const RPCS_PER_RETURN = WORK_TAB.reduce((n, [, rpcs]) => n + rpcs.length, 0);
@@ -120,30 +119,30 @@ async function storm(tab, { from, spanMs, count }) {
 }
 
 describe("#4423 fan-out: one Work tab under focus / visibility storms", () => {
-  it("one page return refreshes the 10 Work-tab reads: 12 RPCs", () => {
-    assert.equal(WORK_TAB.length, 10);
-    assert.equal(RPCS_PER_RETURN, 12);
+  it("one page return refreshes the 8 Work-tab reads: 10 RPCs", () => {
+    assert.equal(WORK_TAB.length, 8);
+    assert.equal(RPCS_PER_RETURN, 10);
   });
 
-  it("W1-D1: 100 focus + 100 visibilitychange (with SIGNED_IN) in 10 s -> exactly 12 RPCs (<= 14)", async () => {
+  it("W1-D1: 100 focus + 100 visibilitychange (with SIGNED_IN) in 10 s -> exactly 10 RPCs (<= 14)", async () => {
     const tab = makeTab();
     await tab.mount();
     const from = tab.now();
     await storm(tab, { from, spanMs: 10_000, count: 100 });
     const n = tab.rpcsBetween(from, from + 10_000);
     assert.ok(n <= 14, `${n} RPCs in 10 s`);
-    assert.equal(n, 12);
+    assert.equal(n, 10);
     tab.unmount();
   });
 
-  it("W1-D2: the same storm for 60 s -> exactly 36 RPCs (<= 42; 13 Nov saw ~550)", async () => {
+  it("W1-D2: the same storm for 60 s -> exactly 30 RPCs (<= 42; 13 Nov saw ~550)", async () => {
     const tab = makeTab();
     await tab.mount();
     const from = tab.now();
     await storm(tab, { from, spanMs: 60_000, count: 600 });
     const n = tab.rpcsBetween(from, from + 60_000);
     assert.ok(n <= 42, `${n} RPCs in 60 s`);
-    assert.equal(n, 36, "3 page returns (t = 0, 20, 40 s); the returns re-arm every timer");
+    assert.equal(n, 30, "3 page returns (t = 0, 20, 40 s); the returns re-arm every timer");
     tab.unmount();
   });
 
@@ -159,13 +158,14 @@ describe("#4423 fan-out: one Work tab under focus / visibility storms", () => {
     tab.unmount();
   });
 
-  it("baseline with no events: the timers alone stay at Forensics A's ~18 per minute", async () => {
+  // [TEST-MOD #4794] two 30 s draft reads retired: Forensics A's ~18 per minute is now ~14.
+  it("baseline with no events: the timers alone stay at about 14 per minute", async () => {
     const tab = makeTab();
     await tab.mount();
     const from = tab.now();
     await tab.advanceTo(from + 300_000);
     const perMinute = tab.rpcsBetween(from, from + 300_000) / 5;
-    assert.ok(perMinute >= 16 && perMinute <= 19, `${perMinute} per minute`);
+    assert.ok(perMinute >= 12 && perMinute <= 15, `${perMinute} per minute`);
     tab.unmount();
   });
 

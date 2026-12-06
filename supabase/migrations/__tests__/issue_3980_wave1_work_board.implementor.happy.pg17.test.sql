@@ -18,12 +18,10 @@
 --              are refused naming the holder; the holder's own write keeps
 --              the claim alive; a person is never refused and the log says
 --              so; after 30 minutes the claim ends; claims are all or nothing
---   W1-SEND    a draft to a host messaged 2 days ago is refused and logged;
---              4 days ago is allowed; a teammate's waiting draft refuses a
---              second; a person's override allows one more; marking a draft
---              sent twice records one touch
---   W1-CLOSE   close needs proof, refuses proof that points nowhere, closes
---              with a real draft, releases claims and tells owners; push
+--   W1-SEND    [TEST-MOD #4794] the draft tools are retired and write
+--              nothing; a person's override allows one more
+--   W1-CLOSE   close needs proof, refuses proof that points nowhere or at a
+--              draft, closes with a real record, releases claims and tells owners; push
 --              back as already done needs proof; reopen works; undo restores
 --   W1-PEOPLE  an agent cannot approve spend, remove a card, close a card that
 --              needs a person or a gate card; a person can
@@ -387,11 +385,10 @@ begin
   perform pg_temp.t3980_check('W1-CLAIMS', 'agent B''s stage move on the claimed host is refused',
     pg_temp.t3980_get(v, 'result', 'results', '0', 'error', 'token') || '/' || (select stage from public.crm_records where id = pg_temp.t3980_id('h1')::uuid),
     'claimed/contacted');
-  v := pg_temp.t3980_gw('B', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"Hello from B"}],"request_key":"w3980-b-draft-01"}', pg_temp.t3980_id('h1')));
-  perform pg_temp.t3980_check('W1-CLAIMS', 'agent B''s draft for the claimed host is refused and stopped in the log',
-    pg_temp.t3980_get(v, 'result', 'results', '0', 'error', 'token') || '/'
-      || (select count(*) from public.ops_agent_log where action = 'draft_stopped' and target_id = pg_temp.t3980_id('h1')::uuid and actor_email = 'bo.w3980@test.local')::text,
-    'claimed/1');
+  -- [TEST-MOD #4794] save_drafts is retired; B's note on the claimed host shows the same claim.
+  v := pg_temp.t3980_gw('B', 'log_activity', format('{"entries":[{"id":"%s","kind":"note","body":"A note from B"}],"request_key":"w3980-b-note-01"}', pg_temp.t3980_id('h1')));
+  perform pg_temp.t3980_check('W1-CLAIMS', 'agent B''s note on the claimed host is refused',
+    pg_temp.t3980_get(v, 'result', 'results', '0', 'error', 'token'), 'claimed');
 
   update public.ops_claims set last_seen_at = clock_timestamp() - interval '5 minutes' where target_id = pg_temp.t3980_id('h1')::uuid and released_at is null;
   v := pg_temp.t3980_gw('A', 'update_records', format('{"updates":[{"id":"%s","changes":{"next_action":"Send the menu link"}}]}', pg_temp.t3980_id('h1')));
@@ -426,45 +423,24 @@ $claims$;
 -- ---------------------------------------------------------------------------
 -- W1-SEND
 -- ---------------------------------------------------------------------------
+-- [TEST-MOD #4794] team drafts are retired (agents show drafts in chat): the
+-- draft tools are unknown and write nothing; a person's override still works.
+-- Agent A logs a note on h6 so W1-CLOSE has a real record to prove with.
 do $send$
-declare v text; v_draft text; v_touches bigint;
+declare v text; t text; v_before bigint;
 begin
+  select count(*) into v_before from public.team_drafts;
+  foreach t in array array['save_drafts','update_draft','list_drafts','withdraw_drafts'] loop
+    v := pg_temp.t3980_gw('A', t, format('{"drafts":[{"record_id":"%s","channel":"whatsapp","body":"Following up"}],"request_key":"w3980-a-%s"}', pg_temp.t3980_id('h5'), replace(t, '_', '-')));
+    perform pg_temp.t3980_check('W1-SEND', t || ' is not a tool any more', pg_temp.t3980_get(v, 'error', 'token'), 'unknown_tool');
+  end loop;
+  perform pg_temp.t3980_check('W1-SEND', 'and no draft was written', ((select count(*) from public.team_drafts) - v_before)::text, '0');
   perform pg_temp.t3980_touch(pg_temp.t3980_id('h5')::uuid, interval '2 days');
-  perform pg_temp.t3980_touch(pg_temp.t3980_id('h6')::uuid, interval '4 days');
-  v := pg_temp.t3980_gw('A', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"whatsapp","body":"Following up on the menu"}],"request_key":"w3980-a-draft-01"}', pg_temp.t3980_id('h5')));
-  perform pg_temp.t3980_check('W1-SEND', 'a draft to a host messaged 2 days ago is refused',
-    pg_temp.t3980_get(v, 'result', 'results', '0', 'error', 'token'), 'recently_messaged');
-  perform pg_temp.t3980_like('W1-SEND', 'in plain words with the date it clears',
-    pg_temp.t3980_get(v, 'result', 'results', '0', 'error', 'message'),
-    'Mingla messaged W3980 Messaged Host on % by WhatsApp, less than 3 days ago. Do not write another message before %. If it really cannot wait, ask your person to allow one more message on the card in Mingla Admin.');
-  perform pg_temp.t3980_check('W1-SEND', 'and a stopped entry is in the agent log',
-    (select outcome || '/' || action from public.ops_agent_log where target_id = pg_temp.t3980_id('h5')::uuid order by id desc limit 1), 'stopped/draft_stopped');
-
-  v := pg_temp.t3980_gw('A', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"whatsapp","body":"Checking in about the night"}],"request_key":"w3980-a-draft-02"}', pg_temp.t3980_id('h6')));
-  perform pg_temp.t3980_check('W1-SEND', 'a host messaged 4 days ago can get a draft', pg_temp.t3980_get(v, 'result', 'results', '0', 'status'), 'saved');
-  perform pg_temp.t3980_keep('draft6', pg_temp.t3980_get(v, 'result', 'results', '0', 'draft', 'id'));
-
-  v := pg_temp.t3980_gw('B', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"First message from B"}],"request_key":"w3980-b-draft-02"}', pg_temp.t3980_id('h7')));
-  perform pg_temp.t3980_check('W1-SEND', 'B writes the first message to the waiting host', pg_temp.t3980_get(v, 'result', 'results', '0', 'status'), 'saved');
-  v := pg_temp.t3980_gw('A', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"Second message from A"}],"request_key":"w3980-a-draft-03"}', pg_temp.t3980_id('h7')));
-  perform pg_temp.t3980_check('W1-SEND', 'a second message while a teammate''s waits is refused',
-    pg_temp.t3980_get(v, 'result', 'results', '0', 'error', 'token'), 'draft_waiting');
-  perform pg_temp.t3980_like('W1-SEND', 'naming whose message waits',
-    pg_temp.t3980_get(v, 'result', 'results', '0', 'error', 'message'), 'A message to W3980 Waiting Host from Bo is already waiting to be sent.%');
-
   v := pg_temp.t3980_person('growth', format($q$select public.ops_contact_override(%L, 'The host asked for the menu today')::text$q$, pg_temp.t3980_id('h5')));
   perform pg_temp.t3980_check('W1-SEND', 'a person allows one more message for 24 hours',
     ((pg_temp.t3980_j(v) ->> 'expires_at')::timestamptz - now() = interval '24 hours')::text, 'true');
-  v := pg_temp.t3980_gw('A', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"whatsapp","body":"Here is the menu link"}],"request_key":"w3980-a-draft-04"}', pg_temp.t3980_id('h5')));
-  perform pg_temp.t3980_check('W1-SEND', 'after the override the draft saves', pg_temp.t3980_get(v, 'result', 'results', '0', 'status'), 'saved');
-
-  select count(*) into v_touches from public.crm_activity where record_id = pg_temp.t3980_id('h6')::uuid and kind = 'touch' and direction = 'outbound';
-  v := pg_temp.t3980_person('growth', format($q$select public.team_draft_mark_sent(%L, 'Checking in about the night')::text$q$, pg_temp.t3980_id('draft6')));
-  perform pg_temp.t3980_check('W1-SEND', 'the person marks the draft sent', pg_temp.t3980_get(v, 'changed'), 'true');
-  v := pg_temp.t3980_person('growth', format($q$select public.team_draft_mark_sent(%L, 'Checking in about the night')::text$q$, pg_temp.t3980_id('draft6')));
-  perform pg_temp.t3980_check('W1-SEND', 'marking it sent again changes nothing and records one touch only',
-    pg_temp.t3980_get(v, 'changed') || '/' || ((select count(*) from public.crm_activity where record_id = pg_temp.t3980_id('h6')::uuid and kind = 'touch' and direction = 'outbound') - v_touches)::text,
-    'false/1');
+  v := pg_temp.t3980_gw('A', 'log_activity', format('{"entries":[{"id":"%s","kind":"note","body":"Checked the quiet host"}],"request_key":"w3980-a-note-06"}', pg_temp.t3980_id('h6')));
+  perform pg_temp.t3980_check('W1-SEND', 'agent A notes the quiet host', pg_temp.t3980_get(v, 'result', 'results', '0', 'status'), 'logged');
 end;
 $send$;
 
@@ -481,16 +457,19 @@ begin
   v_rev := (pg_temp.t3980_j(v) #>> '{result,card,revision}')::bigint;
   v := pg_temp.t3980_work('A', 'close_work', format('{"id":"%s","expected_revision":%s,"proof":[]}', pg_temp.t3980_id('c2'), v_rev));
   perform pg_temp.t3980_check('W1-CLOSE', 'an agent cannot close without proof', pg_temp.t3980_get(v, 'error', 'token'), 'proof_required');
+  -- [TEST-MOD #4794] a draft is no longer a proof kind; a missing record is refused as before.
   v := pg_temp.t3980_work('A', 'close_work', format('{"id":"%s","expected_revision":%s,"proof":[{"kind":"draft","text":"Draft saved for the quiet host","id":"39800000-0000-4000-9999-000000000002"}]}', pg_temp.t3980_id('c2'), v_rev));
-  perform pg_temp.t3980_check('W1-CLOSE', 'proof that points to a missing draft is refused', pg_temp.t3980_get(v, 'error', 'token'), 'proof_not_found');
-  v := pg_temp.t3980_work('A', 'close_work', format('{"id":"%s","expected_revision":%s,"proof":[{"kind":"draft","text":"Draft saved and sent for the quiet host","id":"%s"}],"result":"The first message went out."}', pg_temp.t3980_id('c2'), v_rev, pg_temp.t3980_id('draft6')));
+  perform pg_temp.t3980_check('W1-CLOSE', 'a draft proof is refused: drafts are retired', pg_temp.t3980_get(v, 'error', 'token'), 'invalid_proof');
+  v := pg_temp.t3980_work('A', 'close_work', format('{"id":"%s","expected_revision":%s,"proof":[{"kind":"record","text":"The quiet host card","id":"39800000-0000-4000-9999-000000000002"}]}', pg_temp.t3980_id('c2'), v_rev));
+  perform pg_temp.t3980_check('W1-CLOSE', 'proof that points to a missing record is refused', pg_temp.t3980_get(v, 'error', 'token'), 'proof_not_found');
+  v := pg_temp.t3980_work('A', 'close_work', format('{"id":"%s","expected_revision":%s,"proof":[{"kind":"record","text":"Noted the quiet host on its card","id":"%s"}],"result":"The first message went out."}', pg_temp.t3980_id('c2'), v_rev, pg_temp.t3980_id('h6')));
   -- [TEST-MOD-APPROVED #4398] the close waits In review until the watcher, Di, confirms it.
   perform pg_temp.t3980_check('W1-CLOSE', 'the agent''s close waits for the watcher',
     pg_temp.t3980_get(v, 'result', 'card', 'status') || '/' || pg_temp.t3980_get(v, 'result', 'card', 'proof', '0', 'verified'), 'doing/true');
   v := pg_temp.t3980_person('admin', format($q$select public.ops_work_confirm(%L, %s)::text$q$, pg_temp.t3980_id('c2'),
     (select revision from public.ops_work_cards where id = pg_temp.t3980_id('c2')::uuid)));
   v := json_build_object('result', pg_temp.t3980_j(v))::text;
-  perform pg_temp.t3980_check('W1-CLOSE', 'with a real draft the card closes and the proof is checked by Mingla',
+  perform pg_temp.t3980_check('W1-CLOSE', 'with a real record the card closes and the proof is checked by Mingla',
     pg_temp.t3980_get(v, 'result', 'card', 'status') || '/' || pg_temp.t3980_get(v, 'result', 'card', 'proof', '0', 'verified')
       || '/' || pg_temp.t3980_get(v, 'result', 'card', 'closed_via'), 'done/true/claude');
   perform pg_temp.t3980_check('W1-CLOSE', 'closing releases the card''s claims',

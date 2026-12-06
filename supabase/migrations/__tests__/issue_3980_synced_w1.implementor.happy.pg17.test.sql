@@ -365,8 +365,9 @@ begin
   perform pg_temp.t3980s_check('F2', 'chat B''s stage move is refused',
     pg_temp.t3980s_get(v, 'result', 'results', '0', 'error', 'token') || '/' || (select stage from public.crm_records where id = pg_temp.t3980s_id('h1')::uuid),
     'claimed/contacted');
-  v := pg_temp.t3980s_chat('A', 'bbbbbbbbbbbbbbbb', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"Hello from chat B"}],"request_key":"s3980-b-draft-01"}', pg_temp.t3980s_id('h1')));
-  perform pg_temp.t3980s_check('F2', 'chat B''s draft is refused',
+  -- [TEST-MOD #4794] save_drafts is retired; chat B's note shows the same claim.
+  v := pg_temp.t3980s_chat('A', 'bbbbbbbbbbbbbbbb', 'log_activity', format('{"entries":[{"id":"%s","kind":"note","body":"A note from chat B"}],"request_key":"s3980-b-note-01"}', pg_temp.t3980s_id('h1')));
+  perform pg_temp.t3980s_check('F2', 'chat B''s note is refused',
     pg_temp.t3980s_get(v, 'result', 'results', '0', 'error', 'token'), 'claimed');
   v := pg_temp.t3980s_chat('A', 'aaaaaaaaaaaaaaaa', 'update_records', format('{"updates":[{"id":"%s","changes":{"next_action":"Chat A changes its own"}}]}', pg_temp.t3980s_id('h1')));
   perform pg_temp.t3980s_check('F2', 'chat A''s own write passes',

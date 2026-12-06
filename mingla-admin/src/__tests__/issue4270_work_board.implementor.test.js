@@ -107,8 +107,8 @@ before(async () => {
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkBoard } from "../components/ops/WorkBoard.jsx";
 import { SprintBar } from "../components/ops/SprintBar.jsx";
-export function columns(props) { return renderToStaticMarkup(<WorkBoard onSelect={() => {}} onMoveCard={() => {}} onOpenDraft={() => {}} columnActions={{}} layout="desktop" {...props} />); }
-export function phone(props) { return renderToStaticMarkup(<WorkBoard onSelect={() => {}} onMoveCard={() => {}} onOpenDraft={() => {}} columnActions={{}} layout="phone" {...props} />); }
+export function columns(props) { return renderToStaticMarkup(<WorkBoard onSelect={() => {}} onMoveCard={() => {}} columnActions={{}} layout="desktop" {...props} />); }
+export function phone(props) { return renderToStaticMarkup(<WorkBoard onSelect={() => {}} onMoveCard={() => {}} columnActions={{}} layout="phone" {...props} />); }
 export function strip(props) { return renderToStaticMarkup(<SprintBar onGoal={() => {}} onWeek={() => {}} onThisWeek={() => {}} onPlan={() => {}} {...props} />); }
 `;
   const out = await esbuild.build({
@@ -168,11 +168,11 @@ describe("B-3 rendered: the board", () => {
     assert.match(doing, /You spend/);
     assert.ok(!/Waiting on a person|Needs a person|need a person/.test(html));
   });
-  it("loose drafts sit at the top of To do", () => {
+  // [TEST-MOD #4794] team drafts are retired: a drafts prop draws nothing on the board.
+  it("To do never lists message drafts", () => {
     const drafts = [{ id: "42700000-0000-4000-8000-0000000000d1", state: "waiting", record: { id: "h", name: "Rooftop" }, created_via: "claude" }];
     const html = harness.columns({ cards, columns: COLS, today, drafts });
-    const todo = html.slice(html.indexOf('data-column="s-todo"'), html.indexOf('data-column="s-doing"'));
-    assert.ok(todo.indexOf("data-draft-item=") < todo.indexOf('data-card-id="2"'));
+    assert.ok(!/data-draft-item|Draft ready|Rooftop/.test(html));
   });
   it("an empty column says Nothing here.", () => {
     const html = harness.columns({ cards: [], columns: COLS, today });

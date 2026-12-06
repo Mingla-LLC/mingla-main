@@ -337,7 +337,6 @@ describe("#3802 Admin controls remain spacious and readable", () => {
     assert.doesNotMatch(fields, /max-w-full flex-wrap rounded-lg/);
     assert.doesNotMatch(fields, /min-w-0 flex-1 px-2/);
     assert.match(read("pages/ContentCalendarPage.jsx"), /fullWidth className="sm:!w-fit"/);
-    assert.match(read("pages/DraftsPage.jsx"), /fullWidth className="sm:!w-fit"/);
   });
 
   it("lets long shared tab labels scroll safely while preserving keyboard semantics", () => {

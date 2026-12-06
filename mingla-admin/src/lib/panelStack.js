@@ -17,7 +17,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What panel two can show. */
 // #4677: `request` is a Support request (a ticket card), drawn by Work.
-export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "drafts", "brand", "thread", "request"]);
+// #4794: `drafts` is retired; a stored or linked `drafts:` panel is dropped.
+export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request"]);
 
 /**
  * #4270 W7: a Brand group's side panel also opens a brand's own Calendar
@@ -46,7 +47,6 @@ export const SIDE_KIND_WORDS = Object.freeze({
   content: "post",
   event: "event",
   expected: "promised event",
-  drafts: "message drafts",
   brand: "brand",
   calendar: "calendar",
   thread: "thread",
@@ -55,7 +55,6 @@ export const SIDE_KIND_WORDS = Object.freeze({
 
 function validId(kind, id) {
   if (typeof id !== "string") return false;
-  if (kind === "drafts") return id === "all" || UUID.test(id);
   return UUID.test(id);
 }
 
@@ -190,8 +189,6 @@ export function sideHref(side) {
     case "event":
     case "expected":
       return `#/content-calendar?event=${s.kind}:${s.id}`;
-    case "drafts":
-      return s.id === "all" ? "#/drafts" : `#/drafts?record=${s.id}`;
     case "brand":
       return `#/brands?brandId=${s.id}`;
     // #4677: a Support request opens beside the Support list in Work.

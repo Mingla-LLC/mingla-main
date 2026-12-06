@@ -1,18 +1,14 @@
 // Issue #3980 last fix — Mingla Admin, implementor happy path.
 //
-// 1. To review, Messages: the empty copy under the "Draft needed" list follows
-//    the cards the list actually shows (one load, shared with the list through
-//    DraftNeededContext), never the menu count from ops_my_counts. Cards
-//    listed + no drafts -> "No drafts written yet." / "...for the cards above."
-//    No cards -> "Nothing waiting.", whatever the count says (slow, failed or
-//    stale).
+// 1. [TEST-MOD #4794] The "Draft needed" list and its empty copy are retired
+//    with team drafts; this file now pins that they stay deleted.
 // 2. Signing out forgets the Calendar's remembered runway rows
 //    (Constitution rule 6, logout clears everything).
 //
 // The copy lines and the runway hook are RUN from the shipped source, with a
 // count that deliberately disagrees with the list.
 //
-// FAILS ON REVERT: put back `reviewCount.draftNeeded > 0` in DraftsPage, delete
+// FAILS ON REVERT: delete
 // the `onSignOut(() => RUNWAY_CACHE.clear())` line in useOpsCalendar.js, or
 // delete `runSignOutCleanup()` from AuthContext's clearAll.
 import { assert, assertEquals, assertMatch, assertNotMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
@@ -30,70 +26,15 @@ function cut(text: string, start: string): string {
 }
 
 // --- 1. The Messages empty copy -------------------------------------------
+// [TEST-MOD #4794] team drafts are retired (choice B-1): the Draft needed list
+// and the Drafts page that drew this copy are deleted.
 
-const page = code("pages/DraftsPage.jsx");
-const list = code("components/ops/DraftNeededList.jsx");
-const cardsSource = cut(list, "export function draftNeededCards(");
-// The page's copy block: from the first draftNeeded* line to the end of the
-// emptyCopy line.
-const copyStart = page.search(/\n\s*const draftNeeded(Listed|Shown) = /);
-const copyEnd = page.indexOf("\n", page.indexOf("const emptyCopy = "));
-const copySource = page.slice(copyStart, copyEnd);
-
-type Review = { data: { draft_needed?: unknown[] } | null; error: unknown };
-function emptyCopyFor(review: Review, countSaysDraftNeeded: number, state = "waiting", filtered = false) {
-  // #4130: the page also runs embedded in a Work drawer; this is the page itself (embedded = null).
-  const run = new Function(
-    "review", "query", "filtered", "reviewCount", "useDraftNeededReview", "embedded",
-    `${cardsSource}\n${copySource}\nreturn { emptyTitle, emptyCopy };`,
-  );
-  return run(
-    { tab: "messages" }, { state }, filtered,
-    { draftNeeded: countSaysDraftNeeded, total: countSaysDraftNeeded },
-    () => review,
-    null,
-  ) as { emptyTitle: string; emptyCopy: string };
-}
-
-const card = { id: "39800000-0000-4000-8000-00000000c001", number: 41, title: "Send the venue follow-up" };
-
-Deno.test("#3980 last: cards listed and no drafts -> No drafts written yet, even when the count says 0 (slow or failed count)", () => {
-  const out = emptyCopyFor({ data: { draft_needed: [card] }, error: null }, 0);
-  assertEquals(out.emptyTitle, "No drafts written yet.");
-  assertEquals(out.emptyCopy, "Ask your agent to write a draft for the cards above.");
-});
-
-Deno.test("#3980 last: no cards listed -> Nothing waiting, even when a stale count says 1", () => {
-  const out = emptyCopyFor({ data: { draft_needed: [] }, error: null }, 1);
-  assertEquals(out.emptyTitle, "Nothing waiting.");
-  assertEquals(out.emptyCopy, "Ask your agent to write a draft.");
-});
-
-Deno.test("#3980 last: both empty -> Nothing waiting; never 'cards above' with no cards above", () => {
-  for (const [review, count] of [
-    [{ data: { draft_needed: [] }, error: null }, 0],
-    [{ data: null, error: null }, 3], // list still loading
-    [{ data: null, error: { status: 500 } }, 2], // list failed
-  ] as Array<[Review, number]>) {
-    const out = emptyCopyFor(review, count);
-    assertEquals(out.emptyTitle, "Nothing waiting.");
-    assertNotMatch(out.emptyCopy, /cards above/);
+Deno.test("#3980 last: the Draft needed list and its page stay deleted (#4794)", () => {
+  for (const rel of ["pages/DraftsPage.jsx", "components/ops/DraftNeededList.jsx"]) {
+    let present = true;
+    try { Deno.statSync(new URL(rel, SRC)); } catch { present = false; }
+    assert(!present, `${rel} must stay deleted`);
   }
-});
-
-Deno.test("#3980 last: other states keep their own copy", () => {
-  assertEquals(emptyCopyFor({ data: { draft_needed: [card] }, error: null }, 1, "sent").emptyTitle, "No sent drafts yet.");
-  assertEquals(emptyCopyFor({ data: { draft_needed: [card] }, error: null }, 1, "waiting", true).emptyTitle, "No waiting drafts for this card.");
-});
-
-Deno.test("#3980 last: the page loads the Draft needed list once and hands the same answer to the list", () => {
-  assertNotMatch(copySource, /reviewCount\.draftNeeded/);
-  assertMatch(page, /const draftNeeded = useDraftNeededReview\(\{ enabled: draftNeededListed \}\);/);
-  assertMatch(page, /<DraftNeededContext\.Provider value=\{draftNeeded\}>/);
-  const component = cut(list, "export function DraftNeededList(");
-  assertMatch(component, /const review = useContext\(DraftNeededContext\);/);
-  assertNotMatch(component, /listReview|useOpsPoll/);
-  assertMatch(component, /const cards = draftNeededCards\(review\);/);
 });
 
 // --- 2. Sign-out forgets the remembered runway rows ------------------------

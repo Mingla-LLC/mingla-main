@@ -1,12 +1,11 @@
 // Issue #4130 (Wave 1) — the Work page's four views (Board, Today, This week,
-// This month), the person filter, and the waiting drafts that sit at the top
-// of To do (#4270: Waiting on a person became a Send, Spend or Publish tag).
+// This month) and the person filter (#4270: Waiting on a person became a
+// Send, Spend or Publish tag).
 //
 // Pure module: no React, no Supabase. The page, the views and a plain node
 // test read it.
 import { isTicketCard } from "./ticketModel.js";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -50,18 +49,16 @@ const SHOW_VALUES = WORK_SHOW.map((o) => o.value).filter(Boolean);
 const LINKED_VALUES = WORK_LINKED.map((o) => o.value).filter(Boolean);
 
 /**
- * The view, filters, search and draft drawers in the Work address.
+ * The view, filters and search in the Work address.
  * `owner` is a teammate's address; `show` and `linked` are the two filter
  * dropdowns. Old addresses still open: `tab=attention` is Show: Needs
  * attention, `tab=activity` is Today (Agent activity sits at its foot),
- * `who=watching` is Show: Cards I watch. `draft`, `record` and `drafts=all`
- * open the message-draft panels.
+ * `who=watching` is Show: Cards I watch. #4794: the retired message-draft
+ * values (`draft`, `record`, `drafts=all`) are ignored, so the board opens.
  */
 export function parseWorkView(search) {
   const p = new URLSearchParams(typeof search === "string" ? search : "");
   const owner = String(p.get("owner") || "").trim().toLowerCase();
-  const draft = p.get("draft");
-  const record = p.get("record");
   const tab = p.get("tab");
   let view = VIEW_VALUES.includes(p.get("view")) ? p.get("view") : "board";
   if (tab === "activity") view = "today";
@@ -75,9 +72,6 @@ export function parseWorkView(search) {
     show,
     linked: LINKED_VALUES.includes(p.get("linked")) ? p.get("linked") : "",
     type: TYPE_VALUES.includes(p.get("type")) ? p.get("type") : "",
-    draft: draft && UUID_RE.test(draft) ? draft : null,
-    record: record && UUID_RE.test(record) ? record : null,
-    allDrafts: p.get("drafts") === "all",
   };
 }
 
@@ -492,47 +486,4 @@ export function standupText(rows, now = new Date()) {
     return `${r.name}: done ${r.done} card${r.done === 1 ? "" : "s"}. Today: ${today}. Blocked or waiting: ${blocked}.`;
   });
   return [head, ...lines].join("\n");
-}
-
-// ── Waiting drafts on the board ──────────────────────────────────────────
-
-/** The host and creator records a card is linked to (where its drafts are). */
-export function cardRecordIds(card) {
-  return (Array.isArray(card?.links) ? card.links : [])
-    .filter((l) => l && (l.kind === "host" || l.kind === "creator") && typeof l.id === "string")
-    .map((l) => l.id);
-}
-
-/** A card that waits for a person to send a message. */
-export function isSendCard(card) {
-  return isTagged(card) && (card.tag || card.person_reason) === "send";
-}
-
-/**
- * Waiting drafts split between the cards that carry them and the drafts no
- * open send card covers. Covered drafts open from their card; the rest are
- * listed on their own at the top of To do (#4270), so no draft the old Needs
- * you page showed is lost.
- */
-export function splitDrafts(drafts, cards) {
-  const byCard = new Map();
-  const covered = new Set();
-  const list = Array.isArray(drafts) ? drafts.filter((d) => d && d.state === "waiting") : [];
-  for (const card of Array.isArray(cards) ? cards : []) {
-    if (!isSendCard(card)) continue;
-    const ids = new Set(cardRecordIds(card));
-    const proofIds = new Set((Array.isArray(card.proof) ? card.proof : []).filter((p) => p?.kind === "draft").map((p) => String(p.id)));
-    const mine = list.filter((d) => (d.record?.id && ids.has(d.record.id)) || (d.record_id && ids.has(d.record_id)) || proofIds.has(String(d.id)));
-    if (mine.length) {
-      byCard.set(card.id, mine.length);
-      for (const d of mine) covered.add(d.id);
-    }
-  }
-  return { byCard, loose: list.filter((d) => !covered.has(d.id)) };
-}
-
-/** The board title of a draft listed on its own. */
-export function draftItemTitle(draft) {
-  const name = draft?.record?.name;
-  return name ? `Send a message to ${name}` : "Send a message (the host or creator card is gone)";
 }

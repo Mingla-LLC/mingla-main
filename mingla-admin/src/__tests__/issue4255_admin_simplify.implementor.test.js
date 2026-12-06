@@ -176,10 +176,9 @@ describe("S-1 the side panels", () => {
       ["components/ops/EventPanel.jsx", 'kind: "host"'],
       ["components/ops/EventPanel.jsx", 'kind: "card"'],
       ["components/ops/EventSteps.jsx", 'kind: "card"'],
-      // #4255 W3 (D6): the card's "Message to send" block is gone; the drafts open from the Drafts page.
-      ["components/drafts/DraftCard.jsx", "kind: draft.record.pipeline"],
+      // #4255 W3 (D6): the card's "Message to send" block is gone. [TEST-MOD #4794] DraftCard.jsx is deleted.
       ["components/ops/WorkDetail.jsx", "side={linkSide(l)}"],
-      ["components/crm/RecordPanel.jsx", 'kind: "drafts"'],
+      // [TEST-MOD #4794] the record's "drafts waiting" link is retired with team drafts.
       // #4270 W2: the host card's cards moved from On Mingla to To do.
       ["components/crm/HostToDoSection.jsx", 'kind: "card"'],
       ["components/crm/OnMinglaSection.jsx", "kind: u.kind"],
@@ -199,7 +198,8 @@ describe("S-1 the side panels", () => {
     for (const bad of ["side=host", "side=job:" + HOST, "side=host:nope", "side=__proto__:x", "side=drafts:everything", "side=" + "x".repeat(100)]) {
       assert.equal(parseSide(bad), null, bad);
     }
-    assert.deepEqual(parseSideValue("drafts:all"), { kind: "drafts", id: "all" });
+    // [TEST-MOD #4794] the drafts side kind is retired: an old drafts panel opens nothing.
+    assert.equal(parseSideValue("drafts:all"), null);
     assert.equal(cleanSide({ kind: "card", id: CARD.toUpperCase() }).id, CARD);
     assert.equal(sideHref({ kind: "creator", id: HOST }), `#/outreach?tab=creators&card=${HOST}`);
     assert.deepEqual(linkSide({ kind: "expected", id: HOST }), { kind: "expected", id: HOST });

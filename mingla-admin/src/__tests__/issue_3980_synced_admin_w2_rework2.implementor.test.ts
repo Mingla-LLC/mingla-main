@@ -52,17 +52,10 @@ Deno.test("#3980 W2 rework 2: To review has a 'What hosts are told' group and th
 
 // #4383: Roadmap is its own Communications screen (#/roadmap).
 
-Deno.test("#3980 W2 rework 2: To review shows the draft link and Close with proof, never Mark published, on an approval card", () => {
-  const q = read("components/ops/ReviewQueue.jsx");
-  assert(!/const GROUPS = \[/.test(q), "the groups come from REVIEW_GROUPS");
-  assertMatch(q, /REVIEW_GROUPS\.map\(\(g\) => \{\n\s+const rows = cards\.filter\(\(c\) => reviewGroupOf\(c\) === g\.id\);/);
-  assert(!/card\.person_reason === "publish" && <Button/.test(q), "Mark published no longer follows the bare reason");
-  assertMatch(q, /\{personActionFor\(card\)\?\.action === "mark_published" && <Button[^\n]*>Mark published<\/Button>\}/);
-  assert(!/Open the draft in Roadmap/.test(q), "[TEST-MOD #4420] no link to the retired Roadmap screen");
-  assertMatch(q, /\{isRoadmapApproval\(card\) && <Button[^\n]*>Close with proof<\/Button>\}/);
-  assertMatch(q, /form === "close" && <ProofForm [^\n]*act\("close", null, proof, result\)/);
-  assertMatch(q, /action === "close"\n\s+\? await ops\.closeWork\(card\.id, proof, result \|\| null, card\.revision\)/);
-});
+// [TEST-MOD #4794] ReviewQueue.jsx (To review) was drawn only by the retired
+// Drafts page and is deleted (Constitution rule 8); the card's own actions are
+// pinned on WorkDetail by the other suites.
+
 
 Deno.test("#3980 W2 rework 2: the Work board card shows the draft link and Close with proof on an approval card", () => {
   const d = read("components/ops/WorkDetail.jsx");

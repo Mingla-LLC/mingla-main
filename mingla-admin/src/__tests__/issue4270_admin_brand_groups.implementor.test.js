@@ -782,7 +782,7 @@ describe("R rework 1 (test report D-1 … D-14)", () => {
     assert.match(side, /<SidePanel side=\{side\} onClose=\{onClose\} onChanged=\{onChanged\} onOpenSide=\{onOpenSide\} \/>/);
     assert.match(code("components/community/BrandGroupsPanel.jsx"), /onOpenSide=\{openSideInPanel\}/);
     const sp = code("components/panels/SidePanel.jsx");
-    for (const re of [/<WorkDetail [^>]*onOpenSide=\{onOpenSide\}/, /onOpenSide=\{onOpenSide\}\s*\/>\s*<\/Suspense>\s*\{reasonFor/, /<DraftsPage [^>]*onOpenSide=\{onOpenSide\}/, /<BrandDrawer [^>]*onOpenSide=\{onOpenSide\}/]) assert.match(sp, re);
+    for (const re of [/<WorkDetail [^>]*onOpenSide=\{onOpenSide\}/, /onOpenSide=\{onOpenSide\}\s*\/>\s*<\/Suspense>\s*\{reasonFor/, /* [TEST-MOD #4794] DraftsPage retired */ /<BrandDrawer [^>]*onOpenSide=\{onOpenSide\}/]) assert.match(sp, re);
     const rd = code("components/crm/RecordPanel.jsx");
     const toast = rd.slice(rd.indexOf('label: "Open the card"'), rd.indexOf('label: "Open the card"') + 400);
     assert.match(toast, /if \(typeof onOpenSide === "function"\) onOpenSide\(pipeline === "creators" \? "creator" : "host", recordId\);\s*else window\.location\.hash/);

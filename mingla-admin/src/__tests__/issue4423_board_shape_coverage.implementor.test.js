@@ -27,15 +27,16 @@ export const BOARD_FIELDS = [
   "due_on", "overdue", "owners", "watchers", "parent", "depth", "position", "estimate_minutes", "subtasks",
   "files_count", "thread_count", "goal", "working", "review", "sent_back", "release_items", "closed_at",
   "revision", "archived",
-  // read by the board's filters and draft split (lib/workViews.js), not in the spec's first list
-  "links", "anchor", "instructions", "proof",
+  // read by the board's filters (lib/workViews.js), not in the spec's first list.
+  // [TEST-MOD #4794] proof was read only by the retired draft split: it moves to OPTIONAL_CARRIED.
+  "links", "anchor", "instructions",
   // #4420: the Ticket chip and the Type filter read the ticket object, which the server sends for tickets
   // only in every shape. The board shape has NO kind (rework 1, P1-1): reading card.kind here is a bug.
   "ticket",
 ];
 
 // In the spec's list, read by none of the board files. The server may send them.
-export const OPTIONAL_CARRIED = ["column", "blocked_kind", "sprint", "carried_count", "start_on", "claim", "in_backlog", "updated_at"];
+export const OPTIONAL_CARRIED = ["column", "blocked_kind", "sprint", "carried_count", "start_on", "claim", "in_backlog", "updated_at", "proof"];
 
 // Whole files whose card-ish variables are board cards.
 const FILES = [
@@ -134,15 +135,14 @@ describe("#4423 board-shape coverage (W2.7)", () => {
     }
   });
 
-  it("minimum sub-shapes the board needs: links [{kind, id}], proof [{kind, id}], anchor {kind}, full instructions", () => {
+  it("minimum sub-shapes the board needs: links [{kind}], anchor {kind}, full instructions", () => {
     const views = strip(read("lib/workViews.js"));
-    // links: the linked filter reads l.kind; the draft split reads kind and id
+    // links: the linked filter reads l.kind. [TEST-MOD #4794] the draft split (kind and id) is retired.
     assert.match(views, /\(Array\.isArray\(card\?\.links\) \? card\.links : \[\]\)\.map\(\(l\) => l\?\.kind\)/);
-    assert.match(views, /\.filter\(\(l\) => l && \(l\.kind === "host" \|\| l\.kind === "creator"\) && typeof l\.id === "string"\)/);
     // anchor: kind event / expected
     assert.match(views, /card\?\.anchor\?\.kind === "event" \|\| card\?\.anchor\?\.kind === "expected"/);
-    // proof: draft entries by kind and id
-    assert.match(views, /\(Array\.isArray\(card\.proof\) \? card\.proof : \[\]\)\.filter\(\(p\) => p\?\.kind === "draft"\)\.map\(\(p\) => String\(p\.id\)\)/);
+    // [TEST-MOD #4794] proof was read only for draft entries; the board no longer reads it.
+    assert.ok(!/card\.proof/.test(views));
     // instructions: the client re-filters the server's q results on title + instructions
     assert.match(views, /const hay = `\$\{c\.title \|\| ""\} \$\{c\.instructions \|\| ""\}`\.toLowerCase\(\);/);
   });

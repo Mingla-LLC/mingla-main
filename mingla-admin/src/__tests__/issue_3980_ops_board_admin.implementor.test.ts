@@ -169,7 +169,6 @@ Deno.test("#3980 log chips and board groups", () => {
 Deno.test("#3980 the new screens: two columns, Undo, offline words, tokens only, no overlays", () => {
   const board = read("pages/WorkBoardPage.jsx");
   const log = read("pages/AgentLogPage.jsx");
-  const drafts = read("pages/DraftsPage.jsx");
   const two = read("components/ops/TwoColumn.jsx");
   assertMatch(two, /grid min-w-0 grid-cols-1 gap-4 min-\[1180px\]:grid-cols-\[minmax\(0,1fr\)_minmax\(360px,440px\)\]/);
   assertMatch(two, /min-\[1180px\]:sticky min-\[1180px\]:top-4/);
@@ -177,13 +176,12 @@ Deno.test("#3980 the new screens: two columns, Undo, offline words, tokens only,
   // #4255 W2: the board is WorkBoard (columns are statuses).
   assertMatch(board, /<WorkBoard\b/);
   assertMatch(read("components/ops/AgentActivity.jsx"), /<TwoColumn/);
-  assertMatch(read("components/ops/ReviewQueue.jsx"), /<TwoColumn/);
+  // [TEST-MOD #4794] ReviewQueue.jsx is deleted with the retired Drafts page.
   // [TEST-MOD-APPROVED #3980] synced Wave 3 (D-11, R7, R8): Work, the Agent log page that opens Agent activity, Needs you.
   assertMatch(board, /You’re offline\. You can read Work; adding and changes need a connection\./);
   assertMatch(board, /title="Work"/);
   assertMatch(log, /title="Agent activity"/);
-  assertMatch(drafts, /title="Needs you"/);
-  assertMatch(drafts, /\{ value: "spend", label: "Spend or publish" \}/);
+  // [TEST-MOD #4794] the Needs you page (pages/DraftsPage.jsx) is deleted with team drafts.
   const detail = read("components/ops/WorkDetail.jsx");
   assertMatch(detail, /label: "Undo"/);
   assertMatch(detail, /This card changed\. Showing the latest\./);

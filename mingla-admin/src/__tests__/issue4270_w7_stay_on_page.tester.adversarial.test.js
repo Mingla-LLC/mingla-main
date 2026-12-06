@@ -149,7 +149,7 @@ describe("S stay on page", () => {
     const reachable = [
       "components/brands/BrandDrawer.jsx",
       "components/crm/HostTeamSection.jsx",
-      "pages/DraftsPage.jsx",
+      // [TEST-MOD #4794] pages/DraftsPage.jsx is retired.
       "components/ops/WordingQueue.jsx",
     ];
     const offenders = [];
@@ -183,7 +183,8 @@ describe("A access", () => {
     const none = { canHosts: false, canBrands: false };
     const hostsOnly = { canHosts: true, canBrands: false };
     const brandsOnly = { canHosts: false, canBrands: true };
-    for (const kind of ["card", "host", "creator", "content", "event", "expected", "drafts", "calendar"]) {
+    // [TEST-MOD #4794] the drafts kind is retired.
+    for (const kind of ["card", "host", "creator", "content", "event", "expected", "calendar"]) {
       assert.equal(h.sideAllowed(side(kind), hostsOnly), true, kind);
       assert.equal(h.sideAllowed(side(kind), brandsOnly), false, `${kind} without Hosts access`);
       assert.equal(h.sideAllowed(side(kind), none), false, kind);
