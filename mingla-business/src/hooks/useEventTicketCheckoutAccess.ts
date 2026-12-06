@@ -38,6 +38,7 @@ import {
   addUsernameToEventTicketCheckoutAccess,
   fetchEventTicketCheckoutAccess,
   fetchPublicTicketCheckoutAccess,
+  eventTicketCheckoutAccessErrorCode,
   removeEventTicketCheckoutAccessMember,
   setEventTicketCheckoutAccessMode,
   type EventTicketCheckoutAccess,
@@ -191,6 +192,10 @@ export const useEventTicketCheckoutAccess = (
     enabled: eventId.length > 0 && isAuthReady,
     staleTime: 0,
     queryFn: () => fetchEventTicketCheckoutAccess(eventId),
+    // #3281 — FORBIDDEN means the caller is not the brand owner; asking again
+    // cannot change that, so the card shows its owner-only line at once.
+    retry: (failureCount, error) =>
+      eventTicketCheckoutAccessErrorCode(error) !== "FORBIDDEN" && failureCount < 3,
   });
 
   // Every successful mutation invalidates the owner view AND the FULL public
