@@ -6,6 +6,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { escapeHtml } from "../_shared/email/escape.ts";
 import { renderShell, SHELL_TOKENS } from "../_shared/email/shell.ts";
+import { renderButton } from "../_shared/email/actionBar.ts";
 import {
   type GrowthToolsEmail,
   sendGrowthToolsEmail,
@@ -66,10 +67,13 @@ export function reminderEmail(job: ReminderJob): GrowthToolsEmail {
     typeof job.meet_url === "string" && /^https:\/\/\S+$/.test(job.meet_url)
       ? job.meet_url
       : null;
+  // #4711 — the shared button (ink pill, white text, orange ring). The old
+  // hand-built button drew dark text on BRAND_ORANGE_BUTTON, which #4452 made
+  // ink, so it rendered as a black bar with no readable label.
   const button = meet
-    ? `<p style="margin:24px 0 0;"><a href="${
-      escapeHtml(meet)
-    }" style="display:inline-block;border-radius:10px;background:${SHELL_TOKENS.BRAND_ORANGE_BUTTON};padding:12px 18px;color:#111110;text-decoration:none;font-weight:700;">Join the video call</a></p>`
+    ? `<p style="margin:24px 0 0;">${
+      renderButton("Join the video call", meet)
+    }</p>`
     : "";
   const body =
     `<h1 style="margin:0 0 12px;color:${SHELL_TOKENS.BRAND_INK};font-size:24px;">${
