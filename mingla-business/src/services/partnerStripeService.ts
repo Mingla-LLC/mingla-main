@@ -193,7 +193,8 @@ export async function startPartnerOnboarding(
 }
 
 export async function refreshPartnerAccountSession(
-  surface: "onboarding" | "account_management",
+  // #4736 (OD-1 b) — "payouts": the native payouts component in the app.
+  surface: "onboarding" | "account_management" | "payouts",
 ): Promise<PartnerAccountSessionResult> {
   const { data, error } = await supabase.functions.invoke<
     PartnerAccountSessionResult

@@ -36,6 +36,7 @@
       "change": "Schimbă",
       "terms": "Sunt de acord cu Termenii pentru organizatori Mingla",
       "readTerms": "Citește termenii",
+      "termsAccepted": "Ai acceptat Termenii pentru organizatori",
       "termsHint": "Bifează Termenii pentru organizatori ca să continui.",
       "stripeBody": "Pe ecranul următor vei adăuga actul de identitate și datele bancare. Ține-le la îndemână.",
       "stripeCta": "Continuă spre configurarea securizată",
@@ -56,6 +57,7 @@
       "ngDone": "Bancă conectată. Poți începe să vinzi.",
       "ngReadyNoBank": "Poți începe să vinzi. Adaugă o bancă în Plăți ca să primești banii.",
       "done": "Totul e gata.",
+      "noBankTitle": "Adaugă o bancă pentru a fi plătit.",
       "refreshErrorTitle": "Nu putem verifica acum.",
       "refreshErrorBody": "Te ținem la curent.",
       "retry": "Încearcă din nou",
@@ -148,7 +150,8 @@
       "name": "Dă un nume brandului tău",
       "country": "Țara băncii",
       "pay": "Primește bani",
-      "done": "Totul e gata"
+      "done": "Totul e gata",
+      "doneNoBank": "Gata de vânzare"
     },
     "offerings": {
       "event": "Un eveniment",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "Detaliile nu s-au putut încărca",
       "previewErrorBody": "Poți continua, dar numerele nu sunt afișate.",
       "bankPayouts": "Plăți în bancă",
-      "bankPayoutsSwitchedOff": "Vor fi oprite"
+      "bankPayoutsSwitchedOff": "Vor fi oprite",
+      "paymentCloseTitle": "Aceasta închide definitiv și contul de plăți al acestui brand.",
+      "paymentCloseBody": "Plățile se opresc și nu vei putea redeschide contul mai târziu. Banii care nu au fost încă plătiți trebuie să ajungă mai întâi în contul tău bancar. Ca să vinzi din nou, ar trebui să configurezi plățile de la zero.",
+      "authNotReady": "Nu am putut confirma că ești conectat. Nu s-a șters nimic. Încearcă din nou."
     },
     "onboard": {
       "title": "Conectează-ți banca",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "Salvat",
+      "noBank": "Încă nicio bancă",
       "steps": "Pași"
+    },
+    "secureSetup": {
+      "failedTitle": "Nu am putut deschide configurarea securizată",
+      "failedBody": "Verifică-ți conexiunea și încearcă din nou. Nimic din ce ai introdus nu se pierde.",
+      "failedBodyRepeat": "Tot nu se deschide. Contactează asistența și te ajutăm să termini. Nimic din ce ai introdus nu se pierde.",
+      "tryAgain": "Încearcă din nou",
+      "retrying": "Se încearcă din nou…",
+      "tryAgainA11y": "Încearcă din nou să deschizi configurarea securizată",
+      "contactSupport": "Contactează asistența",
+      "contactSupportA11y": "Scrie asistenței Mingla",
+      "pausedTitle": "Configurarea bancară este în pauză",
+      "pausedBody": "Încearcă mai târziu. Nimic din ce ai introdus nu se pierde, iar evenimentele tale se vând în continuare.",
+      "backToPayments": "Înapoi la plăți",
+      "announceFailed": "Configurarea securizată nu s-a deschis. Încearcă din nou sau contactează asistența.",
+      "announcePaused": "Configurarea bancară este în pauză. Încearcă mai târziu.",
+      "copyLink": "Copiază linkul",
+      "copyLinkA11y": "Copiază adresa web Mingla Host",
+      "linkCopied": "Link copiat",
+      "computer": {
+        "bank": {
+          "title": "Adaugă-ți banca de pe un computer",
+          "body": "Adăugarea unei bănci nu e încă disponibilă în aplicație. Conectează-te de pe un computer ca s-o adaugi. Evenimentele tale se vând în continuare."
+        },
+        "manage": {
+          "title": "Gestionează plățile de pe un computer",
+          "body": "Modificarea datelor de plată nu e încă disponibilă în aplicație. Conectează-te de pe un computer ca să le modifici. Evenimentele tale se vând în continuare."
+        },
+        "tax": {
+          "title": "Adaugă datele fiscale de pe un computer",
+          "body": "Datele fiscale nu pot fi adăugate încă în aplicație. Conectează-te de pe un computer ca să le adaugi. Evenimentele tale se vând în continuare."
+        },
+        "partner": {
+          "title": "Gestionează plățile de partener de pe un computer",
+          "body": "Modificarea datelor de plată de partener nu e încă disponibilă în aplicație. Conectează-te de pe un computer ca să le modifici."
+        }
+      },
+      "close": "Închide",
+      "payoutsTitle": {
+        "bank": "Adaugă o bancă",
+        "manage": "Cont de plăți",
+        "partner": "Plăți de partener"
+      }
+    },
+    "countryChange": {
+      "change": "Schimbă",
+      "changeA11y": "Schimbă țara băncii, acum {{country}}",
+      "sheetTitle": "Schimbi țara băncii?",
+      "now": "Acum",
+      "new": "Nou",
+      "bulletClose": "Închidem configurarea neterminată pentru {{from}}. Nu s-a trimis nimic, deci nu se pierde nimic.",
+      "bulletNext": "Apoi vei adăuga o bancă în {{to}}.",
+      "bulletCurrency": "Prețurile și plățile noi vor fi în {{currency}}.",
+      "confirm": "Treci la {{to}}",
+      "confirmA11y": "Schimbă țara băncii în {{to}}",
+      "keep": "Păstrează {{from}}",
+      "busy": "Se schimbă…",
+      "refused": "Datele tale au fost deja trimise, deci țara băncii este stabilită. Contactează asistența pentru a o schimba.",
+      "offline": "Nu am putut schimba țara. Verifică-ți conexiunea și încearcă din nou.",
+      "close": "Închide",
+      "done": "Țara băncii schimbată în {{to}}",
+      "locked": "Țara băncii tale este stabilită pentru că datele tale au fost trimise. Contactează asistența pentru a o schimba.",
+      "lockedA11y": "Țara băncii {{country}}, {{currency}}, blocată",
+      "announceSwitching": "Se schimbă țara băncii.",
+      "forbidden": "Doar un proprietar al brandului poate schimba țara băncii."
+    },
+    "getPaid": {
+      "titleBrand": "Primește bani pentru {{brand}}",
+      "intro": "Durează cam 5 minute. Pregătește:",
+      "needId": "Act de identitate cu poză",
+      "needIdBody": "Pașaport sau permis de conducere",
+      "needIdBodyNg": "Doar dacă avem nevoie mai târziu",
+      "needBank": "Datele tale bancare",
+      "needBankNg": "Numele băncii și numărul de cont din 10 cifre",
+      "needBankGb": "Sort code și numărul de cont",
+      "needBankUs": "Numărul de rutare și numărul de cont",
+      "needBankOther": "Numărul tău de cont bancar",
+      "needTime": "Cam 5 minute",
+      "needTimeBody": "Poți opri și reveni. Salvăm pe parcurs.",
+      "countryLabel": "Țara plăților",
+      "paidIn": "Plătit în {{currency}}",
+      "noCountry": "Încă nealeasă",
+      "choose": "Alege",
+      "lockOpen": "O poți schimba până adaugi o bancă. După aceea rămâne fixă.",
+      "lockLocked": "Blocată deoarece o bancă este conectată. Pentru plăți în altă țară, contactează asistența.",
+      "contactSupport": "Contactează asistența",
+      "useCountry": "Folosește {{country}}",
+      "pickCountry": "Alege o țară ca să continui",
+      "notNow": "Nu acum",
+      "termsTitle": "Termenii pentru organizatori",
+      "termsBody": "Pe scurt: tu îți organizezi evenimentele, invitații plătesc prin Mingla, Mingla păstrează 4,5% fix și plătește comisioanele cardurilor, iar rambursările urmează politica ta.",
+      "agreeContinue": "Accept și continui",
+      "saveError": "Nu am putut salva. Verifică conexiunea și încearcă din nou.",
+      "bankTitleNg": "Banca ta din Nigeria",
+      "bankTitleChange": "Schimbă banca",
+      "bankBodyNg": "Plățile sunt în NGN. Țara ta rămâne Nigeria.",
+      "successTitle": "Ești gata să primești bani",
+      "successBody": "Banii din vânzări ajung în acest cont la circa o zi după fiecare vânzare.",
+      "reviewTitle": "Îți verificăm datele",
+      "reviewBody": "De obicei durează câteva minute, uneori o zi. Continuă să vinzi. Te anunțăm când plățile sunt active.",
+      "done": "Gata",
+      "ownerTitle": "Doar proprietarul brandului poate adăuga o bancă",
+      "ownerBody": "Plățile merg în banca proprietarului, așa că {{owner}} le configurează. Vânzările continuă, iar banii așteaptă în siguranță până se adaugă o bancă.",
+      "loading": "Se încarcă datele plăților…",
+      "loadError": "Nu am putut încărca datele plăților. Verifică conexiunea și încearcă din nou.",
+      "close": "Închide",
+      "titlePlain": "Primește bani",
+      "change": "Schimbă",
+      "countryTitle": "Unde vrei să primești banii?",
+      "countryBody": "Alege țara contului tău bancar. Prețurile și plățile folosesc moneda ei.",
+      "continue": "Continuă",
+      "back": "Înapoi",
+      "termsRow": "Sunt de acord cu Termenii pentru organizatori Mingla",
+      "termsAccepted": "Ai acceptat Termenii pentru organizatori",
+      "readTerms": "Citește termenii",
+      "termsHint": "Bifează Termenii pentru organizatori ca să continui.",
+      "secureBody": "Pe ecranul următor vei adăuga actul de identitate și datele bancare. Ține-le la îndemână.",
+      "secureCta": "Continuă spre configurarea securizată",
+      "retry": "Încearcă din nou",
+      "ownerFallback": "proprietarul"
     }
   },
   "doorMode": {

@@ -70,11 +70,14 @@ Deno.test("#3281 R1: zone city label + viewer-diff helper", () => {
   );
 });
 
+// [TEST-MOD-APPROVED #3281] 3d moved the approved words to experienceStopAddress
+// (one owner); StopSpine renders them through experienceStopGuestLines.
 Deno.test("#3281 R1: StopSpine shows shared-after-book copy when address null", async () => {
   const spine = await read("../StopSpine.tsx");
   assertStringIncludes(spine, "EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK");
-  assertStringIncludes(spine, "Address shared after you book");
-  assertStringIncludes(spine, "EXPERIENCE_ADDRESS_SHARED_AFTER_BOOK");
+  assertStringIncludes(spine, "experienceStopGuestLines(stop)");
+  const words = await read("../experienceStopAddress.ts");
+  assertStringIncludes(words, "Address shared after you book");
 });
 
 // [TEST-MOD-APPROVED #3281] Round 2 (#3996) moved the unit label into

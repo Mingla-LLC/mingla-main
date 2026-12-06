@@ -157,7 +157,13 @@ const NEXT_ADVISORY_FLOOR = Object.freeze([16, 3, 8]);
 const NEXT_MAJOR = 16;
 // #4057 raised both Sites trees to the patched 3.4.17 line. Treat that as an
 // advisory floor so a later safe patch does not make current main red again.
+// #4747 lifted the CMS tree past GHSA-hrxw-jjj6-2g2j (high, dompurify <3.5.0,
+// reached through monaco-editor), so the CMS floor is that advisory's first
+// patched release. The public runtime installs no dompurify (its override is
+// inert), so it keeps the 3.4.17 floor. Floors, not exact pins: a later safe
+// patch must stay green, a downgrade below the floor must go red.
 const DOMPURIFY_ADVISORY_FLOOR = Object.freeze([3, 4, 17]);
+const DOMPURIFY_CMS_ADVISORY_FLOOR = Object.freeze([3, 5, 0]);
 const DOMPURIFY_MAJOR = 3;
 // [TEST-MOD-APPROVED #2829] W9b retarget (A6 rules): the twelve-tool closed
 // registry, every tool at marketing manager, became the website designer's
@@ -262,12 +268,12 @@ function versionGte(actual, floor) {
   return true;
 }
 
-function assertDompurifyOverride(raw, label, failures) {
+function assertDompurifyOverride(raw, label, failures, floor = DOMPURIFY_ADVISORY_FLOOR) {
   const version = parseSemverTriple(raw);
   if (
     version === null ||
     version[0] !== DOMPURIFY_MAJOR ||
-    !versionGte(version, DOMPURIFY_ADVISORY_FLOOR)
+    !versionGte(version, floor)
   ) {
     failures.push(`${label}: DOMPurify override drifted`);
   }
@@ -777,8 +783,9 @@ export function violations(files) {
     // #3645: the payout-release RAK is the approved 90th name.
     // #4276: count 91 approved by Seth Ogieva on 2026-11-07 in chat (GOOGLE_SEEDING_API_KEY).
     // #4334: Seth approved unsetting the retired map-vendor token on 2026-11-20 in chat; the declared set is exactly 90 under the unchanged 87/91 ceilings.
-    manifest.rollout?.expected_user_managed_count !== 90 ||
-    manifest.secrets?.length !== 90 ||
+    // #4599: ARI_MODEL_KEYS is the 91st governed name; the declared set is exactly 91 under the 99-name ceiling.
+    manifest.rollout?.expected_user_managed_count !== 91 ||
+    manifest.secrets?.length !== 91 ||
     // #1643: the slot-88 dated exception expired; capacity exceptions are retired.
     !Array.isArray(manifest.exceptions) ||
     manifest.exceptions.length !== 0 ||
@@ -935,7 +942,7 @@ export function violations(files) {
     "production dependency set/version drifted",
     failures,
   );
-  assertDompurifyOverride(cmsPackage.overrides?.dompurify, "CMS package", failures);
+  assertDompurifyOverride(cmsPackage.overrides?.dompurify, "CMS package", failures, DOMPURIFY_CMS_ADVISORY_FLOOR);
   const publicPackage = json(files.publicPackage ?? "", "public package", failures);
   assertProductionDependencies(
     publicPackage.dependencies,
@@ -1519,7 +1526,7 @@ export function violations(files) {
   for (const token of [
     "issue_2830_sites_foundation_happy.test.ts",
     "issue_2893_sites_live_readiness.test.ts",
-    "final 90-name bundled-authority state",
+    "final 91-name bundled-authority state",
   ]) need(files.secretWorkflow ?? "", token, "existing secret CI lane", failures);
   for (const token of [
     "mingla-site-cms-build:",
@@ -1734,14 +1741,18 @@ function selfTest() {
     // #4523 — the in-repo calendar link must stay a local path, never a registry pin.
     ["publicPackage", '"@mingla/calendar-web": "file:../packages/calendar-web"', '"@mingla/calendar-web": "1.0.0"', "production dependency isolation"],
     ["cmsPackage", '"next": "16.4.6"', '"next": "15.5.0"', "next major must remain"],
-    ["cmsPackage", '"dompurify": "3.4.17"', '"dompurify": "3.4.16"', "DOMPurify override"],
-    ["publicPackage", '"dompurify": "3.4.17"', '"dompurify": "3.4.16"', "DOMPurify override"],
+    // Downgrade whatever override is live to just below its advisory floor, so
+    // a safe patch bump never strands this reversion on a string that is gone.
+    // 3.4.17 is the exact #4747 revert for the CMS tree.
+    ["cmsPackage", /"dompurify": "[^"]+"/, '"dompurify": "3.4.17"', "DOMPurify override"],
+    ["cmsPackage", /"dompurify": "[^"]+"/, '"dompurify": "4.0.0"', "DOMPurify override"],
+    ["publicPackage", /"dompurify": "[^"]+"/, '"dompurify": "3.4.16"', "DOMPurify override"],
     // [TEST-MOD-APPROVED #2829] W9r: the Mingla address line now lives in Addresses.
     ["businessAddresses", "Your website always keeps its Mingla address.", "Configure custom domain", "deferred domain UI"],
     ["businessPublish", "result_summary?.retryable === true", "result_summary?.retryable !== false", "terminal publication recovery"],
     ["businessView", "if (canCheckAvailability && websiteAvailable === false) {", "if (false) {", "Business Website route"],
     ["businessOverview", "testID=\"overview-ari\"", "testID=\"overview-ari\" Journey state", "customer-safe Website state"],
-    ["secretWorkflow", "final 90-name bundled-authority state", "final state", "existing secret CI lane"],
+    ["secretWorkflow", "final 91-name bundled-authority state", "final state", "existing secret CI lane"],
     ["webWorkflow", "mingla-sites-build:", "mingla-sites-removed:", "existing build CI lane"],
     // CMS job step name is unique; strip only that lane's --allowlist command.
     [
@@ -1772,6 +1783,13 @@ function selfTest() {
     const failures = violations(mutated);
     if (!failures.some((failure) => failure.includes(expected))) {
       throw new Error(`reversion not caught: ${key} / ${expected}`);
+    }
+  }
+  // A safe patch above each floor must stay green (floor, not exact pin).
+  for (const [key, version] of [["cmsPackage", "3.5.0"], ["cmsPackage", "3.9.99"], ["publicPackage", "3.4.17"], ["publicPackage", "3.5.1"]]) {
+    const bumped = { ...clean, [key]: clean[key].replace(/"dompurify": "[^"]+"/, `"dompurify": "${version}"`) };
+    if (violations(bumped).some((failure) => failure.includes("DOMPurify override"))) {
+      throw new Error(`safe DOMPurify patch flagged: ${key} / ${version}`);
     }
   }
   console.log(`#2830 Sites foundation self-test PASS (${reversions.length} true-source reversions)`);

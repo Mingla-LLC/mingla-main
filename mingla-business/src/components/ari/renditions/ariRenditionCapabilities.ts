@@ -37,7 +37,7 @@ export interface AriUiCapabilitiesV2 {
     activity_detail?: 1;
     work_trail?: 1;
     stream?: 1;
-    extra_blocks?: ("diff" | "checklist" | "preview")[];
+    extra_blocks?: ("diff" | "checklist" | "preview" | "event_list")[];
     metric_series?: 1;
   };
 }
@@ -68,7 +68,7 @@ export function buildAriUiCapabilities(input: {
       activity_detail: 1,
       work_trail: 1,
       stream: 1,
-      extra_blocks: ["diff", "checklist", "preview"],
+      extra_blocks: ["diff", "checklist", "preview", "event_list"],
       metric_series: 1,
     },
   };

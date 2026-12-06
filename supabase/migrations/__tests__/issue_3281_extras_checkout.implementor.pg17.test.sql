@@ -56,13 +56,23 @@ BEGIN
     (v_other,v_event,'Other',1000,'USD',false,100,false,1,10,true,false),
     (v_free,v_event,'Free entry',0,NULL,true,100,false,1,10,true,false);
   INSERT INTO public.ticket_add_ons(
-    id,ticket_type_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket,valid_occurrence_keys
+    id,event_id,name,price_cents,quantity_total,is_unlimited,max_per_ticket,valid_occurrence_keys
   ) VALUES
-    (v_dinner,v_all,'Friday dinner',1500,1,false,1,ARRAY['fri']),
-    (v_shuttle,v_all,'Saturday shuttle',500,NULL,true,2,ARRAY['sat']),
-    (v_tote,v_all,'Tote bag',0,1,false,1,NULL),
-    (v_paid_on_free,v_free,'Paid drink',800,NULL,true,1,NULL),
-    (v_free_on_free,v_free,'Free badge',0,NULL,true,1,NULL);
+    (v_dinner,v_event,'Friday dinner',1500,1,false,1,ARRAY['fri']),
+    (v_shuttle,v_event,'Saturday shuttle',500,NULL,true,2,ARRAY['sat']),
+    (v_tote,v_event,'Tote bag',0,1,false,1,NULL),
+    (v_paid_on_free,v_event,'Paid drink',800,NULL,true,1,NULL),
+    (v_free_on_free,v_event,'Free badge',0,NULL,true,1,NULL);
+  INSERT INTO public.ticket_add_on_links(add_on_id,event_id,target_kind,ticket_type_id) VALUES
+    (v_dinner,v_event,'ticket_type',v_all),
+    (v_shuttle,v_event,'ticket_type',v_all),
+    (v_tote,v_event,'ticket_type',v_all),
+    (v_paid_on_free,v_event,'ticket_type',v_free),
+    (v_free_on_free,v_event,'ticket_type',v_free);
+  -- #3281 switch-on (20281228013281) ships every switch on; this suite proves
+  -- the off-state rules, so it sets them off first (rolled back with the suite).
+  UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+    plan_enabled = false, rsvp_enabled = false WHERE id;
 
   -- A cart without extras is priced as before and adds nothing.
   v_plain := public.issue_3872_ticket_quote(v_event,

@@ -21,6 +21,7 @@ vi.mock("../lib/gateway", () => ({
 import type { PayloadRequest } from "payload";
 import { composeEndpoints } from "./composeEndpoint";
 import { Pages } from "../collections/Pages";
+import { inFakeTransaction } from "../lib/pageTreeLockTestKit.issue4607";
 import { usesBookingBlocksFeature } from "../contracts/generated/blocks.ts";
 
 const SITE = "44530000-0000-4000-8000-00000000a001";
@@ -53,6 +54,7 @@ function fakePayload() {
   let nextId = 1;
   async function runHooks(data: Doc, originalDoc: Doc | undefined, req: PayloadRequest, operation: "create" | "update") {
     let next = data;
+    inFakeTransaction(req);
     for (const hook of Pages.hooks?.beforeChange ?? []) {
       next = ((await hook({ data: next, originalDoc, req, operation, collection: Pages, context: req.context } as never)) ?? next) as Doc;
     }
@@ -182,7 +184,11 @@ describe("#4453 Fault 2 — compose on a design pass meets the booking-blocks pa
     const logs: string[] = [];
     vi.spyOn(console, "info").mockImplementation((line: unknown) => { logs.push(String(line)); });
     const { payload } = fakePayload();
-    payload.create.mockImplementation(async () => { throw new Error("BOOKING_BLOCKS_OFF"); });
+    // #4607 — the compose claim (gateway-nonces) is taken first; the page write refuses.
+    payload.create.mockImplementation(async ({ collection }: { collection: string }) => {
+      if (collection === "gateway-nonces") return { id: "claim" };
+      throw new Error("BOOKING_BLOCKS_OFF");
+    });
     const raw = JSON.stringify(body({ booking_blocks: false }));
     const req = { text: async () => raw, headers: new Headers(), payload, context: {}, user: null } as unknown as PayloadRequest;
     const response = await composeEndpoints[0]!.handler(req);

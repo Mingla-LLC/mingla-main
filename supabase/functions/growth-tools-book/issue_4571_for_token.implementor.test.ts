@@ -116,6 +116,12 @@ async function withStub(
       }
       return Promise.resolve(new Response(null, { status: 201 }));
     }
+    // [TEST-MOD] #4743: the host demo's daily cap answers "held" here, so the
+    // booking takes the normal path (not the fail-open one).
+    if (url.endsWith("/rest/v1/rpc/booking_cap_hold")) {
+      return ok({ ok: true, capped: true });
+    }
+    if (url.endsWith("/rest/v1/rpc/booking_cap_release")) return ok(true);
     if (url.startsWith(`${SUPABASE}/`)) return ok([]);
     throw new Error(`unexpected fetch in test: ${url}`);
   }) as typeof fetch;

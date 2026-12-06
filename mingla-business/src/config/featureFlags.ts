@@ -39,11 +39,8 @@ export const featureFlags: Readonly<Record<FeatureFlagKey, boolean>> = {
   ),
   /** #2829 — generally available; the env value remains the emergency kill switch. */
   sites: readEnvFlag(process.env.EXPO_PUBLIC_FF_SITES_ENABLED, true),
-  /**
-   * #3281 — authoring Extras. Off until buyers can see and buy them (slice 4),
-   * so an organiser never sets up an extra nobody can purchase.
-   */
-  extras: readEnvFlag(process.env.EXPO_PUBLIC_FF_EXTRAS_ENABLED, false),
+  /** #3281 — add-ons on every offering; generally available; the env value is the emergency kill switch. */
+  extras: readEnvFlag(process.env.EXPO_PUBLIC_FF_EXTRAS_ENABLED, true),
   /** #4522 — Host v2 plan editor; the env value is the emergency kill switch. */
   tripPlanV2: readEnvFlag(process.env.EXPO_PUBLIC_FF_TRIP_PLAN_V2, true),
   /**

@@ -28,9 +28,11 @@ export type VenueFeatureKey =
   | "waitlist"
   // #4490 spec 08 O1 — sell in person (the Till) and, in O3, the station screens.
   | "till"
-  | "kitchen_screens";
+  | "kitchen_screens"
+  // #4691 — hotel guests order to their room by QR (needs Rooms and Menu).
+  | "room_service";
 
-/** The seventeen keys in the contract's order (`issue_4490_feature_keys`). */
+/** The eighteen keys in the contract's order (`issue_4490_feature_keys`). */
 export const VENUE_FEATURE_KEYS: readonly VenueFeatureKey[] = [
   "entry",
   "group_packages",
@@ -49,6 +51,7 @@ export const VENUE_FEATURE_KEYS: readonly VenueFeatureKey[] = [
   "waitlist",
   "till",
   "kitchen_screens",
+  "room_service",
 ];
 
 export interface VenueFeature {
@@ -85,8 +88,8 @@ export interface VenueFeatureState {
 /**
  * Features whose host and guest surfaces have shipped (mirror of
  * `issue_4490_built_features()`; reconciliation conflict 36). A switch, module
- * or offer kind appears only when its phase has shipped. `stays` is managed by
- * the Stay workspace and never switched here.
+ * or offer kind appears only when its phase has shipped. `stays` (Rooms) is
+ * managed by the venue type (Stay) and never switched here.
  */
 export const BUILT_FEATURES: ReadonlySet<VenueFeatureKey> = new Set<VenueFeatureKey>([
   // P2: Entry (offers, passes, check-in, Today).
@@ -113,6 +116,8 @@ export const BUILT_FEATURES: ReadonlySet<VenueFeatureKey> = new Set<VenueFeature
   "till",
   // 08 O3: kitchen and bar screens (same release flag).
   "kitchen_screens",
+  // #4691: room service (room QR codes open this venue's menu).
+  "room_service",
 ]);
 
 /**
@@ -146,6 +151,7 @@ export const FEATURE_PARENTS: Readonly<Record<VenueFeatureKey, readonly VenueFea
   waitlist: [],
   till: [],
   kitchen_screens: ["menu"],
+  room_service: ["stays", "menu"],
 };
 
 /** Every feature `key` needs, nearest parent last (roots first). */
@@ -206,11 +212,12 @@ export const FEATURE_COPY: Readonly<Record<VenueFeatureKey, { label: string; sum
   min_spend_tables: { label: "Minimum-spend tables", summary: "Bottle service, VIP sections" },
   guest_list: { label: "Guest list", summary: "Names on the gate" },
   memberships: { label: "Memberships", summary: "Monthly plans and credits" },
-  stays: { label: "Stays", summary: "Rooms by the night" },
+  stays: { label: "Rooms", summary: "Rooms by the night" },
   events_here: { label: "Events here", summary: "Your events and experiences show on this venue's page" },
   waitlist: { label: "Waitlist", summary: "Quote waits and seat walk-ins" },
   till: { label: "Sell in person", summary: "Sell anything you offer from one screen" },
   kitchen_screens: { label: "Kitchen and bar screens", summary: "Each station gets its own screen" },
+  room_service: { label: "Room service", summary: "Guests order to their room by QR" },
 };
 
 export function featureLabel(key: VenueFeatureKey): string {
@@ -302,9 +309,10 @@ export const VENUE_TYPES: readonly VenueTypeOption[] = [
   },
   {
     key: "stay",
+    // #4691 — the host-side name; the shared label stays "Stay" for guests.
     label: VENUE_TYPE_LABELS.stay,
     description: "Hotels, resorts and short stays",
-    preset: ["stays"],
+    preset: ["stays", "menu", "room_service", "kitchen_screens", "till"],
   },
 ];
 

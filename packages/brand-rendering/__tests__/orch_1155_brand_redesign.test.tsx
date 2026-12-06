@@ -43,12 +43,13 @@ describe("ORCH-1155 public brand page — Direction-A redesign", () => {
     expect(brandPage).not.toContain("const contrastRatio =");
   });
 
-  test("T-1 tab order is About-FIRST; the default is Upcoming when it exists (#4420 D-B2)", () => {
+  test("T-1 tab order is About-FIRST and About is the default (#4737 reverses #4420 D-B2)", () => {
     // About is seeded as index 0 of the built tab list.
     expect(brandPage).toContain('const tabs: Tab[] = ["about"];');
-    // issue #4420 wave 2 (D-B2) — the default tab is Upcoming whenever the
-    // Upcoming tab exists, else About; a guest's own pick wins.
-    expect(brandPage).toContain(
+    // #4737 (Seth, 3 Dec 2026) — About is the default on every surface; a
+    // guest's own pick (or initialTab) wins. The D-B2 expression is gone.
+    expect(brandPage).toContain('selectedTab ?? "about"');
+    expect(brandPage).not.toContain(
       'selectedTab ?? (hasUpcomingTab ? "upcoming" : "about")',
     );
     // offering tabs are pushed AFTER about

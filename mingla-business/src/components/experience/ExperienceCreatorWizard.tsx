@@ -145,6 +145,7 @@ import {
   emptyStop,
   initialWholePriceInput,
   priceOptionEntryIsValid,
+  priceOptionsAsSaved,
   priceOptionToPayload,
   stopHasValidatedLocation,
   stopHasValidDescription,
@@ -154,8 +155,13 @@ import {
   type ExperienceStopDraft,
   stopPriceEntryIsValid,
   perStopTotalMinor,
-  priceMajorToCents,
+  stopAddressVisibilityPayload,
 } from "./experienceWizardTypes";
+import {
+  adoptSavedTicketIds,
+  wholePriceOptionsValid,
+  wholePriceTotalMajor,
+} from "./experienceWholePrice";
 import {
   EXPERIENCE_INTENTS,
   normalizeExperienceIntents,
@@ -173,9 +179,12 @@ import {
   brandPaymentOnboardingRoute,
   EVENT_SPACE_TAKEN_COPY,
   isEventSpaceTakenRefusal,
+  describeUserFacingError,
   isOrganiserTermsRefusalMessage,
+  liveEditAddsFirstPaid,
+  organiserTermsLiveEditSheetCopy,
   organiserTermsUnresolvedCopy,
-  paidPriceHasMinorUnits,
+  organiserTermsUnresolvedEditCopy,
   resolveProviderNeutralPaidPublishGuardCopy,
 } from "../../utils/paidPublishGuards";
 import type { ExperienceDetail } from "../../services/experienceDetailService";
@@ -447,6 +456,9 @@ const RPC_ERROR_COPY: Record<string, string> = {
     "Per-day spots need one start time per day. Choose \"Per start time\" or widen the start spacing.",
   booking_spacing_invalid: "Choose how often guests can start (15 min to 2 hours).",
   capacity_scope_invalid: "Choose how spots are counted.",
+  // #3281 3d — a stop's "Who sees the address" choice was not one of the three.
+  stop_address_visibility_invalid:
+    "Choose who sees each stop's address: show it, share it after booking, or send it yourself.",
 };
 
 /** #3645 — the draft is saved before the host leaves for bank setup. */
@@ -504,7 +516,13 @@ export const ExperienceCreatorWizard: React.FC<
     blockPaidPublishUntilAccepted,
     acceptTermsAfterServerRefusal,
     gateElement: organiserTermsGateElement,
-  } = useOrganiserTermsPublishGate(brandId);
+  } = useOrganiserTermsPublishGate(
+    brandId,
+    // #4677 A — on a live edit the same sheet reads "Accept and save".
+    isLiveEdit ? organiserTermsLiveEditSheetCopy(brand?.displayName) : undefined,
+  );
+  // #4677 A — the live save the terms sheet interrupted, resumed on accept.
+  const resumeLiveSaveRef = useRef<() => void>(() => undefined);
   // ORCH-1165: this bare ScrollView has no KAS auto-scroll, so when the Done
   // bar (42pt) is up we add 42pt of bottom padding so the last field clears it.
   const keyboardVisible = useKeyboardIsVisible();
@@ -986,14 +1004,20 @@ export const ExperienceCreatorWizard: React.FC<
 
   const resolvedTotalMajor = useMemo(() => {
     if (isFree) return 0;
-    if (pricingMode === "whole") {
-      const v = parseFloat(wholePriceMajor);
-      return Number.isFinite(v) && v >= 0 ? v : 0;
-    }
+    // issue #3281 — a free first option (Kids 0 beside Adult) never makes a
+    // paid experience 0: the paid gates and whole_price_cents read this.
+    if (pricingMode === "whole") return wholePriceTotalMajor(priceOptions, wholePriceMajor);
     // #3645 bundle 2A — the server's per-stop sum (each stop rounded to minor
     // units first), so "is it paid" and the Terms gate agree with publish.
     return perStopTotalMinor(stops) / 100;
-  }, [isFree, pricingMode, stops, wholePriceMajor]);
+  }, [isFree, pricingMode, stops, wholePriceMajor, priceOptions]);
+
+  // #4677 A — was the live experience already taking money when it loaded?
+  // A live edit that makes it paid for the first time asks for the terms.
+  const livePaidAtLoadRef = useRef<boolean | null>(null);
+  if (livePaidAtLoadRef.current === null) {
+    livePaidAtLoadRef.current = experienceDraftIsPaid({ isFree, resolvedTotalMajor });
+  }
 
   const turnoutSource = useMemo<TurnoutInputSource>(
     () => ({
@@ -1058,21 +1082,21 @@ export const ExperienceCreatorWizard: React.FC<
 
   const pricingValid = useMemo(() => {
     if (!unlimited && (parseInt(capacity, 10) || 0) <= 0) return false;
-    // issue #3281 R2 — every visible option must be coherent.
-    if (!priceOptions.every((o) => priceOptionEntryIsValid(o, isFree))) {
+    // issue #3281 R2 — every visible option must be coherent. A name the
+    // step does not show is checked as it will be saved (priceOptionsAsSaved).
+    if (
+      !priceOptionsAsSaved(priceOptions, pricingMode, isFree).every((o) =>
+        priceOptionEntryIsValid(o, isFree),
+      )
+    ) {
       return false;
     }
     if (isFree) return true;
     // #3645 — same rule as the server: a price that rounds to 0 minor units is no price.
-    // #3645 bundle 2C — and, as the server checks, some option is priced:
-    // a paid whole-price experience whose options are all 0 would sell free.
-    if (
-      pricingMode === "whole" &&
-      !priceOptions.some((o) => priceMajorToCents(o.priceMajor) > 0)
-    ) {
-      return false;
-    }
-    if (pricingMode === "whole") return paidPriceHasMinorUnits(resolvedTotalMajor);
+    // #3645 bundle 2C — and, as the server checks, some option is priced.
+    // issue #3281 — checked over every option, in any order: a free first
+    // option beside a paid one no longer blocks Continue.
+    if (pricingMode === "whole") return wholePriceOptionsValid(priceOptions);
     // #3645 — per-stop: an EMPTY price means that one stop costs nothing (same
     // as 0), so only something typed that is not a valid amount is invalid.
     // Bundle 2A: but, as for whole price, a paid experience whose stops total
@@ -1087,10 +1111,28 @@ export const ExperienceCreatorWizard: React.FC<
     capacity,
     isFree,
     pricingMode,
-    resolvedTotalMajor,
     stops,
     priceOptions,
   ]);
+
+  // issue #3281 — why the Pricing step is not valid, in words (Continue,
+  // Publish and Save changes all say it; never a silent block).
+  const pricingBlockedReason = useCallback(
+    (action: "continuing" | "publishing" | "saving" | "adding add-ons"): string => {
+      if (!unlimited && (parseInt(capacity, 10) || 0) <= 0) {
+        return `Set how many people can book (or choose unlimited) before ${action}.`;
+      }
+      if (
+        priceOptionsAsSaved(priceOptions, pricingMode, isFree).some(
+          (o) => o.name.trim().length === 0,
+        )
+      ) {
+        return `Give each price a name on the Pricing step before ${action}.`;
+      }
+      return `Set a valid price (or mark it free) before ${action}.`;
+    },
+    [unlimited, capacity, priceOptions, pricingMode, isFree],
+  );
 
   // #4420 B7 — the existing per-step Continue rule, as a function of the step
   // so the clickable stepper can ask it for every step. No new rule.
@@ -1158,7 +1200,7 @@ export const ExperienceCreatorWizard: React.FC<
       const priceOptionsPayload =
         pricingMode === "per_stop"
           ? null
-          : priceOptions.map((opt) => {
+          : priceOptionsAsSaved(priceOptions, pricingMode, isFree).map((opt) => {
               const payload = priceOptionToPayload(opt);
               return {
                 ...payload,
@@ -1184,6 +1226,11 @@ export const ExperienceCreatorWizard: React.FC<
         pass_mingla_fee: pricingSwitches.passMinglaFee,
         pass_service_fee: pricingSwitches.passServiceFee,
         stops: stops.map((s, i) => ({
+          // issue #3281 3d — who sees this stop's street. Single location mode
+          // sends Stop 1's choice for every stop (the server enforces the
+          // same). An older draft without the key sends nothing, so the
+          // server keeps the stored value.
+          ...stopAddressVisibilityPayload(stops, i, locationMode),
           stop_order: i,
           place_id: s.placeId,
           place_name: s.placeName.trim(),
@@ -1313,11 +1360,15 @@ export const ExperienceCreatorWizard: React.FC<
           RPC_ERROR_COPY[code] ?? "Couldn't start your draft. Tap to retry.",
         );
       }
-      const result = data as { event?: { id?: string } } | null;
+      const result = data as { event?: { id?: string }; tickets?: unknown } | null;
       const newId = result?.event?.id;
       if (typeof newId !== "string") {
         throw new Error("Couldn't start your draft. Tap to retry.");
       }
+      // issue #3281 — the draft's starting price row IS the host's first
+      // option: keep its id so the next save renames it in place (never a
+      // stray "Standard" beside the host's own prices).
+      setPriceOptions((prev) => adoptSavedTicketIds(prev, result?.tickets));
       setExperienceId(newId);
       // #1022 — the row now exists; flush any theme picked before it did.
       void flushThemeWrite(newId);
@@ -1335,6 +1386,53 @@ export const ExperienceCreatorWizard: React.FC<
     }
   }, [brandId, buildPayload, experienceId, flushThemeWrite]);
 
+  // issue #3281 — before the Add-ons editor opens on a draft, the options on
+  // screen are written to the draft, so "Available with these options" lists
+  // exactly what the host sees (saved or not), and each option keeps its row
+  // id so later saves edit those rows in place (links survive). A live
+  // experience lists its saved options, as before. Never silent: a refusal
+  // says why and the editor stays closed.
+  const syncOptionsForAddOns = useCallback(async (): Promise<boolean> => {
+    if (isLiveEdit) return true;
+    if (!pricingValid) {
+      setShowStepErrors(true);
+      setToast(pricingBlockedReason("adding add-ons"));
+      return false;
+    }
+    const targetId = await ensureDraft();
+    if (targetId === null) return false; // ensureDraft already said why.
+    try {
+      const { data, error } = await supabase.rpc(
+        "issue_1719_publish_experience_with_poster",
+        { p_event_id: targetId, p_payload: buildPayload(false), p_publish: false },
+      );
+      if (error !== null) {
+        const code = (error.message ?? "").trim();
+        setToast(
+          RPC_ERROR_COPY[code] ??
+            describeUserFacingError(code, {
+              screen: "experience_save_draft",
+              fallback: "We couldn't save your prices, so add-ons can't open yet. Your edits are still here.",
+            }),
+        );
+        return false;
+      }
+      const saved = data as { tickets?: unknown } | null;
+      if (pricingMode === "whole") {
+        setPriceOptions((prev) => adoptSavedTicketIds(prev, saved?.tickets));
+      }
+      return true;
+    } catch (e) {
+      setToast(
+        describeUserFacingError(e, {
+          screen: "experience_save_draft",
+          fallback: "We couldn't save your prices, so add-ons can't open yet. Your edits are still here.",
+        }),
+      );
+      return false;
+    }
+  }, [buildPayload, ensureDraft, isLiveEdit, pricingBlockedReason, pricingMode, pricingValid]);
+
   const goNext = useCallback((): void => {
     if (step === 6) {
       if (inviteNavigation?.phase === "error") inviteNavigation.retry();
@@ -1343,6 +1441,15 @@ export const ExperienceCreatorWizard: React.FC<
     if (!canContinue) {
       setShowStepErrors(true);
       if (step === 3) whenAdapter.setShowErrors(true);
+      // issue #3281 — never a silent Continue: the Pricing step also says why
+      // in words, in case the field at fault is not on screen.
+      if (step === 4) {
+        setToast(
+          !pricingValid
+            ? pricingBlockedReason("continuing")
+            : "Fix your refund policy tiers before continuing.",
+        );
+      }
       return;
     }
     setShowStepErrors(false);
@@ -1367,7 +1474,17 @@ export const ExperienceCreatorWizard: React.FC<
       return;
     }
     advance();
-  }, [canContinue, ensureDraft, experienceId, finalStep, inviteNavigation, step, whenAdapter]);
+  }, [
+    canContinue,
+    ensureDraft,
+    experienceId,
+    finalStep,
+    inviteNavigation,
+    pricingBlockedReason,
+    pricingValid,
+    step,
+    whenAdapter,
+  ]);
 
   // #4420 B7 — jump to a reachable step from the stepper. Same guards as
   // Back/Continue: never off Invite people while it is still loading (#1780),
@@ -1548,9 +1665,7 @@ export const ExperienceCreatorWizard: React.FC<
               : !whenAdapter.isValid
                 ? "Set the date and time on the When step before publishing."
                 : !pricingValid
-                  ? priceOptions.some((o) => o.name.trim().length === 0)
-                    ? "Give each price a name on the Pricing step before publishing."
-                    : "Set a valid price (or mark it free) before publishing."
+                  ? pricingBlockedReason("publishing")
                   : "Fix your refund policy tiers on the Pricing step before publishing.";
         setToast(reason);
         return;
@@ -1629,11 +1744,15 @@ export const ExperienceCreatorWizard: React.FC<
             return;
           }
           const mapped = RPC_ERROR_COPY[code];
+          // #4677 A — never a code on screen: plain words and a reference.
           throw new Error(
             mapped ??
-              (code.length > 0
-                ? `Couldn't ${publish ? "publish" : "save"} experience: ${code}`
-                : `Couldn't ${publish ? "publish" : "save"} experience. Tap to retry.`),
+              describeUserFacingError(code, {
+                screen: publish ? "experience_publish" : "experience_save_draft",
+                fallback: publish
+                  ? "We couldn't publish this yet. Nothing was lost — your draft is saved."
+                  : "We couldn't save your draft. Your edits are still here.",
+              }),
           );
         }
         const result = data as { event?: { id?: string } } | null;
@@ -1689,10 +1808,12 @@ export const ExperienceCreatorWizard: React.FC<
         }
         onComplete(savedId);
       } catch (e) {
+        // #4677 A — one wording owner: plain words, never a code.
         setToast(
-          e instanceof Error
-            ? e.message
-            : "Couldn't save experience. Tap to retry.",
+          describeUserFacingError(e, {
+            screen: publish ? "experience_publish" : "experience_save_draft",
+            fallback: "We couldn't save your experience. Your edits are still here.",
+          }),
         );
       } finally {
         setSubmitting(false);
@@ -1701,6 +1822,7 @@ export const ExperienceCreatorWizard: React.FC<
     [
       brand,
       brandId,
+      pricingBlockedReason,
       blockPaidPublishUntilAccepted,
       acceptTermsAfterServerRefusal,
       buildPayload,
@@ -1896,7 +2018,7 @@ export const ExperienceCreatorWizard: React.FC<
             : !whenAdapter.isValid
               ? "Set the date and time on the When step before saving."
               : !pricingValid
-                ? "Set a valid price (or mark it free) before saving."
+                ? pricingBlockedReason("saving")
                 : "Fix your refund policy tiers on the Pricing step before saving.";
       setToast(reason);
       return;
@@ -1934,6 +2056,20 @@ export const ExperienceCreatorWizard: React.FC<
       );
       setLiveEditError(copy);
       setToast(copy);
+      return;
+    }
+
+    // #4677 A — this edit makes the experience paid for the first time: the
+    // Organiser Terms sheet opens here and the save resumes once accepted.
+    if (
+      blockPaidPublishUntilAccepted(
+        liveEditAddsFirstPaid(
+          livePaidAtLoadRef.current === true,
+          experienceDraftIsPaid({ isFree, resolvedTotalMajor }),
+        ),
+        () => resumeLiveSaveRef.current(),
+      )
+    ) {
       return;
     }
 
@@ -1979,6 +2115,15 @@ export const ExperienceCreatorWizard: React.FC<
           : repick;
       if (error !== null) {
         const code = (error.message ?? "").trim();
+        // #4677 A — the server asks for the Organiser Terms: the sheet opens in
+        // place and this save resumes once accepted; never the code.
+        if (isOrganiserTermsRefusalMessage(code)) {
+          acceptTermsAfterServerRefusal(
+            () => resumeLiveSaveRef.current(),
+            (reason) => setToast(organiserTermsUnresolvedEditCopy(reason)),
+          );
+          return;
+        }
         // ORCH-1075 — paid-edit integrity guards (defense-in-depth: this RPC
         // returns them via data.reason, but a future RAISE path is covered too).
         if (handlePaidPublishGuard(code)) {
@@ -1986,9 +2131,10 @@ export const ExperienceCreatorWizard: React.FC<
         }
         throw new Error(
           RPC_ERROR_COPY[code] ??
-            (code.length > 0
-              ? `Couldn't save experience: ${code}`
-              : "Couldn't save experience. Tap to retry."),
+            describeUserFacingError(code, {
+              screen: "experience_live_edit",
+              fallback: "We couldn't save your changes. Your edits are still here.",
+            }),
         );
       }
       const result = data as {
@@ -1999,6 +2145,18 @@ export const ExperienceCreatorWizard: React.FC<
         // issue #3827 — what the server decided about emailing buyers.
         buyer_notice?: unknown;
       } | null;
+      // #4677 A — the terms refusal can also come back as a structured reason.
+      if (
+        result !== null &&
+        result.ok === false &&
+        isOrganiserTermsRefusalMessage(result.reason)
+      ) {
+        acceptTermsAfterServerRefusal(
+          () => resumeLiveSaveRef.current(),
+          (reason) => setToast(organiserTermsUnresolvedEditCopy(reason)),
+        );
+        return;
+      }
       // ORCH-1075 — Stripe-readiness / past-date guard (structured return).
       if (
         result !== null &&
@@ -2043,16 +2201,21 @@ export const ExperienceCreatorWizard: React.FC<
       }
       onComplete(savedId);
     } catch (e) {
+      // #4677 A — one wording owner: plain words, never a code.
       setToast(
-        e instanceof Error
-          ? e.message
-          : "Couldn't save experience. Tap to retry.",
+        describeUserFacingError(e, {
+          screen: "experience_live_edit",
+          fallback: "We couldn't save your changes. Your edits are still here.",
+        }),
       );
     } finally {
       setSubmitting(false);
     }
   }, [
+    acceptTermsAfterServerRefusal,
+    blockPaidPublishUntilAccepted,
     brand,
+    pricingBlockedReason,
     buildPayload,
     capacity,
     experienceId,
@@ -2076,6 +2239,12 @@ export const ExperienceCreatorWizard: React.FC<
     whenAdapter,
     writeRefundPolicyIfChanged,
   ]);
+
+  useEffect(() => {
+    resumeLiveSaveRef.current = (): void => {
+      void handleLiveSave();
+    };
+  }, [handleLiveSave]);
 
   return (
     <LazyTurnoutIntelProvider
@@ -2431,6 +2600,7 @@ export const ExperienceCreatorWizard: React.FC<
             setRefundPolicy={setRefundPolicy}
             liveSoldCount={isLiveEdit ? (liveSoldCount ?? 0) : 0}
             addOnsEventId={experienceId}
+            addOnsBeforeOpen={syncOptionsForAddOns}
             brandDefaults={{
               passTax: brand.defaultPassTax ?? false,
               passMinglaFee: brand.defaultPassMinglaFee ?? false,

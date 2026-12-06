@@ -8,8 +8,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createBrandSiteOperationId, invokeBrandSiteControl } from "../services/brandSitesService";
 import { brandSiteKeys } from "./brandSiteKeys";
 
-export async function importBrandSiteLibrary(brandId: string): Promise<{ imported: number; offered: number }> {
-  const data = await invokeBrandSiteControl<{ imported?: unknown; offered?: unknown }>(
+export async function importBrandSiteLibrary(brandId: string): Promise<{ imported: number; offered: number; pending: boolean }> {
+  const data = await invokeBrandSiteControl<{ imported?: unknown; offered?: unknown; pending?: unknown }>(
     `/v1/brands/${brandId}/site/library-import`,
     "POST",
     { operation_id: createBrandSiteOperationId() },
@@ -17,6 +17,8 @@ export async function importBrandSiteLibrary(brandId: string): Promise<{ importe
   return {
     imported: typeof data?.imported === "number" ? data.imported : 0,
     offered: typeof data?.offered === "number" ? data.offered : 0,
+    // #4607 — Studio answers after 8 s and finishes the rest in the background.
+    pending: data?.pending === true,
   };
 }
 

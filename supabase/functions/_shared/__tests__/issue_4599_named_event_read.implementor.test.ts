@@ -175,7 +175,7 @@ Deno.test("#4599 production shape: the wrong event is never read; Ari asks, and 
   assertEquals(result.event_title, "Detty December Weekend");
   assertEquals(
     deterministicReadAnswer("get_event_order_reconciliation", result),
-    "Detty December Weekend has sold 2 tickets, from its orders.",
+    "Detty December Weekend has sold 2 tickets (₦10,000 net), from its orders.",
   );
   assertEquals(
     repairReadReply({

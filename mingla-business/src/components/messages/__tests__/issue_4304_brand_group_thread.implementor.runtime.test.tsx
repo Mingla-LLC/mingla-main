@@ -17,7 +17,12 @@ let mockIsStaff = false;
 const mockRouter = { back: jest.fn(), push: jest.fn(), setParams: jest.fn(), replace: jest.fn() };
 const mockGroups = [{ conversation_id: "conversation-a", brand_id: "brand-a", brand_name: "Launch team", brand_photo_url: null, member_count: 3, access_kind: "brand", muted: false }];
 
-jest.mock("react-native", () => jest.requireActual("react-native"));
+// #4734: the thread is the Host chat kit's FlatList; this one renders its rows.
+jest.mock("react-native", () => ({
+  ...(jest.requireActual("react-native") as Record<string, unknown>),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  FlatList: require("../../hostChat/__tests__/hostChatListProbe").RenderingFlatList,
+}));
 // #4398: the Team screen now imports the shared Sheet (expo-blur, untransformed ESM here).
 jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
 jest.mock("expo-router", () => ({

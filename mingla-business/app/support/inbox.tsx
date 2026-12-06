@@ -1,17 +1,14 @@
 /**
- * Support inbox route (staff console) — META-ORCH-1104 Phase 3.
- *
- * #4382: the screen (src/components/support/SupportInboxScreen.tsx) loads
- * through the lazy support chunk with the other support screens, so none of
- * the support code they share sits in the eager web `__common` chunk.
+ * #4734 SC-18: the old support inbox link. Support is now the Support tab of
+ * the Mingla team chat home, so this only forwards there (old links, pushes
+ * and bookmarks keep working). One way in: no console screen of its own.
  *
  * I-21: operator-side route. NEVER imported by anon-tolerant buyer routes.
  */
-// orch-strict-grep-allow safearea-on-fullscreen-routes — renders SupportInboxScreen, which applies paddingTop: insets.top on its root
+// orch-strict-grep-allow safearea-on-fullscreen-routes — a redirect only; it renders no screen.
 import React from "react";
-
-import { LazySupportInboxScreen } from "../../src/components/support/LazySupportScreens";
+import { Redirect } from "expo-router";
 
 export default function SupportInboxRoute(): React.ReactElement {
-  return <LazySupportInboxScreen />;
+  return <Redirect href={"/team?tab=support" as never} />;
 }

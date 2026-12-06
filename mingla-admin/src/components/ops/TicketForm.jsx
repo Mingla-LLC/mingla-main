@@ -51,9 +51,13 @@ function FieldError({ id, words }) {
  * "brand_group"), brandId, initialTitle, initialWhatIsWrong, initialType, initialProductArea,
  * onDirtyChange(dirty): told when the form gains or loses edits, and
  * stickyActions: keep Make ticket / Cancel in view at the bottom of a
- * scrolling side panel.
+ * scrolling side panel. #4677: heading and submitLabel let New request reuse
+ * this form for Internal only (defaults unchanged everywhere else); wrongSuffix
+ * (links text added under What is wrong), extraFields (photos and links),
+ * submitBlocked, onPasteFiles and afterCreate(card) (awaited once the ticket is
+ * made, before onCreated; it never throws into the form) are New request's too.
  */
-export function TicketForm({ config, online, headingRef, onCreated, onCancel, onOpenCard, onLinked, onDirtyChange, stickyActions = false, conversation = null, createdFrom = "board", brandId = null, initialTitle = "", initialWhatIsWrong = "", initialType = "bug", initialProductArea = "" }) {
+export function TicketForm({ heading = "New ticket", submitLabel = "Make ticket", config, online, headingRef, onCreated, onCancel, onOpenCard, onLinked, onDirtyChange, stickyActions = false, conversation = null, createdFrom = "board", brandId = null, initialTitle = "", initialWhatIsWrong = "", initialType = "bug", initialProductArea = "", wrongSuffix = "", extraFields = null, submitBlocked = false, onPasteFiles, afterCreate }) {
   const { addToast } = useToast();
   const directory = usePeopleDirectory();
   const team = directory.people.length ? directory.people : (config?.team || []);
@@ -82,8 +86,8 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
   const [touched, setTouched] = useState(false);
   const keyRef = useRef({ key: null, value: null });
 
-  const form = { type, title, whatIsWrong, productArea, owners, watchers, due, conversationIds: source ? [source.id] : [], brandId };
-  const payload = useMemo(() => buildTicketPayload(form, { createdFrom: source && createdFrom === "board" ? "conversation" : createdFrom }), [type, title, whatIsWrong, productArea, owners, watchers, due, source, brandId, createdFrom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const form = { type, title, whatIsWrong: whatIsWrong + wrongSuffix, productArea, owners, watchers, due, conversationIds: source ? [source.id] : [], brandId };
+  const payload = useMemo(() => buildTicketPayload(form, { createdFrom: source && createdFrom === "board" ? "conversation" : createdFrom }), [type, title, whatIsWrong, wrongSuffix, productArea, owners, watchers, due, source, brandId, createdFrom]); // eslint-disable-line react-hooks/exhaustive-deps
   const problems = touched ? ticketFormProblems(form) : {};
   // Edits: the form differs from how it opened (a side panel asks before discarding them).
   const snapshot = JSON.stringify(form);
@@ -143,6 +147,7 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
         setRefused(null);
         keyRef.current = { key: null, value: null };
         addToast({ variant: "success", title: `Ticket ${ticketNumber(answer.card?.number)} made`, description: [...owners, ...watchers].some((o) => o !== me) ? "The people on it were told." : undefined });
+        try { await afterCreate?.(answer.card); } catch { /* the caller says what didn't attach */ }
         onCreated?.(answer.card);
       } else if (answer?.status === "duplicate") {
         setRefused(null);
@@ -163,7 +168,8 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
 
   return (
     <form onSubmit={submit} noValidate data-ticket-form="" className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-4 shadow-[var(--shadow-sm)]">
-      <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">New ticket</h2>
+      {/* #4677: New request's drawer already names it, so it passes no heading (never "New request" twice). */}
+      {heading ? <h2 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--color-text-primary)]">{heading}</h2> : null}
 
       <fieldset className="flex min-w-0 flex-col gap-1">
         <legend className={LABEL}>Type</legend>
@@ -178,11 +184,11 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
         <FieldError id="ticket-type-error" words={wordsFor("type")} />
       </fieldset>
 
-      <label className="flex min-w-0 flex-col gap-1">
-        <span id="new-ticket-title-label" className={LABEL}>Title</span>
+      <div className="flex min-w-0 flex-col gap-1">
+        {/* #4677 polish: one label, tied by htmlFor, so a screen reader says "Title" once. */}
+        <label id="new-ticket-title-label" htmlFor="new-ticket-title" className={LABEL}>Title</label>
         <textarea
           id="new-ticket-title"
-          aria-labelledby="new-ticket-title-label"
           aria-describedby={wordsFor("title") ? "ticket-title-error" : undefined}
           value={title}
           ref={titleGrow}
@@ -194,7 +200,7 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
           className={`min-h-11 w-full whitespace-pre-wrap break-words rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 py-2.5 text-[13px] leading-snug text-[var(--color-text-primary)] ${AUTO_GROW_CLASS} ${FOCUS}`}
         />
         <FieldError id="ticket-title-error" words={wordsFor("title")} />
-      </label>
+      </div>
 
       {shouldSearchSimilar(searched) && (
         <div data-similar-tickets="" aria-live="polite" className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-secondary)] p-2">
@@ -225,7 +231,7 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
       <label className="flex min-w-0 flex-col gap-1">
         <span className={LABEL}>What is wrong</span>
         <textarea value={whatIsWrong} maxLength={WRONG_MAX} aria-invalid={wordsFor("what_is_wrong") ? "true" : undefined}
-          onChange={(e) => setWhatIsWrong(e.target.value)} placeholder="What happened, and what should have happened?"
+          onChange={(e) => setWhatIsWrong(e.target.value)} onPaste={onPasteFiles} placeholder="What happened, and what should have happened?"
           className={`min-h-[88px] w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] p-2 text-[13px] ${FOCUS}`} />
         <FieldError id="ticket-wrong-error" words={wordsFor("what_is_wrong")} />
       </label>
@@ -258,6 +264,8 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
           <FieldError id="ticket-due-error" words={wordsFor("due_on")} />
         </label>
       </div>
+
+      {extraFields}
 
       <div className="flex min-w-0 flex-col gap-1.5">
         <span className={LABEL}>Source conversation (optional)</span>
@@ -297,7 +305,7 @@ export function TicketForm({ config, online, headingRef, onCreated, onCancel, on
         {submitFailed && (
           <p role="alert" data-ticket-submit-notice="" className="w-full break-words text-[13px] text-[var(--color-error-700)]">{submitFailed}</p>
         )}
-        <Button type="submit" className="min-h-11" loading={busy} disabled={!online || busy}>Make ticket</Button>
+        <Button type="submit" className="min-h-11" loading={busy} disabled={!online || busy || submitBlocked}>{submitLabel}</Button>
         <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
       </div>
     </form>

@@ -10,7 +10,7 @@ Deno.test("#3720 Admin gives scoped Support staff the Brand groups tab", () => {
   const access = read("lib/communitySupportAccess.js");
   // [TEST-MOD #4420] Community is retired (pages/SupportPage.jsx replaced the
   // shared frame); Brand groups is gated by its screen's area in lib/access.js.
-  const page = read("pages/SupportPage.jsx");
+  const page = read("components/ops/SupportPanel.jsx"); // [TEST-MOD #4677] the Support page is retired
   assert(!access.includes('allowed.add("brand-groups")'), "no console tab any more");
   // #4452 §7.2: Brand groups is its own Communications screen, for the same
   // Support area (lib/access.js); Community no longer draws it.

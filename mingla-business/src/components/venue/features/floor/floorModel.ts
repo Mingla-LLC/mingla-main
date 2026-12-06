@@ -13,9 +13,10 @@
  * words for every server refusal.
  */
 
-// #4490 — the room, its landmarks and a table's default size live in
-// floorRoom.ts (the guest seat map loads only that); re-exported here.
-export * from "./floorRoom";
+// #4490 / #3729 — the room, its landmarks, a table's default size, the chair
+// rule and covered bounds live in the shared package (one owner for every
+// floor); re-exported here so the editor's imports stay put.
+export * from "@mingla/brand-rendering/venueFloor/floorRoom";
 import {
   PLAN_WIDTH,
   type TableShape,
@@ -23,9 +24,11 @@ import {
   type PlanBox,
   type FloorRoom,
   roomHeight,
+  defaultTableSize,
   normaliseRotation,
   round1,
-} from "./floorRoom";
+  coveredBounds,
+} from "@mingla/brand-rendering/venueFloor/floorRoom";
 
 
 export function rotateBy(box: PlanBox, delta: number): PlanBox {
@@ -68,16 +71,27 @@ export function resizeBox(box: PlanBox, factor: number, roomShape: RoomShape): P
 }
 
 /**
+ * The least clear space (plan units) between two placed tables, so their chairs
+ * and benches (about 30 units out) never touch. Used by "Place them" (#3729 D-4).
+ */
+export const TABLE_GAP = 60;
+/** The least margin kept between a placed table and the room's walls. */
+export const ROOM_MARGIN = 40;
+
+/**
  * Where to put a table that is not on the floor yet: the first free spot on a
- * 120-unit grid, left to right, top to bottom; the room centre when full.
+ * 120-unit grid, left to right, top to bottom, at least TABLE_GAP clear of every
+ * other table and landmark and ROOM_MARGIN inside the walls; the room centre
+ * when full.
  */
 export function freeSpot(occupied: readonly PlanBox[], size: { w: number; h: number }, roomShape: RoomShape): { x: number; y: number } {
   const height = roomHeight(roomShape);
-  const step = 120;
-  for (let y = 40; y + size.h <= height - 20; y += step) {
-    for (let x = 40; x + size.w <= PLAN_WIDTH - 20; x += step) {
-      const hit = occupied.some(
-        (o) => x < o.x + o.w + 10 && x + size.w + 10 > o.x && y < o.y + o.h + 10 && y + size.h + 10 > o.y,
+  const step = 20;
+  const covered = occupied.map((o) => coveredBounds(o));
+  for (let y = ROOM_MARGIN; y + size.h <= height - ROOM_MARGIN; y += step) {
+    for (let x = ROOM_MARGIN; x + size.w <= PLAN_WIDTH - ROOM_MARGIN; x += step) {
+      const hit = covered.some(
+        (o) => x < o.right + TABLE_GAP && x + size.w + TABLE_GAP > o.left && y < o.bottom + TABLE_GAP && y + size.h + TABLE_GAP > o.top,
       );
       if (!hit) return { x, y };
     }
@@ -85,28 +99,52 @@ export function freeSpot(occupied: readonly PlanBox[], size: { w: number; h: num
   return { x: Math.round((PLAN_WIDTH - size.w) / 2), y: Math.round((height - size.h) / 2) };
 }
 
-/** Seat dots around a table (plan units, centres). Nothing for very big tables. */
-export function seatDots(shape: TableShape, box: Pick<PlanBox, "w" | "h">, seats: number): Array<{ x: number; y: number }> {
-  const n = Math.max(0, Math.min(16, seats));
-  if (n === 0) return [];
-  const gap = 14;
-  if (shape === "round" || shape === "high_top") {
-    const r = box.w / 2 + gap;
-    return Array.from({ length: n }, (_, k) => {
-      const a = (k / n) * Math.PI * 2 - Math.PI / 2;
-      return { x: box.w / 2 + Math.cos(a) * r, y: box.h / 2 + Math.sin(a) * r };
-    });
+/**
+ * "Place them" (#3729 D-4): put each table that is not on the floor yet on the
+ * first free spot, one after another, so each one counts as occupied for the next.
+ */
+export function placeUnplaced(
+  places: Readonly<Record<string, Placement>>,
+  landmarks: readonly PlanBox[],
+  roomShape: RoomShape,
+  unplaced: ReadonlyArray<{ id: string; shape: TableShape; capacity: number }>,
+): Record<string, Placement> {
+  const next: Record<string, Placement> = { ...places };
+  for (const t of unplaced) {
+    const size = defaultTableSize(t.shape, t.capacity);
+    const spot = freeSpot([...Object.values(next), ...landmarks], size, roomShape);
+    next[t.id] = { ...spot, ...size, rotation: 0, shape: t.shape };
   }
-  if (shape === "booth" || shape === "sofa") {
-    // One long side (the sofa back is the other).
-    return Array.from({ length: n }, (_, k) => ({ x: ((k + 0.5) * box.w) / n, y: box.h + gap }));
-  }
-  const top = Math.ceil(n / 2);
-  const bottom = n - top;
-  return [
-    ...Array.from({ length: top }, (_, k) => ({ x: ((k + 0.5) * box.w) / top, y: -gap })),
-    ...Array.from({ length: bottom }, (_, k) => ({ x: ((k + 0.5) * box.w) / bottom, y: box.h + gap })),
-  ];
+  return next;
+}
+
+/**
+ * #3729 D-2 — the biggest party that can book online with no single table big
+ * enough: the sum of every table a guest can pick (active, reservable, guest
+ * pickable), each counted at its party cap, at most 100. The same sum the
+ * database reader `issue_3729_group_party_max` returns; null when Pick a table
+ * is off (no group booking).
+ */
+export function groupPartyMaxOf(
+  tables: ReadonlyArray<{ capacity: number; maxParty: number | null; guestPickable: boolean; reservationPolicy: string; isActive: boolean }>,
+  pickATable: boolean,
+): number | null {
+  if (!pickATable) return null;
+  const sum = tables
+    .filter((t) => t.isActive && t.guestPickable && t.reservationPolicy === "reservable")
+    .reduce((n, t) => n + Math.min(t.maxParty ?? t.capacity, t.capacity), 0);
+  return Math.min(100, sum);
+}
+
+/**
+ * The "Large parties can ask" hint (on). With Pick a table on, guests book up
+ * to the group ceiling, so that is the number named; without it, the largest
+ * table is the limit.
+ */
+export function largePartyHint(max: number, isGroupCeiling: boolean): string {
+  const ask = "send a request you confirm; nothing is paid until you do. Switch it off to take only what your tables seat.";
+  if (isGroupCeiling) return `Guests can book up to ${max} online by picking tables together. Bigger groups ${ask}`;
+  return `On to start with. Groups bigger than your largest table${max > 0 ? ` (${max})` : ""} ${ask}`;
 }
 
 // ---------------------------------------------------------------- editor state
@@ -177,18 +215,6 @@ export function changedPlaces(
     });
   }
   return out;
-}
-
-/** The box a table really covers once rotated (axis-aligned bounds). */
-export function coveredBounds(p: PlanBox): { left: number; top: number; right: number; bottom: number } {
-  const rad = (normaliseRotation(p.rotation) * Math.PI) / 180;
-  const cos = Math.abs(Math.cos(rad));
-  const sin = Math.abs(Math.sin(rad));
-  const w = p.w * cos + p.h * sin;
-  const h = p.w * sin + p.h * cos;
-  const cx = p.x + p.w / 2;
-  const cy = p.y + p.h / 2;
-  return { left: cx - w / 2, top: cy - h / 2, right: cx + w / 2, bottom: cy + h / 2 };
 }
 
 /**
@@ -324,4 +350,64 @@ export function seatsLine(capacity: number, minParty: number | null): string {
 /** Table names joined for a pair: "B1 + B2". */
 export function pairName(names: readonly string[]): string {
   return names.join(" + ");
+}
+
+/** A reservation's tables, main table first, then the joined ones; no nulls or repeats (#3729). */
+export function reservationTableIds(r: {
+  tableId: string | null;
+  joinedTableIds?: readonly string[];
+}): string[] {
+  const ids: string[] = [];
+  for (const id of [r.tableId, ...(r.joinedTableIds ?? [])]) {
+    if (id !== null && id !== undefined && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * The one owner of a reservation's table words (#3729): "Table M1",
+ * "Tables M1 + M2 + T1". From 5 tables on, `max` shortens it to the first 3
+ * and "+ N more" (cards only); `a11y` always names every table.
+ */
+export function reservationTablesLabel(
+  names: readonly string[],
+  opts: { max: number },
+): { text: string; a11y: string } {
+  const noun = names.length === 1 ? "Table" : "Tables";
+  const shown =
+    names.length > opts.max && names.length > 4
+      ? `${pairName(names.slice(0, 3))} + ${names.length - 3} more`
+      : pairName(names);
+  const a11yNames =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+      : names.join("");
+  return { text: `${noun} ${shown}`, a11y: `${noun} ${a11yNames}` };
+}
+
+/** The room as it is saved inside `plan_shape` (the site plan's keys are kept). */
+export function roomPlanShape(existing: unknown, room: FloorRoom): Record<string, unknown> {
+  const base =
+    existing !== null && typeof existing === "object" && !Array.isArray(existing)
+      ? { ...(existing as Record<string, unknown>) }
+      : {};
+  // The server's space check needs x / y / w / h numbers. A space that is not
+  // on the site plan yet gets a zero-size box, which the site plan reads as
+  // "not on the plan" (`mapPlanShape`), so its own arranging is untouched.
+  for (const key of ["x", "y", "w", "h"] as const) {
+    if (typeof base[key] !== "number") base[key] = 0;
+  }
+  base.room = {
+    shape: room.shape,
+    landmarks: room.landmarks.map((l) => ({
+      id: l.id,
+      kind: l.kind,
+      x: round1(l.x),
+      y: round1(l.y),
+      w: round1(l.w),
+      h: round1(l.h),
+      rotation: l.rotation,
+    })),
+  };
+  return base;
 }

@@ -407,6 +407,25 @@ export function renderCategoryMessage(
     // ticket details or a signal's problem statement.
     case "business.support_ticket_reply": {
       const subject = communityMarkdownToPlainText(payload.subject);
+      // #4734: Hand to a teammate queues this type for the new owner (same
+      // staff routing and preferences). English, like every support alert.
+      if (payload.handed_off === true) {
+        return {
+          push: {
+            title: "Support chat handed to you",
+            body: subject || "A support chat is now yours.",
+          },
+          email: {
+            subject: "A Mingla support chat was handed to you",
+            body: issue3988Lines("A support chat was handed to you.", [
+              ["Subject", subject],
+              ["Priority", priorityLabel(payload.priority)],
+              ["Ticket", str(payload.ticket_id)],
+            ]),
+          },
+          sms: "Mingla: A support chat was handed to you.",
+        };
+      }
       const body = subject
         ? `New message on: ${subject}`
         : "A Host replied on a support ticket.";
@@ -957,6 +976,39 @@ export function renderCategoryMessage(
           time: when.time,
           link,
         }),
+      };
+    }
+
+    // #3281 3e — the host sent (or changed) a booking's meeting point. Only the
+    // email carries the host's words; push, in-app and the text name the booking
+    // and point to it (the dispatcher also keeps the words out of the inbox row).
+    case "buyer_meeting_point_sent": {
+      const updated = Number(payload.revision) > 1;
+      const meetingTime = typeof payload.reserved_for === "string" &&
+          typeof payload.timezone === "string"
+        ? formatMessageTime(payload.reserved_for, payload.timezone)
+        : null;
+      const onDate = meetingTime ? ` on ${meetingTime.date}` : "";
+      const atTime = meetingTime ? ` at ${meetingTime.time}` : "";
+      const verb = updated ? "updated the meeting point" : "sent the meeting point";
+      const words = str(payload.meeting_point).trim();
+      const link = str(payload.message_link_display, "usemingla.com/download");
+      return {
+        push: {
+          title: updated
+            ? `Meeting point updated by ${brand}`
+            : `Meeting point from ${brand}`,
+          body: `For ${eventTitle}${onDate}. Tap to see it.`,
+        },
+        email: {
+          subject: updated
+            ? `Your meeting point for ${eventTitle} has changed`
+            : `Your meeting point for ${eventTitle}`,
+          body: `${brand} ${verb} for ${eventTitle}${onDate}${atTime}.` +
+            (words ? `\n\n${words}` : "") +
+            `\n\nIt is also in your booking in the Mingla app.`,
+        },
+        sms: `${brand} ${verb} for ${eventTitle}${onDate}: ${link}`,
       };
     }
 

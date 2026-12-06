@@ -114,9 +114,10 @@ describe("#4575 with options", () => {
     expect(() => assertArtifactV2(voyage)).toThrow("ARTIFACT_DESIGN_MISMATCH");
   });
 
-  it("only Grid has an options stylesheet", () => {
+  it("only Grid (and, #4607, Maison's compact type) has an options stylesheet", () => {
     expect(DESIGN_RENDERERS.grid.optionsStylesheet).toBe("/designs/grid/options-1.css");
-    for (const [key, renderer] of Object.entries(DESIGN_RENDERERS)) if (key !== "grid") expect(renderer.optionsStylesheet, key).toBeUndefined();
+    expect(DESIGN_RENDERERS.maison.optionsStylesheet).toBe("/designs/maison/options-1.css");
+    for (const [key, renderer] of Object.entries(DESIGN_RENDERERS)) if (key !== "grid" && key !== "maison") expect(renderer.optionsStylesheet, key).toBeUndefined();
   });
 });
 

@@ -90,6 +90,8 @@ jest.mock("../../onboarding/PhoneInput", () => {
 // harness mounts the detail screen without a QueryClientProvider. The card has
 // its own suites; here it is an inert stub so these #4473 proofs stay about #4473.
 jest.mock("../GuestPackCard", () => ({ GuestPackCard: () => null }));
+// #3281: the booked stops card has its own suite; stub it so this lane needs no i18n install.
+jest.mock("../ExperienceStopsCard", () => ({ ExperienceStopsCard: () => null }));
 jest.mock("../DoorModeModal", () => {
   const ReactActual = jest.requireActual("react");
   return {

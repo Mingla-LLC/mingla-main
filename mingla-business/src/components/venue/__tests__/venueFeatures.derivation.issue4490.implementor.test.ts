@@ -182,6 +182,8 @@ describe("dependencies (mirror of the server cascade)", () => {
       "memberships",
       "events_here",
       "waitlist",
+      // TEST-MOD-APPROVED #4691 — room service is built and switchable (offered only where Rooms is on).
+      "room_service",
     ]);
     expect(BUILT_FEATURES.has("stays")).toBe(true);
     expect(SWITCHABLE_FEATURES).not.toContain("stays");
@@ -200,7 +202,9 @@ describe("dependencies (mirror of the server cascade)", () => {
     expect(builtPreset("club")).toEqual(["entry", "table_reservations", "min_spend_tables", "menu", "table_ordering", "events_here"]);
     expect(builtPreset("coworking")).toEqual(["entry", "by_the_hour", "private_hire", "memberships"]);
     expect(builtPreset("creative_and_arts")).toEqual(["entry", "by_the_hour", "private_hire", "memberships", "events_here"]);
-    expect(builtPreset("stay")).toEqual([]);
+    // TEST-MOD-APPROVED #4691 — "Hotel & resort" starts with Menu, Room service and the
+    // kitchen and till tools; Rooms itself comes with the type, never from a preset switch.
+    expect(builtPreset("stay")).toEqual(["menu", "room_service", "kitchen_screens", "till"]);
   });
 });
 

@@ -39,6 +39,7 @@ import { SetupPresenceCard } from "./SetupPresenceCard";
 import { SetupStart } from "./SetupStart";
 import { SetupMark, SetupStepList } from "./SetupStepList";
 import type { PlanPartKey } from "../../../../../packages/site-contracts/src/sitePlan.ts";
+import { HELP_SUPPORT_NEW_CONVERSATION_ROUTE } from "../../../constants/supportHostFacing"; // #4734 SC-19: a host's "Message support" starts a Mingla Support conversation.
 
 /*
  * #2830 — Ari beside the form. An inline React.lazy on purpose: two inline
@@ -348,7 +349,7 @@ export function WebsiteSetupScreen({ step, search, planQuery, grant, onHeartbeat
             nextStep={missingStep}
             onStart={draft.start}
             onRetry={draft.retry}
-            onTellMingla={() => router.push("/support/inbox" as never)}
+            onTellMingla={() => router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never)}
             onDone={(next) => goStep(next)}
             onNotApplicable={readOnly || !plan?.completeness?.contextRevision
               ? undefined
@@ -629,6 +630,16 @@ function knownWords(plan: SitePlanState): string | null {
   return known.length === 1 ? known[0] : `${known.slice(0, -1).join(", ")} and ${known[known.length - 1]}`;
 }
 
+/**
+ * #4607 — Rebuild answers before the venue photos have all come in (Studio
+ * copies them after it answers); the next Rebuild puts them in the rooms.
+ */
+export function rebuildToast(libraryPending: number): string {
+  return libraryPending > 0
+    ? "Ari rebuilt your pages. Your venue photos are still coming in. Rebuild again in a minute to put them in your rooms and gallery."
+    : "Ari rebuilt your pages. New sections arrive as Drafts for you to review.";
+}
+
 /** Design state 10: the real draft on the same screen, next steps beside it. */
 function DraftReady({ grant, onPublish, onAdd, onAskAri, ariReady }: {
   grant: PreviewGrantState;
@@ -648,7 +659,7 @@ function DraftReady({ grant, onPublish, onAdd, onAskAri, ariReady }: {
   const rebuild = () => {
     setConfirmRebuild(false);
     compose.mutate(undefined, {
-      onSuccess: () => ctx.toast("Ari rebuilt your pages. New sections arrive as Drafts for you to review.", "success"),
+      onSuccess: (result) => ctx.toast(rebuildToast(result.libraryPending), "success"),
       onError: (error) => ctx.toast(error instanceof BrandSitesError ? error.message : "Your pages weren't rebuilt. Try again.", "error"),
     });
   };

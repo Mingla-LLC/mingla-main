@@ -80,16 +80,22 @@ import {
 import { randomId } from "../../utils/randomId";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Button } from "../ui/Button";
-import { ChipInput } from "../ui/ChipInput";
+import { CHIP_MAX_COUNT, ChipInput } from "../ui/ChipInput";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { DateField } from "../ui/DateField";
 import type { IconName } from "../ui/Icon";
 import { GlassCard } from "../ui/GlassCard";
+import { Input } from "../ui/Input";
 import { NameBuilder } from "../ui/NameBuilder";
 import { OptionCard } from "../ui/OptionCard";
 import { Sheet } from "../ui/Sheet";
 import { StayActionBar } from "./StayActionBar";
 import { StayChipRow } from "./StayChipRow";
+import {
+  StayRemoveRoomTypeCard,
+  StayRoomUnitsPanel,
+  type StayRoomNameChange,
+} from "./StayRoomUnitsPanel";
 import {
   STAY_EDITOR_DISCARD_COPY,
   STAY_PAGE_BOTTOM_PAD,
@@ -101,6 +107,7 @@ import {
 import {
   matchesStayInventoryFilter,
   stayDraftReadiness,
+  stayUnitMatchChips,
   stayEditorLifecycleCopy,
   stayOfferingReadinessErrors,
   type StayInventoryFilter,
@@ -110,6 +117,31 @@ import {
   stayRoomNightCalendarKey,
   type StayPlaceScheduleMode,
 } from "./stayAvailabilityContracts";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import { stayMutationCopy } from "./stayMutationCopy";
+import {
+  STAY_TEXT_LIMITS,
+  stayBulkNamesStillToCreate,
+  stayCharCounter,
+  stayDraftLengthProblems,
+  stayLengthProblemCopy,
+  emptyStayPendingText,
+  STAY_AMENITY_CAP_ERROR,
+  stayAmenityCapCopy,
+  stayCommitPendingAmenity,
+  stayOfferingDraftKey,
+  stayPendingSignature,
+  type StayOfferingDraftFields,
+  type StayPendingText,
+} from "./stayOfferingDraft";
+import { endStayDraft } from "./stayDraftStorage";
+import { useStayOfferingDraft } from "./useStayOfferingDraft";
+import {
+  latestStayOwnRecord,
+  noteStayOwnWrite,
+  stayOwnRunReaches,
+  subscribeStayOwnWrites,
+} from "./stayOwnWrites";
 
 const FILTERS: readonly { id: StayInventoryFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -140,38 +172,9 @@ const normalizeList = (values: readonly string[]): string[] => [
   ...new Set(values.map((item) => item.trim()).filter(Boolean)),
 ];
 
-function mutationCopy(error: unknown): string {
-  const code = error instanceof Error ? error.message : "";
-  if (code.includes("stay_version_conflict")) {
-    return "This Stay changed elsewhere. Reload before trying again.";
-  }
-  // #4691 — switching between "Any one will do" and "Each one is named", or
-  // lowering the count, is refused while guests are booked into the old shape.
-  if (code.includes("stay_inventory_has_bookings")) {
-    return "This has upcoming bookings, so it can't switch between named and unnamed yet. Try again once those stays are over.";
-  }
-  if (code.includes("stay_room_count_below_bookings")) {
-    return "More of these are already booked on some nights than the new count. Keep the count at least as high as those bookings.";
-  }
-  if (
-    code.includes("paid_currency_not_ready") ||
-    code.includes("stay_currency_required")
-  ) {
-    return "Connect a bank or choose the brand’s draft currency first.";
-  }
-  if (code.includes("currency_mismatch")) {
-    return "The price must use this brand’s currency.";
-  }
-  if (code.includes("forbidden")) {
-    return "Your staff permission does not allow this change.";
-  }
-  if (code.includes("stay_publish_incomplete")) {
-    // #4420 round 3: the server also refuses a room or place while the Stay
-    // itself is not published, which no readiness row lists. Say what to do.
-    return "Publish the Stay first. After that, this needs a cover photo, a price, a policy, a description and open availability.";
-  }
-  return "That change did not save. Check your connection and try again.";
-}
+// #4718 — the refusal copy lives in `stayMutationCopy.ts`, where it is proved,
+// and only a real transport failure mentions the connection.
+const mutationCopy = stayMutationCopy;
 
 /**
  * #1501 §3 — THE TERMINOLOGY CONTRACT. Approved by Seth 2026-08-03, verbatim.
@@ -672,6 +675,7 @@ function LabeledInput({
   keyboardType,
   testID,
   editable = true,
+  maxChars,
 }: {
   label: string;
   /**
@@ -689,7 +693,16 @@ function LabeledInput({
   keyboardType?: "default" | "numeric" | "decimal-pad";
   testID: string;
   editable?: boolean;
+  /**
+   * #4718 — the database's limit for this text. A counter appears from 80% of
+   * it and turns to a warning past it. Deliberately NOT `maxLength`: a hard
+   * cap silently cuts a pasted description, losing its end; the host keeps
+   * all of it and trims it themselves, and the save says how much to cut.
+   */
+  maxChars?: number;
 }): React.ReactElement {
+  const counter =
+    maxChars === undefined ? null : stayCharCounter(value.trim(), maxChars);
   return (
     // `-field` suffix: the WRAPPER carries the axis measure, and the axis
     // regression proof has to read the wrapper, not the input (#1501 §1.4).
@@ -720,6 +733,16 @@ function LabeledInput({
         ]}
         testID={testID}
       />
+      {counter ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={`${counter.label} characters${counter.over ? ", too long" : ""}`}
+          style={[styles.fieldHelper, styles.charCounter, counter.over && styles.warning]}
+          testID={`${testID}-counter`}
+        >
+          {counter.label}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -742,6 +765,8 @@ interface OfferingEditorProps {
   onRequestClose?: (source: StayEditorCloseSource) => void;
   /** Reports whether the draft holds unsaved work, for the same funnel. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** #4691 — opened from the Rooms list for one room ("Edit Room 101"): its search. */
+  initialRoomQuery?: string;
 }
 
 /**
@@ -753,6 +778,60 @@ interface OfferingEditorProps {
  * directly through the REAL RNW style compiler is the only way to assert on the
  * CSS the browser actually applies.
  */
+/**
+ * #4718 — the form as a saved record shows it (a new room's defaults for
+ * null). The editor opens with this, and "Start over" returns to it for the
+ * record the host's own writes last left, never an older one.
+ */
+/** #4718 — what a name builder's "Starts with" shows until the host edits it. */
+function stayNamePatternDefault(kind: StayOfferingKind): string {
+  return kind === "room" ? "Room" : "Cabana";
+}
+
+function stayEditorFieldsFromRecord(
+  record: StayOfferingRecord | null,
+  currencyCode: string | null,
+): StayOfferingDraftFields {
+  const fee = record?.currentFees?.[0] ?? null;
+  return {
+    kind: record?.kind ?? "room",
+    bulk: false,
+    name: record?.name ?? "",
+    bulkNames: [],
+    description: record?.description ?? "",
+    quantity: String(record?.quantity ?? 1),
+    capacity: String(record?.capacity ?? 10),
+    maxGuests: String(record?.max_guests ?? 2),
+    price:
+      record?.currentPrice && currencyCode
+        ? String(
+            majorFromMinor(
+              record.currentPrice.amount_minor,
+              record.currentPrice.currency_code,
+            ),
+          )
+        : "",
+    feeLabel: fee?.label ?? "",
+    feeAmount:
+      fee?.amount_minor && fee.currency_code
+        ? String(majorFromMinor(fee.amount_minor, fee.currency_code))
+        : "",
+    policy: record?.currentPolicy?.cancellation_policy ?? "",
+    noShowPercent: record?.currentPolicy
+      ? String(record.currentPolicy.no_show_refund_basis_points / 100)
+      : "0",
+    amenities: record?.amenities ?? [],
+    // #4691 — archived units are history, not rooms: only active names load.
+    unitNames: record ? activeUnitNames(record) : [],
+    confirmationMode: record?.confirmation_mode ?? "request",
+    namedUnits: record?.unit_naming_mode === "named",
+    sharedCapacity: record?.inventory_basis === "shared_capacity",
+    overnightOnly: record?.access_scope === "overnight_guests_only",
+    media: [],
+    pending: emptyStayPendingText(),
+  };
+}
+
 export function OfferingEditor({
   brandId,
   venueId,
@@ -762,67 +841,43 @@ export function OfferingEditor({
   onClose,
   onRequestClose,
   onDirtyChange,
+  initialRoomQuery = "",
 }: OfferingEditorProps): React.ReactElement {
   // #1484 — desktop gate ONLY via the canonical hook (I-DESKTOP-GATE-VIA-HOOK).
   const { isWideDesktop } = useResponsiveLayout();
   const queryClient = useQueryClient();
   const currency = useBrandDiscoveryCurrency(brandId);
   const currencyCode = currency.data?.currencyCode ?? null;
-  const [kind, setKind] = useState<StayOfferingKind>(existing?.kind ?? "room");
-  const [bulk, setBulk] = useState(false);
-  const [name, setName] = useState(existing?.name ?? "");
-  const [bulkNames, setBulkNames] = useState<string[]>([]);
-  const [description, setDescription] = useState(existing?.description ?? "");
-  const [quantity, setQuantity] = useState(String(existing?.quantity ?? 1));
-  const [capacity, setCapacity] = useState(String(existing?.capacity ?? 10));
-  const [maxGuests, setMaxGuests] = useState(String(existing?.max_guests ?? 2));
-  const [price, setPrice] = useState(
-    existing?.currentPrice && currencyCode
-      ? String(
-          majorFromMinor(
-            existing.currentPrice.amount_minor,
-            existing.currentPrice.currency_code,
-          ),
-        )
-      : "",
+  const [opening] = useState(() =>
+    stayEditorFieldsFromRecord(existing, currencyCode),
   );
-  const existingFee = existing?.currentFees?.[0] ?? null;
-  const [feeLabel, setFeeLabel] = useState(existingFee?.label ?? "");
-  const [feeAmount, setFeeAmount] = useState(
-    existingFee?.amount_minor && existingFee.currency_code
-      ? String(
-          majorFromMinor(existingFee.amount_minor, existingFee.currency_code),
-        )
-      : "",
-  );
-  const [policy, setPolicy] = useState(
-    existing?.currentPolicy?.cancellation_policy ?? "",
-  );
-  const [noShowPercent, setNoShowPercent] = useState(
-    existing?.currentPolicy
-      ? String(existing.currentPolicy.no_show_refund_basis_points / 100)
-      : "0",
-  );
-  const [amenities, setAmenities] = useState<string[]>(
-    existing?.amenities ?? [],
-  );
-  // #4691 — archived units are history, not rooms: only active names load.
-  const [unitNames, setUnitNames] = useState<string[]>(
-    existing ? activeUnitNames(existing) : [],
-  );
+  const [kind, setKind] = useState<StayOfferingKind>(opening.kind);
+  const [bulk, setBulk] = useState(opening.bulk);
+  const [name, setName] = useState(opening.name);
+  const [bulkNames, setBulkNames] = useState<string[]>(opening.bulkNames);
+  const [description, setDescription] = useState(opening.description);
+  const [quantity, setQuantity] = useState(opening.quantity);
+  const [capacity, setCapacity] = useState(opening.capacity);
+  const [maxGuests, setMaxGuests] = useState(opening.maxGuests);
+  const [price, setPrice] = useState(opening.price);
+  const [feeLabel, setFeeLabel] = useState(opening.feeLabel);
+  const [feeAmount, setFeeAmount] = useState(opening.feeAmount);
+  const [policy, setPolicy] = useState(opening.policy);
+  const [noShowPercent, setNoShowPercent] = useState(opening.noShowPercent);
+  const [amenities, setAmenities] = useState<string[]>(opening.amenities);
+  const [unitNames, setUnitNames] = useState<string[]>(opening.unitNames);
   const [confirmationMode, setConfirmationMode] = useState<StayBookingMode>(
-    existing?.confirmation_mode ?? "request",
+    opening.confirmationMode,
   );
-  const [namedUnits, setNamedUnits] = useState(
-    existing?.unit_naming_mode === "named",
+  const [namedUnits, setNamedUnits] = useState(opening.namedUnits);
+  const [sharedCapacity, setSharedCapacity] = useState(opening.sharedCapacity);
+  const [overnightOnly, setOvernightOnly] = useState(opening.overnightOnly);
+  // #4718 — text typed into a name builder or the amenity box but not added
+  // yet. Held here (not in the controls) so the device draft keeps it.
+  const [pendingText, setPendingText] = useState<StayPendingText>(
+    opening.pending,
   );
-  const [sharedCapacity, setSharedCapacity] = useState(
-    existing?.inventory_basis === "shared_capacity",
-  );
-  const [overnightOnly, setOvernightOnly] = useState(
-    existing?.access_scope === "overnight_guests_only",
-  );
-  const [media, setMedia] = useState<StayMediaInput[]>([]);
+  const [media, setMedia] = useState<StayMediaInput[]>(opening.media);
   const [removedMediaIds, setRemovedMediaIds] = useState<string[]>([]);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -854,6 +909,85 @@ export function OfferingEditor({
     resultCopyRef.current = copy;
     setResultCopy(copy);
   };
+  // #4718 — set once the draft hook is called (below the dirty signature);
+  // the save's callbacks run long after, so they always reach the live one.
+  const commitDraftRef = useRef<() => void>(() => undefined);
+  // #4718 — the version the host's own work sits on. It starts at the
+  // version this editor opened with and moves ONLY when one of this editor's
+  // own writes lands (a save step, a removed photo). The kept draft is
+  // written against it, and the next save's first write checks it, so:
+  // - a save that half landed (or a removed photo) never makes the host's
+  //   draft look stale, and retrying sends the version their own write made;
+  // - someone else's newer version (a refetch, another device) never moves
+  //   it, so their change is caught as a conflict and a restore never
+  //   silently overwrites it.
+  // Each landed snapshot also goes into the cache straight away, so the list
+  // (and the next open's `existing`) is at that version even if the network
+  // drops before the save finishes.
+  // The whole record, not only its version: a retry plans its remaining
+  // unit changes and photos against what the host's own writes left (a
+  // half-landed switch to pooled rooms, a photo already attached), never
+  // against the record the editor opened with.
+  // A save keeps running after a remount (react-query does not cancel it),
+  // so its writes are also logged outside React (`stayOwnWrites`): a
+  // remounted editor starts from, and follows, every write its own earlier
+  // instance lands, and only those.
+  const [openingOwnRecord] = useState<StayOfferingRecord | null>(() => {
+    if (!existing) return null;
+    const own = latestStayOwnRecord(existing.id);
+    return own && stayOwnRunReaches(existing.id, existing.version, own.version)
+      ? own
+      : existing;
+  });
+  const ownRecordRef = useRef<StayOfferingRecord | null>(openingOwnRecord);
+  const [ownRecord, setOwnRecord] = useState<StayOfferingRecord | null>(
+    openingOwnRecord,
+  );
+  const ownVersion = ownRecord?.version ?? null;
+  // #4691 — a room action (out of service, rename, remove) saves at once and
+  // is one of this editor's own writes: it moves `ownRecord`, so the save's
+  // first write checks that version, plans units against the rooms really
+  // there, and the room panels show the latest rooms.
+  const currentOffering = ownRecord ?? existing;
+  const adoptOwnRecord = (record: StayOfferingRecord): void => {
+    ownRecordRef.current = record;
+    setOwnRecord(record);
+  };
+  const landOwnWrite = (
+    snapshot: StayInventorySnapshot,
+    expectedVersion: number,
+  ): void => {
+    queryClient.setQueryData(stayInventoryKeys.detail(venueId), snapshot);
+    const record = snapshot.offerings.find(
+      (offering) => offering.id === existing?.id,
+    );
+    if (!record) return;
+    noteStayOwnWrite(record, expectedVersion);
+    adoptOwnRecord(record);
+  };
+  const existingId = existing?.id ?? null;
+  useEffect(() => {
+    if (existingId === null) return undefined;
+    // Writes an earlier instance of this editor lands after a remount.
+    return subscribeStayOwnWrites((record) => {
+      const current = ownRecordRef.current?.version ?? null;
+      if (
+        record.id === existingId &&
+        record.version !== current &&
+        stayOwnRunReaches(existingId, current, record.version)
+      ) {
+        adoptOwnRecord(record);
+      }
+    });
+  }, [existingId]);
+  // Photos the host's own writes already attached: never send them again
+  // (the database refuses a second copy of the same upload).
+  const attachedObjectIds = (): Set<string> =>
+    new Set(
+      (ownRecordRef.current?.media ?? []).flatMap((item) =>
+        typeof item.storage_object_id === "string" ? [item.storage_object_id] : [],
+      ),
+    );
 
   const save = useMutation({
     // #1501 (spec §7 open question 2) — `resultCopy` was WRITE-ONCE. A bulk
@@ -865,13 +999,48 @@ export function OfferingEditor({
     onMutate: () => {
       showResult(null);
     },
-    mutationFn: async (): Promise<StayInventorySnapshot> => {
+    mutationFn: async (
+      input: { amenities: string[]; amenityLeftOver?: string } | void,
+    ): Promise<StayInventorySnapshot> => {
+      // #4718 — the amenity list as Save committed it (with any half-typed
+      // amenity added), not the render's state, which has not caught up yet.
+      const amenityList = input ? input.amenities : amenities;
+      // #4718 — the list is full and a typed amenity did not fit: refuse
+      // rather than save without it (a save closes the editor and clears
+      // the device draft, so the text would be gone).
+      if (input && input.amenityLeftOver && input.amenityLeftOver.trim().length > 0) {
+        const capError = new Error(stayAmenityCapCopy(input.amenityLeftOver, CHIP_MAX_COUNT));
+        capError.name = STAY_AMENITY_CAP_ERROR;
+        throw capError;
+      }
       const names = bulk ? normalizeList(bulkNames) : [name.trim()];
       if (names.length === 0 || names.some((item) => item.length === 0)) {
         throw new Error("name_required");
       }
       if (canManageFinance && Number(price) > 0 && currencyCode === null) {
         throw new Error("stay_currency_required");
+      }
+      // #4718 — refuse text the database would refuse, here, with the exact
+      // amount to cut, instead of a round trip that ended in "check your
+      // connection".
+      const tooLong = stayDraftLengthProblems({
+        bulk,
+        name,
+        bulkNames,
+        description,
+        feeLabel,
+        unitNames,
+        sendsFeeLabel:
+          canManageFinance &&
+          feeLabel.trim().length > 0 &&
+          Number(feeAmount) > 0 &&
+          currencyCode !== null,
+        sendsUnitNames: canManageInventory && namedUnitsActive,
+      });
+      if (tooLong.length > 0) {
+        const lengthError = new Error(stayLengthProblemCopy(tooLong[0]));
+        lengthError.name = "StayTextTooLong";
+        throw lengthError;
       }
       const parsedUnits = normalizeList(unitNames);
       // D-5 (approved): "How many you have" is DERIVED from the named list, so
@@ -945,7 +1114,7 @@ export function OfferingEditor({
         maxAdults: kind === "room" ? asPositiveInteger(maxGuests) : undefined,
         maxChildren: kind === "room" ? 0 : undefined,
         placePricingBasis: kind === "place" ? "per_booking" : undefined,
-        amenities: normalizeList(amenities),
+        amenities: normalizeList(amenityList),
         accessScope:
           kind === "place" && overnightOnly
             ? "overnight_guests_only"
@@ -976,18 +1145,22 @@ export function OfferingEditor({
           return current.version;
         };
         // #4691 — the shape (pooled vs named, and the count) is written here
-        // too. The first write checks the version this editor opened with, so
-        // a change made elsewhere is still caught; every later call reads the
-        // version the previous call returned.
-        let openedVersionUsed = false;
+        // too. The first write checks the host's own version (#4718: the one
+        // this editor opened with, or its own last landed write), so a change
+        // made elsewhere is still caught; every later call reads the version
+        // the previous call returned.
+        let ownVersionUsed = false;
+        let expectedSent = existing.version;
         const writeVersion = (): number => {
-          if (openedVersionUsed) return nextVersion();
-          openedVersionUsed = true;
-          return existing.version;
+          expectedSent = ownVersionUsed
+            ? nextVersion()
+            : (ownRecordRef.current?.version ?? existing.version);
+          ownVersionUsed = true;
+          return expectedSent;
         };
         const unitPlan = canManageInventory
           ? planStayUnitSave({
-              existing,
+              existing: ownRecordRef.current ?? existing,
               named: namedUnitsActive,
               names: parsedUnits,
               quantity: count,
@@ -1006,6 +1179,7 @@ export function OfferingEditor({
               })),
             })
           ).inventory;
+          landOwnWrite(inventory, expectedSent);
         };
         if (unitPlan?.unitsFirst) await writeUnits();
         if (canManageInventory) {
@@ -1018,7 +1192,7 @@ export function OfferingEditor({
                 name: names[0],
                 description: description.trim(),
                 confirmationMode,
-                amenities: normalizeList(amenities),
+                amenities: normalizeList(amenityList),
                 accessScope:
                   kind === "place" && overnightOnly
                     ? "overnight_guests_only"
@@ -1027,6 +1201,7 @@ export function OfferingEditor({
               },
             })
           ).inventory;
+          landOwnWrite(inventory, expectedSent);
         }
         if (unitPlan && !unitPlan.unitsFirst) await writeUnits();
         if (canManageFinance && priceInput) {
@@ -1034,40 +1209,50 @@ export function OfferingEditor({
             await setStayOfferingPrice({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               price: priceInput,
             })
           ).inventory;
+          landOwnWrite(inventory, expectedSent);
         }
         if (canManageFinance && policyInput) {
           inventory = (
             await setStayOfferingPolicy({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               policy: policyInput,
             })
           ).inventory;
+          landOwnWrite(inventory, expectedSent);
         }
         if (canManageFinance) {
           inventory = (
             await replaceStayOfferingFees({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               fees,
             })
           ).inventory;
+          landOwnWrite(inventory, expectedSent);
         }
+        const attached = attachedObjectIds();
         for (const photo of canManageInventory ? media : []) {
+          if (attached.has(photo.storageObjectId)) continue;
           inventory = (
             await attachStayOfferingMedia({
               venueId,
               offeringId: existing.id,
-              expectedVersion: nextVersion(),
+              expectedVersion: writeVersion(),
               media: photo,
             })
           ).inventory;
+          landOwnWrite(inventory, expectedSent);
+          // It is on the saved room now: off the pending list (and the draft).
+          setMedia((current) =>
+            current.filter((item) => item.storageObjectId !== photo.storageObjectId),
+          );
         }
         return inventory;
       }
@@ -1082,6 +1267,10 @@ export function OfferingEditor({
           showResult(
             `${response.job.succeeded_count} created; ${response.job.failed_count} need review. Nothing was auto-published.`,
           );
+          // #4718 — only the names that failed stay in the form (and in the
+          // kept draft): pressing "Create drafts" again, or a restored draft,
+          // must never create the others twice.
+          setBulkNames(stayBulkNamesStillToCreate(names, response.items));
         }
         const refreshed = await manageStayInventory<StayInventorySnapshot>({
           action: "get",
@@ -1098,29 +1287,41 @@ export function OfferingEditor({
     },
     onSuccess: (inventory) => {
       queryClient.setQueryData(stayInventoryKeys.detail(venueId), inventory);
-      if (resultCopyRef.current === null) onClose();
+      if (resultCopyRef.current === null) {
+        // #4718 — everything landed: the kept draft goes, for good.
+        commitDraftRef.current();
+        onClose();
+      }
     },
   });
   const removeMedia = useMutation({
     mutationFn: async (mediaId: string) => {
       if (!existing) throw new Error("stay_media_not_found");
-      const latest = queryClient.getQueryData<StayInventorySnapshot>(
-        stayInventoryKeys.detail(venueId),
-      );
-      const latestOffering = latest?.offerings.find(
-        (offering) => offering.id === existing.id,
-      );
-      return removeStayOfferingMedia({
+      // #4718 — the host's own version, never a newer one from elsewhere.
+      const expectedVersion = ownRecordRef.current?.version ?? existing.version;
+      const result = await removeStayOfferingMedia({
         venueId,
         mediaId,
-        expectedVersion: latestOffering?.version ?? existing.version,
+        expectedVersion,
       });
+      return { ...result, expectedVersion };
     },
-    onSuccess: ({ inventory }, mediaId) => {
-      queryClient.setQueryData(stayInventoryKeys.detail(venueId), inventory);
+    onSuccess: ({ inventory, expectedVersion }, mediaId) => {
+      landOwnWrite(inventory, expectedVersion);
       setRemovedMediaIds((current) => [...current, mediaId]);
     },
   });
+  // #4720: a live room's cover moves to the next photo on removal, but the
+  // server keeps the last ready photo of a live room. Its X is disabled with
+  // the reason instead of failing after the tap.
+  const LIVE_LAST_PHOTO_REASON =
+    "A live room needs a photo. Add another first, or pause the room.";
+  const visibleMedia = (ownRecord?.media ?? []).filter(
+    (item) => !removedMediaIds.includes(item.id),
+  );
+  const liveLastPhotoLocked =
+    (ownRecord?.status ?? existing?.status) === "live" &&
+    visibleMedia.filter((item) => item.status === "ready").length <= 1;
 
   const addPhotos = async (): Promise<void> => {
     setUploading(true);
@@ -1151,7 +1352,7 @@ export function OfferingEditor({
       setMedia((current) => [...current, ...uploaded]);
     } catch (error) {
       setMediaError(
-        error instanceof Error ? error.message : "Couldn’t open photos.",
+        describeUserFacingError(error, { screen: "stay_inventory_manager", fallback: "Couldn’t open photos." }),
       );
     } finally {
       setUploading(false);
@@ -1160,12 +1361,15 @@ export function OfferingEditor({
 
   const localValidation =
     save.error instanceof Error &&
+    (save.error.name === "StayTextTooLong" || save.error.name === STAY_AMENITY_CAP_ERROR)
+      ? save.error.message
+      : save.error instanceof Error &&
     ["name_required", "named_units_incomplete"].includes(save.error.message)
       ? save.error.message === "name_required"
         ? "Add a name for every Room or Place."
         : "Each one is named, so add at least one name below."
       : save.isError
-        ? mutationCopy(save.error)
+        ? mutationCopy(save.error, { keptOnDevice: true })
         : null;
 
   // #1501 §5 — the readiness checklist the summary rail shows, mirroring
@@ -1173,7 +1377,7 @@ export function OfferingEditor({
   // never describe the same requirement two different ways.
   const readiness = stayDraftReadiness({
     description,
-    photoCount: (existing?.media?.length ?? 0) + media.length,
+    photoCount: (ownRecord?.media?.length ?? 0) + media.length,
     hasPrice: canManageFinance && Number(price) > 0 && currencyCode !== null,
     hasPolicy: canManageFinance && policy.trim().length > 0,
     hasOpenAvailability: existing?.hasOpenAvailability ?? false,
@@ -1217,19 +1421,62 @@ export function OfferingEditor({
     policy.trim(),
     noShowPercent,
     normalizeList(amenities),
-    normalizeList(unitNames),
     confirmationMode,
     namedUnits,
     sharedCapacity,
     overnightOnly,
     media.length,
     removedMediaIds.length,
+    // #4718 — half-typed text is the host's work too (only in builders the
+    // host can see; see stayPendingSignature).
+    stayPendingSignature(pendingText, {
+      bulkNames: bulk,
+      // The room-name builder shows only for named rooms, never with shared
+      // spots.
+      unitNames: namedUnitsActive && !sharedCapacity,
+      defaultPrefix: stayNamePatternDefault(kind),
+    }),
   ]);
   const baselineSignatureRef = useRef<string | null>(null);
-  if (baselineSignatureRef.current === null) {
+  // #4718 — "Start over" puts the saved record back: that is the new clean.
+  const rebaselineRef = useRef(false);
+  const rebaselining = rebaselineRef.current;
+  if (baselineSignatureRef.current === null || rebaselining) {
     baselineSignatureRef.current = draftSignature;
+    rebaselineRef.current = false;
   }
-  const dirty = draftSignature !== baselineSignatureRef.current;
+  // #4691 — the room names have their own baseline, because a room action
+  // (rename, remove) saves on the spot and moves the baseline with it.
+  const unitNamesSignature = JSON.stringify(normalizeList(unitNames));
+  const baselineUnitNamesRef = useRef<string | null>(null);
+  if (baselineUnitNamesRef.current === null || rebaselining) {
+    baselineUnitNamesRef.current = unitNamesSignature;
+  }
+  const dirty =
+    draftSignature !== baselineSignatureRef.current ||
+    unitNamesSignature !== baselineUnitNamesRef.current;
+
+  const applyRoomChange = (
+    change: StayRoomNameChange,
+    latest: StayOfferingRecord | null,
+  ): void => {
+    if (latest !== null) {
+      // The panel sent the version this editor's own record was at.
+      const sent = ownRecordRef.current?.version ?? existing?.version ?? null;
+      if (sent !== null) noteStayOwnWrite(latest, sent);
+      adoptOwnRecord(latest);
+    }
+    if (change.to === change.from) return;
+    const same = (n: string): boolean =>
+      n.trim().toLowerCase() === change.from.trim().toLowerCase();
+    const follow = (names: readonly string[]): string[] =>
+      change.to === null
+        ? names.filter((n) => !same(n))
+        : names.map((n) => (same(n) ? (change.to as string) : n));
+    setUnitNames((names) => follow(names));
+    const baseline = JSON.parse(baselineUnitNamesRef.current ?? "[]") as string[];
+    baselineUnitNamesRef.current = JSON.stringify(normalizeList(follow(baseline)));
+  };
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -1257,10 +1504,125 @@ export function OfferingEditor({
   });
   const showRail = layout.showRail;
 
+  // ── #4718 — the host's work is kept on this device ───────────────────────
+  // Every field the host can type or pick, as the draft stores it. Removed
+  // photos are not here: removing one is already saved on the server.
+  const draftFields: StayOfferingDraftFields = {
+    kind,
+    bulk,
+    name,
+    bulkNames,
+    description,
+    quantity,
+    capacity,
+    maxGuests,
+    price,
+    feeLabel,
+    feeAmount,
+    policy,
+    noShowPercent,
+    amenities,
+    unitNames,
+    confirmationMode,
+    namedUnits,
+    sharedCapacity,
+    overnightOnly,
+    media,
+    pending: pendingText,
+  };
+  const applyDraftFields = (
+    fields: StayOfferingDraftFields,
+    restored?: { baseVersion: number | null },
+  ): void => {
+    // A validated restore sits on the newest saved version (or on one only
+    // the host's own writes moved on from, which `stayOwnWrites` already gave
+    // this editor), and a remount's `existing` may be behind it: take the
+    // cached record at exactly the draft's version. Never any other cached
+    // version: that is someone else's change, a conflict.
+    if (
+      existing &&
+      restored &&
+      restored.baseVersion !== null &&
+      restored.baseVersion !== ownRecordRef.current?.version
+    ) {
+      const cached = queryClient
+        .getQueryData<StayInventorySnapshot>(stayInventoryKeys.detail(venueId))
+        ?.offerings.find((offering) => offering.id === existing.id);
+      if (cached?.version === restored.baseVersion) adoptOwnRecord(cached);
+    }
+    const attached = attachedObjectIds();
+    setKind(fields.kind);
+    setBulk(fields.bulk);
+    setName(fields.name);
+    setBulkNames(fields.bulkNames);
+    setDescription(fields.description);
+    setQuantity(fields.quantity);
+    setCapacity(fields.capacity);
+    setMaxGuests(fields.maxGuests);
+    setPrice(fields.price);
+    setFeeLabel(fields.feeLabel);
+    setFeeAmount(fields.feeAmount);
+    setPolicy(fields.policy);
+    setNoShowPercent(fields.noShowPercent);
+    setAmenities(fields.amenities);
+    setUnitNames(fields.unitNames);
+    setConfirmationMode(fields.confirmationMode);
+    setNamedUnits(fields.namedUnits);
+    setSharedCapacity(fields.sharedCapacity);
+    setOvernightOnly(fields.overnightOnly);
+    setMedia(fields.media.filter((item) => !attached.has(item.storageObjectId)));
+    setPendingText(fields.pending);
+  };
+  // The newest version of the saved room this device knows of, from the same
+  // cache the list (and so the next open's `existing`) reads. A draft whose
+  // base is older is stale.
+  const savedVersion = existing
+    ? (queryClient
+        .getQueryData<StayInventorySnapshot>(stayInventoryKeys.detail(venueId))
+        ?.offerings.find((offering) => offering.id === existing.id)?.version ??
+      existing.version)
+    : null;
+  const keptDraft = useStayOfferingDraft({
+    venueId,
+    offeringId: existing?.id ?? null,
+    fields: draftFields,
+    dirty,
+    currentVersion: savedVersion,
+    baseVersion: ownVersion,
+    currencyCode,
+    apply: applyDraftFields,
+    // What is saved now: the record the host's own writes last left.
+    savedFields: () =>
+      stayEditorFieldsFromRecord(ownRecordRef.current, currencyCode),
+  });
+  commitDraftRef.current = keptDraft.commit;
+  const startOver = (): void => {
+    rebaselineRef.current = true;
+    keptDraft.startOver();
+  };
+  // #4718 — a half-typed amenity is added on Save, as Enter would. Backspace
+  // on an empty box pulls the last chip back into it for editing, so without
+  // this a Save right then would delete an amenity that is already saved.
+  // Half-typed room names are NOT added: that would create rooms.
+  const submitSave = (): void => {
+    if (pendingText.amenity.trim().length === 0) {
+      save.mutate();
+      return;
+    }
+    const committed = stayCommitPendingAmenity(
+      amenities,
+      pendingText.amenity,
+      CHIP_MAX_COUNT,
+    );
+    setAmenities(committed.amenities);
+    setPendingText((current) => ({ ...current, amenity: committed.pending }));
+    save.mutate({ amenities: committed.amenities, amenityLeftOver: committed.pending });
+  };
+
   const saveCta = (
     <Button
       label={ctaLabel}
-      onPress={() => save.mutate()}
+      onPress={submitSave}
       loading={save.isPending}
       disabled={uploading || (!canManageInventory && !canManageFinance)}
       fullWidth
@@ -1307,8 +1669,8 @@ export function OfferingEditor({
             : "Nothing included yet"}
         </Text>
         <Text style={styles.summaryFact}>
-          {`${(existing?.media?.length ?? 0) + media.length} photo${
-            (existing?.media?.length ?? 0) + media.length === 1 ? "" : "s"
+          {`${(ownRecord?.media?.length ?? 0) + media.length} photo${
+            (ownRecord?.media?.length ?? 0) + media.length === 1 ? "" : "s"
           }`}
         </Text>
       </View>
@@ -1445,6 +1807,39 @@ export function OfferingEditor({
           details.
         </Text>
       ) : null}
+      {keptDraft.note ? (
+        <View
+          accessibilityRole="alert"
+          style={styles.draftNote}
+          testID="stay-offering-draft-note"
+        >
+          <Text style={styles.helper}>
+            {keptDraft.note.kind === "stale"
+              ? "This changed since you last edited it, so your unsaved edits from then weren’t brought back."
+              : keptDraft.note.moneyDropped
+                ? "We kept what you typed on this device. The brand’s currency changed since, so enter the price and fee again."
+                : "We kept what you typed on this device. Nothing is saved until you save."}
+          </Text>
+          <View style={styles.draftNoteActions}>
+            {keptDraft.note.kind === "restored" ? (
+              <Button
+                label="Start over"
+                variant="secondary"
+                size="sm"
+                onPress={startOver}
+                testID="stay-offering-draft-start-over"
+              />
+            ) : null}
+            <Button
+              label="OK"
+              variant="ghost"
+              size="sm"
+              onPress={keptDraft.dismissNote}
+              testID="stay-offering-draft-note-dismiss"
+            />
+          </View>
+        </View>
+      ) : null}
       <View
         style={layout.body}
         testID="stay-offering-layout"
@@ -1525,9 +1920,16 @@ export function OfferingEditor({
                 placeholder={
                   kind === "room" ? "Ocean-view double" : "Pool cabana"
                 }
-                patternPlaceholder={kind === "room" ? "Room" : "Cabana"}
+                patternPlaceholder={stayNamePatternDefault(kind)}
                 editable={canManageInventory}
                 testID="stay-bulk-names"
+                pending={pendingText.bulkNames}
+                onPendingChange={(update) =>
+                  setPendingText((current) => ({
+                    ...current,
+                    bulkNames: update(current.bulkNames),
+                  }))
+                }
               />
             ) : (
               <LabeledInput
@@ -1540,6 +1942,7 @@ export function OfferingEditor({
                   kind === "room" ? "Ocean-view double" : "Pool cabana"
                 }
                 editable={canManageInventory}
+                maxChars={STAY_TEXT_LIMITS.name}
                 testID="stay-offering-name"
               />
             )}
@@ -1552,6 +1955,7 @@ export function OfferingEditor({
               placeholder="What guests are reserving"
               multiline
               editable={canManageInventory}
+              maxChars={STAY_TEXT_LIMITS.description}
               testID="stay-offering-description"
             />
             <ChipInput
@@ -1563,6 +1967,10 @@ export function OfferingEditor({
               placeholder="Anything else? Type it and press enter"
               editable={canManageInventory}
               testID="stay-offering-amenities"
+              draft={pendingText.amenity}
+              onDraftChange={(amenity) =>
+                setPendingText((current) => ({ ...current, amenity }))
+              }
             />
           </Section>
 
@@ -1709,9 +2117,30 @@ export function OfferingEditor({
                       values={unitNames}
                       onChange={setUnitNames}
                       placeholder={kind === "room" ? "Room 101" : "Cabana 1"}
-                      patternPlaceholder={kind === "room" ? "Room" : "Cabana"}
+                      patternPlaceholder={stayNamePatternDefault(kind)}
                       editable={canManageInventory}
                       testID="stay-unit-names"
+                      pending={pendingText.unitNames}
+                      onPendingChange={(update) =>
+                        setPendingText((current) => ({
+                          ...current,
+                          unitNames: update(current.unitNames),
+                        }))
+                      }
+                    />
+                  ) : null}
+                  {/* #4691 — each saved room's own actions. Only once the
+                      rooms are saved as named, so every row is a real room. */}
+                  {namedUnitsActive &&
+                  currentOffering !== null &&
+                  currentOffering.kind === "room" &&
+                  currentOffering.unit_naming_mode === "named" ? (
+                    <StayRoomUnitsPanel
+                      venueId={venueId}
+                      offering={currentOffering}
+                      canManage={canManageInventory}
+                      initialQuery={initialRoomQuery}
+                      onChanged={applyRoomChange}
                     />
                   ) : null}
                 </>
@@ -1759,6 +2188,7 @@ export function OfferingEditor({
                   value={feeLabel}
                   onChangeText={setFeeLabel}
                   placeholder="Resort fee"
+                  maxChars={STAY_TEXT_LIMITS.feeLabel}
                   testID="stay-offering-fee-label"
                 />
                 <LabeledInput
@@ -1820,9 +2250,10 @@ export function OfferingEditor({
                 />
                 {existing ? (
                   <View style={styles.mediaStrip}>
-                    {(existing.media ?? [])
-                      .filter((item) => !removedMediaIds.includes(item.id))
-                      .map((item) => (
+                    {visibleMedia.map((item) => {
+                      const removeLocked =
+                        liveLastPhotoLocked && item.status === "ready";
+                      return (
                         <View key={item.id} style={styles.mediaThumbWrap}>
                           <Image
                             source={{
@@ -1838,19 +2269,37 @@ export function OfferingEditor({
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`Remove ${item.alt_text ?? "photo"}`}
-                            disabled={removeMedia.isPending}
+                            accessibilityHint={
+                              removeLocked ? LIVE_LAST_PHOTO_REASON : undefined
+                            }
+                            accessibilityState={{
+                              disabled: removeLocked || removeMedia.isPending,
+                            }}
+                            disabled={removeLocked || removeMedia.isPending}
                             onPress={() => removeMedia.mutate(item.id)}
-                            style={styles.mediaRemove}
+                            style={[
+                              styles.mediaRemove,
+                              removeLocked ? styles.mediaRemoveLocked : null,
+                            ]}
                             testID={`stay-media-remove-${item.id}`}
                           >
                             <X size={14} color={color.text1} />
                           </Pressable>
                         </View>
-                      ))}
+                      );
+                    })}
                   </View>
                 ) : null}
+                {existing && liveLastPhotoLocked && visibleMedia.length > 0 ? (
+                  <Text
+                    style={styles.helper}
+                    testID="stay-media-live-last-photo-reason"
+                  >
+                    {LIVE_LAST_PHOTO_REASON}
+                  </Text>
+                ) : null}
                 <Text style={styles.helper}>
-                  {(existing?.media?.length ?? 0) + media.length} total after
+                  {(ownRecord?.media?.length ?? 0) + media.length} total after
                   save
                 </Text>
                 {mediaError ? (
@@ -1863,6 +2312,18 @@ export function OfferingEditor({
                 ) : null}
               </View>
             </Section>
+          ) : null}
+
+          {/* #4691 D3 — a room type with no upcoming bookings can be removed. */}
+          {currentOffering !== null &&
+          currentOffering.kind === "room" &&
+          currentOffering.status !== "archived" &&
+          canManageInventory ? (
+            <StayRemoveRoomTypeCard
+              venueId={venueId}
+              offering={currentOffering}
+              onRemoved={onClose}
+            />
           ) : null}
 
           {/* Below the rail threshold the SAME summary stacks here, directly
@@ -1917,14 +2378,19 @@ function OfferingRow({
   onEdit,
   canManageInventory,
   canManageFinance,
+  search = "",
 }: {
   offering: StayOfferingRecord;
   venueId: string;
-  onEdit: () => void;
+  /** `room`: the one room the search found ("Edit Room 101" opens on it). */
+  onEdit: (room?: string) => void;
   canManageInventory: boolean;
   canManageFinance: boolean;
+  /** #4691 — the list search; matching room names show as chips. */
+  search?: string;
 }): React.ReactElement {
   const queryClient = useQueryClient();
+  const roomHits = stayUnitMatchChips(offering, search);
   const errors = stayOfferingReadinessErrors(offering);
   const statusMutation = useMutation({
     mutationFn: (status: "live" | "paused") =>
@@ -1998,14 +2464,36 @@ function OfferingRow({
           <Check size={14} color={color.success} /> Ready for status review
         </Text>
       )}
+      {roomHits.chips.length > 0 ? (
+        <View style={styles.roomChips} testID={`stay-room-hits-${offering.id}`}>
+          {roomHits.chips.map((room) => (
+            <View key={room} style={styles.roomChip}>
+              <Text style={styles.roomChipText}>{room}</Text>
+            </View>
+          ))}
+          {roomHits.more > 0 ? (
+            <View style={styles.roomChip}>
+              <Text style={styles.roomChipText}>+{roomHits.more} more</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {statusMutation.isError ? (
         <Text style={styles.error}>{mutationCopy(statusMutation.error)}</Text>
       ) : null}
       <View style={styles.actions}>
         {canManageInventory || canManageFinance ? (
           <Button
-            label={canManageInventory ? "Edit" : "Pricing"}
-            onPress={onEdit}
+            label={
+              !canManageInventory
+                ? "Pricing"
+                : roomHits.only !== null
+                  ? `Edit ${roomHits.only}`
+                  : roomHits.chips.length > 0
+                    ? "Edit rooms"
+                    : "Edit"
+            }
+            onPress={() => onEdit(roomHits.only ?? undefined)}
             variant="secondary"
             size="sm"
             leadingIcon="edit"
@@ -2444,6 +2932,8 @@ export function StayInventoryManager({
   const [filter, setFilter] = useState<StayInventoryFilter>("all");
   const [search, setSearch] = useState("");
   const [editor, setEditor] = useState<StayOfferingRecord | "new" | null>(null);
+  // #4691 — "Edit Room 101" opens the room type with that room found.
+  const [editorRoomQuery, setEditorRoomQuery] = useState("");
   // #1532 §3 — the two halves of the ONE dismissal funnel.
   const [editorDirty, setEditorDirty] = useState(false);
   // #4453 — an unsaved Room or Place holds a brand switch (on a wide screen
@@ -2506,6 +2996,16 @@ export function StayInventoryManager({
    * button on the surface that has no second chance.
    */
   const closeEditor = (): void => {
+    // #4718 — every deliberate close (discarded, nothing changed, or saved)
+    // ends the kept draft. A crash, a reload or the app being killed never
+    // reaches here, which is exactly when the draft must survive. Ending it
+    // first means the unmounting editor does not flush its pending write
+    // back into it.
+    if (editor !== null) {
+      void endStayDraft(
+        stayOfferingDraftKey(venueId, editor === "new" ? null : editor.id),
+      );
+    }
     setEditor(null);
     setEditorDirty(false);
     setDiscardOpen(false);
@@ -2529,6 +3029,7 @@ export function StayInventoryManager({
         onClose={() => requestClose("saved")}
         onRequestClose={requestClose}
         onDirtyChange={setEditorDirty}
+        initialRoomQuery={editorRoomQuery}
       />
     );
 
@@ -2612,13 +3113,14 @@ export function StayInventoryManager({
               is required to add or change them.
             </Text>
           ) : null}
-          <TextInput
-            accessibilityLabel="Search Rooms and Places"
+          {/* #4691 — a room number finds its room type ("101"). */}
+          <Input
+            accessibilityLabel="Search rooms"
             value={search}
             onChangeText={setSearch}
-            placeholder="Search Rooms & Places"
-            placeholderTextColor={color.text3}
-            style={styles.input}
+            variant="search"
+            placeholder="Room type or room number"
+            clearable
             testID="stay-inventory-search"
           />
           {/* #1532 defect 4 — was a `SmartScrollView`, i.e. a
@@ -2643,10 +3145,14 @@ export function StayInventoryManager({
               <Text style={styles.cardTitle}>
                 {offerings.length === 0
                   ? "No Rooms or Places yet"
-                  : "No matching inventory"}
+                  : search.trim().length > 0
+                    ? `No room type or room matches "${search.trim()}"`
+                    : "No matching inventory"}
               </Text>
               <Text style={styles.helper}>
-                Add one Room or Place, or create several drafts in bulk.
+                {offerings.length > 0 && search.trim().length > 0
+                  ? "Clear the search to see every room type."
+                  : "Add one Room or Place, or create several drafts in bulk."}
               </Text>
               <Button
                 label="Add Room or Place"
@@ -2661,9 +3167,13 @@ export function StayInventoryManager({
                 key={offering.id}
                 offering={offering}
                 venueId={venueId}
-                onEdit={() => setEditor(offering)}
+                onEdit={(room) => {
+                  setEditorRoomQuery(room ?? "");
+                  setEditor(offering);
+                }}
                 canManageInventory={canManageInventory}
                 canManageFinance={canManageFinance}
+                search={search}
               />
             ))
           )}
@@ -3081,8 +3591,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: scrim.modal,
   },
+  mediaRemoveLocked: { opacity: 0.4 },
   error: { ...type.small, color: color.danger },
   warning: { ...type.small, color: color.warning },
+  // #4718 — the character counter under a limited text field.
+  charCounter: { textAlign: "right" },
+  // #4718 — "We kept what you typed" above the form.
+  draftNote: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+    padding: space[3],
+    gap: space[2],
+  },
+  draftNoteActions: { flexDirection: "row", gap: space[2] },
   ready: {
     ...type.small,
     color: color.success,
@@ -3122,6 +3644,16 @@ const styles = StyleSheet.create({
   price: { ...type.body, color: color.text1, fontWeight: "700" },
   readiness: { gap: space[1] },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  roomChips: { flexDirection: "row", flexWrap: "wrap", gap: space[1] },
+  roomChip: {
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    backgroundColor: color.fill.tile,
+    paddingHorizontal: space[2],
+    paddingVertical: 2,
+  },
+  roomChipText: { ...type.caption, color: color.text1 },
   availability: { gap: space[4] },
   offlineBanner: {
     borderRadius: radius.md,

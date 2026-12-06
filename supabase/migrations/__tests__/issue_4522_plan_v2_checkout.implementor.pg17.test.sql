@@ -397,8 +397,15 @@ END $$;
 -- F. Add-ons on a v2 plan: refused until #3281's plan switch is on, then
 --    `today` joins the deposit and `spread` rides the rows.
 -------------------------------------------------------------------------------
-INSERT INTO public.ticket_add_ons(id, ticket_type_id, name, price_cents, quantity_total, is_unlimited, max_per_ticket)
-VALUES ('45220000-0000-4000-8000-000000000021', '45220000-0000-4000-8000-000000000013', 'Airport transfer', 30000, NULL, true, 1);
+INSERT INTO public.ticket_add_ons(id, event_id, name, price_cents, quantity_total, is_unlimited, max_per_ticket)
+VALUES ('45220000-0000-4000-8000-000000000021', '45220000-0000-4000-8000-000000000003', 'Airport transfer', 30000, NULL, true, 1);
+INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id)
+VALUES ('45220000-0000-4000-8000-000000000021', '45220000-0000-4000-8000-000000000003', 'ticket_type',
+  '45220000-0000-4000-8000-000000000013');
+-- #3281 switch-on (20281228013281) ships every switch on; F-1 proves the
+-- refusal with the plan switch off, so the switches are set off first.
+UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+  plan_enabled = false, rsvp_enabled = false WHERE id;
 DO $$
 DECLARE
   v_event uuid := '45220000-0000-4000-8000-000000000003';

@@ -413,7 +413,7 @@ describe("#3391 — arming Cancel on a paid booking says what the guest gets bac
         visible
         onClose={() => undefined}
         reservation={{ ...baseReservation, paymentStatus } as Reservation}
-        tableName={null}
+        tableNames={[]}
         timeZone="America/New_York"
         onAction={() => undefined}
         acting={false}

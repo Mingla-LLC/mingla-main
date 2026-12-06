@@ -10,6 +10,8 @@ const androidStartupRoutes = [
   "mingla-business/app/connect-onboarding.tsx",
   "mingla-business/app/connect-account-management.tsx",
   "mingla-business/app/connect-tax-registrations/index.tsx",
+  "mingla-business/app/connect-partner-onboarding.tsx",
+  "mingla-business/app/connect-partner-account-management.tsx",
 ] as const;
 
 const webOnlyRoutes = [
@@ -36,7 +38,10 @@ describe("META-ORCH-0972 Sub-B Android startup route guard", () => {
     for (const route of androidStartupRoutes) {
       expect(fs.existsSync(path.join(repoRoot, route))).toBe(true);
       const source = read(route);
-      expect(source).toMatch(/NativeConnectWebOnlyFallback/);
+      // [TEST-MOD-APPROVED #4736] — the phone stubs redirect to Payments /
+      // Account; the "open it in the browser" screen was deleted (S2).
+      expect(source).toMatch(/<ConnectLinkRedirect \/>/);
+      expect(source).not.toMatch(/NativeConnectWebOnlyFallback|expo-web-browser/);
       expect(source).not.toMatch(/@stripe\/react-connect-js/);
       expect(source).not.toMatch(/@stripe\/connect-js/);
       expect(source).not.toMatch(/<div\b|<main\b|<section\b|<header\b/);

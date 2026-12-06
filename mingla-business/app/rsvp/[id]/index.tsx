@@ -41,7 +41,6 @@ import {
 import { useDraftById } from "../../../src/store/draftEventStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
-import { computeMasterStartAtUtc } from "../../../src/utils/eventDateMath";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
 import { formatRsvpGoingLabel } from "../../../src/utils/rsvpHubMetrics";
 
@@ -78,8 +77,8 @@ import { canPerformAction } from "../../../src/utils/permissionGates";
 type EventStatus = "live" | "upcoming" | "past";
 
 const deriveScreenStatus = (event: LiveEvent): EventStatus => {
-  // ORCH-0828: pass timezone-aware UTC instant (not date-only string).
-  const lifecycle = deriveLiveStatus(event, computeMasterStartAtUtc(event));
+  // issue #4677 C: the one phase owner (reads the end time; no 24h window).
+  const lifecycle = deriveLiveStatus(event);
   return lifecycle === "cancelled" ? "past" : lifecycle;
 };
 

@@ -1,3 +1,10 @@
+import {
+  rankRoomMatches,
+  roomSearchTokens,
+  roomTypeMatches,
+  stayRoomDisplayName,
+} from "./stayRoomMatch";
+
 import type { StayOfferingRecord } from "../../types/stayInventory";
 
 export type StayInventoryFilter =
@@ -180,6 +187,27 @@ export function stayDraftReadiness(input: {
   return items;
 }
 
+/**
+ * #4691 — the named rooms of a room type whose names match the search ("101",
+ * "11", "suite 3"), the exact room first, then natural order. Removed rooms
+ * are history and never match.
+ */
+export function matchingStayUnitNames(
+  offering: StayOfferingRecord,
+  search: string,
+): string[] {
+  if (roomSearchTokens(search).length === 0) return [];
+  const names = (offering.units ?? [])
+    .filter((unit) => unit.status !== "archived")
+    .map((unit) => unit.name);
+  return rankRoomMatches(names, search, stayRoomDisplayName);
+}
+
+/** The room type's own name matches (every typed word, case and accents ignored). */
+function offeringNameMatches(offering: StayOfferingRecord, search: string): boolean {
+  return roomTypeMatches(offering.name, search);
+}
+
 export function matchesStayInventoryFilter(input: {
   offering: StayOfferingRecord;
   filter: StayInventoryFilter;
@@ -189,10 +217,31 @@ export function matchesStayInventoryFilter(input: {
     input.filter === "all" ||
     input.offering.kind === input.filter ||
     input.offering.status === input.filter;
+  if (!filterMatches) return false;
+  if (roomSearchTokens(input.search).length === 0) return true;
+  // #4691 — a room number finds its room type ("101" -> Deluxe Lagoon Room).
   return (
-    filterMatches &&
-    input.offering.name
-      .toLowerCase()
-      .includes(input.search.trim().toLowerCase())
+    offeringNameMatches(input.offering, input.search) ||
+    matchingStayUnitNames(input.offering, input.search).length > 0
   );
+}
+
+/**
+ * The room chips a matching card shows: the room type's name already matched
+ * -> none; else the matching rooms (six at most, then "+N more").
+ */
+export function stayUnitMatchChips(
+  offering: StayOfferingRecord,
+  search: string,
+  max = 6,
+): { chips: string[]; more: number; only: string | null } {
+  if (roomSearchTokens(search).length === 0 || offeringNameMatches(offering, search)) {
+    return { chips: [], more: 0, only: null };
+  }
+  const hits = matchingStayUnitNames(offering, search).map(stayRoomDisplayName);
+  return {
+    chips: hits.slice(0, max),
+    more: Math.max(0, hits.length - max),
+    only: hits.length === 1 ? (hits[0] as string) : null,
+  };
 }

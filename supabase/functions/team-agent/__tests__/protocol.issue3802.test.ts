@@ -102,10 +102,7 @@ test("#3802 P-1: an agent connects: initialize, the initialized notice, then its
     "record_reply",
     // #4571 W6b: the log_emails connector tool (growth and admin alike).
     "log_emails",
-    "save_drafts",
-    "update_draft",
-    "list_drafts",
-    "withdraw_drafts",
+    // [TEST-MOD #4794] the four draft tools are retired.
     "list_content",
     "add_content",
     "update_content",
@@ -133,10 +130,7 @@ test("#3802 P-1: an agent connects: initialize, the initialized notice, then its
     "record_reply",
     // #4571 W6b: the log_emails connector tool (growth and admin alike).
     "log_emails",
-    "save_drafts",
-    "update_draft",
-    "list_drafts",
-    "withdraw_drafts",
+    // [TEST-MOD #4794] the four draft tools are retired.
     "list_content",
     "add_content",
     "update_content",
@@ -599,10 +593,6 @@ test("#3802 P-9: the tools that arrive later, and the ones that never will, do n
       "log_activity",
       "record_reply",
       "check_contactable",
-      "save_drafts",
-      "update_draft",
-      "list_drafts",
-      "withdraw_drafts",
       "list_content",
       "add_content",
       "update_content",
@@ -622,6 +612,11 @@ test("#3802 P-9: the tools that arrive later, and the ones that never will, do n
       "restore_record",
       "send_message",
       "mark_sent",
+      // [TEST-MOD #4794] retired: an agent shows a message in chat instead.
+      "save_drafts",
+      "update_draft",
+      "list_drafts",
+      "withdraw_drafts",
       "setup:redeem2",
       "setup_redeem",
       "setup",

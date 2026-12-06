@@ -73,6 +73,7 @@ import { ScrollView } from "../../wrappers/SmartScrollView";
 import { SuiteDesktopShell } from "../suite/SuiteDesktopShell";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
+import { Tabs } from "../ui/Tabs";
 import { QueryClientContext } from "@tanstack/react-query";
 import { venueFeatureKeys } from "../../hooks/venueFeatureKeys";
 import { FeatureSetupNeedsCard } from "./features/FeatureSetupNeedsCard";
@@ -102,6 +103,7 @@ import { VenueMenuModule } from "./VenueMenuModule";
 import { VenueReservationsModule } from "./VenueReservationsModule";
 import {
   VenueSettingsModule,
+  type SettingsTab,
   type VenueSettingsLeaveHandle,
 } from "./VenueSettingsModule";
 import { VenueTablesModule } from "./VenueTablesModule";
@@ -119,6 +121,7 @@ import { closeHref, DayCloseLauncher } from "./close/DayCloseLauncher";
 import { moduleSelfScrolls, venueScrollBottomPad } from "./venueShellScroll";
 import {
   deriveVenueNav,
+  featureOn,
   hasNoStoredFeatures,
   resolveTablesAlias,
   shouldLeaveHiddenModule,
@@ -126,6 +129,12 @@ import {
   venueUsesSpaces,
   withVenueReviewsModule,
 } from "./venueModules";
+import {
+  hotelAvailabilityView,
+  scopedStaffSeesRoomAvailability,
+  scopedStaffSeesRoomRequests,
+  sellsMoreThanRooms,
+} from "./hotelVenueModel";
 
 export { deriveVenueRailModules } from "./venueRail";
 
@@ -210,6 +219,27 @@ const LazyEventsHereCard = React.lazy(async () => {
 const LazyVenueTodayOverview = React.lazy(async () => {
   return { default: (await loadVenueHostScreens()).VenueTodayOverview };
 });
+// #4691 — the hotel front desk's four room tiles on Overview (Arriving, In
+// house, Leaving, Free tonight), same owner chunk as Today.
+const LazyStayFrontDeskOverviewTiles = React.lazy(async () => {
+  return { default: (await loadVenueHostScreens()).StayFrontDeskOverviewTiles };
+});
+// #4691 — hotels open in this workspace (the Stay workspace is retired). Its
+// Stay screens load from the same Host venue owner: Rooms (the inventory
+// manager), the Rooms tabs of Availability & pricing and Requests, the
+// Overview readiness card and its pinned Publish Stay.
+const LazyStayInventoryManager = React.lazy(async () => {
+  return { default: (await loadVenueHostScreens()).StayInventoryManager };
+});
+const LazyStayStaffAvailabilityModule = React.lazy(async () => {
+  return { default: (await loadVenueHostScreens()).StayStaffAvailabilityModule };
+});
+const LazyStayRequestsTabs = React.lazy(async () => {
+  return { default: (await loadVenueHostScreens()).StayRequestsTabs };
+});
+const LazyStayReadiness = React.lazy(async () => {
+  return { default: (await loadVenueHostScreens()).StayReadiness };
+});
 
 /** All built features on: scoped staff's loading frame never shows "no pages". */
 const PENDING_SCOPED_FEATURES = featureSetFrom(
@@ -261,6 +291,19 @@ export interface VenueSuiteShellProps {
    * shared link open the same module).
    */
   onModuleChange?: (module: VenueModule) => void;
+  /**
+   * #4691 — the venue is a hotel (`venue_category = 'stay'`). Only the loading
+   * frame reads it: until the features answer, a hotel reads as the server's
+   * backfill for a stay (Rooms on), so Rooms never flickers off.
+   */
+  isStay?: boolean;
+  /** #4691 — Mingla approved the venue listing (the hotel readiness check). */
+  venueApproved?: boolean;
+  /**
+   * #4691 — the link used the retired Stay workspace's `?module=reservations`
+   * (its room bookings). Opens Requests when Table reservations is off.
+   */
+  legacyStayBookings?: boolean;
 }
 
 export function VenueSuiteShell({
@@ -273,6 +316,9 @@ export function VenueSuiteShell({
   renderReviewsSummary,
   initialItemId = null,
   onModuleChange,
+  isStay = false,
+  venueApproved = false,
+  legacyStayBookings = false,
 }: VenueSuiteShellProps): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
@@ -315,10 +361,13 @@ export function VenueSuiteShell({
       featuresQuery.data?.features ??
       (venueAccess.scoped && !settingsResolved
         ? PENDING_SCOPED_FEATURES
-        : backfilledFeatureSet({ reservationsEnabled })),
-    [featuresQuery.data, reservationsEnabled, settingsResolved, venueAccess.scoped],
+        : backfilledFeatureSet({ reservationsEnabled, isStay })),
+    [featuresQuery.data, isStay, reservationsEnabled, settingsResolved, venueAccess.scoped],
   );
   const tableReservationsOn = features.table_reservations.enabled;
+  // #4691 — the venue sells rooms (a hotel): Rooms, and Rooms tabs in
+  // Availability & pricing and Requests.
+  const sellsRooms = features.stays.enabled;
   // #4490 click-test D12 — features, not types: the "Take table reservations"
   // invitation shows only while the feature is off AND the venue's type
   // usually starts with it (restaurant, bar and lounge, club). A play venue
@@ -437,6 +486,14 @@ export function VenueSuiteShell({
     initialModule === "tables" ? "tables" : undefined,
   );
   const [spacesSpaceId, setSpacesSpaceId] = useState<string | null>(null);
+  // #4691 — the hotel Overview opens Settings on Stay rules; the rail opens it
+  // on its usual first tab.
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
+  useEffect(() => {
+    if (activeModule !== "settings") setSettingsTab(undefined);
+  }, [activeModule]);
+  // #4691 — Availability & pricing at a hotel: Rooms, or Spaces and offers.
+  const [availabilityTab, setAvailabilityTab] = useState<"rooms" | "venue">("rooms");
   const leaveHandlesRef = useRef<
     Partial<Record<VenueModule, VenueModuleLeaveHandle>>
   >({});
@@ -715,10 +772,16 @@ export function VenueSuiteShell({
     setSpacesView("tables");
     setActiveModule(tablesAlias.module);
   }, [tablesAlias]);
+  // #4691 — an old Stay `?module=reservations` link meant room bookings.
+  const stayBookingsAlias =
+    legacyStayBookings && featuresResolved && activeModule === "reservations" && !tableReservationsOn;
+  useEffect(() => {
+    if (stayBookingsAlias) setActiveModule("requests");
+  }, [stayBookingsAlias]);
 
   useEffect(() => {
     if (venueAccess.scoped) return; // scoped staff fall to their first module below
-    if (tablesAlias !== null) return;
+    if (tablesAlias !== null || stayBookingsAlias) return;
     if (
       shouldLeaveHiddenModule({
         activeModule,
@@ -728,7 +791,7 @@ export function VenueSuiteShell({
     ) {
       selectModule("overview");
     }
-  }, [activeModule, featuresResolved, selectModule, tablesAlias, venueAccess.scoped, visibleModules]);
+  }, [activeModule, featuresResolved, selectModule, stayBookingsAlias, tablesAlias, venueAccess.scoped, visibleModules]);
 
   // #4420 — a `?module=reviews` link to a venue with no reviews panel (not
   // verified, or no place) lands on Overview instead of an empty module.
@@ -782,7 +845,20 @@ export function VenueSuiteShell({
   // it in a second, outer ScrollView (nested same-axis scroll = the "doesn't
   // scroll properly" symptom). Settings + the booking ComingSoon render plain
   // Views, so the shell supplies the scroll container + clearance for them.
-  const workspaceSelfScrolls = moduleSelfScrolls(activeModule);
+  // #4691 — at a hotel Availability & pricing may show Rooms (the inventory
+  // manager owns its scroll) or tabs; either way the module owns its scroll.
+  const availabilityView = hotelAvailabilityView({
+    sellsRooms: sellsRooms && brandId !== null && venueId !== null,
+    roomsAllowed: !venueAccess.scoped || scopedStaffSeesRoomAvailability(venueAccess.scoped, venueAccess.capabilities),
+    venueAllowed:
+      !venueAccess.scoped ||
+      scopedStaffManagesOffers(venueAccess.scoped, venueAccess.capabilities) ||
+      venueAccess.capabilities.includes("restaurant.manage_reservations"),
+    sellsMoreThanRooms: sellsMoreThanRooms(features, featuresQuery.data?.activeSpaceCount ?? 0),
+  });
+  const workspaceSelfScrolls =
+    moduleSelfScrolls(activeModule) ||
+    (activeModule === "availability" && availabilityView !== "venue");
 
   // Issue #1484 — the shared desktop shell takes `{ key, label }` rows and a
   // string-keyed `onSelect`. Ordering stays venue-owned (band grouping); the
@@ -800,6 +876,56 @@ export function VenueSuiteShell({
     },
     [selectModule, visibleModules],
   );
+
+  // #4490 — in the feature layout the availability module is "Availability &
+  // pricing": hours with several windows, special days, close a day, and the
+  // unchanged Table times (VenueAvailabilityModule) when table reservations
+  // are on. The classic layout keeps the old module as-is. #4691: at a hotel
+  // this is its "Spaces and offers" view.
+  const renderVenueAvailability = (): React.ReactElement => {
+    if (usesSpaces) {
+      return (
+        <React.Suspense
+          fallback={
+            <View style={styles.lazyModuleFallback}>
+              <ActivityIndicator />
+            </View>
+          }
+        >
+          <LazyVenueAvailabilityPricingModule
+            ref={availabilityRef}
+            brandId={brandId}
+            venueId={venueId}
+            tableReservationsOn={tableReservationsOn}
+            showTableTimes={
+              tableReservationsOn &&
+              (!venueAccess.scoped ||
+                venueAccess.capabilities.includes("restaurant.manage_reservations"))
+            }
+            canEditHours={
+              !venueAccess.scoped ||
+              scopedStaffManagesOffers(venueAccess.scoped, venueAccess.capabilities)
+            }
+          />
+        </React.Suspense>
+      );
+    }
+    return (
+      <React.Suspense
+        fallback={
+          <View style={styles.lazyModuleFallback}>
+            <ActivityIndicator />
+          </View>
+        }
+      >
+        <LazyVenueAvailabilityModule
+          ref={availabilityRef}
+          brandId={brandId}
+          venueId={venueId}
+        />
+      </React.Suspense>
+    );
+  };
 
   const renderWorkspace = (): React.ReactElement => {
     // #4490 spec 08 O1 — a Till-only login lands here (never a blank shell).
@@ -844,6 +970,15 @@ export function VenueSuiteShell({
             <View style={styles.setupNeeds}>
               <FeatureSetupNeedsCard needs={setupNeeds} onOpen={openSetupTarget} />
             </View>
+          ) : null}
+          {sellsRooms && !venueAccess.scoped ? (
+            <React.Suspense fallback={null}>
+              <LazyStayFrontDeskOverviewTiles
+                brandId={brandId}
+                venueId={venueId}
+                onOpenToday={visibleModules.includes("today") ? () => selectModule("today") : undefined}
+              />
+            </React.Suspense>
           ) : null}
           {sellsOffers && !venueAccess.scoped ? (
             <React.Suspense fallback={null}>
@@ -914,19 +1049,53 @@ export function VenueSuiteShell({
           {overviewHeader}
         </>
       );
-      return (
-        <View style={styles.overviewWrap}>
-          {/* META-ORCH-1255(C) D-D: venue-scoped so the RPC resolves THIS
-              venue's place signals + timezone (the legacy brand place pointer
-              is inert for new venues). */}
-          <VenueIntelligenceModule
-            brandId={brandId}
-            venueId={venueId}
-            header={header}
-            showReservationMetrics={tableReservationsOn}
-          />
-        </View>
+      // META-ORCH-1255(C) D-D: venue-scoped so the RPC resolves THIS venue's
+      // place signals + timezone (the legacy brand place pointer is inert for
+      // new venues).
+      const renderOverview = (stayCard: React.ReactNode): React.ReactElement => (
+        <VenueIntelligenceModule
+          brandId={brandId}
+          venueId={venueId}
+          header={
+            stayCard === null ? (
+              header
+            ) : (
+              <>
+                {stayCard}
+                {header}
+              </>
+            )
+          }
+          showReservationMetrics={tableReservationsOn}
+        />
       );
+      // #4691 — a hotel's Stay readiness and Publish Stay head its Overview
+      // (owners and admins; the card hides once the Stay is live).
+      if (sellsRooms && !venueAccess.scoped && brandId !== null && venueId !== null) {
+        const openStayTarget = (target: "stay_rules" | "rooms" | "availability" | "requests" | "settings"): void => {
+          if (target === "stay_rules") {
+            setSettingsTab("stay");
+            selectModule("settings");
+            return;
+          }
+          if (visibleModules.includes(target)) selectModule(target);
+        };
+        return (
+          <View style={styles.overviewWrap}>
+            <React.Suspense fallback={renderOverview(null)}>
+              <LazyStayReadiness
+                brandId={brandId}
+                venueId={venueId}
+                venueApproved={venueApproved}
+                onSelect={openStayTarget}
+              >
+                {renderOverview}
+              </LazyStayReadiness>
+            </React.Suspense>
+          </View>
+        );
+      }
+      return <View style={styles.overviewWrap}>{renderOverview(null)}</View>;
     }
     // #4420 (round-3 item 19) — Mingla Local reviews, their own module. The
     // panel renders inside the shell's ScrollView
@@ -941,6 +1110,7 @@ export function VenueSuiteShell({
           brandId={brandId}
           venueId={venueId}
           hoursLiveInAvailability={usesSpaces && visibleModules.includes("availability")}
+          initialTab={settingsTab}
         />
       );
     }
@@ -985,7 +1155,7 @@ export function VenueSuiteShell({
       );
     }
     if (activeModule === "requests") {
-      return (
+      const hireRequests = (
         <React.Suspense
           fallback={
             <View style={styles.lazyModuleFallback}>
@@ -1000,6 +1170,50 @@ export function VenueSuiteShell({
             onOpenModule={openModule}
             initialGroupId={requestItem ?? (initialModule === "requests" ? initialItemId : null)}
           />
+        </React.Suspense>
+      );
+      // #4691 — at a hotel, Requests also holds the room reservations ("Rooms").
+      const showRoomRequests =
+        sellsRooms &&
+        venueId !== null &&
+        (!venueAccess.scoped || scopedStaffSeesRoomRequests(venueAccess.scoped, venueAccess.capabilities));
+      if (!showRoomRequests) return hireRequests;
+      const showHireRequests =
+        features.private_hire.enabled &&
+        (!venueAccess.scoped ||
+          venueAccess.capabilities.includes("venue.view_bookings") ||
+          venueAccess.capabilities.includes("venue.manage_bookings"));
+      return (
+        <React.Suspense
+          fallback={
+            <View style={styles.lazyModuleFallback}>
+              <ActivityIndicator />
+            </View>
+          }
+        >
+          <LazyStayRequestsTabs
+            venueId={venueId}
+            showRooms
+            showHire={showHireRequests}
+            hireRequests={hireRequests}
+            openHireFirst={requestItem !== null || (initialModule === "requests" && initialItemId !== null)}
+          />
+        </React.Suspense>
+      );
+    }
+    // #4691 — Rooms: room types, named rooms and places (owners and admins).
+    if (activeModule === "rooms" && brandId !== null && venueId !== null) {
+      return (
+        <React.Suspense
+          fallback={
+            <View style={styles.lazyModuleFallback}>
+              <ActivityIndicator />
+            </View>
+          }
+        >
+          {/* #1532 defect 3 — keyed apart from the availability Rooms view,
+              so an open editor never survives a move between the two. */}
+          <LazyStayInventoryManager key="rooms" brandId={brandId} venueId={venueId} mode="inventory" />
         </React.Suspense>
       );
     }
@@ -1101,7 +1315,10 @@ export function VenueSuiteShell({
     // (independent of the reservations toggle). Renders inside the shell's
     // ScrollView (moduleSelfScrolls("menu") === false), like Settings.
     if (activeModule === "menu") {
-      return <VenueMenuModule brandId={brandId} venueId={venueId} />;
+      // #4691 — a hotel's guests scan rooms, so the ordering card says "room".
+      const rooms = featureOn(features, "room_service");
+      const spotNoun = rooms ? (featureOn(features, "table_ordering") ? "room or table" : "room") : "table";
+      return <VenueMenuModule brandId={brandId} venueId={venueId} spotNoun={spotNoun} />;
     }
     // Issue #1735 — the combined Insights suite (site check + competitor
     // watch; #1737 adds pricing). Command band, both derivation branches
@@ -1154,38 +1371,13 @@ export function VenueSuiteShell({
       return <VenueTablesModule brandId={brandId} venueId={venueId} />;
     }
     if (activeModule === "availability") {
-      // #4490 — in the feature layout the module is "Availability & pricing":
-      // hours with several windows, special days, close a day, and the
-      // unchanged Table times (VenueAvailabilityModule) when table
-      // reservations are on. The classic layout keeps the old module as-is.
-      if (usesSpaces) {
-        return (
-          <React.Suspense
-            fallback={
-              <View style={styles.lazyModuleFallback}>
-                <ActivityIndicator />
-              </View>
-            }
-          >
-            <LazyVenueAvailabilityPricingModule
-              ref={availabilityRef}
-              brandId={brandId}
-              venueId={venueId}
-              tableReservationsOn={tableReservationsOn}
-              showTableTimes={
-                tableReservationsOn &&
-                (!venueAccess.scoped ||
-                  venueAccess.capabilities.includes("restaurant.manage_reservations"))
-              }
-              canEditHours={
-                !venueAccess.scoped ||
-                scopedStaffManagesOffers(venueAccess.scoped, venueAccess.capabilities)
-              }
-            />
-          </React.Suspense>
-        );
+      const venueAvailability = renderVenueAvailability();
+      // #4691 — at a hotel: Rooms (room availability and prices), and the
+      // venue's own hours and offers as "Spaces and offers" when it sells more.
+      if (availabilityView === "venue" || brandId === null || venueId === null) {
+        return venueAvailability;
       }
-      return (
+      const roomsAvailability = (
         <React.Suspense
           fallback={
             <View style={styles.lazyModuleFallback}>
@@ -1193,12 +1385,55 @@ export function VenueSuiteShell({
             </View>
           }
         >
-          <LazyVenueAvailabilityModule
-            ref={availabilityRef}
-            brandId={brandId}
-            venueId={venueId}
-          />
+          {venueAccess.scoped ? (
+            // The staff read has no scroll of its own.
+            <ScrollView
+              style={styles.tabbedBody}
+              contentContainerStyle={{ paddingBottom: scrollBottomPad }}
+              testID="venue-availability-rooms-staff-scroll"
+            >
+              <LazyStayStaffAvailabilityModule venueId={venueId} />
+            </ScrollView>
+          ) : (
+            <LazyStayInventoryManager
+              key="availability-rooms"
+              brandId={brandId}
+              venueId={venueId}
+              mode="availability"
+            />
+          )}
         </React.Suspense>
+      );
+      if (availabilityView === "rooms") return roomsAvailability;
+      return (
+        <View style={styles.tabbedModule} testID="venue-availability-tabs-host">
+          <Tabs
+            items={[
+              { key: "rooms", label: "Rooms", testID: "venue-availability-tab-rooms" },
+              { key: "venue", label: "Spaces and offers", testID: "venue-availability-tab-venue" },
+            ]}
+            value={availabilityTab}
+            onChange={(next) => {
+              if (next === availabilityTab) return;
+              // Unsaved hours or table times ask first (the module's own dialog).
+              requestLeave(() => setAvailabilityTab(next));
+            }}
+            style={styles.moduleTabs}
+            testID="venue-availability-tabs"
+          />
+          {availabilityTab === "rooms" ? (
+            <View style={styles.tabbedBody}>{roomsAvailability}</View>
+          ) : (
+            <ScrollView
+              style={styles.tabbedBody}
+              contentContainerStyle={{ paddingBottom: scrollBottomPad }}
+              keyboardShouldPersistTaps="handled"
+              testID="venue-availability-venue-scroll"
+            >
+              {venueAvailability}
+            </ScrollView>
+          )}
+        </View>
       );
     }
     if (activeModule === "reservations") {
@@ -1332,6 +1567,10 @@ const styles = StyleSheet.create({
   phoneScroll: {
     // paddingBottom supplied inline (insets.bottom + 120) for nav clearance.
   },
+  // #4691 — a module with Rooms tabs (Availability & pricing at a hotel).
+  tabbedModule: { flex: 1, minHeight: 0 },
+  moduleTabs: { paddingHorizontal: space[4], flexShrink: 0 },
+  tabbedBody: { flex: 1, minHeight: 0 },
   reviewsWrap: {
     paddingHorizontal: space[4],
     paddingTop: space[4],

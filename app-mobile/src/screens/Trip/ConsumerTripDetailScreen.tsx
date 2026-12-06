@@ -181,11 +181,15 @@ import {
   useConsumerTripGuide,
   type ConsumerTripTierEnrichment,
 } from "../../hooks/useConsumerTripOfferingData";
+import { ticketsWithTripAddOns } from "./tripCartAddOns";
 import type { DiscoverTripRow } from "../../services/tripsDiscoveryService";
 import { shareContent } from "../../services/contentShareAdapter";
 import type { BusinessEventCard } from "../../types/mergedDiscover";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
-import { publicAddOnsSlot } from "../../components/addOns/publicAddOnsSlot";
+import {
+  publicAddOnsPickSlot,
+  type PageAddOnPicks,
+} from "../../components/addOns/publicAddOnsSlot";
 
 interface ConsumerTripDetailScreenProps {
   brandSlug: string;
@@ -421,6 +425,25 @@ export default function ConsumerTripDetailScreen({
   const [seededQuantities, setSeededQuantities] = useState<
     Record<string, number> | undefined
   >(undefined);
+  // issue #3281 — add-ons picked under each chosen package on the page; the
+  // cart opens with them beside the seeded quantities.
+  const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
+  const [seededAddOns, setSeededAddOns] = useState<PageAddOnPicks | undefined>(undefined);
+  const tripAddOnsSlot = useMemo(
+    () =>
+      publicAddOnsPickSlot({
+        picks: addOnPicks,
+        onPick: (ticketId, next) =>
+          setAddOnPicks((prev) => {
+            if (prev[ticketId] === next) return prev;
+            const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+            if (next === undefined || next.length === 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+      }),
+    [addOnPicks],
+  );
   const handleChangeQuantity = useCallback(
     (ticketTypeId: string, qty: number): void => {
       setQuantities((prev) => {
@@ -701,6 +724,12 @@ export default function ConsumerTripDetailScreen({
         : EMPTY_TRIP_OFFERING_DATA,
     [detail, tierEnrichment, tripGuide],
   );
+  // issue #3281 — the cart's tickets (ticket_types) carry no add-ons; give it
+  // each package's add-ons so a pick made on the page reaches the cart.
+  const cartExtrasTickets = useMemo(
+    () => ticketsWithTripAddOns(ticketsQuery.data, offeringData.tiers),
+    [ticketsQuery.data, offeringData.tiers],
+  );
   // META-ORCH-1174 Leg B3 — Reserve opens the cart DIRECTLY, seeded with the
   // SELECTED LINES (DEC-B). `lines` carries the §10 multi-package selection; we
   // stash it as initialQuantities so the cart lands pre-populated + editable (the
@@ -713,6 +742,7 @@ export default function ConsumerTripDetailScreen({
         const seed: Record<string, number> = {};
         for (const l of lines) seed[l.ticketTypeId] = l.quantity;
         setSeededQuantities(seed);
+        setSeededAddOns(addOnPicks);
         // If any selected line pays over time, lead the cart with the deposit.
         const anyInstallments = lines.some(
           (l) => l.paymentPlanChoice === "installments",
@@ -725,7 +755,7 @@ export default function ConsumerTripDetailScreen({
       if (choice !== undefined) openCartWithChoice(choice);
       else openCart();
     },
-    [openCart, openCartWithChoice],
+    [addOnPicks, openCart, openCartWithChoice],
   );
   const offeringState = useTripOfferingState({
     data: offeringData,
@@ -733,6 +763,8 @@ export default function ConsumerTripDetailScreen({
     quantities,
     planChoiceByTier,
     onReserve: onReserveFromBody,
+    // issue #3281 — the Total counts add-ons picked on the page.
+    addOnPicks,
   });
 
   // ORCH-1181 — the per-package installment sub-line shown on each cart tile
@@ -1301,7 +1333,7 @@ export default function ConsumerTripDetailScreen({
                 as dockedReserve so it renders as the LAST body child (flush, no
                 void). The §10 box + this docked bar read the SAME offeringState. */}
             <TripOfferingBody
-              addOns={publicAddOnsSlot()}
+              addOns={tripAddOnsSlot}
               data={offeringData}
               brand={offeringBrand}
               palette={palette}
@@ -1418,6 +1450,8 @@ export default function ConsumerTripDetailScreen({
         // initialTicketTypeId). The cart lands pre-populated + editable (the
         // confirmation step). Empty/undefined → single-tier seed (Leg-A behavior).
         initialQuantities={seededQuantities}
+        initialAddOns={seededAddOns}
+        extrasTickets={cartExtrasTickets}
         buyerName={explorerCheckoutContact.normalized.name}
         buyerEmail={explorerCheckoutContact.normalized.email}
         buyerPhone={explorerCheckoutContact.normalized.phone}

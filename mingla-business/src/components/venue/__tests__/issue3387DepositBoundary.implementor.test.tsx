@@ -127,7 +127,7 @@ test("Business shim retains identity with one pure exact-code owner", () => {
 
 test.each(["error", "message"])("actual %s envelope maps at create failure without payment or success", async (key) => {
   mockInvoke.mockResolvedValue(fail(JSON.stringify({ [key]: depositCode })));
-  expect(await reserve()).toEqual({ outcome: "failed", message: DEPOSIT_UNCONFIGURED_COPY });
+  expect(await reserve()).toEqual({ outcome: "failed", message: DEPOSIT_UNCONFIGURED_COPY, code: depositCode }); // #3729: failed results now carry the server error code
   expect(mockInvoke).toHaveBeenCalledTimes(1);
   expect(mockInvoke.mock.calls[0][0]).toBe("venue-reservation-create");
   expect(mockInit).not.toHaveBeenCalled();
@@ -142,23 +142,23 @@ test.each([
   ["{}", 401, "Session expired — please sign in again"],
 ])("unmapped/malformed create body %s preserves its existing message", async (body, status, message) => {
   mockInvoke.mockResolvedValue(fail(String(body), Number(status)));
-  expect(await reserve()).toEqual({ outcome: "failed", message });
+  expect(await reserve()).toEqual({ outcome: "failed", message, code: message }); // #3729: failed results now carry the server error code
   expect(mockInit).not.toHaveBeenCalled();
 });
 
 test("unreadable response retains decoder fallback", async () => {
   mockInvoke.mockResolvedValue({ data: null, error: { message: "Edge Function returned a non-2xx status code", context: { status: 409, text: async () => { throw new Error("body consumed"); } } } });
-  expect(await reserve()).toEqual({ outcome: "failed", message: "Couldn't start your reservation. Tap to try again." });
+  expect(await reserve()).toEqual({ outcome: "failed", message: "Couldn't start your reservation. Tap to try again.", code: "Couldn't start your reservation. Tap to try again." }); // #3729: failed results now carry the server error code
 });
 
 test("non-Error transport rejection retains Reservation failed fallback", async () => {
   mockInvoke.mockRejectedValue({ reason: depositCode });
-  expect(await reserve()).toEqual({ outcome: "failed", message: "Reservation failed." });
+  expect(await reserve()).toEqual({ outcome: "failed", message: "Reservation failed.", code: "Reservation failed." }); // #3729: failed results now carry the server error code
 });
 
 test("empty create response remains a failure rather than deposit advice", async () => {
   mockInvoke.mockResolvedValue({ data: null, error: null });
-  expect(await reserve()).toEqual({ outcome: "failed", message: "Empty reservation response from server." });
+  expect(await reserve()).toEqual({ outcome: "failed", message: "Empty reservation response from server.", code: "Empty reservation response from server." }); // #3729: failed results now carry the server error code
 });
 
 test("successful free reservation retains exact invalidation", async () => {

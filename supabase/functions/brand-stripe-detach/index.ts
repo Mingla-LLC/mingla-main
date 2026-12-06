@@ -3,6 +3,11 @@ import { stripeDetach, STRIPE_API_VERSION } from "../_shared/stripe.ts";
 import { generateIdempotencyKey } from "../_shared/idempotency.ts";
 import { writeAudit } from "../_shared/audit.ts";
 import {
+  deletePartnerAccountAndRecord,
+  PARTNER_DELETED_AUDIT_ACTION,
+} from "../_shared/partnerAccountDeletion.ts";
+import { captureEdgeException } from "../_shared/sentryEdge.ts";
+import {
   corsHeaders,
   dispatchNotification,
   getBrandPaymentManagerUserIds,
@@ -62,16 +67,50 @@ serve(async (req) => {
   // re-stamps detached_at, so the derived status is revert-proof.
   const attemptedStripeDelete = !row.detached_at;
   let stripeDeleteError: string | null = null;
+  let partnerDeleteUnconfirmed = false;
   if (!row.detached_at) {
-    try {
-      const stripe = stripeDetach();
-      // @ts-ignore — Stripe SDK accounts namespace is runtime-provided.
-      await stripe.accounts.del(stripeAccountId, {
-        apiVersion: STRIPE_API_VERSION,
-        idempotencyKey: generateIdempotencyKey(brandId, "detach_account"),
-      });
-    } catch (err) {
-      stripeDeleteError = err instanceof Error ? err.message : String(err);
+    // #4736 — the partner delete, recorded locally ONLY when the partner
+    // confirms deleted:true (deletePartnerAccountAndRecord, tested with an
+    // injected partner). A refused or thrown delete records nothing: that
+    // account may still be live and is revived on a same-country reconnect.
+    const outcome = await deletePartnerAccountAndRecord({
+      del: () => {
+        const stripe = stripeDetach();
+        // @ts-ignore — Stripe SDK accounts namespace is runtime-provided.
+        return stripe.accounts.del(stripeAccountId, {
+          apiVersion: STRIPE_API_VERSION,
+          idempotencyKey: generateIdempotencyKey(brandId, "detach_account"),
+        });
+      },
+      audit: () =>
+        writeAudit(supabase as never, {
+          user_id: userId,
+          brand_id: brandId,
+          action: PARTNER_DELETED_AUDIT_ACTION,
+          target_type: "stripe_connect_account",
+          target_id: stripeAccountId,
+          before: {},
+          after: { deleted_at_partner: true, via: "detach" },
+        }),
+      record: async () => {
+        const { error } = await supabase.rpc("issue_4736_record_partner_account_deleted", {
+          p_brand_id: brandId,
+          p_stripe_account_id: stripeAccountId,
+        });
+        if (error) throw new Error(error.message);
+      },
+      report: (message, detail) => {
+        console.error(`[brand-stripe-detach] OPS: ${message}`, { brand_id: brandId, ...detail });
+        captureEdgeException(new Error(`brand_stripe_detach_${message}`), {
+          fn: "brand-stripe-detach",
+          tags: { issue: "4736", reason: message },
+          extra: { brand_id: brandId, ...detail },
+        });
+      },
+    });
+    stripeDeleteError = outcome.error;
+    partnerDeleteUnconfirmed = !outcome.error && !outcome.confirmedDeleted;
+    if (stripeDeleteError) {
       console.warn("[brand-stripe-detach] Stripe account delete rejected:", stripeDeleteError);
     }
   }
@@ -86,8 +125,13 @@ serve(async (req) => {
     return jsonResponse({ error: "internal_error", detail: "local_detach_failed" }, 500);
   }
 
+  // #4736 pass 6 — "detach_completed" with before.detached_at null is read as
+  // proof of a partner delete (wasDeletedByMingla), so it is written only when
+  // the partner did not refuse AND did not answer without deleted:true.
   const action = stripeDeleteError
     ? "stripe_connect.detach_local_success_stripe_rejected"
+    : partnerDeleteUnconfirmed
+    ? "stripe_connect.detach_local_success_stripe_unconfirmed"
     : "stripe_connect.detach_completed";
   await writeAudit(supabase, {
     user_id: userId,

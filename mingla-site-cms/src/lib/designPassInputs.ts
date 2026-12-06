@@ -26,6 +26,10 @@ export type SignedFacts = {
   verified_venues: Partial<Record<(typeof VENUE_FORMATS)[number], number>>;
   venue_reservations_on: Partial<Record<(typeof VENUE_FORMATS)[number], boolean>>;
   open_venue_slots: Partial<Record<(typeof VENUE_FORMATS)[number], number>>;
+  /** #4607 — hireable spaces of the one verified venue per format (Rooms). */
+  venue_spaces: Partial<Record<(typeof VENUE_FORMATS)[number], number>>;
+  /** #4607 — the raw categories of the brand's verified venues (the Speakeasy pick). */
+  venue_categories: string[];
   published_menu: boolean;
   live_stay_offerings: number;
   stay_offering_id: string | null;
@@ -124,6 +128,10 @@ export function parseSignedDesignPass(value: unknown): SignedDesignPass | null {
       verified_venues: counts(facts.verified_venues, VENUE_FORMATS),
       venue_reservations_on: flags(facts.venue_reservations_on, VENUE_FORMATS),
       open_venue_slots: counts(facts.open_venue_slots, VENUE_FORMATS),
+      venue_spaces: counts(facts.venue_spaces, VENUE_FORMATS),
+      venue_categories: Array.isArray(facts.venue_categories)
+        ? [...new Set(facts.venue_categories.filter((value): value is string => typeof value === "string" && /^[a-z_]{1,40}$/.test(value)))].slice(0, 9)
+        : [],
       published_menu: facts.published_menu === true,
       live_stay_offerings: num(facts.live_stay_offerings),
       stay_offering_id: typeof facts.stay_offering_id === "string" && UUID.test(facts.stay_offering_id) ? facts.stay_offering_id.toLowerCase() : null,
@@ -157,7 +165,8 @@ export type StudioRecords = {
 export async function loadStudioRecords(req: PayloadRequest, tenantId: string | number): Promise<StudioRecords> {
   const tenant = { tenant: { equals: tenantId } };
   const [photos, videos, destinations, stories, reviews] = await Promise.all([
-    req.payload.find({ collection: "media", overrideAccess: true, depth: 0, limit: 12, sort: "-createdAt", where: { and: [tenant, { state: { equals: "READY" } }, { kind: { equals: "image" } }] } }),
+    // #4607 C.1.5 — up to 24 ready photos, so a gallery and the slideshow have enough (venue photos join the library).
+    req.payload.find({ collection: "media", overrideAccess: true, depth: 0, limit: 24, sort: "-createdAt", where: { and: [tenant, { state: { equals: "READY" } }, { kind: { equals: "image" } }] } }),
     req.payload.count({ collection: "media", overrideAccess: true, where: { and: [tenant, { state: { equals: "READY" } }, { kind: { in: ["file_video", "stream_video"] } }] } }),
     req.payload.find({ collection: "destinations", overrideAccess: true, depth: 0, limit: 12, where: { and: [tenant, { enabled: { not_equals: false } }] } }),
     req.payload.count({ collection: "stories", overrideAccess: true, where: { and: [tenant, { enabled: { not_equals: false } }] } }),
@@ -210,6 +219,7 @@ export function inventoryAndSources(input: {
     verified_venues: venueFormat ? facts.verified_venues[venueFormat] ?? 0 : 0,
     venue_reservations_on: venueFormat ? facts.venue_reservations_on[venueFormat] === true : false,
     open_venue_slots: venueFormat ? facts.open_venue_slots[venueFormat] ?? 0 : 0,
+    venue_spaces: venueFormat ? facts.venue_spaces[venueFormat] ?? 0 : 0,
     live_stay_offerings: facts.live_stay_offerings,
     sellable_nights: facts.live_stay_offerings,
     public_ticket_tiers: facts.public_ticket_tiers,

@@ -13,9 +13,15 @@
 --       two claim ticks; pending and cancelled_event clear it
 --   T4  Tinoe's Yard shape: five Paystack float holds -> one episode with the
 --       exact total 4,297,500 kobo; Harmattan is its own episode
---   T5  77Events lifecycle on the host read: on_its_way + clears_at
---       2026-12-02T00:00Z, then released -> paid with clears_at null, and the
---       provider hold never opens a late episode inside its window
+--   T5  77Events lifecycle on the host read: on_its_way + a Stripe
+--       available_on clear date at 00:00Z five days from now, then released ->
+--       paid with clears_at null, and the provider hold never opens a late
+--       episode inside its window
+--
+-- Fixed dates (T1, T3) are only compared with each other or with an explicit
+-- "now" argument, never with the real clock. Anything the host read measures
+-- against now() (T5) is relative to now(): a fixed clear date (2026-12-02) went
+-- late_on_us once the real clock passed it plus 2 days.
 --   T6  a paused brand: every hold (incl. a provider hold) reads paused and
 --       opens no episode
 --   T7  NGN and USD late at once: two episodes, one per currency
@@ -241,14 +247,28 @@ $t4$;
 DO $t5$
 DECLARE
   v_row jsonb;
+  -- [TEST-MOD-APPROVED #3645] 2026-12-04 (Seth approved fixing main's red):
+  -- this case hard-coded clears_at 2026-12-02T00:00Z. The release row is due
+  -- "now() - 2 days" and the host read goes late_on_us once now() passes
+  -- clears_at + 2 days, so the fixed date started failing on 2026-12-04.
+  -- Stripe's available_on is a UTC-midnight epoch. Five days ahead keeps the
+  -- hold inside its clear+2d window whatever day the suite runs; in this LA
+  -- session that midnight reads as the previous local afternoon.
+  v_clears constant timestamptz :=
+    (date_trunc('day', now() AT TIME ZONE 'UTC') + interval '5 days') AT TIME ZONE 'UTC';
+  v_epoch constant bigint := extract(epoch FROM v_clears)::bigint;
 BEGIN
+  PERFORM pg_temp.tx_assert(v_epoch % 86400 = 0
+    AND to_char(v_clears, 'HH24:MI') <> '00:00',
+    'T5 fixture: the clear date is 00:00Z and not local midnight in the LA session');
   PERFORM pg_temp.tx_assert(public.record_stripe_provider_available_on(
-    '3645f000-0000-4000-8000-0000000000c1', to_timestamp(1796169600)), 'T5 Stripe available_on 1796169600 recorded');
+    '3645f000-0000-4000-8000-0000000000c1', to_timestamp(v_epoch)), 'T5 Stripe available_on ' || v_epoch || ' recorded');
   v_row := pg_temp.tx_row('3645f000-0000-4000-8000-0000000000b1', '3645f000-0000-4000-8000-0000000000c1');
   PERFORM pg_temp.tx_assert(v_row->>'host_state' = 'on_its_way'
     AND v_row->>'ledger_status' = 'blocked_balance'
-    AND (v_row->>'clears_at')::timestamptz = '2026-12-02 00:00:00+00',
-    'T5 on_its_way with clears_at 2026-12-02T00:00Z even in an LA session: ' || coalesce(v_row::text, '<missing>'));
+    AND (v_row->>'clears_at')::timestamptz = v_clears,
+    'T5 on_its_way with clears_at ' || to_char(v_clears AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI"Z"')
+      || ' even in an LA session: ' || coalesce(v_row::text, '<missing>'));
   -- The sweep pays it once the funds are available.
   UPDATE public.brand_payout_releases SET status = 'in_flight', stripe_execution_claimed_at = now()
    WHERE id = '3645f000-0000-4000-8000-0000000000c1';

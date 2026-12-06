@@ -53,7 +53,8 @@ describe("#4452 T-7.2 Brand groups is its own screen", () => {
   // [TEST-MOD #4420] Community is retired entirely (no tabs, no page file); Support never draws Brand groups.
   it("Community no longer lists or draws the tab", () => {
     assert.equal(pageTabsFor("community"), null);
-    assert.equal(read("pages/SupportPage.jsx").includes("<BrandGroupsPanel"), false);
+    // [TEST-MOD #4677] the Support page is retired; the Work Support panel does not draw Brand groups either.
+    assert.equal(read("components/ops/SupportPanel.jsx").includes("<BrandGroupsPanel"), false);
     assert.equal(COMMUNITY_SUPPORT_TAB_CONTRACT["brand-groups"].page, "brand-groups");
   });
 

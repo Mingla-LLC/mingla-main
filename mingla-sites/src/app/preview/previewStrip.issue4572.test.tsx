@@ -31,6 +31,8 @@ const IMMUTABLE_DESIGN_SHEETS: Readonly<Record<string, string>> = {
   "journal/1.css": "5c26b091d09043df5e84aa06538db009d2d70af39e9d4e4b4827846caf359237",
   "legacy-v1.css": "7d68932c2a517e3c7588f868029fb206b3fd008bcd6f431ce312bf61a0d677dd",
   "maison/1.css": "4b2cde8eba9d281f45169585627de61cd186e32dbc6b8671ea4f7683c1f9bd1a",
+  // #4607 — Maison's compact type options sheet.
+  "maison/options-1.css": "ae1289e40396ceea92384c8bcac6382843098ce29b8b087db904009f59e1e180",
   "nocturne/1.css": "92f3cfad163c60b7bc50c81a6e714621d9d11aa4e7de5d93e0eff34b283488c7",
   "pop/1.css": "6827776e322c92ceb46db8646ca7c40c3d882f21818fd9eff3fb610c939e6bfb",
   "pulse/1.css": "b7b2ebe1c2ff9c34affe2438a4b854b8f90128c89665411f00a7973b709992cc",
@@ -49,10 +51,10 @@ describe("#4572 item 13 — the preview strip sits above the site header", () =>
     expect(PREVIEW_BANNER_TEXT).toBe("Private preview · not live");
   });
 
-  it("/preview (both page shapes) and /plan-preview draw the strip with the page nonce", () => {
+  it("/preview (both page shapes and, #4607, the refused-draft explanation) and /plan-preview draw the strip with the page nonce", () => {
     const preview = src("preview/page.tsx");
-    expect(preview.match(/<style nonce=\{[^}]+\}>\{PREVIEW_STRIP_CSS\}<\/style>/g)).toHaveLength(2);
-    expect(preview.match(/style=\{PREVIEW_BANNER_STYLE\}/g)).toHaveLength(2);
+    expect(preview.match(/<style nonce=\{[^}]+\}>\{PREVIEW_STRIP_CSS\}<\/style>/g)).toHaveLength(3);
+    expect(preview.match(/style=\{PREVIEW_BANNER_STYLE\}/g)).toHaveLength(3);
     const plan = src("plan-preview/page.tsx");
     expect(plan).toMatch(/<style nonce=\{[^}]+\}>\{PREVIEW_STRIP_CSS\}<\/style>/);
     expect(plan).toContain("style={PREVIEW_BANNER_STYLE}");

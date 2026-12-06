@@ -1,4 +1,4 @@
-export const PRIVACY_EFFECTIVE_DATE = 'December 1, 2026'
+export const PRIVACY_EFFECTIVE_DATE = 'December 6, 2026'
 
 export const PRIVACY_SECTIONS = [
   {
@@ -107,7 +107,7 @@ export const PRIVACY_SECTIONS = [
       'Twilio — SMS delivery for OTP verification and friend-invite messages',
       'Termii — SMS delivery to Nigerian phone numbers',
       'Resend — transactional email delivery without open tracking (welcome messages, receipts, account notifications), plus delivery and measurement of consented marketing campaigns, including estimated open signals',
-      'Google — Sign-In authentication, and location services including address and place search, geocoding (converting addresses to coordinates and coordinates to city/country), map images, and Distance Matrix travel-time estimates; and Google Fonts, which supplies some of the fonts on Mingla pages and event screens: when a page uses one of these fonts, your device requests it from Google, which receives your IP address and basic browser or device details; and Gemini, which powers Ari, Mingla’s assistant, and receives the messages and content you share with Ari',
+      'Google — Sign-In authentication, and location services including address and place search, geocoding (converting addresses to coordinates and coordinates to city/country), map images, and Distance Matrix travel-time estimates; and Google Fonts, which supplies some of the fonts on Mingla pages and event screens: when a page uses one of these fonts, your device requests it from Google, which receives your IP address and basic browser or device details; and Gemini, one of the AI models that powers Ari, Mingla’s assistant, which receives the messages and content you share with Ari',
       'Apple — Sign-In authentication',
       'OpenWeatherMap — weather data tied to a coordinate (no personal identifier sent)',
       'Open-Meteo — weather data tied to a coordinate (no personal identifier sent)',
@@ -121,7 +121,9 @@ export const PRIVACY_SECTIONS = [
       'RevenueCat — subscription state management for Mingla Plus (entitlement tracking, trial management, receipt validation)',
       'Stripe — payment processing for tickets, orders and Mingla Plus subscriptions, and payouts to hosts. Stripe handles all credit card data directly; Mingla never receives or stores your full card number or CVC. Stripe is integrated with RevenueCat for subscription processing',
       'Paystack — payment processing for tickets and orders paid in Nigeria. Paystack handles card and bank details directly',
-      'OpenAI — automated safety checks on text and images people submit, and help writing event and venue descriptions',
+      'OpenAI — automated safety checks on text and images people submit, help writing event and venue descriptions, and, for Ari, writing or checking some of Ari’s answers, which means it receives the messages and content you share with Ari',
+      'Anthropic — Claude AI models that may write or check some of Ari’s answers; receives the messages and content you share with Ari',
+      'Amazon Web Services — Amazon Bedrock, which runs AI models in the United States that may write or check some of Ari’s answers; receives the messages and content you share with Ari',
       'Expo — application build, over-the-air update, and runtime infrastructure',
       'Meta — the Meta Pixel and Conversions API for advertising measurement',
       'Snap — the Snap Pixel and Conversions API for advertising measurement',
@@ -150,7 +152,7 @@ export const PRIVACY_SECTIONS = [
   {
     title: '6. International Data Transfers',
     paragraphs: [
-      'Mingla is operated from the United States, and several of our service providers (including Supabase, Mixpanel, PostHog, Sentry, AppsFlyer, OneSignal, Resend, Bunny, Google, OpenAI, Stripe, and RevenueCat) process data in the United States and other jurisdictions. If you use the Service from outside the United States, your information may be transferred to, stored in, and processed in countries other than your own, including the United States, where data protection laws may differ from those of your country.',
+      'Mingla is operated from the United States, and several of our service providers (including Supabase, Mixpanel, PostHog, Sentry, AppsFlyer, OneSignal, Resend, Bunny, Google, OpenAI, Anthropic, Amazon Web Services, Stripe, and RevenueCat) process data in the United States and other jurisdictions. If you use the Service from outside the United States, your information may be transferred to, stored in, and processed in countries other than your own, including the United States, where data protection laws may differ from those of your country.',
       'By using the Service, you consent to the transfer, storage, and processing of your information in any such country. Where required by law, we rely on appropriate safeguards (such as Standard Contractual Clauses) for the international transfer of personal data.',
     ],
   },

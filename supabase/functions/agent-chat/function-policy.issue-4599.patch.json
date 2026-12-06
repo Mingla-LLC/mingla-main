@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4599",
+  "target": {
+    "kind": "function",
+    "name": "agent-chat"
+  },
+  "basePolicySha256": "60f2541c0722c5a3ab69f44738372c8720203cc6a0defa7dac14ba4d969d8cdd",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "OPENAI_API_KEY",
+      "expectedAbsent": true
+    },
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "ARI_MODEL_KEYS",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "c79b1a891c008754fdf19ff34f2db5ca6825601748dd3a7ca61e8894388ea074",
+  "reason": "Issue #4599 Ari multi-model routing: a job's model chain may name an OpenAI model, read through _shared/ariProviderCommon.ts from the existing OPENAI_API_KEY secret. Optional: unset, OpenAI entries are skipped and the chain falls through to Gemini. ARI_MODEL_KEYS (Seth, 6 Dec 2026) is the bundle holding Ari's own anthropic, openai and amazon_bedrock keys; optional: unset or missing a field, that provider is skipped."
+}

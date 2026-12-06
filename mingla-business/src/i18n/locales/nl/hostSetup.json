@@ -36,6 +36,7 @@
       "change": "Wijzigen",
       "terms": "Ik ga akkoord met de Mingla-organisatorvoorwaarden",
       "readTerms": "Voorwaarden lezen",
+      "termsAccepted": "Je hebt de Organisatorvoorwaarden geaccepteerd",
       "termsHint": "Vink de organisatorvoorwaarden aan om door te gaan.",
       "stripeBody": "Op het volgende scherm voeg je je ID en bankgegevens toe. Houd ze bij de hand.",
       "stripeCta": "Doorgaan naar beveiligde instelling",
@@ -56,6 +57,7 @@
       "ngDone": "Bank gekoppeld. Je kunt verkopen.",
       "ngReadyNoBank": "Je kunt verkopen. Voeg een bank toe bij Uitbetalingen om betaald te worden.",
       "done": "Alles is klaar.",
+      "noBankTitle": "Voeg een bank toe om uitbetaald te worden.",
       "refreshErrorTitle": "Kan nu niet controleren.",
       "refreshErrorBody": "We houden je op de hoogte.",
       "retry": "Opnieuw proberen",
@@ -148,7 +150,8 @@
       "name": "Geef je merk een naam",
       "country": "Bankland",
       "pay": "Betaald worden",
-      "done": "Alles is klaar"
+      "done": "Alles is klaar",
+      "doneNoBank": "Klaar om te verkopen"
     },
     "offerings": {
       "event": "Een evenement",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "Details konden niet worden geladen",
       "previewErrorBody": "Je kunt doorgaan, maar de aantallen worden niet getoond.",
       "bankPayouts": "Uitbetalingen naar de bank",
-      "bankPayoutsSwitchedOff": "Worden uitgeschakeld"
+      "bankPayoutsSwitchedOff": "Worden uitgeschakeld",
+      "paymentCloseTitle": "Hiermee wordt ook de betaalrekening van dit merk definitief gesloten.",
+      "paymentCloseBody": "Uitbetalingen stoppen en je kunt de rekening later niet heropenen. Geld dat nog niet is uitbetaald, moet eerst op je bankrekening staan. Om weer te verkopen stel je uitbetalingen helemaal opnieuw in.",
+      "authNotReady": "We konden niet bevestigen dat je bent ingelogd. Er is niets verwijderd. Probeer het opnieuw."
     },
     "onboard": {
       "title": "Koppel je bank",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "Opgeslagen",
+      "noBank": "Nog geen bank",
       "steps": "Stappen"
+    },
+    "secureSetup": {
+      "failedTitle": "We konden de beveiligde instelling niet openen",
+      "failedBody": "Controleer je verbinding en probeer het opnieuw. Niets van wat je hebt ingevuld gaat verloren.",
+      "failedBodyRepeat": "Het opent nog steeds niet. Neem contact op met support, dan helpen we je verder. Niets van wat je hebt ingevuld gaat verloren.",
+      "tryAgain": "Opnieuw proberen",
+      "retrying": "Opnieuw proberen…",
+      "tryAgainA11y": "De beveiligde instelling opnieuw openen",
+      "contactSupport": "Contact met support",
+      "contactSupportA11y": "Mail de support van Mingla",
+      "pausedTitle": "Bankinstelling is gepauzeerd",
+      "pausedBody": "Probeer het later opnieuw. Niets van wat je hebt ingevuld gaat verloren en je evenementen blijven verkopen.",
+      "backToPayments": "Terug naar betalingen",
+      "announceFailed": "De beveiligde instelling ging niet open. Probeer het opnieuw of neem contact op met support.",
+      "announcePaused": "Bankinstelling is gepauzeerd. Probeer het later opnieuw.",
+      "copyLink": "Link kopiëren",
+      "copyLinkA11y": "Het webadres van Mingla Host kopiëren",
+      "linkCopied": "Link gekopieerd",
+      "computer": {
+        "bank": {
+          "title": "Voeg je bank toe op een computer",
+          "body": "Een bank toevoegen kan nog niet in de app. Log in op een computer om hem toe te voegen. Je evenementen blijven intussen verkopen."
+        },
+        "manage": {
+          "title": "Beheer uitbetalingen op een computer",
+          "body": "Je uitbetalingsgegevens wijzigen kan nog niet in de app. Log in op een computer om ze te wijzigen. Je evenementen blijven intussen verkopen."
+        },
+        "tax": {
+          "title": "Voeg belastinggegevens toe op een computer",
+          "body": "Belastinggegevens toevoegen kan nog niet in de app. Log in op een computer om ze toe te voegen. Je evenementen blijven intussen verkopen."
+        },
+        "partner": {
+          "title": "Beheer partneruitbetalingen op een computer",
+          "body": "Partneruitbetalingsgegevens wijzigen kan nog niet in de app. Log in op een computer om ze te wijzigen."
+        }
+      },
+      "close": "Sluiten",
+      "payoutsTitle": {
+        "bank": "Bank toevoegen",
+        "manage": "Uitbetalingsrekening",
+        "partner": "Partneruitbetalingen"
+      }
+    },
+    "countryChange": {
+      "change": "Wijzigen",
+      "changeA11y": "Bankland wijzigen, nu {{country}}",
+      "sheetTitle": "Bankland wijzigen?",
+      "now": "Nu",
+      "new": "Nieuw",
+      "bulletClose": "We sluiten de onafgemaakte instelling voor {{from}}. Er is niets ingediend, dus er gaat niets verloren.",
+      "bulletNext": "Daarna voeg je een bank in {{to}} toe.",
+      "bulletCurrency": "Nieuwe prijzen en uitbetalingen gebruiken {{currency}}.",
+      "confirm": "Overstappen naar {{to}}",
+      "confirmA11y": "Bankland wijzigen naar {{to}}",
+      "keep": "{{from}} houden",
+      "busy": "Bezig met wijzigen…",
+      "refused": "Je gegevens zijn al ingediend, dus je bankland staat vast. Neem contact op met support om het te wijzigen.",
+      "offline": "We konden het land niet wijzigen. Controleer je verbinding en probeer het opnieuw.",
+      "close": "Sluiten",
+      "done": "Bankland gewijzigd naar {{to}}",
+      "locked": "Je bankland staat vast omdat je gegevens zijn ingediend. Neem contact op met support om het te wijzigen.",
+      "lockedA11y": "Bankland {{country}}, {{currency}}, vergrendeld",
+      "announceSwitching": "Bankland wordt gewijzigd.",
+      "forbidden": "Alleen een eigenaar van het merk kan het bankland wijzigen."
+    },
+    "getPaid": {
+      "titleBrand": "Betaald worden voor {{brand}}",
+      "intro": "Dit duurt ongeveer 5 minuten. Houd klaar:",
+      "needId": "Identiteitsbewijs met foto",
+      "needIdBody": "Paspoort of rijbewijs",
+      "needIdBodyNg": "Alleen als we het later nodig hebben",
+      "needBank": "Je bankgegevens",
+      "needBankNg": "Banknaam en rekeningnummer van 10 cijfers",
+      "needBankGb": "Sort code en rekeningnummer",
+      "needBankUs": "Routingnummer en rekeningnummer",
+      "needBankOther": "Je bankrekeningnummer",
+      "needTime": "Ongeveer 5 minuten",
+      "needTimeBody": "Je kunt stoppen en later verdergaan. We slaan alles op.",
+      "countryLabel": "Uitbetalingsland",
+      "paidIn": "Uitbetaald in {{currency}}",
+      "noCountry": "Nog niet gekozen",
+      "choose": "Kiezen",
+      "lockOpen": "Je kunt dit wijzigen tot je een bank toevoegt. Daarna staat het vast.",
+      "lockLocked": "Vergrendeld omdat er een bank is gekoppeld. Neem contact op met support om in een ander land uitbetaald te worden.",
+      "contactSupport": "Contact met support",
+      "useCountry": "{{country}} gebruiken",
+      "pickCountry": "Kies een land om verder te gaan",
+      "notNow": "Niet nu",
+      "termsTitle": "De Organisatorvoorwaarden",
+      "termsBody": "Kort gezegd: jij runt je evenementen, gasten betalen via Mingla, Mingla houdt vast 4,5% en betaalt de kaartkosten, en terugbetalingen volgen jouw beleid.",
+      "agreeContinue": "Akkoord en doorgaan",
+      "saveError": "Opslaan is niet gelukt. Controleer je verbinding en probeer het opnieuw.",
+      "bankTitleNg": "Je Nigeriaanse bank",
+      "bankTitleChange": "Bank wijzigen",
+      "bankBodyNg": "Uitbetalingen zijn in NGN. Je land blijft Nigeria.",
+      "successTitle": "Je bent klaar om betaald te worden",
+      "successBody": "Geld van je verkopen komt ongeveer een dag na elke verkoop op deze rekening.",
+      "reviewTitle": "We controleren je gegevens",
+      "reviewBody": "Meestal duurt dit een paar minuten, soms een dag. Blijf verkopen. We laten je weten wanneer uitbetalingen aan staan.",
+      "done": "Klaar",
+      "ownerTitle": "Alleen de eigenaar van het merk kan een bank toevoegen",
+      "ownerBody": "Uitbetalingen gaan naar de bank van de eigenaar, dus {{owner}} stelt ze in. Je verkopen lopen door en het geld wacht veilig tot er een bank is.",
+      "loading": "Je uitbetalingsgegevens worden geladen…",
+      "loadError": "Je uitbetalingsgegevens konden niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
+      "close": "Sluiten",
+      "titlePlain": "Betaald worden",
+      "change": "Wijzigen",
+      "countryTitle": "Waar wil je geld ontvangen?",
+      "countryBody": "Kies het land van je bankrekening. Prijzen en uitbetalingen gebruiken de valuta daarvan.",
+      "continue": "Doorgaan",
+      "back": "Terug",
+      "termsRow": "Ik ga akkoord met de Mingla-organisatorvoorwaarden",
+      "termsAccepted": "Je hebt de Organisatorvoorwaarden geaccepteerd",
+      "readTerms": "Voorwaarden lezen",
+      "termsHint": "Vink de organisatorvoorwaarden aan om door te gaan.",
+      "secureBody": "Op het volgende scherm voeg je je ID en bankgegevens toe. Houd ze bij de hand.",
+      "secureCta": "Doorgaan naar beveiligde instelling",
+      "retry": "Opnieuw proberen",
+      "ownerFallback": "de eigenaar"
     }
   },
   "doorMode": {

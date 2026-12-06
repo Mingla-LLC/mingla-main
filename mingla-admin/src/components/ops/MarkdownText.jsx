@@ -1,10 +1,10 @@
 // Issue #4255 (W3) — Markdown from a card's description or a thread message,
 // shown as React elements (never as HTML), so nothing typed can run in the
 // page. Headings, lists, checklists, dividers, code, bold, italic, strike,
-// https links, and @mentions of the people the message names.
+// http and https links, and @mentions of the people the message names.
 import { Fragment } from "react";
 
-const INLINE = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https:\/\/[^)\s]+\)|https:\/\/[^\s<>()]+|\*[^*\s][^*]*\*|_[^_\s][^_]*_|@[A-Za-z][\w.'-]*(?: [A-Z][\w'-]*)?)/g;
+const INLINE = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>()]+|\*[^*\s][^*]*\*|_[^_\s][^_]*_|@[A-Za-z][\w.'-]*(?: [A-Z][\w'-]*)?)/g;
 
 function inline(text, names, keyBase) {
   const out = [];
@@ -21,7 +21,7 @@ function inline(text, names, keyBase) {
     else if (t.startsWith("[")) {
       const close = t.indexOf("](");
       out.push(<a key={k} href={t.slice(close + 2, -1)} target="_blank" rel="noopener noreferrer">{t.slice(1, close)}</a>);
-    } else if (t.startsWith("https://")) out.push(<a key={k} href={t} target="_blank" rel="noopener noreferrer">{t}</a>);
+    } else if (/^https?:\/\//.test(t)) out.push(<a key={k} href={t} target="_blank" rel="noopener noreferrer">{t}</a>);
     else if (t.startsWith("@")) {
       const word = t.slice(1);
       const hit = names.find((n) => word.toLowerCase().startsWith(n.toLowerCase()));

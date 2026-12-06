@@ -36,6 +36,7 @@
       "change": "Zmień",
       "terms": "Akceptuję Warunki dla organizatorów Mingla",
       "readTerms": "Przeczytaj warunki",
+      "termsAccepted": "Zaakceptowano Warunki dla organizatorów",
       "termsHint": "Zaznacz Warunki dla organizatorów, aby kontynuować.",
       "stripeBody": "Na następnym ekranie dodasz dokument tożsamości i dane bankowe. Miej je pod ręką.",
       "stripeCta": "Przejdź do bezpiecznej konfiguracji",
@@ -56,6 +57,7 @@
       "ngDone": "Bank połączony. Możesz sprzedawać.",
       "ngReadyNoBank": "Możesz sprzedawać. Dodaj bank w Wypłatach, aby otrzymywać pieniądze.",
       "done": "Wszystko gotowe.",
+      "noBankTitle": "Dodaj bank, aby otrzymywać wypłaty.",
       "refreshErrorTitle": "Nie można teraz sprawdzić.",
       "refreshErrorBody": "Damy Ci znać.",
       "retry": "Spróbuj ponownie",
@@ -148,7 +150,8 @@
       "name": "Nazwij swoją markę",
       "country": "Kraj banku",
       "pay": "Otrzymuj płatności",
-      "done": "Wszystko gotowe"
+      "done": "Wszystko gotowe",
+      "doneNoBank": "Gotowe do sprzedaży"
     },
     "offerings": {
       "event": "Wydarzenie",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "Nie udało się wczytać szczegółów",
       "previewErrorBody": "Możesz kontynuować, ale liczby nie będą widoczne.",
       "bankPayouts": "Wypłaty na konto",
-      "bankPayoutsSwitchedOff": "Zostaną wyłączone"
+      "bankPayoutsSwitchedOff": "Zostaną wyłączone",
+      "paymentCloseTitle": "To także na zawsze zamyka konto płatności tej marki.",
+      "paymentCloseBody": "Wypłaty się zatrzymają i nie będzie można później ponownie otworzyć konta. Pieniądze, które nie zostały jeszcze wypłacone, muszą najpierw trafić na Twoje konto bankowe. Aby znów sprzedawać, trzeba będzie skonfigurować wypłaty od nowa.",
+      "authNotReady": "Nie udało się potwierdzić, że jesteś zalogowany. Nic nie zostało usunięte. Spróbuj ponownie."
     },
     "onboard": {
       "title": "Połącz swój bank",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "Zapisano",
+      "noBank": "Brak banku",
       "steps": "Kroki"
+    },
+    "secureSetup": {
+      "failedTitle": "Nie udało się otworzyć bezpiecznej konfiguracji",
+      "failedBody": "Sprawdź połączenie i spróbuj ponownie. Nic z tego, co wpisałeś, nie przepadło.",
+      "failedBodyRepeat": "Nadal się nie otwiera. Skontaktuj się z pomocą, a pomożemy Ci dokończyć. Nic z tego, co wpisałeś, nie przepadło.",
+      "tryAgain": "Spróbuj ponownie",
+      "retrying": "Ponawiam…",
+      "tryAgainA11y": "Spróbuj ponownie otworzyć bezpieczną konfigurację",
+      "contactSupport": "Skontaktuj się z pomocą",
+      "contactSupportA11y": "Napisz do pomocy Mingla",
+      "pausedTitle": "Konfiguracja banku jest wstrzymana",
+      "pausedBody": "Spróbuj później. Nic z tego, co wpisałeś, nie przepadło, a Twoje wydarzenia nadal się sprzedają.",
+      "backToPayments": "Wróć do płatności",
+      "announceFailed": "Bezpieczna konfiguracja się nie otworzyła. Spróbuj ponownie lub skontaktuj się z pomocą.",
+      "announcePaused": "Konfiguracja banku jest wstrzymana. Spróbuj później.",
+      "copyLink": "Kopiuj link",
+      "copyLinkA11y": "Kopiuj adres strony Mingla Host",
+      "linkCopied": "Link skopiowany",
+      "computer": {
+        "bank": {
+          "title": "Dodaj bank na komputerze",
+          "body": "Dodawanie banku nie jest jeszcze dostępne w aplikacji. Zaloguj się na komputerze, aby go dodać. Twoje wydarzenia nadal się sprzedają."
+        },
+        "manage": {
+          "title": "Zarządzaj wypłatami na komputerze",
+          "body": "Zmiana danych wypłat nie jest jeszcze dostępna w aplikacji. Zaloguj się na komputerze, aby je zmienić. Twoje wydarzenia nadal się sprzedają."
+        },
+        "tax": {
+          "title": "Dodaj dane podatkowe na komputerze",
+          "body": "Danych podatkowych nie można jeszcze dodać w aplikacji. Zaloguj się na komputerze, aby je dodać. Twoje wydarzenia nadal się sprzedają."
+        },
+        "partner": {
+          "title": "Zarządzaj wypłatami partnera na komputerze",
+          "body": "Zmiana danych wypłat partnera nie jest jeszcze dostępna w aplikacji. Zaloguj się na komputerze, aby je zmienić."
+        }
+      },
+      "close": "Zamknij",
+      "payoutsTitle": {
+        "bank": "Dodaj bank",
+        "manage": "Konto wypłat",
+        "partner": "Wypłaty partnera"
+      }
+    },
+    "countryChange": {
+      "change": "Zmień",
+      "changeA11y": "Zmień kraj banku, teraz {{country}}",
+      "sheetTitle": "Zmienić kraj banku?",
+      "now": "Teraz",
+      "new": "Nowy",
+      "bulletClose": "Zamykamy niedokończoną konfigurację dla {{from}}. Nic nie zostało przesłane, więc nic nie przepada.",
+      "bulletNext": "Następnie dodasz bank w {{to}}.",
+      "bulletCurrency": "Nowe ceny i wypłaty będą w {{currency}}.",
+      "confirm": "Przełącz na {{to}}",
+      "confirmA11y": "Przełącz kraj banku na {{to}}",
+      "keep": "Zostaw {{from}}",
+      "busy": "Przełączanie…",
+      "refused": "Twoje dane zostały już przesłane, więc kraj banku jest ustalony. Skontaktuj się z pomocą, aby go zmienić.",
+      "offline": "Nie udało się zmienić kraju. Sprawdź połączenie i spróbuj ponownie.",
+      "close": "Zamknij",
+      "done": "Kraj banku zmieniony na {{to}}",
+      "locked": "Kraj banku jest ustalony, ponieważ Twoje dane zostały przesłane. Skontaktuj się z pomocą, aby go zmienić.",
+      "lockedA11y": "Kraj banku {{country}}, {{currency}}, zablokowany",
+      "announceSwitching": "Przełączanie kraju banku.",
+      "forbidden": "Tylko właściciel marki może zmienić kraj banku."
+    },
+    "getPaid": {
+      "titleBrand": "Wypłaty dla {{brand}}",
+      "intro": "To zajmie około 5 minut. Przygotuj:",
+      "needId": "Dokument ze zdjęciem",
+      "needIdBody": "Paszport lub prawo jazdy",
+      "needIdBodyNg": "Tylko jeśli będzie potrzebny później",
+      "needBank": "Twoje dane bankowe",
+      "needBankNg": "Nazwa banku i 10-cyfrowy numer konta",
+      "needBankGb": "Sort code i numer konta",
+      "needBankUs": "Numer routingu i numer konta",
+      "needBankOther": "Numer Twojego konta bankowego",
+      "needTime": "Około 5 minut",
+      "needTimeBody": "Możesz przerwać i wrócić. Zapisujemy na bieżąco.",
+      "countryLabel": "Kraj wypłat",
+      "paidIn": "Wypłaty w {{currency}}",
+      "noCountry": "Jeszcze nie wybrano",
+      "choose": "Wybierz",
+      "lockOpen": "Możesz to zmienić, dopóki nie dodasz banku. Potem jest stałe.",
+      "lockLocked": "Zablokowane, bo bank jest podłączony. Aby otrzymywać wypłaty w innym kraju, skontaktuj się z pomocą.",
+      "contactSupport": "Skontaktuj się z pomocą",
+      "useCountry": "Użyj: {{country}}",
+      "pickCountry": "Wybierz kraj, aby kontynuować",
+      "notNow": "Nie teraz",
+      "termsTitle": "Warunki dla organizatorów",
+      "termsBody": "W skrócie: prowadzisz swoje wydarzenia, goście płacą przez Mingla, Mingla pobiera stałe 4,5% i pokrywa opłaty kartowe, a zwroty są zgodne z Twoimi zasadami.",
+      "agreeContinue": "Akceptuj i kontynuuj",
+      "saveError": "Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.",
+      "bankTitleNg": "Twój bank w Nigerii",
+      "bankTitleChange": "Zmień bank",
+      "bankBodyNg": "Wypłaty są w NGN. Twój kraj pozostaje Nigerią.",
+      "successTitle": "Możesz już otrzymywać wypłaty",
+      "successBody": "Pieniądze ze sprzedaży trafiają na to konto około dzień po każdej sprzedaży.",
+      "reviewTitle": "Sprawdzamy Twoje dane",
+      "reviewBody": "Zwykle trwa to kilka minut, czasem dzień. Sprzedawaj dalej. Damy znać, gdy wypłaty będą włączone.",
+      "done": "Gotowe",
+      "ownerTitle": "Tylko właściciel marki może dodać bank",
+      "ownerBody": "Wypłaty trafiają do banku właściciela, więc konfiguruje je {{owner}}. Sprzedaż trwa, a pieniądze bezpiecznie czekają na dodanie banku.",
+      "loading": "Pobieramy dane wypłat…",
+      "loadError": "Nie udało się wczytać danych wypłat. Sprawdź połączenie i spróbuj ponownie.",
+      "close": "Zamknij",
+      "titlePlain": "Otrzymuj płatności",
+      "change": "Zmień",
+      "countryTitle": "Gdzie chcesz otrzymywać środki?",
+      "countryBody": "Wybierz kraj swojego konta bankowego. Ceny i wypłaty korzystają z jego waluty.",
+      "continue": "Dalej",
+      "back": "Wstecz",
+      "termsRow": "Akceptuję Warunki dla organizatorów Mingla",
+      "termsAccepted": "Zaakceptowano Warunki dla organizatorów",
+      "readTerms": "Przeczytaj warunki",
+      "termsHint": "Zaznacz Warunki dla organizatorów, aby kontynuować.",
+      "secureBody": "Na następnym ekranie dodasz dokument tożsamości i dane bankowe. Miej je pod ręką.",
+      "secureCta": "Przejdź do bezpiecznej konfiguracji",
+      "retry": "Spróbuj ponownie",
+      "ownerFallback": "właściciel"
     }
   },
   "doorMode": {

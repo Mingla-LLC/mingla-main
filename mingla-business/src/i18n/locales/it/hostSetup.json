@@ -36,6 +36,7 @@
       "change": "Cambia",
       "terms": "Accetto i Termini per organizzatori di Mingla",
       "readTerms": "Leggi i termini",
+      "termsAccepted": "Hai accettato i Termini per gli organizzatori",
       "termsHint": "Spunta i Termini per organizzatori per continuare.",
       "stripeBody": "Nella schermata successiva aggiungerai documento d'identità e dati bancari. Tienili pronti.",
       "stripeCta": "Continua alla configurazione sicura",
@@ -56,6 +57,7 @@
       "ngDone": "Banca collegata. Sei pronto a vendere.",
       "ngReadyNoBank": "Sei pronto a vendere. Aggiungi una banca in Pagamenti per ricevere i soldi.",
       "done": "Tutto pronto.",
+      "noBankTitle": "Aggiungi una banca per ricevere i pagamenti.",
       "refreshErrorTitle": "Impossibile verificare ora.",
       "refreshErrorBody": "Ti aggiorneremo.",
       "retry": "Riprova",
@@ -148,7 +150,8 @@
       "name": "Dai un nome al tuo brand",
       "country": "Paese bancario",
       "pay": "Ricevi pagamenti",
-      "done": "Tutto pronto"
+      "done": "Tutto pronto",
+      "doneNoBank": "Pronto a vendere"
     },
     "offerings": {
       "event": "Un evento",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "Impossibile caricare i dettagli",
       "previewErrorBody": "Puoi continuare, ma i numeri non vengono mostrati.",
       "bankPayouts": "Pagamenti in banca",
-      "bankPayoutsSwitchedOff": "Verranno disattivati"
+      "bankPayoutsSwitchedOff": "Verranno disattivati",
+      "paymentCloseTitle": "Questo chiude anche per sempre l'account di pagamento di questo brand.",
+      "paymentCloseBody": "I pagamenti si fermano e non potrai riaprire l'account in seguito. I soldi non ancora versati devono prima arrivare sul tuo conto. Per vendere di nuovo dovresti configurare i pagamenti da zero.",
+      "authNotReady": "Non siamo riusciti a confermare che hai effettuato l'accesso. Non è stato eliminato nulla. Riprova."
     },
     "onboard": {
       "title": "Collega la tua banca",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "Salvato",
+      "noBank": "Ancora nessuna banca",
       "steps": "Passaggi"
+    },
+    "secureSetup": {
+      "failedTitle": "Non siamo riusciti ad aprire la configurazione sicura",
+      "failedBody": "Controlla la connessione e riprova. Nulla di ciò che hai inserito è andato perso.",
+      "failedBodyRepeat": "Ancora non si apre. Contatta l'assistenza e ti aiuteremo a finire. Nulla di ciò che hai inserito è andato perso.",
+      "tryAgain": "Riprova",
+      "retrying": "Nuovo tentativo…",
+      "tryAgainA11y": "Riprova ad aprire la configurazione sicura",
+      "contactSupport": "Contatta l'assistenza",
+      "contactSupportA11y": "Scrivi all'assistenza Mingla",
+      "pausedTitle": "La configurazione bancaria è in pausa",
+      "pausedBody": "Riprova più tardi. Nulla di ciò che hai inserito è andato perso e i tuoi eventi continuano a vendere.",
+      "backToPayments": "Torna ai pagamenti",
+      "announceFailed": "La configurazione sicura non si è aperta. Riprova o contatta l'assistenza.",
+      "announcePaused": "La configurazione bancaria è in pausa. Riprova più tardi.",
+      "copyLink": "Copia link",
+      "copyLinkA11y": "Copia l'indirizzo web di Mingla Host",
+      "linkCopied": "Link copiato",
+      "computer": {
+        "bank": {
+          "title": "Aggiungi la tua banca da un computer",
+          "body": "Non puoi ancora aggiungere una banca nell'app. Accedi da un computer per aggiungerla. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "manage": {
+          "title": "Gestisci i pagamenti da un computer",
+          "body": "Non puoi ancora modificare i dati di pagamento nell'app. Accedi da un computer per modificarli. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "tax": {
+          "title": "Aggiungi i dati fiscali da un computer",
+          "body": "Non puoi ancora aggiungere i dati fiscali nell'app. Accedi da un computer per aggiungerli. Nel frattempo i tuoi eventi continuano a vendere."
+        },
+        "partner": {
+          "title": "Gestisci i pagamenti partner da un computer",
+          "body": "Non puoi ancora modificare i dati di pagamento partner nell'app. Accedi da un computer per modificarli."
+        }
+      },
+      "close": "Chiudi",
+      "payoutsTitle": {
+        "bank": "Aggiungi una banca",
+        "manage": "Conto pagamenti",
+        "partner": "Pagamenti partner"
+      }
+    },
+    "countryChange": {
+      "change": "Cambia",
+      "changeA11y": "Cambia il paese della banca, ora {{country}}",
+      "sheetTitle": "Cambiare il paese della banca?",
+      "now": "Attuale",
+      "new": "Nuovo",
+      "bulletClose": "Chiudiamo la configurazione incompleta per {{from}}. Non è stato inviato nulla, quindi non si perde nulla.",
+      "bulletNext": "Poi aggiungerai una banca in {{to}}.",
+      "bulletCurrency": "Nuovi prezzi e pagamenti useranno {{currency}}.",
+      "confirm": "Passa a {{to}}",
+      "confirmA11y": "Passa il paese della banca a {{to}}",
+      "keep": "Mantieni {{from}}",
+      "busy": "Cambio in corso…",
+      "refused": "I tuoi dati sono già stati inviati, quindi il paese della banca è fissato. Contatta l'assistenza per cambiarlo.",
+      "offline": "Non siamo riusciti a cambiare il paese. Controlla la connessione e riprova.",
+      "close": "Chiudi",
+      "done": "Paese della banca cambiato in {{to}}",
+      "locked": "Il paese della tua banca è fissato perché i tuoi dati sono stati inviati. Contatta l'assistenza per cambiarlo.",
+      "lockedA11y": "Paese della banca {{country}}, {{currency}}, bloccato",
+      "announceSwitching": "Cambio del paese della banca.",
+      "forbidden": "Solo un proprietario del brand può cambiare il paese della banca."
+    },
+    "getPaid": {
+      "titleBrand": "Ricevi i pagamenti per {{brand}}",
+      "intro": "Ci vogliono circa 5 minuti. Tieni a portata di mano:",
+      "needId": "Documento con foto",
+      "needIdBody": "Passaporto o patente",
+      "needIdBodyNg": "Solo se ci servirà in seguito",
+      "needBank": "I tuoi dati bancari",
+      "needBankNg": "Nome della banca e numero di conto a 10 cifre",
+      "needBankGb": "Sort code e numero di conto",
+      "needBankUs": "Routing number e numero di conto",
+      "needBankOther": "Il tuo numero di conto",
+      "needTime": "Circa 5 minuti",
+      "needTimeBody": "Puoi fermarti e riprendere. Salviamo man mano.",
+      "countryLabel": "Paese di accredito",
+      "paidIn": "Pagato in {{currency}}",
+      "noCountry": "Non ancora scelto",
+      "choose": "Scegli",
+      "lockOpen": "Puoi cambiarlo finché non aggiungi una banca. Dopo è fisso.",
+      "lockLocked": "Bloccato perché è collegata una banca. Per ricevere pagamenti in un altro paese, contatta l'assistenza.",
+      "contactSupport": "Contatta l'assistenza",
+      "useCountry": "Usa {{country}}",
+      "pickCountry": "Scegli un paese per continuare",
+      "notNow": "Non ora",
+      "termsTitle": "I Termini per gli organizzatori",
+      "termsBody": "In breve: gestisci i tuoi eventi, gli ospiti pagano tramite Mingla, Mingla trattiene un 4,5% fisso e paga le commissioni delle carte, e i rimborsi seguono la tua politica.",
+      "agreeContinue": "Accetta e continua",
+      "saveError": "Non siamo riusciti a salvare. Controlla la connessione e riprova.",
+      "bankTitleNg": "La tua banca nigeriana",
+      "bankTitleChange": "Cambia banca",
+      "bankBodyNg": "I pagamenti sono in NGN. Il paese resta Nigeria.",
+      "successTitle": "Sei pronto a ricevere pagamenti",
+      "successBody": "Il denaro delle vendite arriva su questo conto circa un giorno dopo ogni vendita.",
+      "reviewTitle": "Stiamo verificando i tuoi dati",
+      "reviewBody": "Di solito servono pochi minuti, a volte un giorno. Continua a vendere. Ti avviseremo quando i pagamenti saranno attivi.",
+      "done": "Fatto",
+      "ownerTitle": "Solo il titolare del brand può aggiungere una banca",
+      "ownerBody": "I pagamenti vanno sulla banca del titolare, quindi li configura {{owner}}. Le vendite continuano e il denaro resta al sicuro finché non viene aggiunta una banca.",
+      "loading": "Recupero dei dati di pagamento…",
+      "loadError": "Impossibile caricare i dati di pagamento. Controlla la connessione e riprova.",
+      "close": "Chiudi",
+      "titlePlain": "Ricevi pagamenti",
+      "change": "Cambia",
+      "countryTitle": "Dove vuoi ricevere i fondi?",
+      "countryBody": "Scegli il paese del tuo conto bancario. Prezzi e pagamenti usano la sua valuta.",
+      "continue": "Continua",
+      "back": "Indietro",
+      "termsRow": "Accetto i Termini per organizzatori di Mingla",
+      "termsAccepted": "Hai accettato i Termini per gli organizzatori",
+      "readTerms": "Leggi i termini",
+      "termsHint": "Spunta i Termini per organizzatori per continuare.",
+      "secureBody": "Nella schermata successiva aggiungerai documento d'identità e dati bancari. Tienili pronti.",
+      "secureCta": "Continua alla configurazione sicura",
+      "retry": "Riprova",
+      "ownerFallback": "il proprietario"
     }
   },
   "doorMode": {

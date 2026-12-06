@@ -1,6 +1,10 @@
 import { calendarDayWindowsForOrder } from "./calendarOrderDays";
 import { CalendarService, type ConsumerRsvpRow } from "./calendarService";
 import { supabase } from "./supabase";
+import {
+  parseBookedExperienceStops,
+  type BookedExperienceStops,
+} from "@mingla/offering-rendering/experienceBookedStops";
 import type {
   PurchaseOrderSource,
   PurchaseRsvpSource,
@@ -77,6 +81,12 @@ export interface PurchaseOrderRecord extends PurchaseOrderSource {
   ticketStates: PurchaseTicketState[];
   sentByFirstName: string | null;
   lineItems: PurchaseLineItem[];
+  /**
+   * issue #3281 3e — the order whose stops this ticket screen reads
+   * (pg_my_experience_stops): the order itself, or a received ticket's order
+   * (Q4: the holder sees the meeting point). null → not known.
+   */
+  stopsOrderId?: string | null;
 }
 
 interface RawOrder {
@@ -365,6 +375,7 @@ export async function fetchMyOrders(
         ticketStates,
         sentByFirstName: null,
         lineItems,
+        stopsOrderId: order.id,
       };
       return { ...normalized, raw: normalized };
     });
@@ -373,6 +384,8 @@ export async function fetchMyOrders(
 
 interface RawHeldTicket {
   id: string;
+  /** issue #3281 3e — the order this received ticket belongs to. */
+  order_id: string | null;
   ticket_type_id: string;
   event_id: string;
   qr_code: string;
@@ -396,7 +409,7 @@ export async function fetchMyHeldTickets(
     .from("tickets")
     .select(
       `
-      id, ticket_type_id, event_id, qr_code, status, attendee_name,
+      id, order_id, ticket_type_id, event_id, qr_code, status, attendee_name,
       attendee_email, holder_name, holder_sender_first_name, transfer_state,
       created_at,
       ticket_type:ticket_types ( name ),
@@ -496,9 +509,43 @@ export async function fetchMyHeldTickets(
       ticketStates: [state],
       sentByFirstName: row.holder_sender_first_name,
       lineItems: [],
+      stopsOrderId: row.order_id ?? null,
     };
     return [{ ...normalized, raw: normalized }];
   });
+}
+
+/**
+ * issue #3281 3e — the booked view of an experience order's stops: street and
+ * pin for "Show address" / "Share after booking" stops, the meeting point
+ * state for "I'll send it" ones. The buyer or a holder of one of its valid or
+ * used tickets only; anyone else gets `order_not_found`. Throws on any error
+ * (the card shows "Couldn't load your stops. Try again.").
+ */
+export async function fetchMyExperienceStops(
+  orderId: string,
+): Promise<BookedExperienceStops> {
+  const { data, error } = await supabase.rpc("pg_my_experience_stops", {
+    p_order_id: orderId,
+  });
+  if (error) throw error;
+  const parsed = parseBookedExperienceStops(data);
+  if (parsed === null) throw new Error("experience_stops_unreadable");
+  return parsed;
+}
+
+/** issue #3281 3e — the brand's public contact channels (anon-readable view). */
+export async function fetchBrandContactChannels(
+  brandId: string,
+): Promise<{ email: string | null; phone: string | null }> {
+  const { data, error } = await supabase
+    .from("business_public_brands_view")
+    .select("contact_email, contact_phone")
+    .eq("id", brandId)
+    .maybeSingle();
+  if (error) throw error;
+  const row = (data ?? {}) as { contact_email?: string | null; contact_phone?: string | null };
+  return { email: row.contact_email ?? null, phone: row.contact_phone ?? null };
 }
 
 export class TicketTransferError extends Error {

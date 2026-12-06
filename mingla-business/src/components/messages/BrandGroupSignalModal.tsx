@@ -17,6 +17,7 @@ import { color, radius, space } from "../../constants/designSystem";
 import { Button } from "../ui/Button";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { newUuid } from "../../lib/secureId";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const SIGNAL_KINDS = ["question", "account", "bug", "feature", "trust_safety"] as const;
 const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
@@ -98,7 +99,7 @@ export function BrandGroupSignalModal({
       onCreated(id);
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't create the Product signal");
+      setError(describeUserFacingError(cause, { screen: "brand_group_signal", fallback: "Couldn't create the Product signal" }));
     } finally {
       setSaving(false);
     }

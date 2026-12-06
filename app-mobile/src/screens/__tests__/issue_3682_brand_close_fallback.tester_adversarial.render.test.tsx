@@ -192,6 +192,12 @@ jest.mock("../../components/profile/BrandsYouFollowManageSheet", () => ({
 jest.mock("../../hooks/useFriendsReach", () => ({
   useFriendsReach: () => ({ controlsLive: false, state: null }),
 }));
+// #4737 — the screen opens a brand's own links through the in-app browser
+// hook; its real module pulls the offering-rendering barrel past this suite's
+// react-native mock, so it is stubbed like the other screen collaborators.
+jest.mock("../../components/InAppBrowserProvider", () => ({
+  useOpenInMingla: () => ({ open: () => undefined, openDocument: () => undefined }),
+}));
 jest.mock("../../components/profile/BrandFriendsReachFootRow", () => ({
   BrandFriendsReachFootRow: () => null,
   shouldShowBrandFriendsReachRow: () => false,

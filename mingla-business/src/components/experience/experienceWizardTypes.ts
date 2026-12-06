@@ -6,6 +6,11 @@
  * (avoids a circular import).
  */
 
+import {
+  DEFAULT_STOP_ADDRESS_VISIBILITY,
+  type StopAddressVisibility,
+} from "@mingla/offering-rendering/experienceStopAddress";
+
 export type ExperienceLocationMode = "single" | "per_stop";
 export type ExperiencePricingMode = "whole" | "per_stop";
 
@@ -89,6 +94,13 @@ export interface ExperienceStopDraft {
    * Null when unset; first stop is typically 0.
    */
   startOffsetMinutes?: number | null;
+  /**
+   * issue #3281 3d — who sees this stop's street: "public" (Show address),
+   * "after_booking" (Share after booking, the default) or "host_sends" (I'll
+   * send it). Optional so a draft from an older build keeps the stored value:
+   * absent is never sent, and the server keeps what it has.
+   */
+  addressVisibility?: StopAddressVisibility;
   /** Per-stop price major-unit string (used only in per_stop pricing mode). */
   priceMajor: string;
   /**
@@ -122,11 +134,29 @@ export const emptyStop = (): ExperienceStopDraft => ({
   imageUrls: [],
   startTime: null,
   startOffsetMinutes: null,
+  // issue #3281 3d — every new stop starts as "Share after booking".
+  addressVisibility: DEFAULT_STOP_ADDRESS_VISIBILITY,
   // #3645 — starts EMPTY (the field shows "0.00" as a placeholder). An empty
   // per-stop price means that stop is free, exactly like typing 0.
   priceMajor: "",
   description: "",
 });
+
+/**
+ * issue #3281 3d — the `address_visibility` key of stop `index` in the create /
+ * publish / live-edit payload. Single location mode: every stop takes Stop 1's
+ * choice. A stop with no choice (a draft from an older build) sends no key, so
+ * the server keeps the stored value.
+ */
+export const stopAddressVisibilityPayload = (
+  stops: readonly Pick<ExperienceStopDraft, "addressVisibility">[],
+  index: number,
+  locationMode: ExperienceLocationMode,
+): { address_visibility?: StopAddressVisibility } => {
+  const source = locationMode === "single" ? stops[0] : stops[index];
+  const value = source?.addressVisibility;
+  return value === undefined ? {} : { address_visibility: value };
+};
 
 /** Start Here / Then / End With label, derived from position + count (mirrors CuratedStop). */
 export const labelForIndex = (i: number, n: number): string => {
@@ -302,6 +332,39 @@ export const PRICE_NAME_REQUIRED_COPY = "Give this price a name guests will reco
 
 export function priceOptionNameIssue(opt: Pick<ExperiencePriceOptionDraft, "name">): string | null {
   return opt.name.trim().length === 0 ? PRICE_NAME_REQUIRED_COPY : null;
+}
+
+/**
+ * issue #3281 — the Pricing step shows the price rows (and their Name fields)
+ * only for a paid one-price experience. A free one, or one priced per stop,
+ * hides them, so the host cannot name a price there.
+ */
+export const priceOptionRowsShown = (
+  pricingMode: "whole" | "per_stop",
+  isFree: boolean,
+): boolean => pricingMode === "whole" && !isFree;
+
+/**
+ * issue #3281 — the name a price is saved with when its row is not on screen
+ * and it was never named (the server refuses a blank name).
+ */
+export const UNSHOWN_PRICE_DEFAULT_NAME = "Standard";
+
+/**
+ * issue #3281 — the price options as they are checked and saved. While the
+ * rows are hidden, a blank name becomes UNSHOWN_PRICE_DEFAULT_NAME, so a free
+ * one-price experience can continue and saves a name the server accepts. With
+ * the rows shown, names are exactly as typed (the host names every price).
+ */
+export function priceOptionsAsSaved(
+  options: readonly ExperiencePriceOptionDraft[],
+  pricingMode: "whole" | "per_stop",
+  isFree: boolean,
+): ExperiencePriceOptionDraft[] {
+  if (priceOptionRowsShown(pricingMode, isFree)) return [...options];
+  return options.map((opt) =>
+    opt.name.trim().length === 0 ? { ...opt, name: UNSHOWN_PRICE_DEFAULT_NAME } : opt,
+  );
 }
 
 /** A price option is valid for Continue (named; paid or free amount; unit fields coherent). */

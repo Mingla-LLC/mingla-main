@@ -38,6 +38,7 @@ import { clearDraftServerCurrencies } from "./draftServerCurrency";
 import { clearAllPricesClearedNotes } from "./draftPricesClearedNote";
 import { clearBrandGroupImageCaches } from "./brandGroupImageCache";
 import { runSignOutCleanups } from "./signOutCleanups";
+import { clearStayOfferingDraftsFromDevice } from "./clearStayOfferingDrafts";
 
 export const clearAllStores = (): void => {
   useCurrentBrandStore.getState().reset();
@@ -70,5 +71,10 @@ export const clearAllStores = (): void => {
   // a shared phone must never show the previous account's media.
   void clearBrandGroupImageCaches().catch((error: unknown) => {
     console.warn("[clearAllStores] Brand-group image cache clear failed", error);
+  });
+  // #4718 — unsaved Room and Place drafts are per account, and are on disk
+  // even when this session never opened Stay.
+  void clearStayOfferingDraftsFromDevice().catch((error: unknown) => {
+    console.warn("[clearAllStores] Stay draft clear failed", error);
   });
 };

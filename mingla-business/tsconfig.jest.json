@@ -1,0 +1,14 @@
+{
+  // Main red on 2 Dec 2026 (toward #4691, PR #4714): every ts-jest worker in the
+  // business CI batch lane loaded the WHOLE app program from tsconfig.json's
+  // `include` (every .ts/.tsx in mingla-business) to type-check one test file.
+  // That cost ~3.9 GB per file and crossed Node's 4 GB heap once #4719 grew the
+  // app ("JavaScript heap out of memory", exit 134). Same compiler options;
+  // no pre-loaded files: ts-jest still type-checks each test and everything it
+  // imports (files join the program on demand), at ~0.4-0.8 GB.
+  // Pinned by src/__tests__/jestTsconfigScope.mainRed4714.test.ts.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "jsx": "react-jsx" },
+  "include": [],
+  "files": []
+}

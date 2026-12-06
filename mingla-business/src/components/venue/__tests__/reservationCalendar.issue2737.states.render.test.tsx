@@ -71,7 +71,7 @@ jest.mock("../ReservationDetailSheet", () => ({
 jest.mock("../ReservationCard", () => ({
   ReservationCard: ({ reservation, tableDisplay, onPress, entryRef, testID }: {
     reservation: Reservation;
-    tableDisplay: string | null;
+    tableDisplay: { text: string; a11y: string } | null;
     onPress: (reservation: Reservation) => void;
     entryRef?: (node: { focus?: () => void } | null) => void;
     testID?: string;
@@ -85,7 +85,7 @@ jest.mock("../ReservationCard", () => ({
     return ReactRuntime.createElement(
       NativePressable,
       { testID: testID ?? `reservation-card-${reservation.id}`, onPress: () => onPress(reservation) },
-      ReactRuntime.createElement(NativeText, null, `${reservation.guestName ?? "Guest"} ${tableDisplay ?? ""}`),
+      ReactRuntime.createElement(NativeText, null, `${reservation.guestName ?? "Guest"} ${tableDisplay?.text ?? ""}`),
     );
   },
 }));

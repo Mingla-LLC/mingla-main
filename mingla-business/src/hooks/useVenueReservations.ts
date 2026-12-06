@@ -36,6 +36,7 @@ interface ReservationRow {
   venue_id: string;
   place_pool_id: string | null;
   table_id: string | null;
+  joined_table_ids: string[] | null;
   reserved_for: string;
   party_size: number;
   status: Reservation["status"];
@@ -55,7 +56,7 @@ interface ReservationRow {
 }
 
 const RESERVATION_COLUMNS =
-  "id, brand_id, venue_id, place_pool_id, table_id, reserved_for, party_size, status, source, created_via, guest_name, guest_phone_e164, guest_email, consumer_user_id, occasion, guest_notes, tags, fee_cents, fee_currency, payment_status, created_at";
+  "id, brand_id, venue_id, place_pool_id, table_id, joined_table_ids, reserved_for, party_size, status, source, created_via, guest_name, guest_phone_e164, guest_email, consumer_user_id, occasion, guest_notes, tags, fee_cents, fee_currency, payment_status, created_at";
 
 const mapRow = (row: ReservationRow): Reservation => ({
   id: row.id,
@@ -63,6 +64,7 @@ const mapRow = (row: ReservationRow): Reservation => ({
   venueId: row.venue_id,
   placePoolId: row.place_pool_id,
   tableId: row.table_id,
+  joinedTableIds: row.joined_table_ids ?? [],
   reservedFor: row.reserved_for,
   partySize: row.party_size,
   status: row.status,

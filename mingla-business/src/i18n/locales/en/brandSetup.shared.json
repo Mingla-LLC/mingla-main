@@ -12,6 +12,12 @@
     "common": {
       "offline": "You're offline. Your answers are saved.",
       "serverError": "We couldn't save that. Try again."
+    },
+    "f2": {
+      "search": "Search bank countries",
+      "suggested": "Suggested",
+      "noMatch": "No bank country matches '{{query}}'.",
+      "cantPayOut": "Mingla can't pay out there yet"
     }
   }
 }

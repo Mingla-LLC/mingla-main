@@ -120,6 +120,13 @@ export interface ResolveOfferingCtaInput {
    */
   buyVerb?: string;
   freeVerb?: string;
+  /**
+   * issue #3281 — experiences price from their lowest PAID option (the rule of
+   * experiencePriceLabel): a free option beside paid ones (Kids 0 beside Adult)
+   * never makes the bar read "From Free"; it reads "From {lowest paid}".
+   * Events omit it and keep "From Free" (#4420).
+   */
+  paidFloor?: boolean;
 }
 
 const formatPrice = (
@@ -167,7 +174,8 @@ const formatPrice = (
 export const resolveOfferingCta = (
   input: ResolveOfferingCtaInput,
 ): CtaState => {
-  const { variant, bookable, tickets, currency, buyVerb, freeVerb } = input;
+  const { variant, bookable, tickets, currency, buyVerb, freeVerb, paidFloor } =
+    input;
 
   if (!bookable) {
     return {
@@ -275,7 +283,11 @@ export const resolveOfferingCta = (
   // (one tier, or several tiers at the same price) shows the bare price.
   const distinctPaid = new Set(paidPrices).size;
   const lowest = lowestPriceString(considered, currency);
-  const priceText = anyFree
+  const priceText = paidFloor === true
+    ? (anyFree || distinctPaid > 1) && lowest !== null
+      ? `From ${lowest}`
+      : (lowest ?? paidPrices[0] ?? "")
+    : anyFree
     ? "From Free"
     : distinctPaid > 1 && lowest !== null
       ? `From ${lowest}`

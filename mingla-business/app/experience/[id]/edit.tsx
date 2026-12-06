@@ -47,6 +47,7 @@ import {
   type ExperiencePriceOptionDraft,
   type ExperienceStopDraft,
 } from "../../../src/components/experience/experienceWizardTypes";
+import { adoptDraftPlaceholderOption } from "../../../src/components/experience/experienceDraftPlaceholder";
 // issue #2101 [named-buyer checkout] — the owner-only "Eligible buyers" card.
 // LAZY (ORCH-1083 boot budget): the card is mounted by THREE separate lazy
 // route chunks (Event, Trip and Experience management), so a static import
@@ -70,6 +71,10 @@ import {
 } from "../../../src/hooks/useExperienceDetail";
 import { experienceKeys } from "../../../src/hooks/useExperiencesByBrand";
 import { markJustPublished } from "../../../src/utils/justPublishedSignal";
+import {
+  seedDateTimeInZone,
+  whenDraftSeedsSchedule,
+} from "../../../src/utils/experienceWhenSeedSource";
 import { useExperienceSoldCount } from "../../../src/hooks/useExperienceSoldCount";
 // issue #3827 — whether buyers are emailed about a live edit, and the words.
 import { useEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
@@ -86,23 +91,6 @@ import type {
 function centsToMajor(cents: number | null): string {
   if (cents === null || !Number.isFinite(cents)) return "0.00";
   return (cents / 100).toFixed(2);
-}
-
-function isoToLocalDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function isoToLocalTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "00:00";
-  const h = String(d.getHours()).padStart(2, "0");
-  const min = String(d.getMinutes()).padStart(2, "0");
-  return `${h}:${min}`;
 }
 
 /** Map a loaded ExperienceDetail back into the wizard's edit-mode seed. */
@@ -122,6 +110,10 @@ function detailToInitialDraft(
     imageUrls: s.imageUrls,
     startTime: s.startTime,
     startOffsetMinutes: s.startOffsetMinutes ?? null,
+    // issue #3281 3d — the stored choice round-trips through a live edit.
+    ...(s.addressVisibility !== undefined
+      ? { addressVisibility: s.addressVisibility }
+      : {}),
     priceMajor: centsToMajor(s.priceCents),
     description: s.description,
   }));
@@ -130,12 +122,14 @@ function detailToInitialDraft(
   // (theme.experience_meta.when_draft) so a DRAFT round-trips its date/time;
   // drafts have NO materialised event_dates, so the old dates-only path showed
   // a blank When. Fall back to event_dates for published rows (or pre-migration
-  // drafts that have no when_draft).
+  // drafts that have no when_draft). Issue #3281: a published row owns its
+  // schedule shape, so a when_draft whose mode disagrees with the row is stale
+  // and the row seeds instead (an open-daily experience opened as "Single").
   const wd = exp.whenDraft;
   const masterDate = exp.dates.find((d) => d.isMaster) ?? exp.dates[0] ?? null;
   let when: ExperienceWizardInitialDraft["when"];
 
-  if (wd !== null && (wd.when !== null || wd.multiDates !== null || wd.recurrenceRule !== null)) {
+  if (wd !== null && whenDraftSeedsSchedule(exp)) {
     // Hydrate from the saved raw When.
     if (wd.whenMode === "multi_date") {
       const multiDates: MultiDateEntry[] = (wd.multiDates ?? []).map((d, i) => ({
@@ -174,9 +168,9 @@ function detailToInitialDraft(
   } else if (exp.whenMode === "multi_date") {
     const multiDates: MultiDateEntry[] = exp.dates.map((d) => ({
       id: d.id,
-      date: isoToLocalDate(d.startAt),
-      startTime: isoToLocalTime(d.startAt),
-      endTime: isoToLocalTime(d.endAt),
+      date: seedDateTimeInZone(d.startAt, exp.timezone).date,
+      startTime: seedDateTimeInZone(d.startAt, exp.timezone).time,
+      endTime: seedDateTimeInZone(d.endAt, exp.timezone).time,
       overrides: {
         title: null,
         description: null,
@@ -197,9 +191,9 @@ function detailToInitialDraft(
   } else {
     when = {
       whenMode: exp.whenMode === "recurring" ? "recurring" : "single",
-      date: masterDate !== null ? isoToLocalDate(masterDate.startAt) : null,
-      doorsOpen: masterDate !== null ? isoToLocalTime(masterDate.startAt) : null,
-      endsAt: masterDate !== null ? isoToLocalTime(masterDate.endAt) : null,
+      date: masterDate !== null ? seedDateTimeInZone(masterDate.startAt, exp.timezone).date : null,
+      doorsOpen: masterDate !== null ? seedDateTimeInZone(masterDate.startAt, exp.timezone).time : null,
+      endsAt: masterDate !== null ? seedDateTimeInZone(masterDate.endAt, exp.timezone).time : null,
       timezone: exp.timezone,
       recurrenceRule: exp.recurrenceRule,
       multiDates: null,
@@ -274,7 +268,9 @@ function detailToInitialDraft(
         ? exp.wholePriceCents ?? exp.ticket?.priceCents ?? 0
         : 0,
     ),
-    priceOptions,
+    // issue #3281 — a draft holding only the up-front placeholder price shows
+    // it unnamed, so the host's first price renames that row in place.
+    priceOptions: adoptDraftPlaceholderOption(priceOptions, exp.status === "draft"),
     // #3645 bundle 2C — the host's choice, not the first option's price: a
     // paid draft saved at 0 stays paid (and is asked for a price).
     isFree: exp.isFree ?? exp.ticket?.isFree ?? false,

@@ -43,11 +43,17 @@ export const ensureMessagesEnglish = (): Promise<void> =>
     throw cause;
   });
 
-/** One request per session; a failed load is retried on the next call. */
+/**
+ * One request per session; a failed load is retried on the next call.
+ * #4734: the Host chat kit (message text with links, the chat time format)
+ * loads in the same step and is handed to the panel before it mounts, never
+ * imported statically, so it stays out of the boot bundle and `__common`.
+ */
 const loadGroupChatPanel = (): Promise<GroupChatPanelModule> => {
-  groupChatPanelPromise ??= Promise.all([import("./GroupChatPanel"), ensureMessagesEnglish()])
-    .then(([module]) => {
+  groupChatPanelPromise ??= Promise.all([import("./GroupChatPanel"), ensureMessagesEnglish(), import("../hostChat/kit")])
+    .then(([module, , kit]) => {
       module.setMessagesSupport(threadSupport());
+      module.installGroupChatKit(kit);
       return module;
     })
     .catch((error: unknown) => {

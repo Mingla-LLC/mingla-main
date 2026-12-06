@@ -33,7 +33,7 @@ import {
 import { BLOCK_CATALOG, blockActionLinks, isBlockType, type FieldSpec } from "../contracts/generated/blocks.ts";
 import { BOOKING_THROUGH_ENQUIRY, bookingThroughEnquiryFields, buildClaimEvidence, claimSentence, ENQUIRY_LABEL_FIELDS, offersBooking, unbackedClaims, type ClaimOffering } from "../contracts/generated/claims.ts";
 import { actionHrefProblem, normalizeBrandPhone, type MinglaActionScope } from "../contracts/generated/safety.ts";
-import { ariDesignVariants, designFor, designFontSlots, DESIGNS, isAriDesignKey, isDesignKey, type DesignKey } from "../contracts/generated/designs.ts";
+import { ariDesignVariants, designFor, designFontSlots, DESIGNS, isAriDesignKey, isDesignKey, resolveAriLayout, type DesignKey } from "../contracts/generated/designs.ts";
 import { assertOwnerTokenOverrides, resolveTokens, type OwnerTokenOverrides } from "../contracts/generated/tokens.ts";
 import { nearestPassingShade, readabilityWarnings, warningSentence } from "../contracts/generated/readability.ts";
 import { findCatalogFont } from "../contracts/generated/fontCatalog.ts";
@@ -435,8 +435,10 @@ export function assertAriBookingLock(ctx: AriActionContext, blocks: readonly Any
   if (enquiry.length) refuse(BOOKING_THROUGH_ENQUIRY, { problems: enquiry.slice(0, 20) });
 }
 
-export async function assertBlocks(ctx: AriActionContext, blocks: unknown, design: DesignKey, path: string, ownerTexts: readonly string[]): Promise<AnyDoc[]> {
-  if (!Array.isArray(blocks) || blocks.length > MAX_BLOCKS_PER_PAGE) refuse("VALIDATION_FAILED", { problems: [`${path} must be a list of at most ${MAX_BLOCKS_PER_PAGE} blocks`] });
+export async function assertBlocks(ctx: AriActionContext, rawBlocks: unknown, design: DesignKey, path: string, ownerTexts: readonly string[]): Promise<AnyDoc[]> {
+  if (!Array.isArray(rawBlocks) || rawBlocks.length > MAX_BLOCKS_PER_PAGE) refuse("VALIDATION_FAILED", { problems: [`${path} must be a list of at most ${MAX_BLOCKS_PER_PAGE} blocks`] });
+  // #4607 rework 1 — Ari's declared generic menu and gallery layouts land on this design's own (resolveAriLayout, one owner).
+  const blocks = ariBlocksOnDesign(rawBlocks, design);
   const problems = blocks.flatMap((block, index) => ariBlockProblems(block, design, `${path}[${index}]`));
   if (problems.length) refuse("VALIDATION_FAILED", { problems: problems.slice(0, 20) });
   const typed = blocks as AnyDoc[];
@@ -456,6 +458,16 @@ export async function assertBlocks(ctx: AriActionContext, blocks: unknown, desig
   if (typed.flatMap(blockOfferingIds).some((id) => !known.has(id.toLowerCase()))) refuse("OFFERING_NOT_FOUND");
   assertBacked(ctx, typed.flatMap(blockTexts), ownerTexts);
   return typed.map(ariBlockToStudio);
+}
+
+/** #4607 rework 1 — each block's layout as it lands on the site's design (declared generic names resolved). */
+export function ariBlocksOnDesign(blocks: readonly unknown[], design: DesignKey): unknown[] {
+  return blocks.map((block) => {
+    if (!block || typeof block !== "object" || Array.isArray(block)) return block;
+    const row = block as AnyDoc;
+    const variant = resolveAriLayout(DESIGNS[design], String(row.type ?? ""), row.variant);
+    return variant === row.variant ? row : { ...row, variant };
+  });
 }
 
 async function updatePage(ctx: AriActionContext, page: AnyDoc, data: AnyDoc, req = ctx.scoped): Promise<AnyDoc> {
@@ -711,10 +723,12 @@ export async function runAriDesignerAction(action: string, args: AnyDoc, ctx: Ar
       const type = String(block.blockType);
       const design = siteDesign(await currentSettings(ctx));
       // #4453 — Ari's frozen #3355 tools offer only the layouts they may choose (PR 7's design pass offers the shared ones).
-      if (!isBlockType(type) || !ariDesignVariants(DESIGNS[design], type).includes(String(args.variant))) {
+      // #4607 rework 1 — a declared generic menu or gallery layout lands on this design's own.
+      const asked = String(resolveAriLayout(DESIGNS[design], type, String(args.variant)));
+      if (!isBlockType(type) || !ariDesignVariants(DESIGNS[design], type).includes(asked)) {
         refuse("VARIANT_NOT_IN_DESIGN", { variants: isBlockType(type) ? ariDesignVariants(DESIGNS[design], type) : [] });
       }
-      block.variant = String(args.variant);
+      block.variant = asked;
       const previous = page.revision;
       const updated = await updatePage(ctx, page, { blocks });
       await writeWorkLog(ctx, { part: "variant", decision, cites, tool: "propose_block_variant", target: `page:${paths.get(String(page.id)) ?? ""}#${index}`, revision: String(updated.revision) });

@@ -8,7 +8,7 @@
  * members and Mingla staff (D8) get the "no access" state.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -16,7 +16,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -24,12 +23,13 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { color, materials, radius, scrim, size, space, type } from "../../constants/designSystem";
+import { color, radius, scrim, size, space, type } from "../../constants/designSystem";
 import { useAuth } from "../../context/AuthContext";
 import { brandEnquiryKeys } from "../../hooks/useBrandEnquiries";
 import {
   blockBrandEnquirySender,
   getBrandEnquiryThread,
+  type BrandEnquiryThreadMessage,
   replyToBrandEnquiry,
   reportBrandEnquiry,
   setBrandEnquiryStatus,
@@ -45,10 +45,10 @@ import {
 } from "../../utils/brandEnquiryDisplay";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { KeyValue } from "../ui/KeyValue";
-import { KeyboardAvoidingView } from "../../wrappers/SmartKeyboardAvoidingView";
-import { DONE_BAR_OCCUPIED, ScrollView } from "../../wrappers/SmartScrollView";
-import { liftedBottomSpacer } from "../../wrappers/keyboardClearance";
 import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
+import { useBusinessMediaTranslation } from "../../i18n";
+import type { HostChatMessageFacts, HostChatRow } from "../hostChat/kit";
+import { enquiryChatKit } from "./enquiryChatKit";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
@@ -56,6 +56,7 @@ import { SafeScreen } from "../ui/SafeScreen";
 import { Toast } from "../ui/Toast";
 import { webPrivacyMaxHeight } from "./webViewportPin";
 import { BrandEnquiryStatusPill } from "./BrandEnquiryListSection";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 export const BRAND_ENQUIRY_REPORT_REASONS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "Spam or scam", label: "Spam or scam" },
@@ -65,8 +66,27 @@ export const BRAND_ENQUIRY_REPORT_REASONS: ReadonlyArray<{ key: string; label: s
 
 type Busy = "reply" | "status" | "block" | "report" | null;
 
+/**
+ * #4734 — what the chat kit needs to group an enquiry message. The brand
+ * team's replies sit on the right (the viewer's side); the guest on the left;
+ * a system line ("Marked resolved") is a quiet centred line.
+ */
+export function enquiryMessageFacts(message: BrandEnquiryThreadMessage): HostChatMessageFacts {
+  const fromTeam = message.who === "brand";
+  return {
+    id: message.id,
+    senderKey: message.mine ? "me" : `${message.who}:${message.display}`,
+    createdAt: message.at,
+    mine: fromTeam,
+    kind: message.who === "system" ? "system" : "message",
+  };
+}
+
 export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): React.ReactElement {
   const router = useRouter();
+  const kit = enquiryChatKit();
+  const { HostChatThread, HostChatComposer, HostChatKeyboardFrame, HostChatBubble, HostChatText } = kit;
+  const { t, language } = useBusinessMediaTranslation();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { isWideDesktop } = useResponsiveLayout();
@@ -95,10 +115,11 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   const conversationId = enquiry?.conversation_id ?? null;
 
   const refetchThread = thread.refetch;
+  const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (!conversationId) return;
     const channel = supabase
-      .channel(`brand-enquiry:${enquiryId}`)
+      .channel(`brand-enquiry:${enquiryId}:${channelNonce.current}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
@@ -119,8 +140,16 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   }, [queryClient]);
 
   const fail = useCallback((cause: unknown, fallback: string): void => {
-    setToast({ visible: true, kind: "error", message: cause instanceof Error ? cause.message : fallback });
+    setToast({ visible: true, kind: "error", message: describeUserFacingError(cause, { screen: "brand_enquiry_thread", fallback: fallback }) });
   }, []);
+
+  // #4734 SC-5..7: a link opens in the app, the store or a browser; a failed
+  // open says so and the screen stays.
+  const openLink = useCallback((url: string): void => {
+    void kit.openHostChatLink(url, { push: (path) => router.push(path as never) }).catch(() => {
+      setToast({ visible: true, kind: "error", message: t("chat.link_failed") });
+    });
+  }, [kit, router, t]);
 
   async function send(): Promise<void> {
     const body = composer.trim();
@@ -186,6 +215,34 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   const contextSummary = useMemo(() => brandEnquiryContextSummary(enquiry?.context), [enquiry?.context]);
   const collapsed = Boolean(enquiry?.spam_flag) && !spamRevealed;
   const contactLine = enquiry ? brandEnquiryContactLine(enquiry.guest) : "";
+  const threadMessages = thread.data?.messages;
+  const rows = useMemo(
+    () => (collapsed || !threadMessages ? [] : kit.buildHostChatRows(threadMessages, enquiryMessageFacts, new Date(), language)),
+    [collapsed, kit, language, threadMessages],
+  );
+  const newest = threadMessages && threadMessages.length ? threadMessages[threadMessages.length - 1] : null;
+
+  const renderRow = (row: HostChatRow<BrandEnquiryThreadMessage>): React.ReactElement | null => {
+    if (row.type === "day") return <kit.HostChatDayLabel label={row.label} />;
+    if (row.type === "system") return <kit.HostChatSystemLine text={row.message.body} />;
+    if (row.type !== "message") return null;
+    const message = row.message;
+    const fromTeam = message.who === "brand";
+    const startsGroup = row.position === "solo" || row.position === "first";
+    // The guest's name over their group; a teammate's over theirs; never "You".
+    const name = startsGroup && !message.mine ? message.display : null;
+    return (
+      <HostChatBubble
+        mine={fromTeam}
+        position={row.position}
+        name={name}
+        time={row.showTime ? kit.chatTimeLabel(message.at, new Date(), language) : null}
+        testID={`brand-enquiry-message-${message.id}`}
+      >
+        <HostChatText text={message.body} onOpenLink={openLink} selectable={Platform.OS === "web"} linkLabel={(url) => t("chat.open_link", { url })} />
+      </HostChatBubble>
+    );
+  };
 
   return (
     <SafeScreen
@@ -228,132 +285,116 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
       ) : thread.isError || !thread.data || !enquiry ? (
         <View style={styles.state}>
           <Text style={styles.stateText}>
-            {thread.error instanceof Error ? thread.error.message : "We couldn't open this enquiry."}
+            {describeUserFacingError(thread.error, { screen: "brand_enquiry_thread", fallback: "We couldn't open this enquiry." })}
           </Text>
-          <Button label="Retry" variant="secondary" onPress={() => void thread.refetch()} />
+          <Button label={t("media.retry")} variant="secondary" onPress={() => void thread.refetch()} />
         </View>
       ) : (
         // #4420 kit (messages-enquiry__open, web): desktop is the conversation
         // beside an "Enquiry" summary card; the phone keeps one column.
         <View style={isWideDesktop ? styles.deskBody : styles.fill}>
         <View style={isWideDesktop ? styles.deskMain : styles.fill}>
-          <ScrollView style={styles.messages} contentContainerStyle={styles.messagesContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            <View style={styles.contextCard} testID="brand-enquiry-context">
-              <View style={styles.contextCopy}>
-                <Text style={styles.kicker}>About</Text>
-                <Text style={styles.contextTitle} numberOfLines={2}>
-                  {enquiry.context?.title?.trim() || enquiry.topic_label}
-                </Text>
-                <Text style={styles.contextSummary} numberOfLines={2}>
-                  {[enquiry.context?.title?.trim() ? enquiry.topic_label : null, contextSummary || null].filter(Boolean).join(" · ")}
-                </Text>
-              </View>
-              {contextOpen ? (
-                <Button
-                  label={contextOpen.label}
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => router.push(contextOpen.route as never)}
-                  accessibilityLabel={contextOpen.label}
-                  testID="brand-enquiry-context-open"
-                />
-              ) : null}
-            </View>
-
-            {contactLine ? (
-              <Text style={styles.contactLine} selectable testID="brand-enquiry-contact">{contactLine}</Text>
-            ) : null}
-
-            {enquiry.reported ? (
-              <View style={styles.note}><Text style={styles.noteText}>Reported to Mingla. The Mingla team can read this conversation while the report is open.</Text></View>
-            ) : null}
-
-            {collapsed ? (
-              <View style={styles.spamCard} testID="brand-enquiry-spam-collapsed">
-                <View style={styles.contextCopy}>
-                  <Text style={styles.contextTitle}>Possible spam</Text>
-                  <Text style={styles.contextSummary}>Mingla's checks flagged this message. It's hidden until you choose to read it.</Text>
-                </View>
-                <Button label="Show" variant="secondary" size="sm" onPress={() => setSpamRevealed(true)} accessibilityLabel="Show possible spam" testID="brand-enquiry-spam-show" />
-              </View>
-            ) : (
-              thread.data.messages.map((message) => {
-                const fromTeam = message.who === "brand";
-                return (
-                  <View key={message.id} style={[styles.messageWrap, fromTeam ? styles.messageWrapMine : styles.messageWrapOther]}>
-                    <Text style={styles.sender}>{message.mine ? "You" : message.display}</Text>
-                    <View style={[styles.bubble, fromTeam ? styles.bubbleMine : styles.bubbleOther]}>
-                      <Text style={[styles.messageText, fromTeam && styles.messageTextMine]}>{message.body}</Text>
-                      <Text style={[styles.time, fromTeam && styles.timeMine]}>{new Date(message.at).toLocaleString()}</Text>
-                    </View>
+          {/* #4734: the one Host chat list (inverted: the newest message sits
+              on the composer, so the keyboard can never hide it) and the one
+              keyboard frame round list and composer together. */}
+          <HostChatKeyboardFrame>
+            <HostChatThread
+              rows={rows}
+              renderRow={renderRow}
+              status="ready"
+              loadingLabel={t("chat.loading_enquiry")}
+              retryLabel={t("media.retry")}
+              newMessageLabel={t("chat.new_message")}
+              loadEarlierLabel={t("chat.load_earlier")}
+              onRetry={() => void thread.refetch()}
+              newestMessageId={newest?.id ?? null}
+              newestIsMine={newest?.mine ?? false}
+              testID="brand-enquiry-message-list"
+              empty={collapsed ? (
+                <View style={styles.spamCard} testID="brand-enquiry-spam-collapsed">
+                  <View style={styles.contextCopy}>
+                    <Text style={styles.contextTitle}>Possible spam</Text>
+                    <Text style={styles.contextSummary}>{"Mingla's checks flagged this message. It's hidden until you choose to read it."}</Text>
                   </View>
-                );
-              })
-            )}
-
-            <View style={styles.actionRow}>
-              <Button
-                label={enquiry.status === "resolved" ? "Reopen" : "Mark resolved"}
-                variant="secondary"
-                size="sm"
-                loading={busy === "status"}
-                disabled={busy !== null}
-                onPress={() => void toggleResolved()}
-                testID="brand-enquiry-toggle-resolved"
-              />
-              <Button label="Block sender" variant="secondary" size="sm" disabled={busy !== null} onPress={() => setBlockOpen(true)} testID="brand-enquiry-block" />
-              <Button
-                label={enquiry.reported ? "Reported" : "Report"}
-                variant="secondary"
-                size="sm"
-                disabled={busy !== null || enquiry.reported}
-                onPress={() => setReportOpen(true)}
-                testID="brand-enquiry-report"
-              />
-            </View>
-          </ScrollView>
-
-          {collapsed ? null : (
-            <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={DONE_BAR_OCCUPIED}>
-              <View
-                style={[
-                  styles.composer,
-                  { paddingBottom: liftedBottomSpacer(keyboardHeight > 0, Math.max(insets.bottom, space[2])) },
-                ]}
-              >
-                {/* #4420 round 3 (6, 24): floating composer, icon-only send. */}
-                <View style={styles.composerLine}>
-                  <TextInput
-                    value={composer}
-                    onChangeText={setComposer}
-                    placeholder={`Reply as ${enquiry.brand_name}`}
-                    placeholderTextColor={color.text3}
-                    style={styles.input}
-                    multiline
-                    maxLength={2000}
-                    editable={busy !== "reply"}
-                    accessibilityLabel={`Reply as ${enquiry.brand_name}`}
-                    testID="brand-enquiry-composer"
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Send"
-                    accessibilityState={{ disabled: !composer.trim() || busy !== null, busy: busy === "reply" }}
-                    disabled={!composer.trim() || busy !== null}
-                    onPress={() => void send()}
-                    style={[styles.send, (!composer.trim() || busy !== null) && styles.sendIdle]}
-                    testID="brand-enquiry-send"
-                  >
-                    {busy === "reply" ? (
-                      <ActivityIndicator size="small" color={color.ink} />
-                    ) : (
-                      <Icon name="send" size={20} color={composer.trim() && busy === null ? color.ink : color.text4} />
-                    )}
-                  </Pressable>
+                  <Button label="Show" variant="secondary" size="sm" onPress={() => setSpamRevealed(true)} accessibilityLabel="Show possible spam" testID="brand-enquiry-spam-show" />
                 </View>
-              </View>
-            </KeyboardAvoidingView>
-          )}
+              ) : undefined}
+              listTop={(
+                <View style={styles.listTop}>
+                  <View style={styles.contextCard} testID="brand-enquiry-context">
+                    <View style={styles.contextCopy}>
+                      <Text style={styles.kicker}>About</Text>
+                      <Text style={styles.contextTitle} numberOfLines={2}>
+                        {enquiry.context?.title?.trim() || enquiry.topic_label}
+                      </Text>
+                      <Text style={styles.contextSummary} numberOfLines={2}>
+                        {[enquiry.context?.title?.trim() ? enquiry.topic_label : null, contextSummary || null].filter(Boolean).join(" · ")}
+                      </Text>
+                    </View>
+                    {contextOpen ? (
+                      <Button
+                        label={contextOpen.label}
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => router.push(contextOpen.route as never)}
+                        accessibilityLabel={contextOpen.label}
+                        testID="brand-enquiry-context-open"
+                      />
+                    ) : null}
+                  </View>
+
+                  {contactLine ? (
+                    <Text style={styles.contactLine} selectable testID="brand-enquiry-contact">{contactLine}</Text>
+                  ) : null}
+
+                  {enquiry.reported ? (
+                    <View style={styles.note}><Text style={styles.noteText}>Reported to Mingla. The Mingla team can read this conversation while the report is open.</Text></View>
+                  ) : null}
+                </View>
+              )}
+              listBottom={(
+                <View style={styles.actionRow}>
+                  <Button
+                    label={enquiry.status === "resolved" ? "Reopen" : "Mark resolved"}
+                    variant="secondary"
+                    size="sm"
+                    loading={busy === "status"}
+                    disabled={busy !== null}
+                    onPress={() => void toggleResolved()}
+                    testID="brand-enquiry-toggle-resolved"
+                  />
+                  <Button label="Block sender" variant="secondary" size="sm" disabled={busy !== null} onPress={() => setBlockOpen(true)} testID="brand-enquiry-block" />
+                  <Button
+                    label={enquiry.reported ? "Reported" : "Report"}
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy !== null || enquiry.reported}
+                    onPress={() => setReportOpen(true)}
+                    testID="brand-enquiry-report"
+                  />
+                </View>
+              )}
+            />
+
+            {collapsed ? null : (
+              <HostChatComposer
+                value={composer}
+                onChangeText={setComposer}
+                placeholder={`Reply as ${enquiry.brand_name}`}
+                accessibilityLabel={`Reply as ${enquiry.brand_name}`}
+                sendLabel="Send"
+                canSend={composer.trim().length > 0 && busy === null}
+                sending={busy === "reply"}
+                onSend={() => void send()}
+                editable={busy !== "reply"}
+                maxLength={2000}
+                keyboardHeight={keyboardHeight}
+                bottomInset={insets.bottom}
+                testID="brand-enquiry-composer"
+                sendTestID="brand-enquiry-send"
+              />
+            )}
+          </HostChatKeyboardFrame>
         </View>
         {isWideDesktop ? (
           <View style={styles.deskAside} testID="brand-enquiry-summary">
@@ -428,7 +469,6 @@ const styles = StyleSheet.create({
   subtitle: { color: color.text3, fontSize: 12, marginTop: 2 },
   state: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[4], padding: space[6] },
   stateText: { color: color.text2, textAlign: "center", lineHeight: 20 },
-  messages: { flex: 1 },
   fill: { flex: 1, minHeight: 0 },
   deskBody: { flex: 1, minHeight: 0, flexDirection: "row", gap: size.gutter, paddingRight: space[4], paddingBottom: space[4] },
   deskMain: { flex: 1, minWidth: 0, minHeight: 0 },
@@ -444,7 +484,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.fill.inset,
   },
   asideTitle: { ...type.h2, color: color.text1 },
-  messagesContent: { padding: space[4], gap: space[4], paddingBottom: space[7] },
+  listTop: { gap: space[4], paddingBottom: space[4] },
   contextCard: { flexDirection: "row", alignItems: "center", gap: space[4], padding: space[4], borderRadius: radius.lg, borderWidth: 1, borderColor: color.line, backgroundColor: color.fill.inset },
   spamCard: { flexDirection: "row", alignItems: "center", gap: space[4], padding: space[4], borderRadius: radius.lg, borderWidth: 1, borderStyle: "dashed", borderColor: color.warning, backgroundColor: color.warningTint },
   contextCopy: { flex: 1, minWidth: 0, gap: 2 },
@@ -454,23 +494,7 @@ const styles = StyleSheet.create({
   contactLine: { color: color.text2, fontSize: 13 },
   note: { padding: space[2], borderRadius: radius.md, backgroundColor: color.fill.tile },
   noteText: { color: color.text2, fontSize: 12 },
-  messageWrap: { maxWidth: "84%", gap: 5 },
-  messageWrapMine: { alignSelf: "flex-end", alignItems: "flex-end" },
-  messageWrapOther: { alignSelf: "flex-start", alignItems: "flex-start" },
-  sender: { color: color.text3, fontSize: 11, fontWeight: "700", marginHorizontal: space[2] },
-  bubble: { borderRadius: radius.lg, padding: space[4], gap: space[2], borderWidth: 1 },
-  bubbleMine: { backgroundColor: color.card3, borderColor: color.lineStrong },
-  bubbleOther: { backgroundColor: color.fill.tile, borderColor: color.lineStrong },
-  messageText: { color: color.text1, fontSize: 15, lineHeight: 21 },
-  messageTextMine: { color: color.text1 },
-  time: { color: color.text3, fontSize: 10 },
-  timeMine: { color: color.text3 },
-  actionRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  composer: { paddingHorizontal: space[4], paddingTop: space[2], gap: space[2] },
-  composerLine: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
-  input: { flex: 1, minHeight: size.btn.phone, maxHeight: 120, paddingHorizontal: space[4], paddingTop: 14, paddingBottom: 14, borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, borderColor: color.lineStrong, backgroundColor: materials.sheet.solidFill, color: color.text1 },
-  send: { width: size.btn.phone, height: size.btn.phone, borderRadius: radius.full, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
-  sendIdle: { backgroundColor: color.card2 },
+  actionRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2], paddingTop: space[4] },
   modalScrim: { flex: 1, alignItems: "center", justifyContent: "center", padding: space[6], backgroundColor: scrim.modal },
   modalCard: { width: "100%", maxWidth: 420, gap: space[2], padding: space[6], borderRadius: radius.lg, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.card },
   modalTitle: { color: color.text1, fontSize: 17, fontWeight: "800" },

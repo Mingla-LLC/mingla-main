@@ -9,6 +9,14 @@
  *
  * FAILS-ON-REVERT: drop the `!isFeatureEnabled("extras")` guard on the read,
  * or render TicketExtrasSection with the flag on -> red.
+ *
+ * issue #3281 S8: a NEW ticket on a published event, flag on, gets no
+ * per-ticket section and sends no `extras`.
+ *
+ * issue #3281 C: on a published event the pointer line became the event's
+ * add-ons with a switch each (TargetAddOnsSwitches, loaded through the
+ * AddOnsEntry chunk), given this ticket's id (null for a new ticket). An event
+ * draft keeps the pointer line.
  */
 
 import React from "react";
@@ -67,6 +75,16 @@ jest.mock("../../ui/ConfirmDialog", () => ({
 }));
 jest.mock("../../ui/Button", () => ({
   Button: (props: Record<string, unknown>) => React.createElement("MockButton", props),
+}));
+// issue #3281 C — the per-ticket switches, at the lazy chunk boundary.
+const mockSwitchProps: Array<Record<string, unknown>> = [];
+jest.mock("../../addOns/AddOnsEntry", () => ({
+  __esModule: true,
+  default: (): null => null,
+  TargetAddOnsSwitches: (props: Record<string, unknown>) => {
+    mockSwitchProps.push(props);
+    return React.createElement("MockTargetAddOnsSwitches", props);
+  },
 }));
 
 // eslint-disable-next-line import/first
@@ -175,7 +193,15 @@ const saveButton = (tree: Tree): HostNode => {
 
 beforeEach(() => {
   rpc.mockClear();
+  mockSwitchProps.length = 0;
 });
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 5; i += 1) {
+    await TestRenderer.act(async () => {
+      await Promise.resolve();
+    });
+  }
+};
 
 describe("#3281 S3 the ticket sheet and the Add-ons editor", () => {
   test("flag off: a saved live ticket reads its add-ons as today", async () => {
@@ -185,13 +211,20 @@ describe("#3281 S3 the ticket sheet and the Add-ons editor", () => {
     expect(byTestId(tree, "ticket-sheet-add-ons-line")).toHaveLength(0);
   });
 
-  test("flag on: no read, a pointer to the editor, and Save sends no add-ons", async () => {
+  test("flag on: no read, this ticket's add-on switches, and Save sends no add-ons", async () => {
     flags.extras = true;
     const onSave = jest.fn<(t: TicketStub) => void>();
     const tree = await mount(onSave);
+    await settle();
     expect(rpc).not.toHaveBeenCalled();
-    expect(byTestId(tree, "ticket-sheet-add-ons-line").length).toBeGreaterThan(0);
-    expect(hasText(tree, "set in Add-ons")).toBe(true);
+    expect(byTestId(tree, "ticket-sheet-add-ons").length).toBeGreaterThan(0);
+    expect(byTestId(tree, "ticket-sheet-add-ons-line")).toHaveLength(0);
+    expect(mockSwitchProps.at(-1)).toMatchObject({
+      eventId: EVENT_ID,
+      offering: "event",
+      ticketTypeId: TICKET_ID,
+      targetName: "General Admission",
+    });
     expect(hasText(tree, "didn't load")).toBe(false);
     await TestRenderer.act(() => {
       (saveButton(tree).props.onPress as () => void)();
@@ -218,13 +251,57 @@ describe("#3281 S3 the ticket sheet and the Add-ons editor", () => {
     expect(onSave.mock.calls[0][0].extras).toEqual(DRAFT_EXTRAS);
   });
 
+  test("issue #3281 S8/C: live edit, new ticket, flag on: the switches get no ticket id and Save sends no add-ons", async () => {
+    flags.extras = true;
+    const onSave = jest.fn<(t: TicketStub) => void>();
+    let tree: Tree | undefined;
+    await TestRenderer.act(() => {
+      tree = TestRenderer.create(
+        <TicketTierEditSheet
+          visible
+          initial={null}
+          newTicketPreset="free-guest-list"
+          nextOrder={1}
+          onClose={() => undefined}
+          onSave={onSave}
+          eventCurrency="USD"
+          eventId={EVENT_ID}
+          liveEdit
+        />,
+      );
+    });
+    const sheet = tree as Tree;
+    await settle();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(byTestId(sheet, "ticket-sheet-add-ons").length).toBeGreaterThan(0);
+    expect(mockSwitchProps.at(-1)).toMatchObject({ eventId: EVENT_ID, ticketTypeId: null });
+    const field = (label: string): HostNode => {
+      const match = sheet.root.findAll(
+        (n) => n.props.accessibilityLabel === label || n.props.placeholder === label,
+      ).find((n) => typeof n.props.onChangeText === "function");
+      expect(match).toBeDefined();
+      return match as HostNode;
+    };
+    await TestRenderer.act(() => {
+      (field("Ticket name").props.onChangeText as (v: string) => void)("Guest list");
+      (field("200").props.onChangeText as (v: string) => void)("50");
+    });
+    await TestRenderer.act(() => {
+      const save = sheet.root.findAllByType("MockButton").find((n) => n.props.label === "Save ticket");
+      expect(save).toBeDefined();
+      ((save as HostNode).props.onPress as () => void)();
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(Object.prototype.hasOwnProperty.call(onSave.mock.calls[0][0], "extras")).toBe(false);
+  });
+
   test("draft, flag on: the Add-ons editor owns them; the sheet shows the pointer, not the section", async () => {
     flags.extras = true;
     const onSave = jest.fn<(t: TicketStub) => void>();
     const tree = await mount(onSave, "draft");
     expect(byTestId(tree, "ticket-sheet-add-ons-line").length).toBeGreaterThan(0);
     expect(hasText(tree, "set in Add-ons")).toBe(true);
-    expect(hasText(tree, "One add-on can come with several tickets")).toBe(false);
+    expect(byTestId(tree, "ticket-sheet-add-ons")).toHaveLength(0);
     expect(hasText(tree, "Friday dinner")).toBe(false);
     await TestRenderer.act(() => {
       (saveButton(tree).props.onPress as () => void)();

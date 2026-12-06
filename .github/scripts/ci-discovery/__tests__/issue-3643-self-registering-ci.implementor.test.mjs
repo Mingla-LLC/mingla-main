@@ -219,7 +219,7 @@ test("the workflow retires only the three authorized lists and seals every fixed
   const live = verifyWorkflowLiteralPolicy();
   // [TEST-MOD-APPROVED #4334] the nine retired map-provider suites (deleted with the provider) left
   // the fixed ORCH-1361/1363/1365 invocations; their Google replacements run in the discovered lane.
-  assert.deepEqual(live.counts, { sql: 4, teamAgentNode: 6, specializedDeno: 47, fixedNodeMjs: 10 });
+  assert.deepEqual(live.counts, { sql: 4, teamAgentNode: 4, specializedDeno: 47, fixedNodeMjs: 10 });
 
   const { source } = findWorkflowByDisplayName();
   const first = live.projection.flatMap((entry) => entry.paths)[0];
@@ -1192,9 +1192,12 @@ test("all five strict-grep classes preserve every sealed member and execute the 
   const bootstrap = loadStrictBootstrap();
   const effective = loadStrictManifest();
   // #3643 Wave 4 registered the workflow-properties regression test in class A.
-  assert.equal(bootstrap.gates.length, 756);
+  // [TEST-MOD-APPROVED #4736] 2026-12-05: #4775 registered the OTA critical-index
+  // floor module (self-test) and its test (plain) as batch:A, +2 sealed gates and
+  // a wired self-test floor of 424, re-sealed in load-manifest.mjs.
+  assert.equal(bootstrap.gates.length, 758);
   assert.equal(bootstrap.expectedStrictGrepMjsFiles, 663);
-  assert.equal(bootstrap.selfTestWiredFloor, 423);
+  assert.equal(bootstrap.selfTestWiredFloor, 424);
   // [TEST-MOD-APPROVED #3643] Each sealed gate remains exact, while additive
   // descriptor-owned gates no longer force a mutable effective-total assertion.
   for (const cls of ["A", "B", "C", "D", "E"]) {

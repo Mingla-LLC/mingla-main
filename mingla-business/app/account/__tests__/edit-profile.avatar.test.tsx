@@ -47,7 +47,8 @@ describe("edit-profile avatar upload contract", () => {
     const serviceText = serviceSource();
 
     expect(text).toContain("err instanceof CreatorAvatarError");
-    expect(text).toContain("showToast(err.message)");
+    // #4677 A — the reader copy goes through the one wording owner.
+    expect(text).toContain("showToast(describeUserFacingError(err, {");
     expect(serviceText).toContain("We couldn't read that photo. Try another.");
     expect(text).not.toContain("fetch(asset.uri)");
     expect(text).not.toContain("response.blob()");

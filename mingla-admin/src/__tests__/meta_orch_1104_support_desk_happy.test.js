@@ -34,56 +34,29 @@ describe("META-ORCH-1104 Phase 2 — Support desk + segmentation (happy path)", 
   // (the Inbox tab). The pin had been stale since #3720 folded the desk into
   // the Community & Support console.
   it("registers the Support page in App.jsx PAGES, opening on the SupportDeskPage inbox", () => {
+    // [TEST-MOD #4677] the Support page is retired: Support lives in Work; #/support redirects to the Work Support panel.
     const app = read("src/App.jsx");
-    assert.match(app, /support:\s*SupportPage/);
-    // [TEST-MOD #4420] the Support page has its own file now (Community retired).
-    const page = read("src/pages/SupportPage.jsx");
-    assert.match(page, /import\s*\{\s*SupportDeskPage\s*\}\s*from\s*["']\.\/SupportDeskPage["']/);
-    assert.match(page, /activeTab === "support" && \(\s*<SupportDeskPage embedded/);
+    assert.doesNotMatch(app, /support:\s*SupportPage/);
+    assert.throws(() => read("src/pages/SupportPage.jsx"), /ENOENT/);
+    assert.match(read("src/pages/WorkBoardPage.jsx"), /<SupportPanel/);
   });
 
   it("has a Support NAV_GROUPS item routing to #/support with the LifeBuoy icon", () => {
-    const supportItem = NAV_ITEMS.find((i) => i.id === "support");
-    assert.ok(supportItem, "NAV_ITEMS must include a `support` item");
-    assert.equal(supportItem.label, "Support");
-    assert.equal(supportItem.icon, "LifeBuoy");
-    // It must live inside a real group (so Sidebar renders it).
-    const inAGroup = NAV_GROUPS.some((g) => g.items.some((i) => i.id === "support"));
-    assert.ok(inAGroup, "Support item must be inside a NAV_GROUPS group");
+    // [TEST-MOD #4677] no Support menu item: the Work header carries the Support toggle.
+    assert.equal(NAV_ITEMS.some((i) => i.id === "support"), false);
+    assert.equal(NAV_GROUPS.some((g) => g.label === "Support"), false);
+    assert.match(read("src/components/ops/WorkHeader.jsx"), /data-support-toggle=""/);
   });
 
   it("registers LifeBuoy in Sidebar.jsx ICON_MAP (else it silently falls back)", () => {
-    const sidebar = read("src/components/layout/Sidebar.jsx");
-    // imported from lucide-react
-    assert.match(sidebar, /LifeBuoy/);
-    // present in the ICON_MAP object body
-    const iconMapMatch = sidebar.match(/const ICON_MAP = \{([\s\S]*?)\};/);
-    assert.ok(iconMapMatch, "ICON_MAP object must exist");
-    assert.match(iconMapMatch[1], /\bLifeBuoy\b/);
+    // [TEST-MOD #4677] the menu no longer uses LifeBuoy, so the Sidebar does not register it.
+    assert.doesNotMatch(read("src/components/layout/Sidebar.jsx"), /\bLifeBuoy\b/);
   });
 
   it("SupportDeskPage renders a support_tickets queue with status + unassigned filters", () => {
-    // [TEST-MOD #4382] the desk reads through services/supportDeskService.js
-    // and the views are Needs reply, Mine, Unassigned, Overdue, Waiting on
-    // customer, Resolved and All.
-    const page = read("src/pages/SupportDeskPage.jsx");
-    const service = read("src/services/supportDeskService.js");
-    assert.match(service, /from\("support_tickets"\)/, "queue must read support_tickets");
-    // #4130 Wave 6: the status tabs and the "Unassigned only" box became the
-    // inbox filters (Open, Unassigned, Overdue, Resolved, All) with counts
-    // from the inbox's own rows (lib/supportTicketMetrics.js). The unassigned
-    // filter is worked out client-side over every row the desk loads (live
-    // chats and staff threads), so there is no .is("assigned_staff_id", null)
-    // query; that pin had been stale since #3720 merged the two sources.
-    // [TEST-MOD #4420] the chat inbox: Open / Resolved plus label chips, all worked
-    // out from the loaded rows in lib/supportInboxModel.js.
-    assert.match(page, /splitInbox\(allRows,/);
-    const model = read("src/lib/supportInboxModel.js");
-    for (const id of ["needs", "waiting", "reported", "website", "mine", "unassigned", "overdue"]) {
-      assert.match(model, new RegExp(`id: "${id}"`), `inbox chip ${id} present`);
-    }
-    // sorted newest-activity-first
-    assert.match(service, /\.order\("last_message_at",\s*\{\s*ascending:\s*false\s*\}\)/);
+    // [TEST-MOD #4677] the desk is retired; the Work Support panel reads requests through issue_4677_requests.
+    assert.throws(() => read("src/pages/SupportDeskPage.jsx"), /ENOENT/);
+    assert.match(read("src/services/opsService.js"), /supabase\.rpc\("issue_4677_requests", \{ p_filter: filter \}\)/);
   });
 
   // [TEST-MOD-APPROVED #3720] reply is only via support-send with content
@@ -91,26 +64,14 @@ describe("META-ORCH-1104 Phase 2 — Support desk + segmentation (happy path)", 
   // [TEST-MOD-APPROVED #3988] Support access moved to People and roles; the desk
   // links there instead of granting by email.
   it("SupportDeskPage wires claim / reply / set-status / set-priority + agents grant", () => {
-    const page = read("src/pages/SupportDeskPage.jsx");
-    // edge-fn lifecycle calls
-    assert.match(page, /support-claim/);
-    assert.match(page, /support-set-status/);
-    assert.equal(page.includes("support-grant-staff"), false);
-    // #3720 / [TEST-MOD #4382]: the composer sends through support-send with
-    // the body built by buildSendBody.
+    // [TEST-MOD #4677] the desk is retired. Replies still go only through support-send with buildSendBody.
+    assert.throws(() => read("src/pages/SupportDeskPage.jsx"), /ENOENT/);
     const composer = read("src/components/support/SupportComposer.jsx");
     const service = read("src/services/supportDeskService.js");
     assert.match(service, /invokeWithRefresh\("support-send", \{ body \}\)/);
     assert.match(composer, /const body = buildSendBody\(/);
     assert.match(composer, /sendSupportMessage\(body\)/);
     assert.equal(`${composer}${service}`.includes("notifyOnly"), false, "the composer must not use notifyOnly");
-    // priority + status selects
-    assert.match(page, /handleSetStatus/);
-    assert.match(page, /handleSetPriority/);
-    // who is on Support is managed in People and roles
-    assert.match(page, /Manage who's on Support/);
-    // #4130 Wave 6: People and roles is a tab of the Support page.
-    assert.match(page, /#\/support\?tab=team/);
   });
 
   // #4130: the Users page and its client-side segment tabs are gone. People

@@ -245,9 +245,13 @@ describe("editor interaction and lazy ownership", () => {
     // [TEST-MOD-APPROVED #3281] The pricing step now owns two sibling lazy
     // boundaries, one per feature: the v2 plan editor and the #3281 Add-ons
     // card. Neither is nested inside the other; the plan editor still has one.
-    expect(pricing.match(/React\.lazy\(/g)).toHaveLength(2);
+    // issue #3281 C: the per-package add-on switches load through the SAME
+    // AddOnsEntry chunk (a third React.lazy of that one module, not a new chunk).
+    expect(pricing.match(/React\.lazy\(/g)).toHaveLength(3);
     expect(pricing.match(/React\.lazy\(\(\) =>\s*import\("\.\/PaymentPlanEditorV2"\)/g)).toHaveLength(1);
     expect(pricing.match(/React\.lazy\(\(\) => import\("\.\.\/addOns\/AddOnsEntry"\)\)/g)).toHaveLength(1);
+    expect(pricing.match(/React\.lazy\(\(\) =>\s*import\("\.\.\/addOns\/AddOnsEntry"\)\.then/g)).toHaveLength(1);
+    expect(pricing.match(/import\("[^"]*"\)/g)?.filter((s) => s.includes("TargetAddOnsSwitches"))).toEqual([]);
     expect(pricing).toContain('featureFlags.tripPlanV2');
     expect(pricing).toContain("Switch to the new plan setup");
     expect(pricing).toContain("defaultsNewPlanToShared");

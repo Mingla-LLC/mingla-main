@@ -50,6 +50,13 @@ const hooksDir = path.join(root, "mingla-business/src/hooks");
 // ── Auth-scoped hook files (relative to mingla-business/src/hooks). Each MUST
 //    fold isAuthReady into its query `enabled`. (SPEC ORCH-1004 Part 1.)
 const AUTH_SCOPED_HOOK_FILES = [
+  // #3281 3e — an experience's "I'll send it" stops (experience_stops through
+  // the brand team's row policy, auth.uid()). Keyed by the user; folds
+  // isAuthReady into enabled.
+  "useMeetingPointStops.ts",
+  // #4691 — the hotel front desk (issue_4691_front_desk_day, auth.uid()
+  // check-in / Stay grant check). Folds isAuthReady into enabled.
+  "useStayFrontDesk.ts",
   // #4490 07 guest list — the Host guest list read (issue_4490 guest list RPCs,
   // auth.uid() venue grant check). Folds isAuthReady into enabled.
   "useVenueGuestList.ts",
@@ -120,6 +127,8 @@ const AUTH_SCOPED_HOOK_FILES = [
   "useTapToPayRelease.ts",
   // #4389 S-11 — biz_native_connect_onboarding, authenticated only. Folds isAuthReady into enabled.
   "useNativeConnectOnboardingRelease.ts",
+  // #4736 rework 4 — asks brand-stripe-onboard (owner-gated) whether the bank country can change.
+  "useBankCountryChangeStatus.ts",
   // #4271 — the brand's own record (brands, via getBrand) when an event detail
   // hands the door a slim brand. Folds isAuthReady into enabled.
   "useTapToPayBrandFacts.ts",

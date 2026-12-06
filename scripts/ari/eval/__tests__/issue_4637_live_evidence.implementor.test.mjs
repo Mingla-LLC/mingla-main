@@ -1,6 +1,6 @@
 // Issue #4637 — a recorded Ari live eval is source-attested, locally
 // governed and appended only after the Improvement Lab accepts it.
-// MINGLA-INVARIANT: I-ARI-LIVE-EVAL-RUNTIME-DIGEST | issue #4637 | Governed Ari evidence stays current only while the transitive local source graph rooted at agent-chat has the exact evaluated digest; unrelated Edge Functions do not invalidate it.
+// MINGLA-INVARIANT: I-ARI-LIVE-EVAL-RUNTIME-DIGEST | issue #4637 | A recorded Ari live eval row carries the digest of the transitive local source graph rooted at agent-chat that it measured; unrelated Edge Functions do not change that digest. Running an eval is a choice (decision on #4734): no check requires the newest row to match today's source.
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,8 +13,6 @@ import { gateRun } from "../gate.mjs";
 import {
   appendLiveEvidence,
   ariRuntimeSourceDigest,
-  ariRuntimeSourcePaths,
-  functionsSourceRevision,
   LIVE_LAB_SCENARIO_KEY,
   recordLiveEvaluation,
 } from "../live-evidence.mjs";
@@ -40,7 +38,7 @@ const EXPECTED_IDENTITY = {
   prompt_version: "v45",
   model_id: "gemini-3.6-flash",
   tool_registry_digest:
-    "60b36458ec8839c9ffae526300139c2543b4de2bd57d6c9193cefdac464cd99c",
+    "6772018291ef92697b13dfc8056193e40151174d7fbb9ee90a6bac60e6b8a42b",
   tool_count: 200,
 };
 
@@ -83,65 +81,6 @@ describe("#4637 runtime identity and release gate", () => {
       assert.equal(verdict.ok, false, field);
       assert.equal(verdict.drops.at(-1).suite, `runtime_identity.${field}`);
     }
-  });
-
-  it("keeps a current passing v2 ledger row for the Ari runtime source", () => {
-    const ledger = JSON.parse(
-      readFileSync(
-        join(ROOT, "docs/contracts/ari-live-eval-runs.json"),
-        "utf8",
-      ),
-    );
-    const baseline = JSON.parse(
-      readFileSync(
-        join(ROOT, "docs/contracts/ari-live-eval-baseline.json"),
-        "utf8",
-      ),
-    );
-    const run = ledger.runs.findLast((entry) => entry.schema_version === 2) ??
-      ledger.runs.findLast((entry) => entry.runtime_identity);
-    assert.ok(run, "a recorded v2 live evaluation is required");
-    assert.equal(ledger.schema_version, 2);
-    assert.equal(run.target, "local");
-    assert.equal(run.loop_enabled, true);
-    assert.equal(run.flow_engine_enabled, true);
-    assert.equal(run.revision.functions_dirty, false);
-    assert.deepEqual(run.runtime_identity, EXPECTED_IDENTITY);
-    assert.deepEqual(
-      run.runtime_keys,
-      [...ISSUE_4637_RUNTIME_KEYS, "ari_pace_legacy_hold"].sort(),
-    );
-    assert.deepEqual(Object.keys(run.scores).sort(), [
-      "answers",
-      "claim_check",
-      "flows",
-      "kunle",
-      "overall",
-      "replay",
-      "route_table",
-    ]);
-    for (const [suite, score] of Object.entries(run.scores)) {
-      assert.equal(Number.isFinite(score), true, `${suite} score is numeric`);
-      assert.ok(score >= 0 && score <= 100, `${suite} score is bounded`);
-    }
-    const verdict = gateRun(baseline, run);
-    assert.equal(verdict.ok, true, JSON.stringify(verdict.drops));
-    assert.match(run.lab_run_id, /^[0-9a-f-]{36}$/);
-    assert.equal(run.lab_status, "passed");
-
-    assert.match(run.revision.sha, /^[0-9a-f]{40}$/);
-    assert.match(functionsSourceRevision(), /^[0-9a-f]{40}$/);
-    assert.match(run.revision.source_digest, /^[0-9a-f]{64}$/);
-    assert.equal(run.revision.source_digest, ariRuntimeSourceDigest());
-    const runtimePaths = ariRuntimeSourcePaths();
-    assert.ok(runtimePaths.includes("supabase/functions/agent-chat/index.ts"));
-    assert.ok(
-      runtimePaths.includes("supabase/functions/_shared/agentGemini.ts"),
-    );
-    assert.ok(!runtimePaths.includes("supabase/functions/_shared/metaCapi.ts"));
-    assert.ok(
-      !runtimePaths.includes("supabase/functions/_shared/venueTabBill.ts"),
-    );
   });
 
   it("hashes the transitive runtime graph but ignores unrelated functions", () => {

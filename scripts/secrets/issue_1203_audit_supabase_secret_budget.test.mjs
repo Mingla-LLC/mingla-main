@@ -19,13 +19,14 @@ const exceptionWindowNow = Date.parse("2026-11-28T12:00:00Z");
 // [TEST-MOD-APPROVED #4276] #4276 [secret count 91 approved by Seth]: GOOGLE_SEEDING_API_KEY is the
 // 91st name and the absolute ceiling is 91; the 92nd-name fixture stays fatal.
 // [TEST-MOD-APPROVED #4334] #4334 [secret count 90 approved by Seth]: the retired map-vendor token is unset, so the real manifest is 90; the 87/91 policy is unchanged and the 91/92 boundary fixtures add synthetic names.
+// [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st name; the real manifest is 91; boundary fixtures prove 91 and 99 pass, 100 fails.
 // [TEST-MOD-APPROVED #1643] Seth decided 2026-11-28 in chat that any count below
 // Supabase's hard limit of 100 is fine: one ceiling of 99, no dated exceptions.
 // The boundary fixtures now prove 90 and 99 pass with no exception, 100 fails,
 // and an expired per-secret expires_at still fails.
 
-test("issue #1203 HP-4: target manifest is names-only, complete, and green at 90", () => {
-  assert.equal(targetNames.length, 90);
+test("issue #1203 HP-4: target manifest is names-only, complete, and green at 91", () => {
+  assert.equal(targetNames.length, 91);
   assert.deepEqual(validateManifest(manifest, exceptionWindowNow), []);
   const result = auditSecretBudget({
     manifest,
@@ -33,8 +34,8 @@ test("issue #1203 HP-4: target manifest is names-only, complete, and green at 90
     nowMs: exceptionWindowNow,
   });
   assert.equal(result.ok, true);
-  assert.equal(result.count, 90);
-  assert.equal(result.freeSlots, 10);
+  assert.equal(result.count, 91);
+  assert.equal(result.freeSlots, 9);
   assert.deepEqual(result.failures, []);
   assert.deepEqual(result.warnings, []);
 });
@@ -64,11 +65,11 @@ function manifestWithCount(count) {
   return { manifest: next, names: next.secrets.map((record) => record.name) };
 }
 
-test("issue #1643: 90 and 99 pass with no exception, 100 fails", () => {
+test("issue #1643: 91 and 99 pass with no exception, 100 fails", () => {
   assert.deepEqual(manifest.exceptions, []);
   assert.equal(manifest.policy.normal_ceiling, 99);
   assert.equal(manifest.policy.absolute_ceiling, 99);
-  for (const count of [90, 99]) {
+  for (const count of [91, 99]) {
     const fixture = manifestWithCount(count);
     assert.equal(fixture.names.length, count);
     const result = auditSecretBudget({
@@ -116,7 +117,7 @@ test("issue #1643: the ceiling is fail-closed below 100 and exceptions stay reti
 });
 
 test("issue #1643: an expired per-secret expires_at still fails", () => {
-  const fixture = manifestWithCount(90);
+  const fixture = manifestWithCount(91);
   const expired = structuredClone(fixture.manifest);
   expired.secrets.push(syntheticRecord("SYNTHETIC_EXPIRED", "2026-11-28T03:40:33Z"));
   const names = expired.secrets.map((record) => record.name);

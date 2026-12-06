@@ -6,3 +6,5 @@
 
 export { BrandEnquiryListSection } from "./BrandEnquiryListSection";
 export { BrandEnquiryThreadScreen } from "./BrandEnquiryThreadScreen";
+// #4734: the enquiry route hands the loaded Host chat kit to the thread.
+export { installEnquiryChatKit } from "./enquiryChatKit";

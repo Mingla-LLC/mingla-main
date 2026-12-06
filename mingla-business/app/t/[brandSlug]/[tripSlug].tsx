@@ -61,6 +61,11 @@ import {
   tripPublicPath,
   tripPublicUrl,
 } from "../../../src/constants/publicUrls";
+import {
+  publicAddOnsPickSlot,
+  type PageAddOnPicks,
+} from "../../../src/components/addOns/publicAddOnsSlot";
+import { withPackageAddOns } from "../../../src/components/trip/tripPackageAddOns";
 // issue #2101 [named-buyer checkout] — the platform-resolved route access
 // adapter. On web it projects the ONE bounded server eligibility state; on
 // native it is a legacy pass-through, so this shared route source compiles to
@@ -454,6 +459,24 @@ const ResolvedTripPage: React.FC<{
 }) => {
   const trip = payload.trip;
   const { isDesktop } = useResponsiveLayout();
+  // issue #3281 — add-ons picked under each chosen package. They ride the
+  // `lines` hand-off to checkout with the package they belong to.
+  const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
+  const tripAddOnsSlot = useMemo(
+    () =>
+      publicAddOnsPickSlot({
+        picks: addOnPicks,
+        onPick: (ticketId, next) =>
+          setAddOnPicks((prev) => {
+            if (prev[ticketId] === next) return prev;
+            const out: Record<string, PageAddOnPicks[string]> = { ...prev };
+            if (next === undefined || next.length === 0) delete out[ticketId];
+            else out[ticketId] = next;
+            return out;
+          }),
+      }),
+    [addOnPicks],
+  );
   const engagementScope = useMemo<OfferingEngagementScope>(
     () => ({
       brandId: payload.brand.id,
@@ -616,7 +639,7 @@ const ResolvedTripPage: React.FC<{
       }
       const linesParam =
         lines !== undefined && lines.length > 0
-          ? { lines: JSON.stringify(lines) }
+          ? { lines: JSON.stringify(withPackageAddOns(lines, addOnPicks)) }
           : {};
       router.push(
         {
@@ -628,6 +651,7 @@ const ResolvedTripPage: React.FC<{
     [
       router,
       trip.id,
+      addOnPicks,
       paymentPlanChoice,
       tripAccess.requiresSignIn,
       tripAccess.blocked,
@@ -646,6 +670,8 @@ const ResolvedTripPage: React.FC<{
     quantities,
     planChoiceByTier,
     onReserve: handleTripReserve,
+    // issue #3281 — the Total counts add-ons picked on the page.
+    addOnPicks,
   });
 
   // ORCH-0875 booking-deadline state banner (route-owned; above the body content).
@@ -877,6 +903,7 @@ const ResolvedTripPage: React.FC<{
         onPaymentPlanChoiceChange={handleSynchronizedPaymentPlanChoice}
         quantities={quantities}
         onChangeQuantity={onChangeQuantity}
+        addOnsSlot={tripAddOnsSlot}
         planChoiceByTier={planChoiceByTier}
         onChangePlanChoice={handleSynchronizedTierPlanChoice}
         onReserve={handleTripReserve}

@@ -32,6 +32,8 @@ export interface VenueHirePaneProps {
   palette: ThemePalette;
   theme: ResolvedTheme;
   onBookingBarChange?: (bar: PublicVenueReservationBar | null) => void;
+  /** #4607 — the space a website's "Reserve this room" named (validated by the route; ignored when this offer does not list it). */
+  preferredSpaceId?: string | null;
 }
 
 export function VenueHirePane(props: VenueHirePaneProps): React.ReactElement {
@@ -89,9 +91,9 @@ export function VenueHirePane(props: VenueHirePaneProps): React.ReactElement {
   );
 }
 
-function HireBody({ brandSlug, venueSlug, offerId, palette, theme, onBookingBarChange }: VenueHirePaneProps & { offerId: string }): React.ReactElement {
+function HireBody({ brandSlug, venueSlug, offerId, palette, theme, onBookingBarChange, preferredSpaceId }: VenueHirePaneProps & { offerId: string }): React.ReactElement {
   const router = useRouter();
-  const selection = useHireSelection({ brandSlug, venueSlug, offeringId: offerId });
+  const selection = useHireSelection({ brandSlug, venueSlug, offeringId: offerId, preferredSpaceId: preferredSpaceId ?? null });
   const offer = selection.offer;
   const ready = selection.problem === null && selection.choice !== null;
   const label = offer?.mode === "instant" ? "Continue to book" : "Continue to request";

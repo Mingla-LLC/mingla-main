@@ -13,12 +13,13 @@
     "next_update": "Next update {{when}}",
     "updated": "Updated {{when}}",
     "online": "Support is online",
+    "online_reply_time": "Usually replies within a few minutes",
     "away": "Support is away. We'll reply when we're back."
   },
   "status": {
     "new": "Waiting on Mingla",
     "open": "Waiting on Mingla",
-    "pending": "Waiting on you",
+    "mingla_replied": "Mingla replied",
     "resolved": "Resolved",
     "closed": "Closed"
   },
@@ -66,7 +67,7 @@
     "retry": "Retry",
     "not_found": "We couldn't find this request. It may belong to another account.",
     "banner_waiting_mingla": "Waiting on Mingla",
-    "banner_waiting_you": "Waiting on you",
+    "banner_mingla_replied": "Mingla replied. Reply if you need anything else.",
     "banner_next_update": "Next update by {{when}}",
     "banner_resolved": "Resolved",
     "banner_resolved_body": "Reply if anything's still wrong. This reopens your request.",
@@ -81,6 +82,8 @@
     "composer_placeholder": "Reply…",
     "send": "Send",
     "attach": "Add screenshots",
+    "not_sent": "Not sent.",
+    "sending": "Sending",
     "not_sent_title": "Message not sent",
     "not_sent_body": "Tap Send to try again.",
     "reopened_marker": "Reopened automatically",
@@ -94,13 +97,18 @@
     "mode_reply": "Reply",
     "mode_note": "Internal note",
     "note_placeholder": "Note for the team…",
-    "you": "You"
+    "you": "You",
+    "new_message": "New message"
   },
   "staff": {
     "staff_chip": "Staff · {{visibility}}",
     "visibility_internal": "Internal",
     "visibility_person": "Person",
     "visibility_brand": "Brand team",
+    "status_open": "Open",
+    "status_pending": "Pending",
+    "status_resolved": "Resolved",
+    "status_closed": "Closed",
     "host_chip": "Host",
     "explorer_chip": "Explorer",
     "images": "{{count}} images"

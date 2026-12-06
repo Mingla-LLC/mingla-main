@@ -29,6 +29,7 @@ interface RenderTreeNode {
 interface RenderTree {
   root: RenderTreeNode;
   unmount: () => void;
+  update: (element: React.ReactElement) => void;
 }
 const TestRenderer = require("react-test-renderer") as {
   create: (element: React.ReactElement) => RenderTree;
@@ -301,8 +302,13 @@ import {
   reserveSheetTitle,
 } from "../../venue/venueReserveCopy";
 import { StayChipRow } from "../StayChipRow";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import { StayInventoryManager } from "../StayInventoryManager";
-import { StaySuiteShell } from "../StaySuiteShell";
+// #4691 — the Stay workspace is retired; its Overview card and Settings form
+// live on as the hotel readiness card and Settings › Stay rules.
+import { StayReadiness } from "../StayReadinessCard";
+import { StayRulesSettings } from "../StayRulesSettings";
 import {
   STAY_CHIP_ROW_MAX_HEIGHT,
   STAY_FIELD_PROXIMITY_MIN_RATIO,
@@ -379,9 +385,14 @@ function renderedText(tree: RenderTree): string {
     .join(" | ");
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   mockIsWideDesktop = false;
   mockSettingsVersion = 3;
+  // #4718 — an editor unmounted mid-edit keeps its draft on the device (that
+  // is the feature); every case here starts on a device with none. The last
+  // case's unmount may still be writing: let it land, then clear.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await AsyncStorage.clear();
 });
 
 // ===========================================================================
@@ -506,12 +517,12 @@ describe("#1532 D2 — GlassCard's gap lands on the node that parents children",
     for (const wide of [false, true]) {
       mockIsWideDesktop = wide;
       const tree = await mount(
-        <StaySuiteShell
-          brandId="b"
-          venueId="v"
-          venueName="Mingla Stay"
-          venueApproved
-        />,
+        <View>
+          <StayReadiness brandId="b" venueId="v" venueApproved onSelect={() => undefined}>
+            {(card) => <View>{card}</View>}
+          </StayReadiness>
+          <StayRulesSettings venueId="v" />
+        </View>,
       );
       for (const node of nodes(tree)) {
         const style = flatten(node.props?.style);
@@ -611,59 +622,8 @@ describe("#1532 D4 — the keyboard cannot reach the Stay manager's chrome", () 
     tree.unmount();
   });
 
-  it("D4-R4 — the module band is NOT a scroller, and shows all stay modules", async () => {
-    mockIsWideDesktop = false;
-    const tree = await mount(
-      <StaySuiteShell
-        brandId="b"
-        venueId="v"
-        venueName="Mingla Stay"
-        venueApproved
-      />,
-    );
-    const band = oneByTestId(tree, "stay-modules-band");
-
-    // Every supported module is REACHABLE AT REST. Settings previously needed
-    // a horizontal scroll with no affordance that more existed. Stays no
-    // longer own menus; resort dining is managed by a restaurant venue.
-    const MODULE_IDS = [
-      "overview",
-      "rooms_places",
-      "availability_pricing",
-      "reservations",
-      "settings",
-    ];
-    for (const id of MODULE_IDS) {
-      expect({ id, count: byTestId(tree, `stay-module-${id}`).length }).toEqual({
-        id,
-        count: 1,
-      });
-    }
-    expect(byTestId(tree, "stay-module-menu")).toHaveLength(0);
-
-    // The band contains NO scroller of any kind — bare or keyboard-aware. A
-    // horizontal scroller here is what accepted the keyboard-height spacer.
-    const inBand = band.findAll(() => true);
-    expect(inBand.length).toBeGreaterThan(MODULE_IDS.length); // vacuity guard
-    const scrollersInBand = inBand.filter(
-      (node) =>
-        node.type === RNScrollView ||
-        node.props?.[KEYBOARD_AWARE_MARKER] === true ||
-        node.props?.horizontal === true,
-    );
-    expect(scrollersInBand.length).toBe(0);
-
-    // It wraps instead, so nothing is off-screen at any width.
-    const row = inBand.find(
-      (node) => flatten(node.props?.style).flexWrap === "wrap",
-    );
-    expect(row).toBeDefined();
-    const rowStyle = flatten((row as RenderTreeNode).props.style);
-    expect(rowStyle.flexDirection).toBe("row");
-    // `alignItems: "flex-start"` is the same anti-inflation rule as the chip row.
-    expect(rowStyle.alignItems).toBe("flex-start");
-    tree.unmount();
-  });
+  // [TEST-MOD-APPROVED #4691] D4-R4 retired with the Stay workspace: hotels use
+  // the venue layout's pill row (VenueModulePillRow), not the Stay module band.
 
   it("D4-R5 — every Stay scroller persists taps while a keyboard is open", async () => {
     mockIsWideDesktop = false;
@@ -879,15 +839,8 @@ describe("#1532 D3 — the editor is a layer, not an inline replace", () => {
 
   it("D3-R6 — a refetch at the SAME version cannot wipe typed Settings", async () => {
     mockIsWideDesktop = false;
-    const tree = await mount(
-      <StaySuiteShell
-        brandId="b"
-        venueId="v"
-        venueName="Mingla Stay"
-        venueApproved
-      />,
-    );
-    await press(tree, "stay-module-settings");
+    // [TEST-MOD-APPROVED #4691] the form now lives in Settings › Stay rules.
+    const tree = await mount(<StayRulesSettings venueId="v" />);
 
     const summaryOf = (): unknown => {
       const found = nodes(tree).filter(
@@ -930,10 +883,9 @@ describe("#1532 D3 — the editor is a layer, not an inline replace", () => {
     // test would also pass if seeding had simply been deleted.
     await TestRenderer.act(async () => {
       mockSettingsVersion = 4;
-      // Re-render by toggling module out and back.
+      // Re-render by leaving the tab and coming back (a fresh mount).
+      tree.update(<StayRulesSettings key="back-again" venueId="v" />);
     });
-    await press(tree, "stay-module-overview");
-    await press(tree, "stay-module-settings");
     expect(summaryOf()).toBe("Server summary");
     tree.unmount();
   });
@@ -1072,8 +1024,7 @@ describe("#1532 M — the reanimated Easing mocks expose what consumers call", (
    */
   const MOCK_FILES = [
     "stay/__tests__/stayInventoryManager.issue1484.formMeasure.render.test.tsx",
-    "stay/__tests__/stayDesktopWidth.issue1484.web.render.test.tsx",
-    "stay/__tests__/staySuiteShell.issue1484.desktopShell.render.test.tsx",
+    // [TEST-MOD-APPROVED #4691] the two Stay workspace shell suites retired with it.
     "stay/__tests__/stayFieldAxis.issue1501.render.test.tsx",
     "stay/__tests__/stayFieldAxis.issue1501.web.render.test.tsx",
     "stay/__tests__/stayFieldCallSites.issue1501.render.test.tsx",

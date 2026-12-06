@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowRight, Calendar, Copy, ExternalLink, FileText, Globe, Lock, Mail, MessageSquare, MoreHorizontal, Phone, Plus } from "lucide-react";
+import { AlertCircle, ArrowRight, Calendar, Copy, ExternalLink, Globe, Lock, Mail, MessageSquare, MoreHorizontal, Phone, Plus } from "lucide-react";
 import { Drawer } from "../ui/Drawer";
-import { SideLink } from "../ui/PanelStack";
 import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../../context/ToastContext";
@@ -67,7 +66,6 @@ import {
 import { buildCrmHash } from "../../lib/crmUrl";
 import { demoUnlink, getRecord, newRequestKey, recordWork, setFollowers, setRecordPeople } from "../../services/crmService";
 import { demoStatusWords, linkSourceWords, schedulerLink } from "../leads/demoLinkModel";
-import { useRecordDraftCount } from "../../hooks/useDrafts";
 
 // What someone typed on a card that could not be sent before the card went
 // away (they left the page). Kept in memory only, by card id, so opening the
@@ -444,7 +442,6 @@ export function RecordPanel({
     () => channelsUsed(current.data?.activity, config?.channels),
     [current.data?.activity, config?.channels],
   );
-  const draftCount = useRecordDraftCount(record?.id || null);
   const locked = !online;
   // #4270 W2: the host card's one server read, shared by To do, On Mingla and
   // Brand and team. Details folds the rest; a deep link to a field opens it.
@@ -1198,18 +1195,6 @@ export function RecordPanel({
             <Badge variant={rule.variant}>{rule.label}</Badge>
             <span className="min-w-0 break-words">{rule.banner.slice(rule.label.length).replace(/^ \u00b7 /, "")}</span>
           </p>
-        )}
-        {draftCount > 0 && (
-          <SideLink
-            side={{ kind: "drafts", id: record.id }}
-            href={`#/drafts?record=${record.id}`}
-            aria-label={`${draftCount} ${draftCount === 1 ? "draft" : "drafts"} waiting for ${record.name}. Review drafts.`}
-            className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-3 text-[13.5px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]"
-          >
-            <FileText aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span>{draftCount} {draftCount === 1 ? "draft" : "drafts"} waiting</span>
-            <ArrowRight aria-hidden="true" className="ml-auto h-4 w-4 shrink-0" />
-          </SideLink>
         )}
         {/* #4571 design v5: the reply nudge and archive state first (RecordHygiene; Merge and Archive come from the ⋯ menu). */}
         <RecordHygiene record={record} pipeline={pipeline} disabled={locked || pending} request={hygieneAsk} inMenu

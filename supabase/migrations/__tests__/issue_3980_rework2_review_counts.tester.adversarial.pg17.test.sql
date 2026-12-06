@@ -1,5 +1,7 @@
 -- Issue #3980 rework 2 -- tester adversarial suite (retest 2), on the fully
--- replayed PG17 schema. The implementor's suite proves that a waiting draft
+-- replayed PG17 schema. [TEST-MOD #4794] the Draft needed list is retired
+-- (choice B-1); the checks below now prove it stays gone and that send cards
+-- never inflate To review. The original description follows, for history. The implementor's suite proves that a waiting draft
 -- clears "Draft needed" and that the badge equals the lists. This suite
 -- attacks the other side: things that look like a draft for the card but are
 -- not, and cards that look like they wait for a person but do not, must
@@ -324,61 +326,47 @@ begin
   perform pg_temp.tw_check('X-SETUP', 'seven send cards wait for a person',
     (select count(*)::text from public.ops_work_cards where title like 'V3980 X%' and status = 'todo' and person_reason = 'send'), '7'); -- #4270: tagged in To do
 
-  -- X-LINK: a waiting draft for a record the card reaches only through a
-  -- non-host link (same uuid, kind event and brand), and one for an unlinked host.
-  v_d1 := pg_temp.tw_waiting_draft('gia.v3980@test.local', v_other, 'v3980-xdraft-other');
-  update public.team_drafts set state = 'discarded', discarded_at = now(), discarded_by = 'gia.v3980@test.local' where id = v_d1;
-  v_d2 := pg_temp.tw_waiting_draft('hal.v3980@test.local', pg_temp.tw_rec('V3980 X Event Shadow'), 'v3980-xdraft-shadow');
+  -- [TEST-MOD #4794] choice B-1: the Draft needed list is retired with team
+  -- drafts. What stays adversarial: send cards, however their links and proof
+  -- look, never appear in To review and never inflate its count, and no role
+  -- gets a draft_needed list or count back.
+  v_d2 := pg_temp.tw_rec('V3980 X Event Shadow');
   insert into public.ops_work_links (card_id, kind, target_id, label, added_by)
-  select v_prf::uuid, k, d.record_id, 'V3980 shadow ' || k, 'gia.v3980@test.local' from public.team_drafts d, unnest(array['event', 'brand', 'content', 'card']) k where d.id = v_d2;
-  v_d3 := pg_temp.tw_waiting_draft('gia.v3980@test.local', pg_temp.tw_rec('V3980 X Unlinked Host'), 'v3980-xdraft-unlinked');
-  r := pg_temp.tw_review('growth');
-  perform pg_temp.tw_check('X-LINK', 'drafts for an unlinked host, for event/brand/content/card links, and a discarded draft clear nothing',
-    pg_temp.tw_titles(r, 'draft_needed'),
-    'V3980 X1 send linked,V3980 X2 send proof,V3980 X3 send odd proof,V3980 X4 send discarded,V3980 X5 send archived,V3980 X6 send done');
-
-  -- X-PROOF: proof entries that name a waiting draft's id under another kind.
+  select v_prf::uuid, k, v_d2, 'V3980 shadow ' || k, 'gia.v3980@test.local' from unnest(array['event', 'brand', 'content', 'card']) k;
   update public.ops_work_cards set proof = jsonb_build_array(
-      jsonb_build_object('kind', 'text', 'id', v_d3, 'text', 'Draft written'),
-      jsonb_build_object('kind', 'link', 'id', v_d3, 'url', 'https://example.test/d'),
-      jsonb_build_object('kind', 'Draft', 'id', v_d3),
-      jsonb_build_object('kind', 'draft', 'id', upper(v_d3::text) || ' '))
+      jsonb_build_object('kind', 'text', 'id', v_d2, 'text', 'Draft written'),
+      jsonb_build_object('kind', 'link', 'id', v_d2, 'url', 'https://example.test/d'),
+      jsonb_build_object('kind', 'Draft', 'id', v_d2),
+      jsonb_build_object('kind', 'draft', 'id', upper(v_d2::text) || ' '))
    where id = v_prf::uuid;
-  update public.ops_work_cards set proof = jsonb_build_array(to_jsonb(v_d3::text), jsonb_build_object('kind', 'draft'),
-      jsonb_build_object('kind', 'draft', 'id', gen_random_uuid()), jsonb_build_object('kind', 'draft', 'id', v_d1))
+  update public.ops_work_cards set proof = jsonb_build_array(to_jsonb(v_d2::text), jsonb_build_object('kind', 'draft'),
+      jsonb_build_object('kind', 'draft', 'id', gen_random_uuid()))
    where id = v_obj::uuid;
-  r := pg_temp.tw_review('growth');
-  perform pg_temp.tw_check('X-PROOF', 'the list still answers with a bare-string proof entry on a card', (r ? 'draft_needed')::text, 'true');
-  perform pg_temp.tw_check('X-PROOF', 'text, link, wrong-case kind, padded id, bare id, missing, unknown and discarded draft proofs clear nothing',
-    pg_temp.tw_titles(r, 'draft_needed'),
-    'V3980 X1 send linked,V3980 X2 send proof,V3980 X3 send odd proof,V3980 X4 send discarded,V3980 X5 send archived,V3980 X6 send done');
+  r := pg_temp.tw_review('growth'); m := pg_temp.tw_counts('growth');
+  perform pg_temp.tw_check('X-PROOF', 'the list still answers with a bare-string proof entry on a card', (r ? 'cards')::text, 'true');
+  perform pg_temp.tw_check('X-PROOF', 'and has no Draft needed list', ((r ? 'draft_needed') or (r->'counts' ? 'draft_needed'))::text, 'false');
+  perform pg_temp.tw_check('X-LINK', 'no send card is listed for review, whatever it links to', pg_temp.tw_titles(r, 'cards'), '');
+  perform pg_temp.tw_check('X-LINK', 'and none is counted', m->>'needs_person_mine', '0');
+  perform pg_temp.tw_check('X-LINK', 'the badge has no Draft needed count', (m ? 'draft_needed_mine')::text, 'false');
 
-  -- X-SCOPE: archived and done cards leave both the list and the count.
+  -- X-SCOPE: archived and done cards change nothing either.
   update public.ops_work_cards set archived_at = now(), archived_by = 'gia.v3980@test.local', archive_reason = 'Tester archive' where id = v_arch::uuid;
   update public.ops_work_cards set status = 'done', person_reason = null, closed_at = now(), closed_by = 'gia.v3980@test.local', close_kind = 'done' where id = v_done::uuid;
   r := pg_temp.tw_review('growth'); m := pg_temp.tw_counts('growth');
-  perform pg_temp.tw_check('X-SCOPE', 'archived and done send cards are gone from Draft needed',
-    pg_temp.tw_titles(r, 'draft_needed'), 'V3980 X1 send linked,V3980 X2 send proof,V3980 X3 send odd proof,V3980 X4 send discarded');
-  perform pg_temp.tw_check('X-SCOPE', 'and from the badge count', m->>'draft_needed_mine', '4');
-  perform pg_temp.tw_check('X-SCOPE', 'the list''s own count agrees', r->'counts'->>'draft_needed', '4');
-  perform pg_temp.tw_check('X-SCOPE', 'the partner who only watches Hal''s send card sees it',
-    pg_temp.tw_titles(pg_temp.tw_review('partner'), 'draft_needed'), 'V3980 X7 send watched by partner');
-  perform pg_temp.tw_check('X-SCOPE', 'and counts it', pg_temp.tw_counts('partner')->>'draft_needed_mine', '1');
+  perform pg_temp.tw_check('X-SCOPE', 'archived and done send cards are not listed', pg_temp.tw_titles(r, 'cards'), '');
+  perform pg_temp.tw_check('X-SCOPE', 'and not counted', m->>'needs_person_mine', '0');
+  perform pg_temp.tw_check('X-SCOPE', 'the partner who only watches Hal''s send card is not asked to review it',
+    pg_temp.tw_titles(pg_temp.tw_review('partner'), 'cards'), '');
+  perform pg_temp.tw_check('X-SCOPE', 'and has no Draft needed count', (pg_temp.tw_counts('partner') ? 'draft_needed_mine')::text, 'false');
 
-  -- The real thing still works: a waiting draft for the host linked as a host.
-  v_d4 := pg_temp.tw_waiting_draft('hal.v3980@test.local', v_host, 'v3980-xdraft-real');
-  perform pg_temp.tw_check('X-LINK', 'a waiting draft for the host linked as a host clears only that card',
-    pg_temp.tw_titles(pg_temp.tw_review('growth'), 'draft_needed'), 'V3980 X2 send proof,V3980 X3 send odd proof,V3980 X4 send discarded');
-
-  -- X-EQUAL: for every role the counts are the lists.
+  -- X-EQUAL: for every role the count is the list, and there is no Draft needed.
   foreach w in array array['owner', 'admin', 'growth', 'growth2', 'partner'] loop
     r := pg_temp.tw_review(w); m := pg_temp.tw_counts(w);
-    perform pg_temp.tw_check('X-EQUAL', 'for ' || w || ' the counts equal the lists',
-      (m->>'needs_person_mine') || '/' || (m->>'draft_needed_mine'),
-      jsonb_array_length(r->'cards')::text || '/' || jsonb_array_length(r->'draft_needed')::text);
+    perform pg_temp.tw_check('X-EQUAL', 'for ' || w || ' the count equals the list',
+      m->>'needs_person_mine', jsonb_array_length(r->'cards')::text);
+    perform pg_temp.tw_check('X-EQUAL', 'for ' || w || ' there is no Draft needed',
+      ((r ? 'draft_needed') or (m ? 'draft_needed_mine'))::text, 'false');
   end loop;
-  perform pg_temp.tw_check('X-EQUAL', 'the admin sees the four live send cards of this suite and nothing archived or done',
-    pg_temp.tw_titles(pg_temp.tw_review('admin'), 'draft_needed'), 'V3980 X2 send proof,V3980 X3 send odd proof,V3980 X4 send discarded,V3980 X7 send watched by partner');
 end;
 $adv$;
 

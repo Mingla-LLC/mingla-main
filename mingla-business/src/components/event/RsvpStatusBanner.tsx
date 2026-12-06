@@ -27,6 +27,8 @@ export interface RsvpStatusBannerProps {
   palette: ThemePalette;
   startAtUtc: string | null | undefined;
   endAtUtc: string | null | undefined;
+  /** issue #4677 C — event zone; with no end time the banner ends at local midnight. */
+  timezone?: string | null;
   capacityFull: boolean;
   waitlistEnabled: boolean;
   manualApproval: boolean;
@@ -39,6 +41,7 @@ export const RsvpStatusBanner: React.FC<RsvpStatusBannerProps> = ({
   palette,
   startAtUtc,
   endAtUtc,
+  timezone = null,
   capacityFull,
   waitlistEnabled,
   manualApproval,
@@ -48,14 +51,20 @@ export const RsvpStatusBanner: React.FC<RsvpStatusBannerProps> = ({
   const [nowMs, setNowMs] = useState<number>(() => now());
 
   useEffect(() => {
-    const delay = rsvpStatusBannerRefreshDelayMs({ startAtUtc, endAtUtc, nowMs });
+    const delay = rsvpStatusBannerRefreshDelayMs({
+      startAtUtc,
+      endAtUtc,
+      timezone,
+      nowMs,
+    });
     const timer = setTimeout(() => setNowMs(now()), delay);
     return () => clearTimeout(timer);
-  }, [endAtUtc, now, nowMs, startAtUtc]);
+  }, [endAtUtc, now, nowMs, startAtUtc, timezone]);
 
   const banner = resolveRsvpStatusBanner({
     startAtUtc,
     endAtUtc,
+    timezone,
     nowMs,
     capacityFull,
     waitlistEnabled,

@@ -21,7 +21,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { showAlert } from "../ui/showAlert";
 import type { LayoutChangeEvent } from "react-native";
 // #1834 [keyboard-blocks-bank-field] — the body ScrollViews route through the
@@ -56,22 +56,33 @@ import { BrandStripeOrphanedRefundsSection } from "./BrandStripeOrphanedRefundsS
 import { BrandStripeDetachConfirmSheet } from "./BrandStripeDetachConfirmSheet";
 // META-ORCH-1076 Phase 2 — Paystack (NG) payout onboarding surface.
 import { BrandPaystackOnboardView } from "./LazyBrandPaystackOnboardView";
-import {
-  healRememberedPayoutCountry,
-  rememberBrandPayoutCountry,
-} from "../../services/brandPayoutCountryService";
+import { healRememberedPayoutCountry } from "../../services/brandPayoutCountryService";
 // #1180 — held-payout receipt + release history (both rails) + explainer sheet.
 import { BrandPayoutOverview } from "./BrandPayoutOverview";
 import { BrandPayoutTimelineExplainer } from "./BrandPayoutTimelineExplainer";
+import { LazyGetPaidSheet } from "../payouts/LazyGetPaidSheet";
 import {
   useBrandPaystackStatus,
-  useClearPaystackProvider,
   useDisconnectPaystack,
 } from "../../hooks/useBrandPaystack";
 import { useBrandStripeStatus } from "../../hooks/useBrandStripeStatus";
 import { tapToPayBrandEligible, useTapToPaySettingsEntry } from "../../hooks/useTapToPaySettingsEntry";
 import { useBrandPayoutVisibility } from "../../hooks/useBrandPayoutVisibility";
 import { useBrandStripeTaxAccountSession } from "../../hooks/useBrandStripeTaxAccountSession";
+// #4736 — a phone never opens a browser for payouts or tax: the host stays in
+// the app on the "finish on a computer" state (OD-1, I-4736-PHONE-NO-BROWSER-BANK).
+import type { ComputerStopGapKind } from "../stripe/secureSetupCopy";
+import type { SecureSetupSurface } from "../stripe/nativeConnectOnboarding";
+// #4736 (OD-1 b) — Add bank / manage payouts on a phone: native payouts
+// component. Phone-only pieces come from one module with an inert web build
+// (kept out of the web boot chunk).
+import phoneBankSetup from "./phoneBankSetup";
+const { ConnectSetupFailedState, NativePayoutsFlow, secureSetupT, useNativeConnectOnboardingRelease } = phoneBankSetup;
+import { fetchBrandStripeAccountSession } from "../../services/brandStripeAccountSessionService";
+// #4736 — loaded only when a phone host leaves Nigeria here (web never does).
+import { loadBrandPayoutCountryField } from "./loadPhonePayoutCountryField";
+
+const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 import { useBrandStripeAccountSession } from "../../hooks/useBrandStripeAccountSession";
 import { useCanManageBrandPayments } from "../../hooks/useCanManageBrandPayments";
 import { getEffectiveBrandStripeStatus } from "../../utils/stripeOnboardingOutcome";
@@ -113,7 +124,6 @@ import {
 
 // #2227 — literal custom scheme in this file so the AuthSession redirect
 // registry can prove it is not https (re-export aliases are deny-by-default).
-const RETURN_DEEP_LINK = "mingla-business://onboarding-complete" as const;
 
 // Status-banner config table. ORCH-0764C requires active to render a visible
 // success confirmation; only truly unsupported statuses would be suppressed.
@@ -150,13 +160,6 @@ export interface BrandPaymentsViewProps {
   onContactSupport?: () => void;
   /** Opens the canonical payout detail route for one ledger release. */
   onOpenPayout?: (releaseId: string) => void;
-  /**
-   * #3645 — opens bank setup for a host who asked for a DIFFERENT country
-   * (the Nigerian form's "Choose a different country"). Bank setup then opens
-   * its country list with nothing chosen instead of sending a brand with a
-   * Nigerian address straight back to Nigeria. Falls back to `onOpenOnboard`.
-   */
-  onChooseDifferentCountry?: () => void;
   /**
    * #4271 — opens Tap to Pay setup for this brand. The route owns navigation;
    * without it the Tap to Pay button is not shown.
@@ -220,7 +223,6 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   onOpenOnboard,
   onOpenReports,
   onContactSupport = onOpenOnboard,
-  onChooseDifferentCountry,
   onOpenTapToPay,
 }) => {
   const insets = useSafeAreaInsets();
@@ -239,13 +241,10 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   const { allowed: canMutatePayouts } = useCanManageBrandPayments(
     brand?.id ?? null,
   );
-  const handleMutatePayouts = useCallback((): void => {
-    if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
-      return;
-    }
-    onOpenOnboard();
-  }, [canMutatePayouts, onOpenOnboard]);
+  // #4736 — the one get-paid entry. A teammate who is not the owner sees the
+  // owner's name there (D3) instead of a cut-off "no permission" toast.
+  const [getPaidOpen, setGetPaidOpen] = useState(false);
+
 
   // V3 (Sub-C Session A): live status query gives access to requirements
   // shape for the KycRemediationCard. Sibling-pattern: cached + Realtime-fed.
@@ -255,6 +254,15 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     liveStatus: stripeStatusQuery.data?.status,
     cachedStatus: brand?.stripeStatus,
   });
+  // #4736 — no payment account yet (or not the owner): the get-paid sheet.
+  // An account that needs more goes on to finish setup as before.
+  const handleMutatePayouts = useCallback((): void => {
+    if (!canMutatePayouts || stripeStatus === "not_connected") {
+      setGetPaidOpen(true);
+      return;
+    }
+    onOpenOnboard();
+  }, [canMutatePayouts, stripeStatus, onOpenOnboard]);
   // META-ORCH-1076 — Paystack rail. Enabled only for paystack brands; harmless
   // (disabled) for every Stripe brand. Hook runs unconditionally per React rules.
   const isPaystackBrand = brand?.paymentProvider === "paystack";
@@ -262,8 +270,10 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     isPaystackBrand ? (brand?.id ?? null) : null,
   );
   const disconnectPaystackMutation = useDisconnectPaystack();
-  const clearPaystackMutation = useClearPaystackProvider();
   const [paystackEditing, setPaystackEditing] = useState<boolean>(false);
+  // #4736 — on a phone, "Choose a different country" on the Nigeria form opens
+  // the country field (confirm sheet + change_country), never clear_provider.
+  const [ngCountryChangeOpen, setNgCountryChangeOpen] = useState(false);
   // ORCH-0955 — Tax CTA opens new brand-stripe-tax-account-session that mints
   // an AccountSession with tax_registrations + tax_settings GA components,
   // rendered in the Mingla-hosted /connect-tax-registrations page via
@@ -275,12 +285,27 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   // ORCH-0954 — Account management embedded-onboarding session for
   // dashboard:'none' Stripe-managed-risk Connect controllers.
   const accountSession = useBrandStripeAccountSession();
+  const nativeConnect = useNativeConnectOnboardingRelease(brand?.id ?? null);
+  const [payoutsOpen, setPayoutsOpen] = useState(false);
+  const mintPayoutsSecret = useCallback(async (): Promise<string> => {
+    if (brand?.id === undefined) throw new Error("brand_missing");
+    return (await fetchBrandStripeAccountSession(brand.id, "payouts")).clientSecret;
+  }, [brand?.id]);
+  const [phoneStopGap, setPhoneStopGap] = useState<{
+    kind: ComputerStopGapKind;
+    surface: SecureSetupSurface;
+  } | null>(null);
   const handleOpenAccountManagement = useCallback(async (): Promise<void> => {
     if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+      setGetPaidOpen(true);
       return;
     }
     if (brand?.id === undefined || accountSession.isPending) return;
+    if (Platform.OS !== "web") {
+      // #4736 (OD-1 b) — the native payouts component inside the app.
+      setPayoutsOpen(true);
+      return;
+    }
     // #3645 — Real Host web is HTTPS: same-tab assign with HTTPS return_to
     // (openAuthSession after an await is popup-blocked). Native and non-HTTPS
     // environments keep the deep-link auth session.
@@ -307,6 +332,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
       window.location.assign(result.targetUrl);
       return;
     }
+    // Host web over plain HTTP (local preview only): unchanged pop-up. Never
+    // reached on a phone (returned above).
     const result = await accountSession.mutateAsync({
       brandId: brand.id,
       surface: "account_management",
@@ -315,10 +342,16 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   }, [accountSession, brand?.id, canMutatePayouts]);
   const handleOpenTaxDashboard = useCallback((): void => {
     if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+      // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
       return;
     }
     if (brand?.id === undefined || taxAccountSession.isPending) return;
+    if (Platform.OS !== "web") {
+      // #4736 — no in-app tax screen yet (OD-1): never a browser on a phone.
+      setPhoneStopGap({ kind: "tax", surface: "tax" });
+      return;
+    }
     taxAccountSession.mutate(brand.id);
   }, [brand?.id, canMutatePayouts, taxAccountSession]);
 
@@ -328,7 +361,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   const [detachSheetVisible, setDetachSheetVisible] = useState<boolean>(false);
   const handleOpenDetach = useCallback((): void => {
     if (!canMutatePayouts) {
-      showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+      // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
       return;
     }
     setDetachSheetVisible(true);
@@ -389,6 +423,7 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     status: stripeStatus,
     requirements: stripeRequirements,
     statusQuerySucceeded: stripeStatusQuery.isSuccess,
+    detailsSubmitted: stripeStatusQuery.data?.details_submitted ?? null,
     accountBusinessUrl,
   });
 
@@ -456,7 +491,11 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
   // remembered one is corrected (fire-and-forget).
   const brandIdForHeal = brand?.id ?? null;
   const rememberedPayoutCountry = brand?.payoutCountry ?? null;
-  const liveAccountCountry = stripeStatusQuery.data?.country ?? null;
+  // #4736 rework 4 (P2-2) — only a LIVE account's country may correct the
+  // saved one. A detached (or Mingla-deleted) account is history: after a
+  // country change it used to write the old country back about 10 s later.
+  const liveAccountCountry =
+    stripeStatusQuery.data?.detached_at == null ? stripeStatusQuery.data?.country ?? null : null;
   useEffect(() => {
     healRememberedPayoutCountry({
       brandId: brandIdForHeal,
@@ -553,7 +592,8 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
       paystackStatusQuery.data?.connected === true;
     const handleDisconnect = (): void => {
       if (!canMutatePayouts) {
-        showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+        // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
         return;
       }
       showAlert(
@@ -583,25 +623,19 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
     };
     const handleClearProvider = (): void => {
       if (!canMutatePayouts) {
-        showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+        // #4736 D3 — the owner-named state, never a cut-off toast.
+      setGetPaidOpen(true);
         return;
       }
-      clearPaystackMutation.mutate(brand.id, {
-        // Leave the Nigerian rail, then open the country list to re-pick.
-        // #3645 — the choice is cleared, so the remembered country is too, and
-        // bank setup is told the host came to choose (nothing preselected, no
-        // automatic move back to Nigeria).
-        onSuccess: () => {
-          void rememberBrandPayoutCountry(brand.id, null);
-          (onChooseDifferentCountry ?? onOpenOnboard)();
-        },
-      });
+      // #4736 — leaving Nigeria (phone and web) only ever goes through
+      // change_country (country list, then the confirm sheet).
+      setNgCountryChangeOpen(true);
     };
     // #3645 — "Add bank" on the status card: the bank form is further down
     // this same screen. Scroll to it and focus its first field.
     const handleGoToBankForm = (): void => {
       if (!canMutatePayouts) {
-        showAlert(BRAND_PAYMENTS_DENIED_TITLE, BRAND_PAYMENTS_DENIED_BODY, undefined, { kind: "warn" });
+        setGetPaidOpen(true);
         return;
       }
       if (connected) setPaystackEditing(true);
@@ -647,6 +681,19 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
               : null}
             bankAccountVerified={paystackStatusQuery.data?.is_verified === true}
           />
+          {ngCountryChangeOpen ? (
+            React.createElement(loadBrandPayoutCountryField(), {
+              brand,
+              defaultOpen: true,
+              testID: "payments-nigeria-change-country",
+              onBrandChanged: (): void => {
+                setNgCountryChangeOpen(false);
+                void paystackStatusQuery.refetch();
+                void refetchStripeStatus();
+                void refetchPayoutVisibility();
+              },
+            })
+          ) : null}
           {connected && !paystackEditing
             ? (
               null
@@ -679,6 +726,43 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
           onClose={handleCloseExplainer}
           isNgBrand
         />
+        <LazyGetPaidSheet
+          visible={getPaidOpen}
+          brandId={brand.id}
+          onClose={(): void => setGetPaidOpen(false)}
+          onDone={(): void => void paystackStatusQuery.refetch()}
+        />
+      </View>
+    );
+  }
+
+  if (phoneStopGap !== null && Platform.OS !== "web") {
+    return (
+      <View style={styles.host}>
+        <View style={styles.barWrap}>
+          <TopBar
+            leftKind="back"
+            title="Payments"
+            onBack={(): void => setPhoneStopGap(null)}
+            rightSlot={<View />}
+          />
+        </View>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingBottom: space[7] + Math.max(insets.bottom, space[4]) },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <ConnectSetupFailedState
+            variant="computer"
+            surface={phoneStopGap.surface}
+            computerKind={phoneStopGap.kind}
+            attempt={1}
+            onBack={(): void => setPhoneStopGap(null)}
+            onSupport={onContactSupport}
+          />
+        </ScrollView>
       </View>
     );
   }
@@ -693,6 +777,22 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
           rightSlot={<View />}
         />
       </View>
+      {Platform.OS !== "web" ? (
+        <NativePayoutsFlow
+          open={payoutsOpen}
+          title={secureSetupT("secureSetup.payoutsTitle.bank")}
+          surface="account_management"
+          brandId={brand.id}
+          mintSecret={mintPayoutsSecret}
+          native={nativeConnect}
+          onClose={(): void => {
+            setPayoutsOpen(false);
+            void refetchStripeStatus();
+            void refetchPayoutVisibility();
+          }}
+          onSupport={onContactSupport}
+        />
+      ) : null}
 
       <ScrollView
         contentContainerStyle={[
@@ -808,6 +908,15 @@ export const BrandPaymentsView: React.FC<BrandPaymentsViewProps> = ({
       />
 
       {/* #1180 — "How payouts work" explainer sheet (Stripe rail). */}
+      <LazyGetPaidSheet
+        visible={getPaidOpen}
+        brandId={brand.id}
+        onClose={(): void => setGetPaidOpen(false)}
+        onDone={(): void => {
+          void refetchStripeStatus();
+          void refetchPayoutVisibility();
+        }}
+      />
       <BrandPayoutTimelineExplainer
         visible={explainerVisible}
         onClose={handleCloseExplainer}

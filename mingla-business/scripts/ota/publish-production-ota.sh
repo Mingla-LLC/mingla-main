@@ -314,6 +314,63 @@ process.stdout.write(String(value));
 fi
 echo "[preflight] OK extra.criticalIndex = ${CRITICAL_INDEX} (update-critical-index.json; raise it to make this publish critical)"
 
+# --- #4736 critical-index floor (I-4736-OTA-CRITICAL-INDEX-FLOOR) -------------
+# Invariant I-4736-OTA-CRITICAL-INDEX-FLOOR (declared in
+# .github/scripts/__tests__/issue-2107-critical-index-publish-guard.test.mjs): a production
+# OTA never carries a lower criticalIndex than the update the production channel
+# already serves for the same runtime and platform; an unreadable served index
+# refuses the publish (fail closed). Checked here, at publish time only, by
+# scripts/ota/served-critical-index.mjs (unit tests beside it).
+# Why: an OTA built from main at index 0 while phones run 6 was offered as
+# non-critical and then dropped the phones' running index to 0.
+# FIRST PUBLISH ON A BRAND-NEW RUNTIME ONLY: when nothing is served yet for the
+# runtime (HTTP 404) the floor cannot be read. Then, and only then, set
+#   MINGLA_OTA_FIRST_PUBLISH_RUNTIME=<that exact runtime version>
+# for that one run. It never bypasses a served index, and it is ignored for any
+# other runtime.
+RUNTIME_VERSION=""
+PROJECT_ID=""
+if ! RUNTIME_VERSION="$(MINGLA_OTA_PLATFORM="${PLATFORM}" node -e '
+const base = require("./app.json").expo;
+const resolved = require("./app.config.js")({ config: base });
+// app.json sets runtimeVersion per platform (ios / android); a top-level one is the fallback.
+const platformConfig = resolved && resolved[process.env.MINGLA_OTA_PLATFORM];
+const policy = (platformConfig && platformConfig.runtimeVersion) || (resolved && resolved.runtimeVersion);
+let runtime = null;
+if (typeof policy === "string") runtime = policy;
+else if (policy && policy.policy === "appVersion") runtime = resolved.version;
+if (typeof runtime !== "string" || runtime.length === 0) {
+  console.error("could not resolve the runtime version from " + JSON.stringify(policy));
+  process.exit(3);
+}
+process.stdout.write(runtime);
+' 2>"${ERRLOG}")" || ! PROJECT_ID="$(node -e '
+const id = require("./app.json").expo.extra.eas.projectId;
+if (typeof id !== "string" || id.length === 0) process.exit(3);
+process.stdout.write(id);
+' 2>>"${ERRLOG}")"; then
+  echo "ABORT [#4736 critical-index floor] could not resolve the runtime version or EAS project id for ${APP_LABEL}." >&2
+  cat "${ERRLOG}" >&2
+  exit 1
+fi
+FLOOR_OUT=""
+if ! FLOOR_OUT="$(node "${REPO_ROOT}/scripts/ota/served-critical-index.mjs" \
+  --project-id "${PROJECT_ID}" \
+  --platform "${PLATFORM}" \
+  --runtime "${RUNTIME_VERSION}" \
+  --local "${CRITICAL_INDEX}")"; then
+  echo "ABORT [#4736 critical-index floor] nothing was published." >&2
+  exit 1
+fi
+# Fail closed on silence: an exit 0 without the verdict line checked nothing.
+case "${FLOOR_OUT}" in
+  *"[preflight] OK [#4736 critical-index floor]"*) echo "${FLOOR_OUT}" ;;
+  *)
+    echo "ABORT [#4736 critical-index floor] the floor check printed no verdict, so nothing was checked. Nothing was published." >&2
+    exit 1
+    ;;
+esac
+
 # --- Publish ----------------------------------------------------------------
 # --json makes stdout pure JSON and routes CLI logs to stderr, so the update
 # group comes out of parsed JSON instead of a grep over human text.

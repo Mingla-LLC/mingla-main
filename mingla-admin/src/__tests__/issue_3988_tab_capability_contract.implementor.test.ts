@@ -96,10 +96,13 @@ const CONTRACT = COMMUNITY_SUPPORT_TAB_CONTRACT as Record<string, { page: string
 Deno.test("every rendered tab and Communications screen has exactly one contract row, and no row is orphaned", () => {
   // [TEST-MOD #4420] Community is retired: Support's two tabs are the only tab
   // rows; the Feature guide is a Communications screen row; Roadmap has no row.
+  // [TEST-MOD #4677] the Support page is retired: no tab rows. Its inbox row is
+  // drawn by Work's Support panel and its People and roles row by Team and roles.
   const tabIds = SUPPORT_PAGE_TABS.map((tab) => tab.id);
-  assertEquals(tabIds, ["support", "team"], "tab list parsed");
+  assertEquals(tabIds, [], "tab list parsed");
   assertEquals([...tabIds].sort(), [...SUPPORT_COMMUNITY_TAB_ROWS].sort());
-  for (const tab of SUPPORT_PAGE_TABS) assertEquals(CONTRACT[tab.id].page, "support", tab.id);
+  assertEquals(CONTRACT.support.page, "work-board");
+  assertEquals(CONTRACT.team.page, "admin");
   for (const retired of ["ideas", "questions", "moderation", "enquiry-reports", "product", "roadmap"]) assert(!(retired in CONTRACT), retired);
   const comms = NAV_ITEMS.filter((item: { id: string }) =>
     ["communications", "push", "announcements", "email", "blog", "links", "brand-groups", "feature-guide"].includes(item.id)).map((item: { id: string }) => item.id);
@@ -126,7 +129,9 @@ Deno.test("each tab maps to one known area and the access filter honours it", ()
     assert(known.has(row.area), `${tab}: unknown area ${row.area}`);
     const access = (areas: string[]) => ({ email: "t@example.test", role: "growth", status: "active", areas });
     // #4383: a Communications screen is shown by lib/access.js, not the tab filter.
-    const ownScreen = !["support", "community"].includes(row.page);
+    // [TEST-MOD #4677] the support and team rows live on Work and Team and roles,
+    // but their visibility is still the tab filter's (the Support area, admins).
+    const ownScreen = !["support", "community"].includes(row.page) && !["support", "team"].includes(tab);
     const shown = (areas: string[]) => ownScreen
       ? canOpenPage(access(areas), tab)
       : communitySupportTabsForAccess(access(areas), tabs).some((t: { id: string }) => t.id === tab);

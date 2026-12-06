@@ -734,10 +734,7 @@ test("#3802 H-6: every tool, and the connector's first words, tell the agent tha
         record_reply: false,
         // #4571 W6b: the log_emails connector tool writes.
         log_emails: false,
-        save_drafts: false,
-        update_draft: false,
-        list_drafts: true,
-        withdraw_drafts: false,
+        // [TEST-MOD #4794] the four draft tools are retired.
         list_content: true,
         add_content: false,
         update_content: false,
@@ -778,14 +775,22 @@ test("#3802 H-6: every tool, and the connector's first words, tell the agent tha
   );
   // It promises no tool that is not there.
   const names = new Set(TEAM_AGENT_TOOLS.map((t) => t.name));
+  // [TEST-MOD #4794] an argument inside a list item counts too (log_activity's
+  // entries carry confirmed_sent, C-2).
   const argNames = new Set(
-    TEAM_AGENT_TOOLS.flatMap((t) => Object.keys(t.inputSchema.properties)),
+    TEAM_AGENT_TOOLS.flatMap((t) =>
+      Object.entries(t.inputSchema.properties).flatMap(([k, v]: [string, any]) => [
+        k,
+        ...(v.type === "array" && v.items?.type === "object" ? Object.keys(v.items.properties) : []),
+      ])
+    ),
   );
   const named = said.match(/\b[a-z]+_[a-z_]+\b/g) ?? [];
   // Exactly these, today: the floor has no slack.
   assert.deepEqual(named, [
     "get_started",
     "check_contactable",
+    "confirmed_sent",
     "request_key",
     "find_records",
     "count_by",

@@ -86,6 +86,14 @@ const ItemDiscountControls = React.lazy(() =>
   })),
 );
 
+// issue #3281 C — this ticket's add-on switches load with the add-ons feature's
+// one chunk (AddOnsEntry), never into this sheet's own.
+const TargetAddOnsSwitches = React.lazy(() =>
+  import("../addOns/AddOnsEntry").then((module) => ({
+    default: module.TargetAddOnsSwitches ?? ((): null => null),
+  })),
+);
+
 const currencySymbol = (currency?: string): string | null => {
   if (currency === undefined || currency.trim().length === 0) return null;
   try {
@@ -959,14 +967,19 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
     extras,
     dayScoped && validDayIds !== null ? validDayIds : null,
   );
+  // issue #3281 S8 — with the Add-ons editor on, a published event's tickets
+  // never send tier extras (new or saved): the editor owns them. Drafts still
+  // round-trip what the editor wrote into the draft (decision D-1).
   const extrasToSend: TicketExtraStub[] | null =
-    extrasRead === "loaded"
-      ? JSON.stringify(extrasOut) === loadedExtras.current
-        ? null
-        : extrasOut
-      : extrasRead === "none" && (initial?.extras !== undefined || extras.length > 0)
-        ? extrasOut
-        : null;
+    liveEdit && isFeatureEnabled("extras")
+      ? null
+      : extrasRead === "loaded"
+        ? JSON.stringify(extrasOut) === loadedExtras.current
+          ? null
+          : extrasOut
+        : extrasRead === "none" && (initial?.extras !== undefined || extras.length > 0)
+          ? extrasOut
+          : null;
 
   // #4420 — the form has something to lose when a field differs from what it
   // opened with, or its extras changed (a published tier's extras are judged
@@ -1424,20 +1437,33 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
             </View>
           ) : null}
 
-          {/* #3281 — dark until buyers can buy extras; a tier that already has
-              some keeps them editable. */}
-          {isFeatureEnabled("extras") &&
-          (!liveEdit || (initial !== null && extrasUnavailableFor(liveEdit, initial))) ? (
+          {/* #3281 S8 — with the Add-ons editor on, the per-ticket section
+              only shows, with the flag off, for a tier that already has some.
+              issue #3281 C — a published event's ticket lists the event's
+              add-ons with a "comes with this ticket" switch each (saved
+              through the Add-ons editor's one save); a new ticket asks to be
+              saved first. An event draft's add-ons stay in Add-ons. */}
+          {isFeatureEnabled("extras") && liveEdit ? (
+            <View testID="ticket-sheet-add-ons">
+              <React.Suspense fallback={null}>
+                <TargetAddOnsSwitches
+                  eventId={eventId}
+                  offering="event"
+                  ticketTypeId={initial?.id ?? null}
+                  targetName={name}
+                  currency={priceCurrency ?? null}
+                />
+              </React.Suspense>
+            </View>
+          ) : isFeatureEnabled("extras") ? (
             <View testID="ticket-sheet-add-ons-line">
               <Text style={styles.sectionHeader}>Add-ons</Text>
               <Text style={styles.helperHint}>
                 {/* issue #3281 S3 — an event draft's add-ons are edited in Add-ons too. */}
-                {liveEdit
-                  ? "This ticket's add-ons are set in Add-ons, under your tickets. One add-on can come with several tickets there."
-                  : "This ticket's add-ons are set in Add-ons, under your tickets."}
+                {"This ticket's add-ons are set in Add-ons, under your tickets."}
               </Text>
             </View>
-          ) : isFeatureEnabled("extras") || extras.length > 0 ? (
+          ) : extras.length > 0 ? (
           <TicketExtrasSection
             extras={extras}
             onChange={setExtras}

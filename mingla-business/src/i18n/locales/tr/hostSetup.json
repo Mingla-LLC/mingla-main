@@ -36,6 +36,7 @@
       "change": "Değiştir",
       "terms": "Mingla Organizatör Koşulları'nı kabul ediyorum",
       "readTerms": "Koşulları oku",
+      "termsAccepted": "Organizatör Koşullarını kabul ettiniz",
       "termsHint": "Devam etmek için Organizatör Koşulları'nı işaretle.",
       "stripeBody": "Sonraki ekranda kimlik ve banka bilgilerini ekleyeceksin. Hazır tut.",
       "stripeCta": "Güvenli kuruluma devam et",
@@ -56,6 +57,7 @@
       "ngDone": "Banka bağlandı. Satışa hazırsın.",
       "ngReadyNoBank": "Satışa hazırsın. Ödemeni almak için Ödemeler bölümünden bir banka ekle.",
       "done": "Her şey hazır.",
+      "noBankTitle": "Ödeme almak için bir banka ekleyin.",
       "refreshErrorTitle": "Şu anda kontrol edilemedi.",
       "refreshErrorBody": "Seni bilgilendireceğiz.",
       "retry": "Tekrar dene",
@@ -148,7 +150,8 @@
       "name": "Markana bir ad ver",
       "country": "Banka ülkesi",
       "pay": "Ödeme al",
-      "done": "Her şey hazır"
+      "done": "Her şey hazır",
+      "doneNoBank": "Satışa hazır"
     },
     "offerings": {
       "event": "Bir etkinlik",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "Ayrıntılar yüklenemedi",
       "previewErrorBody": "Devam edebilirsin ama sayılar gösterilmez.",
       "bankPayouts": "Bankaya ödemeler",
-      "bankPayoutsSwitchedOff": "Kapatılacak"
+      "bankPayoutsSwitchedOff": "Kapatılacak",
+      "paymentCloseTitle": "Bu, markanın ödeme hesabını da kalıcı olarak kapatır.",
+      "paymentCloseBody": "Ödemeler durur ve hesabı daha sonra yeniden açamazsın. Henüz ödenmemiş para önce bankana ulaşmalıdır. Yeniden satış yapmak için ödemeleri sıfırdan kurman gerekir.",
+      "authNotReady": "Oturum açtığını doğrulayamadık. Hiçbir şey silinmedi. Tekrar dene."
     },
     "onboard": {
       "title": "Bankanı bağla",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "Kaydedildi",
+      "noBank": "Henüz banka yok",
       "steps": "Adımlar"
+    },
+    "secureSetup": {
+      "failedTitle": "Güvenli kurulum açılamadı",
+      "failedBody": "Bağlantını kontrol edip tekrar dene. Girdiğin hiçbir şey kaybolmaz.",
+      "failedBodyRepeat": "Hâlâ açılmıyor. Destekle iletişime geç, bitirmene yardım edelim. Girdiğin hiçbir şey kaybolmaz.",
+      "tryAgain": "Tekrar dene",
+      "retrying": "Tekrar deneniyor…",
+      "tryAgainA11y": "Güvenli kurulumu yeniden açmayı dene",
+      "contactSupport": "Destekle iletişime geç",
+      "contactSupportA11y": "Mingla desteğine e-posta gönder",
+      "pausedTitle": "Banka kurulumu duraklatıldı",
+      "pausedBody": "Daha sonra tekrar dene. Girdiğin hiçbir şey kaybolmaz ve etkinliklerin satılmaya devam eder.",
+      "backToPayments": "Ödemelere dön",
+      "announceFailed": "Güvenli kurulum açılmadı. Tekrar dene veya destekle iletişime geç.",
+      "announcePaused": "Banka kurulumu duraklatıldı. Daha sonra tekrar dene.",
+      "copyLink": "Bağlantıyı kopyala",
+      "copyLinkA11y": "Mingla Host web adresini kopyala",
+      "linkCopied": "Bağlantı kopyalandı",
+      "computer": {
+        "bank": {
+          "title": "Bankanı bilgisayardan ekle",
+          "body": "Uygulamada henüz banka eklenemiyor. Eklemek için bir bilgisayardan giriş yap. Bu arada etkinliklerin satılmaya devam eder."
+        },
+        "manage": {
+          "title": "Ödemeleri bilgisayardan yönet",
+          "body": "Ödeme bilgilerini uygulamada henüz değiştiremezsin. Değiştirmek için bir bilgisayardan giriş yap. Bu arada etkinliklerin satılmaya devam eder."
+        },
+        "tax": {
+          "title": "Vergi bilgilerini bilgisayardan ekle",
+          "body": "Vergi bilgileri uygulamada henüz eklenemiyor. Eklemek için bir bilgisayardan giriş yap. Bu arada etkinliklerin satılmaya devam eder."
+        },
+        "partner": {
+          "title": "Ortak ödemelerini bilgisayardan yönet",
+          "body": "Ortak ödeme bilgilerini uygulamada henüz değiştiremezsin. Değiştirmek için bir bilgisayardan giriş yap."
+        }
+      },
+      "close": "Kapat",
+      "payoutsTitle": {
+        "bank": "Banka ekle",
+        "manage": "Ödeme hesabı",
+        "partner": "Ortak ödemeleri"
+      }
+    },
+    "countryChange": {
+      "change": "Değiştir",
+      "changeA11y": "Banka ülkesini değiştir, şu an {{country}}",
+      "sheetTitle": "Banka ülkesi değişsin mi?",
+      "now": "Şu an",
+      "new": "Yeni",
+      "bulletClose": "Yarım kalan {{from}} kurulumunu kapatıyoruz. Hiçbir şey gönderilmedi, yani hiçbir şey kaybolmaz.",
+      "bulletNext": "Sonra {{to}} için bir banka ekleyeceksin.",
+      "bulletCurrency": "Yeni fiyatlar ve ödemeler {{currency}} kullanır.",
+      "confirm": "{{to}} olarak değiştir",
+      "confirmA11y": "Banka ülkesini {{to}} olarak değiştir",
+      "keep": "{{from}} kalsın",
+      "busy": "Değiştiriliyor…",
+      "refused": "Bilgilerin zaten gönderildi, bu yüzden banka ülken sabitlendi. Değiştirmek için destekle iletişime geç.",
+      "offline": "Ülke değiştirilemedi. Bağlantını kontrol edip tekrar dene.",
+      "close": "Kapat",
+      "done": "Banka ülkesi {{to}} olarak değiştirildi",
+      "locked": "Bilgilerin gönderildiği için banka ülken sabit. Değiştirmek için destekle iletişime geç.",
+      "lockedA11y": "Banka ülkesi {{country}}, {{currency}}, kilitli",
+      "announceSwitching": "Banka ülkesi değiştiriliyor.",
+      "forbidden": "Banka ülkesini yalnızca marka sahibi değiştirebilir."
+    },
+    "getPaid": {
+      "titleBrand": "{{brand}} için ödeme al",
+      "intro": "Yaklaşık 5 dakika sürer. Bunları hazır tut:",
+      "needId": "Fotoğraflı kimlik",
+      "needIdBody": "Pasaport veya ehliyet",
+      "needIdBodyNg": "Yalnızca daha sonra gerekirse",
+      "needBank": "Banka bilgilerin",
+      "needBankNg": "Banka adı ve 10 haneli hesap numarası",
+      "needBankGb": "Sort code ve hesap numarası",
+      "needBankUs": "Routing numarası ve hesap numarası",
+      "needBankOther": "Banka hesap numaran",
+      "needTime": "Yaklaşık 5 dakika",
+      "needTimeBody": "Durup sonra devam edebilirsin. İlerledikçe kaydediyoruz.",
+      "countryLabel": "Ödeme ülkesi",
+      "paidIn": "{{currency}} ile ödenir",
+      "noCountry": "Henüz seçilmedi",
+      "choose": "Seç",
+      "lockOpen": "Banka ekleyene kadar değiştirebilirsin. Sonra sabitlenir.",
+      "lockLocked": "Bir banka bağlı olduğu için kilitli. Başka bir ülkede ödeme almak için destekle iletişime geç.",
+      "contactSupport": "Destekle iletişime geç",
+      "useCountry": "{{country}} kullan",
+      "pickCountry": "Devam etmek için bir ülke seç",
+      "notNow": "Şimdi değil",
+      "termsTitle": "Organizatör Koşulları",
+      "termsBody": "Kısaca: etkinliklerini sen yürütürsün, misafirler Mingla üzerinden öder, Mingla sabit %4,5 alır ve kart ücretlerini öder, iadeler senin politikana göre yapılır.",
+      "agreeContinue": "Kabul et ve devam et",
+      "saveError": "Kaydedilemedi. Bağlantını kontrol edip tekrar dene.",
+      "bankTitleNg": "Nijerya'daki bankan",
+      "bankTitleChange": "Bankayı değiştir",
+      "bankBodyNg": "Ödemeler NGN ile yapılır. Ülken Nijerya olarak kalır.",
+      "successTitle": "Ödeme almaya hazırsın",
+      "successBody": "Satışlarından gelen para her satıştan yaklaşık bir gün sonra bu hesaba geçer.",
+      "reviewTitle": "Bilgilerini kontrol ediyoruz",
+      "reviewBody": "Genellikle birkaç dakika, bazen bir gün sürer. Satmaya devam et. Ödemeler açılınca haber vereceğiz.",
+      "done": "Bitti",
+      "ownerTitle": "Yalnızca marka sahibi banka ekleyebilir",
+      "ownerBody": "Ödemeler sahibin bankasına gider, bu yüzden {{owner}} ayarlar. Satışların sürer ve para bir banka eklenene kadar güvenle bekler.",
+      "loading": "Ödeme bilgilerin alınıyor…",
+      "loadError": "Ödeme bilgilerin yüklenemedi. Bağlantını kontrol edip tekrar dene.",
+      "close": "Kapat",
+      "titlePlain": "Ödeme al",
+      "change": "Değiştir",
+      "countryTitle": "Parayı nereden almak istersin?",
+      "countryBody": "Banka hesabının bulunduğu ülkeyi seç. Fiyatlar ve ödemeler o ülkenin para birimini kullanır.",
+      "continue": "Devam",
+      "back": "Geri",
+      "termsRow": "Mingla Organizatör Koşulları'nı kabul ediyorum",
+      "termsAccepted": "Organizatör Koşullarını kabul ettiniz",
+      "readTerms": "Koşulları oku",
+      "termsHint": "Devam etmek için Organizatör Koşulları'nı işaretle.",
+      "secureBody": "Sonraki ekranda kimlik ve banka bilgilerini ekleyeceksin. Hazır tut.",
+      "secureCta": "Güvenli kuruluma devam et",
+      "retry": "Tekrar dene",
+      "ownerFallback": "sahip"
     }
   },
   "doorMode": {

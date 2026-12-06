@@ -61,6 +61,21 @@ interface PendingSwitch {
   cascade: VenueFeatureKey[];
 }
 
+/**
+ * #4691 — the note under a switch that waits for Mingla's approval. Room
+ * service switches on by itself when Mingla approves a hotel whose Menu is on
+ * (DB trigger issue_4691_room_service_on_approval); with Menu off it stays
+ * off (D1). Table ordering is the host's choice.
+ */
+export function panelApprovalNote(key: VenueFeatureKey, menuOn: boolean): string {
+  if (key === "room_service") {
+    return menuOn
+      ? "Switches on when Mingla approves this venue."
+      : "Needs Menu. Switch Menu on to get Room service when Mingla approves this venue.";
+  }
+  return "Available once Mingla approves this venue.";
+}
+
 export interface VenueTypeAndFeaturesPanelProps {
   brandId: string | null;
   venueId: string | null;
@@ -113,7 +128,12 @@ export function VenueTypeAndFeaturesPanel({
   const usual = useMemo(() => (category === null ? [] : builtPreset(category)), [category]);
   // #4490 08 O1: the Till's switch appears only once its release flag is on.
   const tillReleased = useTillReleased();
-  const switchable = tillReleased ? [...SWITCHABLE_FEATURES, ...RELEASE_GATED_FEATURES] : SWITCHABLE_FEATURES;
+  // #4691: Room service needs Rooms, which only the Stay type has
+  // (Rooms is not a switch), so it is offered only where Rooms is on.
+  const roomsOn = state?.features.stays.enabled === true;
+  const switchable = (tillReleased ? [...SWITCHABLE_FEATURES, ...RELEASE_GATED_FEATURES] : SWITCHABLE_FEATURES).filter(
+    (k) => k !== "room_service" || roomsOn,
+  );
   const usualKeys = switchable.filter((k) => usual.includes(k));
   const moreKeys = switchable.filter((k) => !usual.includes(k));
 
@@ -232,7 +252,8 @@ export function VenueTypeAndFeaturesPanel({
 
   const renderRow = (key: VenueFeatureKey): React.ReactElement => {
     const feature = state.features[key];
-    const needsVerified = key === "table_ordering" && !verified && !feature.enabled;
+    // #4691: Room service orders by QR like Table ordering, so it waits for approval too.
+    const needsVerified = (key === "table_ordering" || key === "room_service") && !verified && !feature.enabled;
     const disabled = !canSwitch || setFeature.isPending || needsVerified;
     const saving = savingKey === key;
     return (
@@ -240,7 +261,7 @@ export function VenueTypeAndFeaturesPanel({
         <View style={styles.rowText}>
           <Text style={styles.rowTitle}>{FEATURE_COPY[key].label}</Text>
           <Text style={styles.rowSub}>{FEATURE_COPY[key].summary}</Text>
-          {needsVerified ? <Text style={styles.rowNote}>Available once Mingla approves this venue.</Text> : null}
+          {needsVerified ? <Text style={styles.rowNote}>{panelApprovalNote(key, state.features.menu.enabled)}</Text> : null}
           {feature.enabled && (feature.needs ?? []).includes("space") ? (
             // #4490 N61: on, but guests can't book it until a space exists.
             <View style={styles.needsRow} testID={`venue-feature-needs-space-${key}`}>
@@ -344,7 +365,17 @@ export function VenueTypeAndFeaturesPanel({
           <Text style={styles.sectionLabel}>
             {typeOption !== null ? `Usual for ${typeOption.label.toLowerCase()} venues` : "Usual for venues like yours"}
           </Text>
-          {usualKeys.length === 0 ? (
+          {roomsOn ? (
+            // #4691: Rooms comes with the type, so it reads as on, not a switch.
+            <View style={styles.row} testID="venue-feature-row-stays">
+              <View style={styles.rowText}>
+                <Text style={styles.rowTitle}>{FEATURE_COPY.stays.label}</Text>
+                <Text style={styles.rowSub}>{FEATURE_COPY.stays.summary}</Text>
+              </View>
+              <Text style={styles.rowOn}>Always on</Text>
+            </View>
+          ) : null}
+          {usualKeys.length === 0 && !roomsOn ? (
             <Text style={styles.rowSub}>The usual features for this type arrive soon. Switch on anything below.</Text>
           ) : (
             usualKeys.map(renderRow)
@@ -474,6 +505,7 @@ const styles = StyleSheet.create({
   rowSub: { ...type.small, color: color.text2 },
   rowNote: { ...type.caption, color: color.text3 },
   needsRow: { flexDirection: "row", alignItems: "center", gap: space[2], flexWrap: "wrap", marginTop: space[1] },
+  rowOn: { ...type.caption, color: color.text3 },
   rowSaving: { ...type.caption, color: color.text3, width: 56, textAlign: "right" },
   rowError: { ...type.caption, color: color.errorText },
   sheetBody: { flex: 1, paddingHorizontal: space[4], paddingTop: space[2], gap: space[2] },

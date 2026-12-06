@@ -39,4 +39,6 @@ module.exports = {
   Ellipse: host("SvgEllipseStub"),
   Text: host("SvgTextStub"),
   Mask: host("SvgMaskStub"),
+  // #3729 — the shared floor renderer hatches taken tables with a pattern.
+  Pattern: host("SvgPatternStub"),
 };

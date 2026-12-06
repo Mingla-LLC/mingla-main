@@ -555,8 +555,9 @@ export function wrapAriEventScopedTool(
 // times while a code was live, and list_events listed no events, on a turn
 // whose brand was Tinoe's Yard. The host belongs to many brands; agent-chat
 // filled brand_id only when the model left it out and never checked one the
-// model supplied. Same rule as events: the server verifies and asks, it never
-// silently moves a read. Brand scope never widens.
+// model supplied. The server verifies every brand_id: a read the host did not
+// aim at another brand runs on the chat's brand (logged), anything else asks.
+// Brand scope never widens.
 
 /** Reads (and proposals) scoped by `brand_id`. */
 export const ARI_BRAND_SCOPED_READS: ReadonlySet<string> = new Set([
@@ -603,14 +604,23 @@ export function ariHostNamesBrand(
 
 /** What the server does with one brand-scoped call. */
 export type AriBrandCallVerdict =
-  | { kind: "run"; args: Record<string, unknown>; matchesActive: boolean }
+  | {
+    kind: "run";
+    args: Record<string, unknown>;
+    matchesActive: boolean;
+    /** The read was moved from the model's brand_id onto the chat's brand. */
+    rescoped?: true;
+  }
   | { kind: "ask"; text: string };
 
 /**
  * I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND (#4599, declared in its test): a
- * brand-scoped call naming another brand than the chat's runs only when the
- * host's words name that brand; otherwise Ari asks. A plain "yes" to the
- * question reads the chat's brand. No active brand: unchanged.
+ * brand-scoped call naming another brand than the chat's runs on that brand
+ * only when the host's words name it. Otherwise a read-only call runs on the
+ * chat's brand (the model picked a wrong id; the chat's scope is the
+ * authority and never widens), and anything that is not read-only asks. A
+ * plain "yes" to an earlier question reads the chat's brand. No active
+ * brand: unchanged.
  */
 export function verifyAriBrandScopedCall(input: {
   toolName: string;
@@ -621,6 +631,8 @@ export function verifyAriBrandScopedCall(input: {
   requestedBrandName: string | null;
   /** The host just said "yes" to "Did you mean <active brand>?". */
   confirmedActive?: boolean;
+  /** Only a read-only call is moved onto the chat's brand without asking. */
+  readOnly?: boolean;
 }): AriBrandCallVerdict {
   const requested = typeof input.args.brand_id === "string"
     ? input.args.brand_id
@@ -646,6 +658,14 @@ export function verifyAriBrandScopedCall(input: {
     )
   ) {
     return { kind: "run", args: input.args, matchesActive: false };
+  }
+  if (input.readOnly) {
+    return {
+      kind: "run",
+      args: { ...input.args, brand_id: input.activeBrand.id },
+      matchesActive: true,
+      rescoped: true,
+    };
   }
   const active = input.activeBrand.name?.trim() || "this brand";
   return {
@@ -687,9 +707,11 @@ export function ariBrandScopeDetail(
 
 /**
  * This turn's copy of a brand-scoped read. A different brand_id the host
- * didn't name throws the scope-choice ToolError (Ari asks, nothing is read)
- * and reports the choice through `onChoice`; every check is reported
- * through `onCheck` with brand ids only.
+ * didn't name is replaced by the chat's brand when the call is read-only
+ * (`isReadOnly`), and the read runs there; a call that is not read-only
+ * throws the scope-choice ToolError (Ari asks, nothing runs) and reports the
+ * choice through `onChoice`. Every check is reported through `onCheck` with
+ * brand ids only, so a moved read is never silent.
  */
 export function wrapAriBrandScopedTool(
   tool: AgentTool | undefined,
@@ -703,8 +725,10 @@ export function wrapAriBrandScopedTool(
       tool_name: string;
       active_brand_id: string;
       requested_brand_id: string;
-      outcome: "run_named" | "run_confirmed" | "ask";
+      outcome: "run_named" | "run_confirmed" | "run_rescoped" | "ask";
     }) => void;
+    /** Whether this call only reads. Absent: nothing is moved, Ari asks. */
+    isReadOnly?: (toolName: string, args: Record<string, unknown>) => boolean;
   },
 ): AgentTool | undefined {
   if (!tool || !ARI_BRAND_SCOPED_READS.has(tool.name) || !input.activeBrand) {
@@ -729,6 +753,7 @@ export function wrapAriBrandScopedTool(
           ? null
           : await input.loadBrandName(requested),
         confirmedActive: input.confirmedActive,
+        readOnly: input.isReadOnly?.(tool.name, args) === true,
       });
       input.onCheck?.({
         tool_name: tool.name,
@@ -738,6 +763,8 @@ export function wrapAriBrandScopedTool(
           ? "ask"
           : input.confirmedActive
           ? "run_confirmed"
+          : verdict.rescoped
+          ? "run_rescoped"
           : "run_named",
       });
       if (verdict.kind === "ask") {

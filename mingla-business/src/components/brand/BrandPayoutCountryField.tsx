@@ -9,7 +9,8 @@
  *     currency. Nothing else on the brand moves.
  *   - Nigeria: the brand is put on the Nigerian payout rail with the same
  *     `select_provider` call the bank screens make, which also sets naira.
- *   - Leaving Nigeria: `clear_provider`, then the new currency.
+ *   - Leaving Nigeria (#4736, phone and web): the confirm sheet and
+ *     `change_country`; the server's one rule decides.
  *   - A brand that already has a payment account cannot change country here;
  *     the row is disabled and says why, in the same words as the bank screen.
  *
@@ -23,7 +24,8 @@
  */
 
 import React, { useCallback, useContext, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, StyleSheet, Text, View } from "react-native";
+import { countryChangeAnnouncement, LazyChangeBankCountrySheet } from "./bankCountryChangeParts";
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 
 import { Button } from "../ui/Button";
@@ -32,11 +34,9 @@ import { PayoutCountryTriggerRow } from "./PayoutCountryTriggerRow";
 import { STRIPE_SUPPORTED_COUNTRIES } from "../../constants/stripeSupportedCountries";
 import { useAuth } from "../../context/AuthContext";
 import { brandKeys } from "../../hooks/brandKeys";
+import { refreshAfterBankCountryChange } from "../../hooks/brandPaymentStateRefresh";
 import { useUpdateBrand } from "../../hooks/useBrands";
-import {
-  clearPaystackProvider,
-  selectPaystackProvider,
-} from "../../services/brandPaystackService";
+import { selectPaystackProvider } from "../../services/brandPaystackService";
 import { joinBrandDescription } from "../../services/brandMapping";
 import { rememberBrandPayoutCountry } from "../../services/brandPayoutCountryService";
 import type { Brand } from "../../types/brand";
@@ -59,6 +59,13 @@ import {
   space,
   type,
 } from "../../constants/designSystem";
+// #4736 — the confirm sheet loads only when a change is confirmed, through
+// `bankCountryChangeParts` like every other screen (on web: the one
+// country-change chunk, so the sheet and its copy stay out of `__common`).
+/** #4736 — the country list sheet closes first (iOS drops a modal presented mid-dismissal). */
+const COUNTRY_LIST_CLOSE_MS = 400;
+const FIELD_SUPPORT_MAILTO = "mailto:support@usemingla.com" as const;
+
 export const PAYOUT_COUNTRY_FIELD_COPY = {
   label: "PAYOUT COUNTRY",
   empty: "Choose a country",
@@ -167,6 +174,15 @@ export function BrandPayoutCountryField({
   // What this field last asked the server for. A FAILED move to Nigeria still
   // counts: the server may have moved the brand before failing.
   const requestedNigeriaRef = useRef<boolean | null>(null);
+  // #4736 — on a phone, leaving Nigeria goes through the confirm sheet.
+  const [changeTo, setChangeTo] = useState<BankConnectRail | null>(null);
+  const changeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => (): void => {
+      if (changeTimerRef.current !== null) clearTimeout(changeTimerRef.current);
+    },
+    [],
+  );
 
   const savedRail = useMemo(
     () =>
@@ -231,6 +247,20 @@ export function BrandPayoutCountryField({
       const onNigeriaRail = requestedNigeriaRef.current ??
         (brand.paymentProvider?.trim().toLowerCase() === "paystack");
 
+      // #4736 — never clear the Nigerian provider here (phone and web): leaving
+      // Nigeria opens the confirm sheet (change_country decides), once the
+      // country list has closed.
+      if (onNigeriaRail && !wantsNigeria) {
+        inFlightRef.current = false;
+        setPendingBoth(false);
+        if (changeTimerRef.current !== null) clearTimeout(changeTimerRef.current);
+        changeTimerRef.current = setTimeout(() => {
+          changeTimerRef.current = null;
+          setChangeTo(rail);
+        }, COUNTRY_LIST_CLOSE_MS);
+        return;
+      }
+
       void (async (): Promise<void> => {
         try {
           let nextBrand: Brand;
@@ -245,10 +275,6 @@ export function BrandPayoutCountryField({
               defaultCurrency: rail.currency,
             };
           } else {
-            if (onNigeriaRail) {
-              await clearPaystackProvider(brand.id);
-              requestedNigeriaRef.current = false;
-            }
             if (accountId === null) {
               throw new Error("payout_country_no_account");
             }
@@ -338,6 +364,48 @@ export function BrandPayoutCountryField({
         helperText={lockedCopy === null ? helper : null}
         warningText={lockedCopy}
       />
+      {changeTo !== null ? (
+        React.createElement(LazyChangeBankCountrySheet, {
+          visible: true,
+          from: NIGERIA_BANK_CONNECT_RAIL.countryCode,
+          to: changeTo.countryCode,
+          change: async (to: string) => {
+            const { changeBrandPayoutCountry } = await import("../../services/brandSetupService");
+            return changeBrandPayoutCountry(brand.id, to);
+          },
+          onClose: (): void => setChangeTo(null),
+          onRefused: (): void => {
+            setFailure({
+              // The sheet that refused is loaded, so its copy is too.
+              message: countryChangeAnnouncement("refused", {}),
+              retryable: false,
+              countryCode: changeTo.countryCode,
+            });
+            refreshBrandCaches();
+          },
+          onDone: (): void => {
+            const rail = changeTo;
+            setChangeTo(null);
+            requestedNigeriaRef.current = false;
+            const nextBrand: Brand = {
+              ...brand,
+              paymentProvider: "stripe",
+              paymentCountry: undefined,
+              defaultCurrency: rail.currency,
+              payoutCountry: rail.countryCode,
+            };
+            // #4736 P3 — the change moved the payout currency: refresh every
+            // payment-state entry (Payments' payout screen included).
+            if (queryClient !== null) refreshAfterBankCountryChange(queryClient, brand.id);
+            setPickedRail(rail);
+            onBrandChanged?.(nextBrand);
+            onCountryChosen?.(rail);
+          },
+          onSupport: (): void => {
+            void Linking.openURL(FIELD_SUPPORT_MAILTO);
+          },
+        })
+      ) : null}
       {sheetLoaded ? (
         <React.Suspense fallback={null}>
           <LazyPayoutCountrySheet

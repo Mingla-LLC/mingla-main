@@ -64,7 +64,8 @@ jest.mock("../../../services/supabase", () => ({
     storage: { from: () => ({ createSignedUrl: (path: string) => mockSign(path) }) },
   },
 }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: () => {}, push: () => {} }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: () => {}, push: mockPush }) }));
 jest.mock("../../ui/Button", () => ({ Button: () => null }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 jest.mock("../../ui/SafeScreen", () => ({
@@ -92,6 +93,9 @@ const { act, create } = require("react-test-renderer") as {
 };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { GroupChatPanel } = require("../GroupChatPanel") as { GroupChatPanel: React.ComponentType<{ eventId: string }> };
+// #4734: LazyGroupChatPanel's loader hands the panel the Host chat kit before it mounts.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+(require("../GroupChatPanel") as { installGroupChatKit: (kit: unknown) => void }).installGroupChatKit(require("../../hostChat/kit"));
 
 interface JsonElement {
   type: string;
@@ -152,5 +156,60 @@ describe("#4114 W6 GroupChatPanel media", () => {
     expect(mockSign).toHaveBeenCalledWith(PATH);
     expect(mockSign).not.toHaveBeenCalledWith(ONCE);
     expect(text(json)).toContain("View once photo");
+  });
+});
+
+/**
+ * #4734 wave 3 — the guest chat keeps its inverted list (#2649) and draws
+ * message text, links and times with the Host chat kit (SC-5..9).
+ * FAILS ON REVERT: put the plain `{message.content}` Text or the raw
+ * `toLocaleString()` back and a test below fails.
+ */
+describe("#4734 guest chat text on the Host chat kit", () => {
+  let renderer: { toJSON: () => JsonNode } | null = null;
+  const mountPanel = async (): Promise<JsonNode> => {
+    await act(async () => {
+      renderer = create(React.createElement(GroupChatPanel, { eventId: "evt-1" }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return (renderer as unknown as { toJSON: () => JsonNode }).toJSON();
+  };
+  const textRow = (id: string, content: string, at: string) => ({
+    id,
+    sender_id: "guest",
+    sender_kind: "guest",
+    sender_display_name_snapshot: "Guest Ada",
+    content,
+    created_at: at,
+    marketing_campaign_id: null,
+    message_type: "text",
+    file_url: null,
+    file_name: null,
+  });
+
+  it("a host.usemingla.com link in a guest message is a real link that opens in the app, and the time is the chat format", async () => {
+    mockPush.mockReset();
+    const at = new Date();
+    at.setHours(14, 5, 0, 0);
+    chatState.messages = [textRow("t1", "Tickets: host.usemingla.com/events/abc", at.toISOString())];
+    const tree = await mountPanel();
+    const links = all(tree, "Text").filter((node) => node.props.accessibilityRole === "link");
+    expect(links.map((node) => text(node).join(""))).toEqual(["host.usemingla.com/events/abc"]);
+    await act(async () => {
+      (links[0].props.onPress as () => void)();
+      await Promise.resolve();
+    });
+    expect(mockPush).toHaveBeenCalledWith("/events/abc");
+    expect(text(tree).some((part) => part.includes("14:05"))).toBe(true);
+    expect(text(tree).join(" ")).not.toContain(at.toLocaleString());
+  });
+
+  it("adversarial (SC-8): javascript:, data:, an email and file.txt in a guest message stay plain text", async () => {
+    chatState.messages = [textRow("t2", "javascript:alert(1) data:text/html,x a@b.com file.txt e.g. 1.2.3", new Date().toISOString())];
+    const tree = await mountPanel();
+    expect(all(tree, "Text").filter((node) => node.props.accessibilityRole === "link")).toEqual([]);
+    expect(text(tree).join("")).toContain("javascript:alert(1) data:text/html,x a@b.com file.txt e.g. 1.2.3");
   });
 });

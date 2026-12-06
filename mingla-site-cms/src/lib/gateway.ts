@@ -198,6 +198,8 @@ export async function readCoreProjection(
   // #2829 W4 — and the live offerings feed only when a page has a live
   // offering grid (it becomes the publication's fallback snapshot).
   includeFeed = false,
+  // #4607 C.2.2 — and the venue's rooms only when a page shows them.
+  includeSpaces = false,
 ): Promise<Record<string, unknown>> {
   const body = "";
   const envelope = await signCmsRequest({
@@ -214,6 +216,7 @@ export async function readCoreProjection(
   if (includeMenu) query.append("include", "menu");
   if (includeVenue) query.append("include", "venue");
   if (includeFeed) query.append("include", "feed");
+  if (includeSpaces) query.append("include", "spaces");
   const response = await fetch(
     `${cmsConfig().coreBaseUrl}/functions/v1/brand-site-cms-callback${path}?${query}`,
     {

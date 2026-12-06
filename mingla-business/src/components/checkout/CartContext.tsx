@@ -211,6 +211,14 @@ export interface OrderResult {
   receipt?: BuyerConfirmationReceipt;
   /** #4063 — short claim link plus the code used to mint a desktop handoff. */
   claim?: BuyerConfirmationClaim;
+  /**
+   * issue #3281 3d/3e — an experience booking's stops as its guest sees them
+   * (raw confirmation payload `experienceStops`; parsed by the confirm card).
+   * Absent on an older server, null for every other offering.
+   */
+  experienceStops?: unknown;
+  /** issue #3281 3d/3e — true when the server could not read the stops. */
+  experienceStopsUnavailable?: boolean;
   /** True when the ticket was attached to an existing Explorer account. */
   attachedToAccount?: boolean;
   /** True when an authenticated purchaser entered a different buyer contact. */

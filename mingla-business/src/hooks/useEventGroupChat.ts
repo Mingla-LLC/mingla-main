@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { supabase } from "../services/supabase";
 import {
@@ -9,6 +9,7 @@ import {
   type EventGroupConversation,
   type EventGroupMessage,
 } from "../services/groupChatService";
+import { describeUserFacingError } from "../utils/paidPublishGuards";
 
 /** #4459: opened from a listing (its brand's Guest chat) or by brand id (Messages → Guests). */
 export function useEventGroupChat(eventId: string | null, brandId: string | null = null): {
@@ -44,7 +45,7 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
       setMessages(messageResult.messages);
       setError(null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to load group chat";
+      const message = describeUserFacingError(err, { screen: "use_event_group_chat", fallback: "Failed to load group chat" });
       setError(message);
     } finally {
       setLoading(false);
@@ -55,10 +56,11 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
     void refresh();
   }, [refresh]);
 
+  const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (conversation === null) return;
     const channel = supabase
-      .channel(`conversation:${conversation.id}`)
+      .channel(`conversation:${conversation.id}:${channelNonce.current}`)
       .on(
         "postgres_changes",
         {

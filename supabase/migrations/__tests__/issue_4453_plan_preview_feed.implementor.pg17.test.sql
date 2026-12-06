@@ -225,10 +225,10 @@ BEGIN
   -- Compose facts: equal by site and by brand, and non-trivial (a verified venue, its reviews).
   v_site_ans := public.brand_site_compose_facts(v_site);
   v_brand_ans := public.brand_site_compose_facts_for_brand(v_a);
-  PERFORM pg_temp.p_assert(v_site_ans = v_brand_ans AND (v_brand_ans->'venues'->'restaurant'->>'count')::int = 1
-      AND v_brand_ans->'venues'->'restaurant'->>'venue_id' = v_venue::text AND (v_brand_ans->>'mingla_reviews')::int = 3,
+  PERFORM pg_temp.p_assert(v_site_ans = v_brand_ans AND (v_brand_ans->'venues'->'restaurants'->>'count')::int = 1
+      AND v_brand_ans->'venues'->'restaurants'->>'venue_id' = v_venue::text AND (v_brand_ans->>'mingla_reviews')::int = 3,
     'T-7d compose facts: by brand equals by site (1 verified venue with reservations, 3 Mingla reviews)');
-  PERFORM pg_temp.p_assert((public.brand_site_compose_facts_for_brand(v_b)->'venues'->'restaurant'->>'count')::int = 1
+  PERFORM pg_temp.p_assert((public.brand_site_compose_facts_for_brand(v_b)->'venues'->'restaurants'->>'count')::int = 1
       AND (public.brand_site_compose_facts_for_brand(v_b)->>'mingla_reviews')::int = 0,
     'T-7e a brand with NO site gets its own facts (the plan preview case), never another brand''s');
 

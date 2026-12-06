@@ -31,7 +31,7 @@ import { PickerSheetHead } from "../../../ui/PickerSheetHead";
 import { Sheet } from "../../../ui/Sheet";
 import type { VenueModuleLeaveHandle } from "../../venueLeaveContract";
 import { FloorEditor } from "./FloorEditor";
-import { seatsLine, SHAPE_LABEL } from "./floorModel";
+import { groupPartyMaxOf, largePartyHint, seatsLine, SHAPE_LABEL } from "./floorModel";
 import { TableForm } from "./TableForm";
 import { nextTableNameAfter, tableDepositLine } from "./tableDraft";
 
@@ -89,6 +89,7 @@ export const VenueTablesInSpaces = forwardRef<VenueModuleLeaveHandle, VenueTable
   const canEdit = access.canManageTables;
   // #4490 P5 — "Large parties can ask" (table_reservations.settings.largePartyRequest, default on).
   const tablesFeature = featuresQuery.data?.features.table_reservations ?? null;
+  const groupMax = groupPartyMaxOf(allTables, features.pickATable);
   const largeOn = tablesFeature !== null && tablesFeature.settings.largePartyRequest !== false;
   const [largeError, setLargeError] = useState<string | null>(null);
   const toggleLarge = (next: boolean): void => {
@@ -202,7 +203,7 @@ export const VenueTablesInSpaces = forwardRef<VenueModuleLeaveHandle, VenueTable
               {largeOn
                 ? allTables.length === 0
                   ? "Once you add tables, groups bigger than your largest table can send a request you confirm."
-                  : `On to start with. Groups bigger than your largest table${plan.partyMax > 0 ? ` (${plan.partyMax})` : ""} send a request you confirm; nothing is paid until you do. Switch it off to take only what your tables seat.`
+                  : largePartyHint(groupMax ?? plan.partyMax, groupMax !== null)
                 : "Guests can only book parties your tables seat."}
             </Text>
           </View>

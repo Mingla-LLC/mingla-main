@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue4794_no_draft_tools.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-4794-no-draft-tools",
+  "profile": "deno-1.46-stripe"
+}

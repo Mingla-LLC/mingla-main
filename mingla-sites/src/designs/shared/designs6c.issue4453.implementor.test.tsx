@@ -28,8 +28,7 @@ import { BLOCK_CATALOG, type BlockType, type FieldSpec } from "../../contracts/g
 import { assertArtifactV2, type ArtifactV2 } from "../../contracts/generated/artifactV2.ts";
 import {
   ARI_DESIGN_KEYS, DESIGN_KEYS, DESIGNS, HEADER_VARIANTS, POP, PULSE, SHARED_LAYOUTS, SUNSET,
-  compositionVariant, type DesignDefinition, type HeaderVariant,
-} from "../../contracts/generated/designs.ts";
+  compositionVariant, type DesignDefinition, type HeaderVariant, SIGNATURE_ONLY_BLOCK_TYPES } from "../../contracts/generated/designs.ts";
 import { FONT_AXES, MAX_FONT_ASSETS, type FontAxes } from "../../contracts/generated/fontSlots.ts";
 import { resolveTokens } from "../../contracts/generated/tokens.ts";
 import { ariVariants } from "../../contracts/generated/ariToolSchemas.ts";
@@ -90,7 +89,8 @@ function render(artifact: ArtifactV2, page?: ArtifactPage, live?: LiveOfferings)
 
 describe("#4453 6c SC-D1 pop, sunset and pulse are design keys everywhere", () => {
   it("DESIGN_KEYS lists all eleven (Atelier and the ten gallery designs), each new one with a renderer, the shared stylesheet and its own stylesheet", () => {
-    expect(DESIGN_KEYS).toEqual(["atelier", "voyage", "nocturne", "haven", "maison", "journal", "grid", "terra", "pop", "sunset", "pulse"]);
+    // #4607 adds speakeasy after pulse (its own test: speakeasy.issue4607.implementor.test.tsx).
+    expect(DESIGN_KEYS.slice(0, 11)).toEqual(["atelier", "voyage", "nocturne", "haven", "maison", "journal", "grid", "terra", "pop", "sunset", "pulse"]);
     for (const design of NEW) {
       const renderer = DESIGN_RENDERERS[design.key];
       expect(renderer.sharedStylesheet).toBe(SHARED_STYLESHEET);
@@ -125,7 +125,8 @@ describe("#4453 6c SC-D1 pop, sunset and pulse are design keys everywhere", () =
     expect(sql).not.toMatch(/ALTER TABLE|DROP |INSERT |UPDATE |DELETE /);
     const prefixes = fs.readdirSync(dir).filter((file) => /^\d{14}_/.test(file)).map((file) => file.slice(0, 14)).sort();
     expect(prefixes.filter((prefix) => prefix > "20280807034453")).toContain("20280807064453");
-    expect(read("supabase/migrations/__tests__/issue_4453_design_keys.fixture.sql")).toContain("ARRAY['atelier','voyage','nocturne','haven','maison','journal','grid','terra','pop','sunset','pulse']");
+    // #4607 — the generated fixture now continues with speakeasy.
+    expect(read("supabase/migrations/__tests__/issue_4453_design_keys.fixture.sql")).toContain("ARRAY['atelier','voyage','nocturne','haven','maison','journal','grid','terra','pop','sunset','pulse'");
   });
 
   it("Ari's frozen #3355 declarations name only atelier and voyage (PR 7's design pass offers the rest)", () => {
@@ -145,7 +146,8 @@ describe("#4453 6c §3.3 each design draws exactly the layouts it offers", () =>
         expect(Object.keys(map[type]), `${design.key} ${type}`).toEqual([...variants]);
         expect(variants[0], `${design.key} ${type} default`).toBe(compositionVariant(design, type));
         const shared = SHARED_LAYOUTS[type];
-        if (!shared) expect(variants).toEqual(["neutral"]);
+        // #4607 — a signature-only type (Rooms) has no neutral layout: a design without its own offers none.
+        if (!shared) expect(variants).toEqual(SIGNATURE_ONLY_BLOCK_TYPES.includes(type) ? [] : ["neutral"]);
         else for (const layout of shared) expect(variants).toContain(layout);
       }
     });
@@ -201,6 +203,8 @@ function sentinelBlock(type: BlockType, artifact: ArtifactV2): { block: Record<s
     if (type === "offering_grid" && ["offerings", "offering_ids"].includes(key)) { expected.splice(before); continue; }
     // #4453 milestone 7b — fact badges are drawn by the shared hero layouts only (HERO_LAYOUTS_WITH_FACTS; the builder drops them elsewhere).
     if (type === "hero" && key === "fact_badges") { expected.splice(before); continue; }
+    // #4607 — the slideshow pictures and the menu's section pictures are drawn by Speakeasy's own layouts only (the builder drops them elsewhere).
+    if ((type === "hero" && key === "slides") || (type === "menu_board" && key === "section_images")) { expected.splice(before); continue; }
     block[key] = v;
   }
   if (type === "offering_grid") block.mode = "upcoming";

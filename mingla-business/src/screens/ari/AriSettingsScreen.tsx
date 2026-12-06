@@ -44,6 +44,7 @@ import type {
   AriMemoryKind,
   AriMemoryNote,
 } from "../../services/ariKnowledgeService";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 // #3355 Wave D: the kinds Ari's remember_note uses (older notes may still be
 // business_fact or workflow and keep their own label).
@@ -130,7 +131,7 @@ export const AriSettingsScreen: React.FC = () => {
     } catch (err) {
       showAlert(
         "Couldn't save",
-        err instanceof Error ? err.message : "Unknown error",
+        describeUserFacingError(err, { screen: "ari_settings_screen", fallback: "Unknown error" }),
       );
     }
   };
@@ -157,7 +158,7 @@ export const AriSettingsScreen: React.FC = () => {
             } catch (err) {
               showAlert(
                 "Couldn't delete",
-                err instanceof Error ? err.message : "Unknown error",
+                describeUserFacingError(err, { screen: "ari_settings_screen", fallback: "Unknown error" }),
               );
             }
           },
@@ -189,7 +190,7 @@ export const AriSettingsScreen: React.FC = () => {
     } catch (err) {
       showAlert(
         "Couldn't save memory",
-        err instanceof Error ? err.message : "Unknown error",
+        describeUserFacingError(err, { screen: "ari_settings_screen", fallback: "Unknown error" }),
       );
     }
   };
@@ -219,9 +220,10 @@ export const AriSettingsScreen: React.FC = () => {
       setForgetTarget(null);
     } catch (err) {
       setForgetError(
-        err instanceof Error
-          ? `Couldn't delete the note: ${err.message}`
-          : "Couldn't delete the note. Try again.",
+        describeUserFacingError(err, {
+          screen: "ari_settings_screen",
+          fallback: "Couldn't delete the note. Try again.",
+        }),
       );
     } finally {
       setForgetBusy(false);
@@ -241,7 +243,7 @@ export const AriSettingsScreen: React.FC = () => {
     } catch (err) {
       showAlert(
         "Couldn't update task",
-        err instanceof Error ? err.message : "Unknown error",
+        describeUserFacingError(err, { screen: "ari_settings_screen", fallback: "Unknown error" }),
       );
     }
   };

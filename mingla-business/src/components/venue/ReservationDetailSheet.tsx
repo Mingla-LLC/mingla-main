@@ -30,6 +30,7 @@ import type {
   ReservationAction,
 } from "../../types/venueReservation";
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
+import { reservationTablesLabel } from "./features/floor/floorModel";
 import { paidCancelNote } from "./reservationPaidCancelNote";
 import { formatCurrency } from "../../utils/currency";
 
@@ -37,7 +38,7 @@ export interface ReservationDetailSheetProps {
   visible: boolean;
   onClose: () => void;
   reservation: Reservation | null;
-  tableName: string | null;
+  tableNames: readonly string[];
   timeZone: string;
   /** Apply a lifecycle action (maps to a server transition). */
   onAction: (r: Reservation, action: ReservationAction) => void;
@@ -51,7 +52,7 @@ export function ReservationDetailSheet({
   visible,
   onClose,
   reservation,
-  tableName,
+  tableNames,
   timeZone,
   onAction,
   acting,
@@ -87,7 +88,11 @@ export function ReservationDetailSheet({
   const summaryParts: string[] = [
     `Party of ${reservation.partySize}`,
   ];
-  if (tableName != null) summaryParts.push(`Table ${tableName}`);
+  if (tableNames.length > 0) {
+    summaryParts.push(
+      reservationTablesLabel(tableNames, { max: Infinity }).text,
+    );
+  }
 
   return (
     <Sheet
@@ -221,6 +226,7 @@ function ActionButton({
         style={[
           styles.actionLabel,
           isDestructive ? styles.destructiveLabel : styles.safeLabel,
+          armed ? styles.armedLabel : null,
         ]}
       >
         {label}
@@ -333,6 +339,9 @@ const styles = StyleSheet.create({
   },
   destructiveLabel: {
     color: color.danger,
+  },
+  armedLabel: {
+    color: color.onDanger,
   },
 });
 

@@ -264,8 +264,13 @@ module.exports = {
     "orch_1165_keyboard_toolbar_mount_coverage\\.test\\.ts$", // invariant -> i-1047-biz-keyboard-toolbar-keyed-offset.mjs
     // moved: app/_layout.tsx, src/components/ui/SheetMobile.tsx, src/components/ui/Modal.tsx,
     //   src/components/auth/BusinessWelcomeScreen.tsx, src/components/waitlist/JoinWaitlistSheet.tsx,
-    //   src/components/groupChat/GroupChatPanel.tsx, src/components/support/SupportThread.native.tsx,
+    //   src/components/groupChat/GroupChatPanel.tsx,
     //   src/components/brand/BrandPaystackOnboardView.tsx, src/screens/ari/AriChatScreen.tsx
+    // dropped: src/components/support/SupportThread.native.tsx — #4734 deleted it (the support thread now
+    //   renders on the shared Host chat kit). SUCCESSOR: src/components/hostChat/HostChatComposer.tsx
+    //   (HostChatKeyboardFrame), a target of the same gate under rule (D): it imports DONE_BAR_OCCUPIED
+    //   from wrappers/keyboardClearance and USES it as the keyboardVerticalOffset. It is not in the
+    //   moved: line because the quarantined test never read that file.
     // dropped: src/components/marketing/ComposerV2/ComposerV2Editor.tsx — #2262 deleted the
     //   keyboard responsibility from this file entirely. The pinned expression was
     //   `keyboardHeight > 0 ? keyboardHeight + 42` (rule (B)), fed by a bespoke
@@ -467,6 +472,10 @@ module.exports = {
     // this node runner cannot parse. Reuse the #1532 boundary stub (plain View
     // roots, chainable Gesture builders). A suite's own jest.mock still wins.
     "^react-native-gesture-handler$": "<rootDir>/jest.issue1532.gesture-handler-stub.cjs",
+    // #3729 — the floor editor's lift haptic loads expo-haptics (ESM source);
+    // the existing no-op boundary stub keeps node suites loading. A suite's
+    // own jest.mock("expo-haptics") still wins.
+    "^expo-haptics$": "<rootDir>/jest.orch1147r2.haptics-stub.cjs",
     // issue #1023 wave 2 — the shared Google font loader (reached by every
     // suite that mounts the Theme sheet) imports expo-font, a native module
     // whose ESM build cannot run under node. A lightweight manual mock
@@ -607,7 +616,13 @@ module.exports = {
     "^.+\\.(ts|tsx)$": [
       "ts-jest",
       {
-        tsconfig: { jsx: "react-jsx" },
+        // Main red, 2 Dec 2026 (toward #4691): the same compiler options as
+        // `{ jsx: "react-jsx" }` over tsconfig.json, but WITHOUT pre-loading
+        // every file tsconfig.json includes. That whole-app program cost each
+        // ts-jest worker ~3.9 GB and crashed the CI batch lane at the 4 GB
+        // heap. Each test and its imports are still type-checked. See the
+        // file's header; pinned by jestTsconfigScope.mainRed4714.test.ts.
+        tsconfig: "<rootDir>/tsconfig.jest.json",
         // #1560 — `**/app-mobile/**` joins for the IDENTICAL reason, one app
         // over. `consumerVenueAdoption.issue1560.happy.test.tsx` mounts the real
         // consumer venue route to prove what that app gained when its fork was

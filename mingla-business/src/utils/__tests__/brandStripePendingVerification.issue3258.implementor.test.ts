@@ -103,12 +103,14 @@ describe("#3258 — the pending-verification presentation", () => {
         requirements: PAST_DUE,
       }),
     ).toBe("restricted");
+    // #4736 D6 (Seth-approved) — only currently_due, nothing past due and no
+    // rejection, is unfinished setup: calm amber, not red.
     expect(
       deriveBrandStripePresentation({
         status: "restricted",
         requirements: CURRENTLY_DUE,
       }),
-    ).toBe("restricted");
+    ).toBe("setup_unfinished");
     expect(
       deriveBrandStripePresentation({
         status: "restricted",
@@ -167,7 +169,6 @@ describe("#3258 AC-1 — the Payments banner stops lying", () => {
 describe("#3258 AC-2 — no regression for a genuinely restricted brand", () => {
   it.each([
     ["requirements.past_due", PAST_DUE],
-    ["a non-empty currently_due", CURRENTLY_DUE],
     ["rejected.fraud", REJECTED_FRAUD],
   ])("keeps the red destructive banner for %s", (_label, requirements) => {
     const banner = resolveBrandStripeBannerConfig({

@@ -22,6 +22,12 @@ import { Pill } from "../ui/Pill";
 export interface OrderListCardProps {
   order: OrderRecord;
   onPress: () => void;
+  /**
+   * issue #3281 3e — an "I'll send it" experience booking: "needs" shows the
+   * amber "Needs meeting point" pill under the buyer line, "sent" the quiet
+   * "Meeting point sent" one. Absent → nothing (every other order).
+   */
+  meetingPoint?: "needs" | "sent" | null;
 }
 
 const RELATIVE_TIME_MS = {
@@ -117,6 +123,7 @@ const summarizeLines = (lines: OrderRecord["lines"]): string => {
 export const OrderListCard: React.FC<OrderListCardProps> = ({
   order,
   onPress,
+  meetingPoint = null,
 }) => {
   const { spec, hue, initials, amountLabel, subline } = useMemo(() => {
     return {
@@ -138,7 +145,7 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}, ${spec.label}`}
+      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}, ${spec.label}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
       style={({ pressed }) => [styles.host, pressed && styles.hostPressed]}
     >
       <View
@@ -156,6 +163,16 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
         <Text style={styles.subline} numberOfLines={1}>
           {subline}
         </Text>
+        {meetingPoint !== null ? (
+          <View style={styles.chips}>
+            <Pill
+              variant={meetingPoint === "needs" ? "warn" : "ok"}
+              testID={`order-${order.id}-meeting-point-${meetingPoint}`}
+            >
+              {meetingPoint === "needs" ? "Needs meeting point" : "Meeting point sent"}
+            </Pill>
+          </View>
+        ) : null}
       </View>
       <View style={styles.right}>
         <Text
@@ -229,6 +246,10 @@ const styles = StyleSheet.create({
   },
   amountStrike: {
     textDecorationLine: "line-through",
+  },
+  chips: {
+    flexDirection: "row",
+    marginTop: space[1] + 2,
   },
   pillSlot: {
     transform: [{ scale: 0.85 }],

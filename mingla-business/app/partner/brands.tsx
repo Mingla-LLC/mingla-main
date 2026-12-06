@@ -42,6 +42,7 @@ import {
   type PartnerBrandLinkWithStatus,
 } from "../../src/services/partnerBrandLinksService";
 import { useAuth } from "../../src/context/AuthContext";
+import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
 import { color, space, type } from "../../src/constants/designSystem";
 import { Button } from "../../src/components/ui/Button";
 import { GlassCard } from "../../src/components/ui/GlassCard";
@@ -301,7 +302,12 @@ export default function PartnerBrandsScreen(): React.ReactElement {
         ) : linksQuery.error ? (
           <GlassCard variant="elevated" radius="md" padding={space[6]}>
             <Text style={styles.cardTitle}>Couldn't load your brands</Text>
-            <Text style={styles.cardBody}>{linksQuery.error.message}</Text>
+            <Text style={styles.cardBody}>
+              {describeUserFacingError(linksQuery.error, {
+                screen: "partner_brands_load",
+                fallback: "Tap Try again in a moment.",
+              })}
+            </Text>
             <View style={{ marginTop: space[4] }}>
               <Button
                 variant="secondary"

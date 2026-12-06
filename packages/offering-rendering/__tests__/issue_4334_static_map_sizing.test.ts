@@ -58,7 +58,9 @@ const CALLERS = [
   "packages/offering-rendering/EventOfferingBody.tsx",
   "packages/offering-rendering/RsvpOfferingBody.tsx",
   "packages/offering-rendering/TripOfferingBody.tsx",
-  "packages/offering-rendering/ExperienceOfferingBody.tsx",
+  // #3281 3d: the experience page's maps are the per-stop tiles in the shared
+  // StopSpine (the separate "Where you'll start" map is gone).
+  "packages/offering-rendering/StopSpine.tsx",
   "packages/offering-rendering/PublicEventPage.tsx",
   "packages/brand-rendering/PublicVenueScreen.tsx",
   "mingla-business/src/components/location/AddressMapPreview.tsx",

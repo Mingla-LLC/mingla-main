@@ -47,7 +47,7 @@ after every launch gate below passes and the separate activation is approved.
    probes.
 5. A CMS application/database fault leaves the already published last-good page
    healthy, and a failed candidate publish leaves the Core pointer unchanged.
-6. Secret inventory shows the exact approved 90-name manifest (#4334), the sole #2830
+6. Secret inventory shows the exact approved 91-name manifest (#4334, #4599), the sole #2830
    capacity exception, zero missing/unexpected names, and zero high/critical
    dependency findings. A code merge does not authorize setting or distributing
    a live secret.
@@ -199,8 +199,16 @@ Steps:
    and wait for it to go green:
 
    ```
-   gh workflow run "Mingla Sites · Backup and restore" -f mode=backup
+   gh workflow run "Mingla Sites · Backup and restore"
    ```
+
+   The manual run takes no options (#4607): it is always a full backup. A
+   successful manual run on main's current SHA clears a red main for that SHA;
+   the next scheduled run makes it durable. For a one-off freshness check
+   without a run, execute `node scripts/sites/check-recovery-freshness.mjs`
+   locally with `GITHUB_REPOSITORY` and `GH_TOKEN` (or `GITHUB_TOKEN`) set in
+   the environment; `GITHUB_API_URL` and `SITES_BACKUP_WORKFLOW_FILE` are
+   optional overrides.
 
    The `Private backup and isolated restore` job must conclude success and its
    log must contain `SITES_BACKUP_EVIDENCE_OK`.

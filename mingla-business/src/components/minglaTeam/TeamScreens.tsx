@@ -36,11 +36,15 @@ import { Sheet } from "../ui/Sheet";
 import { SafeScreen } from "../ui/SafeScreen";
 import { Toast } from "../ui/Toast";
 import { teamTime, useTeamText, type TeamT } from "./teamText";
-import { PersonAvatar, TeamAccessGate, TeamAvatar, TeamHeader, useBack } from "./TeamCommon";
-import { useTeamMentions, useTeamPeople, useTeamRealtime, useTeamThreads } from "./useTeamChat";
+import { PersonAvatar, TeamAccessGate, TeamAvatar, TeamHeader, TeamLockedScreen, useBack } from "./TeamCommon";
+import { useSupportStaff } from "../../hooks/useSupportStaff";
+import { teamHomeAccess } from "./teamHomeAccess";
+import { LazySupportInboxScreen } from "../support/LazySupportScreens";
+import { useTeamAccess, useTeamMentions, useTeamPeople, useTeamRealtime, useTeamThreads } from "./useTeamChat";
 import { cardPeopleWords, filterWorkUpdates, localDay, localizeInstants, needsYou, workDueLabel, workUpdateCounts, type DueTone, type WorkUpdate, type WorkUpdateFilter } from "./workUpdates";
 
 import { TeamThreadScreen } from "./TeamThreadScreen";
+import { describeUserFacingError } from "../../utils/paidPublishGuards";
 export { TeamLockedScreen } from "./TeamCommon";
 
 function threadPreview(thread: TeamThread, t: TeamT): string {
@@ -199,27 +203,57 @@ export function TeamScreen(): React.ReactElement {
   const params = useLocalSearchParams<{ thread?: string; compose?: string }>();
   if (typeof params.compose === "string") return <TeamAccessGate>{(userId) => <TeamNewChat userId={userId} />}</TeamAccessGate>;
   if (typeof params.thread === "string") return <TeamThreadScreen />;
-  return <TeamAccessGate>{(userId) => <TeamHome userId={userId} />}</TeamAccessGate>;
+  return <TeamHomeGate />;
 }
 
-function TeamHome({ userId }: { userId: string }): React.ReactElement {
+function TeamHomeGate(): React.ReactElement {
+  const access = useTeamAccess();
+  const support = useSupportStaff();
+  const { t } = useTeamText();
+  if (access.checking || support.isResolving) {
+    return (
+      <SafeScreen edges={["top", "bottom"]} style={styles.screen} testID="team-checking">
+        <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
+      </SafeScreen>
+    );
+  }
+  const verdict = teamHomeAccess(access, support);
+  if (verdict !== "locked" && access.userId !== null) {
+    return <TeamHome userId={access.userId} supportStaff={support.isStaff} supportOnly={verdict === "support_only"} />;
+  }
+  // Not a teammate and not on the rota: the team check's own error and retry, or the lock.
+  if (access.error) return <TeamAccessGate>{(userId) => <TeamHome userId={userId} supportStaff={false} supportOnly={false} />}</TeamAccessGate>;
+  return <TeamLockedScreen />;
+}
+
+type TeamHomeTab = "chats" | "mentions" | "support";
+
+function TeamHome({ userId, supportStaff, supportOnly }: { userId: string; supportStaff: boolean; supportOnly: boolean }): React.ReactElement {
   const { t } = useTeamText();
   const router = useRouter();
   const back = useBack();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ tab?: string; mention?: string }>();
   const { isWideDesktop } = useResponsiveLayout();
-  const [tab, setTab] = useState<"chats" | "mentions">(params.tab === "mentions" ? "mentions" : "chats");
+  const initialTab: TeamHomeTab = supportOnly || (supportStaff && params.tab === "support") ? "support" : params.tab === "mentions" ? "mentions" : "chats";
+  const [tab, setTab] = useState<TeamHomeTab>(initialTab);
+  const [supportCounts, setSupportCounts] = useState<{ mine: number; unassigned: number }>({ mine: 0, unassigned: 0 });
+  const tabs: TeamHomeTab[] = supportOnly ? ["support"] : supportStaff ? ["chats", "support", "mentions"] : ["chats", "mentions"];
   const [find, setFind] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   const [filter, setFilter] = useState<WorkUpdateFilter>("all");  // #4398
   const [sheet, setSheet] = useState<WorkUpdate | null>(null);
-  useEffect(() => { if (params.tab === "mentions") setTab("mentions"); }, [params.tab, params.mention]);
+  useEffect(() => {
+    if (params.tab === "mentions" && !supportOnly) setTab("mentions");
+    if (params.tab === "support" && supportStaff) setTab("support");
+  }, [params.tab, params.mention, supportOnly, supportStaff]);
 
-  const threads = useTeamThreads(userId, true);
-  const mentions = useTeamMentions(userId, true);
-  const people = useTeamPeople(userId, find.trim().length > 0);
-  useTeamRealtime(userId, null, true);
+  // Support-only rota staff never read team chats or updates.
+  const teamOn = !supportOnly;
+  const threads = useTeamThreads(userId, teamOn);
+  const mentions = useTeamMentions(userId, teamOn);
+  const people = useTeamPeople(userId, teamOn && find.trim().length > 0);
+  useTeamRealtime(userId, null, teamOn);
 
   const list = threads.data?.threads ?? [];
   // #4255 rework (P3): the tabs count exactly what the M badge counts.
@@ -236,7 +270,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       setFind("");
       router.push(`/team?thread=${thread.id}` as never);
     },
-    onError: (error) => setToast(error instanceof Error ? error.message : t("team.try_again")),
+    onError: (error) => setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") })),
   });
 
   // #4398: a tap opens the read-only card sheet and marks the notice read.
@@ -248,7 +282,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "mentions") });
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "badge") });
     } catch (error) {
-      setToast(error instanceof Error ? error.message : t("team.try_again"));
+      setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") }));
     }
   }, [queryClient, t, userId]);
   const openAdmin = useCallback(async (mention: TeamMention) => {
@@ -264,7 +298,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "mentions") });
       void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "badge") });
     },
-    onError: (error) => setToast(error instanceof Error ? error.message : t("team.try_again")),
+    onError: (error) => setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") })),
   });
   const updates = (mentions.data ?? []) as WorkUpdate[];
   const counts = workUpdateCounts(updates);
@@ -291,7 +325,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
             <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
           ) : threads.isError ? (
             <View style={styles.state}>
-              <Text style={styles.stateText}>{threads.error instanceof Error ? threads.error.message : t("team.load_failed")}</Text>
+              <Text style={styles.stateText}>{describeUserFacingError(threads.error, { screen: "team_chat", fallback: t("team.load_failed") })}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={t("team.retry")} onPress={() => void threads.refetch()} style={styles.chipButton}>
                 <Text style={styles.chipButtonText}>{t("team.retry")}</Text>
               </Pressable>
@@ -333,7 +367,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
             <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
           ) : mentions.isError ? (
             <View style={styles.state}>
-              <Text style={styles.stateText}>{mentions.error instanceof Error ? mentions.error.message : t("team.load_failed")}</Text>
+              <Text style={styles.stateText}>{describeUserFacingError(mentions.error, { screen: "team_chat", fallback: t("team.load_failed") })}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={t("team.retry")} onPress={() => void mentions.refetch()} style={styles.chipButton}>
                 <Text style={styles.chipButtonText}>{t("team.retry")}</Text>
               </Pressable>
@@ -370,6 +404,32 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
         </ScrollView>
   );
 
+  // #4734 SC-18: Chats, Support and Updates. The Support tab's count is the
+  // Unassigned chats (the ones nobody has), as on the Admin desk.
+  const tabBar = (
+    <View style={styles.segment} accessibilityRole="tablist">
+      {tabs.map((key) => {
+        const n = key === "chats" ? unreadChats : key === "mentions" ? unreadMentions : supportCounts.unassigned;
+        const label = key === "chats" ? t("team.tab_chats") : key === "mentions" ? t("team.tab_updates") : t("team.tab_support");
+        return (
+          <Pressable
+            key={key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === key }}
+            accessibilityLabel={n ? `${label}, ${n}` : label}
+            onPress={() => setTab(key)}
+            style={[styles.segmentButton, tab === key && styles.segmentButtonOn]}
+            testID={`team-tab-${key}`}
+          >
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2} style={[styles.segmentText, tab === key && styles.segmentTextOn]}>{n ? `${label} · ${n}` : label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+  // Mounted while the home is open so the tab's count stays live; shown only on its tab.
+  const supportPane = supportStaff ? <LazySupportInboxScreen onCounts={setSupportCounts} /> : null;
+
   return (
     <SafeScreen edges={["top", "bottom"]} style={styles.screen} testID="team-home">
       <TeamHeader
@@ -383,7 +443,9 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
       />
       {/* #4420 kit (team-home, web): desktop shows Chats and Work updates
           side by side as two panels; the phone keeps the segmented switch. */}
-      {isWideDesktop ? (
+      {supportStaff ? <View style={styles.segmentWrap}>{tabBar}</View> : null}
+      {supportPane ? <View style={tab === "support" ? styles.flex : styles.hidden}>{supportPane}</View> : null}
+      {tab === "support" ? null : isWideDesktop ? (
         <View style={styles.deskPanes}>
           <View style={styles.deskPane}>
             <Text style={styles.deskPaneTitle} accessibilityRole="header">{t("team.tab_chats")}</Text>
@@ -398,25 +460,7 @@ function TeamHome({ userId }: { userId: string }): React.ReactElement {
         </View>
       ) : (
         <>
-          <View style={styles.segment} accessibilityRole="tablist">
-          {(["chats", "mentions"] as const).map((key) => {
-            const n = key === "chats" ? unreadChats : unreadMentions;
-            const label = key === "chats" ? t("team.tab_chats") : t("team.tab_updates");
-            return (
-              <Pressable
-                key={key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === key }}
-                accessibilityLabel={n ? `${label}, ${n}` : label}
-                onPress={() => setTab(key)}
-                style={[styles.segmentButton, tab === key && styles.segmentButtonOn]}
-                testID={`team-tab-${key}`}
-              >
-                <Text style={[styles.segmentText, tab === key && styles.segmentTextOn]}>{n ? `${label} · ${n}` : label}</Text>
-              </Pressable>
-            );
-          })}
-          </View>
+          {supportStaff ? null : tabBar}
           {tab === "chats" ? chatsPane : updatesPane}
         </>
       )}
@@ -456,7 +500,7 @@ function TeamNewChat({ userId }: { userId: string }): React.ReactElement {
       if (mode === "add") back();
       else router.replace(`/team?thread=${threadId}` as never);
     },
-    onError: (error) => setToast(error instanceof Error ? error.message : t("team.try_again")),
+    onError: (error) => setToast(describeUserFacingError(error, { screen: "team_chat", fallback: t("team.try_again") })),
   });
 
   const choose = (person: TeamPerson): void => {
@@ -499,7 +543,7 @@ function TeamNewChat({ userId }: { userId: string }): React.ReactElement {
           <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
         ) : people.isError ? (
           <View style={styles.state}>
-            <Text style={styles.stateText}>{people.error instanceof Error ? people.error.message : t("team.load_failed")}</Text>
+            <Text style={styles.stateText}>{describeUserFacingError(people.error, { screen: "team_chat", fallback: t("team.load_failed") })}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={t("team.retry")} onPress={() => void people.refetch()} style={styles.chipButton}>
               <Text style={styles.chipButtonText}>{t("team.retry")}</Text>
             </Pressable>
@@ -718,8 +762,10 @@ const styles = StyleSheet.create({
   lockedBody: { color: brandGroupChat.textSecondary, fontSize: 14, lineHeight: 20, textAlign: "center", marginBottom: space[2] },
   chipButton: { minHeight: 36, paddingHorizontal: space[4], borderRadius: radius.full, borderWidth: 1, borderColor: brandGroupChat.hairline, backgroundColor: brandGroupChat.surfaceRaised, alignItems: "center", justifyContent: "center" },
   chipButtonText: { color: brandGroupChat.textPrimary, fontSize: 13, fontWeight: "600" },
+  segmentWrap: { flexShrink: 0 },
+  hidden: { display: "none" },
   segment: { flexDirection: "row", margin: space[4], marginBottom: space[2], padding: 3, gap: 3, borderRadius: radius.md, backgroundColor: brandGroupChat.surface },
-  segmentButton: { flex: 1, minHeight: 34, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  segmentButton: { flex: 1, minWidth: 0, paddingHorizontal: 4, minHeight: 34, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
   segmentButtonOn: { backgroundColor: brandGroupChat.surfaceRaised },
   segmentText: { color: brandGroupChat.textSecondary, fontSize: 13, fontWeight: "500" },
   segmentTextOn: { color: brandGroupChat.textPrimary, fontWeight: "700" },

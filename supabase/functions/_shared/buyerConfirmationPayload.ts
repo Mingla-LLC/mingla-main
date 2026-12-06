@@ -25,6 +25,46 @@ export interface BuyerConfirmationReceipt {
   orderRef: string;
 }
 
+/** #3281 3d/3e — who sees a stop's street (experience_stops.address_visibility). */
+export type StopAddressVisibility = "public" | "after_booking" | "host_sends";
+
+/** #3281 3d/3e — one stop of an experience booking, as its guest sees it. */
+export interface BookedExperienceStop {
+  id: string;
+  stopOrder: number;
+  label: string | null;
+  placeName: string | null;
+  areaLine: string | null;
+  addressVisibility: StopAddressVisibility;
+  /** Street and pin: public and after_booking stops only; null for host_sends. */
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
+/** #3281 3e — the booking's meeting point, for "I'll send it" stops. */
+export interface BookedExperienceMeetingPoint {
+  state: "not_needed" | "not_sent" | "sent";
+  text: string | null;
+  sentAt: string | null;
+  revision: number | null;
+  /** Unsent and the booked start is within 24 hours (or past). */
+  dueSoon: boolean;
+}
+
+/** #3281 3d/3e — issue_3281_booked_experience_stops, the one booked view. */
+export interface BookedExperienceStops {
+  orderId: string;
+  eventId: string;
+  bookedStartAt: string | null;
+  stops: BookedExperienceStop[];
+  meetingPoint: BookedExperienceMeetingPoint;
+}
+
+/** The guest line for an "I'll send it" stop before the meeting point arrives. */
+export const EXPERIENCE_HOST_SENDS_MEETING_POINT =
+  "Your host will send the meeting point";
+
 export interface BuyerConfirmationPayload {
   buyerContact: { email: string; phoneLast4: string | null };
   receipt: BuyerConfirmationReceipt;
@@ -34,6 +74,13 @@ export interface BuyerConfirmationPayload {
   tickets: BuyerConfirmationTicket[];
   taxAmountCents: number;
   bookedStartAt: string | null;
+  /**
+   * #3281 3d/3e — the booked view of an experience's stops and meeting point;
+   * null for every other offering, and when it could not be read.
+   */
+  experienceStops: BookedExperienceStops | null;
+  /** #3281 3d/3e — true when an experience's stops could not be read. */
+  experienceStopsUnavailable: boolean;
 }
 
 interface QueryResult<T> {
@@ -204,16 +251,165 @@ export function tripReceiptDateLine(
   return line.length > 0 ? line : null;
 }
 
-async function isTripEvent(
+async function offeringEventType(
   client: BuyerConfirmationClient,
   eventId: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const { data, error } = (await client
     .from("events")
     .select("event_type")
     .eq("id", eventId)
     .maybeSingle()) as QueryResult<{ event_type: string | null }>;
-  return error === null && data?.event_type === "trip";
+  return error === null && typeof data?.event_type === "string"
+    ? data.event_type
+    : null;
+}
+
+const STOP_VISIBILITIES = new Set(["public", "after_booking", "host_sends"]);
+
+function nullableText(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function nullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * #3281 3d/3e — narrows the issue_3281_booked_experience_stops answer. A stop
+ * whose setting is unknown is treated as "I'll send it" for its street (no
+ * street, no pin): fail closed.
+ */
+export function parseBookedExperienceStops(
+  raw: unknown,
+): BookedExperienceStops | null {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  const stops = Array.isArray(value.stops) ? value.stops : [];
+  const mp = (value.meetingPoint ?? {}) as Record<string, unknown>;
+  const state = mp.state === "sent" || mp.state === "not_sent"
+    ? mp.state
+    : "not_needed";
+  return {
+    orderId: String(value.orderId ?? ""),
+    eventId: String(value.eventId ?? ""),
+    bookedStartAt: nullableText(value.bookedStartAt),
+    stops: stops
+      .filter((stop): stop is Record<string, unknown> =>
+        stop !== null && typeof stop === "object" && !Array.isArray(stop)
+      )
+      .map((stop) => {
+        const visibility = STOP_VISIBILITIES.has(String(stop.addressVisibility))
+          ? stop.addressVisibility as StopAddressVisibility
+          : "host_sends";
+        const withheld = visibility === "host_sends";
+        return {
+          id: String(stop.id ?? ""),
+          stopOrder: Number(stop.stopOrder ?? 0),
+          label: nullableText(stop.label),
+          placeName: nullableText(stop.placeName),
+          areaLine: nullableText(stop.areaLine),
+          addressVisibility: visibility,
+          address: withheld ? null : nullableText(stop.address),
+          lat: withheld ? null : nullableNumber(stop.lat),
+          lng: withheld ? null : nullableNumber(stop.lng),
+        };
+      }),
+    meetingPoint: {
+      state,
+      text: state === "sent" ? nullableText(mp.text) : null,
+      sentAt: state === "sent" ? nullableText(mp.sentAt) : null,
+      revision: state === "sent" && typeof mp.revision === "number"
+        ? mp.revision
+        : null,
+      dueSoon: state === "not_sent" && mp.dueSoon === true,
+    },
+  };
+}
+
+/**
+ * #3281 3d/3e release order — true when the database does not have the booked
+ * view yet (the 3e migration is not applied): PostgREST's "function not in the
+ * schema cache", or Postgres' undefined function naming it.
+ */
+export function bookedStopsReaderMissing(
+  error: { code?: unknown; message?: unknown } | null,
+): boolean {
+  if (error === null) return false;
+  if (error.code === "PGRST202") return true;
+  return error.code === "42883" &&
+    typeof error.message === "string" &&
+    error.message.includes("issue_3281_booked_experience_stops");
+}
+
+async function readBookedExperienceStops(
+  client: BuyerConfirmationClient,
+  orderId: string,
+  logPrefix: string,
+): Promise<{ stops: BookedExperienceStops | null; unavailable: boolean }> {
+  try {
+    const { data, error } = await client.rpc(
+      "issue_3281_booked_experience_stops",
+      { p_order_id: orderId },
+    );
+    if (bookedStopsReaderMissing(error as { code?: unknown; message?: unknown } | null)) {
+      // Before the migrations run no stop can be "I'll send it": the email
+      // keeps the experience's own location line (no stop streets) instead
+      // of failing every confirmation.
+      console.warn(`${logPrefix} experience stops reader not deployed yet`, { orderId });
+      return { stops: null, unavailable: false };
+    }
+    const stops = error === null ? parseBookedExperienceStops(data) : null;
+    if (stops === null) {
+      console.error(`${logPrefix} experience stops lookup failed`, {
+        orderId,
+        message: error?.message ?? "experience_stops_missing",
+      });
+      return { stops: null, unavailable: true };
+    }
+    return { stops, unavailable: false };
+  } catch (error) {
+    console.error(`${logPrefix} experience stops lookup failed`, { orderId, error });
+    return { stops: null, unavailable: true };
+  }
+}
+
+/**
+ * #3281 3d/3e — the confirmation's one "where" line for an experience: the
+ * first stop's street, its place name when it has none, or the "I'll send it"
+ * line. Never a street for a host_sends stop.
+ */
+export function experienceConfirmationPlace(
+  booked: BookedExperienceStops | null,
+): string | null {
+  const first = booked?.stops[0];
+  if (!first) return null;
+  if (first.addressVisibility === "host_sends") {
+    return booked?.meetingPoint.state === "sent" && booked.meetingPoint.text
+      ? booked.meetingPoint.text
+      : EXPERIENCE_HOST_SENDS_MEETING_POINT;
+  }
+  return first.address?.trim() || first.placeName?.trim() || null;
+}
+
+/**
+ * #3281 3d/3e — the email itinerary for an experience with more than one stop:
+ * "{place}: {street}" per stop, or "{place}: Your host will send the meeting
+ * point" for an "I'll send it" stop.
+ */
+export function experienceItineraryLines(
+  booked: BookedExperienceStops | null,
+): string[] {
+  if (!booked || booked.stops.length < 2) return [];
+  return booked.stops.map((stop, index) => {
+    const name = stop.placeName?.trim() || `Stop ${index + 1}`;
+    const where = stop.addressVisibility === "host_sends"
+      ? (booked.meetingPoint.state === "sent" && booked.meetingPoint.text
+        ? `Meeting point: ${booked.meetingPoint.text}`
+        : EXPERIENCE_HOST_SENDS_MEETING_POINT)
+      : stop.address?.trim() || stop.areaLine?.trim() || "";
+    return where ? `${name}: ${where}` : name;
+  });
 }
 
 function receiptLines(
@@ -357,7 +553,12 @@ export async function buildBuyerConfirmationPayload(
       order.booked_start_at,
     ));
   const occurrence = chosen ?? (await masterOccurrence(client, eventId));
-  const trip = await isTripEvent(client, eventId);
+  const eventType = await offeringEventType(client, eventId);
+  const trip = eventType === "trip";
+  // #3281 3d/3e — an experience booking carries the booked view of its stops.
+  const booked = eventType === "experience"
+    ? await readBookedExperienceStops(client, orderId, logPrefix)
+    : { stops: null, unavailable: false };
   const claim = await mintClaimLink(client, "order", orderId);
 
   return {
@@ -403,5 +604,7 @@ export async function buildBuyerConfirmationPayload(
       order.booked_start_at.length > 0
         ? order.booked_start_at
         : null,
+    experienceStops: booked.stops,
+    experienceStopsUnavailable: booked.unavailable,
   };
 }

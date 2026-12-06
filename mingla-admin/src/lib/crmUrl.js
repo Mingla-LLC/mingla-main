@@ -38,6 +38,8 @@ export const EMPTY_CRM_STATE = Object.freeze({
   owner: "",
   // #4255: the item open in the second panel ("host:<id>").
   side: "",
+  // #4677: the item open in the third panel (only while a second is open).
+  third: "",
   // #4571 W3: "calls" is My calls today (Hosts); "" is the board.
   view: "",
 });
@@ -91,6 +93,8 @@ export function parseCrmSearch(search) {
   if (state.owner) state.mine = false;
   const side = sideValue(parseSideValue(params.get("side") || ""));
   if (side) state.side = side;
+  const third = side ? sideValue(parseSideValue(params.get("third") || "")) : "";
+  if (third) state.third = third;
   // #4571 W6a: Show archived and the duplicate pairs are views of the board.
   if (CRM_VIEWS.includes(params.get("view"))) state.view = params.get("view");
   return state;
@@ -118,6 +122,8 @@ export function buildCrmSearch(state) {
   if (s.due && DUE_VALUES.includes(s.due)) params.set("due", s.due);
   const side = sideValue(parseSideValue(s.side || ""));
   if (side) params.set("side", side);
+  const third = side ? sideValue(parseSideValue(s.third || "")) : "";
+  if (third) params.set("third", third);
   if (CRM_VIEWS.includes(s.view)) params.set("view", s.view);
   return params.toString();
 }

@@ -116,6 +116,14 @@ import {
   startBookingLifecycle,
 } from "./schedulerProfile.ts";
 import { insideBookerWindow, withinLookahead } from "./bookerWindow.ts";
+import {
+  type BookedByDay,
+  capDayKeyOf,
+  dayIsFull,
+  fetchBookedByDay,
+  holdDayCapacity,
+  releaseDayCapacity,
+} from "./dailyCap.ts";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -272,6 +280,10 @@ export function computeFreeSlots(
   now: number,
   profile?: SchedulerProfile,
   bookerTimeZone?: string | null,
+  // #4743: booked minutes per scheduler day ("YYYY-MM-DD" in the profile's
+  // zone). A day whose booked minutes plus one more call pass the profile's
+  // daily cap offers no slots; offered slots never add to the count.
+  bookedByDay?: BookedByDay | null,
 ): { start: string; end: string }[] {
   const slots: { start: string; end: string }[] = [];
   const tz = profile?.timeZone ?? TZ;
@@ -293,6 +305,15 @@ export function computeFreeSlots(
     const dayInstant = new Date(now + dayOffset * 24 * 60 * 60 * 1000);
     const { y, mo, d, wd } = tzYmd(dayInstant, tz);
     if (!weekdays.has(wd)) continue;
+    // #4743: a full day is skipped whole and never uses up maxOpenDays.
+    if (
+      dayIsFull(
+        bookedByDay,
+        capDayKeyOf(y, mo, d),
+        slotMinutes,
+        profile?.dailyCapMinutes,
+      )
+    ) continue;
     let dayHasSlot = false;
     for (let m = startMinute; m + slotMinutes <= endMinute; m += slotMinutes) {
       const startMs = wallToUtc(y, mo, d, Math.floor(m / 60), m % 60, tz);
@@ -537,8 +558,13 @@ async function handleSlots(
     profile.calendarId,
   );
   if (busy === null) return json({ error: "calendar_unavailable" }, 502);
+  // #4743: each day's booked minutes, only when the profile has a cap. A
+  // failed read shows every slot (handleBook still enforces the cap).
+  const bookedByDay = typeof profile.dailyCapMinutes === "number"
+    ? await fetchBookedByDay(profile.key, now, Date.parse(timeMax), capConfig())
+    : null;
   return json({
-    slots: computeFreeSlots(busy, now, profile, bookerTimeZone),
+    slots: computeFreeSlots(busy, now, profile, bookerTimeZone, bookedByDay),
     tz: profile.timeZone,
     duration_minutes: profile.durationMinutes,
   });
@@ -557,7 +583,25 @@ async function handleBook(
   } | null = null,
   handoffConfig: SchedulerConfig = {},
 ): Promise<Response> {
+  // #4743: the day's cap hold, from the cap check until the Google event
+  // exists. Released on every path that ends before the event (failBeforeEvent
+  // and the finally below). Once the event exists the request never releases
+  // a saved hold: the booking row carries its id (cap_hold_id) and the insert
+  // trigger deletes it in the same transaction; with no row, it expires in 10
+  // minutes, so the event still counts toward its day meanwhile. A hold whose
+  // answer was lost ("unknown") may or may not exist, so the row cannot name
+  // it (the column may not exist yet either); it is released once the row is
+  // written, so the call is not counted twice for 10 minutes.
+  let holdId: string | null = null;
+  let holdSaved = false;
+  const releaseHold = async (): Promise<void> => {
+    if (!holdId) return;
+    const id = holdId;
+    holdId = null;
+    await releaseDayCapacity(id, capConfig());
+  };
   const failBeforeEvent = async (response: Response): Promise<Response> => {
+    await releaseHold();
     if (handoff && !handoff.eventExists) {
       await releaseBookingHandoff(
         handoff.token,
@@ -651,148 +695,195 @@ async function handleBook(
     return await failBeforeEvent(json({ error: "slot_taken" }, 409));
   }
 
-  const res = await fetch(
-    `https://www.googleapis.com/calendar/v3/calendars/${
-      encodeURIComponent(profile.calendarId)
-    }/events?conferenceDataVersion=1&sendUpdates=all`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        summary: buildEventSummary(context, name, venue),
-        description: buildBookingDescription(
-          context,
-          buildEventDescription({ name, email, venue, reportUrl, source }),
-        ),
-        extendedProperties: {
-          private: {
-            ...buildPrivateProperties(context, source),
-            mingla_scheduler_key: profile.key,
-          },
-        },
-        start: { dateTime: new Date(startMs).toISOString() },
-        end: { dateTime: new Date(endMs).toISOString() },
-        attendees: buildAttendees(email, name),
-        conferenceData: {
-          createRequest: {
-            requestId: handoff?.conferenceRequestId ?? crypto.randomUUID(),
-            conferenceSolutionKey: { type: "hangoutsMeet" },
-          },
-        },
-        reminders: { useDefault: true },
-      }),
-    },
-  );
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    console.error(
-      "[growth-tools-book] events.insert failed",
-      res.status,
-      detail.slice(0, 200),
-    );
-    if (res.status === 409) {
-      return await failBeforeEvent(json({ error: "slot_taken" }, 409));
+  // #4743: hold this call's minutes on its day, or refuse a full day. Only an
+  // explicit refusal stops the booking; any failure books (fail open).
+  if (typeof profile.dailyCapMinutes === "number") {
+    const id = crypto.randomUUID();
+    const hold = await holdDayCapacity(profile.key, startMs, id, capConfig());
+    if (hold === "full") {
+      return await failBeforeEvent(json({ error: "daily_cap_reached" }, 409));
     }
-    return await failBeforeEvent(json({ error: "calendar_unavailable" }, 502));
+    if (hold === "held" || hold === "unknown") holdId = id;
+    holdSaved = hold === "held";
   }
-  if (handoff) handoff.eventExists = true;
-  const ev = await res.json() as {
-    id?: string;
-    htmlLink?: string;
-    hangoutLink?: string;
-    conferenceData?: { entryPoints?: { uri?: string }[] };
-  };
-  const meet = ev.hangoutLink ??
-    ev.conferenceData?.entryPoints?.find((e) => e.uri)?.uri ?? null;
+  try {
+    return await createBookedEvent();
+  } finally {
+    await releaseHold();
+  }
 
-  // #4339 round A — the booking becomes an Inbound lead in Mingla Admin. Awaited
-  // so the write completes before the isolate is frozen; it never fails the
-  // booking (recordBookingLead never throws and logs every failure loudly).
-  const leadConfig = {
+  async function createBookedEvent(): Promise<Response> {
+    const res = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/${
+        encodeURIComponent(profile.calendarId)
+      }/events?conferenceDataVersion=1&sendUpdates=all`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          summary: buildEventSummary(context, name, venue),
+          description: buildBookingDescription(
+            context,
+            buildEventDescription({ name, email, venue, reportUrl, source }),
+          ),
+          extendedProperties: {
+            private: {
+              ...buildPrivateProperties(context, source),
+              mingla_scheduler_key: profile.key,
+            },
+          },
+          start: { dateTime: new Date(startMs).toISOString() },
+          end: { dateTime: new Date(endMs).toISOString() },
+          attendees: buildAttendees(email, name),
+          conferenceData: {
+            createRequest: {
+              requestId: handoff?.conferenceRequestId ?? crypto.randomUUID(),
+              conferenceSolutionKey: { type: "hangoutsMeet" },
+            },
+          },
+          reminders: { useDefault: true },
+        }),
+      },
+    );
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      console.error(
+        "[growth-tools-book] events.insert failed",
+        res.status,
+        detail.slice(0, 200),
+      );
+      if (res.status === 409) {
+        return await failBeforeEvent(json({ error: "slot_taken" }, 409));
+      }
+      return await failBeforeEvent(
+        json({ error: "calendar_unavailable" }, 502),
+      );
+    }
+    if (handoff) handoff.eventExists = true;
+    // #4743: the event exists, so the hold is no longer this request's to drop
+    // before the booking row is written.
+    const capHoldId = holdSaved ? holdId : null;
+    const unsureHoldId = holdSaved ? null : holdId;
+    holdId = null;
+    const ev = await res.json() as {
+      id?: string;
+      htmlLink?: string;
+      hangoutLink?: string;
+      conferenceData?: { entryPoints?: { uri?: string }[] };
+    };
+    const meet = ev.hangoutLink ??
+      ev.conferenceData?.entryPoints?.find((e) => e.uri)?.uri ?? null;
+
+    // #4339 round A — the booking becomes an Inbound lead in Mingla Admin. Awaited
+    // so the write completes before the isolate is frozen; it never fails the
+    // booking (recordBookingLead never throws and logs every failure loudly).
+    const leadConfig = {
+      supabaseUrl: Deno.env.get("SUPABASE_URL"),
+      serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+    };
+    // #4452 §4.6 A: a booking from a form links to it only with the same email within 7 days.
+    const formLink = await resolveFormLink(
+      extras.formSubmissionId,
+      email,
+      leadConfig,
+    );
+    const leadRow = buildBookingLead({
+      eventId: ev.id ?? null,
+      startMs,
+      name,
+      email,
+      venue,
+      source,
+      context,
+      timeZone,
+      meetUrl: meet,
+      eventUrl: ev.htmlLink ?? null,
+      extras,
+      formSubmissionId: formLink?.id ?? null,
+      schedulerKey: profile.key,
+      capHoldId,
+    });
+    const leadWrite = await recordBookingLead(leadRow, leadConfig);
+    // #4743: the row now counts the call, so a hold of unknown state can go.
+    if (unsureHoldId && leadWrite === "written") {
+      await releaseDayCapacity(unsureHoldId, capConfig());
+    }
+    const anyHold = capHoldId ?? unsureHoldId;
+    if (anyHold && leadWrite !== "written") {
+      console.error(
+        "[growth-tools-book] DAILY CAP: no booking row for this call; hold",
+        anyHold,
+        "expires in 10 minutes, then the call stops counting toward its day",
+      );
+    }
+    if (handoff && leadWrite === "written") {
+      await markBookingHandoffUsed(handoff.token, leadConfig);
+    }
+    // #4571 W4: a booking from a host card's own link links itself to that card.
+    // Awaited, never fails the booking; the booker is never told either way.
+    if (scheduleToken && leadWrite === "written") {
+      await linkDemoFromToken(leadRow.booking_key, scheduleToken, leadConfig);
+    }
+    if (
+      leadWrite === "written" &&
+      !(await startBookingLifecycle(leadRow.booking_key, leadConfig))
+    ) {
+      console.error(
+        "[growth-tools-book] BOOKING LIFECYCLE FAILED for booking",
+        leadRow.booking_key,
+      );
+    }
+
+    // #4452 §4.6 (was #4238 W3-3 host-only): every audience's booking is a
+    // labelled Lead (unless the form already fired it) and a call_booked goal.
+    // The ad context is read for every audience now. Never fails the booking.
+    const ad = parseHostAdContext(body.ad, req);
+    const conversions = leadWrite === "written"
+      ? await recordBookingConversions(
+        leadRow.booking_key,
+        context.audience,
+        ad,
+        formLink,
+        leadConfig,
+      )
+      : { leadEventId: null, goalEventId: null };
+    const leadEventId = conversions.leadEventId;
+
+    // Confirmation to the booker + notification to Seth. Best-effort and awaited
+    // so the sends complete before the isolate is frozen; never fails the booking.
+    await sendBookingEmails({
+      startMs,
+      name,
+      email,
+      venue,
+      reportUrl,
+      source,
+      context,
+      timeZone,
+      meetUrl: meet,
+      eventUrl: ev.htmlLink ?? null,
+      scheduler: profile,
+    });
+    return json({
+      ok: true,
+      event_url: ev.htmlLink ?? null,
+      meet_url: meet,
+      start: new Date(startMs).toISOString(),
+      lead_event_id: leadEventId,
+      goal_event_id: conversions.goalEventId,
+    });
+  }
+}
+
+/** #4743: the service-role REST config the cap calls use. */
+function capConfig(): { supabaseUrl?: string; serviceKey?: string } {
+  return {
     supabaseUrl: Deno.env.get("SUPABASE_URL"),
     serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
   };
-  // #4452 §4.6 A: a booking from a form links to it only with the same email within 7 days.
-  const formLink = await resolveFormLink(
-    extras.formSubmissionId,
-    email,
-    leadConfig,
-  );
-  const leadRow = buildBookingLead({
-    eventId: ev.id ?? null,
-    startMs,
-    name,
-    email,
-    venue,
-    source,
-    context,
-    timeZone,
-    meetUrl: meet,
-    eventUrl: ev.htmlLink ?? null,
-    extras,
-    formSubmissionId: formLink?.id ?? null,
-    schedulerKey: profile.key,
-  });
-  const leadWrite = await recordBookingLead(leadRow, leadConfig);
-  if (handoff && leadWrite === "written") {
-    await markBookingHandoffUsed(handoff.token, leadConfig);
-  }
-  // #4571 W4: a booking from a host card's own link links itself to that card.
-  // Awaited, never fails the booking; the booker is never told either way.
-  if (scheduleToken && leadWrite === "written") {
-    await linkDemoFromToken(leadRow.booking_key, scheduleToken, leadConfig);
-  }
-  if (
-    leadWrite === "written" &&
-    !(await startBookingLifecycle(leadRow.booking_key, leadConfig))
-  ) {
-    console.error(
-      "[growth-tools-book] BOOKING LIFECYCLE FAILED for booking",
-      leadRow.booking_key,
-    );
-  }
-
-  // #4452 §4.6 (was #4238 W3-3 host-only): every audience's booking is a
-  // labelled Lead (unless the form already fired it) and a call_booked goal.
-  // The ad context is read for every audience now. Never fails the booking.
-  const ad = parseHostAdContext(body.ad, req);
-  const conversions = leadWrite === "written"
-    ? await recordBookingConversions(
-      leadRow.booking_key,
-      context.audience,
-      ad,
-      formLink,
-      leadConfig,
-    )
-    : { leadEventId: null, goalEventId: null };
-  const leadEventId = conversions.leadEventId;
-
-  // Confirmation to the booker + notification to Seth. Best-effort and awaited
-  // so the sends complete before the isolate is frozen; never fails the booking.
-  await sendBookingEmails({
-    startMs,
-    name,
-    email,
-    venue,
-    reportUrl,
-    source,
-    context,
-    timeZone,
-    meetUrl: meet,
-    eventUrl: ev.htmlLink ?? null,
-    scheduler: profile,
-  });
-  return json({
-    ok: true,
-    event_url: ev.htmlLink ?? null,
-    meet_url: meet,
-    start: new Date(startMs).toISOString(),
-    lead_event_id: leadEventId,
-    goal_event_id: conversions.goalEventId,
-  });
 }
 
 export async function handler(req: Request): Promise<Response> {

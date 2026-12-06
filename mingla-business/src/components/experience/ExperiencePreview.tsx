@@ -61,6 +61,7 @@ import {
 } from "@mingla/offering-rendering";
 // issue #3281 S2 — each ticket/package/option's add-ons (EXPO_PUBLIC_FF_EXTRAS_ENABLED; off = no slot).
 import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
+import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 import { Icon } from "../ui/Icon";
 import { CollapsibleDescription } from "../offering/CollapsibleDescription";
@@ -69,6 +70,7 @@ import {
   buildExperienceOfferingBrand,
   buildExperienceOfferingData,
 } from "./experienceOfferingAdapter";
+import { experienceStopGuestLines } from "@mingla/offering-rendering/experienceStopAddress";
 import type {
   PublicExperience,
   PublicExperienceBrand,
@@ -132,6 +134,10 @@ export interface ExperiencePreviewProps {
   dockedReserve?: React.ReactNode;
   /** issue #4420 — the inline "Book a time" picker (route-owned state). */
   reservePicker?: React.ReactNode;
+  /** issue #3281 — the add-ons slot; omitted: the read-only list. */
+  addOnsSlot?: OfferingAddOnsSlot | null;
+  /** issue #3281 — the slot draws counts per option (no time picker). */
+  addOnsPickOnPage?: boolean;
   /** Scroll-awareness passthrough so the route hides its floating pill. */
   onScroll?: ParallaxScrollHandler;
   onScrollViewLayout?: ParallaxLayoutHandler;
@@ -222,6 +228,8 @@ export const ExperiencePreview: React.FC<ExperiencePreviewProps> = ({
   onSeeWhosGoing,
   dockedReserve,
   reservePicker,
+  addOnsSlot = publicAddOnsSlot,
+  addOnsPickOnPage = false,
   onScroll,
   onScrollViewLayout,
 }) => {
@@ -256,6 +264,8 @@ export const ExperiencePreview: React.FC<ExperiencePreviewProps> = ({
         onSeeWhosGoing={onSeeWhosGoing}
         dockedReserve={dockedReserve}
         reservePicker={reservePicker}
+        addOnsSlot={addOnsSlot}
+        addOnsPickOnPage={addOnsPickOnPage}
         onScroll={onScroll}
         onScrollViewLayout={onScrollViewLayout}
         testID={testID}
@@ -303,6 +313,10 @@ const FoundationExperiencePreview: React.FC<{
   dockedReserve?: React.ReactNode;
   /** issue #4420 — the inline "Book a time" picker (route-owned state). */
   reservePicker?: React.ReactNode;
+  /** issue #3281 — the add-ons slot; omitted: the read-only list. */
+  addOnsSlot?: OfferingAddOnsSlot | null;
+  /** issue #3281 — the slot draws counts per option (no time picker). */
+  addOnsPickOnPage?: boolean;
   onScroll?: ParallaxScrollHandler;
   onScrollViewLayout?: ParallaxLayoutHandler;
   testID?: string;
@@ -328,6 +342,8 @@ const FoundationExperiencePreview: React.FC<{
   onSeeWhosGoing,
   dockedReserve,
   reservePicker,
+  addOnsSlot = publicAddOnsSlot,
+  addOnsPickOnPage = false,
   onScroll,
   onScrollViewLayout,
   testID,
@@ -439,7 +455,8 @@ const FoundationExperiencePreview: React.FC<{
       testID={testID}
     >
       <ExperienceOfferingBody
-        addOns={publicAddOnsSlot}
+        addOns={addOnsSlot}
+        pickOnPage={addOnsPickOnPage}
         data={data}
         brand={offeringBrand}
         palette={palette}
@@ -480,6 +497,8 @@ const LegacyExperiencePreview: React.FC<{
     dateStartIsos: experience.dates.map((d) => d.startAt),
     whenMode: experience.whenMode,
     recurrenceRule: experience.recurrenceRule,
+    // issue #3281 — the experience's own clock, named, never the viewer's.
+    timezone: experience.timezone,
   });
 
   const fromLabel = formatFromPrice(experience);
@@ -533,17 +552,30 @@ const LegacyExperiencePreview: React.FC<{
             <View style={styles.stopsList}>
               {experience.stops.map((stop) => {
                 const t = formatStopTime(stop.startTime);
+                // issue #3281 3d — exactly the guest's pre-booking lines for
+                // the stop's own setting (one owner: experienceStopGuestLines).
+                const guest = experienceStopGuestLines(stop);
                 return (
                   <View key={stop.id} style={styles.legacyStopCard}>
                     <Text style={styles.legacyStopOrder}>
                       STOP {stop.stopOrder + 1}
                     </Text>
                     <Text style={styles.legacyStopName}>{stop.placeName}</Text>
-                    <Text style={styles.legacyStopAddress} numberOfLines={2}>
-                      {stop.address.trim().length > 0
-                        ? stop.address
-                        : "Address shared after you book"}
-                    </Text>
+                    {guest.street !== null ? (
+                      <Text style={styles.legacyStopAddress} numberOfLines={2}>
+                        {guest.street}
+                      </Text>
+                    ) : null}
+                    {guest.area !== null ? (
+                      <Text style={styles.legacyStopAddress} numberOfLines={1}>
+                        {guest.area}
+                      </Text>
+                    ) : null}
+                    {guest.notice !== null ? (
+                      <Text style={styles.legacyStopAddress} numberOfLines={2}>
+                        {guest.notice}
+                      </Text>
+                    ) : null}
                     {t !== null && t.length > 0 ? (
                       <Text style={styles.legacyStopTime}>{t}</Text>
                     ) : null}

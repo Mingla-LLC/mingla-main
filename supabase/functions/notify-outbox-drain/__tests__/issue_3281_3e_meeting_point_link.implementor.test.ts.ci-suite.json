@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/notify-outbox-drain/__tests__/issue_3281_3e_meeting_point_link.implementor.test.ts",
+  "lane": "notification-deno",
+  "orderKey": "issue-3281-3e-meeting-point-link-implementor",
+  "profile": "deno-1.46-notification"
+}

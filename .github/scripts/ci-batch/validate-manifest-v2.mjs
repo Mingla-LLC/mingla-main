@@ -833,7 +833,41 @@ export function phase3dContractDigest(manifest) {
 // #4238 unfinished forms CI fix: #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4238 social answer: 20281221004238 added to the #1857, #1931 and #2117 expectedFiles; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "59b49759bbcb86bfbc64dc4523b20a3067f8276e4ebbf64cdb04e27f807364e3";
+// #4677 rework: re-sealed after registering the tester adversarial pg17 suite and sidecar beside the implementor suite; MANIFEST.json phase3eContractSha256 matches.
+// #4677 merge of origin/main 7b78417604: kept every main registration and renumbered the #4677 migrations to 20281223004677 and 20281223014677 (after the queued 20281222004691) in the #1857, #1931 and #2117 lanes; re-sealed.
+// #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
+// #4677 Work board cost fix: listed migration 20281225004677 after 20281223014677 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4718 stay constraint names (on top of main 50d8c2270c): re-sealed after registering the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
+// #4691 room lifecycle (on top of main 911289d2a8): re-sealed after listing migration 20281227004691 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #4720 host demo polish (on top of main 48d76d15c0): listed migration 20281228004720 after 20281227004691 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4656 picture texts: renumbered its migration to 20281230004656 (above main's 20281228004720) and listed it after 20281228004720 in the #1857, #1931 and #2117 lanes, with its pg17 suite in the #1931 and #2117 inventories; merged origin/main df0715cebc; re-sealed.
+// #3281 S8: listed migration 20281228003281 after 20281225004677 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 switch-on: listed migration 20281228013281 after 20281228003281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 experience writer: listed migration 20281228023281 after 20281228013281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 merge of origin/main 7edaddb560: kept main's #4691 room lifecycle (20281227004691) and #4720 (20281228004720) registrations beside the #3281 migrations in filename order; re-sealed.
+// #3281 merge of origin/main f4de544e78: kept main's #4656 (20281230004656) registration after the #3281 migrations in filename order; re-sealed.
+// #4691 room service on approval (on top of main a8b461ffa3): re-sealed after listing migration 20281231004691, skipping it in the filtered #1931/#2117 replays and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #4691 room service on approval, tester adversarial suite: re-sealed after registering issue_4691_room_service_on_approval.tester.adversarial and its sidecar; MANIFEST.json phase3eContractSha256 matches.
+// #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
+// #4599 Ari multi-model continuation cost: re-sealed after listing migration 20281231014599, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
+// #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
+// #3729 multi-table pick: listed 20290101093729 after 20290101033281 (sorted), skipped it in the filtered pre-#1931 replays and registered its pg17 suite and sidecar; re-sealed.
+// #4737 brand custom links check: re-sealed after listing migration 20290101054737 and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #4737 rework: skipped 20290101054737 in the filtered #1931/#2117 replays (it patches ari_update_brand_context, whose #1023 body those lanes skip); re-sealed.
+// #4737 migration renamed 20290101054737 -> 20290101104737 (strictly after #3729 20290101093729) in every lane and replay skip; re-sealed.
+// #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
+// #3729: merged origin/main (#4736, #4737); ordered 20290101093729 before 20290101104737; re-sealed.
+// #4734 support hand-off and send keys: merged origin/main 1ecd39c3ff (#3729); moved the migration to 20290101124734 (strictly after #4736 20290101114736) and listed it after #4736 in every lane; kept its two pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
+// #4607 venue sites: listed 20290101134607 after #4734 20290101124734 in every lane that lists every migration (1857, 1931, 2117) and its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+// #4743 demo cap and pick-up (merged origin/main with #4607): listed 20290101134743 after #4607 20290101134607 in the #1857, #1931 and #2117 lanes; added its two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped it by exact filename in both filtered replays (it re-creates #4640 functions those replays skip); re-sealed.
+// #3281 3d/3e stop address choice and meeting point: listed 20290102003281 and 20290102013281 after #4743 20290101134743 in the #1857, #1931 and #2117 lanes; added their two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped both by exact filename in both filtered replays (md5-guarded patches of bodies those replays skip); re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 3d/3e tester: added the two tester adversarial pg17 suites and sidecars to the #1931 and #2117 inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 3e meeting point email: listed 20290102023281 after 20290102013281 in the #1857, #1931 and #2117 lanes; skipped it by exact filename in both filtered replays; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4794 retire team drafts Phase 1: re-sealed after registering 20290104014794 and its two pg17 suites; MANIFEST.json phase3eContractSha256 matches (Seth approved 6 Dec).
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "17cd2ba992be14b27ff86bc917cd6a3b3ac0ae530c3a84b2e8867fdc17e34f70";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
@@ -1365,11 +1399,13 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 // [TEST-MOD-APPROVED #4656] Re-banked app-mobile/package.json and package-lock.json: Explorer
 // now declares react-native-get-random-values (already linked in every live binary) and the
 // pure-JS @formatjs/intl-segmenter, and boots from index.js. mingla-business files unchanged.
+// [TEST-MOD-APPROVED #3643] Re-banked both package-lock.json files after the transitive
+// node-forge 1.4.2 -> 1.4.4 security patch; package.json files are unchanged.
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
   "app-mobile/package.json": "b3d7a8eb3ca27ceef058bdf261a7a174c97d69dca6fe5ff5cf9c5f22f49dd6e1",
-  "app-mobile/package-lock.json": "2273b6bc138effb11cb96ce181e8a9aaff172d499771d0cbaec377fa8316f3b1",
+  "app-mobile/package-lock.json": "8768777babc44896611258f563fe71008f54121ca2956f23bede747fdb84a18a",
   "mingla-business/package.json": "e8518598af7c216f02fce5e95e64c934f4a82e174dad41d79b3254654696ec24",
-  "mingla-business/package-lock.json": "e5f3cbcb077454c96de858374c2b6a15e968f276f1710d4601cc0874ff3d70cf",
+  "mingla-business/package-lock.json": "6de2f30af9983e1402cd81da12d7726d952f10e7ba9fd9cc1e993fb6b5db9e72",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other

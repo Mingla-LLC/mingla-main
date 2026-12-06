@@ -66,7 +66,8 @@ import {
 import { OtaAcknowledgementLayer } from "../src/components/ui/OtaAcknowledgementLayer";
 import { useCurrentBrandRecovery } from "../src/hooks/useCurrentBrandRecovery";
 import { useBrand } from "../src/hooks/useBrands";
-import { useCurrentBrandId } from "../src/store/currentBrandStore";
+import { useCurrentBrandId, useCurrentBrandStore } from "../src/store/currentBrandStore";
+import { installUserFacingErrorReporter } from "../src/diagnostics/userFacingErrorReporter";
 import { clearBusinessRecentCachedUser } from "../src/services/businessRecentStorage";
 // ORCH-0892-A: KeyboardRoot wraps every downstream surface so
 // react-native-keyboard-controller primitives can subscribe to native
@@ -280,6 +281,26 @@ function AuthResolvingScreen(): React.ReactElement {
   );
 }
 
+// #4677 B — install the sender behind "We've told the team" (lazy chunk). The
+// wording owner calls it once per reference; it never blocks or throws.
+const userFacingErrorContext: { route: string; userId: string | null } = {
+  route: "",
+  userId: null,
+};
+// Guarded: suites that mock diagnostics/userFacingErrorReporter load this file too.
+if (typeof installUserFacingErrorReporter === "function") {
+  installUserFacingErrorReporter((report) => {
+    const context = {
+      route: userFacingErrorContext.route,
+      userId: userFacingErrorContext.userId,
+      brandId: useCurrentBrandStore.getState().currentBrandId,
+    };
+    void import("../src/diagnostics/userFacingErrorReport")
+      .then((m) => m.sendUserFacingErrorReport(report, context))
+      .catch(() => undefined);
+  });
+}
+
 function RootLayoutInner(): React.ReactElement {
   // J-X5 — splash hide synchronized with TWO gates:
   //   1. AuthContext bootstrap completes (loading: false)
@@ -314,6 +335,9 @@ function RootLayoutInner(): React.ReactElement {
       captureHostPublicSearchPageView(pathname);
     });
   }, [pathname]);
+  // #4677 B — the route, brand and user a "We've told the team" report carries.
+  userFacingErrorContext.route = pathname ?? "";
+  userFacingErrorContext.userId = user?.id ?? null;
   // #4420: one focus ring per multiline field on web (fieldFocusCss.web.ts).
   useEffect(() => {
     // #4490 D29 — html/body paint the app canvas, never browser white.
@@ -891,7 +915,7 @@ function RootLayoutInner(): React.ReactElement {
       <HostDesktopShell>
         {/* #4490 O3B: native tablets keep the phone layout in a centred
             column (floor screens full width); web and phones pass through. */}
-        <NativeTabletColumn><Stack screenOptions={{ headerShown: false }} /></NativeTabletColumn>
+        <NativeTabletColumn><Stack screenOptions={STACK_SCREEN_OPTIONS} /></NativeTabletColumn>
       </HostDesktopShell>
       {/* #4271: a SIBLING of the Stack, never a wrapper. Renders nothing unless Tap to Pay is live. */}
       <TapToPayTerminalHost />
@@ -912,6 +936,17 @@ const authRoutingStyles = StyleSheet.create({
     backgroundColor: color.canvas,
   },
 });
+
+/**
+ * #4736 — every screen's card paints the dark canvas from its first frame.
+ * Without it the navigator's default light theme (#f2f2f2) showed for about
+ * a second while a route's code loaded (Payments after a brand switch, Back
+ * from brand setup).
+ */
+const STACK_SCREEN_OPTIONS = {
+  headerShown: false,
+  contentStyle: { backgroundColor: color.canvas },
+} as const;
 
 export default function RootLayout(): React.ReactElement {
   // issue #1023 — DEV-ONLY `motion=<slug>` link switch (no-op in production).

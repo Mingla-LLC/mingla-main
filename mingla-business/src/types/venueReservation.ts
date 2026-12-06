@@ -66,7 +66,10 @@ export type VenueModule =
   | "stations"
   // #4490 spec 08 O5 part B — Close the day. Opens the full-screen close route
   // (`/venue/[venueId]/close`); inside the shell it is only the launcher.
-  | "close";
+  | "close"
+  // #4691 — Rooms (room types and named rooms), first under Offers when the
+  // venue sells rooms (`stays` on). Replaces the Stay workspace's Rooms & Places.
+  | "rooms";
 
 /** The booking-band modules (gated on the toggle; ComingSoon in 2.0). */
 export type VenueBookingModule = Extract<
@@ -370,6 +373,8 @@ export interface Reservation {
   venueId?: string;
   placePoolId: string | null;
   tableId: string | null;
+  /** Other tables of a group booking (#3729); absent means none. */
+  joinedTableIds?: readonly string[];
   /** Slot start, UTC ISO. */
   reservedFor: string;
   partySize: number;

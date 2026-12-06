@@ -54,6 +54,7 @@ import {
 } from "../../src/hooks/usePendingExperiences";
 import type { ExperienceFilePayload } from "../../src/services/experienceGenerationService";
 import { resolveSnapOutcome, type SnapPhase } from "./snapOutcome";
+import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
 
 const DRAFTS_ROUTE = "/(tabs)/hub/experiences";
 
@@ -128,7 +129,7 @@ export default function ExperienceSnapRoute(): React.ReactElement {
       try {
         const result = await parseFiles(files);
         if (result.kind === "error") {
-          setToast(result.message);
+          setToast(describeUserFacingError(result.message, { screen: "experience_snap", fallback: copy.parseErrorFallback }));
           setPhase("idle");
           return;
         }
@@ -162,7 +163,7 @@ export default function ExperienceSnapRoute(): React.ReactElement {
         setToast(outcome.toast);
         setPhase(outcome.nextPhase);
       } catch (e) {
-        setToast(e instanceof Error ? e.message : copy.parseErrorFallback);
+        setToast(describeUserFacingError(e, { screen: "experience_snap", fallback: copy.parseErrorFallback }));
         setPhase("idle");
       }
     },

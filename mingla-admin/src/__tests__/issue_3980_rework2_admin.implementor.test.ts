@@ -149,17 +149,15 @@ Deno.test("#3980 rework 2: Calendar chip titles wrap by whole words, two lines, 
   assertMatch(page, /<ChipWords text=\{e\.title\} \/>\s*<\/button>/);
 });
 
-Deno.test("#3980 rework 2: To review counts exactly what its tabs list", () => {
+Deno.test("#3980 rework 2: To review counts exactly what is listed (#4794: no Draft needed)", () => {
   const hook = code("hooks/useReviewCount.js");
-  assertMatch(hook, /const draftNeeded = Number\(counts\.data\?\.draft_needed_mine \|\| 0\);/);
-  assertMatch(hook, /total: waiting \+ needsPerson \+ draftNeeded/);
-  const page = code("pages/DraftsPage.jsx");
-  assertMatch(page, /\{query\.state === "waiting" && !filtered && <DraftNeededList \/>\}/);
-  const list = code("components/ops/DraftNeededList.jsx");
-  assertMatch(list, /review\.data\?\.draft_needed/);
-  assertMatch(list, /Draft needed: \{c\.title\}/);
-  assertMatch(list, /ops\.listReview\(/);
-  assertMatch(list, /window\.addEventListener\(REVIEW_CHANGED, refresh\)/);
+  // [TEST-MOD #4794] choice B-1: the Draft needed list and its count are retired.
+  assertNotMatch(hook, /draft_needed_mine|draftNeeded|useDraftCount/);
+  assertMatch(hook, /total: needsPerson \+ wording,/);
+  // [TEST-MOD #4794] team drafts are retired: components/ops/DraftNeededList.jsx is deleted.
+  let present = true;
+  try { Deno.statSync(new URL("components/ops/DraftNeededList.jsx", SRC)); } catch { present = false; }
+  if (present) throw new Error("components/ops/DraftNeededList.jsx must stay deleted (#4794)");
 });
 
 // #4255: the list view and its runway rows are gone, and an event, a day or a

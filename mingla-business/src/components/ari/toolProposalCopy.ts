@@ -707,6 +707,10 @@ function sentenceCase(key: string): string {
 
 function fieldValue(key: string, value: unknown): string | null {
   if (value === null || value === undefined || value === "") return null;
+  // #3281 3d — a stop's address choice in words, never the stored code.
+  if (key === "address_visibility" || key === "addressVisibility") {
+    return stopAddressChoiceWords(value);
+  }
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number")
     return Number.isFinite(value) ? String(value) : null;
@@ -722,6 +726,45 @@ function fieldValue(key: string, value: unknown): string | null {
     return `${value.length} ${value.length === 1 ? "item" : "items"}`;
   }
   return null;
+}
+
+/**
+ * #3281 3d — a stop's address choice as Ari's proposal says it:
+ * "Address: after booking" (and "shown to everyone" / "you send it").
+ */
+export const STOP_ADDRESS_PROPOSAL_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  public: "shown to everyone",
+  after_booking: "after booking",
+  host_sends: "you send it",
+});
+
+export function stopAddressChoiceWords(value: unknown): string | null {
+  return typeof value === "string" &&
+    Object.prototype.hasOwnProperty.call(STOP_ADDRESS_PROPOSAL_WORDS, value)
+    ? STOP_ADDRESS_PROPOSAL_WORDS[value]
+    : null;
+}
+
+/**
+ * #3281 3d — "Address: after booking" rows for the stops of a create or stops
+ * proposal (one row for one stop, "Stop N address" for several). A stop that
+ * does not state a choice keeps its stored one and gets no row.
+ */
+export function stopAddressProposalFields(
+  toolName: string,
+  args: Record<string, unknown>,
+): ProposalField[] {
+  if (toolName !== "create_experience" && toolName !== "manage_experience_stops") return [];
+  const stops = Array.isArray(args.stops) ? args.stops : [];
+  const rows: ProposalField[] = [];
+  stops.forEach((raw, index) => {
+    const stop = record(raw);
+    if (stop === null) return;
+    const words = stopAddressChoiceWords(stop.address_visibility ?? stop.addressVisibility);
+    if (words === null) return;
+    rows.push({ label: stops.length === 1 ? "Address" : `Stop ${index + 1} address`, value: words });
+  });
+  return rows;
 }
 
 /** Owner-safe rows from raw args: plumbing hidden, labels in plain words. */

@@ -111,7 +111,7 @@ export function safeTokenOverrides(value: unknown): OwnerTokenOverrides {
   }
 }
 
-/** #4575 — the stored design options (Grid's cover and photos); an invalid value reads as none. */
+/** #4575 — the stored design options (Grid's cover and photos, #4607 Maison's type size); an invalid value reads as none. */
 export function safeDesignOptions(value: unknown): DesignOptions {
   try {
     assertDesignOptions(value);
@@ -122,12 +122,13 @@ export function safeDesignOptions(value: unknown): DesignOptions {
   const stored = (value ?? {}) as DesignOptions;
   if (stored.cover) out.cover = stored.cover;
   if (stored.photos) out.photos = stored.photos;
+  if (stored.type) out.type = stored.type;
   return out;
 }
 
 /** #4575 — what a save sends: every option explicitly (a cleared one as null, so the stored value is cleared too). */
-export function designOptionsPayload(options: DesignOptions): { cover: DesignOptions["cover"]; photos: DesignOptions["photos"] } {
-  return { cover: options.cover ?? null, photos: options.photos ?? null };
+export function designOptionsPayload(options: DesignOptions): { cover: DesignOptions["cover"]; photos: DesignOptions["photos"]; type: DesignOptions["type"] } {
+  return { cover: options.cover ?? null, photos: options.photos ?? null, type: options.type ?? null };
 }
 
 export function safeFontOverrides(value: unknown): OwnerFontOverrides {

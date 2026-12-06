@@ -327,8 +327,8 @@ export function violations(files) {
   if (
     // #1643: one 99-name ceiling replaced the 87/91 pair.
     manifest.policy?.normal_ceiling !== 99 ||
-    manifest.rollout?.expected_user_managed_count !== 90 ||
-    manifest.secrets?.length !== 90 ||
+    manifest.rollout?.expected_user_managed_count !== 91 ||
+    manifest.secrets?.length !== 91 ||
     pepper?.class !== "cryptographic_secret" ||
     pepper?.issue !== 1770 ||
     JSON.stringify(pepper?.readers) !== JSON.stringify([
@@ -337,8 +337,9 @@ export function violations(files) {
       "supabase/functions/offering-invite-dispatch/index.ts",
     ]) || !conversion?.bundle_fields?.some((field) => field.name === "ONESIGNAL_EVENT_STREAM_TOKEN_CURRENT" && field.owner === "Messaging Engineering" && field.source_type === "secure_vault") ||
     !conversion?.bundle_fields?.some((field) => field.name === "ONESIGNAL_EVENT_STREAM_TOKEN_PREVIOUS" && field.owner === "Messaging Engineering" && field.source_type === "secure_vault")
-  ) failures.push("secret manifest: #1770 pepper contract missing from approved 90-name manifest");
+  ) failures.push("secret manifest: #1770 pepper contract missing from approved 91-name manifest");
   // #4334: Seth approved unsetting the retired map-vendor token on 2026-11-20 in chat; the declared set is exactly 90 under the unchanged 87/91 ceilings.
+  // #4599: ARI_MODEL_KEYS is the 91st governed name; the declared set is exactly 91 under the 99-name ceiling.
   // #3645: the payout-release RAK is the approved 90th name.
   // #4276: count 91 approved by Seth Ogieva on 2026-11-07 in chat (GOOGLE_SEEDING_API_KEY).
   return failures;

@@ -156,10 +156,12 @@ describe("#3258 review — the brand-profile route gets the same treatment", () 
 });
 
 describe("#3258 review — nothing that was already right was traded away", () => {
-  it("restores the red card the instant the query says something IS due", () => {
+  // #4736 D6 — "something IS due" that is late (past_due) is the red card;
+  // only-currently-due is unfinished setup (calm amber).
+  it("restores the red card the instant the query says something IS past due", () => {
     const banner = resolveBrandStripeBannerConfig({
       status: "restricted",
-      requirements: CURRENTLY_DUE,
+      requirements: { ...CURRENTLY_DUE, past_due: CURRENTLY_DUE.currently_due },
       statusQuerySucceeded: true,
     });
     expect(banner?.title).toBe("Action required — your account is limited");

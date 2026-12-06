@@ -11,8 +11,10 @@
 import fs from "fs";
 import path from "path";
 
+// #4734: the Brand group bubble is the Host chat kit's HostChatBubble (the
+// row wraps it in its gestures through `wrapBubble`), so the rule is held there.
 const SRC = fs.readFileSync(
-  path.join(__dirname, "..", "BrandGroupMessageRow.tsx"),
+  path.join(__dirname, "..", "..", "hostChat", "HostChatBubble.tsx"),
   "utf8",
 );
 
@@ -41,6 +43,8 @@ describe("#4304 Brand-group bubble stays inside its column", () => {
   });
 
   it("the bubble really sits in the bubble line", () => {
-    expect(SRC).toMatch(/<View style=\{\[styles\.bubbleLine,[^\n]*\n\s*<BrandGroupBubbleGestures[^\n]*>\n\s*\{bubble\}/);
+    expect(SRC).toMatch(/<View style=\{\[styles\.bubbleLine,[^\n]*\n\s*\{wrapBubble \? wrapBubble\(bubble\) : bubble\}/);
+    const row = fs.readFileSync(path.join(__dirname, "..", "BrandGroupMessageRow.tsx"), "utf8");
+    expect(row).toMatch(/wrapBubble=\{\(bubble\) => \(\n\s*<BrandGroupBubbleGestures[^\n]*>\n\s*\{bubble\}/);
   });
 });

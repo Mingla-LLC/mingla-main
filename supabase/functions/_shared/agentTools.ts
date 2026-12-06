@@ -1629,6 +1629,13 @@ const createExperience: AgentToolDefinition = {
               description:
                 "Open-hours experiences: minutes after the guest's booked start. Use this or start_time, not both.",
             },
+            // issue #3281 3d — who sees this stop's street (absent: after_booking).
+            address_visibility: {
+              type: "string",
+              enum: ["public", "after_booking", "host_sends"],
+              description:
+                "Who sees this stop's street: public = everyone; after_booking = guests who booked (default); host_sends = the host sends each booking a meeting point",
+            },
             image_urls: {
               type: "array",
               maxItems: 5,

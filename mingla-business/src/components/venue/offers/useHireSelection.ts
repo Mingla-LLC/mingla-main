@@ -77,12 +77,32 @@ export interface HireSelection {
   choice: HireChoice | null;
 }
 
+/**
+ * The place picked for the guest when none is chosen yet: the space a
+ * website's "Reserve this room" named when it is free (#4607), else the only
+ * free place, else none.
+ */
+export function autoPickPlace(
+  free: ReadonlyArray<{ priceOptionId: string; spaceId: string | null }>,
+  preferredSpaceId: string | null,
+): string | null {
+  const preferred = preferredSpaceId ? free.find((p) => p.spaceId === preferredSpaceId) : undefined;
+  if (preferred) return preferred.priceOptionId;
+  return free.length === 1 ? free[0].priceOptionId : null;
+}
+
 export function useHireSelection(input: {
   brandSlug: string;
   venueSlug: string;
   offeringId: string;
   initial?: HireChoice | null;
   enabled?: boolean;
+  /**
+   * #4607 C.2.2 — a website's "Reserve this room" names the space it showed
+   * (`?tab=hire&space=<id>`). When that space is free for the chosen day and
+   * group it is picked; a space this offer does not list is ignored.
+   */
+  preferredSpaceId?: string | null;
 }): HireSelection {
   const { brandSlug, venueSlug, offeringId } = input;
   const enabled = input.enabled !== false;
@@ -228,8 +248,8 @@ export function useHireSelection(input: {
     if (isFlex && (startsAt === null || minutes === null)) return;
     const free = places.shown.filter((p) => p.status === "available");
     if (optionId !== null && free.some((p) => p.priceOptionId === optionId)) return;
-    setOptionId(free.length === 1 ? free[0].priceOptionId : null);
-  }, [placesQuery.isSuccess, places, optionId, isFlex, startsAt, minutes]);
+    setOptionId(autoPickPlace(free, input.preferredSpaceId ?? null));
+  }, [placesQuery.isSuccess, places, optionId, isFlex, startsAt, minutes, input.preferredSpaceId]);
 
   const selectedPlace = places.shown.find((p) => p.priceOptionId === optionId) ?? null;
   const problem: string | null =

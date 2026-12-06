@@ -36,6 +36,7 @@
       "change": "Canza",
       "terms": "Na amince da Sharuɗɗan Mai Shiryawa na Mingla",
       "readTerms": "Karanta sharuɗɗa",
+      "termsAccepted": "Kun amince da Sharuɗɗan Mai Shiryawa",
       "termsHint": "Yi alama a Sharuɗɗan Mai Shiryawa don ci gaba.",
       "stripeBody": "A shafi na gaba za ka ƙara katin shaida da bayanan banki. Ka shirya su.",
       "stripeCta": "Ci gaba zuwa saitin tsaro",
@@ -56,6 +57,7 @@
       "ngDone": "An haɗa banki. Ka shirya sayarwa.",
       "ngReadyNoBank": "Ka shirya sayarwa. Ƙara banki a cikin Biya don a biya ka.",
       "done": "Komai ya shirya.",
+      "noBankTitle": "Ƙara banki don a biya ka.",
       "refreshErrorTitle": "Ba a iya dubawa yanzu ba.",
       "refreshErrorBody": "Za mu sanar da kai.",
       "retry": "Sake gwadawa",
@@ -148,7 +150,8 @@
       "name": "Saka wa alamarka sunan",
       "country": "Ƙasar banki",
       "pay": "Karɓi kuɗi",
-      "done": "Komai ya shirya"
+      "done": "Komai ya shirya",
+      "doneNoBank": "A shirye don sayarwa"
     },
     "offerings": {
       "event": "Taro",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "An kasa loda bayanai",
       "previewErrorBody": "Za ka iya ci gaba, amma ba za a nuna lambobin ba.",
       "bankPayouts": "Biyan kuɗi zuwa banki",
-      "bankPayoutsSwitchedOff": "Za a kashe su"
+      "bankPayoutsSwitchedOff": "Za a kashe su",
+      "paymentCloseTitle": "Wannan zai kuma rufe asusun biyan kuɗi na wannan alama har abada.",
+      "paymentCloseBody": "Biyan kuɗi zai tsaya kuma ba za ka iya sake buɗe asusun ba daga baya. Duk kuɗin da ba a biya ba tukuna dole ya isa bankinka da farko. Don sake sayarwa, sai ka saita biyan kuɗi daga farko.",
+      "authNotReady": "Ba mu iya tabbatar da cewa ka shiga ba. Ba a goge komai ba. Sake gwadawa."
     },
     "onboard": {
       "title": "Haɗa bankinka",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "An adana",
+      "noBank": "Babu banki tukuna",
       "steps": "Matakai"
+    },
+    "secureSetup": {
+      "failedTitle": "Ba mu iya buɗe saitin tsaro ba",
+      "failedBody": "Duba haɗin intanet ɗinka ka sake gwadawa. Babu abin da ka shigar da ya ɓace.",
+      "failedBodyRepeat": "Har yanzu bai buɗe ba. Tuntuɓi tallafi za mu taimaka maka ka gama. Babu abin da ka shigar da ya ɓace.",
+      "tryAgain": "Sake gwadawa",
+      "retrying": "Ana sake gwadawa…",
+      "tryAgainA11y": "Sake gwada buɗe saitin tsaro",
+      "contactSupport": "Tuntuɓi tallafi",
+      "contactSupportA11y": "Aika imel zuwa tallafin Mingla",
+      "pausedTitle": "An dakatar da saitin banki",
+      "pausedBody": "Sake gwadawa nan gaba. Babu abin da ka shigar da ya ɓace, kuma tarukanka na ci gaba da sayarwa.",
+      "backToPayments": "Koma zuwa biyan kuɗi",
+      "announceFailed": "Saitin tsaro bai buɗe ba. Sake gwadawa ko tuntuɓi tallafi.",
+      "announcePaused": "An dakatar da saitin banki. Sake gwadawa nan gaba.",
+      "copyLink": "Kwafi hanyar haɗi",
+      "copyLinkA11y": "Kwafi adireshin yanar gizon Mingla Host",
+      "linkCopied": "An kwafi hanyar haɗi",
+      "computer": {
+        "bank": {
+          "title": "Ƙara bankinka a kwamfuta",
+          "body": "Ba a iya ƙara banki a cikin manhaja tukuna. Shiga a kwamfuta don ƙara shi. Tarukanka na ci gaba da sayarwa a halin yanzu."
+        },
+        "manage": {
+          "title": "Sarrafa biyan kuɗi a kwamfuta",
+          "body": "Ba a iya canza bayanan biyan kuɗinka a cikin manhaja tukuna. Shiga a kwamfuta don canza su. Tarukanka na ci gaba da sayarwa a halin yanzu."
+        },
+        "tax": {
+          "title": "Ƙara bayanan haraji a kwamfuta",
+          "body": "Ba a iya ƙara bayanan haraji a cikin manhaja tukuna. Shiga a kwamfuta don ƙara su. Tarukanka na ci gaba da sayarwa a halin yanzu."
+        },
+        "partner": {
+          "title": "Sarrafa biyan kuɗin abokin hulɗa a kwamfuta",
+          "body": "Ba a iya canza bayanan biyan kuɗin abokin hulɗa a cikin manhaja tukuna. Shiga a kwamfuta don canza su."
+        }
+      },
+      "close": "Rufe",
+      "payoutsTitle": {
+        "bank": "Ƙara banki",
+        "manage": "Asusun biyan kuɗi",
+        "partner": "Biyan kuɗin abokin hulɗa"
+      }
+    },
+    "countryChange": {
+      "change": "Canza",
+      "changeA11y": "Canza ƙasar banki, yanzu {{country}}",
+      "sheetTitle": "A canza ƙasar banki?",
+      "now": "Yanzu",
+      "new": "Sabuwa",
+      "bulletClose": "Za mu rufe saitin {{from}} da ba a gama ba. Ba a aika komai ba, don haka babu abin da zai ɓace.",
+      "bulletNext": "Daga nan za ka ƙara banki a {{to}}.",
+      "bulletCurrency": "Sabbin farashi da biyan kuɗi za su yi amfani da {{currency}}.",
+      "confirm": "Koma zuwa {{to}}",
+      "confirmA11y": "Canza ƙasar banki zuwa {{to}}",
+      "keep": "Bar {{from}}",
+      "busy": "Ana canzawa…",
+      "refused": "An riga an aika bayananka, don haka an tabbatar da ƙasar bankinka. Tuntuɓi tallafi don canza ta.",
+      "offline": "Ba mu iya canza ƙasar ba. Duba haɗin intanet ɗinka ka sake gwadawa.",
+      "close": "Rufe",
+      "done": "An canza ƙasar banki zuwa {{to}}",
+      "locked": "An tabbatar da ƙasar bankinka saboda an aika bayananka. Tuntuɓi tallafi don canza ta.",
+      "lockedA11y": "Ƙasar banki {{country}}, {{currency}}, a kulle",
+      "announceSwitching": "Ana canza ƙasar banki.",
+      "forbidden": "Mai alamar kaɗai ne zai iya canza ƙasar banki."
+    },
+    "getPaid": {
+      "titleBrand": "Karɓi kuɗi don {{brand}}",
+      "intro": "Yana ɗaukar kusan minti 5. Ka shirya waɗannan:",
+      "needId": "Katin shaida mai hoto",
+      "needIdBody": "Fasfo ko lasisin tuƙi",
+      "needIdBodyNg": "Sai idan mun buƙace shi daga baya",
+      "needBank": "Bayanan bankinka",
+      "needBankNg": "Sunan banki da lambar asusu mai lamba 10",
+      "needBankGb": "Sort code da lambar asusu",
+      "needBankUs": "Lambar routing da lambar asusu",
+      "needBankOther": "Lambar asusun bankinka",
+      "needTime": "Kusan minti 5",
+      "needTimeBody": "Za ka iya tsayawa ka dawo. Muna adanawa yayin da kake ci gaba.",
+      "countryLabel": "Ƙasar biyan kuɗi",
+      "paidIn": "Ana biya da {{currency}}",
+      "noCountry": "Ba a zaɓa ba tukuna",
+      "choose": "Zaɓi",
+      "lockOpen": "Za ka iya canza wannan har sai ka ƙara banki. Bayan haka ya tabbata.",
+      "lockLocked": "An kulle saboda an haɗa banki. Don karɓar kuɗi a wata ƙasa, tuntuɓi tallafi.",
+      "contactSupport": "Tuntuɓi tallafi",
+      "useCountry": "Yi amfani da {{country}}",
+      "pickCountry": "Zaɓi ƙasa don ci gaba",
+      "notNow": "Ba yanzu ba",
+      "termsTitle": "Sharuɗɗan Mai Shiryawa",
+      "termsBody": "A taƙaice: kai kake gudanar da tarukanka, baƙi suna biya ta Mingla, Mingla tana riƙe kashi 4.5% kuma tana biyan kuɗin kati, kuma mayar da kuɗi yana bin manufarka.",
+      "agreeContinue": "Amince ka ci gaba",
+      "saveError": "Ba a iya adanawa ba. Duba haɗin intanet ka sake gwadawa.",
+      "bankTitleNg": "Bankinka na Najeriya",
+      "bankTitleChange": "Canza banki",
+      "bankBodyNg": "Ana biya da NGN. Ƙasarka za ta kasance Najeriya.",
+      "successTitle": "Ka shirya don karɓar kuɗi",
+      "successBody": "Kuɗin tallace-tallacenka yana shiga wannan asusu kusan kwana ɗaya bayan kowane sayarwa.",
+      "reviewTitle": "Muna duba bayananka",
+      "reviewBody": "Yawanci yana ɗaukar mintuna kaɗan, wani lokaci kwana ɗaya. Ci gaba da sayarwa. Za mu sanar da kai idan an kunna biyan kuɗi.",
+      "done": "An gama",
+      "ownerTitle": "Mai alamar kasuwanci kaɗai ke iya ƙara banki",
+      "ownerBody": "Kuɗi yana zuwa bankin mai shi, don haka {{owner}} ne ke saita shi. Tallace-tallace suna ci gaba, kuma kuɗin yana jira lafiya har sai an ƙara banki.",
+      "loading": "Ana samo bayanan biyan kuɗinka…",
+      "loadError": "Ba a iya loda bayanan biyan kuɗi ba. Duba haɗin intanet ka sake gwadawa.",
+      "close": "Rufe",
+      "titlePlain": "Karɓi kuɗi",
+      "change": "Canza",
+      "countryTitle": "Ina za ka karɓi kuɗi?",
+      "countryBody": "Zaɓi ƙasar asusun bankinka. Farashi da biyan kuɗi suna amfani da kuɗin ƙasar.",
+      "continue": "Ci gaba",
+      "back": "Baya",
+      "termsRow": "Na amince da Sharuɗɗan Mai Shiryawa na Mingla",
+      "termsAccepted": "Kun amince da Sharuɗɗan Mai Shiryawa",
+      "readTerms": "Karanta sharuɗɗa",
+      "termsHint": "Yi alama a Sharuɗɗan Mai Shiryawa don ci gaba.",
+      "secureBody": "A shafi na gaba za ka ƙara katin shaida da bayanan banki. Ka shirya su.",
+      "secureCta": "Ci gaba zuwa saitin tsaro",
+      "retry": "Sake gwadawa",
+      "ownerFallback": "mai shi"
     }
   },
   "doorMode": {

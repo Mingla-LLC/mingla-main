@@ -61,9 +61,12 @@ describe("Issue #1390 Stay guest surface contracts", () => {
   });
 
   test("Stay host settings and Spaces expose the feature seam without merging inventory", () => {
+    // #4691 — hotels open in the venue layout: Settings holds both the Venue
+    // type and features tab and the Stay rules tab, and Rooms is a venue module.
     const shell = read(
-      "mingla-business/src/components/stay/StaySuiteShell.tsx",
+      "mingla-business/src/components/venue/VenueSettingsModule.tsx",
     );
+    const nav = read("mingla-business/src/components/venue/venueModules.ts");
     const spaces = read(
       "mingla-business/src/components/venue/features/VenueSpacesModule.tsx",
     );
@@ -71,7 +74,9 @@ describe("Issue #1390 Stay guest surface contracts", () => {
 
     expect(shell).toContain("Venue type and features");
     expect(shell).toContain("<LazyVenueTypeAndFeaturesPanel");
-    expect(shell).toContain("STAY_FEATURE_MODULE_ORDER");
+    expect(shell).toContain('{ key: "stay", label: "Stay rules" }');
+    expect(shell).toContain("<LazyStayRulesSettings");
+    expect(nav).toContain('["rooms", rooms],');
     expect(spaces).toContain(
       "Rooms and places you sell as stays are separate. Don't add the same",
     );

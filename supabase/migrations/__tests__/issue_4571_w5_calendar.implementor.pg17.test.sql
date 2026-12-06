@@ -341,9 +341,10 @@ begin
   perform pg_temp.chk('CONNECTOR', 'the demo time is also given in the person''s zone',
     (select d->>'call_at_local' from jsonb_array_elements(j->'calls'->'demos') d where d->>'name' = 'Femi Ade'), v_local);
   perform pg_temp.chk('CONNECTOR', '23:30 UTC is the next day in Lagos', (v_local like to_char(current_date + 3, 'YYYY-MM-DD') || ' 00:30')::text, 'true');
-  perform pg_temp.chk('CONNECTOR', 'the demo carries only id, audience, name, venue, call_at, call_at_local, status, record, needs_linking',
+  -- [TEST-MOD] #4743: a demo also carries assigned (who takes it, a name or Needs someone).
+  perform pg_temp.chk('CONNECTOR', 'the demo carries only id, audience, name, venue, call_at, call_at_local, status, record, needs_linking, assigned',
     (select string_agg(k, ',' order by k) from (select distinct jsonb_object_keys(d) k from jsonb_array_elements(j->'calls'->'demos') d) s),
-    'audience,call_at,call_at_local,id,name,needs_linking,record,status,venue');
+    'assigned,audience,call_at,call_at_local,id,name,needs_linking,record,status,venue');
   perform pg_temp.chk('CONNECTOR', 'four call-backs, earliest first',
     (select string_agg(c->>'name', ',' order by ord) from jsonb_array_elements(j->'calls'->'callbacks') with ordinality t(c, ord)),
     'Edge Start Bar,Lagos Jazz Nights,Ngozi Films,Edge End Studio');

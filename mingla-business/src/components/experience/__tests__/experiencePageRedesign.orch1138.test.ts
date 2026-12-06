@@ -56,7 +56,7 @@ describe("ORCH-1138 Leg 3 — experience page redesign", () => {
   // old SELECT-string pin went stale. See
   // src/services/__tests__/issue4420ExperienceByIdStopsFromPublicReader.test.ts.
 
-  test("SC-2 the preview delegates vibe chips + per-stop blurb + stop-1 map to the shared ExperienceOfferingBody (ORCH-1183)", () => {
+  test("SC-2 the preview delegates vibe chips + per-stop blurb + per-stop map tiles to the shared ExperienceOfferingBody (ORCH-1183)", () => {
     // ORCH-1183 [experience-standardize] — the hand-mirrored FoundationExperiencePreview
     // sections were RETIRED in favor of the ONE shared @mingla/offering-rendering
     // ExperienceOfferingBody, which renders the vibe chips, per-stop blurb, and the
@@ -76,10 +76,17 @@ describe("ORCH-1138 Leg 3 — experience page redesign", () => {
     expect(adapterSrc).toMatch(/intents:\s*exp\.intents/);
     expect(adapterSrc).toMatch(/description:\s*s\.description/);
     expect(adapterSrc).toMatch(/lat:\s*s\.lat/);
-    // the shared body renders the vibe chips + the stop-1 map (coords-gated).
+    // the shared body renders the vibe chips + the per-stop map tiles.
+    // [TEST-MOD-APPROVED #3281] 3d: Seth dropped the separate "Where you'll
+    // start" map; each "Show address" stop (an exact pin) keeps its own tile,
+    // built by the body and drawn by the shared StopSpine.
+    const spineSrc = read("../packages/offering-rendering/StopSpine.tsx");
     expect(bodySrc).toMatch(/vibeLabels/);
-    expect(bodySrc).toMatch(/s\.lat !== null && s\.lng !== null/);
+    expect(bodySrc).toMatch(/stopMapUrl=\{\(stop\) =>/);
     expect(bodySrc).toMatch(/buildStaticMapUrl/);
+    expect(bodySrc).not.toMatch(/Where you&rsquo;ll start/);
+    expect(bodySrc).not.toMatch(/testID="experience-body-map"/);
+    expect(spineSrc).toMatch(/guest\.exactPin && stop\.lat !== null && stop\.lng !== null/);
   });
 
   // ── SC-3 adaptive Reserve ──
@@ -95,7 +102,9 @@ describe("ORCH-1138 Leg 3 — experience page redesign", () => {
 
   test("SC-3 a picked slot adds eventDateId; the null path is byte-identical", () => {
     // the route threads the chosen occurrence as a route param only when present.
-    expect(routeSrc).toMatch(/routeParams\.eventDateId = selection\.eventDateId/);
+    // issue #3281 — the pick's params come from the shared helper (pinned in
+    // issue_3281_experience_reserve_handoff.implementor.test.ts).
+    expect(routeSrc).toMatch(/Object\.assign\(routeParams, experienceSelectionRouteParams\(selection\)\)/);
     // the checkout service forwards eventDateId ONLY when present (byte-identical null path).
     expect(checkoutSvcSrc).toMatch(
       /input\.eventDateId !== undefined && input\.eventDateId\.length > 0/,
@@ -147,6 +156,6 @@ describe("ORCH-1138 Leg 3 — experience page redesign", () => {
     ).toMatch(/experienceTimeChoices/); // time bound to the occurrence window
     expect(pickerSrc).toMatch(/party/);
     // party-size maps to cart quantity (the route passes quantity to the checkout path).
-    expect(routeSrc).toMatch(/routeParams\.quantity = String\(selection\.quantity\)/);
+    expect(routeSrc).toMatch(/experienceSelectionRouteParams\(selection\)/);
   });
 });

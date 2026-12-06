@@ -34,7 +34,6 @@ import { SubscriptionManagementPage } from "./pages/SubscriptionManagementPage";
 import { PricingPage } from "./pages/PricingPage";
 // #4420 — Support (the inbox and People and roles). Community is retired; its
 // old addresses redirect (lib/adminRoutes.js).
-import { SupportPage } from "./pages/SupportPage";
 // #4383 — Communications: what we tell hosts and explorers, each its own screen.
 import { CommunicationsOverviewPage } from "./pages/communications/CommunicationsOverviewPage";
 import { PushPage } from "./pages/communications/PushPage";
@@ -106,8 +105,8 @@ const PAGES = {
   // ── Home ── #4130 Wave 0: the menu order (lib/constants.js NAV_GROUPS).
   overview: OverviewPage,
   // Issue #3980: everyone who works the pipelines. Needs you (#/drafts) was
-  // retired into Work's first column (#4130); Wave 1 opens its draft editor
-  // from the card.
+  // retired into Work (#4130); #4794 retired message drafts, so #/drafts
+  // opens Work (lib/adminRoutes.js).
   "work-board": WorkBoardPage,
   messages: MessagesPage,
   // ── Outreach ── #4130: Hosts and creators (two tabs) and Inbound leads.
@@ -121,10 +120,9 @@ const PAGES = {
   inbound: InboundLeadsPage,
   "content-calendar": ContentCalendarPage,
   "team-dashboard": TeamDashboardPage,
-  // ── Support ── #4130 Wave 6 split the Community & Support console; #4420
-  // retired Community. #/community and #/community-support redirect by tab
-  // (lib/adminRoutes.js).
-  support: SupportPage,
+  // ── Support ── #4677: retired. Support lives in Work (the Support panel)
+  // and support roles in Team and roles; #/support, #/community and
+  // #/community-support redirect (lib/adminRoutes.js).
   // ── Communications ── #4383: Email, Blog and Links page came out of
   // Support, Announcements out of Community; their old tab addresses
   // redirect here (lib/adminRoutes.js). #4420: the Roadmap screen is retired

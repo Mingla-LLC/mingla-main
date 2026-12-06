@@ -17,6 +17,7 @@ import { TerraPage } from "./terra/TerraPage";
 import { PopPage } from "./pop/PopPage";
 import { SunsetPage } from "./sunset/SunsetPage";
 import { PulsePage } from "./pulse/PulsePage";
+import { SpeakeasyPage } from "./speakeasy/SpeakeasyPage";
 
 /*
  * #2829 AD-1 — the runtime's design registry: for each design key in
@@ -32,6 +33,8 @@ export type DesignRenderer = {
   drawsNotFound?: boolean;
   /** #4575 — linked after the design's own sheet only when the artifact carries design options; immutable, a change is options-2.css. */
   optionsStylesheet?: string;
+  /** #4607 — a patch sheet linked on every page of the design right after its own sheet (the design version, and so every stored artifact, stays valid); immutable, a change is header-2.css. */
+  patchStylesheet?: string;
   Page: ComponentType<{
     artifact: ArtifactV2;
     page?: ArtifactPage;
@@ -63,7 +66,8 @@ export const DESIGN_RENDERERS: Readonly<Record<DesignKey, DesignRenderer>> = {
   // #4453 6a — the gallery designs: the shared page, chrome and library, each with its own stylesheet.
   nocturne: { stylesheet: (version) => `/designs/nocturne/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: NocturnePage },
   haven: { stylesheet: (version) => `/designs/haven/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: HavenPage },
-  maison: { stylesheet: (version) => `/designs/maison/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: MaisonPage },
+  // #4607 — Maison's compact type option (options-1.css, linked only when the artifact carries options).
+  maison: { stylesheet: (version) => `/designs/maison/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, patchStylesheet: "/designs/maison/header-1.css", optionsStylesheet: "/designs/maison/options-1.css", Page: MaisonPage },
   // #4453 6b — Journal, Grid and Terra, the same way.
   journal: { stylesheet: (version) => `/designs/journal/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: JournalPage },
   grid: { stylesheet: (version) => `/designs/grid/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, optionsStylesheet: "/designs/grid/options-1.css", Page: GridPage },
@@ -72,6 +76,8 @@ export const DESIGN_RENDERERS: Readonly<Record<DesignKey, DesignRenderer>> = {
   pop: { stylesheet: (version) => `/designs/pop/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: PopPage },
   sunset: { stylesheet: (version) => `/designs/sunset/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: SunsetPage },
   pulse: { stylesheet: (version) => `/designs/pulse/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: PulsePage },
+  // #4607 — Speakeasy, the same way (its own six signature layouts).
+  speakeasy: { stylesheet: (version) => `/designs/speakeasy/${version}.css`, sharedStylesheet: SHARED_STYLESHEET, Page: SpeakeasyPage },
 };
 
 /** TEMPORARY(#2829): v1 rollback renderer's stylesheet — remove with RestaurantV1. */

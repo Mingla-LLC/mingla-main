@@ -163,6 +163,17 @@ export function assessCommonBaselineMovement(baselineRaw, measuredRaw, { oneTime
 // correction cannot pass the movement gate until it is banked. This entry is
 // exact to PR #4610 on its branch, expires by itself, changes no product ceiling
 // or permanent threshold, and grants nothing to the 12,000 B per-PR budget.
+//
+// #4701 (issue #4677): Seth approved in chat 2026-12-01 ("Approve exception") a
+// one-time 11,000 B movement allowance for the Host polish PR (+10,603 B measured).
+// Its cap sits under the 12,000 B per-PR limit, so only the 1,024 B movement gate
+// uses it; orch-1083 refuses it as granting nothing.
+//
+// #4738 (issue #3281): Seth approved in chat 2026-12-03 ("Yes, allow and open
+// PR") a one-time movement allowance for the add-on cart PR (+4,175 B measured
+// after every add-on screen moved into one on-intent chunk). Its 4,500 B cap
+// sits under the 12,000 B per-PR limit, so only the 1,024 B movement gate uses
+// it; orch-1083 refuses it as granting nothing.
 // ═══════════════════════════════════════════════════════════════════════════
 export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
   Object.freeze({
@@ -204,6 +215,92 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "machine baseline is stale: the baseline cannot bank the measurement under the old " +
       "ceiling, and PR #4610 cannot pass the movement gate until that measurement is banked. " +
       "This cap is scoped only to #4610 and leaves the permanent threshold unchanged.",
+  }),
+  Object.freeze({
+    issue: 4677,
+    pr: 4701,
+    headRef: "4677-host-polish",
+    common: 11_000,
+    expiresAfter: "2026-12-15",
+    approvedBy: "Seth, 2026-12-01",
+    reason:
+      "#4677: event phase at render (resolveEventPhase), live-edit Organiser Terms step, brand " +
+      "scoping; deferred wording/reporting already lazy (+10,603 B measured against the bundle " +
+      "baseline). Splitting cohesive modules only to pass is not allowed.",
+  }),
+  Object.freeze({
+    issue: 3281,
+    pr: 4738,
+    headRef: "3281-add-on-cart-and-fixes",
+    common: 4_500,
+    expiresAfter: "2026-12-17",
+    approvedBy: "Seth, 2026-12-03",
+    reason:
+      "#3281: buyers pick add-ons on the public page; the offering time-zone clock, the " +
+      "checkout link that carries the picks and small additions to boot-path offering files " +
+      "stay eager, every add-on screen is one on-intent chunk (+4,175 B measured against the " +
+      "bundle baseline). Splitting cohesive modules only to pass is not allowed.",
+  }),
+  Object.freeze({
+    issue: 4736,
+    pr: 4772,
+    headRef: "4736-bank-flow-polish",
+    // Raised 12,500 -> 14,000 B (Seth, 2026-12-05): main measured +12,607 B
+    // (#4772 plus #4774 and #4776) before the ratchet could bank #4772, so the
+    // baseline could not record main and every PR failed the movement gate.
+    common: 14_000,
+    eager: 14_000,
+    expiresAfter: "2026-12-18",
+    approvedBy: "Seth, 2026-12-04; raised 2026-12-05",
+    reason:
+      "#4736: brand delete auth, web payout-country change, terms rows that toggle by click, " +
+      "Space and Enter, readable selected choices and the streamlined get-paid flow. The " +
+      "country-change sheet and the bank-country list already load on intent; what stays " +
+      "eager is shared by every host screen (Checkbox, CountryChoiceRow, payout-status " +
+      "helpers): +11,866 B __common and +11,841 B eager measured against the bundle " +
+      "baseline. Splitting cohesive modules only to pass is not allowed.",
+  }),
+  Object.freeze({
+    issue: 4736,
+    pr: 4775,
+    headRef: "4736-post-merge-fixes",
+    common: 12_500,
+    eager: 12_500,
+    expiresAfter: "2026-12-18",
+    approvedBy: "Seth, 2026-12-04",
+    reason:
+      "Bridge for #4772's approved allowance: #4772 merged before its allowance entry did, " +
+      "so this follow-up (which lands that entry and #4772's CI fixes) measures the same " +
+      "already-merged +11.9 KB against a baseline that cannot bank it yet. Same cap, same " +
+      "expiry; it carries no new boot growth of its own.",
+  }),
+  Object.freeze({
+    issue: 4736,
+    pr: 4777,
+    headRef: "3645-dated-t5-fix",
+    common: 14_000,
+    eager: 14_000,
+    expiresAfter: "2026-12-18",
+    approvedBy: "Seth, 2026-12-05",
+    reason:
+      "Bridge: this PR (#3645's dated-test fix) lands the raised #4772 cap so main's ratchet " +
+      "can bank #4772; it measures main's already-merged +12.6 KB against the stale baseline. " +
+      "It carries no boot growth of its own.",
+  }),
+  Object.freeze({
+    issue: 3281,
+    pr: 4784,
+    headRef: "3281-stop-address-choice",
+    common: 6_000,
+    eager: 6_000,
+    expiresAfter: "2026-12-19",
+    approvedBy: "Seth, 2026-12-05",
+    reason:
+      "#3281 3d + 3e: each stop's address choice and the meeting point. The guest stop lines, " +
+      "the stop mapping and the orders-list meeting point read are shared by boot-path routes " +
+      "(+4,786 B measured against the bundle baseline after moving the booked view, the Host " +
+      "choices and the send code behind their own screens). Splitting cohesive modules only to " +
+      "pass is not allowed.",
   }),
 ]);
 

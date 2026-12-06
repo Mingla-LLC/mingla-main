@@ -11,6 +11,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
+import { ChoiceTick } from "./Checkbox";
 import {
   color,
   materials,
@@ -28,32 +29,50 @@ export interface ChipProps {
   onPress?: () => void;
   testID?: string;
   style?: StyleProp<ViewStyle>;
+  /**
+   * #4736 D1 / D4 — "choice": a single choice in a money flow (payout
+   * country, bank). Unselected = outline only; selected = paper fill, ink
+   * label and a tick (16.6:1 vs unselected). Filters keep the default tone.
+   */
+  tone?: "filter" | "choice";
 }
 
-export const Chip: React.FC<ChipProps> = ({ label, selected = false, disabled = false, error = false, count, onPress, testID, style }) => (
+export const Chip: React.FC<ChipProps> = ({ label, selected = false, disabled = false, error = false, count, onPress, testID, style, tone = "filter" }) => {
+  const isChoice = tone === "choice";
+  return (
   <Pressable
     onPress={disabled ? undefined : onPress}
     disabled={disabled || onPress === undefined}
-    accessibilityRole={onPress !== undefined ? "button" : "text"}
-    accessibilityState={{ selected, disabled }}
+    accessibilityRole={onPress !== undefined ? (isChoice ? "radio" : "button") : "text"}
+    accessibilityState={isChoice ? { checked: selected, selected, disabled } : { selected, disabled }}
     accessibilityLabel={count !== undefined ? `${label}, ${count}` : label}
     testID={testID}
     style={[
       chipStyles.chip,
-      selected ? chipStyles.on : null,
+      isChoice ? chipStyles.choice : null,
+      selected ? (isChoice ? chipStyles.choiceOn : chipStyles.on) : null,
       error ? chipStyles.error : null,
       disabled ? chipStyles.disabled : null,
       style,
     ]}
   >
-    <Text style={[chipStyles.label, selected ? chipStyles.labelOn : null]} numberOfLines={1}>
+    {isChoice && selected ? <ChoiceTick size={14} testID={testID !== undefined ? `${testID}-tick` : undefined} /> : null}
+    <Text
+      style={[
+        chipStyles.label,
+        isChoice ? chipStyles.choiceLabel : null,
+        selected ? (isChoice ? chipStyles.choiceLabelOn : chipStyles.labelOn) : null,
+      ]}
+      numberOfLines={1}
+    >
       {label}
     </Text>
     {count !== undefined ? (
       <Text style={[chipStyles.count, selected ? chipStyles.countOn : null]}>{count}</Text>
     ) : null}
   </Pressable>
-);
+  );
+};
 
 const chipStyles = StyleSheet.create({
   chip: {
@@ -73,6 +92,19 @@ const chipStyles = StyleSheet.create({
     borderColor: materials.selected.rim.edge,
     borderTopColor: materials.selected.rim.top ?? materials.selected.rim.edge,
   },
+  // #4736 D1 — the money-flow choice pill.
+  choice: {
+    minHeight: 44,
+    backgroundColor: color.transparent,
+    borderWidth: 1,
+    borderColor: materials.selected.choice.outline,
+  },
+  choiceOn: {
+    backgroundColor: materials.selected.choice.fill,
+    borderColor: materials.selected.choice.edge,
+  },
+  choiceLabel: { color: color.text1 },
+  choiceLabelOn: { color: color.textOnSelected, fontWeight: "700" },
   error: { borderColor: color.errorLine },
   disabled: { opacity: 0.4 },
   label: { ...type.chip, color: color.text2 },

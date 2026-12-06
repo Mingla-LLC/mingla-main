@@ -61,6 +61,7 @@ import {
   GeminiContentMessage,
   GeminiError,
   type GeminiUsage,
+  takeAriSpentUsage,
 } from "../_shared/agentGemini.ts";
 import { type AriRouteTier, AriTurnMeter } from "../_shared/ariTurnMeter.ts";
 import {
@@ -82,6 +83,12 @@ import {
   resolveAriDifficulty,
   shouldRetryAriAtQuick,
 } from "../_shared/ariDifficultyRouting.ts";
+import {
+  ariClaimCheckChain,
+  ariModelChain,
+  ariModelRoutingWithinBudget,
+} from "../_shared/ariModelRouting.ts";
+import type { AiProvider } from "../_shared/aiModels.ts";
 import {
   ARI_PACE_LEGACY_HOLD_KEY,
   ariPaceFloorMs,
@@ -194,8 +201,10 @@ import {
 import {
   ariErrorResponse,
   ariJsonResponse,
+  currentAriAnswerModel,
   currentAriRuntimeQualitySignals,
   emitAriPhase,
+  noteAriAnswerModel,
   noteAriRuntimeQualitySignal,
   runWithAriRequest,
   updateAriRequest,
@@ -213,6 +222,13 @@ import {
   buildToolReadRendition,
   parseAriUiCapabilities,
 } from "../_shared/ariRendition.ts";
+import {
+  EVENT_CARD_TOOLS,
+  eventTitleLookup,
+  failedAnswerReadText,
+  firstReadStillAnswers,
+  selectAnsweringRead,
+} from "../_shared/ariEventCards.ts";
 import {
   ARI_BATCH_DECLARATION,
   ARI_BATCH_TOOL,
@@ -405,9 +421,11 @@ import {
   eventSettingsReadAfterList,
   isDirectEventSettingsRequest,
   isEventSettingsRequest,
+  isUnfilteredEventListAsk,
   preserveOwnerUncertainty,
   previousEventSettingsSelection,
   repairReadReply,
+  replyRepeatsEventList,
   splitBackedAbsence,
 } from "../_shared/ariAnswerShape.ts";
 import {
@@ -948,7 +966,10 @@ async function readAriSpendSnapshot(
         .select(
           "estimated_cost_micros,route_tier,conversation:agent_conversations!inner(brand_id)",
         )
-        .neq("route_tier", "quick")
+        // Quick turns are Gemini's cheapest tier and stay out of the budget,
+        // except when a routed provider helped answer one (#4599): that cost
+        // is paid per call and counts.
+        .or("route_tier.neq.quick,pricing_version.like.*ai-models-*")
         .gte("created_at", day.toISOString())
         .range(offset, offset + pageSize - 1);
       if (error) throw error;
@@ -1010,8 +1031,43 @@ async function meteredModelCall<T extends { usage: GeminiUsage }>(
     meter.addModelUsage(result.usage);
     return result;
   } catch (error) {
+    // Ari multi-model: models that billed for a rejected response before the
+    // call failed are still charged.
+    for (const spent of takeAriSpentUsage(error)) meter.addModelUsage(spent);
     throw error;
   }
+}
+
+/**
+ * The model to stamp on Ari's rows: the one that wrote this request's latest
+ * answer when a non-Gemini model in a routed chain answered (#4599
+ * multi-model), otherwise Ari's configured model.
+ */
+function ariStampModelVersion(): string {
+  return currentAriAnswerModel() ?? ARI_MODEL_VERSION;
+}
+
+function noteAnswerModel(
+  meter: AriTurnMeter,
+  result: { usage: GeminiUsage; model?: string },
+): void {
+  meter.noteAnswerProvider(result.usage.provider);
+  const provider = result.usage.provider ?? "gemini";
+  noteAriAnswerModel(
+    provider === "gemini" ? null : result.usage.model ?? result.model ?? null,
+  );
+}
+
+/**
+ * Record the model about to write, before any of its words are released, so
+ * a reply stopped mid-stream keeps the right stamp and cross-check (#4599).
+ */
+function noteAttemptModel(
+  meter: AriTurnMeter,
+  target: { provider: AiProvider; model: string },
+): void {
+  meter.noteAnswerProvider(target.provider);
+  noteAriAnswerModel(target.provider === "gemini" ? null : target.model);
 }
 
 async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
@@ -1039,10 +1095,12 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
         turnDeadlineMs: ARI_TURN_DEADLINE_MS,
       }).canRetry;
     try {
-      return await meteredModelCall(
+      const result = await meteredModelCall(
         args.meter,
         () => args.call(signal, canRetry, false),
       );
+      noteAnswerModel(args.meter, result);
+      return result;
     } catch (error) {
       if (
         !shouldRetryAriAtQuick({
@@ -1057,7 +1115,7 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
       });
       args.meter.setRouteTier("quick");
       args.onQuickFallback?.();
-      return await meteredModelCall(
+      const result = await meteredModelCall(
         args.meter,
         () =>
           args.call(
@@ -1066,6 +1124,8 @@ async function meteredAnswerCall<T extends { usage: GeminiUsage }>(args: {
             true,
           ),
       );
+      noteAnswerModel(args.meter, result);
+      return result;
     }
   } finally {
     args.meter.endPhase(args.phase);
@@ -1124,7 +1184,7 @@ async function failAttempt(args: {
         p_content: failureContent,
         p_error_code: args.errorCode,
         p_prompt_version: args.training.promptVersion,
-        p_model_version: ARI_MODEL_VERSION,
+        p_model_version: ariStampModelVersion(),
         p_expected_status: expectedStatus,
       },
     );
@@ -1248,7 +1308,7 @@ async function recordCommittedTraining(args: {
     assistantText: args.assistantText,
     toolTrace: args.toolTrace,
     promptVersion: args.promptVersion,
-    modelVersion: ARI_MODEL_VERSION,
+    modelVersion: ariStampModelVersion(),
     capabilityIds: args.capabilityIds,
     errorCodes: args.errorCodes,
     latencyMs: meter.complete_ms,
@@ -1418,7 +1478,7 @@ async function commitTaskAssistantTurnBase(args: {
       p_tool_calls: args.toolCalls ?? null,
       p_client_turn_id: args.clientTurnId ?? null,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: args.nowIso,
       p_brief: args.brief ?? null,
       p_brief_brand_id: args.briefBrandId ?? null,
@@ -1466,7 +1526,7 @@ async function terminalizeProposalForTaskReplacement(args: {
         reason: "task_replaced",
       },
       prompt_version: TENANT_CONTEXT_VERSION,
-      model_version: ARI_MODEL_VERSION,
+      model_version: ariStampModelVersion(),
     });
   if (terminalError) {
     return {
@@ -1762,7 +1822,7 @@ async function commitTextTurnBase(
       p_tool_calls: null,
       p_client_turn_id: args.clientTurnId,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: commitNowIso,
       p_brief: args.brief ?? null,
       p_brief_brand_id: args.briefBrandId ?? null,
@@ -2509,7 +2569,7 @@ async function handle(req: Request): Promise<Response> {
       p_request_digest: requestDigest,
       p_manifest_digest: manifestDigest,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: requestNow.toISOString(),
     },
   );
@@ -2662,6 +2722,10 @@ async function handle(req: Request): Promise<Response> {
   currentAriSseSession()?.enableTransport(w2StreamOn);
   legacyPaceHoldOn = legacyPaceHold.on;
   routeConfig = ariRoutingConfig(w2Routing.config);
+  // Ari multi-model: per-job model chains apply only while the routing
+  // switch is on for this brand; off keeps every call on Gemini.
+  if (!w2RoutingOn) routeConfig = { ...routeConfig, models: null };
+  turnMeter.setModelRouting(routeConfig.models);
   answerRouteOptions = ariGeminiRouteOptions("quick", routeConfig);
   const batchEnabled = w1Batch.on && ariUiCapabilities?.features?.batch === 1;
   if (understandFirst) {
@@ -3360,6 +3424,23 @@ async function handle(req: Request): Promise<Response> {
         at: Date.now(),
       });
     turnMeter.endPhase("pre_model");
+    // Ari multi-model: a spent or unknown daily budget keeps every job on
+    // Gemini for this turn, the intent read and claim check included.
+    if (routeConfig.models) {
+      const budgetRouting = ariModelRoutingWithinBudget(
+        routeConfig.models,
+        await spendSnapshotPromise,
+        routeConfig.daily_budget_micros,
+      );
+      if (!budgetRouting) {
+        routeConfig = { ...routeConfig, models: null };
+        turnMeter.setModelRouting(null);
+        console.info(
+          "[agent-chat] model routing paused",
+          JSON.stringify({ fn: "agent-chat", reason: "daily_budget" }),
+        );
+      }
+    }
     const intentResult = await readAriIntent({
       input: {
         message: semanticMessage,
@@ -3396,9 +3477,15 @@ async function handle(req: Request): Promise<Response> {
             contents: request.contents,
             responseSchema: request.schema,
             signal: request.signal,
+            modelChain: ariModelChain("intent", routeConfig.models),
           }).then((result) => {
             turnMeter.addModelUsage(result.usage);
             return result;
+          }, (error) => {
+            for (const spent of takeAriSpentUsage(error)) {
+              turnMeter.addModelUsage(spent);
+            }
+            throw error;
           })).value;
         } catch (error) {
           throw error;
@@ -3432,7 +3519,11 @@ async function handle(req: Request): Promise<Response> {
       });
       turnMeter.setRouteTier(capped.tier);
       selectedRouteTier = capped.tier;
-      answerRouteOptions = ariGeminiRouteOptions(capped.tier, routeConfig);
+      answerRouteOptions = ariGeminiRouteOptions(
+        capped.tier,
+        routeConfig,
+        desired.reasons,
+      );
       if (capped.capped) {
         noteAriRuntimeQualitySignal("routing_capped");
         console.info(
@@ -3552,7 +3643,7 @@ async function handle(req: Request): Promise<Response> {
               },
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           },
         );
@@ -3618,6 +3709,8 @@ async function handle(req: Request): Promise<Response> {
         },
         onStreamRetry: () => stream.reset("retry"),
         shouldFallbackToBlocking: () => stream.releasedText.length === 0,
+        onAttemptModel: (target: { provider: AiProvider; model: string }) =>
+          noteAttemptModel(turnMeter, target),
       };
     };
     if (w1Memory.on && activeBrand) {
@@ -3736,7 +3829,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: null,
           state: decision.state,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
       }
       return await commitPendingTurn({
@@ -3890,7 +3983,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: decision.resume,
           state: decision.state,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
       }
       if (decision.kind === "propose") {
@@ -3935,7 +4028,7 @@ async function handle(req: Request): Promise<Response> {
             artefact: null,
             state: decision.state,
             promptVersion: TENANT_CONTEXT_VERSION,
-            modelVersion: ARI_MODEL_VERSION,
+            modelVersion: ariStampModelVersion(),
           });
         }
         if (decision.semantic_message.trim()) {
@@ -4043,7 +4136,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: null,
           state: decision.state,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
       }
       return {
@@ -4124,7 +4217,7 @@ async function handle(req: Request): Promise<Response> {
           artefact: null,
           state: flowParked?.state ?? null,
           promptVersion: TENANT_CONTEXT_VERSION,
-          modelVersion: ARI_MODEL_VERSION,
+          modelVersion: ariStampModelVersion(),
         });
         // The escalated turn ends in a proposal, not commitTextTurn, so its
         // reply's own gaps (refusal, tool errors, dropped routes) are
@@ -4356,6 +4449,9 @@ async function handle(req: Request): Promise<Response> {
             : null,
           confirmedActive: confirmedBrandChoice?.brand_id === activeBrand?.id,
           loadBrandName: loadOtherBrandName,
+          // #4599: only a read is moved onto this chat's brand; the check
+          // below logs it as run_rescoped with both brand ids.
+          isReadOnly: isReadOnlyAgentToolCall,
           onChoice: (choice) => {
             pendingBrandChoice = choice;
           },
@@ -5587,7 +5683,7 @@ async function handle(req: Request): Promise<Response> {
               outcome: "executed",
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           });
         } catch {
@@ -6629,7 +6725,7 @@ ${boundedAgentContext}
                   outcome: "executed",
                 },
                 p_prompt_version: TENANT_CONTEXT_VERSION,
-                p_model_version: ARI_MODEL_VERSION,
+                p_model_version: ariStampModelVersion(),
                 p_now: new Date().toISOString(),
               });
             if (toolMessageError || typeof toolMessageId !== "string") {
@@ -6655,7 +6751,7 @@ ${boundedAgentContext}
                 code,
               },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
             throw error;
@@ -7336,27 +7432,31 @@ ${boundedAgentContext}
         });
         if (offer.response) return offer.response;
       }
-      const lastSuccessfulObservation = [...loopResult.observations].reverse()
-        .find((observation) =>
-          !observation.error && observation.result !== undefined
-        );
-      const shapedLoopRendition = w3ShapesOn && lastSuccessfulObservation
+      // #4599 (I-ARI-ONE-CARD-FROM-ANSWERING-READ): the card comes from the
+      // read that answered the turn, never simply the last one. The two event
+      // cards apply with shapes on or off; everything else is as before.
+      const loopAnswerRead = selectAnsweringRead(loopResult.observations);
+      const loopEventCard = !launchPlan && loopAnswerRead !== null &&
+        EVENT_CARD_TOOLS.has(loopAnswerRead.tool);
+      const shapedLoopRendition = (w3ShapesOn || loopEventCard) &&
+          loopAnswerRead
         ? buildToolReadRendition({
-          toolName: lastSuccessfulObservation.tool,
-          result: lastSuccessfulObservation.result,
+          toolName: loopAnswerRead.tool,
+          result: loopAnswerRead.result,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
           shapesEnabled: true,
           preferComparison: /\b(?:compare|comparison|versus|vs\.?|between)\b/i
             .test(semanticMessage),
           currency: activeBrand?.default_currency ?? null,
+          eventTitles: eventTitleLookup(loopResult.observations, mergedHistory),
         })
         : null;
       const loopRendition = websiteSetupPresentation
         ? websiteSetupPresentation.rendition
         : websiteSetupBoundary
         ? null
-        : w3ShapesOn && !launchPlan
+        : loopEventCard || w3ShapesOn && !launchPlan
         ? (shapedLoopRendition?.blocks.length ? shapedLoopRendition : null)
         : buildAgentRunRendition({
           renditionId: `run:${body.client_turn_id}`,
@@ -7364,6 +7464,30 @@ ${boundedAgentContext}
           result: loopResult,
           ...(launchPlan ? { plan: launchPlan } : {}),
         });
+      // #4599 (I-ARI-EVENT-LIST-NOT-REPEATED-IN-PROSE): on a plain "list my
+      // events" ask whose events card is attached, a reply that writes the
+      // events out again becomes the counts sentence. Every other loop reply
+      // is untouched.
+      const loopReplyText = loopResult.kind === "text" && loopAnswerRead &&
+          loopAnswerRead.tool === "list_events" && !loopAsksEventChoice &&
+          loopRendition !== null && loopRendition === shapedLoopRendition &&
+          isUnfilteredEventListAsk(
+            semanticMessage,
+            activeBrand?.name ?? null,
+          ) &&
+          replyRepeatsEventList(
+            safeLoopText,
+            loopAnswerRead.result,
+            new Date(),
+            semanticMessage,
+            activeBrand?.name ?? null,
+          )
+        ? deterministicReadAnswer(
+          "list_events",
+          loopAnswerRead.result,
+          activeBrand?.name ?? null,
+        )
+        : safeLoopText;
       return await commitTextTurn({
         understandFirst,
         client: serviceClient,
@@ -7375,8 +7499,8 @@ ${boundedAgentContext}
         expectedRevision: taskStateRevision,
         previousSummary: conversationSummary,
         text: resumePrompt
-          ? `${safeLoopText}\n\nBack to your event plan: ${resumePrompt}`
-          : safeLoopText,
+          ? `${loopReplyText}\n\nBack to your event plan: ${resumePrompt}`
+          : loopReplyText,
         classification: flowParked ? "agent_loop_flow_parked" : "agent_loop",
         gapOwnerText: semanticMessage,
         startedAt: turnStartedAt,
@@ -7554,7 +7678,7 @@ ${boundedAgentContext}
               outcome: "executed",
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           },
         );
@@ -7631,6 +7755,7 @@ ${boundedAgentContext}
           result: directResult,
           brandName: activeBrand?.name ?? null,
           emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
+          hostText: semanticMessage,
         });
         const directRendition = buildToolReadRendition({
           toolName: directTool.name,
@@ -7774,7 +7899,7 @@ ${boundedAgentContext}
                 outcome: "executed",
               },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
           if (toolMessageError || typeof toolMessageId !== "string") {
@@ -7894,7 +8019,7 @@ ${boundedAgentContext}
             code,
           },
           p_prompt_version: TENANT_CONTEXT_VERSION,
-          p_model_version: ARI_MODEL_VERSION,
+          p_model_version: ariStampModelVersion(),
           p_now: new Date().toISOString(),
         });
         if (code === "TURN_STOPPED") {
@@ -8359,7 +8484,7 @@ ${boundedAgentContext}
                 : { outcome: "executed", result: item.result }),
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           },
         );
@@ -8542,7 +8667,7 @@ ${boundedAgentContext}
                 outcome: "executed",
               },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
           if (toolMessageError || typeof toolMessageId !== "string") {
@@ -8589,7 +8714,7 @@ ${boundedAgentContext}
               code,
             },
             p_prompt_version: TENANT_CONTEXT_VERSION,
-            p_model_version: ARI_MODEL_VERSION,
+            p_model_version: ariStampModelVersion(),
             p_now: new Date().toISOString(),
           });
           if (code === "TURN_STOPPED") {
@@ -8700,7 +8825,7 @@ ${boundedAgentContext}
               p_client_turn_id: body.client_turn_id,
               p_tool_results: { tool_name: tool.name, result },
               p_prompt_version: TENANT_CONTEXT_VERSION,
-              p_model_version: ARI_MODEL_VERSION,
+              p_model_version: ariStampModelVersion(),
               p_now: new Date().toISOString(),
             });
           if (toolMessageError || typeof toolMessageId !== "string") {
@@ -8811,6 +8936,7 @@ ${boundedAgentContext}
           // or end on the event-list card.
           let answerTool = tool;
           let answerArgs = gemini.toolCall.args;
+          let secondReadRan = false;
           let answerResult = result;
           let answerFollowup = followup;
           let answerTextOverride: string | null = null;
@@ -8927,7 +9053,7 @@ ${boundedAgentContext}
                   outcome: "executed",
                 },
                 p_prompt_version: TENANT_CONTEXT_VERSION,
-                p_model_version: ARI_MODEL_VERSION,
+                p_model_version: ariStampModelVersion(),
                 p_now: new Date().toISOString(),
               });
               if (
@@ -8942,6 +9068,7 @@ ${boundedAgentContext}
               answerTool = secondTool;
               answerArgs = secondArgs;
               answerResult = secondResult;
+              secondReadRan = true;
               if (secondRead.fromModel && modelSecondCall) {
                 const finalContents: GeminiContentMessage[] = [
                   ...followupContents,
@@ -9025,7 +9152,7 @@ ${boundedAgentContext}
                   code,
                 },
                 p_prompt_version: TENANT_CONTEXT_VERSION,
-                p_model_version: ARI_MODEL_VERSION,
+                p_model_version: ariStampModelVersion(),
                 p_now: new Date().toISOString(),
               });
               if (code === "TURN_STOPPED") {
@@ -9035,29 +9162,59 @@ ${boundedAgentContext}
                   "Ari stopped. Your message is still here.",
                 );
               }
-              return await commitTextTurn({
-                understandFirst,
-                client: serviceClient,
-                userId,
-                conversationId,
-                clientTurnId: body.client_turn_id,
-                previousState: taskState,
-                nextState: taskState,
-                expectedRevision: taskStateRevision,
-                previousSummary: conversationSummary,
-                text: code === ARI_EVENT_CHOICE_REQUIRED &&
-                    error instanceof ToolError
-                  ? error.message
-                  : "I couldn't confirm the requested event settings, and nothing changed. Which event should I check next?",
-                classification: code === ARI_EVENT_CHOICE_REQUIRED
-                  ? "event_choice_required"
-                  : "event_settings_read_failed",
-                structuredData: code === ARI_EVENT_CHOICE_REQUIRED
-                  ? eventChoiceStructured()
-                  : undefined,
-                startedAt: turnStartedAt,
-                meter: turnMeter,
-              });
+              // #4599 (I-ARI-FAILED-EXTRA-READ-KEEPS-ANSWER): a failed second
+              // read ends the turn only when it was the answer. When the
+              // first read still answers (selectAnsweringRead over both), the
+              // turn keeps that read's answer and card; the failure stays on
+              // its own tool row and in this log line.
+              const keepFirstAnswer = code !== ARI_EVENT_CHOICE_REQUIRED &&
+                firstReadStillAnswers(
+                  { tool: tool.name, result },
+                  secondTool.name,
+                );
+              console.warn(
+                "[agent-chat] second read failed",
+                JSON.stringify({
+                  fn: "agent-chat",
+                  issue: "4599",
+                  first_tool_name: tool.name,
+                  tool_name: secondTool.name,
+                  code,
+                  from_model: secondRead.fromModel,
+                  kept_first_answer: keepFirstAnswer,
+                }),
+              );
+              if (keepFirstAnswer) {
+                // The model never saw the failure, so its words are not the
+                // answer: the reply is the first read's own sentence.
+                answerFollowup = undefined;
+              } else {
+                return await commitTextTurn({
+                  understandFirst,
+                  client: serviceClient,
+                  userId,
+                  conversationId,
+                  clientTurnId: body.client_turn_id,
+                  previousState: taskState,
+                  nextState: taskState,
+                  expectedRevision: taskStateRevision,
+                  previousSummary: conversationSummary,
+                  text: code === ARI_EVENT_CHOICE_REQUIRED &&
+                      error instanceof ToolError
+                    ? error.message
+                    : failedAnswerReadText(secondTool.name),
+                  classification: code === ARI_EVENT_CHOICE_REQUIRED
+                    ? "event_choice_required"
+                    : secondTool.name === "get_event_settings"
+                    ? "event_settings_read_failed"
+                    : "read_failed",
+                  structuredData: code === ARI_EVENT_CHOICE_REQUIRED
+                    ? eventChoiceStructured()
+                    : undefined,
+                  startedAt: turnStartedAt,
+                  meter: turnMeter,
+                });
+              }
             }
           }
           // #4304: the follow-up's own write (end_discount after
@@ -9082,6 +9239,23 @@ ${boundedAgentContext}
             );
             break readTurn;
           }
+          // #4599 (I-ARI-ONE-CARD-FROM-ANSWERING-READ): every read of this
+          // turn, in order. The card, the reply repair and the structured
+          // result come from the read that answered (selectAnsweringRead), not
+          // simply the last one; the claim check sees every read.
+          const turnReads = [
+            { tool: tool.name, args: gemini.toolCall.args, result },
+            ...(secondReadRan
+              ? [{
+                tool: answerTool.name,
+                args: answerArgs,
+                result: answerResult,
+              }]
+              : []),
+          ];
+          const answeringRead = selectAnsweringRead(turnReads);
+          const repairRead = answeringRead ?? turnReads[turnReads.length - 1];
+          const turnEventTitles = eventTitleLookup(turnReads, mergedHistory);
           let answerText = answerTextOverride ??
             answerFollowup?.textResponse ?? "";
           let answerIssue = checkAnswerShape({
@@ -9150,12 +9324,14 @@ ${boundedAgentContext}
             }
           }
           if (answerIssue) {
-            answerText = answerTool.name === "get_event_settings"
-              ? deterministicEventSettingsAnswer(answerResult)
+            answerText = repairRead.tool === "get_event_settings"
+              ? deterministicEventSettingsAnswer(repairRead.result)
               : deterministicReadAnswer(
-                answerTool.name,
-                answerResult,
+                repairRead.tool,
+                repairRead.result,
                 activeBrand?.name ?? null,
+                new Date(),
+                turnEventTitles,
               );
           }
           // #3355 rework 2 (I-ARI-CLAIM-MATCHES-RECEIPT, structural): the
@@ -9175,12 +9351,12 @@ ${boundedAgentContext}
               brandRole: activeBrand?.role ?? null,
               intent: intentResult.read,
               intentFromModel: intentResult.source === "model",
-              observations: [{
-                tool: answerTool.name,
-                args: answerArgs,
-                result: answerResult,
+              observations: turnReads.map((read) => ({
+                tool: read.tool,
+                args: read.args,
+                result: read.result,
                 elapsedMs: 0,
-              }],
+              })),
               turnStartedAt,
               meter: turnMeter,
               onVerification: emitTurnVerification,
@@ -9189,18 +9365,15 @@ ${boundedAgentContext}
           // #4599: after the claim check, a reply with no fact left in it
           // (empty, filler or only an offer) becomes the read's own answer.
           // #4599: when the turn read one named event and then a lookup, the
-          // reply is repaired from (and names) the event read, not the lookup.
-          const eventRead = ARI_EVENT_SCOPED_READS.has(answerTool.name)
-            ? { toolName: answerTool.name, result: answerResult }
-            : ARI_EVENT_SCOPED_READS.has(tool.name)
-            ? { toolName: tool.name, result }
-            : { toolName: answerTool.name, result: answerResult };
+          // reply is repaired from (and names) the answering read.
           const text = repairReadReply({
             text: checkedAnswerText,
-            toolName: eventRead.toolName,
-            result: eventRead.result,
+            toolName: repairRead.tool,
+            result: repairRead.result,
             brandName: activeBrand?.name ?? null,
             emptyAfterCheckText: REPLY_EMPTY_AFTER_CHECK,
+            eventTitles: turnEventTitles,
+            hostText: semanticMessage,
           });
           await assertAttemptRunning(
             serviceClient,
@@ -9217,14 +9390,15 @@ ${boundedAgentContext}
           const resumedText = resumePrompt
             ? `${text}\n\nBack to your event plan: ${resumePrompt}`
             : text;
-          const structuredResult =
-            answerResult !== null && typeof answerResult === "object" &&
-              !Array.isArray(answerResult)
-              ? answerResult as Record<string, unknown>
-              : { result: answerResult };
-          const rendition = buildToolReadRendition({
-            toolName: answerTool.name,
-            result: answerResult,
+          const structuredResult = repairRead.result !== null &&
+              typeof repairRead.result === "object" &&
+              !Array.isArray(repairRead.result)
+            ? repairRead.result as Record<string, unknown>
+            : { result: repairRead.result };
+          const rendition = answeringRead && buildToolReadRendition({
+            toolName: answeringRead.tool,
+            result: answeringRead.result,
+            eventTitles: turnEventTitles,
             capabilities: ariUiCapabilities,
             showBrandReadiness: Boolean(
               turnRoute.flow.readiness ||
@@ -9319,7 +9493,7 @@ ${boundedAgentContext}
                     code: err.code,
                   },
                   p_prompt_version: TENANT_CONTEXT_VERSION,
-                  p_model_version: ARI_MODEL_VERSION,
+                  p_model_version: ariStampModelVersion(),
                   p_now: new Date().toISOString(),
                 },
               );
@@ -10227,6 +10401,12 @@ async function guardReplyClaimsChecked(args: {
             responseSchema: request.schema,
             signal: request.signal,
             maxOutputTokens: 512,
+            // Ari multi-model: with cross_check on, a model from a different
+            // provider than the one that wrote the reply checks it.
+            modelChain: ariClaimCheckChain(
+              args.meter.modelRoutingForTurn(),
+              args.meter.latestAnswerProvider(),
+            ),
           }),
       )).value,
   });
@@ -11067,7 +11247,7 @@ async function commitPendingTurnBase(args: {
       p_tool_calls: toolCalls,
       p_client_turn_id: args.clientTurnId,
       p_prompt_version: TENANT_CONTEXT_VERSION,
-      p_model_version: ARI_MODEL_VERSION,
+      p_model_version: ariStampModelVersion(),
       p_now: nowIso,
       p_brief: proposalBrief ?? args.brief ?? null,
       p_brief_brand_id: args.briefBrandId ?? null,

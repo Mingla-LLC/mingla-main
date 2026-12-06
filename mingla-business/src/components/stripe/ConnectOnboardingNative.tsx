@@ -15,6 +15,11 @@ export interface ConnectOnboardingNativeProps {
   onExit: () => void;
   onLoadError: (event: unknown) => void;
   onStepChange?: (step: string) => void;
+  /**
+   * #4736 — mints a fresh client secret when the SDK asks again. Defaults to
+   * the brand's onboarding session; partner payouts pass their own.
+   */
+  fetchFreshClientSecret?: () => Promise<string>;
 }
 
 export const isNativeConnectModuleAvailable = (): boolean => false;

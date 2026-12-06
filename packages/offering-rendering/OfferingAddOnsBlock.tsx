@@ -37,7 +37,20 @@ export type OfferingAddOnsSlot = (
   addOns: unknown,
   currency: string | null,
   palette: ThemePalette,
+  /**
+   * issue #3281 — what the body knows about the card: its name, and how many
+   * the buyer has chosen when the body owns a quantity stepper (events, trip
+   * packages). Omitted on a read-only card. A page shell that lets buyers pick
+   * add-ons on the page reads it; the read-only list ignores it.
+   */
+  context?: OfferingAddOnsSlotContext,
 ) => React.ReactNode;
+
+export interface OfferingAddOnsSlotContext {
+  ticketName: string;
+  /** Tickets of this kind chosen on the page; undefined when the body has no stepper. */
+  quantity?: number;
+}
 
 export interface OfferingAddOnsBlockProps {
   /** The caller's add-ons switch; false renders nothing. */

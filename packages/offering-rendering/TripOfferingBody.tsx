@@ -834,7 +834,7 @@ export const TripOfferingBody: React.FC<TripOfferingBodyProps> = ({
                       data.refundPolicy?.deposit_non_refundable === true
                     }
                   />
-                  {addOns && addOns(tier.ticketTypeId, tier.buyerExtras, data.currency, palette)}
+                  {addOns && addOns(tier.ticketTypeId, tier.buyerExtras, data.currency, palette, { ticketName: tier.tierName, quantity: quantities?.[tier.ticketTypeId] ?? 0 })}
                   </React.Fragment>
                 ))}
 
@@ -901,7 +901,7 @@ export const TripOfferingBody: React.FC<TripOfferingBodyProps> = ({
                     {summaryPriceLabel ?? "—"}
                   </Text>
                 </View>
-                {addOns && addOns(state.selectedTier.ticketTypeId, state.selectedTier.buyerExtras, data.currency, palette)}
+                {addOns && addOns(state.selectedTier.ticketTypeId, state.selectedTier.buyerExtras, data.currency, palette, { ticketName: state.selectedTier.tierName })}
               </>
             )}
 

@@ -107,10 +107,11 @@ export const INSTRUCTIONS =
   "Mingla team pipelines and content calendar: Hosts and Creators outreach, Beta leads and planned content, for the Mingla team. " +
   "You act as the person whose key this is, with their role and nothing more. " +
   "Call get_started first: it gives you the stages, ICPs, regions, channels, your team and the rules. " +
-  "You can read, add up to 50 records at once, update, move cards, set owners, and log notes, replies and a cold first touch. " +
+  "You can read, add up to 50 records at once, update, move cards, set owners, and log notes, replies, a cold first touch and sends your person confirms. " +
   "Run check_contactable before any outreach and before adding anyone. " +
   "A record marked Do not contact or Warm intro only is not yours to message: say so and stop. " +
-  "You may log the first message you sent to someone never contacted before; a follow-up or an answer is your person's to send and log. " +
+  "You may log the first message you sent to someone never contacted before, and a follow-up or an answer once your person confirms it was sent (confirmed_sent). You never send. " +
+  "Show any message you write in this chat; your person decides whether to send it. " +
   "Always pass the stage you saw when you move a card. " +
   "Send a request_key with every add and every log: a new one for each new request, and the same one only to repeat that same request. " +
   "You never send a message and you never delete. " +

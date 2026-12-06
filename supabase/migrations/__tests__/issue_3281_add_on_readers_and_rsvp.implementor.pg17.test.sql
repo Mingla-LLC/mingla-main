@@ -94,6 +94,11 @@ BEGIN
   INSERT INTO public.trip_pricing_tiers(event_id, ticket_type_id, tier_name)
   VALUES (v_trip, v_pkg_a, 'Shared room'), (v_trip, v_pkg_b, 'Own room');
 
+  -- #3281 switch-on (20281228013281) ships every switch on; this suite walks
+  -- from off to on, so it sets them off first (rolled back with the suite).
+  UPDATE public.add_on_rollout SET multi_link_enabled = false, free_parent_enabled = false,
+    plan_enabled = false, rsvp_enabled = false WHERE id;
+
   -- ---- T-READ-SAME: nothing on sale -> the attach step changes nothing. ----
   v_before_trip := public.pg_public_trip_by_slug('s6-brand', 's6-trip')::text;
   v_before_exp := public.pg_public_experience_by_slug('s6-brand', 's6-exp')::text;
@@ -108,14 +113,16 @@ BEGIN
     AND public.issue_3281_attach_rsvp_add_ons(v_before_rsvp::json)::text = v_before_rsvp,
     'T-READ-SAME RSVP payload unchanged without add-ons');
 
-  -- ---- Add-ons (a ticket's own add-on gets its link from the S1 bridge). ----
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, description, price_cents,
+  -- ---- Add-ons (owned by the offering, linked explicitly since S8). ----
+  INSERT INTO public.ticket_add_ons(event_id, name, description, price_cents,
     quantity_total, is_unlimited, max_per_ticket, sort_order, photo_path, photo_thumb_path,
     show_on_public_page)
-  VALUES (v_trip, v_pkg_a, 'Airport transfer', NULL, 4500, 6, false, 1, 0,
+  VALUES (v_trip, 'Airport transfer', NULL, 4500, 6, false, 1, 0,
     'add-ons/' || v_trip || '/32815000-0000-4000-8300-0000000000a1.jpg',
     'add-ons/' || v_trip || '/32815000-0000-4000-8300-0000000000a1_thumb.jpg', true)
   RETURNING id INTO v_transfer;
+  INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id)
+  VALUES (v_transfer, v_trip, 'ticket_type', v_pkg_a);
 
   v_payload := public.pg_public_trip_by_slug('s6-brand', 's6-trip');
   SELECT t INTO v_tier FROM json_array_elements(v_payload->'tiers') t WHERE t->>'ticketTypeId' = v_pkg_a::text;
@@ -156,9 +163,11 @@ BEGIN
     'T-READ-MANY a shared add-on appears under both packages with one id and one remaining');
 
   -- ---- T-READ-EXP ----
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, price_cents, quantity_total,
+  INSERT INTO public.ticket_add_ons(event_id, name, price_cents, quantity_total,
     is_unlimited, max_per_ticket, sort_order)
-  VALUES (v_exp, v_opt, 'Photo print', 1500, NULL, true, 2, 0) RETURNING id INTO v_exp_addon;
+  VALUES (v_exp, 'Photo print', 1500, NULL, true, 2, 0) RETURNING id INTO v_exp_addon;
+  INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id)
+  VALUES (v_exp_addon, v_exp, 'ticket_type', v_opt);
   v_payload := public.pg_public_experience_by_slug('s6-brand', 's6-exp');
   PERFORM pg_temp.ok(
     EXISTS (SELECT 1 FROM json_array_elements(v_payload->'options') o
@@ -170,9 +179,11 @@ BEGIN
     'T-READ-EXP options (and the single ticket) carry their add-ons');
 
   -- ---- T-READ-EVENT ----
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, price_cents, quantity_total,
+  INSERT INTO public.ticket_add_ons(event_id, name, price_cents, quantity_total,
     is_unlimited, max_per_ticket, sort_order)
-  VALUES (v_event, v_ticket, 'Drink token', 500, 50, false, 3, 0) RETURNING id INTO v_drink;
+  VALUES (v_event, 'Drink token', 500, 50, false, 3, 0) RETURNING id INTO v_drink;
+  INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id)
+  VALUES (v_drink, v_event, 'ticket_type', v_ticket);
   v_payload := public.pg_public_event_by_slug('s6-brand', 's6-event');
   PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM json_array_elements(v_payload->'tickets') t
       WHERE t->'extras'->0->>'id' = v_drink::text
@@ -180,15 +191,15 @@ BEGIN
     'T-READ-EVENT event reader items gain the switch and photo keys');
 
   -- ---- RSVP add-ons ----
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, price_cents, quantity_total,
+  INSERT INTO public.ticket_add_ons(event_id, name, price_cents, quantity_total,
     is_unlimited, max_per_ticket, sort_order)
-  VALUES (v_rsvp, NULL, 'Snack box', 0, 3, false, 1, 0) RETURNING id INTO v_snack;
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, price_cents, quantity_total,
+  VALUES (v_rsvp, 'Snack box', 0, 3, false, 1, 0) RETURNING id INTO v_snack;
+  INSERT INTO public.ticket_add_ons(event_id, name, price_cents, quantity_total,
     is_unlimited, max_per_ticket, sort_order)
-  VALUES (v_rsvp, NULL, 'Dinner seat', 3000, 10, false, 1, 1) RETURNING id INTO v_paid;
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, price_cents, quantity_total,
+  VALUES (v_rsvp, 'Dinner seat', 3000, 10, false, 1, 1) RETURNING id INTO v_paid;
+  INSERT INTO public.ticket_add_ons(event_id, name, price_cents, quantity_total,
     is_unlimited, max_per_ticket, sort_order)
-  VALUES (v_rsvp, NULL, 'Tee', 0, NULL, true, 1, 2) RETURNING id INTO v_tee;
+  VALUES (v_rsvp, 'Tee', 0, NULL, true, 1, 2) RETURNING id INTO v_tee;
   INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id) VALUES
     (v_snack, v_rsvp, 'rsvp', NULL), (v_paid, v_rsvp, 'rsvp', NULL), (v_tee, v_rsvp, 'rsvp', NULL);
 

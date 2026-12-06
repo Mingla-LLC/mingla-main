@@ -277,6 +277,19 @@ export interface Page {
              * Optional. Plays silently behind the heading. The image above is still required — it shows first, and it is what people who ask for reduced motion see.
              */
             video?: (string | null) | Media;
+            /**
+             * Optional. Up to six more photos that fade in turn after the picture above. Shown by the Slideshow layout only; still and reduced-motion visitors see the first picture.
+             */
+            slides?:
+              | {
+                  media: string | Media;
+                  /**
+                   * Describe meaningful images. Leave empty only when the image is decorative.
+                   */
+                  alt?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
             ctas?:
               | {
                   label: string;
@@ -301,6 +314,7 @@ export interface Page {
                   | 'pop-stack'
                   | 'sunset-sun'
                   | 'pulse-stage'
+                  | 'slideshow'
                 )
               | null;
             review?:
@@ -396,7 +410,7 @@ export interface Page {
             /**
              * How this section is laid out. Your design supplies the layouts.
              */
-            variant?: ('atelier' | 'split-panel' | 'panel-caption' | 'neutral') | null;
+            variant?: ('atelier' | 'split-panel' | 'panel-caption' | 'neutral' | 'split-large') | null;
             review?:
               | {
                   [k: string]: unknown;
@@ -418,11 +432,11 @@ export interface Page {
             heading: string;
             body?: string | null;
             label: string;
-            href: string;
+            href?: string | null;
             /**
              * How this section is laid out. Your design supplies the layouts.
              */
-            variant?: ('atelier' | 'dark-panel-glow' | 'neutral') | null;
+            variant?: ('atelier' | 'dark-panel-glow' | 'neutral' | 'band') | null;
             review?:
               | {
                   [k: string]: unknown;
@@ -446,7 +460,7 @@ export interface Page {
              * Choose this to show your offerings live from Mingla. Leave it empty to show only the offerings listed below, as before.
              */
             mode?: ('upcoming' | 'past' | 'all') | null;
-            kind?: ('all' | 'trip' | 'event' | 'experience') | null;
+            kind?: ('all' | 'trip' | 'event' | 'experience' | 'venue') | null;
             /**
              * Optional. Leave empty to show them all.
              */
@@ -554,9 +568,26 @@ export interface Page {
              */
             note?: string | null;
             /**
+             * Guests order by scanning the QR code at their table. Leave this off unless your venue takes orders from the website.
+             */
+            ordering?: ('off' | 'cart') | null;
+            /**
+             * Optional. One picture per menu section, in order, shown by the Bar card layout.
+             */
+            section_images?:
+              | {
+                  media: string | Media;
+                  /**
+                   * Describe meaningful images. Leave empty only when the image is decorative.
+                   */
+                  alt?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            /**
              * How this section is laid out. Your design supplies the layouts.
              */
-            variant?: ('atelier' | 'neutral' | 'columns') | null;
+            variant?: ('atelier' | 'neutral' | 'columns' | 'bar-card') | null;
             review?:
               | {
                   [k: string]: unknown;
@@ -729,7 +760,17 @@ export interface Page {
              * How this section is laid out. Your design supplies the layouts.
              */
             variant?:
-              ('atelier' | 'voyage' | 'mosaic' | 'pinned' | 'stagger' | 'maison-plates' | 'journal-essay') | null;
+              | (
+                  | 'atelier'
+                  | 'voyage'
+                  | 'mosaic'
+                  | 'pinned'
+                  | 'stagger'
+                  | 'maison-plates'
+                  | 'journal-essay'
+                  | 'edge-mosaic'
+                )
+              | null;
             review?:
               | {
                   [k: string]: unknown;
@@ -1428,6 +1469,30 @@ export interface Page {
             blockType: 'facts_table';
           }
         | {
+            /**
+             * Optional. The small line printed above this section’s heading, in your words — for example “The place” above “Come as you are”. Leave it empty and no line is printed.
+             */
+            eyebrow?: string | null;
+            heading?: string | null;
+            intro?: string | null;
+            /**
+             * How this section is laid out. Your design supplies the layouts.
+             */
+            variant?: 'panels' | null;
+            review?:
+              | {
+                  [k: string]: unknown;
+                }
+              | unknown[]
+              | string
+              | number
+              | boolean
+              | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'venue_spaces';
+          }
+        | {
             heading?: string | null;
             body?: string | null;
             email?: string | null;
@@ -1859,6 +1924,7 @@ export interface SiteSetting {
         | 'pop'
         | 'sunset'
         | 'pulse'
+        | 'speakeasy'
       )
     | null;
   tokens?:
@@ -1886,11 +1952,12 @@ export interface SiteSetting {
    */
   motion?: ('design' | 'calm' | 'lively' | 'none') | null;
   /**
-   * Grid only. Full-screen photo: each page opens on a full-screen photo with a black menu bar.
+   * Grid: full-screen photo opens each page on a full-screen photo with a black menu bar. Maison: compact type makes the display type smaller.
    */
   design_options?: {
     cover?: 'full' | null;
     photos?: ('colour' | 'mono') | null;
+    type?: 'compact' | null;
   };
   hidden_offering_ids?:
     | {
@@ -2373,6 +2440,13 @@ export interface PagesSelect<T extends boolean = true> {
                   };
               media?: T;
               video?: T;
+              slides?:
+                | T
+                | {
+                    media?: T;
+                    alt?: T;
+                    id?: T;
+                  };
               ctas?:
                 | T
                 | {
@@ -2486,6 +2560,14 @@ export interface PagesSelect<T extends boolean = true> {
               eyebrow?: T;
               heading?: T;
               note?: T;
+              ordering?: T;
+              section_images?:
+                | T
+                | {
+                    media?: T;
+                    alt?: T;
+                    id?: T;
+                  };
               variant?: T;
               review?: T;
               id?: T;
@@ -2921,6 +3003,17 @@ export interface PagesSelect<T extends boolean = true> {
               id?: T;
               blockName?: T;
             };
+        venue_spaces?:
+          | T
+          | {
+              eyebrow?: T;
+              heading?: T;
+              intro?: T;
+              variant?: T;
+              review?: T;
+              id?: T;
+              blockName?: T;
+            };
         contact_details?:
           | T
           | {
@@ -3122,6 +3215,7 @@ export interface SiteSettingsSelect<T extends boolean = true> {
     | {
         cover?: T;
         photos?: T;
+        type?: T;
       };
   hidden_offering_ids?: T;
   canonical_url?: T;

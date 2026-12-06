@@ -82,7 +82,7 @@ import * as service from "../services/contentCalendarService";
 import { EventPanel } from "../components/ops/EventPanel";
 import { StateDot, StatePill } from "../components/ops/StateDot";
 import { useCalendarCalls, useCalendarCallbacks, useCalendarWorkDue, useOpsCalendar } from "../hooks/useOpsCalendar";
-import { CALL_LABELS, calendarZoneNote, callEntriesOn, callRange, callView, viewerTimeZone } from "../lib/calendarCalls";
+import { CALL_LABELS, calendarZoneNote, callEntriesOn, callRange, callView, demoRefusalWords, viewerTimeZone } from "../lib/calendarCalls";
 import { addDaysKey, itemsByDay, layersParam, parseLayers, toggleLayer, todayKeyIn, weekDayKeys, weekFromParam, weekItems, weekRange } from "../lib/calendarWeek";
 import { useServerRead } from "../hooks/useServerRead";
 import { getCalendarRunway } from "../services/dashboardService";
@@ -364,8 +364,62 @@ function UndatedPanel({ items, onOpen, onClose }) {
   );
 }
 
+// #4743: who takes a booked Host demo. Pick up when no one has it; Hand to
+// passes it to a teammate who can see booked calls (or lets it go). The server
+// refuses a demo someone else took or changed meanwhile, in words for the
+// screen; the panel then reloads so it shows who has it now.
+function DemoTaker({ v, online, people, onChanged }) {
+  const { addToast } = useToast();
+  const [busy, setBusy] = useState("");
+  const [handing, setHanding] = useState(false);
+  const [pick, setPick] = useState([]);
+  const run = async (kind, work, title) => {
+    setBusy(kind);
+    try {
+      const result = await work();
+      setHanding(false);
+      setPick([]);
+      addToast({ variant: "success", title: typeof title === "function" ? title(result) : title });
+    } catch (error) {
+      addToast({ variant: "error", title: kind === "pick" ? "Couldn’t pick up this call" : "Couldn’t hand on this call", description: demoRefusalWords(error) || opsErrorWords(error) });
+    } finally {
+      setBusy("");
+      await onChanged?.();
+    }
+  };
+  const pickUp = () => run("pick", () => ops.pickUpDemo(v.id), "You’re taking this call");
+  // The server answers unchanged when the call already sits with that person.
+  const handTo = (email) => run("hand", () => ops.handDemoTo(v.id, email, v.assignedAt), (r) => (r?.unchanged ? "No change: that is who takes it already" : email ? "Handed on" : "No one is taking this call now"));
+  const chosen = pick[0] || "";
+  return (
+    <div data-demo-taker="" className="flex min-w-0 flex-col gap-2">
+      <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2">
+        <dt className="text-[var(--color-text-tertiary)]">Taking this call</dt>
+        <dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`} data-demo-assigned={v.needsSomeone ? "" : v.assignedName}>
+          {v.needsSomeone ? <span className="font-semibold text-[var(--color-warning-700)]">Needs someone</span> : v.assignedToMe ? `${v.assignedName} (you)` : v.assignedName}
+        </dd>
+      </dl>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {v.needsSomeone && <Button type="button" variant="brandContrast" size="sm" className="min-h-11" data-demo-pick-up="" loading={busy === "pick"} disabled={!online || !!busy} onClick={pickUp}>Pick up</Button>}
+        {!handing && <Button type="button" variant="secondary" size="sm" className="min-h-11" data-demo-hand-open="" disabled={!online || !!busy} onClick={() => setHanding(true)}>Hand to…</Button>}
+      </div>
+      {handing && (
+        <div className="flex min-w-0 flex-col gap-2" data-demo-hand="">
+          <PeopleField id={`demo-hand-${v.id}`} label="Hand to" value={pick} onChange={setPick} team={people.people} suggested={[people.me].filter(Boolean)} me={people.me} single disabled={!!busy} />
+          <p className="text-[12px] text-[var(--color-text-tertiary)]">Only a teammate who can see booked calls can take one. Their host card follows.</p>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button type="button" variant="brandContrast" size="sm" className="min-h-11" data-demo-hand-save="" loading={busy === "hand"} disabled={!online || !!busy || !chosen} onClick={() => handTo(chosen)}>Hand on</Button>
+            {!v.needsSomeone && <Button type="button" variant="secondary" size="sm" className="min-h-11" data-demo-let-go="" disabled={!online || !!busy} onClick={() => handTo(null)}>No one</Button>}
+            <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={!!busy} onClick={() => { setHanding(false); setPick([]); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // #4339: one booked call, in the first panel.
-function CallPanel({ call, zone, loading, onClose }) {
+function CallPanel({ call, zone, loading, onClose, online = true, people = { people: [], me: "" }, onChanged }) {
   const v = callView(call, zone);
   const link = "inline-block max-w-full truncate align-bottom font-semibold text-[var(--color-brand-700)] hover:underline";
   const row = (label, value) => (value ? <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2"><dt className="text-[var(--color-text-tertiary)]">{label}</dt><dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>{value}</dd></div> : null);
@@ -398,6 +452,7 @@ function CallPanel({ call, zone, loading, onClose }) {
             {row("Social", v.socialUrl ? <a href={v.socialUrl} target="_blank" rel="noopener noreferrer" className={link} data-call-social="">{v.socialLabel}: {v.socialHandle || v.socialUrl}</a> : null)}
             {row("Best work", v.workUrl ? <a href={v.workUrl} target="_blank" rel="noopener noreferrer" className={link}>{v.workUrl}</a> : null)}
           </dl>
+          {v.isDemo && <DemoTaker key={v.id} v={v} online={online} people={people} onChanged={onChanged} />}
           <div className="flex min-w-0 flex-wrap gap-2">
             {v.meetUrl && <a href={v.meetUrl} target="_blank" rel="noopener noreferrer" data-call-meet="" className={`inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand-800)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--color-brand-900)] ${FOCUS}`}>Join video call</a>}
             <a href={v.leadHash} data-call-lead="" className={`inline-flex min-h-11 items-center rounded-lg border border-[var(--gray-200)] px-4 text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`}>Open lead</a>
@@ -719,7 +774,7 @@ export function ContentCalendarPage() {
       <EventPanel selection={route.event} onBack={closeFirst} online={online} embedded actions={actionsFor(route.event)} />
     </Drawer>
   ) : route.call ? (
-    <CallPanel call={openCallRow} zone={zone} loading={!callsRead.data} onClose={closeFirst} />
+    <CallPanel call={openCallRow} zone={zone} loading={!callsRead.data} onClose={closeFirst} online={online} people={people} onChanged={() => callsRead.refetch?.()} />
   ) : route.day ? (
     <DayPanel day={route.day} entries={dayItems} onClose={closeFirst} onCall={openCall} />
   ) : route.undated ? (
@@ -731,10 +786,13 @@ export function ContentCalendarPage() {
         onOpenCard={(id) => id && stack.openSide({ kind: "card", id })} />
     </Drawer>
   ) : null;
-  const second = stack.side ? (
-    <SidePanel side={stack.side} onClose={stack.closeSide} onChanged={() => { calendar.refetch({ quiet: true }); opsCal.refetch?.({ quiet: true }); }}
-      eventActions={stack.side.kind === "event" || stack.side.kind === "expected" ? actionsFor(stack.side) : null} />
-  ) : null;
+  // #4677: panel two, and panel three from a link inside panel two.
+  const sidePanel = (side, onClose) => (
+    <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={() => { calendar.refetch({ quiet: true }); opsCal.refetch?.({ quiet: true }); }}
+      eventActions={side.kind === "event" || side.kind === "expected" ? actionsFor(side) : null} />
+  );
+  const second = stack.side ? sidePanel(stack.side, stack.closeSide) : null;
+  const third = stack.third ? sidePanel(stack.third, stack.closeThird) : null;
 
   const box = (
     <div className="@container min-w-0 overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)]">
@@ -809,7 +867,7 @@ export function ContentCalendarPage() {
         : <div className="flex min-w-0 flex-col gap-4">{isWeek ? weekBox : box}</div>}
 
       <PanelLinksContext.Provider value={stack.links}>
-        <PanelStack stack={stack} first={first} second={second} />
+        <PanelStack stack={stack} first={first} second={second} third={third} />
       </PanelLinksContext.Provider>
       <Modal open={!!cardFor} onClose={closeCard} title="Make a Work card?" size="sm"><ModalBody>{cardFor && (() => { const item = runwayCardItem(cardFor, people.me); return <div className="flex min-w-0 flex-col gap-2 text-sm text-[var(--color-text-secondary)]"><p className="font-semibold text-[var(--color-text-primary)]">{item.title}</p><p className="break-words">{item.instructions}</p><p>Done means: {item.done_means}</p><p>It is yours, linked to this event, and due before the event starts.</p>{cardProblem && <p role="alert" className="break-words text-[var(--color-error-700)]">{cardProblem}</p>}</div>; })()}</ModalBody><ModalFooter><Button type="button" variant="secondary" className="min-h-11" disabled={cardBusy} onClick={closeCard}>Cancel</Button><Button type="button" variant="brandContrast" className="min-h-11" loading={cardBusy} disabled={!online || !people.me} onClick={() => void makeCard()}>Make the card</Button></ModalFooter></Modal>
       <Modal open={addOpen} onClose={closeAdd} title="Plan a post" size="sm"><ModalBody><label htmlFor="new-content-title" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Title</label><input id="new-content-title" autoFocus className={`${CONTROL_CLASS} min-h-11`} value={title} maxLength={160} disabled={busy} onChange={(event) => updateTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); create(); } }} /><p className="mt-2 text-sm text-[var(--color-text-secondary)]">It starts in Idea and is assigned to you. Add other owners here.</p><div className="mt-3"><PeopleField id="new-content-owners" label="Owners" value={addOwners} onChange={(next) => setAddOwners(next)} team={people.people} suggested={[people.me].filter(Boolean)} me={people.me} disabled={busy} /></div>{duplicate.checking && <p role="status" className="mt-2 text-sm text-[var(--color-text-secondary)]">Checking for similar titles…</p>}{duplicate.exact && <AlertCard variant="error" title="That title already exists" action={<Button type="button" variant="secondary" className="min-h-11" onClick={() => { closeAdd(); open(duplicate.exact.id); }}>Open existing</Button>}>Use the existing card instead of creating a duplicate.</AlertCard>}{duplicate.similar.length > 0 && !duplicate.exact && <AlertCard variant="warning" title="This may be a duplicate" action={!similarAccepted ? <Button type="button" variant="secondary" className="min-h-11" onClick={() => setSimilarAccepted(true)}>Add anyway</Button> : null}>Similar: {duplicate.similar.map((row) => row.title).join(", ")}{similarAccepted ? ". You can continue." : ". Review before continuing."}</AlertCard>}</ModalBody><ModalFooter><Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={closeAdd}>Cancel</Button><Button type="button" variant="brandContrast" className="min-h-11" loading={busy} disabled={!title.trim() || !online || duplicate.checking || duplicateBlocked} onClick={create}>Add content</Button></ModalFooter></Modal>

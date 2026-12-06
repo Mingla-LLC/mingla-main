@@ -17,6 +17,13 @@ import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 let schemaHasKind = false;
+// issue #3281 — add-ons default on since the switch-on; this suite does not
+// test the Add-ons card, so its lazy chunk (Sheet, haptics) is stubbed here.
+jest.mock("../../addOns/AddOnsEntry", () => ({
+  __esModule: true,
+  default: (): null => null,
+  AddOnsEntry: (): null => null,
+}));
 jest.mock("../../../services/supabase", () => ({
   supabase: {
     rpc: () => Promise.resolve({ data: null, error: null }),

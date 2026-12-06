@@ -9,7 +9,7 @@
 // (min width 0) and the Filters menu opens right-aligned so it stays on
 // screen. 390px (and 320px) fit with no sideways scroll. The filters filter the board, Today, This week and This month alike.
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ClipboardCopy, ListTree, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ClipboardCopy, LifeBuoy, ListTree, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { MenuItem, Popover } from "./Popover";
 import { activeFilterCount, headerFit } from "../../lib/workBoardModel";
 import { WORK_LINKED, WORK_SHOW, WORK_TYPE, WORK_VIEWS } from "../../lib/workViews";
@@ -72,6 +72,11 @@ export function WorkHeader({
   type = "",
   onType = null,
   onNewTicket = null,
+  // #4677: the Support toggle (with the open request count) beside + New.
+  // Without onSupport the header is exactly what it was.
+  onSupport = null,
+  supportOpen = false,
+  supportCount = 0,
   onClear,
   filtersOn,
   showSubtasks,
@@ -147,15 +152,24 @@ export function WorkHeader({
             <ClipboardCopy aria-hidden="true" className="h-4 w-4" />
           </button>
         )}
+        {onSupport && (
+          <button type="button" data-support-toggle="" aria-pressed={supportOpen ? "true" : "false"} aria-controls="support-panel" onClick={onSupport}
+            aria-label={`Support, ${supportCount} open ${supportCount === 1 ? "request" : "requests"}`}
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-semibold ${supportOpen ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-200)] text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)]"} ${FOCUS}`}>
+            <LifeBuoy aria-hidden="true" className="h-4 w-4" />{fit === "compact" ? "" : "Support"}
+            {supportCount > 0 && <span data-support-count="" className="rounded-full bg-[var(--color-brand-500)] px-1.5 text-[11px] font-bold leading-5 text-white">{supportCount}</span>}
+          </button>
+        )}
         {onNewTicket ? (
           // #4420: "+ New" offers Card (today's form, unchanged) or Ticket.
+          // #4677: Ticket is now Request (Message a host or Internal only).
           <Popover label="New" role="menu" width="w-44" align="right" dataAttr="new" disabled={!online} rootClassName="shrink-0"
             button={<span data-new-card="" className="inline-flex items-center gap-1 whitespace-nowrap"><Plus aria-hidden="true" className="h-4 w-4" />{fit === "compact" ? "" : "New"}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5" /></span>}
             buttonClassName="inline-flex h-9 items-center rounded-lg bg-[var(--color-brand-500)] px-3 text-[13px] font-semibold text-white hover:bg-[var(--color-brand-600)] disabled:opacity-50">
             {(close) => (
               <>
                 <MenuItem onClick={() => { onNewCard(); close(); }}>Card</MenuItem>
-                <MenuItem onClick={() => { onNewTicket(); close(); }}>Ticket</MenuItem>
+                <MenuItem onClick={() => { onNewTicket(); close(); }}>Request</MenuItem>
               </>
             )}
           </Popover>

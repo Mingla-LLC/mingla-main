@@ -72,12 +72,12 @@ BEGIN
     'UTC', 'USD', now(), true, 3);
   INSERT INTO public.event_dates(event_id, start_at, end_at, timezone, is_master)
   VALUES (v_rsvp, now() + interval '6 days', now() + interval '6 days 3 hours', 'UTC', true);
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, price_cents, quantity_total,
+  INSERT INTO public.ticket_add_ons(event_id, name, price_cents, quantity_total,
     is_unlimited, max_per_ticket, sort_order)
-  VALUES (v_rsvp, NULL, 'Tee', 0, NULL, true, 2, 1) RETURNING id INTO v_tee;
-  INSERT INTO public.ticket_add_ons(event_id, ticket_type_id, name, price_cents, quantity_total,
+  VALUES (v_rsvp, 'Tee', 0, NULL, true, 2, 1) RETURNING id INTO v_tee;
+  INSERT INTO public.ticket_add_ons(event_id, name, price_cents, quantity_total,
     is_unlimited, max_per_ticket, sort_order)
-  VALUES (v_rsvp, NULL, 'Reserved seat', 0, 10, false, 1, 0) RETURNING id INTO v_seat;
+  VALUES (v_rsvp, 'Reserved seat', 0, 10, false, 1, 0) RETURNING id INTO v_seat;
   INSERT INTO public.ticket_add_on_links(add_on_id, event_id, target_kind, ticket_type_id) VALUES
     (v_seat, v_rsvp, 'rsvp', NULL), (v_tee, v_rsvp, 'rsvp', NULL);
   UPDATE public.add_on_rollout SET rsvp_enabled = true WHERE id;

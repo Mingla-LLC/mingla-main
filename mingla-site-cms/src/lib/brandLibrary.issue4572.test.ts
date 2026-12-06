@@ -39,18 +39,25 @@ describe("#4572 D3 — brand pictures into the library", () => {
       [{ kind: "brand_logo", label: "x", path: "brand_avatars/a.jpg", stream_poster: still }],
       [{ kind: "other", label: "x", path: "brand_avatars/a.jpg" }],
       [{ kind: "event_flyer", label: "x", stream_poster: { ...still, file: "../x.jpg" } }],
-      Array.from({ length: 14 }, () => good[0]),
+      // #4607 — the cap is 36 (logo, cover, 20 venue photos, 11 flyers); one more is refused whole.
+      Array.from({ length: 37 }, () => good[0]),
+      // #4607 — a venue photo is a brand_covers file, never another bucket or a stream still.
+      [{ kind: "venue_photo", label: "Venue - x 1", path: "event_covers/e/f.jpg" }],
+      [{ kind: "venue_photo", label: "Venue - x 1", stream_poster: still }],
     ]) expect(parseLibrarySources(bad)).toBeNull();
   });
 
   it("imports each source once, in order, and picks the cover still for the hero", async () => {
     const fetchCover = vi.fn(async () => jpeg);
-    const fetchStill = vi.fn(async () => jpeg);
+    // #4607 — a different picture (the pool reuses one copy per checksum within a run).
+    const fetchStill = vi.fn(async () => ({ ...jpeg, bytes: new Uint8Array([0xff, 0xd8, 0xff, 9, 9, 9]) }));
     completeUpload.mockResolvedValueOnce({ id: "logo-m", state: "READY" }).mockResolvedValueOnce({ id: "cover-m", state: "READY" });
-    const items = await importBrandLibrary(scoped(), "t1", parseLibrarySources([
+    const { items } = await importBrandLibrary(scoped(), "t1", parseLibrarySources([
       { kind: "brand_logo", label: "Logo - Kolanut", path: "brand_avatars/b/logo.png" },
       { kind: "brand_cover", label: "Cover - Kolanut", stream_poster: still },
-    ])!, { fetchCover, fetchStill });
+      // #4607 — one at a time here: the mocked pipeline hands out ids in call order
+      // (the pool's own order guarantee is pinned in brandLibraryPool.issue4607.test.ts).
+    ])!, { fetchCover, fetchStill }, { concurrency: 1 });
     expect(items).toEqual([{ kind: "brand_logo", mediaId: "logo-m" }, { kind: "brand_cover", mediaId: "cover-m" }]);
     expect(libraryHeroPicture(items)).toBe("cover-m");
     expect(libraryHeroPicture([{ kind: "event_flyer", mediaId: "f" }])).toBe("f");
@@ -58,7 +65,7 @@ describe("#4572 D3 — brand pictures into the library", () => {
 
   it("a second run reuses what is there (checksum) and adds nothing", async () => {
     completeUpload.mockClear();
-    const items = await importBrandLibrary(scoped([{ id: "already" }]), "t1", [{ kind: "brand_logo", label: "Logo", path: "brand_avatars/b/logo.png" }], { fetchCover: async () => jpeg, fetchStill: async () => null });
+    const { items } = await importBrandLibrary(scoped([{ id: "already" }]), "t1", [{ kind: "brand_logo", label: "Logo", path: "brand_avatars/b/logo.png" }], { fetchCover: async () => jpeg, fetchStill: async () => null });
     expect(items).toEqual([{ kind: "brand_logo", mediaId: "already" }]);
     expect(completeUpload).not.toHaveBeenCalled();
   });
@@ -74,7 +81,7 @@ describe("#4572 D3 — brand pictures into the library", () => {
     expect(await redirect(still)).toBeNull();
     const huge = streamStillFetcher(["vz-abc123.b-cdn.net"], async () => new Response("x", { status: 200, headers: { "content-length": String(16 * 1024 * 1024) } }));
     expect(await huge(still)).toBeNull();
-    const items = await importBrandLibrary(scoped(), "t1", [{ kind: "event_flyer", label: "Flyer", stream_poster: still }], { fetchCover: async () => null, fetchStill: async () => ({ bytes: new Uint8Array([1]), contentType: "text/html" }) });
+    const { items } = await importBrandLibrary(scoped(), "t1", [{ kind: "event_flyer", label: "Flyer", stream_poster: still }], { fetchCover: async () => null, fetchStill: async () => ({ bytes: new Uint8Array([1]), contentType: "text/html" }) });
     expect(items).toEqual([]);
     expect(videoCdnHosts("vz-a.b-cdn.net, BAD HOST ,vz-b.b-cdn.net")).toEqual(["vz-a.b-cdn.net", "vz-b.b-cdn.net"]);
   });

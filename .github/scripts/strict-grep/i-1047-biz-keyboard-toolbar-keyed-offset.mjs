@@ -161,7 +161,7 @@ const NESTED_PROVIDER_HOSTS = [
 /** (D) surfaces migrated off the literal by #1850, extended by #2262. */
 const DERIVED_CLEARANCE = [
   "src/components/groupChat/GroupChatPanel.tsx",
-  "src/components/support/SupportThread.native.tsx",
+  "src/components/hostChat/HostChatComposer.tsx",
   "src/components/brand/BrandPaystackOnboardView.tsx",
   // #4572 item 16: AriChatScreen LEFT this list. Its composer is flush on the
   // keyboard now (no Done-bar budget), pinned by rule (E) below.
@@ -409,7 +409,7 @@ if (IS_MAIN && SELF_TEST) {
       `import { DONE_BAR_OCCUPIED, ScrollView } from "../../wrappers/SmartScrollView";\n<KeyboardAvoidingView keyboardVerticalOffset={DONE_BAR_OCCUPIED}/>`,
     ],
     [
-      "src/components/support/SupportThread.native.tsx",
+      "src/components/hostChat/HostChatComposer.tsx",
       `import { DONE_BAR_OCCUPIED } from "../../wrappers/SmartScrollView";\n<KeyboardAvoidingView keyboardVerticalOffset={DONE_BAR_OCCUPIED}/>`,
     ],
     [
@@ -475,7 +475,7 @@ if (IS_MAIN && SELF_TEST) {
   // 5 — (D) the derived import is dropped.
   {
     const m = base();
-    m.files.set("src/components/support/SupportThread.native.tsx", `<KeyboardAvoidingView keyboardVerticalOffset={DONE_BAR_OCCUPIED}/>`);
+    m.files.set("src/components/hostChat/HostChatComposer.tsx", `<KeyboardAvoidingView keyboardVerticalOffset={DONE_BAR_OCCUPIED}/>`);
     check("(D) DONE_BAR_OCCUPIED import removed", m, 1, "does not import DONE_BAR_OCCUPIED");
   }
 
@@ -518,7 +518,7 @@ if (IS_MAIN && SELF_TEST) {
   {
     const m = base();
     m.files.set(
-      "src/components/support/SupportThread.native.tsx",
+      "src/components/hostChat/HostChatComposer.tsx",
       `import { DONE_BAR_OCCUPIED } from "../../wrappers/SmartScrollView";\n// we budget DONE_BAR_OCCUPIED here, honest\n<KeyboardAvoidingView behavior="padding"/>`,
     );
     check("(D) a comment mention is not a use", m, 1, "never USES it");
@@ -528,7 +528,7 @@ if (IS_MAIN && SELF_TEST) {
   {
     const m = base();
     m.files.set(
-      "src/components/support/SupportThread.native.tsx",
+      "src/components/hostChat/HostChatComposer.tsx",
       `import { DONE_BAR_OCCUPIED } from "../../wrappers/SmartScrollView";\nconst p = keyboardHeight > 0 ? keyboardHeight + 42 + 12 : 0;\n<KeyboardAvoidingView keyboardVerticalOffset={DONE_BAR_OCCUPIED}/>`,
     );
     check("(D) hand-typed +42 clearance term", m, 1, "hand-typed");

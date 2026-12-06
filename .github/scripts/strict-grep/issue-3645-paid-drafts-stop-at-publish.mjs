@@ -43,6 +43,7 @@ const F = {
   tripPricing: `${B}src/components/trip/TripCreatorStep4Pricing.tsx`,
   tripReview: `${B}src/components/trip/TripCreatorStep5Review.tsx`,
   experienceWizard: `${B}src/components/experience/ExperienceCreatorWizard.tsx`,
+  experienceWholePrice: `${B}src/components/experience/experienceWholePrice.ts`,
   experiencePricing: `${B}src/components/experience/ExperiencePricingStep.tsx`,
   eventWizard: `${B}src/components/event/EventCreatorWizard.tsx`,
   rsvpWizard: `${B}src/components/rsvp/RsvpCreatorWizard.tsx`,
@@ -429,9 +430,14 @@ const RULES = [
     'accessibilityLabel={',
     '"Whole experience price"',
   ], "0.00 is the placeholder of the whole-price field"),
+  // #3281 fix 1: whole-price validation reads every option (any order), through
+  // the same minor-unit rule.
   has("Eb-validation-unchanged", F.experienceWizard,
-    'if (pricingMode === "whole") return paidPriceHasMinorUnits(resolvedTotalMajor);',
+    'if (pricingMode === "whole") return wholePriceOptionsValid(priceOptions);',
     "a paid whole-price experience still needs a price of at least one minor unit (#3645 2b: the server's rounding)"),
+  has("Eb-validation-minor-units", F.experienceWholePrice,
+    "if (Number.isFinite(v) && v > 0 && !paidPriceHasMinorUnits(v)) return false;",
+    "every paid whole-price option rounds to at least one minor unit (#3645 2b), whatever the option order (#3281)"),
 
   // E-c. The payout country prompt inside the ticket sheet.
   ordered("Ec-slot-under-price", F.ticketSheet, [
@@ -585,8 +591,9 @@ const RULES = [
   //      (issue_3645_cancelled_event_keeps_date_and_badge…)
   has("Ek-pill-label", F.statusPill, 'if (cancelled) return "CANCELLED";',
     "a cancelled event is not an ended one"),
+  // #4677 added a trailing `betweenDates` prop, so the pin stops after `cancelled = false`.
   ordered("Ek-pill-cancelled-first", F.statusPill, [
-    "> = ({ status, cancelled = false }) => {",
+    "> = ({ status, cancelled = false",
     "if (cancelled) {",
     'if (status === "live") {',
   ], "cancelled wins over every other state"),

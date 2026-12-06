@@ -8,7 +8,9 @@ import { businessWebOriginOverrideBody } from "./businessWebOriginOverride";
 
 export type BrandStripeAccountSessionSurface =
   | "account_management"
-  | "onboarding";
+  | "onboarding"
+  // #4736 (OD-1 b) — the native payouts component in the app.
+  | "payouts";
 
 export interface BrandStripeAccountSessionResult {
   clientSecret: string;

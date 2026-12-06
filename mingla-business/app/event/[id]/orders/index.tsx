@@ -33,6 +33,11 @@ import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Input } from "../../../../src/components/ui/Input";
 import { OrderListCard } from "../../../../src/components/orders/OrderListCard";
+import {
+  orderNeedsMeetingPoint,
+  orderTakesMeetingPoint,
+  useHostSendsStops,
+} from "../../../../src/hooks/useMeetingPointStops";
 
 type FilterKey = "all" | "paid" | "refunded" | "cancelled";
 
@@ -96,6 +101,23 @@ export default function EventOrdersListRoute(): React.ReactElement {
   const orders = useMemo<OrderRecord[]>(
     () => withoutCompOrders(ordersQuery.data ?? []),
     [ordersQuery.data],
+  );
+
+  // issue #3281 3e — an "I'll send it" experience's rows carry the meeting
+  // point pill. Other offerings never ask (the query stays disabled).
+  const hostSendsStops = useHostSendsStops(
+    typeof eventId === "string" ? eventId : null,
+    event?.event_type === "experience",
+  );
+  const hostSendsCount = hostSendsStops.data?.length ?? 0;
+  const meetingPointPill = useCallback(
+    (order: OrderRecord): "needs" | "sent" | null =>
+      !orderTakesMeetingPoint(order, hostSendsCount)
+        ? null
+        : orderNeedsMeetingPoint(order, hostSendsCount)
+          ? "needs"
+          : "sent",
+    [hostSendsCount],
   );
 
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -328,6 +350,23 @@ export default function EventOrdersListRoute(): React.ReactElement {
         })}
       </ScrollView>
 
+      {/* issue #3281 3e — the pills could not be worked out: say so, offer a retry. */}
+      {hostSendsStops.isError ? (
+        <Pressable
+          onPress={() => {
+            void hostSendsStops.refetch();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Couldn't check which bookings need a meeting point. Try again"
+          style={styles.meetingPointError}
+          testID="orders-meeting-point-error"
+        >
+          <Text style={styles.meetingPointErrorText}>
+            Couldn&apos;t check which bookings need a meeting point. Try again
+          </Text>
+        </Pressable>
+      ) : null}
+
       {/* Orders list */}
       <ScrollView
         style={styles.listScroll}
@@ -373,6 +412,7 @@ export default function EventOrdersListRoute(): React.ReactElement {
                 key={order.id}
                 order={order}
                 onPress={() => handleOpenOrder(order.id)}
+                meetingPoint={meetingPointPill(order)}
               />
             ))}
           </View>
@@ -457,6 +497,16 @@ const styles = StyleSheet.create({
   },
   emptyHost: {
     paddingTop: space[7],
+  },
+  meetingPointError: {
+    marginHorizontal: space[4],
+    marginBottom: space[2],
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  meetingPointErrorText: {
+    fontSize: 13,
+    color: color.warningText,
   },
   emptyLoadingText: {
     fontSize: 14,

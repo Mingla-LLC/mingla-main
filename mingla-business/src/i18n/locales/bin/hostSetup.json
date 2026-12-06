@@ -36,6 +36,7 @@
       "change": "Rhie wẹẹ",
       "terms": "I ya ẹmwẹ Ẹkpẹ Ọnọ Ruẹ Emwi Mingla",
       "readTerms": "Tie ẹmwẹ na",
+      "termsAccepted": "Ụ́ rhiẹre ẹmwẹ Organiser Terms",
       "termsHint": "Ya ẹrhọ ye Ẹkpẹ Ọnọ Ruẹ Emwi ne u gha dee.",
       "stripeBody": "Vbe ọdẹ ọ gha dee, u gha ya ID vbe ẹmwẹ banki ruẹ fiaẹ. Ru ẹre ladian.",
       "stripeCta": "Gha dee ye ẹkpẹ ọ mwẹ ẹtin",
@@ -56,6 +57,7 @@
       "ngDone": "A mu banki gba. U ladian ne u khiẹn.",
       "ngReadyNoBank": "U ladian ne u khiẹn. Rhie banki ye Payouts ne a mieke u ghe igho ruẹ.",
       "done": "Emwi hia ladian.",
+      "noBankTitle": "Gha ye bank ne a gha rhie igho ne ruẹ.",
       "refreshErrorTitle": "Ma sẹtin ghee ẹre nia.",
       "refreshErrorBody": "Ma gha rhie ẹre ma ruẹ.",
       "retry": "Ke gberra",
@@ -148,7 +150,8 @@
       "name": "Ya ẹvbo ye brand ruẹ",
       "country": "Ẹvbo banki",
       "pay": "Miẹ igho",
-      "done": "Emwi hia ladian"
+      "done": "Emwi hia ladian",
+      "doneNoBank": "Ọ re rre ne ukpokpo"
     },
     "offerings": {
       "event": "Ukpo ọkpa",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "Ma i sẹtin ya ẹmwẹ na rre",
       "previewErrorBody": "Ọ sẹtin kpa iyẹn ọ, sokpan ima i rhie ọnrẹn mu.",
       "bankPayouts": "Ugho banki",
-      "bankPayoutsSwitchedOff": "Ima gha rhie ẹre ladian"
+      "bankPayoutsSwitchedOff": "Ima gha rhie ẹre ladian",
+      "paymentCloseTitle": "Ọna gha mu akaunti egho brand na rhunmwuda vbe ẹghẹ hia.",
+      "paymentCloseBody": "Egho ẹi gha rre ọkpa-ọkpa, u ẹi gha sẹtin rhie akaunti na ru vbe ẹghẹ ọvbehe. Egho ne ẹi rre ẹse gha sẹ bank ruẹ ọkaro. Deghẹ u ho ne u khian ẹse, u gha ya payouts ru vbe obọ ọkaro.",
+      "authNotReady": "Ma i sẹtin rẹn wẹẹ u rre ọkpa. Emwi ọkpa ẹi wọ. Gie ru ẹse."
     },
     "onboard": {
       "title": "Gu banki ruẹ ye ọ",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "A sẹ ẹre",
+      "noBank": "Bank i rrọọ ẹre",
       "steps": "Emwi ne a ru"
+    },
+    "secureSetup": {
+      "failedTitle": "Ma i sẹtin rhie ẹkpẹ ọ mwẹ ẹtin ladian",
+      "failedBody": "Ghe ẹmwẹ ọnrẹn ne ọ ghi ya ruẹ ẹre. Emwi ne u rhie ye i fu.",
+      "failedBodyRepeat": "Ọ ma he ladian. Gualọ ighẹ ẹdinmwiamẹ, ma gha rhie obọ ye ne u ru ẹre fo. Emwi ne u rhie ye i fu.",
+      "tryAgain": "Ghi ruẹ ẹre",
+      "retrying": "A ghi ruẹ ẹre…",
+      "tryAgainA11y": "Ghi ruẹ ẹre ne u rhie ẹkpẹ ọ mwẹ ẹtin ladian",
+      "contactSupport": "Gualọ ighẹ ẹdinmwiamẹ",
+      "contactSupportA11y": "Gbẹ email ladian ne ẹdinmwiamẹ Mingla",
+      "pausedTitle": "A mu ẹkpẹ ọ bank khian kpẹẹ",
+      "pausedBody": "Ghi ruẹ ẹre ẹghẹ okpa. Emwi ne u rhie ye i fu, ẹmwi ọghuẹ ye gha khian.",
+      "backToPayments": "Werriegbe ye ẹkpẹ igho",
+      "announceFailed": "Ẹkpẹ ọ mwẹ ẹtin ma ladian. Ghi ruẹ ẹre ra gualọ ighẹ ẹdinmwiamẹ.",
+      "announcePaused": "A mu ẹkpẹ ọ bank khian kpẹẹ. Ghi ruẹ ẹre ẹghẹ okpa.",
+      "copyLink": "Gbẹ ẹmwẹ ọnrẹn khiẹn",
+      "copyLinkA11y": "Gbẹ adẹrẹsi Mingla Host khiẹn",
+      "linkCopied": "A gbẹ ẹmwẹ ọnrẹn khiẹn",
+      "computer": {
+        "bank": {
+          "title": "Rhie bank ruẹ ye kọmputa",
+          "body": "A ma he sẹtin rhie bank ye app na. Ruọ ye kọmputa ne u rhie ẹre. Ẹmwi ọghuẹ ye gha khian."
+        },
+        "manage": {
+          "title": "Ya kọmputa kpẹẹ igho ruẹ",
+          "body": "A ma he sẹtin wẹẹ ẹmwẹ igho ruẹ ye app na. Ruọ ye kọmputa ne u wẹẹ ẹre. Ẹmwi ọghuẹ ye gha khian."
+        },
+        "tax": {
+          "title": "Rhie ẹmwẹ ikpẹ ruẹ ye kọmputa",
+          "body": "A ma he sẹtin rhie ẹmwẹ ikpẹ ye app na. Ruọ ye kọmputa ne u rhie ẹre. Ẹmwi ọghuẹ ye gha khian."
+        },
+        "partner": {
+          "title": "Ya kọmputa kpẹẹ igho ọtẹn ruẹ",
+          "body": "A ma he sẹtin wẹẹ ẹmwẹ igho ọtẹn ye app na. Ruọ ye kọmputa ne u wẹẹ ẹre."
+        }
+      },
+      "close": "Mu ẹre gbẹ",
+      "payoutsTitle": {
+        "bank": "Rhie bank",
+        "manage": "Akanti igho",
+        "partner": "Igho ọtẹn"
+      }
+    },
+    "countryChange": {
+      "change": "Wẹẹ",
+      "changeA11y": "Wẹẹ ẹvbo bank, ẹghẹ na {{country}}",
+      "sheetTitle": "U gha wẹẹ ẹvbo bank?",
+      "now": "Ẹghẹ na",
+      "new": "Ọkpan",
+      "bulletClose": "Ma gha mu ẹkpẹ {{from}} ne i fo khian kpẹẹ. A ma gbẹ emwi rrọọ, emwi i fu.",
+      "bulletNext": "U gha rhie bank ye {{to}} vbe ẹghẹ okpa.",
+      "bulletCurrency": "Igho ọkpan gha ya {{currency}}.",
+      "confirm": "Wẹẹ ye {{to}}",
+      "confirmA11y": "Wẹẹ ẹvbo bank ye {{to}}",
+      "keep": "Mu {{from}} ye",
+      "busy": "A wẹẹ ẹre…",
+      "refused": "A gbẹ ẹmwẹ ruẹ rrọọ, ẹvbo bank ruẹ fo. Gualọ ighẹ ẹdinmwiamẹ ne u wẹẹ ẹre.",
+      "offline": "Ma i sẹtin wẹẹ ẹvbo. Ghe ẹmwẹ ọnrẹn ne ọ ghi ya ruẹ ẹre.",
+      "close": "Mu ẹre gbẹ",
+      "done": "A wẹẹ ẹvbo bank ye {{to}}",
+      "locked": "Ẹvbo bank ruẹ fo rhunmwuda a gbẹ ẹmwẹ ruẹ rrọọ. Gualọ ighẹ ẹdinmwiamẹ ne u wẹẹ ẹre.",
+      "lockedA11y": "Ẹvbo bank {{country}}, {{currency}}, a gbẹ ẹre",
+      "announceSwitching": "A wẹẹ ẹvbo bank.",
+      "forbidden": "Ọmwa ne ọ ye aro ọghe brand ọkpa ọ sẹtin wẹẹ ẹvbo bank."
+    },
+    "getPaid": {
+      "titleBrand": "Rhie igho ne {{brand}}",
+      "intro": "Ọ gha mu ẹghẹ ne minit 5. Gha mu ẹmwata na rre:",
+      "needId": "Ebe ẹto ne foto rre",
+      "needIdBody": "Paspọọti ra ebe ọkpẹ moto",
+      "needIdBodyNg": "Deghẹ ma gha khian gualọ ẹre nọ",
+      "needBank": "Ẹmwata bank ruẹ",
+      "needBankNg": "Eni bank vbe nọmba akaunti ne nọmba 10",
+      "needBankGb": "Sort code vbe nọmba akaunti",
+      "needBankUs": "Nọmba routing vbe nọmba akaunti",
+      "needBankOther": "Nọmba akaunti bank ruẹ",
+      "needTime": "Ẹghẹ ne minit 5",
+      "needTimeBody": "Ẹ sẹtin mu ẹre sẹ ne ẹ werriegbe. Ma gha mu ẹre yọ vbe ẹ ya gha ru ẹre.",
+      "countryLabel": "Ẹvbo ne a gha rhie igho",
+      "paidIn": "A gha rhie ẹre vbe {{currency}}",
+      "noCountry": "Ẹ i ma hannọ ẹre",
+      "choose": "Hannọ",
+      "lockOpen": "Ẹ sẹtin werriẹ ẹre vbe ẹ i ma ye bank. Vbe ọkpẹrẹ, ọ ghi rrọọ vbe ọ ye.",
+      "lockLocked": "Ọ ghi gbe ọ, rhunmwuda bank ghi la ẹre. Deghẹ ẹ hoo nẹ a rhie igho vbe ẹvbo ọvbehe, ka gualọ iyobọ.",
+      "contactSupport": "Gualọ iyobọ",
+      "useCountry": "Loo {{country}}",
+      "pickCountry": "Hannọ ẹvbo ne ẹ do ya rre ọkpẹrẹ",
+      "notNow": "Ẹi rre ẹghẹ na",
+      "termsTitle": "Ẹmwẹ Organiser Terms",
+      "termsBody": "Vbe ẹmwẹ ekherhe: uwẹ gha ru ugie ruẹ, ivbiyokuo gha kpaye igho vbe Mingla, Mingla gha mu 4.5% ọ ghi kpaye igho kaadi, a gha werriẹ igho ne ivbiyokuo vbe ọ nọ lẹre uwẹ.",
+      "agreeContinue": "Rhiẹre ẹre ne ẹ do ya",
+      "saveError": "Ma i sẹtin mu ẹre yọ. Ghẹẹ ẹmwẹ ne ọ la ẹre, ne ẹ wa danmwẹ ẹre ẹgbe ọvbehe.",
+      "bankTitleNg": "Bank ruẹ vbe Naijiria",
+      "bankTitleChange": "Werriẹ bank",
+      "bankBodyNg": "A gha rhie igho vbe NGN. Ẹvbo ruẹ gha ye Naijiria.",
+      "successTitle": "Ẹ ghi rre ne a rhie igho ne ruẹ",
+      "successBody": "Igho ne ẹ fiẹ gha ladian vbe akaunti na ẹdẹ ọkpa vbe ẹ fiẹ emwin hia.",
+      "reviewTitle": "Ma gha ghẹẹ ẹmwata ruẹ",
+      "reviewBody": "Ọ mu ẹghẹ minit vbuhe, ẹghẹ eso ẹdẹ ọkpa. Gha fiẹ emwin. Ma gha tama uwẹ vbe a ghi do rhie igho.",
+      "done": "Ọ wa fo",
+      "ownerTitle": "Ọmwa ne ọ ye ẹkpokpo ọkpa ọ sẹtin ye bank",
+      "ownerBody": "Igho gha la bank ọmwa ne ọ ye ẹre, ẹre {{owner}} gha ru ẹre. Ifiẹ ruẹ gha ya, igho gha mudia vbe ẹkpokpo kẹ vbe a ghi ye bank.",
+      "loading": "Ma gha rhie ẹmwata igho ruẹ dee…",
+      "loadError": "Ma i sẹtin rhie ẹmwata igho ruẹ dee. Ghẹẹ ẹmwẹ ne ọ la ẹre, ne ẹ wa danmwẹ ẹre ẹgbe ọvbehe.",
+      "close": "Gbe ẹre",
+      "titlePlain": "Miẹ igho",
+      "change": "Rhie wẹẹ",
+      "countryTitle": "Vbe ehe ne u gha miẹ igho?",
+      "countryBody": "Kpaye ẹvbo ne akaunti banki ruẹ ye. Ugho vbe igho ne a gha ha gha ya igho ẹvbo na.",
+      "continue": "Gha dee",
+      "back": "Vbe ẹghe",
+      "termsRow": "I ya ẹmwẹ Ẹkpẹ Ọnọ Ruẹ Emwi Mingla",
+      "termsAccepted": "Ụ́ rhiẹre ẹmwẹ Organiser Terms",
+      "readTerms": "Tie ẹmwẹ na",
+      "termsHint": "Ya ẹrhọ ye Ẹkpẹ Ọnọ Ruẹ Emwi ne u gha dee.",
+      "secureBody": "Vbe ọdẹ ọ gha dee, u gha ya ID vbe ẹmwẹ banki ruẹ fiaẹ. Ru ẹre ladian.",
+      "secureCta": "Gha dee ye ẹkpẹ ọ mwẹ ẹtin",
+      "retry": "Ke gberra",
+      "ownerFallback": "ọnọ nọ ye ẹre"
     }
   },
   "doorMode": {

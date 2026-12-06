@@ -32,8 +32,8 @@ describe("#4575 safeDesignOptions / designOptionsPayload", () => {
   });
 
   it("sends every option explicitly", () => {
-    expect(designOptionsPayload({ cover: "full" })).toEqual({ cover: "full", photos: null });
-    expect(designOptionsPayload({})).toEqual({ cover: null, photos: null });
+    expect(designOptionsPayload({ cover: "full" })).toEqual({ cover: "full", photos: null, type: null });
+    expect(designOptionsPayload({})).toEqual({ cover: null, photos: null, type: null });
   });
 });
 
@@ -53,9 +53,9 @@ describe("#4575 the look read and the Website design save (propose_site_settings
     expect(lastBody().args.changes).not.toHaveProperty("design_options");
     await saveBrandSiteLook({ brandId: "b", siteId: "s", revision: "r1", tokens, fonts: {}, designOptions: { cover: "full" } });
     expect(lastBody()).toMatchObject({ action: "propose_site_settings_update" });
-    expect(lastBody().args.changes).toEqual({ tokens, fonts: {}, design_options: { cover: "full", photos: null } });
+    expect(lastBody().args.changes).toEqual({ tokens, fonts: {}, design_options: { cover: "full", photos: null, type: null } });
     await saveBrandSiteLook({ brandId: "b", siteId: "s", revision: "r1", tokens, fonts: {}, designOptions: {} });
-    expect(lastBody().args.changes).toEqual({ tokens, fonts: {}, design_options: { cover: null, photos: null } });
+    expect(lastBody().args.changes).toEqual({ tokens, fonts: {}, design_options: { cover: null, photos: null, type: null } });
   });
 });
 
@@ -66,6 +66,6 @@ describe("#4575 the workspace save (set_look)", () => {
     expect(lastBody()).toMatchObject({ action: "set_look" });
     expect(lastBody().args).not.toHaveProperty("design_options");
     await setSiteLook("s", { expectedRevision: "r1", designOptions: { photos: "colour" } });
-    expect(lastBody().args).toEqual({ expected_revision: "r1", design_options: { cover: null, photos: "colour" } });
+    expect(lastBody().args).toEqual({ expected_revision: "r1", design_options: { cover: null, photos: "colour", type: null } });
   });
 });

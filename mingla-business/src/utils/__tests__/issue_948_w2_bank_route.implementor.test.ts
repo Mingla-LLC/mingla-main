@@ -275,15 +275,12 @@ describe("#948 W2 implementor — production route wiring", () => {
     expect(existingOnboardSource).toContain(
       "window.location.assign(result.onboarding_url)",
     );
-    // #4389 S-11: the browser sheet moved into openBrowserSheetAndSettle
-    // (shared with the native screen's load-error fallback); handleStart hands
-    // it the same result.onboarding_url.
-    expect(existingOnboardSource).toMatch(
-      /WebBrowser\.openAuthSessionAsync\(\s*onboardingUrl,\s*RETURN_DEEP_LINK,\s*\)/,
-    );
-    expect(existingOnboardSource).toMatch(
-      /openBrowserSheetAndSettle\(brand\.id, result\.onboarding_url\)/,
-    );
+    // [TEST-MOD-APPROVED #4736] — a phone never opens the browser sheet any
+    // more (decision D1, I-4736-PHONE-NO-BROWSER-BANK): handleStart opens the
+    // native secure setup or the in-app failure state. Web is unchanged.
+    expect(existingOnboardSource).not.toMatch(/WebBrowser\.openAuthSessionAsync/);
+    expect(existingOnboardSource).not.toMatch(/openBrowserSheetAndSettle/);
+    expect(existingOnboardSource).toMatch(/showSecureSetupFailure\(reason, \{ variant: failureVariantForReason\(reason\), surface: "onboarding" \}\)/);
     expect(existingOnboardSource).toContain(
       'parsed.pathname === "/connect-onboarding"',
     );

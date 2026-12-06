@@ -621,8 +621,14 @@ Deno.test("#3802 U-4: initialize carries the three capabilities, the server's na
     n !== "count_by" && n !== "request_key"
   );
   // Exactly these, today: the floor has no slack.
-  assertEquals(named, ["get_started", "check_contactable", "find_records"]);
+  // [TEST-MOD #4794] C-2: the confirmed-send key log_activity takes.
+  assertEquals(named, ["get_started", "check_contactable", "confirmed_sent", "find_records"]);
   for (const n of named) {
+    if (n === "confirmed_sent") {
+      const entries = findTool("log_activity")?.inputSchema.properties.entries;
+      assert(entries?.type === "array" && entries.items.type === "object" && "confirmed_sent" in entries.items.properties, "confirmed_sent is a log_activity entry key");
+      continue;
+    }
     assert(findTool(n), `the instructions name ${n}, which is not a tool`);
   }
 });
@@ -734,10 +740,7 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
     "log_activity",
     "record_reply",
     "log_emails", // #4571 W6b
-    "save_drafts",
-    "update_draft",
-    "list_drafts",
-    "withdraw_drafts",
+    // [TEST-MOD #4794] the four draft tools are retired.
     "list_content",
     "add_content",
     "update_content",
@@ -765,10 +768,7 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
     "log_activity",
     "record_reply",
     "log_emails", // #4571 W6b
-    "save_drafts",
-    "update_draft",
-    "list_drafts",
-    "withdraw_drafts",
+    // [TEST-MOD #4794] the four draft tools are retired.
     "list_content",
     "add_content",
     "update_content",
@@ -808,10 +808,7 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
         log_activity: false,
         record_reply: false,
         log_emails: false, // #4571 W6b
-        save_drafts: false,
-        update_draft: false,
-        list_drafts: true,
-        withdraw_drafts: false,
+        // [TEST-MOD #4794] the four draft tools are retired.
         list_content: true,
         add_content: false,
         update_content: false,
@@ -832,7 +829,8 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
     assertEquals(t.inputSchema.type, "object");
     assertEquals(t.inputSchema.additionalProperties, false);
   }
-  // [TEST-MOD-APPROVED #3802] The approved draft slice adds three writes.
+  // [TEST-MOD-APPROVED #3802] The approved draft slice added three writes;
+  // [TEST-MOD #4794] they are retired again.
   // Nothing in the manifest deletes, sends or manages keys.
   assertEquals(TEAM_AGENT_TOOLS.filter((t) => t.writes).map((t) => t.name), [
     "add_records",
@@ -843,9 +841,6 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
     "log_activity",
     "record_reply",
     "log_emails", // #4571 W6b
-    "save_drafts",
-    "update_draft",
-    "withdraw_drafts",
     "add_content",
     "update_content",
     "assign_content",
@@ -1713,13 +1708,23 @@ Deno.test("#3802 U-11: the tools here and the gateway's list are the same list, 
   const names3802 = [...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   assertEquals([...w6bList[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
     [...names3802.slice(0, names3802.indexOf("record_reply") + 1), "log_emails", ...names3802.slice(names3802.indexOf("record_reply") + 1)]);
-  const inGateway = [...w6bList[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+  // [TEST-MOD #4794] Phase 1 (20290104014794) is the newest gateway body: the
+  // W6b list without the four retired draft tools, and no branch for them.
+  const p1File = Deno.readTextFileSync(new URL("../../../migrations/20290104014794_issue_4794_retire_team_drafts_phase1.sql", import.meta.url));
+  const p1Gateway = p1File.slice(p1File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call("), p1File.indexOf("\n$function$", p1File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call(")));
+  assert(p1Gateway.length > 1000, "the #4794 gateway body was found");
+  const p1List = /c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(p1Gateway);
+  assert(p1List, "the #4794 gateway's tool list was found");
+  const DRAFT_TOOLS = ["save_drafts", "update_draft", "list_drafts", "withdraw_drafts"];
+  assertEquals([...p1List[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
+    [...w6bList[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((n) => !DRAFT_TOOLS.includes(n)));
+  const inGateway = [...p1List[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
     .concat(
       [...contentList[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
     );
   assertEquals(inGateway, TEAM_AGENT_TOOLS.map((t) => t.name));
   const branches = [
-    ...w6bGateway.matchAll(/^\s+WHEN ((?:'[a-z_]+'(?:, )?)+) THEN$/gm),
+    ...p1Gateway.matchAll(/^\s+WHEN ((?:'[a-z_]+'(?:, )?)+) THEN$/gm),
     ...CONTENT_MIGRATION.matchAll(/^\s+WHEN ((?:'[a-z_]+'(?:, )?)+) THEN$/gm),
   ].flatMap((m) => [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]));
   assertEquals([...branches].sort(), [...inGateway].sort());
@@ -1761,6 +1766,7 @@ Deno.test("#3802 U-11: the tools here and the gateway's list are the same list, 
         gateway[0].includes(`public.${fn}(`) ||
           latestGateway.includes(`public.${fn}(`) ||
           w6bGateway.includes(`public.${fn}(`) ||
+          p1Gateway.includes(`public.${fn}(`) ||
           contentGateway[0].includes(`public.${fn}(`),
         `the gateway never calls ${fn}`,
       );

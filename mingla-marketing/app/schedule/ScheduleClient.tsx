@@ -36,7 +36,7 @@ import { ArrowRight, Check, Mail } from 'lucide-react'
 import { captureMarketing, captureSearchMeasurement } from '@/components/marketing/marketing-capture'
 import { ExplorerHandoffButton } from '@/components/landing/explorer-handoff'
 import { landingIcp } from '@/lib/page-measurement'
-import { bookCall, fetchBookingSlots, scheduleTokenFrom, type BookingSlot } from '@/lib/booking-call'
+import { DAY_FULL, bookCall, fetchBookingSlots, scheduleTokenFrom, type BookingSlot } from '@/lib/booking-call'
 import { marketingAdContext } from '@/lib/marketing-ad-context'
 import { sessionUtm } from '@/lib/forms/utm'
 import {
@@ -418,6 +418,14 @@ export function ScheduleClient({
       setError('That time was just taken. Here are the latest openings.')
       setSelectedSlot(null)
       void load(true) // refresh so the taken slot drops out
+      return
+    }
+    // #4743: the team's calls for that day filled up while they chose; the
+    // reload drops the day. The hand-off token is kept, as for slot_taken.
+    if (res.error === 'daily_cap_reached') {
+      setError(DAY_FULL)
+      setSelectedSlot(null)
+      void load(true)
       return
     }
     if (res.error === 'booking_unconfigured') {

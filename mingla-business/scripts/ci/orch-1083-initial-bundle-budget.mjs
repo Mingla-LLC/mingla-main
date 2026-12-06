@@ -180,7 +180,26 @@ const HARD_CEILING = {
   // 2,931,330 B (Seth approved).
   // 2026-12-01 — __common brotli 597_000 → 607_000 after main's committed
   // baseline (585,600 B) passed the 585,000 B refusal margin (Seth approved).
-  common: { raw: 2_953_000, brotli: 607_000 },
+  // 2026-12-02 — __common raw 2_953_000 → 2_960_000 after #4701 (#4677) was
+  // recorded at 2,945,001 B: baseline + the 12,000 B per-PR allowance
+  // (2,957,001 B) had passed the ceiling (Seth approved in chat).
+  // 2026-12-03 — __common raw 2_960_000 → 2_963_000 after #4738 (#3281) was
+  // recorded at 2,950,876 B: baseline + the 12,000 B per-PR allowance
+  // (2,962,876 B) had passed the ceiling (Seth approved in chat).
+  // 2026-12-04 — __common raw 2_963_000 → 2_967_000: the record of main after
+  // #4740 (#4737) measured 2,951,493 B, so baseline + the 12,000 B per-PR
+  // allowance (2,963,493 B) had passed the ceiling and no record could merge
+  // (Seth approved in chat, toward #3281).
+  // 2026-12-05 — __common raw 2_967_000 → 2_977_000: the record of main after
+  // #4772 (#4736) measured 2,964,240 B, so baseline + the 12,000 B per-PR
+  // allowance (2,976,240 B) had passed the ceiling and no record could merge
+  // (Seth approved in chat, toward #4736, on condition that #4772's host-only
+  // eager code moves behind an on-intent chunk as the follow-up on #4736).
+  // 2026-12-06 — __common raw 2_977_000 → 2_982_000: the record of main at
+  // d30d5dfaff (bot PR #4790) measured 2,969,046 B, so baseline + the 12,000 B
+  // per-PR allowance (2,981,046 B) had passed the ceiling and no record could
+  // merge (Seth approved in chat, toward #3643).
+  common: { raw: 2_982_000, brotli: 607_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.
@@ -188,7 +207,17 @@ const HARD_CEILING = {
   // measures 3,973,258 B.
   // 2026-12-01 — eager brotli 838_000 → 848_000 after main's committed
   // baseline (813,863 B) passed the 813,000 B refusal margin (Seth approved).
-  eager: { raw: 4_015_000, brotli: 848_000 },
+  // 2026-12-02 — eager raw 4_015_000 → 4_025_000 after #4701 (#4677) was
+  // recorded at 3,986,980 B, leaving 3,020 B over one 25,000 B allowance
+  // (Seth approved in chat).
+  // 2026-12-05 — eager raw 4_025_000 → 4_032_000 after #4772 (#4736) was
+  // recorded at 4,006,219 B: baseline + the 25,000 B per-PR allowance
+  // (4,031,219 B) had passed the ceiling (Seth approved in chat, toward #4736).
+  // 2026-12-06 — eager raw 4_032_000 → 4_037_000: the record of main at
+  // d30d5dfaff (bot PR #4790) measured 4,011,025 B, so baseline + the 25,000 B
+  // per-PR allowance (4,036,025 B) had passed the ceiling (Seth approved in
+  // chat, toward #3643).
+  eager: { raw: 4_037_000, brotli: 848_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
@@ -289,7 +318,7 @@ if (process.argv.includes("--self-test")) {
     ]);
   }
 
-  // 4 — the one-time allowances for #4596, #4490 and #3493 are exactly three
+  // 4 — the one-time allowances for #4596, #4490, #3493, #4677 and #3281 are exactly five
   // named entries. Each matches exactly one pull request; everyone else keeps
   // the normal limit. Adding an entry, widening a cap or loosening a match fails.
   {
@@ -297,7 +326,9 @@ if (process.argv.includes("--self-test")) {
     const only = E[0] ?? {};
     checks.push(["one-time allowance: the general allowance is still 12,000 / 25,000",
       PR_DELTA_ALLOWANCE.common === 12_000 && PR_DELTA_ALLOWANCE.eager === 25_000]);
-    checks.push(["one-time allowance: the table holds exactly three entries (#4596, #4490, #3493)", E.length === 3]);
+    // 2026-12-04/05: entries six to eight are #4736 (PR #4772, its bridge PR #4775, and bridge PR #4777), Seth approved in chat.
+    // 2026-12-05: entry nine is #3281 (PR #4784, 3d + 3e, 6,000 B), Seth approved in chat.
+    checks.push(["one-time allowance: the table holds exactly nine entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784)", E.length === 9]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&
@@ -344,6 +375,30 @@ if (process.argv.includes("--self-test")) {
         typeof third.reason === "string" && third.reason.length > 40 &&
         Object.keys(third).sort().join(",") === "approvedBy,common,expiresAfter,headRef,issue,pr,reason" &&
         Object.isFrozen(third)]);
+    const fourth = E[3] ?? {};
+    checks.push(["one-time allowance: the fourth entry is PR #4701 / issue #4677 on its exact branch, capped at 11,000 B, dated and frozen",
+      fourth.pr === 4701 && fourth.issue === 4677 &&
+        fourth.headRef === "4677-host-polish" &&
+        fourth.common === 11_000 && fourth.expiresAfter === "2026-12-15" &&
+        fourth.approvedBy === "Seth, 2026-12-01" &&
+        typeof fourth.reason === "string" && fourth.reason.length > 40 &&
+        Object.keys(fourth).sort().join(",") === "approvedBy,common,expiresAfter,headRef,issue,pr,reason" &&
+        Object.isFrozen(fourth) &&
+        decide(prEnv("4677-host-polish", "refs/pull/4701/merge"), none, "2026-12-01") === fourth &&
+        decide(prEnv("4677-host-polish", "refs/pull/4702/merge"), none, "2026-12-01") === null]);
+    const fifth = E[4] ?? {};
+    checks.push(["one-time allowance: the fifth entry is PR #4738 / issue #3281 on its exact branch, capped at 4,500 B, dated and frozen",
+      fifth.pr === 4738 && fifth.issue === 3281 &&
+        fifth.headRef === "3281-add-on-cart-and-fixes" &&
+        fifth.common === 4_500 && fifth.expiresAfter === "2026-12-17" &&
+        fifth.approvedBy === "Seth, 2026-12-03" &&
+        typeof fifth.reason === "string" && fifth.reason.length > 40 &&
+        Object.keys(fifth).sort().join(",") === "approvedBy,common,expiresAfter,headRef,issue,pr,reason" &&
+        Object.isFrozen(fifth) &&
+        decide(prEnv("3281-add-on-cart-and-fixes", "refs/pull/4738/merge"), none, "2026-12-03") === fifth &&
+        decide(prEnv("3281-add-on-cart-and-fixes", "refs/pull/4739/merge"), none, "2026-12-03") === null &&
+        decide(prEnv("3281-add-on-cart-and-fixes", "refs/pull/4738/merge"), none, "2026-12-18") === null &&
+        effectivePerPrAllowance(fifth, PR_DELTA_ALLOWANCE).common === PR_DELTA_ALLOWANCE.common]);
     checks.push(["one-time allowance: PR #4610 gets only its 3,000 B movement cap",
       decide(prEnv("3493-common-raw-ceiling", "refs/pull/4610/merge"), none, "2026-11-25") === third &&
         decide(prEnv("3493-common-raw-ceiling", "refs/pull/46100/merge"), none, "2026-11-25") === null &&

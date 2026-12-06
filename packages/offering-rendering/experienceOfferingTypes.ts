@@ -42,6 +42,13 @@ export interface ExperienceOfferingStop {
    * experiences). null/absent → no "about N min in" line.
    */
   startOffsetMinutes?: number | null;
+  /**
+   * issue #3281 3d — who sees this stop's street. Absent (an older payload or
+   * build) reads as "after_booking" when `address` is null, today's rule.
+   */
+  addressVisibility?: StopAddressVisibility | null;
+  /** issue #3281 3d — "Lekki, NG"; shown for a withheld stop. null → omitted. */
+  areaLine?: string | null;
   /** Per-stop coords; both finite → optional per-stop map. NULL when hidden. */
   lat: number | null;
   lng: number | null;
@@ -50,6 +57,7 @@ export interface ExperienceOfferingStop {
 }
 
 import type { RefundPolicyReadState } from "./offeringRefundPolicy";
+import type { StopAddressVisibility } from "./experienceStopAddress";
 
 /** issue #3281 R2 — sellable unit beside a price option. */
 export type ExperiencePriceBasis = "person" | "group" | "block";

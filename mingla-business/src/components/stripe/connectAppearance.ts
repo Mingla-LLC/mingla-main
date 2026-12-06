@@ -14,8 +14,12 @@
  */
 import { color, radius } from "../../constants/designSystem";
 
+// #4736 — single quotes ONLY. The native secure setup hands this object to a
+// web view that pastes its JSON into a JavaScript template literal, where an
+// escaped double quote loses its escape and the page's JSON.parse throws: the
+// screen stays blank (I-4736-CONNECT-INJECTION-SAFE). Equivalent CSS on web.
 export const CONNECT_FONT_FAMILY =
-  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
 const px = (n: number): string => `${n}px`;
 

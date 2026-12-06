@@ -306,7 +306,10 @@ DECLARE
     -- explicit NULL country_code; issue_4541_forms_blast_push.implementor.pg17 asserts the notice.
     'brand_form_blast_hold_if_closed',
     -- #4571 W3 host/creator watcher notice: Admin in-app plus a Host team-screen push, no SMS; writes an explicit NULL country_code. issue_4571_w3_crm_card_watchers_contacts.implementor.pg17 asserts the notice.
-    'crm_notify_watchers'
+    'crm_notify_watchers',
+    -- #3281 3e: the guest's "meeting point sent" row (in-app, push, email, SMS)
+    -- writes mingla_e164_country(contact); issue_3281_3e_meeting_point.implementor.happy.pg17 (S-1) asserts it.
+    'issue_3281_write_meeting_point'
   ];
   -- [TEST-MOD-APPROVED #2829] Sites and the current #3872 notification writers
   -- are in-app/push-only. Their owning suites prove delivery behavior; none of
@@ -326,7 +329,9 @@ DECLARE
     'issue_3872_local_application_notice',
     'issue_3872_local_month_notice',
     'gig_notification_tick',
-    'local_timer_tick'
+    'local_timer_tick',
+    -- #3281 3e: the host "send the meeting point" reminder (business.*, in-app and push only).
+    'issue_3281_enqueue_meeting_point_due'
   ];
   drain_derived text[] := ARRAY[
     'admin_request_source_refund_attention_recovery'
@@ -488,7 +493,10 @@ DECLARE
     -- explicit NULL country_code; issue_4541_forms_blast_push.implementor.pg17 asserts the notice.
     'brand_form_blast_hold_if_closed',
     -- #4571 W3 host/creator watcher notice: Admin in-app plus a Host team-screen push, no SMS; writes an explicit NULL country_code. issue_4571_w3_crm_card_watchers_contacts.implementor.pg17 asserts the notice.
-    'crm_notify_watchers'
+    'crm_notify_watchers',
+    -- #3281 3e: the guest's "meeting point sent" row (in-app, push, email, SMS)
+    -- writes mingla_e164_country(contact); issue_3281_3e_meeting_point.implementor.happy.pg17 (S-1) asserts it.
+    'issue_3281_write_meeting_point'
   ];
   v_missing text;
 BEGIN

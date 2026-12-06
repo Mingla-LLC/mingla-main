@@ -228,6 +228,8 @@ export const color = {
   textOnPhoto2: palette.w["86"],
   /** Selected labels. */
   textStrong: palette.white,
+  /** #4736 D1 — a label (and tick) on the paper-filled selected choice. */
+  textOnSelected: palette.graphite[975],
   /** Count inside a selected segment. */
   textSelectedMeta: palette.w["72"],
   textSelectedChipMeta: palette.w["75"],
@@ -417,6 +419,8 @@ export type MaterialRecipe = {
   readonly blur: MaterialBlur | null;
   readonly webBackdrop: string | null;
   readonly rim: MaterialRim;
+  /** #4736 D1 — only `selected` carries the single-choice recipe. */
+  readonly choice?: { readonly fill: string; readonly edge: string; readonly outline: string };
 };
 
 const chromeBlur = (intensity: number): MaterialBlur => ({ intensity, tint: "systemChromeMaterialDark" });
@@ -446,6 +450,20 @@ export const materials = {
     blur: null,
     webBackdrop: null,
     rim: { top: palette.w["10"], edge: palette.w["08"], edgeWidth: hairline },
+    /**
+     * #4736 D1 / D4 — the selected state of a single choice in a money flow
+     * (choice pills, country and bank rows, the terms tick): paper fill, ink
+     * label (`color.textOnSelected`) and a tick. Against an unselected choice
+     * (transparent with a `controlOutline` border) it reads 16.6:1, well over
+     * the 3:1 a state cue needs (WCAG 1.4.11). The grey recipe above stays for
+     * filters and every other selected surface until D4 rolls this further.
+     */
+    choice: {
+      fill: palette.white,
+      edge: palette.white,
+      /** Unselected choice outline: 3.27:1 against the sheet. */
+      outline: palette.graphite[600],
+    },
   },
   chrome: {
     glassFill: palette.chrome90,
@@ -989,6 +1007,9 @@ export const ariThread = {
   cardPad: 16,
   cardTitleFont: 15,
   cardTitleLine: 21,
+  // #4599 §5.6 shared card header: the icon well.
+  iconWell: 28,
+  iconWellRadius: 9,
   btnHeight: 44,
   // ORCH-1103 — Ari brand-proposal cover band height (one shared band, all states).
   coverBandH: 132,

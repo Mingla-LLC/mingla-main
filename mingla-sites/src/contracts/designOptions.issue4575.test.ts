@@ -54,7 +54,8 @@ describe("#4575 resolveDesignOptions (SC-4)", () => {
   it("gives nothing on a design that offers no options", () => {
     for (const key of Object.keys(DESIGNS) as DesignKey[]) {
       if (key === "grid") continue;
-      expect(DESIGNS[key].options).toBeUndefined();
+      // #4607 — Maison offers only its compact type: Grid's cover and photos still give nothing there.
+      if (key !== "maison") expect(DESIGNS[key].options).toBeUndefined();
       expect(resolveDesignOptions(DESIGNS[key], { cover: "full", photos: "colour" })).toBeNull();
     }
   });

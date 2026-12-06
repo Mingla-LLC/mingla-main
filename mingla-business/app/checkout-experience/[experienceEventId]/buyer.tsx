@@ -510,6 +510,9 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
           buyerContact: result.buyerContact,
           receipt: result.receipt,
           claim: result.claim,
+          // issue #3281 3d/3e — the booked view of the stops.
+          experienceStops: result.experienceStops,
+          experienceStopsUnavailable: result.experienceStopsUnavailable,
           attachedToAccount: result.attachedToAccount,
           boughtForSomeoneElse: result.boughtForSomeoneElse,
           tickets: result.tickets,
@@ -706,6 +709,7 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
                 dateStartIsos: experience.dates.map((d) => d.startAt),
                 whenMode: experience.whenMode,
                 recurrenceRule: experience.recurrenceRule,
+                timeZone: experience.timezone,
               }) ?? null
             }
             byline={query.data?.brand?.name ?? null}

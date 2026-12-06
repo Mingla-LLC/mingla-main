@@ -2,9 +2,8 @@
 // card that waits on a person.
 //
 // Issue #4255 (W3, D6): the "Message to send" block (CardDrafts) is gone.
-// People review agent drafts in their Claude or Codex chat; a draft for a
-// person is a subtask they own ("Send <who> the message"), and the full
-// drafts screen stays on the Drafts page.
+// #4794: agents show a message in the chat; the person sends it, and a send
+// card is a subtask they own ("Send <who> the message").
 //   * CardWording: a "Recently shipped" roadmap card shows the wording editor
 //     (owner and admins): publish it to hosts, or say it is not needed.
 // Spend and publish approvals are the card's own actions (WorkDetail).

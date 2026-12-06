@@ -989,6 +989,9 @@ END
 $t$;
 
 -- ── T3-10 (#3281): add-ons sent while RSVP add-ons are off ─────────────
+-- Since 20281228013281 the RSVP switch is on, so this case turns it off
+-- itself (rolled back with the suite) to prove the kill switch still refuses.
+UPDATE public.add_on_rollout SET rsvp_enabled = false WHERE id;
 INSERT INTO public.events(id, brand_id, created_by, title, slug, event_type, status, visibility, timezone, currency, published_at,
   rsvp_allow_plus_ones, rsvp_plus_ones_max)
 VALUES ('4522c300-0000-4000-8000-000000000023', '4522c300-0000-4000-8000-000000000011', '4522c300-0000-4000-8000-000000000001',

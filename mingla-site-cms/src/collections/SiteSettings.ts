@@ -187,8 +187,8 @@ export const SiteSettings: CollectionConfig = {
     },
     {
       /*
-       * #4575 — the design's own options (only Grid offers any): the
-       * full-screen cover and full-colour photos. Frozen into the published
+       * #4575 — the design's own options: Grid's full-screen cover and
+       * full-colour photos, #4607 Maison's compact type. Frozen into the published
        * artifact as `design.options` only when one changes the drawing
        * (resolveDesignOptions); ignored on a design that does not offer them.
        */
@@ -197,7 +197,7 @@ export const SiteSettings: CollectionConfig = {
       type: "group",
       admin: {
         condition: (data) => Boolean(designFor(data?.design)?.options?.length),
-        description: "Grid only. Full-screen photo: each page opens on a full-screen photo with a black menu bar.",
+        description: "Grid: full-screen photo opens each page on a full-screen photo with a black menu bar. Maison: compact type makes the display type smaller.",
       },
       validate: validateDesignOptionsField,
       fields: [
@@ -211,6 +211,8 @@ export const SiteSettings: CollectionConfig = {
             { value: "mono", label: "Black and white" },
           ],
         },
+        // #4607 — Maison's type size: Compact draws smaller display type (unset = Standard).
+        { name: "type", label: "Type size", type: "select", options: [{ value: "compact", label: "Compact" }] },
       ],
     },
     {

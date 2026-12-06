@@ -197,6 +197,9 @@ export interface TicketCheckoutFreeCompleted {
   buyerContact?: OrderResult["buyerContact"];
   receipt?: OrderResult["receipt"];
   claim?: OrderResult["claim"];
+  /** issue #3281 3d/3e — see OrderResult.experienceStops. */
+  experienceStops?: OrderResult["experienceStops"];
+  experienceStopsUnavailable?: OrderResult["experienceStopsUnavailable"];
   attachedToAccount?: OrderResult["attachedToAccount"];
   boughtForSomeoneElse?: OrderResult["boughtForSomeoneElse"];
   tickets: OrderResult["tickets"];

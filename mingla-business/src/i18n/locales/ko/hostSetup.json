@@ -36,6 +36,7 @@
       "change": "변경",
       "terms": "Mingla 주최자 약관에 동의합니다",
       "readTerms": "약관 읽기",
+      "termsAccepted": "주최자 약관에 동의했습니다",
       "termsHint": "계속하려면 주최자 약관에 체크하세요.",
       "stripeBody": "다음 화면에서 신분증과 은행 정보를 추가해요. 미리 준비하세요.",
       "stripeCta": "보안 설정으로 계속",
@@ -56,6 +57,7 @@
       "ngDone": "은행이 연결되었어요. 이제 판매할 수 있어요.",
       "ngReadyNoBank": "이제 판매할 수 있어요. 대금을 받으려면 정산에서 은행을 추가하세요.",
       "done": "모두 준비되었어요.",
+      "noBankTitle": "정산을 받으려면 은행 계좌를 추가하세요.",
       "refreshErrorTitle": "지금은 확인할 수 없어요.",
       "refreshErrorBody": "결과를 알려 드릴게요.",
       "retry": "다시 시도",
@@ -148,7 +150,8 @@
       "name": "브랜드 이름을 정하세요",
       "country": "은행 국가",
       "pay": "대금 받기",
-      "done": "모두 준비됨"
+      "done": "모두 준비됨",
+      "doneNoBank": "판매 준비 완료"
     },
     "offerings": {
       "event": "이벤트",
@@ -176,7 +179,10 @@
       "previewErrorTitle": "세부 정보를 불러오지 못했어요",
       "previewErrorBody": "계속할 수 있지만 숫자는 표시되지 않아요.",
       "bankPayouts": "은행 지급",
-      "bankPayoutsSwitchedOff": "중지돼요"
+      "bankPayoutsSwitchedOff": "중지돼요",
+      "paymentCloseTitle": "이 브랜드의 결제 계정도 영구적으로 닫힙니다.",
+      "paymentCloseBody": "지급이 중단되며 나중에 계정을 다시 열 수 없습니다. 아직 지급되지 않은 돈은 먼저 은행 계좌로 들어와야 합니다. 다시 판매하려면 지급을 처음부터 설정해야 합니다.",
+      "authNotReady": "로그인 상태를 확인하지 못했습니다. 아무것도 삭제되지 않았습니다. 다시 시도해 주세요."
     },
     "onboard": {
       "title": "은행 연결하기",
@@ -192,7 +198,127 @@
     },
     "stepper": {
       "saved": "저장됨",
+      "noBank": "아직 은행 계좌 없음",
       "steps": "단계"
+    },
+    "secureSetup": {
+      "failedTitle": "보안 설정을 열 수 없어요",
+      "failedBody": "연결을 확인하고 다시 시도해 주세요. 입력한 내용은 사라지지 않아요.",
+      "failedBodyRepeat": "아직 열리지 않아요. 지원팀에 문의하시면 마무리를 도와드릴게요. 입력한 내용은 사라지지 않아요.",
+      "tryAgain": "다시 시도",
+      "retrying": "다시 시도하는 중…",
+      "tryAgainA11y": "보안 설정 다시 열기",
+      "contactSupport": "지원팀에 문의",
+      "contactSupportA11y": "Mingla 지원팀에 이메일 보내기",
+      "pausedTitle": "은행 설정이 일시 중지되었어요",
+      "pausedBody": "나중에 다시 시도해 주세요. 입력한 내용은 사라지지 않고, 이벤트 판매는 계속돼요.",
+      "backToPayments": "결제로 돌아가기",
+      "announceFailed": "보안 설정이 열리지 않았어요. 다시 시도하거나 지원팀에 문의해 주세요.",
+      "announcePaused": "은행 설정이 일시 중지되었어요. 나중에 다시 시도해 주세요.",
+      "copyLink": "링크 복사",
+      "copyLinkA11y": "Mingla Host 웹 주소 복사",
+      "linkCopied": "링크를 복사했어요",
+      "computer": {
+        "bank": {
+          "title": "컴퓨터에서 은행을 추가하세요",
+          "body": "앱에서는 아직 은행을 추가할 수 없어요. 컴퓨터에서 로그인해 추가하세요. 그동안 이벤트 판매는 계속돼요."
+        },
+        "manage": {
+          "title": "컴퓨터에서 지급을 관리하세요",
+          "body": "앱에서는 아직 지급 정보를 바꿀 수 없어요. 컴퓨터에서 로그인해 바꾸세요. 그동안 이벤트 판매는 계속돼요."
+        },
+        "tax": {
+          "title": "컴퓨터에서 세금 정보를 추가하세요",
+          "body": "앱에서는 아직 세금 정보를 추가할 수 없어요. 컴퓨터에서 로그인해 추가하세요. 그동안 이벤트 판매는 계속돼요."
+        },
+        "partner": {
+          "title": "컴퓨터에서 파트너 지급을 관리하세요",
+          "body": "앱에서는 아직 파트너 지급 정보를 바꿀 수 없어요. 컴퓨터에서 로그인해 바꾸세요."
+        }
+      },
+      "close": "닫기",
+      "payoutsTitle": {
+        "bank": "은행 추가",
+        "manage": "지급 계좌",
+        "partner": "파트너 지급"
+      }
+    },
+    "countryChange": {
+      "change": "변경",
+      "changeA11y": "은행 국가 변경, 현재 {{country}}",
+      "sheetTitle": "은행 국가를 바꿀까요?",
+      "now": "현재",
+      "new": "새 국가",
+      "bulletClose": "완료되지 않은 {{from}} 설정을 닫아요. 제출된 내용이 없으니 잃는 것은 없어요.",
+      "bulletNext": "다음으로 {{to}}의 은행을 추가해요.",
+      "bulletCurrency": "새 가격과 지급은 {{currency}}를 써요.",
+      "confirm": "{{to}}(으)로 전환",
+      "confirmA11y": "은행 국가를 {{to}}(으)로 전환",
+      "keep": "{{from}} 유지",
+      "busy": "전환 중…",
+      "refused": "정보가 이미 제출되어 은행 국가가 확정되었어요. 바꾸려면 지원팀에 문의하세요.",
+      "offline": "국가를 바꾸지 못했어요. 연결을 확인하고 다시 시도해 주세요.",
+      "close": "닫기",
+      "done": "은행 국가를 {{to}}(으)로 바꿨어요",
+      "locked": "정보가 제출되어 은행 국가가 확정되었어요. 바꾸려면 지원팀에 문의하세요.",
+      "lockedA11y": "은행 국가 {{country}}, {{currency}}, 잠김",
+      "announceSwitching": "은행 국가를 전환하는 중이에요.",
+      "forbidden": "브랜드 소유자만 은행 국가를 바꿀 수 있어요."
+    },
+    "getPaid": {
+      "titleBrand": "{{brand}} 정산 받기",
+      "intro": "약 5분 걸립니다. 다음을 준비하세요:",
+      "needId": "사진이 있는 신분증",
+      "needIdBody": "여권 또는 운전면허증",
+      "needIdBodyNg": "나중에 필요할 때만",
+      "needBank": "은행 정보",
+      "needBankNg": "은행 이름과 10자리 계좌번호",
+      "needBankGb": "소트 코드와 계좌번호",
+      "needBankUs": "라우팅 번호와 계좌번호",
+      "needBankOther": "은행 계좌번호",
+      "needTime": "약 5분",
+      "needTimeBody": "중간에 멈췄다가 다시 이어서 할 수 있어요. 진행하면서 저장돼요.",
+      "countryLabel": "정산 국가",
+      "paidIn": "{{currency}}로 정산",
+      "noCountry": "아직 선택 안 함",
+      "choose": "선택",
+      "lockOpen": "은행을 추가하기 전까지 바꿀 수 있어요. 그 후에는 고정돼요.",
+      "lockLocked": "은행이 연결되어 잠겼습니다. 다른 국가에서 정산받으려면 고객지원에 문의하세요.",
+      "contactSupport": "고객지원 문의",
+      "useCountry": "{{country}} 사용",
+      "pickCountry": "계속하려면 국가를 선택하세요",
+      "notNow": "나중에",
+      "termsTitle": "주최자 약관",
+      "termsBody": "요약: 이벤트는 직접 운영하고, 게스트는 Mingla로 결제하며, Mingla는 고정 4.5%를 받고 카드 수수료를 부담하며, 환불은 회원님의 정책을 따릅니다.",
+      "agreeContinue": "동의하고 계속",
+      "saveError": "저장하지 못했어요. 연결을 확인하고 다시 시도하세요.",
+      "bankTitleNg": "나이지리아 은행",
+      "bankTitleChange": "은행 변경",
+      "bankBodyNg": "정산은 NGN으로 이루어집니다. 국가는 나이지리아로 유지돼요.",
+      "successTitle": "정산 받을 준비가 됐어요",
+      "successBody": "판매 금액은 판매 후 약 하루 뒤 이 계좌로 들어옵니다.",
+      "reviewTitle": "정보를 확인하고 있어요",
+      "reviewBody": "보통 몇 분, 때로는 하루가 걸려요. 계속 판매하세요. 정산이 켜지면 알려 드릴게요.",
+      "done": "완료",
+      "ownerTitle": "은행은 브랜드 소유자만 추가할 수 있어요",
+      "ownerBody": "정산은 소유자의 은행으로 가므로 {{owner}} 님이 설정합니다. 판매는 계속되고, 은행이 추가될 때까지 돈은 안전하게 보관돼요.",
+      "loading": "정산 정보를 불러오는 중…",
+      "loadError": "정산 정보를 불러오지 못했어요. 연결을 확인하고 다시 시도하세요.",
+      "close": "닫기",
+      "titlePlain": "대금 받기",
+      "change": "변경",
+      "countryTitle": "어디에서 대금을 받으시겠어요?",
+      "countryBody": "은행 계좌가 있는 국가를 선택하세요. 가격과 정산은 해당 국가의 통화를 사용해요.",
+      "continue": "계속",
+      "back": "뒤로",
+      "termsRow": "Mingla 주최자 약관에 동의합니다",
+      "termsAccepted": "주최자 약관에 동의했습니다",
+      "readTerms": "약관 읽기",
+      "termsHint": "계속하려면 주최자 약관에 체크하세요.",
+      "secureBody": "다음 화면에서 신분증과 은행 정보를 추가해요. 미리 준비하세요.",
+      "secureCta": "보안 설정으로 계속",
+      "retry": "다시 시도",
+      "ownerFallback": "소유자"
     }
   },
   "doorMode": {

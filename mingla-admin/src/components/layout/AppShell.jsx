@@ -4,7 +4,6 @@ import { Header } from "./Header";
 import { HEADER_PAGE_ITEMS, NAV_ITEMS } from "../../lib/constants";
 import { useAuth } from "../../context/AuthContext";
 import { pageTitle } from "../../lib/access";
-import { DraftCountProvider, useDraftCounts } from "../../hooks/useDraftCounts";
 import { AlertCard } from "../ui/Card";
 import { tabCeiling } from "../../lib/requestCeiling";
 
@@ -43,7 +42,6 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
   const { access } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const draftCounts = useDraftCounts({ enabled: !!access?.areas?.includes("crm") });
 
   const handleToggleCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
@@ -62,7 +60,6 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
   const currentTitle = pageTitle(activeTab, access, [...NAV_ITEMS, ...HEADER_PAGE_ITEMS]);
 
   return (
-    <DraftCountProvider value={draftCounts}>
     <div className="flex h-screen overflow-hidden bg-[var(--color-background-secondary)]">
       <Sidebar
         activeTab={activeTab}
@@ -90,6 +87,5 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
         </main>
       </div>
     </div>
-    </DraftCountProvider>
   );
 }

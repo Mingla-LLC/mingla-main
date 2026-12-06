@@ -64,8 +64,13 @@ import {
   prefillDraftFromPoolMatch,
 } from "../../src/utils/prefillDraftFromPoolMatch";
 import { slugifyBrandSlug } from "../../src/utils/brandSlugify";
+import {
+  hoursAfterTypeChange,
+  stayStartingHoursForPrefill,
+} from "../../src/utils/stayDefaultHours";
 import type { PoolMatch } from "../../src/types/poolMatch";
 import type { VenueCategory } from "../../src/types/brand";
+import { HELP_SUPPORT_NEW_CONVERSATION_ROUTE } from "../../src/constants/supportHostFacing"; // #4734 SC-19: a host's "Message support" starts a Mingla Support conversation.
 
 type Phase = "gate" | "category" | "wizard" | "success";
 
@@ -304,7 +309,8 @@ export default function VenueCreateRoute(): React.ReactElement {
           match,
           detail,
         );
-        patch(prefill);
+        // #4691 — a confident hotel with no directory hours starts all day.
+        patch({ ...prefill, hours: stayStartingHoursForPrefill(prefill) });
         setPhase("wizard");
       } catch (e) {
         if (e instanceof PlaceNotAvailableError) {
@@ -327,7 +333,8 @@ export default function VenueCreateRoute(): React.ReactElement {
     (match: PoolMatch): void => {
       const { photoUris: _legacy, ...prefill } =
         prefillDraftFromPoolMatch(match);
-      patch(prefill);
+      // #4691 — a confident hotel with no directory hours starts all day.
+      patch({ ...prefill, hours: stayStartingHoursForPrefill(prefill) });
       setPoolNote(null);
       setPhase("wizard");
     },
@@ -335,7 +342,7 @@ export default function VenueCreateRoute(): React.ReactElement {
   );
 
   const handleMessageSupport = useCallback((): void => {
-    router.push("/support/inbox" as never);
+    router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never);
   }, [router]);
 
   const handleGateContinue = useCallback((): void => {
@@ -612,7 +619,17 @@ export default function VenueCreateRoute(): React.ReactElement {
             <Text style={styles.h1}>What kind of place is it?</Text>
             <VenueCategoryPicker
               value={venueCategory}
-              onChange={(v: VenueCategory) => patch({ venueCategory: v })}
+              onChange={(v: VenueCategory) => {
+                // #4691 — a hotel starts open every day, all day; hours the
+                // host already changed are kept.
+                const hours = hoursAfterTypeChange(
+                  useDraftVenueStore.getState().hours,
+                  v,
+                );
+                patch(
+                  hours === null ? { venueCategory: v } : { venueCategory: v, hours },
+                );
+              }}
               // #4420 (round-3 item 11, decision 11-14) — Add a venue always
               // lists Stay. The server-owned STAY_VENUE_AUTHORING switch still
               // decides whether it can be picked (and the server refuses a

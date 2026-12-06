@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-ADDON-EDITOR-FLAG-DARK | issue #3281 | With EXPO_PUBLIC_FF_EXTRAS_ENABLED off (its default), no offering editor renders the Add-ons card or loads the editor; with it on, only a saved offering shows the card, and the editor opens on the first tap.
+// MINGLA-INVARIANT: I-ADDON-EDITOR-FLAG-DARK | issue #3281 | With EXPO_PUBLIC_FF_EXTRAS_ENABLED set to false (it defaults on), no offering editor renders the Add-ons card or loads the editor; with it on, only a saved offering shows the card, and the editor opens on the first tap.
 /**
  * issue #3281 S3 — the Add-ons card on every offering editor.
  *
@@ -54,10 +54,10 @@ const render = (eventId: string | null): Tree => {
 };
 
 describe("the Add-ons card", () => {
-  test("the flag is off by default (featureFlags.ts is unchanged)", () => {
+  test("the flag is on by default (#3281 switch-on)", () => {
     const actual = jest.requireActual<{ featureFlags: Record<string, boolean> }>("../../../config/featureFlags");
     expect(featureFlags).toBeDefined();
-    expect(actual.featureFlags.extras).toBe(false);
+    expect(actual.featureFlags.extras).toBe(true);
   });
 
   test("flag off: renders nothing, even for a saved offering", () => {

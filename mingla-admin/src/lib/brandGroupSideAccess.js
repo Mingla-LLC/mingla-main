@@ -1,4 +1,4 @@
-const HOSTS_KINDS = new Set(["card", "host", "creator", "content", "event", "expected", "drafts", "calendar"]);
+const HOSTS_KINDS = new Set(["card", "host", "creator", "content", "event", "expected", "calendar"]);
 
 /** Whether this teammate may open a side panel of this kind. */
 export function sideAllowed(side, { canHosts, canBrands }) {

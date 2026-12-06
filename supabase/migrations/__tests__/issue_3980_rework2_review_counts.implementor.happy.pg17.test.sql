@@ -1,12 +1,10 @@
 -- Issue #3980 rework 2 -- implementor happy path, on the fully replayed PG17
 -- schema:
---   R2-REVIEW  To review counts exactly what its tabs list. Spend or publish
---              lists cards waiting for a person to spend, publish or other;
---              a card waiting to send a message is listed on Messages as
---              "Draft needed" until a waiting draft exists for it (for a host
---              or creator linked to the card, or named in its proof), and is
---              then not counted a second time. ops_my_counts reads the same
---              list, for owners, watchers and admins alike.
+--   R2-REVIEW  To review counts exactly what it lists. Spend or publish
+--              lists cards waiting for a person to spend, publish or other.
+--              [TEST-MOD #4794] the "Draft needed" list is retired (B-1).
+--              ops_my_counts reads the same list, for owners, watchers and
+--              admins alike.
 --   R2-NAMES   an agent naming an owner who is not on the team is told each
 --              teammate as "Name <email>", so two people with one name differ
 --   R2-LOG     an agent taking someone off a card is logged as
@@ -328,48 +326,24 @@ begin
   r := pg_temp.tw_review('growth');
   perform pg_temp.tw_check('R2-REVIEW', 'Spend or publish lists the spend card and the publish card Gia watches',
     pg_temp.tw_titles(r, 'cards'), 'V3980 B spend on ads,V3980 D publish the night');
-  perform pg_temp.tw_check('R2-REVIEW', 'Messages lists both send cards as Draft needed, not Hal''s',
-    pg_temp.tw_titles(r, 'draft_needed'), 'V3980 A send to the lounge,V3980 C send a reminder');
-  perform pg_temp.tw_check('R2-REVIEW', 'the list says how many need a draft', r->'counts'->>'draft_needed', '2');
+  -- [TEST-MOD #4794] choice B-1: the Draft needed list and its count are
+  -- retired with team drafts. Send cards stay on their person's board.
+  perform pg_temp.tw_check('R2-REVIEW', 'no Draft needed list and no count of it',
+    ((r ? 'draft_needed') or (r->'counts' ? 'draft_needed'))::text, 'false');
   m := pg_temp.tw_counts('growth');
   perform pg_temp.tw_check('R2-REVIEW', 'Spend or publish counts only spend, publish and other, watched cards included',
     m->>'needs_person_mine', '2');
-  perform pg_temp.tw_check('R2-REVIEW', 'the badge counts what each tab lists',
-    (m->>'needs_person_mine') || '/' || (m->>'draft_needed_mine'), '2/2');
-
-  -- The agent writes the message for A: the draft now waits, A is not counted again.
-  v_draft := pg_temp.tw_waiting_draft('gia.v3980@test.local', v_host, 'v3980-draft-a1');
-  r := pg_temp.tw_review('growth');
-  perform pg_temp.tw_check('R2-REVIEW', 'once its draft waits, A leaves Draft needed',
-    pg_temp.tw_titles(r, 'draft_needed'), 'V3980 C send a reminder');
-  m := pg_temp.tw_counts('growth');
-  perform pg_temp.tw_check('R2-REVIEW', 'the draft and the remaining cards are each counted once',
-    (pg_temp.tw_j(pg_temp.tw_person('growth', 'select public.team_draft_counts()::text'))->>'waiting') || '+' || (m->>'draft_needed_mine') || '+' || (m->>'needs_person_mine'), '1+1+2');
-
-  -- A draft named in C's proof also counts as its draft.
-  v_draft := pg_temp.tw_waiting_draft('hal.v3980@test.local', v_host2, 'v3980-draft-c1');
-  update public.ops_work_cards set proof = jsonb_build_array(jsonb_build_object('kind', 'draft', 'id', v_draft, 'text', 'The reminder draft')) where id = v_c::uuid;
-  perform pg_temp.tw_check('R2-REVIEW', 'a draft named in the proof clears Draft needed',
-    pg_temp.tw_titles(pg_temp.tw_review('growth'), 'draft_needed'), '');
-  -- A sent or discarded draft is not a waiting draft.
-  update public.team_drafts set state = 'discarded', discarded_at = now(), discarded_by = 'hal.v3980@test.local' where id = v_draft;
-  perform pg_temp.tw_check('R2-REVIEW', 'a discarded draft puts the card back under Draft needed',
-    pg_temp.tw_titles(pg_temp.tw_review('growth'), 'draft_needed'), 'V3980 C send a reminder');
-
-  -- Hal (owner of D and E) and the admin see their own lists; the count is
-  -- always the list.
-  perform pg_temp.tw_check('R2-REVIEW', 'Hal: D to publish, E needs a draft',
-    pg_temp.tw_titles(pg_temp.tw_review('growth2'), 'cards') || '|' || pg_temp.tw_titles(pg_temp.tw_review('growth2'), 'draft_needed'),
-    'V3980 D publish the night|V3980 E send for Hal');
+  perform pg_temp.tw_check('R2-REVIEW', 'the badge has no Draft needed count',
+    (m ? 'draft_needed_mine')::text, 'false');
+  perform pg_temp.tw_check('R2-REVIEW', 'Hal: D to publish',
+    pg_temp.tw_titles(pg_temp.tw_review('growth2'), 'cards'), 'V3980 D publish the night');
   foreach w in array array['owner', 'admin', 'growth', 'growth2', 'partner'] loop
     r := pg_temp.tw_review(w); m := pg_temp.tw_counts(w);
-    perform pg_temp.tw_check('R2-REVIEW', 'for ' || w || ' the counts equal the lists',
-      (m->>'needs_person_mine') || '/' || (m->>'draft_needed_mine'),
-      jsonb_array_length(r->'cards')::text || '/' || jsonb_array_length(r->'draft_needed')::text);
+    perform pg_temp.tw_check('R2-REVIEW', 'for ' || w || ' the count equals the list',
+      m->>'needs_person_mine', jsonb_array_length(r->'cards')::text);
   end loop;
-  perform pg_temp.tw_check('R2-REVIEW', 'the admin sees every waiting card in this suite',
-    pg_temp.tw_titles(pg_temp.tw_review('admin'), 'cards') || '|' || pg_temp.tw_titles(pg_temp.tw_review('admin'), 'draft_needed'),
-    'V3980 B spend on ads,V3980 D publish the night|V3980 C send a reminder,V3980 E send for Hal');
+  perform pg_temp.tw_check('R2-REVIEW', 'the admin sees every waiting spend or publish card in this suite',
+    pg_temp.tw_titles(pg_temp.tw_review('admin'), 'cards'), 'V3980 B spend on ads,V3980 D publish the night');
 end;
 $review$;
 
@@ -430,7 +404,8 @@ select count(*) as tw_total, count(*) filter (where not ok) as tw_failed,
   from tw_results \gset
 rollback;
 
-select (:tw_total < 23 or :tw_failed > 0) as tw_bad \gset
+-- [TEST-MOD #4794] the Draft needed checks retired with B-1: at least 20 checks.
+select (:tw_total < 20 or :tw_failed > 0) as tw_bad \gset
 \if :tw_bad
   \echo 'ISSUE-3980 REWORK2 REVIEW/NAMES/LOG FAILED:' :tw_failed 'of' :tw_total
   \echo :tw_failures

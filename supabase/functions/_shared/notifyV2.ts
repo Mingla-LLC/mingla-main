@@ -188,6 +188,8 @@ const CONSUMER_PROVIDER_SAFE_KEYS: Readonly<Record<string, readonly string[]>> =
     // #4490 spec 08 O5 (T16): a guest's line sold out after they paid.
     buyer_venue_order_sold_out: ["venue_order_id", "venue_id"],
     buyer_ticket_sent: ["ticket_id", "event_id"],
+    // #3281 3e: the host's meeting point words never leave Mingla in a push.
+    buyer_meeting_point_sent: ["order_id", "event_id"],
     rsvp_acknowledgement: ["rsvp_id", "event_id", "guest_id"],
     rsvp_pass: ["rsvp_id", "event_id", "guest_id"],
     rsvp_event_updated: ["rsvp_id", "event_id", "guest_id"],
@@ -239,6 +241,25 @@ const CONSUMER_PROVIDER_SAFE_KEYS: Readonly<Record<string, readonly string[]>> =
     brand_offering_invite: ["brand_slug", "event_slug", "reason"],
     brand_campaign_push: ["brand_slug", "event_slug", "reason", "campaign_id"],
   };
+
+// #3281 3e — payload fields that only the email may carry. The host's own words
+// for a booking (the meeting point) go in the email; the inbox row, the push and
+// the text name the booking and link to it, never the words themselves.
+const EMAIL_ONLY_PAYLOAD_KEYS: Readonly<Record<string, readonly string[]>> = {
+  buyer_meeting_point_sent: ["meeting_point"],
+};
+
+/** The payload an inbox (in-app) row may store for this category. */
+export function inboxSafePayload(
+  category: string,
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  const drop = EMAIL_ONLY_PAYLOAD_KEYS[category];
+  if (!drop) return payload;
+  return Object.fromEntries(
+    Object.entries(payload).filter(([key]) => !drop.includes(key)),
+  );
+}
 
 // #3392 — the email body and button for a send that carries `email_cta`.
 function emailContent(
@@ -620,7 +641,7 @@ export async function dispatchV2(
     input.payload,
   );
   const inboxData = {
-    ...input.payload,
+    ...inboxSafePayload(input.category_key, input.payload),
     category_key: input.category_key,
     ...(input.deep_link ? { deepLink: input.deep_link } : {}),
   };

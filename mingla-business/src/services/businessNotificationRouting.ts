@@ -68,6 +68,27 @@ export interface BusinessPushData {
 /** An expo-router push target (path string) — never a raw deep-link. */
 export type BusinessNavTarget = string;
 
+/**
+ * #4734 SC-11/SC-12: support pushes whose audience is the support STAFF (a new
+ * request, a host's reply). They open the thread in staff view. Every other
+ * support type goes to the host, who reads the thread as the requester, even
+ * when the person tapping is staff (their own request). The server already
+ * picks the audience by type, and the type is in every push and every
+ * notifications row, so this needs no staff check on the route.
+ *
+ * Kept terse on purpose: this file is in the eager web bundle (#4734 gap 1).
+ */
+const STAFF_SUPPORT = /^business\.support_(new_ticket|ticket_reply)$/;
+// #4734: the thread opens in the view the push TYPE names; a `mode` carried in
+// the deep link itself is ignored, and an id that is not a UUID never becomes a
+// path (the support home opens instead).
+const supportThreadTarget = (ticketId: string | undefined, type: string): BusinessNavTarget => {
+  const staff = STAFF_SUPPORT.test(type);
+  return UUID_RE.test(ticketId as string)
+    ? `/support/${ticketId}${staff ? "?mode=staff" : ""}`
+    : staff ? "/team?tab=support" : "/messages";
+};
+
 /** Resolve the current brand id for id-less targets (e.g. `payments`). */
 function currentBrandId(): string | null {
   try {
@@ -76,6 +97,10 @@ function currentBrandId(): string | null {
     return null;
   }
 }
+
+/** #3281 3e: "/orders/{id}" for a real order id, "/orders" for the list, else "". */
+const orderPath = (sub: unknown, orderId: unknown): string =>
+  sub !== "orders" ? "" : UUID_RE.test(String(orderId)) ? `/orders/${orderId}` : "/orders";
 
 /** Fallback when payments has no brand context: the account tab. */
 const ACCOUNT_FALLBACK = "/(tabs)/account";
@@ -141,7 +166,8 @@ export function parseBusinessDeepLink(
   switch (head) {
     case "event": {
       const eventId = rest[0];
-      return eventId ? `/event/${eventId}` : null;
+      // #3281 3e: event/{id}/orders/{orderId} (business.meeting_point_due) opens that order.
+      return eventId ? `/event/${eventId}${orderPath(rest[1], rest[2])}` : null;
     }
     case "payments": {
       const brandId = currentBrandId();
@@ -280,7 +306,11 @@ export function resolveBusinessNavTarget(
   // 1) Prefer the explicit deep link when present + parseable.
   if (typeof data.deepLink === "string" && data.deepLink.length > 0) {
     const parsed = parseBusinessDeepLink(data.deepLink);
-    if (parsed) return parsed;
+    if (parsed) {
+      // #4734: a staff-audience support push opens the thread in staff view.
+      const support = /^\/support\/([^/?#]+)(?:[?#].*)?$/.exec(parsed);
+      return support ? supportThreadTarget(support[1], type) : parsed;
+    }
   }
 
   // 2) Type fallback.
@@ -325,6 +355,14 @@ export function resolveBusinessNavTarget(
     case "business.cancel_refunds_released":
     case "business.new_review":
       return eventId ? `/event/${eventId}` : ACCOUNT_FALLBACK;
+
+    // #3281 3e: the meeting point reminder opens the order (or the orders list).
+    case "business.meeting_point_due": {
+      const id = data.eventId ?? data.event_id;
+      return typeof id === "string" && UUID_RE.test(id)
+        ? `/event/${id}${orderPath("orders", data.orderId ?? data.order_id)}`
+        : ACCOUNT_FALLBACK;
+    }
 
     case "business.dispute_opened":
     case "business.dispute_action_needed":
@@ -378,10 +416,12 @@ export function resolveBusinessNavTarget(
     case "business.support_new_ticket":
     // #4382: status changes and the Product "it's live" message open the thread too.
     case "business.support_status_changed":
-    case "business.support_product_update": {
-      const ticketId = (data.ticketId ?? data.ticket_id ?? data.relatedId) as
-        string | undefined;
-      return ticketId ? `/support/${ticketId}` : ACCOUNT_FALLBACK;
+    case "business.support_product_update":
+    // #4734: a host's reply to staff has no other way to reach its thread
+    // (it used to fall to Account without its deep link).
+    case "business.support_ticket_reply": {
+      // #4734 SC-15: no (or a malformed) ticket id: the support home (Support tab / Messages).
+      return supportThreadTarget((data.ticketId ?? data.ticket_id ?? data.relatedId) as string | undefined, type);
     }
     case "business.brand_enquiry_new":
     case "business.brand_enquiry_message":

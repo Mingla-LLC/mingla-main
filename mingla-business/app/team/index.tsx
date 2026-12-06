@@ -13,9 +13,17 @@ import { color } from "../../src/constants/designSystem";
  * the team screens), so none of team chat joins the bundle every Host app
  * screen loads, and nothing it shares with Brand groups is hoisted there. A host who is not staff sees "This space is for the Mingla
  * team" there.
+ *
+ * #4734: a team chat draws with the Host chat kit, which loads here with the
+ * screen (never imported statically) and is handed to the team screens
+ * (teamChatKit.ts), so it stays out of the boot bundle and `__common`.
  */
 const LazyTeamScreen = createRetryableLazyErrorBoundary<Record<string, never>>(
-  async () => ({ default: (await import("../messages/[conversationId]")).TeamScreen }),
+  async () => {
+    const [module, kit] = await Promise.all([import("../messages/[conversationId]"), import("../../src/components/hostChat/kit")]);
+    module.installTeamChatKit(kit);
+    return { default: module.TeamScreen };
+  },
   { loadingLabel: "Loading Mingla team", style: { flex: 1 } },
 );
 

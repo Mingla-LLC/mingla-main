@@ -209,6 +209,16 @@ export interface PublicMenuGroup {
   items: PublicMenuItem[];
 }
 
+/** #4737 — the brand page tabs (About is first and the default). */
+export type PublicBrandTab =
+  | "about"
+  | "reservations"
+  | "upcoming"
+  | "past"
+  | "events"
+  | "trips"
+  | "experiences";
+
 export interface PublicBrandCallbacks {
   onClose: () => void;
   onShare: () => void;
@@ -234,6 +244,16 @@ export interface PublicBrandCallbacks {
    * enquiries; renders the desktop side panel's Message button beside Share.
    */
   onMessage?: () => void;
+  /**
+   * #4737 — a tap on one of the brand's own links (About tab). `position` is
+   * 1-based. Native: the host opens the url. Web: the row is an anchor that
+   * opens a new tab itself, so the host only records the tap. ABSENT ⇒ native
+   * falls back to onOpenExternal(url); web lets the anchor open it.
+   */
+  onOpenCustomLink?: (
+    link: { label: string; url: string },
+    position: number,
+  ) => void;
 }
 
 export interface PublicBrandPageProps {
@@ -284,4 +304,9 @@ export interface PublicBrandPageProps {
    */
   foot?: import("./PublicVenueTabs").BrandRenderingReactNode;
   callbacks: PublicBrandCallbacks;
+  /**
+   * #4737 — seeds the first selected tab (the hook for a future deep link such
+   * as ?tab=). Ignored when that tab is not visible. Absent ⇒ About.
+   */
+  initialTab?: PublicBrandTab;
 }

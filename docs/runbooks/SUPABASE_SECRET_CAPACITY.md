@@ -29,20 +29,20 @@ response into GitHub, chat, logs, artifacts, or this file.
 - Review names monthly. Escalate an expired, unexpected, missing, duplicate, or consumerless
   name immediately regardless of the count.
 
-The pull-request audit validates the exact 90-name target manifest offline. The scheduled/manual
+The pull-request audit validates the exact 91-name target manifest offline. The scheduled/manual
 workflow uses the dedicated least-privilege `SUPABASE_SECRET_AUDIT_ACCESS_TOKEN` only at live
 runtime and emits sorted names/reasons/counts, never raw CLI output. If that separately
 authorized credential is missing, the scheduled/manual workflow emits an error and fails; a
 green skipped live audit is forbidden.
 
 `supabase/secrets.manifest.json` is in `enforced` / `complete` mode. The live audit accepts only
-the exact 90-name manifest set and applies the 99-name ceiling. Slot 88 is the issue #2830 Sites
+the exact 91-name manifest set and applies the 99-name ceiling. Slot 88 is the issue #2830 Sites
 envelope; its live value remains separately gated. Its dated capacity exception expired
 2026-11-28 and #1643 retired the exception mechanism, so the `exceptions` list stays empty and
 the envelope carries no expiry beyond its 30-day review. Slot 89 is
 `SPRINT_ROLLOVER_TOKEN` (#3980, see below). Slot 90 is `STRIPE_RAK_PAYOUT_RELEASE_LIVE` (#3645, see below). Slot 91 is
 `GOOGLE_SEEDING_API_KEY` (#4276, see below). #4334 unset the retired map-vendor token (see
-below), so the declared set is 90, with nine slots left under the 99-name ceiling. The historical `transition` /
+below), so the declared set was 90. #4599 added `ARI_MODEL_KEYS` (see below), so the declared set is 91, with eight slots left under the 99-name ceiling. The historical `transition` /
 `pre_rollout` mode remains test-covered solely to prove the original #1203 consolidation math; it
 is not an authorized production state.
 
@@ -112,6 +112,13 @@ removed and the live secret is unset straight after the recording pull request m
 ceilings do not move. The declared set is now exactly 90, the #2241 migration band stays empty,
 and the readiness gate refuses any undeclared live name, so the unfilled slot 91 admits nothing
 without a new approved manifest row. The #2830 exception is unchanged.
+
+### #4599: `ARI_MODEL_KEYS` joins the manifest (91 names)
+
+#4599: count 91 approved by Seth. `ARI_MODEL_KEYS` is one `credential_bundle` secret (fields
+`anthropic`, `openai`, `amazon_bedrock`) read only by `supabase/functions/_shared/ariProviderCommon.ts`.
+The 99-name ceiling does not move. The declared set is now exactly 91, the #2241 migration band
+stays empty, and the readiness gate refuses any undeclared live name.
 
 ## Ownership and secure re-entry
 
@@ -231,7 +238,7 @@ an AD reader, `--delivery-input <0600-path>` for the checkout delivery reader, a
 the explicit `--function`, `--project-ref`, and `--merged-commit` arguments. Before its first
 apply or deploy, that route requires value-blind live-name parity: every one of the 90 declared
 names must be live and no extra name is tolerated. Any other live name fails `unexpected:`; any
-absent declared name fails `missing:`. Normal and remediation modes both require exact 90-name
+absent declared name fails `missing:`. Normal and remediation modes both require exact 91-name
 parity; the migration band is empty.
 It then applies the complete object, creates and consumes the protected in-memory receipt, runs
 the later function-readiness preflight, deploys only the selected functions with `--use-api`, and
@@ -274,9 +281,9 @@ credential as a substitute for continuity.
 
 The remediation is valid only from the exact clean merged commit that current remote `main`
 reports via `git ls-remote` (a stale local tracking ref is not authority), within 72 hours, against
-production ref `gqnoajqerqhnvulmnyvv`, while live names equal the exact 90-name manifest. The
+production ref `gqnoajqerqhnvulmnyvv`, while live names equal the exact 91-name manifest. The
 migration band narrowed from five names to two on 2026-09-02, to one on 2026-10-21 (#3980), and
-to empty when #3645 consumed the then-final slot; it stays empty at #4276's slot 91 and at #4334's 90 names. Its recursive
+to empty when #3645 consumed the then-final slot; it stays empty at #4276's slot 91, at #4334's 90 names and at #4599's 91 names. Its recursive
 deploy set is exactly:
 
 `brand-paystack-onboard`, `brand-stripe-onboard`, `payout-release-sweep`, `marketing-send`,
@@ -287,7 +294,7 @@ deploy set is exactly:
 `attendance-claim-link`, `claim-attendance`, `attendance-claim-backfill`,
 `competitor-intel-worker`, and `resend-webhook`.
 
-The coordinator first proves exact value-blind 90-name remediation parity; mismatch permits zero
+The coordinator first proves exact value-blind 91-name remediation parity; mismatch permits zero
 apply or deploy calls. It then applies the reconstructed complete AD object. A same-run applied AD receipt
 and a prepared-transition receipt for the exact preserved delivery-v3 → v4 candidate authorize
 that one 23-function deploy. It downloads each deployed function, recursively follows relative
@@ -317,7 +324,7 @@ closed the migration band instead of authorizing a 91st name; #4276's approved s
 reopen it. Do not invoke
 `attendance-claim-backfill` as a smoke: it sends claim deliveries in batches of up to 50. Stop on
 any fallback or invalid-bundle diagnostic or failed smoke. Then run the exact names-only audit and
-manually dispatch the credential-backed workflow; both must execute and report exact 90 parity.
+manually dispatch the credential-backed workflow; both must execute and report exact 91 parity.
 
 Rollback before any unset restores the prior complete bundle from its authoritative source.
 After an unset, restore that exact direct name first from its approved source, verify the fallback
@@ -342,9 +349,9 @@ authorize a secret, provider, or operational-boolean change.
    exit the locked order is: `SOURCE_REFUNDS_POST_DISABLED`, `PAYOUT_RELEASE_EXECUTE`,
    `PAYOUT_HOLD_ONBOARD_FLIP`, then `NOTIFICATION_RECIPIENT_HMAC_SECRET`.
 6. Run the exact names-only audit. After the #1770 approved standalone pepper, the enforced
-   pre-Sites state is exactly 87 user-managed names. The approved repository target is exactly 90
+   pre-Sites state is exactly 87 user-managed names. The approved repository target is exactly 91
    names: #4334 unset the retired map-vendor token from the pre-Sites set, then the #2830 slot-88
-   exception, #3980 slot 89, #3645 slot 90, and #4276 slot 91 were added. Supabase
+   exception, #3980 slot 89, #3645 slot 90, #4276 slot 91 and #4599 `ARI_MODEL_KEYS` were added. Supabase
    still reports 10 provider-capacity slots; repository policy (#1643) allows up to 99, but each
    new name needs Seth's go first; no other missing or unexpected name is allowed.
 7. Merge repository truth only after live truth exists and independent testing passes. Removing
@@ -396,7 +403,7 @@ Seth approved (2026-09-15) putting a working "Manage or cancel" link in venue bo
 emails. The link's token is `<kid>.` + base64url(HMAC-SHA256(key, checkout session id)); only its
 hash is stored. The key is four fields of the existing `AD_CONVERSION_TOKENS` object. This adds,
 removes and renames no Supabase secret name: the names-only audit stayed at exactly 88 at install
-time (89 after #3980, 90 after #3645, 91 after #4276 and 90 after #4334).
+time (89 after #3980, 90 after #3645, 91 after #4276, 90 after #4334 and 91 after #4599).
 
 **Never run `supabase secrets set VENUE_RESERVATION_MANAGE_TOKEN_...`.** A direct name is an
 undeclared user-managed name: `preflight-function-secret-readiness` then fails `unexpected:<NAME>` and blocks

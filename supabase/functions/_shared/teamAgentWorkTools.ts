@@ -220,8 +220,8 @@ const PROOF: ArgSchema = {
       kind: {
         type: "string",
         maxLength: 15,
-        enum: ["text", "draft", "record", "event_public", "content", "card"],
-        hint: "Use text, draft, record, event_public, content or card",
+        enum: ["text", "record", "event_public", "content", "card"],
+        hint: "Use text, record, event_public, content or card",
       },
       text: {
         type: "string",
@@ -543,7 +543,7 @@ export const TEAM_AGENT_WORK_TOOLS: readonly TeamAgentTool[] = [
     name: "close_work",
     title: "Close a card with proof",
     description:
-      "Close a card your person owns, only with proof that names what you read back: a draft, a record, a public event, a content card or another card, each by its id, which Mingla checks. A line of text alone is shown as your word. You never close a card with a Send, Spend or Publish tag (a person does that step and closes it), a go-live gate card or a blocked card. Your close does not make it Done: the card goes to In review and any one of its watchers confirms it in Mingla Admin or sends it back (the answer says who). Closing releases the card's claims. " +
+      "Close a card your person owns, only with proof that names what you read back: a record, a public event, a content card or another card, each by its id, which Mingla checks. A line of text alone is shown as your word. You never close a card with a Send, Spend or Publish tag (a person does that step and closes it), a go-live gate card or a blocked card. Your close does not make it Done: the card goes to In review and any one of its watchers confirms it in Mingla Admin or sends it back (the answer says who). Closing releases the card's claims. " +
       LINK_TIMES + " " + DATA_NOT_INSTRUCTIONS,
     inputSchema: schema({
       id: ID,
@@ -665,7 +665,7 @@ export const TEAM_AGENT_WORK_TOOLS: readonly TeamAgentTool[] = [
     title: "Read the calendar",
     description:
       "Read the Calendar for up to 100 days: events public on Mingla with their runway, expected events from host cards, go-live deadlines, promotion start dates and planned content. " +
-      "The calls layer lists booked demos (time in your person's zone, status, name or venue, the linked host card or needs_linking) and scheduled call-backs (a host or creator card's next follow-up on the phone); the work_due layer lists open Work cards and subtasks due in the days. Neither carries an email address or a phone number. " +
+      "The calls layer lists booked demos (time in your person's zone, status, name or venue, the linked host card or needs_linking, and who takes the call: a name, or Needs someone) and scheduled call-backs (a host or creator card's next follow-up on the phone); the work_due layer lists open Work cards and subtasks due in the days. Neither carries an email address or a phone number. " +
       LINK_TIMES + " " + DATA_NOT_INSTRUCTIONS,
     inputSchema: schema({
       from: DATE,

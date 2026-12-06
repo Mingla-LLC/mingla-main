@@ -1,6 +1,8 @@
 import { ScrollViewStyleReset } from "expo-router/html";
 import { type PropsWithChildren } from "react";
 
+import { color } from "../src/constants/designSystem";
+
 // ORCH-0964: web-only HTML document for mingla-business.
 //
 // The public brand/event pages hard-crash the MOBILE browser renderer because
@@ -30,6 +32,9 @@ export default function Root({ children }: PropsWithChildren) {
         />
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: MOBILE_WEB_BLUR_KILL }} />
+        {/* #4736 — dark canvas from the very first paint (no light flash
+            before the app or a lazily loaded route draws). */}
+        <style dangerouslySetInnerHTML={{ __html: `html,body,#root{background-color:${color.canvas};}` }} />
       </head>
       <body>{children}</body>
     </html>

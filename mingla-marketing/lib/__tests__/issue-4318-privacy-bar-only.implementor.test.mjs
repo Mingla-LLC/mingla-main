@@ -106,10 +106,27 @@ test('the privacy policy and terms drop Cloudinary and name the providers in use
   for (const name of ['Bunny — ', 'Paystack — ', 'PostHog — ', 'Termii — ', 'OpenAI — ', 'Open-Meteo — ']) {
     assert.ok(policy.includes(`'${name}`), `privacy policy names ${name.trim()}`)
   }
-  assert.match(policy, /Gemini, which powers Ari/)
+  assert.match(policy, /Gemini, one of the AI models that powers Ari/)
   assert.match(policy, /'Stripe — payment processing for tickets, orders and Mingla Plus subscriptions, and payouts to hosts\./)
-  assert.match(policy, /including Supabase, Mixpanel, PostHog, Sentry, AppsFlyer, OneSignal, Resend, Bunny, Google, OpenAI, Stripe, and RevenueCat/)
+  assert.match(policy, /including Supabase, Mixpanel, PostHog, Sentry, AppsFlyer, OneSignal, Resend, Bunny, Google, OpenAI, Anthropic, Amazon Web Services, Stripe, and RevenueCat/)
   for (const name of ['Bunny', 'Termii', 'OpenAI', 'Open-Meteo', 'PostHog', 'Paystack']) {
+    assert.ok(terms.includes(name), `terms name ${name}`)
+  }
+})
+
+// #4599 (Seth approved the wording 6 Dec 2026): before Ari sends a message to a
+// model from Anthropic, OpenAI or Amazon, both legal pages name every company
+// that receives what people share with Ari.
+test('the privacy policy and terms name every company that receives Ari messages', () => {
+  const policy = read('lib/privacyContent.ts')
+  const terms = read('lib/termsContent.ts')
+  for (const name of ['Anthropic — ', 'Amazon Web Services — ', 'OpenAI — ']) {
+    assert.ok(policy.includes(`'${name}`), `privacy policy names ${name.trim()}`)
+  }
+  assert.equal((policy.match(/receives the messages and content you share with Ari/g) ?? []).length, 4,
+    'Google (Gemini), OpenAI, Anthropic and Amazon Web Services each say they receive what people share with Ari')
+  assert.match(policy, /Amazon Bedrock, which runs AI models in the United States/)
+  for (const name of ['Anthropic', 'Amazon Web Services']) {
     assert.ok(terms.includes(name), `terms name ${name}`)
   }
 })

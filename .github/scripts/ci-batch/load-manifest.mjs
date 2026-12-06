@@ -577,7 +577,40 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4238 unfinished forms CI fix: the #1931 and #2117 filtered replays skip 20281217004238 and 20281218004238 by EXACT filename (they reference forms tables and site_public_form that only skipped #4452/#4640 migrations define); covered by the unfiltered full-chain lanes and the two #4238 pg17 suites; re-sealed.
 // #4571 automatic-card routes save: listed migration 20281220004571 (renamed from 20281217004571 to sort after 20281219004238) after 20281219004238 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4238 social answer: 20281221004238 added to the #1857, #1931 and #2117 expectedFiles (it replays standalone: CREATE OR REPLACE only); re-sealed.
-export const BOOTSTRAP_SHA256 = "cd314f14d52a7a69ab41d189f7d0077edfc3543530b6aa3de9014fed36dd7251";
+// #4677 rework: registered the tester adversarial pg17 suite issue_4677_requests_in_work.tester.adversarial and its sidecar beside the implementor suite in the #1931 and #2117 inventories; re-sealed.
+// #4677 merge of origin/main 7b78417604: kept every main registration and renumbered the #4677 migrations to 20281223004677 and 20281223014677 (after the queued 20281222004691) in the #1857, #1931 and #2117 lanes; re-sealed.
+// #4677 merge of origin/main 015b26d869: kept main's #4238 video hero replay change; the #4677 migrations still sort last (20281223004677, 20281223014677); re-sealed.
+// #4677 merge of origin/main ca3f606e15: listed main's 20281221004238 before the #4677 migrations in the #1857, #1931 and #2117 lanes; re-sealed.
+// #4677 merge of origin/main 49ce074b35: kept main's #4691 rooms module (20281222004691) before the #4677 migrations and its pg17 suite beside ours; re-sealed.
+// #4677 Work board cost fix: listed migration 20281225004677 after 20281223014677 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar beside the #4677 suites in the #1931 and #2117 inventories; re-sealed.
+// #4718 stay constraint names (on top of main 50d8c2270c): registered the pg17 suite issue_4718_stay_constraint_names.implementor and its sidecar in the #1931 and #2117 inventories (no migration); re-sealed.
+// #4691 room lifecycle (on top of main 911289d2a8): listed migration 20281227004691 after 20281225004677 in the #1857, #1931 and #2117 lanes and kept its pg17 suite and sidecar beside the #4691 rooms-module suites; re-sealed.
+// #4720 host demo polish (on top of main 48d76d15c0): listed 20281228004720 after 20281227004691 and its pg17 suite after #4718; re-sealed.
+// #3281 S8: listed migration 20281228003281 after 20281225004677 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
+// #3281 switch-on: listed migration 20281228013281 after 20281228003281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
+// #3281 experience writer: listed migration 20281228023281 after 20281228013281 in the #1857, #1931 and #2117 lanes, skipped it in the #1931 and #2117 filtered replays, and registered its pg17 suite and sidecar; re-sealed.
+// #3281 merge of origin/main 7edaddb560: kept main's #4691 room lifecycle (20281227004691) and #4720 (20281228004720) registrations beside the #3281 migrations in filename order; re-sealed.
+// #3281 merge of origin/main f4de544e78: kept main's #4656 (20281230004656) registration after the #3281 migrations in filename order; re-sealed.
+// #4691 room service on approval (on top of main a8b461ffa3): listed 20281231004691 after 20281228004720 in the #1857, #1931 and #2117 lanes, skipped it in the filtered #1931/#2117 replays, and registered its pg17 suite and sidecar after the room lifecycle suite; re-sealed.
+// #4691 room service on approval, tester adversarial suite: registered issue_4691_room_service_on_approval.tester.adversarial and its sidecar after the implementor suite in the #1931 and #2117 inventories; re-sealed.
+// #4691 room service on approval: merged origin/main d352326f20 (#3281 add-ons) — kept the #3281 skips and registrations before 20281231004691 in filename order; re-sealed.
+// #4599 Ari multi-model continuation cost: listed 20281231014599 after 20281231004691 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (which already skips #4637), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+// #3281 add-ons all options: merged origin/main a5076304c2 (#4599) — listed 20290101033281 after 20281231014599 in filename order; re-sealed.
+// #3281 add-ons all options: skipped 20290101033281 in the filtered pre-#1931 replays (it reads #1931-family objects); re-sealed.
+// #3729 multi-table pick: listed 20290101093729 after 20290101033281 in filename order, skipped it in the filtered pre-#1931 replays (it reads skipped #4490 helpers), and registered its pg17 suite and sidecar beside #3281's; re-sealed.
+// #4737 brand custom links check (merged origin/main c45dbf9bfb, after #3281 20290101033281): listed 20290101054737 after 20281231014599 in the #1857, #1931 and #2117 lanes and registered its pg17 suite and sidecar after #4720 in the #1931 and #2117 inventories; re-sealed.
+// #4737 rework: skipped 20290101054737 in the filtered #1931/#2117 replays (it patches ari_update_brand_context, whose #1023 body those lanes skip); re-sealed.
+// #4737 migration renamed 20290101054737 -> 20290101104737 (strictly after #3729 20290101093729) in the #1857, #1931 and #2117 lanes and the #1931/#2117 replay skips; merged origin/main; re-sealed.
+// #4736 bank country change: merged origin/main 12d6f4aef7 (#4737); moved the migration to 20290101114736 (strictly after #4737 20290101104737) and listed it after #4737 in the #1857, #1931 and #2117 lanes; registered its pg17 suite and sidecar in the #1931 and #2117 inventories (no filtered-replay skip: plpgsql only, nothing resolved at create time); re-sealed.
+// #3729: merged origin/main (#4736, #4737); ordered 20290101093729 before 20290101104737; re-sealed.
+// #4734 support hand-off and send keys: merged origin/main 1ecd39c3ff (#3729); moved the migration to 20290101124734 (strictly after #4736 20290101114736) and listed it after #4736 in every lane; kept its two pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
+// #4607 venue sites: listed 20290101134607 after #4734 20290101124734 in every lane that lists every migration (1857, 1931, 2117) and its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+// #4743 demo cap and pick-up (merged origin/main with #4607): listed 20290101134743 after #4607 20290101134607 in the #1857, #1931 and #2117 lanes; added its two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped it by exact filename in both filtered replays (it re-creates #4640 functions those replays skip); re-sealed.
+// #3281 3d/3e stop address choice and meeting point: listed 20290102003281 and 20290102013281 after #4743 20290101134743 in the #1857, #1931 and #2117 lanes; added their two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped both by exact filename in both filtered replays (md5-guarded patches of bodies those replays skip); re-sealed.
+// #3281 3d/3e tester: added the two tester adversarial pg17 suites and sidecars to the #1931 and #2117 inventories; re-sealed.
+// #3281 3e meeting point email: listed 20290102023281 after 20290102013281 in the #1857, #1931 and #2117 lanes; skipped it by exact filename in both filtered replays (it re-creates the meeting point writer); re-sealed.
+// #4794 retire team drafts Phase 1 (merged origin/main with #3281 20290102023281): listed 20290104014794 after it in the #1857, #1931 and #2117 lanes, registered its implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories, and dropped the four retired draft test steps; re-sealed (Seth approved 6 Dec).
+export const BOOTSTRAP_SHA256 = "9f564175b1b320377dd381e7ca1c3e69f85555b59b847040c43d9e999beb0014";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -301,7 +301,7 @@ describe("N91 — menu money and ordering words", () => {
   });
   test("with no table, the bar says what the chip says", () => {
     expect(venueOrderingBarCopy({ count: 0, totalCents: null, currency: null }).title).toBe(VENUE_ORDER_COUNTER_TITLE);
-    expect(venueOrderingBarCopy({ count: 0, totalCents: null, currency: null, spotLabel: "T4" }).title).toBe("Order from your table");
+    expect(venueOrderingBarCopy({ count: 0, totalCents: null, currency: null, spotLabel: "T4" }).title).toBe("Order for T4");
   });
 });
 

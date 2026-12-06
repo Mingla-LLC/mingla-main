@@ -523,6 +523,26 @@ describe("#4656 design: compact SMS card", () => {
   });
 });
 
+describe("#4656 picture texts: the composer's photo note", () => {
+  it("says US and Canada get the photo and everyone else, Nigeria included, a link", () => {
+    const renderer = mount(
+      <SmsComposeCard
+        value="Hi"
+        onChangeText={jest.fn()}
+        reachableSms={3}
+        currencyCode="USD"
+        media={[{ key: "m1", uri: null, uploading: false }]}
+        onPickMedia={jest.fn()}
+      />,
+    );
+    const text = treeText(renderer.toJSON());
+    expect(text).toContain("US and Canadian numbers get the photo;");
+    expect(text).toContain("other countries, Nigeria included, get a link to it.");
+    expect(text).toContain("counts as 3 of your monthly texts");
+    expect(text).not.toContain("Nigerian numbers get the words only");
+  });
+});
+
 describe("#4656 design: typing keeps the card's heading in view", () => {
   it("scrolls to the top of the card that holds the field, just under the tabs", () => {
     expect(revealOffset([0, 260, 600], 300)).toBe(260 - TYPING_REVEAL_HEADROOM);
@@ -540,11 +560,39 @@ describe("#4656 design: SMS only is one message box", () => {
 });
 
 describe("#4656 design: the preview clears the Android status bar", () => {
-  it("puts a top safe-area spacer above the preview header on Android", () => {
+  it("pads the preview by the screen's top inset read outside the Modal, not a SafeAreaView inside it", () => {
     const source = composeSource();
-    expect(source).toMatch(/Platform\.OS === "android" \? \(\s*<SafeAreaView edges=\{\["top"\]\} style=\{styles\.previewTopInset\}/);
+    // A <SafeAreaView> inside the Modal measured its own window and read 0 on
+    // Android (seen on the Samsung A72, 2 Dec): Done sat under the battery.
+    expect(source).not.toMatch(/<SafeAreaView[^>]*previewTopInset/);
+    expect(source).toContain("const previewTopInset = useSafeAreaInsets().top;");
+    expect(source).toMatch(/Platform\.OS === "android" \? \(\s*<View\s*style=\{\[styles\.previewTopInset, \{ height: previewTopInset \}\]\}/);
     const header = source.indexOf("<View style={styles.previewHeader}>");
     expect(source.indexOf("composer-preview-top-inset")).toBeLessThan(header);
+    // The hook runs in the screen, not inside the Modal's children.
+    expect(source.indexOf("useSafeAreaInsets().top")).toBeLessThan(source.indexOf("visible={showPreview}"));
+  });
+
+  it("draws the preview window edge to edge on Android so the inset is the whole status bar", () => {
+    const source = composeSource();
+    expect(source).toMatch(/visible=\{showPreview\}[\s\S]{0,160}statusBarTranslucent/);
+  });
+});
+
+describe("#4656 design: the SMS heading and reach note never collide", () => {
+  const card = fs.readFileSync(path.join(__dirname, "../SmsComposeCard.tsx"), "utf8");
+  const block = (name: string): string => {
+    const start = card.indexOf(`  ${name}: {`);
+    return card.slice(start, card.indexOf("  },", start));
+  };
+
+  it("keeps a 12 px gap and lets only the reach note shrink and wrap", () => {
+    expect(block("headerRow")).toContain("gap: space[3]");
+    expect(block("headerRow")).toContain('alignItems: "flex-start"');
+    expect(block("label")).toContain("flexShrink: 0");
+    expect(block("reach")).toContain("flexShrink: 1");
+    expect(block("reach")).toContain("minWidth: 0");
+    expect(block("reach")).toContain('textAlign: "right"');
   });
 });
 

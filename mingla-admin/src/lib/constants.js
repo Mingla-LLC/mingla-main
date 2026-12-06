@@ -156,14 +156,9 @@ export const NAV_GROUPS = [
       { id: "team-dashboard",            label: "Team dashboard",     icon: "BarChart3" },
     ],
   },
-  {
-    label: "Support",
-    items: [
-      // #4130 Wave 6: split from the Community & Support console. #4420:
-      // Community is retired (its old addresses redirect, lib/adminRoutes.js).
-      { id: "support",                   label: "Support",            icon: "LifeBuoy" },
-    ],
-  },
+  // #4677: the Support group is retired. Support lives in Work (the Support
+  // toggle and panel) and support roles in Company > Team and roles; #/support
+  // redirects (lib/adminRoutes.js).
   {
     // #4383: everything we tell hosts and explorers, each its own screen.
     // Email, Blog and Links page came out of Support, Announcements (and

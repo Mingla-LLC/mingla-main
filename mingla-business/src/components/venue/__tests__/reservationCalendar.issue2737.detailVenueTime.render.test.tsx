@@ -90,7 +90,7 @@ describe("issue #2737 reservation detail venue timezone", () => {
               visible
               onClose={jest.fn()}
               reservation={reservation}
-              tableName={null}
+              tableNames={[]}
               timeZone="Africa/Lagos"
               onAction={jest.fn()}
               acting={false}

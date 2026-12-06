@@ -87,7 +87,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 // #2262: the dead `SmartScrollView` import that used to sit here is DELETED,
 // not made real. `grep -c "<ScrollView"` in this file was 0 and eslint already
 // reported it unused — the screen was recorded as migrated to the keyboard-aware
@@ -219,6 +219,11 @@ import {
   type BlastChannel,
 } from "../../../../src/features/marketing/blastSendModel";
 import {
+  composerAudienceFigures,
+  previewGreetingFirstName,
+  resolveParamForPickedKeys,
+} from "../../../../src/features/marketing/composerAudience";
+import {
   BLAST_APP_PROBLEM_COPY,
   isBlastAppProblemCode,
   confirmSiblingChannels,
@@ -238,6 +243,7 @@ import { newUuid } from "../../../../src/lib/secureId";
 import { listGroupDrafts } from "../../../../src/services/marketing/marketingBookSendService";
 import {
   bookPricingErrorCopy,
+  smsPhotoSplitLine,
   unpricedSmsLine,
   appendEventLink,
   type SentChannelResult,
@@ -444,8 +450,6 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   const bookBlastEnabled = isBookBlastFeatureReady(importFlag, bookFlag);
   const currentBrandRole = useCurrentBrandRole(brandId);
 
-  const resolvedAudience = useResolveAudience(audienceParam);
-
   // Composer state
   // #4273 — "Send by": every ticked method. The first in display order leads the
   // campaign group; at least one stays on.
@@ -538,6 +542,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // #4273 — the picked groups as the server's source keys, one lane decision:
   // one group by one method keeps its lane, anything wider goes combined.
   const [pickedKeys, setPickedKeys] = useState<readonly string[]>([]);
+  // #4720 — rows and reach follow the PICKED group, not the ?audience= link.
+  const pickedResolveParam = useMemo(
+    () => resolveParamForPickedKeys(pickedKeys, brandId),
+    [pickedKeys, brandId],
+  );
+  const resolvedAudience = useResolveAudience(pickedResolveParam);
   // #4273 — the display names of picked groups, by source key (Push hint).
   const [pickedNames, setPickedNames] = useState<Readonly<Record<string, string>>>({});
   const [combinedPeople, setCombinedPeople] = useState<number | null>(null);
@@ -734,6 +744,8 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // F.10b: preview modal + schedule-picker sheet — both live in compose.tsx
   // so the footer buttons can drive them directly.
   const [showPreview, setShowPreview] = useState(false);
+  // #4656 — the Android preview's top spacer: the screen's status-bar height.
+  const previewTopInset = useSafeAreaInsets().top;
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [showSentConfirmation, setShowSentConfirmation] = useState(false);
   // #4656 — what happened to each method, for the sent sheet's rows.
@@ -1794,11 +1806,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   // Audience preview variables — fed to the V2 editor's template-drawer
   // live-preview pane via the editor's props.
   const previewVariables = useMemo<PreviewVariables>(() => {
-    const firstBuyerName = resolvedAudience.data?.rows[0]?.display_name ?? null;
-    const firstBookName = previewBookPeople.rows[0]?.displayName ?? null;
-    const displayName = firstBuyerName ?? firstBookName;
-    const firstName =
-      displayName !== null ? displayName.split(/\s+/)[0] : null;
+    // #4720 — the picked audience's first person, else "[first name]".
+    const firstName = previewGreetingFirstName({
+      pickedKeys,
+      firstAudienceName: resolvedAudience.data?.rows[0]?.display_name ?? null,
+      firstBookName: previewBookPeople.rows[0]?.displayName ?? null,
+    });
     return {
       first_name: firstName,
       brand_name: brandName,
@@ -1813,7 +1826,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
       next_event_name: null,
       event_id: null,
     };
-  }, [resolvedAudience.data, brandName, previewBookPeople.rows]);
+  }, [resolvedAudience.data, brandName, previewBookPeople.rows, pickedKeys]);
 
   const reach = resolvedAudience.data?.reach ?? null;
 
@@ -2207,20 +2220,23 @@ export default function ComposeCampaignRoute(): React.ReactElement {
     : sealedAudienceKind === "brand_circle_extended"
       ? circlePickerState.extended.count
       : null;
-  const displayedReachable =
-    sealedAudienceKind === "brand_followers" ||
-      sealedAudienceKind === "brand_circle_extended"
-      ? (bookQuote?.reachableCount ?? null)
-      : channelReachable;
+  // #4720 — one owner for "people" and "reachable": the Who row and the
+  // review sheet read the same figures.
+  const audienceFigures = composerAudienceFigures({
+    sealedAudienceKind,
+    isBookAudience,
+    combinedPeople,
+    circleTotal: selectedCircleTotal,
+    bookQuote,
+    groupReachable: groupFigures?.reachableCount ?? null,
+    laneTotal: reach?.total ?? null,
+    laneReachable: channelReachable,
+  });
+  const displayedReachable = audienceFigures.reachable;
   const composerAudienceCaption = sealedAudienceKind === "combined_sources"
     ? combinedCountCaption(combinedPeople)
     : null;
-  const displayedAudienceTotal = sealedAudienceKind === "combined_sources"
-    ? combinedPeople
-    : sealedAudienceKind === "brand_followers" ||
-      sealedAudienceKind === "brand_circle_extended"
-      ? selectedCircleTotal
-      : (reach?.total ?? null);
+  const displayedAudienceTotal = audienceFigures.total;
 
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) router.back();
@@ -2911,13 +2927,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
             : sealedAudienceKind === "brand_circle_extended"
               ? "They opted into extended brand reach · Consent controlled"
               : undefined}
-          recipientCount={
-            groupFigures !== null
-              ? groupFigures.reachableCount
-              : isBookAudience
-              ? (bookQuote?.reachableCount ?? null)
-              : channelReachable
-          }
+          recipientCount={displayedReachable}
           audienceGroups={groupFigures?.audienceSources.map((source) => ({
             key: source.key,
             name: source.name,
@@ -2971,7 +2981,12 @@ export default function ComposeCampaignRoute(): React.ReactElement {
                         ? `${allowance.emailRemaining} of ${allowance.emailCap} emails left this month`
                         : "Unlimited",
                   error: kind === channel ? null : row?.error ?? null,
-                  note: kind === "sms" ? unpricedSmsLine(quote?.unpricedCount) ?? undefined : undefined,
+                  // #4656 — who gets the photo inside, who gets a link, and the texts it uses.
+                  note: kind === "sms"
+                    ? [unpricedSmsLine(quote?.unpricedCount), smsPhotoSplitLine(quote)]
+                        .filter((line): line is string => line !== null)
+                        .join(" ") || undefined
+                    : undefined,
                   // #4273 P2-a — a method whose preview failed can be refreshed here.
                   onRetry: kind !== channel && quote === null && !siblingsPending && campaignId !== null
                     ? () => {
@@ -3084,14 +3099,21 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           visible={showPreview}
           animationType="slide"
           presentationStyle="pageSheet"
+          statusBarTranslucent
           onRequestClose={() => setShowPreview(false)}
         >
           <View style={styles.previewModal}>
-            {/* #4656 design — on Android the sheet draws under the status bar,
-                so the title and Done ran into the clock. The spacer takes the
-                window's own top inset; iOS pageSheet already sits below it. */}
+            {/* #4656 design — on Android the preview window draws under the
+                status bar, so the title and Done ran into the clock. A
+                <SafeAreaView> here measured its OWN window and read 0, so the
+                spacer takes the screen's top inset from the app's root
+                (useSafeAreaInsets, read outside the Modal), as the shared
+                Modal and Sheet do. iOS pageSheet already sits below it. */}
             {Platform.OS === "android" ? (
-              <SafeAreaView edges={["top"]} style={styles.previewTopInset} testID="composer-preview-top-inset" />
+              <View
+                style={[styles.previewTopInset, { height: previewTopInset }]}
+                testID="composer-preview-top-inset"
+              />
             ) : null}
             <View style={styles.previewHeader}>
               {/* ORCH-1281 — title tracks the channel. */}

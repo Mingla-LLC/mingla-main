@@ -12,6 +12,7 @@
  * suite), with no render harness.
  */
 
+import { stayMutationCopy } from "../stayMutationCopy";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -203,7 +204,14 @@ describe("#4691 the editor uses the plan", () => {
   });
 
   it("explains the two new refusals in plain words", () => {
-    expect(source).toContain('code.includes("stay_inventory_has_bookings")');
-    expect(source).toContain('code.includes("stay_room_count_below_bookings")');
+    // #4718 — the editor's refusal copy moved to `stayMutationCopy.ts`; the
+    // editor still routes every save error through it.
+    expect(source).toContain("const mutationCopy = stayMutationCopy;");
+    expect(stayMutationCopy(new Error("stay_inventory_has_bookings"))).toMatch(
+      /upcoming bookings/,
+    );
+    expect(stayMutationCopy(new Error("stay_room_count_below_bookings"))).toMatch(
+      /already booked/,
+    );
   });
 });

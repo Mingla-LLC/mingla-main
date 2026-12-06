@@ -91,18 +91,80 @@ export async function setSupportAvailable(available: boolean): Promise<boolean> 
   return data === true;
 }
 
+/**
+ * #4677 retest P3-3: who has this conversation (staff view only). Null when
+ * nobody does. Throws on a failed read (the thread shows its error state).
+ */
+export async function getSupportTicketHolder(ticketId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("support_tickets")
+    .select("assigned_staff_id")
+    .eq("id", ticketId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const id = (data as { assigned_staff_id?: unknown } | null)?.assigned_staff_id;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
 /** Structured edge-fn result — never throws; UI shows a toast on !ok. */
 export interface SupportFnResult {
   ok: boolean;
-  /** 'not_deployed' (404) | 'forbidden' (403) | 'error' | undefined on ok. */
-  code?: "not_deployed" | "forbidden" | "error";
+  /**
+   * 'not_deployed' (404) | 'forbidden' (403) | 'held' (409: #4677, another
+   * staff member has this conversation) | 'error' | undefined on ok.
+   */
+  code?: "not_deployed" | "forbidden" | "held" | "error";
+  /**
+   * Plain words for 'not_deployed', 'forbidden' and 'held' only. An 'error'
+   * carries no message: the screen words it through the #4677 wording owner
+   * (`describeUserFacingError`) from `cause`, so no raw server text is shown.
+   */
   message?: string;
+  /** #4677: on 'held', who has it (never an email). */
+  holderName?: string;
+  /** On 'error': what failed (the server's error code when it sent one), for the wording owner. */
+  cause?: unknown;
+}
+
+/**
+ * #4677 retest P2-1: supabase-js `functions.invoke` returns a
+ * `FunctionsHttpError` whose `context` IS the fetch `Response`: the HTTP
+ * status is `error.context.status` and the body is `await
+ * error.context.json()`. The error itself has no `status`. (A relay or fetch
+ * failure has no Response, so no status.)
+ */
+interface FunctionsErrorLike {
+  message?: unknown;
+  context?: { status?: unknown; json?: () => Promise<unknown> } | null;
+}
+
+function httpStatusOf(error: unknown): number | null {
+  const status = (error as FunctionsErrorLike | null)?.context?.status;
+  return typeof status === "number" ? status : null;
+}
+
+/** The JSON body of a non-2xx answer, or null (read once; never throws). */
+async function errorBodyOf(error: unknown): Promise<Record<string, unknown> | null> {
+  const context = (error as FunctionsErrorLike | null)?.context;
+  try {
+    const body = typeof context?.json === "function" ? await context.json() : null;
+    return body !== null && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** #4677: who holds it, from a 409 claimed_by_other body ({ holder_name }); never an email. */
+function holderNameOf(body: Record<string, unknown> | null): string {
+  const name = body?.holder_name;
+  return typeof name === "string" && name.trim().length > 0 && !name.includes("@") ? name.trim() : "Someone else";
 }
 
 /**
  * Invoke a `support-*` edge fn with graceful degradation. A 404 (fn not deployed
  * yet) becomes `{ ok:false, code:'not_deployed' }`; a 403 becomes
- * `{ ok:false, code:'forbidden' }`; anything else `{ ok:false, code:'error' }`.
+ * `{ ok:false, code:'forbidden' }`; a support-claim 409 becomes `code:'held'`
+ * with the holder's name; anything else `{ ok:false, code:'error', cause }`.
  * NEVER throws — the inbox stays usable (read-only) before the fns ship and a
  * non-staff caller's forbidden response is shown, not crashed.
  */
@@ -113,10 +175,8 @@ async function invokeSupportFn(
   try {
     const { data, error } = await supabase.functions.invoke(fnName, { body });
     if (error) {
-      const status =
-        typeof (error as { status?: unknown }).status === "number"
-          ? (error as { status: number }).status
-          : null;
+      const status = httpStatusOf(error);
+      const answer = await errorBodyOf(error);
       if (status === 404) {
         return {
           ok: false,
@@ -129,22 +189,62 @@ async function invokeSupportFn(
         return {
           ok: false,
           code: "forbidden",
-          message: "You don't have permission for that.",
+          message: "Only Mingla Support can do that.",
         };
       }
-      return { ok: false, code: "error", message: error.message };
+      if (status === 409 && fnName === "support-claim") {
+        const holderName = holderNameOf(answer);
+        return { ok: false, code: "held", holderName, message: `${holderName} has this.` };
+      }
+      const serverCode = typeof answer?.error === "string" && answer.error.length > 0 ? answer.error : null;
+      return { ok: false, code: "error", cause: serverCode ?? error };
     }
     const errField = (data as { error?: unknown } | null)?.error;
     if (typeof errField === "string" && errField.length > 0) {
-      return { ok: false, code: "error", message: errField };
+      return { ok: false, code: "error", cause: errField };
     }
     return { ok: true };
   } catch (err) {
-    return {
-      ok: false,
-      code: "error",
-      message: err instanceof Error ? err.message : "Something went wrong.",
-    };
+    return { ok: false, code: "error", cause: err };
+  }
+}
+
+/**
+ * #4677 retest P3-2: the names of the staff holding these conversations, so
+ * the inbox says "Seth has this" (as Admin does). Staff and admins only
+ * (server-checked); never an email. A failed read returns an empty map: the
+ * row then says "Someone else has this", never a crash.
+ */
+export async function listSupportHolderNames(userIds: readonly string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(userIds.filter((id) => typeof id === "string" && id.length > 0))];
+  if (ids.length === 0) return {};
+  const { data, error } = await supabase.rpc("issue_4677_support_holder_names", { p_users: ids });
+  if (error) {
+    console.warn("[support] reading who holds each chat failed", error.message);
+    return {};
+  }
+  const names: Record<string, string> = {};
+  for (const row of (data ?? []) as { user_id?: unknown; name?: unknown }[]) {
+    if (typeof row.user_id === "string" && typeof row.name === "string" && row.name.trim() && !row.name.includes("@")) {
+      names[row.user_id] = row.name.trim();
+    }
+  }
+  return names;
+}
+
+/**
+ * #4677 polish: the host's name for the staff thread ("Bisi", not "You").
+ * Best effort: a refused or failed read is null and the thread says "The host".
+ */
+export async function getSupportRequesterName(userId: string | null): Promise<string | null> {
+  if (!userId) return null;
+  try {
+    const { data, error } = await supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle();
+    if (error) return null;
+    const name = typeof data?.display_name === "string" ? data.display_name.trim() : "";
+    return name && !name.includes("@") ? name : null;
+  } catch {
+    return null;
   }
 }
 
@@ -154,11 +254,74 @@ async function invokeSupportFn(
  * the `support-claim` edge fn → `claim_support_ticket` SECURITY DEFINER RPC. The
  * staff id is ALWAYS the verified JWT caller, never a client-supplied id (SPEC
  * §3.2 #6, T-3.5).
+ *
+ * #4677: a ticket another staff member holds is refused (`code: 'held'`,
+ * `holderName`) unless `takeOver` is true; a takeover leaves an internal note
+ * and the host sees "{name} from Mingla joined".
  */
 export async function claimSupportTicket(
   ticketId: string,
+  options: { takeOver?: boolean } = {},
 ): Promise<SupportFnResult> {
-  return invokeSupportFn("support-claim", { ticketId });
+  return invokeSupportFn(
+    "support-claim",
+    options.takeOver === true ? { ticketId, takeOver: true } : { ticketId },
+  );
+}
+
+/** #4734: a rota teammate for the Hand to a teammate sheet. */
+export interface SupportTeammate {
+  userId: string;
+  name: string;
+  available: boolean;
+}
+
+/**
+ * #4734: the enabled rota minus me, Available first (support-claim
+ * `{action:"teammates"}`). Throws on any failure so the sheet shows its error
+ * with Try again (an older server answers 400 here).
+ */
+export async function listSupportTeammates(): Promise<SupportTeammate[]> {
+  const { data, error } = await supabase.functions.invoke("support-claim", { body: { action: "teammates" } });
+  if (error) throw new Error(`support_teammates_${httpStatusOf(error) ?? "failed"}`);
+  const answer = data as { ok?: unknown; teammates?: unknown } | null;
+  if (answer?.ok !== true || !Array.isArray(answer.teammates)) throw new Error("support_teammates_failed");
+  return answer.teammates.flatMap((row): SupportTeammate[] => {
+    const r = row as { user_id?: unknown; name?: unknown; available?: unknown } | null;
+    if (typeof r?.user_id !== "string" || r.user_id.length === 0) return [];
+    return [{ userId: r.user_id, name: holderNameOf({ holder_name: r.name }), available: r.available === true }];
+  });
+}
+
+/** #4734: what a hand-off answered. */
+export type SupportHandOffResult =
+  | { ok: true; name: string }
+  | { ok: false; code: "held"; holderName: string }
+  | { ok: false; code: "error"; cause: unknown };
+
+/**
+ * #4734: hand the conversation to a teammate (support-claim `{ticketId,
+ * handTo}`). Counts only when the server says `handed_off` or
+ * `already_theirs` with that teammate as the holder. Never throws.
+ */
+export async function handSupportTicket(ticketId: string, handTo: string): Promise<SupportHandOffResult> {
+  try {
+    const { data, error } = await supabase.functions.invoke("support-claim", { body: { ticketId, handTo } });
+    if (error) {
+      const answer = await errorBodyOf(error);
+      if (httpStatusOf(error) === 409 && answer?.error === "claimed_by_other") {
+        return { ok: false, code: "held", holderName: holderNameOf(answer) };
+      }
+      return { ok: false, code: "error", cause: typeof answer?.error === "string" ? answer.error : error };
+    }
+    const r = data as { status?: unknown; assigned_staff_id?: unknown; handed_to_name?: unknown } | null;
+    if ((r?.status !== "handed_off" && r?.status !== "already_theirs") || r.assigned_staff_id !== handTo) {
+      return { ok: false, code: "error", cause: "hand_off_unconfirmed" };
+    }
+    return { ok: true, name: holderNameOf({ holder_name: r.handed_to_name }) };
+  } catch (err) {
+    return { ok: false, code: "error", cause: err };
+  }
 }
 
 /** Set a legal status transition (server-enforced legality, SPEC §2.1). */

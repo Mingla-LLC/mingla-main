@@ -11,7 +11,7 @@ import {
   type MarketingBookCandidateResponse,
   publicMarketingBookQuote,
 } from "../_shared/marketingBookQuote.ts";
-import type { SmsRateV1 } from "../_shared/smsPriceBook.ts";
+import type { MmsRateV1, SmsRateV1 } from "../_shared/smsPriceBook.ts";
 import type {
   SmsFxConverted,
   SmsFxConverter,
@@ -58,6 +58,8 @@ export interface GroupPreviewDeps {
   smsRates?: SmsRateV1[];
   /** #4273 — can this country be texted now; defaults to the live switches. */
   smsCountryLive?: (country: string) => boolean;
+  /** #4656 — per-message MMS prices (loadMmsRates); the confirm uses the same. */
+  mmsRates?: MmsRateV1[];
 }
 
 export interface GroupMethodPreview {
@@ -142,6 +144,7 @@ export async function buildCampaignGroupPreview(
           ...(deps.smsCountryLive === undefined
             ? {}
             : { smsCountryLive: deps.smsCountryLive }),
+          ...(deps.mmsRates === undefined ? {} : { mmsRates: deps.mmsRates }),
         });
         publicQuote = publicMarketingBookQuote(quote);
         // #4273 — the quote's own verdict: a phone with no rate is skipped

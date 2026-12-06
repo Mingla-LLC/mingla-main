@@ -319,8 +319,9 @@ begin
     v_mine ->> 'waiting_on_person_mine', v_board -> 'counts' ->> 'person');
   perform pg_temp.tw_check('W1-WAIT', 'and equals the board filtered to you (owner chip)',
     v_mine ->> 'waiting_on_person_mine', v_owner -> 'counts' ->> 'person');
-  perform pg_temp.tw_check('W1-WAIT', 'the older keys left the ready send card out (why the pages disagreed)',
-    ((v_mine ->> 'needs_person_mine')::int + (v_mine ->> 'draft_needed_mine')::int)::text, '1');
+  -- [TEST-MOD #4794] draft_needed_mine is retired (B-1); a send card is never in needs_person_mine.
+  perform pg_temp.tw_check('W1-WAIT', 'the retired Draft needed count is gone; send cards are not Spend or publish',
+    (v_mine ? 'draft_needed_mine')::text || '/' || (v_mine ->> 'needs_person_mine'), 'false/0');
   perform pg_temp.tw_check('W1-WAIT', 'someone else''s waiting card is not yours',
     pg_temp.tw_j(pg_temp.tw_as('hal', $q$select public.ops_my_counts()::text$q$)) ->> 'waiting_on_person_mine', '1');
 end;

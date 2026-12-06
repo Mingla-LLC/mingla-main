@@ -30,6 +30,8 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { useCanManageBrandPayments } from "../../hooks/useCanManageBrandPayments";
 import { useCanViewBrandPayments } from "../../hooks/useCanViewBrandPayments";
+import { useBrandTeamMemberDirectory } from "../../hooks/useBrandTeamMemberDirectory";
+import { brandOwnerDisplayName, ownerOnlyPayoutsLine } from "../../utils/brandOwnerName";
 import {
   BRAND_PAYMENTS_DENIED_BODY,
   BRAND_PAYMENTS_DENIED_TITLE,
@@ -61,10 +63,17 @@ export const BrandPaymentsPermissionGate: React.FC<
   const view = useCanViewBrandPayments(brandId);
   const { allowed, isLoading, isError, refetch } =
     mode === "view" ? view : manage;
+  // #4736 D3 — a teammate is told WHO can do this (the owner's name), not a
+  // dead "no permission". Read only once the answer is "not allowed".
+  const deniedMutate = mode === "mutate" && brandId !== null && !allowed && !isLoading && !isError;
+  const team = useBrandTeamMemberDirectory(deniedMutate ? brandId : null);
+  const ownerName = brandOwnerDisplayName(team.data, "");
   const deniedBody =
     mode === "view"
       ? BRAND_PAYMENTS_VIEW_DENIED_BODY
-      : BRAND_PAYMENTS_DENIED_BODY;
+      : ownerName.length > 0
+        ? ownerOnlyPayoutsLine(ownerName)
+        : BRAND_PAYMENTS_DENIED_BODY;
 
   // NOT-FOUND PRECEDENCE. With no brand id there is nothing to evaluate a
   // membership against, and the wrapped view already owns the correct

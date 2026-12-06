@@ -698,8 +698,11 @@ begin
     a := pg_temp.old_ops_work_list(jsonb_build_object('parent_id', pg_temp.id('parent'), 'subtasks', true));
     b := public.ops_work_list(jsonb_build_object('parent_id', pg_temp.id('parent'), 'subtasks', true));
     v_cases := v_cases + 1; if a = b then v_same := v_same + 1; else v_diff := coalesce(v_diff || '; ', '') || u.who || ' parent'; end if;
-    perform pg_temp.chk('GOLDEN', u.who || ': ops_review_list equals the old body', (pg_temp.old_ops_review_list(null) = public.ops_review_list(null))::text, 'true');
-    perform pg_temp.chk('GOLDEN', u.who || ': ops_my_counts equals the old body', public.ops_my_counts(null)::text, pg_temp.old_ops_my_counts(null)::text);
+    -- [TEST-MOD #4794] choice B-1 retires the Draft needed list: the old body minus its draft_needed keys.
+    perform pg_temp.chk('GOLDEN', u.who || ': ops_review_list equals the old body', (
+      (pg_temp.old_ops_review_list(null) - 'draft_needed') || jsonb_build_object('counts', (pg_temp.old_ops_review_list(null) -> 'counts') - 'draft_needed')
+      = public.ops_review_list(null))::text, 'true');
+    perform pg_temp.chk('GOLDEN', u.who || ': ops_my_counts equals the old body', public.ops_my_counts(null)::text, (pg_temp.old_ops_my_counts(null) - 'draft_needed_mine')::text);
     perform pg_temp.chk('GOLDEN', u.who || ': ops_sprint_plan_get(this week) equals the old body',
       (pg_temp.old_ops_sprint_plan_get(null, null) = public.ops_sprint_plan_get(null, null))::text, 'true');
     perform pg_temp.chk('GOLDEN', u.who || ': ops_sprint_plan_get(next week) equals the old body',
@@ -716,7 +719,7 @@ begin
         where (c->>'id')::uuid in (pg_temp.id('two'), pg_temp.id('nobody'), pg_temp.id('odd'), pg_temp.id('auto'))),
       (select count(*)::text from jsonb_array_elements(a->'draft_needed') c where (c->>'id')::uuid = pg_temp.id('send')),
       (select count(*)::text from jsonb_array_elements(a->'wording') c where (c->>'id')::uuid = pg_temp.id('auto') and c ? 'roadmap')),
-    'other,publish,publish,spend|1|1');
+    'other,publish,publish,spend|0|1'); -- [TEST-MOD #4794] no Draft needed list (B-1)
 end;
 $t$;
 

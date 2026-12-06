@@ -81,7 +81,17 @@ import {
   msUntilSmsWindowOpens,
   smsLocalZones,
 } from "../_shared/smsCountries.ts";
-import { loadSmsRates, loadSmsRoutes } from "../_shared/smsPriceTable.ts";
+import {
+  loadMmsRates,
+  loadSmsRates,
+  loadSmsRoutes,
+  mmsCountriesFromRateIds,
+} from "../_shared/smsPriceTable.ts";
+import {
+  MMS_MEDIA_INVALID,
+  sendableMmsMediaUrls,
+  smsBodyWithPhotoLink,
+} from "../_shared/marketingSmsPhoto.ts";
 import {
   type configuredSmsRoutes,
   SMS_UNPRICED_COUNTRY,
@@ -700,7 +710,10 @@ export async function handleMarketingSendRequest(
     if (requestedQuotedAt === null) {
       const refreshed = await safeBookQuote(candidates.data, quoteOptions);
       if (refreshed.quote === null) {
-        return jsonResponse({ error: refreshed.error }, 503);
+        return jsonResponse(
+          { error: refreshed.error },
+          quoteErrorStatus(refreshed.error),
+        );
       }
       const withAllowance = await attachBookAllowance(
         supabase,
@@ -725,10 +738,8 @@ export async function handleMarketingSendRequest(
       );
     } catch (error) {
       return jsonResponse({
-        error: (error instanceof Error && error.message.includes("mms"))
-          ? "BOOK_BLAST_MMS_NOT_SUPPORTED"
-          : marketingBookQuoteErrorCode(error),
-      }, error instanceof Error && error.message.includes("mms") ? 409 : 503);
+        error: marketingBookQuoteErrorCode(error),
+      }, quoteErrorStatus(marketingBookQuoteErrorCode(error)));
     }
     if (isPreviewPeopleAction) {
       const withAllowance = await attachBookAllowance(
@@ -1172,7 +1183,6 @@ export function bookRpcErrorEnvelope(
 /** #4273 — one group method's refusal, mapped honestly. */
 export function groupMethodErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  if (message.includes("mms")) return "BOOK_BLAST_MMS_NOT_SUPPORTED";
   return knownBookRpcError(message)?.error ??
     marketingBookQuoteErrorCode(error);
 }
@@ -1185,7 +1195,7 @@ const KNOWN_GROUP_STATUS: Record<string, number> = {
   BOOK_BLAST_IDEMPOTENCY_CONFLICT: 409,
   BOOK_BLAST_ZERO_RECIPIENTS: 409,
   BOOK_BLAST_MONTHLY_CAP_EXCEEDED: 409,
-  BOOK_BLAST_MMS_NOT_SUPPORTED: 409,
+  BOOK_BLAST_MMS_MEDIA_INVALID: 409,
   BOOK_BLAST_INVALID_ID: 400,
 };
 
@@ -1308,13 +1318,17 @@ export async function resolveQuoteBrand(
 export async function smsQuoteInputs(supabase: any): Promise<{
   smsRates: Awaited<ReturnType<typeof loadSmsRates>> | undefined;
   smsCountryLive?: (country: string) => boolean;
+  mmsRates: Awaited<ReturnType<typeof loadMmsRates>>;
 }> {
-  const [smsRates, switches] = await Promise.all([
+  const [smsRates, switches, mmsRates] = await Promise.all([
     loadSmsRates(supabase).catch(() => undefined),
     loadSmsCountrySwitches(supabase),
+    // #4656 — unreadable MMS prices = everyone gets the photo as a link.
+    loadMmsRates(supabase),
   ]);
   return {
     smsRates,
+    mmsRates,
     ...(switches === null
       ? {}
       : { smsCountryLive: smsCountryTextableFrom(switches) }),
@@ -1337,9 +1351,16 @@ async function safeBookQuote(
   }
 }
 
+/** #4656 — a photo the host must re-add is the host's to fix (409), not an outage. */
+export function quoteErrorStatus(code: string | null): number {
+  return code === "BOOK_BLAST_MMS_MEDIA_INVALID" ? 409 : 503;
+}
+
 /** Public-safe reason without rate values, contacts, or message content. */
 export function marketingBookQuoteErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
+  // #4656 — a photo that is not this brand's own composer upload.
+  if (message.includes(MMS_MEDIA_INVALID)) return "BOOK_BLAST_MMS_MEDIA_INVALID";
   if (message.includes("sms_rate_book_expired")) {
     return "BOOK_BLAST_RATE_BOOK_EXPIRED";
   }
@@ -2530,21 +2551,28 @@ async function sealedBookSend(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   campaignId: string,
-): Promise<{ sealed: boolean; scheduledFor: string | null }> {
+): Promise<
+  { sealed: boolean; scheduledFor: string | null; ratebookIds: unknown[] }
+> {
   try {
     const { data, error } = await supabase
       .from("marketing_book_send_executions")
-      .select("id, scheduled_for")
+      .select("id, scheduled_for, ratebook_ids")
       .eq("campaign_id", campaignId)
       .maybeSingle();
-    if (error) return { sealed: true, scheduledFor: null };
+    if (error) return { sealed: true, scheduledFor: null, ratebookIds: [] };
     if (data === null || data === undefined) {
-      return { sealed: false, scheduledFor: null };
+      return { sealed: false, scheduledFor: null, ratebookIds: [] };
     }
     const at = (data as { scheduled_for?: unknown }).scheduled_for;
-    return { sealed: true, scheduledFor: typeof at === "string" ? at : null };
+    const ids = (data as { ratebook_ids?: unknown }).ratebook_ids;
+    return {
+      sealed: true,
+      scheduledFor: typeof at === "string" ? at : null,
+      ratebookIds: Array.isArray(ids) ? ids : [],
+    };
   } catch {
-    return { sealed: true, scheduledFor: null };
+    return { sealed: true, scheduledFor: null, ratebookIds: [] };
   }
 }
 
@@ -2621,14 +2649,27 @@ async function sendSms(
   const formSampleLine = embeddedForm === null ? "" : blastFormSmsLine(BLAST_FORM_SAMPLE_URL);
 
   // ORCH-1282 — MMS media. A passenger on the existing send: it rides the Twilio
-  // MediaUrl param (US only); the NG/Termii branch inside the adapter never
-  // receives it. Does NOT alter disposition/dedupe (all ORCH-1270 logic below
-  // is byte-for-byte unchanged).
-  const mediaUrls = Array.isArray(campaign.channel_payload.media_urls)
-    ? campaign.channel_payload.media_urls.filter(
-      (u) => typeof u === "string" && u.length > 0,
-    )
-    : [];
+  // MediaUrl param; the NG/Termii branch inside the adapter never receives it.
+  // Does NOT alter disposition/dedupe (all ORCH-1270 logic below is unchanged).
+  // #4656 — only this brand's own composer uploads on this project are sent
+  // (the quote refused anything else; a photo that fails here is dropped and
+  // logged, never sent), and each recipient gets the photo inside the text
+  // only where their country has an MMS price; everyone else gets the link.
+  const mediaUrls = sendableMmsMediaUrls(
+    campaign.channel_payload.media_urls,
+    campaign.brand_id,
+    Deno.env.get("SUPABASE_URL") ?? null,
+  );
+  if (
+    Array.isArray(campaign.channel_payload.media_urls) &&
+    campaign.channel_payload.media_urls.length !== mediaUrls.length
+  ) {
+    console.error(JSON.stringify({
+      event: "mms_media_invalid_at_send",
+      campaign_id: campaign.id,
+      dropped: campaign.channel_payload.media_urls.length - mediaUrls.length,
+    }));
+  }
 
   // #4273 — the send snapshot: write-once, best-effort, never blocks a send.
   // After the empty-body and link guards, before the first recipient row. The
@@ -2729,6 +2770,19 @@ async function sendSms(
   }
   const sealed = await sealedBookSend(supabase, campaign.id);
   const sealedSend = sealed.sealed;
+  // #4656 — the countries that get the photo INSIDE the text: those with an
+  // MMS price now, and, on a sealed Blast, only those the quote priced as a
+  // picture text (its MMS rate ids). A photo is never attached to anyone the
+  // quote priced as a link.
+  const mmsPriced = new Set(
+    (mediaUrls.length === 0 ? [] : await loadMmsRates(supabase)).map((rate) =>
+      rate.country
+    ),
+  );
+  const sealedMms = mmsCountriesFromRateIds(sealed.ratebookIds);
+  const photoInsideCountries = new Set(
+    [...mmsPriced].filter((country) => !sealedSend || sealedMms.has(country)),
+  );
   if (smsRoutes === null || switches === null) {
     // Which read failed decides the log line and the alert wording; the
     // prices case keeps its original wording.
@@ -2982,8 +3036,15 @@ async function sendSms(
 
       // disposition.action === "send" — in-window: existing send path.
       // Branded links + per-link click rows.
+      // #4656 — photo inside (MMS) or photo as a link (same words + one
+      // "See the photo" line, built exactly as the quote measured it).
+      const photoInside = mediaUrls.length > 0 && countryCode !== null &&
+        photoInsideCountries.has(countryCode);
+      const recipientBody = mediaUrls.length > 0 && !photoInside
+        ? smsBodyWithPhotoLink(rawBody, mediaUrls)
+        : rawBody;
       const { rewritten, links } = rewriteMarketingSmsLinks(
-        rawBody,
+        recipientBody,
         resolveMarketingTrackingOrigin(),
         generateTrackingId,
       );
@@ -3008,7 +3069,8 @@ async function sendSms(
         ? undefined
         : `${resolveMarketingTrackingOrigin()}/${optOutTrackingId}`;
       // #4541 R4.10: the form link counted at its real length.
-      const segments = computeSegments(
+      // #4656 — a picture text is one message whatever its length.
+      const segments = photoInside ? 1 : computeSegments(
         composeSmsBody(segmentBody + formSampleLine, true, optOutLink),
       );
 
@@ -3136,9 +3198,9 @@ async function sendSms(
         stopFooterOwnLine: true,
         // #4273 — the opt-out link replaces "Reply STOP" where no reply works.
         ...(optOutLink === undefined ? {} : { optOutLink }),
-        // ORCH-1282 — MMS media (US/Twilio only; the adapter's NG/Termii branch
-        // ignores it → NG silently sends SMS-only). ORCH-1289 — up to 10 items.
-        mediaUrls,
+        // ORCH-1282 — MMS media; ORCH-1289 — up to 10 items. #4656 — only
+        // for a recipient whose country gets the photo inside the text.
+        mediaUrls: photoInside ? mediaUrls : [],
         beforeProviderIo: inviteContext === null || offeringTokenId === null
           ? undefined
           : async () => {

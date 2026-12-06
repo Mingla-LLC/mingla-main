@@ -15,6 +15,13 @@ const t = (key: string, variables?: Record<string, string | number>): string =>
   businessT(`brandSetup.${key}`, variables);
 
 export const BRAND_SETUP_SHARED_COPY = {
+  /** #4736 — the payout-country list's words (the list is shared by setup and GetPaidSheet). */
+  f2: {
+    get search(): string { return t("f2.search"); },
+    get suggested(): string { return t("f2.suggested"); },
+    noMatch: (query: string): string => t("f2.noMatch", { query }),
+    get cantPayOut(): string { return t("f2.cantPayOut"); },
+  },
   k1: {
     get title(): string { return t("k1.title"); },
     get body(): string { return t("k1.body"); },

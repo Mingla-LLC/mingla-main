@@ -22,7 +22,18 @@
 //     (PT409) snaps it back and says so, a drop in a Closed column asks for
 //     proof first, and every move offers Undo for 8 seconds.
 // (W3) The card opens at 720px with a focus mode; its thread opens beside it.
-import { useEffect, useMemo, useState } from "react";
+//
+// Issue #4677 — Support lives in Work. The header keeps everything it had;
+// it gains the Support toggle (open requests, issue_4677_requests) that opens
+// the request list (components/ops/SupportPanel) as panel one of the shared
+// panels (?support=<filter>); a request opens as panel two
+// (?side=request:<card>), or as panel one on its own (?request=<card>), and
+// what it links to opens as panel three. An old ?req=<card> address still
+// opens the request. Its "+ New" menu's Ticket is now Request
+// (components/ops/RequestForm: Message a host or Internal only). The old
+// Support page addresses open this panel (lib/adminRoutes.js). Someone with
+// Support access but not the Work board sees the panel alone.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { AlertCard, SectionCard } from "../components/ui/Card";
 import { STALE_PAUSED_WORDS } from "../lib/requestCeiling";
@@ -39,10 +50,10 @@ import { WorkHeader } from "../components/ops/WorkHeader";
 import { ArchiveColumnDialog, CloseCardDialog } from "../components/ops/BoardDialogs";
 import { WorkCardDrawer } from "../components/ops/WorkCardDrawer";
 import { WorkAddForm } from "../components/ops/WorkAddForm";
-import { TicketForm } from "../components/ops/TicketForm";
+import { RequestForm } from "../components/ops/RequestForm";
+import { RequestPanel, SupportPanel } from "../components/ops/SupportPanel";
 import { PeriodView } from "../components/ops/WorkViews";
 import { loadPeriod, loadToday } from "../components/ops/workToday";
-import { DraftsPage } from "./DraftsPage";
 import { useHashQuery } from "../hooks/useHashQuery";
 import { usePanelStack } from "../hooks/usePanelStack";
 import { useOnline } from "../hooks/useCrmPipeline";
@@ -53,14 +64,17 @@ import { usePeopleDirectory } from "../hooks/usePeopleDirectory";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import * as ops from "../services/opsService";
-import * as drafts from "../services/draftService";
-import { draftErrorWords } from "../lib/draftModel";
 import { addDays, cardReasons, mondayOf, opsErrorWords, parseWorkSearch, todayIso } from "../lib/opsModel";
 import { canChangeColumns, liveColumns, moveErrorWords, moveLocally, planMove } from "../lib/workBoardModel";
-import { pageFiltersActive, parseWorkView, periodWindow, splitDrafts, standupPeople, standupRows, standupText, workFilter } from "../lib/workViews";
+import { pageFiltersActive, parseWorkView, periodWindow, standupPeople, standupRows, standupText, workFilter } from "../lib/workViews";
+import { openCount, supportPanelFromParams } from "../lib/supportRequests";
+import { subscribeRequestList } from "../lib/supportLive";
+import { supabase } from "../lib/supabase";
+import { AREA } from "../lib/access";
 
 // Panel one is one of these at a time; opening one closes the others and panel two.
-const FIRST_PANEL_KEYS = ["card", "add", "newticket", "draft", "record", "drafts", "plan"];
+// #4677: the Support list and a request on its own are panel one too.
+const FIRST_PANEL_KEYS = ["card", "add", "newticket", "plan", "support", "request"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const BOARD_LIMIT = 300;
@@ -75,18 +89,24 @@ export function WorkBoardPage() {
   const focus = params.get("focus") === "1";
   const planning = params.get("plan") === "1";
   // #4420: "+ New", then Ticket, opens the ticket form beside the board.
+  // #4677: it is Request now (same address, so old links still open it).
   const newTicket = params.get("newticket") === "1";
+  const supportPanel = useMemo(() => supportPanelFromParams(params), [params]);
+  // #4677: a request opened on its own, as panel one.
+  const requestParam = UUID_RE.test(params.get("request") || "") ? params.get("request").toLowerCase() : null;
   const addColumn = UUID_RE.test(params.get("addcol") || "") ? params.get("addcol") : null;
   const stack = usePanelStack(search, setSearch);
   const online = useOnline();
   const { access } = useAuth();
+  // #4677: Support staff without the Work board see the Support panel alone.
+  const canBoard = Array.isArray(access?.areas) ? access.areas.includes(AREA.CRM) : true;
   const { addToast } = useToast();
   const config = useOpsConfig();
   const people = usePeopleDirectory();
   const today = todayIso();
   const ownerFilter = view.owner || (params.get("who") === "mine" ? people.me : null);
   const who = view.show === "watch" ? "watching" : "all";
-  const onBoard = view.view === "board";
+  const onBoard = view.view === "board" && canBoard;
   const statuses = useWorkStatuses({ enabled: onBoard });
   const columns = useMemo(() => liveColumns(statuses.data?.columns || config.data?.columns || []), [statuses.data, config.data]);
   const canChange = canChangeColumns(statuses.data, config.data);
@@ -95,7 +115,12 @@ export function WorkBoardPage() {
   const period = useOpsPoll(() => loadPeriod(win, { owner: ownerFilter, who, q: view.q }), {
     key: `${access?.email || ""}|period|${view.view}|${win ? win.from.toISOString() : ""}|${ownerFilter || ""}|${who}|${view.q}`,
     intervalMs: view.view === "today" ? 60_000 : 120_000,
-    enabled: !onBoard,
+    enabled: !onBoard && canBoard,
+  });
+  // #4677: the Support requests (the toggle's count and the panel's list).
+  const requests = useOpsPoll(() => ops.listRequests(supportPanel.open || !canBoard ? supportPanel.filter : "open"), {
+    key: `${access?.email || ""}|requests|${supportPanel.open || !canBoard ? supportPanel.filter : "open"}`,
+    intervalMs: supportPanel.open || !canBoard ? 30_000 : 60_000,
   });
   const thisWeek = mondayOf(today);
   const isThisWeek = !query.week || query.week === thisWeek;
@@ -113,15 +138,75 @@ export function WorkBoardPage() {
   const [archiving, setArchiving] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
 
-  // My waiting message drafts that no open card carries sit at the top of the first Not started column.
-  const showDrafts = onBoard && who === "all" && !view.show && !view.linked && !view.type && !goalId && (!ownerFilter || ownerFilter === people.me);
-  const myDrafts = useOpsPoll(() => drafts.listDrafts({ state: "waiting", limit: 100 }), { key: `${access?.email || ""}|board-drafts`, intervalMs: 30_000, enabled: showDrafts });
-  const refetchDrafts = myDrafts.refetch;
+
+  // #4677 retest P3-1: opening the Support panel reads the requests again,
+  // so a request made or changed since the last poll shows at once.
+  const refetchRequests = requests.refetch;
   useEffect(() => {
-    const refresh = () => { refetchDrafts?.({ quiet: true }); };
-    window.addEventListener("mingla:drafts-changed", refresh);
-    return () => window.removeEventListener("mingla:drafts-changed", refresh);
-  }, [refetchDrafts]);
+    if (supportPanel.open) refetchRequests?.({ quiet: true });
+  }, [supportPanel.open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #4677 live support: while the list is on screen, a support conversation
+  // change (a host message, a claim, a status) or an app error report (a
+  // request opened, reopened or seen again: ops_app_error_signals) reads it
+  // again at once; the
+  // poll above stays as the fallback. The channel is removed on close.
+  // Round 2 of Seth's walkthrough: the board follows too. A host reply, a
+  // Send and wait or a close moves the request's card on the server (the
+  // conversation and its column are kept in step there), so while the board
+  // is on screen the same change reads the board again at once instead of
+  // waiting up to two minutes for its poll.
+  const requestsLive = supportPanel.open || !canBoard;
+  const supportLive = requestsLive || onBoard;
+  const refetchRequestsRef = useRef(refetchRequests);
+  useEffect(() => { refetchRequestsRef.current = refetchRequests; }, [refetchRequests]);
+  const refetchBoardRef = useRef(null);
+  useEffect(() => { refetchBoardRef.current = onBoard ? list.refetch : null; }, [onBoard, list.refetch]);
+  const requestsLiveRef = useRef(requestsLive);
+  useEffect(() => { requestsLiveRef.current = requestsLive; }, [requestsLive]);
+  useEffect(() => {
+    if (!supportLive) return undefined;
+    return subscribeRequestList(supabase, () => {
+      if (requestsLiveRef.current) refetchRequestsRef.current?.({ quiet: true });
+      refetchBoardRef.current?.({ quiet: true });
+    });
+  }, [supportLive]);
+
+  // #4677: the sighting a reference search found, marked in its request
+  // (kept for the page's life only; never stored).
+  const [sightingMark, setSightingMark] = useState(null);
+  const openSearchResult = (r) => {
+    if (!r?.card_id) return;
+    setSightingMark(r.sighting_id != null ? { cardId: r.card_id, sightingId: r.sighting_id } : null);
+    stack.openSide({ kind: "request", id: r.card_id }, { fresh: true });
+  };
+  const markFor = (cardId) => (sightingMark && sightingMark.cardId === cardId ? sightingMark.sightingId : null);
+
+  // #4677: an old Support address named a conversation: open its request.
+  const conversationParam = UUID_RE.test(params.get("conversation") || "") ? params.get("conversation").toLowerCase() : null;
+  const requestRows = requests.data?.rows;
+  useEffect(() => {
+    if (!conversationParam || !Array.isArray(requestRows)) return;
+    const hit = requestRows.find((r) => r.support_ticket_id === conversationParam);
+    const p = new URLSearchParams(search);
+    p.delete("conversation");
+    // An unowned conversation (no card yet) opens the list, where it is shown.
+    if (hit?.card_id) { p.set("support", p.get("support") || "open"); p.set("side", `request:${hit.card_id}`); p.delete("third"); }
+    else if (hit) p.set("support", p.get("support") || "open");
+    setSearch(p.toString(), { replace: true });
+  }, [conversationParam, requestRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #4677: an old ?req=<card> address opens that request beside the list
+  // (or on its own without the list), the shared-panel way.
+  const oldRequestParam = supportPanel.requestId;
+  useEffect(() => {
+    if (!params.has("req")) return;
+    const p = new URLSearchParams(search);
+    p.delete("req");
+    if (oldRequestParam && p.get("support")) { p.set("side", `request:${oldRequestParam}`); p.delete("third"); }
+    else if (oldRequestParam) p.set("request", oldRequestParam);
+    setSearch(p.toString(), { replace: true });
+  }, [oldRequestParam, params.has("req")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One address for the page: change only what the patch names.
   const go = (patch, opts) => {
@@ -134,7 +219,8 @@ export function WorkBoardPage() {
     if (Object.hasOwn(patch, "owner") || Object.hasOwn(patch, "show")) p.delete("who");
     if (FIRST_PANEL_KEYS.some((k) => patch[k])) {
       for (const k of FIRST_PANEL_KEYS) if (!Object.hasOwn(patch, k)) p.delete(k);
-      p.delete("side");
+      if (!Object.hasOwn(patch, "side")) p.delete("side");
+      p.delete("third");
       if (!patch.card) p.delete("focus");
     }
     setSearch(p.toString(), opts);
@@ -148,7 +234,7 @@ export function WorkBoardPage() {
   const openCard = (id) => go({ card: id });
   const closeDrawer = () => {
     const id = query.card;
-    go({ card: null, add: null, newticket: null, draft: null, record: null, drafts: null, plan: null, side: null, focus: null, addcol: null });
+    go({ card: null, add: null, newticket: null, plan: null, request: null, side: null, third: null, focus: null, addcol: null });
     if (id) requestAnimationFrame(() => document.querySelector(`[data-card-id="${id}"]`)?.focus?.());
   };
 
@@ -156,10 +242,6 @@ export function WorkBoardPage() {
   const cards = useMemo(() => workFilter(allCards, filters), [allCards, filters.owner, filters.show, filters.linked, filters.type, filters.q, filters.me, filters.today, filters.isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   const periodCards = useMemo(() => workFilter(period.data?.cards || [], filters), [period.data, filters.owner, filters.show, filters.linked, filters.type, filters.q, filters.me, filters.today, filters.isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   const late = cards.filter((c) => c.overdue).length;
-  const draftRows = Array.isArray(myDrafts.data?.drafts) ? myDrafts.data.drafts : [];
-  const split = splitDrafts(showDrafts ? draftRows : [], cards);
-  const qWords = view.q.trim().toLowerCase();
-  const looseDrafts = split.loose.filter((d) => !qWords || String(d.record?.name || "").toLowerCase().includes(qWords));
   const team = people.people.filter((p) => !p.invited);
 
   const copyStandup = async () => {
@@ -172,7 +254,7 @@ export function WorkBoardPage() {
       addToast({ variant: "error", title: "Couldn’t copy the standup", description: error?.token ? opsErrorWords(error) : "Your browser blocked copying. Open Today and copy it from there." });
     }
   };
-  const refreshAll = () => { list.refetch({ quiet: true }); period.refetch({ quiet: true }); plan.refetch({ quiet: true }); refetchDrafts?.({ quiet: true }); };
+  const refreshAll = () => { list.refetch({ quiet: true }); period.refetch({ quiet: true }); plan.refetch({ quiet: true }); requests.refetch({ quiet: true }); };
 
   // ---- Moving cards ---------------------------------------------------------
   const offerUndo = (answer, title) => {
@@ -249,24 +331,44 @@ export function WorkBoardPage() {
       />
     </Drawer>
   ) : newTicket ? (
-    <Drawer open onClose={() => go({ newticket: null })} title="New ticket">
-      <TicketForm
+    <Drawer open onClose={() => go({ newticket: null })} title="New request">
+      <RequestForm
         key="newticket"
         config={config.data}
         online={online}
+        canMessageHosts={requests.data?.support !== false}
         onCancel={() => go({ newticket: null })}
-        onCreated={(card) => { go({ newticket: null, card: card.id }); refreshAll(); }}
+        onCreated={(card) => { go({ newticket: null, support: supportPanel.filter || "open", side: card?.id ? `request:${card.id}` : null }); refreshAll(); requests.refetch({ quiet: true }); }}
         onOpenCard={(id) => id && go({ newticket: null, card: id })}
       />
-    </Drawer>
-  ) : view.draft || view.record || view.allDrafts ? (
-    <Drawer open onClose={closeDrawer} title={view.allDrafts ? "All my message drafts" : view.record ? "Message drafts for this host or creator" : "Message draft"}>
-      <DraftsPage key={view.draft || view.record || "all"} embedded={{ search: view.draft ? `draft=${view.draft}` : view.record ? `record=${view.record}` : "" }} />
     </Drawer>
   ) : query.card ? (
     <WorkCardDrawer cardId={query.card} config={config.data} online={online} onClose={closeDrawer} onChanged={refreshAll}
       focus={focus} onFocus={(on) => go({ focus: on ? true : null }, { replace: true })} onOpenCard={(id) => go({ card: id })} columns={columns} />
+  ) : requestParam ? (
+    <RequestPanel key={requestParam} cardId={requestParam} read={requests} onClose={() => go({ request: null, side: null, third: null })}
+      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} highlight={markFor(requestParam)} />
+  ) : supportPanel.open || !canBoard ? (
+    <SupportPanel
+      read={requests}
+      filter={supportPanel.filter}
+      openId={stack.side?.kind === "request" ? stack.side.id : null}
+      onFilter={(f) => { const p = new URLSearchParams(search); p.set("support", f); setSearch(p.toString(), { replace: true }); }}
+      // #4677: a row in panel one replaces panel two (no Back trail).
+      onOpenRequest={(id) => stack.openSide({ kind: "request", id }, { fresh: true })}
+      // #4677: a search result opens its request; a reference marks its sighting.
+      onOpenSearchResult={openSearchResult}
+      onClose={() => (canBoard ? go({ support: null, side: null, third: null }, { replace: true }) : go({ side: null, third: null }, { replace: true }))}
+    />
   ) : null;
+  // #4677: panels two and three. A request is drawn here (it needs the
+  // board's columns, team and requests); everything else is the shared SidePanel.
+  const sidePanel = (side, onClose) => (side.kind === "request" ? (
+    <RequestPanel key={`request:${side.id}`} cardId={side.id} read={requests} onClose={onClose}
+      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} highlight={markFor(side.id)} />
+  ) : (
+    <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={refreshAll} />
+  ));
   const firstSize = planning || (query.card && focus) ? "full" : query.card ? "card" : "default";
 
   return (
@@ -287,6 +389,9 @@ export function WorkBoardPage() {
         type={view.type}
         onType={(v) => setFilter({ type: v })}
         onNewTicket={() => go({ newticket: true })}
+        onSupport={() => go(supportPanel.open ? { support: null, side: null, third: null } : { support: "open" }, { replace: true })}
+        supportOpen={supportPanel.open}
+        supportCount={openCount(requests.data)}
         onClear={clearFilters}
         filtersOn={filtersOn}
         showSubtasks={showSubtasks}
@@ -314,14 +419,13 @@ export function WorkBoardPage() {
               onPlan={() => go({ plan: true })}
             />
             {list.stale && <AlertCard variant="warning" title="The board may be out of date" action={<Button variant="secondary" className="min-h-11" onClick={() => list.refetch()}>Try again</Button>}>{list.paused ? STALE_PAUSED_WORDS : null}</AlertCard>}
-            {showDrafts && myDrafts.error && !myDrafts.data && <LoadError title="Couldn’t load your message drafts" message={draftErrorWords(myDrafts.error)} onRetry={() => myDrafts.refetch()} />}
             {list.loading || (statuses.loading && !columns.length) ? (
               <div className="flex gap-2.5 overflow-hidden" aria-busy="true" aria-label="Loading the board"><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="hidden w-[280px] shrink-0 md:block"><Skeleton height={320} /></div></div>
             ) : list.error ? (
               <LoadError title="Couldn’t load the board" message={opsErrorWords(list.error)} onRetry={() => list.refetch()} />
             ) : statuses.error && !columns.length ? (
               <LoadError title="Couldn’t load the board’s columns" message={opsErrorWords(statuses.error)} onRetry={() => statuses.refetch()} />
-            ) : cards.length === 0 && looseDrafts.length === 0 && !filtersOn && !query.week && !goalId && columns.length === 0 ? (
+            ) : cards.length === 0 && !filtersOn && !query.week && !goalId && columns.length === 0 ? (
               <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">No cards yet. Add one, or set a host’s next event on their card: its steps appear here by themselves.</p></SectionCard>
             ) : (
               <WorkBoard
@@ -336,16 +440,14 @@ export function WorkBoardPage() {
                 onMoveCard={onMoveCard}
                 onAddCard={(col) => go({ add: true, addcol: col.id })}
                 columnActions={columnActions}
-                drafts={looseDrafts}
-                draftsByCard={split.byCard}
-                selectedDraftId={view.draft}
-                onOpenDraft={(d) => go({ draft: d.id })}
-                allDraftsHref={showDrafts ? "#/work-board?drafts=all" : null}
               />
             )}
           </div>
-        ) : (
+        ) : canBoard ? (
           <PeriodView win={win} read={period} cards={periodCards} people={people.people} onOpenCard={openCard} filtersActive={pageFiltersActive(filters)} />
+        ) : (
+          // #4677: Support staff without the Work board see the Support panel alone.
+          <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">You see Support requests here. The rest of Work needs a Work board role: ask an admin in Team and roles.</p></SectionCard>
         )}
       </div>
 
@@ -375,7 +477,8 @@ export function WorkBoardPage() {
           stack={stack}
           first={first}
           firstSize={firstSize}
-          second={stack.side ? <SidePanel side={stack.side} onClose={stack.closeSide} onChanged={refreshAll} /> : null}
+          second={stack.side ? sidePanel(stack.side, stack.closeSide) : null}
+          third={stack.third ? sidePanel(stack.third, stack.closeThird) : null}
         />
       </PanelLinksContext.Provider>
     </div>

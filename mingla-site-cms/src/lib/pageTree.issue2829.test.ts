@@ -30,6 +30,7 @@ import {
   type TreePage,
 } from "./pageTree";
 import { buildPublicationArtifact, publicationDraftDigest } from "./artifactBuilder";
+import { inFakeTransaction } from "./pageTreeLockTestKit.issue4607";
 
 const page = (id: string, slug: string | null, parent: string | null = null, extra: Partial<TreePage> = {}): TreePage =>
   ({ id, slug, parent, ...extra });
@@ -226,12 +227,12 @@ describe("#2829 Studio refuses a bad tree edit in plain words", () => {
   const hook = async (data: Record<string, unknown>) => {
     const { Pages } = await import("../collections/Pages");
     const beforeChange = Pages.hooks!.beforeChange![0]!;
-    const req = {
+    const req = inFakeTransaction({
       user: { tenantId: TENANT },
       context: {},
       t: (key: string) => key,
       payload: { find: async () => ({ docs: existing, totalDocs: existing.length }) },
-    };
+    });
     return beforeChange({ data, req, operation: "create", originalDoc: undefined } as never);
   };
 
