@@ -608,7 +608,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4743 demo cap and pick-up (merged origin/main with #4607): listed 20290101134743 after #4607 20290101134607 in the #1857, #1931 and #2117 lanes; added its two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped it by exact filename in both filtered replays (it re-creates #4640 functions those replays skip); re-sealed.
 // #3281 3d/3e stop address choice and meeting point: listed 20290102003281 and 20290102013281 after #4743 20290101134743 in the #1857, #1931 and #2117 lanes; added their two pg17 suites and sidecars to the #1931 and #2117 inventories; skipped both by exact filename in both filtered replays (md5-guarded patches of bodies those replays skip); re-sealed.
 // #3281 3d/3e tester: added the two tester adversarial pg17 suites and sidecars to the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "9dc68c4fb00eea7ee4c2847caff3be250c517ab812a5e5910463499b5f37514d";
+// #3281 3e meeting point email: listed 20290102023281 after 20290102013281 in the #1857, #1931 and #2117 lanes; skipped it by exact filename in both filtered replays (it re-creates the meeting point writer); re-sealed.
+// #4794 retire team drafts Phase 1 (merged origin/main with #3281 20290102023281): listed 20290104014794 after it in the #1857, #1931 and #2117 lanes, registered its implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories, and dropped the four retired draft test steps; re-sealed (Seth approved 6 Dec).
+export const BOOTSTRAP_SHA256 = "9f564175b1b320377dd381e7ca1c3e69f85555b59b847040c43d9e999beb0014";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

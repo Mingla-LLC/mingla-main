@@ -7669,6 +7669,7 @@
         "supabase/migrations/20281228023281_issue_3281_experience_publish_area_line.sql",
         "supabase/migrations/20290102003281_issue_3281_stop_address_choice.sql",
         "supabase/migrations/20290102013281_issue_3281_meeting_point.sql",
+        "supabase/migrations/20290102023281_issue_3281_meeting_point_email.sql",
         "packages/offering-rendering/experienceStopAddress.ts",
         "packages/offering-rendering/experienceStopAddressChoices.ts"
       ]

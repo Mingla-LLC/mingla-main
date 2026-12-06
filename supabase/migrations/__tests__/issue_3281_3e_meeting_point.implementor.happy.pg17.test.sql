@@ -26,6 +26,11 @@
 --             no meeting point, booked view or after-booking street (revert: the
 --             cancelled checks in issue_3281_caller_booked_order /
 --             issue_3281_caller_booked_experience)
+--   E-1..E-3  20290102023281: a buyer with both a phone and an email gets the email on
+--             its own row (no user, so no second push), the phone row is unchanged;
+--             an email-only or phone-only order still gets exactly one row; an edit
+--             sends the email again (revert: the email-only INSERT in
+--             issue_3281_write_meeting_point)
 --   K-2       meeting point words that are only whitespace, invisible or control
 --             characters are refused (revert: issue_3281_meeting_point_text_ok)
 --   K-4       meeting point words made only of blank-looking or format characters
@@ -632,5 +637,77 @@ FROM (VALUES ('Braille blanks', U&'\2800\2800\2800'),
 SELECT pg_temp.ok((pg_temp.send('32813e00-0000-4000-8000-0000000000a2', '32813e00-0000-4000-8000-000000000f01',
     U&'Fountain \26F2\FE0F by the side door')->>'status') = 'updated',
   'K-4 real words with a variation selector are still sent');
+
+-- ---------------------------------------------------------------------------
+-- E-*: a buyer with both a phone and an email (live check 6 Dec 2026: email skipped).
+-- ---------------------------------------------------------------------------
+DO $both$
+DECLARE
+  v_x uuid := '32813e00-0000-4000-8000-000000000e01';
+  r record;
+BEGIN
+  -- The buyer owns both contacts (proved), so the order keeps them as its buyer
+  -- (tg_orders_4063_owner_and_arm moves an unproved buyer to purchased_by).
+  INSERT INTO public.account_claim_contacts(user_id, channel, value, verified_via)
+  VALUES ('32813e00-0000-4000-8000-0000000000a5', 'email', 'ada.obi@example.com', 'email_code'),
+         ('32813e00-0000-4000-8000-0000000000a5', 'phone', '+2348012345670', 'twilio_verify');
+  FOR r IN SELECT * FROM (VALUES
+      ('f60', '32813e00-0000-4000-8000-0000000000a5'::uuid, 'Ada.Obi@Example.com ', '+2348012345670'),
+      ('f61', NULL::uuid, 'guest61@example.com', NULL::text),
+      ('f62', NULL::uuid, NULL::text, '+2348012345672')
+    ) AS t(k, buyer, email, phone)
+  LOOP
+    INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_name, buyer_email, buyer_phone_e164,
+        payment_status, source, booked_start_at, created_at)
+      VALUES (('32813e00-0000-4000-8000-000000000' || r.k)::uuid, v_x, r.buyer, 'Ada Obi', r.email, r.phone,
+        'paid', 'manual_import', now() + interval '5 days', now() - interval '3 days');
+    INSERT INTO public.tickets(order_id, event_id, ticket_type_id, status, qr_code)
+      SELECT ('32813e00-0000-4000-8000-000000000' || r.k)::uuid, v_x, tt.id, 'valid', 'i3281e-qr-' || r.k
+        FROM public.ticket_types tt WHERE tt.event_id = v_x;
+  END LOOP;
+END
+$both$;
+
+DO $email$
+DECLARE
+  v_em uuid := '32813e00-0000-4000-8000-0000000000a2';
+  v_both uuid := '32813e00-0000-4000-8000-000000000f60';
+  v_mail uuid := '32813e00-0000-4000-8000-000000000f61';
+  v_phone uuid := '32813e00-0000-4000-8000-000000000f62';
+  v_main record;
+  v_mailrow record;
+BEGIN
+  PERFORM pg_temp.ok(pg_temp.send(v_em, v_both, 'Meet at the blue gate.')->>'status' = 'sent', 'E-1 the send works');
+  SELECT * INTO v_main FROM public.notification_outbox
+   WHERE idempotency_key = 'buyer_meeting_point_sent:' || v_both || ':1';
+  SELECT * INTO v_mailrow FROM public.notification_outbox
+   WHERE idempotency_key = 'buyer_meeting_point_sent:' || v_both || ':1:email';
+  PERFORM pg_temp.ok(v_main.contact = '+2348012345670'
+    AND v_main.user_id = '32813e00-0000-4000-8000-0000000000a5',
+    'E-1 the first row is unchanged: the phone, and the buyer for push and in-app, got '
+    || COALESCE(to_jsonb(v_main)::text, 'no row'));
+  PERFORM pg_temp.ok(v_mailrow.contact = 'ada.obi@example.com' AND v_mailrow.user_id IS NULL
+    AND v_mailrow.category_key = 'buyer_meeting_point_sent'
+    AND v_mailrow.payload->>'meeting_point' = 'Meet at the blue gate.'
+    AND (v_mailrow.payload->>'revision')::int = 1 AND v_mailrow.country_code = 'NG',
+    'E-1 the email goes on its own row with the words, no user (no second push), got '
+    || COALESCE(to_jsonb(v_mailrow)::text, 'no row'));
+  PERFORM pg_temp.ok(pg_temp.sent_rows(v_both) = 2, 'E-1 exactly two rows for the booking');
+
+  PERFORM pg_temp.send(v_em, v_mail, 'Meet at the blue gate.');
+  PERFORM pg_temp.send(v_em, v_phone, 'Meet at the blue gate.');
+  PERFORM pg_temp.ok(pg_temp.sent_rows(v_mail) = 1 AND pg_temp.sent_rows(v_phone) = 1
+    AND (SELECT contact FROM public.notification_outbox
+          WHERE idempotency_key = 'buyer_meeting_point_sent:' || v_mail || ':1') = 'guest61@example.com',
+    'E-2 an email-only or phone-only booking still gets exactly one row');
+
+  PERFORM pg_temp.send(v_em, v_both, 'Gate moved: use the side door.');
+  PERFORM pg_temp.ok(pg_temp.sent_rows(v_both) = 4
+    AND EXISTS (SELECT 1 FROM public.notification_outbox
+                 WHERE idempotency_key = 'buyer_meeting_point_sent:' || v_both || ':2:email'
+                   AND payload->>'meeting_point' = 'Gate moved: use the side door.'),
+    'E-3 an edit sends the email again with the new words');
+END
+$email$;
 
 ROLLBACK;

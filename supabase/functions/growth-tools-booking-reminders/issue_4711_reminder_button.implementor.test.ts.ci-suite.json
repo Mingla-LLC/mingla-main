@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/growth-tools-booking-reminders/issue_4711_reminder_button.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4711-reminder-button-implementor",
+  "profile": "deno-2-unit"
+}
