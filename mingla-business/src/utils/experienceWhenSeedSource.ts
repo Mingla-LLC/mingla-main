@@ -13,6 +13,7 @@
  * agrees with the row; otherwise the editor seeds from the row and its dates.
  */
 
+import { wallClockInZone } from "./offeringZoneClock";
 import type {
   ExperienceWhenDraft,
   ExperienceWhenMode,
@@ -32,4 +33,32 @@ export function whenDraftSeedsSchedule(exp: ExperienceWhenSeedInput): boolean {
   if (!hasInputs) return false;
   if (exp.status === "draft") return true;
   return wd.whenMode === exp.whenMode;
+}
+
+/**
+ * issue #3281 — a stored instant as the editor's date and time, read on the
+ * experience's own clock. The server rebuilds the schedule from these fields in
+ * the experience's zone, so reading them in the device's zone moved the time:
+ * a Lagos 18:00 start opened as 12:00 on a UTC-5 Mac, and the save was refused
+ * as a date change (or, with no buyers, silently shifted six hours). An unknown
+ * zone falls back to the device clock, as before.
+ */
+export function seedDateTimeInZone(
+  iso: string,
+  tz: string,
+): { date: string; time: string } {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { date: "", time: "00:00" };
+  const wall = wallClockInZone(iso, tz);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  if (wall !== null) {
+    return {
+      date: `${wall.getUTCFullYear()}-${pad(wall.getUTCMonth() + 1)}-${pad(wall.getUTCDate())}`,
+      time: `${pad(wall.getUTCHours())}:${pad(wall.getUTCMinutes())}`,
+    };
+  }
+  return {
+    date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  };
 }

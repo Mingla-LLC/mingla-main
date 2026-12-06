@@ -71,7 +71,10 @@ import {
 } from "../../../src/hooks/useExperienceDetail";
 import { experienceKeys } from "../../../src/hooks/useExperiencesByBrand";
 import { markJustPublished } from "../../../src/utils/justPublishedSignal";
-import { whenDraftSeedsSchedule } from "../../../src/utils/experienceWhenSeedSource";
+import {
+  seedDateTimeInZone,
+  whenDraftSeedsSchedule,
+} from "../../../src/utils/experienceWhenSeedSource";
 import { useExperienceSoldCount } from "../../../src/hooks/useExperienceSoldCount";
 // issue #3827 — whether buyers are emailed about a live edit, and the words.
 import { useEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
@@ -88,23 +91,6 @@ import type {
 function centsToMajor(cents: number | null): string {
   if (cents === null || !Number.isFinite(cents)) return "0.00";
   return (cents / 100).toFixed(2);
-}
-
-function isoToLocalDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function isoToLocalTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "00:00";
-  const h = String(d.getHours()).padStart(2, "0");
-  const min = String(d.getMinutes()).padStart(2, "0");
-  return `${h}:${min}`;
 }
 
 /** Map a loaded ExperienceDetail back into the wizard's edit-mode seed. */
@@ -182,9 +168,9 @@ function detailToInitialDraft(
   } else if (exp.whenMode === "multi_date") {
     const multiDates: MultiDateEntry[] = exp.dates.map((d) => ({
       id: d.id,
-      date: isoToLocalDate(d.startAt),
-      startTime: isoToLocalTime(d.startAt),
-      endTime: isoToLocalTime(d.endAt),
+      date: seedDateTimeInZone(d.startAt, exp.timezone).date,
+      startTime: seedDateTimeInZone(d.startAt, exp.timezone).time,
+      endTime: seedDateTimeInZone(d.endAt, exp.timezone).time,
       overrides: {
         title: null,
         description: null,
@@ -205,9 +191,9 @@ function detailToInitialDraft(
   } else {
     when = {
       whenMode: exp.whenMode === "recurring" ? "recurring" : "single",
-      date: masterDate !== null ? isoToLocalDate(masterDate.startAt) : null,
-      doorsOpen: masterDate !== null ? isoToLocalTime(masterDate.startAt) : null,
-      endsAt: masterDate !== null ? isoToLocalTime(masterDate.endAt) : null,
+      date: masterDate !== null ? seedDateTimeInZone(masterDate.startAt, exp.timezone).date : null,
+      doorsOpen: masterDate !== null ? seedDateTimeInZone(masterDate.startAt, exp.timezone).time : null,
+      endsAt: masterDate !== null ? seedDateTimeInZone(masterDate.endAt, exp.timezone).time : null,
       timezone: exp.timezone,
       recurrenceRule: exp.recurrenceRule,
       multiDates: null,
