@@ -350,7 +350,8 @@ test("#3802 S-6: keys that poison an object in careless code are refused, and po
   const after = await s.rpc(s.keys["growth.claude"], "tools/list");
   // [TEST-MOD-APPROVED #3802] Growth now receives the four approved draft tools.
   // #4571 W6b: and the log_emails connector tool, so 25 becomes 26.
-  assert.equal(after.json.result.tools.length, 26);
+  // [TEST-MOD #4794] the four draft tools are retired: 22.
+  assert.equal(after.json.result.tools.length, 22);
 });
 
 test("#3802 S-7: a web page cannot call this from a visitor's browser", async () => {

@@ -53,9 +53,9 @@ function request(id: number, method: string, params: Record<string, unknown>) {
   });
 }
 
-// #4571 W6b added log_emails: 27 shipped tools.
-Deno.test("#3980 fourteen work tools, in order, beside the 27 shipped tools", () => {
-  assertEquals(TEAM_AGENT_TOOLS.length, 27);
+// #4571 W6b added log_emails: 27 shipped tools. [TEST-MOD #4794] the four draft tools retire: 23.
+Deno.test("#3980 fourteen work tools, in order, beside the 23 shipped tools", () => {
+  assertEquals(TEAM_AGENT_TOOLS.length, 23);
   assertEquals(TEAM_AGENT_WORK_TOOLS.map((t) => t.name), NAMES);
   assertEquals(workToolsForMe({ work: false }), []);
   assertEquals(workToolsForMe({}), []);
@@ -305,14 +305,15 @@ Deno.test("#3980 every ops_ function the admin screens call has an agent tool or
 });
 
 Deno.test("#3980 plan steps may name exactly the connector's tools, or person", () => {
-  // #4571 W7: the latest definition (log_emails added).
+  // #4571 W7 added log_emails; [TEST-MOD #4794] the latest definition (draft tools retired).
   const migration = read(
-    "supabase/migrations/20281130104571_issue_4571_w7_brand_counts.sql",
+    "supabase/migrations/20290104014794_issue_4794_retire_team_drafts_phase1.sql",
   );
   const block = migration.slice(
     migration.indexOf("CREATE OR REPLACE FUNCTION public.ops_plan_tools()"),
   );
-  const listed = block.slice(0, block.indexOf("]::text[]")).match(
+  // The list itself (the definition's SET search_path names schemas first).
+  const listed = block.slice(block.indexOf("ARRAY["), block.indexOf("]::text[]")).match(
     /'([a-z_]+)'/g,
   )!.map((s) => s.slice(1, -1));
   assertEquals(
