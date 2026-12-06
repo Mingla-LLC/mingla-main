@@ -4,16 +4,21 @@
  * 17:00Z–21:00Z) opened at 12:00–16:00 in a browser on UTC-5, so saving any
  * change was refused as a date change ("1 buyer already booked"); with no
  * buyers the save would have moved the schedule six hours.
+ *
+ * Every expectation here holds on any device zone (CI workers share one clock),
+ * so the read is proven to follow the experience's zone, not the device's.
  */
-process.env.TZ = "America/New_York";
-
 import { describe, expect, test } from "@jest/globals";
 
 import { seedDateTimeInZone } from "../experienceWhenSeedSource";
 
 describe("#3281 editor seeds times on the experience's clock", () => {
-  test("the device really is on UTC-5 (the old read gave 12:00)", () => {
-    expect(new Date("2026-12-10T17:00:00.000Z").getHours()).toBe(12);
+  test("the same instant reads on each experience's own clock (New York gave 12:00)", () => {
+    expect(seedDateTimeInZone("2026-12-10T17:00:00.000Z", "America/New_York")).toEqual({
+      date: "2026-12-10",
+      time: "12:00",
+    });
+    expect(seedDateTimeInZone("2026-12-10T17:00:00.000Z", "UTC").time).toBe("17:00");
   });
 
   test("a Lagos master 17:00Z–21:00Z seeds 2026-12-10 18:00–22:00", () => {
@@ -30,12 +35,18 @@ describe("#3281 editor seeds times on the experience's clock", () => {
       date: "2026-12-10",
       time: "00:30",
     });
+    expect(seedDateTimeInZone("2026-12-09T23:30:00.000Z", "America/New_York")).toEqual({
+      date: "2026-12-09",
+      time: "18:30",
+    });
   });
 
   test("an unknown zone falls back to the device clock; a bad instant stays blank", () => {
+    const device = new Date("2026-12-10T17:00:00.000Z");
+    const pad = (n: number): string => String(n).padStart(2, "0");
     expect(seedDateTimeInZone("2026-12-10T17:00:00.000Z", "")).toEqual({
-      date: "2026-12-10",
-      time: "12:00",
+      date: `${device.getFullYear()}-${pad(device.getMonth() + 1)}-${pad(device.getDate())}`,
+      time: `${pad(device.getHours())}:${pad(device.getMinutes())}`,
     });
     expect(seedDateTimeInZone("not a date", "Africa/Lagos")).toEqual({ date: "", time: "00:00" });
   });
