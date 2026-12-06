@@ -11,14 +11,9 @@
 --            refused and is logged once per ten minutes, not per change;
 --            only the owner or an admin can force a release, and an agent
 --            cannot release someone else's claim
---   X-SEND   the three-day rule at its exact edge (71:59 refused, 72:01
---            allowed); an inbound message or a message to another record
---            does not count; an override that ran out or that names another
---            record does not lift it; an agent cannot grant itself one; the
---            direct draft path refuses like the connector path while a
---            person's own draft is never refused; a discarded teammate draft
---            does not block; a draft a person marked sent blocks the next
---            agent draft for that record
+--   X-SEND   [TEST-MOD #4794] team drafts are retired: every draft tool is
+--            unknown and writes nothing; an agent cannot grant itself one
+--            more message, and a Founding partner (a person) can
 --   X-AGENT  with real key resolution through the work gateway: no tool that
 --            sends, spends, publishes, overrides, removes, converts or
 --            undoes exists; proof that points to someone else's draft, a
@@ -397,64 +392,26 @@ select pg_temp.tx_keep('s1', pg_temp.tx_rec('X3980 Edge Refused Host')::text),
        pg_temp.tx_keep('s7', pg_temp.tx_rec('X3980 Discarded Host')::text),
        pg_temp.tx_keep('s8', pg_temp.tx_rec('X3980 Marked Sent Host')::text);
 
+-- [TEST-MOD #4794] team drafts are retired (agents show drafts in chat). The
+-- three-day rule and the draft paths this block attacked rode on save_drafts
+-- and update_draft; those tools are gone, so every draft tool is unknown and
+-- changes nothing. The override checks stay: they never needed a draft.
 do $send$
-declare v text; v_draft text;
+declare v text; t text; v_before bigint;
 begin
-  perform pg_temp.tx_touch(pg_temp.tx_id('s1')::uuid, interval '71 hours 59 minutes');
-  perform pg_temp.tx_touch(pg_temp.tx_id('s2')::uuid, interval '72 hours 1 minute');
-  perform pg_temp.tx_check('X-SEND', 'messaged 71 hours 59 minutes ago: refused', pg_temp.tx_draft('GC', pg_temp.tx_id('s1'), 'x3980-send-0001'), 'recently_messaged');
-  perform pg_temp.tx_check('X-SEND', 'messaged 72 hours 1 minute ago: allowed', pg_temp.tx_draft('GC', pg_temp.tx_id('s2'), 'x3980-send-0002'), 'saved');
-
-  perform pg_temp.tx_touch(pg_temp.tx_id('s3')::uuid, interval '1 hour', 'inbound');
-  perform pg_temp.tx_check('X-SEND', 'a reply from the host an hour ago does not count as Mingla messaging them',
-    pg_temp.tx_draft('GC', pg_temp.tx_id('s3'), 'x3980-send-0003'), 'saved');
-
-  perform pg_temp.tx_touch(pg_temp.tx_id('s1')::uuid, interval '1 hour');
-  insert into public.ops_contact_overrides (record_id, reason, granted_by, granted_at, expires_at)
-  values (pg_temp.tx_id('s1')::uuid, 'Allowed for the neighbour test', 'oona.x3980@test.local', now(), now() + interval '24 hours');
-  perform pg_temp.tx_touch(pg_temp.tx_id('s4')::uuid, interval '1 hour');
-  perform pg_temp.tx_check('X-SEND', 'an override for another record does not lift the block on this one',
-    pg_temp.tx_draft('GC', pg_temp.tx_id('s4'), 'x3980-send-0004'), 'recently_messaged');
+  select count(*) into v_before from public.team_drafts;
+  foreach t in array array['save_drafts','update_draft','list_drafts','withdraw_drafts'] loop
+    v := pg_temp.tx_gw('GC', t, format('{"drafts":[{"record_id":"%s","channel":"email","body":"Hello"}],"ids":[],"id":"%s","changes":{},"request_key":"x3980-send-%s"}',
+      pg_temp.tx_id('s2'), pg_temp.tx_id('s2'), lpad((array_position(array['save_drafts','update_draft','list_drafts','withdraw_drafts'], t))::text, 4, '0')));
+    perform pg_temp.tx_check('X-SEND', t || ' is not a tool any more', pg_temp.tx_get(v, 'error', 'token'), 'unknown_tool');
+  end loop;
+  perform pg_temp.tx_check('X-SEND', 'and none of those calls wrote a draft', ((select count(*) from public.team_drafts) - v_before)::text, '0');
 
   perform pg_temp.tx_touch(pg_temp.tx_id('s5')::uuid, interval '2 hours');
-  insert into public.ops_contact_overrides (record_id, reason, granted_by, granted_at, expires_at)
-  values (pg_temp.tx_id('s5')::uuid, 'Allowed yesterday morning', 'oona.x3980@test.local', now() - interval '25 hours', now() - interval '1 hour');
-  perform pg_temp.tx_check('X-SEND', 'an override that ran out an hour ago no longer lifts it',
-    pg_temp.tx_draft('GC', pg_temp.tx_id('s5'), 'x3980-send-0005'), 'recently_messaged');
   v := pg_temp.tx_agent_sql('growth', 'claude', format($q$select public.ops_contact_override(%L, 'My agent thinks it is urgent')::text$q$, pg_temp.tx_id('s5')));
   perform pg_temp.tx_like('X-SEND', 'an agent cannot allow itself one more message', v, 'ERR:42501:people_only:%');
   v := pg_temp.tx_person('partner', format($q$select public.ops_contact_override(%L, 'The host asked us to resend')::text$q$, pg_temp.tx_id('s5')));
   perform pg_temp.tx_check('X-SEND', 'a Founding partner (a person) can', (pg_temp.tx_j(v) ? 'expires_at')::text, 'true');
-  perform pg_temp.tx_check('X-SEND', 'and then the agent''s draft saves', pg_temp.tx_draft('GC', pg_temp.tx_id('s5'), 'x3980-send-0006'), 'saved');
-
-  -- the second draft path: changing a draft that is already waiting
-  v := pg_temp.tx_gw('GC', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"A draft written before the claim"}],"request_key":"x3980-send-0013"}', pg_temp.tx_id('s6')));
-  v_draft := pg_temp.tx_get(v, 'result', 'results', '0', 'draft', 'id');
-  v := pg_temp.tx_work('HC', 'claim', format('{"targets":[{"kind":"crm_record","id":"%s"}]}', pg_temp.tx_id('s6')));
-  v := pg_temp.tx_gw('GC', 'update_draft', format('{"id":"%s","changes":{"body":"Rewritten after Hal claimed the host"}}', v_draft));
-  perform pg_temp.tx_like('X-SEND', 'rewriting a waiting draft for a host another agent now holds is refused',
-    coalesce(pg_temp.tx_get(v, 'error', 'token'), pg_temp.tx_get(v, 'result', 'error', 'token'), v), '%claimed%');
-  perform pg_temp.tx_check('X-SEND', 'and the draft text is unchanged',
-    (select body from public.team_drafts where id = v_draft::uuid), 'A draft written before the claim');
-  v := pg_temp.tx_agent_sql('growth', 'claude', format($q$select public.team_draft_save('[{"record_id":"%s","channel":"email","body":"Direct"}]'::jsonb, 'x3980-direct-01')::text$q$, pg_temp.tx_id('s6')));
-  perform pg_temp.tx_like('X-SEND', 'a signed-in session cannot reach the draft writer around the connector', v, 'ERR:42501:%');
-
-  -- a discarded teammate draft does not block
-  v := pg_temp.tx_gw('HC', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"Hal drafts first"}],"request_key":"x3980-send-0007"}', pg_temp.tx_id('s7')));
-  v_draft := pg_temp.tx_get(v, 'result', 'results', '0', 'draft', 'id');
-  perform pg_temp.tx_check('X-SEND', 'while Hal''s draft waits, Gia''s agent is refused', pg_temp.tx_draft('GC', pg_temp.tx_id('s7'), 'x3980-send-0008'), 'draft_waiting');
-  v := pg_temp.tx_person('growth2', format('select public.team_draft_discard(array[%L]::uuid[])::text', v_draft));
-  perform pg_temp.tx_check('X-SEND', 'once Hal discards it, Gia''s agent may write', pg_temp.tx_draft('GC', pg_temp.tx_id('s7'), 'x3980-send-0009'), 'saved');
-  perform pg_temp.tx_check('X-SEND', 'and its own waiting draft does not block a second one of its own', pg_temp.tx_draft('GC', pg_temp.tx_id('s7'), 'x3980-send-0010'), 'saved');
-
-  -- a draft marked sent blocks the next one
-  v := pg_temp.tx_gw('GC', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"The first message"}],"request_key":"x3980-send-0011"}', pg_temp.tx_id('s8')));
-  v_draft := pg_temp.tx_get(v, 'result', 'results', '0', 'draft', 'id');
-  v := pg_temp.tx_agent_sql('growth', 'claude', format($q$select public.team_draft_mark_sent(%L, 'The first message')::text$q$, v_draft));
-  perform pg_temp.tx_like('X-SEND', 'the agent cannot mark its own draft sent', v, 'ERR:42501:%');
-  v := pg_temp.tx_person('growth', format($q$select public.team_draft_mark_sent(%L, 'The first message')::text$q$, v_draft));
-  perform pg_temp.tx_check('X-SEND', 'the person marks it sent', pg_temp.tx_get(v, 'changed'), 'true');
-  perform pg_temp.tx_check('X-SEND', 'and the agent''s next draft to that host is refused', pg_temp.tx_draft('GC', pg_temp.tx_id('s8'), 'x3980-send-0012'), 'recently_messaged');
 end;
 $send$;
 
@@ -481,10 +438,10 @@ begin
   perform pg_temp.tx_check('X-AGENT', 'or close it', pg_temp.tx_get(v, 'error', 'token'), 'not_your_card');
 
   -- proof that points somewhere it should not
-  v := pg_temp.tx_gw('HC', 'save_drafts', format('{"drafts":[{"record_id":"%s","channel":"email","body":"Hal''s draft"}],"request_key":"x3980-agent-0001"}', pg_temp.tx_rec('X3980 Hal Draft Host')));
-  v_hal_draft := pg_temp.tx_get(v, 'result', 'results', '0', 'draft', 'id');
+  -- [TEST-MOD #4794] a draft is no longer a proof kind at all: refused as invalid_proof.
+  v_hal_draft := gen_random_uuid()::text;
   v := pg_temp.tx_work('GC', 'close_work', format('{"id":"%s","expected_revision":%s,"proof":[{"kind":"draft","text":"The draft is written","id":"%s"}]}', v_card, pg_temp.tx_rev(v_card), v_hal_draft));
-  perform pg_temp.tx_check('X-AGENT', 'proof pointing to another person''s draft is refused', pg_temp.tx_get(v, 'error', 'token'), 'proof_not_found');
+  perform pg_temp.tx_check('X-AGENT', 'proof pointing to a draft is refused', pg_temp.tx_get(v, 'error', 'token'), 'invalid_proof');
   v_gone := pg_temp.tx_rec('X3980 Removed Host');
   update public.crm_records set deleted_at = now(), deleted_by = 'x3980-fixture' where id = v_gone;
   v := pg_temp.tx_work('GC', 'close_work', format('{"id":"%s","expected_revision":%s,"proof":[{"kind":"record","text":"The host is updated","id":"%s"}]}', v_card, pg_temp.tx_rev(v_card), v_gone));
