@@ -1,7 +1,7 @@
 // Issue #4794 Phase 1: team drafts are retired from Mingla Admin. Agents show
 // drafts in chat; only confirmed sends are logged on the record.
 //
-// INVARIANT I-4794-NO-TEAM-DRAFTS: Admin and the team connector never store, list or count message drafts; agents show drafts in chat and only confirmed sends are logged (crm_record_log / log_activity). Enforced by this test.
+// Guards I-4794-NO-TEAM-DRAFTS (declared in supabase/migrations/__tests__/issue_4794_retire_team_drafts.implementor.pg17.test.sql).
 //
 // SC-1: no file under mingla-admin/src (tests aside) names a team-draft symbol.
 // SC-2: #/drafts, #/drafts?record=<id>, #/work-board?drafts=all and

@@ -2,7 +2,7 @@
 // agent may log a follow-up or an answer only once its send is confirmed (C-2).
 // Run: deno test (deno 1.46).
 //
-// INVARIANT I-4794-NO-TEAM-DRAFTS: Admin and the team connector never store, list or count message drafts; agents show drafts in chat and only confirmed sends are logged (crm_record_log / log_activity). Enforced by this test.
+// Guards I-4794-NO-TEAM-DRAFTS (declared in supabase/migrations/__tests__/issue_4794_retire_team_drafts.implementor.pg17.test.sql).
 //
 // FAILS-ON-REVERT: put save_drafts (or any draft tool) back in TEAM_AGENT_TOOLS,
 // a team_draft_* key back in SCREEN_FUNCTION_PARITY, "draft" back in the

@@ -14,8 +14,8 @@
 --          confirmed_sent true and confirmed_how; contact rules are never
 --          waived; record_reply is unchanged
 --
--- INVARIANT I-4794-NO-TEAM-DRAFTS: Admin and the team connector never store, list or count message drafts; agents show drafts in chat and only confirmed sends are logged (crm_record_log / log_activity). Enforced by this suite, the Admin test and the connector test.
--- INVARIANT I-4794-C2-CONFIRMED-SEND: an agent logs a follow-up or answer only with confirmed_sent=true and confirmed_how; contact rules are never waived; the row keeps via=agent and actor_email=person. Enforced by this suite.
+-- MINGLA-INVARIANT: I-4794-NO-TEAM-DRAFTS | issue #4794 | Admin and the team connector never store, list or count message drafts; agents show messages in chat and only confirmed sends are logged (crm_record_log / log_activity).
+-- MINGLA-INVARIANT: I-4794-C2-CONFIRMED-SEND | issue #4794 | An agent logs a follow-up or answer only with confirmed_sent=true and confirmed_how; contact rules are never waived; the row keeps via=agent and actor_email=person.
 --
 -- FAILS-ON-REVERT: delete the confirmation skip in crm_record_log (SC-13 is
 -- refused needs_a_person); move it above the contact-rule checks (SC-15 logs);
