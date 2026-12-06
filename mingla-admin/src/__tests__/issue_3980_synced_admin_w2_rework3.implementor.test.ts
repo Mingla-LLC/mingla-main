@@ -29,12 +29,11 @@ const ID = "467a79ac-76c5-4b65-bc54-89b52073c574";
 
 
 
-Deno.test("#3980 W2 rework 3: To review's description names roadmap approvals in plain words", () => {
-  const d = read("pages/DraftsPage.jsx");
-  // [TEST-MOD-APPROVED #3980] synced Wave 3 (D-11, R8) renames the page "Needs you" (the menu label and the design);
-  // Wave 2 rework 3's description is kept word for word.
-  // #4270 rework (P3-4): "needs your OK", never "needs a person".
-  assertMatch(d, /<PageHeader title="Needs you" description="Only what needs your OK: messages to send, money to spend, events to publish, and roadmap news to approve before hosts see it\."/);
+Deno.test("#3980 W2 rework 3: the To review page is retired with team drafts (#4794)", () => {
+  // [TEST-MOD #4794] team drafts are retired: pages/DraftsPage.jsx is deleted.
+  let present = true;
+  try { Deno.statSync(new URL("pages/DraftsPage.jsx", SRC)); } catch { present = false; }
+  if (present) throw new Error("pages/DraftsPage.jsx must stay deleted (#4794)");
 });
 
 Deno.test("#3980 W2 rework 3: a Send card has its own To review group and its Mark sent action", () => {

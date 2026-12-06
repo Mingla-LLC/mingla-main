@@ -1,7 +1,8 @@
 // Issue #4130 (Wave 1) — Work and the Team dashboard, as approved.
 //
-//   W1-1  the Work address: four views (Board default), the person filter,
-//         search, and the draft drawers that replace Needs you
+//   W1-1  the Work address: four views (Board default), the person filter
+//         and search. [TEST-MOD #4794] team drafts are retired: the old draft
+//         drawer values are ignored and W1-3 (waiting drafts) is gone
 //   W1-2  the periods each view reads, in the viewer's own time: standup
 //         since yesterday 09:00, Monday to now, 8 weeks, this month and the
 //         same days of last month
@@ -10,12 +11,10 @@
 //         listed on its own at the top of To do (#4270), so none is lost
 //   W1-4  the standup rows and the plain-text standup
 //   W1-5  the words: what changed, on-time percent, deltas
-//   W1-6  rendered (#4270): the first column is "To do", it lists the loose
-//         drafts with "Draft ready", a send card carrying a draft says so,
-//         and the column links to every draft (sent and discarded too)
+//   W1-6  rendered (#4270): the first column is "To do" and lists only cards
+//         (#4794: no draft items, no "Draft ready", no drafts link)
 //   W1-7  everything the old Needs you page did is reachable from Work:
-//         drafts (edit, copy, mark sent, discard, undo) inside the card and
-//         draft drawers, spend and publish approvals on the card, roadmap
+//         spend and publish approvals on the card, roadmap
 //         wording in the card; the board, Today, This week and This month
 //         read the new server functions through the one service
 //   W1-8  the Team dashboard: one row of numbers first, then the pipeline
@@ -37,7 +36,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   WORK_VIEWS,
   deltaWords,
-  draftItemTitle,
   eventVerb,
   feedTime,
   monthRange,
@@ -46,7 +44,6 @@ import {
   percentDeltaWords,
   previousMonthRange,
   recentWeeksRange,
-  splitDrafts,
   standupPeople,
   standupRows,
   standupSince,
@@ -87,14 +84,16 @@ describe("W1-1 the Work address", () => {
     assert.equal(parseWorkView("view=today").view, "today");
     assert.equal(parseWorkView("view=person").view, "board");
   });
-  it("the person filter is a teammate's address; search is capped; draft drawers take ids only", () => {
+  it("the person filter is a teammate's address; search is capped; old draft values are ignored", () => {
     assert.equal(parseWorkView("owner=Abi@X.test").owner, "abi@x.test");
     assert.equal(parseWorkView("owner=abimbola").owner, null);
     assert.equal(parseWorkView(`q=${"x".repeat(300)}`).q.length, 160);
-    assert.equal(parseWorkView(`draft=${D1}`).draft, D1);
-    assert.equal(parseWorkView("draft=nope").draft, null);
-    assert.equal(parseWorkView(`record=${HOST1}`).record, HOST1);
-    assert.equal(parseWorkView("drafts=all").allDrafts, true);
+    // #4794: an old #/drafts link (draft, record, drafts=all) opens the board.
+    for (const old of [`draft=${D1}`, `record=${HOST1}`, "drafts=all"]) {
+      const v = parseWorkView(old);
+      assert.equal(v.view, "board", old);
+      assert.ok(!("draft" in v) && !("record" in v) && !("allDrafts" in v), old);
+    }
   });
 });
 
@@ -117,29 +116,6 @@ describe("W1-2 periods, in the viewer's time", () => {
     assert.ok(p.to <= new Date(2026, 9, 1));
     const late = previousMonthRange(new Date(2026, 2, 31, 12));
     assert.ok(late.to <= new Date(2026, 2, 1), "31 March compares with no more than all of February");
-  });
-});
-
-describe("W1-3 waiting drafts on the board", () => {
-  it("a draft for a host on an open send card is that card's; the rest are listed on their own", () => {
-    const { byCard, loose } = splitDrafts(drafts, [sendCard, spendCard]);
-    assert.equal(byCard.get(A), 1);
-    assert.equal(byCard.has(B), false, "a spend card does not carry message drafts");
-    assert.deepEqual(loose.map((d) => d.id), [D2, D3]);
-  });
-  it("a draft named in a send card's proof is that card's too; sent drafts are not waiting", () => {
-    const card = { ...sendCard, links: [], proof: [{ kind: "draft", id: D3 }] };
-    const { byCard, loose } = splitDrafts([...drafts, { id: "x", state: "sent", record: null }], [card]);
-    assert.equal(byCard.get(A), 1);
-    assert.deepEqual(loose.map((d) => d.id), [D1, D2]);
-  });
-  it("a closed or removed card covers nothing", () => {
-    const { loose } = splitDrafts(drafts, [{ ...sendCard, status: "done" }, { ...sendCard, id: "z", archived: true }]);
-    assert.equal(loose.length, 3);
-  });
-  it("a draft on its own says who it is for, or that the card is gone", () => {
-    assert.equal(draftItemTitle(drafts[0]), "Send a message to Rooftop");
-    assert.match(draftItemTitle(drafts[2]), /card is gone/);
   });
 });
 
@@ -195,7 +171,7 @@ describe("W1-5 the words", () => {
   });
 });
 
-describe("W1-6 rendered: To do with the tags and the drafts", () => {
+describe("W1-6 rendered: To do with the tags", () => {
   let render;
   before(async () => {
     let esbuild;
@@ -209,7 +185,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WorkBoard } from "../components/ops/WorkBoard.jsx";
 // #4255 W2: the board is WorkBoard; columns are statuses.
 const COLS = [{ id: "todo", name: "To do", color: "#8a847b", grp: "todo", position: 0 }, { id: "doing", name: "In progress", color: "#2f6fd6", grp: "doing", position: 1 }, { id: "done", name: "Done", color: "#1f8a5b", grp: "done", position: 2 }];
-export function render(props) { return renderToStaticMarkup(<WorkBoard onSelect={() => {}} onMoveCard={() => {}} onOpenDraft={() => {}} columnActions={{}} columns={COLS} layout="desktop" {...props} cards={props.cards.map((c) => ({ ...c, status_id: c.status }))} />); }
+export function render(props) { return renderToStaticMarkup(<WorkBoard onSelect={() => {}} onMoveCard={() => {}} columnActions={{}} columns={COLS} layout="desktop" {...props} cards={props.cards.map((c) => ({ ...c, status_id: c.status }))} />); }
 `;
     const out = await esbuild.build({
       stdin: { contents: harness, resolveDir: HERE, sourcefile: "work-columns.harness.jsx", loader: "jsx" },
@@ -231,26 +207,17 @@ export function render(props) { return renderToStaticMarkup(<WorkBoard onSelect=
   });
 
   // #4270: the first column is To do. Tagged cards carry their Send, Spend or
-  // Publish tag there; loose drafts sit at its top with their own "+N drafts".
-  it("the first column is To do; tagged cards carry their tag; loose drafts are listed with their own count", () => {
-    const { byCard, loose } = splitDrafts(drafts, [sendCard, spendCard]);
-    const html = render({ cards: [sendCard, spendCard], drafts: loose, draftsByCard: byCard, allDraftsHref: "#/work-board?drafts=all" });
+  // Publish tag there. #4794: no draft items, no "Draft ready", no drafts link.
+  it("the first column is To do; tagged cards carry their tag; nothing about drafts", () => {
+    const html = render({ cards: [sendCard, spendCard] });
     assert.equal(WORK_COLUMNS[0].label, "To do");
     assert.equal(workStatusLabel("person"), "");
     const first = html.slice(html.indexOf('data-column="todo"'), html.indexOf('data-column="doing"'));
-    assert.match(first, />To do<\/h2><span[^>]*aria-label="2 cards"[^>]*>2<\/span><span[^>]*>\+2 drafts<\/span>/);
+    assert.match(first, />To do<\/h2><span[^>]*aria-label="2 cards"[^>]*>2<\/span>/);
     assert.ok(!/Needs you|Waiting on a person/.test(html), "the retired names are gone");
-    assert.match(first, /data-draft-item="41300000-0000-4000-8000-0000000000d2"[\s\S]*Send a message to Gallery/);
-    assert.match(first, /data-draft-item="41300000-0000-4000-8000-0000000000d3"/);
-    assert.equal((first.match(/data-draft-ready=""/g) || []).length, 1, "only the send card carrying a draft says Draft ready");
-    assert.match(first, /You send[\s\S]*Draft ready/);
+    assert.match(first, /You send/);
     assert.match(first, /You spend/);
-    assert.match(first, /href="#\/work-board\?drafts=all"[^>]*>All my message drafts, sent and discarded</);
-  });
-
-  it("with no drafts the column still lists its cards and says nothing about drafts", () => {
-    const html = render({ cards: [spendCard], drafts: [], draftsByCard: new Map() });
-    assert.ok(!/data-draft-item|data-draft-ready|All my message drafts/.test(html));
+    assert.ok(!/data-draft-item|data-draft-ready|Draft ready|All my message drafts|\+\d+ drafts?</.test(html));
   });
 });
 
@@ -258,30 +225,18 @@ describe("W1-7 everything Needs you did is reachable from Work", () => {
   const page = code("pages/WorkBoardPage.jsx");
   const detail = code("components/ops/WorkDetail.jsx");
   const panels = code("components/ops/CardPersonPanels.jsx");
-  const drafts = code("pages/DraftsPage.jsx");
   // #4255 W3 (D6): the card no longer embeds the drafts screen ("Message to
-  // send" is gone); drafts open from the board's draft items and the Drafts
-  // page, with every draft action there. A roadmap card keeps its wording editor.
-  it("drafts keep every action on the Drafts page; a roadmap card shows the wording editor", () => {
+  // send" is gone). #4794: team drafts are retired. A roadmap card keeps its
+  // wording editor.
+  it("no drafts screen on the card; a roadmap card shows the wording editor", () => {
     assert.ok(!/<CardDrafts\b/.test(detail));
     assert.ok(!/export function CardDrafts/.test(panels));
     assert.match(detail, /<CardWording card=\{card\} onChanged=\{refresh\}( onOpenSide=\{onOpenSide\})? \/>/);
     assert.match(panels, /<WordingCard card=\{wording\}/);
-    for (const action of ["service.updateDraft", "service.markDraftSent", "service.discardDrafts", "service.restoreDraft", "service.undoDraftSent"]) {
-      assert.ok(drafts.includes(action), action);
-    }
-  });
-  it("embedded, the drafts screen is only the message drafts, kept in its own address", () => {
-    assert.match(drafts, /export function DraftsPage\(\{ embedded = null(, onOpenSide = null)? \}\)/);
-    assert.match(drafts, /const search = embedded \? localSearch : hashSearch;/);
-    assert.match(drafts, /\{!embedded && <Segmented label="What to review"/);
+    assert.ok(!/DraftsPage|onOpenDraft/.test(page));
   });
   it("spend and publish approvals stay the card's own actions", () => {
     assert.match(detail, /\["sendback", "approve_spend", "mark_sent", "mark_published"\]\.includes\(form\)/);
-  });
-  it("the page opens a draft, a record's drafts or all drafts in the drawer", () => {
-    assert.match(page, /<DraftsPage key=\{view\.draft \|\| view\.record \|\| "all"\} embedded=\{\{ search: view\.draft \? `draft=\$\{view\.draft\}` : view\.record \? `record=\$\{view\.record\}` : "" \}\} \/>/);
-    assert.match(page, /onOpenDraft=\{\(d\) => go\(\{ draft: d\.id \}\)\}/);
   });
   // #4255: the person chips became the Owner dropdown of the one filter bar;
   // it still filters the board on the server, and only while the board is on

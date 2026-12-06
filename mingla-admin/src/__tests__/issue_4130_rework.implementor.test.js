@@ -263,7 +263,7 @@ describe("R-13 plain words", () => {
   });
   it("the Done by list names what each choice does", () => {
     assert.equal(planToolLabel("person"), "A person");
-    assert.equal(planToolLabel("save_drafts"), "Agent: write message drafts");
+    assert.equal(planToolLabel("log_activity"), "Agent: log a note or message"); // [TEST-MOD #4794] draft tools retired
     for (const t of PLAN_TOOLS) assert.ok(planToolLabel(t) && !planToolLabel(t).includes("_"), t);
     assert.match(read("components/ops/PlanSteps.jsx"), /<option key=\{t\} value=\{t\}>\{planToolLabel\(t\)\}<\/option>/);
   });

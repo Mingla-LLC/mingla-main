@@ -54,7 +54,6 @@ import { RequestForm } from "../components/ops/RequestForm";
 import { RequestPanel, SupportPanel } from "../components/ops/SupportPanel";
 import { PeriodView } from "../components/ops/WorkViews";
 import { loadPeriod, loadToday } from "../components/ops/workToday";
-import { DraftsPage } from "./DraftsPage";
 import { useHashQuery } from "../hooks/useHashQuery";
 import { usePanelStack } from "../hooks/usePanelStack";
 import { useOnline } from "../hooks/useCrmPipeline";
@@ -65,11 +64,9 @@ import { usePeopleDirectory } from "../hooks/usePeopleDirectory";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import * as ops from "../services/opsService";
-import * as drafts from "../services/draftService";
-import { draftErrorWords } from "../lib/draftModel";
 import { addDays, cardReasons, mondayOf, opsErrorWords, parseWorkSearch, todayIso } from "../lib/opsModel";
 import { canChangeColumns, liveColumns, moveErrorWords, moveLocally, planMove } from "../lib/workBoardModel";
-import { pageFiltersActive, parseWorkView, periodWindow, splitDrafts, standupPeople, standupRows, standupText, workFilter } from "../lib/workViews";
+import { pageFiltersActive, parseWorkView, periodWindow, standupPeople, standupRows, standupText, workFilter } from "../lib/workViews";
 import { openCount, supportPanelFromParams } from "../lib/supportRequests";
 import { subscribeRequestList } from "../lib/supportLive";
 import { supabase } from "../lib/supabase";
@@ -77,7 +74,7 @@ import { AREA } from "../lib/access";
 
 // Panel one is one of these at a time; opening one closes the others and panel two.
 // #4677: the Support list and a request on its own are panel one too.
-const FIRST_PANEL_KEYS = ["card", "add", "newticket", "draft", "record", "drafts", "plan", "support", "request"];
+const FIRST_PANEL_KEYS = ["card", "add", "newticket", "plan", "support", "request"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const BOARD_LIMIT = 300;
@@ -141,15 +138,6 @@ export function WorkBoardPage() {
   const [archiving, setArchiving] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
 
-  // My waiting message drafts that no open card carries sit at the top of the first Not started column.
-  const showDrafts = onBoard && who === "all" && !view.show && !view.linked && !view.type && !goalId && (!ownerFilter || ownerFilter === people.me);
-  const myDrafts = useOpsPoll(() => drafts.listDrafts({ state: "waiting", limit: 100 }), { key: `${access?.email || ""}|board-drafts`, intervalMs: 30_000, enabled: showDrafts });
-  const refetchDrafts = myDrafts.refetch;
-  useEffect(() => {
-    const refresh = () => { refetchDrafts?.({ quiet: true }); };
-    window.addEventListener("mingla:drafts-changed", refresh);
-    return () => window.removeEventListener("mingla:drafts-changed", refresh);
-  }, [refetchDrafts]);
 
   // #4677 retest P3-1: opening the Support panel reads the requests again,
   // so a request made or changed since the last poll shows at once.
@@ -246,7 +234,7 @@ export function WorkBoardPage() {
   const openCard = (id) => go({ card: id });
   const closeDrawer = () => {
     const id = query.card;
-    go({ card: null, add: null, newticket: null, draft: null, record: null, drafts: null, plan: null, request: null, side: null, third: null, focus: null, addcol: null });
+    go({ card: null, add: null, newticket: null, plan: null, request: null, side: null, third: null, focus: null, addcol: null });
     if (id) requestAnimationFrame(() => document.querySelector(`[data-card-id="${id}"]`)?.focus?.());
   };
 
@@ -254,10 +242,6 @@ export function WorkBoardPage() {
   const cards = useMemo(() => workFilter(allCards, filters), [allCards, filters.owner, filters.show, filters.linked, filters.type, filters.q, filters.me, filters.today, filters.isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   const periodCards = useMemo(() => workFilter(period.data?.cards || [], filters), [period.data, filters.owner, filters.show, filters.linked, filters.type, filters.q, filters.me, filters.today, filters.isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   const late = cards.filter((c) => c.overdue).length;
-  const draftRows = Array.isArray(myDrafts.data?.drafts) ? myDrafts.data.drafts : [];
-  const split = splitDrafts(showDrafts ? draftRows : [], cards);
-  const qWords = view.q.trim().toLowerCase();
-  const looseDrafts = split.loose.filter((d) => !qWords || String(d.record?.name || "").toLowerCase().includes(qWords));
   const team = people.people.filter((p) => !p.invited);
 
   const copyStandup = async () => {
@@ -270,7 +254,7 @@ export function WorkBoardPage() {
       addToast({ variant: "error", title: "Couldn’t copy the standup", description: error?.token ? opsErrorWords(error) : "Your browser blocked copying. Open Today and copy it from there." });
     }
   };
-  const refreshAll = () => { list.refetch({ quiet: true }); period.refetch({ quiet: true }); plan.refetch({ quiet: true }); refetchDrafts?.({ quiet: true }); requests.refetch({ quiet: true }); };
+  const refreshAll = () => { list.refetch({ quiet: true }); period.refetch({ quiet: true }); plan.refetch({ quiet: true }); requests.refetch({ quiet: true }); };
 
   // ---- Moving cards ---------------------------------------------------------
   const offerUndo = (answer, title) => {
@@ -358,10 +342,6 @@ export function WorkBoardPage() {
         onOpenCard={(id) => id && go({ newticket: null, card: id })}
       />
     </Drawer>
-  ) : view.draft || view.record || view.allDrafts ? (
-    <Drawer open onClose={closeDrawer} title={view.allDrafts ? "All my message drafts" : view.record ? "Message drafts for this host or creator" : "Message draft"}>
-      <DraftsPage key={view.draft || view.record || "all"} embedded={{ search: view.draft ? `draft=${view.draft}` : view.record ? `record=${view.record}` : "" }} />
-    </Drawer>
   ) : query.card ? (
     <WorkCardDrawer cardId={query.card} config={config.data} online={online} onClose={closeDrawer} onChanged={refreshAll}
       focus={focus} onFocus={(on) => go({ focus: on ? true : null }, { replace: true })} onOpenCard={(id) => go({ card: id })} columns={columns} />
@@ -439,14 +419,13 @@ export function WorkBoardPage() {
               onPlan={() => go({ plan: true })}
             />
             {list.stale && <AlertCard variant="warning" title="The board may be out of date" action={<Button variant="secondary" className="min-h-11" onClick={() => list.refetch()}>Try again</Button>}>{list.paused ? STALE_PAUSED_WORDS : null}</AlertCard>}
-            {showDrafts && myDrafts.error && !myDrafts.data && <LoadError title="Couldn’t load your message drafts" message={draftErrorWords(myDrafts.error)} onRetry={() => myDrafts.refetch()} />}
             {list.loading || (statuses.loading && !columns.length) ? (
               <div className="flex gap-2.5 overflow-hidden" aria-busy="true" aria-label="Loading the board"><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="hidden w-[280px] shrink-0 md:block"><Skeleton height={320} /></div></div>
             ) : list.error ? (
               <LoadError title="Couldn’t load the board" message={opsErrorWords(list.error)} onRetry={() => list.refetch()} />
             ) : statuses.error && !columns.length ? (
               <LoadError title="Couldn’t load the board’s columns" message={opsErrorWords(statuses.error)} onRetry={() => statuses.refetch()} />
-            ) : cards.length === 0 && looseDrafts.length === 0 && !filtersOn && !query.week && !goalId && columns.length === 0 ? (
+            ) : cards.length === 0 && !filtersOn && !query.week && !goalId && columns.length === 0 ? (
               <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">No cards yet. Add one, or set a host’s next event on their card: its steps appear here by themselves.</p></SectionCard>
             ) : (
               <WorkBoard
@@ -461,11 +440,6 @@ export function WorkBoardPage() {
                 onMoveCard={onMoveCard}
                 onAddCard={(col) => go({ add: true, addcol: col.id })}
                 columnActions={columnActions}
-                drafts={looseDrafts}
-                draftsByCard={split.byCard}
-                selectedDraftId={view.draft}
-                onOpenDraft={(d) => go({ draft: d.id })}
-                allDraftsHref={showDrafts ? "#/work-board?drafts=all" : null}
               />
             )}
           </div>

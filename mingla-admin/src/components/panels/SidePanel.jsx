@@ -5,7 +5,6 @@
 //                     on Hosts and creators)
 //   content           a post (ContentDrawer, the same panel as the Calendar's)
 //   event / expected  an event or a promised event (EventPanel)
-//   drafts            the message drafts of one record, or all of mine
 //   brand             a brand (BrandDrawer, the same panel as on Brands;
 //                     #4270 W7, so a Brand group's "Brand" opens beside)
 //   request           #4677: a Support request. Work draws it itself
@@ -25,7 +24,6 @@ import { CardThread } from "../ops/CardThread";
 import { ReasonPrompt } from "../crm/ReasonPrompt";
 import { ContentDrawer } from "../contentCalendar/ContentDrawer";
 import { BrandDrawer } from "../brands/BrandDrawer";
-import { DraftsPage } from "../../pages/DraftsPage";
 import { useToast } from "../../context/ToastContext";
 import { useOpsConfig } from "../../hooks/useOpsConfig";
 import { useCrmConfig } from "../../hooks/useCrmConfig";
@@ -247,17 +245,6 @@ function EventSide({ side, onClose, actions }) {
   );
 }
 
-function DraftsSide({ side, onClose, onOpenSide }) {
-  return (
-    <Drawer open onClose={onClose} title={side.id === "all" ? "All my message drafts" : "Message drafts for this host or creator"}>
-      <div className="flex min-w-0 flex-col gap-2">
-        <DraftsPage key={side.id} embedded={{ search: side.id === "all" ? "" : `record=${side.id}` }} onOpenSide={onOpenSide} />
-        <FullPageLink side={side} />
-      </div>
-    </Drawer>
-  );
-}
-
 // #4270 W7: BrandDrawer loads its own board row when opened by id (row null).
 // It has no footer slot, so a page that docks it shows "Open full page"
 // itself (the Brand group panel does, in its trail bar).
@@ -288,8 +275,6 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
     case "event":
     case "expected":
       return <EventSide side={side} onClose={onClose} actions={eventActions} />;
-    case "drafts":
-      return <DraftsSide side={side} onClose={onClose} onOpenSide={onOpenSide} />;
     case "brand":
       return <BrandSide side={side} onClose={onClose} onChanged={() => onChanged?.("brand")} onOpenSide={onOpenSide} />;
     case "request":

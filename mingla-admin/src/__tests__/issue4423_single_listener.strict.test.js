@@ -78,13 +78,12 @@ describe("#4423 I-ADMIN-SINGLE-PAGE-RETURN-LISTENER", () => {
   });
 
   it("every file that used to listen now uses the shared signal (behaviour moved, not dropped)", () => {
+    // [TEST-MOD #4794] useDraftCounts.js and useDrafts.js are deleted (team drafts retired).
     const moved = [
       "context/AuthContext.jsx",
       "hooks/useOpsWork.js",
-      "hooks/useDraftCounts.js",
       "hooks/useMessages.js",
       "hooks/useAgentKeys.js",
-      "hooks/useDrafts.js",
       "hooks/useCrmPipeline.js",
       "hooks/useContentCalendar.js",
       "hooks/useLiveCityRuns.js",

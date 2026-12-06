@@ -304,7 +304,7 @@ describe("#3802 A-4: what it can do is what the connector offers", () => {
     assert.deepEqual(tools("owner"), offered);
     assert.deepEqual(tools("admin"), offered);
     assert.deepEqual(tools(undefined), tools("growth"));
-    assert.deepEqual(abilitiesFor("owner").map((g) => g.group), ["Your day", "Find and check", "Beta leads", "Team", "Add and change", "Log", "Drafts", "Content"]);
+    assert.deepEqual(abilitiesFor("owner").map((g) => g.group), ["Your day", "Find and check", "Beta leads", "Team", "Add and change", "Log", "Content"]); // [TEST-MOD #4794] the Drafts group is retired
   });
   it("nothing that is not built yet is offered as something to use", () => {
     const shown = ALL_AGENT_SRC.map(([, src]) => stripComments(src)).join("\n");
@@ -800,8 +800,9 @@ describe("#3802 PR-D: Guide, prompts and counts-only agent outcomes", () => {
     assert.match(PROMPT_STRIP, /This only copies the prompt\. Nothing is sent\./);
   });
 
-  it("maps all 20 tools and failures through closed plain-English decisions", () => {
-    const tools = ["get_started", "my_day", "find_records", "get_record", "check_names", "find_mingla_link", "check_contactable", "list_beta_leads", "team_summary", "add_records", "upsert_record", "update_records", "move_stage", "set_owners", "log_activity", "record_reply", "save_drafts", "update_draft", "list_drafts", "withdraw_drafts"];
+  it("maps all 16 tools and failures through closed plain-English decisions", () => {
+    // [TEST-MOD #4794] the four draft tools are retired.
+    const tools = ["get_started", "my_day", "find_records", "get_record", "check_names", "find_mingla_link", "check_contactable", "list_beta_leads", "team_summary", "add_records", "upsert_record", "update_records", "move_stage", "set_owners", "log_activity", "record_reply"];
     for (const tool of tools) {
       const line = agentActivityLine({ tool, outcome: "ok", items: 2, summary: { created: 2, logged: 2, updated: 2, moved: 2, saved: 2, discarded: 2 } });
       assert.equal(typeof line.text, "string", tool);

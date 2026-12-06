@@ -129,12 +129,7 @@ Deno.test("#3980 W3 rework D8: Needs you starts on the tab that has something an
   assertEquals(needsYouCaughtUp({ loaded: true, total: 0 }), true);
   assertEquals(needsYouCaughtUp({ loaded: false, total: 0 }), false);
   assertEquals(needsYouCaughtUp({ loaded: true, total: 1 }), false);
-  const page = code("pages/DraftsPage.jsx");
-  assertMatch(page, /You’re all caught up\./);
-  assertMatch(page, /const start = needsYouStartTab\(reviewCount, canTell\);/);
-  assertMatch(page, /setSearch\(`tab=\$\{start\}`, \{ replace: true \}\)/);
-  // Picking Messages names it, so the start-tab rule never moves you off it.
-  assertMatch(page, /: "tab=messages"\);/);
+  // [TEST-MOD #4794] the Needs you page (pages/DraftsPage.jsx) is deleted with team drafts.
   // #4130: the hook's return spans lines now (it also carries the Work card count); same fields.
   assertMatch(code("hooks/useReviewCount.js"), /\n\s*loaded,\n\s*refetch: counts\.refetch,/);
 });

@@ -34,22 +34,14 @@ Deno.test("#3980 W3 rework 2 DEV1: the wording card is listed only on What hosts
   const queue = code("components/ops/ReviewQueue.jsx");
   assertMatch(queue, /export function ReviewQueue\(\{[^}]*hideHostsTold = false \}\)/);
   assertMatch(queue, /const cards = spendQueueCards\(queue\.data\?\.cards, hideHostsTold\);/);
-  const page = code("pages/DraftsPage.jsx");
-  assertMatch(page, /<ReviewQueue online=\{online\} hideHostsTold=\{canTell\}/);
-  assertMatch(page, /<WordingQueue /);
-});
-
-Deno.test("#3980 W3 rework 2 DEV2: the roadmap words only for the owner and admins; the design's shorter line for everyone else", () => {
-  const page = code("pages/DraftsPage.jsx");
-  // #4270 rework (P3-4): "needs your OK", never "needs a person".
-  assertMatch(page, /\{canTell\s*\? <PageHeader title="Needs you" description="Only what needs your OK: messages to send, money to spend, events to publish, and roadmap news to approve before hosts see it\." meta=\{headerMeta\} \/>\s*: <PageHeader title="Needs you" description="Only what needs your OK: messages to send, money to spend, events to publish\." meta=\{headerMeta\} \/>\}/);
+  // [TEST-MOD #4794] pages/DraftsPage.jsx (which drew both queues) is deleted with team drafts.
 });
 
 Deno.test("#3980 W3 rework 2 TABS: the Needs you tabs wrap inside their bar instead of clipping", () => {
   const fields = code("components/crm/fields.jsx");
   assertMatch(fields, /wrap = false, className = "" \}\)/);
   assertMatch(fields, /\$\{wrap \? "flex-wrap" : "flex-nowrap overflow-x-auto"\}/);
-  assertMatch(code("pages/DraftsPage.jsx"), /<Segmented label="What to review" options=\{reviewTabs\} value=\{review\.tab\} onChange=\{selectTab\} variant="highContrast" fullWidth wrap /);
+  // [TEST-MOD #4794] the Needs you tabs left with pages/DraftsPage.jsx.
 });
 
 Deno.test("#3980 W3 rework 2 STEPS: no steps open yet is said plainly, never 'already in Work'", () => {
@@ -65,9 +57,9 @@ Deno.test("#3980 W3 rework 2 STEPS: no steps open yet is said plainly, never 'al
 Deno.test("#3980 W3 rework 2 GROUP: the status words stay; the dead grouped view is gone", () => {
   // #4270: three statuses; "Waiting on a person" is retired.
   assertEquals(["person", "todo", "doing", "done", "x"].map(workStatusLabel), ["", "To do", "In progress", "Done", ""]);
-  // #4255 W2: the board is WorkBoard; its card face still says a ready draft.
+  // #4255 W2: the board is WorkBoard. [TEST-MOD #4794] its card face no longer says a ready draft.
   const cols = code("components/ops/WorkBoard.jsx");
-  assertMatch(cols, /export function BoardCardFace\(\{ card, today, columns = \[\], onMove = null, showPill = false, draftsReady = 0 \}\)/);
+  assertMatch(cols, /export function BoardCardFace\(\{ card, today, columns = \[\], onMove = null, showPill = false \}\)/);
   assertNotMatch(cols, /WorkGroups|showStatus|groupCards/);
 });
 

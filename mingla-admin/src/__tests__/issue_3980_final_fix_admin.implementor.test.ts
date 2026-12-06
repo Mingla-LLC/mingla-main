@@ -44,9 +44,9 @@ Deno.test("#3980 final: the runway list keeps its rows across remounts so Back t
   assertMatch(code("components/ui/Drawer.jsx"), /if \(previousFocusRef\.current\?\.focus\) previousFocusRef\.current\.focus\(\);/);
 });
 
-Deno.test("#3980 final: Messages never says Nothing waiting under a Draft needed list", () => {
-  const page = code("pages/DraftsPage.jsx");
-  // The copy follows the cards actually listed, never the menu count.
-  assertMatch(page, /const draftNeededShown = draftNeededListed && draftNeededCards\(draftNeeded\)\.length > 0;/);
-  assertMatch(page, /: draftNeededShown \? "No drafts written yet\." : query\.state === "waiting" \? "Nothing waiting\."/);
+Deno.test("#3980 final: the Draft needed list is retired with the Drafts page (#4794)", () => {
+  // [TEST-MOD #4794] team drafts are retired: pages/DraftsPage.jsx is deleted.
+  let present = true;
+  try { Deno.statSync(new URL("pages/DraftsPage.jsx", SRC)); } catch { present = false; }
+  if (present) throw new Error("pages/DraftsPage.jsx must stay deleted (#4794)");
 });

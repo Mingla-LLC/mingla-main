@@ -7,7 +7,6 @@
 // every empty section says what to do next.
 import { AlertCard } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
-import { STALE_PAUSED_WORDS } from "../lib/requestCeiling";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useAuth } from "../context/AuthContext";
 import { useCrmConfig } from "../hooks/useCrmConfig";
@@ -20,7 +19,6 @@ import { StatTile, StatTileRow, StatTileSkeleton } from "../components/crm/home/
 import { DueList } from "../components/crm/home/DueList";
 import { StageFunnel } from "../components/crm/home/StageFunnel";
 import { TargetsCard } from "../components/crm/home/TargetsCard";
-import { useDraftCountValue } from "../hooks/useDraftCounts";
 import { AgentPromptStrip } from "../components/agent/AgentPromptStrip";
 import { MyCardsPanels } from "../components/ops/MyCardsPanels";
 
@@ -42,7 +40,6 @@ export function RoleHomePage() {
   const online = useOnline();
   const cfg = useCrmConfig();
   const summary = useCrmSummary("home");
-  const draftCounts = useDraftCountValue();
   const config = cfg.config;
   const data = summary.data;
 
@@ -52,12 +49,11 @@ export function RoleHomePage() {
   const today = data?.today || localToday();
   const greeting = partner ? "Here is where outreach stands." : "Here is your day.";
 
-  const error = summary.error || cfg.error || draftCounts.error;
-  const loading = !error && (summary.loading || cfg.loading || draftCounts.loading);
+  const error = summary.error || cfg.error;
+  const loading = !error && (summary.loading || cfg.loading);
   const retry = () => {
     if (cfg.error) cfg.retry();
     summary.refetch();
-    draftCounts.refetch();
   };
 
   const scope = partner ? data?.due?.team : data?.due?.mine;
@@ -79,14 +75,6 @@ export function RoleHomePage() {
       <AgentPromptStrip routine="my_plate" />
 
       <MyCardsPanels />
-
-      {/* #4423 rework 1 (P2-1): draft counts kept on a failed or held-back read; say so. */}
-      {!error && draftCounts.stale && (
-        <AlertCard variant="warning" title="Draft counts may be out of date"
-          action={<Button variant="secondary" size="sm" className="max-sm:h-11" onClick={() => draftCounts.refetch()}>Try again</Button>}>
-          {draftCounts.paused ? STALE_PAUSED_WORDS : null}
-        </AlertCard>
-      )}
 
       {error ? (
         error.token === "forbidden" ? (
@@ -152,7 +140,6 @@ export function RoleHomePage() {
               label="Creators due"
               note={overdueNote(creatorsDue)}
             />
-            <StatTile href="#/drafts" value={Number(draftCounts.data?.waiting || 0)} label="Drafts waiting" />
             {data.beta_leads_new !== null && data.beta_leads_new !== undefined ? (
               <StatTile href="#/beta-leads?show=new" value={data.beta_leads_new} label="New beta leads" />
             ) : null}

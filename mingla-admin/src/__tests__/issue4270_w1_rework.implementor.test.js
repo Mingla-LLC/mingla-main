@@ -126,10 +126,7 @@ describe("R-3 one meaning of Done this week (P3-3)", () => {
 
 describe("R-4 no screen says a card needs a person (P3-4)", () => {
   it("To review and the agent log use the new words", () => {
-    const drafts = read("pages/DraftsPage.jsx");
-    assert.doesNotMatch(drafts, /needs? a person/i);
-    assert.match(drafts, /Only what needs your OK: messages to send/);
-    assert.match(drafts, /Nothing needs your OK right now/);
+    // [TEST-MOD #4794] the Drafts page (To review) is retired with team drafts.
     assert.equal(logActionWords("needs_person"), "tagged a card for your OK");
   });
 });
