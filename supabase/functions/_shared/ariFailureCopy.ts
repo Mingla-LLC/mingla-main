@@ -24,7 +24,38 @@ export interface AriFailureReply {
   };
 }
 
+/**
+ * #4711 — codes whose failure is partial: something WAS saved, so the generic
+ * "Nothing was changed" sentence would be false. Each carries its own owner
+ * sentence and is never offered as a retry.
+ */
+const PARTIAL_FAILURE_COPY: Readonly<
+  Record<string, { class: AriFailureClass; text: string }>
+> = Object.freeze({
+  NIGERIA_PAYMENTS_NOT_READY: {
+    class: "tool_failed",
+    text:
+      "Nigeria is saved as the bank country, but online payments for this brand aren't ready yet. Mingla has been told and will fix it.",
+  },
+  NIGERIA_PAYOUTS_NEED_OWNER: {
+    class: "permission",
+    text:
+      "Nigeria is saved as the bank country, but you can't turn on Nigerian payments for this brand. Ask a brand owner or admin to set the bank country.",
+  },
+});
+
+function partialFailure(
+  errorCode: string,
+): { class: AriFailureClass; text: string } | null {
+  const code = String(errorCode ?? "").toUpperCase();
+  return Object.hasOwn(PARTIAL_FAILURE_COPY, code)
+    ? PARTIAL_FAILURE_COPY[code]
+    : null;
+}
+
 export function ariFailureClass(errorCode: string): AriFailureClass {
+  const partial = partialFailure(errorCode);
+  if (partial) return partial.class;
   const code = String(errorCode ?? "").toUpperCase();
   if (/RATE_LIMIT|TOO_MANY/.test(code)) return "rate_limited";
   if (/TIMEOUT|DEADLINE/.test(code)) return "timeout";
@@ -84,11 +115,12 @@ export function buildAriFailureReply(input: {
   changedAnything?: boolean;
 }): AriFailureReply {
   const failureClass = ariFailureClass(input.errorCode);
-  const changedAnything = input.changedAnything === true;
+  const partial = partialFailure(input.errorCode);
+  const changedAnything = partial !== null || input.changedAnything === true;
   return {
     text: emitOwnerText(
       "failure",
-      failureText(
+      partial?.text ?? failureText(
         failureClass,
         input.toolName,
         input.resetAt,
@@ -99,7 +131,7 @@ export function buildAriFailureReply(input: {
       failure: {
         v: 1,
         class: failureClass,
-        retryable: [
+        retryable: partial === null && [
           "model_unavailable",
           "timeout",
           "tool_failed",

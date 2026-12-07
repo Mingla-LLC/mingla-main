@@ -30,7 +30,8 @@ export const RETIRED_PAGE_REDIRECTS = Object.freeze({
   "business-brands": Object.freeze({ page: "brands", tab: "brands" }),
   "brand-sites": Object.freeze({ page: "brands", tab: "websites" }),
   "business-venues": Object.freeze({ page: "brands", tab: "venues" }),
-  claims: Object.freeze({ page: "brands", tab: "claims" }),
+  // #4711: Venue claims is its own page again (#/claims, in the menu); the
+  // Brands tab address moves there (TAB_PAGE_REDIRECTS below).
   "beta-leads": Object.freeze({ page: "inbound", tab: "beta" }),
   "tool-leads": Object.freeze({ page: "inbound", tab: "tools" }),
   // #4452 A1.8: Inbound leads is the Leads list; #/leads is its alias.
@@ -114,6 +115,8 @@ function communicationsTabsOn(pageTabIds) {
 
 export const TAB_PAGE_REDIRECTS = Object.freeze({
   admin: Object.freeze({ careers: "careers" }),
+  // #4711: #/brands?tab=claims opens the Venue claims page.
+  brands: Object.freeze({ claims: "claims" }),
   support: communicationsTabsOn(["email", "blog", "links"]),
 });
 

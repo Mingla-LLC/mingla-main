@@ -114,6 +114,22 @@ export async function listPendingClaims() {
   return data ?? [];
 }
 
+/**
+ * #4711 — how many venue claims wait for review (claim_status pending_review),
+ * the same count as admin_brands_summary's venue_claims_waiting. Throws on a
+ * failed read: a failure is never shown as 0.
+ */
+export async function countPendingClaims() {
+  const { count, error } = await supabase
+    .from("venue_listings")
+    .select("id", { count: "exact", head: true })
+    .eq("claim_status", "pending_review");
+
+  if (error) throw error;
+  if (!Number.isFinite(count)) throw new Error("The venue claim count came back empty.");
+  return count;
+}
+
 export async function listVerifiedClaims() {
   const { data, error } = await supabase
     .from("venue_listings")

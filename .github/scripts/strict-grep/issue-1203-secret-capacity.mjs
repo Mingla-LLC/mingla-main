@@ -88,7 +88,6 @@ const CONSUMER_CONTRACTS = [
   // longer calls resolveSmsCountryLive.
   ["supabase/functions/_shared/adapters/smsAdapter.ts", "resolveDeliveryFlagValue"],
   ["supabase/functions/brand-stripe-onboard/index.ts", "resolvePaymentOperationFlagValue"],
-  ["supabase/functions/brand-paystack-onboard/index.ts", "resolvePaystackPayoutHoldOnboardFlip"],
   ["supabase/functions/payout-release-sweep/index.ts", "resolvePaymentOperationFlagValue"],
   ["supabase/functions/_shared/sourceRefundControlPlane.ts", "resolvePaymentOperationFlagValue"],
   ["supabase/functions/api-health-probe/index.ts", "resolveAlertRecipientValue"],

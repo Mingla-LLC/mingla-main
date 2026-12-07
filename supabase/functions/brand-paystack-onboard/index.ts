@@ -66,8 +66,8 @@ import {
   hmacPaystackAccountFingerprint,
   saveBrandPaystackRecipient,
 } from "./recipient.ts";
-import { resolvePaystackPayoutHoldOnboardFlip } from "../_shared/secretBundle.ts";
 import { evaluateBusinessNativeVersion } from "../_shared/appVersionPolicy.ts";
+import { logError } from "../_shared/structuredLog.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1253,10 +1253,15 @@ export const brandPaystackOnboardHandler = async (
       }, 500);
     }
 
+    // #4711 — adding a bank always stamps the hold cutover, exactly like
+    // select_provider. A delivery flag used to gate this (dark_skip), which
+    // left a bank-ready brand unable to collect online when the earlier
+    // select_provider stamp had not landed. The stamp RPC is idempotent: an
+    // already-stamped brand records skipped_already_stamped and nothing else.
     let stampReconciliationStartedAt: number | null = null;
     await attemptPaystackOnboardStamp(
       {
-        resolveEnabled: resolvePaystackPayoutHoldOnboardFlip,
+        resolveEnabled: () => true,
         randomUuid: () => crypto.randomUUID(),
         stamp: async (attemptId) => {
           return await supabase.rpc(
@@ -1378,10 +1383,17 @@ export const brandPaystackOnboardHandler = async (
             ...(errorCode ? { error_code: errorCode } : {}),
             ...(safeReason ? { safe_reason: safeReason } : {}),
           };
+          // #4711: a failed or unproven stamp leaves the brand unable to sell
+          // online, so it goes to monitoring (structured log + Sentry).
           if (
             outcome === "stamp_failed" || outcome === "stamp_outcome_unknown"
-          ) console.error(JSON.stringify(event));
-          else console.info(JSON.stringify(event));
+          ) {
+            logError(
+              "paystack_onboarding_auto_stamp",
+              new Error(`paystack_onboarding_auto_stamp:${outcome}`),
+              { fn: "brand-paystack-onboard", brandId, ...event },
+            );
+          } else console.info(JSON.stringify(event));
         },
       },
     );

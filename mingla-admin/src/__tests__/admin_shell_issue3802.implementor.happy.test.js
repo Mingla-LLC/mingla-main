@@ -67,7 +67,7 @@ const MENU = [
   // #4383: what we tell hosts and explorers, each its own screen.
   // [TEST-MOD #4420] Roadmap retired; the Feature guide is its own screen, last in the group.
   ["Communications", ["communications", "push", "announcements", "email", "blog", "links", "brand-groups", "website-pages", "feature-guide"]], // #4452 §7.2: + Brand groups; §7.0: + Website pages
-  ["Business", ["people", "brands", "business-offerings"]],
+  ["Business", ["people", "brands", "claims", "business-offerings"]], // #4711: + Venue claims
   ["Money", ["mingla-money", "business-payments", "business-orders", "business-money-ledger", "refund-operations", "subscriptions", "pricing"]],
   ["Explorer app", ["placepool"]],
   ["Growth", ["ad-engine"]],
@@ -85,7 +85,7 @@ const LABELS = {
   "program-creators": "Creators", "program-gigs": "Gigs", "program-locals": "Mingla Locals", "program-disputes": "Disputes",
   inbound: "Leads", forms: "Forms", "content-calendar": "Calendar", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads
   communications: "Overview", push: "Push", announcements: "Announcements", email: "Email", blog: "Blog", links: "Links page", "brand-groups": "Brand groups", "feature-guide": "Feature guide", "website-pages": "Website pages",
-  people: "People", brands: "Brands", "business-offerings": "Offerings",
+  people: "People", brands: "Brands", claims: "Venue claims", "business-offerings": "Offerings",
   "mingla-money": "Mingla money", "business-payments": "Payments", "business-orders": "Orders", "business-money-ledger": "Money ledger",
   "refund-operations": "Refund operations", subscriptions: "Subscriptions", pricing: "Pricing and limits",
   placepool: "Place pool",
@@ -157,7 +157,7 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // #4517: + Messages (menu entry under Dashboard; its top-bar button opens the same page).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(ids.length, 42); // [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
+    assert.equal(ids.length, 43); // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("the menu plus governed Ads deep links are the app's pages (the role Home aside)", () => {
     const pagesBlock = APP.match(/const PAGES = \{([\s\S]*?)\n\};/);

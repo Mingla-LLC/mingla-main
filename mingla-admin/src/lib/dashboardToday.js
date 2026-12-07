@@ -2,6 +2,7 @@
 // today". Pure: no React, no Supabase.
 
 import { announcementsWithFailedPushes, failedPushTitle } from "./announcementDelivery.js";
+import { venueClaimsWaitingTitle } from "./venueClaimsWaiting.js";
 //
 // Each source (Work, Money, Platform health, Support, Inbound) is passed in as
 // { status: "loading" | "error" | "ready", data, error }. A source that failed
@@ -23,7 +24,7 @@ export function weekTrend(last7, prev7) {
 /** Days with no inbound lead before the Dashboard and Inbound leads warn. */
 export const INBOUND_QUIET_DAYS = 14;
 
-const AREA_LABEL = { work: "Work", money: "Money", system: "System", support: "Support", growth: "Growth", community: "Community" };
+const AREA_LABEL = { work: "Work", money: "Money", system: "System", support: "Support", growth: "Growth", community: "Community", business: "Business" };
 
 function failed(id, area, what, source) {
   return {
@@ -89,10 +90,12 @@ export function queueHealthItem(source) {
  *   sources.summary  admin_dashboard_summary (support and inbound)
  *   sources.announcements  issue_3720_admin_announcement_deliveries rows
  *                    (admins only: the page leaves it out for anyone else)
+ *   sources.claims   { status, count } venue claims waiting for review
+ *                    (#4711, useVenueClaimsWaiting)
  */
 export function needsYouToday(sources = {}) {
   const items = [];
-  const { work, money, health, queue, summary, announcements } = sources;
+  const { work, money, health, queue, summary, announcements, claims } = sources;
 
   if (money?.status === "error") items.push(failed("money", "money", "money", "money"));
   else if (money?.status === "ready") {
@@ -134,6 +137,19 @@ export function needsYouToday(sources = {}) {
       title: n > 0 ? `${plural(n, "Work card", "Work cards")} due today for you` : `${plural(late, "overdue Work card", "overdue Work cards")} for you`,
       detail: n > 0 ? `${late} overdue` : "Nothing is due today.",
       href: "#/work-board",
+    });
+  }
+
+  // #4711: venue claims waiting for review, with a button to the queue.
+  if (claims?.status === "error") items.push(failed("claims", "business", "venue claims", "claims"));
+  else if (claims?.status === "ready" && Number(claims.count) > 0) {
+    const n = Number(claims.count);
+    items.push({
+      id: "venue-claims-waiting", area: "business", areaLabel: AREA_LABEL.business, tone: "warn",
+      title: venueClaimsWaitingTitle(n),
+      detail: n === 1 ? "A host is asking to run a venue on Mingla." : "Hosts are asking to run venues on Mingla.",
+      href: "#/claims",
+      actionLabel: "Review claims",
     });
   }
 

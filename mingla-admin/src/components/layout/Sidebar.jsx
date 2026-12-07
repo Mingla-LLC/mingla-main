@@ -51,6 +51,8 @@ import {
   // #4452 §7.0: Forms and Website pages.
   FileText,
   LayoutTemplate,
+  // #4711: Venue claims.
+  MapPinCheck,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -71,6 +73,7 @@ import { useReviewCount } from "../../hooks/useReviewCount";
 import { useMessages } from "../../hooks/useMessages";
 import { messagesButtonLabel } from "../../lib/messagesModel";
 import { BRAND_GROUP_WAITING_EVENT, brandGroupWaiting } from "../../lib/brandGroupWaiting";
+import { useVenueClaimsWaiting } from "../../hooks/useVenueClaimsWaiting";
 
 // The one registry of menu icons. Every `icon` named in NAV_GROUPS
 // (lib/constants.js) and in the role Home group (lib/access.js) must be a key
@@ -128,6 +131,7 @@ const ICON_MAP = {
   Hand,
   FileText,
   LayoutTemplate,
+  MapPinCheck,
 };
 
 // Two letters for the footer avatar, from the sign-in email: "seth.ogieva@…"
@@ -172,6 +176,8 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
     window.addEventListener(BRAND_GROUP_WAITING_EVENT, onWaiting);
     return () => window.removeEventListener(BRAND_GROUP_WAITING_EVENT, onWaiting);
   }, []);
+  // #4711: the Venue claims item shows the claims waiting for review.
+  const claimsWaiting = useVenueClaimsWaiting();
 
   // Remember the folded groups in this browser. A browser that refuses is fine:
   // the fold still works until the page is reloaded (lib/shellNav.js).
@@ -218,9 +224,11 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
     const isActive = activeTab === item.id;
     // #4270 (D20): the Work entry counts this person's own open cards due
     // today or overdue (useReviewCount().cards).
-    const waiting = item.id === "work-board" ? reviewCount.cards || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;
+    // #4711: Venue claims counts the claims waiting for review.
+    const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "work-board" ? reviewCount.cards || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;
     const spokenLabel = item.id === "messages"
       ? messagesButtonLabel(waiting)
+      : item.id === "claims" && waiting > 0 ? `${item.label}, ${waiting} waiting`
       : waiting > 0 ? `${item.label}, ${waiting} ${item.id === "brand-groups" ? "waiting" : "due"}` : item.label;
 
     return (

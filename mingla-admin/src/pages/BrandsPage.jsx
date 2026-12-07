@@ -10,12 +10,16 @@
 //   - Brand Sites, Venues and Venue claims are folded in: the drawer links to
 //     them, and their old addresses still open them here
 //     (#/brand-sites -> #/brands?tab=websites, #/business-venues -> tab=venues,
-//     #/claims -> tab=claims), each with a way back to Brands.
+//     each with a way back to Brands). #4711: Venue claims is its own page
+//     again (#/claims, in the menu; #/brands?tab=claims moves there), and a
+//     tab row (All brands, Websites, Venues, Venue claims with its waiting
+//     count) shows all four and leads back.
 //   - #/brands?brandId=<id> opens the drawer; #/brands?view=record&brandId=<id>
 //     is the full record (edit, owner, team roles, delete).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Building2 } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
+import { Tabs } from "../components/ui/Tabs";
 import { Badge } from "../components/ui/Badge";
 import { LoadError } from "../components/ui/LoadError";
 import { StatTileSkeleton } from "../components/crm/home/StatTile";
@@ -27,7 +31,10 @@ import { BrandSitesPage } from "./BrandSitesPage";
 import { VenuesConsolePage } from "./VenuesConsolePage";
 import { ClaimsPage } from "./ClaimsPage";
 import { getBrandsSummary, listBrandsBoard } from "../services/identityReadService";
-import { brandToolFor, feeOverrideLabel, hasFeeOverride, paymentReadiness } from "../lib/peopleSegments";
+import { BRAND_TOOL_TABS, brandToolFor, feeOverrideLabel, hasFeeOverride, paymentReadiness } from "../lib/peopleSegments";
+import { useAuth } from "../context/AuthContext";
+import { canOpenOwnPage } from "../lib/access";
+import { useVenueClaimsWaiting } from "../hooks/useVenueClaimsWaiting";
 import { READINESS_LABEL } from "../lib/paymentReadiness";
 import { formatDate } from "../lib/formatters";
 
@@ -125,17 +132,69 @@ function Kpi({ value, label, note, href }) {
   return href ? <a href={href} className={`${cls} hover:shadow-[var(--shadow-md)]`}>{body}</a> : <div className={cls}>{body}</div>;
 }
 
+// #4711: the tab id "brands" is the list itself (#/brands); Venue claims is
+// its own page (#/claims).
+const ALL_BRANDS_TAB = "brands";
+
+function tabHref(id) {
+  if (id === ALL_BRANDS_TAB) return "#/brands";
+  if (id === "claims") return "#/claims";
+  return `#/brands?tab=${encodeURIComponent(id)}`;
+}
+
+/** #4711 — the tab label for Venue claims carries the waiting count. */
+function ClaimsTabLabel({ claims }) {
+  const n = claims.status === "ready" ? claims.count : 0;
+  return (
+    <span className="inline-flex items-center gap-2">
+      {BRAND_TOOL_TABS.claims.label}
+      {n > 0 && (
+        <>
+          <span aria-hidden="true" className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--color-brand-500)] px-1.5 text-[10.5px] font-semibold tabular-nums text-[var(--color-text-primary)]">
+            {n > 99 ? "99+" : n}
+          </span>
+          <span className="sr-only">, {n} waiting</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * #4711 — All brands, then each tool this person may open (the access its
+ * old page had, lib/access.js), over the existing ?tab= addresses.
+ */
+function BrandsTabs({ current }) {
+  const { access } = useAuth();
+  const claims = useVenueClaimsWaiting();
+  const tabs = [
+    { id: ALL_BRANDS_TAB, label: "All brands" },
+    ...Object.entries(BRAND_TOOL_TABS)
+      .filter(([, tool]) => canOpenOwnPage(access, tool.hosts))
+      .map(([id, tool]) => ({ id, label: id === "claims" ? <ClaimsTabLabel claims={claims} /> : tool.label })),
+  ];
+  return (
+    <Tabs
+      tabs={tabs}
+      activeTab={current}
+      onChange={(id) => {
+        window.location.hash = tabHref(id);
+      }}
+    />
+  );
+}
+
 function BrandTool({ tool, tab }) {
   const Hosted = TOOL_COMPONENTS[tool.hosts];
   const alias = useMemo(() => ({ page: "brands", tab, hosts: tool.hosts }), [tab, tool.hosts]);
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <a href="#/brands" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-brand-600)] underline-offset-2 hover:underline">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Brands
-      </a>
-      <HostedPageContext.Provider value={alias}>
-        <Hosted />
-      </HostedPageContext.Provider>
+      <BrandsTabs current={tab} />
+      <div role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} className="min-w-0">
+        <HostedPageContext.Provider value={alias}>
+          <Hosted />
+        </HostedPageContext.Provider>
+      </div>
     </div>
   );
 }
@@ -198,7 +257,11 @@ export function BrandsPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageHeader title="Brands" description="Every host brand, with its team, money setup, venue, website and offerings in one place." />
+      <PageHeader
+        title="Brands"
+        description="Every host brand, with its team, money setup, venue, website and offerings in one place."
+        tabs={<BrandsTabs current={ALL_BRANDS_TAB} />}
+      />
 
       {summaryError ? (
         <LoadError title="Couldn't load the brand counts" message={summaryError} onRetry={loadSummary} retrying={summaryLoading} />
@@ -211,7 +274,7 @@ export function BrandsPage() {
               <Kpi value={n("live_brands")} label="Live brands" note={`${n("hidden_brands")} deleted or staff/test hidden`} />
               <Kpi value={n("ready_to_get_paid")} label="Ready to get paid" />
               <Kpi value={n("with_live_public_offering")} label="With a live public offering" />
-              <Kpi value={n("venue_claims_waiting")} label="Venue claims waiting" href="#/brands?tab=claims" />
+              <Kpi value={n("venue_claims_waiting")} label="Venue claims waiting" href="#/claims" />
             </>
           )}
         </div>
@@ -242,6 +305,18 @@ export function BrandsPage() {
           setListVersion((v) => v + 1);
         }}
       />
+    </div>
+  );
+}
+
+/** #4711 — #/claims: the Venue claims queue under the Brands tab row. */
+export function VenueClaimsPage() {
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <BrandsTabs current="claims" />
+      <div role="tabpanel" id="tabpanel-claims" aria-labelledby="tab-claims" className="min-w-0">
+        <ClaimsPage />
+      </div>
     </div>
   );
 }
