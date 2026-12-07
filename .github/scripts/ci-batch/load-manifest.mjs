@@ -611,7 +611,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 3e meeting point email: listed 20290102023281 after 20290102013281 in the #1857, #1931 and #2117 lanes; skipped it by exact filename in both filtered replays (it re-creates the meeting point writer); re-sealed.
 // #4794 retire team drafts Phase 1 (merged origin/main with #3281 20290102023281): listed 20290104014794 after it in the #1857, #1931 and #2117 lanes, registered its implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories, and dropped the four retired draft test steps; re-sealed (Seth approved 6 Dec).
 // #4794 drop team drafts Phase 2: listed 20290105004794 in the #1857, #1931 and #2117 lanes and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed (Seth approved 6 Dec).
-export const BOOTSTRAP_SHA256 = "7c8f761b5971d307dd9db2a2eb3e724f4f172af04838364853a4dc4b6a39fe41";
+// #4810 call panel person_id: listed 20290106004810 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its anchor comes from #4571 W4, skipped there), and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed (Seth approved 7 Dec).
+export const BOOTSTRAP_SHA256 = "de1298da74ea15df0b515d167e905a53c27abeadf6d735aa199d87d471a97c85";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

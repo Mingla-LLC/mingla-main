@@ -16,6 +16,8 @@
 // names the status and when it changed.
 
 import { BOOKING_ICP_LABELS, CALL_STATUS_LABELS, SOCIAL_LABELS, callStatus } from "./inboundLeads.js";
+import { formatPhoneHref, whatsappHref } from "./claimsPhone.js";
+import { answerView, eventSourceLine, firstName, linkWords, pageName, panelConsentLine, phoneDigits, phoneDisplay, socialView, sourceLine } from "./leadsModel.js";
 
 export { CALL_STATUS_LABELS, callStatus };
 
@@ -127,6 +129,18 @@ export function callEntriesOn(dayKey, calls, timeZone) {
   return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 
+/** "11:40 AM their time, Lagos"; "Wednesday 12:30 AM their time, Lagos" when their day differs. */
+export function theirTimeLine(iso, bookerZone, timeZone) {
+  const time = callTime(iso, bookerZone);
+  if (!time) return null;
+  const place = String(bookerZone).split("/").pop().replace(/_/g, " ");
+  const theirDay = callDayKey(iso, bookerZone);
+  const day = theirDay !== callDayKey(iso, timeZone)
+    ? `${new Intl.DateTimeFormat("en-GB", { timeZone: zoneOrUndefined(bookerZone), weekday: "long" }).format(new Date(iso))} `
+    : "";
+  return `${day}${time} their time, ${place}`;
+}
+
 /** What the call panel shows. */
 export function callView(call, timeZone) {
   if (!call || !CALL_LABELS[call.audience]) return null;
@@ -142,16 +156,22 @@ export function callView(call, timeZone) {
     when: callWhen(call.call_at, timeZone),
     // The booker's own clock, when their zone is known and differs from the viewer's.
     bookerWhen: bookerZone && bookerZone !== (timeZone || viewerTimeZone()) ? `${callWhen(call.call_at, bookerZone)} (${bookerZone})` : null,
+    // #4810: the same, as its own line: "11:40 AM their time, Lagos" (the day too when it differs).
+    bookerLine: bookerZone && bookerZone !== (timeZone || viewerTimeZone()) ? theirTimeLine(call.call_at, bookerZone, timeZone) : null,
     what,
     venue: call.audience === "host" && call.venue ? call.venue : null,
     city: call.city || null,
     socialLabel: SOCIAL_LABELS[call.social_platform] || "Social",
+    socialPlatform: SOCIAL_LABELS[call.social_platform] ? call.social_platform : null,
     socialHandle: typeof call.social_handle === "string" && call.social_handle.trim() ? call.social_handle.trim() : null,
     socialUrl: httpsLink(call.social_url),
     workUrl: httpsLink(call.work_url),
     meetUrl: httpsLink(call.meet_url),
     eventUrl: httpsLink(call.event_url),
-    leadHash: `#/inbound?lead=${encodeURIComponent(call.lead_id || call.id)}`,
+    // #4810: the person's lead (leads.id) behind this booking, or null.
+    personId: typeof call.person_id === "string" && call.person_id ? call.person_id : null,
+    leadHash: `#/inbound?lead=${encodeURIComponent((typeof call.person_id === "string" && call.person_id) || call.lead_id || call.id)}`,
+    website: typeof call.website === "string" && call.website.trim() ? call.website.trim() : null,
     status: callStatus(call.status),
     statusLabel: CALL_STATUS_LABELS[callStatus(call.status)],
     off: callIsOff(call.status),
@@ -198,4 +218,122 @@ export function callRange(firstDay, lastDay) {
   const from = new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate());
   const to = new Date(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate() + 1);
   return { from: from.toISOString(), to: to.toISOString() };
+}
+
+// ---------------------------------------------------------------------------
+// #4810: everything needed to reach the person, from their lead.
+// ---------------------------------------------------------------------------
+
+/**
+ * Load one person's lead for the panel, tagged with whose it is, so a panel
+ * that moved to another call never shows the previous person's details (or
+ * error) while the new read is on its way. `getLead` is admin_lead_get.
+ */
+export function loadPersonLead(personId, getLead) {
+  return Promise.resolve()
+    .then(() => getLead(personId))
+    .then(
+      (data) => ({ personId, data }),
+      (error) => {
+        throw Object.assign(new Error(error?.message || "The lead did not load."), { code: error?.code, details: error?.details, personId });
+      },
+    );
+}
+
+/** The lead read's state for the panel: loading, none, no_access, error or ready. */
+export function leadReadState(personId, read) {
+  if (!personId) return "none";
+  if (read?.status === "error" && read.error?.personId === personId) {
+    const text = `${read.error?.code || ""} ${read.error?.message || ""}`;
+    return /42501|not_authorized/.test(text) ? "no_access" : "error";
+  }
+  if (read?.data?.personId === personId && read.status !== "loading") return read.data.data?.lead ? "ready" : "none";
+  return "loading";
+}
+
+const lower = (s) => String(s ?? "").trim().toLowerCase();
+const theePage = (page) => (page === "the website" ? page : `the ${page}`);
+
+/**
+ * The call panel's lead sections, pure. `v` is callView(); `read` is the
+ * admin_lead_get read ({ status, data, error }). Social and website come from
+ * the booking itself, so they show in every state; phone, email, the forms and
+ * where they came from come only from the lead.
+ */
+export function callLeadView(v, read) {
+  const state = leadReadState(v?.personId, read);
+  const social = v?.socialUrl ? socialView(v.socialUrl, v.socialPlatform, v.socialHandle) : null;
+  const websiteHref = typeof v?.website === "string" && /^https:\/\//i.test(v.website) ? v.website : null;
+  const website = v?.website ? { text: linkWords(v.website), href: websiteHref } : null;
+  const out = {
+    state,
+    social,
+    website,
+    phones: [],
+    email: null,
+    consent: null,
+    forms: [],
+    cameFrom: null,
+    actions: { join: v?.meetUrl && !v?.off ? v.meetUrl : null, call: null, whatsapp: null, email: null },
+  };
+  if (state !== "ready") return out;
+
+  const data = read.data.data;
+  const lead = data.lead;
+  const events = Array.isArray(data.events) ? data.events : [];
+  const booking = events.find((e) => e?.source_table === "book_call_leads" && e?.source_id === v.id) || null;
+  const forms = events.filter((e) => e?.source === "form");
+
+  // Phones: the booking's, then each form's (newest first); one row per number.
+  const seen = new Set();
+  const addPhone = (raw, tag) => {
+    const digits = phoneDigits(raw);
+    if (digits.length < 7 || seen.has(digits)) return;
+    seen.add(digits);
+    out.phones.push({ text: phoneDisplay(raw), value: String(raw).trim(), digits, tag, tel: formatPhoneHref(String(raw).trim()), whatsapp: whatsappHref(raw) });
+  };
+  if (booking?.booking?.phone) addPhone(booking.booking.phone, "from the booking");
+  for (const f of forms) if (f?.answers?.phone) addPhone(f.answers.phone, "from the form");
+
+  if (typeof lead.email === "string" && lead.email) {
+    out.email = { text: lead.email, href: `mailto:${lead.email}` };
+    out.consent = panelConsentLine(lead);
+    out.actions.email = { hash: `#/email?lead=${encodeURIComponent(lead.id)}`, label: `Email ${firstName(lead.name || v.name)}` };
+  }
+  const first = out.phones[0] || null;
+  out.actions.call = first?.tel || null;
+  out.actions.whatsapp = first?.whatsapp || null;
+
+  // What is already on screen, so the form cards do not repeat it.
+  const shown = new Set([
+    lead.email, social?.text, v.socialUrl && linkWords(v.socialUrl), v.socialHandle, website?.text,
+    v.what && v.what.replace(/^[^:]+: /, ""), v.venue, v.city, v.workUrl && linkWords(v.workUrl),
+  ].filter(Boolean).map(lower));
+  out.forms = forms.map((f) => ({
+    id: f.id,
+    name: (typeof f.summary?.form_name === "string" && f.summary.form_name.trim()) || "A form",
+    at: f.occurred_at || null,
+    answers: (Array.isArray(f.answers?.values) ? f.answers.values : [])
+      .filter((a) => a && a.type !== "consent")
+      .map((a) => ({ key: a.key, label: a.label || "Answer", ...answerView(a) }))
+      .filter((a) => {
+        if (!a.text) return false;
+        if (a.kind === "phone") return !seen.has(phoneDigits(a.text));
+        if (shown.has(lower(a.text))) return false;
+        return !(a.href && shown.has(lower(linkWords(a.href))));
+      }),
+  }));
+
+  // Where they came from: the booking's page, the form before it, the source.
+  if (booking) {
+    const bookedAt = Date.parse(booking.occurred_at);
+    const before = forms.find((f) => !(Date.parse(f.occurred_at) > bookedAt)) || null;
+    const formName = before && typeof before.summary?.form_name === "string" && before.summary.form_name.trim();
+    let src = sourceLine(booking);
+    if (src === "Came straight to the site" && before && sourceLine(before) !== src) src = sourceLine(before);
+    out.cameFrom = `Booked on ${theePage(pageName(booking.page_path, booking.summary?.form_name))}${before ? (formName ? ` after the form "${formName}"` : " after a form") : ""} · ${src}`;
+  } else if (events[0]) {
+    out.cameFrom = eventSourceLine(events[0]);
+  }
+  return out;
 }
