@@ -82,7 +82,10 @@ import * as service from "../services/contentCalendarService";
 import { EventPanel } from "../components/ops/EventPanel";
 import { StateDot, StatePill } from "../components/ops/StateDot";
 import { useCalendarCalls, useCalendarCallbacks, useCalendarWorkDue, useOpsCalendar } from "../hooks/useOpsCalendar";
-import { CALL_LABELS, calendarZoneNote, callEntriesOn, callRange, callView, demoRefusalWords, viewerTimeZone } from "../lib/calendarCalls";
+import { CALL_LABELS, calendarZoneNote, callEntriesOn, callLeadView, loadPersonLead, callRange, callView, demoRefusalWords, viewerTimeZone } from "../lib/calendarCalls";
+import { getLead } from "../services/leadsService";
+import { Skeleton } from "../components/ui/Skeleton";
+import { formatDateTime } from "../lib/formatters";
 import { addDaysKey, itemsByDay, layersParam, parseLayers, toggleLayer, todayKeyIn, weekDayKeys, weekFromParam, weekItems, weekRange } from "../lib/calendarWeek";
 import { useServerRead } from "../hooks/useServerRead";
 import { getCalendarRunway } from "../services/dashboardService";
@@ -419,19 +422,59 @@ function DemoTaker({ v, online, people, onChanged }) {
 }
 
 // #4339: one booked call, in the first panel.
+// #4810: everything needed to reach the person, in this order: who and when,
+// actions (Join, Call, WhatsApp, Email), Reach them, About them, What they told
+// us (every form, newest first), Taking this call, Where they came from, Links.
+// The contact details come only from the person's lead (admin_lead_get, the
+// Leads permission), loaded when the panel opens; the calendar feed carries
+// only its id (person_id).
+const PANEL_LINK = "inline-block max-w-full truncate align-bottom font-semibold text-[var(--color-brand-700)] hover:underline";
+const PANEL_ACTION = `inline-flex min-h-11 items-center whitespace-nowrap rounded-lg border border-[var(--gray-200)] px-4 text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`;
+const PANEL_HEADING = "text-[12px] font-semibold uppercase tracking-[.12em] text-[var(--color-text-tertiary)]";
+const outward = (href) => (href && href.startsWith("https:") ? { target: "_blank", rel: "noopener noreferrer" } : {});
+
+function PanelSkeleton({ label }) {
+  return (
+    <div className="flex flex-col gap-2" aria-busy="true" aria-label={label} data-call-skeleton="">
+      <Skeleton height={16} /><Skeleton height={16} width="80%" /><Skeleton height={16} width="60%" />
+    </div>
+  );
+}
+
 function CallPanel({ call, zone, loading, onClose, online = true, people = { people: [], me: "" }, onChanged }) {
   const v = callView(call, zone);
-  const link = "inline-block max-w-full truncate align-bottom font-semibold text-[var(--color-brand-700)] hover:underline";
+  const { addToast } = useToast();
+  const personId = typeof call?.person_id === "string" && call.person_id ? call.person_id : null;
+  const loadLead = useCallback(() => (personId ? loadPersonLead(personId, getLead) : Promise.resolve(null)), [personId]);
+  const leadRead = useServerRead(loadLead);
+  const lv = callLeadView(v, leadRead);
+  const link = PANEL_LINK;
   const row = (label, value) => (value ? <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2"><dt className="text-[var(--color-text-tertiary)]">{label}</dt><dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>{value}</dd></div> : null);
+  const copy = async (value, what) => {
+    try {
+      if (!navigator?.clipboard?.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(value);
+      addToast({ variant: "success", title: `Copied ${value}` });
+    } catch (err) {
+      console.error("[calendar] copy failed:", err?.message || err);
+      addToast({ variant: "error", title: `Couldn’t copy the ${what}`, description: `Copy it by hand: ${value}` });
+    }
+  };
+  const copyButton = (value, what) => (
+    <button type="button" className={`ml-2 whitespace-nowrap text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`} aria-label={`Copy the ${what}`} onClick={() => void copy(value, what)}>Copy</button>
+  );
+  const smallLink = `whitespace-nowrap text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`;
   return (
     <Drawer open onClose={onClose} title={v ? v.badge : "Booked call"}>
       {!v ? (
         <p className="text-sm text-[var(--color-text-secondary)]">{loading ? "Loading the call…" : "This call is not in the month on screen."}</p>
       ) : (
-        <div data-call-panel={v.id} className="flex min-w-0 flex-col gap-4 text-[13.5px]">
+        <div data-call-panel={v.id} data-call-lead-state={lv.state} className="flex min-w-0 flex-col gap-4 text-[13.5px]">
+          {/* 1. Who and when */}
           <div>
             <p className={`text-[17px] font-semibold text-[var(--color-text-primary)] ${v.off ? "line-through" : ""}`}>{v.name}</p>
             <p className={`text-[var(--color-text-secondary)] ${v.off ? "line-through" : ""}`} data-call-when="">{v.when}</p>
+            {v.bookerLine && <p className="text-[var(--color-text-secondary)]" data-call-their-time="">{v.bookerLine}</p>}
             {v.isTest && <p className="mt-1 text-[12px] text-[var(--color-text-tertiary)]">Staff or test booking</p>}
           </div>
           <dl className="flex min-w-0 flex-col gap-2">
@@ -443,20 +486,110 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
             ))}
             {row("Changed", v.statusChangedWhen ? <span data-call-changed="">{v.statusChangedWhen}</span> : null)}
             {row("Booked for", v.originalWhen ? <span className="line-through" data-call-original="">{v.originalWhen}</span> : null)}
-            {row("Their time", v.bookerWhen)}
-            {row(v.badge === CALL_LABELS.host ? "What they run" : v.badge === CALL_LABELS.creator ? "What they make" : "First place", v.what ? v.what.replace(/^[^:]+: /, "") : null)}
+          </dl>
+
+          {/* 2. Actions: each only when its detail exists; one line each, wrapping as a row. */}
+          {(lv.actions.join || lv.actions.call || lv.actions.whatsapp || lv.actions.email) && (
+            <div className="flex min-w-0 flex-wrap gap-2" data-call-actions="">
+              {lv.actions.join && <a href={lv.actions.join} target="_blank" rel="noopener noreferrer" data-call-meet="" className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-[var(--color-brand-800)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--color-brand-900)] ${FOCUS}`}>Join video call</a>}
+              {lv.actions.call && <a href={lv.actions.call} data-call-dial="" className={PANEL_ACTION}>Call</a>}
+              {lv.actions.whatsapp && <a href={lv.actions.whatsapp} target="_blank" rel="noopener noreferrer" data-call-whatsapp="" className={PANEL_ACTION}>WhatsApp</a>}
+              {lv.actions.email && <a href={lv.actions.email.hash} data-call-email="" className={PANEL_ACTION}>{lv.actions.email.label}</a>}
+            </div>
+          )}
+
+          {/* 3. Reach them */}
+          <section aria-labelledby={`call-reach-${v.id}`} className="flex min-w-0 flex-col gap-2" data-call-reach="">
+            <h3 id={`call-reach-${v.id}`} className={PANEL_HEADING}>Reach them</h3>
+            {lv.state === "loading" && <PanelSkeleton label="Loading their details" />}
+            {lv.state === "none" && <p className="text-[var(--color-text-secondary)]" data-call-no-lead="">No lead record for this booking yet. <a href={v.leadHash} className={link}>Open lead</a></p>}
+            {lv.state === "no_access" && <p className="text-[var(--color-text-secondary)]" data-call-no-access="">Contact details are for teammates who can see Leads. Ask an admin.</p>}
+            {lv.state === "error" && (
+              <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2" data-call-lead-error="">
+                <span className="text-[var(--color-text-secondary)]">Couldn’t load their details.</span>
+                <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={!online} onClick={leadRead.retry}>Try again</Button>
+              </div>
+            )}
+            <dl className="flex min-w-0 flex-col gap-2">
+              {lv.phones.map((p) => (
+                <div key={p.digits} className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2" data-call-phone={p.tag}>
+                  <dt className="text-[var(--color-text-tertiary)]">Phone</dt>
+                  <dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>
+                    <span className="font-semibold tabular-nums">{p.text}</span> <span className="text-[12px] text-[var(--color-text-tertiary)]">{p.tag}</span>
+                    <span className="mt-0.5 flex flex-wrap gap-x-3">
+                      {copyButton(p.value, "number")}
+                      {p.tel && <a href={p.tel} className={smallLink}>Call</a>}
+                      {p.whatsapp && <a href={p.whatsapp} target="_blank" rel="noopener noreferrer" className={smallLink}>WhatsApp</a>}
+                    </span>
+                  </dd>
+                </div>
+              ))}
+              {lv.email && (
+                <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2" data-call-email-row="">
+                  <dt className="text-[var(--color-text-tertiary)]">Email</dt>
+                  <dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>
+                    <a href={lv.email.href} title={lv.email.text} className="inline-block max-w-full truncate align-bottom font-semibold hover:underline">{lv.email.text}</a>{copyButton(lv.email.text, "email")}
+                    <span className="block text-[12px] text-[var(--color-text-tertiary)]" data-call-consent="">{lv.consent}</span>
+                  </dd>
+                </div>
+              )}
+              {row("Social", lv.social ? (lv.social.href ? <a href={lv.social.href} target="_blank" rel="noopener noreferrer" className={link} data-call-social="">{lv.social.text}</a> : <span data-call-social="">{lv.social.text}</span>) : null)}
+              {row("Website", lv.website ? (lv.website.href ? <a href={lv.website.href} target="_blank" rel="noopener noreferrer" className={link} data-call-website="">{lv.website.text}</a> : <span data-call-website="">{lv.website.text}</span>) : null)}
+            </dl>
+          </section>
+
+          {/* 4. About them (the booking) */}
+          {(v.what || v.venue || v.city || v.workUrl) && (
+            <section aria-labelledby={`call-about-${v.id}`} className="flex min-w-0 flex-col gap-2" data-call-about="">
+              <h3 id={`call-about-${v.id}`} className={PANEL_HEADING}>About them</h3>
+              <dl className="flex min-w-0 flex-col gap-2">
+                {row(v.badge === CALL_LABELS.host ? "What they run" : v.badge === CALL_LABELS.creator ? "What they make" : "First place", v.what ? v.what.replace(/^[^:]+: /, "") : null)}
+                {row("Place or brand", v.venue)}
+                {row("City", v.city)}
+                {row("Best work", v.workUrl ? <a href={v.workUrl} target="_blank" rel="noopener noreferrer" className={link}>{v.workUrl.replace(/^https:\/\//i, "")}</a> : null)}
+              </dl>
+            </section>
+          )}
+
+          {/* 5. What they told us: every form, newest first */}
+          {(lv.state === "loading" || lv.forms.length > 0) && (
+            <section aria-labelledby={`call-told-${v.id}`} className="flex min-w-0 flex-col gap-2" data-call-told="">
+              <h3 id={`call-told-${v.id}`} className={PANEL_HEADING}>What they told us</h3>
+              {lv.state === "loading" ? <PanelSkeleton label="Loading their forms" /> : lv.forms.map((f) => (
+                <div key={f.id} className="rounded-xl border border-[var(--a-line)] p-3" data-call-form="">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className={`font-semibold text-[var(--color-text-primary)] ${WORDS}`}>{f.name}</span>
+                    <span className="text-[12px] text-[var(--color-text-tertiary)]">{formatDateTime(f.at)}</span>
+                  </div>
+                  {f.answers.length > 0 ? (
+                    <dl className="mt-2 flex min-w-0 flex-col gap-1.5">
+                      {f.answers.map((a) => (
+                        <div key={a.key} className="flex min-w-0 flex-col" data-call-answer={a.kind}>
+                          <dt className="text-[12px] text-[var(--color-text-tertiary)]">{a.label}</dt>
+                          <dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>{a.href ? <a href={a.href} {...outward(a.href)} className="hover:underline">{a.text}</a> : a.text}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : <p className="mt-1 text-[12px] text-[var(--color-text-tertiary)]">Nothing new beyond the details above.</p>}
+                </div>
+              ))}
+            </section>
+          )}
+
+          {/* 6. Taking this call (#4743, unchanged) */}
+          {v.isDemo && <DemoTaker key={v.id} v={v} online={online} people={people} onChanged={onChanged} />}
+
+          {/* 7. Where they came from */}
+          {lv.cameFrom && <p className={`text-[var(--color-text-secondary)] ${WORDS}`} data-call-came-from="">{lv.cameFrom}</p>}
+
+          {/* 8. Links */}
+          <dl className="flex min-w-0 flex-col gap-2">
             {row("Host card", v.record ? <a href={`#/hosts?card=${encodeURIComponent(v.record.id)}`} className={link} data-call-record="">{v.record.name}</a>
               : v.needsLinking ? <a href="#/inbound" className={link} data-call-needs-linking="">Needs linking: review in Demos to link</a> : null)}
-            {row("Place or brand", v.venue)}
-            {row("City", v.city)}
-            {row("Social", v.socialUrl ? <a href={v.socialUrl} target="_blank" rel="noopener noreferrer" className={link} data-call-social="">{v.socialLabel}: {v.socialHandle || v.socialUrl}</a> : null)}
-            {row("Best work", v.workUrl ? <a href={v.workUrl} target="_blank" rel="noopener noreferrer" className={link}>{v.workUrl}</a> : null)}
           </dl>
-          {v.isDemo && <DemoTaker key={v.id} v={v} online={online} people={people} onChanged={onChanged} />}
           <div className="flex min-w-0 flex-wrap gap-2">
-            {v.meetUrl && <a href={v.meetUrl} target="_blank" rel="noopener noreferrer" data-call-meet="" className={`inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand-800)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--color-brand-900)] ${FOCUS}`}>Join video call</a>}
-            <a href={v.leadHash} data-call-lead="" className={`inline-flex min-h-11 items-center rounded-lg border border-[var(--gray-200)] px-4 text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`}>Open lead</a>
-            {v.eventUrl && <a href={v.eventUrl} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-11 items-center rounded-lg px-2 text-[13px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>Open in Google Calendar</a>}
+            <a href={v.leadHash} data-call-lead="" className={PANEL_ACTION}>Open lead</a>
+            {v.eventUrl && <a href={v.eventUrl} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2 text-[13px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>Open in Google Calendar</a>}
           </div>
         </div>
       )}
@@ -464,7 +597,6 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
   );
 }
 
-/** A runway row for an event opened from anywhere (its own row, or one made from the event). */
 function eventRow(selection, rows, anchor) {
   const found = (Array.isArray(rows) ? rows : []).find((r) => r.anchor_kind === selection?.kind && String(r.anchor_id) === String(selection?.id));
   if (found) return found;

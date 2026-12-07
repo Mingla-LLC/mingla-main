@@ -130,7 +130,8 @@ describe("#4339 CC-3: the Calendar page", () => {
     assert.match(page, /route\.call \? \(\s*<CallPanel call=\{openCallRow\} zone=\{zone\}/);
     assert.match(page, />Join video call<\/a>/);
     assert.match(page, />Open lead<\/a>/);
-    assert.match(page, /\{row\("Their time", v\.bookerWhen\)\}/);
+    // #4810: their time moved to its own line under the viewer's time.
+    assert.match(page, /\{v\.bookerLine && <p className="text-\[var\(--color-text-secondary\)\]" data-call-their-time="">\{v\.bookerLine\}<\/p>\}/);
   });
 });
 

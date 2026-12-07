@@ -5,6 +5,12 @@
 // The search text never goes in the address: `q` lives in component state
 // only (A1.8). Every other filter is in the hash query, so a link reproduces
 // the view.
+//
+// #4810: the plain-words rules the Calendar's call panel and the Lead drawer
+// share (answerView, pageName, sourceLine, phoneDisplay). Nothing they return
+// is code: no JSON, no raw path, no slug.
+import { formatPhoneHref } from "./claimsPhone.js";
+import { SOCIAL_LABELS } from "./inboundLeads.js";
 
 export const LABELS = Object.freeze([
   { value: "host", label: "Host" },
@@ -182,4 +188,171 @@ export function leadsErrorWords(error) {
   if (/bad_filter/.test(text)) return "One of the filters isn't valid. Clear the filters and try again.";
   if (/42501|forbidden|not allowed/i.test(text)) return "You don't have access to this. Ask an admin.";
   return "The server didn't answer. Check your connection and try again.";
+}
+
+// ---------------------------------------------------------------------------
+// #4810: plain words for answers, pages and where a lead came from.
+// ---------------------------------------------------------------------------
+
+// ITU country calling codes of one and two digits; every other code has three.
+const CC1 = new Set(["1", "7"]);
+const CC2 = new Set(["20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45", "46", "47", "48", "49",
+  "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64", "65", "66", "81", "82", "84", "86",
+  "90", "91", "92", "93", "94", "95", "98"]);
+
+/** The digits of a phone, for comparing two numbers ("" when none). */
+export function phoneDigits(phone) {
+  return String(phone ?? "").replace(/[^0-9]/g, "");
+}
+
+/** A phone as people read it: +234 704 295 0813, +1 415 555 0134, else +CC then the rest. */
+export function phoneDisplay(phone) {
+  const raw = typeof phone === "string" ? phone.trim() : "";
+  if (!raw) return "";
+  const compact = raw.replace(/[\s().-]/g, "");
+  if (!/^\+\d{7,15}$/.test(compact)) return raw;
+  const d = compact.slice(1);
+  if (d.startsWith("1") && d.length === 11) return `+1 ${d.slice(1, 4)} ${d.slice(4, 7)} ${d.slice(7)}`;
+  if (d.startsWith("234") && d.length === 13) return `+234 ${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}`;
+  const cc = CC1.has(d[0]) ? d.slice(0, 1) : CC2.has(d.slice(0, 2)) ? d.slice(0, 2) : d.slice(0, 3);
+  return `+${cc} ${d.slice(cc.length)}`;
+}
+
+const isE164 = (v) => typeof v === "string" && /^\+\d{7,15}$/.test(v.replace(/[\s().-]/g, ""));
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SOCIAL_HOSTS = { "instagram.com": "instagram", "tiktok.com": "tiktok", "facebook.com": "facebook", "fb.com": "facebook", "x.com": "x", "twitter.com": "x", "youtube.com": "youtube", "linkedin.com": "linkedin" };
+
+function parseUrl(value) {
+  if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim())) return null;
+  try {
+    return new URL(value.trim());
+  } catch {
+    return null;
+  }
+}
+
+/** "instagram.com/jt" from a link: the host and path, never the scheme. */
+export function linkWords(url) {
+  const u = parseUrl(url);
+  if (!u) return typeof url === "string" ? url.trim() : "";
+  const host = u.hostname.replace(/^www\./i, "");
+  const rest = `${u.pathname}${u.search}`.replace(/\/+$/, "");
+  return `${host}${rest === "/" ? "" : rest}`;
+}
+
+const httpsOnly = (url) => {
+  const u = parseUrl(url);
+  return u && u.protocol === "https:" ? u.href : null;
+};
+
+/** "Instagram · @handle" for a social link, with the profile link (https only). */
+export function socialView(url, platform, handle) {
+  const u = parseUrl(url);
+  const host = u ? u.hostname.replace(/^www\./i, "").toLowerCase() : "";
+  const key = SOCIAL_LABELS[platform] ? platform : SOCIAL_HOSTS[host] || null;
+  const name = key ? SOCIAL_LABELS[key] : "Social";
+  const segment = u ? (u.pathname.split("/").filter(Boolean)[0] || "") : "";
+  const given = typeof handle === "string" ? handle.trim() : "";
+  const bare = (given || segment).replace(/^@+/, "");
+  const who = bare ? `@${bare}` : u ? linkWords(url) : "";
+  return { text: who ? `${name} · ${who}` : name, href: httpsOnly(url), kind: "social" };
+}
+
+function wordsOf(v) {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+  if (typeof v === "string") return parseUrl(v) ? linkWords(v) : v.trim();
+  if (Array.isArray(v)) return v.map(wordsOf).filter(Boolean).join(", ");
+  if (typeof v === "object") {
+    if (typeof v.label === "string" && v.label.trim()) return v.label.trim();
+    if (typeof v.from === "string" && v.from) return typeof v.to === "string" && v.to ? `${v.from} to ${v.to}` : v.from;
+    return Object.values(v).filter((x) => typeof x === "string" && x.trim()).map((x) => (parseUrl(x) ? linkWords(x) : x.trim())).join(", ");
+  }
+  return "";
+}
+
+/**
+ * One form answer ({ key, label, type, value }) as words: { text, href?, kind }.
+ * Social -> "Instagram · @handle"; phone -> spaced number and tel:; email ->
+ * mailto:; a choice -> its label; a list -> labels joined; yes/no; a link ->
+ * host and path. Never JSON.
+ */
+export function answerView(answer) {
+  const type = typeof answer?.type === "string" ? answer.type : "";
+  const value = answer?.value;
+  if (value && typeof value === "object" && !Array.isArray(value) && (type === "social" || (typeof value.url === "string" && typeof value.platform === "string"))) {
+    return socialView(value.url, value.platform, value.handle);
+  }
+  if (typeof value === "string" && (type === "phone" || isE164(value)) && phoneDigits(value).length >= 7) {
+    return { text: phoneDisplay(value), href: formatPhoneHref(value), kind: "phone" };
+  }
+  if (typeof value === "string" && EMAIL.test(value.trim())) {
+    return { text: value.trim(), href: `mailto:${value.trim()}`, kind: "email" };
+  }
+  if (typeof value === "string" && parseUrl(value)) {
+    const href = httpsOnly(value);
+    return href ? { text: linkWords(value), href, kind: "link" } : { text: linkWords(value), kind: "text" };
+  }
+  return { text: wordsOf(value), kind: "text" };
+}
+
+const PAGE_NAMES = { "/schedule": "Book a call page", "/schedule/creators": "Creator call page", "/schedule/locals": "Local call page" };
+
+/** The page a lead was on, in words; a form's own name on /apply/<slug>; else "the website". */
+export function pageName(path, formName) {
+  const p = typeof path === "string" ? path.trim().split(/[?#]/)[0].replace(/\/+$/, "") : "";
+  if (PAGE_NAMES[p.toLowerCase()]) return PAGE_NAMES[p.toLowerCase()];
+  const name = typeof formName === "string" ? formName.trim() : "";
+  if (/^\/apply\/[^/]+/i.test(p) && name) return name;
+  return "the website";
+}
+
+/** A campaign name as words: underscores and dashes become spaces, first letter capitalised. */
+export function campaignWords(campaign) {
+  const s = String(campaign ?? "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : "";
+}
+
+const SOURCE_PLATFORMS = { meta: "Meta", facebook: "Facebook", fb: "Facebook", instagram: "Instagram", ig: "Instagram", google: "Google",
+  tiktok: "TikTok", snap: "Snapchat", snapchat: "Snapchat", reddit: "Reddit", linkedin: "LinkedIn", x: "X", twitter: "X",
+  youtube: "YouTube", whatsapp: "WhatsApp", email: "email", newsletter: "the newsletter" };
+
+/**
+ * Where one lead event came from, in words. A click id -> "Came from a Meta
+ * ad"; utm only -> "Came from Meta, campaign "Ng host demo""; neither ->
+ * "Came straight to the site"; ads off -> "Ad cookies off".
+ */
+export function sourceLine(event) {
+  const ad = event?.ad;
+  if (ad === "ads_off") return "Ad cookies off";
+  const campaign = campaignWords(event?.utm_campaign);
+  const tail = campaign ? `, campaign "${campaign}"` : "";
+  if (typeof ad === "string" && ad.endsWith("_click")) return `${adLine(ad)}${tail}`;
+  const src = String(event?.utm_source ?? "").trim();
+  if (src) return `Came from ${SOURCE_PLATFORMS[src.toLowerCase()] || campaignWords(src)}${tail}`;
+  if (campaign) return `Came from the campaign "${campaign}"`;
+  return "Came straight to the site";
+}
+
+/** The Lead drawer's line under an event: the page, then where they came from. */
+export function eventSourceLine(event) {
+  const page = pageName(event?.page_path, event?.summary?.form_name);
+  return `${page[0].toUpperCase()}${page.slice(1)} · ${sourceLine(event)}`;
+}
+
+/** "4 Dec 2026" */
+export function shortDate(iso) {
+  const d = typeof iso === "string" ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(d);
+}
+
+/** The call panel's consent line under Email. */
+export function panelConsentLine(lead) {
+  if (lead?.marketing_consent === true) {
+    const on = shortDate(lead.consent_at);
+    return on ? `Agreed to marketing email on ${on}` : "Agreed to marketing email";
+  }
+  return "No marketing consent. One-to-one replies are fine.";
 }

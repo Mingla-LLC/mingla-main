@@ -35,3 +35,9 @@ export function formatPhoneHref(phone) {
   const digits = phone.replace(/[^\d+]/g, "");
   return digits.length > 0 ? `tel:${digits}` : null;
 }
+
+/** A wa.me link for an E.164 number (no message is sent: staff write it). */
+export function whatsappHref(phone) {
+  const digits = String(phone || "").replace(/[^0-9]/g, "");
+  return digits.length >= 7 ? `https://wa.me/${digits}` : null;
+}

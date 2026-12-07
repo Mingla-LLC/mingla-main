@@ -1,6 +1,8 @@
 // #4452 A1.8 — one lead: labels, email, consent, the history timeline, emails
 // and the ad line, with Email <first name> (a one-to-one reply), Add to
 // pipeline / Open card and Stop emails (form runs only).
+// #4810: answers and the source line read as words (answerView,
+// eventSourceLine in lib/leadsModel), never JSON, a raw path or a slug.
 import { useCallback, useState } from "react";
 import { Mail, UserPlus, ExternalLink, BellOff } from "lucide-react";
 import { Drawer } from "../ui/Drawer";
@@ -11,7 +13,7 @@ import { LoadError } from "../ui/LoadError";
 import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDate, formatDateTime } from "../../lib/formatters";
-import { adLine, consentLine, firstName, labelName, leadCardFields, leadsErrorWords, pipelineFor, sourceName } from "../../lib/leadsModel";
+import { answerView, consentLine, eventSourceLine, firstName, labelName, leadCardFields, leadsErrorWords, pipelineFor, sourceName } from "../../lib/leadsModel";
 import { getLead, linkLeadToCard, stopFormEmails } from "../../services/leadsService";
 import { BookingLine } from "./BookingLine";
 import { createRecord, newRequestKey } from "../../services/crmService";
@@ -114,16 +116,21 @@ export function LeadDrawer({ leadId, onClose, onChanged }) {
                     <span className="text-xs text-[var(--color-text-tertiary)]">{formatDateTime(e.occurred_at)}</span>
                   </div>
                   <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                    {[e.page_path, [e.utm_source, e.utm_campaign].filter(Boolean).join(" / ") || "direct", adLine(e.ad)].filter(Boolean).join(" · ")}
+                    {eventSourceLine(e)}
                   </p>
                   {Array.isArray(e.answers?.values) && e.answers.values.length > 0 && (
                     <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
-                      {e.answers.values.map((a) => (
-                        <div key={a.key} className="contents">
-                          <dt className="text-[var(--color-text-tertiary)]">{a.label}</dt>
-                          <dd className="min-w-0 break-words text-[var(--color-text-primary)]">{typeof a.value === "object" && a.value !== null ? (a.value.label ?? JSON.stringify(a.value)) : String(a.value)}</dd>
-                        </div>
-                      ))}
+                      {e.answers.values.map((a) => {
+                        const view = answerView(a);
+                        return (
+                          <div key={a.key} className="contents">
+                            <dt className="text-[var(--color-text-tertiary)]">{a.label}</dt>
+                            <dd className="min-w-0 break-words text-[var(--color-text-primary)]" data-answer-kind={view.kind}>
+                              {view.href ? <a href={view.href} {...(view.href.startsWith("https:") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="hover:underline">{view.text}</a> : view.text}
+                            </dd>
+                          </div>
+                        );
+                      })}
                     </dl>
                   )}
                   {e.booking && <BookingLine booking={e.booking} />}

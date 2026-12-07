@@ -724,11 +724,10 @@ export function sessionProgress(s) {
   return { n, m, pct: m ? Math.round((n / m) * 100) : 0, words: `${n} of ${m}` };
 }
 
-/** A wa.me link for an E.164 number (no message is sent: staff write it). */
-export function whatsappHref(phone) {
-  const digits = String(phone || "").replace(/[^0-9]/g, "");
-  return digits.length >= 7 ? `https://wa.me/${digits}` : null;
-}
+// A wa.me link for an E.164 number (no message is sent: staff write it).
+// #4810: it lives in lib/claimsPhone.js beside formatPhoneHref, so the
+// Calendar's call panel uses the same rule without loading the forms contract.
+export { whatsappHref } from "./claimsPhone.js";
 
 /** One saved answer as words (the server stores the normalised value). */
 export function answerWords(v) {
