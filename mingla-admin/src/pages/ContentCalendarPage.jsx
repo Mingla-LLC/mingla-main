@@ -597,6 +597,7 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
   );
 }
 
+/** A runway row for an event opened from anywhere (its own row, or one made from the event). */
 function eventRow(selection, rows, anchor) {
   const found = (Array.isArray(rows) ? rows : []).find((r) => r.anchor_kind === selection?.kind && String(r.anchor_id) === String(selection?.id));
   if (found) return found;
