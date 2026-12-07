@@ -167,7 +167,8 @@ Deno.test("#3980 rework 2: closing an event or a day returns focus to what opene
   const page = code("pages/ContentCalendarPage.jsx");
   assertNotMatch(page, /data-runway-row|rememberOpener|Back to runway/);
   assertMatch(page, /<Drawer open onClose=\{closeFirst\} title=\{route\.event\.kind === "expected" \? "Promised event" : "Event"\}>/);
-  assertMatch(page, /<DayPanel day=\{route\.day\} entries=\{dayItems\} onClose=\{closeFirst\} onCall=\{openCall\} \/>/);
+  // [TEST-MOD #4810] a call clicked in the day list opens beside it (side panel), and the list marks it.
+  assertMatch(page, /<DayPanel day=\{route\.day\} entries=\{dayItems\} onClose=\{closeFirst\} onCall=\{\(id\) => stack\.openSide\(\{ kind: "call", id \}, \{ fresh: true \}\)\} currentCall=\{[^}]+\} \/>/);
   const drawer = code("components/ui/Drawer.jsx");
   assertMatch(drawer, /previousFocusRef\.current = document\.activeElement;/);
   assertMatch(drawer, /if \(previousFocusRef\.current\?\.focus\) previousFocusRef\.current\.focus\(\);/);
