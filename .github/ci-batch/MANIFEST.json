@@ -18138,6 +18138,7 @@
         "supabase/migrations/20290102013281_issue_3281_meeting_point.sql",
         "supabase/migrations/20290102023281_issue_3281_meeting_point_email.sql",
         "supabase/migrations/20290104014794_issue_4794_retire_team_drafts_phase1.sql",
+        "supabase/migrations/20290105004794_issue_4794_drop_team_drafts.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20217,6 +20218,7 @@
         "supabase/migrations/20290102013281_issue_3281_meeting_point.sql",
         "supabase/migrations/20290102023281_issue_3281_meeting_point_email.sql",
         "supabase/migrations/20290104014794_issue_4794_retire_team_drafts_phase1.sql",
+        "supabase/migrations/20290105004794_issue_4794_drop_team_drafts.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -22414,6 +22416,8 @@
         "supabase/migrations/__tests__/issue_4743_demo_cap_and_pickup.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4743_demo_cap_race.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4743_demo_cap_race.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4794_drop_team_drafts.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4794_drop_team_drafts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4794_retire_team_drafts.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4794_retire_team_drafts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4794_retire_team_drafts.tester.adversarial.pg17.test.sql",
@@ -26477,6 +26481,7 @@
         "supabase/migrations/20290102013281_issue_3281_meeting_point.sql",
         "supabase/migrations/20290102023281_issue_3281_meeting_point_email.sql",
         "supabase/migrations/20290104014794_issue_4794_retire_team_drafts_phase1.sql",
+        "supabase/migrations/20290105004794_issue_4794_drop_team_drafts.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -28674,6 +28679,8 @@
         "supabase/migrations/__tests__/issue_4743_demo_cap_and_pickup.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4743_demo_cap_race.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4743_demo_cap_race.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4794_drop_team_drafts.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4794_drop_team_drafts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4794_retire_team_drafts.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4794_retire_team_drafts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4794_retire_team_drafts.tester.adversarial.pg17.test.sql",
@@ -55996,5 +56003,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "17cd2ba992be14b27ff86bc917cd6a3b3ac0ae530c3a84b2e8867fdc17e34f70"
+  "phase3eContractSha256": "7b929608fb351de7abf837ee987e0b632622ed300fb41509d37e0c3145458bb2"
 }

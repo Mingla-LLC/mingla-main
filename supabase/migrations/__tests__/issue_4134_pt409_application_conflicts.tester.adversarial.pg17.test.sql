@@ -421,6 +421,14 @@ $fn$;
 -- (read from the migration file itself, not copied) and restored the same way.
 -------------------------------------------------------------------------------
 \set t4134_tac `sed -n '/^CREATE OR REPLACE FUNCTION public.team_agent_call(p_key_hash text, p_tool text, p_args jsonb, p_client text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
+-- [TEST-MOD #4794] Phase 2 (20290105004794) dropped public.team_drafts and
+-- every team_draft_* function. Two of the 77 targets are team_draft_save and
+-- team_draft_unsend, whose section B bodies declare a public.team_drafts row,
+-- so the replays below need a stand-in table of that name and the two
+-- functions as section B wrote them (read from the migration file itself, not
+-- copied). All three are dropped again after T4, like the #4382 copies.
+\set t4134_tds `sed -n '/^CREATE OR REPLACE FUNCTION public.team_draft_save(p_items jsonb, p_request_key text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
+\set t4134_tdu `sed -n '/^CREATE OR REPLACE FUNCTION public.team_draft_unsend(p_id uuid)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 CREATE TEMP TABLE t4134_superseded AS
 SELECT p.oid, pg_temp.t4134_def(p.oid) AS def, md5(pg_temp.t4134_def(p.oid)) AS def_md5
   FROM pg_catalog.pg_proc AS p
@@ -4526,6 +4534,11 @@ $function$
 ;
 -- #4571 W3: team_agent_call as section B wrote it.
 :t4134_tac
+-- [TEST-MOD #4794] the stand-in draft table and the two draft targets as
+-- section B wrote them; Phase 2 dropped all three.
+CREATE TABLE public.team_drafts (id uuid PRIMARY KEY);
+:t4134_tds
+:t4134_tdu
 COMMIT;
 
 -------------------------------------------------------------------------------
@@ -4806,6 +4819,10 @@ DROP TABLE t4134_superseded;
 -- #4382 removed these two with the staff-thread table; drop the replay copies.
 DROP FUNCTION public.issue_3720_update_internal_thread(uuid, integer, text, text);
 DROP FUNCTION public.issue_3988_reassign_internal_thread(uuid, integer, uuid);
+-- [TEST-MOD #4794] Phase 2 removed these with team_drafts; drop the replay copies.
+DROP FUNCTION public.team_draft_save(jsonb, text);
+DROP FUNCTION public.team_draft_unsend(uuid);
+DROP TABLE public.team_drafts;
 
 DO $t4_after$
 DECLARE v_bad text;

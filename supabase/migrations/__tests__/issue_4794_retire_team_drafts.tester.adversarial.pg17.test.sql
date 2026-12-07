@@ -1,8 +1,8 @@
 -- Issue #4794 Phase 1 -- tester, adversarial, on the fully replayed PG17 schema.
 -- A different angle from the implementor's happy suite: the confirmed-send
 -- door (C-2) under type confusion, padding, batches, replays, audit leaks and
--- neighbouring tool paths; and the Phase 1 promise that old Admin tabs still
--- calling team_draft_* do not crash before Phase 2 drops them.
+-- neighbouring tool paths; and (since Phase 2, 20290105004794) that the
+-- team_draft_* functions are gone while every draft tool name stays refused.
 --
 --   A1  confirmed_sent that is not JSON true ("true", 1, [true], {}, "TRUE") is
 --       refused invalid_confirmation and writes nothing
@@ -22,9 +22,9 @@
 --   A9  a person (no agent) is still not held to the agent gate
 --   A10 upsert_record's touch on an already-contacted record without the flag
 --       is still needs_a_person
---   A11 old Admin tabs: team_draft_counts / team_draft_list still answer for a
---       signed-in teammate (Phase 2 drops them); every draft tool name, in any
---       case, is unknown_tool at the gateway
+--   A11 [TEST-MOD #4794] Phase 2 dropped them: team_draft_counts /
+--       team_draft_list no longer exist for a signed-in teammate (42883);
+--       every draft tool name, in any case, is unknown_tool at the gateway
 --
 -- FAILS-ON-REVERT: run without the #4794 migration (A1, A2, A3 get
 -- unknown_field, not invalid_confirmation; A11 save_drafts is a real tool);
@@ -294,11 +294,12 @@ begin
     coalesce(pg_temp.t_get(v, 'result', 'touch', 'error', 'token'), pg_temp.t_get(v, 'result', 'touch', 'status'), v), 'needs_a_person');
   perform pg_temp.t_check('A10', 'and nothing was inserted', pg_temp.t_rows(v_id), '0');
 
-  -- A11: old tabs and old tool names.
+  -- A11: old tabs and old tool names. [TEST-MOD #4794] Phase 2 dropped the
+  -- draft functions, so an old tab's call finds no function at all.
   v := pg_temp.t_person('growth', 'select public.team_draft_counts()::text');
-  perform pg_temp.t_check('A11', 'team_draft_counts still answers for a teammate', (v not like 'ERR:%')::text, 'true');
+  perform pg_temp.t_like('A11', 'team_draft_counts no longer exists for a teammate', v, 'ERR:42883:%');
   v := pg_temp.t_person('growth', $q$select public.team_draft_list('{}'::jsonb)::text$q$);
-  perform pg_temp.t_check('A11', 'team_draft_list still answers for a teammate', (v not like 'ERR:%')::text, 'true');
+  perform pg_temp.t_like('A11', 'team_draft_list no longer exists for a teammate', v, 'ERR:42883:%');
   foreach e in array array['save_drafts', 'SAVE_DRAFTS', ' list_drafts', 'withdraw_drafts', 'update_draft', 'team_draft_save', 'team_draft_counts'] loop
     v := pg_temp.t_gw(e, '{"drafts": [], "ids": [], "request_key": "t4794a-a11"}');
     perform pg_temp.t_check('A11', quote_literal(e) || ' is unknown_tool', pg_temp.t_get(v, 'error', 'token'), 'unknown_tool');

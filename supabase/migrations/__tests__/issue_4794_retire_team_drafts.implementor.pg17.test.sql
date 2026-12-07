@@ -170,15 +170,15 @@ $setup$;
 -- SC-6, SC-7: the gateway
 -- ---------------------------------------------------------------------------
 do $gw$
-declare v text; t text; v_before bigint; v_rec uuid := pg_temp.t_rec('T4794 Draft Host');
+declare v text; t text; v_rec uuid := pg_temp.t_rec('T4794 Draft Host');
 begin
-  select count(*) into v_before from public.team_drafts;
   foreach t in array array['save_drafts', 'update_draft', 'list_drafts', 'withdraw_drafts'] loop
     v := pg_temp.t_gw(t, format('{"drafts":[{"record_id":"%s","channel":"email","body":"Hello"}],"ids":["%s"],"id":"%s","changes":{"body":"x"},"request_key":"t4794-%s"}',
       v_rec, gen_random_uuid(), gen_random_uuid(), replace(t, '_', '-')));
     perform pg_temp.t_check('SC-6', t || ' is unknown_tool', pg_temp.t_get(v, 'error', 'token'), 'unknown_tool');
   end loop;
-  perform pg_temp.t_check('SC-6', 'and nothing was written', ((select count(*) from public.team_drafts) - v_before)::text, '0');
+  -- [TEST-MOD #4794] Phase 2 dropped team_drafts: there is nowhere left to write.
+  perform pg_temp.t_check('SC-6', 'and there is no draft table to write to', (to_regclass('public.team_drafts') is null)::text, 'true');
 
   v := pg_temp.t_gw('get_started');
   perform pg_temp.t_check('SC-7', 'get_started answers', pg_temp.t_get(v, 'ok'), 'true');
@@ -234,10 +234,12 @@ begin
   v := pg_temp.t_person('owner', 'select public.ops_review_list(null)::text');
   perform pg_temp.t_check('SC-9', 'ops_review_list has no Draft needed list (B-1)',
     ((v::jsonb ? 'draft_needed') or (v::jsonb -> 'counts' ? 'draft_needed'))::text || '/' || (v::jsonb ? 'cards')::text, 'false/true');
-  perform pg_temp.t_check('SC-9', 'no function but the eight team_draft_* functions, ops_send_draft_waiting and ops_recent_touch_assert reads team_drafts',
-    (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.prosrc ~ 'team_drafts' and p.proname !~ '^team_draft_'),
-    'ops_recent_touch_assert,ops_send_draft_waiting');
+  -- [TEST-MOD #4794] Phase 2 dropped the eight team_draft_* functions,
+  -- ops_send_draft_waiting and ops_recent_touch_assert with the table.
+  perform pg_temp.t_check('SC-9', 'no function reads team_drafts any more',
+    (select coalesce(string_agg(p.proname, ',' order by p.proname), 'none') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.prosrc ~ 'team_drafts'),
+    'none');
 end;
 $shared$;
 

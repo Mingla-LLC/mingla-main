@@ -283,12 +283,8 @@ end;
 $fn$;
 
 
-create function pg_temp.tw_waiting_draft(p_owner text, p_record uuid, p_key text) returns uuid
-language sql as $fn$
-  insert into public.team_drafts (owner_email, record_id, channel, body, original_body, created_via, request_key)
-  values (p_owner, p_record, 'email', 'Hello about the night', 'Hello about the night', 'claude', p_key)
-  returning id
-$fn$;
+-- [TEST-MOD #4794] Phase 2 dropped team_drafts; the unused waiting-draft
+-- fixture helper (a LANGUAGE sql body, checked at create time) went with it.
 
 create function pg_temp.tw_counts(p_who text) returns jsonb
 language sql as $fn$ select pg_temp.tw_j(pg_temp.tw_person(p_who, 'select public.ops_my_counts()::text')) $fn$;
