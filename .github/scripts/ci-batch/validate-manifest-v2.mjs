@@ -1402,11 +1402,14 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 // pure-JS @formatjs/intl-segmenter, and boots from index.js. mingla-business files unchanged.
 // [TEST-MOD-APPROVED #3643] Re-banked both package-lock.json files after the transitive
 // node-forge 1.4.2 -> 1.4.4 security patch; package.json files are unchanged.
+// [TEST-MOD-APPROVED #3643] Re-banked all four after the patch floors that replace closed
+// Dependabot PRs #4758-#4761: glob@^13 override ^14.0.2 -> ^14.0.7 in both package.json files;
+// lockfiles take glob 14.0.8, ws 6.2.7, cross-spawn 7.1.2, tar 7.5.24, terser 5.51.4. No majors.
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
-  "app-mobile/package.json": "b3d7a8eb3ca27ceef058bdf261a7a174c97d69dca6fe5ff5cf9c5f22f49dd6e1",
-  "app-mobile/package-lock.json": "8768777babc44896611258f563fe71008f54121ca2956f23bede747fdb84a18a",
-  "mingla-business/package.json": "e8518598af7c216f02fce5e95e64c934f4a82e174dad41d79b3254654696ec24",
-  "mingla-business/package-lock.json": "6de2f30af9983e1402cd81da12d7726d952f10e7ba9fd9cc1e993fb6b5db9e72",
+  "app-mobile/package.json": "fb5d61441fc8a5244b0c078f8d36bcd67d71c84261d2b11c33b94ffd22c08886",
+  "app-mobile/package-lock.json": "c465d2910b861255de3e5d02ae51edef604070d7a6ab9cf048b47566165dd7c5",
+  "mingla-business/package.json": "aa554dbf74737f13b8b336332e05c5806862b321d49d7ca28d38709ec0ce5300",
+  "mingla-business/package-lock.json": "5569ce4ba7995a18f03f3c7cb4ec0c6f362989de6d6be8ec13092bd2b7b8600c",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other
