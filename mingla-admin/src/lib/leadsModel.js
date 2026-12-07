@@ -245,17 +245,41 @@ const httpsOnly = (url) => {
   return u && u.protocol === "https:" ? u.href : null;
 };
 
+const SOCIAL_HOST_START = /^(www\.|(m\.|mobile\.)?(instagram|tiktok|x|twitter|facebook|fb|youtube|linkedin|threads|snapchat)\.[a-z]+)/i;
+
+/** A stored handle that is really a link (full URL, a path, or a bare social host). */
+const handleIsLink = (h) => /^https?:\/\//i.test(h) || h.includes("/") || SOCIAL_HOST_START.test(h);
+
+/** The first path segment of a link, without "@", query or hash. */
+function segmentOf(link) {
+  const u = parseUrl(/^https?:\/\//i.test(link) ? link : `https://${link}`);
+  return u ? (u.pathname.split("/").filter(Boolean)[0] || "").replace(/^@+/, "") : "";
+}
+
+/** The clean handle (no "@") for a social answer: a link-shaped handle is ignored in favour of the link. */
+export function cleanSocialHandle(url, handle) {
+  const given = typeof handle === "string" ? handle.trim() : "";
+  if (given && !handleIsLink(given)) return given.replace(/^@+/, "");
+  const fromUrl = parseUrl(url) ? segmentOf(url.trim()) : "";
+  if (fromUrl) return fromUrl;
+  return given && handleIsLink(given) ? segmentOf(given) : given.replace(/^@+/, "");
+}
+
 /** "Instagram · @handle" for a social link, with the profile link (https only). */
 export function socialView(url, platform, handle) {
   const u = parseUrl(url);
   const host = u ? u.hostname.replace(/^www\./i, "").toLowerCase() : "";
   const key = SOCIAL_LABELS[platform] ? platform : SOCIAL_HOSTS[host] || null;
   const name = key ? SOCIAL_LABELS[key] : "Social";
-  const segment = u ? (u.pathname.split("/").filter(Boolean)[0] || "") : "";
-  const given = typeof handle === "string" ? handle.trim() : "";
-  const bare = (given || segment).replace(/^@+/, "");
+  const bare = cleanSocialHandle(url, handle);
   const who = bare ? `@${bare}` : u ? linkWords(url) : "";
   return { text: who ? `${name} · ${who}` : name, href: httpsOnly(url), kind: "social" };
+}
+
+/** The lead id in the address (?lead=<uuid>), or null. Never a server filter. */
+export function leadIdFromQuery(search) {
+  const v = new URLSearchParams(typeof search === "string" ? search : "").get("lead");
+  return v && UUID.test(v) ? v.toLowerCase() : null;
 }
 
 function wordsOf(v) {

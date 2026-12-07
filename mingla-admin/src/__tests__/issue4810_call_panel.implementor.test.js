@@ -28,7 +28,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { answerView, campaignWords, eventSourceLine, pageName, panelConsentLine, phoneDisplay, sourceLine } from "../lib/leadsModel.js";
+import { answerView, leadIdFromQuery, socialView, filterFromQuery, campaignWords, eventSourceLine, pageName, panelConsentLine, phoneDisplay, sourceLine } from "../lib/leadsModel.js";
 import { callLeadView, callView, leadReadState, loadPersonLead } from "../lib/calendarCalls.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -313,5 +313,36 @@ describe("#4810 T8: the migration", () => {
     assert.match(sql, /'person_id', \(SELECT le\.lead_id FROM public\.lead_events le\s+WHERE le\.source_table = 'book_call_leads' AND le\.source_id = c\.id\)/);
     assert.match(sql, /RAISE EXCEPTION 'issue_4810 patch precondition failed/);
     assert.doesNotMatch(sql.replace(/--.*$/gm, ""), /'email'|'phone'|phone_e164|email_key/);
+  });
+});
+
+describe("#4810 follow-up: link-shaped social handles and Open lead", () => {
+  it("a full profile link stored as the handle reads as the handle", () => {
+    assert.equal(socialView("https://instagram.com/JT_VISUALS_STUIDIOS", "instagram", "https://instagram.com/JT_VISUALS_STUIDIOS").text, "Instagram · @JT_VISUALS_STUIDIOS");
+    assert.equal(socialView("", "instagram", "https://instagram.com/JT_VISUALS_STUIDIOS?igsh=1").text, "Instagram · @JT_VISUALS_STUIDIOS");
+    assert.equal(socialView("https://www.tiktok.com/@gracebeauty2", "tiktok", "https://www.tiktok.com/@gracebeauty2").text, "TikTok · @gracebeauty2");
+    assert.equal(socialView("https://www.tiktok.com/@gracebeauty2", "tiktok", "tiktok.com/@gracebeauty2").text, "TikTok · @gracebeauty2");
+  });
+  it("a plain handle is unchanged", () => {
+    assert.equal(socialView("https://instagram.com/name", "instagram", "@name").text, "Instagram · @name");
+    assert.equal(socialView("https://instagram.com/name", "instagram", "name").text, "Instagram · @name");
+  });
+  it("Open lead carries the lead id only when there is a person_id", () => {
+    assert.equal(callView(CALL, "America/New_York").leadHash, `#/inbound?lead=${PERSON}`);
+    assert.equal(callView({ ...CALL, person_id: null }, "America/New_York").leadHash, "#/inbound");
+  });
+  it("the Leads list reads ?lead= from the address and never filters by it", () => {
+    assert.equal(leadIdFromQuery(`lead=${PERSON}&label=x`), PERSON);
+    assert.equal(leadIdFromQuery("lead=not-a-uuid"), null);
+    assert.equal(leadIdFromQuery(""), null);
+    assert.equal(filterFromQuery(`lead=${PERSON}`).lead, undefined);
+    assert.deepEqual(filterFromQuery(`lead=${PERSON}`), {});
+  });
+  it("LeadsList opens the drawer from the address and closing clears it; a missing lead says so", () => {
+    const list = fs.readFileSync(path.join(SRC, "components/leads/LeadsList.jsx"), "utf8");
+    assert.match(list, /leadIdFromQuery\(search\)/);
+    assert.match(list, /querySet\(search, "lead", null\)/);
+    const drawer = fs.readFileSync(path.join(SRC, "components/leads/LeadDrawer.jsx"), "utf8");
+    assert.match(drawer, /This lead isn't on the Leads list\./);
   });
 });

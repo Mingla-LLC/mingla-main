@@ -91,6 +91,8 @@ export function LeadDrawer({ leadId, onClose, onChanged }) {
     >
       {state.status === "error" && !data ? (
         <LoadError title="Couldn't load this lead" message={leadsErrorWords(state.error)} onRetry={state.retry} />
+      ) : !data && state.status === "ready" ? (
+        <p className="text-sm text-[var(--color-text-secondary)]" data-lead-missing="">This lead isn't on the Leads list.</p>
       ) : !data ? (
         <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading the lead">
           <Skeleton height={20} /><Skeleton height={64} /><Skeleton height={160} />

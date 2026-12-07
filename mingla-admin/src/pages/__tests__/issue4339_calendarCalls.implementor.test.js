@@ -93,7 +93,8 @@ describe("#4339 CC-2: the calls layer and the panel", () => {
     assert.equal(v.city, "Lagos");
     assert.equal(v.socialUrl, "https://tiktok.com/@adashoots");
     assert.equal(v.meetUrl, "https://meet.google.com/abc-defg-hij");
-    assert.equal(v.leadHash, `#/inbound?lead=${CREATOR.id}`);
+    // #4810: a booking id is not a lead id, so without a person_id Open lead goes to the list.
+    assert.equal(v.leadHash, "#/inbound");
     assert.equal(v.status, "booked");
     // The booker's own time is left out when it is the viewer's zone.
     assert.equal(callView(CREATOR, "Africa/Lagos").bookerWhen, null);

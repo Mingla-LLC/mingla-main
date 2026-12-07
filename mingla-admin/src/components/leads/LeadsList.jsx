@@ -10,7 +10,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { LoadError } from "../ui/LoadError";
 import { useToast } from "../../context/ToastContext";
 import { formatDate } from "../../lib/formatters";
-import { filterFromQuery, leadRowView, leadsCsv, leadsErrorWords, marketableOf, selectionBanner } from "../../lib/leadsModel";
+import { filterFromQuery, leadIdFromQuery, querySet, leadRowView, leadsCsv, leadsErrorWords, marketableOf, selectionBanner } from "../../lib/leadsModel";
 import { createLeadSelection, exportLeads, listLeads } from "../../services/leadsService";
 import { LeadFilters } from "./LeadFilters";
 import { LeadDrawer } from "./LeadDrawer";
@@ -31,7 +31,14 @@ export function LeadsList({ search, onSearch, fixed = {}, forms = [], onCan }) {
   const [state, setState] = useState({ status: "loading", rows: [], next: null, total: 0, can: {}, as_of: null, error: null });
   const [selected, setSelected] = useState(() => new Set());
   const [allMatching, setAllMatching] = useState(null);
-  const [openId, setOpenId] = useState(null);
+  // ?lead=<uuid> opens that lead's drawer; closing removes it from the address.
+  const addressLead = leadIdFromQuery(search);
+  const [openId, setOpenId] = useState(addressLead);
+  useEffect(() => { if (addressLead) setOpenId(addressLead); }, [addressLead]);
+  const closeDrawer = () => {
+    setOpenId(null);
+    if (addressLead) onSearch?.(querySet(search, "lead", null));
+  };
   const [busy, setBusy] = useState("");
   const gen = useRef(0);
 
@@ -204,7 +211,7 @@ export function LeadsList({ search, onSearch, fixed = {}, forms = [], onCan }) {
         <Button variant="secondary" className="self-center" loading={state.status === "more"} onClick={() => load(state.next)}>Load more</Button>
       )}
 
-      {openId && <LeadDrawer leadId={openId} onClose={() => setOpenId(null)} onChanged={() => load(null)} />}
+      {openId && <LeadDrawer leadId={openId} onClose={closeDrawer} onChanged={() => load(null)} />}
     </div>
   );
 }
