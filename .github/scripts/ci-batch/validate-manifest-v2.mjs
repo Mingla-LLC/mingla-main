@@ -869,7 +869,7 @@ export function phase3dContractDigest(manifest) {
 // #4794 retire team drafts Phase 1: re-sealed after registering 20290104014794 and its two pg17 suites; MANIFEST.json phase3eContractSha256 matches (Seth approved 6 Dec).
 // #4794 drop team drafts Phase 2: re-sealed after registering 20290105004794 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches (Seth approved 6 Dec).
 // #4810 call panel person_id: re-sealed after registering 20290106004810 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "e52cf1fd3a813ca1874fcd145eb8367fca11eb8abd6e00b6958f35a1022903bb";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "b2fb9727d1aea7ac0da03e0cd0b6ec908b299619786f95864eea422cd9c6351d";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
