@@ -346,3 +346,67 @@ describe("#4810 follow-up: link-shaped social handles and Open lead", () => {
     assert.match(drawer, /This lead isn't on the Leads list\./);
   });
 });
+
+// ---- Follow-up: the day's calls beside the open call; Join beside Meet ----
+import { meetWindowPlan } from "../lib/calendarCalls.js";
+import { CALENDAR_SIDE_KINDS, parseSide } from "../lib/panelStack.js";
+
+describe("#4810 follow-up: meetWindowPlan", () => {
+  it("1440 wide desktop: Meet takes the left half, Admin the right half", () => {
+    const p = meetWindowPlan({ availWidth: 1440, availHeight: 860, availLeft: 0, availTop: 25, coarse: false });
+    assert.equal(p.half, 720);
+    assert.equal(p.features, "popup,left=0,top=25,width=720,height=860");
+    assert.deepEqual(p.admin, { left: 720, top: 25, width: 720, height: 860 });
+  });
+  it("odd widths round down; a second screen's left edge is kept", () => {
+    const p = meetWindowPlan({ availWidth: 1281, availHeight: 800, availLeft: -1281, availTop: 0, coarse: false });
+    assert.equal(p.half, 640);
+    assert.match(p.features, /^popup,left=-1281,top=0,width=640,height=800$/);
+    assert.equal(p.admin.left, -1281 + 640);
+  });
+  it("a touch device, a narrow screen or unknown numbers get the plain link", () => {
+    assert.equal(meetWindowPlan({ availWidth: 1440, availHeight: 860, coarse: true }), null);
+    assert.equal(meetWindowPlan({ availWidth: 900, availHeight: 860, coarse: false }), null);
+    assert.equal(meetWindowPlan({}), null);
+  });
+});
+
+describe("#4810 follow-up: the day's list and the open call side by side", () => {
+  const page = strip(read("pages/ContentCalendarPage.jsx"));
+  it("a call in the day list opens as panel two through stack.openSide, kind call", () => {
+    assert.match(page, /<DayPanel [^>]*onCall=\{\(id\) => stack\.openSide\(\{ kind: "call", id \}, \{ fresh: true \}\)\}/);
+    assert.match(page, /usePanelStack\(search, setSearch, \{ kinds: CALENDAR_SIDE_KINDS \}\)/);
+  });
+  it("sidePanel draws a CallPanel for kind call; the list marks the open call", () => {
+    assert.match(page, /const sidePanel = \(side, onClose\) => side\.kind === "call" \? \(\s*<CallPanel /);
+    assert.match(page, /currentCall=\{stack\.side\?\.kind === "call" \? stack\.side\.id : null\}/);
+    assert.match(page, /data-day-call=\{e\.callId\} aria-current=/);
+    assert.match(page, /border-\[var\(--color-brand-800\)\] bg-\[var\(--color-brand-50\)\] shadow-\[inset_3px_0_0_var\(--color-brand-800\)\]/);
+  });
+  it("the address carries both: day=<date>&side=call:<id>", () => {
+    const id = "48100000-0000-4000-8000-000000000002";
+    assert.deepEqual(parseSide(`day=2026-12-07&side=call:${id}`, CALENDAR_SIDE_KINDS), { kind: "call", id });
+    assert.equal(parseSide(`side=call:${id}`), null, "other pages do not accept call panels");
+  });
+  it("opening a call from the grid or week still uses panel one", () => {
+    assert.match(page, /const openCall = \(id\) => openFirst\("call", id\);/);
+  });
+});
+
+describe("#4810 follow-up: Join keeps the panel and sits beside Meet", () => {
+  const page = strip(read("pages/ContentCalendarPage.jsx"));
+  const join = page.slice(page.indexOf("const joinCall"), page.indexOf("const smallLink"));
+  it("the handler never closes the panel and reuses one named window", () => {
+    assert.ok(join.length > 200);
+    assert.doesNotMatch(join, /onClose|closeFirst|closeSide/);
+    assert.match(join, /window\.open\(url, MEET_WINDOW_NAME, plan\.features\)/);
+    assert.match(join, /w\.focus\(\)/);
+    assert.match(join, /window\.moveTo[\s\S]*window\.resizeTo/);
+  });
+  it("the link stays a real link, the label becomes Rejoin call, a blocked pop-up toasts", () => {
+    assert.match(page, /<a href=\{lv\.actions\.join\} target="_blank"[^>]*onClick=\{\(event\) => joinCall\(event, lv\.actions\.join\)\}/);
+    assert.match(page, /"Rejoin call" : "Join video call"/);
+    assert.match(join, /Your browser opened the call in a tab\./);
+    assert.match(join, /Allow pop-ups for Admin to get it side by side\./);
+  });
+});

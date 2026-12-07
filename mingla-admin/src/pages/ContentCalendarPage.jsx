@@ -57,6 +57,7 @@ import { WeekView } from "../components/contentCalendar/WeekView";
 import { PeopleField } from "../components/people/PeopleField";
 import { useHashQuery } from "../hooks/useHashQuery";
 import { usePanelStack } from "../hooks/usePanelStack";
+import { CALENDAR_SIDE_KINDS } from "../lib/panelStack";
 import { useOpsConfig } from "../hooks/useOpsConfig";
 import { useOnline } from "../hooks/useCrmPipeline";
 import { useContentCalendar } from "../hooks/useContentCalendar";
@@ -82,7 +83,7 @@ import * as service from "../services/contentCalendarService";
 import { EventPanel } from "../components/ops/EventPanel";
 import { StateDot, StatePill } from "../components/ops/StateDot";
 import { useCalendarCalls, useCalendarCallbacks, useCalendarWorkDue, useOpsCalendar } from "../hooks/useOpsCalendar";
-import { CALL_LABELS, calendarZoneNote, callEntriesOn, callLeadView, loadPersonLead, callRange, callView, demoRefusalWords, viewerTimeZone } from "../lib/calendarCalls";
+import { CALL_LABELS, calendarZoneNote, MEET_WINDOW_NAME, callEntriesOn, callLeadView, loadPersonLead, callRange, callView, demoRefusalWords, meetWindowPlan, viewerTimeZone } from "../lib/calendarCalls";
 import { getLead } from "../services/leadsService";
 import { Skeleton } from "../components/ui/Skeleton";
 import { formatDateTime } from "../lib/formatters";
@@ -326,14 +327,14 @@ function BoardView({ items, open, move, coarse }) {
 }
 
 // One day in full, in the first panel. Each item opens beside it.
-function DayPanel({ day, entries, onClose, onCall }) {
+function DayPanel({ day, entries, onClose, onCall, currentCall = null }) {
   return (
     <Drawer open onClose={onClose} title={new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", month: "long", day: "numeric" })}>
       {entries.length ? (
         <ul className="flex min-w-0 flex-col gap-1.5">
           {entries.map((e) => e.type === "call" ? (
             <li key={e.id}>
-              <button type="button" data-day-call={e.callId} onClick={() => onCall(e.callId)} className={`flex min-h-11 w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gray-200)] px-3 py-2 text-left hover:bg-[var(--gray-50)] ${FOCUS}`}>
+              <button type="button" data-day-call={e.callId} aria-current={currentCall && String(e.callId).toLowerCase() === currentCall ? "true" : undefined} onClick={() => onCall(e.callId)} className={`flex min-h-11 w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left ${FOCUS} ${currentCall && String(e.callId).toLowerCase() === currentCall ? "border-[var(--color-brand-800)] bg-[var(--color-brand-50)] shadow-[inset_3px_0_0_var(--color-brand-800)]" : "border-[var(--gray-200)] hover:bg-[var(--gray-50)]"}`}>
                 <span className="min-w-0 flex-1">
                   <span className={`block text-[13.5px] font-semibold text-[var(--color-text-primary)] ${e.off ? "line-through" : ""} ${WORDS}`}>{e.time} · {e.title}</span>
                   <span className={`block text-[12px] text-[var(--color-text-tertiary)] ${WORDS}`}>{e.badge}</span>
@@ -463,6 +464,33 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
   const copyButton = (value, what) => (
     <button type="button" className={`ml-2 whitespace-nowrap text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`} aria-label={`Copy the ${what}`} onClick={() => void copy(value, what)}>Copy</button>
   );
+  // #4810: Join keeps this panel open; on a desktop Meet opens in its own window on the left half.
+  const [joinedId, setJoinedId] = useState(null);
+  const joinCall = (event, url) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const callId = v?.id || null;
+    const scr = typeof window !== "undefined" ? window.screen : null;
+    const plan = meetWindowPlan({
+      availWidth: scr?.availWidth, availHeight: scr?.availHeight, availLeft: scr?.availLeft || 0, availTop: scr?.availTop || 0,
+      coarse: !(typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches),
+    });
+    setJoinedId(callId);
+    if (!plan) return; // phone, tablet or narrow screen: the link opens a new tab as before
+    event.preventDefault();
+    const w = window.open(url, MEET_WINDOW_NAME, plan.features);
+    if (w) {
+      try { w.focus(); } catch (err) { console.warn("[calendar] meet focus refused:", err?.message || err); }
+      try { window.moveTo(plan.admin.left, plan.admin.top); window.resizeTo(plan.admin.width, plan.admin.height); } catch (err) { console.warn("[calendar] admin move refused:", err?.message || err); }
+      return;
+    }
+    const tab = window.open(url, "_blank");
+    if (tab) {
+      try { tab.opener = null; } catch (err) { console.warn("[calendar] opener reset refused:", err?.message || err); }
+      addToast({ variant: "info", title: "Your browser opened the call in a tab.", description: "Allow pop-ups for Admin to get it side by side." });
+    } else {
+      addToast({ variant: "error", title: "Couldn’t open the call.", description: "Allow pop-ups for Admin, then try again." });
+    }
+  };
   const smallLink = `whitespace-nowrap text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`;
   return (
     <Drawer open onClose={onClose} title={v ? v.badge : "Booked call"}>
@@ -491,7 +519,7 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
           {/* 2. Actions: each only when its detail exists; one line each, wrapping as a row. */}
           {(lv.actions.join || lv.actions.call || lv.actions.whatsapp || lv.actions.email) && (
             <div className="flex min-w-0 flex-wrap gap-2" data-call-actions="">
-              {lv.actions.join && <a href={lv.actions.join} target="_blank" rel="noopener noreferrer" data-call-meet="" className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-[var(--color-brand-800)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--color-brand-900)] ${FOCUS}`}>Join video call</a>}
+              {lv.actions.join && <a href={lv.actions.join} target="_blank" rel="noopener noreferrer" data-call-meet="" onClick={(event) => joinCall(event, lv.actions.join)} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-[var(--color-brand-800)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--color-brand-900)] ${FOCUS}`}>{joinedId && joinedId === v.id ? "Rejoin call" : "Join video call"}</a>}
               {lv.actions.call && <a href={lv.actions.call} data-call-dial="" className={PANEL_ACTION}>Call</a>}
               {lv.actions.whatsapp && <a href={lv.actions.whatsapp} target="_blank" rel="noopener noreferrer" data-call-whatsapp="" className={PANEL_ACTION}>WhatsApp</a>}
               {lv.actions.email && <a href={lv.actions.email.hash} data-call-email="" className={PANEL_ACTION}>{lv.actions.email.label}</a>}
@@ -648,7 +676,7 @@ export function ContentCalendarPage() {
       addCard: p.get("add") === "card",
     };
   }, [search]);
-  const stack = usePanelStack(search, setSearch);
+  const stack = usePanelStack(search, setSearch, { kinds: CALENDAR_SIDE_KINDS });
   const query = useMemo(() => ({ ...(route.q ? { q: route.q } : {}), limit: 500 }), [route.q]);
   const calendar = useContentCalendar(query);
   const people = usePeopleDirectory();
@@ -909,7 +937,7 @@ export function ContentCalendarPage() {
   ) : route.call ? (
     <CallPanel call={openCallRow} zone={zone} loading={!callsRead.data} onClose={closeFirst} online={online} people={people} onChanged={() => callsRead.refetch?.()} />
   ) : route.day ? (
-    <DayPanel day={route.day} entries={dayItems} onClose={closeFirst} onCall={openCall} />
+    <DayPanel day={route.day} entries={dayItems} onClose={closeFirst} onCall={(id) => stack.openSide({ kind: "call", id }, { fresh: true })} currentCall={stack.side?.kind === "call" ? stack.side.id : null} />
   ) : route.undated ? (
     <UndatedPanel items={undated} onOpen={(id) => stack.openSide({ kind: "content", id })} onClose={closeFirst} />
   ) : route.addCard ? (
@@ -920,7 +948,9 @@ export function ContentCalendarPage() {
     </Drawer>
   ) : null;
   // #4677: panel two, and panel three from a link inside panel two.
-  const sidePanel = (side, onClose) => (
+  const sidePanel = (side, onClose) => side.kind === "call" ? (
+    <CallPanel key={`call:${side.id}`} call={callsRead.data?.rows?.find?.((c) => String(c.id).toLowerCase() === side.id) || null} zone={zone} loading={!callsRead.data} onClose={onClose} online={online} people={people} onChanged={() => callsRead.refetch?.()} />
+  ) : (
     <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={() => { calendar.refetch({ quiet: true }); opsCal.refetch?.({ quiet: true }); }}
       eventActions={side.kind === "event" || side.kind === "expected" ? actionsFor(side) : null} />
   );

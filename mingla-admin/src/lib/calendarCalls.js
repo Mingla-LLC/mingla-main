@@ -337,3 +337,23 @@ export function callLeadView(v, read) {
   }
   return out;
 }
+
+/**
+ * #4810: where the Join video call window goes. On a desktop (a fine pointer
+ * and a screen at least 1024 wide) Meet opens as a pop-up on the left half of
+ * the screen and Admin tries to take the right half. Anything else (a phone
+ * or tablet, a narrow screen, unknown numbers) returns null: the plain link,
+ * a new tab.
+ */
+export const MEET_WINDOW_NAME = "mingla-meet";
+export function meetWindowPlan({ availWidth, availHeight, availLeft = 0, availTop = 0, coarse = false } = {}) {
+  if (coarse || !Number.isFinite(availWidth) || !Number.isFinite(availHeight) || availWidth < 1024) return null;
+  const left = Number.isFinite(availLeft) ? availLeft : 0;
+  const top = Number.isFinite(availTop) ? availTop : 0;
+  const half = Math.floor(availWidth / 2);
+  return {
+    half,
+    features: `popup,left=${left},top=${top},width=${half},height=${availHeight}`,
+    admin: { left: left + half, top, width: half, height: availHeight },
+  };
+}
