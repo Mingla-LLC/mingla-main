@@ -39,6 +39,9 @@ export const PANEL_WIDE_PX = 1600;
 /** The most panels a page shows at once. */
 export const PANEL_MAX = 3;
 
+/** #4810: the Calendar also opens a booked call beside a day's list (`call:<id>`). */
+export const CALENDAR_SIDE_KINDS = Object.freeze([...SIDE_KINDS, "call"]);
+
 /** The words of a kind, for "Open full page" and the Back button. */
 export const SIDE_KIND_WORDS = Object.freeze({
   card: "work card",
@@ -51,6 +54,7 @@ export const SIDE_KIND_WORDS = Object.freeze({
   calendar: "calendar",
   thread: "thread",
   request: "request",
+  call: "call",
 });
 
 function validId(kind, id) {

@@ -28,7 +28,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { answerView, campaignWords, eventSourceLine, pageName, panelConsentLine, phoneDisplay, sourceLine } from "../lib/leadsModel.js";
+import { answerView, leadIdFromQuery, socialView, filterFromQuery, campaignWords, eventSourceLine, pageName, panelConsentLine, phoneDisplay, sourceLine } from "../lib/leadsModel.js";
 import { callLeadView, callView, leadReadState, loadPersonLead } from "../lib/calendarCalls.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -313,5 +313,100 @@ describe("#4810 T8: the migration", () => {
     assert.match(sql, /'person_id', \(SELECT le\.lead_id FROM public\.lead_events le\s+WHERE le\.source_table = 'book_call_leads' AND le\.source_id = c\.id\)/);
     assert.match(sql, /RAISE EXCEPTION 'issue_4810 patch precondition failed/);
     assert.doesNotMatch(sql.replace(/--.*$/gm, ""), /'email'|'phone'|phone_e164|email_key/);
+  });
+});
+
+describe("#4810 follow-up: link-shaped social handles and Open lead", () => {
+  it("a full profile link stored as the handle reads as the handle", () => {
+    assert.equal(socialView("https://instagram.com/JT_VISUALS_STUIDIOS", "instagram", "https://instagram.com/JT_VISUALS_STUIDIOS").text, "Instagram · @JT_VISUALS_STUIDIOS");
+    assert.equal(socialView("", "instagram", "https://instagram.com/JT_VISUALS_STUIDIOS?igsh=1").text, "Instagram · @JT_VISUALS_STUIDIOS");
+    assert.equal(socialView("https://www.tiktok.com/@gracebeauty2", "tiktok", "https://www.tiktok.com/@gracebeauty2").text, "TikTok · @gracebeauty2");
+    assert.equal(socialView("https://www.tiktok.com/@gracebeauty2", "tiktok", "tiktok.com/@gracebeauty2").text, "TikTok · @gracebeauty2");
+  });
+  it("a plain handle is unchanged", () => {
+    assert.equal(socialView("https://instagram.com/name", "instagram", "@name").text, "Instagram · @name");
+    assert.equal(socialView("https://instagram.com/name", "instagram", "name").text, "Instagram · @name");
+  });
+  it("Open lead carries the lead id only when there is a person_id", () => {
+    assert.equal(callView(CALL, "America/New_York").leadHash, `#/inbound?lead=${PERSON}`);
+    assert.equal(callView({ ...CALL, person_id: null }, "America/New_York").leadHash, "#/inbound");
+  });
+  it("the Leads list reads ?lead= from the address and never filters by it", () => {
+    assert.equal(leadIdFromQuery(`lead=${PERSON}&label=x`), PERSON);
+    assert.equal(leadIdFromQuery("lead=not-a-uuid"), null);
+    assert.equal(leadIdFromQuery(""), null);
+    assert.equal(filterFromQuery(`lead=${PERSON}`).lead, undefined);
+    assert.deepEqual(filterFromQuery(`lead=${PERSON}`), {});
+  });
+  it("LeadsList opens the drawer from the address and closing clears it; a missing lead says so", () => {
+    const list = fs.readFileSync(path.join(SRC, "components/leads/LeadsList.jsx"), "utf8");
+    assert.match(list, /leadIdFromQuery\(search\)/);
+    assert.match(list, /querySet\(search, "lead", null\)/);
+    const drawer = fs.readFileSync(path.join(SRC, "components/leads/LeadDrawer.jsx"), "utf8");
+    assert.match(drawer, /This lead isn't on the Leads list\./);
+  });
+});
+
+// ---- Follow-up: the day's calls beside the open call; Join beside Meet ----
+import { meetWindowPlan } from "../lib/calendarCalls.js";
+import { CALENDAR_SIDE_KINDS, parseSide } from "../lib/panelStack.js";
+
+describe("#4810 follow-up: meetWindowPlan", () => {
+  it("1440 wide desktop: Meet takes the left half, Admin the right half", () => {
+    const p = meetWindowPlan({ availWidth: 1440, availHeight: 860, availLeft: 0, availTop: 25, coarse: false });
+    assert.equal(p.half, 720);
+    assert.equal(p.features, "popup,left=0,top=25,width=720,height=860");
+    assert.deepEqual(p.admin, { left: 720, top: 25, width: 720, height: 860 });
+  });
+  it("odd widths round down; a second screen's left edge is kept", () => {
+    const p = meetWindowPlan({ availWidth: 1281, availHeight: 800, availLeft: -1281, availTop: 0, coarse: false });
+    assert.equal(p.half, 640);
+    assert.match(p.features, /^popup,left=-1281,top=0,width=640,height=800$/);
+    assert.equal(p.admin.left, -1281 + 640);
+  });
+  it("a touch device, a narrow screen or unknown numbers get the plain link", () => {
+    assert.equal(meetWindowPlan({ availWidth: 1440, availHeight: 860, coarse: true }), null);
+    assert.equal(meetWindowPlan({ availWidth: 900, availHeight: 860, coarse: false }), null);
+    assert.equal(meetWindowPlan({}), null);
+  });
+});
+
+describe("#4810 follow-up: the day's list and the open call side by side", () => {
+  const page = strip(read("pages/ContentCalendarPage.jsx"));
+  it("a call in the day list opens as panel two through stack.openSide, kind call", () => {
+    assert.match(page, /<DayPanel [^>]*onCall=\{\(id\) => stack\.openSide\(\{ kind: "call", id \}, \{ fresh: true \}\)\}/);
+    assert.match(page, /usePanelStack\(search, setSearch, \{ kinds: CALENDAR_SIDE_KINDS \}\)/);
+  });
+  it("sidePanel draws a CallPanel for kind call; the list marks the open call", () => {
+    assert.match(page, /const sidePanel = \(side, onClose\) => side\.kind === "call" \? \(\s*<CallPanel /);
+    assert.match(page, /currentCall=\{stack\.side\?\.kind === "call" \? stack\.side\.id : null\}/);
+    assert.match(page, /data-day-call=\{e\.callId\} aria-current=/);
+    assert.match(page, /border-\[var\(--color-brand-800\)\] bg-\[var\(--color-brand-50\)\] shadow-\[inset_3px_0_0_var\(--color-brand-800\)\]/);
+  });
+  it("the address carries both: day=<date>&side=call:<id>", () => {
+    const id = "48100000-0000-4000-8000-000000000002";
+    assert.deepEqual(parseSide(`day=2026-12-07&side=call:${id}`, CALENDAR_SIDE_KINDS), { kind: "call", id });
+    assert.equal(parseSide(`side=call:${id}`), null, "other pages do not accept call panels");
+  });
+  it("opening a call from the grid or week still uses panel one", () => {
+    assert.match(page, /const openCall = \(id\) => openFirst\("call", id\);/);
+  });
+});
+
+describe("#4810 follow-up: Join keeps the panel and sits beside Meet", () => {
+  const page = strip(read("pages/ContentCalendarPage.jsx"));
+  const join = page.slice(page.indexOf("const joinCall"), page.indexOf("const smallLink"));
+  it("the handler never closes the panel and reuses one named window", () => {
+    assert.ok(join.length > 200);
+    assert.doesNotMatch(join, /onClose|closeFirst|closeSide/);
+    assert.match(join, /window\.open\(url, MEET_WINDOW_NAME, plan\.features\)/);
+    assert.match(join, /w\.focus\(\)/);
+    assert.match(join, /window\.moveTo[\s\S]*window\.resizeTo/);
+  });
+  it("the link stays a real link, the label becomes Rejoin call, a blocked pop-up toasts", () => {
+    assert.match(page, /<a href=\{lv\.actions\.join\} target="_blank"[^>]*onClick=\{\(event\) => joinCall\(event, lv\.actions\.join\)\}/);
+    assert.match(page, /"Rejoin call" : "Join video call"/);
+    assert.match(join, /Your browser opened the call in a tab\./);
+    assert.match(join, /Allow pop-ups for Admin to get it side by side\./);
   });
 });

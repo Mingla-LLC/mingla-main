@@ -93,7 +93,8 @@ describe("#4339 CC-2: the calls layer and the panel", () => {
     assert.equal(v.city, "Lagos");
     assert.equal(v.socialUrl, "https://tiktok.com/@adashoots");
     assert.equal(v.meetUrl, "https://meet.google.com/abc-defg-hij");
-    assert.equal(v.leadHash, `#/inbound?lead=${CREATOR.id}`);
+    // #4810: a booking id is not a lead id, so without a person_id Open lead goes to the list.
+    assert.equal(v.leadHash, "#/inbound");
     assert.equal(v.status, "booked");
     // The booker's own time is left out when it is the viewer's zone.
     assert.equal(callView(CREATOR, "Africa/Lagos").bookerWhen, null);
@@ -128,7 +129,7 @@ describe("#4339 CC-3: the Calendar page", () => {
     assert.match(page, /e\.type === "call" \? <CallDot key=\{e\.id\} off=\{e\.off\} \/> : <StateDot/);
     assert.match(page, /const openCall = \(id\) => openFirst\("call", id\);/);
     assert.match(page, /route\.call \? \(\s*<CallPanel call=\{openCallRow\} zone=\{zone\}/);
-    assert.match(page, />Join video call<\/a>/);
+    assert.match(page, /"Rejoin call" : "Join video call"\}<\/a>/); // #4810: the label turns to Rejoin call after a click
     assert.match(page, />Open lead<\/a>/);
     // #4810: their time moved to its own line under the viewer's time.
     assert.match(page, /\{v\.bookerLine && <p className="text-\[var\(--color-text-secondary\)\]" data-call-their-time="">\{v\.bookerLine\}<\/p>\}/);

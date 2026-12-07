@@ -17,7 +17,7 @@
 
 import { BOOKING_ICP_LABELS, CALL_STATUS_LABELS, SOCIAL_LABELS, callStatus } from "./inboundLeads.js";
 import { formatPhoneHref, whatsappHref } from "./claimsPhone.js";
-import { answerView, eventSourceLine, firstName, linkWords, pageName, panelConsentLine, phoneDigits, phoneDisplay, socialView, sourceLine } from "./leadsModel.js";
+import { answerView, cleanSocialHandle, eventSourceLine, firstName, linkWords, pageName, panelConsentLine, phoneDigits, phoneDisplay, socialView, sourceLine } from "./leadsModel.js";
 
 export { CALL_STATUS_LABELS, callStatus };
 
@@ -170,7 +170,7 @@ export function callView(call, timeZone) {
     eventUrl: httpsLink(call.event_url),
     // #4810: the person's lead (leads.id) behind this booking, or null.
     personId: typeof call.person_id === "string" && call.person_id ? call.person_id : null,
-    leadHash: `#/inbound?lead=${encodeURIComponent((typeof call.person_id === "string" && call.person_id) || call.lead_id || call.id)}`,
+    leadHash: typeof call.person_id === "string" && call.person_id ? `#/inbound?lead=${encodeURIComponent(call.person_id)}` : "#/inbound",
     website: typeof call.website === "string" && call.website.trim() ? call.website.trim() : null,
     status: callStatus(call.status),
     statusLabel: CALL_STATUS_LABELS[callStatus(call.status)],
@@ -306,7 +306,7 @@ export function callLeadView(v, read) {
 
   // What is already on screen, so the form cards do not repeat it.
   const shown = new Set([
-    lead.email, social?.text, v.socialUrl && linkWords(v.socialUrl), v.socialHandle, website?.text,
+    lead.email, social?.text, v.socialUrl && linkWords(v.socialUrl), v.socialHandle && `@${cleanSocialHandle(v.socialUrl, v.socialHandle)}`, website?.text,
     v.what && v.what.replace(/^[^:]+: /, ""), v.venue, v.city, v.workUrl && linkWords(v.workUrl),
   ].filter(Boolean).map(lower));
   out.forms = forms.map((f) => ({
@@ -336,4 +336,24 @@ export function callLeadView(v, read) {
     out.cameFrom = eventSourceLine(events[0]);
   }
   return out;
+}
+
+/**
+ * #4810: where the Join video call window goes. On a desktop (a fine pointer
+ * and a screen at least 1024 wide) Meet opens as a pop-up on the left half of
+ * the screen and Admin tries to take the right half. Anything else (a phone
+ * or tablet, a narrow screen, unknown numbers) returns null: the plain link,
+ * a new tab.
+ */
+export const MEET_WINDOW_NAME = "mingla-meet";
+export function meetWindowPlan({ availWidth, availHeight, availLeft = 0, availTop = 0, coarse = false } = {}) {
+  if (coarse || !Number.isFinite(availWidth) || !Number.isFinite(availHeight) || availWidth < 1024) return null;
+  const left = Number.isFinite(availLeft) ? availLeft : 0;
+  const top = Number.isFinite(availTop) ? availTop : 0;
+  const half = Math.floor(availWidth / 2);
+  return {
+    half,
+    features: `popup,left=${left},top=${top},width=${half},height=${availHeight}`,
+    admin: { left: left + half, top, width: half, height: availHeight },
+  };
 }
