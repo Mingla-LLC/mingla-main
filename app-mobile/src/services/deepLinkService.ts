@@ -344,6 +344,18 @@ export function parseDeepLink(url: string): Destination | null {
           : null;
       }
 
+      // #4814 — `https://usemingla.com/s/<code>`: a content share. The /s/
+      // route owns it (it reads the share and hands place and curated cards
+      // to the deck). As a `route`, an OS link expo-router already opened is
+      // skipped by shellSkipsRouterLink, and a saved link replays through
+      // openRouterPath.
+      case 's': {
+        const code = pathSegments[1];
+        return code && /^[0-9A-Za-z]{16}$/.test(code)
+          ? { kind: 'route', path: `/s/${code}` }
+          : null;
+      }
+
       // #4508 — `com.mingla.app.v2://rsvp-guest/<CODE>`: the guest claim screen.
       case 'rsvp-guest': {
         const code = pathSegments[1]?.trim().toUpperCase();
@@ -753,6 +765,20 @@ export function registerShellDestinationSink(
  * Open a shell destination from anywhere. Returns false when no shell is
  * mounted (Constitution #3 — the caller shows its own error).
  */
+/**
+ * #4814 rework (P3-2) — the record saved for a link that arrives while signed
+ * out. A content share (`/s/<code>`, from any scheme) is saved as its router
+ * path with `resume=1`, so it reopens with the arrival toast after sign-in and
+ * onboarding. Every other link keeps the old `{url, ts}` shape.
+ */
+export function deferredLinkRecord(url: string, ts: number): { url: string; ts: number; router?: true } {
+  const dest = parseDeepLink(url);
+  if (dest !== null && dest.kind === 'route' && /^\/s\/[0-9A-Za-z]{16}$/.test(dest.path)) {
+    return { url: `${dest.path}?resume=1`, ts, router: true };
+  }
+  return { url, ts };
+}
+
 /**
  * issue #4508 — an OS link (Linking) whose path is a served file route is
  * already opened by expo-router itself (app/+native-intent.tsx returns the

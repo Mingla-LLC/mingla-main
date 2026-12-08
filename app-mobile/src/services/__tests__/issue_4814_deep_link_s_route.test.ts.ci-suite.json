@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/services/__tests__/issue_4814_deep_link_s_route.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4814-deep-link-s-route",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

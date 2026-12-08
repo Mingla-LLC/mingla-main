@@ -46,6 +46,9 @@ import { SessionManagementProvider } from "../src/contexts/SessionManagementCont
 import { ToastContainer } from "../src/components/ui/ToastContainer";
 import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
+import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
+import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
+import SharedCardArrivalHost from "../src/components/share/SharedCardArrivalHost";
 import { useAppStore } from "../src/store/appStore";
 import { useBottomNavHidden } from "../src/store/bottomNavStore";
 import { messagingService } from "../src/services/messagingService";
@@ -166,7 +169,7 @@ import { ClaimLinkLandedSheet } from "../src/components/purchases/ClaimLinkLande
 import { useClaimRecheck } from "../src/hooks/useClaimRecheck";
 import type { OnboardingMode } from "../src/hooks/ticketFirstLogic";
 import * as friendsService from "../src/services/friendsService";
-import { parseDeepLink, executeDeepLink, typeFallbackDestination, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, type NavigationHandlers } from "../src/services/deepLinkService";
+import { parseDeepLink, executeDeepLink, typeFallbackDestination, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, deferredLinkRecord, type NavigationHandlers } from "../src/services/deepLinkService";
 import { redirectSystemPath } from "./+native-intent";
 
 // #4508 — true when expo-router itself opens this OS link (a served route).
@@ -1782,13 +1785,15 @@ function AppContent() {
     }
   }, [isAuthenticated]);
   useEffect(() => {
-    if (!isAuthenticated || isLoadingAuth || showOnboardingFlow) return;
+    // #4814 (RC-4c): wait until the profile is loaded and onboarding is done,
+    // so a saved link is not replayed (and deleted) before onboarding opens.
+    if (!canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile })) return;
     if (hasProcessedDeferredLinkRef.current) return;
     hasProcessedDeferredLinkRef.current = true;
 
-    AsyncStorage.getItem('mingla_deferred_deeplink').then(raw => {
+    AsyncStorage.getItem(DEFERRED_DEEPLINK_KEY).then(raw => {
       if (!raw) return;
-      AsyncStorage.removeItem('mingla_deferred_deeplink');
+      AsyncStorage.removeItem(DEFERRED_DEEPLINK_KEY);
       try {
         const parsed = JSON.parse(raw);
         const { url, ts } = parsed;
@@ -1816,7 +1821,7 @@ function AppContent() {
         console.warn('[DEEPLINK] Failed to parse deferred link:', e);
       }
     });
-  }, [isAuthenticated, isLoadingAuth, showOnboardingFlow]);
+  }, [isAuthenticated, isLoadingAuth, showOnboardingFlow, profile?.has_completed_onboarding]);
 
   // #4508 1.16 — an RSVP guest code held through install, sign-up and
   // onboarding reopens its claim screen once the person is in the app.
@@ -2663,8 +2668,9 @@ function AppContent() {
     if (!isOAuthCallback && !user) {
       try {
         // Store the link with a timestamp so we can discard stale links (>24h)
-        const deferred = JSON.stringify({ url, ts: Date.now() });
-        await AsyncStorage.setItem('mingla_deferred_deeplink', deferred);
+        // #4814: a content share is saved as `/s/<code>?resume=1` (router).
+        const deferred = JSON.stringify(deferredLinkRecord(url, Date.now()));
+        await AsyncStorage.setItem(DEFERRED_DEEPLINK_KEY, deferred);
         console.log('[DEEPLINK] Deferred (unauthenticated):', url);
       } catch (err) {
         console.error('[DEEPLINK] Failed to defer:', err);
@@ -2904,7 +2910,9 @@ function AppContent() {
         case 'content_share': {
           const path = `/s/${encodeURIComponent(dest.code)}`;
           if (!userIdRef.current) {
-            AsyncStorage.setItem('mingla_deferred_deeplink', JSON.stringify({ url: path, ts: Date.now(), router: true }))
+            // #4814: `resume=1` tells the /s/ route this link waited through
+            // sign-in, so the card opens with the arrival toast.
+            AsyncStorage.setItem(DEFERRED_DEEPLINK_KEY, JSON.stringify({ url: `${path}?resume=1`, ts: Date.now(), router: true }))
               .catch((e) => console.warn('[OneLink] Failed to defer content share:', e));
             return;
           }
@@ -4056,6 +4064,18 @@ function AppContent() {
               }}
             />
           </ErrorBoundary>
+                ) : null}
+
+                {/* #4814 — a shared place or curated card opens on top of the
+                    person's own deck once they are in the app proper. */}
+                {canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }) ? (
+                  <ErrorBoundary>
+                    <SharedCardArrivalHost
+                      userId={user?.id}
+                      accountPreferences={accountPreferencesMemo}
+                      onShowDeck={() => setCurrentPage("home")}
+                    />
+                  </ErrorBoundary>
                 ) : null}
 
               </CoachMarkProvider>

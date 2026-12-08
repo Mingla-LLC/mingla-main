@@ -131,7 +131,7 @@ test('H4 the existing Share control owns busy UI while every non-opted-in plate 
   assert.match(plate, /hitSlop=\{8\}/);
 });
 
-test('H5 all nine production render sites have a real controller callback and classified producer', () => {
+test('H5 all ten production render sites have a real controller callback and classified producer', () => {
   const owners = [
     ['app-mobile/src/components/SwipeableCards.tsx', ['explorer_expanded']],
     ['app-mobile/src/components/SessionViewModal.tsx', ['session_expanded']],
@@ -143,6 +143,9 @@ test('H5 all nine production render sites have a real controller callback and cl
     ['app-mobile/src/components/chat/PlansSheet.tsx', ['collab_locked_expanded']],
     ['app-mobile/src/components/chat/PlanMatchesSheet.tsx', ['collab_saved_expanded']],
     ['app-mobile/src/components/DiscoverScreen.tsx', ['discover_expanded']],
+    // [TEST-MOD-APPROVED #4814] a shared place or curated link opens as the card
+    // on the deck, so it shares from the Explorer surface.
+    ['app-mobile/src/components/share/SharedCardArrivalHost.tsx', ['explorer_expanded']],
   ];
   let renders = 0;
   for (const [relative, surfaces] of owners) {
@@ -155,7 +158,7 @@ test('H5 all nine production render sites have a real controller callback and cl
       assert.match(source, new RegExp(`shareProducerSurface="${surface}"`), `${relative}: ${surface} classification missing`);
     }
   }
-  assert.equal(renders, 9);
+  assert.equal(renders, 10);
   // The owner list is the whole production population: a tenth mount, or a mount
   // moved to a file not listed above, fails here instead of going unchecked.
   const productionMounts = [];

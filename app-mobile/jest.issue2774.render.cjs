@@ -91,6 +91,15 @@ module.exports = {
     // issue #4459 QA retest 2 — a deep link to a chat the list has not loaded
     // yet (Rejoin / Open guest chat) opens the thread once it is found.
     "**/__tests__/issue_4459_deep_link_pending_chat.implementor.render.test.tsx",
+    // issue #4814 — a shared place or curated card opens as the card: the
+    // sender's name on the read, the /s/ route hand-off, the arrival host and
+    // the From row on the expanded card.
+    "**/__tests__/issue_4814_read_content_share_shared_by.test.ts",
+    "**/__tests__/issue_4814_content_share_route.test.tsx",
+    "**/__tests__/issue_4814_shared_card_arrival_host.test.tsx",
+    "**/__tests__/issue_4814_expanded_card_from_row.test.tsx",
+    // issue #4814 rework — sign-out clears the pending shared card.
+    "**/__tests__/issue_4814_logout_clears_shared_card.test.ts",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

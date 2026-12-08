@@ -29,6 +29,65 @@ import { resolveExplorerContentShareDestination } from '../../src/services/publi
 // #4261: a website action opens in Mingla's in-app browser; a phone number goes
 // to the phone. Both through the one helper.
 import { useOpenInMingla } from '../../src/components/InAppBrowserProvider';
+import { supabase } from '../../src/services/supabase';
+import { openSharedCardArrival } from '../../src/store/sharedCardArrivalStore';
+import { useAppStore } from '../../src/store/appStore';
+import { readMyProfile } from '../../src/services/profileAccessService';
+// #4814: one owner for the saved-link key (the sign-out sweep's module).
+import { DEFERRED_DEEPLINK_KEY } from '../../src/utils/authCleanup';
+
+
+/**
+ * #4814 — a place or curated share opens on the deck. Signed in and onboarded,
+ * hand the arrival to the shell. Signed out, or signed in but not yet through
+ * onboarding (rework P2-2), save `/s/<code>?resume=1` so it survives a restart
+ * and opens with the arrival toast once onboarding is done. Either way leave
+ * this route for `/`. Auth is settled with getSession(): the zustand user can
+ * still be null on a cold start.
+ */
+export async function handOffDeckShare(
+  share: ContentShareRead,
+  resume: boolean,
+  leave: () => void,
+): Promise<void> {
+  const kind = share.facts.kind === 'curated' ? 'curated' : 'place';
+  const { data } = await supabase.auth.getSession();
+  const userId = data.session?.user?.id ?? null;
+  if (userId === null || !(await hasCompletedOnboarding(userId))) {
+    await AsyncStorage.setItem(DEFERRED_DEEPLINK_KEY, JSON.stringify({
+      url: `/s/${share.shortCode}?resume=1`,
+      ts: Date.now(),
+      router: true,
+    }));
+    leave();
+    return;
+  }
+  openSharedCardArrival({
+    code: share.shortCode,
+    kind,
+    sharedBy: share.sharedBy,
+    arrival: resume ? 'resume' : 'direct',
+  });
+  leave();
+}
+
+/**
+ * #4814 rework (P2-2): the loaded profile when it belongs to this user,
+ * otherwise one read of it. A failed read counts as "not yet": the link is
+ * saved and replays once the shell's own gate says the person is in.
+ */
+async function hasCompletedOnboarding(userId: string): Promise<boolean> {
+  const loaded = useAppStore.getState().profile;
+  if (loaded && loaded.id === userId) return loaded.has_completed_onboarding === true;
+  try {
+    const { data, error } = await readMyProfile().eq('id', userId).maybeSingle<{ has_completed_onboarding?: boolean | null }>();
+    if (error) throw error;
+    return data?.has_completed_onboarding === true;
+  } catch (error) {
+    console.warn('[ContentShareRoute] could not read onboarding state; saving the link', error);
+    return false;
+  }
+}
 
 type RouteFailure = 'not_found' | 'gone' | 'temporarily_unavailable';
 
@@ -63,7 +122,7 @@ const errorCopy = (failure: RouteFailure): { title: string; body: string; retry:
 };
 
 export default function ContentShareRoute() {
-  const { code } = useLocalSearchParams<{ code: string }>();
+  const { code, resume } = useLocalSearchParams<{ code: string; resume?: string }>();
   const router = useRouter();
   const [share, setShare] = useState<ContentShareRead | null>(null);
   const [failure, setFailure] = useState<RouteFailure | null>(null);
@@ -88,13 +147,22 @@ export default function ContentShareRoute() {
         router.replace(path as never);
         return;
       }
+      if (next.facts.kind === 'place' || next.facts.kind === 'curated') {
+        await handOffDeckShare(next, resume === '1', () => {
+          // On top of the shell, go back to it; on a cold open, replace.
+          if (router.canDismiss()) router.dismissTo('/' as never);
+          else router.replace('/' as never);
+        });
+        return;
+      }
+      // Fallback only for a future kind the deck cannot show.
       setShare(next);
     }).catch((error: unknown) => {
       const reason = error instanceof ContentShareReadError ? error.code : 'temporarily_unavailable';
       capture('share_failure', { failure_type: 'resolver', reason, recipient_app: 'consumer', recipient_surface: 'native_content_share' });
       setFailure(reason);
     });
-  }, [code, router]);
+  }, [code, resume, router]);
 
   useEffect(() => { load(); }, [load, attempt]);
 
