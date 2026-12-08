@@ -33,9 +33,10 @@ import { supabase } from '../../src/services/supabase';
 import { openSharedCardArrival } from '../../src/store/sharedCardArrivalStore';
 import { useAppStore } from '../../src/store/appStore';
 import { readMyProfile } from '../../src/services/profileAccessService';
+// #4814: one owner for the saved-link key (the sign-out sweep's module).
+import { DEFERRED_DEEPLINK_KEY } from '../../src/utils/authCleanup';
 
 // MINGLA-INVARIANT: I-4814-DECK-KINDS-OPEN-IN-DECK | issue #4814 | A place or curated content share never renders the standalone /s/ screen while signed in; it opens as the expanded card on the deck (signed out, it is saved and resumes after sign-in and onboarding).
-export const DEFERRED_DEEPLINK_KEY = 'mingla_deferred_deeplink';
 
 /**
  * #4814 — a place or curated share opens on the deck. Signed in and onboarded,

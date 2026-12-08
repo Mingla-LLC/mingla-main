@@ -30,7 +30,7 @@ Deno.test("#4814 the gate is true only when signed in, settled, loaded and onboa
 
 Deno.test("#4814 the shell uses the gate for the replay and the arrival host", async () => {
   const src = await Deno.readTextFile(new URL("../../../app/index.tsx", import.meta.url));
-  const effect = src.indexOf("AsyncStorage.getItem('mingla_deferred_deeplink')");
+  const effect = src.indexOf("AsyncStorage.getItem(DEFERRED_DEEPLINK_KEY)");
   const gate = src.lastIndexOf("canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile })", effect);
   assertEquals(effect > 0 && gate > 0 && effect - gate < 400, true, "the replay effect is gated by canReplayDeferredLink");
   assertEquals(src.includes("}, [isAuthenticated, isLoadingAuth, showOnboardingFlow, profile?.has_completed_onboarding]);"), true, "the effect re-runs when onboarding completes");

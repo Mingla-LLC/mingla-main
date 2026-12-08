@@ -47,6 +47,7 @@ import { ToastContainer } from "../src/components/ui/ToastContainer";
 import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
 import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
+import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
 import SharedCardArrivalHost from "../src/components/share/SharedCardArrivalHost";
 import { useAppStore } from "../src/store/appStore";
 import { useBottomNavHidden } from "../src/store/bottomNavStore";
@@ -1790,9 +1791,9 @@ function AppContent() {
     if (hasProcessedDeferredLinkRef.current) return;
     hasProcessedDeferredLinkRef.current = true;
 
-    AsyncStorage.getItem('mingla_deferred_deeplink').then(raw => {
+    AsyncStorage.getItem(DEFERRED_DEEPLINK_KEY).then(raw => {
       if (!raw) return;
-      AsyncStorage.removeItem('mingla_deferred_deeplink');
+      AsyncStorage.removeItem(DEFERRED_DEEPLINK_KEY);
       try {
         const parsed = JSON.parse(raw);
         const { url, ts } = parsed;
@@ -2669,7 +2670,7 @@ function AppContent() {
         // Store the link with a timestamp so we can discard stale links (>24h)
         // #4814: a content share is saved as `/s/<code>?resume=1` (router).
         const deferred = JSON.stringify(deferredLinkRecord(url, Date.now()));
-        await AsyncStorage.setItem('mingla_deferred_deeplink', deferred);
+        await AsyncStorage.setItem(DEFERRED_DEEPLINK_KEY, deferred);
         console.log('[DEEPLINK] Deferred (unauthenticated):', url);
       } catch (err) {
         console.error('[DEEPLINK] Failed to defer:', err);
@@ -2911,7 +2912,7 @@ function AppContent() {
           if (!userIdRef.current) {
             // #4814: `resume=1` tells the /s/ route this link waited through
             // sign-in, so the card opens with the arrival toast.
-            AsyncStorage.setItem('mingla_deferred_deeplink', JSON.stringify({ url: `${path}?resume=1`, ts: Date.now(), router: true }))
+            AsyncStorage.setItem(DEFERRED_DEEPLINK_KEY, JSON.stringify({ url: `${path}?resume=1`, ts: Date.now(), router: true }))
               .catch((e) => console.warn('[OneLink] Failed to defer content share:', e));
             return;
           }
