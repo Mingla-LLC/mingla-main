@@ -126,7 +126,9 @@ function isExperienceCard(card: BusinessEventCard): boolean {
 import { useReplaceStop } from '../hooks/useReplaceStop';
 import { estimateTravelMinutes, haversineKm, replaceStopInCard, StopAlternative } from '../utils/mutateCuratedCard';
 import * as Haptics from 'expo-haptics';
-import { glass } from "../constants/designSystem";
+import { glass, colors as dsColors, spacing as dsSpacing, typography as dsTypography } from "../constants/designSystem";
+import { ToastContainer } from "./ui/ToastContainer";
+import type { SharedFrom } from "../types/expandedCardTypes";
 // ORCH-0908: lock-in banner + Add-to-Calendar CTA
 import { DeviceCalendarService } from "../services/deviceCalendarService";
 import { CalendarService } from "../services/calendarService";
@@ -549,6 +551,7 @@ export default function ExpandedCardModal({
   onPaywallRequired,
   canAccessCurated = true,
   reservationPass,
+  sharedFrom = null,
 }: ExpandedCardModalProps) {
   const { beginExpandedPresentation } = useUnifiedShare();
   // ORCH-0828: project the union back to the legacy `card` / `businessEvent`
@@ -2177,6 +2180,9 @@ export default function ExpandedCardModal({
           ) : undefined
         }
         scrollMode="scroll"
+        // #4814 (RC-5) — the root ToastContainer sits under this sheet's RN
+        // Modal window, so a shared-card sheet mounts its own in-window one.
+        overlay={sharedFrom ? <ToastContainer /> : undefined}
         accessibilityLabel={card.title}
         scrollProps={{
           ref: scrollRef,
@@ -2195,6 +2201,8 @@ export default function ExpandedCardModal({
       >
         {/* #4261: links opened by rows in this sheet present inside its window. */}
         <InAppBrowserProvider>
+            {/* #4814 — a card opened from a share link names who sent it. */}
+            {sharedFrom ? <SharedFromRow sharedFrom={sharedFrom} /> : null}
             {/*
               THE NIGHT-OUT BRANCH IS NOT PART OF THIS WAVE AND IS UNTOUCHED.
 
@@ -2646,6 +2654,46 @@ export default function ExpandedCardModal({
 }
 
 // Night Out detail styles
+
+/**
+ * #4814 — "From <firstName>": a 24pt avatar (or the initial on the brand
+ * orange), then the label. Informational only, so it has no button role.
+ */
+function SharedFromRow({ sharedFrom }: { sharedFrom: SharedFrom }): React.ReactElement {
+  const initial = sharedFrom.firstName.slice(0, 1).toUpperCase();
+  return (
+    <View
+      testID="shared-from-row"
+      style={sharedFromStyles.row}
+      accessible
+      accessibilityLabel={`Shared by ${sharedFrom.firstName}`}
+    >
+      {sharedFrom.avatarUrl ? (
+        <Image source={{ uri: sharedFrom.avatarUrl }} style={sharedFromStyles.avatar} accessibilityIgnoresInvertColors />
+      ) : (
+        <View style={[sharedFromStyles.avatar, sharedFromStyles.initialAvatar]}>
+          <Text style={sharedFromStyles.initial} maxFontSizeMultiplier={1.2}>{initial}</Text>
+        </View>
+      )}
+      <Text style={sharedFromStyles.label} numberOfLines={1}>{`From ${sharedFrom.firstName}`}</Text>
+    </View>
+  );
+}
+
+const sharedFromStyles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: dsSpacing.sm,
+    paddingHorizontal: dsSpacing.md,
+    paddingTop: dsSpacing.md,
+    paddingBottom: dsSpacing.sm,
+  },
+  avatar: { width: 24, height: 24, borderRadius: 12 },
+  initialAvatar: { backgroundColor: dsColors.primary[500], alignItems: "center", justifyContent: "center" },
+  initial: { color: dsColors.text.inverse, fontSize: dsTypography.xs.fontSize, fontWeight: "700" },
+  label: { flexShrink: 1, color: dsColors.text.secondary, fontSize: dsTypography.sm.fontSize, lineHeight: dsTypography.sm.lineHeight },
+});
 
 const styles = StyleSheet.create({
   // #4347 wave 3 — the plan bar's "Route all stops".

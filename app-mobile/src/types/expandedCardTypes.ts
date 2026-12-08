@@ -353,6 +353,19 @@ export interface ExpandedCardModalProps {
    * the Calendar tab maps its MyReservationRow into this.
    */
   reservationPass?: ReservationPass | null;
+  /**
+   * #4814 — the card arrived from a share link. When set, a "From <firstName>"
+   * row is the first row of the sheet, and a toast container is mounted inside
+   * the sheet's own window so an arrival toast shows over the card. Omitted
+   * (every other mount): the sheet renders exactly as before.
+   */
+  sharedFrom?: SharedFrom | null;
+}
+
+/** #4814 — who shared the card, as shown on the "From" row. */
+export interface SharedFrom {
+  firstName: string;
+  avatarUrl: string | null;
 }
 
 export interface ReservationPass {

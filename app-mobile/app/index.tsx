@@ -46,6 +46,8 @@ import { SessionManagementProvider } from "../src/contexts/SessionManagementCont
 import { ToastContainer } from "../src/components/ui/ToastContainer";
 import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
+import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
+import SharedCardArrivalHost from "../src/components/share/SharedCardArrivalHost";
 import { useAppStore } from "../src/store/appStore";
 import { useBottomNavHidden } from "../src/store/bottomNavStore";
 import { messagingService } from "../src/services/messagingService";
@@ -1782,7 +1784,9 @@ function AppContent() {
     }
   }, [isAuthenticated]);
   useEffect(() => {
-    if (!isAuthenticated || isLoadingAuth || showOnboardingFlow) return;
+    // #4814 (RC-4c): wait until the profile is loaded and onboarding is done,
+    // so a saved link is not replayed (and deleted) before onboarding opens.
+    if (!canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile })) return;
     if (hasProcessedDeferredLinkRef.current) return;
     hasProcessedDeferredLinkRef.current = true;
 
@@ -1816,7 +1820,7 @@ function AppContent() {
         console.warn('[DEEPLINK] Failed to parse deferred link:', e);
       }
     });
-  }, [isAuthenticated, isLoadingAuth, showOnboardingFlow]);
+  }, [isAuthenticated, isLoadingAuth, showOnboardingFlow, profile?.has_completed_onboarding]);
 
   // #4508 1.16 — an RSVP guest code held through install, sign-up and
   // onboarding reopens its claim screen once the person is in the app.
@@ -2904,7 +2908,9 @@ function AppContent() {
         case 'content_share': {
           const path = `/s/${encodeURIComponent(dest.code)}`;
           if (!userIdRef.current) {
-            AsyncStorage.setItem('mingla_deferred_deeplink', JSON.stringify({ url: path, ts: Date.now(), router: true }))
+            // #4814: `resume=1` tells the /s/ route this link waited through
+            // sign-in, so the card opens with the arrival toast.
+            AsyncStorage.setItem('mingla_deferred_deeplink', JSON.stringify({ url: `${path}?resume=1`, ts: Date.now(), router: true }))
               .catch((e) => console.warn('[OneLink] Failed to defer content share:', e));
             return;
           }
@@ -4056,6 +4062,18 @@ function AppContent() {
               }}
             />
           </ErrorBoundary>
+                ) : null}
+
+                {/* #4814 — a shared place or curated card opens on top of the
+                    person's own deck once they are in the app proper. */}
+                {canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }) ? (
+                  <ErrorBoundary>
+                    <SharedCardArrivalHost
+                      userId={user?.id}
+                      accountPreferences={accountPreferencesMemo}
+                      onShowDeck={() => setCurrentPage("home")}
+                    />
+                  </ErrorBoundary>
                 ) : null}
 
               </CoachMarkProvider>
