@@ -20,6 +20,7 @@ import { multiDatePricingNote } from "../../utils/multiDatePricingMode";
 import { useThemeFont } from "../../theme/useThemeFont";
 import { scheduleDayChooserFocusAfterNotice } from "../../utils/publicEventDayRecovery";
 import { readRefundPolicyState } from "@mingla/offering-rendering/offeringRefundPolicy";
+import { soleLiveOccurrenceId } from "@mingla/offering-rendering/eventDateSchedule";
 import type { RefundPolicy } from "../../services/refundPolicyService";
 import type { SocialProofSummary } from "@mingla/offering-rendering";
 import { FoundationEventPreview } from "./FoundationEventPreview";
@@ -105,17 +106,27 @@ export const DraftEventFoundationPreview: React.FC<
   );
   const isPurchaseEntryKind = offeringCta.kind === "buy" || offeringCta.kind === "free";
   const requiresMultiDatePurchase = isMultiDate && isPurchaseEntryKind;
-  const dayChooserState = occurrences.length > 1 ? "ready" as const : "error" as const;
+  // issue #3281 (one-day-left events) — the same rule as the public page: one
+  // live date is chosen for the guest with no day box; an all-days pass with
+  // one date lists it; zero dates stays an error.
+  const allDaysPass = multiDatePricingMode === "all_days";
+  const soleLiveDateId =
+    isMultiDate && !allDaysPass ? soleLiveOccurrenceId(occurrences) : null;
+  const dayIds = soleLiveDateId !== null ? [soleLiveDateId] : selectedOccurrenceIds;
+  const dayChooserState =
+    (allDaysPass ? occurrences.length > 0 : soleLiveDateId !== null || occurrences.length > 1)
+      ? "ready" as const
+      : "error" as const;
   const purchaseReady =
     !requiresMultiDatePurchase ||
-    (dayChooserState === "ready" && selectedOccurrenceIds.length > 0);
+    (dayChooserState === "ready" && (allDaysPass || dayIds.length > 0));
   const priceMultiplier =
     requiresMultiDatePurchase && multiDatePricingMode === "per_day"
-      ? selectedOccurrenceIds.length
+      ? dayIds.length
       : 1;
   // #3344 — the live page shows "$35 per day"; the preview must too.
   const pricingNote = multiDatePricingNote({
-    hasDayChoice: isMultiDate && occurrences.length > 1,
+    hasDayChoice: isMultiDate && occurrences.length > 1 && soleLiveDateId === null,
     tickets: event.tickets,
     pricingMode: multiDatePricingMode,
   });
@@ -168,7 +179,7 @@ export const DraftEventFoundationPreview: React.FC<
     onCheckout();
   }, [dayChooserState, onBlocked, onCheckout, purchaseReady, revealDayChooser]);
 
-  const dayChooser = requiresMultiDatePurchase ? (
+  const dayChooser = requiresMultiDatePurchase && soleLiveDateId === null ? (
     <React.Suspense fallback={null}>
       <MultiDateDayChooser
         framed
