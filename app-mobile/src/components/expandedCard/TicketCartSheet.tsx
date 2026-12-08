@@ -368,6 +368,14 @@ export interface TicketCartMultiDaySelection {
   selectedEventDateIds: readonly string[];
   pricingMode: "per_day" | "all_days";
   allDaysPass?: boolean;
+  /**
+   * issue #3281 (one-day-left events) — the event is multi-date with exactly
+   * one live date, already in `selectedEventDateIds`. The sheet shows no day
+   * box: it looks and buys like a one-day event.
+   */
+  soleDay?: boolean;
+  /** issue #3281 — "Festival … · Sun, 20 Dec", shown under the title then. */
+  soleDayLine?: string | null;
   timezone: string;
   onToggle: (eventDateId: string) => void;
   onRetry: () => void;
@@ -1599,6 +1607,32 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
       </Pressable>
     </View>
   );
+  // issue #3281 (one-day-left events) — the one date left sits under the
+  // title, like the contract's "Festival … · Sun, 20 Dec". Single-date and
+  // multi-date carts are unchanged.
+  const soleDayLine =
+    terminalOutcome === null &&
+    multiDaySelection?.soleDay === true &&
+    multiDaySelection.status === "ready" &&
+    typeof multiDaySelection.soleDayLine === "string" &&
+    multiDaySelection.soleDayLine.length > 0
+      ? multiDaySelection.soleDayLine
+      : null;
+  const headerBlock =
+    soleDayLine === null ? (
+      header
+    ) : (
+      <View>
+        {header}
+        <Text
+          style={styles.soleDayLine}
+          allowFontScaling
+          testID="issue-3281-sole-day-line"
+        >
+          {soleDayLine}
+        </Text>
+      </View>
+    );
 
   const seedForTicket = (ticket: PublicTicketProps): CartLineSeed => ({
     ticketTypeId: ticket.id,
@@ -2006,7 +2040,8 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
       </View>
     ) : (
       <>
-        {multiDaySelection !== null ? (
+        {multiDaySelection !== null &&
+        !(multiDaySelection.soleDay === true && multiDaySelection.status === "ready") ? (
           <EventDayChooser
             occurrences={multiDaySelection.occurrences}
             selectedEventDateIds={multiDaySelection.selectedEventDateIds}
@@ -2918,7 +2953,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
     >
       {/* #4261: legal links in this sheet open in-app inside its window. */}
       <InAppBrowserProvider>
-        {header}
+        {headerBlock}
         {body}
         {stickyFooter}
       </InAppBrowserProvider>
@@ -2970,6 +3005,14 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 16,
     paddingHorizontal: 24,
+  },
+  // issue #3281 — the one date left, under "Get tickets".
+  soleDayLine: {
+    color: "rgba(255, 255, 255, 0.65)",
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: -6,
+    marginBottom: 12,
   },
   headerTitle: {
     flex: 1,

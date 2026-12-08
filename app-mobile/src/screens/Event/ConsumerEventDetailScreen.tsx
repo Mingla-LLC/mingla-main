@@ -235,6 +235,8 @@ import {
   ticketOffChosenDays,
 } from "../../components/expandedCard/ticketDayScope";
 import { ticketsWithNoDateOnSale } from "@mingla/offering-rendering/noDateOnSale";
+import { soleLiveOccurrenceId } from "@mingla/offering-rendering/eventDateSchedule";
+import { formatOccurrenceChipLabel } from "@mingla/offering-rendering/eventDateSchedule";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
 import {
   publicAddOnsPickSlot,
@@ -501,6 +503,10 @@ export default function ConsumerEventDetailScreen({
     {},
   );
   const [selectedEventDateIds, setSelectedEventDateIds] = useState<string[]>([]);
+  // issue #3281 (one-day-left events) — the days that ride to the cart: the
+  // guest's pick, or the one live date chosen for them (set below, once the
+  // event's dates are known; read when the page's add-ons render).
+  const chosenDayIdsRef = useRef<readonly string[]>([]);
   // issue #3281 — add-ons picked under each chosen ticket on the page; the
   // cart opens with them (frozen per opening, like the quantities).
   const [addOnPicks, setAddOnPicks] = useState<PageAddOnPicks>({});
@@ -517,9 +523,9 @@ export default function ConsumerEventDetailScreen({
             else out[ticketId] = next;
             return out;
           }),
-        lineDatesOf: () => selectedEventDateIds,
+        lineDatesOf: () => [...chosenDayIdsRef.current],
       }),
-    [addOnPicks, selectedEventDateIds],
+    [addOnPicks],
   );
   const [dayTruthStale, setDayTruthStale] = useState<boolean>(false);
   const priorDayTruthRef = useRef<{ eventId: string; signature: string } | null>(null);
@@ -709,6 +715,22 @@ export default function ConsumerEventDetailScreen({
     () => validatedDayCanonical?.occurrences ?? [],
     [validatedDayCanonical],
   );
+  // issue #3281 (one-day-left events) — a per-day multi-date event with exactly
+  // one live date sells that date like a one-day event: chosen for the guest,
+  // no day box, multiplier 1. Its id still rides to checkout (a multi-date
+  // checkout always requires a chosen day). Same rule as Host web.
+  const canonicalAllDaysPass =
+    validatedDayCanonical?.allDaysPass === true ||
+    validatedDayCanonical?.multiDatePricingMode === "all_days";
+  const soleLiveDateId =
+    validatedDayCanonical?.isMultiDate === true && !canonicalAllDaysPass
+      ? soleLiveOccurrenceId(validOccurrences)
+      : null;
+  const chosenEventDateIds = useMemo<string[]>(
+    () => (soleLiveDateId !== null ? [soleLiveDateId] : selectedEventDateIds),
+    [soleLiveDateId, selectedEventDateIds],
+  );
+  chosenDayIdsRef.current = chosenEventDateIds;
 
   useEffect(() => {
     setSelectedEventDateIds([]);
@@ -808,8 +830,12 @@ export default function ConsumerEventDetailScreen({
         onRetry: retryEventDays,
       };
     }
-    const shapeIsValid =
-      validatedDayCanonical.isMultiDate === (validOccurrences.length > 1);
+    // issue #3281 — a multi-date event with one live date is valid (it sells
+    // that date); zero dates still is not. A one-day event with several dates
+    // is still refused.
+    const shapeIsValid = validatedDayCanonical.isMultiDate
+      ? validOccurrences.length > 1 || soleLiveOccurrenceId(validOccurrences) !== null
+      : validOccurrences.length <= 1;
     if (!shapeIsValid) {
       return {
         status: "error" as const,
@@ -828,7 +854,22 @@ export default function ConsumerEventDetailScreen({
     return {
       status: dayTruthStale ? "stale" as const : "ready" as const,
       occurrences: validOccurrences,
-      selectedEventDateIds,
+      selectedEventDateIds: chosenEventDateIds,
+      // issue #3281 — one live date: no day box in the sheet; the date sits
+      // under the title instead ("Festival … · Sun, 20 Dec").
+      soleDay: soleLiveDateId !== null,
+      soleDayLine: ((): string | null => {
+        const sole = validOccurrences.find((day) => day.id === soleLiveDateId);
+        if (sole === undefined) return null;
+        const day = formatOccurrenceChipLabel(
+          sole.startAt,
+          sole.timezone || validatedDayCanonical.timezone,
+        );
+        if (day === null) return null;
+        const dayWithComma = day.replace(/^(\S+) /, "$1, ");
+        const title = validatedDayCanonical.event.name || seed?.title || "";
+        return title.length > 0 ? `${title} · ${dayWithComma}` : dayWithComma;
+      })(),
       pricingMode: validatedDayCanonical.multiDatePricingMode,
         allDaysPass:
           validatedDayCanonical.allDaysPass === true ||
@@ -842,12 +883,15 @@ export default function ConsumerEventDetailScreen({
     canonicalQuery.isError,
     canonicalQuery.isLoading,
     canonicalQuery.isPending,
+    chosenEventDateIds,
     dayTruthStale,
     eventId,
     isRsvp,
     retryEventDays,
     seed?.timezone,
+    seed?.title,
     selectedEventDateIds,
+    soleLiveDateId,
     toggleEventDay,
     validOccurrences,
     validatedDayCanonical,
@@ -2052,7 +2096,7 @@ export default function ConsumerEventDetailScreen({
   // days do (the cart's Undo, or picking the day again).
   const offDayTicketIds = new Set(
     sourcedPublicEvent.tickets
-      .filter((ticket) => ticketOffChosenDays(ticket.validOccurrenceIds, selectedEventDateIds))
+      .filter((ticket) => ticketOffChosenDays(ticket.validOccurrenceIds, chosenEventDateIds))
       .map((ticket) => ticket.id),
   );
   const onDayTicketQuantities: Record<string, number> =
@@ -2083,7 +2127,7 @@ export default function ConsumerEventDetailScreen({
     ),
     offChosenDays: ticketOffChosenDays(
       ticket.validOccurrenceIds,
-      selectedEventDateIds,
+      chosenEventDateIds,
     ),
   }));
   const publicEventForBody: PublicEventProps = {
