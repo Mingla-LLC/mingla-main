@@ -267,6 +267,7 @@ import { isLegacyUnsafeEventCoverVideoUrl } from "../../utils/eventCoverMediaRul
 import { eventCoverProviderCreditLabel } from "../../types/eventCoverProvider";
 import { shareCanonicalPublicPageOnWeb } from "../../utils/shareCanonicalPublicPageOnWeb";
 import { retryCanonicalDayTruth } from "../../utils/publicEventDayRecovery";
+import { soleLiveOccurrenceId } from "@mingla/offering-rendering/oneLiveDate";
 import { useThemeFont } from "../../theme/useThemeFont";
 
 import { ShareModal } from "../ui/ShareModal";
@@ -813,6 +814,18 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   // always requires a chosen day (`issue_3313_event_day_choice`), so a
   // two-date event with one cancelled must still carry the remaining date's id.
   const hasOccurrenceChoice = isMultiDate && occurrences.length > 1;
+  // issue #3281 (one-day-left events) — a per-day multi-date event with exactly
+  // one live date sells that date like a one-day event: it is chosen for the
+  // guest, there is no day box and the multiplier is 1. Its id still rides to
+  // checkout (a multi-date checkout always requires a chosen day).
+  const soleLiveDateId =
+    isMultiDate && !(allDaysPass === true || multiDatePricingMode === "all_days")
+      ? soleLiveOccurrenceId(occurrences)
+      : null;
+  const dayIds = useMemo<readonly string[]>(
+    () => (soleLiveDateId !== null ? [soleLiveDateId] : selectedOccurrenceIds),
+    [soleLiveDateId, selectedOccurrenceIds],
+  );
   useEffect(() => {
     if (eventIdentityRef.current === event.id) return;
     eventIdentityRef.current = event.id;
@@ -863,9 +876,12 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   // The third `checkoutPublicPathWithSeed` argument. NULL on every single-date
   // page (and on a multi-date page that offers no real choice), which makes the
   // helper emit the byte-identical path it emitted before issue #2135.
-  const chosenOccurrenceParams = hasOccurrenceChoice
-    ? selectedOccurrenceIds
-    : null;
+  const chosenOccurrenceParams =
+    soleLiveDateId !== null
+      ? dayIds
+      : hasOccurrenceChoice
+        ? selectedOccurrenceIds
+        : null;
   // issue #3281 — the page's add-ons slot: pick under a chosen ticket, with
   // the chosen days limiting date-only add-ons (as the cart does).
   const ticketValidDates = useMemo(() => {
@@ -905,7 +921,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   // NULL on every single-date event and every free event (nothing to qualify),
   // which keeps the shared package's rendered tree byte-identical there.
   const ticketPricingNote =
-    hasOccurrenceChoice && eventHasPaidTicket
+    hasOccurrenceChoice && soleLiveDateId === null && eventHasPaidTicket
       ? multiDatePricingMode === "all_days"
         ? "for all days"
         : "per day"
@@ -985,8 +1001,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
           ...ticketDayView(
             event.tickets[index]?.validOccurrenceIds,
             occurrences,
-            selectedOccurrenceIds,
-            multiDatePricingMode === "per_day" && selectedOccurrenceIds.length > 0,
+            dayIds,
+            multiDatePricingMode === "per_day" && dayIds.length > 0,
             event.timezone,
           ),
         })),
@@ -1006,7 +1022,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
       noDatesOnSale,
       nowMs,
       occurrences,
-      selectedOccurrenceIds,
+      dayIds,
     ],
   );
   const publicBrand = useMemo(() => mapBrandToPublicBrand(brand), [brand]);
@@ -1304,16 +1320,18 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         ? occurrences.length === 0
           ? "error"
           : "ready"
-        : occurrences.length <= 1
-          ? "error"
-          : "ready";
+        : soleLiveDateId !== null
+          ? "ready"
+          : occurrences.length <= 1
+            ? "error"
+            : "ready";
   const multiDatePurchaseReady =
     !requiresMultiDatePurchase ||
     (dayChooserState === "ready" &&
-      (treatAsAllDaysPass || selectedOccurrenceIds.length > 0));
+      (treatAsAllDaysPass || dayIds.length > 0));
   const selectedDayMultiplier =
     requiresMultiDatePurchase && multiDatePricingMode === "per_day"
-      ? selectedOccurrenceIds.length
+      ? dayIds.length
       : 1;
   const dayBlockedLabel =
     dayChooserState === "ready"
@@ -1668,7 +1686,11 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
 
   // issue #2399 — app-local, lazy chooser injected as the shared purchase
   // card's first child. Non-purchase states do not ask the buyer for a day.
-  const multiDateDayChooser = requiresMultiDatePurchase ? (
+  // issue #3281 — one live date that is ready needs no day box (offline and
+  // stale still show theirs).
+  const multiDateDayChooser =
+    requiresMultiDatePurchase &&
+    !(soleLiveDateId !== null && dayChooserState === "ready") ? (
     <React.Suspense fallback={null}>
       <MultiDateDayChooser
         framed

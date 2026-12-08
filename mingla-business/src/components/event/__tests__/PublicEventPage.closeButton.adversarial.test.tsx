@@ -524,6 +524,10 @@ const renderPublicEventPage = (
       // rule, returned real. Outside the close-callback contract.
       case "@mingla/offering-rendering/noDateOnSale":
         return jest.requireActual("@mingla/offering-rendering/noDateOnSale");
+      // Harness registration only (#3281 one-day-left events) — the pure
+      // "one live date" rule, returned real. Outside the close-callback contract.
+      case "@mingla/offering-rendering/oneLiveDate":
+        return jest.requireActual("@mingla/offering-rendering/oneLiveDate");
       case "./RsvpStatusBanner":
         return { RsvpStatusBanner: "RsvpStatusBanner" };
       // [TEST-MOD-APPROVED #3682] Harness registration only — ADDITION, no

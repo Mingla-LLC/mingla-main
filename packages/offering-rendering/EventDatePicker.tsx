@@ -157,10 +157,28 @@ export function EventDatePicker({
   }
 
   if (layout.kind === "pass") {
+    const passDates = layout.upcoming.filter((o) => !isCancelledOccurrence(o));
+    const soleDate = passDates.length === 1 ? passDates[0]! : null;
+    // issue #3281 (one-day-left events) — a pass with one date left names that
+    // date ("Pass — all 1 dates" read as broken). The surface's header already
+    // says "Every date of this event".
+    if (soleDate !== null) {
+      return (
+        <View style={[styles.box, style]} testID={testID}>
+          <Text
+            style={[styles.passTitle, { color: accentColor }]}
+            testID={`${occurrenceTestIDPrefix ?? `${testID}-day`}-${soleDate.id}`}
+          >
+            {formatOccurrenceChipLabel(soleDate.startAt, soleDate.timezone) ??
+              soleDate.startAt.slice(0, 10)}
+          </Text>
+        </View>
+      );
+    }
     return (
       <View style={[styles.box, style]} testID={testID}>
         <Text style={[styles.passTitle, { color: accentColor }]}>
-          Pass — all {layout.upcoming.filter((o) => !isCancelledOccurrence(o)).length} dates
+          Pass — all {passDates.length} dates
         </Text>
         <Text style={{ color: mutedColor }}>
           One price covers every date of this event. Nothing to pick.
