@@ -23,13 +23,16 @@
 --    run finds nothing. On 8 Dec 2026 a read-only production query found no
 --    event in this state (the Lagos Edition had been returned to draft), so
 --    the repair is expected to update 0 rows; it re-checks when it runs.
--- 4. ops_unsellable_published_events(): read-only, service_role only. On-sale
---    events whose dates do not add up. The hourly api-health-probe reads it for
+-- 4. ops_unsellable_published_events(): read-only, service_role only. Exactly
+--    what the fixed page and Explorer refuse: an on-sale event with no live
+--    date, a one-day event with several live dates, or a saved date mode that
+--    disagrees with the columns. One live date beside cancelled ones sells, so
+--    it is not listed (and the repair leaves it multi-date). The hourly api-health-probe reads it for
 --    the new "Events buyers can't buy" tile (registered below) and alerts
 --    through the existing ops alert rail.
 --
 -- MINGLA-INVARIANT: I-3281-WHEN-SAVE-SINGLE-OWNER | issue #3281 | every live When-save sets is_multi_date/is_recurring from the saved mode and rebuilds theme.business_event.whenMode/when/multiDates from event_dates; enforced by supabase/migrations/__tests__/issue_3281_when_save_single_owner.pg17.test.sql.
--- MINGLA-INVARIANT: I-3281-UNSELLABLE-EVENTS-WATCHED | issue #3281 | ops_unsellable_published_events() lists on-sale events that are multi-date with fewer than two live dates, single-date with several live dates, or whose saved copy disagrees with their columns or date rows; the hourly api-health-probe reports it as the unsellable_events tile.
+-- MINGLA-INVARIANT: I-3281-UNSELLABLE-EVENTS-WATCHED | issue #3281 | ops_unsellable_published_events() lists on-sale events with no live date, single-date events with several live dates, and events whose saved whenMode disagrees with their columns; one live date beside cancelled ones is not listed; the hourly api-health-probe reports it as the unsellable_events tile.
 
 BEGIN;
 
@@ -125,6 +128,19 @@ REVOKE ALL ON FUNCTION public.issue_3281_when_snapshot_from_dates(uuid, text, js
 GRANT EXECUTE ON FUNCTION public.issue_3281_when_snapshot_from_dates(uuid, text, jsonb, jsonb, text, jsonb) TO service_role;
 
 -- ── 2. business_patch_event_when ───────────────────────────────────────────
+-- Drift guard (as the earlier #3281 re-emits do): the body below is copied
+-- from 20280228003281. If the database's body is no longer that one (a hotfix
+-- after 8 Dec 2026), stop rather than silently overwrite it.
+DO $drift_guard$
+BEGIN
+  IF (SELECT md5(p.prosrc) FROM pg_proc p
+       WHERE p.oid = 'public.business_patch_event_when(uuid,jsonb,text,integer)'::regprocedure)
+     IS DISTINCT FROM 'ac8bb9a9628026b841cf0365fcf4a357' THEN
+    RAISE EXCEPTION 'issue #3281 re-emit drift: public.business_patch_event_when(uuid,jsonb,text,integer) no longer matches its repository definition (20280228003281)';
+  END IF;
+END;
+$drift_guard$;
+
 CREATE OR REPLACE FUNCTION public.business_patch_event_when(p_event_id uuid, p_when_payload jsonb, p_reason text, p_client_revision integer DEFAULT NULL::integer)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -868,35 +884,27 @@ AS $fn$
            (SELECT count(*)::integer FROM public.event_dates d
              WHERE d.event_id = o.id AND d.status = 'active') AS live_n,
            (SELECT count(*)::integer FROM public.event_dates d
-             WHERE d.event_id = o.id) AS all_n,
-           (SELECT array_agg(DISTINCT to_char(d.start_at AT TIME ZONE d.timezone, 'YYYY-MM-DD'))
-              FROM public.event_dates d WHERE d.event_id = o.id) AS row_days,
-           (SELECT array_agg(DISTINCT g.value->>'date')
-              FROM jsonb_array_elements(
-                     CASE WHEN jsonb_typeof(o.copy->'multiDates') = 'array'
-                       THEN o.copy->'multiDates' ELSE '[]'::jsonb END) g) AS copy_days
+             WHERE d.event_id = o.id) AS all_n
       FROM on_sale o
   )
   SELECT c.id, c.title, c.brand_id, r.reason, c.live_n, c.all_n
     FROM counted c
    CROSS JOIN LATERAL (VALUES
-     (CASE WHEN c.multi AND c.live_n < 2 THEN 'multi_date_under_two_dates' END),
+     -- Matches what the fixed page and Explorer refuse (issue #3281 rework):
+     -- one live date sells, even beside cancelled ones, so it is not listed.
+     (CASE WHEN c.live_n = 0 THEN 'no_live_dates' END),
      (CASE WHEN NOT c.multi AND NOT c.recurring AND c.live_n > 1 THEN 'single_date_several_dates' END),
      (CASE WHEN c.copy->>'whenMode' IS NOT NULL
              AND c.copy->>'whenMode' IS DISTINCT FROM
                  CASE WHEN c.multi THEN 'multi_date' WHEN c.recurring THEN 'recurring' ELSE 'single' END
-           THEN 'copy_mode_differs' END),
-     (CASE WHEN c.multi AND c.copy IS NOT NULL
-             AND (SELECT array_agg(x ORDER BY x) FROM unnest(c.copy_days) x)
-                 IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(c.row_days) x)
-           THEN 'copy_dates_differ' END)
+           THEN 'copy_mode_differs' END)
    ) AS r(reason)
    WHERE r.reason IS NOT NULL
    ORDER BY c.title, c.id, r.reason;
 $fn$;
 
 COMMENT ON FUNCTION public.ops_unsellable_published_events() IS
-  'issue #3281 — read-only: on-sale events whose dates do not add up (multi-date with <2 live dates, single-date with several live dates, saved copy disagreeing with columns or date rows). Read hourly by api-health-probe (unsellable_events tile). service_role only.';
+  'issue #3281 — read-only: on-sale events buyers cannot buy now (no live date, a one-day event with several live dates) or whose saved date mode disagrees with its columns. Read hourly by api-health-probe (unsellable_events tile). service_role only.';
 
 REVOKE ALL ON FUNCTION public.ops_unsellable_published_events() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.ops_unsellable_published_events() FROM anon;

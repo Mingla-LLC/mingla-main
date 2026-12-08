@@ -2,9 +2,10 @@
 // tile and its ops email.
 //
 //   * no listed event -> healthy row, "All clear";
-//   * the Lagos shape -> down row naming the event, so the existing state
-//     machine alerts after two ticks; the email headline is "1 event can't be
-//     bought" and names the event in the design contract's words;
+//   * an event with no live date -> down row naming the event, so the existing
+//     state machine alerts after two ticks; the headline is "1 event can't be
+//     bought" and the words are true for the reason (rework P2-1);
+//   * a saved mode that disagrees, alone, does not claim buyers are blocked;
 //   * two reasons for one event are one event, not two;
 //   * a failed read is unknown, never healthy.
 //   * the alert state machine (decideAvailabilityTransitions) alerts on the
@@ -27,8 +28,8 @@ const LAGOS: UnsellableEventRow = {
   event_id: "e-lagos",
   title: "Festival of African Cuisine: Lagos Edition",
   brand_id: "b-1",
-  reason: "multi_date_under_two_dates",
-  live_dates: 1,
+  reason: "no_live_dates",
+  live_dates: 0,
   date_rows: 1,
 };
 
@@ -39,7 +40,7 @@ Deno.test("#3281 no listed event is All clear", () => {
   assertEquals(check.detail.summary, "All clear");
 });
 
-Deno.test("#3281 the Lagos shape is down and named", () => {
+Deno.test("#3281 an event with no live date is down and named truthfully", () => {
   const check = unsellableEventsCheck([LAGOS], null);
   assertEquals(check.status, "down");
   assertEquals(check.detail.count, 1);
@@ -48,20 +49,44 @@ Deno.test("#3281 the Lagos shape is down and named", () => {
   assertEquals(copy.subject, "1 event can't be bought");
   assertEquals(
     copy.paragraphs[0],
-    "Festival of African Cuisine: Lagos Edition is on sale, but it's marked as several days and only one date is live. Buyers see an error instead of tickets.",
+    "Festival of African Cuisine: Lagos Edition is on sale, but it has no live dates. Buyers can't get tickets.",
   );
 });
 
 Deno.test("#3281 two reasons for one event count once; two events say events", () => {
   const rows: UnsellableEventRow[] = [
     LAGOS,
-    { ...LAGOS, reason: "copy_dates_differ" },
+    { ...LAGOS, reason: "copy_mode_differs" },
     { event_id: "e-2", title: "Rooftop", brand_id: "b-2", reason: "single_date_several_dates", live_dates: 3, date_rows: 3 },
   ];
   assertEquals(groupUnsellable(rows).length, 2);
   const check = unsellableEventsCheck(rows, null);
   assertEquals(check.detail.summary, "2 events");
   assertEquals(unsellableEventsAlertCopy(check.detail).subject, "2 events can't be bought");
+});
+
+Deno.test("#3281 a saved mode that disagrees, alone, says buyers can still buy", () => {
+  const check = unsellableEventsCheck([
+    { event_id: "e-3", title: "Lantern Room Live", brand_id: "b-3", reason: "copy_mode_differs", live_dates: 1, date_rows: 1 },
+  ], null);
+  const copy = unsellableEventsAlertCopy(check.detail);
+  assertEquals(copy.subject, "1 event has dates out of step");
+  assertEquals(
+    copy.paragraphs[0],
+    "Lantern Room Live is on sale, but its saved dates disagree with its type. Buyers can still buy; the next date edit in Host may go wrong.",
+  );
+});
+
+Deno.test("#3281 several live dates on a one-day event blocks buyers", () => {
+  const check = unsellableEventsCheck([
+    { event_id: "e-4", title: "Harmattan Club", brand_id: "b-4", reason: "single_date_several_dates", live_dates: 2, date_rows: 2 },
+  ], null);
+  const copy = unsellableEventsAlertCopy(check.detail);
+  assertEquals(copy.subject, "1 event can't be bought");
+  assertEquals(
+    copy.paragraphs[0],
+    "Harmattan Club is on sale, but it's marked as one day but several dates are live. Buyers can't get tickets.",
+  );
 });
 
 Deno.test("#3281 a failed read is unknown, never healthy", () => {

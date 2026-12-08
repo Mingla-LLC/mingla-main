@@ -5,7 +5,7 @@
 -- Run after the full migration chain on PostgreSQL 17. Everything rolls back.
 --
 -- MINGLA-INVARIANT: I-3281-WHEN-SAVE-SINGLE-OWNER | issue #3281 | every live When-save sets is_multi_date/is_recurring from the saved mode and rebuilds theme.business_event.whenMode/when/multiDates from event_dates.
--- MINGLA-INVARIANT: I-3281-UNSELLABLE-EVENTS-WATCHED | issue #3281 | ops_unsellable_published_events() lists on-sale events that are multi-date with fewer than two live dates, single-date with several live dates, or whose saved copy disagrees with their columns or date rows.
+-- MINGLA-INVARIANT: I-3281-UNSELLABLE-EVENTS-WATCHED | issue #3281 | ops_unsellable_published_events() lists on-sale events with no live date, single-date events with several live dates, and events whose saved whenMode disagrees with their columns; one live date beside cancelled ones is not listed.
 --
 -- Red before green: on the business_patch_event_when body before
 -- 20290107003281, blocks s1 and s2 fail (is_multi_date and the copy keep two
@@ -95,7 +95,7 @@ BEGIN
 END $s1$;
 
 -- s2: multi-date cut to one date (still saved as multi_date) — the copy has
--- exactly that date and the watch flags the shape.
+-- exactly that date, and the watch does not flag it: one live date sells.
 DO $s2$
 DECLARE f record; v_copy jsonb;
 BEGIN
@@ -110,9 +110,9 @@ BEGIN
     's2: the copy lists exactly the one date left, overrides kept (' || (v_copy->'multiDates')::text || ')');
   PERFORM pg_temp.ow_assert((SELECT is_multi_date FROM public.events WHERE id = f.o_event),
     's2: the saved mode (multi_date) is what the column says');
-  PERFORM pg_temp.ow_assert(EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u
-      WHERE u.event_id = f.o_event AND u.reason = 'multi_date_under_two_dates' AND u.live_dates = 1),
-    's2: the watch flags a multi-date event with one live date');
+  PERFORM pg_temp.ow_assert(NOT EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u
+      WHERE u.event_id = f.o_event),
+    's2: the watch does not flag a multi-date event with one live date (it sells)');
 END $s2$;
 
 -- s3: multi-date 3 -> 2 keeps keys, rows and copy equal.
@@ -141,9 +141,9 @@ BEGIN
   -- by the old body, which left the flag and the copy alone.
   DELETE FROM public.event_dates WHERE event_id = f.o_event AND occurrence_key <> 'md_c';
   UPDATE public.event_dates SET is_master = true WHERE event_id = f.o_event;
-  PERFORM pg_temp.ow_assert(EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u
-      WHERE u.event_id = f.o_event AND u.reason = 'copy_dates_differ'),
-    's4 fixture: the watch sees the copy disagreeing with the rows');
+  PERFORM pg_temp.ow_assert(NOT EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u
+      WHERE u.event_id = f.o_event),
+    's4 fixture: one live date sells, so the watch does not list it');
   -- A healthy event that must not be touched.
   SELECT * INTO g FROM pg_temp.ow_live('bystander');
   v_other_before := (SELECT to_jsonb(e) - 'updated_at' FROM public.events e WHERE id = g.o_event);
@@ -191,6 +191,41 @@ BEGIN
   PERFORM pg_temp.ow_assert(NOT EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u WHERE u.event_id = h.o_event),
     's5: a draft is not listed');
 END $s5$;
+
+-- s5b (rework, P2-1): the watch matches what buyers are refused.
+DO $s5b$
+DECLARE f record; g record; h record; v_copy jsonb;
+BEGIN
+  -- One cancelled + one live date: sells, so not listed and not repaired.
+  SELECT * INTO f FROM pg_temp.ow_live('onecancelled');
+  DELETE FROM public.event_dates WHERE event_id = f.o_event AND occurrence_key = 'md_c';
+  UPDATE public.event_dates SET status = 'cancelled', cancelled_at = now()
+   WHERE event_id = f.o_event AND occurrence_key = 'md_a';
+  PERFORM pg_temp.ow_assert(NOT EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u WHERE u.event_id = f.o_event),
+    's5b: one cancelled + one live date is not listed');
+  PERFORM public.issue_3281_repair_one_date_multi_events();
+  PERFORM pg_temp.ow_assert((SELECT is_multi_date FROM public.events WHERE id = f.o_event),
+    's5b: the repair leaves one cancelled + one live date as it is');
+  -- Every date cancelled: no live date, listed.
+  SELECT * INTO g FROM pg_temp.ow_live('nolive');
+  UPDATE public.event_dates SET status = 'cancelled', cancelled_at = now() WHERE event_id = g.o_event;
+  PERFORM pg_temp.ow_assert(EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u
+      WHERE u.event_id = g.o_event AND u.reason = 'no_live_dates' AND u.live_dates = 0),
+    's5b: an on-sale event with no live date is listed as no_live_dates');
+  -- Column says single, copy says multi_date.
+  SELECT * INTO h FROM pg_temp.ow_live('modediffers');
+  DELETE FROM public.event_dates WHERE event_id = h.o_event AND occurrence_key <> 'md_a';
+  UPDATE public.event_dates SET is_master = true WHERE event_id = h.o_event;
+  UPDATE public.events SET is_multi_date = false WHERE id = h.o_event;
+  PERFORM pg_temp.ow_assert(
+    (SELECT array_agg(u.reason) FROM public.ops_unsellable_published_events() u WHERE u.event_id = h.o_event)
+      = ARRAY['copy_mode_differs'],
+    's5b: a saved mode that disagrees with the columns is listed as copy_mode_differs only');
+  -- A healthy two-date event is not listed.
+  PERFORM pg_temp.ow_assert(NOT EXISTS (SELECT 1 FROM public.ops_unsellable_published_events() u
+      WHERE u.reason NOT IN ('no_live_dates', 'single_date_several_dates', 'copy_mode_differs')),
+    's5b: the watch has only the three reasons');
+END $s5b$;
 
 -- s6: grants — only the service role reads the watch; no client calls the
 -- repair or the copy builder.

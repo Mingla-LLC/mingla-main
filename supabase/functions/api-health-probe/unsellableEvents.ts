@@ -15,10 +15,9 @@
 export const UNSELLABLE_EVENTS_SERVICE_KEY = "unsellable_events";
 
 export type UnsellableReason =
-  | "multi_date_under_two_dates"
+  | "no_live_dates"
   | "single_date_several_dates"
-  | "copy_mode_differs"
-  | "copy_dates_differ";
+  | "copy_mode_differs";
 
 export interface UnsellableEventRow {
   event_id: string;
@@ -41,22 +40,23 @@ export interface UnsellableEventsCheck {
   detail: Record<string, unknown>;
 }
 
+// issue #3281 rework (P2-1) — the words are true for each reason. The first
+// two stop buyers now; the third does not, but the next date edit may.
 const REASON_TEXT: Record<UnsellableReason, string> = {
-  multi_date_under_two_dates: "marked as several days and fewer than two dates are live",
-  single_date_several_dates: "marked as one day, but several dates are live",
-  copy_mode_differs: "its saved date settings disagree with its type",
-  copy_dates_differ: "its saved dates disagree with its real dates",
+  no_live_dates: "it has no live dates",
+  single_date_several_dates: "it's marked as one day but several dates are live",
+  copy_mode_differs: "its saved dates disagree with its type",
 };
 
-export function reasonText(reason: string, liveDates?: number): string {
-  // The design contract's words for the Lagos shape (#3281).
-  if (reason === "multi_date_under_two_dates" && liveDates === 1) {
-    return "marked as several days and only one date is live";
-  }
-  if (reason === "multi_date_under_two_dates" && liveDates === 0) {
-    return "marked as several days and no date is live";
-  }
+/** Reasons that mean a buyer cannot buy right now. */
+const BLOCKS_BUYERS: ReadonlySet<string> = new Set(["no_live_dates", "single_date_several_dates"]);
+
+export function reasonText(reason: string): string {
   return (REASON_TEXT as Record<string, string>)[reason] ?? "its dates don't add up";
+}
+
+export function blocksBuyers(reasons: readonly string[]): boolean {
+  return reasons.some((r) => BLOCKS_BUYERS.has(r) || !(r in REASON_TEXT));
 }
 
 /** One entry per event, reasons merged, in the order the database gave. */
@@ -105,22 +105,32 @@ export function unsellableEventsCheck(
       count: events.length,
       events,
       summary: eventCountLabel(events.length),
-      error: events.map((e) => `${e.title}: ${e.reasons.map((r) => reasonText(r, e.live_dates)).join("; ")}`).join(" · "),
+      error: events.map((e) => `${e.title}: ${e.reasons.map(reasonText).join("; ")}`).join(" · "),
     },
   };
 }
 
-/** Ops email copy: "<n> event(s) can't be bought", each event named. */
+/**
+ * Ops email copy, each event named with words true for its reasons. The
+ * headline is "<n> event(s) can't be bought" when any listed event stops
+ * buyers, else "<n> event(s) have dates out of step".
+ */
 export function unsellableEventsAlertCopy(detail: Record<string, unknown>): {
   subject: string;
   paragraphs: string[];
 } {
   const events = Array.isArray(detail.events) ? (detail.events as UnsellableEvent[]) : [];
   const n = events.length > 0 ? events.length : Number(detail.count) || 0;
-  const subject = `${eventCountLabel(n)} can't be bought`;
-  const paragraphs = events.map((e) =>
-    `${e.title} is on sale, but it's ${e.reasons.map((r) => reasonText(r, e.live_dates)).join(", and ")}. Buyers see an error instead of tickets.`
-  );
+  const anyBlocked = events.length === 0 || events.some((e) => blocksBuyers(e.reasons));
+  const subject = anyBlocked
+    ? `${eventCountLabel(n)} can't be bought`
+    : `${eventCountLabel(n)} ${n === 1 ? "has" : "have"} dates out of step`;
+  const paragraphs = events.map((e) => {
+    const what = `${e.title} is on sale, but ${e.reasons.map(reasonText).join(", and ")}.`;
+    return blocksBuyers(e.reasons)
+      ? `${what} Buyers can't get tickets.`
+      : `${what} Buyers can still buy; the next date edit in Host may go wrong.`;
+  });
   if (paragraphs.length === 0) paragraphs.push(`${eventCountLabel(n)} on sale can't be bought.`);
   return { subject, paragraphs };
 }
