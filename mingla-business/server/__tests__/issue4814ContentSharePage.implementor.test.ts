@@ -1,10 +1,9 @@
+// MINGLA-INVARIANT: I-4814-DECK-SHARE-PAGE-NO-REDIRECT | issue #4814 | A place or curated share page never navigates on load and always offers one Open in Mingla OneLink; og:image stays the baked portrait.
 /**
  * #4814 — usemingla.com/s/<code> for a place or curated plan: the clean photo,
  * every word once, address + Directions, compact hours, "Shared by", one
  * sticky "Open in Mingla" bar, a QR on wide screens, the site's brand type,
  * and a real page (not a 404) when the card is gone.
- *
- * MINGLA-INVARIANT: I-4814-DECK-SHARE-PAGE-NO-REDIRECT | issue #4814 | A place or curated share page never navigates on load and always offers one Open in Mingla OneLink; og:image stays the baked portrait.
  *
  * FAILS-ON-REVERT: remove the place/curated branch in renderContentShareHtml
  * (the old page renders the baked /og/s/ image as the photo, "Open or get

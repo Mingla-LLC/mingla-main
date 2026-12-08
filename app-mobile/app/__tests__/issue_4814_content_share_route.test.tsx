@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
+// MINGLA-INVARIANT: I-4814-DECK-KINDS-OPEN-IN-DECK | issue #4814 | A place or curated content share never renders the standalone /s/ screen while signed in; it opens as the expanded card on the deck, or is saved to resume after sign-in and onboarding.
 /**
  * #4814 (RC-1, RC-4a) — the /s/<code> route hands a place or curated share to
  * the deck instead of rendering its own read-only screen.
@@ -8,8 +9,6 @@
  *   ?resume=1  → arrival 'resume'
  *   event      → router.replace(webPath), unchanged
  *   410        → the existing "This share has ended" error, unchanged
- *
- * MINGLA-INVARIANT: I-4814-DECK-KINDS-OPEN-IN-DECK | issue #4814 | A place or curated content share never renders the standalone /s/ screen while signed in.
  *
  * Runs under app-mobile/jest.issue2774.render.cjs.
  * FAILS-ON-REVERT: delete the `place`/`curated` hand-off branch in

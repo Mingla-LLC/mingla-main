@@ -15,7 +15,7 @@
 --         holds no EXECUTE, SECURITY DEFINER with a pinned search_path, and
 --         viewer_is_sharer never NULL.
 --
--- MINGLA-INVARIANT: I-4814-NATIVE-CARD-READ-ACTIVE-ONLY | issue #4814 | The by-code native card read returns only the current version of an active, public, unexpired place or curated share, and only to signed-in callers.
+-- MINGLA-INVARIANT: I-4814-NATIVE-CARD-READ-LIVE-ONLY | issue #4814 | The by-code native card read returns only the current version of a live (not revoked, deleted or expired), public place or curated share, and only to signed-in callers.
 --
 -- FAILS-ON-REVERT: the \ir below is the migration itself. Without it C-01
 -- fails (the function does not exist).
