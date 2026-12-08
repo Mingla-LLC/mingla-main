@@ -85,6 +85,14 @@ export const formatShortDate = (iso: string): string => {
   });
 };
 
+/**
+ * issue #3281 — "Sat, 12 Dec": one comma after the weekday. Android's Intl
+ * already writes "Sat, 12 Dec" while web writes "Sat 12 Dec", so the comma is
+ * optional in the match and never doubled ("Sat,, 12 Dec").
+ */
+export const commaAfterWeekday = (shortDate: string): string =>
+  shortDate.replace(/^([^\s,]+),?\s+/, "$1, ");
+
 /** "Monday 12 May 2026" — full weekday + day + month + year. */
 export const formatLongDate = (iso: string): string => {
   const d = parseIso(iso);
