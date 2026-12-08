@@ -10,6 +10,10 @@
 --   C-05  an active curated link resolves.
 --   C-06  a revoked link, an expired link, an event link and a malformed code
 --         return 0 rows.
+--   C-07..C-10 (tester adversarial, appended below): deleted links, no
+--         fallback to an older snapshot, anon refused at call time, PUBLIC
+--         holds no EXECUTE, SECURITY DEFINER with a pinned search_path, and
+--         viewer_is_sharer never NULL.
 --
 -- MINGLA-INVARIANT: I-4814-NATIVE-CARD-READ-ACTIVE-ONLY | issue #4814 | The by-code native card read returns only the current version of an active, public, unexpired place or curated share, and only to signed-in callers.
 --
@@ -121,3 +125,124 @@ $test$;
 
 ROLLBACK;
 \echo 'issue_4814_resolve_content_share_native_card: all cases passed'
+
+-- Tester adversarial cases (mingla-tester, #4814): angles the implementor's
+-- cases do not cover.
+--   C-07  a 'deleted' link, and an active link whose CURRENT version has no
+--         native snapshot (an older version does), return 0 rows: the read
+--         never falls back to an older card.
+--   C-08  the anon role really cannot call it (permission denied at call
+--         time, not only has_function_privilege), and PUBLIC holds no EXECUTE.
+--   C-09  SECURITY DEFINER with a pinned search_path of public, pg_temp.
+--   C-10  viewer_is_sharer is false (never NULL) when the link has no sharer
+--         and no creator, and true when only sharer_user_id is the caller.
+BEGIN;
+
+INSERT INTO auth.users(id,email) VALUES
+  ('48140000-0000-4000-8000-000000000001','i4814-sharer@example.test'),
+  ('48140000-0000-4000-8000-000000000002','i4814-viewer@example.test'),
+  ('48140000-0000-4000-8000-000000000003','i4814-adv@example.test')
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.profiles(id,email,first_name,display_name,username,active,has_completed_onboarding)
+VALUES
+  ('48140000-0000-4000-8000-000000000001','i4814-sharer@example.test','Ada','Ada','i4814-sharer',true,true),
+  ('48140000-0000-4000-8000-000000000002','i4814-viewer@example.test','Bo','Bo','i4814-viewer',true,true),
+  ('48140000-0000-4000-8000-000000000003','i4814-adv@example.test','Cy','Cy','i4814-adv',true,true)
+ON CONFLICT(id) DO NOTHING;
+
+INSERT INTO public.content_share_links(id,short_code,entity_kind,creator_principal,source_key,source_reference,state,deleted_at)
+VALUES
+  ('48140000-0000-4000-8000-0000000000b1','I4814Deleted0001','place','48140000-0000-4000-8000-000000000001','place:i4814-f','{}'::jsonb,'deleted',now()),
+  ('48140000-0000-4000-8000-0000000000b2','I4814NoSnapV2001','place','48140000-0000-4000-8000-000000000001','place:i4814-g','{}'::jsonb,'active',NULL),
+  ('48140000-0000-4000-8000-0000000000b3','I4814Orphan00001','curated',NULL,'curated:i4814-h','{"serverCreated":true}'::jsonb,'active',NULL);
+
+INSERT INTO public.content_share_versions(link_id,version,facts,destination_manifest,version_fingerprint)
+SELECT l.id, v.version,
+  jsonb_build_object('schemaVersion','1','kind',l.entity_kind,'title','Adv '||v.version),
+  '{}'::jsonb, repeat(to_hex(v.version),64)
+FROM public.content_share_links l
+CROSS JOIN (VALUES (1),(2)) v(version)
+WHERE l.short_code IN ('I4814Deleted0001','I4814NoSnapV2001','I4814Orphan00001')
+  AND (v.version = 1 OR l.short_code = 'I4814NoSnapV2001');
+
+-- Snapshots for version 1 only: the no-snap link's current version 2 has none.
+INSERT INTO public.content_share_native_snapshots(link_id,version,contract,kind,snapshot,preview,snapshot_fingerprint,snapshot_bytes,preview_bytes)
+SELECT l.id, 1, 'native_content_card_snapshot_v1', l.entity_kind,
+  jsonb_build_object('kind',l.entity_kind,'title','Adv 1'),
+  jsonb_build_object('cardType', CASE WHEN l.entity_kind='curated' THEN 'curated' ELSE 'single' END),
+  repeat('b',64), 40, 20
+FROM public.content_share_links l
+WHERE l.short_code IN ('I4814Deleted0001','I4814NoSnapV2001','I4814Orphan00001');
+
+UPDATE public.content_share_links SET current_version = CASE WHEN short_code='I4814NoSnapV2001' THEN 2 ELSE 1 END
+WHERE short_code IN ('I4814Deleted0001','I4814NoSnapV2001','I4814Orphan00001');
+UPDATE public.content_share_links SET sharer_user_id='48140000-0000-4000-8000-000000000003'
+WHERE short_code='I4814NoSnapV2001';
+
+DO $adv$
+DECLARE
+  v_rows integer;
+  v_sharer boolean;
+  v_def boolean;
+  v_config text[];
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','48140000-0000-4000-8000-000000000002',true);
+  PERFORM set_config('request.jwt.claims','{"sub":"48140000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+
+  -- C-07 deleted, and no fallback to an older snapshot.
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814Deleted0001');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-07 FAIL: deleted link returned % rows', v_rows; END IF;
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814NoSnapV2001');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-07 FAIL: current version without a snapshot returned % rows (older card leaked)', v_rows; END IF;
+
+  -- C-09 definer and pinned search_path.
+  SELECT p.prosecdef, p.proconfig INTO v_def, v_config
+    FROM pg_proc p WHERE p.oid = 'public.resolve_content_share_native_card(text)'::regprocedure;
+  IF v_def IS DISTINCT FROM true OR NOT COALESCE(v_config @> ARRAY['search_path=public, pg_temp'], false) THEN
+    RAISE EXCEPTION 'C-09 FAIL: prosecdef=% proconfig=%', v_def, v_config;
+  END IF;
+
+  -- C-08 PUBLIC holds no EXECUTE.
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p, aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+    WHERE p.oid = 'public.resolve_content_share_native_card(text)'::regprocedure
+      AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'C-08 FAIL: PUBLIC can execute resolve_content_share_native_card';
+  END IF;
+
+  -- C-10 no sharer and no creator: false, not NULL.
+  SELECT r.viewer_is_sharer INTO v_sharer FROM public.resolve_content_share_native_card('I4814Orphan00001') r;
+  IF v_sharer IS DISTINCT FROM false THEN RAISE EXCEPTION 'C-10 FAIL: orphan link sharer flag=%', v_sharer; END IF;
+END;
+$adv$;
+
+-- C-10 only sharer_user_id matches the caller: true. Point the no-snap link at
+-- version 1 so it resolves, and call as the sharer.
+UPDATE public.content_share_links SET current_version = 1 WHERE short_code='I4814NoSnapV2001';
+DO $adv2$
+DECLARE v_sharer boolean;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','48140000-0000-4000-8000-000000000003',true);
+  PERFORM set_config('request.jwt.claims','{"sub":"48140000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+  SELECT r.viewer_is_sharer INTO v_sharer FROM public.resolve_content_share_native_card('I4814NoSnapV2001') r;
+  IF v_sharer IS DISTINCT FROM true THEN RAISE EXCEPTION 'C-10 FAIL: sharer_user_id caller flag=%', v_sharer; END IF;
+END;
+$adv2$;
+
+-- C-08 the anon role is refused at call time.
+SET LOCAL ROLE anon;
+DO $adv3$
+BEGIN
+  BEGIN
+    PERFORM * FROM public.resolve_content_share_native_card('I4814Deleted0001');
+    RAISE EXCEPTION 'C-08 FAIL: anon called resolve_content_share_native_card';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM NOT LIKE 'permission denied%' THEN RAISE EXCEPTION 'C-08 FAIL: anon got % instead of permission denied', SQLERRM; END IF;
+  END;
+END;
+$adv3$;
+RESET ROLE;
+
+ROLLBACK;
+\echo 'issue_4814_resolve_content_share_native_card: tester adversarial cases passed'
