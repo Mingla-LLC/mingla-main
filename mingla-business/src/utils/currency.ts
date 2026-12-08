@@ -36,21 +36,41 @@ export const formatGbp = (value: number): string =>
   }).format(value);
 
 /**
- * Format a numeric GBP value rounded to whole pounds (no decimals).
+ * Format a numeric GBP headline value: whole pounds once the amount is £100
+ * or more (or already whole), exact pence below that (#4557).
  *
- * Use for KPI tiles and headline scan numbers — anywhere a glanceable
- * round figure is preferred over pence-level precision.
+ * Use for KPI tiles and headline scan numbers. Never for a single price:
+ * a price is always exact (use `formatGbp`).
  *
  * @example formatGbpRound(24180)    → "£24,180"
  * @example formatGbpRound(156.20)   → "£156"
+ * @example formatGbpRound(12.40)    → "£12.40"
+ * @example formatGbpRound(0.5)      → "£0.50"
  * @example formatGbpRound(0)        → "£0"
  */
-export const formatGbpRound = (value: number): string =>
-  new Intl.NumberFormat("en-GB", {
+export const formatGbpRound = (value: number): string => {
+  const digits = headlineFractionDigits(value, "GBP");
+  return new Intl.NumberFormat("en-GB", {
     style: "currency",
     currency: "GBP",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   }).format(value);
+};
+
+/**
+ * #4557 — the headline rounding rule shared by `formatGbpRound` and
+ * `formatCurrencyRound`. Totals keep their cents below 100 major units and
+ * drop them from 100 up, or when the amount is already whole, so a $0.50 sale
+ * never reads "$1" while "$24,180" stays glanceable. Zero-decimal currencies
+ * (JPY, KRW, …) never show fraction digits.
+ */
+const headlineFractionDigits = (major: number, code: string): number => {
+  if (ZERO_DECIMAL_CURRENCIES.has(code) || !Number.isFinite(major)) return 0;
+  const abs = Math.abs(major);
+  if (abs >= 100) return 0;
+  return Math.round(abs * 100) % 100 === 0 ? 0 : 2;
+};
 
 export interface Money {
   amount: number;
@@ -111,13 +131,23 @@ export const formatCurrency = (
 };
 
 /**
- * Round-headline variant of formatCurrency — no decimals, glanceable.
+ * Headline variant of formatCurrency, for totals (revenue, spend, budgets).
+ *
+ * #4557 rounding rule: decimals are dropped only when the amount is whole or
+ * is 100 or more in major units; below 100 a non-whole total keeps the
+ * currency's normal minor digits, so a $0.50 total reads "$0.50", never "$1".
+ * Zero-decimal currencies (JPY) never show decimals. A single price is never
+ * a headline: format prices with `formatCurrency`, which is always exact.
  *
  * Same empty/blank/invalid-code hardening as `formatCurrency` (ORCH-1152):
  * the code is routed through `normalizeCurrency` so it can never throw.
  *
  * @example formatCurrencyRound(24180, "GBP")  → "£24,180"
  * @example formatCurrencyRound(2418000, "GBP", true) → "£24,180"
+ * @example formatCurrencyRound(156.2, "USD")  → "$156"
+ * @example formatCurrencyRound(12, "USD")     → "$12"
+ * @example formatCurrencyRound(12.4, "USD")   → "$12.40"
+ * @example formatCurrencyRound(0.5, "USD")    → "$0.50"
  * @example formatCurrencyRound(0, "")          → "£0" (safe fallback, no throw)
  */
 export const formatCurrencyRound = (
@@ -128,11 +158,13 @@ export const formatCurrencyRound = (
   const code = normalizeCurrency(currency);
   const locale = LOCALE_BY_CURRENCY[code] ?? "en-GB";
   const major = minor ? value / minorUnitFactor(code) : value;
+  const digits = headlineFractionDigits(major, code);
   return withCurrencyGlyph(
     new Intl.NumberFormat(locale, {
       style: "currency",
       currency: code,
-      maximumFractionDigits: 0,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     }).format(major),
     code,
   );

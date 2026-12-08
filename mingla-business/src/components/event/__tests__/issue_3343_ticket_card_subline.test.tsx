@@ -112,9 +112,9 @@ const mountCard = async (
 const startsWithDashSeparator = (value: string): boolean => /^—\s*·/.test(value);
 
 describe("#3343 ticket card sub-line", () => {
-  test("a priced draft ticket uses the event currency: ₦25,000 · max 6 / buyer", async () => {
+  test("a priced draft ticket uses the event currency: ₦25,000.00 · max 6 / buyer", async () => {
     const { tree, shown } = await mountCard(draftTicket(), "NGN");
-    expect(shown).toContain("₦25,000 · max 6 / buyer");
+    expect(shown).toContain("₦25,000.00 · max 6 / buyer");
     expect(shown.filter(startsWithDashSeparator)).toEqual([]);
     // Positive witness for the empty case below: the sub-line is findable.
     expect(
@@ -147,12 +147,12 @@ describe("#3343 ticket card sub-line", () => {
   });
 
   test("the helper: price first when known, omitted when not, null when empty", () => {
-    expect(formatTicketCardSubline(draftTicket(), "NGN")).toBe("₦25,000 · max 6 / buyer");
+    expect(formatTicketCardSubline(draftTicket(), "NGN")).toBe("₦25,000.00 · max 6 / buyer");
     expect(formatTicketCardSubline(draftTicket({ currency: "USD", priceGbp: 35 }), "NGN")).toBe(
-      "$35 · max 6 / buyer",
+      "$35.00 · max 6 / buyer",
     );
     expect(formatTicketCardSubline(draftTicket({ currency: "  " }), "NGN")).toBe(
-      "₦25,000 · max 6 / buyer",
+      "₦25,000.00 · max 6 / buyer",
     );
     expect(formatTicketCardSubline(draftTicket(), null)).toBe("max 6 / buyer");
     expect(
