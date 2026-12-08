@@ -48,6 +48,7 @@ const soleSelection = (status: "ready" | "offline" = "ready") => ({
   occurrences: [LAGOS_DAY] as never,
   selectedEventDateIds: [LAGOS],
   soleDay: true,
+  soleDayLine: "Festival of African Cuisine: Lagos Edition · Sun, 20 Dec",
   pricingMode: "per_day" as const,
   timezone: "Africa/Lagos",
   onToggle: jest.fn(),
@@ -101,6 +102,24 @@ describe("issue #3281 — Explorer sells the one day left", () => {
     expect(text).not.toContain("We couldn’t load the event days.");
   });
 
+  test("one live date: the date sits under the title; other carts have no such line", () => {
+    const sole = mountTicketCart(
+      makeTicketCartProps({ ...signedIn, multiDaySelection: soleSelection() }),
+    );
+    expect(renderedText(sole)).toContain(
+      "Festival of African Cuisine: Lagos Edition · Sun, 20 Dec",
+    );
+    const twoDays = mountTicketCart(
+      makeTicketCartProps({
+        ...signedIn,
+        multiDaySelection: { ...soleSelection(), soleDay: false },
+      }),
+    );
+    expect(twoDays.root.findAllByProps({ testID: "issue-3281-sole-day-line" })).toHaveLength(0);
+    const single = mountTicketCart(makeTicketCartProps({ ...signedIn }));
+    expect(single.root.findAllByProps({ testID: "issue-3281-sole-day-line" })).toHaveLength(0);
+  });
+
   test("offline still shows the day box with its message", () => {
     const renderer = mountTicketCart(
       makeTicketCartProps({ ...signedIn, multiDaySelection: soleSelection("offline") }),
@@ -144,5 +163,6 @@ describe("issue #3281 — Explorer sells the one day left", () => {
     expect(screen).toContain("soleLiveOccurrenceId(validOccurrences)");
     expect(screen).toContain("selectedEventDateIds: chosenEventDateIds,");
     expect(screen).toContain("soleDay: soleLiveDateId !== null,");
+    expect(screen).toContain("soleDayLine:");
   });
 });

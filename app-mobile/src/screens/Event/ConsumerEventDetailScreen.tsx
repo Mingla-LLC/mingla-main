@@ -241,6 +241,7 @@ import {
   liveOccurrenceCount,
   soleLiveOccurrenceId,
 } from "@mingla/offering-rendering/oneLiveDate";
+import { formatOccurrenceChipLabel } from "@mingla/offering-rendering/eventDateSchedule";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
 import {
   publicAddOnsPickSlot,
@@ -859,8 +860,21 @@ export default function ConsumerEventDetailScreen({
       status: dayTruthStale ? "stale" as const : "ready" as const,
       occurrences: validOccurrences,
       selectedEventDateIds: chosenEventDateIds,
-      // issue #3281 — one live date: no day box in the sheet.
+      // issue #3281 — one live date: no day box in the sheet; the date sits
+      // under the title instead ("Festival … · Sun, 20 Dec").
       soleDay: soleLiveDateId !== null,
+      soleDayLine: ((): string | null => {
+        const sole = validOccurrences.find((day) => day.id === soleLiveDateId);
+        if (sole === undefined) return null;
+        const day = formatOccurrenceChipLabel(
+          sole.startAt,
+          sole.timezone || validatedDayCanonical.timezone,
+        );
+        if (day === null) return null;
+        const dayWithComma = day.replace(/^(\S+) /, "$1, ");
+        const title = validatedDayCanonical.event.name || seed?.title || "";
+        return title.length > 0 ? `${title} · ${dayWithComma}` : dayWithComma;
+      })(),
       pricingMode: validatedDayCanonical.multiDatePricingMode,
         allDaysPass:
           validatedDayCanonical.allDaysPass === true ||
@@ -880,6 +894,7 @@ export default function ConsumerEventDetailScreen({
     isRsvp,
     retryEventDays,
     seed?.timezone,
+    seed?.title,
     selectedEventDateIds,
     soleLiveDateId,
     toggleEventDay,

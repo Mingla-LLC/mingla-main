@@ -722,6 +722,13 @@ const formatRecurrenceSummary = (rule: RecurrenceRule | null): string => {
   return `${rule.preset}`;
 };
 
+/** issue #3281 — Review changes names the date mode as the When step does. */
+const WHEN_MODE_LABELS: Record<string, string> = {
+  single: "One date",
+  multi_date: "Several dates",
+  recurring: "Repeats",
+};
+
 const formatValueForKey = (
   key: keyof EditableLiveEventFields,
   value: unknown,
@@ -735,6 +742,11 @@ const formatValueForKey = (
   // null (both render as "(empty)").
   if (value === undefined) return "(empty)";
   if (value === null) return "(empty)";
+  // issue #3281 — the date mode in the When step's words, never the raw value.
+  if (key === "whenMode" && typeof value === "string") {
+    const label = WHEN_MODE_LABELS[value];
+    if (label !== undefined) return label;
+  }
   if (typeof value === "string") {
     return value.length === 0 ? "(empty)" : truncate(value);
   }
