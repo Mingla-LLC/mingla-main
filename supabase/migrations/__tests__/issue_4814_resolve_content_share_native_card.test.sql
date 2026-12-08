@@ -1,0 +1,123 @@
+\set ON_ERROR_STOP on
+
+-- Issue #4814: a shared place or curated plan opens as the card in the app.
+--
+--   C-01  anon cannot execute resolve_content_share_native_card; authenticated can.
+--   C-02  a signed-in caller with no auth.uid raises authentication_required (42501).
+--   C-03  an active public place link returns its CURRENT version's snapshot
+--         (not an older one), with viewer_is_sharer=false for a stranger.
+--   C-04  the sharer opening their own link gets viewer_is_sharer=true.
+--   C-05  an active curated link resolves.
+--   C-06  a revoked link, an expired link, an event link and a malformed code
+--         return 0 rows.
+--
+-- MINGLA-INVARIANT: I-4814-NATIVE-CARD-READ-ACTIVE-ONLY | issue #4814 | The by-code native card read returns only the current version of an active, public, unexpired place or curated share, and only to signed-in callers.
+--
+-- FAILS-ON-REVERT: the \ir below is the migration itself. Without it C-01
+-- fails (the function does not exist).
+
+\ir ../20290108004814_issue_4814_resolve_content_share_native_card.sql
+
+BEGIN;
+
+INSERT INTO auth.users(id,email) VALUES
+  ('48140000-0000-4000-8000-000000000001','i4814-sharer@example.test'),
+  ('48140000-0000-4000-8000-000000000002','i4814-viewer@example.test')
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.profiles(id,email,first_name,display_name,username,active,has_completed_onboarding)
+VALUES
+  ('48140000-0000-4000-8000-000000000001','i4814-sharer@example.test','Ada','Ada','i4814-sharer',true,true),
+  ('48140000-0000-4000-8000-000000000002','i4814-viewer@example.test','Bo','Bo','i4814-viewer',true,true)
+ON CONFLICT(id) DO NOTHING;
+
+-- Links: place (2 versions), curated, revoked place, expired place, event.
+INSERT INTO public.content_share_links(id,short_code,entity_kind,creator_principal,source_key,source_reference,state,revoked_at,expires_at)
+VALUES
+  ('48140000-0000-4000-8000-0000000000a1','I4814Place000001','place','48140000-0000-4000-8000-000000000001','place:i4814-a','{}'::jsonb,'active',NULL,NULL),
+  ('48140000-0000-4000-8000-0000000000a2','I4814Curated0001','curated','48140000-0000-4000-8000-000000000001','curated:i4814-b','{}'::jsonb,'active',NULL,NULL),
+  ('48140000-0000-4000-8000-0000000000a3','I4814Revoked0001','place','48140000-0000-4000-8000-000000000001','place:i4814-c','{}'::jsonb,'revoked',now(),NULL),
+  ('48140000-0000-4000-8000-0000000000a4','I4814Expired0001','place','48140000-0000-4000-8000-000000000001','place:i4814-d','{}'::jsonb,'active',NULL,now() - interval '1 minute'),
+  ('48140000-0000-4000-8000-0000000000a5','I4814Event000001','event','48140000-0000-4000-8000-000000000001','event:i4814-e','{}'::jsonb,'active',NULL,NULL);
+
+INSERT INTO public.content_share_versions(link_id,version,facts,destination_manifest,version_fingerprint)
+SELECT l.id, v.version,
+  jsonb_build_object('schemaVersion','1','kind',l.entity_kind,'title','Card '||v.version),
+  '{}'::jsonb, repeat(to_hex(v.version),64)
+FROM public.content_share_links l
+CROSS JOIN (VALUES (1),(2)) v(version)
+WHERE l.short_code LIKE 'I4814%' AND (v.version = 1 OR l.short_code = 'I4814Place000001');
+
+INSERT INTO public.content_share_native_snapshots(link_id,version,contract,kind,snapshot,preview,snapshot_fingerprint,snapshot_bytes,preview_bytes)
+SELECT l.id, v.version, 'native_content_card_snapshot_v1', l.entity_kind,
+  jsonb_build_object('kind',l.entity_kind,'title','Card '||v.version),
+  jsonb_build_object('cardType', CASE WHEN l.entity_kind='curated' THEN 'curated' ELSE 'single' END),
+  repeat(to_hex(v.version + 10),64), 40, 20
+FROM public.content_share_versions v
+JOIN public.content_share_links l ON l.id = v.link_id
+WHERE l.short_code LIKE 'I4814%' AND l.entity_kind IN ('place','curated');
+
+UPDATE public.content_share_links SET current_version = CASE WHEN short_code='I4814Place000001' THEN 2 ELSE 1 END
+WHERE short_code LIKE 'I4814%';
+
+DO $test$
+DECLARE
+  v_rows integer;
+  v_version integer;
+  v_title text;
+  v_sharer boolean;
+  v_kind text;
+BEGIN
+  -- C-01 grants.
+  IF has_function_privilege('anon','public.resolve_content_share_native_card(text)','EXECUTE') THEN
+    RAISE EXCEPTION 'C-01 FAIL: anon can execute resolve_content_share_native_card';
+  END IF;
+  IF NOT has_function_privilege('authenticated','public.resolve_content_share_native_card(text)','EXECUTE') THEN
+    RAISE EXCEPTION 'C-01 FAIL: authenticated cannot execute resolve_content_share_native_card';
+  END IF;
+
+  -- C-02 no auth.uid raises 42501.
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  PERFORM set_config('request.jwt.claims','{}',true);
+  BEGIN
+    PERFORM * FROM public.resolve_content_share_native_card('I4814Place000001');
+    RAISE EXCEPTION 'C-02 FAIL: no auth.uid did not raise';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'authentication_required' THEN RAISE EXCEPTION 'C-02 FAIL: wrong error %', SQLERRM; END IF;
+  END;
+
+  -- C-03 stranger gets the current version of a place.
+  PERFORM set_config('request.jwt.claim.sub','48140000-0000-4000-8000-000000000002',true);
+  PERFORM set_config('request.jwt.claims','{"sub":"48140000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814Place000001');
+  SELECT r.version, r.snapshot->>'title', r.viewer_is_sharer, r.kind INTO v_version, v_title, v_sharer, v_kind
+    FROM public.resolve_content_share_native_card('I4814Place000001') r;
+  IF v_rows <> 1 OR v_version <> 2 OR v_title <> 'Card 2' OR v_kind <> 'place' OR v_sharer IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'C-03 FAIL: rows=% version=% title=% kind=% sharer=%', v_rows, v_version, v_title, v_kind, v_sharer;
+  END IF;
+
+  -- C-05 curated resolves.
+  SELECT r.kind INTO v_kind FROM public.resolve_content_share_native_card('I4814Curated0001') r;
+  IF v_kind IS DISTINCT FROM 'curated' THEN RAISE EXCEPTION 'C-05 FAIL: curated kind=%', v_kind; END IF;
+
+  -- C-06 gone, expired, other kinds and malformed codes return nothing.
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814Revoked0001');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-06 FAIL: revoked returned % rows', v_rows; END IF;
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814Expired0001');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-06 FAIL: expired returned % rows', v_rows; END IF;
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814Event000001');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-06 FAIL: event returned % rows', v_rows; END IF;
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('bad code!');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-06 FAIL: malformed code returned % rows', v_rows; END IF;
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card(NULL);
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-06 FAIL: null code returned % rows', v_rows; END IF;
+
+  -- C-04 the sharer sees viewer_is_sharer=true.
+  PERFORM set_config('request.jwt.claim.sub','48140000-0000-4000-8000-000000000001',true);
+  PERFORM set_config('request.jwt.claims','{"sub":"48140000-0000-4000-8000-000000000001","role":"authenticated"}',true);
+  SELECT r.viewer_is_sharer INTO v_sharer FROM public.resolve_content_share_native_card('I4814Place000001') r;
+  IF v_sharer IS DISTINCT FROM true THEN RAISE EXCEPTION 'C-04 FAIL: sharer flag=%', v_sharer; END IF;
+END;
+$test$;
+
+ROLLBACK;
+\echo 'issue_4814_resolve_content_share_native_card: all cases passed'
