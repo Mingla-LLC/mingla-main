@@ -869,7 +869,8 @@ export function phase3dContractDigest(manifest) {
 // #4794 retire team drafts Phase 1: re-sealed after registering 20290104014794 and its two pg17 suites; MANIFEST.json phase3eContractSha256 matches (Seth approved 6 Dec).
 // #4794 drop team drafts Phase 2: re-sealed after registering 20290105004794 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches (Seth approved 6 Dec).
 // #4810 call panel person_id: re-sealed after registering 20290106004810 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "b2fb9727d1aea7ac0da03e0cd0b6ec908b299619786f95864eea422cd9c6351d";
+// #4814 shared card: re-sealed after registering 20290108004814 in the #1857, #1931 and #2117 lanes and its SQL suite and sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "02704cfb635e2e595e30f12814e63b57a598987d22a16d0fd05a8601a8b352bd";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
@@ -1409,8 +1410,10 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
   "app-mobile/package.json": "fb5d61441fc8a5244b0c078f8d36bcd67d71c84261d2b11c33b94ffd22c08886",
   "app-mobile/package-lock.json": "c465d2910b861255de3e5d02ae51edef604070d7a6ab9cf048b47566165dd7c5",
-  "mingla-business/package.json": "aa554dbf74737f13b8b336332e05c5806862b321d49d7ca28d38709ec0ce5300",
-  "mingla-business/package-lock.json": "5569ce4ba7995a18f03f3c7cb4ec0c6f362989de6d6be8ec13092bd2b7b8600c",
+// [TEST-MOD-APPROVED #4814] Re-banked the two mingla-business files only: "qrcode": "^1.5.4" becomes a direct
+// dependency (already in the lockfile at 1.5.4 via react-native-qrcode-svg; one lock line). app-mobile unchanged.
+  "mingla-business/package.json": "411a5479d5a28a93c9943a3621903700b07a59505a611a822b790f84bb577559",
+  "mingla-business/package-lock.json": "9455869b36414b7adb0a41faacc768ee0acfec1031042f4272374168b69604f2",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other
