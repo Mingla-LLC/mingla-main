@@ -13,7 +13,8 @@ const {
   privacyReaderSource,
 } = require("./publicPrivacyRuntime");
 const { SHARED_CARD_PROXY_HEADER } = require("./sharedCardProxyAuth");
-const { contentShareOneLink } = require("./contentShareService");
+const { contentShareOneLink, minglaAppOneLink } = require("./contentShareService");
+const QRCode = require("qrcode");
 const { buildSharePortraitUrl, selectPreviewFacts, statusLabel, weekdayForShareTimezone, openStateForHours } = require("../../packages/sharing");
 
 const CONFIGURED_PUBLIC_ORIGIN = (
@@ -508,11 +509,170 @@ const renderContentShareHtml = (
     pageFamily: "content-share",
     entityId: code,
   });
+  // #4814 — a place or a curated plan gets the clean brand page (the deck
+  // kinds). Every other kind keeps this page and its continuation exactly.
+  if (facts.kind === "place" || facts.kind === "curated") {
+    return renderDeckShareHtml({ contentShare, facts, code, title, alt, imageUrl, posterUrl, status, sharedByName, sharedByAvatar, hours, today, publicDetails, installReferralCode, canonicalUrl, analyticsKind, parityAnalyticsScript, motionScript: script });
+  }
   const continuationScript = businessDestination
     ? `<script>window.location.replace(${JSON.stringify(businessDestination).replace(/</g, "\\u003c")})</script>` : "";
   return pageShell({ title: `${title} on Mingla`, description, canonicalUrl, imageUrl, imageType:"image/jpeg", imageWidth:1080, imageHeight:1350, imageAlt:alt, type: "article", siteName: "Mingla", headerVariant: "mingla", showHeader:false, trustedHeadHtml: continuationScript,
     body: `<style>.page{max-width:1120px;padding:32px}.content-share{display:grid;grid-template-columns:${portrait ? "min(432px,40vw) minmax(0,560px)" : "minmax(0,720px)"};gap:48px;align-items:start}.portrait{position:relative;width:100%;aspect-ratio:4/5;border-radius:32px;overflow:hidden;background:#0C0E12}.portrait-poster,.share-motion,.portrait-identity-overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.share-motion{z-index:1}.portrait-identity-overlay{z-index:2;pointer-events:none}.identity-wordmark{clip-path:inset(0 55% 80% 0)}.identity-bottom{clip-path:inset(48% 0 0 0)}.media-control{position:absolute;z-index:3;top:24px;min-width:44px;height:44px;border:2px solid #FFF7EF;border-radius:22px;background:#0C0E12;color:#FFF7EF;font-size:14px}.play-control{right:24px;width:44px;font-size:18px}.sound-control{right:76px;padding:0 12px}.eyebrow{font-size:14px;text-transform:none;color:#FFF7EF}.status{display:inline-block;margin-left:8px;padding:4px 9px;border-radius:99px;background:#FFF7EF;color:#0C0E12;font-weight:700}.shared-by-card{display:flex;align-items:center;gap:12px;margin:0 0 22px;padding:14px;border:1px solid rgba(255,247,239,.25);border-radius:18px;background:rgba(255,247,239,.08)}.shared-by-avatar{display:grid;place-items:center;width:46px;height:46px;overflow:hidden;border-radius:23px;background:#eb7825;color:white;font-weight:800}.shared-by-avatar img{width:100%;height:100%;object-fit:cover}.shared-by-card strong,.shared-by-card span{display:block}.shared-by-card span{margin-top:3px;color:rgba(255,255,255,.72);font-size:14px}.facts{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}.facts li{padding:7px 10px;border:1px solid rgba(255,255,255,.42);border-radius:99px}.actions,.detail-actions{display:flex;flex-wrap:wrap;gap:12px}.detail-link{display:inline-flex;min-height:44px;align-items:center;color:#FFF7EF}.detail-list li{margin:10px 0}.detail-list li span{display:block;color:rgba(255,255,255,.72)}.secondary{background:transparent;color:#FFF7EF;border:2px solid #FFF7EF}.hours{list-style:none;padding:0}.hours li{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:8px 0}.hours .today{font-weight:800}.hours em{grid-column:2;font-size:14px}.content-share h1{font-size:clamp(36px,6vw,64px);line-height:1}.content-share h2{margin-top:32px}@media(max-width:759px){.page{padding:16px}.content-share{grid-template-columns:1fr;gap:24px}.portrait{max-width:432px;margin:auto}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}</style><section class="content-share">${portrait}<div>${sharedByHtml}<p class="eyebrow">${escapeHtml(({place:"Place",curated:"Curated plan",event:"Event",rsvp_event:"RSVP event",trip:"Trip",experience:"Experience",venue:"Venue",brand:"Brand"})[facts.kind] || "Mingla")}${status ? `<span class="status">● ${escapeHtml(status)}</span>`:""}</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p><ul class="facts">${previewFacts.map((fact)=>`<li>${escapeHtml(fact)}</li>`).join("")}</ul><div class="actions">${action ? `<a class="cta" data-share-destination="${actionCodes[action.label]}" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`:""}<a class="cta secondary" data-share-install href="${escapeHtml(contentShareOneLink(code,installReferralCode))}">Open or get Mingla</a></div>${renderContentShareDetails(contentShare)}${hoursHtml}</div></section>${script}${analyticsScript}${parityAnalyticsScript}${sharePrivacyBar()}` });
 };
+
+// ─── #4814: the place / curated share page in the site's brand ──────────────
+// Paper / Ink / Stone / Orange with Instrument Serif, Geist and Geist Mono,
+// self-hosted on usemingla.com under /brand/share-fonts/ (font-src 'self'). On any
+// other host the fonts fall back to Georgia and system-ui.
+const DECK_SHARE_FONT_FACES = [
+  "@font-face{font-family:'Instrument Serif';src:url('/brand/share-fonts/InstrumentSerif-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}",
+  "@font-face{font-family:'Geist';src:url('/brand/share-fonts/Geist-latin-wght-normal.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}",
+  "@font-face{font-family:'Geist Mono';src:url('/brand/share-fonts/GeistMono-latin-500-normal.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap}",
+].join("");
+
+const DECK_SHARE_CSS = `${DECK_SHARE_FONT_FACES}
+:root{color-scheme:light;--paper:#f5f4f0;--ink:#111110;--stone:#7c7870;--orange:#eb7825;--line:rgba(17,17,16,.12);font-family:'Geist',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+body{background:var(--paper);color:var(--ink)}
+.page.deck-page{max-width:1120px;padding:20px 20px 120px}
+.deck-share{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+.deck-photo{position:relative;width:100%;max-width:432px;aspect-ratio:4/5;margin:0 auto;border-radius:24px;overflow:hidden;background:#e6e3dc}
+.deck-photo img.deck-poster,.deck-photo .share-motion{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.deck-photo .share-motion{z-index:1}
+.media-control{position:absolute;z-index:3;top:16px;min-width:44px;height:44px;border:0;border-radius:22px;background:rgba(17,17,16,.72);color:#fff;font:500 14px/1 'Geist',system-ui,sans-serif}
+.play-control{right:16px;width:44px;font-size:18px}.sound-control{right:68px;padding:0 12px}
+.deck-eyebrow{margin:0;font:500 13px/1.4 'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--stone)}
+.deck-status{display:inline-block;margin-left:8px;padding:3px 8px;border-radius:99px;background:var(--ink);color:var(--paper);letter-spacing:0}
+.deck-share h1{margin:8px 0 0;font:400 clamp(40px,7vw,64px)/1.02 'Instrument Serif',Georgia,'Times New Roman',serif;letter-spacing:0;color:var(--ink)}
+.deck-shared-by{display:flex;align-items:center;gap:10px;margin:14px 0 0;color:var(--stone);font-size:15px;line-height:1.4}
+.deck-avatar{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:14px;overflow:hidden;background:var(--orange);color:#fff;font-weight:600;font-size:13px}
+.deck-avatar img{width:100%;height:100%;object-fit:cover}
+.deck-facts{margin:16px 0 0;font:500 14px/1.5 'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+.deck-description{margin:16px 0 0;max-width:640px;font-size:17px;line-height:1.6;color:var(--ink)}
+.deck-share h2{margin:28px 0 8px;font:500 13px/1.4 'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--stone)}
+.deck-share p{color:var(--ink);font-size:16px;line-height:1.55;margin:0}
+.deck-links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:8px}
+.deck-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.deck-links a.deck-directions{color:var(--orange);font-weight:600}
+.deck-hours-now{margin:0;font-size:16px}
+.deck-hours details{margin-top:4px}
+.deck-hours summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--ink);font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.deck-hours ul{list-style:none;margin:4px 0 0;padding:0}
+.deck-hours li{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:6px 0;border-top:1px solid var(--line);color:var(--ink)}
+.deck-hours li.today{font-weight:700}
+.deck-stops{margin:0;padding-left:20px}.deck-stops li{margin:10px 0}.deck-stops li span{display:block;color:var(--stone)}
+.deck-open-bar{position:fixed;left:0;right:0;bottom:var(--mingla-privacy-strip,28px);z-index:20;box-sizing:border-box;padding:12px 16px;background:rgba(245,244,240,.96);border-top:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.deck-open-button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;max-width:520px;margin:0 auto;border-radius:999px;background:var(--orange);color:var(--ink);text-decoration:none;text-align:center;white-space:nowrap}
+.deck-open-button strong{font-size:17px;line-height:1.2;font-weight:600}
+.deck-open-button span{font-size:12px;line-height:1.3;color:rgba(17,17,16,.78)}
+.deck-qr-panel{display:none}
+@media(min-width:960px){
+.page.deck-page{padding:40px 32px 64px}
+.deck-share{grid-template-columns:min(432px,40vw) minmax(0,560px);gap:56px;align-items:start}
+.deck-share.deck-no-photo{grid-template-columns:minmax(0,640px)}
+.deck-photo{margin:0;position:sticky;top:32px}
+.deck-open-bar{display:none}
+.deck-qr-panel{display:grid;grid-template-columns:192px 1fr;gap:20px;align-items:center;margin-top:36px;padding:20px;border:1px solid var(--line);border-radius:24px;background:#fff}
+.deck-qr-panel svg{display:block;width:192px;height:192px}
+.deck-qr-panel p{color:var(--stone);font-size:15px}
+.deck-qr-panel a{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;padding:0 20px;border-radius:999px;background:var(--orange);color:var(--ink);font-weight:600;text-decoration:none}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}`;
+
+// The QR is drawn on the server as one <path>: no script, no network.
+const deckShareQrSvg = (url) => {
+  const qr = QRCode.create(url, { errorCorrectionLevel: "M" });
+  const size = qr.modules.size;
+  const quiet = 4;
+  let d = "";
+  for (let row = 0; row < size; row += 1) {
+    for (let col = 0; col < size; col += 1) {
+      if (qr.modules.get(row, col)) d += `M${col + quiet} ${row + quiet}h1v1h-1z`;
+    }
+  }
+  const box = size + quiet * 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${box} ${box}" width="192" height="192" shape-rendering="crispEdges" role="img" aria-label="QR code that opens this card in Mingla" data-qr-target="${escapeHtml(url)}"><rect width="${box}" height="${box}" fill="#f5f4f0"/><path fill="#111110" d="${d}"/></svg>`;
+};
+
+const renderDeckShareHtml = ({ contentShare, facts, code, title, alt, imageUrl, posterUrl, status, sharedByName, sharedByAvatar, hours, today, publicDetails, installReferralCode, canonicalUrl, analyticsKind, parityAnalyticsScript, motionScript }) => {
+  const kindLabel = facts.kind === "curated" ? "Curated plan" : "Place";
+  const oneLink = contentShareOneLink(code, installReferralCode);
+  // The open state is said once, on the hours line, when there are hours.
+  const factsForLine = hours.length ? previewFactsWithoutOpenState(facts) : selectPreviewFacts(facts, 8);
+  const factLine = factsForLine.join(" · ");
+  const realDescription = asText(facts.description) || asText(publicDetails.description);
+  const media = contentShare?.media || {};
+  const videoMoving = media.kind === "video" && posterUrl && isAllowedPublicPoster(media.url)
+    ? `<video class="share-motion" muted playsinline loop preload="none" poster="${escapeHtml(posterUrl)}" data-source="${escapeHtml(media.url)}"></video><button class="media-control play-control" type="button" aria-label="Play video">▶</button><button class="media-control sound-control" type="button" aria-label="Unmute video">Muted</button>` : "";
+  const gifMoving = !videoMoving && media.kind === "gif" && posterUrl && isAllowedPublicPoster(media.url)
+    ? `<img class="share-motion gif-motion" alt="" data-source="${escapeHtml(media.url)}" /><button class="media-control play-control" type="button" aria-label="Play animation">▶</button>` : "";
+  const photo = posterUrl
+    ? `<div class="deck-photo"><img class="deck-poster" src="${escapeHtml(posterUrl)}" alt="${escapeHtml(alt)}" />${videoMoving || gifMoving}</div>` : "";
+  const sharedByHtml = sharedByName
+    ? `<p class="deck-shared-by shared-by-card" aria-label="Shared by ${escapeHtml(sharedByName)}"><span class="deck-avatar">${sharedByAvatar ? `<img src="${escapeHtml(sharedByAvatar)}" alt="" referrerpolicy="no-referrer" />` : escapeHtml(sharedByName.slice(0, 1).toUpperCase())}</span><span>Shared by ${escapeHtml(sharedByName)}</span></p>` : "";
+  const addressHtml = facts.kind === "place" ? (() => {
+    const links = [
+      isAbsoluteHttpUrl(publicDetails.directionsUrl) ? `<a class="deck-directions" data-share-destination="directions" href="${escapeHtml(publicDetails.directionsUrl)}" rel="nofollow noopener">Directions</a>` : "",
+      isAbsoluteHttpUrl(publicDetails.website) ? `<a data-share-destination="website" href="${escapeHtml(publicDetails.website)}" rel="nofollow noopener">Website</a>` : "",
+      asText(publicDetails.phone) ? `<a data-share-destination="call" href="tel:${escapeHtml(publicDetails.phone.replace(/[^+0-9]/g, ""))}">Call</a>` : "",
+    ].filter(Boolean).join("");
+    const address = asText(publicDetails.address);
+    if (!address && !links) return "";
+    return `<section aria-labelledby="address-heading"><h2 id="address-heading">Address</h2>${address ? `<p>${escapeHtml(address)}</p>` : ""}${links ? `<div class="deck-links">${links}</div>` : ""}</section>`;
+  })() : "";
+  const todayRow = hours.find((row) => row.day === today);
+  const openState = openStateForHours(facts.hours, facts.timezone);
+  const nowLine = [openState, todayRow ? `today ${todayRow.label}` : ""].filter(Boolean).join(" · ");
+  const hoursHtml = hours.length
+    ? `<section class="deck-hours" aria-labelledby="hours-heading"><h2 id="hours-heading">Hours</h2>${nowLine ? `<p class="deck-hours-now">${escapeHtml(nowLine)}</p>` : ""}<details><summary>All hours</summary><ul>${hours.map((row) => `<li${row.day === today ? ' class="today"' : ""}><span>${escapeHtml(row.day)}</span><span>${escapeHtml(row.label)}${row.special ? ` · ${escapeHtml(row.special)}` : ""}</span></li>`).join("")}</ul></details></section>` : "";
+  const stopsHtml = facts.kind === "curated" && Array.isArray(publicDetails.stops) && publicDetails.stops.length
+    ? `<section aria-labelledby="stops-heading"><h2 id="stops-heading">Stops</h2><ol class="deck-stops">${publicDetails.stops.map((stop) => `<li><strong>${escapeHtml(stop?.title)}</strong>${asText(stop?.category || stop?.area) ? `<span>${escapeHtml(stop.category || stop.area)}</span>` : ""}</li>`).join("")}</ol></section>` : "";
+  const qrPanel = `<aside class="deck-qr-panel" aria-label="Open on your phone">${deckShareQrSvg(oneLink)}<div><p>Scan to open this card on your phone</p><a data-share-install href="${escapeHtml(oneLink)}">Open in Mingla</a></div></aside>`;
+  const openBar = `<div class="deck-open-bar"><a class="deck-open-button" data-share-install href="${escapeHtml(oneLink)}"><strong>Open in Mingla</strong><span>Opens this card · free on iPhone and Android</span></a></div>`;
+  const analyticsScript = `<script>(()=>{${privacyReaderSource()}const record=(event,action)=>{try{if(__minglaPrivacy()?.analytics===false)return;const payload={event,code:${JSON.stringify(code)},version:${Number(contentShare.version)},kind:${JSON.stringify(analyticsKind)}};if(action)payload.action=action;navigator.sendBeacon('/api/content-share-analytics',JSON.stringify(payload))}catch{}};record('share_public_page_viewed');${sharedByHtml ? "record('shared_by_card_viewed');" : ""}document.querySelectorAll('[data-share-install]').forEach((node)=>node.addEventListener('click',()=>record('share_install_cta_opened')));document.querySelectorAll('[data-share-destination]').forEach((node)=>node.addEventListener('click',()=>record('share_destination_action',node.dataset.shareDestination)))})()</script>`;
+  const description = realDescription || factsForLine.join(" · ") || `Open ${title} on Mingla.`;
+  return pageShell({ title: `${title} on Mingla`, description, canonicalUrl, imageUrl, imageType: "image/jpeg", imageWidth: 1080, imageHeight: 1350, imageAlt: alt, type: "article", siteName: "Mingla", headerVariant: "mingla", showHeader: false,
+    body: `<style>${DECK_SHARE_CSS}</style><script>document.querySelector('main.page')?.classList.add('deck-page')</script><article class="deck-share${photo ? "" : " deck-no-photo"}">${photo}<div class="deck-content"><p class="deck-eyebrow">${escapeHtml(kindLabel)}${status ? `<span class="deck-status">${escapeHtml(status)}</span>` : ""}</p><h1>${escapeHtml(title)}</h1>${sharedByHtml}${factLine ? `<p class="deck-facts">${escapeHtml(factLine)}</p>` : ""}${realDescription ? `<p class="deck-description">${escapeHtml(realDescription)}</p>` : ""}${addressHtml}${hoursHtml}${stopsHtml}${qrPanel}</div></article>${openBar}${motionScript}${analyticsScript}${parityAnalyticsScript}${sharePrivacyBar()}` });
+};
+
+const previewFactsWithoutOpenState = (facts) => {
+  const { openState: _openState, ...rest } = facts;
+  return selectPreviewFacts(rest, 8);
+};
+
+// #4814 — the card-gone and can't-load pages, in the same brand look.
+const DECK_STATE_CSS = `${DECK_SHARE_FONT_FACES}
+:root{color-scheme:light;font-family:'Geist',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+body{background:#f5f4f0;color:#111110}
+.deck-state{max-width:560px;margin:12vh auto 0;padding:0 4px;text-align:left}
+.deck-state h1{margin:0;font:400 clamp(36px,7vw,56px)/1.05 'Instrument Serif',Georgia,'Times New Roman',serif;letter-spacing:0;color:#111110}
+.deck-state p{margin:16px 0 0;font-size:17px;line-height:1.6;color:#7c7870}
+.deck-state a{display:inline-flex;align-items:center;justify-content:center;min-height:52px;margin-top:28px;padding:0 28px;border-radius:999px;background:#eb7825;color:#111110;font-weight:600;font-size:17px;text-decoration:none}`;
+
+const renderDeckStateHtml = ({ title, body, actionLabel, actionHref }) =>
+  pageShell({
+    title: `${title} · Mingla`,
+    description: body,
+    canonicalUrl: EXPLORER_PUBLIC_ORIGIN,
+    imageUrl: "",
+    type: "website",
+    showHeader: false,
+    trustedHeadHtml: '<meta name="robots" content="noindex" />',
+    body: `<style>${DECK_STATE_CSS}</style><section class="deck-state"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p><a href="${escapeHtml(actionHref)}">${escapeHtml(actionLabel)}</a></section>${sharePrivacyBar()}`,
+  });
+
+const renderContentShareGoneHtml = () => renderDeckStateHtml({
+  title: "This card is no longer on Mingla",
+  body: "Ask the person who sent it for a new link.",
+  actionLabel: "Open Mingla",
+  actionHref: minglaAppOneLink(),
+});
+
+const renderContentShareUnavailableHtml = (code) => renderDeckStateHtml({
+  title: "This card can't load right now",
+  body: "Check your connection, then try again.",
+  actionLabel: "Try again",
+  actionHref: `/s/${encodeURIComponent(asText(code))}`,
+});
 
 const directEventBundleToPreviewRow = (payload) => {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return null;
@@ -1664,6 +1824,8 @@ module.exports = {
   renderSharedCardHtml,
   normalizeLegacyHours,
   renderContentShareHtml,
+  renderContentShareGoneHtml,
+  renderContentShareUnavailableHtml,
   renderNotFoundHtml,
   renderOgPng,
   sendHtml,
