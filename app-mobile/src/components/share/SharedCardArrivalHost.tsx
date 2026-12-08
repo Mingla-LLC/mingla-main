@@ -174,6 +174,7 @@ export default function SharedCardArrivalHost({ userId, accountPreferences, onSh
       currentMode="solo"
       accountPreferences={accountPreferences}
       sharedFrom={loaded.sharedFrom}
+      sharedArrival
     />
   );
 }

@@ -552,6 +552,7 @@ export default function ExpandedCardModal({
   canAccessCurated = true,
   reservationPass,
   sharedFrom = null,
+  sharedArrival = false,
 }: ExpandedCardModalProps) {
   const { beginExpandedPresentation } = useUnifiedShare();
   // ORCH-0828: project the union back to the legacy `card` / `businessEvent`
@@ -2182,7 +2183,8 @@ export default function ExpandedCardModal({
         scrollMode="scroll"
         // #4814 (RC-5) — the root ToastContainer sits under this sheet's RN
         // Modal window, so a shared-card sheet mounts its own in-window one.
-        overlay={sharedFrom ? <ToastContainer /> : undefined}
+        // Keyed on the arrival, never on the name (P1-1: the name is off by default).
+        overlay={sharedArrival || sharedFrom ? <ToastContainer /> : undefined}
         accessibilityLabel={card.title}
         scrollProps={{
           ref: scrollRef,

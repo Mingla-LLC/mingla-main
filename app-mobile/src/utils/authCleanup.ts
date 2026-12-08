@@ -15,6 +15,7 @@ import { SEEN_MATCHES_KEY_PREFIX } from "../hooks/useSeenSessionMatches";
 import { TEAM_BRAND_CACHE_PREFIX } from "../components/connections/teamBrandCache";
 import { clearDeckVenueHandoff } from "../components/venuePage/deckVenueHandoff";
 import { forgetCheckoutForm } from "../components/forms/checkoutFormRefusal";
+import { clearSharedCardArrival } from "../store/sharedCardArrivalStore";
 
 type CleanupOptions = {
   reason: string;
@@ -54,6 +55,9 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
   // #4541: typed checkout answers and refusals (memory only) belong to this
   // user; the AsyncStorage form drafts go with the `mingla_` sweep below.
   forgetCheckoutForm();
+  // #4814: a shared card waiting to open belongs to this user. The saved
+  // `mingla_deferred_deeplink` goes with the `mingla_` sweep below.
+  clearSharedCardArrival();
 
   queryClient.cancelQueries({
     predicate: (query) => shouldRemoveForAuthChange(query.queryKey, currentUserId),

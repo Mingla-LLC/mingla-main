@@ -135,6 +135,8 @@ describe("#4814 SharedCardArrivalHost", () => {
     await wait(450);
     expect(mockToast.info).toHaveBeenCalledWith("Here is the card you were sent");
     expect(mockModalProps[mockModalProps.length - 1].sharedFrom).toBeNull();
+    // Rework P1-1: the in-window toast layer is asked for even with no name.
+    expect(mockModalProps[mockModalProps.length - 1].sharedArrival).toBe(true);
   });
 
   it("the sharer opening their own link sees no From row", async () => {
@@ -142,6 +144,7 @@ describe("#4814 SharedCardArrivalHost", () => {
     const root = await mount();
     await arrive("direct");
     expect(mockModalProps[mockModalProps.length - 1].sharedFrom).toBeNull();
+    expect(mockModalProps[mockModalProps.length - 1].sharedArrival).toBe(true);
     expect(text(root)).not.toContain("From Ada");
   });
 

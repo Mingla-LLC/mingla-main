@@ -360,6 +360,12 @@ export interface ExpandedCardModalProps {
    * (every other mount): the sheet renders exactly as before.
    */
   sharedFrom?: SharedFrom | null;
+  /**
+   * #4814 rework (P1-1) — the card arrived from a share link. Mounts the
+   * in-window toast container whether or not the sender's name is shown
+   * (the name is off by default), so the arrival toast is drawn over the card.
+   */
+  sharedArrival?: boolean;
 }
 
 /** #4814 — who shared the card, as shown on the "From" row. */

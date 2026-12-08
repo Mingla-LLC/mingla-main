@@ -21,7 +21,7 @@ describe("#4814 From row on ExpandedCardModal", () => {
   it("the prop is optional and typed { firstName, avatarUrl }", () => {
     expect(types).toMatch(/sharedFrom\?: SharedFrom \| null;/);
     expect(types).toMatch(/export interface SharedFrom \{\s*firstName: string;\s*avatarUrl: string \| null;\s*\}/);
-    expect(src).toMatch(/reservationPass,\s*sharedFrom = null,\s*\}: ExpandedCardModalProps\)/);
+    expect(src).toMatch(/reservationPass,\s*sharedFrom = null,/);
   });
 
   it("renders the row first in the sheet body, only when sharedFrom is set", () => {
@@ -42,8 +42,12 @@ describe("#4814 From row on ExpandedCardModal", () => {
     expect(src).toMatch(/initialAvatar: \{ backgroundColor: dsColors\.primary\[500\]/);
   });
 
-  it("mounts an in-window ToastContainer only for a shared card", () => {
-    expect(src).toContain("overlay={sharedFrom ? <ToastContainer /> : undefined}");
+  it("mounts an in-window ToastContainer for any shared-link arrival, name or not", () => {
+    // Rework P1-1: the sender's name is off by default, so the toast layer
+    // must not depend on it.
+    expect(src).toContain("overlay={sharedArrival || sharedFrom ? <ToastContainer /> : undefined}");
+    expect(src).toMatch(/sharedFrom = null,\s*sharedArrival = false,\s*\}: ExpandedCardModalProps\)/);
+    expect(types).toMatch(/sharedArrival\?: boolean;/);
     expect(src.match(/<ToastContainer \/>/g)).toHaveLength(1);
   });
 });

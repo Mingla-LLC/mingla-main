@@ -37,3 +37,14 @@ Deno.test("#4814 a saved https /s/ link replays through openRouterPath", () => {
   });
   assertEquals(pushed, [`/s/${CODE}`]);
 });
+
+// Rework P3-2: a share link that arrives while signed out (any scheme, even one
+// expo-router does not serve) is saved as `/s/<code>?resume=1` so it reopens
+// with the arrival toast. FAILS-ON-REVERT: make deferredLinkRecord return
+// `{ url, ts }` for every link and this case fails.
+import { deferredLinkRecord } from "../deepLinkService.ts";
+Deno.test("#4814 a signed-out share link is saved to resume with the toast", () => {
+  assertEquals(deferredLinkRecord(`com.mingla.app.v2://s/${CODE}`, 5), { url: `/s/${CODE}?resume=1`, ts: 5, router: true });
+  assertEquals(deferredLinkRecord(`https://usemingla.com/s/${CODE}`, 5), { url: `/s/${CODE}?resume=1`, ts: 5, router: true });
+  assertEquals(deferredLinkRecord("mingla://home", 5), { url: "mingla://home", ts: 5 });
+});

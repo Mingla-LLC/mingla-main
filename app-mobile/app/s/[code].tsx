@@ -31,16 +31,19 @@ import { resolveExplorerContentShareDestination } from '../../src/services/publi
 import { useOpenInMingla } from '../../src/components/InAppBrowserProvider';
 import { supabase } from '../../src/services/supabase';
 import { openSharedCardArrival } from '../../src/store/sharedCardArrivalStore';
+import { useAppStore } from '../../src/store/appStore';
+import { readMyProfile } from '../../src/services/profileAccessService';
 
 // MINGLA-INVARIANT: I-4814-DECK-KINDS-OPEN-IN-DECK | issue #4814 | A place or curated content share never renders the standalone /s/ screen while signed in; it opens as the expanded card on the deck (signed out, it is saved and resumes after sign-in and onboarding).
 export const DEFERRED_DEEPLINK_KEY = 'mingla_deferred_deeplink';
 
 /**
- * #4814 — a place or curated share opens on the deck. Signed in, hand the
- * arrival to the shell; signed out, save `/s/<code>?resume=1` so it resumes
- * after sign-in and onboarding. Either way leave this route for `/`.
- * Auth is settled with getSession(): the zustand user can still be null on a
- * cold start.
+ * #4814 — a place or curated share opens on the deck. Signed in and onboarded,
+ * hand the arrival to the shell. Signed out, or signed in but not yet through
+ * onboarding (rework P2-2), save `/s/<code>?resume=1` so it survives a restart
+ * and opens with the arrival toast once onboarding is done. Either way leave
+ * this route for `/`. Auth is settled with getSession(): the zustand user can
+ * still be null on a cold start.
  */
 export async function handOffDeckShare(
   share: ContentShareRead,
@@ -49,7 +52,8 @@ export async function handOffDeckShare(
 ): Promise<void> {
   const kind = share.facts.kind === 'curated' ? 'curated' : 'place';
   const { data } = await supabase.auth.getSession();
-  if (!data.session?.user?.id) {
+  const userId = data.session?.user?.id ?? null;
+  if (userId === null || !(await hasCompletedOnboarding(userId))) {
     await AsyncStorage.setItem(DEFERRED_DEEPLINK_KEY, JSON.stringify({
       url: `/s/${share.shortCode}?resume=1`,
       ts: Date.now(),
@@ -65,6 +69,24 @@ export async function handOffDeckShare(
     arrival: resume ? 'resume' : 'direct',
   });
   leave();
+}
+
+/**
+ * #4814 rework (P2-2): the loaded profile when it belongs to this user,
+ * otherwise one read of it. A failed read counts as "not yet": the link is
+ * saved and replays once the shell's own gate says the person is in.
+ */
+async function hasCompletedOnboarding(userId: string): Promise<boolean> {
+  const loaded = useAppStore.getState().profile;
+  if (loaded && loaded.id === userId) return loaded.has_completed_onboarding === true;
+  try {
+    const { data, error } = await readMyProfile().maybeSingle<{ has_completed_onboarding?: boolean | null }>();
+    if (error) throw error;
+    return data?.has_completed_onboarding === true;
+  } catch (error) {
+    console.warn('[ContentShareRoute] could not read onboarding state; saving the link', error);
+    return false;
+  }
 }
 
 type RouteFailure = 'not_found' | 'gone' | 'temporarily_unavailable';

@@ -776,6 +776,20 @@ export function registerShellDestinationSink(
  * `routerOpened` is true only for an OS link that expo-router serves; pushes
  * and other callers (notifications, OneLink) still open the route.
  */
+/**
+ * #4814 rework (P3-2) — the record saved for a link that arrives while signed
+ * out. A content share (`/s/<code>`, from any scheme) is saved as its router
+ * path with `resume=1`, so it reopens with the arrival toast after sign-in and
+ * onboarding. Every other link keeps the old `{url, ts}` shape.
+ */
+export function deferredLinkRecord(url: string, ts: number): { url: string; ts: number; router?: true } {
+  const dest = parseDeepLink(url);
+  if (dest !== null && dest.kind === 'route' && /^\/s\/[0-9A-Za-z]{16}$/.test(dest.path)) {
+    return { url: `${dest.path}?resume=1`, ts, router: true };
+  }
+  return { url, ts };
+}
+
 export function shellSkipsRouterLink(dest: Destination | null, routerOpened: boolean): boolean {
   return routerOpened && dest !== null && dest.kind === 'route';
 }

@@ -29,6 +29,8 @@ let mockParams: Record<string, string> = { code: CODE };
 let mockSession: { user: { id: string } } | null = { user: { id: "viewer-1" } };
 const mockStorage: Record<string, string> = {};
 let mockRead: () => Promise<unknown> = async () => ({});
+let mockProfile: { id: string; has_completed_onboarding: boolean } | null = { id: "viewer-1", has_completed_onboarding: true };
+let mockRemoteOnboarded = true;
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
@@ -56,6 +58,10 @@ jest.mock("../../src/services/contentShareService", () => {
 });
 jest.mock("../../src/services/supabase", () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: mockSession } }) } },
+}));
+jest.mock("../../src/store/appStore", () => ({ useAppStore: { getState: () => ({ profile: mockProfile }) } }));
+jest.mock("../../src/services/profileAccessService", () => ({
+  readMyProfile: () => ({ maybeSingle: async () => ({ data: { has_completed_onboarding: mockRemoteOnboarded }, error: null }) }),
 }));
 jest.mock("../../src/services/mixpanelService", () => ({ mixpanelService: { track: jest.fn() } }));
 jest.mock("../../src/services/appsFlyerService", () => ({ logAppsFlyerEvent: jest.fn() }));
@@ -98,6 +104,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { code: CODE };
   mockSession = { user: { id: "viewer-1" } };
+  mockProfile = { id: "viewer-1", has_completed_onboarding: true };
+  mockRemoteOnboarded = true;
   for (const k of Object.keys(mockStorage)) delete mockStorage[k];
   useSharedCardArrivalStore.getState().clear();
 });
@@ -143,6 +151,29 @@ describe("#4814 /s/<code> route", () => {
     expect(useSharedCardArrivalStore.getState().pending).toBeNull();
     expect(mockRouter.replace).toHaveBeenCalledWith("/");
     expect(allText(root)).not.toContain("Lantern Room");
+  });
+
+  it("signed in but still onboarding: saves the link (survives a restart) instead of opening", async () => {
+    mockProfile = { id: "viewer-1", has_completed_onboarding: false };
+    mockRead = async () => share("place");
+    await mount();
+    expect(JSON.parse(mockStorage.mingla_deferred_deeplink)).toEqual({ url: `/s/${CODE}?resume=1`, ts: expect.any(Number), router: true });
+    expect(useSharedCardArrivalStore.getState().pending).toBeNull();
+    expect(mockRouter.replace).toHaveBeenCalledWith("/");
+  });
+
+  it("cold start with no profile loaded yet: one read decides", async () => {
+    mockProfile = null;
+    mockRemoteOnboarded = false;
+    mockRead = async () => share("place");
+    await mount();
+    expect(mockStorage.mingla_deferred_deeplink).toBeDefined();
+    expect(useSharedCardArrivalStore.getState().pending).toBeNull();
+    for (const k of Object.keys(mockStorage)) delete mockStorage[k];
+    mockRemoteOnboarded = true;
+    await mount();
+    expect(useSharedCardArrivalStore.getState().pending?.arrival).toBe("direct");
+    expect(mockStorage.mingla_deferred_deeplink).toBeUndefined();
   });
 
   it("an event still replaces to its own page", async () => {

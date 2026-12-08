@@ -168,7 +168,7 @@ import { ClaimLinkLandedSheet } from "../src/components/purchases/ClaimLinkLande
 import { useClaimRecheck } from "../src/hooks/useClaimRecheck";
 import type { OnboardingMode } from "../src/hooks/ticketFirstLogic";
 import * as friendsService from "../src/services/friendsService";
-import { parseDeepLink, executeDeepLink, typeFallbackDestination, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, type NavigationHandlers } from "../src/services/deepLinkService";
+import { parseDeepLink, executeDeepLink, typeFallbackDestination, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, deferredLinkRecord, type NavigationHandlers } from "../src/services/deepLinkService";
 import { redirectSystemPath } from "./+native-intent";
 
 // #4508 — true when expo-router itself opens this OS link (a served route).
@@ -2667,7 +2667,8 @@ function AppContent() {
     if (!isOAuthCallback && !user) {
       try {
         // Store the link with a timestamp so we can discard stale links (>24h)
-        const deferred = JSON.stringify({ url, ts: Date.now() });
+        // #4814: a content share is saved as `/s/<code>?resume=1` (router).
+        const deferred = JSON.stringify(deferredLinkRecord(url, Date.now()));
         await AsyncStorage.setItem('mingla_deferred_deeplink', deferred);
         console.log('[DEEPLINK] Deferred (unauthenticated):', url);
       } catch (err) {

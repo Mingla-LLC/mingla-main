@@ -114,6 +114,8 @@ module.exports = {
     "**/__tests__/issue_4814_content_share_route.test.tsx",
     "**/__tests__/issue_4814_shared_card_arrival_host.test.tsx",
     "**/__tests__/issue_4814_expanded_card_from_row.test.tsx",
+    // issue #4814 rework — sign-out clears the pending shared card.
+    "**/__tests__/issue_4814_logout_clears_shared_card.test.ts",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.
