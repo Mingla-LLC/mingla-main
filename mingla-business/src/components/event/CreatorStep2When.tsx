@@ -79,6 +79,7 @@ import {
   type RecurrenceDayField,
 } from "../../utils/recurrenceRule";
 import {
+  commaAfterWeekday,
   formatLongDate,
   formatShortDate,
   formatSingleDateLine,
@@ -213,7 +214,7 @@ export const timezoneDisplayName = timezoneCityName;
  * "Make this a one-day event?" sheet and its toast name it.
  */
 export const oneDayLabel = (isoDate: string): string =>
-  formatShortDate(isoDate).replace(/^(\S+) /, "$1, ");
+  commaAfterWeekday(formatShortDate(isoDate));
 
 export const CreatorStep2When: React.FC<StepBodyProps> = ({
   showMultiDatePricingMode = false,
