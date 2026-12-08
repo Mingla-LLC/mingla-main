@@ -158,6 +158,15 @@ const MOUNTS = [
       "(planTarget in CollabSessionChatBanners.tsx → expansionTargetFromSavedPayload, " +
       "pinned by orch-1054 C2); it never builds card data itself.",
   },
+  // [TEST-MOD-APPROVED #4814] a shared place or curated link opens as the card
+  // on the deck; same producer as the chat mount above.
+  {
+    file: "app-mobile/src/components/share/SharedCardArrivalHost.tsx",
+    poolCards: true,
+    note:
+      "A place or curated card opened from a /s/<code> share link: the stored " +
+      "snapshot the sender shared (via cardPayloadToExpandedCardData, as in chat).",
+  },
   {
     file: "app-mobile/src/components/profile/ViewFriendProfileScreen.tsx",
     poolCards: true,

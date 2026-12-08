@@ -10,7 +10,7 @@
 --   C-05  an active curated link resolves.
 --   C-06  a revoked link, an expired link, an event link and a malformed code
 --         return 0 rows.
---   C-07..C-10 (tester adversarial, appended below): deleted links, no
+--   C-07..C-10 (second block below): deleted links, no
 --         fallback to an older snapshot, anon refused at call time, PUBLIC
 --         holds no EXECUTE, SECURITY DEFINER with a pinned search_path, and
 --         viewer_is_sharer never NULL.
