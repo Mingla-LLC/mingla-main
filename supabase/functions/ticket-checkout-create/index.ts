@@ -187,6 +187,8 @@ import {
   hostedLineDescription,
   paystackAddOnCustomFields,
 } from "./addOnLineDescriptions.ts";
+// issue #4557 — the hosted line names the ticket and the event.
+import { eventTitleFromRow, hostedLineItemName } from "./hostedLineItemName.ts";
 // Issue #4271 — door pay code: the guest pays a host-made code on their phone.
 import {
   doorChargeMatchesCode,
@@ -1516,7 +1518,7 @@ export const createTicketCheckoutCreateHandler = (
     }
     const { data: referralEventRow, error: referralEventError } = await supabase
       .from("events")
-      .select("brand_id")
+      .select("brand_id, title")
       .eq("id", eventId)
       .maybeSingle();
     if (referralEventError !== null) {
@@ -1529,6 +1531,9 @@ export const createTicketCheckoutCreateHandler = (
     const eventBrandId = typeof referralEventRow?.brand_id === "string"
       ? referralEventRow.brand_id
       : null;
+    // issue #4557 — the event's title, read once here for the hosted payment
+    // line and the buyer's purchase push. No session RPC returns it.
+    const eventTitle = eventTitleFromRow(referralEventRow);
 
     // ═══════════════════════════════════════════════════════════════════════
     // issue #3313 — A LONE eventDateId ON AN EVENT BECOMES THE DAY SET.
@@ -3955,9 +3960,7 @@ export const createTicketCheckoutCreateHandler = (
           orderId,
           eventId,
           brandId: typeof session.brandId === "string" ? session.brandId : null,
-          eventTitle: typeof session.eventTitle === "string"
-            ? session.eventTitle
-            : "",
+          eventTitle,
         }).catch((pushErr) => {
           console.warn(
             "[ticket-checkout-create] buyer confirmation push failed (non-fatal)",
@@ -4833,10 +4836,14 @@ export const createTicketCheckoutCreateHandler = (
         cancelUrl =
           `mingla-business://checkout/return?cs={CHECKOUT_SESSION_ID}&eventId=${eventId}&status=cancel`;
       }
-      const eventName =
-        typeof session.eventName === "string" && session.eventName.length > 0
-          ? session.eventName
-          : "Tickets";
+      // issue #4557 — "<ticket type> — <event title>", or "<n> tickets — …"
+      // across several types (was "Tickets — Tickets": no RPC returns a name).
+      // Over several dates a line's quantity is units, so no count is shown.
+      const hostedLineName = hostedLineItemName(
+        eventTitle,
+        Array.isArray(session.lineItems) ? session.lineItems : session.items,
+        orderedEventDateIds.length,
+      );
 
       // Issue #3872 (F2/F3) — the hosted branch used to return before any
       // breakdown was written, and the session kept total_cents = base while the
@@ -4987,7 +4994,7 @@ export const createTicketCheckoutCreateHandler = (
                       ? { tax_behavior: "inclusive" as const }
                       : {}),
                     product_data: {
-                      name: `Tickets — ${eventName}`,
+                      name: hostedLineName,
                       // issue #3281 — the discount note, then one
                       // "Add-on: {name} × {qty}" per add-on; omitted when
                       // there is neither (byte-identical to before).

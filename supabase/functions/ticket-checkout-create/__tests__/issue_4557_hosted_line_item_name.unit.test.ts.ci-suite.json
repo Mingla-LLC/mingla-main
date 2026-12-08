@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/ticket-checkout-create/__tests__/issue_4557_hosted_line_item_name.unit.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4557-hosted-line-item-name-unit",
+  "profile": "deno-2-unit",
+  "permissions": [
+    "read"
+  ]
+}
