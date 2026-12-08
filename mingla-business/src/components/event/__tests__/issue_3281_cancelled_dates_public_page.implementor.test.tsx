@@ -376,16 +376,14 @@ describe("issue #3281 — the public page with a cancelled date", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  test("(c) two dates, one cancelled: the other must be chosen and its id reaches checkout", async () => {
+  // [TEST-MOD-APPROVED #3281] (one-day-left events, Seth's design contract of
+  // 8 Dec 2026): a per-day event with exactly ONE live date sells that date
+  // like a one-day event — it is chosen for the guest and there is no day
+  // box. This case used to require picking the one remaining date. The
+  // cancelled date still never reaches checkout.
+  test("(c) two dates, one cancelled: the other is chosen for the guest and its id reaches checkout", async () => {
     const tree = await mount([occ(DAY_A, 21, true), occ(DAY_B, 22)]);
-    expect(has(tree, "issue-2135-day-chooser")).toBe(true);
-    await act(async () => press(tree, "issue-2135-proceed"));
-    expect(router.push).not.toHaveBeenCalled();
-    // The cancelled row is inert.
-    await act(async () => press(tree, `issue-2135-day-row-${DAY_A}`));
-    await act(async () => press(tree, "issue-2135-proceed"));
-    expect(router.push).not.toHaveBeenCalled();
-    await act(async () => press(tree, `issue-2135-day-row-${DAY_B}`));
+    expect(has(tree, "issue-2135-day-chooser")).toBe(false);
     await act(async () => press(tree, "issue-2135-proceed"));
     expect(router.push).toHaveBeenCalledTimes(1);
     expect(String(router.push.mock.calls[0][0])).toBe(
@@ -403,10 +401,11 @@ describe("issue #3281 — the public page with a cancelled date", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  // [TEST-MOD-APPROVED #3281] one-day-left events: one live date, no day box.
   test("(d) one date still on: tickets stay on sale", async () => {
     const tree = await mount([occ(DAY_A, 21, true), occ(DAY_B, 22)]);
     expect(bannerText(tree)).not.toContain("Sold out");
-    expect(has(tree, "issue-2135-day-chooser")).toBe(true);
+    expect(has(tree, "issue-2135-day-chooser")).toBe(false);
   });
 
   test("(e) the page's own toggle handler refuses a cancelled date, even if the picker lets the tap through", async () => {

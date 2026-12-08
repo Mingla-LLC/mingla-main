@@ -80,6 +80,7 @@ import {
 } from "../../utils/recurrenceRule";
 import {
   formatLongDate,
+  formatShortDate,
   formatSingleDateLine,
 } from "../../utils/eventDateDisplay";
 // ORCH-0877 — smart-infer helper for cross-midnight-aware draft commits +
@@ -207,6 +208,13 @@ const blankOverrides: MultiDateOverrides = {
  */
 export const timezoneDisplayName = timezoneCityName;
 
+/**
+ * issue #3281 (one-day-left events) — "Sun, 20 Dec", the day as the
+ * "Make this a one-day event?" sheet and its toast name it.
+ */
+export const oneDayLabel = (isoDate: string): string =>
+  formatShortDate(isoDate).replace(/^(\S+) /, "$1, ");
+
 export const CreatorStep2When: React.FC<StepBodyProps> = ({
   showMultiDatePricingMode = false,
   multiDatePricingModeLocked = false,
@@ -214,6 +222,7 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
   updateDraft,
   errors,
   showErrors,
+  onShowToast,
   // META-ORCH-1059 — experience wizard opts in to the open-ended "Never ends"
   // recurrence option; events leave it false (bounded end required).
   allowNeverEnds = false,
@@ -555,7 +564,9 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
   // preservation logic lives only here.
 
   const applyModeSwitch = useCallback(
-    (from: WhenMode, to: WhenMode): void => {
+    // issue #3281 — `keep` is the date a multi-date event keeps when it
+    // becomes single (removing the second-to-last date); default date 1.
+    (from: WhenMode, to: WhenMode, keep?: MultiDateEntry): void => {
       if (from === to) return;
 
       const patch: Partial<DraftEvent> = { whenMode: to };
@@ -605,7 +616,7 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
         }
         patch.recurrenceRule = null;
       } else if (from === "multi_date" && to === "single") {
-        const first = draft.multiDates?.[0];
+        const first = keep ?? draft.multiDates?.[0];
         if (first !== undefined) {
           patch.date = first.date;
           patch.doorsOpen = first.startTime;
@@ -827,6 +838,35 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
     draft.multiDates,
     updateDraft,
   ]);
+
+  // issue #3281 (one-day-left events) — removing one of the last two dates
+  // asks "Make this a one-day event?" instead of refusing.
+  const [oneDayPrompt, setOneDayPrompt] = useState<{
+    removed: MultiDateEntry;
+    keep: MultiDateEntry;
+  } | null>(null);
+
+  const requestDeleteMultiDate = useCallback(
+    (entryId: string): void => {
+      const existing = draft.multiDates ?? [];
+      const removed = existing.find((e) => e.id === entryId);
+      const keep = existing.find((e) => e.id !== entryId);
+      if (existing.length === 2 && removed !== undefined && keep !== undefined) {
+        setOneDayPrompt({ removed, keep });
+        return;
+      }
+      setPendingDeleteEntryId(entryId);
+    },
+    [draft.multiDates],
+  );
+
+  const handleKeepOneDay = useCallback((): void => {
+    if (oneDayPrompt === null) return;
+    const { keep } = oneDayPrompt;
+    applyModeSwitch("multi_date", "single", keep);
+    setOneDayPrompt(null);
+    onShowToast(`Now a one-day ${noun} on ${oneDayLabel(keep.date)}. Save to publish.`);
+  }, [applyModeSwitch, noun, onShowToast, oneDayPrompt]);
 
   const handleDeleteMultiDate = useCallback(
     (entryId: string): void => {
@@ -1239,7 +1279,7 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
                       <Icon name="edit" size={16} color={color.text3} />
                     </Pressable>
                     <Pressable
-                      onPress={() => setPendingDeleteEntryId(entry.id)}
+                      onPress={() => requestDeleteMultiDate(entry.id)}
                       accessibilityRole="button"
                       accessibilityLabel={`Delete date ${idx + 1}`}
                       hitSlop={8}
@@ -1866,6 +1906,40 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
         destructive
       />
 
+      {/* issue #3281 — removing one of the last two dates */}
+      <Sheet
+        visible={oneDayPrompt !== null}
+        onClose={() => setOneDayPrompt(null)}
+        snapPoint="half"
+      >
+        {oneDayPrompt !== null ? (
+          <View style={styles.sheetContent} testID="issue-3281-one-day-sheet">
+            <Text style={styles.sheetTitle}>{`Make this a one-day ${noun}?`}</Text>
+            <Text style={styles.oneDayBody}>
+              {`Removing ${oneDayLabel(oneDayPrompt.removed.date)} leaves only ${oneDayLabel(oneDayPrompt.keep.date)}. Every ticket keeps only ${oneDayLabel(oneDayPrompt.keep.date)}. Anyone who already has a ticket gets the usual date-change notice.`}
+            </Text>
+            <View style={styles.oneDayActions}>
+              <Button
+                label={`Keep ${oneDayLabel(oneDayPrompt.keep.date)} only`}
+                variant="primary"
+                size="md"
+                onPress={handleKeepOneDay}
+                fullWidth
+                testID="issue-3281-keep-one-day"
+              />
+              <Button
+                label="Cancel"
+                variant="ghost"
+                size="md"
+                onPress={() => setOneDayPrompt(null)}
+                fullWidth
+                testID="issue-3281-keep-one-day-cancel"
+              />
+            </View>
+          </View>
+        ) : null}
+      </Sheet>
+
       {/* Multi-date row delete ConfirmDialog */}
       <ConfirmDialog
         visible={pendingDeleteEntryId !== null}
@@ -2169,6 +2243,16 @@ const styles = StyleSheet.create({
     letterSpacing: type.h1.letterSpacing,
     color: color.text1,
     marginBottom: space[4],
+  },
+  // issue #3281 — "Make this a one-day event?" body and stacked one-line buttons.
+  oneDayBody: {
+    fontSize: type.body.fontSize,
+    lineHeight: type.body.lineHeight,
+    color: color.text2,
+    marginBottom: space[5],
+  },
+  oneDayActions: {
+    gap: space[3],
   },
   sheetDoneBtn: {
     paddingVertical: space[4],

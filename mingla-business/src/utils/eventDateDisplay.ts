@@ -683,13 +683,16 @@ export const resolvePublicEventDateDisplay = (
   }
   const lines = readableOccurrenceLines(event, occurrences);
   if (lines.length === 0) return draft;
+  // issue #3281 (one-day-left events) — a multi-date event with one live day
+  // reads like a one-day event: just the date, no "1 date · first …" subline.
+  const oneLiveDay = event.recurrenceRule === null && lines.length === 1;
   const subline =
     event.recurrenceRule !== null
       ? `${formatRecurrenceLabel(event.recurrenceRule, event.date ?? "")} · ${lines.length} ${lines.length === 1 ? "date" : "dates"}`
       : formatOccurrenceSummary(occurrences, event.timezone);
   return {
     dateLine: lines[0],
-    dateSubline: subline ?? draft.dateSubline,
+    dateSubline: oneLiveDay ? null : subline ?? draft.dateSubline,
     datesList: lines,
   };
 };

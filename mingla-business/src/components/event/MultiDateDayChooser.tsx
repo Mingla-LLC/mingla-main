@@ -181,8 +181,11 @@ export const MultiDateDayChooser: React.FC<MultiDateDayChooserProps> = ({
   const offered = occurrences.filter((o) => o.cancelled !== true).length;
   // issue #2160 §7(b) — THE PRICE BASIS IS VISIBLE BEFORE ANY TOTAL IS. An
   // all-days pass names the approved mode copy; per-day names the multiplier.
+  // issue #3281 (one-day-left events) — a pass with one date left lists that
+  // date as "Every date of this event": "One price for all days" over a
+  // single day would mislead.
   const countLine = allDaysPass
-    ? isPaid
+    ? isPaid && offered > 1
       ? "One price for all days"
       : "Every date of this event"
     : chosen === 0
