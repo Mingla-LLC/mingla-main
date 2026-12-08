@@ -31,8 +31,9 @@
 --    the new "Events buyers can't buy" tile (registered below) and alerts
 --    through the existing ops alert rail.
 --
--- MINGLA-INVARIANT: I-3281-WHEN-SAVE-SINGLE-OWNER | issue #3281 | every live When-save sets is_multi_date/is_recurring from the saved mode and rebuilds theme.business_event.whenMode/when/multiDates from event_dates; enforced by supabase/migrations/__tests__/issue_3281_when_save_single_owner.pg17.test.sql.
--- MINGLA-INVARIANT: I-3281-UNSELLABLE-EVENTS-WATCHED | issue #3281 | ops_unsellable_published_events() lists on-sale events with no live date, single-date events with several live dates, and events whose saved whenMode disagrees with their columns; one live date beside cancelled ones is not listed; the hourly api-health-probe reports it as the unsellable_events tile.
+-- Invariants I-3281-WHEN-SAVE-SINGLE-OWNER and I-3281-UNSELLABLE-EVENTS-WATCHED
+-- are declared beside their enforcing test,
+-- supabase/migrations/__tests__/issue_3281_when_save_single_owner.pg17.test.sql.
 
 BEGIN;
 
