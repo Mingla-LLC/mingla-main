@@ -17,7 +17,6 @@ import type {
   RecurrenceRule,
   TicketExtraStub,
   TicketStub,
-  WhenMode,
 } from "../store/draftEventStore";
 // issue #2160 — the coercion comes from a LEAF module, NOT from
 // `draftEventStore`. The import above is `import type` and is ERASED; a VALUE
@@ -28,6 +27,11 @@ import {
   draftMultiDatePricingMode,
   type MultiDatePricingMode,
 } from "../utils/multiDatePricingMode";
+import {
+  multiDatesFromEventDates,
+  whenModeFromColumns,
+  type EventDateRowForWhen,
+} from "../utils/liveWhenFromEventDates";
 import type {
   EditableLiveEventFields,
   LiveEvent,
@@ -293,17 +297,6 @@ const asNumber = (value: unknown, fallback: number): number =>
 const asBoolean = (value: unknown, fallback: boolean): boolean =>
   typeof value === "boolean" ? value : fallback;
 
-const asWhenMode = (
-  value: unknown,
-  row: Pick<BusinessManagementEventRow, "is_recurring" | "is_multi_date">,
-): WhenMode => {
-  if (value === "recurring" || value === "multi_date" || value === "single") {
-    return value;
-  }
-  if (row.is_multi_date) return "multi_date";
-  if (row.is_recurring) return "recurring";
-  return "single";
-};
 
 const asFormat = (value: unknown, isOnline: boolean): DraftEventFormat => {
   if (value === "in_person" || value === "online" || value === "hybrid") {
@@ -431,6 +424,10 @@ const eventFromRow = (
     rsvpContributionSuggestedCents: number | null;
     rsvpContributionMinCents: number | null;
   } | null = null,
+  // issue #3281 (one-day-left events) — the event's event_dates rows, read for
+  // multi-date events so the editor shows the real days. Undefined keeps the
+  // published copy (a read that failed, or a path that has no rows).
+  dateRows?: readonly EventDateRowForWhen[],
 ): LiveEvent => {
   const theme = asRecord(row.management_theme);
   const businessEvent = asRecord(theme.business_event);
@@ -511,7 +508,8 @@ const eventFromRow = (
       }
       return null;
     })(),
-    whenMode: asWhenMode(businessEvent.whenMode, row),
+    // issue #3281 — the mode is the columns', never the published copy's.
+    whenMode: whenModeFromColumns(row),
     date: startSplit.date,
     doorsOpen: startSplit.time,
     endsAt: endSplit.time,
@@ -524,9 +522,15 @@ const eventFromRow = (
       businessEvent.recurrenceRule === undefined
         ? null
         : (businessEvent.recurrenceRule as RecurrenceRule),
-    multiDates: Array.isArray(businessEvent.multiDates)
-      ? (businessEvent.multiDates as MultiDateEntry[])
-      : null,
+    // issue #3281 — a multi-date event's days are its event_dates rows; the
+    // copy only lends each day its key and overrides.
+    multiDates: ((): MultiDateEntry[] | null => {
+      const saved = Array.isArray(businessEvent.multiDates)
+        ? (businessEvent.multiDates as MultiDateEntry[])
+        : null;
+      if (!row.is_multi_date) return saved;
+      return multiDatesFromEventDates(dateRows, saved, dateTimezone) ?? saved;
+    })(),
     venueName: asStringOrNull(location.venueName) ?? row.location_text,
     address: asStringOrNull(location.address) ?? row.location_text,
     onlineUrl: row.online_url,
@@ -603,6 +607,36 @@ const eventFromRow = (
   };
 };
 
+/**
+ * issue #3281 (one-day-left events) — the date rows of the given multi-date
+ * events, keyed by event. A failed read is logged and returns an empty map, so
+ * the editor falls back to the published copy rather than failing to open.
+ */
+const fetchEventDateRowsForEvents = async (
+  eventIds: readonly string[],
+): Promise<Map<string, EventDateRowForWhen[]>> => {
+  const byEvent = new Map<string, EventDateRowForWhen[]>();
+  if (eventIds.length === 0) return byEvent;
+  let rows: Array<EventDateRowForWhen & { event_id: string }>;
+  try {
+    const { data, error } = await supabase
+      .from("event_dates")
+      .select("id,event_id,start_at,end_at,timezone,occurrence_key")
+      .in("event_id", [...eventIds]);
+    if (error !== null) throw error;
+    rows = (data ?? []) as Array<EventDateRowForWhen & { event_id: string }>;
+  } catch (error) {
+    console.warn("[#3281] event_dates read for the When editor failed", error);
+    return byEvent;
+  }
+  for (const r of rows) {
+    const list = byEvent.get(r.event_id) ?? [];
+    list.push(r);
+    byEvent.set(r.event_id, list);
+  }
+  return byEvent;
+};
+
 const fetchTicketsForEvent = async (eventId: string): Promise<TicketStub[]> => {
   const { data, error } = await supabase
     .from("ticket_types")
@@ -641,9 +675,14 @@ const detailFromRow = async (
     rsvpContributionMinCents: number | null;
   } | null = null,
 ): Promise<BusinessEventDetail> => {
-  const tickets = await fetchTicketsForEvent(row.id);
+  const [tickets, dateRows] = await Promise.all([
+    fetchTicketsForEvent(row.id),
+    row.is_multi_date
+      ? fetchEventDateRowsForEvents([row.id])
+      : Promise.resolve(new Map<string, EventDateRowForWhen[]>()),
+  ]);
   return {
-    event: eventFromRow(row, tickets, eventType, rsvpMeta),
+    event: eventFromRow(row, tickets, eventType, rsvpMeta, dateRows.get(row.id)),
     brand: brandFromRow(row),
     tickets,
   };
@@ -779,9 +818,12 @@ export const fetchBusinessEventsForBrand = async (
     }
   }
 
-  const ticketLists = await Promise.all(
-    filteredRows.map((row) => fetchTicketsForEvent(row.id)),
-  );
+  const [ticketLists, dateRowsByEvent] = await Promise.all([
+    Promise.all(filteredRows.map((row) => fetchTicketsForEvent(row.id))),
+    fetchEventDateRowsForEvents(
+      filteredRows.filter((row) => row.is_multi_date).map((row) => row.id),
+    ),
+  ]);
   return filteredRows.map((row, idx) =>
     withRefundPolicy(
       eventFromRow(
@@ -789,6 +831,7 @@ export const fetchBusinessEventsForBrand = async (
         ticketLists[idx] ?? [],
         eventTypeById.get(row.id) ?? "event",
         rsvpMetaById.get(row.id) ?? null,
+        dateRowsByEvent.get(row.id),
       ),
       refundPolicyById.get(row.id),
     ),
