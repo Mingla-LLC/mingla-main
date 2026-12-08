@@ -32,6 +32,7 @@ import {
   platformProblems,
   providerBalance,
   providerStatus,
+  unsellableEventsTile,
   sectionFor,
   sortProviders,
   stripeModeVerdict,
@@ -213,6 +214,8 @@ export function PlatformHealthPage() {
                       const status = providerStatus(svc);
                       const balance = providerBalance(svc);
                       const checked = lastCheckedAt(svc);
+                      // #3281 — the events nobody can buy, named under the row.
+                      const unsellable = unsellableEventsTile(svc);
                       return (
                         <tr
                           key={svc.service_key}
@@ -227,6 +230,11 @@ export function PlatformHealthPage() {
                             >
                               {svc.display_name || svc.service_key}
                             </button>
+                            {unsellable?.events?.length ? (
+                              <p className="text-xs text-[var(--color-text-tertiary)]">
+                                {unsellable.events.map((e) => e.title).join(", ")}
+                              </p>
+                            ) : null}
                           </td>
                           <td className="px-3 py-2.5"><Badge variant={status.variant}>{status.label}</Badge></td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{svc.uptime_24h_pct == null ? "–" : `${svc.uptime_24h_pct}%`}</td>

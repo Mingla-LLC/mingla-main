@@ -40,6 +40,11 @@ import { runChatMediaStorageCheck } from "./chatMediaStorage.ts";
 import { type PublicRpcTiming, readSnapshot, runDbHealthCheck } from "./dbHealth.ts";
 import { runSitesRecoveryWatch } from "./sitesRecoveryWatch.ts";
 import {
+  UNSELLABLE_EVENTS_SERVICE_KEY,
+  unsellableEventsAlertCopy,
+  unsellableEventsCheck,
+} from "./unsellableEvents.ts";
+import {
   bodyVerdict,
   GOOGLE_PROBE_URLS,
   googleAutocompleteProbeOk,
@@ -964,20 +969,26 @@ async function runAlertStateMachine(
         subject = copy.subject;
         lead = copy.lead;
       }
-      await trySend(
-        "alerting",
-        subject,
-        [
-          lead,
-          `Layer: ${ctx.failingLayer ?? "n/a"}. Last error: ${
-            (d.error as string) || (d.description as string) || (d.error_text as string) ||
-            (typeof d.summary === "string" ? d.summary : null) ||
-            "see admin hub"
-          }.`,
-          `Active mode: ${ctx.mode ?? "n/a"}.`,
-          `Checked at ${new Date(nowMs).toISOString()} UTC.`,
-        ],
-      );
+      // #3281 — "<n> event(s) can't be bought", each event named in plain words.
+      if (ctx.serviceKey === UNSELLABLE_EVENTS_SERVICE_KEY) {
+        const copy = unsellableEventsAlertCopy(d);
+        await trySend("alerting", copy.subject, copy.paragraphs);
+      } else {
+        await trySend(
+          "alerting",
+          subject,
+          [
+            lead,
+            `Layer: ${ctx.failingLayer ?? "n/a"}. Last error: ${
+              (d.error as string) || (d.description as string) || (d.error_text as string) ||
+              (typeof d.summary === "string" ? d.summary : null) ||
+              "see admin hub"
+            }.`,
+            `Active mode: ${ctx.mode ?? "n/a"}.`,
+            `Checked at ${new Date(nowMs).toISOString()} UTC.`,
+          ],
+        );
+      }
     }
     if (decision.sendRecoveryAlert) {
       const downSpan = prev.last_alert_at
@@ -1259,6 +1270,26 @@ serve(async (req) => {
           + "watchdog is NOT reporting. Apply migration 20270222001648 (issue #1647).",
         { fn: "api-health-probe" },
       );
+    }
+
+    // ── ISSUE #3281: on-sale events buyers can't buy ───────────────────────
+    // Gated on registration like pg_cron: an unregistered key would fail the
+    // whole batch insert. A failed read is `unknown`, never "all clear".
+    if (registeredServiceKeys.has(UNSELLABLE_EVENTS_SERVICE_KEY)) {
+      const t0 = Date.now();
+      try {
+        const { data, error } = await serviceClient.rpc("ops_unsellable_published_events");
+        const check = unsellableEventsCheck(data, error ? error.message : null);
+        checkRows.push({
+          service_key: UNSELLABLE_EVENTS_SERVICE_KEY, layer: "passive", status: check.status,
+          latency_ms: Date.now() - t0, mode: null, http_status: null, detail: check.detail,
+        });
+      } catch (e) {
+        checkRows.push({
+          service_key: UNSELLABLE_EVENTS_SERVICE_KEY, layer: "passive", status: "unknown",
+          latency_ms: Date.now() - t0, mode: null, http_status: null, detail: { error: String(e) },
+        });
+      }
     }
 
     // ── ORCH-1201-R2 §3.4: cached-header carry-forward (Pexels/Ticketmaster) ──
