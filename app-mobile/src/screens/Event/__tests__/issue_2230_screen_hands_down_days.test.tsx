@@ -144,8 +144,15 @@ describe("#2230 both route shapes hand canonical days to the sheet", () => {
     expect(SCREEN).toContain(
       'dayTruthStale ? "stale" as const : "ready" as const',
     );
+    // [TEST-MOD-APPROVED #3281] one-day-left events (Seth's design contract,
+    // 8 Dec 2026): a multi-date event with exactly ONE live date is valid and
+    // sells that date; zero dates is still malformed, and a one-day event with
+    // several dates is still refused. The old pin
+    // ("isMultiDate === (validOccurrences.length > 1)") was the Explorer half
+    // of the bug.
     expect(SCREEN).toContain(
-      "validatedDayCanonical.isMultiDate === (validOccurrences.length > 1)",
+      "validOccurrences.length > 1 || liveOccurrenceCount(validOccurrences) === 1",
     );
+    expect(SCREEN).toContain(": validOccurrences.length <= 1;");
   });
 });

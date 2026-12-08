@@ -374,6 +374,12 @@ export interface TicketCartMultiDaySelection {
   selectedEventDateIds: readonly string[];
   pricingMode: "per_day" | "all_days";
   allDaysPass?: boolean;
+  /**
+   * issue #3281 (one-day-left events) — the event is multi-date with exactly
+   * one live date, already in `selectedEventDateIds`. The sheet shows no day
+   * box: it looks and buys like a one-day event.
+   */
+  soleDay?: boolean;
   timezone: string;
   onToggle: (eventDateId: string) => void;
   onRetry: () => void;
@@ -2053,7 +2059,8 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
       </View>
     ) : (
       <>
-        {multiDaySelection !== null ? (
+        {multiDaySelection !== null &&
+        !(multiDaySelection.soleDay === true && multiDaySelection.status === "ready") ? (
           <EventDayChooser
             occurrences={multiDaySelection.occurrences}
             selectedEventDateIds={multiDaySelection.selectedEventDateIds}
