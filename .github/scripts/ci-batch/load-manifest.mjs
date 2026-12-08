@@ -613,7 +613,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4794 drop team drafts Phase 2: listed 20290105004794 in the #1857, #1931 and #2117 lanes and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed (Seth approved 6 Dec).
 // #4810 call panel person_id: listed 20290106004810 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its anchor comes from #4571 W4, skipped there), and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed (Seth approved 7 Dec).
 // #3281 When-save single owner: listed 20290107003281 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its drift guard compares with the 20280228003281 body, skipped there), and registered its implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "e2568592296d7b604dfc58cd17add15224690aaf5ed6bb12a9bb37f252a490d3";
+// #4814 shared card: listed 20290108004814 in the #1857, #1931 and #2117 lanes and registered its SQL suite and sidecar in the #1931 and #2117 inventories; mingla-business package authority re-banked for qrcode; re-sealed on top of origin/main 31b827fe03 (Seth approved 8 Dec 2026).
+export const BOOTSTRAP_SHA256 = "247834d014a44dde41fc40cf2900f4bab7bad4f8767817e6203919f380f87fae";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

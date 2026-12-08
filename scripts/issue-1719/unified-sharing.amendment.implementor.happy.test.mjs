@@ -127,7 +127,8 @@ test('A-H6 public endpoint status/cache semantics never turn renderer faults int
   const html = read('mingla-business/api/content-share.js');
   const proxy = read('mingla-marketing/lib/shared-card-proxy.ts');
   assert.match(image, /catch \{ return failClosed\(res, 502\); \}/);
-  assert.match(html, /catch \{ return sendSharedHtml\(res, renderNotFoundHtml\("Shared page unavailable"\), 503\); \}/);
+  // #4814: a renderer fault is still a 503, now on the "can't load right now" page.
+  assert.match(html, /catch \{ return sendSharedHtml\(res, renderContentShareUnavailableHtml\(code\), 503\); \}/);
   assert.match(proxy, /MAX_CONTENT_SHARE_JPEG_BYTES = 200_000/);
   assert.match(proxy, /metadata\.format !== 'jpeg' \|\| metadata\.width !== 1080 \|\| metadata\.height !== 1350/);
   assert.match(proxy, /IMMUTABLE_CACHE/);

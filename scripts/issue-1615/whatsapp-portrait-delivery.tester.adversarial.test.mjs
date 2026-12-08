@@ -346,7 +346,10 @@ test('T7 all eight covered kinds advertise the same JPEG portrait; coverless and
   // fallback card, so they are replaced by POSITIVE assertions rather than
   // deleted — T7's real intent, that a coverless share advertises nothing it
   // cannot honour, is carried forward, not dropped.
-  const coverless = preview.renderContentShareHtml(share('place', null));
+  // [TEST-MOD-APPROVED #4814] The coverless body-portrait contract now runs on
+  // an event share. Place and curated pages show the clean photo or a text-only
+  // header (approved decision D3); their og:image fallback is pinned just below.
+  const coverless = preview.renderContentShareHtml(share('event', null));
   // The URL shape is asserted from this file's own CODE/VERSION constants and a
   // literal first-party origin, NOT from `buildSharePortraitUrl`. Breaking the
   // URL owner therefore cannot move the producer and the expectation together
@@ -366,6 +369,16 @@ test('T7 all eight covered kinds advertise the same JPEG portrait; coverless and
   // is still gated on a real poster, so a coverless share must mount no video.
   // The moving-media half below proves this guard is discriminating, not vacuous.
   assert.doesNotMatch(coverless, /<video/);
+  // [TEST-MOD-APPROVED #4814] A coverless place keeps the same fallback card as
+  // og:image and twitter:image, and draws no baked card in the body.
+  for (const deckKind of ['place', 'curated']) {
+    const deck = preview.renderContentShareHtml(share(deckKind, null));
+    const deckCard = deck.match(/<meta property="og:image" content="([^"]*)" \/>/)?.[1];
+    assert.match(String(deckCard), new RegExp(`^https://usemingla\\.com/og/s/${CODE}/v${VERSION}-r2\\.jpg$`), `${deckKind} coverless og:image stays the fallback card`);
+    assert.ok(deck.includes(`<meta name="twitter:image" content="${deckCard}" />`), `${deckKind} twitter:image stays the fallback card`);
+    assert.deepEqual([...deck.matchAll(/<img[^>]*\ssrc="([^"]*)"/g)].map((match) => match[1]), [], `${deckKind} coverless body draws no image`);
+    assert.doesNotMatch(deck, /<video/);
+  }
 
   for (const [kind, url] of [['video', MOVING], ['gif', MOVING.replace('.mp4', '.gif')]]) {
     const html = preview.renderContentShareHtml(share('place', { kind, url, posterUrl: POSTER }));

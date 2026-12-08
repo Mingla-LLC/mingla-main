@@ -25,6 +25,37 @@ function validSnapshot(value: unknown): value is SnapshotRow['snapshot'] {
     && typeof row.title === 'string' && row.title.trim().length > 0;
 }
 
+/** #4814: drop the snapshot envelope keys, keeping the card the sender saw. */
+type NativeSnapshotEnvelope = Omit<LegacyCardPayload, 'contract'> & {
+  contract: 'native_content_card_snapshot_v1';
+  kind: 'place' | 'curated';
+  version?: unknown;
+};
+function isNativeSnapshotEnvelope(value: unknown): value is NativeSnapshotEnvelope {
+  return validSnapshot(value);
+}
+function cardFromSnapshot(snapshot: NativeSnapshotEnvelope): LegacyCardPayload {
+  const { contract: _contract, kind: _kind, version: _version, ...card } = snapshot;
+  return card;
+}
+
+/** #4814: the stored card for a shared place or curated link, read by share code. */
+export type SharedCodeNativeCard = {
+  version: number;
+  kind: 'place' | 'curated';
+  card: LegacyCardPayload;
+  /** True when the signed-in viewer is the person who shared the link. */
+  viewerIsSharer: boolean;
+};
+
+type ShareCodeRow = {
+  version: number;
+  kind: string;
+  snapshot: unknown;
+  snapshot_fingerprint: string;
+  viewer_is_sharer: boolean | null;
+};
+
 export const nativeContentCardSnapshotService = {
   async cached(messageId: string, expectedFingerprint: string): Promise<LegacyCardPayload | null> {
     return cache.get(await currentUserId(), messageId, expectedFingerprint);
@@ -44,5 +75,27 @@ export const nativeContentCardSnapshotService = {
       resolved.set(raw.message_id, card as LegacyCardPayload);
     }
     return resolved;
+  },
+  /**
+   * #4814: resolve the card the sender shared by link. Returns null when the
+   * link is gone, revoked, expired, or not a place or curated share (0 rows).
+   * Throws on a network or RPC error, or a malformed snapshot.
+   */
+  async resolveByShareCode(code: string): Promise<SharedCodeNativeCard | null> {
+    await currentUserId();
+    const { data, error } = await supabase.rpc('resolve_content_share_native_card', { p_short_code: code });
+    if (error) throw error;
+    const rows = (data ?? []) as ShareCodeRow[];
+    const raw = rows[0];
+    if (!raw) return null;
+    if (!isNativeSnapshotEnvelope(raw.snapshot) || raw.snapshot.kind !== raw.kind
+      || !Number.isInteger(raw.version) || raw.version < 1
+      || !/^[0-9a-f]{64}$/.test(raw.snapshot_fingerprint)) throw new Error('malformed_native_card_snapshot');
+    return {
+      version: raw.version,
+      kind: raw.kind === 'curated' ? 'curated' : 'place',
+      card: cardFromSnapshot(raw.snapshot),
+      viewerIsSharer: raw.viewer_is_sharer === true,
+    };
   },
 };

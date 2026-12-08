@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/utils/__tests__/issue_4814_deferred_link_gate.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4814-deferred-link-gate",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}
