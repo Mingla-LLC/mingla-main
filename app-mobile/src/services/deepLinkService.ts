@@ -344,6 +344,18 @@ export function parseDeepLink(url: string): Destination | null {
           : null;
       }
 
+      // #4814 — `https://usemingla.com/s/<code>`: a content share. The /s/
+      // route owns it (it reads the share and hands place and curated cards
+      // to the deck). As a `route`, an OS link expo-router already opened is
+      // skipped by shellSkipsRouterLink, and a saved link replays through
+      // openRouterPath.
+      case 's': {
+        const code = pathSegments[1];
+        return code && /^[0-9A-Za-z]{16}$/.test(code)
+          ? { kind: 'route', path: `/s/${code}` }
+          : null;
+      }
+
       // #4508 — `com.mingla.app.v2://rsvp-guest/<CODE>`: the guest claim screen.
       case 'rsvp-guest': {
         const code = pathSegments[1]?.trim().toUpperCase();

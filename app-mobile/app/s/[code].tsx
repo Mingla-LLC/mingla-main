@@ -29,6 +29,43 @@ import { resolveExplorerContentShareDestination } from '../../src/services/publi
 // #4261: a website action opens in Mingla's in-app browser; a phone number goes
 // to the phone. Both through the one helper.
 import { useOpenInMingla } from '../../src/components/InAppBrowserProvider';
+import { supabase } from '../../src/services/supabase';
+import { openSharedCardArrival } from '../../src/store/sharedCardArrivalStore';
+
+// MINGLA-INVARIANT: I-4814-DECK-KINDS-OPEN-IN-DECK | issue #4814 | A place or curated content share never renders the standalone /s/ screen while signed in; it opens as the expanded card on the deck (signed out, it is saved and resumes after sign-in and onboarding).
+export const DEFERRED_DEEPLINK_KEY = 'mingla_deferred_deeplink';
+
+/**
+ * #4814 — a place or curated share opens on the deck. Signed in, hand the
+ * arrival to the shell; signed out, save `/s/<code>?resume=1` so it resumes
+ * after sign-in and onboarding. Either way leave this route for `/`.
+ * Auth is settled with getSession(): the zustand user can still be null on a
+ * cold start.
+ */
+export async function handOffDeckShare(
+  share: ContentShareRead,
+  resume: boolean,
+  leave: () => void,
+): Promise<void> {
+  const kind = share.facts.kind === 'curated' ? 'curated' : 'place';
+  const { data } = await supabase.auth.getSession();
+  if (!data.session?.user?.id) {
+    await AsyncStorage.setItem(DEFERRED_DEEPLINK_KEY, JSON.stringify({
+      url: `/s/${share.shortCode}?resume=1`,
+      ts: Date.now(),
+      router: true,
+    }));
+    leave();
+    return;
+  }
+  openSharedCardArrival({
+    code: share.shortCode,
+    kind,
+    sharedBy: share.sharedBy,
+    arrival: resume ? 'resume' : 'direct',
+  });
+  leave();
+}
 
 type RouteFailure = 'not_found' | 'gone' | 'temporarily_unavailable';
 
@@ -63,7 +100,7 @@ const errorCopy = (failure: RouteFailure): { title: string; body: string; retry:
 };
 
 export default function ContentShareRoute() {
-  const { code } = useLocalSearchParams<{ code: string }>();
+  const { code, resume } = useLocalSearchParams<{ code: string; resume?: string }>();
   const router = useRouter();
   const [share, setShare] = useState<ContentShareRead | null>(null);
   const [failure, setFailure] = useState<RouteFailure | null>(null);
@@ -88,13 +125,22 @@ export default function ContentShareRoute() {
         router.replace(path as never);
         return;
       }
+      if (next.facts.kind === 'place' || next.facts.kind === 'curated') {
+        await handOffDeckShare(next, resume === '1', () => {
+          // On top of the shell, go back to it; on a cold open, replace.
+          if (router.canDismiss()) router.dismissTo('/' as never);
+          else router.replace('/' as never);
+        });
+        return;
+      }
+      // Fallback only for a future kind the deck cannot show.
       setShare(next);
     }).catch((error: unknown) => {
       const reason = error instanceof ContentShareReadError ? error.code : 'temporarily_unavailable';
       capture('share_failure', { failure_type: 'resolver', reason, recipient_app: 'consumer', recipient_surface: 'native_content_share' });
       setFailure(reason);
     });
-  }, [code, router]);
+  }, [code, resume, router]);
 
   useEffect(() => { load(); }, [load, attempt]);
 
