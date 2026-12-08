@@ -4838,9 +4838,11 @@ export const createTicketCheckoutCreateHandler = (
       }
       // issue #4557 — "<ticket type> — <event title>", or "<n> tickets — …"
       // across several types (was "Tickets — Tickets": no RPC returns a name).
+      // Over several dates a line's quantity is units, so no count is shown.
       const hostedLineName = hostedLineItemName(
         eventTitle,
         Array.isArray(session.lineItems) ? session.lineItems : session.items,
+        orderedEventDateIds.length,
       );
 
       // Issue #3872 (F2/F3) — the hosted branch used to return before any

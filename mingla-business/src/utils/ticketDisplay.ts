@@ -14,7 +14,7 @@
  */
 
 import type { TicketStub } from "../store/draftEventStore";
-import { formatCurrency, formatCount, currencyCodeOrNull } from "./currency";
+import { formatPrice, formatCount, currencyCodeOrNull } from "./currency";
 
 export interface TicketBadge {
   label: string;
@@ -35,7 +35,7 @@ const ticketSublineParts = (
   const price = t.isFree
     ? "Free"
     : t.priceGbp !== null && code !== null
-      ? formatCurrency(t.priceGbp, code)
+      ? formatPrice(t.priceGbp, code)
       : null;
 
   const modifiers: string[] = [];

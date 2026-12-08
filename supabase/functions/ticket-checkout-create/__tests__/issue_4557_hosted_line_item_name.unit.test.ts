@@ -80,6 +80,30 @@ Deno.test("unusable lines fall back to 'Tickets — <event title>'", () => {
   );
 });
 
+Deno.test("several dates: never a unit count posing as tickets", () => {
+  // 2 GA + 1 VIP over 3 days: the session holds 6 + 3 units, no per-day split.
+  const units = [line("tt-1", "General admission", 6), line("tt-2", "VIP", 3)];
+  assertEquals(hostedLineItemName(TITLE, units, 3), `Tickets — ${TITLE}`);
+  assertEquals(hostedLineItemName("", units, 3), "Tickets");
+  // One type over several dates still names the type, with no number.
+  assertEquals(
+    hostedLineItemName(TITLE, [line("tt-1", "General admission", 6)], 3),
+    "General admission — Members' Table: November",
+  );
+  // A single date (or none) keeps the count.
+  assertEquals(hostedLineItemName(TITLE, units, 1), `9 tickets — ${TITLE}`);
+  assertEquals(hostedLineItemName(TITLE, units, 0), `9 tickets — ${TITLE}`);
+});
+
+Deno.test("index.ts passes the cart's date count", () => {
+  assert(
+    code.includes("orderedEventDateIds.length,\n      );") ||
+      /hostedLineItemName\([\s\S]*?orderedEventDateIds\.length,\s*\)/.test(
+        code,
+      ),
+  );
+});
+
 Deno.test("a very long name stays inside the provider limit", () => {
   const name = hostedLineItemName("x".repeat(400), [line("tt-1", "GA", 1)]);
   assertEquals(name.length, HOSTED_LINE_ITEM_NAME_MAX);

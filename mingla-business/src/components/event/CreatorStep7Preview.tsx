@@ -33,7 +33,7 @@ import {
 } from "../../store/currentBrandStore";
 import { computePublishability } from "../../utils/draftEventValidation";
 import { payoutGateStatus } from "../../utils/brandPayout";
-import { formatCurrency } from "../../utils/currency";
+import { formatPrice } from "../../utils/currency";
 import { effectiveDraftCurrency } from "../../utils/moneySummary";
 import {
   formatDraftDateLine,
@@ -85,7 +85,7 @@ const formatPriceLine = (
   if (paidPrices.length === 0) return "Free";
   if (currency.length === 0) return "Currency not set";
   const minPrice = Math.min(...paidPrices);
-  return `From ${formatCurrency(minPrice, currency)}`;
+  return `From ${formatPrice(minPrice, currency)}`;
 };
 
 export const CreatorStep7Preview: React.FC<CreatorStep7PreviewProps> = ({

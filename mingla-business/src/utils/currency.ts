@@ -40,7 +40,7 @@ export const formatGbp = (value: number): string =>
  * or more (or already whole), exact pence below that (#4557).
  *
  * Use for KPI tiles and headline scan numbers. Never for a single price:
- * a price is always exact (use `formatGbp`).
+ * a price is always exact (use `formatPrice`).
  *
  * @example formatGbpRound(24180)    → "£24,180"
  * @example formatGbpRound(156.20)   → "£156"
@@ -65,11 +65,16 @@ export const formatGbpRound = (value: number): string => {
  * never reads "$1" while "$24,180" stays glanceable. Zero-decimal currencies
  * (JPY, KRW, …) never show fraction digits.
  */
-const headlineFractionDigits = (major: number, code: string): number => {
+const headlineFractionDigits = (major: number, code: string): number =>
+  Math.abs(major) >= 100 ? 0 : exactFractionDigits(major, code);
+
+/**
+ * #4557 — minor digits only when the amount has them: 0 for whole amounts and
+ * zero-decimal currencies, otherwise 2 (so "$0.50", never "$0.5").
+ */
+const exactFractionDigits = (major: number, code: string): number => {
   if (ZERO_DECIMAL_CURRENCIES.has(code) || !Number.isFinite(major)) return 0;
-  const abs = Math.abs(major);
-  if (abs >= 100) return 0;
-  return Math.round(abs * 100) % 100 === 0 ? 0 : 2;
+  return Math.round(Math.abs(major) * 100) % 100 === 0 ? 0 : 2;
 };
 
 export interface Money {
@@ -137,7 +142,7 @@ export const formatCurrency = (
  * is 100 or more in major units; below 100 a non-whole total keeps the
  * currency's normal minor digits, so a $0.50 total reads "$0.50", never "$1".
  * Zero-decimal currencies (JPY) never show decimals. A single price is never
- * a headline: format prices with `formatCurrency`, which is always exact.
+ * a headline: format prices with `formatPrice`, which is always exact.
  *
  * Same empty/blank/invalid-code hardening as `formatCurrency` (ORCH-1152):
  * the code is routed through `normalizeCurrency` so it can never throw.
@@ -159,6 +164,39 @@ export const formatCurrencyRound = (
   const locale = LOCALE_BY_CURRENCY[code] ?? "en-GB";
   const major = minor ? value / minorUnitFactor(code) : value;
   const digits = headlineFractionDigits(major, code);
+  return withCurrencyGlyph(
+    new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(major),
+    code,
+  );
+};
+
+/**
+ * A single price, shown exactly as entered (#4557): "$35", "₦25,000",
+ * "$0.50", "$12.40". Minor digits appear only when the amount is not whole,
+ * and then in full. Never rounds a price to a whole unit, at any size.
+ *
+ * Same empty/blank/invalid-code hardening as `formatCurrency` (ORCH-1152).
+ *
+ * @example formatPrice(35, "USD")     → "$35"
+ * @example formatPrice(0.5, "USD")    → "$0.50"
+ * @example formatPrice(12.4, "USD")   → "$12.40"
+ * @example formatPrice(156.2, "USD")  → "$156.20"
+ * @example formatPrice(25000, "NGN")  → "₦25,000"
+ */
+export const formatPrice = (
+  value: number,
+  currency: string,
+  minor = false,
+): string => {
+  const code = normalizeCurrency(currency);
+  const locale = LOCALE_BY_CURRENCY[code] ?? "en-GB";
+  const major = minor ? value / minorUnitFactor(code) : value;
+  const digits = exactFractionDigits(major, code);
   return withCurrencyGlyph(
     new Intl.NumberFormat(locale, {
       style: "currency",

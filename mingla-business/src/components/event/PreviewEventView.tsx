@@ -24,7 +24,7 @@ import {
 } from "../../constants/designSystem";
 import type { Brand } from "../../store/currentBrandStore";
 import type { DraftEvent, TicketStub } from "../../store/draftEventStore";
-import { formatCurrency, currencyCodeOrNull } from "../../utils/currency";
+import { formatPrice, currencyCodeOrNull } from "../../utils/currency";
 import {
   formatDraftDateLine,
   formatDraftDateSubline,
@@ -90,7 +90,7 @@ const PublicTicketRow: React.FC<{
   const priceLabel = ticket.isFree
     ? "Free"
     : ticket.priceGbp !== null && code !== null
-      ? formatCurrency(ticket.priceGbp, code)
+      ? formatPrice(ticket.priceGbp, code)
       : "—";
   const subLine = formatTicketSubline(ticket);
   const badges = formatTicketBadges(ticket);

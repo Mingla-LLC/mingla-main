@@ -15,7 +15,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import type { TicketStub } from "../../store/draftEventStore";
-import { formatCurrency } from "../../utils/currency";
+import { formatPrice } from "../../utils/currency";
 import {
   formatTicketBadges,
   formatTicketCapacity,
@@ -82,7 +82,7 @@ const TicketTierCardInner: React.FC<TicketTierCardProps> = ({
     ? "Free"
     : ticket.priceGbp !== null
       ? ticket.currency !== undefined || eventCurrency !== undefined
-        ? formatCurrency(ticket.priceGbp, ticket.currency ?? eventCurrency ?? "")
+        ? formatPrice(ticket.priceGbp, ticket.currency ?? eventCurrency ?? "")
         : "Currency not set"
       : "—";
 

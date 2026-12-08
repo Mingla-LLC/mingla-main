@@ -4,8 +4,9 @@
  * `formatCurrencyRound` dropped every decimal, and it was used for single
  * prices as well as headline totals. Two fixes, both pinned here:
  *
- * 1. Single prices are always exact: the ticket sub-line, the Price box, the
- *    preview list, the "From" lines and the order total use `formatCurrency`.
+ * 1. Single prices show exactly as entered: the ticket sub-line, the Price
+ *    box, the preview list, the "From" lines and the order total use
+ *    `formatPrice` ("$35", "₦25,000", "$0.50", "$12.40"; never "$35.00").
  * 2. Totals keep their cents below 100 major units and drop them from 100 up
  *    (and when the amount is already whole). Zero-decimal currencies never
  *    show decimals.
@@ -25,6 +26,7 @@ import {
   formatCurrencyRound,
   formatGbpRound,
   formatMoney,
+  formatPrice,
 } from "../../../utils/currency";
 import { buildEventSalesSummary } from "../../../utils/eventSalesSummary";
 import { programMoneyShort } from "../../../utils/creatorProgramFormat";
@@ -151,10 +153,36 @@ describe("#4557 headline totals: cents below 100, whole from 100 up", () => {
 });
 
 describe("#4557 single prices are always exact", () => {
-  test("formatCurrency prints full minor digits, never '$0.5'", () => {
+  test.each([
+    [35, "USD", "$35"],
+    [0.5, "USD", "$0.50"],
+    [12.4, "USD", "$12.40"],
+    [156.2, "USD", "$156.20"],
+    [24180, "USD", "$24,180"],
+    [25000, "NGN", "₦25,000"],
+    [45.5, "NGN", "₦45.50"],
+    [15000.5, "NGN", "₦15,000.50"],
+  ])("formatPrice(%p, %p) → %p: exactly as entered", (value, code, expected) => {
+    expect(formatPrice(value, code)).toBe(expected);
+  });
+
+  test("formatPrice: minor units, empty code and JPY", () => {
+    expect(formatPrice(50, "USD", true)).toBe("$0.50");
+    expect(formatPrice(3500, "USD", true)).toBe("$35");
+    expect(formatPrice(0.5, "")).toBe("£0.50");
+    expect(formatPrice(500, "JPY")).toBe("JP¥500");
+  });
+
+  test("formatCurrency's other callers are unchanged", () => {
     expect(formatCurrency(0.5, "USD")).toBe("$0.50");
     expect(formatCurrency(12, "USD")).toBe("$12.00");
-    expect(formatCurrency(45.5, "NGN")).toBe("₦45.50");
+  });
+
+  test("whole prices keep no '.00'", () => {
+    expect(formatTicketSubline(ticket({ priceGbp: 35 }))).toBe("$35 · max 4 / buyer");
+    expect(formatTicketCardSubline(ticket({ currency: "NGN", priceGbp: 25000 }), null)).toBe(
+      "₦25,000 · max 4 / buyer",
+    );
   });
 
   test("the ticket sub-lines read $0.50, not $1", () => {
@@ -246,10 +274,11 @@ describe("#4557 single prices are always exact", () => {
       "components/orders/OrderListCard.tsx",
     ]) {
       const source = fs.readFileSync(path.join(root, rel), "utf8");
-      expect({ rel, rounds: source.includes("formatCurrencyRound") }).toEqual({
+      expect({
         rel,
-        rounds: false,
-      });
+        rounds: source.includes("formatCurrencyRound"),
+        exact: /\bformatPrice\(/.test(source),
+      }).toEqual({ rel, rounds: false, exact: true });
     }
   });
 });
