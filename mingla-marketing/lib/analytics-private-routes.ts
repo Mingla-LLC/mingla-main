@@ -1,11 +1,12 @@
 // #4273 — pages whose URL carries a private token are never measured.
 //
-// The SMS opt-out page lives at /unsubscribe/sms/<signed token>. The token
+// The SMS and email opt-out pages live at /unsubscribe/sms/<signed token> and
+// /unsubscribe/email/<signed token> (#4809). The token
 // names a campaign, brand and message (no contact), but it is still a
 // per-recipient key, so no analytics sink (PostHog or GA) may record a page
 // view, an event or a page_location for these paths. Anything that reports a
 // location for them reports the token-free family path instead.
-export const ANALYTICS_PRIVATE_PREFIXES = ['/unsubscribe/sms/'] as const
+export const ANALYTICS_PRIVATE_PREFIXES = ['/unsubscribe/sms/', '/unsubscribe/email/'] as const
 
 export function isAnalyticsPrivatePathname(pathname: string | null | undefined): boolean {
   if (typeof pathname !== 'string') return false

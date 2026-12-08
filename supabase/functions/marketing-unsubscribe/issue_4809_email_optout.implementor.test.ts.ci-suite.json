@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/marketing-unsubscribe/issue_4809_email_optout.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4809-marketing-unsubscribe-email-optout",
+  "profile": "deno-2-unit"
+}

@@ -5180,6 +5180,9 @@
       "paths": [
         "mingla-marketing/app/unsubscribe/page.tsx",
         "mingla-marketing/app/api/unsubscribe/one-click/route.ts",
+        "mingla-marketing/app/unsubscribe/email/[token]/page.tsx",
+        "mingla-marketing/app/unsubscribe/email/[token]/EmailOptOutButton.tsx",
+        "supabase/functions/marketing-unsubscribe/emailOptOut.ts",
         "supabase/functions/marketing-unsubscribe/index.ts",
         "supabase/functions/self-serve-unsubscribe/index.ts"
       ]
