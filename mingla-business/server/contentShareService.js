@@ -8,4 +8,8 @@ const contentShareOneLink = (code, referralCode = "") => {
   return `https://go.usemingla.com/w36m?${params.toString()}`;
 };
 
-module.exports = { contentShareOneLink };
+// #4814 — "Open Mingla" on the card-gone page: the app (or the store), with
+// no deep-link values because there is no card to open.
+const minglaAppOneLink = () => "https://go.usemingla.com/w36m?pid=content_share";
+
+module.exports = { contentShareOneLink, minglaAppOneLink };
