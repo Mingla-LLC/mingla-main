@@ -50,3 +50,14 @@ export const multiDatePricingNote = (input: {
   if (!input.tickets.some((ticket) => (ticket.priceGbp ?? 0) > 0)) return null;
   return input.pricingMode === "all_days" ? "for all days" : "per day";
 };
+
+/**
+ * issue #3281 (one-day-left events) — the date mode the server stores, from the
+ * event's columns. Here (zero imports, already on the eager path) so Host's
+ * event service reads it without an extra module in the boot chunk.
+ */
+export const whenModeFromColumns = (row: {
+  is_multi_date: boolean;
+  is_recurring: boolean;
+}): "single" | "multi_date" | "recurring" =>
+  row.is_multi_date ? "multi_date" : row.is_recurring ? "recurring" : "single";

@@ -151,7 +151,7 @@ describe("#2230 both route shapes hand canonical days to the sheet", () => {
     // ("isMultiDate === (validOccurrences.length > 1)") was the Explorer half
     // of the bug.
     expect(SCREEN).toContain(
-      "validOccurrences.length > 1 || liveOccurrenceCount(validOccurrences) === 1",
+      "validOccurrences.length > 1 || soleLiveOccurrenceId(validOccurrences) !== null",
     );
     expect(SCREEN).toContain(": validOccurrences.length <= 1;");
   });

@@ -25,36 +25,29 @@ import type {
 // TRIP render suite for exactly one commit.
 import {
   draftMultiDatePricingMode,
+  whenModeFromColumns,
   type MultiDatePricingMode,
 } from "../utils/multiDatePricingMode";
-import type { EventDateRowForWhen } from "../utils/liveWhenFromEventDates";
-import { whenModeFromColumns } from "../utils/whenModeFromColumns";
 
 // issue #3281 (one-day-left events) — the When-from-dates read and rebuild are
 // Host-only, so they load on intent (one `import()`, only when a multi-date
-// event is read) and stay out of the eager shared web chunk.
-type LiveWhenDates = typeof import("./liveWhenDates");
-type MultiDatesFromEventDates = LiveWhenDates["multiDatesFromEventDates"];
+// event is read) and stay out of the eager shared web chunk. A failed load
+// resolves null and the editor keeps the published copy.
+type LiveWhenDays = Awaited<
+  ReturnType<typeof import("./liveWhenDates")["liveWhenDaysFor"]>
+>;
 
-/** Date rows for the given multi-date events, or null when none or the load failed. */
 const loadLiveWhenDates = async (
   eventIds: readonly string[],
-): Promise<{
-  build: MultiDatesFromEventDates;
-  rows: Map<string, EventDateRowForWhen[]>;
-} | null> => {
+): Promise<LiveWhenDays | null> => {
   if (eventIds.length === 0) return null;
   try {
-    const mod = await import("./liveWhenDates");
-    return {
-      build: mod.multiDatesFromEventDates,
-      rows: await mod.fetchEventDateRowsForEvents(eventIds),
-    };
-  } catch (error) {
-    console.warn("[#3281] When editor date helpers failed to load", error);
+    return await (await import("./liveWhenDates")).liveWhenDaysFor(eventIds);
+  } catch {
     return null;
   }
 };
+
 import type {
   EditableLiveEventFields,
   LiveEvent,
@@ -447,11 +440,10 @@ const eventFromRow = (
     rsvpContributionSuggestedCents: number | null;
     rsvpContributionMinCents: number | null;
   } | null = null,
-  // issue #3281 (one-day-left events) — the event's event_dates rows, read for
-  // multi-date events so the editor shows the real days. Undefined keeps the
-  // published copy (a read that failed, or a path that has no rows).
-  dateRows?: readonly EventDateRowForWhen[],
-  multiDatesFromEventDates?: MultiDatesFromEventDates,
+  // issue #3281 (one-day-left events) — the multi-date events' event_dates
+  // rows and the rebuild, loaded on intent, so the editor shows the real days.
+  // Null (a failed load) or no rows keeps the published copy.
+  liveWhen: LiveWhenDays | null = null,
 ): LiveEvent => {
   const theme = asRecord(row.management_theme);
   const businessEvent = asRecord(theme.business_event);
@@ -548,13 +540,12 @@ const eventFromRow = (
         : (businessEvent.recurrenceRule as RecurrenceRule),
     // issue #3281 — a multi-date event's days are its event_dates rows; the
     // copy only lends each day its key and overrides.
-    multiDates: ((): MultiDateEntry[] | null => {
-      const saved = Array.isArray(businessEvent.multiDates)
+    multiDates:
+      (row.is_multi_date &&
+        liveWhen?.build(liveWhen.rows.get(row.id), businessEvent.multiDates, dateTimezone)) ||
+      (Array.isArray(businessEvent.multiDates)
         ? (businessEvent.multiDates as MultiDateEntry[])
-        : null;
-      if (!row.is_multi_date || multiDatesFromEventDates === undefined) return saved;
-      return multiDatesFromEventDates(dateRows, saved, dateTimezone) ?? saved;
-    })(),
+        : null),
     venueName: asStringOrNull(location.venueName) ?? row.location_text,
     address: asStringOrNull(location.address) ?? row.location_text,
     onlineUrl: row.online_url,
@@ -679,8 +670,7 @@ const detailFromRow = async (
       tickets,
       eventType,
       rsvpMeta,
-      liveWhen?.rows.get(row.id),
-      liveWhen?.build,
+      liveWhen,
     ),
     brand: brandFromRow(row),
     tickets,
@@ -830,8 +820,7 @@ export const fetchBusinessEventsForBrand = async (
         ticketLists[idx] ?? [],
         eventTypeById.get(row.id) ?? "event",
         rsvpMetaById.get(row.id) ?? null,
-        liveWhen?.rows.get(row.id),
-        liveWhen?.build,
+        liveWhen,
       ),
       refundPolicyById.get(row.id),
     ),

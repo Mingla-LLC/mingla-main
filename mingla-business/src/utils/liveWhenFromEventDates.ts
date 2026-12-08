@@ -31,7 +31,7 @@ const BLANK_OVERRIDES: MultiDateOverrides = {
 };
 
 /** The mode the server stores, from the columns (a leaf of its own). */
-export { whenModeFromColumns } from "./whenModeFromColumns";
+export { whenModeFromColumns } from "./multiDatePricingMode";
 
 const localParts = (
   iso: string,

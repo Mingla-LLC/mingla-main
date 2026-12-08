@@ -237,10 +237,7 @@ import {
   ticketOffChosenDays,
 } from "../../components/expandedCard/ticketDayScope";
 import { ticketsWithNoDateOnSale } from "@mingla/offering-rendering/noDateOnSale";
-import {
-  liveOccurrenceCount,
-  soleLiveOccurrenceId,
-} from "@mingla/offering-rendering/oneLiveDate";
+import { soleLiveOccurrenceId } from "@mingla/offering-rendering/eventDateSchedule";
 import { formatOccurrenceChipLabel } from "@mingla/offering-rendering/eventDateSchedule";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
 import {
@@ -839,7 +836,7 @@ export default function ConsumerEventDetailScreen({
     // that date); zero dates still is not. A one-day event with several dates
     // is still refused.
     const shapeIsValid = validatedDayCanonical.isMultiDate
-      ? validOccurrences.length > 1 || liveOccurrenceCount(validOccurrences) === 1
+      ? validOccurrences.length > 1 || soleLiveOccurrenceId(validOccurrences) !== null
       : validOccurrences.length <= 1;
     if (!shapeIsValid) {
       return {

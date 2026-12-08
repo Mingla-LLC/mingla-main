@@ -20,7 +20,7 @@ import { multiDatePricingNote } from "../../utils/multiDatePricingMode";
 import { useThemeFont } from "../../theme/useThemeFont";
 import { scheduleDayChooserFocusAfterNotice } from "../../utils/publicEventDayRecovery";
 import { readRefundPolicyState } from "@mingla/offering-rendering/offeringRefundPolicy";
-import { soleLiveOccurrenceId } from "@mingla/offering-rendering/oneLiveDate";
+import { soleLiveOccurrenceId } from "@mingla/offering-rendering/eventDateSchedule";
 import type { RefundPolicy } from "../../services/refundPolicyService";
 import type { SocialProofSummary } from "@mingla/offering-rendering";
 import { FoundationEventPreview } from "./FoundationEventPreview";

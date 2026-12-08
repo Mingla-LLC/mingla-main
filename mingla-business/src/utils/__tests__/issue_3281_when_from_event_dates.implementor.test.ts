@@ -98,7 +98,7 @@ describe("#3281 Host's When editor reads event_dates", () => {
       "utf8",
     );
     expect(src).toContain("whenMode: whenModeFromColumns(row),");
-    expect(src).toContain("multiDatesFromEventDates(dateRows, saved, dateTimezone)");
+    expect(src).toContain("liveWhen?.build(liveWhen.rows.get(row.id), businessEvent.multiDates, dateTimezone)");
     expect(src).not.toContain("asWhenMode(businessEvent.whenMode");
   });
 
@@ -107,10 +107,9 @@ describe("#3281 Host's When editor reads event_dates", () => {
       path.join(__dirname, "..", "..", "services", "businessEvents.ts"),
       "utf8",
     );
-    // Only a type import of the helpers; the read and rebuild load on intent.
-    expect(src).toContain('import type { EventDateRowForWhen } from "../utils/liveWhenFromEventDates";');
+    // No value import of the helpers; the read and rebuild load on intent.
     expect(src).not.toMatch(/^import \{[^}]*\} from "\.\.\/utils\/liveWhenFromEventDates";/m);
     expect(src).not.toMatch(/^import [^;]*from "\.\/liveWhenDates";/m);
-    expect(src).toContain('await import("./liveWhenDates")');
+    expect(src).toContain('await import("./liveWhenDates")).liveWhenDaysFor(eventIds)');
   });
 });

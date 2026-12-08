@@ -4,10 +4,13 @@
  * multi-date event, so the event_dates read and the day rebuild ship in their
  * own web chunk instead of the eager shared one.
  */
+import type { MultiDateEntry } from "../store/draftEventStore";
 import type { EventDateRowForWhen } from "../utils/liveWhenFromEventDates";
 import { supabase } from "./supabase";
 
-export { multiDatesFromEventDates } from "../utils/liveWhenFromEventDates";
+import { multiDatesFromEventDates } from "../utils/liveWhenFromEventDates";
+
+export { multiDatesFromEventDates };
 
 /**
  * The date rows of the given multi-date events, keyed by event. A failed read
@@ -38,3 +41,24 @@ export const fetchEventDateRowsForEvents = async (
   }
   return byEvent;
 };
+
+/** The rebuild and the given events' date rows, for businessEvents' one import(). */
+export const liveWhenDaysFor = async (
+  eventIds: readonly string[],
+): Promise<{
+  /** The real days, or null (no rows) so the caller keeps the saved copy. */
+  build: (
+    rows: readonly EventDateRowForWhen[] | undefined,
+    saved: unknown,
+    fallbackTimezone: string,
+  ) => MultiDateEntry[] | null;
+  rows: Map<string, EventDateRowForWhen[]>;
+}> => ({
+  build: (rows, saved, fallbackTimezone) =>
+    multiDatesFromEventDates(
+      rows,
+      Array.isArray(saved) ? (saved as MultiDateEntry[]) : null,
+      fallbackTimezone,
+    ),
+  rows: await fetchEventDateRowsForEvents(eventIds),
+});

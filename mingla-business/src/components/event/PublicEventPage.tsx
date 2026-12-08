@@ -267,7 +267,7 @@ import { isLegacyUnsafeEventCoverVideoUrl } from "../../utils/eventCoverMediaRul
 import { eventCoverProviderCreditLabel } from "../../types/eventCoverProvider";
 import { shareCanonicalPublicPageOnWeb } from "../../utils/shareCanonicalPublicPageOnWeb";
 import { retryCanonicalDayTruth } from "../../utils/publicEventDayRecovery";
-import { soleLiveOccurrenceId } from "@mingla/offering-rendering/oneLiveDate";
+import { soleLiveOccurrenceId } from "@mingla/offering-rendering/eventDateSchedule";
 import { useThemeFont } from "../../theme/useThemeFont";
 
 import { ShareModal } from "../ui/ShareModal";
