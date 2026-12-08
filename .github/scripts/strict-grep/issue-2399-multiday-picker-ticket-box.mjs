@@ -233,7 +233,7 @@ if (process.argv.includes("--self-test")) {
   const mutations = [
     ["page", "leadingPurchaseSection={multiDateDayChooser}", "leadingPurchaseSection={null}"],
     ["page", "if (blockForDayTruth()) return;", "if (false) return;"],
-    ["page", "const multiDateDayChooser = requiresMultiDatePurchase ? (", "const multiDateDayChooser = process.env.NODE_ENV === \"test\" ? null : requiresMultiDatePurchase ? ("],
+    ["page", "const multiDateDayChooser =\n    requiresMultiDatePurchase &&", "const multiDateDayChooser =\n    process.env.NODE_ENV === \"test\" ? null : requiresMultiDatePurchase &&"],
     ["shared", "          {leadingPurchaseSection}", ""],
     ["shared", "ticketQuantities, priceMultiplier)", "ticketQuantities)"],
     ["shared", "!purchaseReady || selectedQty === 0", "selectedQty === 0"],

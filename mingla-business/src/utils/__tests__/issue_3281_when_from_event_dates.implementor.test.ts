@@ -101,4 +101,16 @@ describe("#3281 Host's When editor reads event_dates", () => {
     expect(src).toContain("multiDatesFromEventDates(dateRows, saved, dateTimezone)");
     expect(src).not.toContain("asWhenMode(businessEvent.whenMode");
   });
+
+  test("the When-from-dates read stays out of the eager web chunk", () => {
+    const src = readFileSync(
+      path.join(__dirname, "..", "..", "services", "businessEvents.ts"),
+      "utf8",
+    );
+    // Only a type import of the helpers; the read and rebuild load on intent.
+    expect(src).toContain('import type { EventDateRowForWhen } from "../utils/liveWhenFromEventDates";');
+    expect(src).not.toMatch(/^import \{[^}]*\} from "\.\.\/utils\/liveWhenFromEventDates";/m);
+    expect(src).not.toMatch(/^import [^;]*from "\.\/liveWhenDates";/m);
+    expect(src).toContain('await import("./liveWhenDates")');
+  });
 });

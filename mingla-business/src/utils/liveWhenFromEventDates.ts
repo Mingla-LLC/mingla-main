@@ -12,7 +12,6 @@
 import type {
   MultiDateEntry,
   MultiDateOverrides,
-  WhenMode,
 } from "../store/draftEventStore";
 
 export interface EventDateRowForWhen {
@@ -31,15 +30,8 @@ const BLANK_OVERRIDES: MultiDateOverrides = {
   onlineUrl: null,
 };
 
-/** The mode the server stores, from the columns. */
-export const whenModeFromColumns = (row: {
-  is_multi_date: boolean;
-  is_recurring: boolean;
-}): WhenMode => {
-  if (row.is_multi_date) return "multi_date";
-  if (row.is_recurring) return "recurring";
-  return "single";
-};
+/** The mode the server stores, from the columns (a leaf of its own). */
+export { whenModeFromColumns } from "./whenModeFromColumns";
 
 const localParts = (
   iso: string,

@@ -27,11 +27,34 @@ import {
   draftMultiDatePricingMode,
   type MultiDatePricingMode,
 } from "../utils/multiDatePricingMode";
-import {
-  multiDatesFromEventDates,
-  whenModeFromColumns,
-  type EventDateRowForWhen,
-} from "../utils/liveWhenFromEventDates";
+import type { EventDateRowForWhen } from "../utils/liveWhenFromEventDates";
+import { whenModeFromColumns } from "../utils/whenModeFromColumns";
+
+// issue #3281 (one-day-left events) — the When-from-dates read and rebuild are
+// Host-only, so they load on intent (one `import()`, only when a multi-date
+// event is read) and stay out of the eager shared web chunk.
+type LiveWhenDates = typeof import("./liveWhenDates");
+type MultiDatesFromEventDates = LiveWhenDates["multiDatesFromEventDates"];
+
+/** Date rows for the given multi-date events, or null when none or the load failed. */
+const loadLiveWhenDates = async (
+  eventIds: readonly string[],
+): Promise<{
+  build: MultiDatesFromEventDates;
+  rows: Map<string, EventDateRowForWhen[]>;
+} | null> => {
+  if (eventIds.length === 0) return null;
+  try {
+    const mod = await import("./liveWhenDates");
+    return {
+      build: mod.multiDatesFromEventDates,
+      rows: await mod.fetchEventDateRowsForEvents(eventIds),
+    };
+  } catch (error) {
+    console.warn("[#3281] When editor date helpers failed to load", error);
+    return null;
+  }
+};
 import type {
   EditableLiveEventFields,
   LiveEvent,
@@ -428,6 +451,7 @@ const eventFromRow = (
   // multi-date events so the editor shows the real days. Undefined keeps the
   // published copy (a read that failed, or a path that has no rows).
   dateRows?: readonly EventDateRowForWhen[],
+  multiDatesFromEventDates?: MultiDatesFromEventDates,
 ): LiveEvent => {
   const theme = asRecord(row.management_theme);
   const businessEvent = asRecord(theme.business_event);
@@ -528,7 +552,7 @@ const eventFromRow = (
       const saved = Array.isArray(businessEvent.multiDates)
         ? (businessEvent.multiDates as MultiDateEntry[])
         : null;
-      if (!row.is_multi_date) return saved;
+      if (!row.is_multi_date || multiDatesFromEventDates === undefined) return saved;
       return multiDatesFromEventDates(dateRows, saved, dateTimezone) ?? saved;
     })(),
     venueName: asStringOrNull(location.venueName) ?? row.location_text,
@@ -607,36 +631,6 @@ const eventFromRow = (
   };
 };
 
-/**
- * issue #3281 (one-day-left events) — the date rows of the given multi-date
- * events, keyed by event. A failed read is logged and returns an empty map, so
- * the editor falls back to the published copy rather than failing to open.
- */
-const fetchEventDateRowsForEvents = async (
-  eventIds: readonly string[],
-): Promise<Map<string, EventDateRowForWhen[]>> => {
-  const byEvent = new Map<string, EventDateRowForWhen[]>();
-  if (eventIds.length === 0) return byEvent;
-  let rows: Array<EventDateRowForWhen & { event_id: string }>;
-  try {
-    const { data, error } = await supabase
-      .from("event_dates")
-      .select("id,event_id,start_at,end_at,timezone,occurrence_key")
-      .in("event_id", [...eventIds]);
-    if (error !== null) throw error;
-    rows = (data ?? []) as Array<EventDateRowForWhen & { event_id: string }>;
-  } catch (error) {
-    console.warn("[#3281] event_dates read for the When editor failed", error);
-    return byEvent;
-  }
-  for (const r of rows) {
-    const list = byEvent.get(r.event_id) ?? [];
-    list.push(r);
-    byEvent.set(r.event_id, list);
-  }
-  return byEvent;
-};
-
 const fetchTicketsForEvent = async (eventId: string): Promise<TicketStub[]> => {
   const { data, error } = await supabase
     .from("ticket_types")
@@ -675,14 +669,19 @@ const detailFromRow = async (
     rsvpContributionMinCents: number | null;
   } | null = null,
 ): Promise<BusinessEventDetail> => {
-  const [tickets, dateRows] = await Promise.all([
+  const [tickets, liveWhen] = await Promise.all([
     fetchTicketsForEvent(row.id),
-    row.is_multi_date
-      ? fetchEventDateRowsForEvents([row.id])
-      : Promise.resolve(new Map<string, EventDateRowForWhen[]>()),
+    loadLiveWhenDates(row.is_multi_date ? [row.id] : []),
   ]);
   return {
-    event: eventFromRow(row, tickets, eventType, rsvpMeta, dateRows.get(row.id)),
+    event: eventFromRow(
+      row,
+      tickets,
+      eventType,
+      rsvpMeta,
+      liveWhen?.rows.get(row.id),
+      liveWhen?.build,
+    ),
     brand: brandFromRow(row),
     tickets,
   };
@@ -818,9 +817,9 @@ export const fetchBusinessEventsForBrand = async (
     }
   }
 
-  const [ticketLists, dateRowsByEvent] = await Promise.all([
+  const [ticketLists, liveWhen] = await Promise.all([
     Promise.all(filteredRows.map((row) => fetchTicketsForEvent(row.id))),
-    fetchEventDateRowsForEvents(
+    loadLiveWhenDates(
       filteredRows.filter((row) => row.is_multi_date).map((row) => row.id),
     ),
   ]);
@@ -831,7 +830,8 @@ export const fetchBusinessEventsForBrand = async (
         ticketLists[idx] ?? [],
         eventTypeById.get(row.id) ?? "event",
         rsvpMetaById.get(row.id) ?? null,
-        dateRowsByEvent.get(row.id),
+        liveWhen?.rows.get(row.id),
+        liveWhen?.build,
       ),
       refundPolicyById.get(row.id),
     ),
