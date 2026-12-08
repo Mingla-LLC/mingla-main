@@ -157,8 +157,39 @@ function worstStatus(layers) {
   return worst;
 }
 
+/**
+ * Issue #3281 — the "Events buyers can't buy" tile reports events, not a
+ * provider: "All clear", or "<n> event(s)" with the events named. Null for
+ * every other service.
+ */
+export const UNSELLABLE_EVENTS_SERVICE_KEY = "unsellable_events";
+
+export function unsellableEventsTile(svc) {
+  if (svc?.service_key !== UNSELLABLE_EVENTS_SERVICE_KEY) return null;
+  const detail = svc?.layers?.passive?.detail;
+  const status = svc?.layers?.passive?.status;
+  if (status !== "healthy" && status !== "down") return { count: null, label: null, events: [] };
+  const events = Array.isArray(detail?.events)
+    ? detail.events
+        .filter((e) => e && typeof e.id === "string")
+        .map((e) => ({ id: e.id, title: typeof e.title === "string" && e.title ? e.title : "Untitled event" }))
+    : [];
+  const count = status === "healthy" ? 0 : Math.max(events.length, Number(detail?.count) || 0);
+  return {
+    count,
+    label: count === 0 ? "All clear" : `${count} event${count === 1 ? "" : "s"}`,
+    events,
+  };
+}
+
 /** One status per provider, worst first: down, low balance, slow, unknown, OK. */
 export function providerStatus(svc) {
+  const tile = unsellableEventsTile(svc);
+  if (tile?.label) {
+    return tile.count === 0
+      ? { key: "ok", label: tile.label, variant: "success", rank: 5 }
+      : { key: "down", label: tile.label, variant: "error", rank: 0 };
+  }
   const worst = worstStatus(svc?.layers);
   const balance = providerBalance(svc);
   if (svc?.alert_state === "alerting" || worst === "down") return { key: "down", label: "Down", variant: "error", rank: 0 };

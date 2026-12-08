@@ -16,6 +16,8 @@ import "./issue_3281_extras_cart.cases";
 import "./issue_3281_day_scope_cart.cases";
 // #3281 — a host-cancelled date on the chooser and in the cart (same harness).
 import "./issue_3281_cancelled_dates.cases";
+// #3281 — one day left on a multi-date event (same harness).
+import "./issue_3281_one_day_left.cases";
 
 describe("issue #3859 — Explorer expired-session checkout guard", () => {
   test("null account never becomes anonymous contact entry, then late auth restores the recap without losing lines", () => {

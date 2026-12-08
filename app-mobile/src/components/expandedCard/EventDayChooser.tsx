@@ -47,14 +47,17 @@ export interface EventDayChooserProps {
 
 const statusCopy = (
   status: EventDayChooserStatus,
-): { message: string; action: string } | null => {
+): { message: string; action: string | null } | null => {
   if (status === "error") {
     return { message: "We couldn’t load the event days.", action: "Try again" };
   }
   if (status === "offline") {
+    // issue #3281 — no "Try again" offline: the read is paused until the
+    // connection returns, so the tap did nothing (a dead button). Host web
+    // shows the same message with no action.
     return {
       message: "You’re offline. Reconnect to continue.",
-      action: "Try again",
+      action: null,
     };
   }
   if (status === "stale") {
@@ -108,8 +111,10 @@ export const EventDayChooser: React.FC<EventDayChooserProps> = ({
   const offered = occurrences.filter((o) => o.cancelled !== true).length;
   // #2160 §7(b) parity with Host web — the price basis is named before any
   // total: an all-days pass shows the approved mode copy.
+  // issue #3281 (one-day-left events) — a pass with one date left lists it as
+  // "Every date of this event" (parity with Host web).
   const countLine = allDaysPass
-    ? isPaid
+    ? isPaid && offered > 1
       ? "One price for all days"
       : "Every date of this event"
     : chosen === 0
@@ -159,19 +164,22 @@ export const EventDayChooser: React.FC<EventDayChooserProps> = ({
       {recovery !== null ? (
         <View style={styles.recovery} accessibilityRole="alert">
           <Text style={styles.alert}>{recovery.message}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={recovery.action}
-            disabled={retryDisabled}
-            onPress={onRetry}
-            style={({ pressed }) => [
-              styles.retry,
-              pressed && styles.pressed,
-              retryDisabled && styles.disabled,
-            ]}
-          >
-            <Text style={styles.retryText}>{recovery.action}</Text>
-          </Pressable>
+          {recovery.action !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={recovery.action}
+              disabled={retryDisabled}
+              onPress={onRetry}
+              style={({ pressed }) => [
+                styles.retry,
+                pressed && styles.pressed,
+                retryDisabled && styles.disabled,
+              ]}
+              testID="issue-3281-day-retry"
+            >
+              <Text style={styles.retryText}>{recovery.action}</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 

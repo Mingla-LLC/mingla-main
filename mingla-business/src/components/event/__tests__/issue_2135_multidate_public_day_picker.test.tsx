@@ -490,13 +490,34 @@ describe("issue #2135 — a multi-date event exposes every occurrence", () => {
     );
   });
 
-  test("a malformed multi-date event with only ONE occurrence fails closed", async () => {
+  // [TEST-MOD-APPROVED #3281] This case used to pin "fails closed": a
+  // multi-date event with one occurrence showed "We couldn't load the event
+  // days" and refused checkout. That is the bug #3281 fixed — the Lagos Edition
+  // was cut to one day and no one could buy a ticket, although the server
+  // accepts that day. Replaced on purpose (Seth approved the design contract,
+  // 8 Dec 2026): one live day is chosen for the guest, with no day box, and
+  // its id rides to checkout. Zero days still fails closed (below).
+  test("a multi-date event with only ONE live occurrence sells that day (#3281)", async () => {
     occurrenceData = [TWO_DAY_OCCURRENCES[0]];
     const tree = await mount("multi_date");
 
     expect(
       tree.root.findAllByProps({ testID: "issue-2135-day-chooser" }),
-    ).not.toHaveLength(0);
+    ).toHaveLength(0);
+    expect(
+      tree.root.findAllByProps({ testID: "issue-2399-day-recovery" }),
+    ).toHaveLength(0);
+    await act(async () => press(tree, "issue-2135-proceed"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(String(router.push.mock.calls[0][0])).toContain(
+      `eventDateIds=${OCC_DAY_ONE}`,
+    );
+  });
+
+  test("a multi-date event with ZERO occurrences still fails closed (#3281)", async () => {
+    occurrenceData = [];
+    const tree = await mount("multi_date");
+
     expect(
       tree.root.findAllByProps({ testID: "issue-2399-day-recovery" })[0]?.props
         .children,

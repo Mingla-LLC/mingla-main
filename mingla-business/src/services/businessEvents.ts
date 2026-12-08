@@ -17,7 +17,6 @@ import type {
   RecurrenceRule,
   TicketExtraStub,
   TicketStub,
-  WhenMode,
 } from "../store/draftEventStore";
 // issue #2160 — the coercion comes from a LEAF module, NOT from
 // `draftEventStore`. The import above is `import type` and is ERASED; a VALUE
@@ -26,8 +25,29 @@ import type {
 // TRIP render suite for exactly one commit.
 import {
   draftMultiDatePricingMode,
+  whenModeFromColumns,
   type MultiDatePricingMode,
 } from "../utils/multiDatePricingMode";
+
+// issue #3281 (one-day-left events) — the When-from-dates read and rebuild are
+// Host-only, so they load on intent (one `import()`, only when a multi-date
+// event is read) and stay out of the eager shared web chunk. A failed load
+// resolves null and the editor keeps the published copy.
+type LiveWhenDays = Awaited<
+  ReturnType<typeof import("./liveWhenDates")["liveWhenDaysFor"]>
+>;
+
+const loadLiveWhenDates = async (
+  eventIds: readonly string[],
+): Promise<LiveWhenDays | null> => {
+  if (eventIds.length === 0) return null;
+  try {
+    return await (await import("./liveWhenDates")).liveWhenDaysFor(eventIds);
+  } catch {
+    return null;
+  }
+};
+
 import type {
   EditableLiveEventFields,
   LiveEvent,
@@ -293,17 +313,6 @@ const asNumber = (value: unknown, fallback: number): number =>
 const asBoolean = (value: unknown, fallback: boolean): boolean =>
   typeof value === "boolean" ? value : fallback;
 
-const asWhenMode = (
-  value: unknown,
-  row: Pick<BusinessManagementEventRow, "is_recurring" | "is_multi_date">,
-): WhenMode => {
-  if (value === "recurring" || value === "multi_date" || value === "single") {
-    return value;
-  }
-  if (row.is_multi_date) return "multi_date";
-  if (row.is_recurring) return "recurring";
-  return "single";
-};
 
 const asFormat = (value: unknown, isOnline: boolean): DraftEventFormat => {
   if (value === "in_person" || value === "online" || value === "hybrid") {
@@ -431,6 +440,10 @@ const eventFromRow = (
     rsvpContributionSuggestedCents: number | null;
     rsvpContributionMinCents: number | null;
   } | null = null,
+  // issue #3281 (one-day-left events) — the multi-date events' event_dates
+  // rows and the rebuild, loaded on intent, so the editor shows the real days.
+  // Null (a failed load) or no rows keeps the published copy.
+  liveWhen: LiveWhenDays | null = null,
 ): LiveEvent => {
   const theme = asRecord(row.management_theme);
   const businessEvent = asRecord(theme.business_event);
@@ -511,7 +524,8 @@ const eventFromRow = (
       }
       return null;
     })(),
-    whenMode: asWhenMode(businessEvent.whenMode, row),
+    // issue #3281 — the mode is the columns', never the published copy's.
+    whenMode: whenModeFromColumns(row),
     date: startSplit.date,
     doorsOpen: startSplit.time,
     endsAt: endSplit.time,
@@ -524,9 +538,14 @@ const eventFromRow = (
       businessEvent.recurrenceRule === undefined
         ? null
         : (businessEvent.recurrenceRule as RecurrenceRule),
-    multiDates: Array.isArray(businessEvent.multiDates)
-      ? (businessEvent.multiDates as MultiDateEntry[])
-      : null,
+    // issue #3281 — a multi-date event's days are its event_dates rows; the
+    // copy only lends each day its key and overrides.
+    multiDates:
+      (row.is_multi_date &&
+        liveWhen?.build(liveWhen.rows.get(row.id), businessEvent.multiDates, dateTimezone)) ||
+      (Array.isArray(businessEvent.multiDates)
+        ? (businessEvent.multiDates as MultiDateEntry[])
+        : null),
     venueName: asStringOrNull(location.venueName) ?? row.location_text,
     address: asStringOrNull(location.address) ?? row.location_text,
     onlineUrl: row.online_url,
@@ -641,9 +660,18 @@ const detailFromRow = async (
     rsvpContributionMinCents: number | null;
   } | null = null,
 ): Promise<BusinessEventDetail> => {
-  const tickets = await fetchTicketsForEvent(row.id);
+  const [tickets, liveWhen] = await Promise.all([
+    fetchTicketsForEvent(row.id),
+    loadLiveWhenDates(row.is_multi_date ? [row.id] : []),
+  ]);
   return {
-    event: eventFromRow(row, tickets, eventType, rsvpMeta),
+    event: eventFromRow(
+      row,
+      tickets,
+      eventType,
+      rsvpMeta,
+      liveWhen,
+    ),
     brand: brandFromRow(row),
     tickets,
   };
@@ -779,9 +807,12 @@ export const fetchBusinessEventsForBrand = async (
     }
   }
 
-  const ticketLists = await Promise.all(
-    filteredRows.map((row) => fetchTicketsForEvent(row.id)),
-  );
+  const [ticketLists, liveWhen] = await Promise.all([
+    Promise.all(filteredRows.map((row) => fetchTicketsForEvent(row.id))),
+    loadLiveWhenDates(
+      filteredRows.filter((row) => row.is_multi_date).map((row) => row.id),
+    ),
+  ]);
   return filteredRows.map((row, idx) =>
     withRefundPolicy(
       eventFromRow(
@@ -789,6 +820,7 @@ export const fetchBusinessEventsForBrand = async (
         ticketLists[idx] ?? [],
         eventTypeById.get(row.id) ?? "event",
         rsvpMetaById.get(row.id) ?? null,
+        liveWhen,
       ),
       refundPolicyById.get(row.id),
     ),
