@@ -52,6 +52,10 @@ BEGIN
     ON n.link_id = l.id AND n.version = l.current_version
   WHERE l.short_code = p_short_code
     AND l.state = 'active'
+    -- #4814 rework (P3-1): the shared-card edge read also treats a set
+    -- revoked_at or deleted_at as gone.
+    AND l.revoked_at IS NULL
+    AND l.deleted_at IS NULL
     AND l.access_policy = 'public'
     AND (l.expires_at IS NULL OR l.expires_at > now())
     AND l.entity_kind IN ('place', 'curated')

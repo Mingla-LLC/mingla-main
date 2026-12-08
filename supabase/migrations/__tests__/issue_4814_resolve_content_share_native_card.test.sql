@@ -246,3 +246,42 @@ RESET ROLE;
 
 ROLLBACK;
 \echo 'issue_4814_resolve_content_share_native_card: tester adversarial cases passed'
+
+-- Rework P3-1 (#4814): C-11 a link still marked 'active' but carrying a
+-- revoked_at or deleted_at stamp is gone, matching the shared-card edge read.
+-- FAILS-ON-REVERT: drop `AND l.revoked_at IS NULL AND l.deleted_at IS NULL`
+-- from the function and C-11 returns 1 row.
+BEGIN;
+INSERT INTO auth.users(id,email) VALUES ('48140000-0000-4000-8000-000000000001','i4814-sharer@example.test') ON CONFLICT(id) DO NOTHING;
+INSERT INTO auth.users(id,email) VALUES ('48140000-0000-4000-8000-000000000002','i4814-viewer@example.test') ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.profiles(id,email,first_name,display_name,username,active,has_completed_onboarding)
+VALUES ('48140000-0000-4000-8000-000000000001','i4814-sharer@example.test','Ada','Ada','i4814-sharer',true,true)
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.content_share_links(id,short_code,entity_kind,creator_principal,source_key,source_reference,state,revoked_at,deleted_at)
+VALUES
+  ('48140000-0000-4000-8000-0000000000c1','I4814StampRevk01','place','48140000-0000-4000-8000-000000000001','place:i4814-r','{}'::jsonb,'active',now(),NULL),
+  ('48140000-0000-4000-8000-0000000000c2','I4814StampDelt01','place','48140000-0000-4000-8000-000000000001','place:i4814-s','{}'::jsonb,'active',NULL,now()),
+  ('48140000-0000-4000-8000-0000000000c3','I4814StampNone01','place','48140000-0000-4000-8000-000000000001','place:i4814-t','{}'::jsonb,'active',NULL,NULL);
+INSERT INTO public.content_share_versions(link_id,version,facts,destination_manifest,version_fingerprint)
+SELECT l.id, 1, jsonb_build_object('schemaVersion','1','kind','place','title','Stamp'), '{}'::jsonb, repeat('1',64)
+FROM public.content_share_links l WHERE l.short_code LIKE 'I4814Stamp%';
+INSERT INTO public.content_share_native_snapshots(link_id,version,contract,kind,snapshot,preview,snapshot_fingerprint,snapshot_bytes,preview_bytes)
+SELECT l.id, 1, 'native_content_card_snapshot_v1', 'place', jsonb_build_object('kind','place','title','Stamp'),
+  jsonb_build_object('cardType','single'), repeat('c',64), 40, 20
+FROM public.content_share_links l WHERE l.short_code LIKE 'I4814Stamp%';
+UPDATE public.content_share_links SET current_version = 1 WHERE short_code LIKE 'I4814Stamp%';
+DO $c11$
+DECLARE v_rows integer;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','48140000-0000-4000-8000-000000000002',true);
+  PERFORM set_config('request.jwt.claims','{"sub":"48140000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814StampRevk01');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-11 FAIL: active link with revoked_at returned % rows', v_rows; END IF;
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814StampDelt01');
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'C-11 FAIL: active link with deleted_at returned % rows', v_rows; END IF;
+  SELECT count(*) INTO v_rows FROM public.resolve_content_share_native_card('I4814StampNone01');
+  IF v_rows <> 1 THEN RAISE EXCEPTION 'C-11 FAIL: clean active link returned % rows', v_rows; END IF;
+END;
+$c11$;
+ROLLBACK;
+\echo 'issue_4814_resolve_content_share_native_card: C-11 passed'
