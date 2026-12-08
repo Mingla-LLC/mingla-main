@@ -45,6 +45,21 @@ export function isPrivateAsyncStorageKey(key: string): boolean {
   return false;
 }
 
+// #4814: the link a signed-out person tapped (a shared card, a OneLink) is
+// saved here to replay after sign-in and onboarding (approved decision D4).
+export const DEFERRED_DEEPLINK_KEY = "mingla_deferred_deeplink";
+
+/**
+ * #4814: the AsyncStorage keys a cleanup removes. The cold start with no
+ * session ('initial-no-session') keeps the saved deferred link: nobody was
+ * signed in, so it holds nothing private, and sweeping it races the link a
+ * fresh install is saving. Every real sign-out or account switch removes it.
+ */
+export function privateKeysToSweep(allKeys: readonly string[], reason: string): string[] {
+  return allKeys.filter((key) => isPrivateAsyncStorageKey(key)
+    && !(reason === "initial-no-session" && key === DEFERRED_DEEPLINK_KEY));
+}
+
 export async function performPrivateAuthCleanup(options: CleanupOptions): Promise<void> {
   const { reason, currentUserId = null, includeIntegrations = true } = options;
 
@@ -170,7 +185,7 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
 
   try {
     const allKeys = await AsyncStorage.getAllKeys();
-    const privateKeys = allKeys.filter(isPrivateAsyncStorageKey);
+    const privateKeys = privateKeysToSweep(allKeys, reason);
     if (privateKeys.length > 0) {
       await AsyncStorage.multiRemove(privateKeys);
     }

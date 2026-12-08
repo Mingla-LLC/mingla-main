@@ -766,17 +766,6 @@ export function registerShellDestinationSink(
  * mounted (Constitution #3 — the caller shows its own error).
  */
 /**
- * issue #4508 — an OS link (Linking) whose path is a served file route is
- * already opened by expo-router itself (app/+native-intent.tsx returns the
- * path). Pushing the same route again from the shell's Linking listener put a
- * second copy of the screen on the stack: on the simulator,
- * `com.mingla.app.v2://event/<id>` mounted /event twice, so closing the event
- * showed the other copy, and on a slow device the first copy's replace() took
- * the second copy's place and left a loading "Event" screen behind the event.
- * `routerOpened` is true only for an OS link that expo-router serves; pushes
- * and other callers (notifications, OneLink) still open the route.
- */
-/**
  * #4814 rework (P3-2) — the record saved for a link that arrives while signed
  * out. A content share (`/s/<code>`, from any scheme) is saved as its router
  * path with `resume=1`, so it reopens with the arrival toast after sign-in and
@@ -790,6 +779,17 @@ export function deferredLinkRecord(url: string, ts: number): { url: string; ts: 
   return { url, ts };
 }
 
+/**
+ * issue #4508 — an OS link (Linking) whose path is a served file route is
+ * already opened by expo-router itself (app/+native-intent.tsx returns the
+ * path). Pushing the same route again from the shell's Linking listener put a
+ * second copy of the screen on the stack: on the simulator,
+ * `com.mingla.app.v2://event/<id>` mounted /event twice, so closing the event
+ * showed the other copy, and on a slow device the first copy's replace() took
+ * the second copy's place and left a loading "Event" screen behind the event.
+ * `routerOpened` is true only for an OS link that expo-router serves; pushes
+ * and other callers (notifications, OneLink) still open the route.
+ */
 export function shellSkipsRouterLink(dest: Destination | null, routerOpened: boolean): boolean {
   return routerOpened && dest !== null && dest.kind === 'route';
 }
