@@ -80,7 +80,7 @@ async function hasCompletedOnboarding(userId: string): Promise<boolean> {
   const loaded = useAppStore.getState().profile;
   if (loaded && loaded.id === userId) return loaded.has_completed_onboarding === true;
   try {
-    const { data, error } = await readMyProfile().maybeSingle<{ has_completed_onboarding?: boolean | null }>();
+    const { data, error } = await readMyProfile().eq('id', userId).maybeSingle<{ has_completed_onboarding?: boolean | null }>();
     if (error) throw error;
     return data?.has_completed_onboarding === true;
   } catch (error) {

@@ -101,10 +101,10 @@ describe("#4814 place / curated share page", () => {
     expect(event).toContain("Open or get Mingla");
   });
 
-  it("loads the brand type from /share-fonts/ on the same origin", () => {
-    expect(html).toContain("url('/share-fonts/InstrumentSerif-latin-400-normal.woff2')");
-    expect(html).toContain("url('/share-fonts/Geist-latin-wght-normal.woff2')");
-    expect(html).toContain("url('/share-fonts/GeistMono-latin-500-normal.woff2')");
+  it("loads the brand type from /brand/share-fonts/ on the same origin", () => {
+    expect(html).toContain("url('/brand/share-fonts/InstrumentSerif-latin-400-normal.woff2')");
+    expect(html).toContain("url('/brand/share-fonts/Geist-latin-wght-normal.woff2')");
+    expect(html).toContain("url('/brand/share-fonts/GeistMono-latin-500-normal.woff2')");
     expect(html).toContain("font-display:swap");
     expect(html).toContain("color-scheme:light");
   });

@@ -61,7 +61,7 @@ jest.mock("../../src/services/supabase", () => ({
 jest.mock("../../src/utils/authCleanup", () => ({ DEFERRED_DEEPLINK_KEY: "mingla_deferred_deeplink" }));
 jest.mock("../../src/store/appStore", () => ({ useAppStore: { getState: () => ({ profile: mockProfile }) } }));
 jest.mock("../../src/services/profileAccessService", () => ({
-  readMyProfile: () => ({ maybeSingle: async () => ({ data: { has_completed_onboarding: mockRemoteOnboarded }, error: null }) }),
+  readMyProfile: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { has_completed_onboarding: mockRemoteOnboarded }, error: null }) }) }),
 }));
 jest.mock("../../src/services/mixpanelService", () => ({ mixpanelService: { track: jest.fn() } }));
 jest.mock("../../src/services/appsFlyerService", () => ({ logAppsFlyerEvent: jest.fn() }));

@@ -522,12 +522,12 @@ const renderContentShareHtml = (
 
 // ─── #4814: the place / curated share page in the site's brand ──────────────
 // Paper / Ink / Stone / Orange with Instrument Serif, Geist and Geist Mono,
-// self-hosted on usemingla.com under /share-fonts/ (font-src 'self'). On any
+// self-hosted on usemingla.com under /brand/share-fonts/ (font-src 'self'). On any
 // other host the fonts fall back to Georgia and system-ui.
 const DECK_SHARE_FONT_FACES = [
-  "@font-face{font-family:'Instrument Serif';src:url('/share-fonts/InstrumentSerif-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}",
-  "@font-face{font-family:'Geist';src:url('/share-fonts/Geist-latin-wght-normal.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}",
-  "@font-face{font-family:'Geist Mono';src:url('/share-fonts/GeistMono-latin-500-normal.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap}",
+  "@font-face{font-family:'Instrument Serif';src:url('/brand/share-fonts/InstrumentSerif-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}",
+  "@font-face{font-family:'Geist';src:url('/brand/share-fonts/Geist-latin-wght-normal.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}",
+  "@font-face{font-family:'Geist Mono';src:url('/brand/share-fonts/GeistMono-latin-500-normal.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap}",
 ].join("");
 
 const DECK_SHARE_CSS = `${DECK_SHARE_FONT_FACES}

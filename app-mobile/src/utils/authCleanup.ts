@@ -56,8 +56,11 @@ export const DEFERRED_DEEPLINK_KEY = "mingla_deferred_deeplink";
  * fresh install is saving. Every real sign-out or account switch removes it.
  */
 export function privateKeysToSweep(allKeys: readonly string[], reason: string): string[] {
-  return allKeys.filter((key) => isPrivateAsyncStorageKey(key)
-    && !(reason === "initial-no-session" && key === DEFERRED_DEEPLINK_KEY));
+  return allKeys.filter(isPrivateAsyncStorageKey).filter((key) => !keptOnSweep(key, reason));
+}
+
+function keptOnSweep(key: string, reason: string): boolean {
+  return reason === "initial-no-session" && key === DEFERRED_DEEPLINK_KEY;
 }
 
 export async function performPrivateAuthCleanup(options: CleanupOptions): Promise<void> {
@@ -185,7 +188,7 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
 
   try {
     const allKeys = await AsyncStorage.getAllKeys();
-    const privateKeys = privateKeysToSweep(allKeys, reason);
+    const privateKeys = allKeys.filter(isPrivateAsyncStorageKey).filter((key) => !keptOnSweep(key, reason));
     if (privateKeys.length > 0) {
       await AsyncStorage.multiRemove(privateKeys);
     }
