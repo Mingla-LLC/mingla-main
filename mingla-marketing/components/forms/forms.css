@@ -83,6 +83,13 @@
 :is([data-landing], :root) .embedded-times { min-width: 0; }
 :is([data-landing], :root) .embedded-times[hidden] { display: none; }
 :is([data-landing], :root) .embedded-times .h6 { margin: 0 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: none; }
+:is([data-landing], :root) .embedded-times.pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+/* #4820: the embedded card always stacks the calendar over the times, with sentence-case labels. */
+:is([data-landing], :root) .embedded-times .tg { font-family: var(--font-landing-sans, Geist, Helvetica, Arial, sans-serif); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #777168; }
+:is([data-landing], :root) .embedded-times .times [data-schedule-slots] { max-height: none; overflow: visible; }
+:is([data-landing], :root) .embedded-guests .gst legend { font-family: var(--font-landing-sans, Geist, Helvetica, Arial, sans-serif); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: none; color: #111110; }
+:is([data-landing], :root) .embedded-guests .field label { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #777168; }
+:is([data-landing], :root) .embedded-guests { margin-top: 16px; }
 :is([data-landing], :root) .embedded-zone { margin: -6px 0 10px; color: #777168; font-size: 12px; }
 :is([data-landing], :root) .embedded-details { max-height: 470px; overflow: auto; padding: 2px 6px 6px 2px; }
 :is([data-landing], :root) .embedded-book { width: 100%; justify-content: center; }

@@ -32,11 +32,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { ArrowRight, Check, Mail } from 'lucide-react'
+import { ArrowRight, Check, Mail, Plus, X } from 'lucide-react'
 import { captureMarketing, captureSearchMeasurement } from '@/components/marketing/marketing-capture'
 import { ExplorerHandoffButton } from '@/components/landing/explorer-handoff'
 import { landingIcp } from '@/lib/page-measurement'
-import { DAY_FULL, bookCall, fetchBookingSlots, scheduleTokenFrom, type BookingSlot } from '@/lib/booking-call'
+import { DAY_FULL, bookCall, fetchBookingCalendar, scheduleTokenFrom, type BookingSlot } from '@/lib/booking-call'
+import { BookingMonthPicker, dayKey, fDay, fromKey, monthOf, nextOpenAfter } from './BookingMonthPicker'
 import { marketingAdContext } from '@/lib/marketing-ad-context'
 import { sessionUtm } from '@/lib/forms/utm'
 import {
@@ -44,7 +45,11 @@ import {
   CREATOR_MAKES,
   SOCIAL_PLATFORMS,
   SOMEWHERE_ELSE,
+  GUEST_MESSAGES,
+  MAX_GUESTS,
   bookingErrors,
+  guestErrors,
+  guestPayload,
   icpFromParam,
   programBookingErrors,
   type BookingAudience,
@@ -68,12 +73,11 @@ function bookerTimeZone(): string | undefined {
   }
 }
 
-// Locale-aware, stable at module scope. The long label doubles as the group key:
-// across the booking window it is unique (weekday + month + day).
-const dayKeyFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
-const dayWeekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
-const dayNumberFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric' })
-const dayMonthFmt = new Intl.DateTimeFormat(undefined, { month: 'short' })
+// Locale-aware, stable at module scope. #4820: days are keyed by the booker's
+// own local date ('YYYY-MM-DD', dayKey), so a window over 180 days never
+// mixes two years' "Monday, March 1".
+const dayKeyFmt = fDay
+const monthNameFmt = new Intl.DateTimeFormat(undefined, { month: 'long' })
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 const compactDayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 const zoneFmt = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
@@ -93,7 +97,21 @@ interface Confirmed {
   meet_url: string | null
   name?: string
   phone?: string
+  /** #4820: how many guests were invited (never their addresses). */
+  guestCount?: number
 }
+
+/** #4820: the done-screen line for guests (a count, never addresses). */
+export function guestLine(n: number): string | null {
+  if (!n) return null
+  return n === 1 ? 'Your guest gets the invite too.' : `Your guests get the invite too: ${n} people.`
+}
+
+const TIME_GROUPS: ReadonlyArray<readonly [string, (h: number) => boolean]> = [
+  ['Morning', (h) => h < 12],
+  ['Afternoon', (h) => h >= 12 && h < 17],
+  ['Evening', (h) => h >= 17],
+]
 
 const FIELD_ORDER: Readonly<Record<BookingAudience, readonly Field[]>> = {
   host: ['name', 'email', 'icp', 'social', 'website'],
@@ -170,7 +188,12 @@ export function ScheduleClient({
   const [phase, setPhase] = useState<Phase>('loading')
   const [slots, setSlots] = useState<BookingSlot[]>([])
   const [durationMinutes, setDurationMinutes] = useState(20)
+  // #4820: the window's end (null from an older function) and the shown month.
+  const [horizonEnd, setHorizonEnd] = useState<string | null>(null)
+  const [month, setMonth] = useState<string>(() => dayKey(new Date()).slice(0, 7))
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null)
+  const selectedRef = useRef<string | null>(null)
+  selectedRef.current = selectedDayKey
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null)
   const [name, setName] = useState(params.get('name') ?? '')
   const [email, setEmail] = useState(params.get('email') ?? '')
@@ -190,6 +213,12 @@ export function ScheduleClient({
   const [phoneTouched, setPhoneTouched] = useState(false)
   const [phoneServer, setPhoneServer] = useState(false)
   const [consent, setConsent] = useState(false)
+  // #4820 guests: the rows (closed while empty), which rows were left once,
+  // and the server's list-level refusal.
+  const [guests, setGuests] = useState<string[]>([])
+  const [guestTouched, setGuestTouched] = useState<boolean[]>([])
+  const [guestServer, setGuestServer] = useState(false)
+  const guestsRef = useRef<HTMLDivElement>(null)
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({})
   const [serverField, setServerField] = useState<Field | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -199,13 +228,14 @@ export function ScheduleClient({
   const formRef = useRef<HTMLFormElement>(null)
   const securityRef = useRef<HTMLDivElement>(null)
   const pickerRef = useRef<HTMLHeadingElement>(null)
+  const timesRef = useRef<HTMLDivElement>(null)
   const doneRef = useRef<HTMLHeadingElement>(null)
 
   // Load the availability window. `keep` preserves the current day selection on
   // a post-conflict refresh (only the taken slot drops out).
   async function load(keep = false) {
     if (!keep) setPhase('loading')
-    const res = await fetchBookingSlots(schedulerKey)
+    const res = await fetchBookingCalendar(schedulerKey)
     if (!res.ok || res.slots.length === 0) {
       setPhase('unavailable')
       if (embedded) captureMarketing('form_scheduler_problem', { reason: 'unavailable' })
@@ -213,6 +243,16 @@ export function ScheduleClient({
     }
     setSlots(res.slots)
     setDurationMinutes(res.durationMinutes)
+    setHorizonEnd(res.horizonEnd)
+    // #4820: the first load chooses the first open day and shows its month.
+    // A refresh (slot_taken, daily_cap_reached) keeps the shown month and the
+    // chosen day; a day that lost every time moves to the next open day on or
+    // after it, turning the page when that day is in a later month.
+    const open = [...new Set(res.slots.map((sl) => dayKey(new Date(sl.start))))].sort()
+    const current = selectedRef.current
+    const pick = !keep || !current ? open[0] : open.find((k) => k >= current) ?? null
+    setSelectedDayKey(pick ?? null)
+    if (pick && (!keep || monthOf(pick) !== monthOf(current ?? pick))) setMonth(monthOf(pick))
     setPhase('ready')
   }
 
@@ -260,19 +300,16 @@ export function ScheduleClient({
     const map = new Map<string, Day>()
     for (const s of slots) {
       const date = new Date(s.start)
-      const key = dayKeyFmt.format(date)
+      const key = dayKey(date)
       const entry = map.get(key)
       if (entry) entry.slots.push(s)
       else map.set(key, { key, date, slots: [s] })
     }
     return [...map.values()]
   }, [slots])
-
-  // Keep a valid day selected as the window changes.
-  useEffect(() => {
-    if (days.length === 0) return
-    if (!selectedDayKey || !days.some((d) => d.key === selectedDayKey)) setSelectedDayKey(days[0].key)
-  }, [days, selectedDayKey])
+  const openDays = useMemo(() => new Map(days.map((d) => [d.key, d.slots.length])), [days])
+  const todayKey = dayKey(new Date())
+  const lastDay = horizonEnd ? dayKey(new Date(horizonEnd)) : days.length ? days[days.length - 1].key : todayKey
 
   useEffect(() => {
     if (phase === 'done') doneRef.current?.focus()
@@ -282,7 +319,7 @@ export function ScheduleClient({
     if (embedded && phase === 'ready' && !editingDetails) pickerRef.current?.focus()
   }, [editingDetails, embedded, phase])
 
-  const selectedDay = days.find((d) => d.key === selectedDayKey) ?? days[0] ?? null
+  const selectedDay = days.find((d) => d.key === selectedDayKey) ?? null
   // The city a program call books with: the chosen live city, or what they
   // typed when no live city could be read ("Somewhere else" when blank).
   const bookedCity = cityFallback ? cityOther.trim() || SOMEWHERE_ELSE : city
@@ -326,9 +363,19 @@ export function ScheduleClient({
     setError(null)
   }
 
+  const guestMsgs = guestErrors(guests, email)
+  const guestsBad = guestMsgs.some(Boolean)
+  const focusGuest = () =>
+    window.requestAnimationFrame(() => guestsRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
+
   async function confirm() {
     if (!selectedSlot || phase === 'confirming') return
     if (showDetailErrors()) return
+    if (guestsBad) {
+      setGuestTouched(guests.map(() => true))
+      focusGuest()
+      return
+    }
     setPhase('confirming')
     setError(null)
     setServerField(null)
@@ -350,6 +397,8 @@ export function ScheduleClient({
       ...(formSubmissionId ? { form_submission_id: formSubmissionId } : {}),
       ...(consent ? { marketing_consent: true, consent_text: 'Send me occasional emails from Mingla. Unsubscribe anytime.' } : {}),
       ...(adContext ? { ad: adContext } : {}),
+      // #4820: trimmed, lower-case, empty rows and repeats dropped; absent when none.
+      ...(guestPayload(guests) ? { guest_emails: guestPayload(guests) } : {}),
       ...(isHost
         ? {
             icp,
@@ -385,6 +434,8 @@ export function ScheduleClient({
         icp: isHost ? icp : undefined,
         social_platform: socialPlatform,
         start: res.start,
+        // #4820 O-4: a number only, never an address.
+        guest_count: res.guests,
       })
       // #4339 round B: a confirmed Host booking is the lead GA4 counts, by ICP.
       // A Creators or Locals call is never a Host lead, and the governed GA4
@@ -404,7 +455,7 @@ export function ScheduleClient({
           if (goalId) fireMarketingGoal(audience, goalId)
         })
       }
-      const booked = { start: res.start, email: email.trim(), meet_url: res.meet_url, name: name.trim(), phone: phone.trim() }
+      const booked = { start: res.start, email: email.trim(), meet_url: res.meet_url, name: name.trim(), phone: phone.trim(), guestCount: res.guests }
       setConfirmed(booked)
       setActiveHandoffToken('')
       setPhase('done')
@@ -453,6 +504,19 @@ export function ScheduleClient({
       return
     }
     setPhase('ready')
+    // #4820 G-7/G-8: one of the guests could not be invited; the time stays chosen.
+    if (res.error === 'validation' && res.field === 'guests') {
+      setGuestServer(true)
+      window.requestAnimationFrame(() => guestsRef.current?.querySelector<HTMLElement>('[data-guest-server]')?.focus())
+      return
+    }
+    // #4820: the settings changed while they chose (hours, horizon, notice).
+    if (res.error === 'validation' && res.field === 'start') {
+      setError('That time is no longer available. Here are the latest openings.')
+      setSelectedSlot(null)
+      void load(true)
+      return
+    }
     if (res.error === 'validation' && res.field === 'phone') {
       setPhoneServer(true)
       focusField('phone')
@@ -485,6 +549,88 @@ export function ScheduleClient({
     ) : null
   }
 
+  // #4820 guests: "Add people to the invite", up to 5 rows. Closed while empty.
+  const guestsOpen = guests.length > 0
+  const focusGuestRow = (index: number) =>
+    window.requestAnimationFrame(() => guestsRef.current?.querySelector<HTMLInputElement>(`[data-guest="${index}"]`)?.focus())
+  const guestsBlock = (
+    <div ref={guestsRef} className={`field full gst-wrap${embedded ? ' embedded-guests' : ''}`} data-schedule-guests="">
+      {!guestsOpen ? (
+        <button
+          type="button"
+          className="btn soft"
+          data-guests-open=""
+          onClick={() => { setGuests(['']); setGuestTouched([false]); setGuestServer(false); focusGuestRow(0) }}
+        >
+          <Plus aria-hidden="true" /> Add people to the invite
+        </button>
+      ) : (
+        <fieldset className="gst">
+          <legend>People to invite <span className="opt">(optional)</span></legend>
+          <p className="ghint">Each guest gets the calendar invite with the video link.</p>
+          {guests.map((value, index) => {
+            const msg = guestTouched[index] ? guestMsgs[index] : undefined
+            return (
+              <div className="gr" key={index}>
+                <div className="grow">
+                  <div className="field">
+                    <label htmlFor={`${ids}-guest-${index}`}>Guest {index + 1} email</label>
+                    <input
+                      id={`${ids}-guest-${index}`}
+                      data-guest={index}
+                      type="email"
+                      inputMode="email"
+                      autoComplete="off"
+                      maxLength={254}
+                      value={value}
+                      aria-invalid={msg ? true : undefined}
+                      aria-describedby={msg ? `${ids}-guest-${index}-err` : undefined}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        setGuests((g) => g.map((x, j) => (j === index ? v : x)))
+                        setGuestServer(false)
+                      }}
+                      onBlur={() => setGuestTouched((t) => t.map((x, j) => (j === index ? true : x)))}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="gx"
+                    aria-label={`Remove guest ${index + 1}`}
+                    onClick={() => {
+                      const left = guests.filter((_, j) => j !== index)
+                      setGuests(left)
+                      setGuestTouched((t) => t.filter((_, j) => j !== index))
+                      setGuestServer(false)
+                      if (left.length) focusGuestRow(Math.min(index, left.length - 1))
+                      else window.requestAnimationFrame(() => guestsRef.current?.querySelector<HTMLElement>('[data-guests-open]')?.focus())
+                    }}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
+                {msg ? <small className="err" id={`${ids}-guest-${index}-err`}>{msg}</small> : null}
+              </div>
+            )
+          })}
+          {guestServer ? <p className="err gl" role="alert" tabIndex={-1} data-guest-server="">{GUEST_MESSAGES.server}</p> : null}
+          {guests.length < MAX_GUESTS ? (
+            <button
+              type="button"
+              className="btn soft"
+              data-guests-add=""
+              onClick={() => { setGuests((g) => [...g, '']); setGuestTouched((t) => [...t, false]); setGuestServer(false); focusGuestRow(guests.length) }}
+            >
+              <Plus aria-hidden="true" /> Add another
+            </button>
+          ) : (
+            <p className="gcap" role="status">{GUEST_MESSAGES.cap}</p>
+          )}
+        </fieldset>
+      )}
+    </div>
+  )
+
   const firstName = name.trim().split(/\s+/)[0] || 'there'
   const hostTypeLabel = BOOKING_ICPS.find((option) => option.value === icp)?.label ?? icp
   const localZone = longZoneFmt.formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? bookerTimeZone() ?? 'your local time'
@@ -501,12 +647,24 @@ export function ScheduleClient({
 
   let panel: ReactNode
   if (phase === 'loading') {
-    panel = embedded ? <EmbeddedState kind="loading" /> : (
-      <div className="sched-state sched-loading" role="status">
-        <span className="spin" aria-hidden="true" />
-        <p className="muted">Finding open times…</p>
+    // #4820: a skeleton the size of the month calendar, so nothing jumps.
+    const skeleton = (
+      <div className="sched-skel" role="status" aria-live="polite">
+        <p className="h6">Finding open times…</p>
+        <div className="pick" aria-hidden="true">
+          <div>
+            <div className="sk sk-title" />
+            <div className="sk sk-pills" />
+            <div className="skg">{Array.from({ length: 35 }, (_, i) => <div className="sk" key={i} />)}</div>
+          </div>
+          <div>
+            <div className="sk sk-head" />
+            <div className="sks">{Array.from({ length: 9 }, (_, i) => <div className="sk" key={i} />)}</div>
+          </div>
+        </div>
       </div>
     )
+    panel = embedded ? <><EmbeddedState kind="loading" />{skeleton}</> : skeleton
   } else if (phase === 'unavailable') {
     panel = embedded ? <EmbeddedState kind="unavailable" firstName={firstName} phone={phone} summary={embeddedSummaryData(true)} onRetry={() => void load()} /> : (
       <div className="sched-state">
@@ -526,7 +684,7 @@ export function ScheduleClient({
     const when = new Date(confirmed.start)
     const zone = (embedded ? longZoneFmt : zoneFmt).formatToParts(when).find((part) => part.type === 'timeZoneName')?.value ?? ''
     const bookedFirst = (confirmed.name || name).trim().split(/\s+/)[0] || 'there'
-    panel = embedded ? <EmbeddedState kind="done" icon={<Check />} firstName={bookedFirst} when={`${compactDayFmt.format(when)}, ${timeFmt.format(when)} ${zone}`} durationMinutes={durationMinutes} email={confirmed.email} phone={confirmed.phone || phone} headingRef={doneRef} audience={audience} formIcp={businessIcp} handoffIcp={icp || undefined} /> : (
+    panel = embedded ? <EmbeddedState kind="done" icon={<Check />} firstName={bookedFirst} when={`${compactDayFmt.format(when)}, ${timeFmt.format(when)} ${zone}`} durationMinutes={durationMinutes} email={confirmed.email} phone={confirmed.phone || phone} guestLine={guestLine(confirmed.guestCount ?? 0)} headingRef={doneRef} audience={audience} formIcp={businessIcp} handoffIcp={icp || undefined} /> : (
       <div className="done" data-schedule-done="">
         <div className="tick" aria-hidden="true">
           <Check />
@@ -538,6 +696,7 @@ export function ScheduleClient({
           {dayKeyFmt.format(when)} at {timeFmt.format(when)}. The invite, with a video link, is on its way to{' '}
           <b>{confirmed.email}</b>.
         </p>
+        {guestLine(confirmed.guestCount ?? 0) ? <p className="muted" data-guest-line="">{guestLine(confirmed.guestCount ?? 0)}</p> : null}
         {isHost || !copy ? (
           <div className="row">
             {confirmed.meet_url ? (
@@ -577,55 +736,105 @@ export function ScheduleClient({
             <EmbeddedState kind="security" name={name} email={email} phone={phone} onEmail={setEmail} onPhone={(value) => { setPhone(value); setPhoneServer(false) }} />
           </div>
         ) : null}
-        <div className="embedded-times" hidden={embedded && editingDetails}>
-          <h2 className="h6" id={`${ids}-days`}>Choose a day</h2>
-          <div className="days" role="group" aria-labelledby={`${ids}-days`} data-schedule-days="">
-          {days.map((d) => {
-            const active = d.key === selectedDay?.key
-            return (
-              <button
-                key={d.key}
-                type="button"
-                className={active ? 'on' : undefined}
-                aria-pressed={active}
-                aria-label={d.key}
-                onClick={() => {
-                  setSelectedDayKey(d.key)
-                  setSelectedSlot(null)
-                }}
-              >
-                {dayWeekdayFmt.format(d.date)}
-                <b>{dayNumberFmt.format(d.date)}</b>
-                {dayMonthFmt.format(d.date)}
-              </button>
-            )
-          })}
-          </div>
-          <h2 className="h6" id={`${ids}-times`}>{embedded ? 'Choose a time' : `${selectedDay ? selectedDay.key : 'Pick a time'} · your time zone · ${durationMinutes} min`}</h2>
-          {embedded ? <p className="embedded-zone">Times in your time zone ({localZone}).</p> : null}
-          <div className="slots" role="group" aria-labelledby={`${ids}-times`} data-schedule-slots="">
-          {selectedDay?.slots.map((s) => {
-            const active = s.start === selectedSlot
-            return (
-              <button
-                key={s.start}
-                type="button"
-                className={active ? 'on' : undefined}
-                aria-pressed={active}
-                onClick={() => {
-                  setSelectedSlot(s.start)
-                  // #4339 round B: the time is chosen (no personal detail).
-                  captureMarketing('schedule_slot_selected', { audience, icp: isHost ? presetIcp || null : null, source })
+        <div className="embedded-times pick" hidden={embedded && editingDetails}>
+          <div>
+            <h2 className="h6" id={`${ids}-days`}>Choose a day</h2>
+            <BookingMonthPicker
+              openDays={openDays}
+              today={todayKey}
+              lastDay={lastDay}
+              selected={selectedDay?.key ?? null}
+              month={month}
+              onMonth={setMonth}
+              emptyActionId={`${ids}-goto`}
+              onSelect={(k) => {
+                setSelectedDayKey(k)
+                setSelectedSlot(null)
+                if (k) {
                   setError(null)
-                }}
-              >
-                {timeFmt.format(new Date(s.start))}
-              </button>
-            )
-          })}
+                  // Phone: bring the times into view when they sit below the fold.
+                  window.requestAnimationFrame(() => {
+                    const t = timesRef.current
+                    if (t && t.getBoundingClientRect().top > window.innerHeight - 80) {
+                      t.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+                    }
+                  })
+                }
+              }}
+            />
+          </div>
+          <div className="times" ref={timesRef}>
+            {selectedDay ? (
+              <>
+                <h2 className="h6" id={`${ids}-times`}>{embedded ? 'Choose a time' : `${dayKeyFmt.format(selectedDay.date)} · your time zone · ${durationMinutes} min`}</h2>
+                {embedded ? <p className="embedded-zone">Times in your time zone ({localZone}).</p> : null}
+                <div data-schedule-slots="" key={selectedDay.key} className="fade">
+                  {TIME_GROUPS.map(([label, inGroup]) => {
+                    const group = selectedDay.slots.filter((s) => inGroup(new Date(s.start).getHours()))
+                    if (!group.length) return null
+                    return (
+                      <div key={label}>
+                        <p className="tg" id={`${ids}-${label}`}>{label}</p>
+                        <div className="slots" role="group" aria-labelledby={`${ids}-times ${ids}-${label}`}>
+                          {group.map((s) => {
+                            const active = s.start === selectedSlot
+                            return (
+                              <button
+                                key={s.start}
+                                type="button"
+                                className={active ? 'on' : undefined}
+                                aria-pressed={active}
+                                onClick={() => {
+                                  setSelectedSlot(s.start)
+                                  // #4339 round B: the time is chosen (no personal detail).
+                                  captureMarketing('schedule_slot_selected', { audience, icp: isHost ? presetIcp || null : null, source })
+                                  setError(null)
+                                }}
+                              >
+                                {timeFmt.format(new Date(s.start))}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
+            ) : (
+              (() => {
+                // #4820: a month with no open days.
+                const monthName = monthNameFmt.format(fromKey(`${month}-01`))
+                const lastOfMonth = dayKey(new Date(fromKey(`${month}-01`).getFullYear(), fromKey(`${month}-01`).getMonth() + 1, 0))
+                const next = nextOpenAfter(openDays, lastOfMonth)
+                return (
+                  <div className="fade" data-schedule-empty="">
+                    <h2 className="h6" id={`${ids}-times`}>{monthName}</h2>
+                    <div className="empt">
+                      <h3>No times in {monthName}.</h3>
+                      <p className="muted">
+                        {next
+                          ? `Every call this month is taken. The next open day is ${dayKeyFmt.format(fromKey(next))}.`
+                          : 'There are no more openings in the booking window. Email us and we’ll find a time.'}
+                      </p>
+                      {next ? (
+                        <button type="button" className="btn soft" id={`${ids}-goto`} onClick={() => { setMonth(monthOf(next)); setSelectedDayKey(next); setSelectedSlot(null) }}>
+                          Go to {compactDayFmt.format(fromKey(next))} <ArrowRight aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <a className="btn ink" id={`${ids}-goto`} href={CALL_MAILTO}>
+                          <Mail aria-hidden="true" /> Email us to book
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )
+              })()
+            )}
           </div>
         </div>
         {embedded && !editingDetails && !securityCheck && selectedSlot ? embeddedSummary(true, true) : null}
+        {embedded && !editingDetails && selectedSlot ? guestsBlock : null}
 
         {(embedded ? editingDetails : selectedSlot) ? (
           <form ref={formRef} className={`sform on${embedded ? ' embedded-details' : ''}`} noValidate onSubmit={(event) => { event.preventDefault(); if (embedded) saveDetails(); else void confirm() }} data-schedule-form="">
@@ -663,6 +872,7 @@ export function ScheduleClient({
               />
               {fieldError('email')}
             </div>
+            {embedded ? null : guestsBlock}
             <div className="field">
               <label htmlFor={`${ids}-phone`}>
                 Your phone <span className="req" aria-hidden="true">*</span>
