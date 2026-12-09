@@ -13,7 +13,7 @@ const {
   privacyReaderSource,
 } = require("./publicPrivacyRuntime");
 const { SHARED_CARD_PROXY_HEADER } = require("./sharedCardProxyAuth");
-const { contentShareOneLink, minglaAppOneLink } = require("./contentShareService");
+const { contentShareOneLink, minglaAppOneLink, isAndroidUserAgent, androidIntentLink, androidLaunchIntentLink } = require("./contentShareService");
 const QRCode = require("qrcode");
 const { buildSharePortraitUrl, selectPreviewFacts, statusLabel, weekdayForShareTimezone, openStateForHours } = require("../../packages/sharing");
 
@@ -441,6 +441,7 @@ const renderContentShareHtml = (
   installAttribution = null,
   sharedBy = null,
   friendDiscount = false,
+  userAgent = "",
 ) => {
   const facts = contentShare?.facts && typeof contentShare.facts === "object" ? contentShare.facts : {};
   const code = asText(contentShare?.shortCode);
@@ -512,12 +513,12 @@ const renderContentShareHtml = (
   // #4814 — a place or a curated plan gets the clean brand page (the deck
   // kinds). Every other kind keeps this page and its continuation exactly.
   if (facts.kind === "place" || facts.kind === "curated") {
-    return renderDeckShareHtml({ contentShare, facts, code, title, alt, imageUrl, posterUrl, status, sharedByName, sharedByAvatar, hours, today, publicDetails, installReferralCode, canonicalUrl, analyticsKind, parityAnalyticsScript, motionScript: script });
+    return renderDeckShareHtml({ contentShare, facts, code, title, alt, imageUrl, posterUrl, status, sharedByName, sharedByAvatar, hours, today, publicDetails, installReferralCode, canonicalUrl, analyticsKind, parityAnalyticsScript, motionScript: script, userAgent });
   }
   const continuationScript = businessDestination
     ? `<script>window.location.replace(${JSON.stringify(businessDestination).replace(/</g, "\\u003c")})</script>` : "";
   return pageShell({ title: `${title} on Mingla`, description, canonicalUrl, imageUrl, imageType:"image/jpeg", imageWidth:1080, imageHeight:1350, imageAlt:alt, type: "article", siteName: "Mingla", headerVariant: "mingla", showHeader:false, trustedHeadHtml: continuationScript,
-    body: `<style>.page{max-width:1120px;padding:32px}.content-share{display:grid;grid-template-columns:${portrait ? "min(432px,40vw) minmax(0,560px)" : "minmax(0,720px)"};gap:48px;align-items:start}.portrait{position:relative;width:100%;aspect-ratio:4/5;border-radius:32px;overflow:hidden;background:#0C0E12}.portrait-poster,.share-motion,.portrait-identity-overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.share-motion{z-index:1}.portrait-identity-overlay{z-index:2;pointer-events:none}.identity-wordmark{clip-path:inset(0 55% 80% 0)}.identity-bottom{clip-path:inset(48% 0 0 0)}.media-control{position:absolute;z-index:3;top:24px;min-width:44px;height:44px;border:2px solid #FFF7EF;border-radius:22px;background:#0C0E12;color:#FFF7EF;font-size:14px}.play-control{right:24px;width:44px;font-size:18px}.sound-control{right:76px;padding:0 12px}.eyebrow{font-size:14px;text-transform:none;color:#FFF7EF}.status{display:inline-block;margin-left:8px;padding:4px 9px;border-radius:99px;background:#FFF7EF;color:#0C0E12;font-weight:700}.shared-by-card{display:flex;align-items:center;gap:12px;margin:0 0 22px;padding:14px;border:1px solid rgba(255,247,239,.25);border-radius:18px;background:rgba(255,247,239,.08)}.shared-by-avatar{display:grid;place-items:center;width:46px;height:46px;overflow:hidden;border-radius:23px;background:#eb7825;color:white;font-weight:800}.shared-by-avatar img{width:100%;height:100%;object-fit:cover}.shared-by-card strong,.shared-by-card span{display:block}.shared-by-card span{margin-top:3px;color:rgba(255,255,255,.72);font-size:14px}.facts{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}.facts li{padding:7px 10px;border:1px solid rgba(255,255,255,.42);border-radius:99px}.actions,.detail-actions{display:flex;flex-wrap:wrap;gap:12px}.detail-link{display:inline-flex;min-height:44px;align-items:center;color:#FFF7EF}.detail-list li{margin:10px 0}.detail-list li span{display:block;color:rgba(255,255,255,.72)}.secondary{background:transparent;color:#FFF7EF;border:2px solid #FFF7EF}.hours{list-style:none;padding:0}.hours li{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:8px 0}.hours .today{font-weight:800}.hours em{grid-column:2;font-size:14px}.content-share h1{font-size:clamp(36px,6vw,64px);line-height:1}.content-share h2{margin-top:32px}@media(max-width:759px){.page{padding:16px}.content-share{grid-template-columns:1fr;gap:24px}.portrait{max-width:432px;margin:auto}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}</style><section class="content-share">${portrait}<div>${sharedByHtml}<p class="eyebrow">${escapeHtml(({place:"Place",curated:"Curated plan",event:"Event",rsvp_event:"RSVP event",trip:"Trip",experience:"Experience",venue:"Venue",brand:"Brand"})[facts.kind] || "Mingla")}${status ? `<span class="status">● ${escapeHtml(status)}</span>`:""}</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p><ul class="facts">${previewFacts.map((fact)=>`<li>${escapeHtml(fact)}</li>`).join("")}</ul><div class="actions">${action ? `<a class="cta" data-share-destination="${actionCodes[action.label]}" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`:""}<a class="cta secondary" data-share-install href="${escapeHtml(contentShareOneLink(code,installReferralCode))}">Open or get Mingla</a></div>${renderContentShareDetails(contentShare)}${hoursHtml}</div></section>${script}${analyticsScript}${parityAnalyticsScript}${sharePrivacyBar()}` });
+    body: `<style>.page{max-width:1120px;padding:32px}.content-share{display:grid;grid-template-columns:${portrait ? "min(432px,40vw) minmax(0,560px)" : "minmax(0,720px)"};gap:48px;align-items:start}.portrait{position:relative;width:100%;aspect-ratio:4/5;border-radius:32px;overflow:hidden;background:#0C0E12}.portrait-poster,.share-motion,.portrait-identity-overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.share-motion{z-index:1}.portrait-identity-overlay{z-index:2;pointer-events:none}.identity-wordmark{clip-path:inset(0 55% 80% 0)}.identity-bottom{clip-path:inset(48% 0 0 0)}.media-control{position:absolute;z-index:3;top:24px;min-width:44px;height:44px;border:2px solid #FFF7EF;border-radius:22px;background:#0C0E12;color:#FFF7EF;font-size:14px}.play-control{right:24px;width:44px;font-size:18px}.sound-control{right:76px;padding:0 12px}.eyebrow{font-size:14px;text-transform:none;color:#FFF7EF}.status{display:inline-block;margin-left:8px;padding:4px 9px;border-radius:99px;background:#FFF7EF;color:#0C0E12;font-weight:700}.shared-by-card{display:flex;align-items:center;gap:12px;margin:0 0 22px;padding:14px;border:1px solid rgba(255,247,239,.25);border-radius:18px;background:rgba(255,247,239,.08)}.shared-by-avatar{display:grid;place-items:center;width:46px;height:46px;overflow:hidden;border-radius:23px;background:#eb7825;color:white;font-weight:800}.shared-by-avatar img{width:100%;height:100%;object-fit:cover}.shared-by-card strong,.shared-by-card span{display:block}.shared-by-card span{margin-top:3px;color:rgba(255,255,255,.72);font-size:14px}.facts{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}.facts li{padding:7px 10px;border:1px solid rgba(255,255,255,.42);border-radius:99px}.actions,.detail-actions{display:flex;flex-wrap:wrap;gap:12px}.detail-link{display:inline-flex;min-height:44px;align-items:center;color:#FFF7EF}.detail-list li{margin:10px 0}.detail-list li span{display:block;color:rgba(255,255,255,.72)}.secondary{background:transparent;color:#FFF7EF;border:2px solid #FFF7EF}.hours{list-style:none;padding:0}.hours li{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:8px 0}.hours .today{font-weight:800}.hours em{grid-column:2;font-size:14px}.content-share h1{font-size:clamp(36px,6vw,64px);line-height:1}.content-share h2{margin-top:32px}@media(max-width:759px){.page{padding:16px}.content-share{grid-template-columns:1fr;gap:24px}.portrait{max-width:432px;margin:auto}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}</style><section class="content-share">${portrait}<div>${sharedByHtml}<p class="eyebrow">${escapeHtml(({place:"Place",curated:"Curated plan",event:"Event",rsvp_event:"RSVP event",trip:"Trip",experience:"Experience",venue:"Venue",brand:"Brand"})[facts.kind] || "Mingla")}${status ? `<span class="status">● ${escapeHtml(status)}</span>`:""}</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p><ul class="facts">${previewFacts.map((fact)=>`<li>${escapeHtml(fact)}</li>`).join("")}</ul><div class="actions">${action ? `<a class="cta" data-share-destination="${actionCodes[action.label]}" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`:""}<a class="cta secondary" data-share-install href="${escapeHtml(isAndroidUserAgent(userAgent)?androidIntentLink(code,contentShareOneLink(code,installReferralCode)):contentShareOneLink(code,installReferralCode))}">Open or get Mingla</a></div>${renderContentShareDetails(contentShare)}${hoursHtml}</div></section>${script}${analyticsScript}${parityAnalyticsScript}${sharePrivacyBar()}` });
 };
 
 // ─── #4814: the place / curated share page in the site's brand ──────────────
@@ -593,9 +594,11 @@ const deckShareQrSvg = (url) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${box} ${box}" width="192" height="192" shape-rendering="crispEdges" role="img" aria-label="QR code that opens this card in Mingla" data-qr-target="${escapeHtml(url)}"><rect width="${box}" height="${box}" fill="#f5f4f0"/><path fill="#111110" d="${d}"/></svg>`;
 };
 
-const renderDeckShareHtml = ({ contentShare, facts, code, title, alt, imageUrl, posterUrl, status, sharedByName, sharedByAvatar, hours, today, publicDetails, installReferralCode, canonicalUrl, analyticsKind, parityAnalyticsScript, motionScript }) => {
+const renderDeckShareHtml = ({ contentShare, facts, code, title, alt, imageUrl, posterUrl, status, sharedByName, sharedByAvatar, hours, today, publicDetails, installReferralCode, canonicalUrl, analyticsKind, parityAnalyticsScript, motionScript, userAgent }) => {
   const kindLabel = facts.kind === "curated" ? "Curated plan" : "Place";
   const oneLink = contentShareOneLink(code, installReferralCode);
+  // The QR keeps encoding oneLink; only the tap target changes on Android.
+  const openHref = isAndroidUserAgent(userAgent) ? androidIntentLink(code, oneLink) : oneLink;
   // The open state is said once, on the hours line, when there are hours.
   const factsForLine = hours.length ? previewFactsWithoutOpenState(facts) : selectPreviewFacts(facts, 8);
   const factLine = factsForLine.join(" · ");
@@ -626,8 +629,8 @@ const renderDeckShareHtml = ({ contentShare, facts, code, title, alt, imageUrl, 
     ? `<section class="deck-hours" aria-labelledby="hours-heading"><h2 id="hours-heading">Hours</h2>${nowLine ? `<p class="deck-hours-now">${escapeHtml(nowLine)}</p>` : ""}<details><summary>All hours</summary><ul>${hours.map((row) => `<li${row.day === today ? ' class="today"' : ""}><span>${escapeHtml(row.day)}</span><span>${escapeHtml(row.label)}${row.special ? ` · ${escapeHtml(row.special)}` : ""}</span></li>`).join("")}</ul></details></section>` : "";
   const stopsHtml = facts.kind === "curated" && Array.isArray(publicDetails.stops) && publicDetails.stops.length
     ? `<section aria-labelledby="stops-heading"><h2 id="stops-heading">Stops</h2><ol class="deck-stops">${publicDetails.stops.map((stop) => `<li><strong>${escapeHtml(stop?.title)}</strong>${asText(stop?.category || stop?.area) ? `<span>${escapeHtml(stop.category || stop.area)}</span>` : ""}</li>`).join("")}</ol></section>` : "";
-  const qrPanel = `<aside class="deck-qr-panel" aria-label="Open on your phone">${deckShareQrSvg(oneLink)}<div><p>Scan to open this card on your phone</p><a data-share-install href="${escapeHtml(oneLink)}">Open in Mingla</a></div></aside>`;
-  const openBar = `<div class="deck-open-bar"><a class="deck-open-button" data-share-install href="${escapeHtml(oneLink)}"><strong>Open in Mingla</strong><span>Opens this card · free on iPhone and Android</span></a></div>`;
+  const qrPanel = `<aside class="deck-qr-panel" aria-label="Open on your phone">${deckShareQrSvg(oneLink)}<div><p>Scan to open this card on your phone</p><a data-share-install href="${escapeHtml(openHref)}">Open in Mingla</a></div></aside>`;
+  const openBar = `<div class="deck-open-bar"><a class="deck-open-button" data-share-install href="${escapeHtml(openHref)}"><strong>Open in Mingla</strong><span>Opens this card · free on iPhone and Android</span></a></div>`;
   const analyticsScript = `<script>(()=>{${privacyReaderSource()}const record=(event,action)=>{try{if(__minglaPrivacy()?.analytics===false)return;const payload={event,code:${JSON.stringify(code)},version:${Number(contentShare.version)},kind:${JSON.stringify(analyticsKind)}};if(action)payload.action=action;navigator.sendBeacon('/api/content-share-analytics',JSON.stringify(payload))}catch{}};record('share_public_page_viewed');${sharedByHtml ? "record('shared_by_card_viewed');" : ""}document.querySelectorAll('[data-share-install]').forEach((node)=>node.addEventListener('click',()=>record('share_install_cta_opened')));document.querySelectorAll('[data-share-destination]').forEach((node)=>node.addEventListener('click',()=>record('share_destination_action',node.dataset.shareDestination)))})()</script>`;
   const description = realDescription || factsForLine.join(" · ") || `Open ${title} on Mingla.`;
   return pageShell({ title: `${title} on Mingla`, description, canonicalUrl, imageUrl, imageType: "image/jpeg", imageWidth: 1080, imageHeight: 1350, imageAlt: alt, type: "article", siteName: "Mingla", headerVariant: "mingla", showHeader: false,
@@ -660,11 +663,11 @@ const renderDeckStateHtml = ({ title, body, actionLabel, actionHref }) =>
     body: `<style>${DECK_STATE_CSS}</style><section class="deck-state"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p><a href="${escapeHtml(actionHref)}">${escapeHtml(actionLabel)}</a></section>${sharePrivacyBar()}`,
   });
 
-const renderContentShareGoneHtml = () => renderDeckStateHtml({
+const renderContentShareGoneHtml = (userAgent = "") => renderDeckStateHtml({
   title: "This card is no longer on Mingla",
   body: "Ask the person who sent it for a new link.",
   actionLabel: "Open Mingla",
-  actionHref: minglaAppOneLink(),
+  actionHref: isAndroidUserAgent(userAgent) ? androidLaunchIntentLink(minglaAppOneLink()) : minglaAppOneLink(),
 });
 
 const renderContentShareUnavailableHtml = (code) => renderDeckStateHtml({
@@ -1414,6 +1417,8 @@ const sendSharedHtml = (res, html, statusCode = 200) => {
   res.statusCode = statusCode;
   res.setHeader("content-type", "text/html; charset=utf-8");
   setSharedNoStore(res);
+  // #4814 — the Open in Mingla href depends on the User-Agent (Android gets an intent link).
+  res.setHeader("vary", "User-Agent");
   res.end(html);
 };
 
