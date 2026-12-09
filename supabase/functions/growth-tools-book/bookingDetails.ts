@@ -178,7 +178,8 @@ export function parseBookingGuests(
     const email = item.trim().toLowerCase();
     if (email === "") continue;
     if (email.length > 254 || !GUEST_EMAIL_RE.test(email)) return { ok: false };
-    if (email.endsWith("@usemingla.com")) return { ok: false };
+    // #4820 rework: any case, and a trailing dot on the domain, is still Mingla.
+    if (/@usemingla\.com\.*$/.test(email)) return { ok: false };
     if (email === booker || guests.includes(email)) continue;
     guests.push(email);
   }

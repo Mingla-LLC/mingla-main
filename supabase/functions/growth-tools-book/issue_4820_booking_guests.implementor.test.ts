@@ -282,8 +282,9 @@ Deno.test("#4820 O-3 a guest already on 2 upcoming calls is refused; a failed ch
       c.url.includes("guest_emails")
     )!;
     const q = new URL(check.url).searchParams;
-    assertEquals(q.get("status"), "eq.booked");
-    assert(q.get("or")!.includes('guest_emails.cs.{"tolu@lanternroom.co"}'));
+    // [TEST-MOD] #4820 rework: booked and moved calls with guests, counted here.
+    assertEquals(q.get("status"), "in.(booked,moved)");
+    assertEquals(q.get("guest_emails"), "neq.{}");
     assertEquals(google(calls).length, 0, "no Google call");
   });
   await withBackend({ guestRows: rows.slice(0, 1) }, async () => {

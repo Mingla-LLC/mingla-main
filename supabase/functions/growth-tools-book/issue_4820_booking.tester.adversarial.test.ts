@@ -97,18 +97,23 @@ async function at<T>(fixed: number, fn: () => Promise<T>): Promise<T> {
 
 Deno.test("#4820 A-DST1 the horizon edge across a DST change: the last offered day books, a start beyond 181 days is refused with no Google call", async () => {
   // The last New York weekday whose 10:00 start is inside now + 180 days.
+  // [TEST-MOD] #4820 rework (max_open_days now enforced at booking): a
+  // Monday/Tuesday scheduler, so day 180 is inside its 120 open days.
   let edge = Date.now() + 180 * DAY;
-  while (isWeekend(edge)) edge -= DAY;
+  while (!["Mon", "Tue"].includes(parts(edge, NY).weekday)) edge -= DAY;
   const edgeDate = parts(edge, NY).date;
   const inside = nyWall(edgeDate, 10, 0);
   assert(inside <= Date.now() + 181 * DAY);
-  await withBackend({ profile: nyProfile() }, async (calls) => {
-    const res = await handler(
-      post(creatorBook({ start: new Date(inside).toISOString() })),
-    );
-    assertEquals(res.status, 200, await res.clone().text());
-    assert(googleCalls(calls).length > 0);
-  });
+  await withBackend(
+    { profile: nyProfile({ weekdays: [1, 2] }) },
+    async (calls) => {
+      const res = await handler(
+        post(creatorBook({ start: new Date(inside).toISOString() })),
+      );
+      assertEquals(res.status, 200, await res.clone().text());
+      assert(googleCalls(calls).length > 0);
+    },
+  );
   // A grid start strictly beyond now + 181 days (a weekday, 10:00 New York).
   let beyond = Date.now() + 182 * DAY;
   while (isWeekend(beyond)) beyond += DAY;

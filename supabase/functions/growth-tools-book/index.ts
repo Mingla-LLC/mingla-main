@@ -708,6 +708,55 @@ export async function readAvailability(
   };
 }
 
+/**
+ * #4820 rework: is the start's scheduler day among the first max_open_days
+ * open days the slot list offers? When fewer scheduler weekdays than
+ * max_open_days lie between now and that day, it must be (no read). Otherwise
+ * the slot list is computed up to that day with the same calendars, cap and
+ * rules. A read failure lets the booking through (the other checks stand).
+ */
+export async function withinOpenDays(
+  token: string,
+  profile: SchedulerProfile,
+  startMs: number,
+  bookerTimeZone: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const tz = profile.timeZone;
+  const target = tzYmd(new Date(startMs), tz);
+  const targetKey = capDayKeyOf(target.y, target.mo, target.d);
+  const weekdays = new Set(profile.weekdays ?? [1, 2, 3, 4, 5]);
+  let days = 0;
+  let span = 0;
+  for (; span <= 400; span++) {
+    const p = tzYmd(new Date(now + span * DAY_MS), tz);
+    const k = capDayKeyOf(p.y, p.mo, p.d);
+    if (k > targetKey) break;
+    if (weekdays.has(p.wd)) days++;
+  }
+  if (days <= profile.maxOpenDays) return true;
+  const toMs = now + (span + 1) * DAY_MS;
+  const availability = await readAvailability(token, profile, now, toMs);
+  if (!availability) return true;
+  const booked = typeof profile.dailyCapMinutes === "number"
+    ? await fetchBookedByDay(profile.key, now, toMs, capConfig())
+    : null;
+  const slots = computeFreeSlots(
+    availability.sharedBusy,
+    now,
+    { ...profile, lookaheadDays: span },
+    bookerTimeZone,
+    booked,
+    {
+      maxSlots: Number.MAX_SAFE_INTEGER,
+      allow: availability.hasTeam || availability.effective > 1
+        ? availability.allow
+        : undefined,
+    },
+  );
+  return slots.some((s) => Date.parse(s.start) === startMs);
+}
+
 /** #4820 (Q6): a start the slot list itself would offer: a weekday, inside the hours, on the grid. */
 export function onOfferedGrid(
   startMs: number,
@@ -1075,7 +1124,11 @@ async function handleSlots(
     return json({
       tz: profile.timeZone,
       duration_minutes: profile.durationMinutes,
-      horizon_end: new Date(now + horizonDays * DAY_MS).toISOString(),
+      // #4820 rework (P2-1): the true last instant a time can start, so a
+      // booker east of the scheduler's zone never sees an offered time on a
+      // day after horizon_end's local date.
+      horizon_end: new Date(lastOfferableStart(now, profile, horizonDays))
+        .toISOString(),
       starts: slots.map((slot) => Math.round(Date.parse(slot.start) / 1000)),
       truncated: slots.length >= COMPACT_MAX_SLOTS,
     });
@@ -1085,6 +1138,39 @@ async function handleSlots(
     tz: profile.timeZone,
     duration_minutes: profile.durationMinutes,
   });
+}
+
+/**
+ * #4820 rework (P2-1): the last instant the slot list can offer a start: the
+ * last call of the scheduler's own last day in the window (the day
+ * computeFreeSlots scans last, now + horizonDays in the scheduler's zone).
+ */
+export function lastOfferableStart(
+  now: number,
+  profile: SchedulerProfile,
+  horizonDays: number,
+): number {
+  const { y, mo, d } = tzYmd(
+    new Date(now + horizonDays * DAY_MS),
+    profile.timeZone,
+  );
+  const m = profile.endMinute - profile.durationMinutes;
+  return wallToUtc(y, mo, d, Math.floor(m / 60), m % 60, profile.timeZone);
+}
+
+/**
+ * #4820 rework: one inbox, however it is written. Lower-case, a "+tag" in the
+ * local part dropped and trailing dots on the domain removed, so
+ * ada+1@x.com and ADA@x.com. count as one address. Only for counting and the
+ * team check: the invite still goes to the address the booker typed.
+ */
+export function guestCountKey(email: string): string {
+  const e = email.trim().toLowerCase();
+  const at = e.lastIndexOf("@");
+  if (at < 1) return e;
+  const local = e.slice(0, at).replace(/\+.*$/, "");
+  const domain = e.slice(at + 1).replace(/\.+$/, "");
+  return `${local}@${domain}`;
 }
 
 /**
@@ -1098,15 +1184,14 @@ async function guestsOverused(guests: readonly string[]): Promise<boolean> {
   const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (!base || !key) return false;
-  // Only plain addresses go into the filter; anything else is not checked.
-  const plain = guests.filter((g) => /^[a-z0-9._%+'-]+@[a-z0-9.-]+$/.test(g));
-  if (plain.length === 0) return false;
-  const quoted = plain.map((g) => `guest_emails.cs.{"${g}"}`);
+  // #4820 rework: every upcoming booked or moved call with guests (a handful),
+  // counted here by guestCountKey, so +tags and case cannot dodge the limit.
   const params = new URLSearchParams({
     select: "guest_emails",
-    status: "eq.booked",
+    status: "in.(booked,moved)",
     call_at: `gt.${new Date().toISOString()}`,
-    or: `(${quoted.join(",")})`,
+    guest_emails: "neq.{}",
+    limit: "5000",
   });
   try {
     const res = await fetch(`${base}/rest/v1/book_call_leads?${params}`, {
@@ -1120,12 +1205,18 @@ async function guestsOverused(guests: readonly string[]): Promise<boolean> {
     }
     const rows = await res.json().catch(() => null) as unknown;
     if (!Array.isArray(rows)) return false;
-    return plain.some((g) =>
-      rows.filter((r) =>
-        Array.isArray((r as { guest_emails?: unknown }).guest_emails) &&
-        (r as { guest_emails: unknown[] }).guest_emails.includes(g)
-      ).length >= 2
-    );
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      const list = (r as { guest_emails?: unknown }).guest_emails;
+      if (!Array.isArray(list)) continue;
+      const seen = new Set(
+        list.filter((g): g is string => typeof g === "string").map(
+          guestCountKey,
+        ),
+      );
+      for (const k of seen) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return guests.some((g) => (counts.get(guestCountKey(g)) ?? 0) >= 2);
   } catch {
     console.error("[growth-tools-book] GUEST CHECK FAILED");
     return false;
@@ -1342,6 +1433,20 @@ async function handleBook(
   const candidates = availability.hasTeam
     ? availability.candidates(startMs, endMs)
     : [];
+  // #4820 rework: the slot list stops after max_open_days open days, so the
+  // booking does too.
+  if (
+    !(await withinOpenDays(
+      token,
+      profile,
+      startMs,
+      timeZone || profile.timeZone,
+    ))
+  ) {
+    return await failBeforeEvent(
+      json({ error: "validation", field: "start" }, 400),
+    );
+  }
 
   // #4743: hold this call's minutes on its day, or refuse a full day. Only an
   // explicit refusal stops the booking; any failure books (fail open).

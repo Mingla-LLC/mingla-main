@@ -85,10 +85,12 @@ Deno.test("#4820 T1 compact slots cover the whole 180-day window: >1,200 starts,
       starts[starts.length - 1] * 1000 >= Date.now() + 160 * DAY,
       "the last start is 160+ days ahead",
     );
+    // [TEST-MOD] #4820 rework (P2-1): horizon_end is the last call of the
+    // scheduler's last day (now + 180 days in its zone), never before a start.
     assert(
-      Math.abs(Date.parse(body.horizon_end) - (Date.now() + 180 * DAY)) <
-        60_000,
-      "horizon_end is now + 180 days",
+      Date.parse(body.horizon_end) >= starts[starts.length - 1] * 1000 &&
+        Date.parse(body.horizon_end) <= Date.now() + 181 * DAY,
+      "horizon_end is the last offerable start of day 180",
     );
     assert(!("slots" in body), "the compact shape sends no slot objects");
   });
