@@ -1291,10 +1291,10 @@ BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', v_sig);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', v_sig);
   END LOOP;
-  REVOKE ALL ON FUNCTION public.biz_door_sale_quote(uuid,uuid,jsonb,text,text) FROM PUBLIC, anon;
-  GRANT EXECUTE ON FUNCTION public.biz_door_sale_quote(uuid,uuid,jsonb,text,text) TO authenticated, service_role;
 END;
 $grants$;
+REVOKE ALL ON FUNCTION public.biz_door_sale_quote(uuid,uuid,jsonb,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.biz_door_sale_quote(uuid,uuid,jsonb,text,text) TO authenticated, service_role;
 COMMENT ON FUNCTION public.biz_door_sale_quote(uuid,uuid,jsonb,text,text) IS
   'Issue #4830: the Host''s door cash / card reader / manual total from the server, priced by issue_4830_door_price (the online engine) with the server''s free tickets. Needs the door payment permission; writes nothing.';
 COMMENT ON FUNCTION public.issue_4830_door_tap_hold(uuid) IS

@@ -280,22 +280,18 @@ BEGIN
 END;
 $function$;
 
-DO $grants$
-BEGIN
-  REVOKE ALL ON FUNCTION public.issue_4830_free_plan(uuid,jsonb) FROM PUBLIC, anon, authenticated;
-  GRANT EXECUTE ON FUNCTION public.issue_4830_free_plan(uuid,jsonb) TO service_role;
-  REVOKE ALL ON FUNCTION public.issue_4830_offer_free_issued(uuid) FROM PUBLIC, anon, authenticated;
-  GRANT EXECUTE ON FUNCTION public.issue_4830_offer_free_issued(uuid) TO service_role;
-  REVOKE ALL ON FUNCTION public.issue_4830_refund_free_preview(uuid,jsonb) FROM PUBLIC, anon;
-  GRANT EXECUTE ON FUNCTION public.issue_4830_refund_free_preview(uuid,jsonb) TO authenticated, service_role;
-  REVOKE ALL ON FUNCTION public.issue_4830_event_free_tickets(uuid) FROM PUBLIC, anon;
-  GRANT EXECUTE ON FUNCTION public.issue_4830_event_free_tickets(uuid) TO authenticated, service_role;
-  REVOKE ALL ON FUNCTION public.issue_4830_event_offer_usage(uuid) FROM PUBLIC, anon;
-  GRANT EXECUTE ON FUNCTION public.issue_4830_event_offer_usage(uuid) TO authenticated, service_role;
-  REVOKE ALL ON FUNCTION public.issue_4830_door_refund_quote(uuid,jsonb) FROM PUBLIC, anon;
-  GRANT EXECUTE ON FUNCTION public.issue_4830_door_refund_quote(uuid,jsonb) TO authenticated, service_role;
-END;
-$grants$;
+REVOKE ALL ON FUNCTION public.issue_4830_free_plan(uuid,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4830_free_plan(uuid,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_4830_offer_free_issued(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4830_offer_free_issued(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_4830_refund_free_preview(uuid,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.issue_4830_refund_free_preview(uuid,jsonb) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.issue_4830_event_free_tickets(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.issue_4830_event_free_tickets(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.issue_4830_event_offer_usage(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.issue_4830_event_offer_usage(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.issue_4830_door_refund_quote(uuid,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.issue_4830_door_refund_quote(uuid,jsonb) TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.issue_4830_refund_free_preview(uuid,jsonb) IS
   'Issue #4830: per free line, the D-2 outcome a refund of p_lines would have (kept, cancelled, kept because scanned). Reads issue_4830_free_plan, the plan the refund applies. Payments rank.';
