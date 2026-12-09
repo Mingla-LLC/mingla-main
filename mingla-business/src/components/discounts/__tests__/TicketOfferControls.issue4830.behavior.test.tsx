@@ -161,6 +161,8 @@ describe("#4830 TicketOfferSection", () => {
       nearFullBehaviour: "allow_paid",
       targets: [{ targetKind: "ticket_type", targetId: "tt-1" }],
     });
+    // Bug A shape: a ticket target carries no listingKind at all.
+    expect(draft.targets).toEqual([{ targetKind: "ticket_type", targetId: "tt-1" }]);
     expect(text(r)).toContain("Offer saved.");
   });
 

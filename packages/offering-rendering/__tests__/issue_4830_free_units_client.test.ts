@@ -75,6 +75,8 @@ Deno.test("#4830 the arithmetic scan catches the shapes it guards", () => {
   assertEquals(hasArithmetic("const add = buyQty - (paid % buyQty);"), true);
   assertEquals(hasArithmetic("const add = line.free.addForNext;"), false);
   assertEquals(hasArithmetic('label = `Buy ${free.buy}, get ${free.get} free`;'), false);
+  assertEquals(hasArithmetic("x = `Buy ${buy * 2} now`;".replace(/`[^`]*`/g, (t) =>
+    [...t.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]).join(" ; "))), true);
 });
 
 async function* sourceFiles(dir: URL): AsyncGenerator<URL> {
@@ -112,8 +114,12 @@ Deno.test("#4830 no client computes free tickets (I-FREE-UNITS-SERVER-OWNED gate
       for (const raw of src.split("\n")) {
         if (/^\s*(?:\/\/|\/\*|\*)/.test(raw)) continue;
         // Strings, template text and trailing comments are not arithmetic.
+        // Template text is dropped but its ${…} expressions are kept: a sum
+        // hidden inside a template literal is still arithmetic (pass 2).
         const line = raw
-          .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`/g, '""')
+          .replace(/`[^`]*`/g, (tpl) =>
+            [...tpl.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]).join(" ; "))
+          .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""')
           .replace(/\/\/.*$/, "")
           .replace(/\/\*.*?\*\//g, "");
         if (hasArithmetic(line) && /\b(?:free|offer)\b/i.test(src)) {
