@@ -109,6 +109,7 @@ const mapDoorSale = (row: DoorSaleRow): DoorSaleRecord => {
     // server net unit is what was charged; a free line is free per line.
     const unit = centsToMajor(line.unit_price_cents);
     return {
+      orderLineItemId: line.id,
       ticketTypeId: line.ticket_type_id,
       ticketNameAtSale: tier?.name ?? "Ticket",
       unitPriceGbpAtSale: unit,
@@ -259,6 +260,39 @@ export async function refundDoorSale(input: {
     amountCents: Number(result.amountCents ?? 0),
     refundedAmountCents: Number(result.refundedAmountCents ?? 0),
     status: result.status === "refunded" ? "refunded" : "partial_refund",
+  };
+}
+
+/**
+ * Issue #4830 — the door refund amount from the server
+ * (issue_4830_door_refund_quote: the refund's own line owner). The sheet shows
+ * and sends this amount; it never multiplies a unit price.
+ */
+export interface DoorRefundQuote {
+  currency: string;
+  amountCents: number;
+  remainingCents: number;
+  withinRemaining: boolean;
+}
+
+export async function quoteDoorRefund(input: {
+  orderId: string;
+  lines: Array<{ orderLineItemId: string; quantity: number }>;
+}): Promise<DoorRefundQuote> {
+  const { data, error } = await supabase.rpc("issue_4830_door_refund_quote", {
+    p_order_id: input.orderId,
+    p_lines: input.lines.map((line) => ({
+      order_line_item_id: line.orderLineItemId,
+      quantity: line.quantity,
+    })),
+  });
+  if (error !== null) throw new DoorSaleError(rpcErrorCode(error), error.message);
+  const row = (data ?? {}) as Record<string, unknown>;
+  return {
+    currency: String(row.currency ?? ""),
+    amountCents: Number(row.amount_cents ?? 0),
+    remainingCents: Number(row.remaining_cents ?? 0),
+    withinRemaining: row.within_remaining === true,
   };
 }
 

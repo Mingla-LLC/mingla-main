@@ -16,6 +16,8 @@
 --   5. issue_4830_door_refund_quote(order, lines): the door refund amount from
 --      issue_3872_refund_server_lines (the online refund's line owner), never
 --      a device multiplication.
+--   6. admin_get_order re-emitted unchanged except one key per line item,
+--      free_with_line_item_id, for the admin's read-only free line.
 BEGIN;
 
 -- ---------------------------------------------------------------------------
@@ -303,5 +305,73 @@ COMMENT ON FUNCTION public.issue_4830_event_offer_usage(uuid) IS
   'Issue #4830: per ticket type, each Buy X get Y offer with the free tickets it has given and its total cap. Order managers only.';
 COMMENT ON FUNCTION public.issue_4830_door_refund_quote(uuid,jsonb) IS
   'Issue #4830: the door refund amount for p_lines from issue_3872_refund_server_lines; free lines refused. Door managers only.';
+
+-- ---------------------------------------------------------------------------
+-- 6. Admin order detail: the free line is marked (re-emitted from
+-- 20271216043872 with one added key; the admin guard stays first).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.admin_get_order(p_order_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $fn$
+DECLARE v_order jsonb; v_event_id uuid; v_out jsonb;
+BEGIN
+  IF NOT public.is_admin_user() THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  SELECT to_jsonb(o) INTO v_order FROM public.orders o WHERE o.id = p_order_id;
+  IF v_order IS NULL THEN RAISE EXCEPTION 'not_found'; END IF;
+  v_event_id := NULLIF(v_order->>'event_id','')::uuid;
+  v_out := jsonb_build_object(
+    'order', v_order,
+    'event', (SELECT jsonb_build_object('id', e.id, 'title', e.title, 'event_type', e.event_type,
+                'city', e.city, 'status', e.status, 'visibility', e.visibility)
+              FROM public.events e WHERE e.id = v_event_id),
+    'brand', (SELECT jsonb_build_object('id', b.id, 'name', b.name, 'slug', b.slug)
+              FROM public.events e JOIN public.brands b ON b.id = e.brand_id
+              WHERE e.id = v_event_id),
+    'line_items', COALESCE(
+      (SELECT jsonb_agg(jsonb_build_object(
+                'order_line_item_id', li.id,
+                'ticket_type_name', tt.name, 'quantity', li.quantity,
+                'unit_price_cents', li.unit_price_cents, 'total_cents', li.total_cents,
+                'list_unit_price_cents', COALESCE(li.list_unit_price_cents,li.unit_price_cents),
+                'discount_cents', COALESCE(li.discount_cents,0),
+                -- #4830: the offer's free line names the paid line it came with.
+                'free_with_line_item_id', li.free_with_line_item_id,
+                'refunded_quantity', (
+                  SELECT COALESCE(SUM(rli.quantity), 0)
+                  FROM public.refund_line_items rli
+                  JOIN public.refunds r ON r.id = rli.refund_id
+                  WHERE rli.order_line_item_id = li.id
+                    AND r.status IN ('pending', 'succeeded')))
+              ORDER BY li.id)
+       FROM public.order_line_items li
+       LEFT JOIN public.ticket_types tt ON tt.id = li.ticket_type_id
+       WHERE li.order_id = p_order_id), '[]'::jsonb),
+    'discount_lines', COALESCE(
+      (SELECT jsonb_agg(to_jsonb(dl) ORDER BY dl.applied_seq,dl.id)
+       FROM public.order_discount_lines dl
+       WHERE dl.order_kind='ticket' AND dl.order_id=p_order_id), '[]'::jsonb),
+    'installments', COALESCE(
+      (SELECT jsonb_agg(jsonb_build_object(
+                'ordinal', oi.ordinal, 'amount_cents', oi.amount_cents, 'currency', oi.currency,
+                'due_at', oi.due_at, 'status', oi.status, 'collected_at', oi.collected_at,
+                'failed_at', oi.failed_at, 'failure_reason', oi.failure_reason)
+              ORDER BY oi.ordinal)
+       FROM public.order_installments oi WHERE oi.order_id = p_order_id), '[]'::jsonb),
+    'refunds', COALESCE(
+      (SELECT jsonb_agg(jsonb_build_object(
+                'id', r.id, 'amount_cents', r.amount_cents, 'currency', r.currency,
+                'status', r.status, 'reason', r.reason, 'stripe_refund_id', r.stripe_refund_id,
+                'created_at', r.created_at, 'processed_at', r.processed_at)
+              ORDER BY r.created_at DESC)
+       FROM public.refunds r WHERE r.order_id = p_order_id), '[]'::jsonb),
+    'partner_split', (SELECT jsonb_build_object(
+                'mingla_fee_cents', ps.mingla_fee_cents, 'partner_share_cents', ps.partner_share_cents,
+                'transfer_currency', ps.transfer_currency, 'status', ps.status)
+              FROM public.partner_splits ps WHERE ps.order_id = p_order_id
+              ORDER BY ps.created_at DESC LIMIT 1));
+  RETURN v_out;
+END; $fn$;
+REVOKE EXECUTE ON FUNCTION public.admin_get_order(uuid) FROM anon,PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_get_order(uuid) TO authenticated;
 
 COMMIT;

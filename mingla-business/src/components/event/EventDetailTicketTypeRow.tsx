@@ -18,6 +18,10 @@ import {
   paidFreeLine,
   type EventTicketSplit,
 } from "../../services/eventTicketSplitService";
+import {
+  freeGivenLine,
+  type OfferUsage,
+} from "../../services/eventFreeTicketsService";
 import { formatCurrency, currencyCodeOrNull } from "../../utils/currency";
 
 interface EventDetailTicketTypeRowProps {
@@ -35,6 +39,8 @@ interface EventDetailTicketTypeRowProps {
   busiestLabel?: string;
   /** #4830 — the server's paid/free split for this ticket; null when absent. */
   split?: EventTicketSplit | null;
+  /** #4830 — the latest offer's free tickets given, from the server. */
+  offerUsage?: OfferUsage | null;
 }
 
 const EventDetailTicketTypeRowInner: React.FC<EventDetailTicketTypeRowProps> = ({
@@ -44,7 +50,9 @@ const EventDetailTicketTypeRowInner: React.FC<EventDetailTicketTypeRowProps> = (
   capacityPerNight = false,
   busiestLabel = "busiest night",
   split = null,
+  offerUsage = null,
 }) => {
+  const givenLine = freeGivenLine(offerUsage);
   const sold = soldCount;
   const cap = ticket.isUnlimited
     ? Number.POSITIVE_INFINITY
@@ -79,6 +87,11 @@ const EventDetailTicketTypeRowInner: React.FC<EventDetailTicketTypeRowProps> = (
         {paidFreeLine(split) !== null ? (
           <Text style={styles.price} testID="issue-4830-paid-free">
             {paidFreeLine(split)}
+          </Text>
+        ) : null}
+        {givenLine !== null ? (
+          <Text style={styles.price} testID="issue-4830-free-given">
+            {givenLine}
           </Text>
         ) : null}
       </View>

@@ -47,7 +47,7 @@ import {
 } from "../../constants/designSystem";
 import type { DoorSaleRecord } from "../../types/doorSales";
 import { formatCurrency } from "../../utils/currency";
-import { useRefundDoorSale } from "../../hooks/useEventDoorSales";
+import { useDoorRefundQuote, useRefundDoorSale } from "../../hooks/useEventDoorSales";
 import { refundReasonHelper, refundReasonSendGate } from "../../utils/refundReason";
 
 import { Button } from "../ui/Button";
@@ -117,28 +117,35 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
     [sale.lines],
   );
 
-  // Computed refund total
-  const refundTotalGbp = useMemo<number>(() => {
-    let sum = 0;
-    for (const p of perLineRefund) {
-      const line = sale.lines.find(
-        (l) => l.ticketTypeId === p.ticketTypeId && !l.isFreeAtSale,
-      );
-      if (line === undefined) continue;
-      sum += p.selectedQty * line.unitPriceGbpAtSale;
-    }
-    return sum;
-  }, [perLineRefund, sale.lines]);
+  // #4830 — the refund amount is the server's (issue_4830_door_refund_quote),
+  // never a unit price times a count on this device.
+  const quoteLines = useMemo(
+    () =>
+      perLineRefund
+        .filter((p) => p.selectedQty > 0)
+        .map((p) => ({
+          orderLineItemId:
+            sale.lines.find((l) => l.ticketTypeId === p.ticketTypeId && !l.isFreeAtSale)
+              ?.orderLineItemId ?? "",
+          quantity: p.selectedQty,
+        })),
+    [perLineRefund, sale.lines],
+  );
+  const refundQuote = useDoorRefundQuote(visible ? sale.id : null, quoteLines);
+  const quoteReady = quoteLines.length > 0 && refundQuote.data !== undefined && !refundQuote.isFetching;
+  const refundTotalCents = quoteReady ? refundQuote.data.amountCents : 0;
+  const refundTotalGbp = refundTotalCents / 100;
+  const refundTotalLabel =
+    quoteLines.length > 0 && (refundQuote.isPending || refundQuote.isFetching)
+      ? "Checking…"
+      : refundQuote.isError
+        ? "—"
+        : formatCurrency(refundTotalGbp, sale.currency);
 
   const trimmedLen = reason.trim().length;
   const reasonValid =
     trimmedLen >= REASON_MIN && trimmedLen <= REASON_MAX;
-  const remainingAmount = Math.max(
-    0,
-    (sale.totalAtSale ?? sale.totalGbpAtSale) -
-      (sale.refundedAmount ?? sale.refundedAmountGbp),
-  );
-  const hasRefundQty = refundTotalGbp > 0 && refundTotalGbp <= remainingAmount;
+  const hasRefundQty = quoteReady && refundQuote.data.withinRemaining;
 
   // Cycle 13a J-T6 G4: Confirm CTA gated on REFUND_DOOR_SALE (finance_manager+).
   // Hooks run on every render before any early-return shell (ORCH-0710).
@@ -192,7 +199,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
     try {
       const result = await refundSale.mutateAsync({
         orderId: sale.id,
-        amountCents: Math.round(refundTotalGbp * 100),
+        amountCents: refundTotalCents,
         reason: trimmedReason,
       });
       const amount = result.amountCents / 100;
@@ -224,7 +231,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
     canSubmit,
     sendGate.onPress,
     sale,
-    refundTotalGbp,
+    refundTotalCents,
     reason,
     onSuccess,
     refundSale,
@@ -363,7 +370,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
                 <Text style={styles.summaryValueBold}>
-                  {formatCurrency(refundTotalGbp, sale.currency)}
+                  {refundTotalLabel}
                 </Text>
               </View>
 
@@ -419,7 +426,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
               </Text>
             ) : null}
             <Button
-              label={`Refund ${formatCurrency(refundTotalGbp, sale.currency)}`}
+              label={quoteReady ? `Refund ${refundTotalLabel}` : "Refund"}
               onPress={handleConfirm}
               variant="destructive"
               size="lg"

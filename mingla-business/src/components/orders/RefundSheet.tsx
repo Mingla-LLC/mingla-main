@@ -61,6 +61,8 @@ import {
 } from "../../utils/refundPolicyPrefill";
 import { randomId } from "../../utils/randomId";
 import { useRefundPreview } from "../../hooks/useRefundPreview";
+import { useRefundFreePreview } from "../../hooks/useEventFreeTickets";
+import { refundFreeRows } from "../../services/eventFreeTicketsService";
 import { canSubmitRefundPreview } from "../discounts/refundDiscountContract";
 import {
   refundReasonHelper,
@@ -234,6 +236,66 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
     visible ? order.id : null,
     previewLines,
   );
+  // #4830 — Kept / Cancelled per free line comes from the server's own D-2
+  // plan (issue_4830_refund_free_preview), never worked out here.
+  const freePreviewQuery = useRefundFreePreview(
+    visible ? order.id : null,
+    previewLines,
+    freeLines.length > 0,
+  );
+  const freeLineRows = (line: OrderRecord["lines"][number]): React.ReactElement => {
+    const outcome = (freePreviewQuery.data ?? []).find(
+      (row) => row.orderLineItemId === line.orderLineItemId,
+    );
+    const checking =
+      freePreviewQuery.isPending || freePreviewQuery.isFetching || freePreviewQuery.isDebouncing;
+    if (outcome === undefined || checking) {
+      return (
+        <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
+          <View style={styles.lineCol}>
+            <Text style={styles.lineName} numberOfLines={1}>
+              {`Free × ${line.quantity}`}
+            </Text>
+          </View>
+          <Text style={styles.freeOutcome}>
+            {freePreviewQuery.isError ? "—" : "Checking…"}
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <React.Fragment key={refundLineKey(line)}>
+        {refundFreeRows(outcome).map((row) => (
+          <View
+            key={`${refundLineKey(line)}-${row.outcome}`}
+            style={styles.lineRow}
+            testID={`issue-4830-refund-free-${row.outcome}`}
+          >
+            <View style={styles.lineCol}>
+              <Text style={styles.lineName} numberOfLines={1}>
+                {`Free × ${row.quantity}`}
+              </Text>
+              {row.outcome === "cancelled" ? (
+                <Text style={styles.lineSubline}>
+                  Cancelled with the paid tickets, not refundable.
+                </Text>
+              ) : row.outcome === "scanned" ? (
+                <Text style={styles.lineSubline}>Already scanned, so it’s kept.</Text>
+              ) : null}
+            </View>
+            <Text
+              style={[
+                styles.freeOutcome,
+                row.outcome === "cancelled" && styles.freeOutcomeCancelled,
+              ]}
+            >
+              {row.outcome === "cancelled" ? "Cancelled" : "Kept"}
+            </Text>
+          </View>
+        ))}
+      </React.Fragment>
+    );
+  };
   const previewAmountCents =
     previewQuery.data === undefined
       ? 0
@@ -437,18 +499,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                     : formatCurrency(refundAmount, moneyCurrency)}
                 </Text>
               </View>
-              {freeLines.map((line) => (
-                <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
-                  <View style={styles.lineCol}>
-                    <Text style={styles.lineName} numberOfLines={1}>
-                      {`Free × ${line.quantity}`}
-                    </Text>
-                    <Text style={styles.lineSubline}>
-                      Cancelled with the paid tickets, not refundable.
-                    </Text>
-                  </View>
-                </View>
-              ))}
+              {freeLines.map(freeLineRows)}
             </View>
           ) : (
             <View style={styles.summaryCard}>
@@ -531,18 +582,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
               {/* #4830 — free lines are listed, never picked. Which free
                   tickets a partial refund cancels is the server's (D-2):
                   never a scanned one. */}
-              {freeLines.map((line) => (
-                <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
-                  <View style={styles.lineCol}>
-                    <Text style={styles.lineName} numberOfLines={1}>
-                      {`Free × ${line.quantity}`}
-                    </Text>
-                    <Text style={styles.lineSubline}>
-                      Free tickets follow the paid tickets kept. Scanned ones are kept.
-                    </Text>
-                  </View>
-                </View>
-              ))}
+              {freeLines.map(freeLineRows)}
               <View style={styles.summaryDivider} />
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
@@ -787,6 +827,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: color.text3,
     marginTop: 2,
+  },
+  freeOutcome: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: color.text2,
+  },
+  freeOutcomeCancelled: {
+    color: color.errorText,
   },
   stepper: {
     flexDirection: "row",

@@ -49,7 +49,14 @@ export type ExportGuestRow =
 // typed name, a note or a link label that starts with = + - @ is written as
 // text, never run as a spreadsheet formula. The four number columns (Quantity,
 // Gross, Refunded, Net) stay csvCell, so a negative amount stays a number.
-const NUMBER_COLUMNS: ReadonlySet<number> = new Set([5, 11, 13, 15]);
+// #4830 — Free (17) and Outside capacity (18) are counts, so numbers too.
+const NUMBER_COLUMNS: ReadonlySet<number> = new Set([5, 11, 13, 15, 17, 18]);
+
+/** #4830 — the server's free tickets per order (issue_4830_event_free_tickets). */
+export type CsvFreeTicketsByOrder = ReadonlyMap<
+  string,
+  { freeQty: number; outsideCapacityQty: number }
+>;
 const csvRow = (fields: readonly (string | null)[]): string =>
   fields.map((f, i) => (NUMBER_COLUMNS.has(i) ? csvCell(f) : csvTextCell(f))).join(",");
 
@@ -181,7 +188,17 @@ export const serializeGuestsToCsv = (
    * blank cells.
    */
   bookedCell: (iso: string | null | undefined) => string = () => "",
+  /**
+   * issue #4830 — the server's free tickets per order id. Absent (not loaded)
+   * => blank cells, never a guessed 0.
+   */
+  freeByOrderId?: CsvFreeTicketsByOrder,
 ): string => {
+  const freeCells = (orderId: string): [string, string] => {
+    if (freeByOrderId === undefined) return ["", ""];
+    const entry = freeByOrderId.get(orderId);
+    return [String(entry?.freeQty ?? 0), String(entry?.outsideCapacityQty ?? 0)];
+  };
   // Cycle 12 — added "Kind" column at front (ONLINE | COMP | DOOR) +
   // "Payment method" column (online sales: card/apple/google; door sales:
   // cash/manual/buyer's phone/tap to pay; comps: blank).
@@ -205,6 +222,12 @@ export const serializeGuestsToCsv = (
     "Refunded currency",
     "Net",
     "Net currency",
+    // issue #4830 — the offer's free tickets on the row, and how many of them
+    // sit outside capacity. Inserted right after the money columns, so the
+    // first 17 keep their index and the last three (Came with, Booked start,
+    // Day) keep their place from the end.
+    "Free",
+    "Outside capacity",
     // issue #3827 — the guest a named plus-one came with. Inserted BEFORE
     // "Day" so the first 17 columns keep their index and "Day" stays last.
     "Via link",
@@ -264,6 +287,7 @@ export const serializeGuestsToCsv = (
         "",
         "0.00",
         "",
+        ...freeCells(o.id),
         o.viaLinkLabel ?? "",
         o.partyLeadOrderId !== null && o.partyLeadOrderId !== undefined ? o.partyLeadName ?? "" : "",
         bookedCell(o.bookedStartAt),
@@ -293,6 +317,7 @@ export const serializeGuestsToCsv = (
         o.currency,
         formatMoneyForCsv(net),
         o.currency,
+        ...freeCells(o.id),
         o.viaLinkLabel ?? "",
         "",
         bookedCell(o.bookedStartAt),
@@ -323,6 +348,7 @@ export const serializeGuestsToCsv = (
         // Blank while a card refund's fee is unconfirmed: never a guess.
         money.net === null ? "" : formatMoneyForCsv(money.net),
         s.currency,
+        ...freeCells(s.id),
         // A door sale is rung up on the night, so its day is the night it was
         // rung up on — not a chosen occurrence. Left blank rather than guessed.
         // Via link, Came with, Booked start, Day.

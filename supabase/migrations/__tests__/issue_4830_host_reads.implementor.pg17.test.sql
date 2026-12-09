@@ -11,9 +11,11 @@
 --   H5 issue_4830_event_offer_usage: free tickets given and the total cap.
 --   H6 issue_4830_door_refund_quote: the amount is the server's line amount;
 --      a free line, an over-quantity and an outsider are refused.
+--   H7 admin_get_order marks the free line with free_with_line_item_id.
 -- FAILS-ON-REVERT: drop the p_paid_refund term in issue_4830_free_plan -> H2;
 -- drop the outside_capacity filter -> H1; drop the used-ticket rule -> H3;
--- return free_given as 0 -> H5; door quote without the line owner -> H6.
+-- return free_given as 0 -> H5; door quote without the line owner -> H6;
+-- admin_get_order without free_with_line_item_id -> H7.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -183,6 +185,18 @@ BEGIN
     GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
     IF v_err<>'door_refund_amount_invalid' THEN RAISE EXCEPTION 'H6 over quantity: %',v_err; END IF;
   END;
+
+  -- ---------- H7: the admin's read-only free line ----------
+  INSERT INTO public.admin_users(email,status) VALUES ('issue4830-s2d-other@mingla.test','active');
+  PERFORM set_config('request.jwt.claim.sub',v_other::text,true);
+  v_r := public.admin_get_order(oA);
+  IF (SELECT count(*) FROM jsonb_array_elements(v_r->'line_items') li
+       WHERE li->>'order_line_item_id'=fA::text AND li->>'free_with_line_item_id'=pA::text)<>1
+     OR (SELECT count(*) FROM jsonb_array_elements(v_r->'line_items') li
+          WHERE li->>'order_line_item_id'=pA::text AND li->'free_with_line_item_id'='null'::jsonb)<>1 THEN
+    RAISE EXCEPTION 'H7 admin line items: %',v_r->'line_items';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub',v_owner::text,true);
 
   RAISE NOTICE 'issue_4830_host_reads: OK';
 END;

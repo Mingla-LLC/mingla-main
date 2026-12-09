@@ -12,6 +12,7 @@ import {
 import {
   fetchEventDoorSales,
   quoteDoorCash,
+  quoteDoorRefund,
   recordDoorSale,
   refundDoorSale,
   type RecordDoorSaleInput,
@@ -20,7 +21,27 @@ import {
 export const doorSaleKeys = {
   all: ["door-sales"] as const,
   byEvent: (eventId: string) => [...doorSaleKeys.all, eventId] as const,
+  refundQuote: (orderId: string, linesKey: string) =>
+    [...doorSaleKeys.all, "refund-quote", orderId, linesKey] as const,
 };
+
+/** #4830 — the door refund amount for the picked lines, from the server. */
+export function useDoorRefundQuote(
+  orderId: string | null,
+  lines: Array<{ orderLineItemId: string; quantity: number }>,
+) {
+  const linesKey = JSON.stringify(lines);
+  return useQuery({
+    queryKey: doorSaleKeys.refundQuote(orderId ?? "none", linesKey),
+    queryFn: () => quoteDoorRefund({ orderId: orderId as string, lines }),
+    enabled:
+      orderId !== null &&
+      lines.length > 0 &&
+      lines.every((line) => line.orderLineItemId.length > 0 && line.quantity > 0),
+    staleTime: 0,
+    retry: false,
+  });
+}
 
 export function useEventDoorSales(eventId: string | null) {
   const { isAuthReady } = useAuth();

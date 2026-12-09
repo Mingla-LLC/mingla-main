@@ -146,4 +146,8 @@ Deno.test("#4830 §2.2 client money sums read the server", async () => {
   assertEquals(refund.includes("freeWithOrderLineItemId"), true, "bulk refund sends a free line");
   const detail = await read("mingla-business/app/event/[id]/orders/[oid]/index.tsx");
   assertEquals(detail.includes("line.lineTotalCents"), true, "order detail derives line totals");
+  // Pass 3: the door refund amount is the server's quote, never qty x price.
+  const doorRefund = await read("mingla-business/src/components/door/DoorRefundSheet.tsx");
+  assertEquals(/selectedQty\s*\*/.test(doorRefund), false, "door refund multiplies a price");
+  assertEquals(doorRefund.includes("useDoorRefundQuote("), true, "door refund reads issue_4830_door_refund_quote");
 });

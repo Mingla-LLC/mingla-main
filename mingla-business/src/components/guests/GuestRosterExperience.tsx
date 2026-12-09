@@ -42,6 +42,8 @@ import { GlassCard } from "../ui/GlassCard";
 import { IconChrome } from "../ui/IconChrome";
 import { Input } from "../ui/Input";
 import { Pill, type PillVariant } from "../ui/Pill";
+import { useEventFreeTickets } from "../../hooks/useEventFreeTickets";
+import { guestFreeTagForOrders } from "../../services/eventFreeTicketsService";
 import { Sheet } from "../ui/Sheet";
 import { bookedStartLine, formatBookedStart } from "../../utils/bookedStart";
 
@@ -163,7 +165,7 @@ const GuestFormRequestRow = React.lazy(() =>
   import("../forms/formsOwner").then((m) => ({ default: m.GuestFormRequestRow })),
 );
 
-const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null }> = ({ row, eventId, onPress, selectionMode, selected, timeZone }) => {
+const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null }> = ({ row, eventId, onPress, selectionMode, selected, timeZone, freeTag }) => {
   const bookedLine = rosterBookedLine(row, timeZone);
   const invitationLabel = GUEST_ROSTER_INVITATION_LABELS[row.invitationStatus];
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
@@ -172,7 +174,7 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: selectionMode ? selected : undefined, disabled: selectionMode && !row.canRemind && !row.canRetry }}
-      accessibilityLabel={`${row.displayName}, ${rosterPrimaryLabel(row)}${invitationLabel !== null ? `, ${invitationLabel}` : ""}${bookedLine !== null ? `, ${bookedLine}` : ""}`}
+      accessibilityLabel={`${row.displayName}, ${rosterPrimaryLabel(row)}${invitationLabel !== null ? `, ${invitationLabel}` : ""}${bookedLine !== null ? `, ${bookedLine}` : ""}${freeTag !== null ? `, ${freeTag}` : ""}`}
       onPress={onPress}
       style={({ pressed }) => [styles.rowPressable, pressed && styles.pressed]}
     >
@@ -193,6 +195,8 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
             {invitationLabel !== null && row.primaryStatus !== "not_sent" && row.primaryStatus !== "sending" && row.primaryStatus !== "invite_failed" ? (
               <Pill variant={row.invitationStatus === "invited" ? "info" : "draft"}>{invitationLabel}</Pill>
             ) : null}
+            {/* #4830 — the offer's free tickets, from the server. */}
+            {freeTag !== null ? <Pill variant="muted" testID={`roster-free-tag-${row.rosterKey}`}>{freeTag}</Pill> : null}
           </View>
           <Text style={styles.rowMeta}>
             {partyText}{checkedText}{row.cameWithName ? ` · came with ${row.cameWithName}` : ""}{row.viaLinkLabel ? ` · via ${row.viaLinkLabel}` : ""}
@@ -358,6 +362,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   // the roster (same cached query the card reads). When they exist, the empty
   // roster must not claim nobody was invited.
   const accountInvitedCount = useOfferingAccountInvites(eventId).data?.counts.invited ?? 0;
+  // #4830 — the offer's free tickets per order, for each guest's Free tag.
+  const freeTickets = useEventFreeTickets(eventId);
   const filtering = search.trim().length > 0 || filter !== "all";
 
   useEffect(() => {
@@ -550,7 +556,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           </View>
         ) : (
           <View style={[styles.list, isWideDesktop && styles.listDesktop]}>
-            {data.rows.map((row) => <RosterRow key={row.rosterKey} row={row} eventId={eventId} timeZone={timeZone ?? null} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
+            {data.rows.map((row) => <RosterRow key={row.rosterKey} row={row} eventId={eventId} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
               onPress={() => { if (selectionMode) toggleSelected(row); else setSelected(row); }} />)}
             {query.isFetchNextPageError ? (
               <View style={styles.loadMoreState} accessibilityRole="alert">

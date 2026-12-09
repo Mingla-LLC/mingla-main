@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
+import { eventFreeTicketsKeys } from "./useEventFreeTickets";
 import {
   fetchEventOrders,
   getEventGuestById,
@@ -324,6 +325,8 @@ export const useRefundOrder = (
       } else {
         queryClient.invalidateQueries({ queryKey: eventOrdersKeys.all });
       }
+      // #4830 — a refund or cancel can cancel free tickets (D-2).
+      void queryClient.invalidateQueries({ queryKey: eventFreeTicketsKeys.all });
     },
   });
 };
@@ -350,6 +353,8 @@ export const useCancelOrder = (
       } else {
         queryClient.invalidateQueries({ queryKey: eventOrdersKeys.all });
       }
+      // #4830 — a refund or cancel can cancel free tickets (D-2).
+      void queryClient.invalidateQueries({ queryKey: eventFreeTicketsKeys.all });
     },
   });
 };
