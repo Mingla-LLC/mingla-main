@@ -23,7 +23,8 @@ const toCount = (value: unknown): number =>
 /**
  * #4596 fix pass 3 — the event Blasts roster from the same owner as the count:
  * one row per person the count includes (buyers, guests, both) plus going
- * guests waiting on a duplicate check. Consent is the server's decision.
+ * guests the Book is still adding or holding for a real duplicate review
+ * (#4828). Consent is the server's decision.
  */
 export async function getEventRoster(input: {
   actor_id: string;
@@ -43,7 +44,13 @@ export async function getEventRoster(input: {
   if (body === null || !Array.isArray(body.rows)) throw new Error("EVENT_ROSTER_INVALID_RESPONSE");
   const title = typeof body.eventTitle === "string" ? body.eventTitle : null;
   return (body.rows as Array<Record<string, unknown>>).map((row) => {
-    const role = row.role === "buyer" || row.role === "both" || row.role === "pending" ? row.role : "guest";
+    // #4828: "pending" is a real open duplicate review, "adding" the Book job
+    // still adding the guest; "outside" (not in the Book, nothing pending) and
+    // any unknown role read as a plain guest.
+    const role =
+      row.role === "buyer" || row.role === "both" || row.role === "pending" || row.role === "adding"
+        ? row.role
+        : "guest";
     const email = typeof row.email === "string" ? row.email : null;
     const phone = typeof row.phone === "string" ? row.phone : null;
     return {
@@ -65,6 +72,7 @@ export async function getEventRoster(input: {
         unsubscribed_brand_scope: row.emailRefused === true,
         unsubscribed_global_scope: false,
         pending_review: role === "pending",
+        being_added: role === "adding",
       },
       audience_role: role,
     };

@@ -1,5 +1,20 @@
 \set ON_ERROR_STOP on
 BEGIN;
+-- #4828: this suite models RSVPs before the Book ingest job runs (its fixtures
+-- build source links by hand). The #4828 triggers add a going and approved RSVP
+-- to the Book immediately, so they are switched off for this transaction only
+-- (ROLLBACK restores them). Instant adding is proven in
+-- issue_4828_rsvp_book_add_and_honest_pending.implementor.pg17.test.sql.
+DO $issue_4828_off$
+DECLARE v_trigger text;
+BEGIN
+  FOREACH v_trigger IN ARRAY ARRAY['issue_4828_event_rsvp_book_now_ins','issue_4828_event_rsvp_book_now_upd'] LOOP
+    IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.event_rsvps'::regclass AND tgname=v_trigger) THEN
+      EXECUTE format('ALTER TABLE public.event_rsvps DISABLE TRIGGER %I',v_trigger);
+    END IF;
+  END LOOP;
+END;
+$issue_4828_off$;
 
 INSERT INTO auth.users(id) VALUES
  ('17770000-0000-4000-8000-000000000001'),('17770000-0000-4000-8000-000000000002'),('17770000-0000-4000-8000-000000000003'),

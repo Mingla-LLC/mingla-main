@@ -18146,6 +18146,7 @@
         "supabase/migrations/20290108014820_issue_4820_booking_guests.sql",
         "supabase/migrations/20290108024820_issue_4820_scheduler_settings.sql",
         "supabase/migrations/20290108034820_issue_4820_settings_conflict_pt409.sql",
+        "supabase/migrations/20290109004828_issue_4828_rsvp_book_add_and_honest_pending.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20233,6 +20234,7 @@
         "supabase/migrations/20290108014820_issue_4820_booking_guests.sql",
         "supabase/migrations/20290108024820_issue_4820_scheduler_settings.sql",
         "supabase/migrations/20290108034820_issue_4820_settings_conflict_pt409.sql",
+        "supabase/migrations/20290109004828_issue_4828_rsvp_book_add_and_honest_pending.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -22454,6 +22456,8 @@
         "supabase/migrations/__tests__/issue_4820_reserve_race.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4820_scheduler_settings.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4820_scheduler_settings.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4828_rsvp_book_add_and_honest_pending.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4828_rsvp_book_add_and_honest_pending.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -26521,6 +26525,7 @@
         "supabase/migrations/20290108014820_issue_4820_booking_guests.sql",
         "supabase/migrations/20290108024820_issue_4820_scheduler_settings.sql",
         "supabase/migrations/20290108034820_issue_4820_settings_conflict_pt409.sql",
+        "supabase/migrations/20290109004828_issue_4828_rsvp_book_add_and_honest_pending.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -28742,6 +28747,8 @@
         "supabase/migrations/__tests__/issue_4820_reserve_race.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4820_scheduler_settings.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4820_scheduler_settings.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4828_rsvp_book_add_and_honest_pending.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4828_rsvp_book_add_and_honest_pending.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -56060,5 +56067,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "6a8915e4126f3db346ab79efa923b2fe199057f7f57312530fa2ac683fd1159a"
+  "phase3eContractSha256": "e044911c49d3580448a1df48b936d3d5669bee271a5f17ebc681ee72f4457abf"
 }

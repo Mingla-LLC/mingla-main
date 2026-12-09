@@ -31,6 +31,8 @@ export interface OfferingHomeHeaderProps {
   title: string;
   subline: string;
   sublineTestID?: string;
+  /** #4557 — a row under the date (the RSVP screen's "who can see it"). */
+  below?: React.ReactNode;
   testID?: string;
 }
 
@@ -42,6 +44,7 @@ export function OfferingHomeHeader({
   title,
   subline,
   sublineTestID,
+  below,
   testID,
 }: OfferingHomeHeaderProps): React.ReactElement {
   return (
@@ -72,6 +75,7 @@ export function OfferingHomeHeader({
             {subline}
           </Text>
         ) : null}
+        {below}
       </View>
     </GlassCard>
   );

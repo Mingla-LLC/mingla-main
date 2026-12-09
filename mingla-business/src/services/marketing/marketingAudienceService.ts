@@ -507,7 +507,10 @@ export interface EventAudienceSummary {
   buyerCount: number;
   guestCount: number;
   peopleCount: number;
+  /** #4828 — going guests held by a real open duplicate review in the Book. */
   pendingReviewCount: number;
+  /** #4828 — going guests the Book job is still adding (ready in a few minutes). */
+  addingCount: number;
 }
 
 const toCount = (value: unknown): number =>
@@ -537,6 +540,7 @@ export async function listEventAudiences(input: {
     guestCount: toCount(row.guestCount),
     peopleCount: toCount(row.peopleCount),
     pendingReviewCount: toCount(row.pendingReviewCount),
+    addingCount: toCount(row.addingCount),
   }));
 }
 
