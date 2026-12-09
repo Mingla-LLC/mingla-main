@@ -17,10 +17,30 @@ type QueryClient = { from(table: string): any; rpc(name: string, args?: Record<s
 /** Exact deployed public.place_pool columns consumed by the V1 share mapper. */
 export const PLACE_POOL_SHARE_SELECT = "id,google_place_id,name,address,city,country_code,primary_type_display_name,primary_type,rating,review_count,price_level,price_min,price_max,utc_offset_minutes,editorial_summary,generative_summary,opening_hours,stored_photo_urls,google_maps_uri,national_phone_number,website,lat,lng,is_active,is_servable,serving_hold";
 
+/**
+ * #4832 — cut text to at most `maxUnits` UTF-16 code units at a grapheme
+ * boundary. The public envelope bounds strings by `.length` (code units) and
+ * the native snapshot by code points; code units are the stricter of the two,
+ * and a grapheme boundary never splits an emoji, a flag or a combined letter.
+ */
+const graphemes = (() => {
+  try { return new Intl.Segmenter(undefined, { granularity: "grapheme" }); } catch { return null; }
+})();
+const cutToUnits = (text: string, maxUnits: number): string => {
+  if (text.length <= maxUnits) return text;
+  let out = "";
+  const parts = graphemes ? Array.from(graphemes.segment(text), (part) => part.segment) : Array.from(text);
+  for (const part of parts) {
+    if (out.length + part.length > maxUnits) break;
+    out += part;
+  }
+  return out;
+};
+
 const clean = (value: unknown, max = 160): string =>
   typeof value === "string"
-    ? Array.from(value.normalize("NFC").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")
-      .replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim()).slice(0, max).join("").trim()
+    ? cutToUnits(value.normalize("NFC").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")
+      .replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim(), max).trim()
     : "";
 
 const compact = (value: RecordLike): RecordLike =>
@@ -65,9 +85,10 @@ const shareText = (value: unknown, max: number): string | undefined => {
   const text = value.normalize("NFC").replace(SHARE_TEXT_FORMAT_CONTROLS, "")
     .replace(SHARE_TEXT_CONTROLS, " ").replace(/\s+/gu, " ").trim();
   if (!text) return undefined;
-  const chars = Array.from(text);
-  if (chars.length <= max) return text;
-  const head = chars.slice(0, max - 1).join("");
+  if (text.length <= max) return text;
+  // Cut by grapheme within `max` UTF-16 units (stricter than the code-point
+  // limits the snapshot checks), leaving room for the ellipsis.
+  const head = cutToUnits(text, max - 1);
   const boundary = head.lastIndexOf(" ");
   const cut = (boundary > 0 ? head.slice(0, boundary) : head).trimEnd();
   return `${cut}…`;

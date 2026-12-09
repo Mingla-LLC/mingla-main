@@ -265,3 +265,25 @@ Deno.test("#4832 rework: a credential-bearing or javascript: website on a SAVED 
     assert(threw, `${hostile} must still reject`);
   }
 });
+
+Deno.test("#4832 rework 2: a 280-character emoji-heavy name is cut by grapheme to fit (201, never a retryable 503)", async () => {
+  const name = `Café 🍸🎶 ${"Lagos 🌴🔥👩🏽‍🍳 ".repeat(30)}`.slice(0, 400);
+  const longName = Array.from(name).slice(0, 280).join("");
+  assertEquals(Array.from(longName).length, 280);
+  const row = place("ChIJ-emoji", { name: longName });
+  const db = capturingDb([row]);
+  const { result, warns } = await captureLogs(() =>
+    createContentShareV1(db, USER, { contract: "content_share_v1", kind: "place", identity: { placePoolId: row.id } }));
+  assertEquals(result.status, 201, warns.join("\n"));
+  const facts = result.body.facts as Row;
+  const title = facts.title as string;
+  assert(title.length <= 160, `facts title is ${title.length} UTF-16 units`);
+  assert(!/[\uD800-\uDBFF]$/.test(title.replace(/…$/, "")), "no half surrogate at the cut");
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const whole = new Set(Array.from(segmenter.segment(longName), (part) => part.segment));
+  for (const { segment } of segmenter.segment(title.replace(/…$/, ""))) {
+    assert(whole.has(segment) || segment === "…", `grapheme ${JSON.stringify(segment)} was split`);
+  }
+  const snapshot = db.calls.find((call) => call.name.startsWith("upsert"))!.args.p_native_snapshot as Row;
+  assert(Array.from(snapshot.title as string).length <= 160);
+});
