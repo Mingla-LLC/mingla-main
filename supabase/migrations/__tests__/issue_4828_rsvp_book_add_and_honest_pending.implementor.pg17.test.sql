@@ -119,7 +119,7 @@ BEGIN
     NOT EXISTS (SELECT 1 FROM jsonb_array_elements(rows) x
                  WHERE x ->> 'role' IN ('adding', 'pending', 'outside')
                    AND ((x ->> 'emailOk')::boolean OR (x ->> 'smsOk')::boolean)), rows::text);
-  PERFORM pg_temp.chk('I-4828 every pending row has an open conflict',
+  PERFORM pg_temp.chk('I-4828-PENDING-REVIEW-IS-A-REAL-REVIEW: every pending row has an open conflict',
     NOT EXISTS (SELECT 1 FROM jsonb_array_elements(rows) x
                  WHERE x ->> 'role' = 'pending'
                    AND NOT EXISTS (SELECT 1 FROM public.brand_person_identity_conflicts c
