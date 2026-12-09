@@ -113,20 +113,77 @@ export function buildEventDescription(input: {
 }
 
 /**
- * Calendar guest list: the booker plus info@, so a booked call exists somewhere
- * other than one person's calendar. Exactly one entry when the booker IS info@ —
- * a duplicate attendee would be a second copy of the same guest on the invite.
+ * Calendar guest list: the booker, then (#4820) the guests they invited, then
+ * (#4820 round-robin) the teammate taking the call, then info@, so a booked
+ * call exists somewhere other than one person's calendar. Duplicates are
+ * dropped case-insensitively: the booker and info@ never appear twice, and a
+ * guest or teammate who is already on the list is not added again.
  */
 export function buildAttendees(
   bookerEmail: string,
   bookerName: string,
+  guests: readonly string[] = [],
+  teammate: string | null = null,
 ): Array<{ email: string; displayName?: string }> {
   const booker = { email: bookerEmail, displayName: bookerName };
-  const normalised = typeof bookerEmail === "string"
+  const seen = new Set<string>([
+    typeof bookerEmail === "string" ? bookerEmail.trim().toLowerCase() : "",
+  ]);
+  const out: Array<{ email: string; displayName?: string }> = [booker];
+  for (
+    const extra of [
+      ...guests,
+      ...(teammate ? [teammate] : []),
+      INFO_NOTIFY_EMAIL,
+    ]
+  ) {
+    const key = typeof extra === "string" ? extra.trim().toLowerCase() : "";
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ email: key });
+  }
+  return out;
+}
+
+/** #4820: at most this many guests on one booking (Seth, 8 Dec 2026). */
+export const MAX_GUESTS = 5;
+// The same address rule as the booker's email (index.ts EMAIL_RE).
+const GUEST_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * #4820 guests (G-1 to G-5): `guest_emails` from the request body.
+ *   - absent, null or [] = no guests;
+ *   - otherwise an array of strings, at most 5 after dropping duplicates and
+ *     the booker's own address (more is refused, never trimmed);
+ *   - each address is trimmed and lower-cased and must be a real address of at
+ *     most 254 characters;
+ *   - a Mingla team address (@usemingla.com) is refused: info@ is already on
+ *     every call and who takes it is set in Admin;
+ *   - a duplicate or the booker's own address is dropped silently.
+ * Empty strings are ignored (an empty form row).
+ */
+export function parseBookingGuests(
+  raw: unknown,
+  bookerEmail: string,
+): { ok: true; guests: string[] } | { ok: false } {
+  if (raw === undefined || raw === null) return { ok: true, guests: [] };
+  if (!Array.isArray(raw)) return { ok: false };
+  if (raw.length > 20) return { ok: false };
+  const booker = typeof bookerEmail === "string"
     ? bookerEmail.trim().toLowerCase()
     : "";
-  if (normalised === INFO_NOTIFY_EMAIL) return [booker];
-  return [booker, { email: INFO_NOTIFY_EMAIL }];
+  const guests: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") return { ok: false };
+    const email = item.trim().toLowerCase();
+    if (email === "") continue;
+    if (email.length > 254 || !GUEST_EMAIL_RE.test(email)) return { ok: false };
+    if (email.endsWith("@usemingla.com")) return { ok: false };
+    if (email === booker || guests.includes(email)) continue;
+    guests.push(email);
+  }
+  if (guests.length > MAX_GUESTS) return { ok: false };
+  return { ok: true, guests };
 }
 
 /**
@@ -138,10 +195,14 @@ export function buildAttendees(
  * `index.ts:54` is evaluated at import time, so a function reading it directly
  * could not be tested without priming the environment before import.
  */
-export function buildNotifyRecipients(notifyTo: string): string[] {
+export function buildNotifyRecipients(
+  notifyTo: string,
+  // #4820: the scheduler's extra recipients (team addresses), after notifyTo.
+  extra: readonly string[] = [],
+): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const candidate of [notifyTo, INFO_NOTIFY_EMAIL]) {
+  for (const candidate of [notifyTo, ...extra, INFO_NOTIFY_EMAIL]) {
     const trimmed = typeof candidate === "string" ? candidate.trim() : "";
     if (trimmed === "") continue;
     const key = trimmed.toLowerCase();

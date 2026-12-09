@@ -11,6 +11,8 @@ export interface SchedulerProfile {
   name: string;
   audience: SchedulerAudience;
   calendarId: string;
+  /** #4820: calendar_id as stored ("environment-default"), for the database's own counts. */
+  storedCalendarId?: string;
   timeZone: string;
   notifyTo: string;
   durationMinutes: number;
@@ -27,7 +29,35 @@ export interface SchedulerProfile {
    * (in `timeZone`) may hold, for the whole team. null = no cap.
    */
   dailyCapMinutes?: number | null;
+  /** #4820: up to 5 more @usemingla.com addresses for the "New Mingla call" email. */
+  notifyExtra?: string[];
+  /** #4820: calls at the same time (1..5); used as 1 while there are no teammates. */
+  maxConcurrentCalls?: number;
+  /**
+   * #4820 round-robin: the teammates who take this scheduler's calls and the
+   * calendar read for each. Empty = no round-robin (today's behaviour).
+   * Service role only: never sent to a browser.
+   */
+  teammates?: SchedulerTeammate[];
 }
+
+export interface SchedulerTeammate {
+  email: string;
+  calendarId: string;
+  /** null = not checked yet; false = Google said it cannot be read. */
+  readable: boolean | null;
+}
+
+/**
+ * #4820: how the profile read ended. A switched-off scheduler is closed
+ * ("disabled"), never answered by the built-in legacy profile; the legacy
+ * profile is used only when the read itself failed ("error").
+ */
+export type SchedulerProfileResult =
+  | { status: "ok"; profile: SchedulerProfile }
+  | { status: "disabled" }
+  | { status: "missing" }
+  | { status: "error" };
 
 export interface SchedulerConfig {
   supabaseUrl?: string;
@@ -50,18 +80,25 @@ export interface BookedHandoff {
   meetUrl: string | null;
 }
 
-/** Restore saved answers as defaults while preserving the visitor's edits. */
+/**
+ * Restore saved answers as defaults while preserving the visitor's edits.
+ * #4820: guest_emails come from the page's own request only, never from the
+ * saved form answers, so a poisoned payload cannot add invitees.
+ */
 export function mergeBookingHandoff(
   body: Record<string, unknown>,
   handoff: BookingHandoff,
 ): Record<string, unknown> {
-  return {
-    ...handoff.payload,
+  const { guest_emails: _fromPayload, ...payload } = handoff.payload;
+  const merged: Record<string, unknown> = {
+    ...payload,
     ...body,
     audience: handoff.scheduler.audience,
     scheduler_key: handoff.scheduler.key,
     form_submission_id: handoff.submissionId,
   };
+  if (!Object.hasOwn(body, "guest_emails")) delete merged.guest_emails;
+  return merged;
 }
 
 const KEY_RE = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
@@ -104,6 +141,7 @@ export function legacySchedulerProfile(
       : "Locals call",
     audience,
     calendarId: config.defaultCalendarId || "primary",
+    storedCalendarId: "environment-default",
     timeZone: "America/New_York",
     notifyTo: "seth@usemingla.com",
     durationMinutes: 20,
@@ -111,15 +149,74 @@ export function legacySchedulerProfile(
     startMinute: 300,
     endMinute: 1200,
     minNoticeMinutes: 720,
-    // #4238: the host demo matches its registry row (11:00–20:00 booker time, 14 days).
-    lookaheadDays: audience === "host" ? 14 : 45,
-    maxOpenDays: 31,
+    // #4820: every scheduler matches its registry row (180 days ahead, at most
+    // 120 open days). #4238: the host demo keeps 11:00–20:00 booker time.
+    lookaheadDays: 180,
+    maxOpenDays: 120,
     bookerWindow: audience === "host"
       ? { startMinute: 660, endMinute: 1200 }
       : null,
     // #4743: the host demo matches its registry row (4 hours a day).
     dailyCapMinutes: audience === "host" ? 240 : null,
+    // #4820: without the database the teammate list is not known, so during
+    // an outage only the shared booking calendar is read and nobody is
+    // assigned (the call is picked up in Admin, as before round-robin).
+    notifyExtra: [],
+    maxConcurrentCalls: 1,
+    teammates: [],
   };
+}
+
+const TEAM_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** #4820: notify_extra, lower-case @usemingla.com addresses only (the CHECK is the same). */
+function notifyExtraOf(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const v of raw) {
+    const e = typeof v === "string" ? v.trim().toLowerCase() : "";
+    if (
+      TEAM_EMAIL_RE.test(e) && e.endsWith("@usemingla.com") && !out.includes(e)
+    ) out.push(e);
+  }
+  return out.slice(0, 5);
+}
+
+/** #4820: booking_scheduler_teammates rows (embedded or from the handoff claim). */
+function teammatesOf(
+  raw: unknown,
+  eventCalendarId: string,
+): SchedulerTeammate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SchedulerTeammate[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const email = typeof r.teammate_email === "string"
+      ? r.teammate_email.trim().toLowerCase()
+      : "";
+    const calendarId = typeof r.calendar_id === "string"
+      ? r.calendar_id.trim()
+      : "";
+    if (
+      !TEAM_EMAIL_RE.test(email) || !calendarId ||
+      calendarId === eventCalendarId
+    ) continue;
+    if (out.some((t) => t.email === email || t.calendarId === calendarId)) {
+      continue;
+    }
+    out.push({
+      email,
+      calendarId,
+      readable: typeof r.readable === "boolean" ? r.readable : null,
+    });
+  }
+  return out.slice(0, 10);
+}
+
+function concurrentOf(raw: unknown): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
 }
 
 /** #4743: an integer 10..1440, else no cap (the database CHECK is the same). */
@@ -192,17 +289,27 @@ function profileOf(
     !KEY_RE.test(key) ||
     !["host", "creator", "local"].includes(String(audience)) || !a
   ) return null;
+  const calendarId = calendarRaw === "environment-default"
+    ? config.defaultCalendarId || "primary"
+    : calendarRaw;
   return {
     key,
     name: String(r.name ?? key),
     audience: audience as SchedulerAudience,
-    calendarId: calendarRaw === "environment-default"
-      ? config.defaultCalendarId || "primary"
-      : calendarRaw,
+    calendarId,
+    storedCalendarId: calendarRaw,
     timeZone: String(r.time_zone ?? "America/New_York"),
     notifyTo: String(r.notify_to ?? "seth@usemingla.com"),
     durationMinutes: Number(r.duration_minutes ?? 20),
     ...a,
+    notifyExtra: notifyExtraOf(r.notify_extra),
+    maxConcurrentCalls: concurrentOf(r.max_concurrent_calls),
+    // The REST read embeds booking_scheduler_teammates; the handoff claim
+    // carries the same rows as `teammates`.
+    teammates: teammatesOf(
+      r.booking_scheduler_teammates ?? r.teammates,
+      calendarId,
+    ),
   };
 }
 
@@ -248,26 +355,51 @@ export async function sha256Hex(value: string): Promise<string> {
   ).join("");
 }
 
-export async function loadSchedulerProfile(
+/**
+ * #4820: reads the profile WITHOUT an enabled filter and decides itself, so a
+ * switched-off scheduler is "disabled" (closed), not "missing" (which used to
+ * bring back the built-in legacy profile and keep taking bookings).
+ */
+export async function loadSchedulerProfileResult(
   key: string,
   config: SchedulerConfig,
-): Promise<SchedulerProfile | null> {
+): Promise<SchedulerProfileResult> {
   const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
   const serviceKey = config.serviceKey ?? "";
-  if (!KEY_RE.test(key) || !base || !serviceKey) return null;
+  if (!KEY_RE.test(key)) return { status: "missing" };
+  if (!base || !serviceKey) return { status: "error" };
   try {
     const res = await fetch(
       `${base}/rest/v1/booking_scheduler_profiles?key=eq.${
         encodeURIComponent(key)
-      }&enabled=eq.true&select=*`,
+      }&select=*,booking_scheduler_teammates(teammate_email,calendar_id,readable)`,
       { headers: restHeaders(serviceKey) },
     );
-    if (!res.ok) return null;
-    const rows = await res.json().catch(() => []) as unknown;
-    return Array.isArray(rows) ? profileOf(rows[0], config) : null;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { status: "error" };
+    }
+    const rows = await res.json().catch(() => null) as unknown;
+    if (!Array.isArray(rows)) return { status: "error" };
+    if (rows.length === 0) return { status: "missing" };
+    const row = rows[0] as Record<string, unknown> | null;
+    if (row && typeof row === "object" && row.enabled === false) {
+      return { status: "disabled" };
+    }
+    const profile = profileOf(row, config);
+    return profile ? { status: "ok", profile } : { status: "error" };
   } catch {
-    return null;
+    return { status: "error" };
   }
+}
+
+/** The profile when it is on and readable, else null (kept for older callers). */
+export async function loadSchedulerProfile(
+  key: string,
+  config: SchedulerConfig,
+): Promise<SchedulerProfile | null> {
+  const result = await loadSchedulerProfileResult(key, config);
+  return result.status === "ok" ? result.profile : null;
 }
 
 export async function resolveBookingHandoff(

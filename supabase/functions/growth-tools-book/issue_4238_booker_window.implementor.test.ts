@@ -170,11 +170,14 @@ Deno.test("#4238 insideBookerWindow and withinLookahead", () => {
 Deno.test("#4238 the built-in host-demo fallback matches the registry row; the others are unchanged", () => {
   const host = legacySchedulerProfile("host-demo", {})!;
   assertEquals(host.bookerWindow, { startMinute: 660, endMinute: 1200 });
-  assertEquals(host.lookaheadDays, 14);
+  // [TEST-MOD] #4820 T7: every scheduler reads 180 days ahead, 120 open days.
+  assertEquals(host.lookaheadDays, 180);
+  assertEquals(host.maxOpenDays, 120);
   for (const key of ["creator-call", "local-call"]) {
     const p = legacySchedulerProfile(key, {})!;
     assertEquals(p.bookerWindow, null);
-    assertEquals(p.lookaheadDays, 45);
+    assertEquals(p.lookaheadDays, 180);
+    assertEquals(p.maxOpenDays, 120);
   }
 });
 

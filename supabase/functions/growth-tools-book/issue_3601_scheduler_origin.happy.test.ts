@@ -254,9 +254,10 @@ Deno.test("#3601 the builders are actually wired into the booking handler", () =
   const stripped = executable(indexSource);
   assertStringIncludes(stripped, "buildEventDescription(");
   assertStringIncludes(stripped, "buildAttendees(");
+  // [TEST-MOD] #4820: the scheduler's extra recipients follow notifyTo.
   assertStringIncludes(
     stripped,
-    "buildNotifyRecipients(input.scheduler?.notifyTo ?? NOTIFY_TO)",
+    "buildNotifyRecipients(\n        input.scheduler?.notifyTo ?? NOTIFY_TO,\n        input.scheduler?.notifyExtra ?? [],\n      )",
   );
   assertStringIncludes(stripped, "sanitizeLine(body.source, 40)");
   // #1203 secret-capacity pin must stay visible from this suite.
