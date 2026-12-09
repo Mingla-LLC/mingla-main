@@ -61,6 +61,30 @@ function firstWeekday(): number {
   }
 }
 
+/**
+ * #4820 rework: the long zone name AT a given date, so a May day reads
+ * "Eastern Daylight Time" and a December day "Eastern Standard Time".
+ */
+export function zoneNameAt(date: Date, timeZone?: string): string | null {
+  try {
+    return new Intl.DateTimeFormat(undefined, { timeZoneName: 'long', ...(timeZone ? { timeZone } : {}) })
+      .formatToParts(date).find((p) => p.type === 'timeZoneName')?.value ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * #4820 rework (P2-1): the last day the calendar opens: the later of the
+ * server's horizon (its last offerable start, in the booker's zone) and the
+ * last day that has times, so an offered time is never greyed out.
+ */
+export function lastPickerDay(horizonEnd: string | null, openKeys: readonly string[], today: string): string {
+  const horizon = horizonEnd && Number.isFinite(Date.parse(horizonEnd)) ? dayKey(new Date(horizonEnd)) : null
+  const lastOpen = openKeys.length ? [...openKeys].sort()[openKeys.length - 1] : null
+  return [horizon, lastOpen, today].filter((k): k is string => Boolean(k)).sort().pop() as string
+}
+
 /** Months from today's to lastDay's, as 'YYYY-MM'. */
 export function pickerMonths(today: string, lastDay: string): string[] {
   const out: string[] = []
@@ -214,10 +238,9 @@ export function BookingMonthPicker({ openDays, today, lastDay, selected, onSelec
   const heads = Array.from({ length: 7 }, (_, c) => new Date(2026, 10, 1 + ((firstDay + c) % 7)))
   const nextOpen = nextOpenAfter(openDays, selected ?? dayKey(addDays(first, -1)))
   const monthLabel = (m: string) => fMonth.format(fromKey(`${m}-01`))
-  let zone = 'your local time'
-  try {
-    zone = new Intl.DateTimeFormat(undefined, { timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? zone
-  } catch { /* keep the words */ }
+  // #4820 rework: the zone's name on the chosen day (or mid-month), not today's.
+  const zoneDay = selected && monthOf(selected) === month ? fromKey(selected) : new Date(first.getFullYear(), first.getMonth(), 15)
+  const zone = zoneNameAt(zoneDay) ?? 'your local time'
 
   return (
     <div className="cal" data-schedule-days="">

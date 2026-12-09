@@ -293,7 +293,8 @@ export function guestErrors(guests: readonly string[], bookerEmail: string): Arr
     if (v === '') return undefined
     if (v.length > 254 || !EMAIL_REGEX.test(v)) return GUEST_MESSAGES.invalid
     if (me !== '' && v === me) return GUEST_MESSAGES.own
-    if (v.endsWith('@usemingla.com')) return GUEST_MESSAGES.team
+    // #4820 rework: any case, and a trailing dot on the domain, is still Mingla.
+    if (/@usemingla\.com\.*$/.test(v)) return GUEST_MESSAGES.team
     for (let j = 0; j < index; j++) if (guests[j].trim().toLowerCase() === v) return GUEST_MESSAGES.duplicate
     return undefined
   })

@@ -37,7 +37,7 @@ import { captureMarketing, captureSearchMeasurement } from '@/components/marketi
 import { ExplorerHandoffButton } from '@/components/landing/explorer-handoff'
 import { landingIcp } from '@/lib/page-measurement'
 import { DAY_FULL, bookCall, fetchBookingCalendar, scheduleTokenFrom, type BookingSlot } from '@/lib/booking-call'
-import { BookingMonthPicker, dayKey, fDay, fromKey, monthOf, nextOpenAfter } from './BookingMonthPicker'
+import { BookingMonthPicker, dayKey, fDay, fromKey, lastPickerDay, monthOf, nextOpenAfter, zoneNameAt } from './BookingMonthPicker'
 import { marketingAdContext } from '@/lib/marketing-ad-context'
 import { sessionUtm } from '@/lib/forms/utm'
 import {
@@ -309,7 +309,7 @@ export function ScheduleClient({
   }, [slots])
   const openDays = useMemo(() => new Map(days.map((d) => [d.key, d.slots.length])), [days])
   const todayKey = dayKey(new Date())
-  const lastDay = horizonEnd ? dayKey(new Date(horizonEnd)) : days.length ? days[days.length - 1].key : todayKey
+  const lastDay = lastPickerDay(horizonEnd, days.map((d) => d.key), todayKey)
 
   useEffect(() => {
     if (phase === 'done') doneRef.current?.focus()
@@ -633,7 +633,8 @@ export function ScheduleClient({
 
   const firstName = name.trim().split(/\s+/)[0] || 'there'
   const hostTypeLabel = BOOKING_ICPS.find((option) => option.value === icp)?.label ?? icp
-  const localZone = longZoneFmt.formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? bookerTimeZone() ?? 'your local time'
+  // #4820 rework: the zone's name on the chosen day (daylight or standard time).
+  const localZone = zoneNameAt(selectedDay?.date ?? new Date()) ?? bookerTimeZone() ?? 'your local time'
   const embeddedSummaryData = (canEdit: boolean, includeSlot = false): EmbeddedSummaryData => ({
     name,
     email,
