@@ -54,7 +54,11 @@ const REFUND_HELPER_ALL_FREE =
 const refundSalesBannerCopy = (n: number): string =>
   `${n} guest${n === 1 ? "" : "s"} already bought under these terms. More-generous refunds or an extra tier save instantly — but you can't make terms worse for them here.`;
 
-const VISIBILITY_OPTIONS: ReadonlyArray<{
+// #4557 — the event and RSVP screens' visibility sheet shows these same
+// choices and words from ./visibilityChoices (its own on-demand chunk; sharing
+// one module with this step would hoist it into the web boot chunk). The two
+// are pinned equal by issue_4557_visibility_row.implementor.test.tsx.
+export const VISIBILITY_OPTIONS: ReadonlyArray<{
   id: DraftEventVisibility;
   label: string;
 }> = [
@@ -63,7 +67,7 @@ const VISIBILITY_OPTIONS: ReadonlyArray<{
   { id: "private", label: "Private" },
 ];
 
-const VISIBILITY_HELPERS: Record<DraftEventVisibility, string> = {
+export const VISIBILITY_HELPERS: Record<DraftEventVisibility, string> = {
   public: "Anyone on Mingla can find this event. The link is shareable.",
   unlisted: "Only people with the direct link can see this event.",
   private:

@@ -69,7 +69,7 @@ function formatSpend(minor: number, currency: string): string {
  * never an order count or an amount. Buyers and "both" keep the buyer line.
  */
 export function buyerRowIsGuest(buyer: BuyerRowData): boolean {
-  return buyer.audience_role === "guest" || buyer.audience_role === "pending";
+  return buyer.audience_role === "guest" || buyer.audience_role === "pending" || buyer.audience_role === "adding";
 }
 
 /** #4596 — the second line: contact plus "Going" for a guest, orders and spend for a buyer. */
@@ -84,6 +84,10 @@ export function buyerRowMetaLine(buyer: BuyerRowData): string {
 
 /** #4596 — the marketing line, from the server's decision; pending review is never OK. */
 export function buyerRowConsentLine(buyer: BuyerRowData): { text: string; tone: "ok" | "muted" } {
+  // #4828 — not in the Book yet, and no duplicate check: the Book is adding them.
+  if (buyer.consent.being_added === true) {
+    return { text: "Adding to your Book · ready in a few minutes", tone: "muted" };
+  }
   if (buyer.consent.pending_review === true) {
     return { text: "waiting on a duplicate check", tone: "muted" };
   }

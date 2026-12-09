@@ -54,6 +54,7 @@ import {
   eventRowMeta,
   eventRowName,
   pendingReviewNote,
+  addingNote,
   type EventAudienceShape,
   followerRowStatus,
   pickerDoneLabel,
@@ -100,6 +101,8 @@ export interface AudienceOption {
     guestCount: number;
     peopleCount: number;
     pendingReviewCount: number;
+    /** #4828 — going guests the Book job is still adding. */
+    addingCount: number;
   };
 }
 
@@ -395,7 +398,12 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
             target_id: event.eventId,
             buyer_count: event.peopleCount,
             count_label: eventRowMeta(shape, event.peopleCount),
-            status_label: pendingReviewNote(event.pendingReviewCount) ?? undefined,
+            // #4828: "N new guests are still being added." for guests the Book
+            // job is adding; the duplicate-check note only for a real review.
+            status_label:
+              [addingNote(event.addingCount), pendingReviewNote(event.pendingReviewCount)]
+                .filter((note): note is string => note !== null)
+                .join(" ") || undefined,
             existing_audience_id: existingEventAudienceIds.get(event.eventId) ?? null,
             event: {
               eventType: event.eventType,
@@ -404,6 +412,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
               guestCount: event.guestCount,
               peopleCount: event.peopleCount,
               pendingReviewCount: event.pendingReviewCount,
+              addingCount: event.addingCount,
             },
           });
         }
