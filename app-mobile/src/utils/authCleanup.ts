@@ -15,6 +15,7 @@ import { SEEN_MATCHES_KEY_PREFIX } from "../hooks/useSeenSessionMatches";
 import { TEAM_BRAND_CACHE_PREFIX } from "../components/connections/teamBrandCache";
 import { clearDeckVenueHandoff } from "../components/venuePage/deckVenueHandoff";
 import { forgetCheckoutForm } from "../components/forms/checkoutFormRefusal";
+import { clearSharedCardArrival } from "../store/sharedCardArrivalStore";
 
 type CleanupOptions = {
   reason: string;
@@ -44,6 +45,24 @@ export function isPrivateAsyncStorageKey(key: string): boolean {
   return false;
 }
 
+// #4814: the link a signed-out person tapped (a shared card, a OneLink) is
+// saved here to replay after sign-in and onboarding (approved decision D4).
+export const DEFERRED_DEEPLINK_KEY = "mingla_deferred_deeplink";
+
+/**
+ * #4814: the AsyncStorage keys a cleanup removes. The cold start with no
+ * session ('initial-no-session') keeps the saved deferred link: nobody was
+ * signed in, so it holds nothing private, and sweeping it races the link a
+ * fresh install is saving. Every real sign-out or account switch removes it.
+ */
+export function privateKeysToSweep(allKeys: readonly string[], reason: string): string[] {
+  return allKeys.filter(isPrivateAsyncStorageKey).filter((key) => !keptOnSweep(key, reason));
+}
+
+function keptOnSweep(key: string, reason: string): boolean {
+  return reason === "initial-no-session" && key === DEFERRED_DEEPLINK_KEY;
+}
+
 export async function performPrivateAuthCleanup(options: CleanupOptions): Promise<void> {
   const { reason, currentUserId = null, includeIntegrations = true } = options;
 
@@ -54,6 +73,9 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
   // #4541: typed checkout answers and refusals (memory only) belong to this
   // user; the AsyncStorage form drafts go with the `mingla_` sweep below.
   forgetCheckoutForm();
+  // #4814: a shared card waiting to open belongs to this user. The saved
+  // `mingla_deferred_deeplink` goes with the `mingla_` sweep below.
+  clearSharedCardArrival();
 
   queryClient.cancelQueries({
     predicate: (query) => shouldRemoveForAuthChange(query.queryKey, currentUserId),
@@ -166,7 +188,7 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
 
   try {
     const allKeys = await AsyncStorage.getAllKeys();
-    const privateKeys = allKeys.filter(isPrivateAsyncStorageKey);
+    const privateKeys = allKeys.filter(isPrivateAsyncStorageKey).filter((key) => !keptOnSweep(key, reason));
     if (privateKeys.length > 0) {
       await AsyncStorage.multiRemove(privateKeys);
     }

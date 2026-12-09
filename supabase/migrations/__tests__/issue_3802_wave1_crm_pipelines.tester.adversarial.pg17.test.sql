@@ -1913,13 +1913,23 @@ begin
   v_snap := pg_temp.x_snap();
   for r in select * from (values
       ('-infinity'), ('infinity'), ('epoch'), ('1999-12-31T23:59:59Z'), ('2019-12-31T23:59:59Z'), ('2019-12-31T23:59:59.999999+00'),
-      ('2020-01-01T00:00:00+14'), ('0001-01-01T00:00:00Z'), ('4713-01-01 BC'), ('tomorrow'), ('2999-01-01T00:00:00Z'),
+      ('2020-01-01T00:00:00+14'), ('0001-01-01T00:00:00Z'), ('4713-01-01 BC'), ('2999-01-01T00:00:00Z'),
       ('not a time'), ('2026-02-30T10:00:00Z'), ('allballs'), ('1e10'), ('{}')) as t(v) loop
     v_n := v_n + 1;
     perform pg_temp.x_like('XA-19', 'a log entry refuses the time [' || r.v || ']',
       pg_temp.x_as('growth', format($$select public.crm_record_log(%L, %L, %L)::text$$, v_id,
         jsonb_build_object('kind', 'note', 'body', 'x', 'occurred_at', r.v)::text, 'xtime-r-' || lpad(v_n::text, 4, '0'))), 'ERR:22023:invalid_occurred_at:%');
   end loop;
+  -- 'tomorrow' is midnight tonight in the session zone. In the last minutes
+  -- before midnight it falls inside the 5-minute clock-skew allowance and is
+  -- rightly accepted, so it is only asserted while midnight is > 10 minutes off
+  -- (main failed this at 23:55 UTC on 8 Dec 2026).
+  if date_trunc('day', clock_timestamp()) + interval '1 day' - clock_timestamp() > interval '10 minutes' then
+    v_n := v_n + 1;
+    perform pg_temp.x_like('XA-19', 'a log entry refuses the time [tomorrow]',
+      pg_temp.x_as('growth', format($$select public.crm_record_log(%L, %L, %L)::text$$, v_id,
+        jsonb_build_object('kind', 'note', 'body', 'x', 'occurred_at', 'tomorrow')::text, 'xtime-r-' || lpad(v_n::text, 4, '0'))), 'ERR:22023:invalid_occurred_at:%');
+  end if;
   perform pg_temp.x_like('XA-19', 'six minutes ahead is refused',
     pg_temp.x_as('growth', format($$select public.crm_record_log(%L, %L, 'xtime-r-ahead6')::text$$, v_id,
       jsonb_build_object('kind', 'touch', 'channel', 'phone', 'direction', 'outbound', 'occurred_at', (clock_timestamp() + interval '6 minutes'))::text)), 'ERR:22023:invalid_occurred_at:%');
