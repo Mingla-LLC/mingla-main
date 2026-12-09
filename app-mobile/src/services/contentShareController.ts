@@ -24,31 +24,23 @@ export type OpenContentShareInput = {
   title?: string;
 };
 
-let handler: ((input: OpenContentShareInput) => void) | null = null;
+/**
+ * #4832 R-4 — what an open attempt did. Opening never throws for a busy or
+ * repeated request: 'already_open' is the same request on screen, 'busy' is a
+ * different one (no state change either way).
+ */
+export type OpenContentShareResult = 'opened' | 'already_open' | 'busy';
 
-const sheetClosedListeners = new Set<() => void>();
+let handler: ((input: OpenContentShareInput) => OpenContentShareResult) | null = null;
 
-/** #4832 — the share sheet's native window has gone; surfaces behind it may reset touch state. */
-export function subscribeContentShareSheetClosed(listener: () => void): () => void {
-  sheetClosedListeners.add(listener);
-  return () => { sheetClosedListeners.delete(listener); };
-}
-
-export function notifyContentShareSheetClosed(): void {
-  for (const listener of Array.from(sheetClosedListeners)) {
-    try { listener(); } catch (error: unknown) {
-      console.info('[content-share] sheet-closed listener failed', { reason: error instanceof Error ? error.name : 'unknown' });
-    }
-  }
-}
-
-export function registerContentShareHandler(next: ((input: OpenContentShareInput) => void) | null): void {
+export function registerContentShareHandler(next: ((input: OpenContentShareInput) => OpenContentShareResult) | null): void {
   handler = next;
 }
 
-export function openUnifiedContentShare(input: OpenContentShareInput): void {
+export function openUnifiedContentShare(input: OpenContentShareInput): OpenContentShareResult {
+  // A missing provider is a wiring bug, so it still throws.
   if (!handler) throw new Error('unified_share_provider_unavailable');
-  handler(input);
+  return handler(input);
 }
 
 export type ExpandedSharePreferences = {
@@ -119,8 +111,8 @@ export function expandedCardContentShareRequest(card: ExpandedCardData): Require
 export function openExpandedCardContentShare(
   card: ExpandedCardData,
   producerSurface: Exclude<ContentShareProducerSurface, 'direct'>,
-): void {
-  openUnifiedContentShare({
+): OpenContentShareResult {
+  return openUnifiedContentShare({
     ...expandedCardContentShareRequest(card), producerSurface,
     title: typeof card.title === 'string' && card.title.trim() ? card.title.trim() : undefined,
   });

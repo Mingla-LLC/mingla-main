@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isSlotHeldByOther, useNativeSurfaceStore, type NativeSurfaceState } from './nativeSurfaceStore';
 
 /**
  * #1687 — "Been here" opens the rating prompt.
@@ -83,14 +84,6 @@ interface PlaceReviewRequestState {
    * its native dismiss callback still arrives.
    */
   displayRequest: VoluntaryPlaceReviewRequest | null;
-  /**
-   * #4381 — how many RN-Modal hosts are natively presented right now and hold
-   * the iOS presentation slot (the expanded card's root sheet). iOS refuses to
-   * present a second RN Modal from a view controller that is already presenting
-   * one, so the prompt is not told to present until this is zero. A host adds
-   * itself on its native show and removes itself on its native dismiss.
-   */
-  slotHolds: number;
   /** #4381 — the prompt's own native presentation (onShow seen, dismiss not yet). */
   promptOnScreen: boolean;
   /** The card whose review was last CONFIRMED — never set by a cancel. */
@@ -103,8 +96,6 @@ interface PlaceReviewRequestState {
   openRequest: (request: VoluntaryPlaceReviewRequest) => void;
   cancelRequest: () => void;
   confirmRequest: () => void;
-  holdSlot: () => void;
-  releaseSlot: () => void;
   promptShown: () => void;
   promptDismissed: () => void;
 }
@@ -112,7 +103,6 @@ interface PlaceReviewRequestState {
 export const usePlaceReviewRequestStore = create<PlaceReviewRequestState>((set) => ({
   request: null,
   displayRequest: null,
-  slotHolds: 0,
   promptOnScreen: false,
   confirmedCardId: null,
   confirmToken: 0,
@@ -133,8 +123,6 @@ export const usePlaceReviewRequestStore = create<PlaceReviewRequestState>((set) 
           }
         : {},
     ),
-  holdSlot: () => set((s) => ({ slotHolds: s.slotHolds + 1 })),
-  releaseSlot: () => set((s) => ({ slotHolds: Math.max(0, s.slotHolds - 1) })),
   // Only a voluntary prompt is tracked; the scheduled prompt shares the mount
   // but renders no displayRequest, so its show and dismiss change nothing here.
   promptShown: () => set((s) => (s.displayRequest !== null ? { promptOnScreen: true } : {})),
@@ -147,18 +135,24 @@ export const usePlaceReviewRequestStore = create<PlaceReviewRequestState>((set) 
 
 type PresentationState = Pick<
   PlaceReviewRequestState,
-  'request' | 'slotHolds' | 'promptOnScreen'
+  'request' | 'promptOnScreen'
 >;
 
+/** #4832 — the prompt's own id in nativeSurfaceStore (its adapter registers it). */
+export const PLACE_REVIEW_SURFACE_ID = 'place-review-prompt';
+
 /**
- * #4381 — the prompt may be told to present only when a request is open AND no
- * RN-Modal host still holds the presentation slot. On device, presenting in the
+ * #4381 / #4832 — the prompt may be told to present only when a request is
+ * open AND no other native window holds the presentation slot (from the one
+ * touch owner, nativeSurfaceStore; the #4381 counter is gone). On device, presenting in the
  * same commit that dismissed the expanded card raced iOS ("Attempt to present
  * ... which is already presenting"), the prompt never appeared, and the request
  * stayed open for good.
  */
-export const isPromptPresentable = (s: PresentationState): boolean =>
-  s.request !== null && s.slotHolds === 0;
+export const isPromptPresentable = (
+  s: PresentationState,
+  surfaces: Pick<NativeSurfaceState, 'entries'> = useNativeSurfaceStore.getState(),
+): boolean => s.request !== null && !isSlotHeldByOther(surfaces, PLACE_REVIEW_SURFACE_ID);
 
 /**
  * #4381 — a host steps aside while a request is open AND while the prompt is
@@ -212,10 +206,11 @@ export function watchPlaceReviewPresentation(
     armedRequest = null;
   };
 
-  const evaluate = (s: PlaceReviewRequestState): void => {
+  const evaluate = (): void => {
+    const s = usePlaceReviewRequestStore.getState();
     const phase =
       s.request !== null && !s.promptOnScreen
-        ? s.slotHolds > 0
+        ? isSlotHeldByOther(useNativeSurfaceStore.getState(), PLACE_REVIEW_SURFACE_ID)
           ? 'awaiting_slot'
           : 'awaiting_show'
         : s.request === null && s.promptOnScreen
@@ -244,10 +239,12 @@ export function watchPlaceReviewPresentation(
     }, timeoutMs);
   };
 
-  evaluate(usePlaceReviewRequestStore.getState());
+  evaluate();
   const unsubscribe = usePlaceReviewRequestStore.subscribe(evaluate);
+  const unsubscribeSurfaces = useNativeSurfaceStore.subscribe(evaluate);
   return () => {
     unsubscribe();
+    unsubscribeSurfaces();
     disarm();
   };
 }
@@ -338,8 +335,11 @@ export const usePlaceReviewDisplayRequest = (): VoluntaryPlaceReviewRequest | nu
   usePlaceReviewRequestStore((s) => s.displayRequest);
 
 /** #4381 — the single modal mount presents only when this is true. */
-export const usePlaceReviewPromptPresentable = (): boolean =>
-  usePlaceReviewRequestStore(isPromptPresentable);
+export const usePlaceReviewPromptPresentable = (): boolean => {
+  const requestOpen = usePlaceReviewRequestStore((s) => s.request !== null);
+  const slotHeld = useNativeSurfaceStore((s) => isSlotHeldByOther(s, PLACE_REVIEW_SURFACE_ID));
+  return requestOpen && !slotHeld;
+};
 
 /** #4381 — an RN-Modal host (the expanded card) steps aside while this is true. */
 export const usePlaceReviewSuspendsHost = (): boolean =>
@@ -353,11 +353,7 @@ export const cancelPlaceReviewRequest = (): void =>
 export const confirmPlaceReviewRequest = (): void =>
   usePlaceReviewRequestStore.getState().confirmRequest();
 
-/** #4381 — native acknowledgements from the slot holder and from the prompt. */
-export const holdPlaceReviewSlot = (): void =>
-  usePlaceReviewRequestStore.getState().holdSlot();
-export const releasePlaceReviewSlot = (): void =>
-  usePlaceReviewRequestStore.getState().releaseSlot();
+/** #4381 — native acknowledgements from the prompt (the slot itself is nativeSurfaceStore's, #4832). */
 export const markPlaceReviewPromptShown = (): void =>
   usePlaceReviewRequestStore.getState().promptShown();
 export const markPlaceReviewPromptDismissed = (): void =>

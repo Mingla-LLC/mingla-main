@@ -61,6 +61,12 @@ export interface UseDeckSwipeControllerOptions {
   onTransitionRejected: (phase: DeckSwipePhase) => void;
   onAnomaly: (anomaly: DeckSwipeAnomaly) => void;
   onInvalidated: (reason: string) => void;
+  /**
+   * #4832 R-3 (I-4832-ONE-TOUCH-OWNER) — true while a native surface covers the
+   * deck. Read synchronously on the touch's JS turn; every new input is
+   * rejected while covered. Omitted = never covered.
+   */
+  isCovered?: () => boolean;
 }
 
 interface DeckSwipeCounters {
@@ -328,7 +334,13 @@ export function useDeckSwipeController(
     optionsRef.current.onTransitionRejected(phaseRef.current);
   }, []);
 
+  const isCovered = useCallback((): boolean => optionsRef.current.isCovered?.() === true, []);
+
   const beginGesture = useCallback((): void => {
+    if (isCovered()) {
+      rejectInput();
+      return;
+    }
     if (phaseRef.current === 'EXITING' && !fastForwardPendingExit()) {
       rejectInput();
       return;
@@ -341,7 +353,7 @@ export function useDeckSwipeController(
     epochRef.current = nextDeckGestureEpoch(epochRef.current);
     panActivatedRef.current = false;
     setPhase('DRAGGING');
-  }, [fastForwardPendingExit, rejectInput, setPhase]);
+  }, [fastForwardPendingExit, isCovered, rejectInput, setPhase]);
 
   const activateGesture = useCallback((): void => {
     if (phaseRef.current !== 'DRAGGING') return;
@@ -419,7 +431,7 @@ export function useDeckSwipeController(
     ]);
 
   const requestSwipe = useCallback((direction: DeckSwipeDirection): boolean => {
-    if (!canAdmitDeckInput(phaseRef.current) || !activeCardIdRef.current) {
+    if (isCovered() || !canAdmitDeckInput(phaseRef.current) || !activeCardIdRef.current) {
       rejectInput();
       return false;
     }
@@ -429,10 +441,11 @@ export function useDeckSwipeController(
     panActivatedRef.current = true;
     setPhase('DRAGGING');
     return beginExit(direction);
-  }, [beginExit, rejectInput, setPhase]);
+  }, [beginExit, isCovered, rejectInput, setPhase]);
 
   const requestTapExpand = useCallback((): boolean => {
     if (
+      isCovered() ||
       !canAdmitDeckTapExpand(phaseRef.current, panActivatedRef.current) ||
       !activeCardIdRef.current
     ) {
@@ -442,10 +455,11 @@ export function useDeckSwipeController(
     releaseUnactivatedPress();          // idempotent; no-ops when already IDLE
     optionsRef.current.onExpandRequested();
     return true;
-  }, [rejectInput, releaseUnactivatedPress]);
+  }, [isCovered, rejectInput, releaseUnactivatedPress]);
 
   const requestTapPhoto = useCallback((flip: () => void): boolean => {
     if (
+      isCovered() ||
       !canAdmitDeckTapExpand(phaseRef.current, panActivatedRef.current) ||
       !activeCardIdRef.current
     ) {
@@ -455,7 +469,7 @@ export function useDeckSwipeController(
     releaseUnactivatedPress();          // idempotent; no-ops when already IDLE
     flip();
     return true;
-  }, [rejectInput, releaseUnactivatedPress]);
+  }, [isCovered, rejectInput, releaseUnactivatedPress]);
 
   const isIdle = useCallback((): boolean => phaseRef.current === 'IDLE', []);
 

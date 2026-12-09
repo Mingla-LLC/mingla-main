@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import ExpandedCardModal from '../ExpandedCardModal';
 import { useSharedCardArrivalStore, type SharedCardArrival } from '../../store/sharedCardArrivalStore';
+import {
+  NATIVE_SURFACE_TIMEOUT_MS, hasSurfaceEntry, isRequestPendingForOther, isSlotHeldByOther, surfacePhaseOf, useNativeSurfaceStore,
+} from '../../store/nativeSurfaceStore';
 import { nativeContentCardSnapshotService } from '../../services/nativeContentCardSnapshotService';
 import { cardPayloadToExpandedCardData } from '../../services/cardPayloadAdapter';
 import { savedCardsService } from '../../services/savedCardsService';
@@ -20,7 +23,24 @@ import type { ExpandedCardData, SharedFrom } from '../../types/expandedCardTypes
  * sharedCardArrivalStore; this host reads the stored card by share code and
  * shows the existing expanded card with a "From <name>" row. It never touches
  * the deck: closing the sheet just clears the arrival.
+ *
+ * #4832 R-6 — a managed surface. It is mounted once (stable, never `return
+ * null` around the card, I-4832-NO-UNMOUNT-WHILE-PRESENTED) and moves through
+ * idle → resolving → waiting → presenting → shown → closing → idle:
+ *  - waiting: the card is resolved; it presents only when no other native
+ *    window holds the slot and no other surface is about to present (Seth's
+ *    picks 1–3: an open card or share sheet closes on the incoming link; any
+ *    other sheet is never interrupted, the card waits for it);
+ *  - presenting: not natively shown within NATIVE_SURFACE_TIMEOUT_MS → the
+ *    card is hidden and "Couldn't open the card" offers Try again (no
+ *    re-fetch) or Cancel; no invisible window, no silent failure;
+ *  - closing: visible=false uncovers the deck in that commit; the arrival is
+ *    cleared only once the window has natively gone;
+ *  - a newer link replaces the shown card (Seth's pick 5: the newest wins).
  */
+
+/** #4832 — the arrival card's id in nativeSurfaceStore. */
+export const ARRIVAL_SURFACE_ID = 'expanded:arrival';
 
 export const SHARED_CARD_LOAD_TIMEOUT_MS = 10_000;
 /** The arrival toast waits for the sheet's own window to be up. */
@@ -44,6 +64,8 @@ export function sharedCardArrivalToast(firstName: string | null): string {
 type Loaded = { card: ExpandedCardData; sharedFrom: SharedFrom | null; arrival: SharedCardArrival };
 
 type Props = {
+  /** The person is in the app proper (signed in, onboarded). Until then nothing resolves; the link stays pending. */
+  ready: boolean;
   userId: string | undefined;
   accountPreferences?: { currency: string; measurementSystem: 'Metric' | 'Imperial' };
   /** Shows the person's own deck underneath the card. */
@@ -55,82 +77,137 @@ const capture = (event: 'share_native_opened' | 'share_failure', properties: Rec
   logAppsFlyerEvent(event, properties);
 };
 
-export default function SharedCardArrivalHost({ userId, accountPreferences, onShowDeck }: Props): React.ReactElement | null {
+type Phase = 'idle' | 'resolving' | 'failed' | 'waiting' | 'presenting' | 'shown' | 'closing';
+
+export default function SharedCardArrivalHost({ ready, userId, accountPreferences, onShowDeck }: Props): React.ReactElement {
   const { t } = useTranslation(['chat']);
   const pending = useSharedCardArrivalStore((s) => s.pending);
   const clear = useSharedCardArrivalStore((s) => s.clear);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<Phase>('idle');
   const [attempt, setAttempt] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [savedNow, setSavedNow] = useState(false);
   const savedCardsQuery = useSavedCards(userId);
   const onShowDeckRef = useRef(onShowDeck);
   onShowDeckRef.current = onShowDeck;
+  /** The arrival being resolved or shown; a different `pending` is a newer link. */
+  const arrivalRef = useRef<SharedCardArrival | null>(null);
+  /** Bumped to abandon an in-flight read. */
+  const readTokenRef = useRef(0);
+  const entryExists = useNativeSurfaceStore((s) => hasSurfaceEntry(s, ARRIVAL_SURFACE_ID));
+  const entryShown = useNativeSurfaceStore((s) => surfacePhaseOf(s, ARRIVAL_SURFACE_ID) === 'shown');
+  const slotFree = useNativeSurfaceStore((s) =>
+    !isSlotHeldByOther(s, ARRIVAL_SURFACE_ID) && !isRequestPendingForOther(s, ARRIVAL_SURFACE_ID));
 
-  useEffect(() => {
-    if (pending === null) {
-      setLoaded(null);
-      setLoading(false);
-      setSavedNow(false);
-      return;
-    }
-    let settled = false;
-    let cancelled = false;
-    const arrival = pending;
+  const reset = useCallback((): void => {
+    readTokenRef.current += 1;
+    arrivalRef.current = null;
     setLoaded(null);
     setSavedNow(false);
-    setLoading(true);
+    setPhase('idle');
+  }, []);
+
+  // A newer link (or a cleared one) replaces whatever this host is doing; the
+  // newest wins (Seth's pick 5). A card on screen closes first.
+  useEffect(() => {
+    if (arrivalRef.current === null || pending === arrivalRef.current) return;
+    if (phase === 'presenting' || phase === 'shown') setPhase('closing');
+    else if (phase === 'resolving' || phase === 'waiting' || phase === 'failed') reset();
+  }, [pending, phase, reset]);
+
+  // closing → idle once the window has natively gone. The arrival is cleared
+  // only if it is still the one that was on screen.
+  useEffect(() => {
+    if (phase !== 'closing' || entryExists) return;
+    if (arrivalRef.current !== null && pending === arrivalRef.current) clear();
+    reset();
+  }, [clear, entryExists, pending, phase, reset]);
+
+  // idle → resolving: read the stored card by share code (only in the app proper).
+  useEffect(() => {
+    if (!ready || pending === null || phase !== 'idle') return;
+    const arrival = pending;
+    const token = readTokenRef.current + 1;
+    readTokenRef.current = token;
+    arrivalRef.current = arrival;
+    setLoaded(null);
+    setSavedNow(false);
+    setPhase('resolving');
     onShowDeckRef.current();
+    const current = (): boolean => readTokenRef.current === token;
 
     const fail = (): void => {
-      if (settled || cancelled) return;
-      settled = true;
-      setLoading(false);
+      if (!current()) return;
+      readTokenRef.current += 1;
+      setPhase('failed');
       capture('share_failure', { failure_type: 'resolver', reason: 'native_card_unavailable', recipient_app: 'consumer', recipient_surface: 'deck_card' });
       Alert.alert(SHARED_CARD_COPY.errorTitle, SHARED_CARD_COPY.errorBody, [
-        { text: SHARED_CARD_COPY.cancel, style: 'cancel', onPress: () => clear() },
-        { text: SHARED_CARD_COPY.retry, onPress: () => setAttempt((value) => value + 1) },
+        { text: SHARED_CARD_COPY.cancel, style: 'cancel', onPress: () => { clear(); reset(); } },
+        { text: SHARED_CARD_COPY.retry, onPress: () => { reset(); setAttempt((value) => value + 1); } },
       ]);
     };
     const timer = setTimeout(fail, SHARED_CARD_LOAD_TIMEOUT_MS);
 
     nativeContentCardSnapshotService.resolveByShareCode(arrival.code).then((result) => {
-      if (settled || cancelled) return;
-      settled = true;
       clearTimeout(timer);
-      setLoading(false);
+      if (!current()) return;
       if (result === null) {
+        readTokenRef.current += 1;
+        setPhase('failed');
         capture('share_failure', { failure_type: 'resolver', reason: 'gone', recipient_app: 'consumer', recipient_surface: 'deck_card' });
         Alert.alert(SHARED_CARD_COPY.goneTitle, SHARED_CARD_COPY.goneBody, [
-          { text: SHARED_CARD_COPY.ok, onPress: () => clear() },
+          { text: SHARED_CARD_COPY.ok, onPress: () => { clear(); reset(); } },
         ]);
         return;
       }
       // Seth, 8 Dec 2026: the person who shared the link sees no "From" row.
       const sharedFrom = result.viewerIsSharer ? null : arrival.sharedBy;
       setLoaded({ card: cardPayloadToExpandedCardData(result.card), sharedFrom, arrival });
+      setPhase('waiting');
       capture('share_native_opened', { kind: result.kind, version: result.version, short_code: arrival.code, recipient_app: 'consumer', recipient_surface: 'deck_card', outcome: 'resolved' });
     }).catch((error: unknown) => {
       clearTimeout(timer);
       console.warn('[SharedCardArrival] could not resolve the shared card', error);
       fail();
     });
+  }, [ready, pending, phase, attempt, clear, reset]);
 
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [pending, attempt, clear]);
+  // waiting → presenting once the slot is free (no timer: it waits on surfaces the person controls).
+  useEffect(() => {
+    if (phase !== 'waiting' || !slotFree) return;
+    onShowDeckRef.current();
+    setPhase('presenting');
+  }, [phase, slotFree]);
+
+  useEffect(() => {
+    if (phase === 'presenting' && entryShown) setPhase('shown');
+  }, [entryShown, phase]);
+
+  // presenting: iOS may refuse the window (card on card). Never leave it invisible.
+  useEffect(() => {
+    if (phase !== 'presenting') return undefined;
+    const timer = setTimeout(() => {
+      if (surfacePhaseOf(useNativeSurfaceStore.getState(), ARRIVAL_SURFACE_ID) === 'shown') return;
+      console.warn('[SharedCardArrival] the card did not present');
+      capture('share_failure', { failure_type: 'presentation', reason: 'not_presented', recipient_app: 'consumer', recipient_surface: 'deck_card' });
+      setPhase('failed');
+      Alert.alert(SHARED_CARD_COPY.errorTitle, SHARED_CARD_COPY.errorBody, [
+        { text: SHARED_CARD_COPY.cancel, style: 'cancel', onPress: () => setPhase('closing') },
+        { text: SHARED_CARD_COPY.retry, onPress: () => setPhase('waiting') },
+      ]);
+    }, NATIVE_SURFACE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
 
   // The arrival toast, once, after the sheet's window is up.
   useEffect(() => {
-    if (loaded === null || loaded.arrival.arrival !== 'resume') return;
+    if (phase !== 'shown' || loaded === null || loaded.arrival.arrival !== 'resume') return undefined;
     const timer = setTimeout(() => {
       toastManager.info(sharedCardArrivalToast(loaded.sharedFrom?.firstName ?? null));
     }, SHARED_CARD_TOAST_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [loaded]);
+  }, [loaded, phase]);
 
   const isSaved = savedNow || (loaded !== null && (savedCardsQuery.data ?? []).some((c) => c.id === loaded.card.id));
 
@@ -153,29 +230,35 @@ export default function SharedCardArrivalHost({ userId, accountPreferences, onSh
     }
   }, [isSaving, isSaved, userId, t]);
 
-  if (pending === null) return null;
-  if (loading) {
-    return (
-      <View style={styles.loadingOverlay} pointerEvents="none" testID="shared-card-loading">
-        <ActivityIndicator size="large" color={colors.primary[500]} accessibilityLabel={SHARED_CARD_COPY.loadingA11y} />
-      </View>
-    );
-  }
-  if (loaded === null) return null;
+  const handleClose = useCallback((): void => {
+    setPhase((current) => (current === 'presenting' || current === 'shown' ? 'closing' : current));
+  }, []);
+
+  const visible = phase === 'presenting' || phase === 'shown';
+  const target = useMemo(() => (loaded ? { kind: 'nightOut' as const, data: loaded.card } : null), [loaded]);
+
   return (
-    <ExpandedCardModal
-      visible
-      target={{ kind: 'nightOut', data: loaded.card }}
-      onClose={() => clear()}
-      onSave={handleSave}
-      onShare={(card) => openExpandedCardContentShare(card, 'explorer_expanded')}
-      shareProducerSurface="explorer_expanded"
-      isSaved={isSaved}
-      currentMode="solo"
-      accountPreferences={accountPreferences}
-      sharedFrom={loaded.sharedFrom}
-      sharedArrival
-    />
+    <>
+      {phase === 'resolving' ? (
+        <View style={styles.loadingOverlay} pointerEvents="none" testID="shared-card-loading">
+          <ActivityIndicator size="large" color={colors.primary[500]} accessibilityLabel={SHARED_CARD_COPY.loadingA11y} />
+        </View>
+      ) : null}
+      <ExpandedCardModal
+        surfaceId={ARRIVAL_SURFACE_ID}
+        visible={visible}
+        target={target}
+        onClose={handleClose}
+        onSave={handleSave}
+        onShare={(card) => { openExpandedCardContentShare(card, 'explorer_expanded'); }}
+        shareProducerSurface="explorer_expanded"
+        isSaved={isSaved}
+        currentMode="solo"
+        accountPreferences={accountPreferences}
+        sharedFrom={loaded?.sharedFrom ?? null}
+        sharedArrival
+      />
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useId, useRef, useMemo, useCallback } from "react";
 import {
   View,
   Text,
@@ -134,11 +134,8 @@ import { DeviceCalendarService } from "../services/deviceCalendarService";
 import { CalendarService } from "../services/calendarService";
 import { supabase } from "../services/supabase";
 import { useAppStore } from "../store/appStore";
-import {
-  holdPlaceReviewSlot,
-  releasePlaceReviewSlot,
-  usePlaceReviewSuspendsHost,
-} from "../store/placeReviewRequestStore";
+import { usePlaceReviewSuspendsHost } from "../store/placeReviewRequestStore";
+import { hasSurfaceEntry, useNativeSurfaceStore } from "../store/nativeSurfaceStore";
 import { toastManager } from "./ui/Toast";
 import { useUserLocation } from "../hooks/useUserLocation";
 import {
@@ -523,12 +520,12 @@ const lockedBannerStyles = StyleSheet.create({
 
 export default function ExpandedCardModal({
   visible,
-  target,
-  onClose,
+  target: targetProp,
+  onClose: onCloseProp,
   onExternalRoute,
-  onSave,
+  onSave: onSaveProp,
   onPurchase,
-  onShare,
+  onShare: onShareProp,
   shareProducerSurface,
   userPreferences,
   accountPreferences,
@@ -554,7 +551,29 @@ export default function ExpandedCardModal({
   reservationPass,
   sharedFrom = null,
   sharedArrival = false,
-}: ExpandedCardModalProps) {
+  surfaceId: surfaceIdProp,
+}: ExpandedCardModalProps & {
+  /** #4832 — this card's id in nativeSurfaceStore. Default `expanded:<useId()>`; the arrival passes 'expanded:arrival'. */
+  surfaceId?: string;
+}) {
+  // #4832 R-2 (I-4832-NO-UNMOUNT-WHILE-PRESENTED): a presented card is never
+  // unmounted. The deck and Saved close by clearing `visible` AND the card in
+  // one commit, which used to unmount the RN Modal with no visible=false. While
+  // this card's surface entry exists (any phase), keep rendering the last
+  // target with the root sheet hidden, so the window dismisses natively; drop
+  // it once the entry is removed. Retained and hidden, every callback is inert.
+  const generatedSurfaceId = useId();
+  const surfaceId = surfaceIdProp ?? `expanded:${generatedSurfaceId}`;
+  const surfaceRegistered = useNativeSurfaceStore((s) => hasSurfaceEntry(s, surfaceId));
+  const lastTargetRef = useRef<ExpandedCardModalProps['target']>(targetProp ?? null);
+  if (targetProp) lastTargetRef.current = targetProp;
+  else if (!surfaceRegistered) lastTargetRef.current = null;
+  const target = targetProp ?? lastTargetRef.current;
+  const retainingTarget = !targetProp && target !== null && target !== undefined;
+  const callbacksInert = retainingTarget && !visible;
+  const onClose = useMemo(() => (callbacksInert ? () => undefined : onCloseProp), [callbacksInert, onCloseProp]);
+  const onSave = useMemo<typeof onSaveProp>(() => (callbacksInert ? () => undefined : onSaveProp), [callbacksInert, onSaveProp]);
+  const onShare = useMemo<typeof onShareProp>(() => (callbacksInert ? () => undefined : onShareProp), [callbacksInert, onShareProp]);
   const { beginExpandedPresentation } = useUnifiedShare();
   // ORCH-0828: project the union back to the legacy `card` / `businessEvent`
   // local bindings used throughout the rest of this large component. The
@@ -760,7 +779,6 @@ export default function ExpandedCardModal({
   // once no host holds it, and this sheet stays down until the prompt has
   // natively dismissed too.
   const placeReviewOpen = usePlaceReviewSuspendsHost();
-  const holdsPresentationSlot = useRef(false);
 
   // Every child surface that takes the native presentation slot. The list is
   // spelled out in BOTH places on purpose: the ORCH-1148 gates check that each
@@ -992,45 +1010,16 @@ export default function ExpandedCardModal({
     userPreferences?.timeOfDay,
   ]);
 
+  // #4832: the presentation slot this sheet holds is reported by its adapter to
+  // nativeSurfaceStore (the #4381 hold/release counter is gone).
   const handleRootNativeDismiss = useCallback((): void => {
-    if (holdsPresentationSlot.current) {
-      holdsPresentationSlot.current = false;
-      releasePlaceReviewSlot();
-    }
     rootDismissedAcknowledgement.current?.resolve();
   }, []);
 
   const handleRootNativeShow = useCallback((): void => {
-    if (!holdsPresentationSlot.current) {
-      holdsPresentationSlot.current = true;
-      holdPlaceReviewSlot();
-    }
     rootShownAcknowledgement.current?.resolve();
   }, []);
 
-  // #4381: an unmount never delivers the native dismiss, so give the slot back.
-  useEffect(() => () => {
-    if (holdsPresentationSlot.current) {
-      holdsPresentationSlot.current = false;
-      releasePlaceReviewSlot();
-    }
-  }, []);
-
-  // #4381: the deck and Saved close the card by clearing `visible` AND the card
-  // in one commit. This component stays mounted but renders nothing, so the
-  // root sheet (and its RN Modal) unmounts with no native dismiss and the
-  // cleanup above never runs: the slot stayed held and every later Been here on
-  // a collapsed card timed out with a toast. Give the slot back whenever this
-  // component can no longer present its root sheet. Suspending the sheet for a
-  // child surface or the prompt keeps `visible` and the card, so it does not
-  // reach here; that path releases on the real native dismiss.
-  const rootSheetMounted =
-    visible && card !== null && (businessEvent === null || businessEvent === undefined);
-  useEffect(() => {
-    if (rootSheetMounted || !holdsPresentationSlot.current) return;
-    holdsPresentationSlot.current = false;
-    releasePlaceReviewSlot();
-  }, [rootSheetMounted]);
 
   useEffect(() => {
     if (shareHandoffPhase === 'idle' || shareHandoffPhase === 'provider_visible') return undefined;
@@ -1926,7 +1915,11 @@ export default function ExpandedCardModal({
           root sheet is gated off while they are open so iOS never co-presents two
           RN-Modal-backed surfaces. */}
       <BaseBottomSheet
-        visible={visible && !anyChildModalOpen}
+        visible={visible && !retainingTarget && !anyChildModalOpen}
+        surfaceId={surfaceId}
+        // #4832 R-8: stepped aside for a child surface (share, browser, prompt…)
+        // it keeps covering the deck; only a real close uncovers it.
+        coverWhileHidden={visible && !retainingTarget && anyChildModalOpen}
         onClose={handleRootSheetClose}
         onNativeShow={handleRootNativeShow}
         onNativeDismiss={handleRootNativeDismiss}

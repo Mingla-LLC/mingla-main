@@ -1,5 +1,5 @@
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, AppState, Clipboard, Easing, findNodeHandle, Platform, Pressable, StyleSheet, Switch, Text, View, useColorScheme, useWindowDimensions, ActivityIndicator, type LayoutChangeEvent, type ListRenderItem } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Clipboard, Easing, findNodeHandle, Linking, Platform, Pressable, StyleSheet, Switch, Text, View, useColorScheme, useWindowDimensions, ActivityIndicator, type LayoutChangeEvent, type ListRenderItem } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { Image as ExpoImage } from 'expo-image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import { BaseBottomSheet, BottomSheetTextInput } from '../ui/BaseBottomSheet';
 import { Icon } from '../ui/Icon';
 import { colors } from '../../constants/colors';
 import {
-  adoptContentShareVersion, applyBuyerReferralLink, contentSharePrepareState, lateBuyerReferralFor,
+  adoptContentShareVersion, applyBuyerReferralLink, contentSharePrepareState, contentShareRequestKey, lateBuyerReferralFor,
   peekPreparedContentShare, prepareContentShare, sharePreparedContent,
   type ContentShareFailureReason, type PreparedContentShare,
   trackContentShareEvent,
@@ -18,7 +18,9 @@ import {
   clearContentShareOperationId, listContentShareRecipients, loadContentShareOperation, reconcileContentShareOperation,
   sendContentShareToRecipients, subscribeContentShareRecipientInvalidation, type ContentShareRecipient,
 } from '../../services/contentShareDeliveryService';
-import { notifyContentShareSheetClosed, registerContentShareHandler, type ContentShareProducerSurface, type OpenContentShareInput } from '../../services/contentShareController';
+import { registerContentShareHandler, type ContentShareProducerSurface, type OpenContentShareInput, type OpenContentShareResult } from '../../services/contentShareController';
+import { useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
+import { closeSheetOnIncomingLink, incomingLinkOpensPage } from '../deckCard/deckNavigation';
 import { HapticFeedback } from '../../utils/hapticFeedback';
 import { contentShareRecipientKeys } from '../../hooks/queryKeys';
 import { useAppStore } from '../../store/appStore';
@@ -74,6 +76,9 @@ function shareFailureReasonOf(error: unknown): ShareFailureReason {
   return SHARE_FAILURE_REASONS.find((candidate) => candidate === reason) ?? 'unknown';
 }
 // SHARE-FAILURE-MIRROR:end
+
+/** #4832 — the share sheet's id in nativeSurfaceStore (the one touch owner). */
+export const SHARE_SHEET_SURFACE_ID = 'share-sheet';
 
 /** #4832 C5 — how long a Share tap waits for an in-flight preview check. */
 const SHARE_TAP_READINESS_WAIT_MS = 1500;
@@ -169,7 +174,7 @@ type PresentationAttempt = {
 };
 
 type UnifiedShareContextValue = {
-  openContentShare: (input: OpenContentShareInput) => void;
+  openContentShare: (input: OpenContentShareInput) => OpenContentShareResult;
   beginExpandedPresentation: (producerSurface: Exclude<ContentShareProducerSurface, 'direct'>) => SharePresentationObservation;
 };
 const UnifiedShareContext = createContext<UnifiedShareContextValue | null>(null);
@@ -503,21 +508,33 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     };
   }, [emitPresentationFailure, visible]);
 
-  const openContentShare = useCallback((nextInput: OpenContentShareInput): void => {
+  // #4832 R-4 (I-4832-SHARE-OPEN-IDEMPOTENT): opening never throws. The same
+  // request while the sheet is open is 'already_open'; any other request while
+  // it is open (or a mismatched pending expanded attempt) is 'busy'. Neither
+  // changes state.
+  const openContentShare = useCallback((nextInput: OpenContentShareInput): OpenContentShareResult => {
     if (activePresentationAttempt.current !== null || visible) {
-      throw new Error('share_presentation_busy');
+      const current = inputRef.current;
+      if (current !== null
+        && contentShareRequestKey(current.kind, current.identity, current.messageContext ?? {})
+          === contentShareRequestKey(nextInput.kind, nextInput.identity, nextInput.messageContext ?? {})) {
+        return 'already_open';
+      }
+      console.info('[content-share] open ignored', { reason: 'busy' });
+      return 'busy';
     }
-    beginShareSheetOpen();
-    const shellStartedAt = Date.now();
-    const token = generation.current + 1;
-    generation.current = token;
     const pending = pendingExpandedAttempt.current;
     if (
       pending !== null &&
       nextInput.producerSurface !== pending.producerSurface
     ) {
-      throw new Error('share_presentation_busy');
+      console.info('[content-share] open ignored', { reason: 'busy' });
+      return 'busy';
     }
+    beginShareSheetOpen();
+    const shellStartedAt = Date.now();
+    const token = generation.current + 1;
+    generation.current = token;
     const attempt = pending ?? {
       correlationId: `direct-${token}`,
       producerSurface: nextInput.producerSurface ?? 'direct',
@@ -566,6 +583,9 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
       duration_ms: 0,
       request_correlation: attempt.correlationId,
     });
+    // #4832 R-7: the sheet covers the deck from this commit, before its window
+    // shows (the adapter adopts this entry).
+    useNativeSurfaceStore.getState().request(SHARE_SHEET_SURFACE_ID);
     setVisible(true); // synchronous: never wait before opening.
     console.info('[content-share] shell', { result: 'committed', durationMs: Date.now() - shellStartedAt });
     // Both requests start now (nothing is awaited); their results are applied
@@ -573,6 +593,7 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     if (ready) trackContentShareEvent('share_link_ready', { kind: nextInput.kind, duration_ms: 0, cache: 'hit', source: 'tap' });
     else loadShare(nextInput, token);
     loadRecipients();
+    return 'opened';
   }, [flushAfterOpen, loadRecipients, loadShare, visible]);
 
   useEffect(() => { registerContentShareHandler(openContentShare); return () => registerContentShareHandler(null); }, [openContentShare]);
@@ -750,8 +771,6 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     attempt.dismissed.resolve();
     activePresentationAttempt.current = null;
     inputRef.current = null;
-    // #4832 P3 — the deck behind resets any gesture the share tap left half-begun.
-    notifyContentShareSheetClosed();
     if (mountedRef.current) {
       setInput(null);
       setNativeCycleId(null);
@@ -781,6 +800,14 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     flushAfterOpen();
     setVisible(false);
   }, [flushAfterOpen, sending]);
+
+  // #4832 R-6 (Seth's pick 1): a link that opens a page (a shared card's /s/
+  // link included) closes this sheet so the page or card can open on top; a
+  // sheet mid-send stays (`close` is a no-op while sending) and the arrival waits.
+  useEffect(() => {
+    if (!visible) return undefined;
+    return closeSheetOnIncomingLink(Linking, close, incomingLinkOpensPage);
+  }, [close, visible]);
 
   // #4265: stable for the life of the provider (reads the latest sending /
   // delivery state from refs), so memoised rows never re-render because of it.
@@ -1132,7 +1159,7 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
 
   return <UnifiedShareContext.Provider value={value}>
     {children}
-    <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} snapPoints={snapPoints} initialIndex={sheetInitialIndex} restingKey={restingKey} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer ?? undefined} scrollProps={scrollProps} />
+    <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} surfaceId={SHARE_SHEET_SURFACE_ID} snapPoints={snapPoints} initialIndex={sheetInitialIndex} restingKey={restingKey} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer ?? undefined} scrollProps={scrollProps} />
   </UnifiedShareContext.Provider>;
 }
 

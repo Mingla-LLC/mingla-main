@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ShareEntityKind } from '@mingla/sharing';
 import { useUnifiedShare } from './share/UnifiedShareProvider';
 import { curatedCompositionIdentity } from '../services/contentShareIdentity';
@@ -86,14 +86,20 @@ export default function ShareModal({
   const { openContentShare } = useUnifiedShare();
   const openedGeneration = useRef<string | null>(null);
 
-  useEffect(() => {
+  // #4832 R-3: a layout effect, so the deck's Share tap reaches openContentShare
+  // (and the share sheet covers the deck) before the first frame is painted.
+  // #4832 R-4 (I-4832-SHARE-OPEN-IDEMPOTENT): onClose runs after EVERY attempt,
+  // whatever openContentShare answered, so Share can never stay dead.
+  useLayoutEffect(() => {
     if (!isOpen || !experienceData) return;
     const { kind, identity, messageContext } = contentShareRequestForCard(experienceData, dateTimePreferences);
     const generation = JSON.stringify([kind, identity, dateTimePreferences]);
-    if (openedGeneration.current === generation) return;
-    openedGeneration.current = generation;
-    const title = typeof experienceData.title === 'string' && experienceData.title.trim() ? experienceData.title.trim() : undefined;
-    openContentShare({ kind, identity, messageContext, title });
+    if (openedGeneration.current !== generation) {
+      openedGeneration.current = generation;
+      const title = typeof experienceData.title === 'string' && experienceData.title.trim() ? experienceData.title.trim() : undefined;
+      const result = openContentShare({ kind, identity, messageContext, title });
+      if (result !== 'opened') console.info('[content-share] share tap not opened', { result });
+    }
     onClose();
   }, [dateTimePreferences, experienceData, isOpen, onClose, openContentShare]);
 

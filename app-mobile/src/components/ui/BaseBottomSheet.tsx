@@ -26,6 +26,7 @@
 import React, {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -103,6 +104,7 @@ export { BottomSheetScrollView };
 export { BottomSheetFlatList };
 
 import { glass } from '../../constants/designSystem';
+import { useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
 
 // ── Snap/settle motion: STOCK gorhom default ────────────────────────────────
 // META-ORCH-0991 Wave A REWORK (operator decision 2026-05-29): the custom
@@ -213,6 +215,16 @@ interface BaseBottomSheetSheetProps extends BaseBottomSheetCommonProps {
   onNativeDismiss?: () => void;
   /** #1880 Android fallback for a restored modal host only. Default false. */
   androidPostCommitNativeShow?: boolean;
+  /**
+   * #4832 — this sheet's id in nativeSurfaceStore (the one touch owner). Only
+   * `wrapInRNModal` sheets register. Default `sheet:<useId()>`.
+   */
+  surfaceId?: string;
+  /**
+   * #4832 — while hidden, keep covering the deck (the sheet stepped aside for a
+   * child surface and will come back). Default false.
+   */
+  coverWhileHidden?: boolean;
   /**
    * META-ORCH-0991 (sheet rework — Bug 4): when true, the primitive adds the
    * floating GlassBottomNav content height to the body's bottom padding so the
@@ -345,6 +357,10 @@ export type NativeModalLifecycleCallbacks = {
 
 type NativeModalLifecycleAdapterProps = {
   visible: boolean;
+  /** #4832 — the entry this window owns in nativeSurfaceStore. */
+  surfaceId: string;
+  /** #4832 — keep covering the deck while hidden (stepped aside). Default false. */
+  coverWhileHidden?: boolean;
   onNativeShow?: () => void;
   onNativeDismiss?: () => void;
   androidPostCommitNativeShow: boolean;
@@ -364,6 +380,8 @@ type NativeModalLifecycleAdapterProps = {
  */
 export function NativeModalLifecycleAdapter({
   visible,
+  surfaceId,
+  coverWhileHidden = false,
   onNativeShow,
   onNativeDismiss,
   androidPostCommitNativeShow,
@@ -375,6 +393,11 @@ export function NativeModalLifecycleAdapter({
   const dismissRequestedRef = useRef(false);
   const dismissDeliveredRef = useRef(false);
   const cycleCallbacksRef = useRef({ onNativeShow, onNativeDismiss });
+  // #4832 — this window's entry in the one touch owner (nativeSurfaceStore).
+  const surfaceIdRef = useRef(surfaceId);
+  surfaceIdRef.current = surfaceId;
+  const coverWhileHiddenRef = useRef(coverWhileHidden);
+  coverWhileHiddenRef.current = coverWhileHidden;
 
   const deliverNativeShow = useCallback((): void => {
     if (
@@ -383,6 +406,7 @@ export function NativeModalLifecycleAdapter({
       showDeliveredRef.current
     ) return;
     showDeliveredRef.current = true;
+    useNativeSurfaceStore.getState().markShown(surfaceIdRef.current);
     cycleCallbacksRef.current.onNativeShow?.();
   }, []);
 
@@ -394,6 +418,7 @@ export function NativeModalLifecycleAdapter({
     ) return;
     dismissDeliveredRef.current = true;
     cycleActiveRef.current = false;
+    useNativeSurfaceStore.getState().markDismissed(surfaceIdRef.current, coverWhileHiddenRef.current);
     const onNativeDismiss = cycleCallbacksRef.current.onNativeDismiss;
     onNativeDismiss?.();
   }, []);
@@ -405,6 +430,8 @@ export function NativeModalLifecycleAdapter({
   useLayoutEffect(() => {
     const wasVisible = wasVisibleRef.current;
     if (visible && !wasVisible) {
+      // #4832: requested in the commit that opens it (adopts an existing entry).
+      useNativeSurfaceStore.getState().request(surfaceIdRef.current);
       cycleActiveRef.current = true;
       showDeliveredRef.current = false;
       dismissRequestedRef.current = false;
@@ -417,10 +444,28 @@ export function NativeModalLifecycleAdapter({
       if (Platform.OS === 'android' && androidPostCommitNativeShow) deliverNativeShow();
     } else if (!visible && wasVisible) {
       dismissRequestedRef.current = true;
+      // #4832: the committed close uncovers the deck now (closing), or keeps it
+      // covered while this window only stepped aside (suspended).
+      useNativeSurfaceStore.getState().markHidden(surfaceIdRef.current, coverWhileHiddenRef.current);
       if (Platform.OS === 'android') deliverNativeDismiss();
     }
     wasVisibleRef.current = visible;
   }, [androidPostCommitNativeShow, deliverNativeDismiss, deliverNativeShow, onNativeDismiss, onNativeShow, visible]);
+
+  // #4832: a suspended window that stops covering (its owner closed for good) leaves.
+  useLayoutEffect(() => {
+    if (!coverWhileHidden) useNativeSurfaceStore.getState().releaseSuspended(surfaceIdRef.current);
+  }, [coverWhileHidden]);
+
+  // #4832 (I-4832-NO-UNMOUNT-WHILE-PRESENTED): unmounting never leaves an entry
+  // behind; unmounting while presented breaks the invariant and is reported.
+  useLayoutEffect(() => {
+    const id = surfaceId;
+    return () => {
+      if (wasVisibleRef.current) console.error('[native-surface] unmounted while presented', id);
+      useNativeSurfaceStore.getState().remove(id);
+    };
+  }, [surfaceId]);
 
   return <>{children({
     onNativeShow: deliverNativeShow,
@@ -506,6 +551,8 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     onNativeShow,
     onNativeDismiss,
     androidPostCommitNativeShow = false,
+    surfaceId: surfaceIdProp,
+    coverWhileHidden = false,
     tabBarAware = false,
     hidesBottomNav = false,
     bottomSheetInset = 0,
@@ -628,11 +675,36 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     return () => clearTimeout(timer);
   }, [visible, wrapInRNModal, enableDynamicSizing]);
 
+  // #4832 R-1 (I-4832-CLOSE-RELEASES-DECK-AT-START): a pan-down or backdrop
+  // close on a wrapInRNModal sheet asks the parent to close when the close
+  // animation STARTS, so visible=false commits at finger-up and the window
+  // leaves at once instead of after the 280 ms timing animation. One onClose
+  // per open cycle: the index -1 change that follows does not call it again.
+  const generatedSurfaceId = useId();
+  const surfaceId = surfaceIdProp ?? `sheet:${generatedSurfaceId}`;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const closeRequestedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (visible) closeRequestedRef.current = false;
+  }, [visible]);
+  const handleSheetAnimate = useCallback(
+    (_fromIndex: number, toIndex: number) => {
+      if (!wrapInRNModal || toIndex !== -1 || !visibleRef.current || closeRequestedRef.current) return;
+      closeRequestedRef.current = true;
+      onClose();
+    },
+    [onClose, wrapInRNModal],
+  );
+
   const handleSheetChange = useCallback(
     (index: number) => {
       if (index >= 0) openedRef.current = true;
       if (index >= 0) lastIndexRef.current = index;
-      if (index === -1) onClose();
+      if (index === -1) {
+        if (closeRequestedRef.current) closeRequestedRef.current = false;
+        else onClose();
+      }
       onChange?.(index);
     },
     [onClose, onChange],
@@ -1050,6 +1122,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
       maxDynamicContentSize={maxDynamicContentSize}
       enablePanDownToClose={enablePanDownToClose}
       onChange={handleSheetChange}
+      onAnimate={handleSheetAnimate}
       backdropComponent={renderBackdrop}
       backgroundStyle={resolvedBackgroundStyle}
       handleIndicatorStyle={resolvedHandleStyle}
@@ -1106,6 +1179,8 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     return (
       <NativeModalLifecycleAdapter
         visible={visible}
+        surfaceId={surfaceId}
+        coverWhileHidden={coverWhileHidden}
         onNativeShow={onNativeShow}
         onNativeDismiss={onNativeDismiss}
         androidPostCommitNativeShow={androidPostCommitNativeShow}

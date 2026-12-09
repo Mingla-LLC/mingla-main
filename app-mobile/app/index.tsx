@@ -4067,16 +4067,17 @@ function AppContent() {
                 ) : null}
 
                 {/* #4814 — a shared place or curated card opens on top of the
-                    person's own deck once they are in the app proper. */}
-                {canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }) ? (
-                  <ErrorBoundary>
-                    <SharedCardArrivalHost
-                      userId={user?.id}
-                      accountPreferences={accountPreferencesMemo}
-                      onShowDeck={() => setCurrentPage("home")}
-                    />
-                  </ErrorBoundary>
-                ) : null}
+                    person's own deck once they are in the app proper.
+                    #4832 R-6 — one stable mount (never conditional: a presented
+                    card must not be unmounted); `ready` gates the work inside. */}
+                <ErrorBoundary>
+                  <SharedCardArrivalHost
+                    ready={canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile })}
+                    userId={user?.id}
+                    accountPreferences={accountPreferencesMemo}
+                    onShowDeck={() => setCurrentPage("home")}
+                  />
+                </ErrorBoundary>
 
               </CoachMarkProvider>
               </NavigationProvider>

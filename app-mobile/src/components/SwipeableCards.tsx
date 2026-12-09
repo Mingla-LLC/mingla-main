@@ -135,7 +135,8 @@ import { useAppStore } from "../store/appStore";
 import { useUserPreferences } from "../hooks/useUserPreferences";
 import { deckSwipeStateStorageKeys, noteDeckTopCardId } from "../utils/deckSnapshot";
 import ExpandedCardModal from "./ExpandedCardModal";
-import { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare, subscribeContentShareSheetClosed } from "../services/contentShareController";
+import { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare } from "../services/contentShareController";
+import { isDeckCovered, useIsDeckCovered, useNativeSurfaceStore } from "../store/nativeSurfaceStore";
 // #1669 [expanded-card-one-producer]: the deck's producer, which delegates to
 // the ONE canonical mapper. The deck no longer hand-writes the object.
 import { recommendationToExpandedCardData } from "./utils/recommendationToExpandedCardData";
@@ -1162,6 +1163,10 @@ export default function SwipeableCards({
   const previousRefreshKeyRef = useRef<number | string | undefined>(refreshKey);
   const previousModeRef = useRef<string>(currentMode);
   const [isExpandedModalVisible, setIsExpandedModalVisible] = useState(false);
+  // #4832 R-3 (I-4832-ONE-TOUCH-OWNER): any native surface on top (an opened
+  // card, the share sheet, a shared-card arrival, a review prompt) covers the
+  // deck from the commit that requests it until the commit that closes it.
+  const deckCovered = useIsDeckCovered();
   const [selectedCardForExpansion, setSelectedCardForExpansion] =
     useState<ExpandedCardData | null>(null);
   // ORCH-1065: brand experiences expand to the business-event sheet (NOT the
@@ -1912,6 +1917,8 @@ export default function SwipeableCards({
 
   const deckSwipeStageOptions: UseDeckSwipeControllerOptions = {
     activeCardId: currentRec?.id ?? null,
+    // #4832 R-3: read synchronously on the touch's JS turn.
+    isCovered: () => isDeckCovered(useNativeSurfaceStore.getState()),
     screenWidth: SCREEN_WIDTH,
     reducedMotion,
     onSwipeValidated: (token: DeckSwipeCommitToken): boolean => {
@@ -2035,16 +2042,6 @@ export default function SwipeableCards({
     deckStageRef.current?.invalidate(reason);
   }, []);
 
-  // #4832 P3 — after the share sheet's native window closes, the first deck swipe
-  // was often ignored. The Share press began the deck pan (phase DRAGGING, not
-  // activated) and its touch-up/cancel could be swallowed by the modal window,
-  // leaving the stage non-IDLE so the next pan was rejected. Reset the stage once
-  // the sheet is gone (the same reset the deck uses when the expanded card or
-  // paywall covers it; on an IDLE stage it only re-centres the card).
-  useEffect(() => subscribeContentShareSheetClosed(() => {
-    invalidateDeckSwipe('share-sheet-closed');
-  }), [invalidateDeckSwipe]);
-
   const heroDecodeTarget = useMemo(
     () => getDeckHeroDecodeTarget(heroLayout.width, heroLayout.height, PixelRatio.get()),
     [heroLayout.height, heroLayout.width],
@@ -2085,7 +2082,7 @@ export default function SwipeableCards({
   useEffect(() => {
     if (
       effectiveUIState.type !== 'LOADED' ||
-      isExpandedModalVisible ||
+      deckCovered ||
       showPaywall
     ) {
       invalidateDeckSwipe('deck-surface-replacement');
@@ -2094,7 +2091,7 @@ export default function SwipeableCards({
     activeDeckContextKey,
     currentMode,
     effectiveUIState.type,
-    isExpandedModalVisible,
+    deckCovered,
     refreshKey,
     showPaywall,
     invalidateDeckSwipe,
@@ -3611,7 +3608,7 @@ export default function SwipeableCards({
     .join('. ');
 
   return (
-    <View style={styles.safeArea}>
+    <View style={styles.safeArea} pointerEvents={deckCovered ? 'none' : 'auto'}>
       <StatusBar barStyle="dark-content" backgroundColor="white" />
       <View style={styles.container}>
         <View ref={coachDeckRef} collapsable={false} style={styles.cardContainer}>

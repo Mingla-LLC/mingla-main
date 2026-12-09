@@ -1,0 +1,176 @@
+import { create } from 'zustand';
+
+/**
+ * #4832 — THE one owner of "which native surface is on top, and does the deck
+ * own touch". Client UI state only (Constitution rule 5).
+ *
+ * Writers (exactly two kinds):
+ *  - `NativeModalLifecycleAdapter` (BaseBottomSheet.tsx) for every RN-Modal
+ *    sheet and the review prompt: requested on the committed open, shown on
+ *    the native show, closing on the committed close, removed on the native
+ *    dismiss. No call site registers by hand.
+ *  - `UnifiedShareProvider.openContentShare`, which requests `share-sheet`
+ *    synchronously before `setVisible(true)` (the adapter adopts the entry).
+ *
+ * A native window can never pass a touch through, so a surface stops covering
+ * the deck the moment its close is COMMITTED (`closing` does not cover); it
+ * keeps the iOS presentation slot until its native dismiss (`closing` holds).
+ */
+export type SurfacePhase = 'requested' | 'shown' | 'suspended' | 'closing';
+export type SurfaceEntry = {
+  readonly id: string;
+  readonly phase: SurfacePhase;
+  readonly since: number;
+  /** A `requested` entry that never showed within the timeout stops covering. */
+  readonly stale?: boolean;
+  /**
+   * A `suspended` entry whose native window has not dismissed yet. It still
+   * holds the iOS presentation slot (a window is physically up), so a waiting
+   * presenter (the review prompt, #4381) does not race the dismiss.
+   */
+  readonly windowUp?: boolean;
+};
+
+/** Same bound as #4381's presentation waits. */
+export const NATIVE_SURFACE_TIMEOUT_MS = 1500;
+
+export type NativeSurfaceState = {
+  entries: readonly SurfaceEntry[];
+  /** Open (or re-open) a surface: `requested`. Idempotent for an entry already requested or shown. */
+  request: (id: string) => void;
+  /** Native show: `shown` (also revives a stale request). */
+  markShown: (id: string) => void;
+  /** Committed close: `closing`, or `suspended` while the surface still covers (it stepped aside). */
+  markHidden: (id: string, coverWhileHidden: boolean) => void;
+  /** Native dismiss: removed, unless it still covers while hidden (then `suspended`). */
+  markDismissed: (id: string, coverWhileHidden: boolean) => void;
+  /** A suspended surface stops covering: removed. Any other phase is untouched. */
+  releaseSuspended: (id: string) => void;
+  /** Unmount, or a watchdog: removed whatever its phase. */
+  remove: (id: string) => void;
+};
+
+type EntriesState = Pick<NativeSurfaceState, 'entries'>;
+
+/** The deck owns touch only when nothing is requested (and live), shown or suspended. */
+export const isDeckCovered = (s: EntriesState): boolean =>
+  s.entries.some((entry) =>
+    (entry.phase === 'requested' && entry.stale !== true) || entry.phase === 'shown' || entry.phase === 'suspended');
+
+/** A native window other than `id` is physically up (shown, or not yet dismissed). */
+export const isSlotHeldByOther = (s: EntriesState, id: string): boolean =>
+  s.entries.some((entry) => entry.id !== id
+    && (entry.phase === 'shown' || entry.phase === 'closing' || (entry.phase === 'suspended' && entry.windowUp === true)));
+
+/** Another surface is about to present (a live request), so a waiting presenter must not race it. */
+export const isRequestPendingForOther = (s: EntriesState, id: string): boolean =>
+  s.entries.some((entry) => entry.id !== id && entry.phase === 'requested' && entry.stale !== true);
+
+/** Logs and debugging only. */
+export const topSurface = (s: EntriesState): string => {
+  for (let index = s.entries.length - 1; index >= 0; index -= 1) {
+    const entry = s.entries[index];
+    if ((entry.phase === 'requested' && entry.stale !== true) || entry.phase === 'shown') return entry.id;
+  }
+  return 'deck';
+};
+
+export const hasSurfaceEntry = (s: EntriesState, id: string): boolean => s.entries.some((entry) => entry.id === id);
+export const surfacePhaseOf = (s: EntriesState, id: string): SurfacePhase | null =>
+  s.entries.find((entry) => entry.id === id)?.phase ?? null;
+
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const disarm = (id: string): void => {
+  const timer = timers.get(id);
+  if (timer !== undefined) clearTimeout(timer);
+  timers.delete(id);
+};
+
+export const useNativeSurfaceStore = create<NativeSurfaceState>((set, get) => {
+  const replace = (id: string, next: SurfaceEntry | null): void => {
+    set((s) => {
+      const index = s.entries.findIndex((entry) => entry.id === id);
+      if (next === null) {
+        return index < 0 ? s : { entries: s.entries.filter((entry) => entry.id !== id) };
+      }
+      if (index < 0) return { entries: [...s.entries, next] };
+      const entries = s.entries.slice();
+      entries[index] = next;
+      return { entries };
+    });
+  };
+  // Watchdogs (Constitution rule 3): no entry can cover or hold forever.
+  const armRequested = (id: string, since: number): void => {
+    disarm(id);
+    timers.set(id, setTimeout(() => {
+      timers.delete(id);
+      const entry = get().entries.find((item) => item.id === id);
+      if (!entry || entry.phase !== 'requested' || entry.since !== since) return;
+      console.warn('[native-surface] show timeout', id);
+      replace(id, { ...entry, stale: true });
+    }, NATIVE_SURFACE_TIMEOUT_MS));
+  };
+  const armClosing = (id: string, since: number): void => {
+    disarm(id);
+    timers.set(id, setTimeout(() => {
+      timers.delete(id);
+      const entry = get().entries.find((item) => item.id === id);
+      if (!entry || entry.phase !== 'closing' || entry.since !== since) return;
+      console.warn('[native-surface] dismiss timeout', id);
+      replace(id, null);
+    }, NATIVE_SURFACE_TIMEOUT_MS));
+  };
+
+  return {
+    entries: [],
+    request: (id) => {
+      const entry = get().entries.find((item) => item.id === id);
+      if (entry && (entry.phase === 'shown' || (entry.phase === 'requested' && entry.stale !== true))) return;
+      const since = Date.now();
+      replace(id, { id, phase: 'requested', since });
+      armRequested(id, since);
+    },
+    markShown: (id) => {
+      if (!get().entries.some((item) => item.id === id)) return;
+      disarm(id);
+      replace(id, { id, phase: 'shown', since: Date.now() });
+    },
+    markHidden: (id, coverWhileHidden) => {
+      if (!get().entries.some((item) => item.id === id)) return;
+      const since = Date.now();
+      if (coverWhileHidden) {
+        disarm(id);
+        const current = get().entries.find((item) => item.id === id);
+        // Only a window that was actually shown is still physically up.
+        replace(id, { id, phase: 'suspended', since, windowUp: current?.phase === 'shown' || current?.phase === 'closing' });
+        return;
+      }
+      replace(id, { id, phase: 'closing', since });
+      armClosing(id, since);
+    },
+    markDismissed: (id, coverWhileHidden) => {
+      if (!get().entries.some((item) => item.id === id)) return;
+      disarm(id);
+      replace(id, coverWhileHidden ? { id, phase: 'suspended', since: Date.now() } : null);
+    },
+    releaseSuspended: (id) => {
+      const entry = get().entries.find((item) => item.id === id);
+      if (!entry || entry.phase !== 'suspended') return;
+      disarm(id);
+      replace(id, null);
+    },
+    remove: (id) => {
+      disarm(id);
+      replace(id, null);
+    },
+  };
+});
+
+/** React: does a native surface cover the deck right now? */
+export const useIsDeckCovered = (): boolean => useNativeSurfaceStore(isDeckCovered);
+
+/** Test seam: forget every entry and timer. */
+export function resetNativeSurfaceStoreForTests(): void {
+  for (const id of Array.from(timers.keys())) disarm(id);
+  useNativeSurfaceStore.setState({ entries: [] });
+}
