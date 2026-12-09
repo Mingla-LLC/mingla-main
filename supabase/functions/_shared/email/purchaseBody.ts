@@ -38,6 +38,8 @@ export interface PurchaseReceiptItem {
   label: string;
   quantity?: number;
   amountCents: number;
+  /** #4830 — a Buy X, get Y free line: "Free × N" at 0 in the order's currency. */
+  free?: boolean;
 }
 
 export interface PurchaseReceiptRow {
@@ -179,10 +181,18 @@ function receiptRows(receipt: PurchaseReceipt): PurchaseReceiptRow[] {
     const quantity = Number.isFinite(item.quantity) && (item.quantity ?? 0) > 0
       ? Math.floor(item.quantity ?? 1)
       : 1;
-    rows.push({
-      label: `${quantity}× ${item.label}`,
-      value: formatMoneyOrFree(item.amountCents, receipt.currency),
-    });
+    rows.push(
+      item.free === true
+        ? {
+          // #4830 — formatMoney, never formatMoneyOrFree: it reads £0.00.
+          label: `Free × ${quantity}`,
+          value: formatMoneyFromCents(0, receipt.currency),
+        }
+        : {
+          label: `${quantity}× ${item.label}`,
+          value: formatMoneyOrFree(item.amountCents, receipt.currency),
+        },
+    );
   }
   for (const discount of receipt.discountRows) {
     rows.push({

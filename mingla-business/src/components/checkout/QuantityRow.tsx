@@ -24,6 +24,8 @@ import type { TicketStub } from "../../store/draftEventStore";
 import { formatCurrency } from "../../utils/currency";
 
 import { GlassCard } from "../ui/GlassCard";
+import { freeHint } from "@mingla/offering-rendering/ticketOffer";
+import { useOptionalCart } from "./CartContext";
 import { Icon } from "../ui/Icon";
 
 export interface QuantityRowProps {
@@ -86,6 +88,16 @@ export const QuantityRow: React.FC<QuantityRowProps> = ({
   installmentNote,
   hideRemainingCount,
 }) => {
+  // #4830 — the free-ticket hint is the server quote's, never computed here.
+  const cart = useOptionalCart();
+  const lineFree =
+    cart?.quote?.lines.find((line) => line.ticketTypeId === ticket.id)?.free ?? null;
+  const offerHint =
+    ticket.offer == null
+      ? null
+      : freeHint(lineFree, {
+          loading: cart?.quoteStatus === "loading" && quantity > 0,
+        });
   const renderPlusIcon = useCallback(
     (iconProps: { size: number; color: string }) => (
       <Icon name="plus" size={iconProps.size} color={iconProps.color} />
@@ -131,6 +143,8 @@ export const QuantityRow: React.FC<QuantityRowProps> = ({
       onJoinWaitlist={onJoinWaitlist}
       installmentNote={installmentNote}
       hideRemainingCount={hideRemainingCount}
+      offer={ticket.offer ?? null}
+      freeHint={offerHint}
     />
   );
 };

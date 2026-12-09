@@ -44,6 +44,9 @@ const DETAILS = new Set([
   "kind_not_available",
   "delete_not_allowed",
   "discount_not_found",
+  // #4830: Buy X, get Y free offers (issue_3872_target_guard).
+  "offer_overlap",
+  "offer_needs_paid_ticket",
 ]);
 
 // #4304 — a CHECK constraint the SQL writer hits is a known Host mistake, not
@@ -64,6 +67,12 @@ const CONSTRAINT_DETAILS: Readonly<Record<string, string>> = Object.freeze({
   // #4624: the column CHECK (ends_after_count > 0) for a Total tickets of 0
   // or less that reaches SQL.
   brand_discounts_ends_after_count_check: "limit_invalid",
+  // #4830: an offer's buy/get and limits (bd_bxgy_shape and the column CHECKs).
+  bd_bxgy_shape: "offer_shape_invalid",
+  brand_discounts_buy_qty_check: "offer_shape_invalid",
+  brand_discounts_get_qty_check: "offer_shape_invalid",
+  brand_discounts_max_free_per_buyer_check: "offer_shape_invalid",
+  brand_discounts_free_total_cap_check: "offer_shape_invalid",
 });
 const SHAPE_DETAILS = new Set([
   "code_shape_invalid",
@@ -74,6 +83,7 @@ const SHAPE_DETAILS = new Set([
   "schedule_invalid",
   "limit_invalid",
   "invalid_input",
+  "offer_shape_invalid",
 ]);
 const CHECK_CONSTRAINT_RE = /violates check constraint "([a-z0-9_]+)"/;
 

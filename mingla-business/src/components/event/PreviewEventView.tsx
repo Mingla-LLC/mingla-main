@@ -24,6 +24,10 @@ import {
 } from "../../constants/designSystem";
 import type { Brand } from "../../store/currentBrandStore";
 import type { DraftEvent, TicketStub } from "../../store/draftEventStore";
+import {
+  PRE_SALE_STATE_WORD,
+  ticketSaleNotStarted,
+} from "@mingla/offering-rendering/offeringCta";
 import { formatPrice, currencyCodeOrNull } from "../../utils/currency";
 import {
   formatDraftDateLine,
@@ -96,7 +100,11 @@ const PublicTicketRow: React.FC<{
   const badges = formatTicketBadges(ticket);
   const buttonLabel = formatTicketButtonLabel(ticket);
   const isDisabled = ticket.visibility === "disabled";
-  const capacityLine = ticket.isUnlimited
+  // #4830 Bug B: a ticket whose sales have not opened reads "On sale soon"
+  // (the same predicate as the public tier card), never "Available".
+  const capacityLine = ticketSaleNotStarted(ticket)
+    ? PRE_SALE_STATE_WORD
+    : ticket.isUnlimited
     ? "Unlimited"
     : ticket.capacity !== null
       ? `${ticket.capacity} available`

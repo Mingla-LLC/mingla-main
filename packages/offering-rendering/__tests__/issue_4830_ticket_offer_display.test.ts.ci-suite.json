@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "packages/offering-rendering/__tests__/issue_4830_ticket_offer_display.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4830-03-ticket-offer-display",
+  "profile": "deno-2-unit"
+}

@@ -877,6 +877,7 @@ function buildRenderContext(args: {
     quantity: number | null;
     unit_price_cents: number | null;
     total_cents: number | null;
+    free_with_line_item_id?: string | null;
     ticket_types: { name: string | null };
   }>;
   ticketRows: Array<{
@@ -946,6 +947,7 @@ function buildRenderContext(args: {
         quantity: Number(li.quantity ?? 0),
         unitPriceCents: Number(li.unit_price_cents ?? 0),
         totalCents: Number(li.total_cents ?? 0),
+        ...(typeof li.free_with_line_item_id === "string" ? { free: true } : {}),
       })),
       tickets: (ticketRows ?? []).map((t) => ({
         ticketId: t.id,
@@ -1426,7 +1428,7 @@ export const handler = async (req: Request): Promise<Response> => {
   const { data: lineItems } = await supabase
     .from("order_line_items")
     .select(
-      "quantity, unit_price_cents, total_cents, ticket_types!inner ( name )",
+      "quantity, unit_price_cents, total_cents, free_with_line_item_id, ticket_types!inner ( name )",
     )
     .eq("order_id", orderId)
     .order("id", { ascending: true });
@@ -1486,6 +1488,7 @@ export const handler = async (req: Request): Promise<Response> => {
       quantity: number | null;
       unit_price_cents: number | null;
       total_cents: number | null;
+      free_with_line_item_id?: string | null;
       ticket_types: { name: string | null };
     }>,
     ticketRows: (ticketRows ?? []) as unknown as Array<{
@@ -1652,6 +1655,7 @@ export const handler = async (req: Request): Promise<Response> => {
             label: line.name,
             quantity: line.qty,
             amountCents: line.amountCents,
+            ...(line.free === true ? { free: true } : {}),
           })),
           discountRows: confirmation.receipt.discountLines,
           feesAndTaxCents: confirmation.receipt.feesAndTaxCents,

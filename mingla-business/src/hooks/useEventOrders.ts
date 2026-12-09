@@ -7,25 +7,25 @@ import {
 } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
+import { eventFreeTicketsKeys } from "./eventFreeTicketsKeys";
 import {
-  fetchEventOrders,
   getEventGuestById,
   getEventGuestList,
   getEventHasWebPurchases,
   getEventOrderById,
   getEventOrderRevenue,
   getEventSoldCounts,
-} from "../services/eventOrdersService";
-import {
-  issueOrderRefund,
-  type RefundOrderInput,
-  type RefundOrderResult,
-} from "../services/orderRefundService";
-import {
-  cancelFreeOrder,
-  type CancelOrderInput,
-  type CancelOrderResult,
-} from "../services/orderCancelService";
+} from "../services/eventOrdersAggregates";
+
+// #4830 page-size pass — the orders read (and its row mapping) loads on first
+// use, out of the eager web __common chunk. A failed chunk load rejects the
+// query, which every orders screen already shows as its read error.
+const fetchEventOrders = async (
+  eventId: string,
+): Promise<OrderRecord[]> =>
+  (await import("../services/eventOrdersService")).fetchEventOrders(eventId);
+import type { RefundOrderInput, RefundOrderResult } from "../services/orderRefundService";
+import type { CancelOrderInput, CancelOrderResult } from "../services/orderCancelService";
 import type { TicketStub, WhenMode } from "../store/draftEventStore";
 import type { OrderRecord } from "../store/orderStore";
 import {
@@ -311,7 +311,11 @@ export const useRefundOrder = (
 ): UseMutationResult<RefundOrderResult, Error, RefundOrderInput> => {
   const queryClient = useQueryClient();
   return useMutation<RefundOrderResult, Error, RefundOrderInput>({
-    mutationFn: (input) => issueOrderRefund(input),
+    // #4830 page-size pass — the refund service loads on the host's refund tap
+    // (out of the eager web __common chunk). The mutation stays pending while it
+    // loads, and a failed load rejects into the sheet's existing error path.
+    mutationFn: async (input) =>
+      (await import("../services/orderRefundService")).issueOrderRefund(input),
     onSuccess: () => {
       if (eventId !== null) {
         // Invalidate every event-orders query scoped to this event (detail, order,
@@ -324,6 +328,8 @@ export const useRefundOrder = (
       } else {
         queryClient.invalidateQueries({ queryKey: eventOrdersKeys.all });
       }
+      // #4830 — a refund or cancel can cancel free tickets (D-2).
+      void queryClient.invalidateQueries({ queryKey: eventFreeTicketsKeys.all });
     },
   });
 };
@@ -339,7 +345,9 @@ export const useCancelOrder = (
 ): UseMutationResult<CancelOrderResult, Error, CancelOrderInput> => {
   const queryClient = useQueryClient();
   return useMutation<CancelOrderResult, Error, CancelOrderInput>({
-    mutationFn: (input) => cancelFreeOrder(input),
+    // #4830 page-size pass — loads on the cancel tap, like useRefundOrder above.
+    mutationFn: async (input) =>
+      (await import("../services/orderCancelService")).cancelFreeOrder(input),
     onSuccess: () => {
       if (eventId !== null) {
         queryClient.invalidateQueries({
@@ -350,6 +358,8 @@ export const useCancelOrder = (
       } else {
         queryClient.invalidateQueries({ queryKey: eventOrdersKeys.all });
       }
+      // #4830 — a refund or cancel can cancel free tickets (D-2).
+      void queryClient.invalidateQueries({ queryKey: eventFreeTicketsKeys.all });
     },
   });
 };

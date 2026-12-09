@@ -49,7 +49,8 @@
       "mingla-business/src/components/door/__tests__/issue_4389_tap_setup_quiet_start.render.test.tsx",
       "mingla-business/src/components/door/__tests__/issue_4420_door_guest_status.render.test.tsx",
       "mingla-business/src/components/door/__tests__/jest.issue4271.render.cjs",
-      "mingla-business/src/components/orders/__tests__/issue_4271_refund_reason.render.test.tsx"
+      "mingla-business/src/components/orders/__tests__/issue_4271_refund_reason.render.test.tsx",
+      "mingla-business/src/components/orders/__tests__/issue_4830_refund_sheets_server.render.test.tsx"
     ],
     "externalReferenceFiles": [
       "mingla-business/jest.orch1118.babel.cjs"

@@ -31,6 +31,7 @@ export type DoorPayCodeStatus =
 export type DoorPayErrorCode =
   | "door_access_denied"
   | "door_ticket_capacity_exceeded"
+  | "offer_free_no_room"
   | "ticket_not_valid_on_chosen_days"
   | "stripe_account_not_ready"
   | "door_tax_added_at_checkout"
@@ -220,6 +221,11 @@ export function doorErrorFromDb(message: string | null | undefined): {
   }
   if (m.includes("door_ticket_capacity_exceeded")) {
     return { error: "door_ticket_capacity_exceeded", status: 400 };
+  }
+  // #4830 C-6 — the offer is set to stop the sale when its free tickets
+  // have no room; staff see the server's reason, not "invalid lines".
+  if (m.includes("offer_free_no_room")) {
+    return { error: "offer_free_no_room", status: 400 };
   }
   if (m.includes("ticket_not_valid_on_chosen_days")) {
     return { error: "ticket_not_valid_on_chosen_days", status: 400 };

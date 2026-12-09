@@ -23,6 +23,8 @@ describe("issue #3872 Host discount editor polish", () => {
       code: "Buyers enter a code at checkout.",
       automatic: "The best eligible deal is applied automatically.",
       sale_price: "Show a lower price on selected items.",
+      // #4830: the new offer kind carries its own description too.
+      buy_x_get_y: "Give free tickets with paid ones.",
     });
     expect(DISCOUNT_SCOPE_OPTIONS).toEqual([
       {

@@ -75,6 +75,8 @@ export interface TicketBodyInput {
       quantity: number;
       unitPriceCents: number;
       totalCents: number;
+      /** #4830 — a Buy X, get Y free line (£0). */
+      free?: boolean;
     }>;
     tickets: Array<{
       ticketId: string;

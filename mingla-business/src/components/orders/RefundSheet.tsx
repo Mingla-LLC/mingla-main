@@ -61,6 +61,8 @@ import {
 } from "../../utils/refundPolicyPrefill";
 import { randomId } from "../../utils/randomId";
 import { useRefundPreview } from "../../hooks/useRefundPreview";
+import { useRefundFreePreview } from "../../hooks/useRefundFreePreview";
+import { refundFreeRows } from "../../services/eventFreeTicketsDisplay";
 import { canSubmitRefundPreview } from "../discounts/refundDiscountContract";
 import {
   refundReasonHelper,
@@ -105,10 +107,22 @@ export interface RefundSheetProps {
 }
 
 interface PartialLineState {
-  ticketTypeId: string;
+  /**
+   * #4830 — the order line this pick is for (order_line_item_id; the ticket
+   * type only on pre-#0787 local records). An order can hold a paid and a
+   * free line of the same ticket type, so the ticket type is not a key.
+   */
+  lineKey: string;
   /** Selected quantity to refund (0..maxRefundable). */
   selectedQty: number;
 }
+
+/** #4830 — one key per order line (paid and free lines share a ticket type). */
+const refundLineKey = (line: OrderRecord["lines"][number]): string =>
+  line.orderLineItemId ?? line.ticketTypeId;
+/** #4830 — a free line from a Buy X, get Y offer (server-linked to its paid line). */
+const isFreeOfferLine = (line: OrderRecord["lines"][number]): boolean =>
+  (line.freeWithOrderLineItemId ?? null) !== null;
 
 export const RefundSheet: React.FC<RefundSheetProps> = ({
   visible,
@@ -140,7 +154,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
       setReasonErrorShown(false);
       setPartialLines(
         order.lines.map((l) => ({
-          ticketTypeId: l.ticketTypeId,
+          lineKey: refundLineKey(l),
           selectedQty: 0,
         })),
       );
@@ -181,8 +195,17 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
   ]);
 
   // Available lines for partial refund (only those with remaining qty)
+  // #4830 — a free line is never picked or sent (the server refuses it with
+  // free_line_not_refundable); its tickets follow what the buyer keeps.
   const refundableLines = useMemo(
-    () => order.lines.filter((l) => l.quantity - l.refundedQuantity > 0),
+    () =>
+      order.lines.filter(
+        (l) => l.quantity - l.refundedQuantity > 0 && !isFreeOfferLine(l),
+      ),
+    [order.lines],
+  );
+  const freeLines = useMemo(
+    () => order.lines.filter((l) => isFreeOfferLine(l)),
     [order.lines],
   );
 
@@ -190,7 +213,10 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
     () =>
       mode === "full"
         ? order.lines
-            .filter((line) => line.quantity - line.refundedQuantity > 0)
+            .filter(
+              (line) =>
+                line.quantity - line.refundedQuantity > 0 && !isFreeOfferLine(line),
+            )
             .map((line) => ({
               orderLineItemId: line.orderLineItemId ?? "",
               quantity: line.quantity - line.refundedQuantity,
@@ -200,7 +226,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
             .map((line) => ({
               orderLineItemId:
                 order.lines.find(
-                  (candidate) => candidate.ticketTypeId === line.ticketTypeId,
+                  (candidate) => refundLineKey(candidate) === line.lineKey,
                 )?.orderLineItemId ?? "",
               quantity: line.selectedQty,
             })),
@@ -210,6 +236,66 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
     visible ? order.id : null,
     previewLines,
   );
+  // #4830 — Kept / Cancelled per free line comes from the server's own D-2
+  // plan (issue_4830_refund_free_preview), never worked out here.
+  const freePreviewQuery = useRefundFreePreview(
+    visible ? order.id : null,
+    previewLines,
+    freeLines.length > 0,
+  );
+  const freeLineRows = (line: OrderRecord["lines"][number]): React.ReactElement => {
+    const outcome = (freePreviewQuery.data ?? []).find(
+      (row) => row.orderLineItemId === line.orderLineItemId,
+    );
+    const checking =
+      freePreviewQuery.isPending || freePreviewQuery.isFetching || freePreviewQuery.isDebouncing;
+    if (outcome === undefined || checking) {
+      return (
+        <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
+          <View style={styles.lineCol}>
+            <Text style={styles.lineName} numberOfLines={1}>
+              {`Free × ${line.quantity}`}
+            </Text>
+          </View>
+          <Text style={styles.freeOutcome}>
+            {freePreviewQuery.isError ? "—" : "Checking…"}
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <React.Fragment key={refundLineKey(line)}>
+        {refundFreeRows(outcome).map((row) => (
+          <View
+            key={`${refundLineKey(line)}-${row.outcome}`}
+            style={styles.lineRow}
+            testID={`issue-4830-refund-free-${row.outcome}`}
+          >
+            <View style={styles.lineCol}>
+              <Text style={styles.lineName} numberOfLines={1}>
+                {`Free × ${row.quantity}`}
+              </Text>
+              {row.outcome === "cancelled" ? (
+                <Text style={styles.lineSubline}>
+                  Cancelled with the paid tickets, not refundable.
+                </Text>
+              ) : row.outcome === "scanned" ? (
+                <Text style={styles.lineSubline}>Already scanned, so it’s kept.</Text>
+              ) : null}
+            </View>
+            <Text
+              style={[
+                styles.freeOutcome,
+                row.outcome === "cancelled" && styles.freeOutcomeCancelled,
+              ]}
+            >
+              {row.outcome === "cancelled" ? "Cancelled" : "Kept"}
+            </Text>
+          </View>
+        ))}
+      </React.Fragment>
+    );
+  };
   const previewAmountCents =
     previewQuery.data === undefined
       ? 0
@@ -283,10 +369,10 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
   });
 
   const handleStepperChange = useCallback(
-    (ticketTypeId: string, delta: number, max: number): void => {
+    (lineKey: string, delta: number, max: number): void => {
       setPartialLines((prev) =>
         prev.map((p) =>
-          p.ticketTypeId === ticketTypeId
+          p.lineKey === lineKey
             ? {
                 ...p,
                 selectedQty: Math.max(0, Math.min(max, p.selectedQty + delta)),
@@ -413,6 +499,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                     : formatCurrency(refundAmount, moneyCurrency)}
                 </Text>
               </View>
+              {freeLines.map(freeLineRows)}
             </View>
           ) : (
             <View style={styles.summaryCard}>
@@ -421,11 +508,11 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
               </Text>
               {refundableLines.map((line) => {
                 const partialState = partialLines.find(
-                  (p) => p.ticketTypeId === line.ticketTypeId,
-                ) ?? { ticketTypeId: line.ticketTypeId, selectedQty: 0 };
+                  (p) => p.lineKey === refundLineKey(line),
+                ) ?? { lineKey: refundLineKey(line), selectedQty: 0 };
                 const maxRefundable = line.quantity - line.refundedQuantity;
                 return (
-                  <View key={line.ticketTypeId} style={styles.lineRow}>
+                  <View key={refundLineKey(line)} style={styles.lineRow}>
                     <View style={styles.lineCol}>
                       <Text style={styles.lineName} numberOfLines={1}>
                         {line.ticketNameAtPurchase}
@@ -450,7 +537,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                       <Pressable
                         onPress={() =>
                           handleStepperChange(
-                            line.ticketTypeId,
+                            refundLineKey(line),
                             -1,
                             maxRefundable,
                           )
@@ -472,7 +559,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                       <Pressable
                         onPress={() =>
                           handleStepperChange(
-                            line.ticketTypeId,
+                            refundLineKey(line),
                             1,
                             maxRefundable,
                           )
@@ -492,6 +579,10 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                   </View>
                 );
               })}
+              {/* #4830 — free lines are listed, never picked. Which free
+                  tickets a partial refund cancels is the server's (D-2):
+                  never a scanned one. */}
+              {freeLines.map(freeLineRows)}
               <View style={styles.summaryDivider} />
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
@@ -736,6 +827,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: color.text3,
     marginTop: 2,
+  },
+  freeOutcome: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: color.text2,
+  },
+  freeOutcomeCancelled: {
+    color: color.errorText,
   },
   stepper: {
     flexDirection: "row",

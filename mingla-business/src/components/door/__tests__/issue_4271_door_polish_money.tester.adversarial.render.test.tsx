@@ -164,6 +164,8 @@ jest.mock("../../../hooks/useEventDoorSales", () => ({
   useCanTakeDoorPayment: () => mockPermission,
   useDoorPayCodeQuote: () => mockQuote,
   useRefundDoorSale: () => ({ mutateAsync: jest.fn() }),
+  // #4830: the door refund amount is the server's quote (none picked here).
+  useDoorRefundQuote: () => ({ data: undefined, isPending: true, isFetching: false, isError: false }),
 }));
 jest.mock("../../../hooks/useCurrentBrandRole", () => ({
   useCurrentBrandRole: () => ({ rank: 100, isLoading: false }),

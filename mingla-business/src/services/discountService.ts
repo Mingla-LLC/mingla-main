@@ -1,7 +1,7 @@
 import { supabase } from "./supabase";
 
-export type DiscountKind = "code" | "automatic" | "sale_price";
-export type DiscountValueType = "percent" | "amount" | "set_price";
+export type DiscountKind = "code" | "automatic" | "sale_price" | "buy_x_get_y";
+export type DiscountValueType = "percent" | "amount" | "set_price" | "free_units";
 export type DiscountScopeKind =
   "brand" | "listing_kinds" | "listings" | "items";
 export type DiscountCombinesWith = "none" | "automatic_only" | "any";
@@ -56,6 +56,21 @@ export interface BrandDiscount {
   /** #4624: tickets from payments that finished after their hold ran out. */
   overLimitUnits: number;
   targets: DiscountTarget[];
+  /** #4830: the Buy X, get Y settings; null on every other kind. */
+  offer?: BrandOfferSettings | null;
+}
+
+/** #4830: a buy_x_get_y discount's settings, as the writer stores them. */
+export interface BrandOfferSettings {
+  buyQty: number;
+  getQty: number;
+  maxFreePerBuyer: number | null;
+  combineWithSalePrice: boolean;
+  combineWithCodes: boolean;
+  combineWithAutomatic: boolean;
+  freeCountsTowardCapacity: boolean;
+  freeTotalCap: number | null;
+  nearFullBehaviour: "allow_paid" | "block";
 }
 
 export interface DiscountDraft {
@@ -81,6 +96,16 @@ export interface DiscountDraft {
   source?: "host" | "ari";
   version?: number;
   targets: DiscountTarget[];
+  /** #4830: offer settings (camelCase keys the writer reads). */
+  buyQty?: number;
+  getQty?: number;
+  maxFreePerBuyer?: number | null;
+  combineWithSalePrice?: boolean;
+  combineWithCodes?: boolean;
+  combineWithAutomatic?: boolean;
+  freeCountsTowardCapacity?: boolean;
+  freeTotalCap?: number | null;
+  nearFullBehaviour?: "allow_paid" | "block";
 }
 
 export interface BrandPriceRow {
@@ -144,7 +169,30 @@ export interface OrderDiscountLine {
   appliedSeq: number;
 }
 
+const offerFromRow = (
+  value: Record<string, unknown>,
+): BrandOfferSettings | null =>
+  value.kind !== "buy_x_get_y" ||
+  typeof value.buy_qty !== "number" ||
+  typeof value.get_qty !== "number"
+    ? null
+    : {
+        buyQty: value.buy_qty,
+        getQty: value.get_qty,
+        maxFreePerBuyer:
+          typeof value.max_free_per_buyer === "number" ? value.max_free_per_buyer : null,
+        combineWithSalePrice: value.combine_with_sale_price !== false,
+        combineWithCodes: value.combine_with_codes === true,
+        combineWithAutomatic: value.combine_with_automatic === true,
+        freeCountsTowardCapacity: value.free_counts_toward_capacity !== false,
+        freeTotalCap:
+          typeof value.free_total_cap === "number" ? value.free_total_cap : null,
+        nearFullBehaviour:
+          value.near_full_behaviour === "block" ? "block" : "allow_paid",
+      };
+
 const snakeToCamel = (value: Record<string, unknown>): BrandDiscount => ({
+  offer: offerFromRow(value),
   id: String(value.id),
   brandId: String(value.brand_id),
   kind: value.kind as DiscountKind,
