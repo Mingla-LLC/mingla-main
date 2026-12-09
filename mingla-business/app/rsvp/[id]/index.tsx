@@ -71,9 +71,14 @@ import { isScannerOnlyRank } from "../../../src/utils/navTabGate";
 // #3645 — a published RSVP can be returned to draft or cancelled. The dialogs
 // (and everything they need) load only when the host first opens one.
 import { LazyRsvpLifecycleDialogs } from "../../../src/components/rsvp/LazyRsvpLifecycleDialogs";
-// #4557 — who can see this RSVP, under the date; loads on demand.
-import { LazyOfferingVisibilityControl } from "../../../src/components/event/LazyOfferingVisibilityControl";
 import { canPerformAction } from "../../../src/utils/permissionGates";
+
+// #4557 — who can see this RSVP, under the date; loads on demand.
+// Declared here, not in a shared wrapper: a wrapper both screens import would
+// be hoisted into the eager web boot chunk.
+const VisibilityControl = React.lazy(
+  () => import("../../../src/components/event/OfferingVisibilityControl"),
+);
 
 // ----- Status derivation (mirrors event/[id]/index.tsx) ---------------
 type EventStatus = "live" | "upcoming" | "past";
@@ -480,14 +485,16 @@ export default function RsvpDetailScreen(): React.ReactElement {
               : ""
           }`}
           below={
-            <LazyOfferingVisibilityControl
-              kind="rsvp"
-              event={event}
-              phase={status}
-              canEdit={canManageLifecycle}
-              onToast={showRsvpToast}
-              testID="rsvp-visibility"
-            />
+            <React.Suspense fallback={null}>
+              <VisibilityControl
+                kind="rsvp"
+                event={event}
+                phase={status}
+                canEdit={canManageLifecycle}
+                onToast={showRsvpToast}
+                testID="rsvp-visibility"
+              />
+            </React.Suspense>
           }
         />
 

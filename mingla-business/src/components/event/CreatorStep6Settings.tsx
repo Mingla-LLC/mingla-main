@@ -31,9 +31,6 @@ import {
   canSelectPrivateVisibility,
 } from "../../services/privateEventAccessService";
 import type { DraftEventVisibility } from "../../store/draftEventStore";
-// #4557 — the choices and their meanings have one owner, shared with the event
-// and RSVP screens' visibility sheet.
-import { VISIBILITY_HELPERS, VISIBILITY_OPTIONS } from "./visibilityChoices";
 import type { RefundPolicy } from "../../services/refundPolicyService";
 // issue #3284 [bundle budget] — the editor loads in its own chunk (ORCH-1083);
 // never import ./RefundPolicyEditor statically here.
@@ -57,6 +54,25 @@ const REFUND_HELPER_ALL_FREE =
 const refundSalesBannerCopy = (n: number): string =>
   `${n} guest${n === 1 ? "" : "s"} already bought under these terms. More-generous refunds or an extra tier save instantly — but you can't make terms worse for them here.`;
 
+// #4557 — the event and RSVP screens' visibility sheet shows these same
+// choices and words from ./visibilityChoices (its own on-demand chunk; sharing
+// one module with this step would hoist it into the web boot chunk). The two
+// are pinned equal by issue_4557_visibility_row.implementor.test.tsx.
+export const VISIBILITY_OPTIONS: ReadonlyArray<{
+  id: DraftEventVisibility;
+  label: string;
+}> = [
+  { id: "public", label: "Public" },
+  { id: "unlisted", label: "Unlisted" },
+  { id: "private", label: "Private" },
+];
+
+export const VISIBILITY_HELPERS: Record<DraftEventVisibility, string> = {
+  public: "Anyone on Mingla can find this event. The link is shareable.",
+  unlisted: "Only people with the direct link can see this event.",
+  private:
+    "Hidden from search and discovery — only invited guests can buy tickets.",
+};
 
 interface ToggleRowProps {
   label: string;

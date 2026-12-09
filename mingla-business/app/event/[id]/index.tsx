@@ -77,8 +77,6 @@ import {
 import { EventDetailHeroStatusPill } from "../../../src/components/event/EventDetailHeroStatusPill";
 import { EventDetailKpiCard } from "../../../src/components/event/EventDetailKpiCard";
 import { EventDetailTicketTypeRow } from "../../../src/components/event/EventDetailTicketTypeRow";
-// #4557 — who can see this event, under the date; loads on demand.
-import { LazyOfferingVisibilityControl } from "../../../src/components/event/LazyOfferingVisibilityControl";
 import type { EventManageMenuProps } from "../../../src/components/event/EventManageMenu";
 import { ReconciliationCtaTile } from "../../../src/components/event/ReconciliationCtaTile";
 import {
@@ -122,6 +120,13 @@ import {
   duplicateBusinessEventAsDraft,
   unpublishBusinessEventToDraft,
 } from "../../../src/services/businessEvents";
+
+// #4557 — who can see this event, under the date; loads on demand.
+// Declared here, not in a shared wrapper: a wrapper both screens import would
+// be hoisted into the eager web boot chunk.
+const VisibilityControl = React.lazy(
+  () => import("../../../src/components/event/OfferingVisibilityControl"),
+);
 
 // #4420 — the manage menu opens on intent. The Hub events list already loads it
 // with import(); a static import here made it reachable from two chunks, so
@@ -1035,14 +1040,16 @@ export default function EventDetailScreen(): React.ReactElement {
                   {/* #4557 — a ticketed event's visibility (trips and
                       experiences have their own screens and owners). */}
                   {event.event_type === undefined || event.event_type === "event" ? (
-                    <LazyOfferingVisibilityControl
-                      kind="event"
-                      event={event}
-                      phase={status}
-                      canEdit={canEditEvent}
-                      onToast={showToast}
-                      testID="event-visibility"
-                    />
+                    <React.Suspense fallback={null}>
+                      <VisibilityControl
+                        kind="event"
+                        event={event}
+                        phase={status}
+                        canEdit={canEditEvent}
+                        onToast={showToast}
+                        testID="event-visibility"
+                      />
+                    </React.Suspense>
                   ) : null}
                 </View>
               </GlassCard>

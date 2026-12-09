@@ -62,7 +62,12 @@ import {
   visibilityRowAccessibilityLabel,
   visibilityRowMode,
 } from "../visibilityRowCopy";
-import { rsvpVisibilityPatch, VISIBILITY_HELPERS } from "../visibilityChoices";
+import {
+  RSVP_DISCOVERY_UNAVAILABLE,
+  VISIBILITY_HELPERS,
+  VISIBILITY_OPTIONS,
+  rsvpVisibilityPatch,
+} from "../visibilityChoices";
 import type { LiveEvent } from "../../../store/liveEventStore";
 
 type HostNode = { type: unknown; props: Record<string, unknown>; children: (HostNode | string)[] };
@@ -193,6 +198,17 @@ describe("#4557 the words", () => {
     expect(visibilityRowMode({ published: true, phase: "past", canEdit: true })).toBe("readonly");
     expect(visibilityRowMode({ published: true, phase: "upcoming", canEdit: false })).toBe("readonly");
     expect(visibilityRowMode({ published: true, phase: "live", canEdit: true })).toBe("tappable");
+  });
+  test("the sheet's choices and words are exactly the Settings and RSVP steps' (no drift)", () => {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const step6 = require("../CreatorStep6Settings") as {
+      VISIBILITY_OPTIONS: unknown; VISIBILITY_HELPERS: unknown;
+    };
+    const step5 = require("../../rsvp/RsvpStep5Setup") as { RSVP_DISCOVERY_UNAVAILABLE: unknown };
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    expect(VISIBILITY_OPTIONS).toEqual(step6.VISIBILITY_OPTIONS);
+    expect(VISIBILITY_HELPERS).toEqual(step6.VISIBILITY_HELPERS);
+    expect(RSVP_DISCOVERY_UNAVAILABLE).toEqual(step5.RSVP_DISCOVERY_UNAVAILABLE);
   });
   test("the RSVP rule: Unlisted and Private save the discovery feed off", () => {
     expect(rsvpVisibilityPatch("public")).toEqual({ visibility: "public" });
