@@ -54,7 +54,7 @@ const MENU = [
   // #4255 W4: Notifications left the menu for Messages in the top bar.
   ["Home", ["overview:Dashboard", "messages:Messages", "work-board:Work"]],
   // #4130 + #3872: the Creator Program pages sit right under Hosts and creators.
-  ["Outreach", ["outreach:Hosts and creators", "program-creators:Creators", "program-gigs:Gigs", "program-locals:Mingla Locals", "program-disputes:Disputes", "inbound:Leads", "forms:Forms", "content-calendar:Calendar", "team-dashboard:Team dashboard"]],
+  ["Outreach", ["outreach:Hosts and creators", "program-creators:Creators", "program-gigs:Gigs", "program-locals:Mingla Locals", "program-disputes:Disputes", "inbound:Leads", "forms:Forms", "content-calendar:Calendar", "booking:Booking", "team-dashboard:Team dashboard"]] /* [TEST-MOD] #4820 */,
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
   // #4383: what we tell hosts and explorers, each its own screen.
   ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "feature-guide:Feature guide"]], // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
@@ -119,7 +119,7 @@ describe("#4130 W0-1: the menu is the approved sidebar", () => {
     // #4255 W4: - Notifications (Messages is in the top bar).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(NAV_ITEMS.length, 43); // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
+    assert.equal(NAV_ITEMS.length, 44); // [TEST-MOD] #4820: + Booking; // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("Needs you, My agent and Guide are not menu entries; My agent and Guide keep their pages in the header", () => {
     const ids = NAV_ITEMS.map((i) => i.id);

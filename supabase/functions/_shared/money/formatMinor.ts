@@ -16,8 +16,19 @@
  * Stripe there, so 50000 stored ISK is 500 kr, shown with no decimals.
  */
 
-/** Stripe's documented two-decimal wire form for ISO zero-decimal currencies. */
-const PROVIDER_TWO_DECIMAL_WIRE: ReadonlySet<string> = new Set(["ISK", "UGX"]);
+/**
+ * Stripe's documented two-decimal wire form for currencies whose display
+ * digits may be zero (https://docs.stripe.com/currencies#special-cases). HUF
+ * and TWD are listed too: newer ICU/CLDR data (Deno 2.9.9, 9 Dec 2026) reports
+ * HUF with 0 display digits, which made the divisor 1 and turned Stripe's
+ * 17500 (HUF 175) into "HUF 17,500". The divisor must never follow ICU data.
+ */
+const PROVIDER_TWO_DECIMAL_WIRE: ReadonlySet<string> = new Set([
+  "HUF",
+  "ISK",
+  "TWD",
+  "UGX",
+]);
 
 function normaliseCurrency(currency: unknown): string | null {
   if (typeof currency !== "string") return null;

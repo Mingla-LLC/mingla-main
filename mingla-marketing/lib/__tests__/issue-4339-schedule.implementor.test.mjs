@@ -96,7 +96,8 @@ test('the page sends the new fields and the #3601 source through bookCall, and r
     assert.match(client, new RegExp(`const bookingInput:[\\s\\S]*= \\{[\\s\\S]*${field}[\\s\\S]*\\}\\s+let res = await bookCall\\(bookingInput\\)`), `bookCall carries ${field}`)
   }
   assert.match(client, /const source = \(params\.get\('source'\) \?\? 'direct'\)\.slice\(0, 40\)/, '#3601 source default kept')
-  assert.match(client, /fetchBookingSlots\(schedulerKey\)/, 'live slots use the selected registry profile')
+  // [TEST-MOD] #4820: the page reads the whole window through fetchBookingCalendar.
+  assert.match(client, /fetchBookingCalendar\(schedulerKey\)/, 'live slots use the selected registry profile')
   // #4339: Book a call's transport is lib/booking-call.ts (re-exported by growth-tools-submit).
   const submit = code(read('lib/booking-call.ts'))
   assert.match(code(read('lib/growth-tools-submit.ts')), /export \{\s*bookCall,\s*fetchBookingSlots,/)
@@ -105,8 +106,10 @@ test('the page sends the new fields and the #3601 source through bookCall, and r
   assert.match(submit, /export async function bookCall\(input: BookCallInput & BookCallExtras\)/)
   assert.match(submit, /audience\?: undefined\s+icp: string\s+social_platform: string\s+social_handle: string[\s\S]*website\?: string/)
   // The design's flow and states.
+  // [TEST-MOD] #4820: data-schedule-days is on the month calendar (BookingMonthPicker).
+  const picker = code(read('app/schedule/BookingMonthPicker.tsx'))
   for (const marker of ['data-schedule-days', 'data-schedule-slots', 'data-schedule-form', 'data-schedule-confirm', 'data-schedule-done']) {
-    assert.match(client, new RegExp(marker), marker)
+    assert.match(client + picker, new RegExp(marker), marker)
   }
   assert.match(client, /You’re booked\./)
   assert.match(client, /your time zone · \$\{durationMinutes\} min/, 'standalone scheduler keeps its compact time-zone line')
@@ -123,7 +126,8 @@ test('the page is on the site nav, the canonical footer and the brand faces; the
   assert.doesNotMatch(layout, /bg-smoke|<Footer|<header|mingla-wordmark\.svg/, 'no old frame')
   assert.match(layout, /return children/)
   const css = code(read('components/site/pages.css'))
-  assert.match(css, /\[data-landing\] \.days \{[^}]*overflow-x: auto;/, 'the day chips swipe')
+  // [TEST-MOD] #4820: the day chips became a month calendar; its month pills swipe.
+  assert.match(css, /\[data-landing\] \.ms \{[^}]*overflow-x: auto;/, 'the month pills swipe')
   assert.match(css, /\[data-landing\] \.slots button \{[^}]*min-height: 44px;/, '44px time targets')
 })
 

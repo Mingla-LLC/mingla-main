@@ -46,6 +46,12 @@ export interface BookingLeadInput {
   schedulerKey?: string;
   /** #4743: the day-cap hold this booking replaces (the insert trigger deletes it). */
   capHoldId?: string | null;
+  /** #4820: the guests invited at booking (already parsed); written only when non-empty. */
+  guestEmails?: readonly string[];
+  /** #4820 round-robin: the teammate picked at booking, or null. */
+  assignedTo?: string | null;
+  /** #4820: the slot hold this booking replaces (the insert trigger deletes it). */
+  slotHoldId?: string | null;
 }
 
 export interface BookingLeadRow {
@@ -83,6 +89,11 @@ export interface BookingLeadRow {
   consent_at?: string | null;
   scheduler_key?: string;
   cap_hold_id?: string;
+  guest_emails?: string[];
+  assigned_to?: string;
+  assigned_at?: string;
+  assigned_by?: string;
+  slot_hold_id?: string;
 }
 
 /** Only an https link is stored for the Meet and the calendar event. */
@@ -148,6 +159,21 @@ export function buildBookingLead(input: BookingLeadInput): BookingLeadRow {
     // #4743: only when this request holds day capacity, which also means the
     // column exists (booking_cap_hold ships in the same migration).
     ...(input.capHoldId ? { cap_hold_id: input.capHoldId } : {}),
+    // #4820: only when there are guests, so a booking without guests writes
+    // exactly the row it wrote before (and works before the column exists).
+    ...(input.guestEmails && input.guestEmails.length > 0
+      ? { guest_emails: [...input.guestEmails] }
+      : {}),
+    // #4820 round-robin: written once, at insert; the AFTER INSERT trigger
+    // audits it as demo.assign (how = round-robin).
+    ...(input.assignedTo
+      ? {
+        assigned_to: input.assignedTo,
+        assigned_at: new Date().toISOString(),
+        assigned_by: "round-robin",
+      }
+      : {}),
+    ...(input.slotHoldId ? { slot_hold_id: input.slotHoldId } : {}),
     // #4452: present only when the page sent them, so an old-shape booking row is unchanged.
     ...(input.extras
       ? {

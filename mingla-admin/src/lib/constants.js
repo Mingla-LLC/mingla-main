@@ -153,6 +153,9 @@ export const NAV_GROUPS = [
       // #4452 §7.0: Forms, after Leads (a New tag for 14 days: NAV_NEW_UNTIL).
       { id: "forms",                     label: "Forms",              icon: "FileText" },
       { id: "content-calendar",          label: "Calendar",           icon: "CalendarClock" },
+      // #4820: Booking (when people can book a call, who takes it), right
+      // after Calendar. Owners and admins only (lib/access.js OWNER_ADMIN_PAGES).
+      { id: "booking",                   label: "Booking",            icon: "CalendarCog" },
       { id: "team-dashboard",            label: "Team dashboard",     icon: "BarChart3" },
     ],
   },

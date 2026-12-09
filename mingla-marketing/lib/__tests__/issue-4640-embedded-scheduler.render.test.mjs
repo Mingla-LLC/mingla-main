@@ -112,6 +112,8 @@ test('#4640 real-data form send mounts the scheduler in place and restores it af
         module.exports = {
           scheduleTokenFrom() { return undefined },
           async fetchBookingSlots() { return { ok: true, durationMinutes: 20, slots: [{ start: '2030-01-02T10:00:00.000Z', end: '2030-01-02T10:20:00.000Z' }] } },
+          // [TEST-MOD] #4820: the scheduler reads the whole window through fetchBookingCalendar.
+          async fetchBookingCalendar() { return { ok: true, durationMinutes: 20, horizonEnd: null, truncated: false, slots: [{ start: '2030-01-02T10:00:00.000Z', end: '2030-01-02T10:20:00.000Z' }] } },
           async bookCall(input) { globalThis.__issue4640IntegratedBookCalls++; globalThis.__issue4640IntegratedBookInput = input; return { ok: true, event_url: null, meet_url: 'https://meet.google.com/abc-defg-hij', start: input.start, lead_event_id: null, goal_event_id: null, replay: false } }
         }`,
       '@/lib/booking-handoff': `
@@ -221,6 +223,8 @@ test('#4640 canonical embedded scheduler renders prefill, confirmation and A7 re
         module.exports = {
           scheduleTokenFrom() { return undefined },
           async fetchBookingSlots() { return { ok: true, durationMinutes: 20, slots: [{ start: '2030-01-02T10:00:00.000Z', end: '2030-01-02T10:20:00.000Z' }] } },
+          // [TEST-MOD] #4820: the scheduler reads the whole window through fetchBookingCalendar.
+          async fetchBookingCalendar() { return { ok: true, durationMinutes: 20, horizonEnd: null, truncated: false, slots: [{ start: '2030-01-02T10:00:00.000Z', end: '2030-01-02T10:20:00.000Z' }] } },
           async bookCall(input) { globalThis.__issue4640BookCalls++; return { ok: true, event_url: null, meet_url: 'https://meet.google.com/abc-defg-hij', start: input.start, lead_event_id: null, goal_event_id: null, replay: false } }
         }`,
       '@/lib/booking-handoff': `

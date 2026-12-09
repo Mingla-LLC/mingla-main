@@ -137,7 +137,8 @@ test('lazy nav image, QR with its sheet, no cutout barrel on help and cities, /s
   for (const file of ['app/help/page.tsx', 'app/help/[slug]/page.tsx', 'components/cities/city-hub.tsx', 'components/page-system/catalogue-detail.tsx', 'app/blog/layout.tsx']) {
     assert.doesNotMatch(code(read(file)), /from '@\/components\/cutout'/, file)
   }
-  assert.match(code(read('app/schedule/ScheduleClient.tsx')), /<div className="sched-state sched-loading" role="status">/)
+  // [TEST-MOD] #4820: the loading panel is a skeleton the size of the month calendar (35 days, 9 times).
+  assert.match(code(read('app/schedule/ScheduleClient.tsx')), /<div className="sched-skel" role="status" aria-live="polite">[\s\S]*length: 35[\s\S]*length: 9/)
   assert.match(read('components/site/pages.css'), /\.sched-state\.sched-loading \{\s*min-height: min\(760px, 85vh\);/)
 })
 

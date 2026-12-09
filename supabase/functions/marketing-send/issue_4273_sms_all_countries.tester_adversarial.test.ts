@@ -529,12 +529,15 @@ Deno.test("#4273 X-6 Europe and multi-zone North America windows", () => {
     false,
   );
   // 807 spans Eastern and Central: 08:30 Eastern is 07:30 Central → closed.
+  // A summer date: from 2026-11-01 Manitoba (and the 807 areas that follow
+  // America/Winnipeg) keep UTC-5 all year (IANA tzdata 2026e/2026f), so a
+  // November date no longer shows the one-hour split on current tz data.
   assertEquals(
-    isWithinSmsWindow("+18075550123", "CA", new Date("2026-11-09T13:30:00Z")),
+    isWithinSmsWindow("+18075550123", "CA", new Date("2026-06-08T12:30:00Z")),
     false,
   );
   assertEquals(
-    isWithinSmsWindow("+18075550123", "CA", new Date("2026-11-09T14:30:00Z")),
+    isWithinSmsWindow("+18075550123", "CA", new Date("2026-06-08T13:30:00Z")),
     true,
   );
   // Canary Islands are an hour behind Madrid; Spain needs both open.

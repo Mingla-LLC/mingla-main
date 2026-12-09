@@ -269,3 +269,39 @@ export function programBookingErrors(details: ProgramBookingDetails): Partial<Re
   }
   return errors
 }
+
+// ── #4820 guests ────────────────────────────────────────────────────────────
+// The booker may invite up to 5 people. The server (growth-tools-book
+// parseBookingGuests) is the authority and enforces the same rules; these are
+// for the messages only. Checked per row in this order; empty rows are ignored.
+
+export const MAX_GUESTS = 5
+export const GUEST_MESSAGES = {
+  invalid: 'Check this email address.',
+  own: 'That’s your email. You’re already invited.',
+  team: 'No need to add Mingla. We’ll be on the call.',
+  duplicate: 'Already added.',
+  server: 'We couldn’t invite one of these people. Check the emails, or remove one.',
+  cap: 'Up to 5 guests.',
+} as const
+
+/** One message (or undefined) per guest row, same order as the rows. */
+export function guestErrors(guests: readonly string[], bookerEmail: string): Array<string | undefined> {
+  const me = bookerEmail.trim().toLowerCase()
+  return guests.map((raw, index) => {
+    const v = raw.trim().toLowerCase()
+    if (v === '') return undefined
+    if (v.length > 254 || !EMAIL_REGEX.test(v)) return GUEST_MESSAGES.invalid
+    if (me !== '' && v === me) return GUEST_MESSAGES.own
+    // #4820 rework: any case, and a trailing dot on the domain, is still Mingla.
+    if (/@usemingla\.com\.*$/.test(v)) return GUEST_MESSAGES.team
+    for (let j = 0; j < index; j++) if (guests[j].trim().toLowerCase() === v) return GUEST_MESSAGES.duplicate
+    return undefined
+  })
+}
+
+/** What is sent: trimmed, lower-case, empty rows and repeats dropped; undefined when there are none. */
+export function guestPayload(guests: readonly string[]): string[] | undefined {
+  const out = [...new Set(guests.map((g) => g.trim().toLowerCase()).filter(Boolean))].slice(0, MAX_GUESTS)
+  return out.length ? out : undefined
+}

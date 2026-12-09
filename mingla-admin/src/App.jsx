@@ -80,6 +80,7 @@ import { CompanyToolsPage } from "./pages/CompanyToolsPage";
 import { keepConnectRequest, parseConnectHash } from "./services/minglaConnectorService";
 import { GuidePage } from "./pages/GuidePage";
 import { ContentCalendarPage } from "./pages/ContentCalendarPage";
+import { BookingSettingsPage } from "./pages/BookingSettingsPage";
 // #4255 W4: Messages replaced Notifications (#/notifications redirects).
 import { MessagesPage } from "./pages/MessagesPage";
 import { DataRoomPage } from "./pages/DataRoomPage";
@@ -119,6 +120,8 @@ const PAGES = {
   "program-disputes": ProgramDisputesPage,
   inbound: InboundLeadsPage,
   "content-calendar": ContentCalendarPage,
+  // #4820: Outreach › Booking (owners and admins only, lib/access.js).
+  booking: BookingSettingsPage,
   "team-dashboard": TeamDashboardPage,
   // ── Support ── #4677: retired. Support lives in Work (the Support panel)
   // and support roles in Team and roles; #/support, #/community and

@@ -66,7 +66,7 @@ function WeekChip({ item, current, onOpen }) {
 
 export function WeekView({
   monday, days, today, zone, items, byDay, layers, onToggleLayer, onPrev, onNext, onThisWeek, onOpen, currentKey,
-  loading, errors, onRetry,
+  loading, errors, onRetry, canBooking = false,
 }) {
   const counts = layerCounts(items);
   const shown = days.reduce((n, d) => n + (byDay[d]?.length || 0), 0);
@@ -98,6 +98,10 @@ export function WeekView({
             );
           })}
         </div>
+        {/* #4820: owners and admins reach Outreach › Booking from here. */}
+        {canBooking && (
+          <a href="#/booking" data-booking-settings-link="" className={`inline-flex min-h-11 items-center whitespace-nowrap text-[13px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>Booking settings</a>
+        )}
       </div>
       {errors.map((e) => (
         <div key={e.key} className="p-3">

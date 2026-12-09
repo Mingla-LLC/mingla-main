@@ -71,6 +71,7 @@ import {
   buildEventDescription,
   buildNotifyRecipients,
   originLabel,
+  parseBookingGuests,
   sanitizeLine,
 } from "./bookingDetails.ts";
 import {
@@ -105,7 +106,7 @@ import {
   claimBookingHandoff,
   handoffConferenceRequestId,
   legacySchedulerProfile,
-  loadSchedulerProfile,
+  loadSchedulerProfileResult,
   markBookingHandoffUsed,
   mergeBookingHandoff,
   releaseBookingHandoff,
@@ -113,6 +114,7 @@ import {
   type SchedulerConfig,
   schedulerKey,
   type SchedulerProfile,
+  type SchedulerTeammate,
   startBookingLifecycle,
 } from "./schedulerProfile.ts";
 import { insideBookerWindow, withinLookahead } from "./bookerWindow.ts";
@@ -141,7 +143,19 @@ const SLOT_MIN = 20;
 const MIN_NOTICE_MS = 12 * 60 * 60 * 1000; // 12h
 const LOOKAHEAD_DAYS = 45; // ~1.5 months of calendar days scanned
 const MAX_DAYS = 31; // distinct open weekdays returned (a full month+)
-const MAX_SLOTS = 1200; // hard payload ceiling across all days
+const MAX_SLOTS = 1200; // hard payload ceiling across all days (legacy shape)
+// #4820: the compact shape (epoch-second starts) for the whole window, up to
+// 180 days ahead with 120 open days (about 5,400 times for a 20-minute call).
+const COMPACT_MAX_SLOTS = 6000;
+// #4820: a request without `shape` (older pages, the form success-screen
+// chips) keeps today's answer: at most 1,200 times over at most 45 days.
+const LEGACY_LOOKAHEAD_DAYS = 45;
+// #4820: Google is asked for busy times in pieces of 60 days or less (its
+// docs name no maximum range; long ranges are reported to fail or shrink).
+const FREEBUSY_CHUNK_DAYS = 60;
+const GOOGLE_TIMEOUT_MS = 8_000;
+const RPC_TIMEOUT_MS = 2_500;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const NOTIFY_TO = Deno.env.get("BOOKING_NOTIFY_TO") ?? "seth@usemingla.com";
 const REPLY_TO = "support@usemingla.com";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -243,36 +257,531 @@ interface Busy {
   end: number;
 }
 
-async function fetchBusy(
+/** #4820: why Google could not read one calendar (stored on the teammate row). */
+type UnreadableReason = "not_found" | "forbidden" | "error";
+
+function unreadableReason(errors: unknown): UnreadableReason {
+  const reason =
+    Array.isArray(errors) && errors[0] && typeof errors[0] === "object"
+      ? String((errors[0] as { reason?: unknown }).reason ?? "")
+      : "";
+  if (reason === "notFound") return "not_found";
+  if (/forbidden|accessdenied|insufficientpermissions/i.test(reason)) {
+    return "forbidden";
+  }
+  return "error";
+}
+
+/** One freeBusy read for several calendars: busy blocks and per-calendar errors. */
+interface FreeBusyRead {
+  busy: Map<string, Busy[]>;
+  errors: Map<string, UnreadableReason>;
+}
+
+// One freeBusy request. null when the HTTP call fails, times out or throws.
+async function freeBusyOnce(
   token: string,
-  timeMinIso: string,
-  timeMaxIso: string,
-  calendarId: string = CALENDAR_ID,
-): Promise<Busy[] | null> {
-  const res = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      timeMin: timeMinIso,
-      timeMax: timeMaxIso,
-      items: [{ id: calendarId }],
-    }),
-  });
-  if (!res.ok) {
-    console.error("[growth-tools-book] freeBusy failed", res.status);
+  fromMs: number,
+  toMs: number,
+  calendarIds: readonly string[],
+): Promise<FreeBusyRead | null> {
+  try {
+    const res = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        timeMin: new Date(fromMs).toISOString(),
+        timeMax: new Date(toMs).toISOString(),
+        items: calendarIds.map((id) => ({ id })),
+      }),
+      signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.error("[growth-tools-book] freeBusy failed", res.status);
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const body = await res.json() as {
+      calendars?: Record<
+        string,
+        { busy?: { start: string; end: string }[]; errors?: unknown[] }
+      >;
+    };
+    const out: FreeBusyRead = { busy: new Map(), errors: new Map() };
+    for (const id of calendarIds) {
+      const cal = body.calendars?.[id];
+      if (cal?.errors && Array.isArray(cal.errors) && cal.errors.length > 0) {
+        out.errors.set(id, unreadableReason(cal.errors));
+        continue;
+      }
+      out.busy.set(
+        id,
+        (cal?.busy ?? []).map((b) => ({
+          start: Date.parse(b.start),
+          end: Date.parse(b.end),
+        })),
+      );
+    }
+    return out;
+  } catch (err) {
+    console.error(
+      "[growth-tools-book] freeBusy failed",
+      err instanceof Error ? err.name : "error",
+    );
     return null;
   }
-  const body = await res.json() as {
-    calendars?: Record<string, { busy?: { start: string; end: string }[] }>;
+}
+
+/** Back-to-back [from, to) pieces of at most `days` days. */
+function pieces(
+  fromMs: number,
+  toMs: number,
+  days: number,
+): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (let a = fromMs; a < toMs; a += days * DAY_MS) {
+    out.push([a, Math.min(toMs, a + days * DAY_MS)]);
+  }
+  return out.length ? out : [[fromMs, toMs]];
+}
+
+/**
+ * #4820: freeBusy for a whole window, asked in back-to-back pieces of at most
+ * FREEBUSY_CHUNK_DAYS days, in parallel. The busy lists are joined; a
+ * calendar unreadable in any piece is unreadable. If any piece fails, the
+ * whole read is null (the caller answers 502 calendar_unavailable).
+ */
+export async function fetchBusyRange(
+  token: string,
+  fromMs: number,
+  toMs: number,
+  calendarIds: readonly string[],
+): Promise<FreeBusyRead | null> {
+  const reads = await Promise.all(
+    pieces(fromMs, toMs, FREEBUSY_CHUNK_DAYS).map(([a, b]) =>
+      freeBusyOnce(token, a, b, calendarIds)
+    ),
+  );
+  const out: FreeBusyRead = { busy: new Map(), errors: new Map() };
+  for (const read of reads) {
+    if (!read) return null;
+    for (const [id, reason] of read.errors) out.errors.set(id, reason);
+    for (const [id, busy] of read.busy) {
+      out.busy.set(id, [...(out.busy.get(id) ?? []), ...busy]);
+    }
+  }
+  for (const id of out.errors.keys()) out.busy.delete(id);
+  return out;
+}
+
+/** #4820: one event on the shared booking calendar (events.list). */
+interface CalendarEvent extends Busy {
+  id: string;
+  /** Carries extendedProperties.private.mingla_scheduler_key: a Mingla booking. */
+  mingla: boolean;
+}
+
+// #4820 §2: only what is needed to count calls; titles, descriptions and
+// guests stay inside Google.
+const EVENTS_FIELDS =
+  "items(id,status,transparency,start,end,attendees(self,responseStatus),extendedProperties/private/mingla_scheduler_key),nextPageToken";
+
+/**
+ * #4820 §2: the shared booking calendar's events for a window (in the same
+ * 60-day pieces), for a scheduler whose calls at the same time are above 1.
+ * Cancelled, transparent ("free") and self-declined events are skipped; an
+ * all-day event blocks its whole day in the scheduler's zone. null when any
+ * request fails.
+ */
+export async function fetchEventsRange(
+  token: string,
+  fromMs: number,
+  toMs: number,
+  calendarId: string,
+  timeZone: string,
+): Promise<CalendarEvent[] | null> {
+  const one = async (a: number, b: number): Promise<CalendarEvent[] | null> => {
+    const out: CalendarEvent[] = [];
+    let pageToken = "";
+    for (let page = 0; page < 20; page++) {
+      const params = new URLSearchParams({
+        timeMin: new Date(a).toISOString(),
+        timeMax: new Date(b).toISOString(),
+        singleEvents: "true",
+        showDeleted: "false",
+        maxResults: "2500",
+        fields: EVENTS_FIELDS,
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      try {
+        const res = await fetch(
+          `https://www.googleapis.com/calendar/v3/calendars/${
+            encodeURIComponent(calendarId)
+          }/events?${params}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
+          },
+        );
+        if (!res.ok) {
+          console.error("[growth-tools-book] events.list failed", res.status);
+          await res.body?.cancel().catch(() => undefined);
+          return null;
+        }
+        const body = await res.json() as {
+          items?: Array<{
+            id?: string;
+            status?: string;
+            transparency?: string;
+            start?: { dateTime?: string; date?: string };
+            end?: { dateTime?: string; date?: string };
+            attendees?: Array<{ self?: boolean; responseStatus?: string }>;
+            extendedProperties?: { private?: Record<string, string> };
+          }>;
+          nextPageToken?: string;
+        };
+        for (const ev of body.items ?? []) {
+          if (ev.status === "cancelled" || ev.transparency === "transparent") {
+            continue;
+          }
+          if (
+            ev.attendees?.some((x) => x.self && x.responseStatus === "declined")
+          ) continue;
+          const span = eventSpan(ev.start, ev.end, timeZone);
+          if (!span) continue;
+          out.push({
+            id: String(ev.id ?? ""),
+            ...span,
+            mingla: Boolean(
+              ev.extendedProperties?.private?.mingla_scheduler_key,
+            ),
+          });
+        }
+        pageToken = body.nextPageToken ?? "";
+        if (!pageToken) return out;
+      } catch (err) {
+        console.error(
+          "[growth-tools-book] events.list failed",
+          err instanceof Error ? err.name : "error",
+        );
+        return null;
+      }
+    }
+    return out;
   };
-  const busyRaw = body.calendars?.[calendarId]?.busy ?? [];
-  return busyRaw.map((b) => ({
-    start: Date.parse(b.start),
-    end: Date.parse(b.end),
-  }));
+  const reads = await Promise.all(
+    pieces(fromMs, toMs, FREEBUSY_CHUNK_DAYS).map(([a, b]) => one(a, b)),
+  );
+  if (reads.some((r) => r === null)) return null;
+  const seen = new Set<string>();
+  return (reads as CalendarEvent[][]).flat().filter((e) => {
+    const k = `${e.id}:${e.start}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+function eventSpan(
+  start: { dateTime?: string; date?: string } | undefined,
+  end: { dateTime?: string; date?: string } | undefined,
+  timeZone: string,
+): Busy | null {
+  if (start?.dateTime && end?.dateTime) {
+    const a = Date.parse(start.dateTime);
+    const b = Date.parse(end.dateTime);
+    return Number.isFinite(a) && Number.isFinite(b) && b > a
+      ? { start: a, end: b }
+      : null;
+  }
+  const day = (d: string | undefined) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? "");
+    return m
+      ? wallToUtc(Number(m[1]), Number(m[2]), Number(m[3]), 0, 0, timeZone)
+      : NaN;
+  };
+  const a = day(start?.date);
+  const b = day(end?.date);
+  return Number.isFinite(a) && Number.isFinite(b) && b > a
+    ? { start: a, end: b }
+    : null;
+}
+
+// ── #4820 service-role RPCs (best effort, each with its own timeout) ────────
+async function serviceRpc(
+  name: string,
+  args: Record<string, unknown>,
+  timeoutMs = RPC_TIMEOUT_MS,
+): Promise<{ ok: boolean; status: number; data: unknown }> {
+  const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!base || !key) return { ok: false, status: 0, data: null };
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, status: res.status, data: null };
+    }
+    return {
+      ok: true,
+      status: res.status,
+      data: await res.json().catch(() => null),
+    };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+/** #4820: a Mingla call or hold overlapping a window (booking_overlap_counts). */
+interface MinglaOverlap extends Busy {
+  teammate: string | null;
+  eventId: string | null;
+  sameCalendar: boolean;
+}
+
+async function fetchOverlaps(
+  storedCalendarId: string,
+  fromMs: number,
+  toMs: number,
+): Promise<MinglaOverlap[] | null> {
+  const { ok, data } = await serviceRpc("booking_overlap_counts", {
+    p_calendar_id: storedCalendarId,
+    p_from: new Date(fromMs).toISOString(),
+    p_to: new Date(toMs).toISOString(),
+  });
+  if (!ok || !Array.isArray(data)) {
+    console.error("[growth-tools-book] OVERLAP READ FAILED");
+    return null;
+  }
+  const out: MinglaOverlap[] = [];
+  for (const row of data) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const start = Date.parse(String(r.start ?? ""));
+    const end = Date.parse(String(r.end ?? ""));
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    out.push({
+      start,
+      end,
+      teammate: typeof r.teammate_email === "string" ? r.teammate_email : null,
+      eventId: typeof r.event_id === "string" ? r.event_id : null,
+      sameCalendar: r.same_calendar === true,
+    });
+  }
+  return out;
+}
+
+/** #4820: records that a teammate's calendar cannot be read (Admin shows it red). */
+async function markUnreadable(
+  profile: SchedulerProfile,
+  teammates: readonly SchedulerTeammate[],
+  errors: Map<string, UnreadableReason>,
+): Promise<void> {
+  const marks: Promise<unknown>[] = [];
+  teammates.forEach((t, index) => {
+    const reason = errors.get(t.calendarId);
+    if (!reason) return;
+    // The scheduler and the row number only: never the calendar id.
+    console.error(
+      "[growth-tools-book] BUSY CALENDAR UNREADABLE",
+      profile.key,
+      "row",
+      index + 1,
+    );
+    marks.push(serviceRpc("booking_scheduler_calendar_mark", {
+      p_key: profile.key,
+      p_calendar_id: t.calendarId,
+      p_readable: false,
+      p_error: reason,
+    }));
+  });
+  await Promise.all(marks);
+}
+
+const overlaps = (a: Busy, startMs: number, endMs: number) =>
+  startMs < a.end && endMs > a.start;
+
+/**
+ * #4820: what is free between two instants, for the slot list and for the
+ * booking re-check. `allow` answers whether a time may be offered beyond the
+ * shared calendar's own busy blocks (calls at the same time, a free
+ * teammate); `candidates` lists the readable teammates free at a time.
+ */
+export interface Availability {
+  /** Busy blocks on the shared booking calendar (non-Mingla ones above 1). */
+  sharedBusy: Busy[];
+  hasTeam: boolean;
+  effective: number;
+  allow: (startMs: number, endMs: number) => boolean;
+  candidates: (startMs: number, endMs: number) => string[];
+}
+
+export async function readAvailability(
+  token: string,
+  profile: SchedulerProfile,
+  fromMs: number,
+  toMs: number,
+): Promise<Availability | null> {
+  // A teammate Admin already shows as unreadable is not counted until fixed.
+  const team = (profile.teammates ?? []).filter((t) => t.readable !== false);
+  const hasTeam = (profile.teammates ?? []).length > 0;
+  const effective = hasTeam ? Math.max(1, profile.maxConcurrentCalls ?? 1) : 1;
+  const stored = profile.storedCalendarId ?? "environment-default";
+
+  let sharedBusy: Busy[];
+  let minglaCalls: Busy[] = [];
+  let teamRead: FreeBusyRead | null = null;
+  let rows: MinglaOverlap[] | null = null;
+  if (effective === 1) {
+    // Today's read: the shared calendar (Mingla's calls included) blocks.
+    const ids = [profile.calendarId, ...team.map((t) => t.calendarId)];
+    const [read, overlap] = await Promise.all([
+      fetchBusyRange(token, fromMs, toMs, ids),
+      hasTeam ? fetchOverlaps(stored, fromMs, toMs) : Promise.resolve(null),
+    ]);
+    if (!read || read.errors.has(profile.calendarId)) return null;
+    sharedBusy = read.busy.get(profile.calendarId) ?? [];
+    teamRead = read;
+    rows = overlap;
+  } else {
+    // Above 1: Mingla's own calls are counted, not treated as busy.
+    const [events, read, overlap] = await Promise.all([
+      fetchEventsRange(
+        token,
+        fromMs,
+        toMs,
+        profile.calendarId,
+        profile.timeZone,
+      ),
+      fetchBusyRange(token, fromMs, toMs, team.map((t) => t.calendarId)),
+      fetchOverlaps(stored, fromMs, toMs),
+    ]);
+    if (!events || !read) return null;
+    teamRead = read;
+    rows = overlap;
+    const rowEvents = new Set(
+      (overlap ?? []).map((r) => r.eventId).filter(Boolean),
+    );
+    sharedBusy = events.filter((e) => !e.mingla && !rowEvents.has(e.id));
+    minglaCalls = [
+      ...(overlap ?? []).filter((r) => r.sameCalendar),
+      // A Mingla event whose booking row was never written still counts.
+      ...events.filter((e) => e.mingla && !rowEvents.has(e.id)),
+    ];
+  }
+  if (hasTeam && teamRead) await markUnreadable(profile, team, teamRead.errors);
+  const readable = team.filter((t) => !teamRead?.errors.has(t.calendarId));
+  const assigned = (rows ?? []).filter((r) => r.teammate);
+  const candidates = (startMs: number, endMs: number): string[] =>
+    readable.filter((t) =>
+      !(teamRead?.busy.get(t.calendarId) ?? []).some((b) =>
+        overlaps(b, startMs, endMs)
+      ) &&
+      !assigned.some((r) =>
+        r.teammate === t.email && overlaps(r, startMs, endMs)
+      )
+    ).map((t) => t.email);
+  return {
+    sharedBusy,
+    hasTeam,
+    effective,
+    candidates,
+    allow: (startMs, endMs) => {
+      if (effective > 1) {
+        const n = minglaCalls.filter((c) => overlaps(c, startMs, endMs)).length;
+        if (n >= effective) return false;
+      }
+      return !hasTeam || candidates(startMs, endMs).length > 0;
+    },
+  };
+}
+
+/**
+ * #4820 rework: is the start's scheduler day among the first max_open_days
+ * open days the slot list offers? When fewer scheduler weekdays than
+ * max_open_days lie between now and that day, it must be (no read). Otherwise
+ * the slot list is computed up to that day with the same calendars, cap and
+ * rules. A read failure lets the booking through (the other checks stand).
+ */
+export async function withinOpenDays(
+  token: string,
+  profile: SchedulerProfile,
+  startMs: number,
+  bookerTimeZone: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const tz = profile.timeZone;
+  const target = tzYmd(new Date(startMs), tz);
+  const targetKey = capDayKeyOf(target.y, target.mo, target.d);
+  const weekdays = new Set(profile.weekdays ?? [1, 2, 3, 4, 5]);
+  let days = 0;
+  let span = 0;
+  for (; span <= 400; span++) {
+    const p = tzYmd(new Date(now + span * DAY_MS), tz);
+    const k = capDayKeyOf(p.y, p.mo, p.d);
+    if (k > targetKey) break;
+    if (weekdays.has(p.wd)) days++;
+  }
+  if (days <= profile.maxOpenDays) return true;
+  const toMs = now + (span + 1) * DAY_MS;
+  const availability = await readAvailability(token, profile, now, toMs);
+  if (!availability) return true;
+  const booked = typeof profile.dailyCapMinutes === "number"
+    ? await fetchBookedByDay(profile.key, now, toMs, capConfig())
+    : null;
+  const slots = computeFreeSlots(
+    availability.sharedBusy,
+    now,
+    { ...profile, lookaheadDays: span },
+    bookerTimeZone,
+    booked,
+    {
+      maxSlots: Number.MAX_SAFE_INTEGER,
+      allow: availability.hasTeam || availability.effective > 1
+        ? availability.allow
+        : undefined,
+    },
+  );
+  return slots.some((s) => Date.parse(s.start) === startMs);
+}
+
+/** #4820 (Q6): a start the slot list itself would offer: a weekday, inside the hours, on the grid. */
+export function onOfferedGrid(
+  startMs: number,
+  profile: SchedulerProfile,
+): boolean {
+  if (startMs % 60_000 !== 0) return false;
+  const tz = profile.timeZone;
+  const { wd } = tzYmd(new Date(startMs), tz);
+  if (!(profile.weekdays ?? [1, 2, 3, 4, 5]).includes(wd)) return false;
+  const m = localMinuteOf(startMs, tz);
+  const dur = profile.durationMinutes;
+  return m >= profile.startMinute && m + dur <= profile.endMinute &&
+    (m - profile.startMinute) % dur === 0;
+}
+
+function localMinuteOf(ms: number, tz: string): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const h = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const mi = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  return (h % 24) * 60 + mi;
 }
 
 export function computeFreeSlots(
@@ -284,7 +793,15 @@ export function computeFreeSlots(
   // zone). A day whose booked minutes plus one more call pass the profile's
   // daily cap offers no slots; offered slots never add to the count.
   bookedByDay?: BookedByDay | null,
+  // #4820: the times limit (1,200 for the legacy shape) and an extra rule a
+  // time must pass (calls at the same time, a free teammate).
+  options: {
+    maxSlots?: number;
+    allow?: (startMs: number, endMs: number) => boolean;
+  } = {},
 ): { start: string; end: string }[] {
+  const maxSlots = options.maxSlots ?? MAX_SLOTS;
+  const allow = options.allow;
   const slots: { start: string; end: string }[] = [];
   const tz = profile?.timeZone ?? TZ;
   const slotMinutes = profile?.durationMinutes ?? SLOT_MIN;
@@ -322,8 +839,9 @@ export function computeFreeSlots(
       if (!insideBookerWindow(startMs, slotMinutes, bookerWindow, bookerTz)) {
         continue;
       }
-      const overlaps = busy.some((b) => startMs < b.end && endMs > b.start);
-      if (overlaps) continue;
+      const busyNow = busy.some((b) => startMs < b.end && endMs > b.start);
+      if (busyNow) continue;
+      if (allow && !allow(startMs, endMs)) continue;
       if (!dayHasSlot) {
         if (openDays >= maxDays) return slots;
         openDays++;
@@ -333,7 +851,7 @@ export function computeFreeSlots(
         start: new Date(startMs).toISOString(),
         end: new Date(endMs).toISOString(),
       });
-      if (slots.length >= MAX_SLOTS) return slots;
+      if (slots.length >= maxSlots) return slots;
     }
   }
   return slots;
@@ -341,12 +859,24 @@ export function computeFreeSlots(
 
 // ── Confirmation + notification emails (Resend, best-effort) ──────────────────
 // Full local-time label, e.g. "Friday, July 24 at 9:00 AM EDT".
-function formatLocal(ms: number, timeZone: string = TZ): string {
+// #4820 (Q3, Seth: yes): a call in a later calendar year (in that zone) also
+// names the year, "Monday, February 8, 2027 at 10:00 AM EST", so a booking
+// months ahead never reads ambiguously. A call this year is unchanged.
+export function formatLocal(
+  ms: number,
+  timeZone: string = TZ,
+  nowMs: number = Date.now(),
+): string {
+  const yearOf = (t: number) =>
+    new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" }).format(
+      new Date(t),
+    );
   return new Intl.DateTimeFormat("en-US", {
     timeZone,
     weekday: "long",
     month: "long",
     day: "numeric",
+    ...(yearOf(ms) !== yearOf(nowMs) ? { year: "numeric" as const } : {}),
     hour: "numeric",
     minute: "2-digit",
     timeZoneName: "short",
@@ -377,8 +907,13 @@ export async function sendBookingEmails(input: {
   timeZone: string | null;
   meetUrl: string | null;
   eventUrl: string | null;
-  scheduler?: Pick<SchedulerProfile, "timeZone" | "notifyTo">;
+  scheduler?: Pick<SchedulerProfile, "timeZone" | "notifyTo" | "notifyExtra">;
+  /** #4820: the guests invited (listed to the booker and the team, never emailed by Mingla). */
+  guests?: readonly string[];
+  /** #4820 round-robin: the name of the teammate taking the call, when one was picked. */
+  teammateName?: string | null;
 }): Promise<void> {
+  const guests = input.guests ?? [];
   const schedulerTimeZone = input.scheduler?.timeZone ?? TZ;
   const when = formatLocal(input.startMs, schedulerTimeZone);
   const host = input.context.audience === "host";
@@ -406,6 +941,7 @@ export async function sendBookingEmails(input: {
     footerAddress:
       resolveRuntimeString("mingla_footer_address", "MINGLA_FOOTER_ADDRESS") ??
         "Mingla, hello@usemingla.com",
+    guests,
   });
 
   // 2) Notification to Seth — reply-to is the lead so a reply reaches them.
@@ -467,6 +1003,8 @@ export async function sendBookingEmails(input: {
     `<tr><td style="padding:4px 12px 4px 0;color:${BRAND_MUTED};">Who</td><td style="color:${BRAND_INK};font-weight:600;">${
       escapeHtml(input.name)
     } &lt;${escapeHtml(input.email)}&gt;</td></tr>`,
+    guests.length ? row("Guests", guests.join(", ")) : "",
+    input.teammateName ? row("Taking the call", input.teammateName) : "",
     input.venue
       ? `<tr><td style="padding:4px 12px 4px 0;color:${BRAND_MUTED};">Venue</td><td style="color:${BRAND_INK};font-weight:600;">${
         escapeHtml(input.venue)
@@ -505,6 +1043,8 @@ export async function sendBookingEmails(input: {
     `\n` +
     `When: ${when}` + (theirTime ? `\nTheir time: ${theirTime}` : "") +
     `\nWho: ${input.name} <${input.email}>` +
+    (guests.length ? `\nGuests: ${guests.join(", ")}` : "") +
+    (input.teammateName ? `\nTaking the call: ${input.teammateName}` : "") +
     (input.venue ? `\nVenue: ${input.venue}` : "") +
     facts.map(([label, value]) => `\n${label}: ${value}`).join("") +
     `\nCame from: ${originLabel(input.source)}` +
@@ -520,7 +1060,10 @@ export async function sendBookingEmails(input: {
       replyTo: REPLY_TO,
     }),
     sendResend({
-      to: buildNotifyRecipients(input.scheduler?.notifyTo ?? NOTIFY_TO),
+      to: buildNotifyRecipients(
+        input.scheduler?.notifyTo ?? NOTIFY_TO,
+        input.scheduler?.notifyExtra ?? [],
+      ),
       // #4339 calls: the subject names a Creator or Local call; Host is unchanged.
       subject: host
         ? `New Mingla call — ${input.venue || input.name} (${when})`
@@ -545,29 +1088,185 @@ async function handleSlots(
   token: string,
   profile: SchedulerProfile,
   bookerTimeZone: string | null = null,
+  shape: unknown = undefined,
 ): Promise<Response> {
   const now = Date.now();
-  const timeMax = new Date(
-    now + (profile.lookaheadDays + 1) * 24 * 60 * 60 * 1000,
-  )
-    .toISOString();
-  const busy = await fetchBusy(
-    token,
-    new Date(now).toISOString(),
-    timeMax,
-    profile.calendarId,
-  );
-  if (busy === null) return json({ error: "calendar_unavailable" }, 502);
+  // #4820: the compact shape covers the whole window; a request without
+  // `shape` keeps today's answer and horizon (at most 45 days, 1,200 times).
+  const compact = shape === "compact";
+  const horizonDays = compact
+    ? profile.lookaheadDays
+    : Math.min(profile.lookaheadDays, LEGACY_LOOKAHEAD_DAYS);
+  const timeMaxMs = now + (horizonDays + 1) * DAY_MS;
+  const availability = await readAvailability(token, profile, now, timeMaxMs);
+  if (availability === null) {
+    return json({ error: "calendar_unavailable" }, 502);
+  }
   // #4743: each day's booked minutes, only when the profile has a cap. A
   // failed read shows every slot (handleBook still enforces the cap).
   const bookedByDay = typeof profile.dailyCapMinutes === "number"
-    ? await fetchBookedByDay(profile.key, now, Date.parse(timeMax), capConfig())
+    ? await fetchBookedByDay(profile.key, now, timeMaxMs, capConfig())
     : null;
+  const slots = computeFreeSlots(
+    availability.sharedBusy,
+    now,
+    { ...profile, lookaheadDays: horizonDays },
+    bookerTimeZone,
+    bookedByDay,
+    {
+      maxSlots: compact ? COMPACT_MAX_SLOTS : MAX_SLOTS,
+      allow: availability.hasTeam || availability.effective > 1
+        ? availability.allow
+        : undefined,
+    },
+  );
+  if (compact) {
+    return json({
+      tz: profile.timeZone,
+      duration_minutes: profile.durationMinutes,
+      // #4820 rework (P2-1): the true last instant a time can start, so a
+      // booker east of the scheduler's zone never sees an offered time on a
+      // day after horizon_end's local date.
+      horizon_end: new Date(lastOfferableStart(now, profile, horizonDays))
+        .toISOString(),
+      starts: slots.map((slot) => Math.round(Date.parse(slot.start) / 1000)),
+      truncated: slots.length >= COMPACT_MAX_SLOTS,
+    });
+  }
   return json({
-    slots: computeFreeSlots(busy, now, profile, bookerTimeZone, bookedByDay),
+    slots,
     tz: profile.timeZone,
     duration_minutes: profile.durationMinutes,
   });
+}
+
+/**
+ * #4820 rework (P2-1): the last instant the slot list can offer a start: the
+ * last call of the scheduler's own last day in the window (the day
+ * computeFreeSlots scans last, now + horizonDays in the scheduler's zone).
+ */
+export function lastOfferableStart(
+  now: number,
+  profile: SchedulerProfile,
+  horizonDays: number,
+): number {
+  const { y, mo, d } = tzYmd(
+    new Date(now + horizonDays * DAY_MS),
+    profile.timeZone,
+  );
+  const m = profile.endMinute - profile.durationMinutes;
+  return wallToUtc(y, mo, d, Math.floor(m / 60), m % 60, profile.timeZone);
+}
+
+/**
+ * #4820 rework: one inbox, however it is written. Lower-case, a "+tag" in the
+ * local part dropped and trailing dots on the domain removed, so
+ * ada+1@x.com and ADA@x.com. count as one address. Only for counting and the
+ * team check: the invite still goes to the address the booker typed.
+ */
+export function guestCountKey(email: string): string {
+  const e = email.trim().toLowerCase();
+  const at = e.lastIndexOf("@");
+  if (at < 1) return e;
+  const local = e.slice(0, at).replace(/\+.*$/, "");
+  const domain = e.slice(at + 1).replace(/\.+$/, "");
+  return `${local}@${domain}`;
+}
+
+/**
+ * #4820 O-3: a guest address already on 2 or more upcoming booked calls is
+ * refused (the public form must not spam one inbox with Mingla invites).
+ * One service-role read; any failure lets the booking through (fail open,
+ * like the daily cap). Never logs an address.
+ */
+async function guestsOverused(guests: readonly string[]): Promise<boolean> {
+  if (guests.length === 0) return false;
+  const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!base || !key) return false;
+  // #4820 rework: every upcoming booked or moved call with guests (a handful),
+  // counted here by guestCountKey, so +tags and case cannot dodge the limit.
+  const params = new URLSearchParams({
+    select: "guest_emails",
+    status: "in.(booked,moved)",
+    call_at: `gt.${new Date().toISOString()}`,
+    guest_emails: "neq.{}",
+    limit: "5000",
+  });
+  try {
+    const res = await fetch(`${base}/rest/v1/book_call_leads?${params}`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      console.error("[growth-tools-book] GUEST CHECK FAILED", res.status);
+      return false;
+    }
+    const rows = await res.json().catch(() => null) as unknown;
+    if (!Array.isArray(rows)) return false;
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      const list = (r as { guest_emails?: unknown }).guest_emails;
+      if (!Array.isArray(list)) continue;
+      const seen = new Set(
+        list.filter((g): g is string => typeof g === "string").map(
+          guestCountKey,
+        ),
+      );
+      for (const k of seen) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return guests.some((g) => (counts.get(guestCountKey(g)) ?? 0) >= 2);
+  } catch {
+    console.error("[growth-tools-book] GUEST CHECK FAILED");
+    return false;
+  }
+}
+
+/**
+ * #4820: reserve the time (and pick a teammate) under the database's lock.
+ *   - "held": saved; `teammate` is the pick (null without teammates);
+ *   - "refused": the time is full or no candidate is left (409 slot_taken);
+ *   - "error": no answer (or the function is not there yet): the booking goes
+ *     ahead unassigned and without a hold, as before #4820 (fail open).
+ */
+async function reserveSlot(
+  profile: SchedulerProfile,
+  startMs: number,
+  endMs: number,
+  candidates: readonly string[],
+  holdId: string,
+): Promise<
+  | { result: "held"; teammate: string | null; teammateName: string | null }
+  | { result: "refused" }
+  | { result: "error" }
+> {
+  const { ok, data } = await serviceRpc("booking_reserve_slot", {
+    p_scheduler_key: profile.key,
+    p_start: new Date(startMs).toISOString(),
+    p_end: new Date(endMs).toISOString(),
+    p_candidates: candidates,
+    p_hold_id: holdId,
+  }, GOOGLE_TIMEOUT_MS);
+  const answer = ok && data && typeof data === "object" && !Array.isArray(data)
+    ? data as { ok?: unknown; teammate?: unknown; teammate_name?: unknown }
+    : null;
+  if (answer?.ok === true) {
+    return {
+      result: "held",
+      teammate: typeof answer.teammate === "string" ? answer.teammate : null,
+      teammateName: typeof answer.teammate_name === "string"
+        ? answer.teammate_name
+        : null,
+    };
+  }
+  if (answer?.ok === false) return { result: "refused" };
+  console.error(
+    "[growth-tools-book] SLOT RESERVE FAILED for scheduler",
+    profile.key,
+    "(booking goes ahead unassigned)",
+  );
+  return { result: "error" };
 }
 
 async function handleBook(
@@ -594,7 +1293,20 @@ async function handleBook(
   // written, so the call is not counted twice for 10 minutes.
   let holdId: string | null = null;
   let holdSaved = false;
+  // #4820: the slot hold (and teammate) from booking_reserve_slot, released
+  // the same way as the cap hold until the event exists.
+  let slotHoldId: string | null = null;
   const releaseHold = async (): Promise<void> => {
+    if (slotHoldId) {
+      const id = slotHoldId;
+      slotHoldId = null;
+      const { ok, status } = await serviceRpc("booking_slot_release", {
+        p_hold_id: id,
+      });
+      if (!ok && status !== 404) {
+        console.error("[growth-tools-book] SLOT RELEASE FAILED for hold", id);
+      }
+    }
     if (!holdId) return;
     const id = holdId;
     holdId = null;
@@ -658,10 +1370,26 @@ async function handleBook(
     );
   }
   const extras = parsedExtras.extras;
+  // #4820 guests (G-1 to G-6): parsed with the other fields, before any
+  // Google call, cap hold or slot hold. Never logged.
+  const parsedGuests = parseBookingGuests(body.guest_emails, email);
+  if (!parsedGuests.ok) {
+    return await failBeforeEvent(
+      json({ error: "validation", field: "guests" }, 400),
+    );
+  }
+  const guests = parsedGuests.guests;
   const timeZone = parseTimeZone(body.time_zone);
   // Slot must be in the future (min notice) and land on a valid grid boundary.
   if (startMs < Date.now() + profile.minNoticeMinutes * 60_000) {
     return await failBeforeEvent(json({ error: "validation" }, 400));
+  }
+  // #4820 (Q6, Seth: yes): only a start the slot list would offer: one of the
+  // scheduler's weekdays, inside its hours, on its call-length grid.
+  if (!onOfferedGrid(startMs, profile)) {
+    return await failBeforeEvent(
+      json({ error: "validation", field: "start" }, 400),
+    );
   }
   // #4238: the same booker window and horizon the slot list uses, so a crafted
   // request cannot book outside them.
@@ -679,20 +1407,45 @@ async function handleBook(
   }
   const endMs = startMs + profile.durationMinutes * 60 * 1000;
 
-  // Re-verify the slot is still free (avoid a double-book race).
-  const busy = await fetchBusy(
-    token,
-    new Date(startMs).toISOString(),
-    new Date(endMs).toISOString(),
-    profile.calendarId,
-  );
-  if (busy === null) {
+  // #4820 O-3: a guest already on 2 or more upcoming calls is refused, with
+  // no detail about which one (fail open on a read failure).
+  if (await guestsOverused(guests)) {
+    return await failBeforeEvent(
+      json({ error: "validation", field: "guests" }, 400),
+    );
+  }
+
+  // Re-verify the slot is still free (avoid a double-book race). #4820: the
+  // same calendars and rules as the slot list (teammates, calls at the same
+  // time), so the list and the booking cannot disagree.
+  const availability = await readAvailability(token, profile, startMs, endMs);
+  if (availability === null) {
     return await failBeforeEvent(
       json({ error: "calendar_unavailable" }, 502),
     );
   }
-  if (busy.some((b) => startMs < b.end && endMs > b.start)) {
+  if (
+    availability.sharedBusy.some((b) => startMs < b.end && endMs > b.start) ||
+    !availability.allow(startMs, endMs)
+  ) {
     return await failBeforeEvent(json({ error: "slot_taken" }, 409));
+  }
+  const candidates = availability.hasTeam
+    ? availability.candidates(startMs, endMs)
+    : [];
+  // #4820 rework: the slot list stops after max_open_days open days, so the
+  // booking does too.
+  if (
+    !(await withinOpenDays(
+      token,
+      profile,
+      startMs,
+      timeZone || profile.timeZone,
+    ))
+  ) {
+    return await failBeforeEvent(
+      json({ error: "validation", field: "start" }, 400),
+    );
   }
 
   // #4743: hold this call's minutes on its day, or refuse a full day. Only an
@@ -705,6 +1458,24 @@ async function handleBook(
     }
     if (hold === "held" || hold === "unknown") holdId = id;
     holdSaved = hold === "held";
+  }
+  // #4820: hold the time and pick the teammate atomically. The database
+  // re-reads the settings and refuses a full time; it never trusts this list.
+  let teammate: string | null = null;
+  let teammateName: string | null = null;
+  let slotHoldSaved: string | null = null;
+  {
+    const id = crypto.randomUUID();
+    const reserved = await reserveSlot(profile, startMs, endMs, candidates, id);
+    if (reserved.result === "refused") {
+      return await failBeforeEvent(json({ error: "slot_taken" }, 409));
+    }
+    if (reserved.result === "held") {
+      slotHoldId = id;
+      slotHoldSaved = id;
+      teammate = reserved.teammate;
+      teammateName = reserved.teammateName;
+    }
   }
   try {
     return await createBookedEvent();
@@ -737,7 +1508,9 @@ async function handleBook(
           },
           start: { dateTime: new Date(startMs).toISOString() },
           end: { dateTime: new Date(endMs).toISOString() },
-          attendees: buildAttendees(email, name),
+          attendees: buildAttendees(email, name, guests, teammate),
+          // #4820: guests cannot invite others onto Mingla's call.
+          ...(guests.length ? { guestsCanInviteOthers: false } : {}),
           conferenceData: {
             createRequest: {
               requestId: handoff?.conferenceRequestId ?? crypto.randomUUID(),
@@ -750,13 +1523,38 @@ async function handleBook(
     );
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      console.error(
-        "[growth-tools-book] events.insert failed",
-        res.status,
-        detail.slice(0, 200),
-      );
+      if (guests.length) {
+        // #4820: Google echoes addresses, so only the status and reason are logged.
+        let reason = "";
+        try {
+          reason = String(
+            (JSON.parse(detail) as {
+              error?: { errors?: { reason?: string }[] };
+            })
+              ?.error?.errors?.[0]?.reason ?? "",
+          );
+        } catch { /* not JSON */ }
+        console.error(
+          "[growth-tools-book] events.insert failed",
+          res.status,
+          reason,
+        );
+      } else {
+        console.error(
+          "[growth-tools-book] events.insert failed",
+          res.status,
+          detail.slice(0, 200),
+        );
+      }
       if (res.status === 409) {
         return await failBeforeEvent(json({ error: "slot_taken" }, 409));
+      }
+      // #4820 G-8: Google refused an attendee; no event exists, the slot is
+      // still free, and the booker can fix or remove the address.
+      if (res.status === 400 && guests.length) {
+        return await failBeforeEvent(
+          json({ error: "validation", field: "guests" }, 400),
+        );
       }
       return await failBeforeEvent(
         json({ error: "calendar_unavailable" }, 502),
@@ -768,6 +1566,8 @@ async function handleBook(
     const capHoldId = holdSaved ? holdId : null;
     const unsureHoldId = holdSaved ? null : holdId;
     holdId = null;
+    // #4820: the slot hold now belongs to the booking row (or expires).
+    slotHoldId = null;
     const ev = await res.json() as {
       id?: string;
       htmlLink?: string;
@@ -805,6 +1605,9 @@ async function handleBook(
       formSubmissionId: formLink?.id ?? null,
       schedulerKey: profile.key,
       capHoldId,
+      guestEmails: guests,
+      assignedTo: teammate,
+      slotHoldId: slotHoldSaved,
     });
     const leadWrite = await recordBookingLead(leadRow, leadConfig);
     // #4743: the row now counts the call, so a hold of unknown state can go.
@@ -866,6 +1669,8 @@ async function handleBook(
       meetUrl: meet,
       eventUrl: ev.htmlLink ?? null,
       scheduler: profile,
+      guests,
+      teammateName: teammate ? teammateName ?? "A teammate" : null,
     });
     return json({
       ok: true,
@@ -874,6 +1679,9 @@ async function handleBook(
       start: new Date(startMs).toISOString(),
       lead_event_id: leadEventId,
       goal_event_id: conversions.goalEventId,
+      // #4820 G-9: how many guests were invited; never the addresses. The
+      // teammate is never named to the booker.
+      guests: guests.length,
     });
   }
 }
@@ -884,6 +1692,97 @@ function capConfig(): { supabaseUrl?: string; serviceKey?: string } {
     supabaseUrl: Deno.env.get("SUPABASE_URL"),
     serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
   };
+}
+
+/**
+ * #4820 §2.3: POST {action:"probe_calendars", scheduler_key, calendar_ids}
+ * with an Admin user's JWT. The function is public (verify_jwt=false), so it
+ * checks the caller itself: the user behind the bearer token must be a
+ * confirmed, active owner or admin (scheduler_settings_can_edit_uid). Then one
+ * freeBusy for the next 24 hours answers, by index, whether each calendar can
+ * be read. It never echoes an id or a busy time. A calendar already saved on
+ * that scheduler is also marked, so Admin shows its status.
+ */
+async function handleProbeCalendars(
+  req: Request,
+  body: Record<string, unknown>,
+  key: string,
+  config: SchedulerConfig,
+): Promise<Response> {
+  const base = (config.supabaseUrl ?? "").replace(/\/+$/, "");
+  const serviceKey = config.serviceKey ?? "";
+  const bearer = (req.headers.get("authorization") ?? "").replace(
+    /^Bearer\s+/i,
+    "",
+  ).trim();
+  if (!bearer || bearer === serviceKey || !base || !serviceKey) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  let userId = "";
+  try {
+    const res = await fetch(`${base}/auth/v1/user`, {
+      headers: { apikey: serviceKey, Authorization: `Bearer ${bearer}` },
+      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const user = await res.json().catch(() => null) as
+        | { id?: unknown }
+        | null;
+      userId = typeof user?.id === "string" ? user.id : "";
+    } else {
+      await res.body?.cancel().catch(() => undefined);
+    }
+  } catch { /* not signed in */ }
+  if (!userId) return json({ error: "unauthorized" }, 401);
+  const allowed = await serviceRpc("scheduler_settings_can_edit_uid", {
+    p_user_id: userId,
+  });
+  if (!allowed.ok || allowed.data !== true) {
+    return json({ error: "forbidden" }, 403);
+  }
+
+  const raw = body.calendar_ids;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 11) {
+    return json({ error: "validation", field: "calendar_ids" }, 400);
+  }
+  const ids: string[] = [];
+  for (const item of raw) {
+    let id = typeof item === "string" ? item.trim() : "";
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(id)) id = id.toLowerCase();
+    if (
+      id.length < 3 || id.length > 300 || /\s/.test(id) ||
+      [...id].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)
+    ) {
+      return json({ error: "validation", field: "calendar_ids" }, 400);
+    }
+    ids.push(id);
+  }
+  const token = await getAccessToken();
+  if (!token) return json({ error: "booking_unconfigured" }, 503);
+  const now = Date.now();
+  const unique = [...new Set(ids)];
+  const read = await freeBusyOnce(token, now, now + DAY_MS, unique);
+  if (!read) return json({ error: "calendar_unavailable" }, 502);
+  // Saved teammates on this scheduler get their status recorded.
+  const loaded = await loadSchedulerProfileResult(key, config);
+  const saved = loaded.status === "ok" ? loaded.profile.teammates ?? [] : [];
+  await Promise.all(
+    saved.filter((t) => unique.includes(t.calendarId)).map((t) => {
+      const reason = read.errors.get(t.calendarId);
+      return serviceRpc("booking_scheduler_calendar_mark", {
+        p_key: key,
+        p_calendar_id: t.calendarId,
+        p_readable: !reason,
+        p_error: reason ?? null,
+      });
+    }),
+  );
+  return json({
+    results: ids.map((id, index) => {
+      const reason = read.errors.get(id);
+      return { index, readable: !reason, reason: reason ?? null };
+    }),
+  });
 }
 
 export async function handler(req: Request): Promise<Response> {
@@ -906,6 +1805,16 @@ export async function handler(req: Request): Promise<Response> {
     defaultCalendarId: CALENDAR_ID,
   };
   const requestedKey = schedulerKey(body.scheduler_key, body.audience);
+  // #4820: an owner or admin checking whether Mingla can read calendars.
+  if (body.action === "probe_calendars") {
+    return await handleProbeCalendars(req, body, requestedKey, profileConfig);
+  }
+  // #4820: a switched-off scheduler is closed for slots, book and handoff; it
+  // is never answered by the built-in legacy profile.
+  const loaded = await loadSchedulerProfileResult(requestedKey, profileConfig);
+  if (loaded.status === "disabled") {
+    return json({ error: "booking_closed" }, 503);
+  }
   if (body.action === "handoff") {
     const handoff = await resolveBookingHandoff(
       body.handoff_token,
@@ -974,8 +1883,12 @@ export async function handler(req: Request): Promise<Response> {
       eventExists: false,
     };
   } else {
-    profile = await loadSchedulerProfile(requestedKey, profileConfig) ??
-      legacySchedulerProfile(requestedKey, profileConfig);
+    // The built-in profile stands in only when the database read failed.
+    profile = loaded.status === "ok"
+      ? loaded.profile
+      : loaded.status === "error"
+      ? legacySchedulerProfile(requestedKey, profileConfig)
+      : null;
   }
   if (!profile) return json({ error: "booking_unconfigured" }, 503);
 
@@ -995,7 +1908,12 @@ export async function handler(req: Request): Promise<Response> {
 
   try {
     if (body.action === "slots") {
-      return await handleSlots(token, profile, parseTimeZone(body.time_zone));
+      return await handleSlots(
+        token,
+        profile,
+        parseTimeZone(body.time_zone),
+        body.shape,
+      );
     }
     if (body.action === "book") {
       return await handleBook(
