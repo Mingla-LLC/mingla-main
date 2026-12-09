@@ -916,6 +916,9 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
 
 // ---- Hooks ----------------------------------------------------------
 
+/** #4830 — the cart when one is mounted (shared rows render outside a cart too). */
+export const useOptionalCart = (): CartContextValue | null => useContext(CartCtx);
+
 export const useCart = (): CartContextValue => {
   const ctx = useContext(CartCtx);
   if (ctx === null) {

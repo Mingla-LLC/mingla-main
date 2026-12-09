@@ -61,6 +61,7 @@ import {
 } from "@mingla/offering-rendering";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 import { discountReasonCopy } from "@mingla/offering-rendering/discountReasonCopy";
+import { quoteOfferName } from "@mingla/offering-rendering/ticketOffer";
 // Issue #4624 item 1 — sale and ticket-capped code notices (CartDiscountNotices.tsx).
 import { CartDiscountNotices } from "./CartDiscountNotices";
 // Issue #3645 — a charge above zero but below the payment provider's minimum.
@@ -1468,7 +1469,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
             codeOutcome.required === null || quote === null
               ? undefined
               : formatCentsCurrency(codeOutcome.required, quote.currency),
-          with: codeOutcome.with ?? undefined,
+          with: codeOutcome.with ?? quoteOfferName(quote) ?? undefined,
           defaultValue: discountReasonCopy({
             reason: codeOutcome.reason,
             code: discountCode.trim().toUpperCase(),
@@ -1476,7 +1477,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
               codeOutcome.required === null || quote === null
                 ? null
                 : formatCentsCurrency(codeOutcome.required, quote.currency),
-            withName: codeOutcome.with,
+            withName: codeOutcome.with ?? quoteOfferName(quote),
           }),
         })
       : codeOutcome?.status === "applied" && codeOutcome.replaced.length > 0

@@ -31,12 +31,15 @@ export interface CartLine extends CartLineSeed {
   quantity: number;
 }
 
+/**
+ * #4830 — counts only. Money (totals, discounts, free tickets) comes from the
+ * server quote the sheet renders; the device never multiplies a price.
+ */
 export interface CartTotals {
-  totalCents: number;
   currency: string;
   itemCount: number;
   isEmpty: boolean;
-  /** True when itemCount > 0 AND totalCents === 0 (free tickets only). */
+  /** True when every picked line is a free tier (the tier's own flag). */
   isFree: boolean;
 }
 
@@ -84,18 +87,15 @@ export const useTicketCart = (
   const [lines, dispatch] = useReducer(cartReducer, []);
 
   const totals = useMemo<CartTotals>(() => {
-    const totalCents = lines.reduce(
-      (sum, line) => sum + line.unitPriceCents * line.quantity,
-      0,
-    );
     const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);
     const currency = lines[0]?.currency ?? fallbackCurrency;
     return {
-      totalCents,
       currency,
       itemCount,
       isEmpty: itemCount === 0,
-      isFree: itemCount > 0 && totalCents === 0,
+      isFree:
+        itemCount > 0 &&
+        lines.every((line) => line.quantity <= 0 || line.isFree),
     };
   }, [lines, fallbackCurrency]);
 

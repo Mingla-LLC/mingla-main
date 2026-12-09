@@ -1,3 +1,8 @@
+import {
+  decodePublicTicketOffer,
+  type PublicTicketOffer,
+} from "@mingla/offering-rendering/ticketOffer";
+
 export interface PublicTierPricing {
   allInCents: number | null;
   saleBaseCents: number | null;
@@ -5,6 +10,8 @@ export interface PublicTierPricing {
   saleEndsAt: string | null;
   saleName: string | null;
   saleRemaining: number | null;
+  /** #4830: display-only offer, decoded as sent (null when none or malformed). */
+  offer: PublicTicketOffer | null;
 }
 
 /** #3872 — deferred row mapping; the canonical service retains RPC ownership. */
@@ -21,6 +28,7 @@ export const mapPublicTierPricingRows = (
     sale_ends_at?: string | null;
     sale_name?: string | null;
     sale_remaining?: number | null;
+    offer?: unknown;
   }>) {
     if (row?.ticket_type_id != null) {
       map.set(row.ticket_type_id, {
@@ -31,6 +39,7 @@ export const mapPublicTierPricingRows = (
         saleEndsAt: row.sale_ends_at ?? null,
         saleName: row.sale_name ?? null,
         saleRemaining: row.sale_remaining ?? null,
+        offer: decodePublicTicketOffer(row.offer),
       });
     }
   }

@@ -1,3 +1,4 @@
+import { quoteOfferName } from "@mingla/offering-rendering/ticketOffer";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -351,7 +352,7 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
                 outcome.required === null
                   ? null
                   : money(outcome.required, quote?.currency ?? "USD"),
-              withName: outcome.with,
+              withName: outcome.with ?? quoteOfferName(quote),
             }}
           />
         </React.Suspense>

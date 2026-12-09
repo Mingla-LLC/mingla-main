@@ -19,7 +19,9 @@ export type DiscountCodeReason =
   | "queue"
   | "not_applicable"
   | "min_subtotal"
-  | "incompatible_better_automatic";
+  | "incompatible_better_automatic"
+  /** #4830: the ticket's Buy X, get Y offer doesn't combine with codes. */
+  | "offer_exclusive";
 
 export interface TicketQuoteDiscount {
   discountId: string;

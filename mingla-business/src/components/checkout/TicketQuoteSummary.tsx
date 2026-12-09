@@ -12,6 +12,12 @@ import type {
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
 import type { BuyerDiscountSurface } from "./DiscountCodeField";
 import { formatQuoteMoney } from "./quoteMoney";
+import {
+  freeBlockedNotice,
+  freeShortfallNotice,
+  freeSummaryHead,
+  quoteFreeLines,
+} from "@mingla/offering-rendering/ticketOffer";
 
 import {
   checkoutAccentFill,
@@ -39,8 +45,18 @@ export const TicketQuoteSummary: React.FC<TicketQuoteSummaryProps> = ({
   const valueStyle = styles.value;
   const discountLabelStyle = styles.discountLabel;
   const discountValueStyle = styles.discountValue;
+  // #4830 — the server's free tickets: a head line, one "Free × N" row per
+  // line after the discounts, and the near-full or blocked notice.
+  const freeHead = freeSummaryHead(quote);
+  const shortfall = freeShortfallNotice(quote);
+  const blocked = freeBlockedNotice(quote);
   return (
     <View style={[styles.summary, compact && styles.summaryCompact]}>
+      {freeHead !== null ? (
+        <Text style={styles.freeHead} testID="issue-4830-free-head">
+          {freeHead}
+        </Text>
+      ) : null}
       {quote.lines.map((line) => (
         <View key={line.ticketTypeId} style={styles.row}>
           <Text style={labelStyle}>
@@ -77,6 +93,16 @@ export const TicketQuoteSummary: React.FC<TicketQuoteSummaryProps> = ({
           </Text>
         </View>
       ))}
+      {quoteFreeLines(quote).map(({ line, free }) => (
+        <View
+          key={`free-${line.ticketTypeId}`}
+          style={styles.row}
+          testID="issue-4830-free-row"
+        >
+          <Text style={labelStyle}>Free × {free.quantity}</Text>
+          <Text style={valueStyle}>{formatQuoteMoney(0, quote.currency)}</Text>
+        </View>
+      ))}
       {quote.dueTodayNetCents !== quote.netSubtotalCents ? (
         <View style={styles.row}>
           <Text style={labelStyle}>Due today</Text>
@@ -98,6 +124,16 @@ export const TicketQuoteSummary: React.FC<TicketQuoteSummaryProps> = ({
             formatQuoteMoney(quote.buyerTotalCents, quote.currency)}
         </Text>
       </View>
+      {shortfall !== null ? (
+        <View style={styles.warnBox} accessibilityRole="alert" testID="issue-4830-free-shortfall">
+          <Text style={styles.warnText}>{shortfall}</Text>
+        </View>
+      ) : null}
+      {blocked !== null ? (
+        <View style={styles.blockedBox} accessibilityRole="alert" testID="issue-4830-free-blocked">
+          <Text style={styles.blockedText}>{blocked}</Text>
+        </View>
+      ) : null}
     </View>
   );
 };
@@ -217,6 +253,23 @@ const styles = checkoutStyles(() => StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   discountLabel: { flex: 1, color: color.successText, fontSize: 14 },
+  freeHead: { color: color.text1, fontSize: 15, fontWeight: "700" },
+  warnBox: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: color.warning,
+    backgroundColor: color.warningTint,
+  },
+  warnText: { color: color.text1, fontSize: 13, fontWeight: "600" },
+  blockedBox: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: color.errorTint,
+  },
+  blockedText: { color: color.danger, fontSize: 13, fontWeight: "600" },
   discountValue: { color: color.successText, fontSize: 14, fontWeight: "600" },
   totalRow: {
     marginTop: 4,
