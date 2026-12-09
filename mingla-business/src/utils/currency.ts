@@ -77,6 +77,36 @@ const exactFractionDigits = (major: number, code: string): number => {
   return Math.round(Math.abs(major) * 100) % 100 === 0 ? 0 : 2;
 };
 
+/**
+ * One formatter behind formatCurrency, formatCurrencyRound and formatPrice
+ * (kept single so the Host web boot chunk does not carry three copies, #4557).
+ * `pick` gives the fixed fraction digits; without it the amount keeps up to 2.
+ */
+const formatIn = (
+  value: number,
+  currency: string,
+  minor: boolean,
+  pick?: (major: number, code: string) => number,
+): string => {
+  const code = normalizeCurrency(currency);
+  const major = minor ? value / minorUnitFactor(code) : value;
+  const digits = pick?.(major, code);
+  return withCurrencyGlyph(
+    new Intl.NumberFormat(
+      LOCALE_BY_CURRENCY[code] ?? "en-GB",
+      digits === undefined
+        ? { style: "currency", currency: code, maximumFractionDigits: 2 }
+        : {
+            style: "currency",
+            currency: code,
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits,
+          },
+    ).format(major),
+    code,
+  );
+};
+
 export interface Money {
   amount: number;
   currency: string;
@@ -121,19 +151,7 @@ export const formatCurrency = (
   value: number,
   currency: string,
   minor = false,
-): string => {
-  const code = normalizeCurrency(currency);
-  const locale = LOCALE_BY_CURRENCY[code] ?? "en-GB";
-  const major = minor ? value / minorUnitFactor(code) : value;
-  return withCurrencyGlyph(
-    new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: code,
-      maximumFractionDigits: 2,
-    }).format(major),
-    code,
-  );
-};
+): string => formatIn(value, currency, minor);
 
 /**
  * Headline variant of formatCurrency, for totals (revenue, spend, budgets).
@@ -159,21 +177,7 @@ export const formatCurrencyRound = (
   value: number,
   currency: string,
   minor = false,
-): string => {
-  const code = normalizeCurrency(currency);
-  const locale = LOCALE_BY_CURRENCY[code] ?? "en-GB";
-  const major = minor ? value / minorUnitFactor(code) : value;
-  const digits = headlineFractionDigits(major, code);
-  return withCurrencyGlyph(
-    new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    }).format(major),
-    code,
-  );
-};
+): string => formatIn(value, currency, minor, headlineFractionDigits);
 
 /**
  * A single price, shown exactly as entered (#4557): "$35", "₦25,000",
@@ -192,21 +196,7 @@ export const formatPrice = (
   value: number,
   currency: string,
   minor = false,
-): string => {
-  const code = normalizeCurrency(currency);
-  const locale = LOCALE_BY_CURRENCY[code] ?? "en-GB";
-  const major = minor ? value / minorUnitFactor(code) : value;
-  const digits = exactFractionDigits(major, code);
-  return withCurrencyGlyph(
-    new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    }).format(major),
-    code,
-  );
-};
+): string => formatIn(value, currency, minor, exactFractionDigits);
 
 export const formatMoney = (
   money: Money,
