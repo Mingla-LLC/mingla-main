@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4820",
+  "suite": {
+    "id": "issue-4820-admin-call-guests",
+    "class": "admin-node20-install",
+    "originPaths": [
+      "mingla-admin/src/**"
+    ],
+    "steps": [
+      {
+        "name": "Admin #4820: the call panel lists guests invited at booking, or their count without Leads access",
+        "cwd": "mingla-admin",
+        "run": "node --test src/__tests__/issue4820_call_guests.implementor.test.js",
+        "commandId": "assert:issue-4820-admin-call-guests:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test src/__tests__/issue4820_call_guests.implementor.test.js"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution for #4820."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4820",
+    "runtime": {
+      "name": "node",
+      "version": "20"
+    },
+    "setupProfile": "admin-node20-install",
+    "cwd": "mingla-admin",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-admin/src/__tests__/issue4820_call_guests.implementor.test.js"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: admin-node20-install",
+    "timingSeconds": {
+      "p50": 2,
+      "p95": 6,
+      "evidence": "Local targeted run 2026-12-08"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell runs the reviewed #4820 assertions as a self-registering suite.",
+    "timeoutSeconds": 60
+  }
+}

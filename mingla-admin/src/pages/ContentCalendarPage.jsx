@@ -83,8 +83,10 @@ import * as service from "../services/contentCalendarService";
 import { EventPanel } from "../components/ops/EventPanel";
 import { StateDot, StatePill } from "../components/ops/StateDot";
 import { useCalendarCalls, useCalendarCallbacks, useCalendarWorkDue, useOpsCalendar } from "../hooks/useOpsCalendar";
-import { CALL_LABELS, calendarZoneNote, MEET_WINDOW_NAME, callEntriesOn, callLeadView, loadPersonLead, callRange, callView, demoRefusalWords, meetWindowPlan, viewerTimeZone } from "../lib/calendarCalls";
-import { getLead } from "../services/leadsService";
+import { CALL_LABELS, calendarZoneNote, MEET_WINDOW_NAME, callEntriesOn, callGuestsView, callLeadView, loadPersonLead, callRange, callView, demoRefusalWords, meetWindowPlan, viewerTimeZone } from "../lib/calendarCalls";
+import { getCallGuests, getLead } from "../services/leadsService";
+import { useAuth } from "../context/AuthContext";
+import { canOpenPage } from "../lib/access";
 import { Skeleton } from "../components/ui/Skeleton";
 import { formatDateTime } from "../lib/formatters";
 import { addDaysKey, itemsByDay, layersParam, parseLayers, toggleLayer, todayKeyIn, weekDayKeys, weekFromParam, weekItems, weekRange } from "../lib/calendarWeek";
@@ -449,6 +451,12 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
   const loadLead = useCallback(() => (personId ? loadPersonLead(personId, getLead) : Promise.resolve(null)), [personId]);
   const leadRead = useServerRead(loadLead);
   const lv = callLeadView(v, leadRead);
+  // #4820: the guests invited at booking, read only when there are some.
+  const guestCount = Number(call?.guest_count) || 0;
+  const callId = call?.id || null;
+  const loadGuests = useCallback(() => (guestCount > 0 && callId ? getCallGuests(callId) : Promise.resolve([])), [guestCount, callId]);
+  const guestsRead = useServerRead(loadGuests);
+  const gv = callGuestsView(guestCount, guestsRead);
   const link = PANEL_LINK;
   const row = (label, value) => (value ? <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2"><dt className="text-[var(--color-text-tertiary)]">{label}</dt><dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>{value}</dd></div> : null);
   const copy = async (value, what) => {
@@ -566,6 +574,37 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
             </dl>
           </section>
 
+          {/* 3b. #4820: Invited at booking (guests), between Reach them and About them. */}
+          {gv.show && (
+            <section aria-labelledby={`call-guests-${v.id}`} className="flex min-w-0 flex-col gap-2" data-call-guests={gv.state}>
+              <h3 id={`call-guests-${v.id}`} className={PANEL_HEADING}>Invited at booking</h3>
+              {gv.state === "loading" && <PanelSkeleton label="Loading the guests" />}
+              {gv.state === "count_only" && <p className="text-[var(--color-text-secondary)]" data-call-guest-count="">{gv.countLine}</p>}
+              {gv.state === "error" && (
+                <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-[var(--color-text-secondary)]">Couldn’t load the guests.</span>
+                  <Button type="button" variant="secondary" size="sm" className="min-h-11" disabled={!online} onClick={guestsRead.retry}>Try again</Button>
+                </div>
+              )}
+              {gv.state === "ready" && (
+                <>
+                  <dl className="flex min-w-0 flex-col gap-2">
+                    {gv.guests.map((g, i) => (
+                      <div key={g} className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2" data-call-guest="">
+                        <dt className="text-[var(--color-text-tertiary)]">Guest {i + 1}</dt>
+                        <dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>
+                          <span title={g} className="inline-block max-w-full truncate align-bottom font-semibold">{g}</span>
+                          <button type="button" className={`ml-2 whitespace-nowrap text-[12px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`} aria-label={`Copy guest ${i + 1}’s email`} onClick={() => void copy(g, "email")}>Copy</button>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="text-[12px] text-[var(--color-text-tertiary)]">Changes made in Google Calendar after booking don’t show here.</p>
+                </>
+              )}
+            </section>
+          )}
+
           {/* 4. About them (the booking) */}
           {(v.what || v.venue || v.city || v.workUrl) && (
             <section aria-labelledby={`call-about-${v.id}`} className="flex min-w-0 flex-col gap-2" data-call-about="">
@@ -649,6 +688,9 @@ function eventActions({ selection, rows, online, onMakeCard, onPlanPost }) {
 }
 
 export function ContentCalendarPage() {
+  // #4820: the "Booking settings" link, for owners and admins only.
+  const { access } = useAuth();
+  const canBooking = canOpenPage(access, "booking");
   const [search, setSearch] = useHashQuery("content-calendar");
   const route = useMemo(() => {
     const p = new URLSearchParams(search);
@@ -977,7 +1019,7 @@ export function ContentCalendarPage() {
   const weekBox = (
     <WeekView monday={monday} days={weekDays} today={todayKeyIn(zone)} zone={zone} items={weekAll} byDay={weekByDay} layers={route.layers}
       onToggleLayer={(key) => setLayers(toggleLayer(route.layers, key))} onPrev={() => shiftWeek(-1)} onNext={() => shiftWeek(1)} onThisWeek={() => setParam("week", null)}
-      onOpen={openWeekItem} currentKey={weekCurrent} loading={weekLoading} errors={weekErrors} onRetry={retryWeek} />
+      onOpen={openWeekItem} currentKey={weekCurrent} loading={weekLoading} errors={weekErrors} onRetry={retryWeek} canBooking={canBooking} />
   );
 
   const tile = (key, value, words, tone) => (
@@ -1012,6 +1054,10 @@ export function ContentCalendarPage() {
             <input type="checkbox" checked={route.test} onChange={(e) => setParam("test", e.target.checked ? "1" : null, true)} />
             Show test events ({testHidden})
           </label>
+        )}
+        {/* #4820: Booking settings, at the end of the row when Show is Calls (owners and admins). */}
+        {!isWeek && route.show === "calls" && canBooking && (
+          <a href="#/booking" data-booking-settings-link="" className={`inline-flex min-h-11 items-center whitespace-nowrap text-[13px] font-semibold text-[var(--color-brand-700)] hover:underline ${FOCUS}`}>Booking settings</a>
         )}
         {route.state && (
           <button type="button" data-state-filter={route.state} onClick={() => setParam("state", null, true)} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--color-brand-500)] bg-[var(--color-brand-50)] px-3 text-[12.5px] font-semibold text-[var(--color-brand-700)] ${FOCUS}`}>
