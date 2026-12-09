@@ -80,8 +80,12 @@ export function withDecodedFree(quote: TicketQuote): TicketQuote {
       const raw: unknown = (line as { free?: unknown }).free;
       if (raw === undefined) return line;
       const free = decodeTicketQuoteFree(raw);
-      const { free: _drop, ...rest } = line;
-      return free === null ? rest : { ...rest, free };
+      // No object-rest here: the shared package is transpiled without a
+      // runtime helper in the Explorer bundle.
+      const copy: TicketQuoteLine = { ...line };
+      delete copy.free;
+      if (free !== null) copy.free = free;
+      return copy;
     }),
   };
 }
