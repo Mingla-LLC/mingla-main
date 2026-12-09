@@ -14,8 +14,12 @@
  * exactly what it rendered before (SC-2.11).
  */
 
-import type { TicketQuote, TicketQuoteFree, TicketQuoteLine } from "./discountQuote";
-import { decodeTicketQuoteFree } from "./discountQuote";
+import {
+  decodeTicketQuoteFree,
+  type TicketQuote,
+  type TicketQuoteFree,
+  type TicketQuoteLine,
+} from "./discountQuote.ts";
 
 /** Display-only offer on a public tier. */
 export interface PublicTicketOffer {

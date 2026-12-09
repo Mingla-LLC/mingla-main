@@ -12,9 +12,9 @@
 // (`resolveOfferingCta`); the inline row keeps its per-tier label by reusing the
 // shared sub-predicates exported here.
 
-import { withCurrencyGlyph } from "./currencyGlyph";
+import { withCurrencyGlyph } from "./currencyGlyph.ts";
 // #3645 — a price never shows a single decimal digit (one shared rule).
-import { priceDecimals } from "./priceDecimals";
+import { priceDecimals } from "./priceDecimals.ts";
 import type { PublicEventProps, PublicTicketProps } from "./types";
 
 /** A single ticket's per-tier sale-state sub-predicates (shared with the row). */

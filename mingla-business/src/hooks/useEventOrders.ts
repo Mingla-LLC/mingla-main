@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
-import { eventFreeTicketsKeys } from "./useEventFreeTickets";
+import { eventFreeTicketsKeys } from "./eventFreeTicketsKeys";
 import {
   fetchEventOrders,
   getEventGuestById,

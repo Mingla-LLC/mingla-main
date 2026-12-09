@@ -14,15 +14,9 @@ import {
   type RefundFreeOutcome,
 } from "../services/eventFreeTicketsService";
 
-export const eventFreeTicketsKeys = {
-  all: ["event-free-tickets"] as const,
-  byEvent: (eventId: string) => [...eventFreeTicketsKeys.all, "event", eventId] as const,
-  offerUsage: (eventId: string) => [...eventFreeTicketsKeys.all, "offer-usage", eventId] as const,
-  guestCapacity: (eventId: string) =>
-    [...eventFreeTicketsKeys.all, "guest-capacity", eventId] as const,
-  refundPreview: (orderId: string, linesKey: string) =>
-    [...eventFreeTicketsKeys.all, "refund-preview", orderId, linesKey] as const,
-};
+import { eventFreeTicketsKeys } from "./eventFreeTicketsKeys";
+
+export { eventFreeTicketsKeys };
 
 /** #4830 — free tickets per order (and outside capacity), from the server. */
 export function useEventFreeTickets(
