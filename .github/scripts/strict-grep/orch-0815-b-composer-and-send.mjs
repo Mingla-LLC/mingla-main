@@ -23,7 +23,8 @@
  *   8. marketing-send/index.ts contains `FOR UPDATE SKIP LOCKED` literal
  *      (proves the atomic-claim pattern is honoured).
  *   9. marketing-track-click/index.ts appends `utm_source` + `mingla`.
- *  10. marketing-unsubscribe/index.ts calls `verifyUnsubscribeToken`
+ *  10. marketing-unsubscribe verifies the token (`verifyUnsubscribeToken`) before it writes
+ *      marketing_unsubscribes. Since #4809 that write lives in emailOptOut.ts (index.ts only routes).
  *      BEFORE any DB write.
  *  11. New pg_cron migration uses `DO $$` probes for extensions / cron job.
  *  12. ChannelTabs.tsx defines both tab spec literals adjacent
@@ -43,7 +44,8 @@ const REPO_ROOT = join(__dirname, "..", "..", "..");
 
 const MARKETING_SEND = join(REPO_ROOT, "supabase/functions/marketing-send/index.ts");
 const MARKETING_TRACK = join(REPO_ROOT, "supabase/functions/marketing-track-click/index.ts");
-const MARKETING_UNSUB = join(REPO_ROOT, "supabase/functions/marketing-unsubscribe/index.ts");
+// #4809: the opt-out write moved from index.ts (now a router) to emailOptOut.ts.
+const MARKETING_UNSUB = join(REPO_ROOT, "supabase/functions/marketing-unsubscribe/emailOptOut.ts");
 const CHANNEL_TABS = join(REPO_ROOT, "mingla-business/src/components/marketing/ChannelTabs.tsx");
 const COMPOSE = join(REPO_ROOT, "mingla-business/app/(tabs)/marketing/campaigns/compose.tsx");
 const CRON_MIGRATION = join(REPO_ROOT, "supabase/migrations/20260603000000_orch_0815_b_marketing_send_cron.sql");
@@ -86,6 +88,7 @@ const MARKETING_EDGE = [
   "supabase/functions/marketing-send/index.ts",
   "supabase/functions/marketing-track-click/index.ts",
   "supabase/functions/marketing-unsubscribe/index.ts",
+  "supabase/functions/marketing-unsubscribe/emailOptOut.ts",
   "supabase/functions/_shared/marketingAudience.ts",
   "supabase/functions/_shared/marketingTokens.ts",
   "supabase/functions/_shared/marketingEmailRender.ts",
