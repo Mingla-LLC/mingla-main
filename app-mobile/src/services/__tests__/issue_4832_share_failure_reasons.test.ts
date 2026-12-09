@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 /**
  * #4832 B1–B3 — a share that can never succeed says so, and a slow one stops waiting.
  *

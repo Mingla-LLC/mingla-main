@@ -40,7 +40,7 @@ export function shareDateTimePreferences(userPreferences: { timeOfDay?: string; 
  * #4832 C1 — THE card → share request mapping. The tap (below) and the deck
  * pre-warm both call it, so their single-flight / cache keys cannot drift.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy card shapes from every Explorer surface
+// Legacy card shapes from every Explorer surface arrive untyped (as `experienceData: any` did).
 export function contentShareRequestForCard(experienceData: any, planningPreference: ShareMessageContext['planningPreference']): ContentShareCardRequest {
   const curated = curatedCompositionIdentity(experienceData);
   const explicitKind = experienceData.entityType;

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 /**
  * #4832 C1–C3 — a deck card's share link is pre-warmed only when the card is
  * expanded, inside a strict hourly budget, and the tap reuses it.

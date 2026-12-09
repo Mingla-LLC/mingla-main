@@ -122,7 +122,6 @@ module.exports = {
     "**/__tests__/issue_4832_share_failure_reasons.test.ts",
     "**/__tests__/issue_4832_share_prewarm.test.ts",
     "**/__tests__/issue_4832_share_sheet_compact.test.tsx",
-    "**/__tests__/issue_4832_business_share_mirror.test.ts",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.
