@@ -513,7 +513,8 @@ BEGIN
     ) VALUES (
       v_brand,v_kind,
       NULLIF(upper(regexp_replace(btrim(COALESCE(p_payload->>'code','')),'[\s-]','','g')),''),
-      p_payload->>'name',p_payload->>'valueType',
+      p_payload->>'name',
+      CASE WHEN v_kind='buy_x_get_y' THEN COALESCE(p_payload->>'valueType','free_units') ELSE p_payload->>'valueType' END,
       NULLIF(p_payload->>'valueBps','')::integer,
       NULLIF(p_payload->>'valueMinor','')::integer,
       CASE WHEN v_kind='buy_x_get_y' OR p_payload->>'valueType'='percent' THEN NULL ELSE v_brand_currency END,
