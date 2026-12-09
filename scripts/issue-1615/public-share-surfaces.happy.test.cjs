@@ -383,6 +383,31 @@ test("H27 marketing proxy forwards only its secret and preserves allowlisted res
   if (previous === undefined) delete process.env.SHARED_CARD_PROXY_SECRET; else process.env.SHARED_CARD_PROXY_SECRET = previous;
 });
 
+test("H27b #4814 content-page proxy passes the visitor's user agent; other surfaces do not", async () => {
+  const { proxySharedCard } = await import(path.join(ROOT, "mingla-marketing/lib/shared-card-proxy.ts"));
+  const previous = process.env.SHARED_CARD_PROXY_SECRET;
+  process.env.SHARED_CARD_PROXY_SECRET = "proxy-secret";
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    const html = String(url).includes("content-share?");
+    return new Response(html ? "<html></html>" : "{}", { status: 200, headers: { "content-type": html ? "text/html; charset=utf-8" : "application/json" } });
+  };
+  const ua = "Mozilla/5.0 (Linux; Android 13; SM-A725F) Instagram 300.0";
+  const request = () => new Request("https://usemingla.com/s/TAUHAp82miAcJGfx", {
+    headers: { "x-mingla-internal-share-route": "proxy-secret", "user-agent": ua },
+  });
+  const code = "TAUHAp82miAcJGfx";
+  assert.equal((await proxySharedCard(request(), code, "content-page", fetchImpl)).status, 200);
+  assert.deepEqual(calls[0].init.headers, { "x-mingla-shared-card-proxy": "proxy-secret", "user-agent": ua });
+  assert.equal((await proxySharedCard(request(), code, "content-data", fetchImpl)).status, 200);
+  assert.deepEqual(calls[1].init.headers, { "x-mingla-shared-card-proxy": "proxy-secret" });
+  const long = new Request("https://usemingla.com/s/x", { headers: { "x-mingla-internal-share-route": "proxy-secret", "user-agent": "A".repeat(2000) } });
+  await proxySharedCard(long, code, "content-page", fetchImpl);
+  assert.equal(calls[2].init.headers["user-agent"].length, 512);
+  if (previous === undefined) delete process.env.SHARED_CARD_PROXY_SECRET; else process.env.SHARED_CARD_PROXY_SECRET = previous;
+});
+
 test("H28 marketing proxy fails closed before fetch and rejects bad upstream types/statuses", async () => {
   const { proxySharedCard } = await import(path.join(ROOT, "mingla-marketing/lib/shared-card-proxy.ts"));
   const shareId = "b".repeat(36);
