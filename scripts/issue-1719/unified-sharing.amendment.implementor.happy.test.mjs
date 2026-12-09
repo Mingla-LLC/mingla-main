@@ -137,7 +137,7 @@ test('A-H6 public endpoint status/cache semantics never turn renderer faults int
 });
 
 test('A-H7 Consumer and Business gate only native Share while Copy/internal work remain independent', () => {
-  for (const source of [consumer, business]) {
+  for (const source of [business]) {
     assert.match(source, /checkContentShareReadiness/);
     assert.match(source, /Preparing preview…/);
     assert.match(source, /Checking preview…/);
@@ -147,7 +147,15 @@ test('A-H7 Consumer and Business gate only native Share while Copy/internal work
     assert.match(source, /This share is no longer available\./);
     assert.match(source, /readinessRow:\{minHeight:44/);
   }
-  assert.match(consumer, /prepared\.media === null \|\| readiness === 'ready'/);
+  // [TEST-MOD-APPROVED #4832] Consumer Share is usable the moment the link
+  // exists; readiness runs in the background. A tap while it is in flight waits
+  // at most 1.5 s on the SAME check, and a terminal preview still never shares.
+  assert.match(consumer, /checkContentShareReadiness/);
+  assert.match(consumer, /const shareReady = Boolean\(prepared\);/);
+  assert.match(consumer, /const SHARE_TAP_READINESS_WAIT_MS = 1500;/);
+  assert.match(consumer, /if \(state === 'terminal'\) \{/);
+  assert.match(consumer, /This share is no longer available\./);
+  assert.match(consumer, /The preview may take a moment to appear\./);
   // [TEST-MOD-APPROVED #3988] A canonical fallback has no generated preview
   // to await. It is immediately share-ready after a retryable preparation
   // failure, while prepared media keeps the original readiness gate.

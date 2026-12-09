@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import type { ShareEntityKind } from '@mingla/sharing';
 import { useUnifiedShare } from './share/UnifiedShareProvider';
 import { curatedCompositionIdentity } from '../services/contentShareIdentity';
-import type { ContentShareIdentity } from '../services/contentShareAdapter';
+import type { ContentShareIdentity, ShareMessageContext } from '../services/contentShareAdapter';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -11,6 +11,67 @@ interface ShareModalProps {
   dateTimePreferences: any;
   userPreferences?: any;
   accountPreferences?: any;
+}
+
+export type ContentShareCardRequest = {
+  kind: ShareEntityKind;
+  identity: ContentShareIdentity;
+  messageContext: ShareMessageContext;
+};
+
+/**
+ * #4832 C1 — the planning preference the deck's Share tap sends, from the
+ * person's preferences. Mirrors `handleShareCard` in `AppHandlers.tsx` so a
+ * pre-warm builds the same request key as the tap.
+ */
+export function shareDateTimePreferences(userPreferences: { timeOfDay?: string; dayOfWeek?: string; planningTimeframe?: string } | null | undefined): {
+  timeOfDay: string; dayOfWeek: string; planningTimeframe: string;
+} {
+  return userPreferences
+    ? {
+        timeOfDay: userPreferences.timeOfDay || 'Afternoon',
+        dayOfWeek: userPreferences.dayOfWeek || 'Weekend',
+        planningTimeframe: userPreferences.planningTimeframe || 'This month',
+      }
+    : { timeOfDay: 'Afternoon', dayOfWeek: 'Weekend', planningTimeframe: 'This month' };
+}
+
+/**
+ * #4832 C1 — THE card → share request mapping. The tap (below) and the deck
+ * pre-warm both call it, so their single-flight / cache keys cannot drift.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy card shapes from every Explorer surface
+export function contentShareRequestForCard(experienceData: any, planningPreference: ShareMessageContext['planningPreference']): ContentShareCardRequest {
+  const curated = curatedCompositionIdentity(experienceData);
+  const explicitKind = experienceData.entityType;
+  const kind: ShareEntityKind =
+    explicitKind === 'brand' || explicitKind === 'event' || explicitKind === 'rsvp_event' ||
+    explicitKind === 'trip' || explicitKind === 'experience' || explicitKind === 'venue'
+      ? explicitKind
+      : curated !== null || experienceData.cardType === 'curated' || Array.isArray(experienceData.stops)
+        ? 'curated'
+        : 'place';
+  const identity: ContentShareIdentity = kind === 'curated'
+    ? (experienceData.sourceRecordId
+        ? { sourceScope: experienceData.sourceScope ?? experienceData.source, sourceRecordId: experienceData.sourceRecordId }
+        : (curated ?? { stopPlaceIds: [] }))
+    : kind === 'place'
+      ? {
+          sourceScope: experienceData.sourceScope ?? experienceData.source,
+          sourceRecordId: experienceData.sourceRecordId,
+          placePoolId: experienceData.placePoolId ?? experienceData.place_pool_id,
+          googlePlaceId: experienceData.placeId ?? experienceData.googlePlaceId ?? experienceData.google_place_id,
+          savedCardId: experienceData.savedCardId ?? experienceData.saved_card_id,
+        }
+      : kind === 'venue'
+        ? { brandSlug: experienceData.brandSlug, venueSlug: experienceData.venueSlug }
+        : kind === 'brand'
+          ? { brandSlug: experienceData.brandSlug }
+          : {
+              brandSlug: experienceData.brandSlug,
+              eventSlug: experienceData.eventSlug ?? experienceData.tripSlug ?? experienceData.experienceSlug,
+            };
+  return { kind, identity, messageContext: { planningPreference } };
 }
 
 /**
@@ -27,39 +88,11 @@ export default function ShareModal({
 
   useEffect(() => {
     if (!isOpen || !experienceData) return;
-    const curated = curatedCompositionIdentity(experienceData);
-    const explicitKind = experienceData.entityType;
-    const kind: ShareEntityKind =
-      explicitKind === 'brand' || explicitKind === 'event' || explicitKind === 'rsvp_event' ||
-      explicitKind === 'trip' || explicitKind === 'experience' || explicitKind === 'venue'
-        ? explicitKind
-        : curated !== null || experienceData.cardType === 'curated' || Array.isArray(experienceData.stops)
-          ? 'curated'
-          : 'place';
-    const identity: ContentShareIdentity = kind === 'curated'
-      ? (experienceData.sourceRecordId
-          ? { sourceScope: experienceData.sourceScope ?? experienceData.source, sourceRecordId: experienceData.sourceRecordId }
-          : (curated ?? { stopPlaceIds: [] }))
-      : kind === 'place'
-        ? {
-            sourceScope: experienceData.sourceScope ?? experienceData.source,
-            sourceRecordId: experienceData.sourceRecordId,
-            placePoolId: experienceData.placePoolId ?? experienceData.place_pool_id,
-            googlePlaceId: experienceData.placeId ?? experienceData.googlePlaceId ?? experienceData.google_place_id,
-            savedCardId: experienceData.savedCardId ?? experienceData.saved_card_id,
-          }
-        : kind === 'venue'
-          ? { brandSlug: experienceData.brandSlug, venueSlug: experienceData.venueSlug }
-          : kind === 'brand'
-            ? { brandSlug: experienceData.brandSlug }
-            : {
-                brandSlug: experienceData.brandSlug,
-                eventSlug: experienceData.eventSlug ?? experienceData.tripSlug ?? experienceData.experienceSlug,
-              };
+    const { kind, identity, messageContext } = contentShareRequestForCard(experienceData, dateTimePreferences);
     const generation = JSON.stringify([kind, identity, dateTimePreferences]);
     if (openedGeneration.current === generation) return;
     openedGeneration.current = generation;
-    openContentShare({ kind, identity, messageContext: { planningPreference: dateTimePreferences } });
+    openContentShare({ kind, identity, messageContext });
     onClose();
   }, [dateTimePreferences, experienceData, isOpen, onClose, openContentShare]);
 

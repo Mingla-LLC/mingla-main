@@ -276,7 +276,15 @@ function contrast(foreground, background) {
 }
 
 test('TA7 accessibility, theme, contrast, touch targets, and small-screen reachability are explicit', () => {
-  for (const source of [consumer,business]) {
+  // [TEST-MOD-APPROVED #4832] Consumer follows the approved compact design
+  // (preview row 64, thumb 56, rows 56, search 44, note 40, computed snaps).
+  assert.match(consumer, /useWindowDimensions\(\)/);
+  assert.match(consumer, /fontScale < 1\.4/);
+  assert.match(consumer, /previewRow:\{minHeight:64/);
+  assert.match(consumer, /closeTarget:\{width:44,height:44/);
+  assert.match(consumer, /accessibilityRole="button"/);
+  assert.doesNotMatch(consumer, /#[Ff]{3,6}[^\n]*backgroundColor:'#EB7825'/);
+  for (const source of [business]) {
     assert.match(source, /useWindowDimensions\(\)/);
     assert.match(source, /fontScale < 1\.4/);
     assert.match(source, /summary:\{minHeight:92/);
@@ -288,15 +296,16 @@ test('TA7 accessibility, theme, contrast, touch targets, and small-screen reacha
     assert.match(source, /accessibilityLabel=/);
     assert.doesNotMatch(source, /#[Ff]{3,6}[^\n]*backgroundColor:'#EB7825'/);
   }
-  assert.match(consumer, /searchWrap:\{minHeight:48/);
-  assert.match(consumer, /recipient:\{minHeight:60/);
-  assert.match(consumer, /noteCollapsed:\{minHeight:48/);
+  assert.match(consumer, /searchWrap:\{height:44/);
+  assert.match(consumer, /recipient:\{minHeight:56/);
+  assert.match(consumer, /noteCollapsed:\{height:40/);
   assert.match(consumer, /sendButton:\{height:52/);
   assert.match(consumer, /paddingBottom: Math\.max\(insets\.bottom, 12\)/);
   assert.match(consumer, /accessibilityRole="checkbox"/);
   assert.match(consumer, /accessibilityState=\{\{ checked: active, disabled: sent \|\| sending \}\}/);
   assert.match(consumer, /accessibilityLiveRegion="polite"/);
-  assert.match(consumer, /snapPoints=\{\['90%'\]\}/);
+  assert.match(consumer, /snapPoints=\{snapPoints\}/);
+  assert.doesNotMatch(consumer, /snapPoints=\{\['90%'\]\}/);
   assert.match(business, /container:\{width:'100%',maxWidth:480[^}]*paddingHorizontal:16/);
   assert.match(business, /role=\{Platform\.OS === 'web' \? 'dialog'/);
   assert.match(business, /aria-modal=\{Platform\.OS === 'web' \? true/);

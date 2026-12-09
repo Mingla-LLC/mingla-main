@@ -26,6 +26,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import sharing from "../../packages/sharing/index.js";
 
@@ -42,35 +43,23 @@ const source = read(ADAPTER);
 function extractProducer() {
   const start = source.indexOf("const SHARE_FAILURE_PREFIX = 'share_create_failed:';");
   assert.notEqual(start, -1, "SHARE_FAILURE_PREFIX is no longer where it was");
-  const tail = source.indexOf("publicDetails: data.publicDetails ?? null,", start);
-  assert.notEqual(tail, -1, "prepareContentShare's return is no longer where it was");
-  const end = source.indexOf("\n}", tail) + 2;
+  // #4832 — the producer now spans prepareContentShare (cache + referral) and
+  // prepareFromNetwork (the one create flight, with the 8 s timeout).
+  const networkStart = source.indexOf("async function prepareFromNetwork(", start);
+  assert.notEqual(networkStart, -1, "prepareFromNetwork is no longer where it was");
+  const end = source.indexOf("\n}\n", networkStart) + 2;
 
   const slice = source.slice(start, end);
-  for (const required of ["reasonForStatus", "invokeStatus", "export async function prepareContentShare"]) {
+  for (const required of ["reasonForStatus", "invokeStatus", "export async function prepareContentShare", "publicDetails: data.publicDetails ?? null,"]) {
     assert.ok(slice.includes(required), `the extraction lost ${required}`);
   }
   assert.match(slice, /if \(!error && data\?\.shortCode && data\?\.facts\)/, "the extraction lost the success branch");
-  assert.match(slice, /throw Object\.assign\(new Error\(/, "the extraction lost the failure branch");
+  assert.match(slice, /throw shareFailure\(/, "the extraction lost the failure branch");
 
-  const js = slice
-    .replace("const reasonForStatus = (status: number | null): ContentShareFailureReason =>", "const reasonForStatus = (status) =>")
-    .replace("const invokeStatus = (error: unknown): number | null => {", "const invokeStatus = (error) => {")
-    .replace("  const status = (error as { context?: { status?: unknown } } | null | undefined)?.context?.status;", "  const status = error?.context?.status;")
-    .replace(
-      "export async function prepareContentShare(kind: ShareEntityKind, identity: ContentShareIdentity, channel = 'generic', messageContext: ShareMessageContext = {}): Promise<PreparedContentShare> {",
-      "async function prepareContentShare(kind, identity, channel = 'generic', messageContext = {}) {",
-    )
-    .replace("await supabase.functions.invoke<CreatedShare>('shared-card', {", "await supabase.functions.invoke('shared-card', {")
-    .replace("return { contract: 'content_share_v1' as const, data };", "return { contract: 'content_share_v1', data };")
-    // #3872 — the buyer referral link rewrite sits between the failure mapping
-    // and the producer; its types are stripped like the rest.
-    .replace(
-      "export function applyBuyerReferralLink(\n  prepared: PreparedContentShare,\n  referralUrl: string,\n): PreparedContentShare {",
-      "function applyBuyerReferralLink(prepared, referralUrl) {",
-    )
-    .replace("const result: PreparedContentShare = {", "const result = {");
-  assert.doesNotMatch(js, /: (?:number|unknown|string|ShareEntityKind|ContentShareIdentity|PreparedContentShare)\b|<CreatedShare>|as const|^export /m, "a type annotation survived the strip");
+  // #4832 — Node's own TypeScript eraser replaces the hand-written regex strip;
+  // the bodies stay byte-identical to what ships.
+  const js = stripTypeScriptTypes(slice).replace(/^export /gm, "");
+  assert.doesNotMatch(js, /<CreatedShare>|as const|^export /m, "a type annotation survived the strip");
   return `${js}\nreturn prepareContentShare;`;
 }
 
@@ -113,7 +102,11 @@ const FAILURES = [
   ["404 unpublished or wrong kind", { data: null, error: { context: { status: 404 } } }, "not_public"],
   ["503 outage", { data: null, error: { context: { status: 503 } } }, "unavailable"],
   ["500 server error", { data: null, error: { context: { status: 500 } } }, "unknown"],
-  ["429 rate limited", { data: null, error: { context: { status: 429 } } }, "unknown"],
+  // #4832 — 400 is final and 429 is its own reason; a fetch that never got an answer is `network`.
+  ["400 invalid request", { data: null, error: { context: { status: 400 } } }, "invalid"],
+  ["410 gone", { data: null, error: { context: { status: 410 } } }, "not_public"],
+  ["429 rate limited", { data: null, error: { context: { status: 429 } } }, "rate_limited"],
+  ["fetch failed before any answer", { data: null, error: { name: "FunctionsFetchError", message: "Failed to send a request" } }, "network"],
   ["408 timeout", { data: null, error: { context: { status: 408 } } }, "unknown"],
   ["425 too early", { data: null, error: { context: { status: 425 } } }, "unknown"],
   ["transport failure, no context", { data: null, error: { message: "Failed to fetch" } }, "unknown"],

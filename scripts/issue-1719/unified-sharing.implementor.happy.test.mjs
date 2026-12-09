@@ -171,8 +171,10 @@ test('H11 restored operations reconcile exact live targets and zero-target sends
   assert.match(service, /reconcileContentShareOperation/);
   assert.match(service, /recipient\?\.targetKind === target\.targetKind && recipient\.targetId === target\.targetId/);
   assert.match(service, /if \(input\.recipients\.length === 0\) throw new Error\('no_available_recipients'\)/);
-  assert.match(provider, /if \(!prepared \|\| !recipientsReady\) return/);
-  assert.match(provider, /reconcileContentShareOperation\(operation, recipients\)/);
+  // [TEST-MOD-APPROVED #4832] C7: the operation loads once the link exists and is
+  // reconciled only when the live recipients are also present.
+  assert.match(provider, /if \(!restoredOperation \|\| !recipientsReady\) return/);
+  assert.match(provider, /reconcileContentShareOperation\(restoredOperation, recipients\)/);
   assert.match(provider, /reconciled\.targets\.filter\(\(target\) => target\.state !== 'sent'\)/);
   const send = provider.slice(provider.indexOf('const send = useCallback'), provider.indexOf('const finishSuccess'));
   assert.ok(send.indexOf('if (targets.length === 0)') < send.indexOf('sendContentShareToRecipients'));
@@ -194,9 +196,12 @@ test('H12 offline mode keeps Copy/internal independent while fail-closing unread
   assert.match(provider, /isConnected === false \|\| state\.isInternetReachable === false/);
   assert.match(provider, /You're offline\. Reconnect to send in Mingla\./);
   // #4656: Send also stays disabled while the note counter has no segmenter (noteState.unavailable).
-  assert.match(provider, /disabled=\{!prepared \|\| selected\.size === 0 \|\| sending \|\| isOffline \|\| noteState\.unavailable\}/);
-  const external = provider.slice(provider.indexOf('<Text style={styles.sectionTitle}>Share elsewhere'), provider.indexOf('{externalError ?'));
-  assert.match(provider, /readiness === 'offline'/);
+  // [TEST-MOD-APPROVED #4832] the Send rule is one named value; the action row
+  // moved above the name switch (compact design). Offline readiness is still set.
+  assert.match(provider, /const sendDisabled = !prepared \|\| selected\.size === 0 \|\| sending \|\| isOffline \|\| noteState\.unavailable;/);
+  assert.match(provider, /disabled=\{sendDisabled\}/);
+  const external = provider.slice(provider.indexOf('<View style={styles.actionRow}>'), provider.indexOf('{externalError ?'));
+  assert.match(provider, /setReadiness\('offline'\)/);
   assert.match(external, /disabled=\{!shareReady \|\| sending\}/);
   assert.match(external, /disabled=\{!prepared \|\| sending\}[\s\S]*copyLink/);
   assert.doesNotMatch(provider, /cached.*(?:shortCode|canonicalUrl)|fabricat/i);
@@ -223,7 +228,13 @@ test('H13 Business web traps focus, closes on idle Escape, returns focus, and pr
 test('H14 summaries honor status-first hierarchy and Consumer search has an icon', () => {
   const consumer = read('app-mobile/src/components/share/UnifiedShareProvider.tsx');
   const business = readBusinessShareModal();
-  for (const source of [consumer, business]) {
+  // [TEST-MOD-APPROVED #4832] Consumer's header + summary merged into one
+  // preview row: kind/status line, then a one-line title, then one fact line.
+  const preview = consumer.slice(consumer.indexOf('<View style={styles.previewRow}>'), consumer.indexOf('accessibilityLabel="Close share"'));
+  assert.ok(preview.indexOf('kindLine') < preview.indexOf('style={styles.title}'));
+  assert.ok(preview.indexOf('style={styles.title}') < preview.lastIndexOf('factsLine'));
+  assert.match(consumer, /const kindLine = prepared\s*\?\s*`\$\{shareKindLabel\(prepared\.kind\)\}\$\{statusLabel/);
+  for (const source of [business]) {
     const summary = source.slice(source.indexOf('<View style={styles.summary}>'), source.indexOf('</View>\n      {prep', source.indexOf('<View style={styles.summary}>')));
     const title = summary.indexOf('numberOfLines={2} style={styles.title}');
     assert.ok(summary.indexOf('status') < title);
@@ -264,9 +275,13 @@ test('H16 safe-area, accessibility-size, and recipient-state contracts are expli
   // [TEST-MOD-APPROVED #1719] Written reason: the second orchestrator review restored the binding
   // 92px/64×72 compact geometry and responsive `Share {title}` header, so the prior plain-Share
   // assertions were wrong at standard text sizes and must now pin both standard and accessibility modes.
-  assert.match(consumer, /const shareHeading = prepared && fontScale < 1\.4 \? `Share \$\{prepared\.title\}` : 'Share'/);
+  // [TEST-MOD-APPROVED #4832] Consumer follows the approved compact design: a
+  // 64pt preview row (56pt thumb) whose one-line title is the a11y heading.
   assert.match(business, /const shareHeading = shareTarget && fontScale < 1\.4 \? `Share \$\{shareTarget\.title\}` : 'Share'/);
-  for (const source of [consumer, business]) {
+  assert.match(consumer, /previewRow:\{minHeight:64/);
+  assert.match(consumer, /poster:\{width:56,height:56/);
+  assert.match(consumer, /posterSkeleton:\{width:56,height:56/);
+  for (const source of [business]) {
     const heading = source.match(/<Text\b[^>]*>\{shareHeading\}<\/Text>/)?.[0] ?? '';
     assert.notEqual(heading, '', 'the dynamic share heading Text is missing');
     assert.match(heading, /numberOfLines=\{1\}/);
@@ -278,7 +293,9 @@ test('H16 safe-area, accessibility-size, and recipient-state contracts are expli
     assert.match(source, /posterSkeleton:\{width:64,height:72/);
     assert.doesNotMatch(source, /summary:\{minHeight:104|poster(?:Wrap|Skeleton)?:\{width:64,height:80/);
   }
-  const consumerHeading = consumer.match(/<Text\b[^>]*>\{shareHeading\}<\/Text>/)?.[0] ?? '';
+  const consumerHeading = consumer.match(/<Text ref=\{shareHeadingRef\}[^>]*>/)?.[0] ?? '';
+  assert.match(consumerHeading, /numberOfLines=\{1\}/);
+  assert.match(consumerHeading, /ellipsizeMode="tail"/);
   assert.match(consumer, /const shareHeadingRef = useRef<Text \| null>\(null\)/);
   assert.match(consumerHeading, /ref=\{shareHeadingRef\}/);
   assert.match(consumerHeading, /accessibilityRole="header"/);
@@ -293,7 +310,7 @@ test('H16 safe-area, accessibility-size, and recipient-state contracts are expli
       consumerNativeShow.indexOf('attempt.presented.resolve()'),
     'Consumer focus must move into the heading before presentation completes',
   );
-  assert.match(consumer, /posterFallback:\{width:64,height:72/);
+  assert.match(consumer, /posterFallback:\{width:56,height:56/);
   assert.match(business, /noCover:\{width:64,height:72/);
   assert.match(business, /useColorScheme\(\) === 'dark'/);
   assert.match(business, /createStyles\(dark\)/);
@@ -339,7 +356,11 @@ test('H17 one shared compact-fact selector gives status precedence for all eight
 test('H18 headings are truly centered, Business owns its panel theme, and visible actions expose button roles', () => {
   const consumer = read('app-mobile/src/components/share/UnifiedShareProvider.tsx');
   const business = readBusinessShareModal();
-  for (const source of [consumer, business]) {
+  // [TEST-MOD-APPROVED #4832] Consumer's centred header became the compact
+  // preview row; its close target is still 44pt with a 30pt circle.
+  assert.match(consumer, /closeTarget:\{width:44,height:44/);
+  assert.match(consumer, /closeCircle:\{width:30,height:30/);
+  for (const source of [business]) {
     assert.match(source, /header:\{minHeight:60,alignItems:'center',justifyContent:'center',paddingHorizontal:60/);
     assert.match(source, /heading:\{width:'100%'[^}]*textAlign:'center'/);
     assert.match(source, /closeTarget:\{position:'absolute',right:-?\d+,width:44,height:44/);
@@ -355,8 +376,9 @@ test('H18 headings are truly centered, Business owns its panel theme, and visibl
   assert.match(business, /<Pressable accessibilityRole="button" accessibilityLabel=\{copied/);
   assert.match(business, /Platform\.OS === 'web' \? <Pressable accessibilityRole="button" accessibilityLabel=\{showQr/);
   assert.match(business, /<Pressable accessibilityRole="button" onPress=\{prepare\}>/);
-  assert.match(consumer, /<Pressable accessibilityRole="button" onPress=\{\(\) => loadRecipients/);
-  assert.match(consumer, /<Pressable accessibilityRole="button" onPress=\{\(\) => setSearch\(''\)\}>/);
+  // [TEST-MOD-APPROVED #4832] Retry list / Clear search are one-line pill buttons with hit slop.
+  assert.match(consumer, /<Pressable accessibilityRole="button" hitSlop=\{4\} onPress=\{\(\) => loadRecipients/);
+  assert.match(consumer, /<Pressable accessibilityRole="button" hitSlop=\{4\} onPress=\{\(\) => setSearch\(''\)\} style=\{styles\.pill\}>/);
 });
 
 // [TEST-MOD-APPROVED #1719] Written reason: independent tester P0-1 proved that the prior static

@@ -140,6 +140,8 @@ import { openExpandedCardContentShare } from "../services/contentShareController
 // the ONE canonical mapper. The deck no longer hand-writes the object.
 import { recommendationToExpandedCardData } from "./utils/recommendationToExpandedCardData";
 import { ExpandedCardData } from "../types/expandedCardTypes";
+import { contentShareRequestForCard, shareDateTimePreferences } from "./ShareModal";
+import { prewarmContentShare } from "../services/contentSharePrewarm";
 import { CuratedExperienceSwipeCard } from "./CuratedExperienceSwipeCard";
 import type { CuratedExperienceCard } from "../types/curatedExperience";
 // ORCH-1065 BUG-3: leaf hero-image constants now live in their own module so
@@ -2625,6 +2627,25 @@ export default function SwipeableCards({
 
     setSelectedCardForExpansion(expandedCardData);
   };
+
+  // #4832 C2 — the ONE pre-warm trigger (Seth, 9 Dec 2026): a deck card was
+  // expanded. Its share link is prepared quietly so Share is ready at once. The
+  // request is built by the same mapping as the Share tap, so the keys match.
+  const lastPrewarmedShareRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isExpandedModalVisible || !selectedCardForExpansion || expandedBrandExperience) {
+      lastPrewarmedShareRef.current = null;
+      return;
+    }
+    const request = contentShareRequestForCard(selectedCardForExpansion, shareDateTimePreferences(userPreferences));
+    const requestKey = JSON.stringify([request.kind, request.identity, request.messageContext]);
+    // One pre-warm per expansion, however often the preferences object re-renders.
+    if (lastPrewarmedShareRef.current === requestKey) return;
+    lastPrewarmedShareRef.current = requestKey;
+    void prewarmContentShare(request.kind, request.identity, request.messageContext).then((outcome) => {
+      if (__DEV__) console.info("[content-share] prewarm", { outcome });
+    });
+  }, [expandedBrandExperience, isExpandedModalVisible, selectedCardForExpansion, userPreferences]);
 
   const handleCloseExpandedModal = () => {
     setIsExpandedModalVisible(false);

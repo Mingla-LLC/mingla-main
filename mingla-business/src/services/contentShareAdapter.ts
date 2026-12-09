@@ -79,7 +79,10 @@ export function isAllowedBusinessShareIntent(value:string):boolean{
  * impossible, and that is precisely how one screenshot got attributed to the
  * wrong cause during the investigation.
  */
-export type BusinessShareFailureReason = 'not_public' | 'unauthorized' | 'unavailable' | 'unknown';
+export type BusinessShareFailureReason =
+  | 'invalid' | 'not_public' | 'unauthorized' | 'rate_limited'
+  | 'unavailable' | 'timeout' | 'network' | 'unknown';
+type ShareFailureReason = BusinessShareFailureReason;
 
 // The human-readable half of a preparation failure. The MACHINE-readable half
 // is the `reason` property attached beside it — a message is for a log, and a
@@ -88,11 +91,23 @@ export type BusinessShareFailureReason = 'not_public' | 'unauthorized' | 'unavai
 const SHARE_FAILURE_PREFIX = 'share_create_failed:';
 
 /** Maps a transport status onto the reason the sheet renders. */
-const reasonForStatus = (status: number | null): BusinessShareFailureReason =>
-  status === 401 || status === 403 ? 'unauthorized'
-    : status === 404 ? 'not_public'
+// #4832 — byte-mirrored in `app-mobile/src/services/contentShareAdapter.ts`.
+// A 400 is deterministic (the same request fails the same way), so it is final;
+// 429 is its own reason; only a dropped connection, a timeout, a 503 or an
+// unexplained failure is worth a Retry.
+const reasonForStatus = (status: number | null): ShareFailureReason =>
+  status === 400 ? 'invalid'
+    : status === 401 || status === 403 ? 'unauthorized'
+    : status === 404 || status === 410 ? 'not_public'
+    : status === 429 ? 'rate_limited'
     : status === 503 ? 'unavailable'
     : 'unknown';
+
+/** #4832 — a request that never got an HTTP answer (offline, DNS, reset). */
+const isNetworkFailure = (error: unknown): boolean => {
+  const name = (error as { name?: unknown } | null | undefined)?.name;
+  return name === 'FunctionsFetchError' || name === 'TypeError' || name === 'AbortError';
+};
 
 /**
  * supabase-js wraps a non-2xx edge response in a FunctionsHttpError whose
@@ -110,8 +125,9 @@ const invokeStatus = (error: unknown): number | null => {
  * do it — an error handler that has to load a module in order to describe a
  * failure is one module-load away from having no message at all.
  */
-const shareCreateFailure = (status: number | null): Error => {
-  const reason = reasonForStatus(status);
+const shareCreateFailure = (status: number | null, transportError?: unknown): Error => {
+  const reason: ShareFailureReason = status === null && transportError !== undefined && isNetworkFailure(transportError)
+    ? 'network' : reasonForStatus(status);
   return Object.assign(new Error(`${SHARE_FAILURE_PREFIX}${reason}`), { reason });
 };
 
@@ -119,14 +135,19 @@ export async function prepareBusinessContentShare(publicUrl:string,channel='gene
   const request=contentShareRequestFromPublicUrl(publicUrl,overrideKind);if(!request)throw new Error('not_content_share');
   const key=JSON.stringify(request);const data=await singleFlight(key,async()=>{
     if(Platform.OS==='web'){
-      const response=await fetch('/api/create-content-share',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({contract:'content_share_v1',...request,attribution:{channel}})});
+      let response:Response;
+      try{response=await fetch('/api/create-content-share',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({contract:'content_share_v1',...request,attribution:{channel}})});}
+      catch(error){throw shareCreateFailure(null,error)}
       const body=await response.json().catch(()=>null) as CreatedShareResponse|null;
       if(!response.ok)throw shareCreateFailure(response.status);
       if(!body?.shortCode||!body?.facts||!body.message)throw shareCreateFailure(null);
       return body;
     }
-    const {data,error}=await supabase.functions.invoke<CreatedShareResponse>('shared-card',{body:{contract:'content_share_v1',...request,attribution:{channel}}});
-    if(error)throw shareCreateFailure(invokeStatus(error));
+    let invoked:{data:CreatedShareResponse|null;error:unknown};
+    try{invoked=await supabase.functions.invoke<CreatedShareResponse>('shared-card',{body:{contract:'content_share_v1',...request,attribution:{channel}}});}
+    catch(error){throw shareCreateFailure(null,error)}
+    const {data,error}=invoked;
+    if(error)throw shareCreateFailure(invokeStatus(error),error);
     if(!data?.shortCode||!data?.facts||!data.message)throw shareCreateFailure(null);
     return data
   });

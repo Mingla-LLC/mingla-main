@@ -1,15 +1,16 @@
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Clipboard, findNodeHandle, Platform, Pressable, StyleSheet, Switch, Text, View, useColorScheme, useWindowDimensions, ActivityIndicator, type LayoutChangeEvent, type ListRenderItem } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Clipboard, Easing, findNodeHandle, Platform, Pressable, StyleSheet, Switch, Text, View, useColorScheme, useWindowDimensions, ActivityIndicator, type LayoutChangeEvent, type ListRenderItem } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { Image as ExpoImage } from 'expo-image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { checkContentShareReadinessDetailed, normalizeContentShareNote, selectCompactPreviewFacts, shareKindLabel, statusLabel } from '@mingla/sharing';
+import { checkContentShareReadinessDetailed, normalizeContentShareNote, selectCompactPreviewFacts, shareKindLabel, statusLabel, type ShareEntityKind } from '@mingla/sharing';
 import { BaseBottomSheet, BottomSheetTextInput } from '../ui/BaseBottomSheet';
 import { Icon } from '../ui/Icon';
 import { colors } from '../../constants/colors';
 import {
-  adoptContentShareVersion, prepareContentShare, sharePreparedContent,
+  adoptContentShareVersion, applyBuyerReferralLink, contentSharePrepareState, lateBuyerReferralFor,
+  peekPreparedContentShare, prepareContentShare, sharePreparedContent,
   type ContentShareFailureReason, type PreparedContentShare,
   trackContentShareEvent,
 } from '../../services/contentShareAdapter';
@@ -22,7 +23,7 @@ import { HapticFeedback } from '../../utils/hapticFeedback';
 import { contentShareRecipientKeys } from '../../hooks/queryKeys';
 import { useAppStore } from '../../store/appStore';
 import {
-  SHARE_RECIPIENT_FIXED_ROW_MAX_FONT_SCALE, SHARE_RECIPIENT_PLACEHOLDER_WIDTHS,
+  SHARE_RECIPIENT_FIXED_ROW_MAX_FONT_SCALE, SHARE_RECIPIENT_PLACEHOLDER_WIDTHS, SHARE_RECIPIENT_ROW_HEIGHT,
   filterShareRecipients, indexShareRecipients, normalizeShareSearch,
   shareRecipientItemLayout, shareRecipientKeyExtractor, shareRecipientListPhase,
   type ShareRecipientRow,
@@ -32,30 +33,103 @@ import {
   markShareRecipientsRendered, markShareSheetFirstFrame, markShareSheetSettled,
 } from './shareSheetPerf';
 
-/**
- * #2589 — one string per cause. Byte-mirrored in
- * `mingla-business/src/components/ui/ShareModalContent.tsx`; the generic string
- * survives only for a genuinely unknown failure, and the two causes a Retry
- * cannot fix no longer offer one.
- */
-const SHARE_FAILURE_COPY: Record<ContentShareFailureReason, string> = {
-  not_public: "This isn't public yet. Publish it, then share.",
-  unauthorized: 'Sign in to share this.',
-  unavailable: "Sharing is briefly unavailable. Try again in a moment.",
-  unknown: "Couldn't prepare this share",
-};
-/** Only these two can change on a second attempt. */
-const RETRYABLE_SHARE_FAILURES = new Set<ContentShareFailureReason>(['unavailable', 'unknown']);
+type ShareFailureReason = ContentShareFailureReason;
 
 /**
- * Reads the reason the adapter attached to the rejection. Local and pure, and
- * byte-mirrored in `mingla-business/src/components/ui/ShareModalContent.tsx`:
- * the failure path must not depend on loading another module. Anything
- * unrecognised is `unknown`, which keeps the original generic copy and Retry.
+ * #2589 / #4832 — one string per cause. The block between the markers is
+ * byte-mirrored in `mingla-business/src/components/ui/ShareModalContent.tsx`
+ * (a test compares them). A failure that cannot change on a second attempt
+ * (`invalid`, `not_public`, `unauthorized`, `rate_limited`) offers no Retry.
  */
-function shareFailureReasonOf(error: unknown): ContentShareFailureReason {
+// SHARE-FAILURE-MIRROR:start
+const SHARE_FAILURE_NOUN: Record<ShareEntityKind, string> = {
+  place: 'place', curated: 'plan', event: 'event', rsvp_event: 'event',
+  trip: 'trip', experience: 'experience', venue: 'venue', brand: 'brand',
+};
+const SHARE_FAILURE_COPY: Record<ShareFailureReason, string> = {
+  invalid: "This one can't be shared right now.",
+  not_public: "This isn't public yet. Publish it, then share.",
+  unauthorized: 'Sign in to share this.',
+  rate_limited: "You've shared a lot in a short time. Try again in a few minutes.",
+  unavailable: "Sharing is briefly unavailable. Try again in a moment.",
+  timeout: 'This is taking too long.',
+  network: "You're offline or the connection dropped.",
+  unknown: "Couldn't prepare this share",
+};
+/** The kind-aware line for a failure: "This place can't be shared right now." */
+function shareFailureCopy(reason: ShareFailureReason, kind: ShareEntityKind | null | undefined): string {
+  return reason === 'invalid' && kind ? `This ${SHARE_FAILURE_NOUN[kind]} can't be shared right now.` : SHARE_FAILURE_COPY[reason];
+}
+/** Only these can change on a second attempt. */
+const RETRYABLE_SHARE_FAILURES = new Set<ShareFailureReason>(['unavailable', 'timeout', 'network', 'unknown']);
+const SHARE_FAILURE_REASONS = Object.keys(SHARE_FAILURE_COPY) as ShareFailureReason[];
+
+/**
+ * Reads the reason the adapter attached to the rejection. Local and pure: the
+ * failure path must not depend on loading another module. Anything
+ * unrecognised is `unknown`, which keeps the generic copy and Retry.
+ */
+function shareFailureReasonOf(error: unknown): ShareFailureReason {
   const reason = (error as { reason?: unknown } | null | undefined)?.reason;
-  return reason === 'not_public' || reason === 'unauthorized' || reason === 'unavailable' ? reason : 'unknown';
+  return SHARE_FAILURE_REASONS.find((candidate) => candidate === reason) ?? 'unknown';
+}
+// SHARE-FAILURE-MIRROR:end
+
+/** #4832 C5 — how long a Share tap waits for an in-flight preview check. */
+const SHARE_TAP_READINESS_WAIT_MS = 1500;
+/** #4832 C5 — how long the "preview may take a moment" line stays up. */
+const PREVIEW_LAG_NOTICE_MS = 4000;
+/** #4832 — "Copied" stays this long (design: 1600 ms). */
+const COPIED_MS = 1600;
+export type ReadinessState = 'idle' | 'pending' | 'retrying' | 'ready' | 'waiting' | 'transient' | 'terminal' | 'offline';
+type ReadinessAtTap = 'ready' | 'pending' | 'waiting' | 'transient' | 'offline';
+
+/**
+ * #4832 C5 — what a Share tap does about the preview check. No media: ready.
+ * A settled state is used as is. A check still in flight is awaited for at
+ * most 1.5 s on the SAME request (no second one); past that the tap shares
+ * anyway ('pending'). Only 'terminal' stops the share (the caller's rule).
+ */
+export async function resolveTapReadiness(input: {
+  hasMedia: boolean; shortCode: string; readiness: ReadinessState; isOffline: boolean;
+  flight: { shortCode: string; promise: Promise<ReadinessState> } | null; waitMs?: number;
+}): Promise<ReadinessState> {
+  if (!input.hasMedia) return 'ready';
+  if (input.readiness !== 'pending' && input.readiness !== 'retrying' && input.readiness !== 'idle') return input.readiness;
+  if (!input.flight || input.flight.shortCode !== input.shortCode) return input.isOffline ? 'offline' : 'pending';
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<ReadinessState>((resolve) => { timer = setTimeout(() => resolve('pending'), input.waitMs ?? SHARE_TAP_READINESS_WAIT_MS); });
+  try { return await Promise.race([input.flight.promise, timeout]); }
+  finally { if (timer !== null) clearTimeout(timer); }
+}
+
+/**
+ * #4832 D1 — deterministic sheet heights, measured from the compact layout
+ * (design handoff): handle 24, preview row 64, action row 16+48, name row 8+44,
+ * divider 8+1+16, section heading 20, search 8+44+8, recipient rows 56.
+ * Fixed computed snaps (not gorhom dynamic sizing) because a dynamically sized
+ * sheet inside the RN-Modal wrap can mis-measure a FlatList body (ORCH-1138,
+ * #4456). Compact = the stack + 2.5 rows + the bottom inset, capped at 64%.
+ */
+const SHEET_HANDLE = 24;
+const PREVIEW_ROW = 64;
+const COMPACT_STACK = SHEET_HANDLE + PREVIEW_ROW + 64 + 52 + 25 + 20 + 60;
+const COMPACT_VISIBLE_ROWS = 2.5;
+const FINAL_FAILURE_BODY = 16 + 76 + 16;
+const SUCCESS_BODY = 150;
+const SEND_FOOTER = 12 + 52 + 12;
+
+export function shareSheetSnapPoints(input: {
+  windowHeight: number; bottomInset: number; fontScale: number; mode: 'compact' | 'final' | 'success';
+}): (string | number)[] {
+  const max = Math.round(input.windowHeight * 0.9);
+  const inset = Math.max(input.bottomInset, 12);
+  if (input.mode === 'final') return [Math.min(max, SHEET_HANDLE + PREVIEW_ROW + FINAL_FAILURE_BODY + inset)];
+  if (input.mode === 'success') return [Math.min(max, SHEET_HANDLE + PREVIEW_ROW + SUCCESS_BODY + SEND_FOOTER + inset)];
+  // Large text opens straight at the max; nothing gets cut, the list scrolls.
+  if (input.fontScale >= 1.4) return [max];
+  const compact = Math.round(Math.min(COMPACT_STACK + COMPACT_VISIBLE_ROWS * SHARE_RECIPIENT_ROW_HEIGHT + inset, input.windowHeight * 0.64));
+  return compact < max ? [compact, max] : [max];
 }
 
 export type SharePresentationFailureClass =
@@ -144,6 +218,47 @@ const RecipientPlaceholders = memo(function RecipientPlaceholders({ styles }: { 
   </View>;
 });
 
+/**
+ * #4832 motion — skeleton bars pulse opacity .55↔1 (1100 ms, alternate) until
+ * the share is ready; with Reduce Motion on they hold still at .75.
+ */
+function useSkeletonPulse(active: boolean): Animated.Value {
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!active) { opacity.setValue(1); return undefined; }
+    let loop: Animated.CompositeAnimation | null = null;
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (cancelled) return;
+      if (reduced) { opacity.setValue(0.75); return; }
+      loop = Animated.loop(Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.55, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]));
+      loop.start();
+    }).catch((error: unknown) => {
+      console.info('[content-share] reduce-motion check failed', { reason: error instanceof Error ? error.name : 'unknown' });
+      opacity.setValue(0.75);
+    });
+    return () => { cancelled = true; loop?.stop(); };
+  }, [active, opacity]);
+  return opacity;
+}
+
+/** #4832 motion — the Send footer slides up (spring 20/260) when someone is picked. */
+function useFooterEntrance(shown: boolean): { translateY: Animated.Value; opacity: Animated.Value } {
+  const translateY = useRef(new Animated.Value(shown ? 0 : 96)).current;
+  const opacity = useRef(new Animated.Value(shown ? 1 : 0)).current;
+  useEffect(() => {
+    if (!shown) { translateY.setValue(96); opacity.setValue(0); return; }
+    Animated.parallel([
+      Animated.spring(translateY, { toValue: 0, damping: 20, stiffness: 260, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: 150, useNativeDriver: true }),
+    ]).start();
+  }, [opacity, shown, translateY]);
+  return { translateY, opacity };
+}
+
 function createPresentationDeferred(): PresentationDeferred {
   let resolvePromise: (() => void) | null = null;
   let rejectPromise: ((error: Error) => void) | null = null;
@@ -173,7 +288,7 @@ function createPresentationDeferred(): PresentationDeferred {
 
 export function UnifiedShareProvider({ children }: { children: React.ReactNode }): React.ReactElement {
   const dark = useColorScheme() === 'dark';
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const userId = useAppStore((state) => state.user?.id ?? null);
@@ -215,7 +330,18 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
   // #4265: connectivity is only watched while the sheet is open (it used to be
   // useNetInfo at the app root, re-rendering this provider on every change).
   const [isOffline, setIsOffline] = useState(false);
-  const [readiness, setReadiness] = useState<'idle' | 'pending' | 'retrying' | 'ready' | 'waiting' | 'transient' | 'terminal' | 'offline'>('idle');
+  const [readiness, setReadiness] = useState<ReadinessState>('idle');
+  // #4832 C5 — the in-flight preview check a Share tap may wait on (no second request).
+  const readinessFlight = useRef<{ shortCode: string; version: number; promise: Promise<ReadinessState> } | null>(null);
+  const [shareWaiting, setShareWaiting] = useState(false);
+  const [previewLagNotice, setPreviewLagNotice] = useState(false);
+  const previewLagTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // #4832 C6 — once a link was shared or copied it never changes under the person.
+  const externalActionTaken = useRef(false);
+  // #4832 C8 — when this open was requested, for share_link_ready.duration_ms.
+  const presentationRequestedAt = useRef(0);
+  // #4832 B2 — a network failure auto-retries once when the connection returns.
+  const networkAutoRetried = useRef(false);
   const [outcome, setOutcome] = useState<
     | { kind: 'idle' }
     | { kind: 'success'; sent: number }
@@ -258,13 +384,14 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
   const loadShare = useCallback((nextInput: OpenContentShareInput, token: number): void => {
     const startedAt = Date.now();
     setPrepFailure(null);
+    const cache = contentSharePrepareState(nextInput.kind, nextInput.identity, nextInput.messageContext);
     void prepareContentShare(nextInput.kind, nextInput.identity, 'generic', nextInput.messageContext)
       .then((value) => {
-        const durationMs = Date.now() - startedAt;
+        const durationMs = Date.now() - (presentationRequestedAt.current || startedAt);
         runAfterOpen(() => {
           if (generation.current === token) {
             setPrepared(value);
-            trackContentShareEvent('share_link_ready', { kind: nextInput.kind, duration_ms: durationMs });
+            trackContentShareEvent('share_link_ready', { kind: nextInput.kind, duration_ms: durationMs, cache, source: 'tap' });
           }
         });
         console.info('[content-share] preparation', { result: 'ready', durationMs });
@@ -415,6 +542,16 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     setShowSharer(nextInput.messageContext?.showSharer === true);
     setReadiness('idle');
     setOutcome({ kind: 'idle' });
+    setShareWaiting(false); setPreviewLagNotice(false);
+    externalActionTaken.current = false;
+    networkAutoRetried.current = false;
+    readinessFlight.current = null;
+    presentationRequestedAt.current = shellStartedAt;
+    // #4832 C4 — a link already prepared (pre-warm or an earlier open) is shown
+    // in the SAME commit as the sheet; the open-settle hold is for results that
+    // arrive mid-animation, not for data ready at mount.
+    const ready = peekPreparedContentShare(nextInput.kind, nextInput.identity, nextInput.messageContext);
+    if (ready) setPrepared(ready);
     trackContentShareEvent('share_presentation_requested', {
       kind: nextInput.kind,
       producer_surface: attempt.producerSurface,
@@ -426,7 +563,8 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     console.info('[content-share] shell', { result: 'committed', durationMs: Date.now() - shellStartedAt });
     // Both requests start now (nothing is awaited); their results are applied
     // after the open animation (prepare) or through the query cache (recipients).
-    loadShare(nextInput, token);
+    if (ready) trackContentShareEvent('share_link_ready', { kind: nextInput.kind, duration_ms: 0, cache: 'hit', source: 'tap' });
+    else loadShare(nextInput, token);
     loadRecipients();
   }, [flushAfterOpen, loadRecipients, loadShare, visible]);
 
@@ -435,6 +573,7 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     mountedRef.current = false;
     generation.current += 1;
     if (settleTimer.current) clearTimeout(settleTimer.current);
+    if (previewLagTimer.current) clearTimeout(previewLagTimer.current);
     const settleForUnmount = (attempt: PresentationAttempt | null): void => {
       if (attempt === null || attempt.finalized) return;
       attempt.finalized = true;
@@ -471,8 +610,10 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     if (isOffline) { setReadiness('offline'); return; }
     const token = generation.current;
     setReadiness(retrying ? 'retrying' : 'pending');
-    void checkContentShareReadinessDetailed(prepared.shortCode, prepared.version).then((result) => {
-      if (generation.current !== token || AppState.currentState !== 'active') return;
+    // #4832 C5 — readiness runs in the background; Share no longer waits on it
+    // unless tapped while it is still in flight (then at most 1.5 s, same request).
+    const promise = checkContentShareReadinessDetailed(prepared.shortCode, prepared.version).then((result): ReadinessState => {
+      if (generation.current !== token || AppState.currentState !== 'active') return result.state;
       // #2589 — the share page re-derives on read, so it can legitimately have
       // moved past the version create handed us. That is ready, not broken, and
       // the prepared share follows the server's version rather than pinning a
@@ -488,7 +629,13 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
           : current));
       }
       setReadiness(result.state);
+      return result.state;
+    }).catch((error: unknown): ReadinessState => {
+      console.info('[content-share] readiness', { result: 'failed', reason: error instanceof Error ? error.name : 'unknown' });
+      if (generation.current === token) setReadiness('transient');
+      return 'transient';
     });
+    readinessFlight.current = { shortCode: prepared.shortCode, version: prepared.version, promise };
   }, [isOffline, prepared]);
 
   useEffect(() => { if (prepared) verifyReadiness(false); }, [prepared, verifyReadiness]);
@@ -500,20 +647,57 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     });
     return () => subscription.remove();
   }, [prepared?.media, verifyReadiness, visible]);
+  // #4832 C7 — the earlier send's operation loads as soon as the link exists,
+  // beside the recipients; it is reconciled once both are present.
+  const [restoredOperation, setRestoredOperation] = useState<NonNullable<Awaited<ReturnType<typeof loadContentShareOperation>>> | null>(null);
+  const preparedShortCode = prepared?.shortCode ?? null;
+  const preparedVersion = prepared?.version ?? null;
   useEffect(() => {
-    if (!prepared || !recipientsReady) return;
+    setRestoredOperation(null);
+    if (preparedShortCode === null || preparedVersion === null) return;
     const token = generation.current;
-    void loadContentShareOperation(prepared.shortCode, prepared.version).then((operation) => {
-      if (!operation || generation.current !== token) return;
-      void reconcileContentShareOperation(operation, recipients).then((reconciled) => {
-        if (generation.current !== token) return;
-        setNote(reconciled.senderNote ?? '');
-        setNoteExpanded(reconciled.senderNote !== null);
-        setDeliveryState(Object.fromEntries(reconciled.targets.filter((target) => target.state !== 'pending').map((target) => [target.key, target.state as 'sent' | 'failed'])));
-        setSelected(new Set(reconciled.targets.filter((target) => target.state !== 'sent').map((target) => target.key)));
-      });
+    void loadContentShareOperation(preparedShortCode, preparedVersion).then((operation) => {
+      if (operation && generation.current === token) setRestoredOperation(operation);
+    }).catch((error: unknown) => {
+      console.info('[content-share] operation restore', { result: 'failed', reason: error instanceof Error ? error.name : 'unknown' });
     });
-  }, [prepared, recipients, recipientsReady]);
+  }, [preparedShortCode, preparedVersion]);
+  useEffect(() => {
+    if (!restoredOperation || !recipientsReady) return;
+    const token = generation.current;
+    setRestoredOperation(null);
+    void reconcileContentShareOperation(restoredOperation, recipients).then((reconciled) => {
+      if (generation.current !== token) return;
+      setNote(reconciled.senderNote ?? '');
+      setNoteExpanded(reconciled.senderNote !== null);
+      setDeliveryState(Object.fromEntries(reconciled.targets.filter((target) => target.state !== 'pending').map((target) => [target.key, target.state as 'sent' | 'failed'])));
+      setSelected(new Set(reconciled.targets.filter((target) => target.state !== 'sent').map((target) => target.key)));
+    }).catch((error: unknown) => {
+      console.info('[content-share] operation reconcile', { result: 'failed', reason: error instanceof Error ? error.name : 'unknown' });
+    });
+  }, [recipients, recipientsReady, restoredOperation]);
+
+  // #4832 C6 — a buyer referral link that came back after the share was ready
+  // is applied only while nothing has been shared or copied yet.
+  useEffect(() => {
+    if (preparedShortCode === null || prepared?.kind !== 'event') return;
+    const late = lateBuyerReferralFor(preparedShortCode);
+    if (!late) return;
+    const token = generation.current;
+    void late.then((url) => {
+      if (!url || generation.current !== token || externalActionTaken.current) return;
+      setPrepared((current) => (current && current.shortCode === preparedShortCode && current.url !== url
+        ? applyBuyerReferralLink(current, url)
+        : current));
+    });
+  }, [prepared?.kind, preparedShortCode]);
+
+  // #4832 B2 — a dropped connection retries the share once when it comes back.
+  useEffect(() => {
+    if (!visible || isOffline || prepFailure !== 'network' || networkAutoRetried.current || !input) return;
+    networkAutoRetried.current = true;
+    loadShare(input, generation.current);
+  }, [input, isOffline, loadShare, prepFailure, visible]);
 
   useEffect(() => {
     posterStartedAt.current = prepared?.media?.posterUrl ? Date.now() : 0;
@@ -603,30 +787,59 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     });
   }, []);
 
+  /** #4832 C5 — wait (at most 1.5 s) for the preview check already in flight. */
+  const readinessForTap = useCallback((current: PreparedContentShare): Promise<ReadinessState> => resolveTapReadiness({
+    hasMedia: current.media !== null, shortCode: current.shortCode, readiness, flight: readinessFlight.current, isOffline,
+  }), [isOffline, readiness]);
+
   const nativeShare = useCallback(async () => {
     if (!prepared || sending) return;
-    if (actionInFlight.current || (prepared.media !== null && readiness !== 'ready')) return;
+    if (actionInFlight.current) return;
     actionInFlight.current = true;
-    setExternalError(null); setSending(true);
+    setExternalError(null); setShareWaiting(true);
+    let state: ReadinessState;
+    try { state = await readinessForTap(prepared); }
+    finally { setShareWaiting(false); }
+    // A terminal preview means the share itself is gone: do not send a dead link.
+    if (state === 'terminal') {
+      setReadiness('terminal');
+      actionInFlight.current = false;
+      return;
+    }
+    const readinessAtTap: ReadinessAtTap = state === 'ready' ? 'ready'
+      : state === 'waiting' ? 'waiting'
+      : state === 'transient' ? 'transient'
+      : state === 'offline' ? 'offline'
+      : 'pending';
+    externalActionTaken.current = true;
+    setSending(true);
     try {
       await sharePreparedContent(prepared);
-      trackContentShareEvent('share_sheet_returned', { kind: prepared.kind, result: 'returned' });
+      trackContentShareEvent('share_sheet_returned', { kind: prepared.kind, result: 'returned', readiness_at_tap: readinessAtTap });
+      if (readinessAtTap !== 'ready') {
+        // The link always works; only its preview image may lag behind.
+        if (previewLagTimer.current) clearTimeout(previewLagTimer.current);
+        setPreviewLagNotice(true);
+        previewLagTimer.current = setTimeout(() => setPreviewLagNotice(false), PREVIEW_LAG_NOTICE_MS);
+      }
     }
     catch {
       setExternalError('Couldn’t open sharing. Please try again.');
       trackContentShareEvent('share_failure', { kind: prepared.kind, failure_type: 'native_share' });
     }
     finally { actionInFlight.current = false; setSending(false); }
-  }, [prepared, readiness, sending]);
+  }, [prepared, readinessForTap, sending]);
 
   const copyLink = useCallback(async () => {
     if (!prepared) return;
     setExternalError(null);
     try {
       await Clipboard.setString(prepared.url);
+      externalActionTaken.current = true;
       setCopied(true);
+      HapticFeedback.light();
       AccessibilityInfo.announceForAccessibility('Link copied');
-      setTimeout(() => setCopied(false), 1200);
+      setTimeout(() => setCopied(false), COPIED_MS);
     } catch { setExternalError('Couldn’t copy the link. Please try again.'); }
   }, [prepared]);
 
@@ -724,84 +937,135 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     try { return { ...normalizeContentShareNote(note), unavailable: false }; } catch { return { note: null, graphemeCount: 0, unavailable: true }; }
   }, [note]);
   const failedCount = Object.values(deliveryState).filter((state) => state === 'failed').length;
-  const sendLabel = sending ? `Sending to ${selected.size}…` : failedCount > 0 ? `Retry ${selected.size}` : selected.size === 0 ? 'Select someone in Mingla' : `Send to ${selected.size} ${selected.size === 1 ? 'chat' : 'chats'}`;
-  const facts = prepared ? selectCompactPreviewFacts(prepared.facts, 2).join(' · ') : '';
-  const shareReady = Boolean(prepared && (prepared.media === null || readiness === 'ready'));
-  const readinessCopy = readiness === 'pending' ? 'Preparing preview…'
-    : readiness === 'retrying' ? 'Checking preview…'
-    : readiness === 'waiting' ? 'Preview is still preparing.'
-    : readiness === 'offline' ? 'Connect to finish preparing the preview.'
-    : readiness === 'terminal' ? 'This share is no longer available.'
-    : readiness === 'transient' ? "Couldn't prepare the preview."
-    : '';
-  const shareHeading = prepared && fontScale < 1.4 ? `Share ${prepared.title}` : 'Share';
+  const sendLabel = sending ? `Sending to ${selected.size}…` : failedCount > 0 ? `Retry ${selected.size}` : `Send to ${selected.size} ${selected.size === 1 ? 'chat' : 'chats'}`;
+  const factsLine = prepared && fontScale < 1.4 ? selectCompactPreviewFacts(prepared.facts, 1).join(' · ') : '';
+  // #4832 C5 — Share elsewhere is usable the moment the link exists.
+  const shareReady = Boolean(prepared);
+  // #4832 D4 — a failure that cannot change collapses the sheet to the preview and its notice.
+  const finalFailure = prepFailure !== null && !RETRYABLE_SHARE_FAILURES.has(prepFailure);
+  const failureKind: ShareEntityKind | null = prepared?.kind ?? input?.kind ?? null;
+  const failureCopy = prepFailure === null ? ''
+    : prepFailure === 'network' && isOffline ? "You're offline. Sharing will be ready when you reconnect."
+    : shareFailureCopy(prepFailure, failureKind);
+  const showFooter = outcome.kind === 'success' || (!finalFailure && (selected.size > 0 || outcome.kind !== 'idle'));
+  const snapPoints = useMemo(() => shareSheetSnapPoints({
+    windowHeight, bottomInset: insets.bottom, fontScale,
+    mode: outcome.kind === 'success' ? 'success' : finalFailure ? 'final' : 'compact',
+  }), [finalFailure, fontScale, insets.bottom, outcome.kind, windowHeight]);
+  const skeletonOpacity = useSkeletonPulse(visible && !prepared && prepFailure === null);
+  const footerMotion = useFooterEntrance(showFooter);
+  const contentOpacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    // #4832 motion — skeleton → content crossfade, 180 ms ease-out.
+    if (!prepared) { contentOpacity.setValue(0); return; }
+    Animated.timing(contentOpacity, { toValue: 1, duration: 180, easing: Easing.out(Easing.ease), useNativeDriver: true }).start();
+  }, [contentOpacity, prepared]);
+  const accent = dark ? 'rgba(255,255,255,0.96)' : colors.primary;
+  const shareIcon = Platform.OS === 'android' ? 'share-social-outline' : 'share-outline';
+  const showActionLabels = fontScale < 1.4;
   const fixedRows = fontScale <= SHARE_RECIPIENT_FIXED_ROW_MAX_FONT_SCALE;
-  const header = useMemo(() => <View style={styles.header}><Text ref={shareHeadingRef} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail" style={styles.heading}>{shareHeading}</Text><Pressable style={styles.closeTarget} accessibilityRole="button" accessibilityLabel="Close share" disabled={sending} onPress={outcome.kind === 'success' ? finishSuccess : close}><Text style={styles.close}>×</Text></Pressable></View>, [close, finishSuccess, outcome.kind, sending, shareHeading, styles]);
-  const footer = useMemo(() => (outcome.kind === 'success'
-    ? <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}><Pressable accessibilityRole="button" onPress={finishSuccess} style={styles.sendButton}><Text style={styles.sendText}>Done</Text></Pressable></View>
-    : <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>{prepared && isOffline ? <Text accessibilityLiveRegion="polite" style={styles.offlineCopy}>{"You're offline. Reconnect to send in Mingla."}</Text> : null}<Pressable accessibilityRole="button" disabled={!prepared || selected.size === 0 || sending || isOffline || noteState.unavailable} onPress={() => void send()} style={[styles.sendButton, (!prepared || selected.size === 0 || sending || isOffline || noteState.unavailable) && styles.disabled]}><Text style={styles.sendText}>{sendLabel}</Text></Pressable></View>
-  ), [finishSuccess, insets.bottom, isOffline, noteState.unavailable, outcome.kind, prepared, selected.size, send, sendLabel, sending, styles]);
+
+  // #4832 D3 — header + summary card merge into one preview row: thumbnail,
+  // kind line, title, one fact (or the failure line), close.
+  const header = useMemo(() => {
+    const kindLine = prepared
+      ? `${shareKindLabel(prepared.kind)}${statusLabel(prepared.facts.status) ? ` · ${statusLabel(prepared.facts.status)}` : ''}`
+      : input ? shareKindLabel(input.kind) : 'Mingla';
+    const thumb = !prepared && prepFailure === null
+      ? <Animated.View accessibilityLabel="Preparing cover" style={[styles.posterSkeleton, { opacity: skeletonOpacity }]} />
+      : prepared?.media?.posterUrl && !posterFailed
+        ? <View style={styles.posterWrap}><ExpoImage source={{ uri: prepared.media.posterUrl }} style={styles.poster} cachePolicy="memory-disk" recyclingKey={prepared.shortCode} contentFit="cover" transition={0} onLoad={() => trackContentShareEvent('share_poster_result', { kind: prepared.kind, result_class: 'ready', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) })} onError={() => { setPosterFailed(true); trackContentShareEvent('share_poster_result', { kind: prepared.kind, result_class: 'failed', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) }); }} />{prepared.media.kind === 'gif' || prepared.media.kind === 'video' ? <View style={styles.mediaTag}><Text style={styles.mediaTagText}>{prepared.media.kind === 'gif' ? 'GIF' : 'Video'}</Text></View> : null}</View>
+        : <View accessibilityLabel="No cover" style={styles.posterFallback}><Text style={styles.posterFallbackText}>{prepared ? shareKindLabel(prepared.kind).slice(0, 1) : 'M'}</Text></View>;
+    return <View style={styles.previewRow}>
+      {thumb}
+      <Animated.View style={[styles.previewCopy, prepared ? { opacity: contentOpacity } : null]}>
+        <Text numberOfLines={1} style={styles.kindLine}>{kindLine}</Text>
+        <Text ref={shareHeadingRef} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail" style={styles.title}>{prepared?.title ?? 'Preparing share…'}</Text>
+        {!prepared && prepFailure === null ? <Animated.View style={[styles.factSkeleton, { opacity: skeletonOpacity }]} /> : factsLine ? <Text numberOfLines={1} style={styles.factLine}>{factsLine}</Text> : null}
+      </Animated.View>
+      <Pressable style={styles.closeTarget} hitSlop={7} accessibilityRole="button" accessibilityLabel="Close share" disabled={sending} onPress={outcome.kind === 'success' ? finishSuccess : close}><View style={styles.closeCircle}><Icon name="close" size={16} color={dark ? 'rgba(255,255,255,0.96)' : '#111827'} /></View></Pressable>
+    </View>;
+  }, [close, contentOpacity, dark, factsLine, finishSuccess, input, outcome.kind, posterFailed, prepFailure, prepared, sending, skeletonOpacity, styles]);
+
+  const footer = useMemo(() => {
+    if (!showFooter) return null;
+    const motion = { transform: [{ translateY: footerMotion.translateY }], opacity: footerMotion.opacity };
+    if (outcome.kind === 'success') {
+      return <Animated.View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }, motion]}><Pressable accessibilityRole="button" onPress={finishSuccess} style={[styles.sendButton, { backgroundColor: accent }]}><Text numberOfLines={1} style={styles.sendText}>Done</Text></Pressable></Animated.View>;
+    }
+    const sendDisabled = !prepared || selected.size === 0 || sending || isOffline || noteState.unavailable;
+    return <Animated.View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }, motion]}>
+      {isOffline ? <Text accessibilityLiveRegion="polite" style={styles.offlineCopy}>{"You're offline. Reconnect to send in Mingla."}</Text> : !noteExpanded
+        ? <Pressable accessibilityRole="button" onPress={() => setNoteExpanded(true)} style={styles.noteCollapsed}><Text numberOfLines={1} style={styles.noteLabel}>Add a note (optional)</Text></Pressable>
+        : <View><BottomSheetTextInput editable={!sending && Object.keys(deliveryState).length === 0} value={note} onChangeText={(value) => { try { setNote(normalizeContentShareNote(value).note ?? ''); } catch { warnShareNoteSegmenterUnavailable(); setNote(value); } }} multiline maxLength={480} placeholder="Add a note for the people you chose" placeholderTextColor="#6B7280" style={styles.note} />{noteState.unavailable ? <Text accessibilityLiveRegion="polite" style={styles.noteUnavailable}>{SHARE_NOTE_UNAVAILABLE_COPY}</Text> : null}{noteState.graphemeCount >= 100 ? <Text accessibilityLiveRegion="polite" style={styles.counter}>{noteState.graphemeCount}/120</Text> : null}</View>}
+      <Pressable accessibilityRole="button" accessibilityLabel={sendLabel} disabled={sendDisabled} onPress={() => void send()} style={[styles.sendButton, { backgroundColor: accent }, sendDisabled && styles.disabled]}><Text numberOfLines={1} style={styles.sendText}>{sendLabel}</Text></Pressable>
+    </Animated.View>;
+  }, [accent, deliveryState, finishSuccess, footerMotion, insets.bottom, isOffline, note, noteExpanded, noteState.graphemeCount, noteState.unavailable, outcome.kind, prepared, selected.size, send, sendLabel, sending, showFooter, styles]);
 
   const onListHeaderLayout = useCallback((event: LayoutChangeEvent): void => {
     listHeaderHeight.current = event.nativeEvent.layout.height;
   }, []);
 
-  // Everything above the people list: preview, share buttons, search. One
-  // memoised element (ListHeaderComponent), rebuilt only when what it shows changes.
+  // Everything between the preview row and the people list: the failure notice,
+  // Share + Copy link, the name switch, and search. One memoised element.
   const listHeader = useMemo(() => {
     if (outcome.kind === 'success') {
-      return <View style={styles.successState} accessibilityLiveRegion="polite"><View style={styles.successCheck}><Text style={styles.successCheckText}>✓</Text></View><Text style={styles.successTitle}>Sent to {outcome.sent} {outcome.sent === 1 ? 'chat' : 'chats'}</Text></View>;
+      return <View style={styles.successState} accessibilityLiveRegion="polite"><View style={[styles.successCheck, { backgroundColor: accent }]}><Icon name="checkmark" size={30} color="#0C0E12" /></View><Text numberOfLines={1} style={styles.successTitle}>Sent to {outcome.sent} {outcome.sent === 1 ? 'chat' : 'chats'}</Text></View>;
     }
+    const notice = prepFailure !== null ? <View style={styles.noticeError} accessibilityLiveRegion="polite">
+      <Icon name="alert-circle-outline" size={20} color={dark ? '#FCA5A5' : '#B91C1C'} />
+      <Text style={styles.noticeErrorText}>{failureCopy}</Text>
+      {RETRYABLE_SHARE_FAILURES.has(prepFailure) && !(prepFailure === 'network' && isOffline) ? <Pressable accessibilityRole="button" hitSlop={4} onPress={() => input && loadShare(input, generation.current)} style={styles.pill}><Text numberOfLines={1} style={styles.pillText}>Retry share</Text></Pressable> : null}
+    </View> : null;
+    if (finalFailure) return <View style={styles.listHeader} onLayout={onListHeaderLayout}>{notice}</View>;
+    const actionsDisabled = !shareReady || sending;
     return <View style={styles.listHeader} onLayout={onListHeaderLayout}>
-      <View style={styles.summary}>
-        {!prepared && prepFailure === null ? <View accessibilityLabel="Preparing cover" style={styles.posterSkeleton} /> : prepared?.media?.posterUrl && !posterFailed ? <View style={styles.posterWrap}><ExpoImage source={{ uri: prepared.media.posterUrl }} style={styles.poster} cachePolicy="memory-disk" recyclingKey={prepared.shortCode} contentFit="cover" transition={0} onLoad={() => trackContentShareEvent('share_poster_result', { kind: prepared.kind, result_class: 'ready', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) })} onError={() => { setPosterFailed(true); trackContentShareEvent('share_poster_result', { kind: prepared.kind, result_class: 'failed', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) }); }} />{prepared.media.kind === 'gif' || prepared.media.kind === 'video' ? <View style={styles.mediaTag}><Text style={styles.mediaTagText}>{prepared.media.kind === 'gif' ? 'GIF' : 'Video'}</Text></View> : null}</View> : <View accessibilityLabel="No cover" style={styles.posterFallback}><Text style={styles.posterFallbackText}>{prepared ? shareKindLabel(prepared.kind).slice(0, 1) : 'M'}</Text></View>}
-        <View style={styles.summaryCopy}><Text numberOfLines={1} style={styles.summaryMeta}>{prepared ? `${shareKindLabel(prepared.kind)}${statusLabel(prepared.facts.status) ? ` · ${statusLabel(prepared.facts.status)}` : ''}` : input ? shareKindLabel(input.kind) : 'Mingla'}</Text><Text numberOfLines={2} style={styles.title}>{prepared?.title ?? 'Preparing share…'}</Text>{facts ? <Text numberOfLines={2} style={styles.subtitle}>{facts}</Text> : null}</View>
+      {notice}
+      <View style={styles.actionRow}>
+        <Pressable accessibilityRole="button" accessibilityLabel={shareWaiting ? 'Opening share' : 'Share elsewhere'} accessibilityState={{ disabled: actionsDisabled, busy: shareWaiting }} disabled={!shareReady || sending} onPress={() => void nativeShare()} style={[styles.action, actionsDisabled && styles.disabled]}>
+          {shareWaiting ? <ActivityIndicator size="small" color={dark ? 'rgba(255,255,255,0.96)' : '#111827'} /> : <Icon name={shareIcon} size={20} color={dark ? 'rgba(255,255,255,0.96)' : '#111827'} />}
+          {showActionLabels ? <Text numberOfLines={1} style={styles.actionText}>Share</Text> : null}
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={copied ? 'Link copied' : 'Copy link'} disabled={!prepared || sending} onPress={() => void copyLink()} style={[styles.action, (!prepared || sending) && styles.disabled]}>
+          <Icon name={copied ? 'checkmark' : 'link-outline'} size={20} color={dark ? 'rgba(255,255,255,0.96)' : '#111827'} />
+          {showActionLabels ? <Text numberOfLines={1} style={styles.actionText}>{copied ? 'Copied' : 'Copy link'}</Text> : null}
+        </Pressable>
       </View>
-      {prepFailure !== null ? <View style={styles.errorRow} accessibilityLiveRegion="polite"><Text style={styles.errorText}>{SHARE_FAILURE_COPY[prepFailure]}</Text>{RETRYABLE_SHARE_FAILURES.has(prepFailure) ? <Pressable accessibilityRole="button" onPress={() => input && loadShare(input, generation.current)}><Text style={styles.retry}>Retry share</Text></Pressable> : null}</View> : null}
-      <Text style={styles.sectionTitle}>Share elsewhere</Text>
-      <View style={styles.sharerControl}>
-        <View style={styles.sharerCopy}>
-          <Text style={styles.sharerTitle}>Show my name when I share</Text>
-          <Text style={styles.sharerBody}>Off by default. Turn it on only if you want your name on this public share.</Text>
-        </View>
+      <View style={styles.nameRow}>
+        <Text numberOfLines={1} style={styles.nameLabel}>Show my name when I share</Text>
         <Switch
           accessibilityLabel="Show my name on this public share"
-          accessibilityHint="Off by default"
+          accessibilityHint="Off by default. Turn it on only if you want your name on this public share."
           disabled={sending}
           onValueChange={toggleSharerVisibility}
           value={showSharer}
-          trackColor={{ false: dark ? '#374151' : '#D1D5DB', true: colors.primary }}
+          trackColor={{ false: dark ? '#374151' : '#D1D5DB', true: dark ? '#E5E7EB' : colors.primary }}
+          thumbColor={dark && showSharer ? '#0C0E12' : undefined}
         />
       </View>
-      <View style={styles.actionRow}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Share elsewhere" accessibilityHint={!shareReady && prepared?.media ? 'Preview is preparing. Copy link is available.' : undefined} accessibilityState={{ disabled: !shareReady || sending }} disabled={!shareReady || sending} onPress={() => void nativeShare()} style={[styles.action, (!shareReady || sending) && styles.disabled]}><Text style={styles.actionText}>Share</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={copied ? 'Link copied' : 'Copy link'} disabled={!prepared || sending} onPress={() => void copyLink()} style={[styles.copyAction, (!prepared || sending) && styles.disabled]}><Text style={styles.actionText}>{copied ? '✓' : '⧉'}</Text></Pressable>
-      </View>
-      {prepared?.media && readiness !== 'ready' && readiness !== 'idle' ? <View style={styles.readinessRow} accessibilityLiveRegion="polite">
-        <View style={styles.readinessStatus}>{readiness === 'pending' || readiness === 'retrying' ? <ActivityIndicator size="small" color={colors.primary} /> : <Icon name={readiness === 'terminal' ? 'alert-circle-outline' : 'time-outline'} size={18} color={readiness === 'terminal' || readiness === 'transient' ? (dark ? '#FCA5A5' : '#B91C1C') : (dark ? 'rgba(255,255,255,.72)' : '#6B7280')} />}<Text style={[styles.readinessText, (readiness === 'terminal' || readiness === 'transient') && styles.readinessError]}>{readinessCopy}</Text></View>
-        {readiness === 'waiting' || readiness === 'transient' || readiness === 'terminal' || readiness === 'offline' ? <Pressable accessibilityRole="button" accessibilityLabel={readiness === 'terminal' ? 'Prepare again' : 'Retry preview'} disabled={readiness === 'offline'} onPress={() => { if (readiness === 'terminal' && input) { setPrepared(null); loadShare(input, generation.current); } else verifyReadiness(true); }} style={styles.readinessRetry}><Text style={styles.retry}>{readiness === 'terminal' ? 'Prepare again' : 'Retry'}</Text></Pressable> : null}
+      {readiness === 'terminal' && prepared?.media ? <View style={styles.noticeError} accessibilityLiveRegion="polite">
+        <Icon name="alert-circle-outline" size={20} color={dark ? '#FCA5A5' : '#B91C1C'} />
+        <Text style={styles.noticeErrorText}>This share is no longer available.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Prepare again" hitSlop={4} onPress={() => { if (input) { setPrepared(null); loadShare(input, generation.current); } }} style={styles.pill}><Text numberOfLines={1} style={styles.pillText}>Prepare again</Text></Pressable>
       </View> : null}
+      {previewLagNotice ? <Text accessibilityLiveRegion="polite" style={styles.infoLine}>The preview may take a moment to appear.</Text> : null}
       {externalError ? <Text accessibilityLiveRegion="polite" style={styles.errorText}>{externalError}</Text> : null}
-      <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Send in Mingla</Text>{fontScale < 1.4 ? <Text style={styles.helper}>People and chats</Text> : null}</View>
+      <View style={styles.divider} />
+      <View style={styles.sectionHeading}><Text numberOfLines={1} style={styles.sectionTitle}>Send in Mingla</Text></View>
       <View style={styles.searchWrap}><View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Icon name="search-outline" size={19} color="#6B7280" /></View><BottomSheetTextInput accessibilityLabel="Search people and chats" value={search} onChangeText={setSearch} placeholder="Search people and chats" placeholderTextColor="#6B7280" style={styles.search} /></View>
-      {recipientError ? <View style={styles.errorRow}><Text style={styles.errorText}>{"Couldn't load people and chats"}</Text><Pressable accessibilityRole="button" onPress={() => loadRecipients()}><Text style={styles.retry}>Retry list</Text></Pressable></View> : null}
+      {recipientError ? <View style={styles.noticeError}><Text style={styles.noticeErrorText}>{"Couldn't load people and chats"}</Text><Pressable accessibilityRole="button" hitSlop={4} onPress={() => loadRecipients()} style={styles.pill}><Text numberOfLines={1} style={styles.pillText}>Retry list</Text></Pressable></View> : null}
       {outcome.kind === 'partial' ? <Text accessibilityLiveRegion="polite" style={styles.resultBanner}>Sent to {outcome.sent}; {"couldn't send to"} {outcome.failed}</Text> : null}
       {outcome.kind === 'failed' ? <Text accessibilityLiveRegion="polite" style={styles.errorBanner}>{"Couldn't send yet. Nothing was duplicated."}</Text> : null}
     </View>;
-  }, [copied, copyLink, dark, externalError, facts, fontScale, input, loadRecipients, loadShare, nativeShare, onListHeaderLayout, outcome, posterFailed, prepFailure, prepared, readiness, readinessCopy, recipientError, search, sending, shareReady, showSharer, styles, toggleSharerVisibility, verifyReadiness]);
+  }, [accent, copied, copyLink, dark, externalError, failureCopy, finalFailure, input, isOffline, loadRecipients, loadShare, nativeShare, onListHeaderLayout, outcome, prepFailure, prepared, previewLagNotice, readiness, recipientError, search, sending, shareIcon, shareReady, shareWaiting, showActionLabels, showSharer, styles, toggleSharerVisibility]);
 
   const listEmpty = useMemo(() => {
-    if (outcome.kind === 'success') return null;
+    if (outcome.kind === 'success' || finalFailure) return null;
     if (listPhase === 'placeholder') return <RecipientPlaceholders styles={styles} />;
     if (listPhase === 'empty') return <View style={styles.emptyWrap}><Text style={styles.emptyTitle}>No one available in Mingla yet</Text><Text style={styles.empty}>{"Chats and accepted connections appear here. Pending requests appear after they're accepted. You can still share elsewhere."}</Text></View>;
-    if (listPhase === 'no-results') return <View style={styles.noResults}><Text style={styles.empty}>No people or chats match “{search}”</Text><Pressable accessibilityRole="button" onPress={() => setSearch('')}><Text style={styles.retry}>Clear search</Text></Pressable></View>;
+    if (listPhase === 'no-results') return <View style={styles.noResults}><Text style={styles.empty}>No people or chats match “{search}”</Text><Pressable accessibilityRole="button" hitSlop={4} onPress={() => setSearch('')} style={styles.pill}><Text numberOfLines={1} style={styles.pillText}>Clear search</Text></Pressable></View>;
     return null;
-  }, [listPhase, outcome.kind, search, styles]);
-
-  const listFooter = useMemo(() => {
-    if (outcome.kind === 'success') return null;
-    return <View style={styles.listFooter}>{!noteExpanded ? <Pressable accessibilityRole="button" onPress={() => setNoteExpanded(true)} style={styles.noteCollapsed}><Text style={styles.noteLabel}>Add a note (optional)</Text></Pressable> : <View><BottomSheetTextInput editable={!sending && Object.keys(deliveryState).length === 0} value={note} onChangeText={(value) => { try { setNote(normalizeContentShareNote(value).note ?? ''); } catch { warnShareNoteSegmenterUnavailable(); setNote(value); } }} multiline maxLength={480} placeholder="Add a note for the people you chose" placeholderTextColor="#6B7280" style={styles.note} />{noteState.unavailable ? <Text accessibilityLiveRegion="polite" style={styles.noteUnavailable}>{SHARE_NOTE_UNAVAILABLE_COPY}</Text> : null}{noteState.graphemeCount >= 100 ? <Text accessibilityLiveRegion="polite" style={styles.counter}>{noteState.graphemeCount}/120</Text> : null}</View>}</View>;
-  }, [deliveryState, note, noteExpanded, noteState.graphemeCount, noteState.unavailable, outcome.kind, sending, styles]);
+  }, [finalFailure, listPhase, outcome.kind, search, styles]);
 
   const renderRecipient = useCallback<ListRenderItem<ShareRecipientRow>>(({ item }) => <RecipientRow
     recipient={item}
@@ -814,7 +1078,7 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
   />, [deliveryState, fixedRows, selected, sending, styles, toggleRecipient]);
 
   const getItemLayout = useCallback((_data: ArrayLike<ShareRecipientRow> | null | undefined, index: number) => shareRecipientItemLayout(index, listHeaderHeight.current), []);
-  const listData = outcome.kind === 'success' || listPhase !== 'list' ? EMPTY_ROWS : visibleRecipients;
+  const listData = outcome.kind === 'success' || finalFailure || listPhase !== 'list' ? EMPTY_ROWS : visibleRecipients;
 
   const scrollProps = useMemo(() => ({
     data: listData,
@@ -827,18 +1091,17 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     windowSize: 7,
     ListHeaderComponent: listHeader,
     ListEmptyComponent: listEmpty,
-    ListFooterComponent: listFooter,
     keyboardShouldPersistTaps: 'handled' as const,
     contentContainerStyle: styles.body,
     onScrollBeginDrag: beginShareSheetScroll,
     onScrollEndDrag: endShareSheetScroll,
     onMomentumScrollBegin: beginShareSheetScroll,
     onMomentumScrollEnd: endShareSheetScroll,
-  }), [fixedRows, getItemLayout, listData, listEmpty, listFooter, listHeader, renderRecipient, styles.body]);
+  }), [fixedRows, getItemLayout, listData, listEmpty, listHeader, renderRecipient, styles.body]);
 
   return <UnifiedShareContext.Provider value={value}>
     {children}
-    <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} snapPoints={['90%']} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="interactive" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer} scrollProps={scrollProps} />
+    <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} snapPoints={snapPoints} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer ?? undefined} scrollProps={scrollProps} />
   </UnifiedShareContext.Provider>;
 }
 
@@ -856,19 +1119,35 @@ function warnShareNoteSegmenterUnavailable(): void {
 const createStyles = (dark: boolean) => {
   const sheet = dark ? '#0C0E12' : '#FFFFFF';
   const surface = dark ? '#17191F' : '#F9FAFB';
-  const selected = dark ? 'rgba(235,120,37,.18)' : '#FFF3E9';
-  const border = dark ? 'rgba(255,255,255,.12)' : '#E5E7EB';
-  const primary = dark ? 'rgba(255,255,255,.96)' : '#111827';
-  const secondary = dark ? 'rgba(255,255,255,.72)' : '#6B7280';
+  // #4832 — dark theme uses white, never orange on black (Seth, 9 Dec 2026).
+  const accent = dark ? 'rgba(255,255,255,0.96)' : colors.primary;
+  const selected = dark ? 'rgba(255,255,255,0.08)' : '#FFF3E9';
+  const selectedBorder = dark ? 'rgba(255,255,255,0.40)' : colors.primary;
+  const border = dark ? 'rgba(255,255,255,0.12)' : '#E5E7EB';
+  const primary = dark ? 'rgba(255,255,255,0.96)' : '#111827';
+  const secondary = dark ? 'rgba(255,255,255,0.72)' : '#6B7280';
+  const skeleton = dark ? 'rgba(255,255,255,0.07)' : '#F3F4F6';
   const error = dark ? '#FCA5A5' : '#B91C1C';
+  const errorFill = dark ? '#351719' : '#FEF2F2';
   const success = dark ? '#86EFAC' : '#166534';
   return StyleSheet.create({
-    header:{minHeight:60,alignItems:'center',justifyContent:'center',paddingHorizontal:60,paddingVertical:8,position:'relative'},heading:{width:'100%',fontSize:18,lineHeight:28,fontWeight:'700',color:primary,textAlign:'center'},closeTarget:{position:'absolute',right:8,width:44,height:44,alignItems:'center',justifyContent:'center'},close:{fontSize:30,lineHeight:32,color:primary}, body:{paddingHorizontal:16,paddingBottom:28},listHeader:{gap:20,paddingBottom:12},listFooter:{paddingTop:20},
-    summary:{minHeight:92,borderRadius:16,backgroundColor:surface,borderWidth:1,borderColor:border,padding:10,flexDirection:'row',alignItems:'center',gap:12},posterWrap:{width:64,height:72,position:'relative'},poster:{width:64,height:72,borderRadius:12},posterSkeleton:{width:64,height:72,borderRadius:12,backgroundColor:dark?'#24272E':'#F3F4F6'},mediaTag:{position:'absolute',right:4,bottom:4,borderRadius:6,backgroundColor:'#0C0E12',paddingHorizontal:5,paddingVertical:2},mediaTagText:{fontSize:9,fontWeight:'700',color:'#fff'},posterFallback:{width:64,height:72,borderRadius:12,backgroundColor:'#0C0E12',alignItems:'center',justifyContent:'center'},posterFallbackText:{fontSize:28,fontWeight:'800',color:'#fff'},summaryCopy:{flex:1},summaryMeta:{fontSize:12,lineHeight:16,fontWeight:'700',color:secondary},title:{fontSize:17,lineHeight:22,fontWeight:'700',color:primary,marginTop:2},subtitle:{fontSize:13,lineHeight:18,fontWeight:'500',color:secondary,marginTop:3},
-    actionRow:{height:52,flexDirection:'row',gap:8},action:{flex:1,minHeight:52,borderRadius:16,backgroundColor:surface,borderWidth:1,borderColor:border,alignItems:'center',justifyContent:'center'},copyAction:{width:52,height:52,borderRadius:16,backgroundColor:surface,borderWidth:1,borderColor:border,alignItems:'center',justifyContent:'center'},actionText:{fontSize:16,fontWeight:'700',color:primary},disabled:{opacity:.45},readinessRow:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},readinessStatus:{flex:1,flexDirection:'row',alignItems:'center',gap:8},readinessText:{flex:1,fontSize:13,lineHeight:18,fontWeight:'500',color:secondary},readinessError:{color:error},readinessRetry:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},sectionHeading:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},sectionTitle:{fontSize:16,lineHeight:24,fontWeight:'600',color:primary},helper:{fontSize:12,lineHeight:16,fontWeight:'500',color:secondary},searchWrap:{minHeight:48,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:12,backgroundColor:surface,flexDirection:'row',alignItems:'center',gap:8},search:{flex:1,minHeight:46,paddingHorizontal:0,color:primary,backgroundColor:'transparent'},
-    sharerControl:{minHeight:72,flexDirection:'row',alignItems:'center',gap:12,padding:12,borderRadius:14,borderWidth:1,borderColor:border,backgroundColor:surface},sharerCopy:{flex:1,gap:3},sharerTitle:{fontSize:14,lineHeight:19,fontWeight:'700',color:primary},sharerBody:{fontSize:12,lineHeight:17,fontWeight:'500',color:secondary},
-    recipient:{minHeight:60,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:8,paddingVertical:8,borderRadius:12,borderWidth:1,borderColor:'transparent'},recipientFixed:{height:60,minHeight:60,paddingVertical:0},recipientSelected:{backgroundColor:selected,borderColor:colors.primary},placeholderRow:{height:60,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:8},placeholderAvatar:{width:44,height:44,borderRadius:22,backgroundColor:dark?'rgba(255,255,255,.07)':'#F3F4F6'},placeholderBar:{height:12,borderRadius:6,backgroundColor:dark?'rgba(255,255,255,.07)':'#F3F4F6'},avatar:{width:44,height:44,borderRadius:22},avatarFallback:{width:44,height:44,borderRadius:22,backgroundColor:dark?'#342A24':'#ece4dc',alignItems:'center',justifyContent:'center'},avatarText:{fontWeight:'700',color:dark?'#F7C49D':'#5f4939'},recipientCopy:{flex:1},recipientName:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},recipientMeta:{fontSize:12,lineHeight:16,fontWeight:'500',color:secondary,marginTop:2},check:{width:24,height:24,borderRadius:12,borderWidth:1.5,borderColor:dark?'rgba(255,255,255,.5)':'#9CA3AF',alignItems:'center',justifyContent:'center'},checkActive:{backgroundColor:colors.primary,borderColor:colors.primary},checkText:{fontSize:15,fontWeight:'800',color:'#0C0E12'},sentLabel:{fontSize:12,fontWeight:'700',color:success},
-    noteCollapsed:{minHeight:48,borderRadius:12,borderWidth:1,borderColor:border,justifyContent:'center',paddingHorizontal:14},noteLabel:{fontSize:15,color:primary},note:{minHeight:64,maxHeight:96,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:14,paddingVertical:10,color:primary,backgroundColor:surface},counter:{alignSelf:'flex-end',fontSize:12,color:secondary,marginTop:4},noteUnavailable:{fontSize:13,lineHeight:18,color:secondary,marginTop:4},
-    footer:{paddingTop:12,paddingHorizontal:16,paddingBottom:12,backgroundColor:sheet,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:border,gap:8},offlineCopy:{fontSize:13,lineHeight:18,textAlign:'center',color:secondary},sendButton:{height:52,borderRadius:16,backgroundColor:colors.primary,alignItems:'center',justifyContent:'center'},sendText:{fontSize:17,fontWeight:'800',color:'#0C0E12'},errorRow:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},errorText:{color:error},retry:{fontWeight:'700',color:dark?'#F7A15F':'#9A470A'},emptyWrap:{paddingVertical:8,gap:4},emptyTitle:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},empty:{fontSize:13,lineHeight:18,fontWeight:'500',color:secondary},noResults:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},resultBanner:{color:success,backgroundColor:dark?'#12321F':'#F0FDF4',padding:12,borderRadius:12},errorBanner:{color:error,backgroundColor:dark?'#351719':'#FEF2F2',padding:12,borderRadius:12},successState:{minHeight:260,alignItems:'center',justifyContent:'center',gap:16},successCheck:{width:64,height:64,borderRadius:32,backgroundColor:colors.primary,alignItems:'center',justifyContent:'center'},successCheckText:{fontSize:32,fontWeight:'800',color:'#0C0E12'},successTitle:{fontSize:20,lineHeight:28,fontWeight:'700',color:primary},
+    previewRow:{minHeight:64,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16},previewCopy:{flex:1},
+    kindLine:{fontSize:12,lineHeight:16,fontWeight:'600',color:secondary},title:{fontSize:16,lineHeight:21,fontWeight:'700',color:primary},factLine:{fontSize:13,lineHeight:18,fontWeight:'400',color:secondary},factSkeleton:{width:96,height:12,borderRadius:6,marginTop:5,backgroundColor:skeleton},
+    closeTarget:{width:44,height:44,marginRight:-8,alignItems:'center',justifyContent:'center'},closeCircle:{width:30,height:30,borderRadius:15,backgroundColor:surface,borderWidth:1,borderColor:border,alignItems:'center',justifyContent:'center'},
+    body:{paddingHorizontal:16,paddingBottom:16},listHeader:{paddingBottom:8},
+    posterWrap:{width:56,height:56,position:'relative'},poster:{width:56,height:56,borderRadius:12},posterSkeleton:{width:56,height:56,borderRadius:12,backgroundColor:skeleton},mediaTag:{position:'absolute',right:4,bottom:4,borderRadius:6,backgroundColor:'#0C0E12',paddingHorizontal:5,paddingVertical:2},mediaTagText:{fontSize:9,fontWeight:'700',color:'#FFFFFF'},posterFallback:{width:56,height:56,borderRadius:12,backgroundColor:'#0C0E12',alignItems:'center',justifyContent:'center'},posterFallbackText:{fontSize:24,fontWeight:'800',color:'#FFFFFF'},
+    actionRow:{marginTop:16,flexDirection:'row',gap:8},action:{flex:1,height:48,borderRadius:14,backgroundColor:surface,borderWidth:1,borderColor:border,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8},actionText:{fontSize:16,fontWeight:'600',color:primary},disabled:{opacity:.45},
+    nameRow:{minHeight:44,marginTop:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12},nameLabel:{flex:1,fontSize:15,fontWeight:'400',color:primary},
+    divider:{height:StyleSheet.hairlineWidth,backgroundColor:border,marginTop:8,marginBottom:16,marginHorizontal:-16},
+    sectionHeading:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},sectionTitle:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},
+    searchWrap:{height:44,marginVertical:8,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:12,backgroundColor:surface,flexDirection:'row',alignItems:'center',gap:8},search:{flex:1,minHeight:42,fontSize:16,paddingHorizontal:0,color:primary,backgroundColor:'transparent'},
+    noticeError:{marginTop:16,borderRadius:14,padding:12,flexDirection:'row',alignItems:'center',gap:10,backgroundColor:errorFill},noticeErrorText:{flex:1,fontSize:15,lineHeight:20,color:error},
+    pill:{height:36,paddingHorizontal:14,borderRadius:18,borderWidth:1,borderColor:border,backgroundColor:sheet,alignItems:'center',justifyContent:'center'},pillText:{fontSize:14,fontWeight:'600',color:primary},
+    infoLine:{marginTop:8,fontSize:13,lineHeight:18,color:secondary},errorText:{marginTop:8,fontSize:13,lineHeight:18,color:error},
+    recipient:{minHeight:56,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:8,paddingVertical:8,marginHorizontal:-8,borderRadius:12,borderWidth:1,borderColor:'transparent'},recipientFixed:{height:56,minHeight:56,paddingVertical:0},recipientSelected:{backgroundColor:selected,borderColor:selectedBorder},placeholderRow:{height:56,flexDirection:'row',alignItems:'center',gap:12},placeholderAvatar:{width:40,height:40,borderRadius:20,backgroundColor:skeleton},placeholderBar:{height:12,borderRadius:6,backgroundColor:skeleton},avatar:{width:40,height:40,borderRadius:20},avatarFallback:{width:40,height:40,borderRadius:20,backgroundColor:dark?'#342A24':'#ece4dc',alignItems:'center',justifyContent:'center'},avatarText:{fontSize:14,fontWeight:'700',color:dark?'#F7C49D':'#5f4939'},recipientCopy:{flex:1},recipientName:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},recipientMeta:{fontSize:12,lineHeight:16,fontWeight:'400',color:secondary},check:{width:24,height:24,borderRadius:12,borderWidth:1.5,borderColor:secondary,alignItems:'center',justifyContent:'center'},checkActive:{backgroundColor:accent,borderColor:accent},checkText:{fontSize:14,fontWeight:'800',color:'#0C0E12'},sentLabel:{fontSize:12,fontWeight:'700',color:success},
+    noteCollapsed:{height:40,borderRadius:12,borderWidth:1,borderColor:border,justifyContent:'center',paddingHorizontal:14},noteLabel:{fontSize:15,color:secondary},note:{minHeight:64,maxHeight:96,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:14,paddingVertical:10,color:primary,backgroundColor:surface},counter:{alignSelf:'flex-end',fontSize:12,color:secondary,marginTop:4},noteUnavailable:{fontSize:13,lineHeight:18,color:secondary,marginTop:4},
+    footer:{paddingTop:12,paddingHorizontal:16,backgroundColor:sheet,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:border,gap:8},offlineCopy:{fontSize:13,lineHeight:18,textAlign:'center',color:secondary},sendButton:{height:52,borderRadius:16,backgroundColor:accent,alignItems:'center',justifyContent:'center',paddingHorizontal:16},sendText:{fontSize:17,fontWeight:'700',color:'#0C0E12'},
+    emptyWrap:{paddingVertical:8,gap:4},emptyTitle:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},empty:{flex:1,fontSize:13,lineHeight:18,fontWeight:'400',color:secondary},noResults:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},resultBanner:{marginTop:8,color:success,backgroundColor:dark?'#12321F':'#F0FDF4',padding:12,borderRadius:12},errorBanner:{marginTop:8,color:error,backgroundColor:errorFill,padding:12,borderRadius:12},
+    successState:{minHeight:150,alignItems:'center',justifyContent:'center',gap:14},successCheck:{width:56,height:56,borderRadius:28,backgroundColor:accent,alignItems:'center',justifyContent:'center'},successTitle:{fontSize:20,lineHeight:26,fontWeight:'700',color:primary},
   });
 };

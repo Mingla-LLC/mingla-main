@@ -82,6 +82,13 @@ function runOpen({ resolveLoaders = true } = {}) {
       ? record("loadShare")
       : (...args) => { calls.push({ name: "loadShare", args }); throw new Error("loadShare_exploded"); },
     loadRecipients: record("loadRecipients"),
+    // [TEST-MOD-APPROVED #4832] C4: a link already in memory is applied in the
+    // same commit as the sheet; here nothing is cached, so preparation starts.
+    peekPreparedContentShare: (...args) => { calls.push({ name: "peekPreparedContentShare", args }); return null; },
+    externalActionTaken: ref(false),
+    networkAutoRetried: ref(false),
+    readinessFlight: ref(null),
+    presentationRequestedAt: ref(0),
   };
   // every remaining setter the body touches, recorded rather than stubbed away
   for (const setter of [
@@ -89,6 +96,7 @@ function runOpen({ resolveLoaders = true } = {}) {
     "setRecipientError", "setRecipientsReady", "setSelected", "setNote", "setNoteExpanded",
     "setSearch", "setCopied", "setSending", "setDeliveryState", "setPosterFailed",
     "setExternalError", "setShowSharer", "setReadiness", "setOutcome", "setOpenedAt",
+    "setShareWaiting", "setPreviewLagNotice",
   ]) scope[setter] = record(setter);
 
   const names = Object.keys(scope);

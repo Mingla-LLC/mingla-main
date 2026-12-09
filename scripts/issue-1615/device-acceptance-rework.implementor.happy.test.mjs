@@ -89,12 +89,18 @@ test('D2 a V1 failure has one honest exit and cannot call the legacy producer', 
   // legacy producer, and the legacy producer has no caller anywhere in the app.
   // That suite goes red on a deliberately injected silent fallback — verified.
   assert.match(adapter, /if \(!error && data\?\.shortCode && data\?\.facts\) return \{ contract: 'content_share_v1' as const, data \};/);
-  assert.match(adapter, /throw Object\.assign\(new Error\(`\$\{SHARE_FAILURE_PREFIX\}\$\{reason\}`\), \{ reason \}\);/);
+  // [TEST-MOD-APPROVED #4832] the typed throw moved into one `shareFailure(reason)`
+  // helper (B1 widened the reasons; B3 adds a timeout). Every failure still throws.
+  assert.match(adapter, /const shareFailure = \(reason: ShareFailureReason\): Error =>\s*Object\.assign\(new Error\(`\$\{SHARE_FAILURE_PREFIX\}\$\{reason\}`\), \{ reason \}\);/);
   // Exactly one `throw` and exactly one `return` inside the producer's flight.
-  const flight = /const prepared=await singleFlight\(key,async \(\) => \{[\s\S]*?\n  \}\);/.exec(adapter)?.[0] || '';
+  // [TEST-MOD-APPROVED #4832] the flight now names a transport throw (`network`)
+  // before the status mapping: still exactly one success return, and both
+  // throws are typed failures.
+  const flight = /const flight = singleFlight\(key, async \(\) => \{[\s\S]*?\n  \}\);/.exec(adapter)?.[0] || '';
   assert.notEqual(flight, '', 'the producer flight is no longer where it was');
   assert.equal((flight.match(/\breturn\b/g) || []).length, 1, flight);
-  assert.equal((flight.match(/\bthrow\b/g) || []).length, 1, flight);
+  assert.equal((flight.match(/\bthrow\b/g) || []).length, 2, flight);
+  assert.equal((flight.match(/throw shareFailure\(/g) || []).length, 2, flight);
   assert.doesNotMatch(adapter, /createSharedCard|legacy_shared_card|isLegacyRollbackEligible|usemingla\.com\/p\//);
   assert.match(modal, /setPrepFailure\(reason\)/);
   assert.match(modal, /Couldn't prepare this share[\s\S]*Retry share/);

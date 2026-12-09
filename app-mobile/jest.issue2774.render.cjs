@@ -116,6 +116,13 @@ module.exports = {
     "**/__tests__/issue_4814_expanded_card_from_row.test.tsx",
     // issue #4814 rework — sign-out clears the pending shared card.
     "**/__tests__/issue_4814_logout_clears_shared_card.test.ts",
+    // issue #4832 — share failures say whether they can change, a slow share
+    // stops at 8 s, a deck card is pre-warmed only when expanded, and Share is
+    // usable the moment the link exists.
+    "**/__tests__/issue_4832_share_failure_reasons.test.ts",
+    "**/__tests__/issue_4832_share_prewarm.test.ts",
+    "**/__tests__/issue_4832_share_sheet_compact.test.tsx",
+    "**/__tests__/issue_4832_business_share_mirror.test.ts",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

@@ -122,9 +122,10 @@ Deno.test("typing filters on the precomputed text and never re-reads the raw nam
 });
 
 Deno.test("fixed 60pt rows, offsets below the measured header", () => {
-  assertEquals(SHARE_RECIPIENT_ROW_HEIGHT, 60, "design: 60pt rows");
-  assertEquals(shareRecipientItemLayout(0, 420), { length: 60, offset: 420, index: 0 }, "first row sits under the header");
-  assertEquals(shareRecipientItemLayout(3, 420), { length: 60, offset: 600, index: 3 }, "rows stack at 60pt");
+  // #4832 compact design: rows are 56pt (was 60).
+  assertEquals(SHARE_RECIPIENT_ROW_HEIGHT, 56, "design: 56pt rows");
+  assertEquals(shareRecipientItemLayout(0, 420), { length: 56, offset: 420, index: 0 }, "first row sits under the header");
+  assertEquals(shareRecipientItemLayout(3, 420), { length: 56, offset: 588, index: 3 }, "rows stack at 56pt");
 });
 
 Deno.test("recipients are cached per user and cleared on logout / account switch", () => {
