@@ -96,7 +96,7 @@ function runOpen({ resolveLoaders = true } = {}) {
     "setRecipientError", "setRecipientsReady", "setSelected", "setNote", "setNoteExpanded",
     "setSearch", "setCopied", "setSending", "setDeliveryState", "setPosterFailed",
     "setExternalError", "setShowSharer", "setReadiness", "setOutcome", "setOpenedAt",
-    "setShareWaiting", "setPreviewLagNotice",
+    "setShareWaiting", "setPreviewLagNotice", "setSendExpanded",
   ]) scope[setter] = record(setter);
 
   const names = Object.keys(scope);

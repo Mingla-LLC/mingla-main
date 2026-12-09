@@ -92,7 +92,8 @@ export default function ShareModal({
     const generation = JSON.stringify([kind, identity, dateTimePreferences]);
     if (openedGeneration.current === generation) return;
     openedGeneration.current = generation;
-    openContentShare({ kind, identity, messageContext });
+    const title = typeof experienceData.title === 'string' && experienceData.title.trim() ? experienceData.title.trim() : undefined;
+    openContentShare({ kind, identity, messageContext, title });
     onClose();
   }, [dateTimePreferences, experienceData, isOpen, onClose, openContentShare]);
 

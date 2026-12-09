@@ -20,9 +20,27 @@ export type OpenContentShareInput = {
   identity: ContentShareIdentity;
   messageContext?: ShareMessageContext;
   producerSurface?: ContentShareProducerSurface;
+  /** #4832 — the opener's own title, shown while preparing or after a failure. Never part of the request key. */
+  title?: string;
 };
 
 let handler: ((input: OpenContentShareInput) => void) | null = null;
+
+const sheetClosedListeners = new Set<() => void>();
+
+/** #4832 — the share sheet's native window has gone; surfaces behind it may reset touch state. */
+export function subscribeContentShareSheetClosed(listener: () => void): () => void {
+  sheetClosedListeners.add(listener);
+  return () => { sheetClosedListeners.delete(listener); };
+}
+
+export function notifyContentShareSheetClosed(): void {
+  for (const listener of Array.from(sheetClosedListeners)) {
+    try { listener(); } catch (error: unknown) {
+      console.info('[content-share] sheet-closed listener failed', { reason: error instanceof Error ? error.name : 'unknown' });
+    }
+  }
+}
 
 export function registerContentShareHandler(next: ((input: OpenContentShareInput) => void) | null): void {
   handler = next;
@@ -102,5 +120,8 @@ export function openExpandedCardContentShare(
   card: ExpandedCardData,
   producerSurface: Exclude<ContentShareProducerSurface, 'direct'>,
 ): void {
-  openUnifiedContentShare({ ...expandedCardContentShareRequest(card), producerSurface });
+  openUnifiedContentShare({
+    ...expandedCardContentShareRequest(card), producerSurface,
+    title: typeof card.title === 'string' && card.title.trim() ? card.title.trim() : undefined,
+  });
 }

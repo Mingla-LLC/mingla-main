@@ -135,7 +135,7 @@ import { useAppStore } from "../store/appStore";
 import { useUserPreferences } from "../hooks/useUserPreferences";
 import { deckSwipeStateStorageKeys, noteDeckTopCardId } from "../utils/deckSnapshot";
 import ExpandedCardModal from "./ExpandedCardModal";
-import { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare } from "../services/contentShareController";
+import { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare, subscribeContentShareSheetClosed } from "../services/contentShareController";
 // #1669 [expanded-card-one-producer]: the deck's producer, which delegates to
 // the ONE canonical mapper. The deck no longer hand-writes the object.
 import { recommendationToExpandedCardData } from "./utils/recommendationToExpandedCardData";
@@ -2034,6 +2034,16 @@ export default function SwipeableCards({
   const invalidateDeckSwipe = useCallback((reason: string): void => {
     deckStageRef.current?.invalidate(reason);
   }, []);
+
+  // #4832 P3 — after the share sheet's native window closes, the first deck swipe
+  // was often ignored. The Share press began the deck pan (phase DRAGGING, not
+  // activated) and its touch-up/cancel could be swallowed by the modal window,
+  // leaving the stage non-IDLE so the next pan was rejected. Reset the stage once
+  // the sheet is gone (the same reset the deck uses when the expanded card or
+  // paywall covers it; on an IDLE stage it only re-centres the card).
+  useEffect(() => subscribeContentShareSheetClosed(() => {
+    invalidateDeckSwipe('share-sheet-closed');
+  }), [invalidateDeckSwipe]);
 
   const heroDecodeTarget = useMemo(
     () => getDeckHeroDecodeTarget(heroLayout.width, heroLayout.height, PixelRatio.get()),

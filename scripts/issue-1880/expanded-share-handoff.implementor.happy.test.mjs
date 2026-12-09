@@ -192,7 +192,7 @@ test('H6 expanded identity is canonical, non-empty and opened only through the o
   // [TEST-MOD-APPROVED #4832] the curated and place requests are built by one
   // `expandedCardContentShareRequest` (the deck pre-warm reuses it), opened once.
   assert.equal((controller.match(/openUnifiedContentShare\(\{/g) ?? []).length, 1);
-  assert.match(controller, /openUnifiedContentShare\(\{ \.\.\.expandedCardContentShareRequest\(card\), producerSurface \}\)/);
+  assert.match(controller, /openUnifiedContentShare\(\{\s*\.\.\.expandedCardContentShareRequest\(card\), producerSurface,/);
   assert.match(controller, /throw new Error\('expanded_share_identity_unavailable'\)/);
   const direct = adapter.slice(adapter.indexOf('export async function shareContent'));
   assert.match(direct, /openUnifiedContentShare\(\{ kind, identity \}\)/);

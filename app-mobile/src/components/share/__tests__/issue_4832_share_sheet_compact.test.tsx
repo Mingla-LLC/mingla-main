@@ -29,7 +29,8 @@ const mockState: {
   share: jest.Mock;
   readiness: jest.Mock;
   sheetProps: Record<string, unknown> | null;
-} = { handler: null, prepare: jest.fn(), peek: jest.fn(() => null), share: jest.fn(async () => undefined), readiness: jest.fn(), sheetProps: null };
+  recipients: Array<Record<string, unknown>>;
+} = { recipients: [], handler: null, prepare: jest.fn(), peek: jest.fn(() => null), share: jest.fn(async () => undefined), readiness: jest.fn(), sheetProps: null };
 
 jest.mock("@mingla/sharing", () => ({
   ...jest.requireActual("../../../../../packages/sharing/index.js"),
@@ -41,7 +42,7 @@ jest.mock("expo-image", () => {
   return { Image: (p: Record<string, unknown>) => R.createElement("ExpoImage", p) };
 }, { virtual: true });
 jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: [], status: "success", fetchStatus: "idle", dataUpdatedAt: Number.MAX_SAFE_INTEGER, errorUpdatedAt: 0 }),
+  useQuery: () => ({ data: mockState.recipients, status: "success", fetchStatus: "idle", dataUpdatedAt: Number.MAX_SAFE_INTEGER, errorUpdatedAt: 0 }),
   useQueryClient: () => ({ fetchQuery: async () => [], invalidateQueries: async () => undefined, setQueryData: () => undefined }),
 }), { virtual: true });
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }), { virtual: true });
@@ -52,7 +53,8 @@ jest.mock("../../ui/BaseBottomSheet", () => {
       mockState.sheetProps = p;
       if (!p.visible) return null;
       const scroll = p.scrollProps as Record<string, unknown>;
-      return R.createElement("Sheet", null, p.header as React.ReactNode, scroll.ListHeaderComponent as React.ReactNode, p.stickyFooter as React.ReactNode);
+      const rows = ((scroll.data as unknown[]) ?? []).map((item, index) => (scroll.renderItem as (mockInfo: unknown) => React.ReactNode)({ item, index }));
+      return R.createElement("Sheet", null, p.header as React.ReactNode, scroll.ListHeaderComponent as React.ReactNode, ...rows, p.stickyFooter as React.ReactNode);
     },
     BottomSheetTextInput: (p: Record<string, unknown>) => R.createElement("TextInput", p),
   };
@@ -96,6 +98,7 @@ jest.mock("../shareSheetPerf", () => ({
 const RN = require("react-native");
 jest.spyOn(RN.AppState, "addEventListener").mockReturnValue({ remove: () => undefined });
 Object.defineProperty(RN.AppState, "currentState", { configurable: true, get: () => "active" });
+jest.spyOn(RN, "useWindowDimensions").mockReturnValue({ width: 375, height: 812, scale: 3, fontScale: 1 });
 
 const { UnifiedShareProvider, resolveTapReadiness, shareSheetSnapPoints } = require("../UnifiedShareProvider");
 
@@ -110,13 +113,13 @@ const PREPARED = {
 };
 const failure = (reason: string) => Object.assign(new Error(`share_create_failed:${reason}`), { reason });
 
-async function openSheet(): Promise<Renderer> {
+async function openSheet(extra: Record<string, unknown> = {}): Promise<Renderer> {
   let renderer: Renderer | null = null;
   await TestRenderer.act(async () => {
     renderer = TestRenderer.create(React.createElement(UnifiedShareProvider, null, null));
   });
   await TestRenderer.act(async () => {
-    mockState.handler?.({ kind: "place", identity: { placePoolId: "pool-1" }, messageContext: {} });
+    mockState.handler?.({ kind: "place", identity: { placePoolId: "pool-1" }, messageContext: {}, ...extra });
   });
   // Let the open-settle fallback (450 ms) and the prepare promise land.
   await TestRenderer.act(async () => { await jest.advanceTimersByTimeAsync(500); });
@@ -133,6 +136,7 @@ describe("#4832 compact share sheet", () => {
     mockState.peek.mockReset().mockReturnValue(null);
     mockState.share.mockReset().mockResolvedValue(undefined);
     mockState.readiness.mockReset();
+    mockState.recipients = [];
   });
   afterEach(() => jest.useRealTimers());
 
@@ -201,6 +205,43 @@ describe("#4832 compact share sheet", () => {
     const [share] = byLabel(renderer as unknown as Renderer, "Share elsewhere");
     expect(share.props.disabled).toBe(false);
     expect(mockState.prepare).not.toHaveBeenCalled();
+  });
+
+  it("P1: selecting someone at the compact snap moves the sheet to full height, so the Send footer is on screen", async () => {
+    mockState.recipients = [{ key: "user:ada", targetKind: "user", targetId: "ada", displayName: "Ada Local", initials: "AL", metaLabel: "Connection", avatarUrl: null, searchText: "ada local" }];
+    mockState.prepare.mockResolvedValue(PREPARED);
+    mockState.readiness.mockReturnValue(new Promise(() => undefined));
+    const renderer = await openSheet();
+    const opened = mockState.sheetProps as Record<string, unknown>;
+    expect(opened.snapPoints).toEqual([483, 731]);
+    expect(opened.initialIndex).toBe(0);
+    expect(opened.restingKey).toBeUndefined();
+    const row = renderer.root.findAll((node) => node.props.accessibilityRole === "checkbox" && typeof node.props.onPress === "function")[0];
+    await TestRenderer.act(async () => { row.props.onPress(); });
+    await TestRenderer.act(async () => { await jest.advanceTimersByTimeAsync(20); });
+    const selected = mockState.sheetProps as Record<string, unknown>;
+    // The sheet snaps to its last detent (full height), where the sticky footer is laid out.
+    expect(selected.initialIndex).toBe((selected.snapPoints as unknown[]).length - 1);
+    expect(typeof selected.restingKey).toBe("string");
+    expect(textOf(renderer)).toContain("Send to 1 chat");
+  });
+
+  it("P3: a failed share shows the opener's title (or a neutral word), never 'Preparing share…'", async () => {
+    mockState.prepare.mockRejectedValue(failure("invalid"));
+    const titled = await openSheet({ title: "Lantern Room" });
+    expect(textOf(titled)).toContain("Lantern Room");
+    expect(textOf(titled)).not.toContain("Preparing share");
+    expect(textOf(titled)).not.toContain('"M"');
+    TestRenderer.act(() => titled.unmount());
+    mockState.prepare.mockRejectedValue(failure("timeout"));
+    const untitled = await openSheet();
+    expect(textOf(untitled)).not.toContain("Preparing share");
+    expect(textOf(untitled)).toContain("This is taking too long.");
+  });
+
+  it("P3: the sent sheet is sized to its content (no empty band under Done)", () => {
+    // preview row 64 + handle 24 + success block 128 + list clearance 34 + Done footer 12+52+34.
+    expect(shareSheetSnapPoints({ windowHeight: 812, bottomInset: 34, fontScale: 1, mode: "success" })).toEqual([24 + 64 + 128 + 34 + 64 + 34]);
   });
 
   it("sizes the sheet from the compact layout, never a fixed 90%", () => {

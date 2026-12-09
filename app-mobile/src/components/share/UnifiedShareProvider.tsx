@@ -18,7 +18,7 @@ import {
   clearContentShareOperationId, listContentShareRecipients, loadContentShareOperation, reconcileContentShareOperation,
   sendContentShareToRecipients, subscribeContentShareRecipientInvalidation, type ContentShareRecipient,
 } from '../../services/contentShareDeliveryService';
-import { registerContentShareHandler, type ContentShareProducerSurface, type OpenContentShareInput } from '../../services/contentShareController';
+import { notifyContentShareSheetClosed, registerContentShareHandler, type ContentShareProducerSurface, type OpenContentShareInput } from '../../services/contentShareController';
 import { HapticFeedback } from '../../utils/hapticFeedback';
 import { contentShareRecipientKeys } from '../../hooks/queryKeys';
 import { useAppStore } from '../../store/appStore';
@@ -116,7 +116,8 @@ const PREVIEW_ROW = 64;
 const COMPACT_STACK = SHEET_HANDLE + PREVIEW_ROW + 64 + 52 + 25 + 20 + 60;
 const COMPACT_VISIBLE_ROWS = 2.5;
 const FINAL_FAILURE_BODY = 16 + 76 + 16;
-const SUCCESS_BODY = 150;
+/** Success block 120 + list header pad 8 (the list's own bottom clearance is added per inset). */
+const SUCCESS_BODY = 128;
 const SEND_FOOTER = 12 + 52 + 12;
 
 export function shareSheetSnapPoints(input: {
@@ -125,7 +126,9 @@ export function shareSheetSnapPoints(input: {
   const max = Math.round(input.windowHeight * 0.9);
   const inset = Math.max(input.bottomInset, 12);
   if (input.mode === 'final') return [Math.min(max, SHEET_HANDLE + PREVIEW_ROW + FINAL_FAILURE_BODY + inset)];
-  if (input.mode === 'success') return [Math.min(max, SHEET_HANDLE + PREVIEW_ROW + SUCCESS_BODY + SEND_FOOTER + inset)];
+  // #4832 P3 — sized to exactly the content: preview, success block, the list's
+  // bottom clearance (max(inset, 16)) and the Done footer (its padding includes the inset).
+  if (input.mode === 'success') return [Math.min(max, SHEET_HANDLE + PREVIEW_ROW + SUCCESS_BODY + Math.max(input.bottomInset, 16) + (SEND_FOOTER - 12) + inset)];
   // Large text opens straight at the max; nothing gets cut, the list scrolls.
   if (input.fontScale >= 1.4) return [max];
   const compact = Math.round(Math.min(COMPACT_STACK + COMPACT_VISIBLE_ROWS * SHARE_RECIPIENT_ROW_HEIGHT + inset, input.windowHeight * 0.64));
@@ -342,6 +345,10 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
   const presentationRequestedAt = useRef(0);
   // #4832 B2 — a network failure auto-retries once when the connection returns.
   const networkAutoRetried = useRef(false);
+  // #4832 P1 — the first selection moves the sheet to full height so the Send
+  // footer (pinned to the bottom of the full-height host) is on screen.
+  const [sendExpanded, setSendExpanded] = useState(false);
+  const [restingKey, setRestingKey] = useState<string | undefined>(undefined);
   const [outcome, setOutcome] = useState<
     | { kind: 'idle' }
     | { kind: 'success'; sent: number }
@@ -536,7 +543,7 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     // visible=true render together. Cached recipients are part of this render.
     setNativeCycleId(attempt.correlationId);
     setInput(nextInput); setPrepared(null); setPrepFailure(null); setOpenedAt(shellStartedAt);
-    setSelected(new Set()); setNote(''); setNoteExpanded(false);
+    setSelected(new Set()); setNote(''); setNoteExpanded(false); setSendExpanded(false);
     setSearch(''); setCopied(false); setSending(false);
     setDeliveryState({}); setPosterFailed(false); setExternalError(null);
     setShowSharer(nextInput.messageContext?.showSharer === true);
@@ -743,6 +750,8 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     attempt.dismissed.resolve();
     activePresentationAttempt.current = null;
     inputRef.current = null;
+    // #4832 P3 — the deck behind resets any gesture the share tap left half-begun.
+    notifyContentShareSheetClosed();
     if (mountedRef.current) {
       setInput(null);
       setNativeCycleId(null);
@@ -948,10 +957,29 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     : prepFailure === 'network' && isOffline ? "You're offline. Sharing will be ready when you reconnect."
     : shareFailureCopy(prepFailure, failureKind);
   const showFooter = outcome.kind === 'success' || (!finalFailure && (selected.size > 0 || outcome.kind !== 'idle'));
+  const sheetMode: 'compact' | 'final' | 'success' = outcome.kind === 'success' ? 'success' : finalFailure ? 'final' : 'compact';
   const snapPoints = useMemo(() => shareSheetSnapPoints({
-    windowHeight, bottomInset: insets.bottom, fontScale,
-    mode: outcome.kind === 'success' ? 'success' : finalFailure ? 'final' : 'compact',
-  }), [finalFailure, fontScale, insets.bottom, outcome.kind, windowHeight]);
+    windowHeight, bottomInset: insets.bottom, fontScale, mode: sheetMode,
+  }), [fontScale, insets.bottom, sheetMode, windowHeight]);
+  useEffect(() => { if (selected.size > 0) setSendExpanded(true); }, [selected.size]);
+  // #4832 P1/P3 — gorhom keeps the sheet where it is when only the snap points
+  // change, so each state change that must MOVE the sheet changes BaseBottomSheet's
+  // `restingKey` (#4473), which snaps to `initialIndex`. Choice: snap to full height
+  // on the first selection (not a re-pinned footer): the sticky footer is laid out
+  // at the bottom of the full-height host, and keeping the existing sticky-footer
+  // host avoids gorhom dynamic sizing / a second footer path (ORCH-1138, #4456).
+  // The key is undefined in the opening compact state (nothing to move, and never
+  // an imperative snap during the open animation, ORCH-1064), is unique per open,
+  // and is applied one frame after the snap points it depends on.
+  const sheetMoveKey = sheetMode === 'success' ? 'success' : sheetMode === 'final' ? 'final' : sendExpanded ? 'send' : null;
+  const sheetInitialIndex = sheetMode === 'compact' && sendExpanded ? snapPoints.length - 1 : 0;
+  useEffect(() => {
+    if (sheetMoveKey === null || !visible) { setRestingKey(undefined); return undefined; }
+    const key = `${presentationRequestedAt.current}:${sheetMoveKey}`;
+    // One frame later, so gorhom has the snap points this key's snap depends on.
+    const timer = setTimeout(() => setRestingKey(key), 16);
+    return () => clearTimeout(timer);
+  }, [sheetMoveKey, visible]);
   const skeletonOpacity = useSkeletonPulse(visible && !prepared && prepFailure === null);
   const footerMotion = useFooterEntrance(showFooter);
   const contentOpacity = useRef(new Animated.Value(1)).current;
@@ -971,16 +999,19 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     const kindLine = prepared
       ? `${shareKindLabel(prepared.kind)}${statusLabel(prepared.facts.status) ? ` · ${statusLabel(prepared.facts.status)}` : ''}`
       : input ? shareKindLabel(input.kind) : 'Mingla';
+    // #4832 P3 — the opener's own title while preparing or after a failure;
+    // never "Preparing share…" once the share has failed.
+    const previewTitle = prepared?.title ?? input?.title ?? (prepFailure !== null ? 'Share' : 'Preparing share…');
     const thumb = !prepared && prepFailure === null
       ? <Animated.View accessibilityLabel="Preparing cover" style={[styles.posterSkeleton, { opacity: skeletonOpacity }]} />
       : prepared?.media?.posterUrl && !posterFailed
         ? <View style={styles.posterWrap}><ExpoImage source={{ uri: prepared.media.posterUrl }} style={styles.poster} cachePolicy="memory-disk" recyclingKey={prepared.shortCode} contentFit="cover" transition={0} onLoad={() => trackContentShareEvent('share_poster_result', { kind: prepared.kind, result_class: 'ready', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) })} onError={() => { setPosterFailed(true); trackContentShareEvent('share_poster_result', { kind: prepared.kind, result_class: 'failed', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) }); }} />{prepared.media.kind === 'gif' || prepared.media.kind === 'video' ? <View style={styles.mediaTag}><Text style={styles.mediaTagText}>{prepared.media.kind === 'gif' ? 'GIF' : 'Video'}</Text></View> : null}</View>
-        : <View accessibilityLabel="No cover" style={styles.posterFallback}><Text style={styles.posterFallbackText}>{prepared ? shareKindLabel(prepared.kind).slice(0, 1) : 'M'}</Text></View>;
+        : <View accessibilityLabel="No cover" style={styles.posterFallback}><Text style={styles.posterFallbackText}>{shareKindLabel(prepared?.kind ?? input?.kind ?? 'place').slice(0, 1)}</Text></View>;
     return <View style={styles.previewRow}>
       {thumb}
       <Animated.View style={[styles.previewCopy, prepared ? { opacity: contentOpacity } : null]}>
         <Text numberOfLines={1} style={styles.kindLine}>{kindLine}</Text>
-        <Text ref={shareHeadingRef} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail" style={styles.title}>{prepared?.title ?? 'Preparing share…'}</Text>
+        <Text ref={shareHeadingRef} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail" style={styles.title}>{previewTitle}</Text>
         {!prepared && prepFailure === null ? <Animated.View style={[styles.factSkeleton, { opacity: skeletonOpacity }]} /> : factsLine ? <Text numberOfLines={1} style={styles.factLine}>{factsLine}</Text> : null}
       </Animated.View>
       <Pressable style={styles.closeTarget} hitSlop={7} accessibilityRole="button" accessibilityLabel="Close share" disabled={sending} onPress={outcome.kind === 'success' ? finishSuccess : close}><View style={styles.closeCircle}><Icon name="close" size={16} color={dark ? 'rgba(255,255,255,0.96)' : '#111827'} /></View></Pressable>
@@ -1101,7 +1132,7 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
 
   return <UnifiedShareContext.Provider value={value}>
     {children}
-    <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} snapPoints={snapPoints} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer ?? undefined} scrollProps={scrollProps} />
+    <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} snapPoints={snapPoints} initialIndex={sheetInitialIndex} restingKey={restingKey} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer ?? undefined} scrollProps={scrollProps} />
   </UnifiedShareContext.Provider>;
 }
 
@@ -1148,6 +1179,6 @@ const createStyles = (dark: boolean) => {
     noteCollapsed:{height:40,borderRadius:12,borderWidth:1,borderColor:border,justifyContent:'center',paddingHorizontal:14},noteLabel:{fontSize:15,color:secondary},note:{minHeight:64,maxHeight:96,borderWidth:1,borderColor:border,borderRadius:12,paddingHorizontal:14,paddingVertical:10,color:primary,backgroundColor:surface},counter:{alignSelf:'flex-end',fontSize:12,color:secondary,marginTop:4},noteUnavailable:{fontSize:13,lineHeight:18,color:secondary,marginTop:4},
     footer:{paddingTop:12,paddingHorizontal:16,backgroundColor:sheet,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:border,gap:8},offlineCopy:{fontSize:13,lineHeight:18,textAlign:'center',color:secondary},sendButton:{height:52,borderRadius:16,backgroundColor:accent,alignItems:'center',justifyContent:'center',paddingHorizontal:16},sendText:{fontSize:17,fontWeight:'700',color:'#0C0E12'},
     emptyWrap:{paddingVertical:8,gap:4},emptyTitle:{fontSize:15,lineHeight:20,fontWeight:'600',color:primary},empty:{flex:1,fontSize:13,lineHeight:18,fontWeight:'400',color:secondary},noResults:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},resultBanner:{marginTop:8,color:success,backgroundColor:dark?'#12321F':'#F0FDF4',padding:12,borderRadius:12},errorBanner:{marginTop:8,color:error,backgroundColor:errorFill,padding:12,borderRadius:12},
-    successState:{minHeight:150,alignItems:'center',justifyContent:'center',gap:14},successCheck:{width:56,height:56,borderRadius:28,backgroundColor:accent,alignItems:'center',justifyContent:'center'},successTitle:{fontSize:20,lineHeight:26,fontWeight:'700',color:primary},
+    successState:{minHeight:120,alignItems:'center',justifyContent:'center',gap:14},successCheck:{width:56,height:56,borderRadius:28,backgroundColor:accent,alignItems:'center',justifyContent:'center'},successTitle:{fontSize:20,lineHeight:26,fontWeight:'700',color:primary},
   });
 };
