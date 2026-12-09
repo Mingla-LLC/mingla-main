@@ -77,6 +77,8 @@ import {
 import { EventDetailHeroStatusPill } from "../../../src/components/event/EventDetailHeroStatusPill";
 import { EventDetailKpiCard } from "../../../src/components/event/EventDetailKpiCard";
 import { EventDetailTicketTypeRow } from "../../../src/components/event/EventDetailTicketTypeRow";
+// #4557 — who can see this event, under the date; loads on demand.
+import { LazyOfferingVisibilityControl } from "../../../src/components/event/LazyOfferingVisibilityControl";
 import type { EventManageMenuProps } from "../../../src/components/event/EventManageMenu";
 import { ReconciliationCtaTile } from "../../../src/components/event/ReconciliationCtaTile";
 import {
@@ -1030,6 +1032,18 @@ export default function EventDetailScreen(): React.ReactElement {
                       .filter((part) => typeof part === "string" && part.length > 0)
                       .join(" · ")}
                   </Text>
+                  {/* #4557 — a ticketed event's visibility (trips and
+                      experiences have their own screens and owners). */}
+                  {event.event_type === undefined || event.event_type === "event" ? (
+                    <LazyOfferingVisibilityControl
+                      kind="event"
+                      event={event}
+                      phase={status}
+                      canEdit={canEditEvent}
+                      onToast={showToast}
+                      testID="event-visibility"
+                    />
+                  ) : null}
                 </View>
               </GlassCard>
 

@@ -71,6 +71,8 @@ import { isScannerOnlyRank } from "../../../src/utils/navTabGate";
 // #3645 — a published RSVP can be returned to draft or cancelled. The dialogs
 // (and everything they need) load only when the host first opens one.
 import { LazyRsvpLifecycleDialogs } from "../../../src/components/rsvp/LazyRsvpLifecycleDialogs";
+// #4557 — who can see this RSVP, under the date; loads on demand.
+import { LazyOfferingVisibilityControl } from "../../../src/components/event/LazyOfferingVisibilityControl";
 import { canPerformAction } from "../../../src/utils/permissionGates";
 
 // ----- Status derivation (mirrors event/[id]/index.tsx) ---------------
@@ -206,6 +208,10 @@ export default function RsvpDetailScreen(): React.ReactElement {
   // cancelled status, exactly as the event dashboard does.
   const handleRsvpCancelled = useCallback((message: string): void => {
     setLifecycleDialog(null);
+    setToast({ visible: true, message });
+  }, []);
+  // #4557 — the visibility sheet's confirmation, raised once the sheet has gone.
+  const showRsvpToast = useCallback((message: string): void => {
     setToast({ visible: true, message });
   }, []);
   const { isWideDesktop } = useResponsiveLayout();
@@ -473,6 +479,16 @@ export default function RsvpDetailScreen(): React.ReactElement {
               ? ` · ${event.venueName}`
               : ""
           }`}
+          below={
+            <LazyOfferingVisibilityControl
+              kind="rsvp"
+              event={event}
+              phase={status}
+              canEdit={canManageLifecycle}
+              onToast={showRsvpToast}
+              testID="rsvp-visibility"
+            />
+          }
         />
 
         {isWideDesktop ? null : goingCard}

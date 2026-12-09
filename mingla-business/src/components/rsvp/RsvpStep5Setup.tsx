@@ -30,7 +30,11 @@ import {
   type,
   materials,
 } from "../../constants/designSystem";
-import type { DraftEventVisibility } from "../../store/draftEventStore";
+import {
+  RSVP_DISCOVERY_UNAVAILABLE,
+  VISIBILITY_OPTIONS,
+  rsvpVisibilityPatch,
+} from "../event/visibilityChoices";
 import { type StepBodyProps } from "../event/types";
 import { Icon } from "../ui/Icon";
 import { NumberStepper } from "../ui/NumberStepper";
@@ -81,14 +85,6 @@ export const RSVP_DEFAULT_GUEST_LIMIT = 50;
 export const RSVP_GUEST_LIMIT_MAX = 100_000;
 export const RSVP_PLUS_ONES_MAX = 99;
 
-const VISIBILITY_OPTIONS: readonly {
-  id: DraftEventVisibility;
-  label: string;
-}[] = [
-  { id: "public", label: "Public" },
-  { id: "unlisted", label: "Unlisted" },
-  { id: "private", label: "Private" },
-];
 
 interface ToggleRowProps {
   label: string;
@@ -209,14 +205,9 @@ export const rsvpDiscoverySub = (discoverable: boolean): string =>
     ? "On: people nearby can also find it in the Mingla app and RSVP."
     : "Off: people find it on your brand page or with your link.";
 
-export const RSVP_DISCOVERY_UNAVAILABLE: Readonly<
-  Record<Exclude<DraftEventVisibility, "public">, string>
-> = {
-  unlisted:
-    "Unlisted RSVPs are link-only, so they stay off your brand page and Mingla's discovery feed.",
-  private:
-    "Private RSVPs stay off your brand page and Mingla's discovery feed.",
-};
+// #4557 — owned by ./event/visibilityChoices (shared with the RSVP screen's
+// visibility sheet); re-exported here for existing readers.
+export { RSVP_DISCOVERY_UNAVAILABLE };
 
 // The spots-left sub-copy must not promise "guests see who's going" when the
 // host has made the guest list private.
@@ -588,11 +579,9 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
                   // the wizard's stale closure). The server forces it off only
                   // for Private, so Unlisted must be forced here.
                   // One patch per user action — see I-PROPOSED-1355-TOGGLE-SINGLE-PATCH.
-                  updateDraft(
-                    opt.id === "public"
-                      ? { visibility: opt.id }
-                      : { visibility: opt.id, rsvpDiscoverable: false },
-                  )
+                  // #4557: the rule itself is rsvpVisibilityPatch (shared
+                  // with the RSVP screen's visibility sheet).
+                  updateDraft({ ...rsvpVisibilityPatch(opt.id), visibility: opt.id })
                 }
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
