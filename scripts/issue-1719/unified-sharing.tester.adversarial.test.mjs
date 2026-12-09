@@ -338,7 +338,8 @@ test('TA8 live function posture is pinned in source and direct public transports
   const sharedCard = read('supabase/functions/shared-card/index.ts');
   assert.match(sharedCard, /constantTimeEqualSecret/);
   assert.match(sharedCard, /return json\(\{ error: "not_found" \}, 404\)/);
-  assert.match(sharedCard, /if \(!serverCreated && !user\) return json\(\{ error: "unauthorized" \}, 401\)/);
+  // #4832: the 401 now also writes its one structured refusal line.
+  assert.match(sharedCard, /if \(!serverCreated && !user\) \{\n\s+logShareRejection\(\{ op: "create", status: 401, reason: "unauthorized", kind: logKind \}\);\n\s+return json\(\{ error: "unauthorized" \}, 401\);/);
   const webhook = read('supabase/functions/event-cover-video-webhook/index.ts');
   assert.match(webhook, /verification\.ok/);
   assert.match(webhook, /unverified_unsigned_webhook/);
