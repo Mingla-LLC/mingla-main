@@ -26,6 +26,7 @@
  *   - haptics.selectionAsync on every stepper tap (silent-fail on Android emulators)
  */
 
+import { offerBadgeSubline, type FreeHint, type PublicTicketOffer } from "./ticketOffer";
 import React, { useCallback, useMemo } from "react";
 import {
   Platform,
@@ -172,6 +173,13 @@ export interface QuantityRowProps {
    * the real capacity. Default false keeps every existing caller unchanged.
    */
   hideRemainingCount?: boolean;
+  /**
+   * #4830 — the tier's display-only Buy X, get Y offer (server
+   * `offer`). Absent or null: nothing renders (flag off is unchanged).
+   */
+  offer?: PublicTicketOffer | null;
+  /** #4830 — the hint from the server quote's `free` (see ticketOffer.freeHint). */
+  freeHint?: FreeHint | null;
 }
 
 export const QuantityRow: React.FC<QuantityRowProps> = ({
@@ -187,6 +195,8 @@ export const QuantityRow: React.FC<QuantityRowProps> = ({
   installmentNote,
   allowUnboundedNameWrap = false,
   hideRemainingCount = false,
+  offer = null,
+  freeHint = null,
 }) => {
   const t: Required<QuantityRowTheme> = useMemo(
     () => ({ ...DEFAULT_THEME, ...(theme ?? {}) }),
@@ -467,6 +477,43 @@ export const QuantityRow: React.FC<QuantityRowProps> = ({
         </Text>
       ) : null}
 
+      {offer !== null && !saleNotOpen ? (
+        <View style={styles.offerWrap} testID="issue-4830-offer-badge">
+          <View style={[styles.offerBadge, { backgroundColor: t.saleBannerBg }]}>
+            <Text style={[styles.offerBadgeText, { color: t.accent }]} numberOfLines={1}>
+              {offer.name}
+            </Text>
+          </View>
+          {offerBadgeSubline(offer) !== null ? (
+            <Text style={[styles.offerSub, { color: t.textSecondary }]}>
+              {offerBadgeSubline(offer)}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      {freeHint !== null && quantity > 0 ? (
+        <Text
+          style={[
+            styles.offerHint,
+            {
+              color:
+                freeHint.tone === "accent"
+                  ? t.accent
+                  : freeHint.tone === "warning"
+                    ? t.semanticWarning
+                    : freeHint.tone === "error"
+                      ? t.semanticError
+                      : t.textSecondary,
+            },
+            freeHint.tone === "neutral" && styles.offerHintNeutral,
+          ]}
+          accessibilityLiveRegion="polite"
+          testID="issue-4830-free-hint"
+        >
+          {freeHint.text}
+        </Text>
+      ) : null}
+
       {saleNotOpen && ticket.saleStartAt ? (
         <View style={saleBannerStyle}>
           <Text style={saleBannerTextStyle}>
@@ -489,6 +536,16 @@ export const QuantityRow: React.FC<QuantityRowProps> = ({
 };
 
 const styles = StyleSheet.create({
+  offerWrap: { marginTop: 8, alignItems: "flex-start", gap: 4 },
+  offerBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  offerBadgeText: { fontSize: 12, fontWeight: "700" },
+  offerSub: { fontSize: 12, fontWeight: "400" },
+  offerHint: { marginTop: 8, minHeight: 18, fontSize: 13, fontWeight: "600" },
+  offerHintNeutral: { fontWeight: "500" },
   host: {
     marginBottom: 8,
   },

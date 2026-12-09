@@ -8,6 +8,7 @@ import type { LiveEvent } from "../store/liveEventStore";
 import {
   exportCsvText,
   serializeGuestsToCsv,
+  type CsvFreeTicketsByOrder,
   type ExportGuestRow,
   type ExportResult,
 } from "./guestCsvExport";
@@ -150,9 +151,15 @@ export const serializeGuestsToCsvByOccurrence = (
   dayLabels: ReadonlyMap<string, string> = new Map(),
   /** issue #3281 — the offering's zone, for the "Booked start" column. */
   timeZone: string | null = null,
+  /** issue #4830 — the server's free tickets per order (Free, Outside capacity). */
+  freeByOrderId?: CsvFreeTicketsByOrder,
 ): string => {
-  const raw = serializeGuestsToCsv(rows, undefined, dayLabels, (iso) =>
-    bookedStartCsvCell(iso, timeZone),
+  const raw = serializeGuestsToCsv(
+    rows,
+    undefined,
+    dayLabels,
+    (iso) => bookedStartCsvCell(iso, timeZone),
+    freeByOrderId,
   );
   const records = splitCsvRecords(raw);
   if (records.length === 0) return raw;
@@ -185,11 +192,13 @@ export const exportGuestsCsvByOccurrence = async (args: {
   event: LiveEvent;
   rows: ExportGuestRow[];
   dayLabels?: ReadonlyMap<string, string>;
+  freeByOrderId?: CsvFreeTicketsByOrder;
 }): Promise<ExportResult> => {
   const csv = serializeGuestsToCsvByOccurrence(
     args.rows,
     args.dayLabels ?? new Map(),
     args.event.timezone,
+    args.freeByOrderId,
   );
   const ymd = new Date().toISOString().slice(0, 10);
   const filename = `${args.event.eventSlug}-guest-list-${ymd}.csv`;

@@ -149,6 +149,8 @@ export interface BuyerConfirmationReceipt {
     amountCents: number;
     /** issue #4522 E-8 — an add-on line (not a place). */
     addOn?: true;
+    /** #4830 — the offer's free tickets, always at zero. */
+    free?: true;
   }[];
   discountLines: {
     label: string;
@@ -907,6 +909,9 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
 };
 
 // ---- Hooks ----------------------------------------------------------
+
+/** #4830 — the cart when one is mounted (shared rows render outside a cart too). */
+export const useOptionalCart = (): CartContextValue | null => useContext(CartCtx);
 
 export const useCart = (): CartContextValue => {
   const ctx = useContext(CartCtx);

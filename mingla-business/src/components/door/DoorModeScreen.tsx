@@ -30,6 +30,7 @@
  *
  * Invariant I-4389-DOOR-MODE-FULL-SCREEN | issue #4389 | The door sale cart is a full-screen route (app/event/[id]/door/sell.tsx), never inside a Sheet or Modal; at most one sheet (cash confirm, pay code, menu, add buyer, which event) is open at a time over it; pinned by issue_4389_door_mode.implementor.test.ts.
  */
+import { OFFER_FREE_NO_ROOM_COPY } from "@mingla/offering-rendering/ticketOffer";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -65,11 +66,12 @@ import {
   useEventDoorSales,
   useRecordDoorSale,
 } from "../../hooks/useEventDoorSales";
+import { useDoorCashQuote } from "../../hooks/useDoorCashQuote";
 import { useManagedEventRoute } from "../../hooks/useManagedEventRoute";
 import { useTapToPayAvailability } from "../../hooks/useTapToPayAvailability";
 import { useNetInfoSafe } from "../../lib/netinfoSafe";
 import { DoorPayCodeError } from "../../services/doorPayCodeService";
-import { DoorSaleError } from "../../services/doorSalesService";
+import { DoorSaleError } from "../../services/doorSaleErrors";
 import { postHogService } from "../../services/postHogService";
 import { buildTapReceiptText } from "../../services/terminal/tapReceipt";
 import { parseTapToPayDraft, type TapToPayDraft } from "../../services/terminal/tapToPayDraft";
@@ -230,14 +232,6 @@ export const DoorModeScreen = ({
     setCart(seedDoorCart(decodeDraftLines(rawDraft), tiers));
   }, [rawDraft, tiers]);
   const ticketCount = cartTicketCount(cart);
-  const subtotal = useMemo(
-    () =>
-      cart.reduce((sum, line) => {
-        const tier = tiers.find((t) => t.id === line.ticketTypeId);
-        return tier === undefined ? sum : sum + doorTierUnitPrice(tier) * line.quantity;
-      }, 0),
-    [cart, tiers],
-  );
 
   // ---- Date (a listed ticket's pass needs one; #3281).
   const listedTiers = cart
@@ -320,6 +314,27 @@ export const DoorModeScreen = ({
   const taxRefused =
     cardMethod && (quote.error as { code?: unknown } | null | undefined)?.code === "door_tax_added_at_checkout";
   const quotedTotal = quote.data != null ? formatCurrency(quote.data.totalCents, quote.data.currency, true) : null;
+  // #4830 — cash and manual sales show the server's own door quote (the same
+  // engine and offer biz_door_sale_record charges), never a device sum.
+  const cashQuote = useDoorCashQuote({
+    eventId,
+    eventDateId,
+    lines: cart,
+    enabled:
+      !cardMethod &&
+      eventCurrencyCode !== null &&
+      !offline &&
+      permission.data === true &&
+      (!dateNeeded || eventDateId !== null),
+  });
+  const cashQuotedTotal =
+    cashQuote.data != null
+      ? formatCurrency(cashQuote.data.totalCents, cashQuote.data.currency, true)
+      : null;
+  const cashFreeCount =
+    cashQuote.data == null
+      ? 0
+      : Object.values(cashQuote.data.freeByTicketTypeId).reduce((sum, n) => sum + n, 0);
 
   // ---- One overlay at a time; the next one opens once the last has gone (iOS).
   const [overlay, setOverlay] = useState<Overlay | null>(pick ? "pick" : null);
@@ -504,8 +519,8 @@ export const DoorModeScreen = ({
         finishSale({
           method: paymentMethod,
           paid: {
-            total: fmtMoney(subtotal),
-            count: ticketCount,
+            total: cashQuotedTotal ?? "—",
+            count: ticketCount + cashFreeCount,
             how: paymentMethod === "cash" ? DOOR_MODE_COPY.paidByCash : DOOR_MODE_COPY.paidManual,
             receipt: "cash",
           },
@@ -517,7 +532,9 @@ export const DoorModeScreen = ({
         setBanner({
           tone: "error",
           text:
-            code === "door_ticket_capacity_exceeded"
+            code === "offer_free_no_room"
+              ? OFFER_FREE_NO_ROOM_COPY
+              : code === "door_ticket_capacity_exceeded"
               ? DOOR_MODE_COPY.capacity
               : code === "ticket_not_valid_on_chosen_days" || code === "door_event_date_invalid"
                 ? DOOR_MODE_COPY.wrongDate
@@ -542,7 +559,8 @@ export const DoorModeScreen = ({
       ticketCount,
       finishSale,
       fmtMoney,
-      subtotal,
+      cashQuotedTotal,
+      cashFreeCount,
     ],
   );
 
@@ -725,7 +743,7 @@ export const DoorModeScreen = ({
   const soldTonight = doorTicketsSoldTonight(sales, Date.now());
   const candidates = useMemo(() => doorSaleCandidates(brandEvents.data ?? [], Date.now()), [brandEvents.data]);
 
-  const subtotalLabel = fmtMoney(subtotal);
+  const subtotalLabel = cashQuotedTotal ?? "—";
   const buttonLabel = (() => {
     if (tap.busy) return DOOR_MODE_COPY.charging;
     switch (method) {
@@ -988,6 +1006,17 @@ export const DoorModeScreen = ({
         {cardMethod && quotedTotal === null && ticketCount > 0 && !offline ? (
           <Text style={styles.faint}>{DOOR_MODE_COPY.finalTotalHint}</Text>
         ) : null}
+        {/* #4830 — the server's free tickets for this basket, and its refusal. */}
+        {!cardMethod && cashFreeCount > 0 ? (
+          <Text style={styles.faint} testID="issue-4830-door-free">
+            {`${ticketCount + cashFreeCount} tickets: ${ticketCount} paid, ${cashFreeCount} free`}
+          </Text>
+        ) : null}
+        {!cardMethod && cashQuote.data?.freeBlocked === true ? (
+          <Text style={styles.faint} accessibilityRole="alert" testID="issue-4830-door-no-room">
+            {OFFER_FREE_NO_ROOM_COPY}
+          </Text>
+        ) : null}
         <Button
           label={buttonLabel}
           onPress={handleCharge}
@@ -995,7 +1024,15 @@ export const DoorModeScreen = ({
           size="lg"
           fullWidth
           loading={submitting || tap.busy}
-          disabled={method === null || busy || paid !== null || (offline && method !== null && isDoorCardMethod(method))}
+          disabled={
+            method === null ||
+            busy ||
+            paid !== null ||
+            (offline && method !== null && isDoorCardMethod(method)) ||
+            // #4830 — cash waits for the server total; a "stop the purchase"
+            // offer with no room holds the sale with the server's reason.
+            (!cardMethod && ticketCount > 0 && (cashQuotedTotal === null || cashQuote.data?.freeBlocked === true))
+          }
           accessibilityLabel={buttonLabel}
           testID="door-mode-charge"
         />

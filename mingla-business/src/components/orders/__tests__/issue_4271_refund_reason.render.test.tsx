@@ -112,6 +112,23 @@ jest.mock("../../../hooks/useRefundPreview", () => ({
 }));
 jest.mock("../../../hooks/useEventDoorSales", () => ({
   useRefundDoorSale: () => ({ mutateAsync: mockRefundDoorSale }),
+  // #4830: the door refund amount is the server's quote.
+  useDoorRefundQuote: () => ({
+    data: { currency: "GBP", amountCents: 1000, remainingCents: 2000, withinRemaining: true },
+    isPending: false,
+    isFetching: false,
+    isError: false,
+  }),
+}));
+// #4830: the refund sheet reads the server's free-ticket outcomes (none here).
+jest.mock("../../../hooks/useRefundFreePreview", () => ({
+  useRefundFreePreview: () => ({
+    data: [],
+    isPending: false,
+    isFetching: false,
+    isDebouncing: false,
+    isError: false,
+  }),
 }));
 
 // eslint-disable-next-line import/first
@@ -188,6 +205,7 @@ const sale = {
   refunds: [],
   lines: [
     {
+      orderLineItemId: "door-line-1",
       ticketTypeId: "tier-1",
       ticketNameAtSale: "General",
       unitPriceGbpAtSale: 10,

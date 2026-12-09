@@ -77,9 +77,8 @@ import {
   type LiveEvent,
   type UpdateLiveEventResult,
 } from "../../store/liveEventStore";
-import { buildSoldCountContextFromOrders } from "../../services/eventOrdersService";
+import { buildSoldCountContextFromOrders } from "../../services/eventOrdersAggregates";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
-import { refundAllEventOrders } from "../../services/orderRefundService";
 import {
   computeRichFieldDiffs,
   computeTicketDiffs,
@@ -1026,6 +1025,10 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       setSubmitting(true);
       const patch = currentPatch;
       try {
+        // #4830 page-size pass — the refund service loads on this confirmed
+        // intent (out of the eager web __common chunk); a failed load lands in
+        // the catch below like any refund error.
+        const { refundAllEventOrders } = await import("../../services/orderRefundService");
         const refund = await refundAllEventOrders(serverOrders, reason);
         // All-or-nothing (buyer protection): if ANY refund failed, do NOT change
         // the schedule — moving the event would strand the un-refunded buyers.

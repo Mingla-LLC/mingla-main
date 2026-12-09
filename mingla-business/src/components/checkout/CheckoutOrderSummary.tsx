@@ -27,6 +27,7 @@ import { CheckoutCoverFallback } from "./CheckoutCoverFallback";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { formatCurrency } from "../../utils/currency";
 import { useCart } from "./CartContext";
+import { quoteFreeLines } from "@mingla/offering-rendering/ticketOffer";
 import { useOfferingImageUri } from "@mingla/offering-rendering/useOfferingImageUri";
 
 // #4420 §4.1 — the desktop ticket stub is 400 wide, sticky at top 96.
@@ -142,6 +143,21 @@ function QuoteLines(): React.ReactElement | null {
             <Text style={styles.lineAmount}>
               {formatCurrency(row.netCents, currency, true)}
             </Text>
+          ) : null}
+        </View>
+      ))}
+      {/* #4830 — the server's free tickets, each on its own £0 row. */}
+      {quoteFreeLines(quote).map(({ line, free }) => (
+        <View
+          key={`free-${line.ticketTypeId}`}
+          style={styles.lineRow}
+          testID="issue-4830-summary-free-line"
+        >
+          <Text style={styles.lineName} numberOfLines={1}>
+            {`Free × ${free.quantity}`}
+          </Text>
+          {currency.length > 0 ? (
+            <Text style={styles.lineAmount}>{formatCurrency(0, currency, true)}</Text>
           ) : null}
         </View>
       ))}

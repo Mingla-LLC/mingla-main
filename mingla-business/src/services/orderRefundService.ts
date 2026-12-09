@@ -314,7 +314,13 @@ export interface BulkRefundResult {
  */
 const fullRefundLines = (order: OrderRecord): RefundOrderInput["lines"] =>
   order.lines
-    .filter((l) => l.quantity - l.refundedQuantity > 0)
+    // #4830 — a free line is never sent (free_line_not_refundable); its
+    // tickets are cancelled by the server with the paid ones.
+    .filter(
+      (l) =>
+        l.quantity - l.refundedQuantity > 0 &&
+        (l.freeWithOrderLineItemId ?? null) === null,
+    )
     .map((l) => ({
       orderLineItemId: l.orderLineItemId ?? "",
       quantity: l.quantity - l.refundedQuantity,

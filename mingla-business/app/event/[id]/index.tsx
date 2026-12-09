@@ -17,6 +17,8 @@
  * Per Cycle 9 spec §3.A.2.
  */
 
+import { useEventTicketSplit } from "../../../src/hooks/useEventTicketSplit";
+import { useEventOfferUsage } from "../../../src/hooks/useEventOfferUsage";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -562,6 +564,14 @@ export default function EventDetailScreen(): React.ReactElement {
   }, [event, isServerBackedEvent, router, showToast]);
 
   const eventOrdersQuery = useEventOrders(event?.id ?? null);
+  // #4830 — "12 of 50 free tickets given" per ticket, from the server.
+  const offerUsageQuery = useEventOfferUsage(
+    isServerBackedEvent ? (event?.id ?? null) : null,
+  );
+  // #4830 — the server's paid/free split per ticket ("2 paid, 1 free").
+  const ticketSplitQuery = useEventTicketSplit(
+    isServerBackedEvent ? (event?.id ?? null) : null,
+  );
   const allOrderEntries = eventOrdersQuery.data ?? [];
   const ordersReady =
     eventOrdersQuery.status === "ready" ||
@@ -1335,6 +1345,8 @@ export default function EventDetailScreen(): React.ReactElement {
                         }
                         capacityPerNight={capacityPerNight || ticket.validDayIds != null}
                         busiestLabel={capacityPerNight ? "busiest night" : "busiest date"}
+                        split={ticketSplitQuery.data?.get(ticket.id) ?? null}
+                        offerUsage={offerUsageQuery.data?.get(ticket.id) ?? null}
                       />
                     ))}
                 </View>

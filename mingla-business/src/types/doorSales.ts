@@ -22,6 +22,8 @@ export const isCardDoorPaymentMethod = (method: string): boolean =>
   (DOOR_CARD_PAYMENT_METHODS as readonly string[]).includes(method);
 
 export interface DoorSaleLine {
+  /** #4830 — the server order line (the door refund quote is keyed by it). */
+  orderLineItemId?: string;
   ticketTypeId: string;
   ticketNameAtSale: string;
   unitPriceGbpAtSale: number;

@@ -34,6 +34,13 @@ jest.mock("react-native-safe-area-context", () => ({
 jest.mock("../src/hooks/useResponsiveLayout", () => ({
   useResponsiveLayout: () => ({ isWideDesktop: false }),
 }));
+// #4830: the roster's free tags and Guests capacity footer read the server
+// through useEventFreeTickets (auth context); stubbed with no data so this
+// proof stays on the roster. The #4830 suites cover those lines.
+jest.mock("../src/hooks/useEventFreeTickets", () => ({
+  useEventFreeTickets: () => ({ data: undefined }),
+  useEventGuestCapacity: () => ({ data: undefined }),
+}));
 
 const mockRoster = {
   rows: [

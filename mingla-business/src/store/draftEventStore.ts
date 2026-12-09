@@ -53,6 +53,7 @@ import type { EventCoverMediaProvider } from "../types/eventCoverProvider";
 import type { LiveEvent } from "./liveEventStore";
 import type { RefundPolicy } from "../services/refundPolicyService";
 import type { ThemeInput, OfferingGalleryImage } from "@mingla/offering-rendering";
+import type { PublicTicketOffer } from "@mingla/offering-rendering/ticketOffer";
 
 /**
  * Detect device's IANA timezone via Intl. Falls back to "Europe/London"
@@ -145,6 +146,8 @@ export interface TicketStub {
    * fall back to priceGbp. NEVER recompute fees in TS.
    */
   priceAllInGbp?: number | null;
+  /** #4830: display-only Buy X, get Y offer from pg_public_event_tier_pricing. */
+  offer?: PublicTicketOffer | null;
   /** #3872 display-sale fields are all server-owned and optional for back-compat. */
   salePriceGbp?: number | null;
   saleAllInGbp?: number | null;

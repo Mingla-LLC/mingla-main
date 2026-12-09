@@ -47,6 +47,7 @@
  *  10. Floating button  (<EventOfferingFloatingBar>, surface-pinned)
  */
 
+import { offerBadgeSubline } from "./ticketOffer";
 import React, {
   useCallback,
   useEffect,
@@ -87,9 +88,8 @@ import { taxonomyLabel } from "./taxonomyLabels";
 import {
   computeOfferingVariant,
   resolveOfferingCta,
-  ticketIsDoorOnly,
-  ticketIsSoldOut,
-  ticketSaleEnded,
+  ticketIsSellable,
+  ticketStateWord,
   type CtaState,
   type OfferingVariant,
 } from "./offeringCta";
@@ -275,14 +275,6 @@ const formatTicketListPrice = (
 
 const sortTickets = (tickets: PublicTicketProps[]): PublicTicketProps[] =>
   [...tickets].sort((a, b) => a.displayOrder - b.displayOrder);
-
-/** A tier is sellable (quantity-pickable) when it has no blocking sub-state. */
-const ticketIsSellable = (t: PublicTicketProps): boolean =>
-  t.visibility !== "hidden" &&
-  t.visibility !== "disabled" &&
-  !ticketIsSoldOut(t) &&
-  !ticketIsDoorOnly(t) &&
-  !ticketSaleEnded(t);
 
 export interface EventOfferingBodyProps {
   /** Extended PublicEventProps (musicGenres + cityGeo added — §4C-types). */
@@ -1321,22 +1313,7 @@ const TicketStepperRow: React.FC<{
 }) => {
   const offChosenDays = ticket.offChosenDays === true;
   const sellable = ticketIsSellable(ticket) && !offChosenDays;
-  const isSoldOut = ticketIsSoldOut(ticket);
-  const isDoorOnly = ticketIsDoorOnly(ticket);
-  const saleEnded = ticketSaleEnded(ticket);
-  const isPaused = ticket.visibility === "disabled";
-
-  const stateWord: string | null = offChosenDays
-    ? "Not on your days"
-    : saleEnded
-    ? "Sales ended"
-    : isPaused
-      ? "Sales paused"
-      : isDoorOnly
-        ? "Pay at the door"
-        : isSoldOut
-          ? "Sold out"
-          : null;
+  const stateWord: string | null = ticketStateWord(ticket, offChosenDays);
 
   const priceLabel = formatTicketPrice(ticket, fallbackCurrency);
   const listPriceLabel = formatTicketListPrice(ticket, fallbackCurrency);
@@ -1409,6 +1386,24 @@ const TicketStepperRow: React.FC<{
             endsAt={ticket.saleEndsAt}
             style={[styles.saleAvailability, { color: themeTextAccent(palette) }]}
           />
+          {/* #4830 — the server's offer, shown only while the tier sells. */}
+          {ticket.offer != null && sellable && stateWord === null ? (
+            <View style={styles.offerWrap} testID={`issue-4830-offer-${ticket.id}`}>
+              <View style={[styles.offerBadge, { backgroundColor: palette.accentWash }]}>
+                <Text
+                  style={[styles.offerBadgeText, { color: themeTextAccent(palette) }]}
+                  numberOfLines={1}
+                >
+                  {ticket.offer.name}
+                </Text>
+              </View>
+              {offerBadgeSubline(ticket.offer) !== null ? (
+                <Text style={[styles.offerSub, surface.secondaryText]}>
+                  {offerBadgeSubline(ticket.offer)}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.stepperRight}>
@@ -1593,6 +1588,10 @@ const styles = StyleSheet.create({
   tierDesc: { fontSize: 13, marginTop: 3, lineHeight: 18 },
   tierCap: { fontSize: 12, fontWeight: "700", marginTop: 4 },
   saleAvailability: { fontSize: 12, fontWeight: "700", marginTop: 3 },
+  offerWrap: { marginTop: 8, alignItems: "flex-start", gap: 4 },
+  offerBadge: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  offerBadgeText: { fontSize: 12, fontWeight: "700" },
+  offerSub: { fontSize: 12, fontWeight: "400" },
   tierListPrice: {
     fontSize: 12,
     textDecorationLine: "line-through",

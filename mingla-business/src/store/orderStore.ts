@@ -80,6 +80,10 @@ export interface OrderLineRecord {
   unitPriceAtPurchase?: number;
   /** FROZEN at purchase. NEVER mutated. */
   isFreeAtPurchase: boolean;
+  /** #4830: on a free line from a Buy X, get Y offer, the paid line it came with. */
+  freeWithOrderLineItemId?: string | null;
+  /** #4830: the server's line total (minor units); absent on local records. */
+  lineTotalCents?: number;
   /** FROZEN at purchase. NEVER mutated. */
   quantity: number;
   /** Mutable post-refund. 0 ≤ refundedQuantity ≤ quantity. */

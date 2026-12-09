@@ -73,6 +73,8 @@ import { CancelOrderDialog } from "../../../../../src/components/orders/CancelOr
 import { deriveActionFlags } from "../../../../../src/utils/orderRefundActions";
 import { LazyDoorRefundSheet } from "../../../../../src/components/door/LazyDoorRefundSheet";
 import { useEventDoorSales } from "../../../../../src/hooks/useEventDoorSales";
+import { useEventFreeTickets } from "../../../../../src/hooks/useEventFreeTickets";
+import { orderFreeLineCapacitySuffix } from "../../../../../src/services/eventFreeTicketsDisplay";
 import type { DoorSaleRecord } from "../../../../../src/types/doorSales";
 import { newUuid } from "../../../../../src/lib/secureId";
 
@@ -279,6 +281,8 @@ export default function OrderDetailRoute(): React.ReactElement {
   // returns false on null/empty rank which gates the buttons off until order resolves.
   const callerRank = paymentRole.rank;
   const canRefund = canPerformAction(callerRank, "REFUND_ORDER");
+  // #4830 — which free tickets sit outside capacity is the server's.
+  const freeTicketsQuery = useEventFreeTickets(typeof eventId === "string" ? eventId : null);
   const discountLinesQuery = useQuery({
     queryKey: [
       "brand-discounts",
@@ -682,19 +686,39 @@ export default function OrderDetailRoute(): React.ReactElement {
           {bookedTime !== null ? (
             <DetailRow label="Booked time" value={bookedTime} />
           ) : null}
-          {order.lines.map((line) => (
+          {order.lines.map((line) =>
+            line.freeWithOrderLineItemId != null ? (
+              // #4830 — the offer's free tickets, on their own line at the
+              // server's zero, in the order's currency.
+              <DetailRow
+                key={line.orderLineItemId ?? `free-${line.ticketTypeId}`}
+                label={`Free × ${line.quantity} · With paid ${line.ticketNameAtPurchase}${orderFreeLineCapacitySuffix(
+                  freeTicketsQuery.data?.get(order.id),
+                  line.orderLineItemId,
+                )}`}
+                value={
+                  order.currency === null
+                    ? "—"
+                    : formatCurrency(line.lineTotalCents ?? 0, order.currency, true)
+                }
+                mono
+              />
+            ) : (
             <DetailRow
-              key={line.ticketTypeId}
+              key={line.orderLineItemId ?? line.ticketTypeId}
               label={`${line.quantity}× ${line.ticketNameAtPurchase}`}
               value={
                 line.isFreeAtPurchase
                   ? "Free"
                   : order.currency === null
                     ? "—"
-                    : formatCurrency(
-                        line.unitPriceGbpAtPurchase * line.quantity,
-                        order.currency,
-                      )
+                    : line.lineTotalCents !== undefined
+                      ? // #4830 — the server's line total, never qty × price.
+                        formatCurrency(line.lineTotalCents, order.currency, true)
+                      : formatCurrency(
+                          line.unitPriceGbpAtPurchase * line.quantity,
+                          order.currency,
+                        )
               }
               previousValue={
                 !line.isFreeAtPurchase &&
@@ -709,7 +733,8 @@ export default function OrderDetailRoute(): React.ReactElement {
               }
               mono={!line.isFreeAtPurchase}
             />
-          ))}
+            ),
+          )}
           {(discountLinesQuery.data ?? []).map((line) => (
             <DetailRow
               key={line.id}

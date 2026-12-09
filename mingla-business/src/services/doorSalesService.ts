@@ -7,16 +7,13 @@ import {
   type DoorSaleStatus,
 } from "../types/doorSales";
 import { supabase } from "./supabase";
+import { DoorSaleError, rpcErrorCode } from "./doorSaleErrors";
 
-export class DoorSaleError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message?: string) {
-    super(message ?? code);
-    this.name = "DoorSaleError";
-    this.code = code;
-  }
-}
+// #4830 page-size pass — DoorSaleError and rpcErrorCode live in
+// doorSaleErrors.ts (small, eager for the door screen's instanceof checks);
+// this file's reads and writes load on first use through useEventDoorSales and
+// useHomeTakePayment. Re-exported so existing callers and tests keep one path.
+export { DoorSaleError, rpcErrorCode } from "./doorSaleErrors";
 
 export interface RecordDoorSaleInput {
   eventId: string;
@@ -52,6 +49,8 @@ interface DoorSaleLineRow {
   unit_price_cents: number;
   total_cents: number;
   list_unit_price_cents: number | null;
+  /** #4830: set on the offer's free line. */
+  free_with_line_item_id?: string | null;
   ticket_types: { name: string; is_free: boolean } | { name: string; is_free: boolean }[] | null;
 }
 
@@ -103,13 +102,17 @@ const mapDoorSale = (row: DoorSaleRow): DoorSaleRecord => {
   const event = objectOrFirst(row.events);
   const lines: DoorSaleLine[] = (row.order_line_items ?? []).map((line) => {
     const tier = objectOrFirst(line.ticket_types);
-    const unit = centsToMajor(line.list_unit_price_cents ?? line.unit_price_cents);
+    // #4830 — door sales now price through the online engine, so the line's
+    // server net unit is what was charged; a free line is free per line.
+    const unit = centsToMajor(line.unit_price_cents);
     return {
+      orderLineItemId: line.id,
       ticketTypeId: line.ticket_type_id,
       ticketNameAtSale: tier?.name ?? "Ticket",
       unitPriceGbpAtSale: unit,
       unitPriceAtSale: unit,
-      isFreeAtSale: tier?.is_free === true || unit === 0,
+      isFreeAtSale:
+        (line.free_with_line_item_id ?? null) !== null || tier?.is_free === true || unit === 0,
       quantity: line.quantity,
       // Door refunds are amount-based and deliberately do not rewrite the
       // already-used tickets. Aggregate refund truth lives on the order.
@@ -166,21 +169,6 @@ const mapDoorSale = (row: DoorSaleRow): DoorSaleRecord => {
   };
 };
 
-const rpcErrorCode = (error: { code?: string; message?: string }): string => {
-  const message = error.message ?? "";
-  const known = [
-    "door_access_denied",
-    "door_ticket_capacity_exceeded",
-    "door_ticket_type_unavailable",
-    "door_event_unavailable",
-    "ticket_not_valid_on_chosen_days",
-    "door_event_date_invalid",
-    "door_refund_amount_invalid",
-    "reason_invalid_length",
-  ].find((code) => message.includes(code));
-  return known ?? error.code ?? "door_sale_failed";
-};
-
 export async function recordDoorSale(
   input: RecordDoorSaleInput,
 ): Promise<RecordDoorSaleResult> {
@@ -221,7 +209,7 @@ export async function fetchEventDoorSales(eventId: string): Promise<DoorSaleReco
       buyer_total_cents,total_cents,stripe_application_fee_amount_cents,payment_card_brand,payment_card_last4,currency,created_by_scanner_id,created_at,
       payment_status,refunded_amount_cents,metadata,
       events!inner(brand_id),
-      order_line_items(id,ticket_type_id,quantity,unit_price_cents,total_cents,list_unit_price_cents,ticket_types(name,is_free)),
+      order_line_items(id,ticket_type_id,quantity,unit_price_cents,total_cents,list_unit_price_cents,free_with_line_item_id,ticket_types(name,is_free)),
       refunds(id,amount_cents,reason,created_at,status,application_fee_refunded_cents)
     `)
     .eq("event_id", eventId)
